@@ -714,6 +714,10 @@ public:
     const TMarkdownBlock* markdownBlock(int lineNumber) const;
     const TMarkdown* markdown() const { return mpMarkdown.get(); }
     QString markdownParagraphText(int lineNumber) const;
+    // The first and last row of the paragraph a row belongs to: a row that word wrapping split off, and that carries no
+    // Markdown tag of its own, belongs with the row before it
+    int paragraphHead(int row) const;
+    int paragraphLast(int row) const;
     // The columns of a paragraph's first row that its tag's offsets count past
     int markdownHeadIndent(int head) const;
     void endMarkdown();

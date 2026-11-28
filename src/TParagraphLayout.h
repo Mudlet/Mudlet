@@ -1,0 +1,113 @@
+#ifndef MUDLET_TPARAGRAPHLAYOUT_H
+#define MUDLET_TPARAGRAPHLAYOUT_H
+
+/***************************************************************************
+ *   Copyright (C) 2026 by Mike Conley - mike.conley@stickmud.com          *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *                                                                         *
+ *   This program is distributed in the hope that it will be useful,       *
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
+ *   GNU General Public License for more details.                          *
+ *                                                                         *
+ *   You should have received a copy of the GNU General Public License     *
+ *   along with this program; if not, write to the                         *
+ *   Free Software Foundation, Inc.,                                       *
+ *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
+ ***************************************************************************/
+
+#include "TDocumentStyle.h"
+#include "TMarkdown.h"
+
+#include <QRectF>
+#include <QStringList>
+#include <QTextLayout>
+
+#include <vector>
+
+class QPainter;
+class TBuffer;
+class TChar;
+
+// One paragraph of a buffer laid out for a document view: a row and the rows word wrapping split off it, put back
+// together and drawn by its Markdown tag. Reads the buffer when made; matches() says whether it still fits.
+class TParagraphLayout
+{
+public:
+    TParagraphLayout(const TBuffer& buffer, int head, const TDocumentStyle& style, int width, bool showTimeStamps);
+    TParagraphLayout(const TParagraphLayout&) = delete;
+    TParagraphLayout& operator=(const TParagraphLayout&) = delete;
+
+    int rowCount() const { return static_cast<int>(mRowTexts.size()); }
+    int height() const { return mHeight; }
+    // The text it draws: the paragraph without the prefix the grid shows
+    QString displayText() const { return mLayout.text(); }
+    // Whether the buffer still has these rows with this text at head
+    bool matches(const TBuffer& buffer, int head) const;
+    bool hasBlinkingText() const { return mBlinking; }
+
+    // Draws with its top left at origin. Selection, search hits and blink are read from the buffer's characters now,
+    // so a change of those needs a repaint and no new layout.
+    void draw(QPainter& painter, const QPointF& origin, const TBuffer& buffer, int head, qreal blinkOpacity, qreal fastBlinkOpacity) const;
+
+    struct Cell
+    {
+        // Counted from head
+        int row = 0;
+        int column = 0;
+        // False in a margin, a gutter or past the end of a line, where the cell is the nearest one
+        bool onText = false;
+        bool inTimeStamp = false;
+    };
+    // The buffer cell under a point measured from the layout's top left
+    Cell cellAt(const QPointF& point) const;
+    // Where a cell is drawn, measured from the layout's top left
+    QRectF cellRect(int row, int column) const;
+
+    // A height to stand in until the paragraph is laid out
+    static int estimatedHeight(const TBuffer& buffer, int head, const TDocumentStyle& style, int width);
+
+private:
+    // A run of the rejoined text that is one buffer row's characters from column on
+    struct Segment
+    {
+        int textStart = 0;
+        int length = 0;
+        int row = 0;
+        int column = 0;
+    };
+
+    // The buffer cell of a position in the rejoined text; a space put back where wrapping broke the line counts as
+    // the cell before it. False where there is none.
+    bool cellOf(int textPosition, int& row, int& column) const;
+    // The rejoined text's position of a cell, clamped to its row
+    int textPositionOf(int row, int column) const;
+    const TChar* charAt(const TBuffer& buffer, int head, int textPosition) const;
+    QTextCharFormat formatOf(const TChar& character, const TBuffer& buffer) const;
+    QTextLine lineAtY(qreal y) const;
+
+    TDocumentStyle mStyle;
+    TMarkdownBlock::Kind mKind = TMarkdownBlock::Kind::None;
+    int mQuote = 0;
+    QString mMarker;
+    QStringList mRowTexts;
+    quint32 mMarkdownId = 0;
+    // The rejoined paragraph and the part of it that is drawn, from mDrawStart on
+    QString mText;
+    int mDrawStart = 0;
+    std::vector<Segment> mSegments;
+    QTextLayout mLayout;
+    int mWidth = 0;
+    int mHeight = 0;
+    // Where the text starts, past the margin, the timestamp gutter and the list and quote indents
+    qreal mLeft = 0;
+    bool mShowTimeStamps = false;
+    QString mTimeStamp;
+    bool mBlinking = false;
+};
+
+#endif // MUDLET_TPARAGRAPHLAYOUT_H
