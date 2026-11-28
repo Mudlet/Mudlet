@@ -159,6 +159,7 @@ set(UNIT_TESTS
     TAreaSpanIndexTest
     TAreaZLevelIndexTest
     TAreaGridIndexTest
+    TParagraphIndexTest
     TKeySequenceEditTest
     TEncodingHelperTest
     PasswordMigrationTest

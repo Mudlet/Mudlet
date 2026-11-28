@@ -297,6 +297,7 @@ set(mudlet_app_SRCS
     TAccessibleTextEdit.cpp
     TCommandLine.cpp
     TPaintPacer.cpp
+    TParagraphIndex.cpp
     TPasswordEntry.cpp
     TConsole.cpp
     TConsoleAnnouncements.cpp
@@ -653,6 +654,7 @@ set(mudlet_app_HDRS
     TAccessibleTextEdit.h
     TCommandLine.h
     TPaintPacer.h
+    TParagraphIndex.h
     TPasswordEntry.h
     TConsole.h
     TConsoleAnnouncements.h
