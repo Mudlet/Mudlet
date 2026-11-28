@@ -56,7 +56,7 @@ TDocumentView::TDocumentView(TConsole* pConsole, QWidget* parent, const bool isL
 {
     setAttribute(Qt::WA_OpaquePaintEvent);
     mpSelection = std::make_unique<TTextSelection>(pConsole->buffer, pConsole->mpHost);
-    // The document view has no caret mode, so a menu pick has no keyboard grab to hand back
+    // aboutToRunMenuPick and menuPickRan go unconnected: with no caret mode there is no keyboard grab to hand back
     mpLinks = new TLinkInteraction(pConsole->buffer, pConsole->model(), this);
     setMouseTracking(true);
     mpPacer = new TPaintPacer(buffer(), this);
@@ -158,6 +158,9 @@ void TDocumentView::catchUp()
 {
     if (!mpSelection->followTrim()) {
         mpSelection->mSelectedRegion = QRegion();
+    } else if (!mpSelection->mSelectedRegion.isEmpty() && mpSelection->mPB.y() >= buffer().lineBuffer.size()) {
+        // Rows deleted off the end took the selection's end with them, which no trim describes
+        dropSelectionMarks();
     }
     if (mRebuildPending) {
         rebuild();
@@ -553,6 +556,9 @@ void TDocumentView::wheelEvent(QWheelEvent* event)
 
 void TDocumentView::hideEvent(QHideEvent* event)
 {
+    // The release of a button held as the view hides goes to another widget
+    mMouseTracking = false;
+    mpSelection->mCtrlSelecting = false;
     setBlinkRegistered(false);
     QWidget::hideEvent(event);
 }
@@ -653,7 +659,11 @@ bool TDocumentView::copySelection()
     if (!hasSelectedText()) {
         return false;
     }
-    QApplication::clipboard()->setText(mpSelection->text(QChar::LineFeed));
+    const QString text = mpSelection->text(QChar::LineFeed);
+    if (text.isEmpty()) {
+        return false;
+    }
+    QApplication::clipboard()->setText(text);
     return true;
 }
 
@@ -794,18 +804,22 @@ void TDocumentView::mousePressEvent(QMouseEvent* event)
     emit selectionChanged();
     mMouseTracking = true;
     const TBuffer& rows = buffer();
-    // A click on the timestamp, or with Ctrl held, takes the whole paragraph, as a triple click does
+    // A click on the timestamp, or with Ctrl held, takes the whole paragraph, as a triple click does; below the text,
+    // as on the grid, it takes nothing
     if (wholeParagraph) {
-        mpSelection->mCtrlSelecting = true;
-        mpSelection->selectLines(rows.paragraphHead(under.row), rows.paragraphLast(under.row));
-        highlightSelection();
+        mpSelection->mCtrlSelecting = !under.below;
+        if (!under.below && mpSelection->selectLines(rows.paragraphHead(under.row), rows.paragraphLast(under.row))) {
+            highlightSelection();
+        }
         event->accept();
         return;
     }
+    mpSelection->mCtrlSelecting = false;
     switch (mpSelection->pressAt(QPoint(under.column, under.row))) {
     case TTextSelection::Press::line:
-        mpSelection->selectLines(rows.paragraphHead(under.row), rows.paragraphLast(under.row));
-        highlightSelection();
+        if (mpSelection->selectLines(rows.paragraphHead(under.row), rows.paragraphLast(under.row))) {
+            highlightSelection();
+        }
         break;
     case TTextSelection::Press::highlight:
         highlightSelection();
@@ -844,6 +858,8 @@ void TDocumentView::mouseMoveEvent(QMouseEvent* event)
     if (under.row < 0) {
         return;
     }
+    const QPoint markedFirst = mpSelection->mPA;
+    const QPoint markedLast = mpSelection->mPB;
     switch (mpSelection->dragTo(QPoint(under.column, under.row))) {
     case TTextSelection::Drag::ended:
         mMouseTracking = false;
@@ -853,10 +869,14 @@ void TDocumentView::mouseMoveEvent(QMouseEvent* event)
     case TTextSelection::Drag::moved:
         // A triple click, a timestamp or Ctrl took whole paragraphs, and a drag goes on taking them
         if (mpSelection->mMouseTrackLevel == 3 || mpSelection->mCtrlSelecting) {
-            const TBuffer& rows = buffer();
+            TBuffer& rows = buffer();
             const int last = rows.paragraphLast(mpSelection->mPB.y());
             mpSelection->mPA = QPoint(0, rows.paragraphHead(mpSelection->mPA.y()));
             mpSelection->mPB = QPoint(static_cast<int>(rows.buffer.at(last).size()), last);
+            // dragTo() unmarks only between the pointer's cells, not the paragraphs a shrinking drag leaves
+            for (int row = std::max(0, markedFirst.y()), end = std::min(markedLast.y(), static_cast<int>(rows.buffer.size()) - 1); row <= end; ++row) {
+                rows.buffer.at(row).deselect();
+            }
         }
         highlightSelection();
         return;
@@ -873,7 +893,7 @@ void TDocumentView::mouseReleaseEvent(QMouseEvent* event)
             update();
         }
     }
-    // As the grid has it: a right button's release belongs to the menu its press opened
+    // Scripts hear no right-button release, as from the grid's panes: here the press has already opened a menu
     if (event->button() != Qt::RightButton) {
         raiseMouseEvent(event, false);
         QTimer::singleShot(0, this, [this]() {

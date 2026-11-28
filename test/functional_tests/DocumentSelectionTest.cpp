@@ -137,6 +137,28 @@ private:
         return QApplication::clipboard()->text();
     }
 
+    // The stub server's connection notice comes in after a test's first lines unless waited for
+    bool connected() const
+    {
+        return QTest::qWaitFor(
+                [&]() {
+                    return mpConsole->buffer.lineBuffer.join(QChar::LineFeed).contains(qsl("Open connection made"));
+                },
+                5000);
+    }
+
+    struct PaintCounter : QObject
+    {
+        int count = 0;
+        bool eventFilter(QObject*, QEvent* event) override
+        {
+            if (event->type() == QEvent::Paint) {
+                ++count;
+            }
+            return false;
+        }
+    };
+
     int rowOf(const QString& text) const { return static_cast<int>(mpConsole->buffer.lineBuffer.lastIndexOf(text)); }
 
 private slots:
@@ -262,14 +284,18 @@ private slots:
         QVERIFY(mpConsole->scrollUp(5));
         settle();
         QVERIFY(lower()->isVisible());
-        upper()->repaint();
-        lower()->repaint();
-        const QImage upperBefore = upper()->grab().toImage();
-        const QImage lowerBefore = lower()->grab().toImage();
-        upper()->selectAll();
+        const int row = upper()->firstVisibleRow();
+        // The press clears the lower view's selection, which repaints it whatever the drag does after
+        send(upper(), QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton, pointOf(upper(), row, 0));
         settle();
-        QVERIFY(upperBefore != upper()->grab().toImage());
-        QVERIFY(lowerBefore != lower()->grab().toImage());
+        PaintCounter lowerPaints;
+        lower()->installEventFilter(&lowerPaints);
+        send(upper(), QEvent::MouseMove, Qt::NoButton, Qt::LeftButton, pointOf(upper(), row, 6));
+        settle();
+        lower()->removeEventFilter(&lowerPaints);
+        send(upper(), QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton, pointOf(upper(), row, 6));
+        QVERIFY(upper()->hasSelectedText());
+        QVERIFY2(lowerPaints.count > 0, "the lower view was not asked to repaint as the upper one's selection changed");
     }
 
     void test_theCommandLinesCopyTakesTheDocumentsSelection()
@@ -312,6 +338,12 @@ private slots:
         QApplication::clipboard()->clear();
         copy->trigger();
         QCOMPARE(QApplication::clipboard()->text(), qsl("quick"));
+        QAction* copyHtml = menu->findChild<QAction*>(qsl("consoleCopyHtml"));
+        QVERIFY(copyHtml && copyHtml->isEnabled());
+        QApplication::clipboard()->clear();
+        copyHtml->trigger();
+        const QString html = QApplication::clipboard()->text();
+        QVERIFY2(html.startsWith(qsl("<!DOCTYPE HTML")) && html.contains(qsl("quick")) && !html.contains(qsl("brown")), qPrintable(html));
         menu->close();
     }
 
@@ -337,6 +369,134 @@ private slots:
         send(upper(), QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton, at + QPoint(1, 0));
         settle();
         QCOMPARE(copied(upper()), paragraph);
+    }
+
+    bool anyRowMarked(const int firstRow, const int lastRow) const
+    {
+        const TBuffer& buffer = mpConsole->buffer;
+        for (int row = std::max(0, firstRow); row <= lastRow && row < static_cast<int>(buffer.buffer.size()); ++row) {
+            for (const TChar& character : buffer.buffer.at(row)) {
+                if (character.isSelected()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // A paragraph-wise drag that shrinks back must take its marks off the paragraphs it leaves
+    void test_aParagraphDragThatShrinksUnmarksWhatItLeft()
+    {
+        mpConsole->setWrapAt(20);
+        const QString paragraph = qsl("The quick brown fox jumps over the lazy dog and then sits down");
+        feed({qsl("First ") + paragraph, qsl("Second ") + paragraph, qsl("Third ") + paragraph});
+        TBuffer& buffer = mpConsole->buffer;
+        int third = static_cast<int>(buffer.lineBuffer.size()) - 1;
+        while (third > 0 && !buffer.lineBuffer.at(third).startsWith(qsl("Third"))) {
+            --third;
+        }
+        int first = third;
+        while (first > 0 && !buffer.lineBuffer.at(first).startsWith(qsl("First"))) {
+            --first;
+        }
+        QVERIFY(first >= 0 && third > first);
+        const int thirdMiddle = std::min(third + 1, buffer.paragraphLast(third));
+        const QPoint start = pointOf(upper(), first, 1);
+        QMouseEvent press(QEvent::MouseButtonPress, QPointF(start), upper()->mapToGlobal(QPointF(start)), Qt::LeftButton, Qt::LeftButton, Qt::ControlModifier);
+        QApplication::sendEvent(upper(), &press);
+        send(upper(), QEvent::MouseMove, Qt::NoButton, Qt::LeftButton, pointOf(upper(), thirdMiddle, 1));
+        QVERIFY2(anyRowMarked(third, buffer.paragraphLast(third)), "the drag never reached the third paragraph, so nothing here was tested");
+        send(upper(), QEvent::MouseMove, Qt::NoButton, Qt::LeftButton, start);
+        send(upper(), QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton, start);
+        settle();
+        QVERIFY2(!anyRowMarked(buffer.paragraphLast(first) + 1, buffer.paragraphLast(third)), "rows the drag shrank away from are still marked selected");
+        QVERIFY(copied(upper()).startsWith(qsl("First The quick")));
+    }
+
+    // A selection belongs to the view it was made in, and goes when the console switches view
+    void test_switchingViewsDropsTheSelection()
+    {
+        feed({qsl("The quick brown fox")});
+        const int row = rowOf(qsl("The quick brown fox"));
+        drag(upper(), pointOf(upper(), row, 4), pointOf(upper(), row, 8));
+        QVERIFY(upper()->hasSelectedText());
+        mpConsole->setDocumentShown(false);
+        settle();
+        QVERIFY(!anyRowMarked(0, static_cast<int>(mpConsole->buffer.buffer.size()) - 1));
+        QVERIFY(!mpConsole->mpCommandLine->copyConsoleSelection());
+        mpConsole->setDocumentShown(true);
+    }
+
+    // Rows a script deletes off the end take the selection's end with them, and no trim says where it went
+    void test_aSelectionWhoseEndRowsWereDeletedIsDropped()
+    {
+        QVERIFY(connected());
+        feed({qsl("Alpha line"), qsl("Beta line"), qsl("Gamma line")});
+        const int alpha = rowOf(qsl("Alpha line"));
+        const int beta = rowOf(qsl("Beta line"));
+        const int gamma = rowOf(qsl("Gamma line"));
+        drag(upper(), pointOf(upper(), alpha, 2), pointOf(upper(), gamma, 3));
+        QVERIFY(upper()->hasSelectedText());
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("moveCursor(0, %1) deleteLine() moveCursor(0, %1) deleteLine()").arg(beta)));
+        settle();
+        QCOMPARE(rowOf(qsl("Gamma line")), -1);
+        QApplication::clipboard()->clear();
+        QVERIFY(!upper()->copySelection());
+        QVERIFY(QApplication::clipboard()->text().isEmpty());
+        QVERIFY(!anyRowMarked(0, static_cast<int>(mpConsole->buffer.buffer.size()) - 1));
+    }
+
+    // As on the grid, a Ctrl click below the text selects nothing
+    void test_aCtrlClickBelowTheTextSelectsNothing()
+    {
+        feed({qsl("The quick brown fox")});
+        const int row = rowOf(qsl("The quick brown fox"));
+        const QPoint below(pointOf(upper(), row, 2).x(), upper()->height() - 2);
+        QVERIFY(upper()->paragraphAt(below).head < 0);
+        QMouseEvent press(QEvent::MouseButtonPress, QPointF(below), upper()->mapToGlobal(QPointF(below)), Qt::LeftButton, Qt::LeftButton, Qt::ControlModifier);
+        QApplication::sendEvent(upper(), &press);
+        send(upper(), QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton, below);
+        settle();
+        QVERIFY(!upper()->hasSelectedText());
+        QVERIFY(!anyRowMarked(0, static_cast<int>(mpConsole->buffer.buffer.size()) - 1));
+    }
+
+    // A drag that runs off the bottom of the text takes it to the end
+    void test_aDragBelowTheTextCopiesToTheEnd()
+    {
+        QVERIFY(connected());
+        feed({qsl("The quick brown fox")});
+        const int row = rowOf(qsl("The quick brown fox"));
+        drag(upper(), pointOf(upper(), row, 4), QPoint(pointOf(upper(), row, 2).x(), upper()->height() - 2));
+        QCOMPARE(copied(upper()), qsl("quick brown fox"));
+    }
+
+    // Once the button is up, the pointer passing over text leaves the selection as it was
+    void test_aReleaseEndsTheDrag()
+    {
+        feed({qsl("The quick brown fox")});
+        const int row = rowOf(qsl("The quick brown fox"));
+        drag(upper(), pointOf(upper(), row, 4), pointOf(upper(), row, 8));
+        send(upper(), QEvent::MouseMove, Qt::NoButton, Qt::NoButton, pointOf(upper(), row, 15));
+        settle();
+        QCOMPARE(copied(upper()), qsl("quick"));
+    }
+
+    // The command line's copy takes the selection from whichever view it was made in
+    void test_theCommandLineCopiesALowerPaneSelection()
+    {
+        feed(numbered(200));
+        QVERIFY(mpConsole->scrollUp(5));
+        settle();
+        QVERIFY(lower()->isVisible());
+        const int row = rowOf(qsl("Line 200 of some words"));
+        drag(lower(), pointOf(lower(), row, 0), pointOf(lower(), row, 7));
+        QVERIFY(lower()->hasSelectedText());
+        QApplication::clipboard()->clear();
+        QVERIFY(mpConsole->mpCommandLine->copyConsoleSelection());
+        QCOMPARE(QApplication::clipboard()->text(), qsl("Line 200"));
+        mpConsole->scrollDown(100000);
+        settle();
     }
 
     // The lower pane hides with its selection, and trims go on: clearing it must clear the rows it is on now

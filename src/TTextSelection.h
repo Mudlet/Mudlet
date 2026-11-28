@@ -49,19 +49,20 @@ public:
     // must be on a line of the buffer
     void anchorEndToNearestWord(bool anchorFirst);
     void selectAll();
-    // A press on text at a cell, the old highlight already dropped. Counts it as a single, double or triple click (a
-    // press within 300 ms of the last counts on) and sets the ends.
+    // A press at a cell, the old marks already dropped. Counts it as a single, double or triple click (a press within
+    // 300 ms of the last counts on); a single or double click on the buffer's text sets the ends.
     // armed: nothing to draw yet; highlight: draw the word; line: the view selects the line
     enum class Press { armed, highlight, line };
     Press pressAt(QPoint cell);
-    // These rows whole, as a triple click or a click on a timestamp selects; false where the buffer has no such row
+    // Selects these rows whole; false for a range the buffer does not hold
     bool selectLines(int firstRow, int lastRow);
     // The pointer reached a cell with the button held. none: still on the cell it began on; ended: the line it began on
     // is gone; moved: draw the highlight again
     enum class Drag { none, ended, moved };
     Drag dragTo(QPoint cell);
-    // Moves the ends up by the rows trimmed off the buffer since they were set; what is left of a selection that lost its
-    // first rows starts at the top. False when all of its rows are gone.
+    // Lowers the ends' row numbers by the rows trimmed off the buffer since they were set or last followed; what is left
+    // of a selection that lost its first rows, and a drag anchored on them, starts at the top. False when all of its rows
+    // are gone.
     bool followTrim();
     // The selection as an HTML document; false where a line of it is gone
     bool htmlDocument(QString& html, const QString& title, const QStringList& fontFamilies, const QColor& background, bool showTimestamps, bool blinkEnabled) const;
@@ -107,7 +108,7 @@ private:
     void recordTrim();
 
     TBuffer& mBuffer;
-    // The buffer's linesTrimmedTotal() when the ends were last set
+    // The buffer's linesTrimmedTotal() the ends' rows are counted against
     qint64 mTrimmedAt = 0;
     QPointer<Host> mpHost;
 };

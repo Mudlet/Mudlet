@@ -66,7 +66,7 @@ public:
     void dropLayouts();
     void rowsChanged(int firstRow, int lastRow);
     void restyle();
-    // From the view the newest selection was made in
+    // From the view the last selection began in, the upper one before any
     bool copySelection();
     void copySelectionToSearchBar();
     void clearSelection();
@@ -83,7 +83,7 @@ private:
     // What the grid leaves after a scroll: the buffer's cursor on the first row below the upper pane (the end while
     // following), and the scroll bar
     void afterScroll();
-    // Where the grid leaves the buffer's cursor and the model's copy of it
+    // Moves the buffer's cursor and the model's copy of it together
     void setCursorLine(int line);
     void updateScrollBar();
     void scrollBarMoved(int value);

@@ -1490,6 +1490,8 @@ void TConsole::setDocumentShown(const bool shown)
     if (!mpDocument || shown == mpDocument->shown()) {
         return;
     }
+    // A selection belongs to the view it was made in; left behind, Copy would take text the player cannot see
+    clearSelection();
     if (shown) {
         clearSplit();
         mUpperPane->hide();

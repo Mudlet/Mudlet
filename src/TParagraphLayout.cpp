@@ -374,7 +374,7 @@ TParagraphLayout::Cell TParagraphLayout::cellAt(const QPointF& point) const
     int position = line.xToCursor(point.x(), QTextLine::CursorOnCharacter);
     const qreal lineEnd = line.x() + line.naturalTextWidth();
     cell.onText = point.y() >= line.y() && point.y() < line.y() + line.height() && point.x() >= line.x() && point.x() < lineEnd;
-    // Past the end, the last character's first unit: a character of two UTF-16 units is never split
+    // Past the end, the start of the last character, so a surrogate pair or combining sequence is never split
     const int lineStop = line.textStart() + line.textLength();
     if (position >= lineStop) {
         position = mLayout.previousCursorPosition(lineStop);

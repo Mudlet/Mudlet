@@ -301,6 +301,28 @@ private slots:
         QVERIFY(selection.mPA.y() >= 0);
     }
 
+    // A trim that takes every row of a double-click drag leaves its anchor above the buffer
+    void test_aDragWhoseRowsWereAllTrimmedEnds()
+    {
+        Host* pHost = TestProfile::create(mpHostname, mpLocalhost, mpPort);
+        QVERIFY(pHost);
+        TBuffer buffer(pHost);
+        buffer.setBufferSize(100, 3);
+        for (int line = 0; line < 20; ++line) {
+            print(buffer, qsl("word %1 more words\n").arg(line));
+        }
+        TTextSelection selection(buffer, pHost);
+        QCOMPARE(selection.pressAt(QPoint(1, 1)), TTextSelection::Press::armed);
+        QCOMPARE(selection.pressAt(QPoint(1, 1)), TTextSelection::Press::highlight);
+        QCOMPARE(selection.dragTo(QPoint(2, 2)), TTextSelection::Drag::moved);
+        const qint64 target = buffer.linesTrimmedTotal() + 6;
+        while (buffer.linesTrimmedTotal() < target) {
+            print(buffer, qsl("more\n"));
+        }
+        QVERIFY(!selection.followTrim());
+        QCOMPARE(selection.dragTo(QPoint(2, 5)), TTextSelection::Drag::ended);
+    }
+
     void test_theHtmlDocumentWrapsTheSelection()
     {
         Host* pHost = TestProfile::create(mpHostname, mpLocalhost, mpPort);

@@ -159,8 +159,9 @@ bool TTextSelection::selectLines(const int firstRow, const int lastRow)
 
 TTextSelection::Drag TTextSelection::dragTo(const QPoint cell)
 {
-    // A script can clear or delete lines while the button is held, taking the line the drag started on
-    if (mDragStart.y() >= static_cast<int>(mBuffer.buffer.size())) {
+    // A script can clear or delete lines while the button is held, taking the line the drag started on, and a trim
+    // can take it off the top
+    if (mDragStart.y() < 0 || mDragStart.y() >= static_cast<int>(mBuffer.buffer.size())) {
         return Drag::ended;
     }
 
@@ -173,7 +174,7 @@ TTextSelection::Drag TTextSelection::dragTo(const QPoint cell)
     // drag has genuinely started we keep processing even when the pointer comes
     // back to the origin cell, so the selection collapses down again instead of
     // freezing at its last extent. Multi-click (word/line) and Ctrl selections
-    // establish their selection in pressAt() and so are left untouched here.
+    // are made at the press and so are left untouched here.
     if (!mCtrlSelecting && mMouseTrackLevel < 2 && cell == mDragStart && mDragSelectionEnd == mDragStart) {
         return Drag::none;
     }
@@ -234,7 +235,6 @@ bool TTextSelection::followTrim()
     if (mPB.y() < 0) {
         return false;
     }
-    // What is left of a selection whose first rows were trimmed starts at the top, and so does a drag anchored on them
     for (QPoint* end : {&mPA, &mDragStart, &mDragSelectionEnd}) {
         if (end->y() < 0) {
             *end = QPoint(0, 0);
@@ -296,7 +296,6 @@ bool TTextSelection::htmlDocument(QString& html, const QString& title, const QSt
     }
     text.append(qsl(" </div></body>\n"
                     "</html>"));
-    // The last two of these tags were missing and meant the HTML was not terminated properly
     html = text;
     return true;
 }

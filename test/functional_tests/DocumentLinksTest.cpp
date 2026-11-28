@@ -232,6 +232,13 @@ private slots:
         QVERIFY(!mpConsole->buffer.isLinkVisited(link));
         click(upper(), pointOf(upper(), cell.first, cell.second + 1));
         QVERIFY(mpConsole->buffer.isLinkVisited(link));
+        // A press on a link is the link's, so dragging on from it selects nothing
+        const QPoint onLink = pointOf(upper(), cell.first, cell.second + 1);
+        const QPoint past = pointOf(upper(), cell.first, cell.second + 8);
+        send(upper(), QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton, onLink);
+        send(upper(), QEvent::MouseMove, Qt::NoButton, Qt::LeftButton, past);
+        send(upper(), QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton, past);
+        settle();
         QVERIFY(!upper()->hasSelectedText());
     }
 
@@ -298,7 +305,9 @@ private slots:
         feed({qsl("Go and [look](send:look) around")});
         const auto cell = lastLink();
         const int link = linkAt(cell);
+        QVERIFY(link > 0);
         const QPoint onLink = pointOf(upper(), cell.first, cell.second + 1);
+        QCOMPARE(upper()->linkUnder(upper()->cellUnder(QPointF(onLink))), link);
         QMouseEvent press(QEvent::MouseButtonPress, QPointF(onLink), upper()->mapToGlobal(QPointF(onLink)), Qt::LeftButton, Qt::LeftButton, Qt::ControlModifier);
         QApplication::sendEvent(upper(), &press);
         QMouseEvent release(QEvent::MouseButtonRelease, QPointF(onLink), upper()->mapToGlobal(QPointF(onLink)), Qt::LeftButton, Qt::NoButton, Qt::ControlModifier);

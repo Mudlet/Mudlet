@@ -84,7 +84,6 @@ public:
     };
     Hit paragraphAt(const QPoint& point) const;
 
-    TTextSelection& selection() { return *mpSelection; }
     bool hasSelectedText() const;
     void clearSelection();
     // False with nothing to copy
@@ -132,7 +131,7 @@ private:
     };
 
     // The buffer cell under a point of the view, the index caught up and the paragraph laid out first; below the text
-    // it is the last cell, with below set, and row is -1 only for an empty view
+    // it is the last cell, with below set; row is -1 for an empty view or a row the view does not lay out
     struct Under
     {
         int row = -1;
@@ -142,7 +141,7 @@ private:
         bool below = false;
     };
     Under cellUnder(const QPointF& point);
-    // The link drawn under a point, 0 for none
+    // The link at the cell, 0 for none or off the text
     int linkUnder(const Under& under) const;
     void showLinkMenuAt(int linkIndex, const QPoint& globalPosition, bool alreadyActivated);
     void highlightSelection();

@@ -210,6 +210,18 @@ private slots:
         QVERIFY(!layout.cellAt(QPointF(1, layout.cellRect(0, 0).center().y())).onText);
     }
 
+    // Past a line's end the cell is its last character's, all of it when that is a surrogate pair
+    void test_aPointPastTheEndIsTheLastCharacter()
+    {
+        const int head = feed(qsl("Go north \U0001F642") + QChar::LineFeed, false);
+        TBuffer& buffer = mpConsole->buffer;
+        const TParagraphLayout layout(buffer, head, mStyle, 400, false);
+        const TParagraphLayout::Cell cell = layout.cellAt(QPointF(390, layout.cellRect(0, 0).center().y()));
+        QVERIFY(!cell.onText);
+        QCOMPARE(cell.row, 0);
+        QCOMPARE(cell.column, static_cast<int>(buffer.lineBuffer.at(head).size()) - 2);
+    }
+
     void test_textThatIsNotMarkdownKeepsTheDisplayFont()
     {
         const int head = feed(qsl("  x   y\n"), false);

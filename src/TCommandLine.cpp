@@ -1718,7 +1718,8 @@ bool TCommandLine::copyConsoleSelection()
         pLastSelected->slot_copySelectionToClipboard();
         return true;
     }
-    // Only the main console has a document view, and a user window's command line copies its selection too
+    // Through pMainConsole, not mpConsole: only the main console has a document view, and a user window's command line
+    // copies from it too
     if (pMainConsole && pMainConsole->documentShown() && pMainConsole->mpDocument->copySelection()) {
         return true;
     }
