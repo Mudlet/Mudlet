@@ -38,6 +38,7 @@
 class Host;
 class KeyUnit;
 class QMimeData;
+class QTimer;
 class TConsole;
 
 class TCommandLine : public QPlainTextEdit //QLineEdit
@@ -168,12 +169,16 @@ private:
         int start = 0;
         int end = 0;
         QString aliasName;
+        bool operator==(const AliasHighlight&) const = default;
     };
     // Document positions of what the aliases would match if the line were sent now
     QList<AliasHighlight> mAliasHighlights;
     AliasHighlightStyle mAliasHighlightStyle = AliasHighlightStyle::Tint;
     bool mAliasHighlightPending = false;
     QWidget* mpAliasEdgeBar = nullptr;
+    QTimer* mpAliasRecheckTimer = nullptr;
+    QString mAliasHighlightedText;
+    inline static constexpr int scmMaxAliasPreviewCommands = 64;
 
     class UserEditScope
     {

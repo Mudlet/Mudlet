@@ -351,6 +351,7 @@ void TPasswordEntry::followRow()
     // QLineEdit draws top-aligned text a pixel under the top of its contents
     margins.setTop(std::max(0, rowTop - contents.top() - 1));
     margins.setBottom(0);
+    margins.setLeft(mpCommandLine->viewport()->geometry().left() - mpCommandLine->contentsRect().left());
     if (margins != textMargins()) {
         setTextMargins(margins);
     }
