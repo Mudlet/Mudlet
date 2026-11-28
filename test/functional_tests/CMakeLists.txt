@@ -59,6 +59,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     DocumentViewTest.cpp
     DocumentPanesTest.cpp
     DocumentSelectionTest.cpp
+    DocumentLinksTest.cpp
     PasswordEntryTest.cpp
     DetachedWindowMenuShortcutsTest.cpp
     FramePacingTest.cpp

@@ -24,6 +24,7 @@
 #include "TConsole.h"
 #include "TConsoleModel.h"
 #include "TPaintPacer.h"
+#include "TLinkInteraction.h"
 #include "TMainConsole.h"
 #include "TParagraphLayout.h"
 #include "TTextEdit.h"
@@ -38,6 +39,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QToolTip>
 #include <QUrl>
 #include <QPaintEvent>
 #include <QResizeEvent>
@@ -53,6 +55,9 @@ TDocumentView::TDocumentView(TConsole* pConsole, QWidget* parent, const bool isL
 {
     setAttribute(Qt::WA_OpaquePaintEvent);
     mpSelection = std::make_unique<TTextSelection>(pConsole->buffer, pConsole->mpHost);
+    // The document view has no caret mode, so a menu pick has no keyboard grab to hand back
+    mpLinks = new TLinkInteraction(pConsole->buffer, pConsole->model(), this);
+    setMouseTracking(true);
     mpPacer = new TPaintPacer(buffer(), this);
     mpPacer->setScreenRows([this]() {
         return nominalGridSize().height();
@@ -698,6 +703,16 @@ void TDocumentView::searchSelectionOnline()
     QDesktopServices::openUrl(QUrl(url));
 }
 
+int TDocumentView::linkUnder(const Under& under) const
+{
+    return under.row >= 0 && under.onText ? buffer().getLinkIndexAt(under.row, under.column) : 0;
+}
+
+void TDocumentView::showLinkMenuAt(const int linkIndex, const QPoint& globalPosition, const bool alreadyActivated)
+{
+    mpLinks->buildMenu(linkIndex, this, font(), alreadyActivated)->popup(globalPosition);
+}
+
 void TDocumentView::mousePressEvent(QMouseEvent* event)
 {
     if (event->button() == Qt::MiddleButton) {
@@ -705,7 +720,26 @@ void TDocumentView::mousePressEvent(QMouseEvent* event)
         event->accept();
         return;
     }
+    const Under under = cellUnder(event->position());
+    const int linkIndex = linkUnder(under);
     if (event->button() == Qt::RightButton) {
+        if (linkIndex && mpConsole->mpHost) {
+            switch (mpLinks->rightClick(linkIndex)) {
+            case TLinkInteraction::RightClick::text:
+                break;
+            case TLinkInteraction::RightClick::revealed:
+                update();
+                event->accept();
+                return;
+            case TLinkInteraction::RightClick::blocked:
+                event->accept();
+                return;
+            case TLinkInteraction::RightClick::menu:
+                showLinkMenuAt(linkIndex, event->globalPosition().toPoint(), false);
+                event->accept();
+                return;
+            }
+        }
         showContextMenu(event->globalPosition().toPoint());
         event->accept();
         return;
@@ -714,9 +748,24 @@ void TDocumentView::mousePressEvent(QMouseEvent* event)
         QWidget::mousePressEvent(event);
         return;
     }
-    const Under under = cellUnder(event->position());
     if (under.row < 0) {
         return;
+    }
+    if (linkIndex && mpConsole->mpHost) {
+        switch (mpLinks->press(linkIndex)) {
+        case TLinkInteraction::Press::text:
+            break;
+        case TLinkInteraction::Press::redraw:
+        case TLinkInteraction::Press::ran:
+            update();
+            event->accept();
+            return;
+        case TLinkInteraction::Press::menu:
+            update();
+            showLinkMenuAt(linkIndex, event->globalPosition().toPoint(), true);
+            event->accept();
+            return;
+        }
     }
     emit selectionStarted();
     dropSelectionMarks();
@@ -748,6 +797,17 @@ void TDocumentView::mousePressEvent(QMouseEvent* event)
 
 void TDocumentView::mouseMoveEvent(QMouseEvent* event)
 {
+    const int linkIndex = linkUnder(cellUnder(event->position()));
+    if (linkIndex) {
+        setCursor(mpLinks->cursorFor(linkIndex));
+        QToolTip::showText(event->globalPosition().toPoint(), mpLinks->tooltipMarkup(linkIndex), this);
+    } else {
+        setCursor(Qt::IBeamCursor);
+        QToolTip::hideText();
+    }
+    if (mpLinks->hoverAt(linkIndex)) {
+        update();
+    }
     if (!mMouseTracking) {
         QWidget::mouseMoveEvent(event);
         return;
@@ -780,8 +840,22 @@ void TDocumentView::mouseReleaseEvent(QMouseEvent* event)
     if (event->button() == Qt::LeftButton) {
         mMouseTracking = false;
         mpSelection->mCtrlSelecting = false;
+        if (buffer().getActiveLink() != 0) {
+            buffer().setActiveLink(0);
+            update();
+        }
     }
     QWidget::mouseReleaseEvent(event);
+}
+
+// No move event reaches the view once the pointer is outside it, so without this a link left by moving off the view
+// keeps its hover style
+void TDocumentView::leaveEvent(QEvent* event)
+{
+    if (mpLinks->leave()) {
+        update();
+    }
+    QWidget::leaveEvent(event);
 }
 
 void TDocumentView::showContextMenu(const QPoint& globalPosition)

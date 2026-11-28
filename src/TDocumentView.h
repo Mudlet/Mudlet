@@ -34,6 +34,7 @@ class TBuffer;
 class TConsole;
 class TPaintPacer;
 class TParagraphLayout;
+class TLinkInteraction;
 class TTextSelection;
 
 // One pane of a console's document view: the buffer drawn as paragraphs of any height, scrolled by the pixel
@@ -111,10 +112,12 @@ protected:
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;
+    void leaveEvent(QEvent* event) override;
     void hideEvent(QHideEvent* event) override;
 
 private:
     friend class DocumentPanesTest;
+    friend class DocumentLinksTest;
     friend class DocumentSelectionTest;
     friend class DocumentViewTest;
 
@@ -138,6 +141,9 @@ private:
         bool below = false;
     };
     Under cellUnder(const QPointF& point);
+    // The link drawn under a point, 0 for none
+    int linkUnder(const Under& under) const;
+    void showLinkMenuAt(int linkIndex, const QPoint& globalPosition, bool alreadyActivated);
     void highlightSelection();
     void dropSelectionMarks();
     void showContextMenu(const QPoint& globalPosition);
@@ -185,6 +191,7 @@ private:
     Anchor mAnchor;
     TPaintPacer* mpPacer = nullptr;
     std::unique_ptr<TTextSelection> mpSelection;
+    TLinkInteraction* mpLinks = nullptr;
     bool mMouseTracking = false;
     bool mBlinkRegistered = false;
     // For tests: layouts made, and of those the ones remade because the buffer changed under them; whole rebuilds;
