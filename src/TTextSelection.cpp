@@ -20,11 +20,15 @@
 #include "TTextSelection.h"
 
 #include "Host.h"
+#include "MudletApp.h"
 #include "TBuffer.h"
 
 #include <QStringList>
 
 #include <algorithm>
+#include <chrono>
+
+using namespace std::chrono_literals;
 
 TTextSelection::TTextSelection(TBuffer& buffer, Host* pHost)
 : mBuffer(buffer)
@@ -91,6 +95,201 @@ void TTextSelection::selectAll()
     mDragStart = QPoint(0, 0);
     mDragSelectionEnd = mBuffer.getEndPos();
     normalise();
+    recordTrim();
+}
+
+void TTextSelection::recordTrim()
+{
+    mTrimmedAt = mBuffer.linesTrimmedTotal();
+}
+
+TTextSelection::Press TTextSelection::pressAt(const QPoint cell)
+{
+    const int x = cell.x();
+    const int y = cell.y();
+    // Invalid until the first click, so an early click isn't taken as a double-click's second half:
+    if (mLastClickTimer.isValid() && mLastClickTimer.durationElapsed() < 300ms) {
+        mMouseTrackLevel = std::min(mMouseTrackLevel + 1, 3);
+        if (mMouseTrackLevel == 3) {
+            return Press::line;
+        }
+        if (y >= mBuffer.lineBuffer.size() || x >= mBuffer.lineBuffer[y].size()) {
+            return Press::armed;
+        }
+        mDragStart = QPoint(x, y);
+        mDragSelectionEnd = QPoint(x, y);
+        normalise();
+        if (mMouseTrackLevel == 2) {
+            expandToWords();
+            // On a separator the bounds cross, and the drag stays anchored to the clicked cell
+            if (mPA.x() <= mPB.x()) {
+                mDragStart = mPA;
+                mDragSelectionEnd = mPB;
+            }
+        } else {
+            mPA.setX(0);
+            mPB.setX(mBuffer.buffer.at(mPB.y()).size());
+        }
+        mLastClickTimer.start();
+        recordTrim();
+        return Press::highlight;
+    }
+    mLastClickTimer.start();
+    mMouseTrackLevel = 1;
+    if (y >= mBuffer.size()) {
+        return Press::armed;
+    }
+    mDragStart = QPoint(x, y);
+    mDragSelectionEnd = mDragStart;
+    recordTrim();
+    return Press::armed;
+}
+
+bool TTextSelection::selectLines(const int firstRow, const int lastRow)
+{
+    if (firstRow < 0 || lastRow < firstRow || lastRow >= mBuffer.lineBuffer.size() || lastRow >= static_cast<int>(mBuffer.buffer.size())) {
+        return false;
+    }
+    mDragStart = QPoint(0, firstRow);
+    mDragSelectionEnd = QPoint(mBuffer.buffer[lastRow].size(), lastRow);
+    normalise();
+    recordTrim();
+    return true;
+}
+
+TTextSelection::Drag TTextSelection::dragTo(const QPoint cell)
+{
+    // A script can clear or delete lines while the button is held, taking the line the drag started on
+    if (mDragStart.y() >= static_cast<int>(mBuffer.buffer.size())) {
+        return Drag::ended;
+    }
+
+    // A plain left-drag must not register a selection until the pointer has
+    // actually moved to a different character cell than where the button went
+    // down. Without this, the sub-pixel jitter of an ordinary focus-gaining
+    // click produces a one-character selection that then hijacks Ctrl+C away
+    // from the command line (see #3922). Only the very first move off the press
+    // cell is suppressed (mDragSelectionEnd still equals mDragStart): once a
+    // drag has genuinely started we keep processing even when the pointer comes
+    // back to the origin cell, so the selection collapses down again instead of
+    // freezing at its last extent. Multi-click (word/line) and Ctrl selections
+    // establish their selection in pressAt() and so are left untouched here.
+    if (!mCtrlSelecting && mMouseTrackLevel < 2 && cell == mDragStart && mDragSelectionEnd == mDragStart) {
+        return Drag::none;
+    }
+
+    if ((mDragSelectionEnd.y() < cell.y() || (mDragSelectionEnd.y() == cell.y() && mDragSelectionEnd.x() < cell.x()))) {
+        mPA = mDragSelectionEnd;
+        mPB = cell;
+    } else {
+        mPA = cell;
+        mPB = mDragSelectionEnd;
+    }
+
+    for (int yIndex = mPA.y(), total = mPB.y(); yIndex <= total; ++yIndex) {
+        if (yIndex >= static_cast<int>(mBuffer.buffer.size()) || yIndex < 0) {
+            // Abort if we are considering a line not in the buffer:
+            break;
+        }
+
+        mBuffer.buffer.at(yIndex).deselect();
+    }
+
+    const bool anchorFirst = mDragStart.y() < cell.y() || (mDragStart.y() == cell.y() && mDragStart.x() < cell.x());
+    if (anchorFirst) {
+        mPA = mDragStart;
+        mPB = cell;
+    } else {
+        mPA = cell;
+        mPB = mDragStart;
+    }
+    if (mMouseTrackLevel == 2) {
+        expandToWords();
+        anchorEndToNearestWord(anchorFirst);
+    }
+    if (mCtrlSelecting || mMouseTrackLevel == 3) {
+        mPA.setX(0);
+        mPB.setX(mBuffer.buffer.at(mPB.y()).size());
+    }
+    mDragSelectionEnd = cell;
+    recordTrim();
+    return Drag::moved;
+}
+
+bool TTextSelection::followTrim()
+{
+    const qint64 trimmed = mBuffer.linesTrimmedTotal();
+    const int rows = static_cast<int>(trimmed - mTrimmedAt);
+    mTrimmedAt = trimmed;
+    if (rows == 0) {
+        return mPA.y() >= 0;
+    }
+    const bool takesNewline = mPB == mPBTakingNewline;
+    for (QPoint* end : {&mPA, &mPB, &mDragStart, &mDragSelectionEnd}) {
+        end->ry() -= rows;
+    }
+    if (takesNewline) {
+        mPBTakingNewline = mPB;
+    }
+    return mPA.y() >= 0;
+}
+
+bool TTextSelection::htmlDocument(QString& html, const QString& title, const QStringList& fontFamilies, const QColor& background, const bool showTimestamps, const bool blinkEnabled)
+{
+    QString text = "<!DOCTYPE HTML PUBLIC '-//W3C//DTD HTML 4.01//EN' 'http://www.w3.org/TR/html4/strict.dtd'>\n";
+    text.append("<html>\n");
+    text.append(" <head>\n");
+    text.append("  <meta http-equiv='content-type' content='text/html; charset=utf-8'>");
+    // put the charset as early as possible as the parser MUST restart when it
+    // switches away from the ASCII default
+    text.append("  <meta name='generator' content='Mudlet MUD Client version: ");
+    text.append(APP_VERSION);
+    text.append(MudletApp::buildSuffix());
+    text.append("'>\n");
+    // Nice to identify what made the file!
+    text.append("  <title>");
+    text.append(title);
+    text.append("</title>\n");
+    // Web-page title
+    text.append("  <style type='text/css'>\n");
+    text.append("   <!-- body { font-family: '");
+    text.append(fontFamilies.join("', '"));
+    text.append("'; font-size: 100%; line-height: 1.125em; white-space: nowrap; color:rgb(255,255,255); background-color:rgb(");
+    // Line height, I think, should be equal to 18 point for a 16 point default
+    // font size by default but this seems to work even when the size is not 16
+    // Use a "%age" for a IE compatible font size, 16 point is the default for
+    // web-pages, but 14 seems to produce a more reasonable size but that could
+    // just be the browsers I tested it on! - Slysven
+    text.append(QString::number(background.red()));
+    text.append(",");
+    text.append(QString::number(background.green()));
+    text.append(",");
+    text.append(QString::number(background.blue()));
+    text.append(");}\n");
+    text.append("        span { white-space: pre-wrap; }\n");
+
+    if (blinkEnabled) {
+        text.append("        @keyframes blink-slow { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }\n");
+        text.append("        @keyframes blink-fast { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }\n");
+        text.append("        .blink-slow { animation: blink-slow 2s ease-in-out infinite; }\n");
+        text.append("        .blink-fast { animation: blink-fast 1s ease-in-out infinite; }\n");
+    }
+
+    text.append("     -->\n");
+    text.append("  </style>\n");
+    text.append("  </head>\n");
+    text.append("  <body><div>");
+    // <div></div> tags required around outside of the body <span></spans> for
+    // strict HTML 4 as we do not use <p></p>s or anything else
+
+    if (!appendHtml(text, showTimestamps)) {
+        return false;
+    }
+    text.append(qsl(" </div></body>\n"
+                    "</html>"));
+    // The last two of these tags were missing and meant the HTML was not terminated properly
+    html = text;
+    return true;
 }
 
 void TTextSelection::markLines()

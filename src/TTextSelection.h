@@ -21,11 +21,13 @@
  ***************************************************************************/
 
 #include <QChar>
+#include <QColor>
 #include <QElapsedTimer>
 #include <QPoint>
 #include <QPointer>
 #include <QRegion>
 #include <QString>
+#include <QStringList>
 
 #include <utility>
 
@@ -47,6 +49,21 @@ public:
     // must be on a line of the buffer
     void anchorEndToNearestWord(bool anchorFirst);
     void selectAll();
+    // A press on text at a cell, the old highlight already dropped. Counts it as a single, double or triple click (a
+    // press within 300 ms of the last counts on) and sets the ends.
+    // armed: nothing to draw yet; highlight: draw the word; line: the view selects the line
+    enum class Press { armed, highlight, line };
+    Press pressAt(QPoint cell);
+    // These rows whole, as a triple click or a click on a timestamp selects; false where the buffer has no such row
+    bool selectLines(int firstRow, int lastRow);
+    // The pointer reached a cell with the button held. none: still on the cell it began on; ended: the line it began on
+    // is gone; moved: draw the highlight again
+    enum class Drag { none, ended, moved };
+    Drag dragTo(QPoint cell);
+    // Moves the ends up by the rows trimmed off the buffer since they were set. False when the selection's rows are gone.
+    bool followTrim();
+    // The selection as an HTML document; false where a line of it is gone
+    bool htmlDocument(QString& html, const QString& title, const QStringList& fontFamilies, const QColor& background, bool showTimestamps, bool blinkEnabled);
     // Marks the selected characters on the buffer's lines, which is how they are drawn selected; unmarkLines() clears them
     void markLines();
     void unmarkLines();
@@ -86,7 +103,11 @@ public:
     QRegion mSelectedRegion;
 
 private:
+    void recordTrim();
+
     TBuffer& mBuffer;
+    // The buffer's linesTrimmedTotal() when the ends were last set
+    qint64 mTrimmedAt = 0;
     QPointer<Host> mpHost;
 };
 
