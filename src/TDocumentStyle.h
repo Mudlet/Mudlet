@@ -54,6 +54,12 @@ struct TDocumentStyle
     // Left and right of the text
     int sideMargin = 0;
     int timeStampWidth = 0;
+    // Line spacing and average character width of the display font and of the headings (levels 1, 2, then 3 to 6),
+    // so a paragraph's height can be estimated without measuring its font each time
+    int monoLineSpacing = 0;
+    int proseAverageWidth = 0;
+    int headingLineSpacing[3] = {};
+    int headingAverageWidth[3] = {};
 };
 
 #endif // MUDLET_TDOCUMENTSTYLE_H

@@ -50,6 +50,13 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
     style.quoteIndent = style.listIndent;
     style.sideMargin = style.monoCellWidth / 2;
     style.timeStampWidth = monoMetrics.horizontalAdvance(TBuffer::smTimeStampFormat);
+    style.monoLineSpacing = monoMetrics.lineSpacing();
+    style.proseAverageWidth = proseMetrics.averageCharWidth();
+    for (int level = 1; level <= 3; ++level) {
+        const QFontMetrics headingMetrics(style.heading(level));
+        style.headingLineSpacing[level - 1] = headingMetrics.lineSpacing();
+        style.headingAverageWidth[level - 1] = headingMetrics.averageCharWidth();
+    }
     return style;
 }
 

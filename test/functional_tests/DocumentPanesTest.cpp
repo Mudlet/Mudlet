@@ -33,11 +33,21 @@
 #include "TDocumentPanes.h"
 #include "TDocumentView.h"
 #include "TLuaInterpreter.h"
+#include "THyperlinkVisibilityManager.h"
 #include "TMainConsole.h"
+#include "TParagraphLayout.h"
 #include "TTextEdit.h"
 #include "TelnetServerStub.h"
 #include "ctelnet.h"
 #include "mudlet.h"
+
+extern "C" {
+#if defined(INCLUDE_VERSIONED_LUA_HEADERS)
+#include <lua5.1/lua.h>
+#else
+#include <lua.h>
+#endif
+}
 
 #include "GroupedTest.h"
 
@@ -89,6 +99,47 @@ private:
     }
 
     bool split() const { return mpDocument->lower()->isVisible(); }
+
+    int lastRowWithText() const
+    {
+        const TBuffer& buffer = mpConsole->buffer;
+        int row = static_cast<int>(buffer.lineBuffer.size()) - 1;
+        while (row > 0 && buffer.lineBuffer.at(row).isEmpty()) {
+            --row;
+        }
+        return row;
+    }
+
+    // The view's rows are the buffer's: one per row, a paragraph's height on its head and none on the rows word
+    // wrapping split off it
+    void verifyIndexMatchesBuffer(TDocumentView* view)
+    {
+        view->repaint();
+        const TBuffer& buffer = mpConsole->buffer;
+        QCOMPARE(view->mIndex.rowCount(), view->wantedRows());
+        for (int row = 0; row < view->mIndex.rowCount(); ++row) {
+            const bool head = buffer.paragraphHead(row) == row;
+            QVERIFY2(head == (view->mIndex.height(row) > 0) || (head && buffer.lineBuffer.at(row).isEmpty() && view->mIndex.height(row) > 0),
+                     qPrintable(qsl("row %1 (%2) is %3 high").arg(row).arg(buffer.lineBuffer.at(row)).arg(view->mIndex.height(row))));
+        }
+        for (int head = view->firstVisibleRow(); head >= 0 && head <= view->lastVisibleRow(); head = buffer.paragraphLast(head) + 1) {
+            const TParagraphLayout* drawn = view->cachedLayout(head);
+            QVERIFY2(drawn, qPrintable(qsl("nothing laid out for row %1").arg(head)));
+            QVERIFY2(drawn->matches(buffer, head), qPrintable(qsl("row %1 drawn from what the buffer had before").arg(head)));
+        }
+    }
+
+    TLuaInterpreter* lua() const { return mpHost->getLuaInterpreter(); }
+
+    int luaInt(const QString& expression) const
+    {
+        lua()->compileAndExecuteScript(qsl("documentTestValue = %1").arg(expression));
+        lua_State* L = lua()->getLuaGlobalState();
+        lua_getglobal(L, "documentTestValue");
+        const int value = static_cast<int>(lua_tointeger(L, -1));
+        lua_pop(L, 1);
+        return value;
+    }
 
     void wheel(const QPoint& pixels)
     {
@@ -185,10 +236,11 @@ private slots:
         QCOMPARE(buffer.mCursorY, buffer.size());
         QVERIFY(mpConsole->windowFollowsNewLines(qsl("main")));
 
+        // As on the grid, the line before the one scrolled to is the last shown
         mpConsole->scrollTo(50);
         settle();
         QVERIFY(split());
-        QCOMPARE(mpDocument->upper()->lastVisibleRow(), buffer.paragraphLast(50));
+        QCOMPARE(mpDocument->upper()->lastVisibleRow(), buffer.paragraphLast(49));
         mpConsole->clearSplit();
         settle();
         QVERIFY(!split());
@@ -311,6 +363,126 @@ private slots:
         QVERIFY2(mpDocument->upper()->firstVisibleRow() <= row && row <= mpDocument->upper()->lastVisibleRow(),
                  qPrintable(qsl("row %1, showing %2 to %3").arg(row).arg(mpDocument->upper()->firstVisibleRow()).arg(mpDocument->upper()->lastVisibleRow())));
         QVERIFY(buffer.buffer.at(row).at(9).isFound());
+    }
+
+    // A background profile's console is hidden, and its open split must catch up with what came in meanwhile
+    void test_aHiddenConsoleCatchesUpWhenShown()
+    {
+        TBuffer& buffer = mpConsole->buffer;
+        buffer.setBufferSize(300, 50);
+        feed(numbered(280));
+        QVERIFY(mpConsole->scrollUp(5));
+        settle();
+        QVERIFY(split());
+        mpConsole->hide();
+        const qint64 trimmed = buffer.linesTrimmedTotal();
+        feed(numbered(100, qsl("Meanwhile")));
+        QVERIFY2(buffer.linesTrimmedTotal() > trimmed, "the buffer never trimmed, so nothing here was tested");
+        mpConsole->show();
+        settle();
+        verifyIndexMatchesBuffer(mpDocument->upper());
+        verifyIndexMatchesBuffer(mpDocument->lower());
+        QCOMPARE(mpDocument->lower()->lastVisibleRow(), mpDocument->lower()->wantedRows() - 1);
+    }
+
+    // What a timed OSC 8 concealment that takes its whole line does, with no signal but visibilityChanged
+    void test_aConcealedLineThatIsDeletedLeavesTheView()
+    {
+        TBuffer& buffer = mpConsole->buffer;
+        feed(numbered(30));
+        QVERIFY(buffer.deleteLine(lastRowWithText() - 3));
+        emit mpConsole->model().mHyperlinkVisibilityManager.visibilityChanged();
+        settle();
+        verifyIndexMatchesBuffer(mpDocument->upper());
+    }
+
+    void test_aGagTriggerRebuildsOncePerPacket()
+    {
+        feed(numbered(50));
+        QVERIFY(lua()->compileAndExecuteScript(qsl("tempRegexTrigger('^Gag', [[deleteLine()]])")));
+        const int rebuilds = mpDocument->upper()->mRebuildCount;
+        QStringList lines;
+        for (int index = 0; index < 40; ++index) {
+            lines << qsl("Gag %1").arg(index) << qsl("Keep %1").arg(index);
+        }
+        feed(lines);
+        QVERIFY2(mpDocument->upper()->mRebuildCount - rebuilds <= 2, qPrintable(qsl("%1 rebuilds for one packet").arg(mpDocument->upper()->mRebuildCount - rebuilds)));
+        verifyIndexMatchesBuffer(mpDocument->upper());
+    }
+
+    // A trim and a trigger that recolours a later line of the same packet, before the view hears of the trim
+    void test_aTrimAndARecolourInOnePacket()
+    {
+        TBuffer& buffer = mpConsole->buffer;
+        buffer.setBufferSize(300, 50);
+        mpConsole->setWrapAt(20);
+        feed(numbered(280, qsl("A line long enough to wrap, number")));
+        QVERIFY(lua()->compileAndExecuteScript(qsl("tempRegexTrigger('^Paint me', [[selectString('Paint', 1) fg('red') resetFormat()]])")));
+        const qint64 trimmed = buffer.linesTrimmedTotal();
+        QStringList lines = numbered(60, qsl("Flood line long enough to wrap, number"));
+        lines << qsl("Paint me, a line long enough to wrap twice over") << qsl("After the paint");
+        feed(lines);
+        QVERIFY2(buffer.linesTrimmedTotal() > trimmed, "the buffer never trimmed, so nothing here was tested");
+        verifyIndexMatchesBuffer(mpDocument->upper());
+        mpConsole->scrollUp(20);
+        settle();
+        verifyIndexMatchesBuffer(mpDocument->upper());
+    }
+
+    void test_textInsertedWithALineBreakInTheMiddle()
+    {
+        mpConsole->setWrapAt(20);
+        feed(numbered(40, qsl("A line long enough to wrap, number")));
+        const int row = mpConsole->buffer.paragraphHead(lastRowWithText() - 20);
+        QVERIFY(lua()->compileAndExecuteScript(qsl("moveCursor(0, %1) insertText('first\\nsecond')").arg(row)));
+        settle();
+        verifyIndexMatchesBuffer(mpDocument->upper());
+    }
+
+    // As on the grid: scrollTo(n) leaves getScroll() at n, and scrollUp() goes on up from where it is
+    void test_luaScrollsTheDocumentAsTheGrid()
+    {
+        feed(numbered(300));
+        QVERIFY(lua()->compileAndExecuteScript(qsl("scrollTo(50)")));
+        settle();
+        QCOMPARE(luaInt(qsl("getScroll()")), 50);
+        QVERIFY(lua()->compileAndExecuteScript(qsl("scrollUp()")));
+        settle();
+        QCOMPARE(luaInt(qsl("getScroll()")), 49);
+        QVERIFY(lua()->compileAndExecuteScript(qsl("scrollTo(getLastLineNumber() + 1)")));
+        settle();
+        QVERIFY(!split());
+        const int last = luaInt(qsl("getLastLineNumber()"));
+        for (int step = 1; step <= 3; ++step) {
+            QVERIFY(lua()->compileAndExecuteScript(qsl("scrollUp()")));
+            settle();
+            QCOMPARE(luaInt(qsl("getScroll()")), last - step);
+        }
+        QVERIFY(split());
+    }
+
+    void test_openingTheSplitKeepsTheMeasuredHeights()
+    {
+        feed(numbered(300));
+        mpDocument->upper()->repaint();
+        const int estimates = mpDocument->upper()->mEstimateCount;
+        QVERIFY(mpConsole->scrollUp(5));
+        settle();
+        mpConsole->scrollDown(100000);
+        settle();
+        QVERIFY(!split());
+        QVERIFY2(mpDocument->upper()->mEstimateCount - estimates < 50, qPrintable(qsl("%1 rows estimated again").arg(mpDocument->upper()->mEstimateCount - estimates)));
+    }
+
+    void test_aLinksNewLookKeepsTheHeights()
+    {
+        feed(numbered(300));
+        mpDocument->upper()->repaint();
+        const int estimates = mpDocument->upper()->mEstimateCount;
+        mpConsole->repaintPanes();
+        settle();
+        QCOMPARE(mpDocument->upper()->mEstimateCount, estimates);
+        verifyIndexMatchesBuffer(mpDocument->upper());
     }
 
     void test_pageKeysMoveByAPage()

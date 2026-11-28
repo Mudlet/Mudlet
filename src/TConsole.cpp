@@ -905,6 +905,9 @@ TConsole::~TConsole()
     // the buffer notifying a half-destroyed widget for the whole of this
     // teardown, so drop them up front.
     disconnect(&mpModel->mNotifier, nullptr, this, nullptr);
+    // Its views listen to the model too, and would rebuild against this half-destroyed console
+    delete mpDocument;
+    mpDocument = nullptr;
 
     // Backstop: TMainConsole deregisters sub-consoles it destroys, but one can also die with the
     // widget it was created into, e.g. a scroll box.
@@ -1623,6 +1626,9 @@ void TConsole::insertText(const QString& text)
     const auto result = mpModel->insertText(text);
     if (result.appended) {
         showNewLines();
+    } else if (documentShown()) {
+        // A line break in the text puts rows in the middle of the buffer, which no row range describes
+        mpDocument->contentEdited();
     } else {
         markLinesDirty(result.firstLine, result.lastLine);
     }
@@ -2465,7 +2471,7 @@ void TConsole::repaintPanes() const
     // otherwise paint the whole pane once per line
     if (documentShown()) {
         // A link's look is baked into the paragraphs laid out with it
-        mpDocument->rowsChanged(0, buffer.getLastLineNumber());
+        mpDocument->dropLayouts();
         return;
     }
     mUpperPane->updateScreenView();
@@ -2976,6 +2982,10 @@ void TConsole::slot_clearSearchResults()
 // only null in the constructor window, before they are built.
 void TConsole::slot_hyperlinkVisibilityChanged()
 {
+    // A concealment can take a whole line out of the middle of the buffer, with no other signal
+    if (documentShown()) {
+        mpDocument->contentEdited();
+    }
     if (mUpperPane) {
         mUpperPane->forceUpdate();
     }

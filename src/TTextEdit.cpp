@@ -331,6 +331,10 @@ void TTextEdit::updateScrollBar(int line)
 
 void TTextEdit::applyPendingScrollBarUpdate()
 {
+    // Only hidden while the document view shows, which drives the shared scroll bar then
+    if (isHidden()) {
+        return;
+    }
     if (mpPacer->scrollBarUpdatePending()) {
         updateScrollBar(mpBuffer->mCursorY);
     }

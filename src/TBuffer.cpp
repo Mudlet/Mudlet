@@ -11663,7 +11663,6 @@ int TBuffer::markdownHandOnDelta(const int head, const int next) const
     return wrapIndentWidth(next) - keptIndent - markdownRowOffset(head, next);
 }
 
-// The paragraph's text as it was committed, before column wrapping split it into rows
 int TBuffer::paragraphHead(const int row) const
 {
     int head = row;
@@ -11682,6 +11681,7 @@ int TBuffer::paragraphLast(const int row) const
     return last;
 }
 
+// The paragraph's text as it was committed, before column wrapping split it into rows
 QString TBuffer::markdownParagraphText(const int lineNumber) const
 {
     int first = lineNumber;

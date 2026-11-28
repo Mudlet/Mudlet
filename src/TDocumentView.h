@@ -53,6 +53,8 @@ public:
     void bufferCleared();
     // The fonts, the colours or whether timestamps show changed
     void restyle();
+    // How links look changed, which the laid out paragraphs carry, but not their text
+    void dropLayouts();
     void forceUpdate() { update(); }
 
     qint64 documentHeight() const { return mIndex.totalHeight(); }
@@ -88,10 +90,12 @@ signals:
 protected:
     void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
+    void showEvent(QShowEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void hideEvent(QHideEvent* event) override;
 
 private:
+    friend class DocumentPanesTest;
     friend class DocumentViewTest;
 
     // Where the view is, kept as a line that a trim does not renumber, so new text and corrected heights above it
@@ -104,6 +108,11 @@ private:
     };
 
     TBuffer& buffer() const;
+    // Brings the index up to the buffer before anything reads it: a rebuild asked for, or rows trimmed off the top,
+    // which the buffer can do while a packet is still being taken in
+    void catchUp();
+    // A view that is not showing does no work for each change, and rebuilds once when it shows again
+    bool deferredWhileHidden();
     // Rows the view draws: all of the buffer's but an empty last one, which is where the next line will go
     int wantedRows() const;
     qint64 lineIdOf(int row) const;
@@ -129,6 +138,7 @@ private:
     // By the line id of the paragraph's head
     std::unordered_map<qint64, std::unique_ptr<TParagraphLayout>> mLayouts;
     qint64 mTrimmedSeen = 0;
+    bool mRebuildPending = false;
     qint64 mOffset = 0;
     Anchor mAnchor;
     TPaintPacer* mpPacer = nullptr;
@@ -136,6 +146,9 @@ private:
     // Layouts made, and of those the ones a paint made again because the buffer had changed under them
     int mLaidOutCount = 0;
     int mRemadeCount = 0;
+    // For tests: whole rebuilds, and rows given an estimated height
+    int mRebuildCount = 0;
+    mutable int mEstimateCount = 0;
 };
 
 #endif // MUDLET_TDOCUMENTVIEW_H

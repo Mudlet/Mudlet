@@ -72,7 +72,14 @@ TDocumentPanes::TDocumentPanes(TConsole* pConsole, QSplitter* pSplitter, QScroll
     pSplitter->setStretchFactor(pSplitter->indexOf(mpUpper), 6);
     pSplitter->setStretchFactor(pSplitter->indexOf(mpLower), 1);
     mpUpper->installEventFilter(this);
-    connect(mpUpper, &TDocumentView::scrolled, this, &TDocumentPanes::updateScrollBar);
+    connect(mpUpper, &TDocumentView::scrolled, this, [this]() {
+        updateScrollBar();
+        if (mShown && mpUpper->atTail()) {
+            TBuffer& buffer = mpConsole->buffer;
+            buffer.mCursorY = buffer.size();
+            mpConsole->model().mUpperPaneCursorY = buffer.size();
+        }
+    });
     if (pConsole->mpHost) {
         connect(pConsole->mpHost, &Host::signal_consoleFontChanged, this, &TDocumentPanes::restyle);
     }
@@ -80,6 +87,23 @@ TDocumentPanes::TDocumentPanes(TConsole* pConsole, QSplitter* pSplitter, QScroll
     if (auto* pMudlet = mudlet::self()) {
         connect(pMudlet, &mudlet::signal_appearanceChanged, this, &TDocumentPanes::restyle);
     }
+}
+
+TDocumentPanes::~TDocumentPanes()
+{
+    // The splitter owns the views, and may already have deleted them
+    delete mpUpper;
+    delete mpLower;
+}
+
+TDocumentView* TDocumentPanes::upper() const
+{
+    return mpUpper;
+}
+
+TDocumentView* TDocumentPanes::lower() const
+{
+    return mpLower;
 }
 
 void TDocumentPanes::setShown(const bool shown)
@@ -111,7 +135,7 @@ int TDocumentPanes::lineHeight() const
 
 bool TDocumentPanes::usesWheel(const bool up) const
 {
-    if (mpLower->isVisible() || !mpUpper->atTail()) {
+    if (!mpLower->isHidden() || !mpUpper->atTail()) {
         return true;
     }
     // At the bottom only up goes anywhere, and with all of it on screen a split would only show it twice
@@ -150,22 +174,30 @@ void TDocumentPanes::scrollDownPixels(const int pixels)
 {
     mpUpper->scrollByPixels(pixels);
     // Within the lower pane's height of the end, the two panes would show the same text
-    if (mpLower->isVisible() && (mpUpper->atTail() || mpUpper->scrollOffset() + mpLower->height() >= mpUpper->maximumScrollOffset())) {
+    if (!mpLower->isHidden() && (mpUpper->atTail() || mpUpper->scrollOffset() + mpLower->height() >= mpUpper->maximumScrollOffset())) {
         closeSplit();
         mpUpper->scrollToTail();
     }
     afterScroll();
 }
 
+// As the grid has it: the line before `line` goes at the bottom, and the buffer's cursor is left on `line`
 void TDocumentPanes::scrollTo(const int line)
 {
-    if (line >= mpConsole->buffer.getLastLineNumber()) {
+    TBuffer& buffer = mpConsole->buffer;
+    if (line > buffer.getLastLineNumber()) {
         clearSplit();
         return;
     }
     openSplit();
-    mpUpper->scrollToRow(line);
-    afterScroll();
+    mpUpper->scrollToRow(std::max(0, line - 1));
+    if (mpUpper->atTail()) {
+        clearSplit();
+        return;
+    }
+    buffer.mCursorY = line;
+    mpConsole->model().mUpperPaneCursorY = line;
+    updateScrollBar();
 }
 
 void TDocumentPanes::clearSplit()
@@ -223,7 +255,7 @@ QSize TDocumentPanes::nominalGridSize() const
 {
     const TDocumentStyle& style = mpUpper->style();
     int height = mpUpper->height();
-    if (mpLower->isVisible()) {
+    if (!mpLower->isHidden()) {
         height += mpLower->height() + mpSplitter->handleWidth();
     }
     return QSize(style.monoCellWidth > 0 ? mpUpper->width() / style.monoCellWidth : 0, style.monoCellHeight > 0 ? height / style.monoCellHeight : 0);
@@ -272,14 +304,24 @@ void TDocumentPanes::showNewLines()
         return;
     }
     mpUpper->showNewLines();
-    if (mpLower->isVisible()) {
-        mpLower->showNewLines();
-    }
+    mpLower->showNewLines();
     if (mpUpper->atTail()) {
         TBuffer& buffer = mpConsole->buffer;
         buffer.mCursorY = buffer.size();
         mpConsole->model().mUpperPaneCursorY = buffer.size();
     }
+}
+
+void TDocumentPanes::dropLayouts()
+{
+    mpUpper->dropLayouts();
+    mpLower->dropLayouts();
+}
+
+void TDocumentPanes::contentEdited()
+{
+    mpUpper->contentEdited();
+    mpLower->contentEdited();
 }
 
 void TDocumentPanes::forceUpdate()

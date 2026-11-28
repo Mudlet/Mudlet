@@ -29,6 +29,7 @@
 
 #include <QApplication>
 #include <QPaintEvent>
+#include <QResizeEvent>
 #include <QPainter>
 #include <QWheelEvent>
 
@@ -102,6 +103,7 @@ int TDocumentView::layoutWidth() const
 
 int TDocumentView::estimateFor(const int head) const
 {
+    ++mEstimateCount;
     return TParagraphLayout::estimatedHeight(buffer(), head, mStyle, layoutWidth());
 }
 
@@ -113,11 +115,55 @@ void TDocumentView::restyle()
         prose.setPointSizeF(display.pointSizeF());
     }
     mStyle = TDocumentStyle::make(display, prose, mpConsole->model().mFgColor, mpConsole->model().mBgColor);
-    rebuild();
+    mRebuildPending = true;
+    if (!deferredWhileHidden()) {
+        catchUp();
+    }
+}
+
+void TDocumentView::dropLayouts()
+{
+    mLayouts.clear();
+    update();
+}
+
+bool TDocumentView::deferredWhileHidden()
+{
+    if (isVisible()) {
+        return false;
+    }
+    mRebuildPending = true;
+    return true;
+}
+
+void TDocumentView::catchUp()
+{
+    if (mRebuildPending) {
+        rebuild();
+        return;
+    }
+    const qint64 trimmed = buffer().linesTrimmedTotal();
+    if (trimmed > mTrimmedSeen) {
+        mIndex.removeFirst(static_cast<int>(trimmed - mTrimmedSeen));
+        mTrimmedSeen = trimmed;
+        for (auto layout = mLayouts.begin(); layout != mLayouts.end();) {
+            layout = layout->first < mTrimmedSeen ? mLayouts.erase(layout) : std::next(layout);
+        }
+        // The buffer hands a trimmed head's tag to the row after it, which then heads a paragraph of its own
+        if (mIndex.rowCount() > 0 && mIndex.height(0) == 0) {
+            forgetParagraph(0);
+        }
+    }
+    // Rows that went some other way than off the top cannot be followed one by one
+    if (mIndex.rowCount() > wantedRows()) {
+        rebuild();
+    }
 }
 
 void TDocumentView::rebuild()
 {
+    ++mRebuildCount;
+    mRebuildPending = false;
     mIndex.clear();
     mLayouts.clear();
     mTrimmedSeen = buffer().linesTrimmedTotal();
@@ -151,23 +197,10 @@ void TDocumentView::forgetParagraph(const int row)
 
 void TDocumentView::showNewLines()
 {
-    const qint64 trimmed = buffer().linesTrimmedTotal();
-    if (trimmed > mTrimmedSeen) {
-        mIndex.removeFirst(static_cast<int>(trimmed - mTrimmedSeen));
-        mTrimmedSeen = trimmed;
-        for (auto layout = mLayouts.begin(); layout != mLayouts.end();) {
-            layout = layout->first < mTrimmedSeen ? mLayouts.erase(layout) : std::next(layout);
-        }
-        // The buffer hands a trimmed head's tag to the row after it, which then heads a paragraph of its own
-        if (mIndex.rowCount() > 0 && mIndex.height(0) == 0) {
-            forgetParagraph(0);
-        }
-    }
-    // Rows that went some other way than off the top cannot be followed one by one
-    if (mIndex.rowCount() > wantedRows()) {
-        rebuild();
+    if (deferredWhileHidden()) {
         return;
     }
+    catchUp();
     const int oldCount = mIndex.rowCount();
     appendRows();
     // The last paragraph may have grown: text added to its row, or rows split off it
@@ -175,12 +208,25 @@ void TDocumentView::showNewLines()
         forgetParagraph(oldCount - 1);
     }
     applyAnchor();
+    // Scrolled back, new lines below the screen move nothing on it but the scroll bar
+    const bool onScreen = mAnchor.following || lastVisibleRow() >= oldCount - 1;
     mpPacer->setScrollBarUpdatePending(true);
-    mpPacer->schedule(rect(), rect());
+    mpPacer->schedule(onScreen ? rect() : QRect(), rect());
 }
 
 void TDocumentView::rowsChanged(const int firstRow, const int lastRow)
 {
+    if (deferredWhileHidden()) {
+        return;
+    }
+    catchUp();
+    // Rows went in above the end, as a line break written into the middle of the buffer puts them; the rows a packet
+    // adds at the end, which a trigger may restyle before the packet is shown, all lie past the index
+    if (firstRow < mIndex.rowCount() && mIndex.rowCount() < wantedRows()) {
+        mRebuildPending = true;
+        update();
+        return;
+    }
     const TBuffer& rows = buffer();
     const int last = std::min(lastRow, mIndex.rowCount() - 1);
     for (int row = std::max(0, rows.paragraphHead(std::max(0, firstRow))); row <= last; row = rows.paragraphLast(row) + 1) {
@@ -190,15 +236,18 @@ void TDocumentView::rowsChanged(const int firstRow, const int lastRow)
     update();
 }
 
+// A gag trigger deletes a line in every packet, so the rebuild waits for the packet's end or the next paint
 void TDocumentView::contentEdited()
 {
-    rebuild();
+    mRebuildPending = true;
+    update();
 }
 
 void TDocumentView::bufferCleared()
 {
     mAnchor = Anchor();
-    rebuild();
+    mRebuildPending = true;
+    update();
 }
 
 qint64 TDocumentView::maximumScrollOffset() const
@@ -239,6 +288,7 @@ void TDocumentView::applyAnchor()
 
 void TDocumentView::scrollToOffset(const qint64 offset)
 {
+    catchUp();
     mOffset = std::clamp<qint64>(offset, 0, maximumScrollOffset());
     takeAnchor();
     update();
@@ -252,6 +302,7 @@ void TDocumentView::scrollByPixels(const int pixels)
 
 void TDocumentView::scrollToTail()
 {
+    catchUp();
     mAnchor.following = true;
     applyAnchor();
     update();
@@ -260,6 +311,7 @@ void TDocumentView::scrollToTail()
 
 void TDocumentView::scrollToRow(const int row)
 {
+    catchUp();
     const TBuffer& rows = buffer();
     if (mIndex.rowCount() == 0) {
         return;
@@ -306,6 +358,9 @@ TDocumentView::Hit TDocumentView::paragraphAt(const QPoint& point) const
 
 bool TDocumentView::layOut(const int head)
 {
+    if (head < 0 || head >= std::min(mIndex.rowCount(), wantedRows())) {
+        return false;
+    }
     const qint64 key = lineIdOf(head);
     int oldRows = 0;
     if (const auto cached = mLayouts.find(key); cached != mLayouts.end()) {
@@ -354,12 +409,14 @@ void TDocumentView::forgetLayoutsAwayFrom(const int firstRow, const int lastRow)
 void TDocumentView::paintEvent(QPaintEvent* event)
 {
     mpPacer->paintStarted(event->region());
+    catchUp();
     const TBuffer& rows = buffer();
+    const int drawable = std::min(mIndex.rowCount(), wantedRows());
 
     // A paragraph laid out for the first time may not be the height it was estimated at, which moves the ones below
     for (int pass = 0; pass < 4; ++pass) {
         bool changed = false;
-        for (int row = mIndex.rowAt(mOffset); row >= 0 && row < mIndex.rowCount() && mIndex.top(row) < mOffset + height(); row = rows.paragraphLast(row) + 1) {
+        for (int row = mIndex.rowAt(mOffset); row >= 0 && row < drawable && mIndex.top(row) < mOffset + height(); row = rows.paragraphLast(row) + 1) {
             changed = layOut(row) || changed;
         }
         if (!changed) {
@@ -376,7 +433,7 @@ void TDocumentView::paintEvent(QPaintEvent* event)
     const qreal fast = blinkEnabled && pMudlet ? pMudlet->blinkPulseOpacity(true) : 1.0;
     bool blinking = false;
     int lastDrawn = -1;
-    for (int row = mIndex.rowAt(mOffset); row >= 0 && row < mIndex.rowCount() && mIndex.top(row) < mOffset + height(); row = rows.paragraphLast(row) + 1) {
+    for (int row = mIndex.rowAt(mOffset); row >= 0 && row < drawable && mIndex.top(row) < mOffset + height(); row = rows.paragraphLast(row) + 1) {
         if (const TParagraphLayout* layout = cachedLayout(row)) {
             layout->draw(painter, QPointF(0, mIndex.top(row) - mOffset), rows, row, slow, fast);
             blinking = blinking || layout->hasBlinkingText();
@@ -391,7 +448,25 @@ void TDocumentView::paintEvent(QPaintEvent* event)
 void TDocumentView::resizeEvent(QResizeEvent* event)
 {
     QWidget::resizeEvent(event);
-    rebuild();
+    // A new height, as the split opens or closes, leaves every height as it was
+    if (event->size().width() == event->oldSize().width()) {
+        applyAnchor();
+        emit scrolled();
+        return;
+    }
+    mRebuildPending = true;
+    if (!deferredWhileHidden()) {
+        catchUp();
+    }
+}
+
+void TDocumentView::showEvent(QShowEvent* event)
+{
+    QWidget::showEvent(event);
+    catchUp();
+    appendRows();
+    applyAnchor();
+    update();
 }
 
 void TDocumentView::wheelEvent(QWheelEvent* event)

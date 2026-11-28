@@ -40,9 +40,10 @@ public:
     static bool wanted();
 
     TDocumentPanes(TConsole* pConsole, QSplitter* pSplitter, QScrollBar* pScrollBar);
+    ~TDocumentPanes() override;
 
-    TDocumentView* upper() const { return mpUpper; }
-    TDocumentView* lower() const { return mpLower; }
+    TDocumentView* upper() const;
+    TDocumentView* lower() const;
     void setShown(bool shown);
     bool shown() const { return mShown; }
 
@@ -58,6 +59,10 @@ public:
 
     void showNewLines();
     void forceUpdate();
+    // Rows were added or removed somewhere other than the two ends
+    void contentEdited();
+    // How links look changed
+    void dropLayouts();
     void rowsChanged(int firstRow, int lastRow);
     void restyle();
 
@@ -79,8 +84,8 @@ private:
     QPointer<TConsole> mpConsole;
     QPointer<QSplitter> mpSplitter;
     QPointer<QScrollBar> mpScrollBar;
-    TDocumentView* mpUpper = nullptr;
-    TDocumentView* mpLower = nullptr;
+    QPointer<TDocumentView> mpUpper;
+    QPointer<TDocumentView> mpLower;
     bool mShown = false;
     bool mSplitSized = false;
     // Set while the scroll bar is moved to match the view, which scrollBarMoved() must not take for the player

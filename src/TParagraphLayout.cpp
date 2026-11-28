@@ -192,8 +192,12 @@ bool TParagraphLayout::matches(const TBuffer& buffer, const int head) const
 
 bool TParagraphLayout::cellOf(const int textPosition, int& row, int& column) const
 {
-    for (auto segment = mSegments.crbegin(); segment != mSegments.crend(); ++segment) {
-        if (textPosition < segment->textStart || segment->length == 0) {
+    // The last segment starting at or before the position; earlier ones only if it is an empty row
+    auto after = std::upper_bound(mSegments.cbegin(), mSegments.cend(), textPosition, [](const int position, const Segment& segment) {
+        return position < segment.textStart;
+    });
+    for (auto segment = std::make_reverse_iterator(after); segment != mSegments.crend(); ++segment) {
+        if (segment->length == 0) {
             continue;
         }
         row = segment->row;
@@ -400,12 +404,21 @@ int TParagraphLayout::estimatedHeight(const TBuffer& buffer, const int head, con
     if (kind == Kind::Rule) {
         return style.ruleHeight;
     }
-    const QFontMetrics metrics(fontFor(kind, block, style));
+    int averageWidth = style.monoCellWidth;
+    int lineSpacing = style.monoLineSpacing;
+    if (kind == Kind::Heading) {
+        const int step = std::clamp(block ? static_cast<int>(block->level) : 1, 1, 3) - 1;
+        averageWidth = style.headingAverageWidth[step];
+        lineSpacing = style.headingLineSpacing[step];
+    } else if (kind == Kind::Paragraph || kind == Kind::Continuation || kind == Kind::Item || kind == Kind::Summary) {
+        averageWidth = style.proseAverageWidth;
+        lineSpacing = style.bodyLineHeight;
+    }
     const qreal textWidth = std::max<qreal>(1, width - leftEdgeFor(kind, block, style, false) - style.sideMargin);
     qsizetype characters = 0;
     for (int row = head, last = buffer.paragraphLast(head); row <= last; ++row) {
         characters += buffer.lineBuffer.at(row).size();
     }
-    const int lines = std::max(1, static_cast<int>(std::ceil(characters * metrics.averageCharWidth() / textWidth)));
-    return lines * metrics.lineSpacing();
+    const int lines = std::max(1, static_cast<int>(std::ceil(characters * averageWidth / textWidth)));
+    return lines * lineSpacing;
 }
