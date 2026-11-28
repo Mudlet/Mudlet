@@ -303,6 +303,7 @@ set(mudlet_app_SRCS
     TConsole.cpp
     TConsoleAnnouncements.cpp
     TDocumentStyle.cpp
+    TDocumentView.cpp
     TDebugFilterBar.cpp
     TDetachedWindow.cpp
     TDockWidget.cpp
@@ -662,6 +663,7 @@ set(mudlet_app_HDRS
     TConsole.h
     TConsoleAnnouncements.h
     TDocumentStyle.h
+    TDocumentView.h
     TDebugFilterBar.h
     TDetachedWindow.h
     TDockWidget.h
