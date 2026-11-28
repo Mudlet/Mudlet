@@ -382,14 +382,17 @@ std::vector<AliasPreviewMatch> AliasUnit::previewMatches(const QString& command)
     }
     // One pair is enough for the span, and a match with more groups than fit still succeeds
     std::unique_ptr<pcre2_match_data, decltype(&pcre2_match_data_free)> matchData(pcre2_match_data_create(1, nullptr), &pcre2_match_data_free);
-    if (!matchData) {
+    std::unique_ptr<pcre2_match_context, decltype(&pcre2_match_context_free)> matchContext(pcre2_match_context_create(nullptr), &pcre2_match_context_free);
+    if (!matchData || !matchContext) {
         return matches;
     }
+    // This runs on every keystroke, so a pathological pattern gives up as "no match" long before sending would
+    pcre2_set_match_limit(matchContext.get(), scmPreviewMatchLimit);
     for (const auto* alias : mAliasRootNodeList) {
         if (!alias->isActive() && !alias->shouldBeActive()) {
             continue;
         }
-        alias->collectPreviewMatches(haystack, matchData.get(), matches);
+        alias->collectPreviewMatches(haystack, matchData.get(), matchContext.get(), matches);
     }
     return matches;
 }

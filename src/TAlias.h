@@ -74,7 +74,7 @@ public:
 
     bool match(const QByteArray& haystack);
     // What match() would fire on, without running a script, touching Lua or writing to this alias
-    void collectPreviewMatches(const QByteArray& haystack, pcre2_match_data* pMatchData, std::vector<AliasPreviewMatch>& matches) const;
+    void collectPreviewMatches(const QByteArray& haystack, pcre2_match_data* pMatchData, pcre2_match_context* pMatchContext, std::vector<AliasPreviewMatch>& matches) const;
     bool registerAlias();
 
     TAlias() = default;

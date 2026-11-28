@@ -150,10 +150,13 @@ TCommandLine::TCommandLine(Host* pHost, const QString& name, enums::CommandLineT
         mpAliasEdgeBar->setAttribute(Qt::WA_StyledBackground);
         mpAliasEdgeBar->hide();
     }
-    connect(this, &QPlainTextEdit::textChanged, this, &TCommandLine::scheduleAliasHighlight);
+    connect(this, &QPlainTextEdit::textChanged, this, [this]() {
+        mAliasTextEdited = true;
+        scheduleAliasHighlight();
+    });
     if (mAliasHighlightStyle != AliasHighlightStyle::Off) {
-        // Aliases are enabled, disabled, created and killed from too many places to hear about each one; a pass
-        // over a typed command is a few microseconds
+        // Aliases are enabled, disabled, created and killed from too many places to hear about each one, so the line
+        // in use rechecks itself
         mpAliasRecheckTimer = new QTimer(this);
         mpAliasRecheckTimer->setInterval(300);
         connect(mpAliasRecheckTimer, &QTimer::timeout, this, &TCommandLine::refreshAliasHighlight);
@@ -224,17 +227,17 @@ void TCommandLine::refreshAliasHighlight()
     }
 
     if (mpAliasRecheckTimer) {
-        if (text.isEmpty()) {
+        if (text.isEmpty() || !sentToAliases || !hasFocus()) {
             mpAliasRecheckTimer->stop();
         } else if (!mpAliasRecheckTimer->isActive()) {
             mpAliasRecheckTimer->start();
         }
     }
-    // An ExtraSelection's cursor follows edits, so it can only be kept while the text is the same
-    if (text == mAliasHighlightedText && highlights == mAliasHighlights) {
+    // An ExtraSelection's cursor follows edits, so any edit - even one that leaves the same text - needs fresh ones
+    if (!mAliasTextEdited && highlights == mAliasHighlights) {
         return;
     }
-    mAliasHighlightedText = text;
+    mAliasTextEdited = false;
     mAliasHighlights = highlights;
     if (mAliasHighlightStyle == AliasHighlightStyle::Tint) {
         QList<QTextEdit::ExtraSelection> selections;
@@ -328,7 +331,11 @@ void TCommandLine::paintEvent(QPaintEvent* event)
         painter.setBrush(uiDesign::blend(background, accent, uiDesign::scmSoftWashStrength));
         for (const auto& highlight : std::as_const(mAliasHighlights)) {
             for (const QRectF& rect : spanRects(highlight.start, highlight.end)) {
-                painter.drawRoundedRect(rect.adjusted(-2.5, 0.5, 2.5, -0.5), uiDesign::scmRadiusChip, uiDesign::scmRadiusChip);
+                QRectF chip = rect.adjusted(-2.5, 0.5, 2.5, -0.5);
+                // The viewport clips, so an outline past its edge would vanish
+                chip.setLeft(std::max(chip.left(), 0.5));
+                chip.setRight(std::min(chip.right(), viewport()->width() - 0.5));
+                painter.drawRoundedRect(chip, uiDesign::scmRadiusChip, uiDesign::scmRadiusChip);
             }
         }
     }
@@ -989,6 +996,9 @@ void TCommandLine::focusOutEvent(QFocusEvent* event)
         mSelectionStart = 0;
         mSelectedText.clear();
     }
+    if (mpAliasRecheckTimer) {
+        mpAliasRecheckTimer->stop();
+    }
     QPlainTextEdit::focusOutEvent(event);
 }
 
@@ -1089,8 +1099,8 @@ void TCommandLine::centerRows()
     const int rows = std::max(1, static_cast<int>(document()->size().height()));
     const int slack = std::max(0, height() - heightForRows(rows));
     const int top = std::min(slack, slack / 2 + 1);
-    // Room for the chip outline or edge bar, kept even with no match so the words never jump sideways
-    const int leading = (mAliasHighlightStyle == AliasHighlightStyle::Chip || mAliasHighlightStyle == AliasHighlightStyle::Edge) ? uiDesign::scmAccentBarWidth : 0;
+    // Room for the edge bar, kept even with no match so the words never jump sideways
+    const int leading = mAliasHighlightStyle == AliasHighlightStyle::Edge ? uiDesign::scmAccentBarWidth : 0;
     const QMargins margins(leading, top, 0, slack - top);
     if (viewportMargins() != margins) {
         setViewportMargins(margins);

@@ -177,7 +177,7 @@ private:
     bool mAliasHighlightPending = false;
     QWidget* mpAliasEdgeBar = nullptr;
     QTimer* mpAliasRecheckTimer = nullptr;
-    QString mAliasHighlightedText;
+    bool mAliasTextEdited = false;
     inline static constexpr int scmMaxAliasPreviewCommands = 64;
 
     class UserEditScope

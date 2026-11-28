@@ -100,6 +100,7 @@ public:
 
 
 private:
+    inline static constexpr uint32_t scmPreviewMatchLimit = 100000;
     AliasUnit() = default;
 
     void resetStats();
