@@ -1577,6 +1577,13 @@ Android service, which only the app in front may read from, hands the session it
 `THeadlessSession::setClipboard()`: a function that answers a read, during the script's call, and
 one that takes a script's write, for every session of the process.
 
+`invokeFileDialog()` asks the frontend's `getOpenFileName()` or `getExistingDirectory()`, which with
+no window answer an empty string, as a cancel. An app that shows its own picker hands the sessions a
+function with `THeadlessSession::setFilePicker()`: it is told whether a folder is wanted, the
+script's title and the folder the dialog would open at, and returns the path chosen, or an empty
+string for a cancel. The script waits in its call, as for the desktop's modal dialog; the function
+may run the event loop meanwhile, as that dialog does, so game text, timers and other scripts go on.
+
 ### Waits that remain
 
 These still block the application's thread or run a nested event loop:

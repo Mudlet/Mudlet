@@ -86,8 +86,9 @@ public:
     void processEventLoopHack() override {}
     QObject* openComposer(Host*, const QString&, const QString&) override { return nullptr; }
     void closeComposer(QObject*) override {}
-    QString getOpenFileName(const QString&, const QString&) override { return QString(); }
-    QString getExistingDirectory(const QString&, const QString&) override { return QString(); }
+    // What setFilePicker() gave answers, else nothing, as a cancel, there being nobody to choose
+    QString getOpenFileName(const QString& title, const QString& location) override;
+    QString getExistingDirectory(const QString& title, const QString& location) override;
     // None, there being nobody to choose
     void getOpenFileNameAsync(const QString&, const QString&, QObject* context, std::function<void(const std::optional<QString>&)> done) override;
     void getExistingDirectoryAsync(const QString&, const QString&, QObject* context, std::function<void(const std::optional<QString>&)> done) override;
@@ -98,6 +99,9 @@ public:
     // The clipboard of an app that embeds the session, where this process may not use the system's: read answers
     // clipboardText() and write takes setClipboardText()'s text from here on. Without both, back to the system's.
     void setClipboard(std::function<QString()> read, std::function<void(const QString&)> write);
+    // The file picker of an app that embeds the session: getOpenFileName() (folder false) and getExistingDirectory()
+    // (folder true) answer what pick returns, an empty string for a cancel, from here on. Empty, back to nothing.
+    void setFilePicker(std::function<QString(bool folder, const QString& title, const QString& location)> pick);
     // Refuses what the main window refuses whatever its bars show, bar clashes with the main window's own shortcuts, and
     // keeps each command for a frontend to show and activate
     int addAddonCommand(const CommandRequest& request, Host* pHost, const QString& package, QString& error) override;
@@ -165,6 +169,7 @@ private:
     QString mClipboardText;
     std::function<QString()> mClipboardRead;
     std::function<void(const QString&)> mClipboardWrite;
+    std::function<QString(bool, const QString&, const QString&)> mFilePicker;
     bool mShowTabConnectionIndicators = false;
     // A pointer, as the main window keeps it, so a profile opened again under the name is not in front
     QPointer<Host> mpActiveHost;

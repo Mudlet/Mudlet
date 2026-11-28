@@ -179,6 +179,21 @@ QPointer<const QObject> windowIdentity(const Host* pHost, const QString& name)
 }
 } // namespace
 
+QString TNullAppFrontend::getOpenFileName(const QString& title, const QString& location)
+{
+    return mFilePicker ? mFilePicker(false, title, location) : QString();
+}
+
+QString TNullAppFrontend::getExistingDirectory(const QString& title, const QString& location)
+{
+    return mFilePicker ? mFilePicker(true, title, location) : QString();
+}
+
+void TNullAppFrontend::setFilePicker(std::function<QString(bool folder, const QString& title, const QString& location)> pick)
+{
+    mFilePicker = std::move(pick);
+}
+
 void TNullAppFrontend::getOpenFileNameAsync(const QString&, const QString&, QObject* context, std::function<void(const std::optional<QString>&)> done)
 {
     QTimer::singleShot(0ms, context, [done = std::move(done)]() {

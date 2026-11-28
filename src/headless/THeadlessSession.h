@@ -179,6 +179,12 @@ public:
     // setClipboardText() hands its text to write, each called during the script's call, so neither may call a
     // session or run the event loop. Without both, the clipboard is the system's again.
     static void setClipboard(std::function<QString()> read, std::function<void(const QString&)> write);
+    // The app's own file picker, for invokeFileDialog() in every session: pick gets whether a folder is wanted, the
+    // script's title and the folder the picker would open at, and returns the chosen path, or an empty string for a
+    // cancel, as the desktop's dialog does. It is called during the script's call, which waits for it as for the
+    // desktop's modal dialog; it may run the event loop while the player chooses. Empty, invokeFileDialog() answers
+    // an empty string at once.
+    static void setFilePicker(std::function<QString(bool folder, const QString& title, const QString& location)> pick);
 
     // Names mudlet_core's own Qt resources (":/" images, translations and fonts), so a program linking it statically
     // keeps them; Qt registers them before main() runs

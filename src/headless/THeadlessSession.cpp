@@ -419,6 +419,13 @@ void THeadlessSession::setClipboard(std::function<QString()> read, std::function
     }
 }
 
+void THeadlessSession::setFilePicker(std::function<QString(bool folder, const QString& title, const QString& location)> pick)
+{
+    if (auto* pView = dynamic_cast<TNullAppFrontend*>(TAppFrontend::instance())) {
+        pView->setFilePicker(std::move(pick));
+    }
+}
+
 THeadlessSession::THeadlessSession(QObject* parent)
 : QObject(parent)
 {
