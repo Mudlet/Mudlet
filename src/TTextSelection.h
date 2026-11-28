@@ -60,7 +60,8 @@ public:
     // is gone; moved: draw the highlight again
     enum class Drag { none, ended, moved };
     Drag dragTo(QPoint cell);
-    // Moves the ends up by the rows trimmed off the buffer since they were set. False when the selection's rows are gone.
+    // Moves the ends up by the rows trimmed off the buffer since they were set; what is left of a selection that lost its
+    // first rows starts at the top. False when all of its rows are gone.
     bool followTrim();
     // The selection as an HTML document; false where a line of it is gone
     bool htmlDocument(QString& html, const QString& title, const QStringList& fontFamilies, const QColor& background, bool showTimestamps, bool blinkEnabled);

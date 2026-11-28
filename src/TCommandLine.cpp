@@ -26,6 +26,7 @@
 
 #include "MudletApp.h"
 #include "TCommandHistory.h"
+#include "TDocumentPanes.h"
 #include "TEncodingHelper.h"
 #include "Host.h"
 #include "HostManager.h"
@@ -344,7 +345,11 @@ bool TCommandLine::event(QEvent* event)
                 mudlet::self()->mpCurrentActiveHost->setCompactInputLine(false);
             }
 
-            mpConsole->mUpperPane->slot_copySelectionToSearchBar();
+            if (mpConsole->documentShown()) {
+                mpConsole->mpDocument->copySelectionToSearchBar();
+            } else {
+                mpConsole->mUpperPane->slot_copySelectionToSearchBar();
+            }
             mpConsole->mpBufferSearchBox->setFocus();
             mpConsole->mpBufferSearchBox->selectAll();
 
@@ -1705,7 +1710,14 @@ bool TCommandLine::copyConsoleSelection()
     if (pLastSelected && !pLastSelected->isVisible()) {
         pLastSelected = nullptr;
     }
-    for (TTextEdit* pPane : {pLastSelected, mpConsole ? mpConsole->mUpperPane : nullptr, mpConsole ? mpConsole->mLowerPane : nullptr}) {
+    if (pLastSelected && pLastSelected->hasSelectedText()) {
+        pLastSelected->slot_copySelectionToClipboard();
+        return true;
+    }
+    if (mpConsole && mpConsole->documentShown() && mpConsole->mpDocument->copySelection()) {
+        return true;
+    }
+    for (TTextEdit* pPane : {mpConsole ? mpConsole->mUpperPane : nullptr, mpConsole ? mpConsole->mLowerPane : nullptr}) {
         if (pPane && pPane->hasSelectedText()) {
             pPane->slot_copySelectionToClipboard();
             return true;

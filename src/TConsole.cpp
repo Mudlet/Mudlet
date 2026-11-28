@@ -1166,6 +1166,9 @@ void TConsole::bufferCleared()
 
 void TConsole::clearSelection() const
 {
+    if (mpDocument) {
+        mpDocument->clearSelection();
+    }
     mLowerPane->unHighlight();
     mUpperPane->unHighlight();
     mLowerPane->mpSelection->mSelectedRegion = QRegion(0, 0, 0, 0);

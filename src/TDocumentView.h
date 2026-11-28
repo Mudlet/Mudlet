@@ -34,6 +34,7 @@ class TBuffer;
 class TConsole;
 class TPaintPacer;
 class TParagraphLayout;
+class TTextSelection;
 
 // One pane of a console's document view: the buffer drawn as paragraphs of any height, scrolled by the pixel
 class TDocumentView : public QWidget
@@ -82,11 +83,24 @@ public:
     };
     Hit paragraphAt(const QPoint& point) const;
 
+    TTextSelection& selection() { return *mpSelection; }
+    bool hasSelectedText() const;
+    void clearSelection();
+    void copySelection();
+    void copySelectionAsHtml();
+    void selectAll();
+    void copySelectionToSearchBar();
+
 signals:
     // After anything that may move the offset or change either height, every paint included
     void scrolled();
-    // The wheel turned by this many pixels, positive down; what scrolls is the console's to decide
-    void wheelTurned(int pixels);
+    // The wheel turned, or a drag held at an edge, by this many pixels, positive down; what scrolls is the console's
+    // to decide, as the split opens and closes with it
+    void scrollWanted(int pixels);
+    // A selection is about to start here, which ends the one in the console's other view
+    void selectionStarted();
+    // The selection's marks on the buffer changed, which the other view of it draws too
+    void selectionChanged();
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -94,10 +108,14 @@ protected:
     void showEvent(QShowEvent* event) override;
     void changeEvent(QEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void mouseReleaseEvent(QMouseEvent* event) override;
     void hideEvent(QHideEvent* event) override;
 
 private:
     friend class DocumentPanesTest;
+    friend class DocumentSelectionTest;
     friend class DocumentViewTest;
 
     // Where the view is, kept as a line that a trim does not renumber, so a trim or a corrected height above it never
@@ -108,6 +126,22 @@ private:
         qint64 pixelsAbove = 0;
         bool following = true;
     };
+
+    // The buffer cell under a point of the view, the index caught up and the paragraph laid out first; below the text
+    // it is the last cell, with below set, and row is -1 only for an empty view
+    struct Under
+    {
+        int row = -1;
+        int column = 0;
+        bool onText = false;
+        bool inTimeStamp = false;
+        bool below = false;
+    };
+    Under cellUnder(const QPointF& point);
+    void highlightSelection();
+    void dropSelectionMarks();
+    void showContextMenu(const QPoint& globalPosition);
+    void searchSelectionOnline();
 
     TBuffer& buffer() const;
     // Before anything reads the index: runs a rebuild asked for, follows rows trimmed off the top (which the buffer can
@@ -150,6 +184,8 @@ private:
     qint64 mOffset = 0;
     Anchor mAnchor;
     TPaintPacer* mpPacer = nullptr;
+    std::unique_ptr<TTextSelection> mpSelection;
+    bool mMouseTracking = false;
     bool mBlinkRegistered = false;
     // For tests: layouts made, and of those the ones remade because the buffer changed under them; whole rebuilds;
     // paragraphs given an estimated height

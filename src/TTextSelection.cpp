@@ -222,7 +222,7 @@ bool TTextSelection::followTrim()
     const int rows = static_cast<int>(trimmed - mTrimmedAt);
     mTrimmedAt = trimmed;
     if (rows == 0) {
-        return mPA.y() >= 0;
+        return mPB.y() >= 0;
     }
     const bool takesNewline = mPB == mPBTakingNewline;
     for (QPoint* end : {&mPA, &mPB, &mDragStart, &mDragSelectionEnd}) {
@@ -231,7 +231,14 @@ bool TTextSelection::followTrim()
     if (takesNewline) {
         mPBTakingNewline = mPB;
     }
-    return mPA.y() >= 0;
+    if (mPB.y() < 0) {
+        return false;
+    }
+    // What is left of a selection whose first rows were trimmed starts at the top
+    if (mPA.y() < 0) {
+        mPA = QPoint(0, 0);
+    }
+    return true;
 }
 
 bool TTextSelection::htmlDocument(QString& html, const QString& title, const QStringList& fontFamilies, const QColor& background, const bool showTimestamps, const bool blinkEnabled)
