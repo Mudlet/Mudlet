@@ -234,14 +234,16 @@ bool TTextSelection::followTrim()
     if (mPB.y() < 0) {
         return false;
     }
-    // What is left of a selection whose first rows were trimmed starts at the top
-    if (mPA.y() < 0) {
-        mPA = QPoint(0, 0);
+    // What is left of a selection whose first rows were trimmed starts at the top, and so does a drag anchored on them
+    for (QPoint* end : {&mPA, &mDragStart, &mDragSelectionEnd}) {
+        if (end->y() < 0) {
+            *end = QPoint(0, 0);
+        }
     }
     return true;
 }
 
-bool TTextSelection::htmlDocument(QString& html, const QString& title, const QStringList& fontFamilies, const QColor& background, const bool showTimestamps, const bool blinkEnabled)
+bool TTextSelection::htmlDocument(QString& html, const QString& title, const QStringList& fontFamilies, const QColor& background, const bool showTimestamps, const bool blinkEnabled) const
 {
     QString text = "<!DOCTYPE HTML PUBLIC '-//W3C//DTD HTML 4.01//EN' 'http://www.w3.org/TR/html4/strict.dtd'>\n";
     text.append("<html>\n");

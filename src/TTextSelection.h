@@ -21,7 +21,6 @@
  ***************************************************************************/
 
 #include <QChar>
-#include <QColor>
 #include <QElapsedTimer>
 #include <QPoint>
 #include <QPointer>
@@ -32,6 +31,7 @@
 #include <utility>
 
 class Host;
+class QColor;
 class TBuffer;
 
 // A selection in buffer terms, lines and columns, as the panes and the accessible text count them. The view that owns
@@ -64,7 +64,7 @@ public:
     // first rows starts at the top. False when all of its rows are gone.
     bool followTrim();
     // The selection as an HTML document; false where a line of it is gone
-    bool htmlDocument(QString& html, const QString& title, const QStringList& fontFamilies, const QColor& background, bool showTimestamps, bool blinkEnabled);
+    bool htmlDocument(QString& html, const QString& title, const QStringList& fontFamilies, const QColor& background, bool showTimestamps, bool blinkEnabled) const;
     // Marks the selected characters on the buffer's lines, which is how they are drawn selected; unmarkLines() clears them
     void markLines();
     void unmarkLines();

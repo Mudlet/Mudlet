@@ -276,6 +276,31 @@ private slots:
         QVERIFY(!selection.followTrim());
     }
 
+    // A trim while the button is held takes the row a drag is anchored on
+    void test_followTrimKeepsTheDragAnchorsInTheBuffer()
+    {
+        Host* pHost = TestProfile::create(mpHostname, mpLocalhost, mpPort);
+        QVERIFY(pHost);
+        TBuffer buffer(pHost);
+        buffer.setBufferSize(100, 3);
+        for (int line = 0; line < 20; ++line) {
+            print(buffer, qsl("word %1 more words\n").arg(line));
+        }
+        TTextSelection selection(buffer, pHost);
+        QCOMPARE(selection.pressAt(QPoint(1, 1)), TTextSelection::Press::armed);
+        QCOMPARE(selection.pressAt(QPoint(1, 1)), TTextSelection::Press::highlight);
+        QCOMPARE(selection.dragTo(QPoint(2, 8)), TTextSelection::Drag::moved);
+        const qint64 target = buffer.linesTrimmedTotal() + 3;
+        while (buffer.linesTrimmedTotal() < target) {
+            print(buffer, qsl("more\n"));
+        }
+        QVERIFY(selection.followTrim());
+        QVERIFY(selection.mDragStart.y() >= 0);
+        QVERIFY(selection.mDragSelectionEnd.y() >= 0);
+        QCOMPARE(selection.dragTo(QPoint(2, 5)), TTextSelection::Drag::moved);
+        QVERIFY(selection.mPA.y() >= 0);
+    }
+
     void test_theHtmlDocumentWrapsTheSelection()
     {
         Host* pHost = TestProfile::create(mpHostname, mpLocalhost, mpPort);

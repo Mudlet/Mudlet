@@ -39,6 +39,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QMouseEvent>
+#include <QTimer>
 #include <QToolTip>
 #include <QUrl>
 #include <QPaintEvent>
@@ -280,6 +281,8 @@ void TDocumentView::contentEdited()
 
 void TDocumentView::bufferCleared()
 {
+    // A drag held across the clear would carry on from whatever line later reuses its row
+    mMouseTracking = false;
     mAnchor = Anchor();
     mRebuildPending = true;
     update();
@@ -605,6 +608,11 @@ bool TDocumentView::hasSelectedText() const
 
 void TDocumentView::dropSelectionMarks()
 {
+    // A view that was hidden may not have followed the trims since, and its marks moved with the rows
+    if (!mpSelection->followTrim()) {
+        mpSelection->mSelectedRegion = QRegion();
+        return;
+    }
     if (mpSelection->mPB.y() >= 0) {
         if (mpSelection->mPA.y() < 0) {
             mpSelection->mPA = QPoint(0, 0);
@@ -639,13 +647,14 @@ void TDocumentView::highlightSelection()
     }
 }
 
-void TDocumentView::copySelection()
+bool TDocumentView::copySelection()
 {
     catchUp();
     if (!hasSelectedText()) {
-        return;
+        return false;
     }
     QApplication::clipboard()->setText(mpSelection->text(QChar::LineFeed));
+    return true;
 }
 
 void TDocumentView::copySelectionAsHtml()
@@ -710,11 +719,22 @@ int TDocumentView::linkUnder(const Under& under) const
 
 void TDocumentView::showLinkMenuAt(const int linkIndex, const QPoint& globalPosition, const bool alreadyActivated)
 {
-    mpLinks->buildMenu(linkIndex, this, font(), alreadyActivated)->popup(globalPosition);
+    mpLinks->buildMenu(linkIndex, this, mStyle.mono, alreadyActivated)->popup(globalPosition);
+}
+
+void TDocumentView::raiseMouseEvent(const QMouseEvent* event, const bool press)
+{
+    if (mpConsole->getType() != TConsole::MainConsole) {
+        return;
+    }
+    const QPointF global = event->globalPosition();
+    QMouseEvent forwarded(event->type(), QPointF(mpConsole->parentWidget()->mapFromGlobal(global.toPoint())), global, event->button(), event->buttons(), event->modifiers());
+    mpConsole->raiseMudletMousePressOrReleaseEvent(&forwarded, press);
 }
 
 void TDocumentView::mousePressEvent(QMouseEvent* event)
 {
+    raiseMouseEvent(event, true);
     if (event->button() == Qt::MiddleButton) {
         mpConsole->clearSplit();
         event->accept();
@@ -751,7 +771,8 @@ void TDocumentView::mousePressEvent(QMouseEvent* event)
     if (under.row < 0) {
         return;
     }
-    if (linkIndex && mpConsole->mpHost) {
+    const bool wholeParagraph = under.inTimeStamp || (event->modifiers() & Qt::ControlModifier);
+    if (linkIndex && mpConsole->mpHost && !wholeParagraph) {
         switch (mpLinks->press(linkIndex)) {
         case TLinkInteraction::Press::text:
             break;
@@ -774,7 +795,7 @@ void TDocumentView::mousePressEvent(QMouseEvent* event)
     mMouseTracking = true;
     const TBuffer& rows = buffer();
     // A click on the timestamp, or with Ctrl held, takes the whole paragraph, as a triple click does
-    if (under.inTimeStamp || (event->modifiers() & Qt::ControlModifier)) {
+    if (wholeParagraph) {
         mpSelection->mCtrlSelecting = true;
         mpSelection->selectLines(rows.paragraphHead(under.row), rows.paragraphLast(under.row));
         highlightSelection();
@@ -814,9 +835,9 @@ void TDocumentView::mouseMoveEvent(QMouseEvent* event)
     }
     // Held at an edge, the drag scrolls a line a move, through the console's rules for the split
     const qreal y = event->position().y();
-    if (y < 10) {
+    if (y < 10 && mpConsole->usesWheel(true)) {
         emit scrollWanted(-std::max(1, mStyle.bodyLineHeight));
-    } else if (y >= height() - 10) {
+    } else if (y >= height() - 10 && mpConsole->usesWheel(false)) {
         emit scrollWanted(std::max(1, mStyle.bodyLineHeight));
     }
     const Under under = cellUnder(event->position());
@@ -830,6 +851,13 @@ void TDocumentView::mouseMoveEvent(QMouseEvent* event)
     case TTextSelection::Drag::none:
         return;
     case TTextSelection::Drag::moved:
+        // A triple click, a timestamp or Ctrl took whole paragraphs, and a drag goes on taking them
+        if (mpSelection->mMouseTrackLevel == 3 || mpSelection->mCtrlSelecting) {
+            const TBuffer& rows = buffer();
+            const int last = rows.paragraphLast(mpSelection->mPB.y());
+            mpSelection->mPA = QPoint(0, rows.paragraphHead(mpSelection->mPA.y()));
+            mpSelection->mPB = QPoint(static_cast<int>(rows.buffer.at(last).size()), last);
+        }
         highlightSelection();
         return;
     }
@@ -845,7 +873,16 @@ void TDocumentView::mouseReleaseEvent(QMouseEvent* event)
             update();
         }
     }
-    QWidget::mouseReleaseEvent(event);
+    // As the grid has it: a right button's release belongs to the menu its press opened
+    if (event->button() != Qt::RightButton) {
+        raiseMouseEvent(event, false);
+        QTimer::singleShot(0, this, [this]() {
+            if (mpConsole && mpConsole->mpHost) {
+                mudlet::self()->activateProfile(mpConsole->mpHost);
+            }
+        });
+    }
+    event->accept();
 }
 
 // No move event reaches the view once the pointer is outside it, so without this a link left by moving off the view

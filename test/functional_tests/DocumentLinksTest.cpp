@@ -292,6 +292,22 @@ private slots:
         menu->close();
     }
 
+    // As on the grid, Ctrl selects the whole paragraph rather than following the link
+    void test_aCtrlClickOnALinkSelects()
+    {
+        feed({qsl("Go and [look](send:look) around")});
+        const auto cell = lastLink();
+        const int link = linkAt(cell);
+        const QPoint onLink = pointOf(upper(), cell.first, cell.second + 1);
+        QMouseEvent press(QEvent::MouseButtonPress, QPointF(onLink), upper()->mapToGlobal(QPointF(onLink)), Qt::LeftButton, Qt::LeftButton, Qt::ControlModifier);
+        QApplication::sendEvent(upper(), &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, QPointF(onLink), upper()->mapToGlobal(QPointF(onLink)), Qt::LeftButton, Qt::NoButton, Qt::ControlModifier);
+        QApplication::sendEvent(upper(), &release);
+        settle();
+        QVERIFY(!mpConsole->buffer.isLinkVisited(link));
+        QVERIFY(upper()->hasSelectedText());
+    }
+
     void test_aDisabledLinkDoesNothing()
     {
         feed({qsl("A ") + osc8(qsl("send:vote?config={\"disabled\":true}"), qsl("vote")) + qsl(" button")}, false);

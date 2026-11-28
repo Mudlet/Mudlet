@@ -1319,7 +1319,11 @@ void TCommandLine::slot_clearSelection(bool yes)
     }
     mpConsole->clearSelection();
     // The line's own text is now the latest selection, wherever the last one was made
-    if (TMainConsole* pMainConsole = mpHost->mainConsoleView(); pMainConsole && pMainConsole->mpLastSelectedPane) {
+    TMainConsole* pMainConsole = mpHost->mainConsoleView();
+    if (pMainConsole && pMainConsole->mpDocument) {
+        pMainConsole->mpDocument->clearSelection();
+    }
+    if (pMainConsole && pMainConsole->mpLastSelectedPane) {
         TTextEdit* pPane = pMainConsole->mpLastSelectedPane;
         pPane->unHighlight();
         pPane->mpSelection->mSelectedRegion = QRegion(0, 0, 0, 0);
@@ -1714,7 +1718,8 @@ bool TCommandLine::copyConsoleSelection()
         pLastSelected->slot_copySelectionToClipboard();
         return true;
     }
-    if (mpConsole && mpConsole->documentShown() && mpConsole->mpDocument->copySelection()) {
+    // Only the main console has a document view, and a user window's command line copies its selection too
+    if (pMainConsole && pMainConsole->documentShown() && pMainConsole->mpDocument->copySelection()) {
         return true;
     }
     for (TTextEdit* pPane : {mpConsole ? mpConsole->mUpperPane : nullptr, mpConsole ? mpConsole->mLowerPane : nullptr}) {

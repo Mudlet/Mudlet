@@ -38,7 +38,6 @@
 #include "TEvent.h"
 #include "TGlyphCache.h"
 #include "mudlet.h"
-#include "MudletApp.h"
 #include "TMainConsole.h"
 #include "TLinkInteraction.h"
 #include "TPaintPacer.h"
@@ -1849,12 +1848,6 @@ void TTextEdit::normaliseSelection()
 {
     mpSelection->normalise();
 }
-
-void TTextEdit::expandSelectionToWords()
-{
-    mpSelection->expandToWords();
-}
-
 
 void TTextEdit::expandSelectionToLine(int y)
 {

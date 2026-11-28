@@ -315,6 +315,98 @@ private slots:
         menu->close();
     }
 
+    // A triple click takes the paragraph, which a twitch of the mouse before release must not shrink to one row
+    void test_aTripleClickHeldOnAWrappedParagraphKeepsItAll()
+    {
+        mpConsole->setWrapAt(20);
+        const QString paragraph = qsl("The quick brown fox jumps over the lazy dog and then sits down");
+        feed({paragraph});
+        TBuffer& buffer = mpConsole->buffer;
+        int head = static_cast<int>(buffer.lineBuffer.size()) - 1;
+        while (head > 0 && !buffer.lineBuffer.at(head).startsWith(qsl("The quick"))) {
+            --head;
+        }
+        QVERIFY2(buffer.paragraphLast(head) > head, "the buffer did not wrap the paragraph");
+        const QPoint at = pointOf(upper(), head, 2);
+        for (int press = 0; press < 2; ++press) {
+            send(upper(), QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton, at);
+            send(upper(), QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton, at);
+        }
+        send(upper(), QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton, at);
+        send(upper(), QEvent::MouseMove, Qt::NoButton, Qt::LeftButton, at + QPoint(1, 0));
+        send(upper(), QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton, at + QPoint(1, 0));
+        settle();
+        QCOMPARE(copied(upper()), paragraph);
+    }
+
+    // The lower pane hides with its selection, and trims go on: clearing it must clear the rows it is on now
+    void test_aSelectionLeftInTheHiddenPaneIsCleared()
+    {
+        TBuffer& buffer = mpConsole->buffer;
+        feed(numbered(300));
+        buffer.setBufferSize(320, 30);
+        QVERIFY(mpConsole->scrollUp(5));
+        settle();
+        QVERIFY(lower()->isVisible());
+        const int row = rowOf(qsl("Line 300 of some words"));
+        drag(lower(), pointOf(lower(), row, 0), pointOf(lower(), row, 3));
+        QVERIFY(lower()->hasSelectedText());
+        mpConsole->scrollDown(100000);
+        settle();
+        QVERIFY(lower()->isHidden());
+        // A restyle leaves the hidden pane a rebuild to do when it shows, so it stops following the trims below
+        mpConsole->refreshView();
+        QVERIFY(lower()->mRebuildPending);
+        const qint64 trimmed = buffer.linesTrimmedTotal();
+        feed(numbered(60, qsl("Flood")));
+        QVERIFY2(buffer.linesTrimmedTotal() > trimmed, "the buffer never trimmed, so nothing here was tested");
+        mpConsole->clearSelection();
+        settle();
+        for (int r = 0; r < static_cast<int>(buffer.buffer.size()); ++r) {
+            for (const TChar& character : buffer.buffer.at(r)) {
+                QVERIFY2(!character.isSelected(), qPrintable(qsl("row %1 (%2) is still marked selected").arg(r).arg(buffer.lineBuffer.at(r))));
+            }
+        }
+        QVERIFY(!mpDocument->copySelection());
+    }
+
+    void test_scriptsHearThePressAndRelease()
+    {
+        feed({qsl("The quick brown fox")});
+        TLuaInterpreter* lua = mpHost->getLuaInterpreter();
+        QVERIFY(lua->compileAndExecuteScript(qsl("documentPresses = 0 documentReleases = 0 "
+                                                 "registerAnonymousEventHandler('sysWindowMousePressEvent', function() documentPresses = documentPresses + 1 end) "
+                                                 "registerAnonymousEventHandler('sysWindowMouseReleaseEvent', function() documentReleases = documentReleases + 1 end)")));
+        const int row = rowOf(qsl("The quick brown fox"));
+        const QPoint word = pointOf(upper(), row, 4);
+        send(upper(), QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton, word);
+        send(upper(), QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton, word);
+        settle();
+        QVERIFY2(lua->compileAndExecuteScript(qsl("assert(documentPresses == 1 and documentReleases == 1, documentPresses .. ' ' .. documentReleases)")), "a left click was not heard once each way");
+        send(upper(), QEvent::MouseButtonPress, Qt::RightButton, Qt::RightButton, word);
+        settle();
+        QVERIFY2(lua->compileAndExecuteScript(qsl("assert(documentPresses == 2, documentPresses)")), "a right press was not heard");
+        if (QMenu* menu = upper()->findChild<QMenu*>()) {
+            menu->close();
+        }
+    }
+
+    // With everything on screen there is nothing to scroll back to, so a split would only show it twice
+    void test_aDragAtTheTopOfAShortDocumentDoesNotSplit()
+    {
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("clearWindow()")));
+        feed(numbered(3));
+        const int row = rowOf(qsl("Line 1 of some words"));
+        const QPoint from = pointOf(upper(), row, 0);
+        send(upper(), QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton, from);
+        for (int move = 0; move < 5; ++move) {
+            send(upper(), QEvent::MouseMove, Qt::NoButton, Qt::LeftButton, QPoint(from.x() + move, 2));
+        }
+        send(upper(), QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton, QPoint(from.x(), 2));
+        settle();
+        QVERIFY(lower()->isHidden());
+    }
+
     // Both views mark the same buffer, so a selection started in one drops the other's
     void test_aPressInOneViewClearsTheOther()
     {

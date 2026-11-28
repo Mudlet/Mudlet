@@ -309,11 +309,7 @@ void TDocumentPanes::setCursorLine(const int line)
 bool TDocumentPanes::copySelection()
 {
     TDocumentView* pView = mpLastSelected ? mpLastSelected.data() : mpUpper.data();
-    if (!pView || !pView->hasSelectedText()) {
-        return false;
-    }
-    pView->copySelection();
-    return true;
+    return pView && pView->copySelection();
 }
 
 void TDocumentPanes::copySelectionToSearchBar()

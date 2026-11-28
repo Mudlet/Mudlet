@@ -87,7 +87,8 @@ public:
     TTextSelection& selection() { return *mpSelection; }
     bool hasSelectedText() const;
     void clearSelection();
-    void copySelection();
+    // False with nothing to copy
+    bool copySelection();
     void copySelectionAsHtml();
     void selectAll();
     void copySelectionToSearchBar();
@@ -148,6 +149,8 @@ private:
     void dropSelectionMarks();
     void showContextMenu(const QPoint& globalPosition);
     void searchSelectionOnline();
+    // Tells scripts of a press or release, as the grid's panes do for the main console
+    void raiseMouseEvent(const QMouseEvent* event, bool press);
 
     TBuffer& buffer() const;
     // Before anything reads the index: runs a rebuild asked for, follows rows trimmed off the top (which the buffer can
