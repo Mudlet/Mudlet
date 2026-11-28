@@ -47,6 +47,7 @@
 #include <chrono>
 #include <limits>
 #include <math.h>
+#include <utility>
 
 #include <QCollator>
 #include <QCoreApplication>
@@ -80,6 +81,11 @@ static constexpr std::chrono::milliseconds scmInterruptedSpeechGrace{250};
 // Built once: listing them walks the engine through every locale, which is slow
 // on some engines and can disturb one that is speaking.
 static QList<QVoice> speechAllVoices;
+// What ttsSpeak() was last given while the engine was still starting up. Android's
+// engine binds to the system's text to speech service in the background and stays
+// in Error until that is done; anything said before then is refused without a state
+// change, so it waits here for the engine's first Ready instead.
+static QString speechAwaitingEngine;
 
 static const QTextToSpeech::State TEXT_TO_SPEECH_ERROR_STATE = QTextToSpeech::State::Error;
 
@@ -188,6 +194,7 @@ int TLuaInterpreter::ttsSkip(lua_State* L)
     // produces is the engine going idle and must drain the queue as it always
     // has - it is not the interruption ttsSpeak() has to defend against.
     speechInterrupting = false;
+    speechAwaitingEngine.clear();
     speechUnit->stop();
 
     return 0;
@@ -272,6 +279,13 @@ void TLuaInterpreter::ttsStateChanged(QTextToSpeech::State state)
                 TLuaInterpreter::ttsStateChanged(QTextToSpeech::State::Ready);
             }
         });
+        return;
+    }
+
+    if (state == QTextToSpeech::State::Ready && !speechAwaitingEngine.isEmpty()) {
+        speechCurrent = std::exchange(speechAwaitingEngine, QString());
+        speechStartAnnounced = false;
+        speechUnit->say(speechCurrent);
         return;
     }
 
@@ -512,6 +526,11 @@ int TLuaInterpreter::ttsSpeak(lua_State* L)
     const QString textToSay = textToSpeak(L, getVerifiedString(L, __func__, 1, "text to say"));
     if (textToSay.isEmpty()) { // there's nothing more to say. discussion: https://github.com/Mudlet/Mudlet/issues/4688
         return warnArgumentValue(L, __func__, qsl("skipped empty text to speak (TTS)"));
+    }
+
+    if (speechUnit->state() == TEXT_TO_SPEECH_ERROR_STATE && speechUnit->errorReason() == QTextToSpeech::ErrorReason::Initialization) {
+        speechAwaitingEngine = textToSay;
+        return 0;
     }
 
     // recorded before say() because the engine can switch to Speaking inside
