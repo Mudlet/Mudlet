@@ -47,12 +47,16 @@ TDocumentView::TDocumentView(TConsole* pConsole, QWidget* parent, const bool isL
     connect(mpPacer, &TPaintPacer::paintWanted, this, [this](const QRegion& region) {
         update(region);
     });
+    // New lines move the scroll bar once a frame, as they move the grid's, whether or not the view paints
+    connect(mpPacer, &TPaintPacer::scrollBarWanted, this, [this]() {
+        mpPacer->setScrollBarUpdatePending(false);
+        emit scrolled();
+    });
 
     const TConsoleModelNotifier& notifier = pConsole->model().mNotifier;
     connect(&notifier, &TConsoleModelNotifier::contentEdited, this, &TDocumentView::contentEdited);
     connect(&notifier, &TConsoleModelNotifier::bufferCleared, this, &TDocumentView::bufferCleared);
     connect(&notifier, &TConsoleModelNotifier::colorsChanged, this, &TDocumentView::restyle);
-    connect(&notifier, &TConsoleModelNotifier::linesChanged, this, &TDocumentView::rowsChanged);
     if (auto* pMudlet = mudlet::self()) {
         connect(pMudlet, &mudlet::signal_blinkStateChanged, this, [this]() {
             if (mBlinkRegistered && isVisible()) {
@@ -171,6 +175,7 @@ void TDocumentView::showNewLines()
         forgetParagraph(oldCount - 1);
     }
     applyAnchor();
+    mpPacer->setScrollBarUpdatePending(true);
     mpPacer->schedule(rect(), rect());
 }
 

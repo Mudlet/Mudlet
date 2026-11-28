@@ -1,0 +1,325 @@
+/***************************************************************************
+ *   Copyright (C) 2026 by Mike Conley - mike.conley@stickmud.com          *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *                                                                         *
+ *   This program is distributed in the hope that it will be useful,       *
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
+ *   GNU General Public License for more details.                          *
+ *                                                                         *
+ *   You should have received a copy of the GNU General Public License     *
+ *   along with this program; if not, write to the                         *
+ *   Free Software Foundation, Inc.,                                       *
+ *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
+ ***************************************************************************/
+
+#include "TDocumentPanes.h"
+
+#include "Host.h"
+#include "MudletApp.h"
+#include "TBuffer.h"
+#include "TConsole.h"
+#include "TConsoleModel.h"
+#include "TDocumentView.h"
+#include "TTextEdit.h"
+#include "mudlet.h"
+
+#include <QEvent>
+#include <QScrollBar>
+#include <QSettings>
+#include <QSplitter>
+
+#include <algorithm>
+#include <limits>
+
+bool TDocumentPanes::wanted()
+{
+    if (qEnvironmentVariableIsSet("MUDLET_DOCUMENT_VIEW")) {
+        const QByteArray value = qgetenv("MUDLET_DOCUMENT_VIEW").toLower();
+        return value == "1" || value == "true" || value == "on";
+    }
+    QSettings* settings = MudletApp::getQSettings();
+    return settings && settings->value(qsl("documentView"), false).toBool();
+}
+
+TDocumentPanes::TDocumentPanes(TConsole* pConsole, QSplitter* pSplitter, QScrollBar* pScrollBar)
+: QObject(pConsole)
+, mpConsole(pConsole)
+, mpSplitter(pSplitter)
+, mpScrollBar(pScrollBar)
+{
+    mpUpper = new TDocumentView(pConsole, pSplitter, false);
+    mpLower = new TDocumentView(pConsole, pSplitter, true);
+    mpUpper->setObjectName(pConsole->mUpperPane->objectName().replace(qsl("upperPane"), qsl("upperDocument")));
+    mpLower->setObjectName(pConsole->mLowerPane->objectName().replace(qsl("lowerPane"), qsl("lowerDocument")));
+    for (TDocumentView* pView : {mpUpper, mpLower}) {
+        pSplitter->addWidget(pView);
+        pSplitter->setCollapsible(pSplitter->indexOf(pView), false);
+        pView->setFocusProxy(pConsole->mUpperPane->focusProxy());
+        pView->hide();
+        connect(pView, &TDocumentView::wheelTurned, this, [this](const int pixels) {
+            if (pixels < 0) {
+                scrollUpPixels(-pixels);
+            } else {
+                scrollDownPixels(pixels);
+            }
+        });
+    }
+    pSplitter->setStretchFactor(pSplitter->indexOf(mpUpper), 6);
+    pSplitter->setStretchFactor(pSplitter->indexOf(mpLower), 1);
+    mpUpper->installEventFilter(this);
+    connect(mpUpper, &TDocumentView::scrolled, this, &TDocumentPanes::updateScrollBar);
+    if (pConsole->mpHost) {
+        connect(pConsole->mpHost, &Host::signal_consoleFontChanged, this, &TDocumentPanes::restyle);
+    }
+    // The prose font is the application's
+    if (auto* pMudlet = mudlet::self()) {
+        connect(pMudlet, &mudlet::signal_appearanceChanged, this, &TDocumentPanes::restyle);
+    }
+}
+
+void TDocumentPanes::setShown(const bool shown)
+{
+    if (shown == mShown) {
+        return;
+    }
+    mShown = shown;
+    if (shown) {
+        mScrollBarConnection = connect(mpScrollBar, &QAbstractSlider::valueChanged, this, &TDocumentPanes::scrollBarMoved);
+        mpLower->hide();
+        mpUpper->show();
+        mpSplitter->refresh();
+        restyle();
+        mpUpper->scrollToTail();
+        afterScroll();
+        return;
+    }
+    closeSplit();
+    mpUpper->hide();
+    disconnect(mScrollBarConnection);
+    mpSplitter->refresh();
+}
+
+int TDocumentPanes::lineHeight() const
+{
+    return std::max(1, mpUpper->style().bodyLineHeight);
+}
+
+bool TDocumentPanes::usesWheel(const bool up) const
+{
+    if (mpLower->isVisible() || !mpUpper->atTail()) {
+        return true;
+    }
+    // At the bottom only up goes anywhere, and with all of it on screen a split would only show it twice
+    return up && mpUpper->documentHeight() > mpUpper->height();
+}
+
+bool TDocumentPanes::scrollUp(const int lines)
+{
+    if (!usesWheel(true)) {
+        return false;
+    }
+    scrollUpPixels(lines * lineHeight());
+    return true;
+}
+
+bool TDocumentPanes::scrollDown(const int lines)
+{
+    const bool scrolledBack = usesWheel(false);
+    scrollDownPixels(lines * lineHeight());
+    return scrolledBack;
+}
+
+void TDocumentPanes::scrollUpPixels(const int pixels)
+{
+    if (mpLower->isHidden()) {
+        openSplit();
+        // The lower pane now covers what the player was reading at the bottom, so that goes up above it
+        mpUpper->scrollByPixels(-(mpLower->height() + pixels));
+    } else {
+        mpUpper->scrollByPixels(-pixels);
+    }
+    afterScroll();
+}
+
+void TDocumentPanes::scrollDownPixels(const int pixels)
+{
+    mpUpper->scrollByPixels(pixels);
+    // Within the lower pane's height of the end, the two panes would show the same text
+    if (mpLower->isVisible() && (mpUpper->atTail() || mpUpper->scrollOffset() + mpLower->height() >= mpUpper->maximumScrollOffset())) {
+        closeSplit();
+        mpUpper->scrollToTail();
+    }
+    afterScroll();
+}
+
+void TDocumentPanes::scrollTo(const int line)
+{
+    if (line >= mpConsole->buffer.getLastLineNumber()) {
+        clearSplit();
+        return;
+    }
+    openSplit();
+    mpUpper->scrollToRow(line);
+    afterScroll();
+}
+
+void TDocumentPanes::clearSplit()
+{
+    closeSplit();
+    mpUpper->scrollToTail();
+    afterScroll();
+}
+
+void TDocumentPanes::openSplit()
+{
+    if (!mpLower->isHidden()) {
+        return;
+    }
+    mpLower->show();
+    mpSplitter->refresh();
+    if (!mSplitSized) {
+        // The first time, as the grid's panes start; after that the splitter keeps the size the player dragged it to
+        mSplitSized = true;
+        QList<int> sizes = mpSplitter->sizes();
+        const int upperIndex = mpSplitter->indexOf(mpUpper);
+        const int lowerIndex = mpSplitter->indexOf(mpLower);
+        const int total = sizes.at(upperIndex) + sizes.at(lowerIndex);
+        sizes[upperIndex] = total * 3 / 4;
+        sizes[lowerIndex] = total - sizes.at(upperIndex);
+        mpSplitter->setSizes(sizes);
+        mpSplitter->refresh();
+    }
+    mpLower->showNewLines();
+    mpLower->scrollToTail();
+    reportSize();
+}
+
+void TDocumentPanes::closeSplit()
+{
+    if (mpLower->isHidden()) {
+        return;
+    }
+    mpLower->hide();
+    mpSplitter->refresh();
+    reportSize();
+}
+
+bool TDocumentPanes::followsNewLines() const
+{
+    return mpUpper->atTail() && mpLower->isHidden();
+}
+
+int TDocumentPanes::pageRows() const
+{
+    return std::max(1, mpUpper->height() / lineHeight());
+}
+
+QSize TDocumentPanes::nominalGridSize() const
+{
+    const TDocumentStyle& style = mpUpper->style();
+    int height = mpUpper->height();
+    if (mpLower->isVisible()) {
+        height += mpLower->height() + mpSplitter->handleWidth();
+    }
+    return QSize(style.monoCellWidth > 0 ? mpUpper->width() / style.monoCellWidth : 0, style.monoCellHeight > 0 ? height / style.monoCellHeight : 0);
+}
+
+void TDocumentPanes::afterScroll()
+{
+    TBuffer& buffer = mpConsole->buffer;
+    const int cursor = mpUpper->atTail() ? buffer.size() : mpUpper->lastVisibleRow() + 1;
+    buffer.mCursorY = cursor;
+    mpConsole->model().mUpperPaneCursorY = cursor;
+    updateScrollBar();
+}
+
+void TDocumentPanes::updateScrollBar()
+{
+    if (!mShown || !mpScrollBar) {
+        return;
+    }
+    mUpdatingScrollBar = true;
+    const qint64 maximum = std::min<qint64>(mpUpper->maximumScrollOffset(), std::numeric_limits<int>::max());
+    mpScrollBar->setRange(0, static_cast<int>(maximum));
+    mpScrollBar->setPageStep(mpUpper->height());
+    mpScrollBar->setSingleStep(lineHeight());
+    mpScrollBar->setValue(static_cast<int>(std::min<qint64>(mpUpper->scrollOffset(), maximum)));
+    mUpdatingScrollBar = false;
+}
+
+void TDocumentPanes::scrollBarMoved(const int value)
+{
+    if (mUpdatingScrollBar) {
+        return;
+    }
+    if (value >= mpScrollBar->maximum()) {
+        clearSplit();
+        return;
+    }
+    openSplit();
+    mpUpper->scrollToOffset(value);
+    afterScroll();
+}
+
+void TDocumentPanes::showNewLines()
+{
+    if (!mShown) {
+        return;
+    }
+    mpUpper->showNewLines();
+    if (mpLower->isVisible()) {
+        mpLower->showNewLines();
+    }
+    if (mpUpper->atTail()) {
+        TBuffer& buffer = mpConsole->buffer;
+        buffer.mCursorY = buffer.size();
+        mpConsole->model().mUpperPaneCursorY = buffer.size();
+    }
+}
+
+void TDocumentPanes::forceUpdate()
+{
+    mpUpper->update();
+    mpLower->update();
+}
+
+void TDocumentPanes::rowsChanged(const int firstRow, const int lastRow)
+{
+    mpUpper->rowsChanged(firstRow, lastRow);
+    mpLower->rowsChanged(firstRow, lastRow);
+}
+
+void TDocumentPanes::restyle()
+{
+    mpUpper->restyle();
+    mpLower->restyle();
+    reportSize();
+}
+
+void TDocumentPanes::reportSize()
+{
+    if (!mShown || !mpConsole) {
+        return;
+    }
+    mpConsole->model().mGridSize = mpUpper->nominalGridSize();
+    const QSize grid = nominalGridSize();
+    if (mpConsole->getType() == TConsole::MainConsole && mpConsole->mpHost && grid.width() > 0 && grid.height() > 0) {
+        mpConsole->mpHost->setScreenDimensions(grid.width(), grid.height());
+        mpConsole->mpHost->updateDisplayDimensions();
+    }
+    mpConsole->raiseMudletResizeEvent();
+}
+
+bool TDocumentPanes::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == mpUpper && event->type() == QEvent::Resize) {
+        // After the view has taken its new size, which the event has already given it
+        QMetaObject::invokeMethod(this, &TDocumentPanes::reportSize, Qt::QueuedConnection);
+    }
+    return QObject::eventFilter(watched, event);
+}
