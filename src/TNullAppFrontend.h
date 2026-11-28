@@ -91,9 +91,13 @@ public:
     // None, there being nobody to choose
     void getOpenFileNameAsync(const QString&, const QString&, QObject* context, std::function<void(const std::optional<QString>&)> done) override;
     void getExistingDirectoryAsync(const QString&, const QString&, QObject* context, std::function<void(const std::optional<QString>&)> done) override;
-    // The system's clipboard while there is a QGuiApplication, else text kept here
+    // The system's clipboard while there is a QGuiApplication, else text kept here, unless setClipboard() gave one
     void clipboardTextAsync(QObject* context, std::function<void(const std::optional<QString>&)> done) override;
+    QString clipboardText() override;
     void setClipboardText(const QString& text) override;
+    // The clipboard of an app that embeds the session, where this process may not use the system's: read answers
+    // clipboardText() and write takes setClipboardText()'s text from here on. Without both, back to the system's.
+    void setClipboard(std::function<QString()> read, std::function<void(const QString&)> write);
     // Refuses what the main window refuses whatever its bars show, bar clashes with the main window's own shortcuts, and
     // keeps each command for a frontend to show and activate
     int addAddonCommand(const CommandRequest& request, Host* pHost, const QString& package, QString& error) override;
@@ -159,6 +163,8 @@ private:
     // with no saved settings, until a pool with no main window reads Mudlet.ini's.
     bool mDrawUpperLowerLevels = true;
     QString mClipboardText;
+    std::function<QString()> mClipboardRead;
+    std::function<void(const QString&)> mClipboardWrite;
     bool mShowTabConnectionIndicators = false;
     // A pointer, as the main window keeps it, so a profile opened again under the name is not in front
     QPointer<Host> mpActiveHost;

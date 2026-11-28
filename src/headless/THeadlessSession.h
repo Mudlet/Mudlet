@@ -174,6 +174,11 @@ public:
     // the estimate from the machine's memory, for a platform that stops a process long before that is used up
     // (Android). Below 100 it is 100; 0 or less goes back to the estimate.
     static void setMaxConsoleBufferSize(int lines);
+    // The device's clipboard as the app reaches it, for a platform where this process may not use the system's (on
+    // Android only the app in front may read it): getClipboardText() in every session answers what read returns, and
+    // setClipboardText() hands its text to write, each called during the script's call, so neither may call a
+    // session or run the event loop. Without both, the clipboard is the system's again.
+    static void setClipboard(std::function<QString()> read, std::function<void(const QString&)> write);
 
     // Names mudlet_core's own Qt resources (":/" images, translations and fonts), so a program linking it statically
     // keeps them; Qt registers them before main() runs

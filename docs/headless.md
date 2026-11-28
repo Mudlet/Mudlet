@@ -1571,6 +1571,12 @@ browser refuses. Nothing in Mudlet calls them yet, and no Lua function changes: 
 and `getClipboardText()` still answer at once. With no window the pickers answer none, and the
 clipboard is the system's while there is a `QGuiApplication`, else text the frontend keeps.
 
+`getClipboardText()` and `setClipboardText()` go through the frontend's `clipboardText()` and
+`setClipboardText()`. An app whose engine runs where it may not use the system's clipboard, as an
+Android service, which only the app in front may read from, hands the session its own with
+`THeadlessSession::setClipboard()`: a function that answers a read, during the script's call, and
+one that takes a script's write, for every session of the process.
+
 ### Waits that remain
 
 These still block the application's thread or run a nested event loop:

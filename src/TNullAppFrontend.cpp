@@ -196,17 +196,39 @@ void TNullAppFrontend::getExistingDirectoryAsync(const QString&, const QString&,
 void TNullAppFrontend::clipboardTextAsync(QObject* context, std::function<void(const std::optional<QString>&)> done)
 {
     QTimer::singleShot(0ms, context, [this, done = std::move(done)]() {
-        done(qobject_cast<QGuiApplication*>(QCoreApplication::instance()) ? QGuiApplication::clipboard()->text() : mClipboardText);
+        done(clipboardText());
     });
+}
+
+QString TNullAppFrontend::clipboardText()
+{
+    if (mClipboardRead) {
+        return mClipboardRead();
+    }
+    return qobject_cast<QGuiApplication*>(QCoreApplication::instance()) ? QGuiApplication::clipboard()->text() : mClipboardText;
 }
 
 void TNullAppFrontend::setClipboardText(const QString& text)
 {
+    if (mClipboardWrite) {
+        mClipboardWrite(text);
+        return;
+    }
     if (qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
         QGuiApplication::clipboard()->setText(text);
         return;
     }
     mClipboardText = text;
+}
+
+void TNullAppFrontend::setClipboard(std::function<QString()> read, std::function<void(const QString&)> write)
+{
+    if (!read || !write) {
+        read = nullptr;
+        write = nullptr;
+    }
+    mClipboardRead = std::move(read);
+    mClipboardWrite = std::move(write);
 }
 
 TAppFrontend* TAppFrontend::nullView()

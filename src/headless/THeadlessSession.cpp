@@ -412,6 +412,13 @@ void THeadlessSession::setMaxConsoleBufferSize(const int lines)
     TBuffer::setPlatformMaxBufferSize(lines);
 }
 
+void THeadlessSession::setClipboard(std::function<QString()> read, std::function<void(const QString&)> write)
+{
+    if (auto* pView = dynamic_cast<TNullAppFrontend*>(TAppFrontend::instance())) {
+        pView->setClipboard(std::move(read), std::move(write));
+    }
+}
+
 THeadlessSession::THeadlessSession(QObject* parent)
 : QObject(parent)
 {
