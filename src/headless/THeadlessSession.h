@@ -1409,6 +1409,10 @@ signals:
     // Not for a profile, as muting is for all of them, but no longer sent once the session's own profile has closed.
     // From the event loop.
     void soundsMutedChanged(THeadlessSession::SoundSource source, bool muted);
+    // The session's profile set a sound, music or video going, from a script or from the game, each time it does, as
+    // the GUI raises sysMediaStarted, so an app can show its mute button once there is something to mute. Not for
+    // a preload, which plays nothing. From the event loop.
+    void soundStarted(THeadlessSession::SoundSource source);
     // A command of the profile was added, removed or changed in what addonCommands() gives, by a script, a click, a
     // package's removal or the profile's reset, for the app to read them again. One for all the changes made before the event
     // loop runs, from the event loop.

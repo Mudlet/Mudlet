@@ -868,7 +868,7 @@ delete the session.
 **Sent from the event loop.** Every other signal but the two below is queued, and sent once the event
 loop runs, after the script or call that caused it has returned: `connecting`, `connected`,
 `disconnected`, `quitRequested`, `loggingChanged`, `latencyChanged`, `secureConnectionOffered`,
-`soundsMutedChanged`, `mappingScriptMissing`, `mainWindowResizeRequested`, `configSaved`, the package
+`soundsMutedChanged`, `soundStarted`, `mappingScriptMissing`, `mainWindowResizeRequested`, `configSaved`, the package
 download's, map progress's and replay's signals, and the ones that follow a state. Their handlers may
 call the session, except while `shutdown()` sends them from inside itself, as the order below has it:
 the session refuses their calls then as it does any made during the shutdown, a `start()` with
@@ -1773,6 +1773,11 @@ change from the event loop, whoever made it, a script's `setConfig()` in any of 
 and also a call that left it as it was, so an app's mute buttons can follow it as the GUI's do. It stops
 once the session's own profile has closed, as the session's other signals do, even while profiles its
 scripts opened live on. They are refused where `submit()` is.
+
+`soundStarted` is sent each time the session's own profile sets a sound, music or video going, from a
+script (`SoundSource::scripts`) or from the game over GMCP or MSP (`SoundSource::game`), where the GUI
+raises `sysMediaStarted`, but as `play()` starts it rather than once it is heard, and not for a preload,
+which plays nothing: an app can keep its mute button out of sight until there is something to mute.
 
 ## Embedding it: the profile's settings
 

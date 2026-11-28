@@ -24,6 +24,7 @@
 #include "Host.h"
 #include "HostManager.h"
 #include "MudletMedia.h"
+#include "TMedia.h"
 #include "TEvent.h"
 
 #include <QFileInfo>
@@ -139,6 +140,19 @@ void THeadlessSession::connectInputRelays(const unsigned int run)
                 [this, run](const bool apiNotGame, const bool muted) {
                     if (run == mRun && mpHost) {
                         emit soundsMutedChanged(apiNotGame ? SoundSource::scripts : SoundSource::game, muted);
+                    }
+                },
+                Qt::QueuedConnection);
+    }
+    if (mpHost && mpHost->mpMedia) {
+        // Queued, as play() runs inside a script or the game's text
+        connect(
+                mpHost->mpMedia.data(),
+                &TMedia::signal_mediaStarted,
+                this,
+                [this, run](const bool apiNotGame) {
+                    if (run == mRun && mpHost) {
+                        emit soundStarted(apiNotGame ? SoundSource::scripts : SoundSource::game);
                     }
                 },
                 Qt::QueuedConnection);
