@@ -395,6 +395,14 @@ the player to answer with `answerSecureConnectionOffer()`. The offer lapses when
 until then, or an answer, the profile offers nothing more. A yes stores the secure port with TLS on, as
 the GUI does, so an app that passes its own port to a later `start()` passes `tls` with it.
 
+`refusedCertificate()` says why a secure connection that `disconnected` reports ended, when it was the
+game's certificate: its common name and its issuer's, its expiry and serial number, whether it had
+expired or was self-signed or had any other error, and every error refused, as the GUI's preferences show them after the
+console's "[ ALERT ]" lines. Only errors the profile does not let past count, so it is empty with
+`mSslIgnoreAll` on, and it is kept until the next connection is made. A frontend shows it so the player
+can choose, as in the GUI's preferences, to accept that kind of certificate for the profile; Mudlet
+never accepts one by itself.
+
 `packageDownloadStarted`, `packageDownloadProgress` and `packageDownloadFinished` follow a GUI package
 the game sends, as the GUI's progress dialog does, and `cancelPackageDownload()` is its Cancel.
 

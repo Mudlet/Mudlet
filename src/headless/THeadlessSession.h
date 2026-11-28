@@ -23,6 +23,7 @@
 #include "TDebug.h"
 
 #include <QColor>
+#include <QDateTime>
 #include <QFlags>
 #include <QFont>
 #include <QHash>
@@ -407,6 +408,27 @@ public:
     // taken back its secure port, and where submit() is refused. It may run the event loop, where shutdown() and
     // save() are refused and a session deleted waits for it to return before its profiles close.
     bool answerSecureConnectionOffer(bool accept);
+    // A secure connection's certificate that was refused for errors the profile does not let past, as the GUI's
+    // preferences show it after the connection ended: the certificate's common names, its expiry and serial
+    // number, and the errors. Kept until the next connection is made.
+    struct RefusedCertificate
+    {
+        QString issuedTo;
+        QString issuer;
+        QDateTime expires;
+        QString serial;
+        // The errors the GUI's "Accept expired certificates" and "Accept self-signed certificates" let past
+        bool expired = false;
+        bool selfSigned = false;
+        // Any other error, which only "Accept all certificate errors" lets past
+        bool others = false;
+        // Every error refused, in Qt's words, as the GUI lists them, those two included
+        QStringList errors;
+    };
+    // The certificate the profile's last secure connection was refused for; none when it was not refused for its
+    // certificate, as when "Accept all certificate errors" is on, the connection was not secure or it was made.
+    // Read from a handler of disconnected, it says why that connection ended.
+    std::optional<RefusedCertificate> refusedCertificate() const;
     // As the Cancel of the GUI's progress dialog: packageDownloadFinished follows. False with no download
     // running, and where submit() is refused.
     bool cancelPackageDownload();
