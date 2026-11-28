@@ -53,6 +53,7 @@ class HostManager;
 class QPainter;
 class QSize;
 class QTimer;
+class QUrl;
 class TBuffer;
 class TConsoleModel;
 class TLineFormat;
@@ -185,6 +186,11 @@ public:
     // desktop's modal dialog; it may run the event loop while the player chooses. Empty, invokeFileDialog() answers
     // an empty string at once.
     static void setFilePicker(std::function<QString(bool folder, const QString& title, const QString& location)> pick);
+    // How the app opens a web page, for a platform where this process cannot start a browser itself (on Android the
+    // engine's service may not): openUrl() and openWebPage() in every session return what open returns for a valid
+    // URL, false when it did not open it, as the desktop's QDesktopServices::openUrl() does. It is called during the
+    // script's call, so it may not call a session. Empty, QDesktopServices opens it again.
+    static void setWebPageOpener(std::function<bool(const QUrl& url)> open);
 
     // Names mudlet_core's own Qt resources (":/" images, translations and fonts), so a program linking it statically
     // keeps them; Qt registers them before main() runs

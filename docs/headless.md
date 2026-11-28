@@ -1584,6 +1584,11 @@ script's title and the folder the dialog would open at, and returns the path cho
 string for a cancel. The script waits in its call, as for the desktop's modal dialog; the function
 may run the event loop meanwhile, as that dialog does, so game text, timers and other scripts go on.
 
+`openUrl()` and `openWebPage()` ask the frontend's `openWebPage()`, which opens a valid URL with
+`QDesktopServices::openUrl()`, as the desktop does. A process that may not start a browser itself, as
+an Android service, hands the sessions a function with `THeadlessSession::setWebPageOpener()`: it is
+given the URL, during the script's call, and returns whether it was opened, which the script gets.
+
 ### Waits that remain
 
 These still block the application's thread or run a nested event loop:

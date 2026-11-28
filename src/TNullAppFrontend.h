@@ -32,6 +32,8 @@
 #include <QSet>
 #include <QSize>
 
+class QUrl;
+
 // The application shell core code sees while there is no main window: before it is made, after it
 // has gone, and in a run with no GUI. Most queries have no value and most actions fail or do nothing,
 // and a file or folder dialog answers as if the player cancelled it. Profiles open and close through
@@ -102,6 +104,9 @@ public:
     // The file picker of an app that embeds the session: getOpenFileName() (folder false) and getExistingDirectory()
     // (folder true) answer what pick returns, an empty string for a cancel, from here on. Empty, back to nothing.
     void setFilePicker(std::function<QString(bool folder, const QString& title, const QString& location)> pick);
+    // How an app that embeds the session opens a web page: openWebPage() answers what open returns for a valid URL from
+    // here on, in place of QDesktopServices. Empty, back to QDesktopServices.
+    void setWebPageOpener(std::function<bool(const QUrl& url)> open);
     // Refuses what the main window refuses whatever its bars show, bar clashes with the main window's own shortcuts, and
     // keeps each command for a frontend to show and activate
     int addAddonCommand(const CommandRequest& request, Host* pHost, const QString& package, QString& error) override;
@@ -170,6 +175,7 @@ private:
     std::function<QString()> mClipboardRead;
     std::function<void(const QString&)> mClipboardWrite;
     std::function<QString(bool, const QString&, const QString&)> mFilePicker;
+    std::function<bool(const QUrl&)> mWebPageOpener;
     bool mShowTabConnectionIndicators = false;
     // A pointer, as the main window keeps it, so a profile opened again under the name is not in front
     QPointer<Host> mpActiveHost;

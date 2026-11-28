@@ -664,7 +664,15 @@ bool TNullAppFrontend::openWebPage(const QString& path)
     if (!url.isValid()) {
         return false;
     }
+    if (mWebPageOpener) {
+        return mWebPageOpener(url);
+    }
     return QDesktopServices::openUrl(url);
+}
+
+void TNullAppFrontend::setWebPageOpener(std::function<bool(const QUrl& url)> open)
+{
+    mWebPageOpener = std::move(open);
 }
 
 static void raiseProfileFocusChange(Host* pHost, const bool gained)

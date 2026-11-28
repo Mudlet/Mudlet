@@ -426,6 +426,13 @@ void THeadlessSession::setFilePicker(std::function<QString(bool folder, const QS
     }
 }
 
+void THeadlessSession::setWebPageOpener(std::function<bool(const QUrl& url)> open)
+{
+    if (auto* pView = dynamic_cast<TNullAppFrontend*>(TAppFrontend::instance())) {
+        pView->setWebPageOpener(std::move(open));
+    }
+}
+
 THeadlessSession::THeadlessSession(QObject* parent)
 : QObject(parent)
 {
