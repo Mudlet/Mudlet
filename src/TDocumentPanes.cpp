@@ -35,15 +35,42 @@
 
 #include <algorithm>
 #include <limits>
+#include <optional>
+
+namespace {
+
+std::optional<bool> switchValue(const QString& value)
+{
+    const QString word = value.trimmed().toLower();
+    if (word == qsl("1") || word == qsl("true") || word == qsl("on") || word == qsl("yes")) {
+        return true;
+    }
+    if (word == qsl("0") || word == qsl("false") || word == qsl("off") || word == qsl("no")) {
+        return false;
+    }
+    return std::nullopt;
+}
+
+} // namespace
 
 bool TDocumentPanes::wanted()
 {
+    QString source;
+    QString value;
     if (qEnvironmentVariableIsSet("MUDLET_DOCUMENT_VIEW")) {
-        const QByteArray value = qgetenv("MUDLET_DOCUMENT_VIEW").toLower();
-        return value == "1" || value == "true" || value == "on";
+        source = qsl("MUDLET_DOCUMENT_VIEW");
+        value = qEnvironmentVariable("MUDLET_DOCUMENT_VIEW");
+    } else if (QSettings* settings = MudletApp::getQSettings(); settings && settings->contains(qsl("documentView"))) {
+        source = qsl("documentView in Mudlet.ini");
+        value = settings->value(qsl("documentView")).toString();
+    } else {
+        return false;
     }
-    QSettings* settings = MudletApp::getQSettings();
-    return settings && settings->value(qsl("documentView"), false).toBool();
+    const std::optional<bool> on = switchValue(value);
+    if (!on) {
+        qWarning().noquote() << qsl("TDocumentPanes::wanted() - %1 is \"%2\", which is none of 1, true, on, yes, 0, false, off or no, so the document view stays off").arg(source, value);
+    }
+    return on.value_or(false);
 }
 
 TDocumentPanes::TDocumentPanes(TConsole* pConsole, QSplitter* pSplitter, QScrollBar* pScrollBar)
@@ -82,10 +109,6 @@ TDocumentPanes::TDocumentPanes(TConsole* pConsole, QSplitter* pSplitter, QScroll
     });
     if (pConsole->mpHost) {
         connect(pConsole->mpHost, &Host::signal_consoleFontChanged, this, &TDocumentPanes::restyle);
-    }
-    // The prose font is the application's
-    if (auto* pMudlet = mudlet::self()) {
-        connect(pMudlet, &mudlet::signal_appearanceChanged, this, &TDocumentPanes::restyle);
     }
 }
 

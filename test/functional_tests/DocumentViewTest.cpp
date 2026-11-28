@@ -228,11 +228,15 @@ private slots:
         paint();
         TLuaInterpreter* lua = mpHost->getLuaInterpreter();
         const int deleted = mpView->lastVisibleRow() - 3;
+        const int rowsBefore = static_cast<int>(mpConsole->buffer.lineBuffer.size());
         QVERIFY(lua->compileAndExecuteScript(qsl("moveCursor(0, %1) deleteLine()").arg(deleted)));
+        QCOMPARE(mpConsole->buffer.lineBuffer.size(), rowsBefore - 1);
         paint();
         verifyDrawnParagraphsMatchTheBuffer();
         mpConsole->setWrapAt(10);
+        const int rowsBeforeWrap = static_cast<int>(mpConsole->buffer.lineBuffer.size());
         QVERIFY(lua->compileAndExecuteScript(qsl("wrapLine('main', %1)").arg(mpView->lastVisibleRow() - 2)));
+        QVERIFY2(mpConsole->buffer.lineBuffer.size() > rowsBeforeWrap, "wrapLine() split nothing, so nothing here was tested");
         paint();
         verifyDrawnParagraphsMatchTheBuffer();
         QCOMPARE(mpView->lastVisibleRow(), lastRowWithText());

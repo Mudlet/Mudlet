@@ -119,8 +119,7 @@ private:
         QCOMPARE(view->mIndex.rowCount(), view->wantedRows());
         for (int row = 0; row < view->mIndex.rowCount(); ++row) {
             const bool head = buffer.paragraphHead(row) == row;
-            QVERIFY2(head == (view->mIndex.height(row) > 0) || (head && buffer.lineBuffer.at(row).isEmpty() && view->mIndex.height(row) > 0),
-                     qPrintable(qsl("row %1 (%2) is %3 high").arg(row).arg(buffer.lineBuffer.at(row)).arg(view->mIndex.height(row))));
+            QVERIFY2(head == (view->mIndex.height(row) > 0), qPrintable(qsl("row %1 (%2) is %3 high").arg(row).arg(buffer.lineBuffer.at(row)).arg(view->mIndex.height(row))));
         }
         for (int head = view->firstVisibleRow(); head >= 0 && head <= view->lastVisibleRow(); head = buffer.paragraphLast(head) + 1) {
             const TParagraphLayout* drawn = view->cachedLayout(head);
@@ -271,10 +270,12 @@ private slots:
         // New lines move the bar once a frame
         QTRY_COMPARE_WITH_TIMEOUT(bar->maximum(), upper->maximumScrollOffset(), 1000);
         QCOMPARE(bar->value(), bar->maximum());
-        bar->setValue(bar->maximum() / 2);
+        const int target = bar->maximum() / 2;
+        bar->setValue(target);
         settle();
         QVERIFY(split());
-        QCOMPARE(upper->scrollOffset(), bar->value());
+        QCOMPARE(upper->scrollOffset(), target);
+        QCOMPARE(bar->value(), target);
         QCOMPARE(bar->maximum(), upper->maximumScrollOffset());
         bar->setValue(bar->maximum());
         settle();
@@ -406,6 +407,7 @@ private slots:
             lines << qsl("Gag %1").arg(index) << qsl("Keep %1").arg(index);
         }
         feed(lines);
+        QVERIFY2(!mpConsole->buffer.lineBuffer.join(QChar::LineFeed).contains(qsl("Gag ")), "the trigger gagged nothing, so nothing here was tested");
         QVERIFY2(mpDocument->upper()->mRebuildCount - rebuilds <= 2, qPrintable(qsl("%1 rebuilds for one packet").arg(mpDocument->upper()->mRebuildCount - rebuilds)));
         verifyIndexMatchesBuffer(mpDocument->upper());
     }
@@ -423,9 +425,29 @@ private slots:
         lines << qsl("Paint me, a line long enough to wrap twice over") << qsl("After the paint");
         feed(lines);
         QVERIFY2(buffer.linesTrimmedTotal() > trimmed, "the buffer never trimmed, so nothing here was tested");
+        int painted = static_cast<int>(buffer.lineBuffer.size()) - 1;
+        while (painted >= 0 && !buffer.lineBuffer.at(painted).startsWith(qsl("Paint me"))) {
+            --painted;
+        }
+        QVERIFY2(painted >= 0 && buffer.buffer.at(painted).at(0).foreground() != buffer.buffer.at(painted).at(6).foreground(), "the trigger recoloured nothing, so nothing here was tested");
         verifyIndexMatchesBuffer(mpDocument->upper());
         mpConsole->scrollUp(20);
         settle();
+        verifyIndexMatchesBuffer(mpDocument->upper());
+    }
+
+    // A trigger restyles an earlier packet's line while the rows of its own packet are not shown yet
+    void test_aRecolourOfAnEarlierLineIsNoRebuild()
+    {
+        feed(numbered(40));
+        QVERIFY(lua()->compileAndExecuteScript(qsl("tempRegexTrigger('^Mark the line before', [[moveCursor(0, getLineNumber() - 1) selectCurrentLine() fg('red') resetFormat()]])")));
+        feed({qsl("Before the mark")});
+        const int rebuilds = mpDocument->upper()->mRebuildCount;
+        feed({qsl("Mark the line before"), qsl("After the mark")});
+        const int before = static_cast<int>(mpConsole->buffer.lineBuffer.lastIndexOf(qsl("Before the mark")));
+        QVERIFY2(before >= 0 && mpConsole->buffer.buffer.at(before).at(0).foreground() != mpConsole->buffer.buffer.at(before + 1).at(0).foreground(),
+                 "the trigger recoloured nothing, so nothing here was tested");
+        QCOMPARE(mpDocument->upper()->mRebuildCount, rebuilds);
         verifyIndexMatchesBuffer(mpDocument->upper());
     }
 
@@ -434,7 +456,9 @@ private slots:
         mpConsole->setWrapAt(20);
         feed(numbered(40, qsl("A line long enough to wrap, number")));
         const int row = mpConsole->buffer.paragraphHead(lastRowWithText() - 20);
+        const int rowsBefore = static_cast<int>(mpConsole->buffer.lineBuffer.size());
         QVERIFY(lua()->compileAndExecuteScript(qsl("moveCursor(0, %1) insertText('first\\nsecond')").arg(row)));
+        QVERIFY2(mpConsole->buffer.lineBuffer.size() > rowsBefore, "no row went in, so nothing here was tested");
         settle();
         verifyIndexMatchesBuffer(mpDocument->upper());
     }
@@ -472,6 +496,14 @@ private slots:
         settle();
         QVERIFY(!split());
         QVERIFY2(mpDocument->upper()->mEstimateCount - estimates < 50, qPrintable(qsl("%1 rows estimated again").arg(mpDocument->upper()->mEstimateCount - estimates)));
+        // The lower pane keeps up while hidden, so opening it again rebuilds nothing
+        feed(numbered(20, qsl("Between splits")));
+        const int lowerRebuilds = mpDocument->lower()->mRebuildCount;
+        QVERIFY(mpConsole->scrollUp(5));
+        settle();
+        QVERIFY(split());
+        QCOMPARE(mpDocument->lower()->mRebuildCount, lowerRebuilds);
+        verifyIndexMatchesBuffer(mpDocument->lower());
     }
 
     void test_aLinksNewLookKeepsTheHeights()
@@ -479,10 +511,125 @@ private slots:
         feed(numbered(300));
         mpDocument->upper()->repaint();
         const int estimates = mpDocument->upper()->mEstimateCount;
+        const int laidOut = mpDocument->upper()->mLaidOutCount;
         mpConsole->repaintPanes();
         settle();
+        mpDocument->upper()->repaint();
         QCOMPARE(mpDocument->upper()->mEstimateCount, estimates);
+        QVERIFY2(mpDocument->upper()->mLaidOutCount > laidOut, "the paragraphs on screen kept the look they were laid out with");
         verifyIndexMatchesBuffer(mpDocument->upper());
+    }
+
+    void test_theLowerPaneFollowsWhileSplit()
+    {
+        feed(numbered(300));
+        QVERIFY(mpConsole->scrollUp(5));
+        settle();
+        QVERIFY(split());
+        const int first = mpDocument->upper()->firstVisibleRow();
+        feed(numbered(20, qsl("While split")));
+        mpDocument->lower()->repaint();
+        QCOMPARE(mpDocument->lower()->lastVisibleRow(), mpDocument->lower()->wantedRows() - 1);
+        QCOMPARE(mpDocument->upper()->firstVisibleRow(), first);
+    }
+
+    // A trigger or a script restyles a line already on screen
+    void test_aRecolourReachesTheScreen()
+    {
+        feed(numbered(30));
+        TDocumentView* upper = mpDocument->upper();
+        upper->repaint();
+        const int row = lastRowWithText() - 2;
+        const QImage before = upper->grab().toImage();
+        QVERIFY(lua()->compileAndExecuteScript(qsl("moveCursor(0, %1) selectString('Line', 1) bg('red') resetFormat()").arg(row)));
+        settle();
+        upper->repaint();
+        const QImage after = upper->grab().toImage();
+        QVERIFY2(before != after, "the recoloured line is drawn as it was");
+    }
+
+    void test_aScriptRewrapsALineOnScreen()
+    {
+        feed(numbered(40, qsl("A line that is long enough to wrap at twenty columns, number")));
+        mpConsole->setWrapAt(20);
+        const int rowsBefore = static_cast<int>(mpConsole->buffer.lineBuffer.size());
+        QVERIFY(lua()->compileAndExecuteScript(qsl("wrapLine('main', %1)").arg(lastRowWithText() - 3)));
+        QVERIFY2(mpConsole->buffer.lineBuffer.size() > rowsBefore, "wrapLine() split nothing, so nothing here was tested");
+        settle();
+        verifyIndexMatchesBuffer(mpDocument->upper());
+    }
+
+    void test_theGameIsToldTheSizeOfBothPanes()
+    {
+        feed(numbered(300));
+        mudlet::self()->resize(900, 700);
+        settle();
+        QTest::qWait(50);
+        settle();
+        QCOMPARE(mpHost->mScreenWidth, mpDocument->nominalGridSize().width());
+        QCOMPARE(mpHost->mScreenHeight, mpDocument->nominalGridSize().height());
+        QVERIFY(mpConsole->scrollUp(5));
+        settle();
+        QVERIFY(split());
+        QCOMPARE(mpHost->mScreenHeight, mpDocument->nominalGridSize().height());
+        QVERIFY(mpDocument->nominalGridSize().height() > mpDocument->upper()->nominalGridSize().height());
+    }
+
+    // A mouse wheel's notch, not a touchpad's pixels
+    void test_aWheelNotchScrollsThreeLines()
+    {
+        feed(numbered(300));
+        TDocumentView* upper = mpDocument->upper();
+        auto notch = [&]() {
+            QWheelEvent event(QPointF(20, 20), upper->mapToGlobal(QPointF(20, 20)), QPoint(0, 0), QPoint(0, 120), Qt::NoButton, Qt::NoModifier, Qt::NoScrollPhase, false);
+            QApplication::sendEvent(upper, &event);
+            settle();
+            return event.isAccepted();
+        };
+        QVERIFY(notch());
+        QVERIFY(split());
+        const qint64 offset = upper->scrollOffset();
+        QVERIFY(notch());
+        QCOMPARE(upper->scrollOffset(), offset - 3 * upper->style().bodyLineHeight);
+    }
+
+    void test_timeStampsToggleThroughTheConsole()
+    {
+        feed(numbered(5));
+        TDocumentView* upper = mpDocument->upper();
+        upper->repaint();
+        const int head = upper->firstVisibleRow();
+        QVERIFY(upper->cachedLayout(head));
+        const qreal without = upper->cachedLayout(head)->cellRect(0, 0).left();
+        QVERIFY(lua()->compileAndExecuteScript(qsl("enableTimeStamps()")));
+        settle();
+        upper->repaint();
+        QVERIFY(upper->cachedLayout(head));
+        QCOMPARE(upper->cachedLayout(head)->cellRect(0, 0).left(), without + upper->style().timeStampWidth);
+    }
+
+    // The document view has no caret yet, so caret mode must not be left on with nothing to show it
+    void test_caretModeIsRefused()
+    {
+        mpHost->setCaretEnabled(true);
+        settle();
+        QVERIFY(!mpHost->caretEnabled());
+    }
+
+    void test_theSwitchReadsItsWords()
+    {
+        for (const char* on : {"1", "true", "ON", "yes"}) {
+            qputenv("MUDLET_DOCUMENT_VIEW", on);
+            QVERIFY2(TDocumentPanes::wanted(), on);
+        }
+        for (const char* off : {"0", "false", "Off", "no"}) {
+            qputenv("MUDLET_DOCUMENT_VIEW", off);
+            QVERIFY2(!TDocumentPanes::wanted(), off);
+        }
+        qputenv("MUDLET_DOCUMENT_VIEW", "maybe");
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression(qsl("MUDLET_DOCUMENT_VIEW is \"maybe\"")));
+        QVERIFY(!TDocumentPanes::wanted());
+        qputenv("MUDLET_DOCUMENT_VIEW", "1");
     }
 
     void test_pageKeysMoveByAPage()

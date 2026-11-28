@@ -177,7 +177,7 @@ private slots:
         QVERIFY2(narrow.height() >= 3 * wide.height() - 2, qPrintable(qsl("%1 high at 150 pixels").arg(narrow.height())));
     }
 
-    // A click on the second visual line of a paragraph the buffer also wrapped lands on its own cell
+    // A point on the second visual line of a paragraph the buffer also wrapped lands on its own cell
     void test_aPointMapsBackToItsBufferCell()
     {
         mpConsole->setWrapAt(20);
@@ -232,6 +232,25 @@ private slots:
         QCOMPARE(layout.displayText(), qsl("code here"));
         const QImage image = paint(layout, head, 400);
         QCOMPARE(QColor(image.pixel(400 - mStyle.sideMargin - 3, layout.height() / 2)).rgb(), mStyle.codePanel.rgb());
+    }
+
+    // A game's colours as sent, and a reversed run with its colours swapped
+    void test_aRunKeepsItsColours()
+    {
+        const int head = feed(qsl("\x1b[41mRR\x1b[0m plain \x1b[7mVV\x1b[0m\n"), false);
+        TBuffer& buffer = mpConsole->buffer;
+        QCOMPARE(buffer.lineBuffer.at(head), qsl("RR plain VV"));
+        const QColor red = buffer.buffer.at(head).at(0).background();
+        const QColor plainForeground = buffer.buffer.at(head).at(3).foreground();
+        const TParagraphLayout layout(buffer, head, mStyle, 800, false);
+        const QImage image = paint(layout, head, 800);
+        const QPoint redCorner = layout.cellRect(0, 0).topLeft().toPoint() + QPoint(1, 1);
+        QCOMPARE(QColor(image.pixel(redCorner)).rgb(), red.rgb());
+        const QPoint reversedCorner = layout.cellRect(0, 9).topLeft().toPoint() + QPoint(1, 1);
+        QVERIFY(buffer.buffer.at(head).at(9).isReversed());
+        QCOMPARE(QColor(image.pixel(reversedCorner)).rgb(), plainForeground.rgb());
+        const QPoint plainCorner = layout.cellRect(0, 4).topLeft().toPoint() + QPoint(1, 1);
+        QCOMPARE(QColor(image.pixel(plainCorner)).rgb(), mStyle.background.rgb());
     }
 
     void test_aSelectedCellIsDrawnSwapped()

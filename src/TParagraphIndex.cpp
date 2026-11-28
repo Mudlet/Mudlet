@@ -29,6 +29,7 @@ void TParagraphIndex::clear()
 
 void TParagraphIndex::append(const int rows, const int height)
 {
+    Q_ASSERT(height >= 0);
     for (int i = 0; i < rows; ++i) {
         mHeights.push_back(height);
         const int position = rowCount();
@@ -40,7 +41,8 @@ void TParagraphIndex::append(const int rows, const int height)
 
 void TParagraphIndex::setHeight(const int row, const int height)
 {
-    const qint64 change = static_cast<qint64>(height) - mHeights.at(row);
+    Q_ASSERT(row >= 0 && row < rowCount() && height >= 0);
+    const qint64 change = static_cast<qint64>(height) - mHeights[row];
     if (!change) {
         return;
     }

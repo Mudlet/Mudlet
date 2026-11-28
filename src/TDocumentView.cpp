@@ -150,9 +150,7 @@ void TDocumentView::catchUp()
             layout = layout->first < mTrimmedSeen ? mLayouts.erase(layout) : std::next(layout);
         }
         // The buffer hands a trimmed head's tag to the row after it, which then heads a paragraph of its own
-        if (mIndex.rowCount() > 0 && mIndex.height(0) == 0) {
-            forgetParagraph(0);
-        }
+        forgetParagraph(0);
     }
     // Rows that went some other way than off the top cannot be followed one by one
     if (mIndex.rowCount() > wantedRows()) {
@@ -164,6 +162,7 @@ void TDocumentView::rebuild()
 {
     ++mRebuildCount;
     mRebuildPending = false;
+    mEstimatedWidth = layoutWidth();
     mIndex.clear();
     mLayouts.clear();
     mTrimmedSeen = buffer().linesTrimmedTotal();
@@ -179,6 +178,15 @@ void TDocumentView::appendRows()
     for (int row = mIndex.rowCount(), wanted = wantedRows(); row < wanted; ++row) {
         mIndex.append(1, rows.paragraphHead(row) == row ? estimateFor(row) : 0);
     }
+    mLastIndexedText = mIndex.rowCount() > 0 ? rows.lineBuffer.at(mIndex.rowCount() - 1) : QString();
+}
+
+bool TDocumentView::rowsWentInAboveTheEnd(const int firstRow) const
+{
+    // Rows a packet adds at the end, which a trigger may restyle before the packet is shown, all lie past the index;
+    // a line break written into the middle of the buffer shifts the last indexed row instead
+    const int count = mIndex.rowCount();
+    return firstRow < count && count < wantedRows() && count > 0 && buffer().lineBuffer.at(count - 1) != mLastIndexedText;
 }
 
 void TDocumentView::forgetParagraph(const int row)
@@ -197,7 +205,8 @@ void TDocumentView::forgetParagraph(const int row)
 
 void TDocumentView::showNewLines()
 {
-    if (deferredWhileHidden()) {
+    // A rebuild already waiting covers these rows when the view shows again
+    if (mRebuildPending && !isVisible()) {
         return;
     }
     catchUp();
@@ -206,6 +215,10 @@ void TDocumentView::showNewLines()
     // The last paragraph may have grown: text added to its row, or rows split off it
     if (oldCount > 0) {
         forgetParagraph(oldCount - 1);
+    }
+    // Hidden, the index keeps up with the buffer row for row, so showing it again costs no rebuild
+    if (!isVisible()) {
+        return;
     }
     applyAnchor();
     // Scrolled back, new lines below the screen move nothing on it but the scroll bar
@@ -216,15 +229,17 @@ void TDocumentView::showNewLines()
 
 void TDocumentView::rowsChanged(const int firstRow, const int lastRow)
 {
-    if (deferredWhileHidden()) {
-        return;
+    if (!mRebuildPending) {
+        catchUp();
     }
-    catchUp();
-    // Rows went in above the end, as a line break written into the middle of the buffer puts them; the rows a packet
-    // adds at the end, which a trigger may restyle before the packet is shown, all lie past the index
-    if (firstRow < mIndex.rowCount() && mIndex.rowCount() < wantedRows()) {
+    if (mRebuildPending || rowsWentInAboveTheEnd(firstRow)) {
         mRebuildPending = true;
         update();
+        return;
+    }
+    // A hidden view draws nothing to restyle, and its heights follow the text, which a restyle leaves alone
+    if (!isVisible()) {
+        mLayouts.clear();
         return;
     }
     const TBuffer& rows = buffer();
@@ -272,7 +287,9 @@ void TDocumentView::applyAnchor()
 {
     const qint64 maximum = maximumScrollOffset();
     int row = rowOfLineId(mAnchor.lineId);
+    // A line past the index went with rows deleted off the end, which leaves the view at the bottom
     if (mAnchor.following || row >= mIndex.rowCount()) {
+        mAnchor.following = true;
         mOffset = maximum;
         return;
     }
@@ -361,6 +378,7 @@ bool TDocumentView::layOut(const int head)
     if (head < 0 || head >= std::min(mIndex.rowCount(), wantedRows())) {
         return false;
     }
+    Q_ASSERT_X(buffer().paragraphHead(head) == head, "TDocumentView::layOut()", "a row that word wrapping split off was laid out as a paragraph of its own");
     const qint64 key = lineIdOf(head);
     int oldRows = 0;
     if (const auto cached = mLayouts.find(key); cached != mLayouts.end()) {
@@ -432,8 +450,11 @@ void TDocumentView::paintEvent(QPaintEvent* event)
     const qreal slow = blinkEnabled && pMudlet ? pMudlet->blinkPulseOpacity(false) : 1.0;
     const qreal fast = blinkEnabled && pMudlet ? pMudlet->blinkPulseOpacity(true) : 1.0;
     bool blinking = false;
+    bool movedAfterLayout = false;
     int lastDrawn = -1;
     for (int row = mIndex.rowAt(mOffset); row >= 0 && row < drawable && mIndex.top(row) < mOffset + height(); row = rows.paragraphLast(row) + 1) {
+        // Heights still settling after the passes above: draw what the buffer has now, and paint again
+        movedAfterLayout = layOut(row) || movedAfterLayout;
         if (const TParagraphLayout* layout = cachedLayout(row)) {
             layout->draw(painter, QPointF(0, mIndex.top(row) - mOffset), rows, row, slow, fast);
             blinking = blinking || layout->hasBlinkingText();
@@ -442,14 +463,19 @@ void TDocumentView::paintEvent(QPaintEvent* event)
     }
     setBlinkRegistered(blinking && blinkEnabled);
     forgetLayoutsAwayFrom(firstVisibleRow(), lastDrawn);
+    if (movedAfterLayout) {
+        applyAnchor();
+        update();
+    }
     emit scrolled();
 }
 
 void TDocumentView::resizeEvent(QResizeEvent* event)
 {
     QWidget::resizeEvent(event);
-    // A new height, as the split opens or closes, leaves every height as it was
-    if (event->size().width() == event->oldSize().width()) {
+    // A new height, as the split opens or closes, leaves every height as it was. Not oldSize(): a pane shown again
+    // can be told an old size that is not the one it last had.
+    if (layoutWidth() == mEstimatedWidth) {
         applyAnchor();
         emit scrolled();
         return;
@@ -457,6 +483,15 @@ void TDocumentView::resizeEvent(QResizeEvent* event)
     mRebuildPending = true;
     if (!deferredWhileHidden()) {
         catchUp();
+    }
+}
+
+void TDocumentView::changeEvent(QEvent* event)
+{
+    QWidget::changeEvent(event);
+    // The prose font is the application's
+    if (event->type() == QEvent::ApplicationFontChange) {
+        restyle();
     }
 }
 

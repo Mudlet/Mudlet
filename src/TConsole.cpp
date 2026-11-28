@@ -1623,10 +1623,11 @@ void TConsole::reset()
 
 void TConsole::insertText(const QString& text)
 {
+    const qsizetype rowsBefore = buffer.lineBuffer.size();
     const auto result = mpModel->insertText(text);
     if (result.appended) {
         showNewLines();
-    } else if (documentShown()) {
+    } else if (documentShown() && buffer.lineBuffer.size() != rowsBefore) {
         // A line break in the text puts rows in the middle of the buffer, which no row range describes
         mpDocument->contentEdited();
     } else {
@@ -2209,8 +2210,9 @@ void TConsole::hideSearchBar()
 
 void TConsole::focusOnSearchResultAndAnnounce(int searchX, int searchY)
 {
-    // The document view has no caret yet
+    // The document view has no caret yet, but the line is still read out
     if (documentShown()) {
+        mudlet::self()->announce(buffer.lineBuffer[searchY]);
         return;
     }
     mpHost->setCaretEnabled(true);
@@ -2467,13 +2469,13 @@ void TConsole::setCompactInputLine(const bool state)
 
 void TConsole::repaintPanes() const
 {
-    // Queued, not painted here: a flood of lines carrying selected links would
-    // otherwise paint the whole pane once per line
     if (documentShown()) {
         // A link's look is baked into the paragraphs laid out with it
         mpDocument->dropLayouts();
         return;
     }
+    // Queued, not painted here: a flood of lines carrying selected links would
+    // otherwise paint the whole pane once per line
     mUpperPane->updateScreenView();
     mUpperPane->forceUpdate();
     mLowerPane->updateScreenView();
@@ -2817,8 +2819,13 @@ void TConsole::setProxyForFocus(TCommandLine* pCommandLine)
 // At present this only supports/works on the main console
 void TConsole::setCaretMode(bool enabled)
 {
-    // The document view has no caret yet
+    // The document view has no caret yet; Host has already taken caret mode as on, so it is put back
     if (documentShown()) {
+        if (enabled && mpHost) {
+            mpHost->setCaretEnabled(false);
+            //: Shown in the main console when the caret mode key is pressed while the console shows formatted text (the document view), which does not have caret mode yet
+            mpHost->postMessage(tr("[ INFO ]  - Caret mode is not available in the document view yet."));
+        }
         return;
     }
     mUpperPane->updateCaret();

@@ -31,7 +31,7 @@ namespace {
 
 using Kind = TMarkdownBlock::Kind;
 
-// Drawn in the display font from the text the buffer holds, as the grid draws them
+// Drawn from the text the buffer holds, prefix and all, with no list or quote indent; all but a summary in the display font
 bool drawnAsSent(const Kind kind)
 {
     return kind == Kind::None || kind == Kind::TableHeader || kind == Kind::TableDelimiter || kind == Kind::TableRow || kind == Kind::Summary;
@@ -275,6 +275,7 @@ QTextCharFormat TParagraphLayout::formatOf(const TChar& character, const TBuffer
 
 void TParagraphLayout::draw(QPainter& painter, const QPointF& origin, const TBuffer& buffer, const int head, const qreal blinkOpacity, const qreal fastBlinkOpacity) const
 {
+    Q_ASSERT_X(matches(buffer, head), "TParagraphLayout::draw()", "drawn at a row the buffer no longer has it at");
     painter.save();
     const qreal barLeft = mStyle.sideMargin + (mShowTimeStamps ? mStyle.timeStampWidth : 0);
     if (mKind == Kind::Code) {
@@ -344,6 +345,7 @@ void TParagraphLayout::draw(QPainter& painter, const QPointF& origin, const TBuf
         format.setBackground(background);
         overlays.append({position, 1, format});
     }
+    painter.setPen(mStyle.foreground);
     mLayout.draw(&painter, origin, overlays);
     painter.restore();
 }
@@ -362,7 +364,7 @@ QTextLine TParagraphLayout::lineAtY(const qreal y) const
 TParagraphLayout::Cell TParagraphLayout::cellAt(const QPointF& point) const
 {
     Cell cell;
-    cell.inTimeStamp = mShowTimeStamps && point.x() < mStyle.sideMargin + mStyle.timeStampWidth;
+    cell.inTimeStamp = !mTimeStamp.isEmpty() && point.x() < mStyle.sideMargin + mStyle.timeStampWidth;
     const int length = static_cast<int>(mLayout.text().size());
     if (mLayout.lineCount() == 0 || length == 0) {
         cellOf(mDrawStart, cell.row, cell.column);

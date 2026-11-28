@@ -24,6 +24,7 @@
 #include "TParagraphIndex.h"
 
 #include <QPointer>
+#include <QString>
 #include <QWidget>
 
 #include <memory>
@@ -73,7 +74,7 @@ public:
     QSize nominalGridSize() const;
     const TDocumentStyle& style() const { return mStyle; }
 
-    // The paragraph under a point of the view and the point measured from its top left; head is -1 below the text
+    // The paragraph under a point of the view and the point measured from its top left; head is -1 outside the text
     struct Hit
     {
         int head = -1;
@@ -82,7 +83,7 @@ public:
     Hit paragraphAt(const QPoint& point) const;
 
 signals:
-    // The offset, the document's height or the view's height changed
+    // After anything that may move the offset or change either height, every paint included
     void scrolled();
     // The wheel turned by this many pixels, positive down; what scrolls is the console's to decide
     void wheelTurned(int pixels);
@@ -91,6 +92,7 @@ protected:
     void paintEvent(QPaintEvent* event) override;
     void resizeEvent(QResizeEvent* event) override;
     void showEvent(QShowEvent* event) override;
+    void changeEvent(QEvent* event) override;
     void wheelEvent(QWheelEvent* event) override;
     void hideEvent(QHideEvent* event) override;
 
@@ -98,8 +100,8 @@ private:
     friend class DocumentPanesTest;
     friend class DocumentViewTest;
 
-    // Where the view is, kept as a line that a trim does not renumber, so new text and corrected heights above it
-    // never move what is on screen
+    // Where the view is, kept as a line that a trim does not renumber, so a trim or a corrected height above it never
+    // moves what is on screen
     struct Anchor
     {
         qint64 lineId = 0;
@@ -108,8 +110,9 @@ private:
     };
 
     TBuffer& buffer() const;
-    // Brings the index up to the buffer before anything reads it: a rebuild asked for, or rows trimmed off the top,
-    // which the buffer can do while a packet is still being taken in
+    // Before anything reads the index: runs a rebuild asked for, follows rows trimmed off the top (which the buffer can
+    // do while a packet is still being taken in), and rebuilds if rows went any other way. Rows added at the end wait
+    // for showNewLines().
     void catchUp();
     // A view that is not showing does no work for each change, and rebuilds once when it shows again
     bool deferredWhileHidden();
@@ -119,11 +122,12 @@ private:
     int rowOfLineId(qint64 lineId) const;
     void rebuild();
     void appendRows();
+    bool rowsWentInAboveTheEnd(int firstRow) const;
     // Puts the paragraph that holds the row back to an estimate, as its text or its rows changed
     void forgetParagraph(int row);
     void takeAnchor();
     void applyAnchor();
-    // Lays the paragraph out if it is not already; true when that changed its height
+    // Lays the paragraph out unless a layout that still matches the buffer is cached; true when any row's height changed
     bool layOut(int head);
     const TParagraphLayout* cachedLayout(int head) const;
     void forgetLayoutsAwayFrom(int firstRow, int lastRow);
@@ -139,14 +143,18 @@ private:
     std::unordered_map<qint64, std::unique_ptr<TParagraphLayout>> mLayouts;
     qint64 mTrimmedSeen = 0;
     bool mRebuildPending = false;
+    // The width the index's estimates and the cached layouts were made for
+    int mEstimatedWidth = 0;
+    // The text of the last row the index holds, as appendRows() last saw it
+    QString mLastIndexedText;
     qint64 mOffset = 0;
     Anchor mAnchor;
     TPaintPacer* mpPacer = nullptr;
     bool mBlinkRegistered = false;
-    // Layouts made, and of those the ones a paint made again because the buffer had changed under them
+    // For tests: layouts made, and of those the ones remade because the buffer changed under them; whole rebuilds;
+    // paragraphs given an estimated height
     int mLaidOutCount = 0;
     int mRemadeCount = 0;
-    // For tests: whole rebuilds, and rows given an estimated height
     int mRebuildCount = 0;
     mutable int mEstimateCount = 0;
 };

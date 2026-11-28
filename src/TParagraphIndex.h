@@ -31,16 +31,21 @@ class TParagraphIndex
 public:
     int rowCount() const { return static_cast<int>(mHeights.size()); }
     void clear();
-    // Adds rows at the end
+    // Adds that many rows at the end, each of that height
     void append(int rows, int height);
     void setHeight(int row, int height);
-    int height(int row) const { return mHeights.at(row); }
+    int height(int row) const
+    {
+        Q_ASSERT(row >= 0 && row < rowCount());
+        return mHeights[row];
+    }
     // Drops rows off the front, as a trim of the buffer does
     void removeFirst(int rows);
     // Pixels above the row; rowCount() gives the whole height
     qint64 top(int row) const;
     qint64 totalHeight() const { return top(rowCount()); }
-    // The row whose pixels hold y, never one of no height; the last such row past the end, -1 when there is none
+    // The row whose pixels hold y, never one of no height; clamped to the first or last such row outside them, -1 when
+    // every row has none
     int rowAt(qint64 y) const;
 
 private:

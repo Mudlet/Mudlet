@@ -241,7 +241,7 @@ public:
     TBuffer& buffer;
     std::unique_ptr<TGlyphCache> mpGlyphCache;
     TTextEdit* mUpperPane = nullptr;
-    // The document view, made only where TDocumentPanes::wanted() says so
+    // The document view, made only for a main console and only when TDocumentPanes::wanted()
     TDocumentPanes* mpDocument = nullptr;
     TTextEdit* mLowerPane = nullptr;
 

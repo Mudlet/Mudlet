@@ -46,7 +46,7 @@ public:
     int height() const { return mHeight; }
     // The text it draws: the paragraph without the prefix the grid shows
     QString displayText() const { return mLayout.text(); }
-    // Whether the buffer still has these rows with this text at head
+    // Whether the buffer still has these rows, with this text and Markdown tag, at head
     bool matches(const TBuffer& buffer, int head) const;
     bool hasBlinkingText() const { return mBlinking; }
 

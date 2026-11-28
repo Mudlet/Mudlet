@@ -36,7 +36,8 @@ class TDocumentPanes : public QObject
     Q_OBJECT
 
 public:
-    // Whether this build shows the document view: MUDLET_DOCUMENT_VIEW, else documentView in Mudlet.ini; off by default
+    // Whether a main console made now shows the document view: MUDLET_DOCUMENT_VIEW if set, else documentView in
+    // Mudlet.ini; off by default
     static bool wanted();
 
     TDocumentPanes(TConsole* pConsole, QSplitter* pSplitter, QScrollBar* pScrollBar);
@@ -59,7 +60,7 @@ public:
 
     void showNewLines();
     void forceUpdate();
-    // Rows were added or removed somewhere other than the two ends
+    // Rows were added, removed or renumbered somewhere other than the two ends
     void contentEdited();
     // How links look changed
     void dropLayouts();
@@ -75,7 +76,8 @@ private:
     void scrollDownPixels(int pixels);
     void openSplit();
     void closeSplit();
-    // What the grid leaves after a scroll: the buffer's cursor on the line under the upper pane, and the scroll bar
+    // What the grid leaves after a scroll: the buffer's cursor on the first row below the upper pane (the end while
+    // following), and the scroll bar
     void afterScroll();
     void updateScrollBar();
     void scrollBarMoved(int value);
