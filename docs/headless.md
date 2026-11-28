@@ -1589,6 +1589,14 @@ may run the event loop meanwhile, as that dialog does, so game text, timers and 
 an Android service, hands the sessions a function with `THeadlessSession::setWebPageOpener()`: it is
 given the URL, during the script's call, and returns whether it was opened, which the script gets.
 
+`ttsSpeak()` and `ttsQueue()` speak through Qt's text to speech engine, as on the desktop. An app on a
+platform whose screen reader should say what scripts say, in the player's own voice and after their
+own touches, as Android's TalkBack, hands the sessions a function with
+`THeadlessSession::setScriptSpeech()`: it is given each text, during the script's call, and returns
+whether it took it. A text it took counts as said at once: `ttsSpeechStarted` and `ttsSpeechReady`
+are raised, `ttsGetState()` answers `ttsSpeechReady`, and a queue is handed over whole, in order. A
+text it refused is spoken by the engine as before.
+
 ### Waits that remain
 
 These still block the application's thread or run a nested event loop:

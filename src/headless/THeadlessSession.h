@@ -191,6 +191,12 @@ public:
     // URL, false when it did not open it, as the desktop's QDesktopServices::openUrl() does. It is called during the
     // script's call, so it may not call a session. Empty, QDesktopServices opens it again.
     static void setWebPageOpener(std::function<bool(const QUrl& url)> open);
+    // Who says what scripts give ttsSpeak() and ttsQueue() in every session, for a platform whose screen reader
+    // should say it in the player's own voice and order rather than over it (Android's TalkBack): speak returns true
+    // when it took the text, which then counts as said at once (ttsSpeechStarted and ttsSpeechReady), or false to
+    // have the text to speech engine say it as before. It is called during the script's call, so it may not call a
+    // session. Empty, the engine says everything.
+    static void setScriptSpeech(std::function<bool(const QString& text)> speak);
 
     // Names mudlet_core's own Qt resources (":/" images, translations and fonts), so a program linking it statically
     // keeps them; Qt registers them before main() runs

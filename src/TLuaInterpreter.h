@@ -55,6 +55,7 @@ extern "C" {
 #endif
 }
 
+#include <functional>
 #include <list>
 #include <string>
 #include <vector>
@@ -798,6 +799,8 @@ public:
     static int getServerEncoding(lua_State*);
     static int getServerEncodingsList(lua_State*);
     static int alert(lua_State*);
+    // See THeadlessSession::setScriptSpeech()
+    static void setScriptSpeech(std::function<bool(const QString&)> speak);
 #ifdef QT_TEXTTOSPEECH_LIB
     static int ttsSpeak(lua_State*);
     static int ttsSkip(lua_State*);

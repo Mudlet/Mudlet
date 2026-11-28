@@ -433,6 +433,11 @@ void THeadlessSession::setWebPageOpener(std::function<bool(const QUrl& url)> ope
     }
 }
 
+void THeadlessSession::setScriptSpeech(std::function<bool(const QString& text)> speak)
+{
+    TLuaInterpreter::setScriptSpeech(std::move(speak));
+}
+
 THeadlessSession::THeadlessSession(QObject* parent)
 : QObject(parent)
 {
