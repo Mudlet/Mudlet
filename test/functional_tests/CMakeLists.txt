@@ -54,6 +54,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     TextSelectionTest.cpp
     LinkInteractionTest.cpp
     ConsoleAnnouncementsTest.cpp
+    DocumentStyleTest.cpp
     PasswordEntryTest.cpp
     DetachedWindowMenuShortcutsTest.cpp
     FramePacingTest.cpp
