@@ -35,6 +35,9 @@
 #include "TTextEdit.h"
 #include "TEvent.h"
 #include "mudlet.h"
+#include "AliasUnit.h"
+#include "ChipRow.h"
+#include "uiDesign.h"
 
 #include <hunspell/hunspell.h>
 
@@ -43,11 +46,14 @@
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMimeData>
+#include <QPainter>
 #include <QResizeEvent>
 #include <QScrollBar>
 #include <QStyleOptionFrame>
 #include <QtMath>
 #include <QTextBlock>
+#include <QTextLayout>
+#include <QTimer>
 #include <algorithm>
 #include <chrono>
 
@@ -129,6 +135,219 @@ TCommandLine::TCommandLine(Host* pHost, const QString& name, enums::CommandLineT
 
     // Forward textChanged signal for hyperlink visibility triggers
     connect(this, &QPlainTextEdit::textChanged, this, &TCommandLine::commandLineTextChanged);
+
+    const QString highlightStyle = qEnvironmentVariable("MUDLET_ALIAS_HIGHLIGHT").toLower();
+    if (highlightStyle == qsl("off")) {
+        mAliasHighlightStyle = AliasHighlightStyle::Off;
+    } else if (highlightStyle == qsl("chip")) {
+        mAliasHighlightStyle = AliasHighlightStyle::Chip;
+    } else if (highlightStyle == qsl("edge")) {
+        mAliasHighlightStyle = AliasHighlightStyle::Edge;
+        // A child of the frame rather than painted in the viewport, so it sits in the margin clear of the first letter
+        mpAliasEdgeBar = new QWidget(this);
+        mpAliasEdgeBar->setAttribute(Qt::WA_TransparentForMouseEvents);
+        // Styled rather than palette-filled: the application's stylesheet reaches every child widget's background
+        mpAliasEdgeBar->setAttribute(Qt::WA_StyledBackground);
+        mpAliasEdgeBar->hide();
+        centerRows();
+    }
+    connect(this, &QPlainTextEdit::textChanged, this, &TCommandLine::scheduleAliasHighlight);
+}
+
+void TCommandLine::scheduleAliasHighlight()
+{
+    if (mAliasHighlightPending || mAliasHighlightStyle == AliasHighlightStyle::Off) {
+        return;
+    }
+    // Deferred: the text can change from inside a running alias, whose match data must not be reused under it
+    mAliasHighlightPending = true;
+    QTimer::singleShot(0, this, &TCommandLine::refreshAliasHighlight);
+}
+
+void TCommandLine::refreshAliasHighlight()
+{
+    mAliasHighlightPending = false;
+    QList<AliasHighlight> highlights;
+    // A setCmdLineAction() line hands its text to Lua, not to the aliases
+    const bool sentToAliases = mType == enums::MainCommandLine || !mActionFunction;
+    if (sentToAliases && mpHost && !mpHost->isClosingDown()) {
+        const QString text = toPlainText();
+        const QString separator = mpHost->getCommandSeparator();
+        AliasUnit* pAliasUnit = mpHost->getAliasUnit();
+        auto addSegment = [&](const int segmentStart, const int segmentEnd) {
+            if (segmentEnd <= segmentStart) {
+                return;
+            }
+            for (const auto& match : pAliasUnit->previewMatches(text.mid(segmentStart, segmentEnd - segmentStart))) {
+                // A zero-width match still fires the alias, so show the whole command it fires on
+                if (match.end > match.start) {
+                    highlights.append({segmentStart + match.start, segmentStart + match.end, match.aliasName});
+                } else {
+                    highlights.append({segmentStart, segmentEnd, match.aliasName});
+                }
+            }
+        };
+        // Split as enterCommand() and Host::send() do: by line, then by the command separator
+        int lineStart = 0;
+        while (lineStart <= text.length()) {
+            int lineEnd = text.indexOf(QChar::LineFeed, lineStart);
+            if (lineEnd < 0) {
+                lineEnd = text.length();
+            }
+            if (separator.isEmpty()) {
+                addSegment(lineStart, lineEnd);
+            } else {
+                int segmentStart = lineStart;
+                while (segmentStart < lineEnd) {
+                    int segmentEnd = text.indexOf(separator, segmentStart);
+                    if (segmentEnd < 0 || segmentEnd + separator.length() > lineEnd) {
+                        segmentEnd = lineEnd;
+                    }
+                    addSegment(segmentStart, segmentEnd);
+                    segmentStart = segmentEnd + separator.length();
+                }
+            }
+            lineStart = lineEnd + 1;
+        }
+    }
+
+    mAliasHighlights = highlights;
+    if (mAliasHighlightStyle == AliasHighlightStyle::Tint) {
+        QList<QTextEdit::ExtraSelection> selections;
+        if (!mAliasHighlights.isEmpty()) {
+            const QColor background = mpHost->mCommandLineBgColor;
+            const QColor accent = uiDesign::readableOn(background, uiDesign::themeTokens().accent, mpHost->mCommandLineFgColor, uiDesign::scmQuietMinimumRatio);
+            const QColor wash = uiDesign::blend(background, accent, uiDesign::scmAccentWashStrength);
+            QTextCharFormat format;
+            format.setBackground(wash);
+            format.setForeground(uiDesign::readableOn(wash, accent, mpHost->mCommandLineFgColor, uiDesign::scmTextMinimumRatio));
+            for (const auto& highlight : std::as_const(mAliasHighlights)) {
+                QTextEdit::ExtraSelection selection;
+                selection.cursor = QTextCursor(document());
+                selection.cursor.setPosition(highlight.start);
+                selection.cursor.setPosition(highlight.end, QTextCursor::KeepAnchor);
+                selection.format = format;
+                selections.append(selection);
+            }
+        }
+        setExtraSelections(selections);
+    } else {
+        viewport()->update();
+    }
+    if (mpAliasEdgeBar) {
+        if (!mAliasHighlights.isEmpty()) {
+            const QColor accent = uiDesign::readableOn(mpHost->mCommandLineBgColor, uiDesign::themeTokens().accent, mpHost->mCommandLineFgColor, uiDesign::scmQuietMinimumRatio);
+            mpAliasEdgeBar->setStyleSheet(qsl("background-color: %1; border-radius: 1px;").arg(accent.name()));
+        }
+        mpAliasEdgeBar->setVisible(!mAliasHighlights.isEmpty());
+    }
+}
+
+QList<QRectF> TCommandLine::spanRects(const int start, const int end) const
+{
+    QList<QRectF> rects;
+    const QPointF offset = contentOffset();
+    for (QTextBlock block = document()->findBlock(start); block.isValid() && block.position() < end; block = block.next()) {
+        const QTextLayout* pLayout = block.layout();
+        if (!pLayout) {
+            continue;
+        }
+        const QRectF blockRect = blockBoundingGeometry(block).translated(offset);
+        const int from = std::max(start, block.position()) - block.position();
+        const int to = std::min(end, block.position() + block.length() - 1) - block.position();
+        for (int i = 0; i < pLayout->lineCount(); ++i) {
+            const QTextLine line = pLayout->lineAt(i);
+            const int lineFrom = std::max(from, line.textStart());
+            const int lineTo = std::min(to, line.textStart() + line.textLength());
+            if (lineTo <= lineFrom) {
+                continue;
+            }
+            const qreal left = line.cursorToX(lineFrom);
+            const qreal right = line.cursorToX(lineTo);
+            rects.append(QRectF(blockRect.left() + std::min(left, right), blockRect.top() + line.y(), std::abs(right - left), line.height()));
+        }
+    }
+    return rects;
+}
+
+QString TCommandLine::aliasHighlightLabel() const
+{
+    QStringList names;
+    for (const auto& highlight : mAliasHighlights) {
+        if (!names.contains(highlight.aliasName)) {
+            names.append(highlight.aliasName);
+        }
+    }
+    if (names.size() == 1) {
+        return names.constFirst();
+    }
+    //: Shown in the input line when what is typed would run several aliases; %1 is the first alias's name, %n how many more
+    return tr("%1 +%n", nullptr, static_cast<int>(names.size() - 1)).arg(names.constFirst());
+}
+
+void TCommandLine::paintEvent(QPaintEvent* event)
+{
+    if (mAliasHighlights.isEmpty() || mAliasHighlightStyle == AliasHighlightStyle::Tint || mAliasHighlightStyle == AliasHighlightStyle::Off) {
+        QPlainTextEdit::paintEvent(event);
+        return;
+    }
+
+    const QColor background = mpHost->mCommandLineBgColor;
+    const QColor foreground = mpHost->mCommandLineFgColor;
+    const QColor accent = uiDesign::readableOn(background, uiDesign::themeTokens().accent, foreground, uiDesign::scmQuietMinimumRatio);
+
+    if (mAliasHighlightStyle == AliasHighlightStyle::Chip) {
+        // Under the text, so the words keep the player's own colour
+        QPainter painter(viewport());
+        painter.setRenderHint(QPainter::Antialiasing);
+        painter.setPen(QPen(accent, 1));
+        painter.setBrush(uiDesign::blend(background, accent, uiDesign::scmSoftWashStrength));
+        for (const auto& highlight : std::as_const(mAliasHighlights)) {
+            for (const QRectF& rect : spanRects(highlight.start, highlight.end)) {
+                painter.drawRoundedRect(rect.adjusted(-2.5, 0.5, 2.5, -0.5), uiDesign::scmRadiusChip, uiDesign::scmRadiusChip);
+            }
+        }
+    }
+
+    QPlainTextEdit::paintEvent(event);
+
+    QPainter painter(viewport());
+    painter.setRenderHint(QPainter::Antialiasing);
+    QTextCursor endCursor(document());
+    endCursor.movePosition(QTextCursor::End);
+    const QRect endCaret = cursorRect(endCursor);
+    const QFont labelFont = uiDesign::chipFont(this);
+    const QFontMetrics metrics(labelFont);
+    const QString label = aliasHighlightLabel();
+
+    if (mAliasHighlightStyle == AliasHighlightStyle::Chip) {
+        // A quiet hint after the last word, dropped when the line has no room left for it
+        const QString hint = qsl("\u2192 %1").arg(label);
+        const int hintLeft = endCaret.right() + metrics.horizontalAdvance(QChar::Space) * 2;
+        if (hintLeft + metrics.horizontalAdvance(hint) < viewport()->width() - 4) {
+            painter.setFont(labelFont);
+            painter.setPen(uiDesign::readableOn(background, uiDesign::blend(background, foreground, 0.6), foreground, uiDesign::scmQuietMinimumRatio));
+            painter.drawText(QRect(hintLeft, endCaret.top(), viewport()->width() - hintLeft, endCaret.height()), Qt::AlignLeft | Qt::AlignVCenter, hint);
+        }
+        return;
+    }
+
+    // Edge: the words stay untouched; mpAliasEdgeBar marks the leading edge and the alias's name sits at the trailing one
+    painter.setPen(Qt::NoPen);
+    const int padding = metrics.horizontalAdvance(QChar::Space);
+    const int badgeWidth = metrics.horizontalAdvance(label) + padding * 2;
+    const int badgeHeight = metrics.height() + 2;
+    const QRect badge(viewport()->width() - badgeWidth - 4, (viewport()->height() - badgeHeight) / 2, badgeWidth, badgeHeight);
+    const bool clearOfText = endCaret.bottom() < badge.top() || endCaret.top() > badge.bottom() || endCaret.right() + padding < badge.left();
+    if (!clearOfText) {
+        return;
+    }
+    const QColor wash = uiDesign::blend(background, accent, uiDesign::scmAccentWashStrength);
+    painter.setBrush(wash);
+    painter.drawRoundedRect(QRectF(badge), uiDesign::scmRadiusChip, uiDesign::scmRadiusChip);
+    painter.setFont(labelFont);
+    painter.setPen(uiDesign::readableOn(wash, accent, foreground, uiDesign::scmTextMinimumRatio));
+    painter.drawText(badge, Qt::AlignCenter, label);
 }
 
 TCommandLine::UserEditScope::UserEditScope(TCommandLine& line)
@@ -716,6 +935,8 @@ bool TCommandLine::event(QEvent* event)
 
 void TCommandLine::focusInEvent(QFocusEvent* event)
 {
+    // Aliases may have been edited, enabled or disabled while the line was away
+    scheduleAliasHighlight();
     textCursor().movePosition(QTextCursor::Start);
     textCursor().movePosition(QTextCursor::Right, QTextCursor::KeepAnchor, mSelectedText.length());
 
@@ -842,10 +1063,21 @@ void TCommandLine::centerRows()
     const int rows = std::max(1, static_cast<int>(document()->size().height()));
     const int slack = std::max(0, height() - heightForRows(rows));
     const int top = std::min(slack, slack / 2 + 1);
-    const QMargins margins(0, top, 0, slack - top);
+    // Kept whether or not anything matches, so the words never jump sideways as an alias starts or stops matching
+    int leading = 0;
+    if (mAliasHighlightStyle == AliasHighlightStyle::Chip) {
+        leading = 3;
+    } else if (mAliasHighlightStyle == AliasHighlightStyle::Edge) {
+        leading = uiDesign::scmAccentBarWidth + 3;
+    }
+    const QMargins margins(leading, top, 0, slack - top);
     if (viewportMargins() != margins) {
         setViewportMargins(margins);
         emit rowsMoved();
+    }
+    if (mpAliasEdgeBar) {
+        const QRect area = viewport()->geometry();
+        mpAliasEdgeBar->setGeometry(area.left() - leading, area.top() + 2, uiDesign::scmAccentBarWidth, std::max(0, area.height() - 4));
     }
 }
 
@@ -1474,6 +1706,7 @@ void TCommandLine::setAction(const int func)
 {
     releaseFunc(mActionFunction, func);
     mActionFunction = func;
+    scheduleAliasHighlight();
 }
 
 void TCommandLine::resetAction()
@@ -1481,6 +1714,7 @@ void TCommandLine::resetAction()
     if (mActionFunction) {
         mpHost->getLuaInterpreter()->freeLuaRegistryIndex(mActionFunction);
         mActionFunction = 0;
+        scheduleAliasHighlight();
     }
 }
 

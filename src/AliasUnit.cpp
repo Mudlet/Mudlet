@@ -29,6 +29,8 @@
 #include "Tree.h"
 #include "utils.h"
 
+#include <memory>
+
 #include <QDebug>
 #include <QLatin1String>
 #include <QMutableSetIterator>
@@ -370,6 +372,27 @@ bool AliasUnit::processDataStream(const QString& data)
     return state;
 }
 
+std::vector<AliasPreviewMatch> AliasUnit::previewMatches(const QString& command) const
+{
+    std::vector<AliasPreviewMatch> matches;
+    QByteArray haystack = command.toUtf8();
+    haystack.truncate(qstrlen(haystack.constData()));
+    if (haystack.isEmpty()) {
+        return matches;
+    }
+    // One pair is enough for the span, and a match with more groups than fit still succeeds
+    std::unique_ptr<pcre2_match_data, decltype(&pcre2_match_data_free)> matchData(pcre2_match_data_create(1, nullptr), &pcre2_match_data_free);
+    if (!matchData) {
+        return matches;
+    }
+    for (const auto* alias : mAliasRootNodeList) {
+        if (!alias->isActive() && !alias->shouldBeActive()) {
+            continue;
+        }
+        alias->collectPreviewMatches(haystack, matchData.get(), matches);
+    }
+    return matches;
+}
 
 void AliasUnit::stopAllTriggers()
 {

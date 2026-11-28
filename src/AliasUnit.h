@@ -42,6 +42,14 @@
 class Host;
 class TAlias;
 
+// UTF-16 offsets into the command the alias would see
+struct AliasPreviewMatch
+{
+    int start = 0;
+    int end = 0;
+    QString aliasName;
+};
+
 class AliasUnit
 {
     Q_DECLARE_TR_FUNCTIONS(AliasUnit)
@@ -70,6 +78,7 @@ public:
     void reParentAlias(int childID, int oldParentID, int newParentID, int parentPosition = -1, int childPosition = -1);
     void reParentAlias(int childID, int oldParentID, int newParentID, TreeItemInsertMode mode, int position = 0);
     bool processDataStream(const QString&);
+    std::vector<AliasPreviewMatch> previewMatches(const QString& command) const;
     void stopAllTriggers();
     void reenableAllTriggers();
     std::tuple<QString, int, int, int> assembleReport();

@@ -45,6 +45,7 @@ class TCommandLine : public QPlainTextEdit //QLineEdit
     Q_OBJECT
 
     enum MoveDirection { MOVE_UP, MOVE_DOWN };
+    enum class AliasHighlightStyle { Off, Tint, Chip, Edge };
 
 public:
     Q_DISABLE_COPY(TCommandLine)
@@ -112,6 +113,7 @@ public slots:
 private:
     bool event(QEvent*) override;
     void resizeEvent(QResizeEvent*) override;
+    void paintEvent(QPaintEvent*) override;
     void changeEvent(QEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
     void mouseReleaseEvent(QMouseEvent*) override;
@@ -134,6 +136,10 @@ private:
     int heightForRows(const int) const;
     void centerRows();
     QMargins frameSides() const;
+    void scheduleAliasHighlight();
+    void refreshAliasHighlight();
+    QList<QRectF> spanRects(int start, int end) const;
+    QString aliasHighlightLabel() const;
 
     QPointer<Host> mpHost;
     enums::CommandLineType mType = enums::UnknownCommandLine;
@@ -156,6 +162,18 @@ private:
     bool mEditStartedOnBlankLine = false;
     bool mPlayerTypedLine = false;
     QString mLastPlainText;
+
+    struct AliasHighlight
+    {
+        int start = 0;
+        int end = 0;
+        QString aliasName;
+    };
+    // Document positions of what the aliases would match if the line were sent now
+    QList<AliasHighlight> mAliasHighlights;
+    AliasHighlightStyle mAliasHighlightStyle = AliasHighlightStyle::Tint;
+    bool mAliasHighlightPending = false;
+    QWidget* mpAliasEdgeBar = nullptr;
 
     class UserEditScope
     {
