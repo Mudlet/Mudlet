@@ -169,7 +169,7 @@ private slots:
             }
         }
         QCOMPARE(examples, 6);
-        QVERIFY(!mpHost->getKeyUnit()->findItems(qsl("my jump key")).empty());
+        QVERIFY(!mpHost->getKeyUnit()->findItems(qsl("my jump key"), true, true).empty());
     }
 
     void test_aButtonAddedAtTheTopGetsAToolbarOfItsOwn()
