@@ -1833,6 +1833,7 @@ void mudlet::init()
 
     connect(dactionHelp, &QAction::triggered, this, &mudlet::slot_showHelpDialog);
     connect(dactionUiTour, &QAction::triggered, this, &mudlet::slot_showUiTour);
+    connect(dactionTutorial, &QAction::triggered, this, &mudlet::slot_startTutorial);
     connect(dactionVideo, &QAction::triggered, this, &mudlet::slot_showHelpDialogVideo);
     connect(dactionForum, &QAction::triggered, this, &mudlet::slot_showHelpDialogForum);
     connect(dactionDiscord, &QAction::triggered, this, &mudlet::slot_profileDiscord);
@@ -6224,6 +6225,31 @@ void mudlet::showUiTour(const bool skipIntroStep)
     connect(mpUiTour, &TUiTour::signal_tourFinished, this, &mudlet::slot_uiTourClosed);
     TUiTour::rememberShown();
     mpUiTour->start();
+}
+
+void mudlet::slot_startTutorial()
+{
+    const QString profileName = qsl("Mudlet Tutorial");
+    Host* pHost = mHostManager.getHost(profileName);
+    if (pHost) {
+        setActiveProfileTab(profileName);
+    } else {
+        // Left open, the dialog would sit over the lesson
+        if (mpConnectionDialog) {
+            mpConnectionDialog->close();
+        }
+        openProfile(profileName, true);
+        pHost = mHostManager.getHost(profileName);
+        if (!pHost) {
+            return;
+        }
+    }
+
+    // A new profile has it from its default packages; an existing one may have had it removed, and asking here is
+    // the player wanting it back. A failed install reports itself in the profile's console.
+    if (!pHost->mInstalledPackages.contains(profileName) && !pHost->mInstalledModules.contains(profileName)) {
+        pHost->installPackage(qsl(":/packages/mudlet-tutorial/mudlet-tutorial.mpackage"), enums::PackageModuleType::Package);
+    }
 }
 
 // Covers every way the tour can go away: Finish, Skip and Esc all close it

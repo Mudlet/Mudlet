@@ -149,6 +149,7 @@ set(PROFILE_GROUP_TEST_SOURCES
     DefaultGameDeleteTest.cpp
     DictionaryRoundTripTest.cpp
     ForceCloseTest.cpp
+    HelpMenuTutorialTest.cpp
     ProfileCloseGuardTest.cpp
     MissingDisplayFontTest.cpp
     MudletIniLateSettingsTest.cpp

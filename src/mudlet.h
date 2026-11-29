@@ -522,6 +522,7 @@ public slots:
     void slot_showPreferencesDialog();
     void slot_showScriptDialog();
     void slot_showUiTour();
+    void slot_startTutorial();
     void slot_uiTourClosed();
     static void restoreProfileFocus(const QString& profileName);
     static void bringWindowToFront(QWidget* window);

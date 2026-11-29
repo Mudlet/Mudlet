@@ -124,6 +124,7 @@
     </property>
     <addaction name="dactionHelp"/>
     <addaction name="dactionUiTour"/>
+    <addaction name="dactionTutorial"/>
     <addaction name="dactionVideo"/>
     <addaction name="dactionDiscord"/>
     <addaction name="dactionMudletDiscord"/>
@@ -283,6 +284,14 @@
    </property>
    <property name="toolTip">
     <string>&lt;p&gt;Shows a short interactive tour of the most important parts of Mudlet's interface.&lt;/p&gt;</string>
+   </property>
+  </action>
+  <action name="dactionTutorial">
+   <property name="text">
+    <string>Play the Mudlet Tutorial</string>
+   </property>
+   <property name="toolTip">
+    <string>&lt;p&gt;Opens the Mudlet Tutorial, a small practice game that runs inside Mudlet and teaches you how to play.&lt;/p&gt;</string>
    </property>
   </action>
   <action name="dactionVideo">
