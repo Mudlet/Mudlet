@@ -752,6 +752,55 @@ private slots:
     }
 #endif
 
+#if !defined(QT_NO_SSL)
+    // The family still in its handshake is what the player is waiting on, so its notice must survive the other's drop
+    void test_theAddressFamilyLeftTryingIsStillNoticed()
+    {
+        Host* host = startProfile();
+        QVERIFY(host);
+        host->mTelnet.mConnectionUnansweredNoticeDelay = 2s;
+        QTcpServer otherAddress;
+        int disconnectsBefore = 0;
+        startSecureAttemptBesideTheOtherAddressFamily(host, otherAddress, disconnectsBefore);
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
+        mpServer->dropClient();
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             return countLines(host, qsl("Socket got disconnected")) > disconnectsBefore;
+                         },
+                         8s),
+                 "the dropped attempt was never reported");
+        QVERIFY2(!bufferContains(host, qsl("answered, but")), "the notice came before the drop, so this proves nothing about the drop calling it off");
+        QCOMPARE(host->mTelnet.mSocket_ipV6.state(), QAbstractSocket::ConnectedState);
+
+        QVERIFY2(waitForTextInBuffer(host, qsl("answered, but the secure connection has not been set up yet")), "the attempt left trying was never noticed");
+        host->mTelnet.mSocket_ipV6.abort();
+    }
+#endif
+
+    // Loopback cannot play a host that drops connection attempts, so the attempt is left pending by hand
+    void test_aConnectionStillDiallingIsNoticedOnce()
+    {
+        Host* host = startProfile();
+        QVERIFY(host);
+        QVERIFY2(disconnectAndWait(host), "the profile never noticed its own disconnect");
+        cTelnet& telnet = host->mTelnet;
+        telnet.mHostUrl = qsl("127.0.0.1");
+        telnet.mHostPort = mPort;
+        telnet.mDontReconnect = false;
+        telnet.mPendingConnectionAttempts = 1;
+        telnet.mConnectionUnansweredNoticeDelay = 200ms;
+        telnet.mTimerConnectionUnanswered->start(telnet.mConnectionUnansweredNoticeDelay);
+
+        QVERIFY2(waitForTextInBuffer(host, qsl("Still waiting for 127.0.0.1:%1 to answer").arg(mPort)), "a connection still dialling was never noticed");
+        QTest::qWait(1s);
+        QCOMPARE(countLines(host, qsl("Still waiting for")), 1);
+        telnet.mPendingConnectionAttempts = 0;
+    }
+
     // connectToServer() can save an address the open profile is not using, which is the one a game's
     // link is matched to and asked about, so that is the one dialled
     void test_aGameLinkDialsTheAddressItAskedAbout()

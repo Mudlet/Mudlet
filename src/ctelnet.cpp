@@ -1524,7 +1524,6 @@ void cTelnet::slot_socketDisconnected()
 #endif
     mLookingUpHost = false;
     mPendingConnectionAttempts = 0;
-    mTimerConnectionUnanswered->stop();
     // Ahead of the shutdown check below, since the reset() that would otherwise
     // do it is past that return and a beat has no connection left to time
     abandonNetworkLatencyMeasurement();
@@ -7632,7 +7631,9 @@ QString cTelnet::connectionFailureAdvice(const QAbstractSocket::SocketError erro
 
 void cTelnet::reportConnectionStillUnanswered()
 {
-    const bool stillDialling = mHostLookupId != -1 || mPendingConnectionAttempts > 0;
+    // The other address family can still be dialling after this one's drop has cleared the count
+    const bool stillDialling =
+            mHostLookupId != -1 || mPendingConnectionAttempts > 0 || mSocket_ipV4.state() != QAbstractSocket::UnconnectedState || mSocket_ipV6.state() != QAbstractSocket::UnconnectedState;
     if (!mpHost || mpHost->isClosingDown() || mpSocket || !stillDialling || mDontReconnect) {
         return;
     }
