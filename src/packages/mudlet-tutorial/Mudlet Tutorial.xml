@@ -295,7 +295,7 @@ end</script>
 			</Alias>
 			<Alias isActive="yes" isFolder="no">
 				<name>Inventory</name>
-				<script>if hq.state == "ENDED" or not hq.char then return end
+				<script>if not hq.char then return end
 
 if hq.char.inv and #hq.char.inv &gt; 0 then
   echo("You are carrying;\n")
@@ -394,9 +394,7 @@ end</script>
 			</Alias>
 			<Alias isActive="yes" isFolder="no">
 				<name>Quit</name>
-				<script>if hq.state == "ENDED" then return end
-
-hq.help("Thank you for playing.  You are now ready to step into a real MUD to expand on this knowledge further.  Mudlet provides a collection of high quality games for you to try out and plenty more can be found through an internet search.")
+				<script>hq.help("Thank you for playing.  You are now ready to step into a real MUD to expand on this knowledge further.  Mudlet provides a collection of high quality games for you to try out and plenty more can be found through an internet search.")
 hq.help("While this tutorial was quite basic, Mudlet can be very powerful and has some advanced features.  We recommend reading the introduction on our wiki - it is designed for players new to Mudlet and introduces some more advanced topics.\n")
 cechoLink("&lt;deep_sky_blue&gt;&lt;u&gt;http://wiki.mudlet.org/Introduction&lt;r&gt;\n", function() openWebPage("https://wiki.mudlet.org/w/Manual:Introduction") end, "Click to open link.", true)
 hq.help("Using the toolbar above, go to Games -&gt; Close Profile (Alt+W) to return to the Mudlet start screen.\n")
@@ -1356,6 +1354,9 @@ function hq.showLayout()
   hq.mapperWindow:show()
 end 
 
+-- a profile saved after Skip has the lesson aliases disabled
+enableAlias("Mini Quest")
+
 local function beginTutorial()
   hq.initMapperWindow()
   hq.guiTutorialStart()
@@ -1376,6 +1377,8 @@ end
 -- gives back everything the lesson took; skipping runs it too, so it can run twice
 function hq.endLesson()
   hq.state = "ENDED"
+  -- an alias that matches swallows the command even when its script returns early
+  disableAlias("Mini Quest")
   if hq.tourHandler then
     killAnonymousEventHandler(hq.tourHandler)
     hq.tourHandler = nil

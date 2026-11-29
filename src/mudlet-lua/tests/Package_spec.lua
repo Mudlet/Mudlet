@@ -6531,24 +6531,23 @@ describe("Tests uninstalling the Mudlet Tutorial", function()
     assert.is_nil(_G.hq)
   end)
 
-  it("leaves quit and inventory alone once the player has skipped it", function()
+  it("lets the player's commands through to the game once they have skipped it", function()
     keepTheProfile()
     install()
     assert.is_true(lessonStarted(), "the lesson never started")
     _G.hq.mainMenuLabel.windowList["hq.mainMenuLabel.skipButton"].clickCallback()
     assert.is_true(waitUntil(function() return #getNamedEventHandlers("mudlet-tutorial") == 0 end, 2000),
                    "skipping left the lesson answering commands")
-    local echoed = {}
-    local realEcho, realHelp = _G.echo, _G.hq.help
-    override("echo", function(text, ...) echoed[#echoed + 1] = tostring(text) return realEcho(text, ...) end)
-    _G.hq.help = function(text) echoed[#echoed + 1] = text end
-    defer(function() if _G.hq then _G.hq.help = realHelp end end)
+    local sent = {}
+    local handler = registerAnonymousEventHandler("sysDataSendRequest", function(_, command) sent[#sent + 1] = command end)
+    defer(function() killAnonymousEventHandler(handler) end)
 
-    expandAlias("quit", false)
-    _G.hq.char = { inv = { "some silver coins" } }
-    expandAlias("i", false)
+    local commands = { "north", "look", "i", "say hello", "buy apple", "quit" }
+    for _, command in ipairs(commands) do
+      expandAlias(command, false)
+    end
 
-    assert.are.same({}, echoed)
+    assert.are.same(commands, sent)
   end)
 
   it("still answers inventory during the story before the map", function()
