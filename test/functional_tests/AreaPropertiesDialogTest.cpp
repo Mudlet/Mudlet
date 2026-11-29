@@ -266,6 +266,22 @@ private slots:
         QCOMPARE(zone()->mUserData, (QMap<QString, QString>{{qsl("population"), qsl("1000")}, {qsl("levelRange"), qsl("10-20")}, {qsl("noMagic"), qsl("true")}}));
     }
 
+    // What OK keeps is redrawn, as a value set by setAreaFieldValue() is; nothing kept leaves the drawing alone
+    void okRedrawsTheAreaOnlyWhenItKeptSomething()
+    {
+        buildMap();
+        openDialog();
+        const quint64 untouched = map()->appearanceRevision();
+        mpDialog->accept();
+        QCOMPARE(map()->appearanceRevision(), untouched);
+
+        openDialog();
+        lineFor(qsl("population"))->setText(qsl("1200"));
+        const quint64 beforeOk = map()->appearanceRevision();
+        mpDialog->accept();
+        QVERIFY2(map()->appearanceRevision() > beforeOk, "keeping a value left the area as it was drawn");
+    }
+
     void aTextValueKeepsItsSpaces()
     {
         buildMap();

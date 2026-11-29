@@ -276,6 +276,8 @@ void dlgAreaProperties::accept()
     }
     if (!changes.isEmpty()) {
         mpMap->setUnsaved(__func__);
+        // As setAreaFieldValue() does, so what shows the area reads its values again
+        mpMap->updateArea(mAreaId);
     }
     QDialog::accept();
 }
