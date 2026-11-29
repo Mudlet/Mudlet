@@ -1868,8 +1868,9 @@ that is switched on counts from its save; one with no time has that for its erro
 none chosen, and a key given no name takes its key's, or keeps the one it had. The folder a package or
 module's buttons came in is refused, as the GUI's editor leaves it as the package made it.
 `setScriptItemEnabled()` switches an item on or off as the editor's checkbox does, leaving off one
-that does not compile; `moveScriptItem()` moves one into a folder or to the top level, as a drag in
-the editor does, and refuses a folder into itself; `deleteScriptItem()` deletes one, and all in it.
+that does not compile and running the Lua of a script that was switched off as the profile loaded;
+`moveScriptItem()` moves one into a folder or to the top level, as a drag in the editor does, and
+refuses a folder into itself; `deleteScriptItem()` deletes one, and all in it.
 A change to a button redraws the toolbars, so `buttonsChanged()` follows it.
 Each write is false, with the reason in `errorString()` and nothing changed, where `submit()` is
 refused, while a trigger, alias, timer, key, button or event handler runs (as one does that waits on
