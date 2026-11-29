@@ -6528,6 +6528,49 @@ describe("Tests uninstalling the Mudlet Tutorial", function()
     removeFixturePackage(name)
     assert.are.equal(1, profile.mapperReinstalls)
     assert.are.equal(playersSpeedWalk, _G.doSpeedWalk)
+    assert.is_nil(_G.hq)
+  end)
+
+  it("leaves quit and inventory alone once the player has skipped it", function()
+    keepTheProfile()
+    install()
+    assert.is_true(lessonStarted(), "the lesson never started")
+    _G.hq.mainMenuLabel.windowList["hq.mainMenuLabel.skipButton"].clickCallback()
+    assert.is_true(waitUntil(function() return #getNamedEventHandlers("mudlet-tutorial") == 0 end, 2000),
+                   "skipping left the lesson answering commands")
+    local echoed = {}
+    local realEcho, realHelp = _G.echo, _G.hq.help
+    override("echo", function(text, ...) echoed[#echoed + 1] = tostring(text) return realEcho(text, ...) end)
+    _G.hq.help = function(text) echoed[#echoed + 1] = text end
+    defer(function() if _G.hq then _G.hq.help = realHelp end end)
+
+    expandAlias("quit", false)
+    expandAlias("i", false)
+
+    assert.are.same({}, echoed)
+  end)
+
+  it("says so when the tutorial could not be removed", function()
+    keepTheProfile()
+    install()
+    assert.is_true(lessonStarted(), "the lesson never started")
+    local realUninstall = _G.uninstallPackage
+    override("uninstallPackage", function(packageName)
+      if packageName == name then
+        return nil, "a profile save is in progress, try again once it has finished"
+      end
+      return realUninstall(packageName)
+    end)
+    local echoed = {}
+    local realEcho = _G.echo
+    override("echo", function(text, ...) echoed[#echoed + 1] = tostring(text) return realEcho(text, ...) end)
+
+    _G.hq.mainMenuLabel.windowList["hq.mainMenuLabel.skipArrow"].clickCallback()
+    _G.hq.mainMenuLabel.windowList["hq.mainMenuLabel.skipMenu"].clickCallback()
+
+    assert.is_true(waitUntil(function() return #echoed > 0 end, 2000), "the player was told nothing")
+    assert.is_true(packageInstalled(name))
+    assert.truthy(table.concat(echoed):find("Could not remove the tutorial", 1, true), table.concat(echoed))
   end)
 
   it("uninstalls itself when the player asks not to see it again", function()
