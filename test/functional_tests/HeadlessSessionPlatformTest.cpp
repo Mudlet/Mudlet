@@ -466,8 +466,86 @@ ttsSpeak("line 300")
         QTRY_COMPARE(state(), qsl("ttsSpeechStarted"));
         QCOMPARE(said.last(), qsl("and the app this one"));
         QVERIFY(session.runLua(qsl("ttsSkip()")));
+        // Its last line's events, which a later session's profiles would otherwise hear
+        QTest::qWait(50);
         QVERIFY(session.shutdown(false));
     }
+
+#ifdef QT_TEXTTOSPEECH_LIB
+    void test_speechEventsKeepTheOrderTheLinesWereAskedFor()
+    {
+        const QString name = qsl("Headless Speech Order");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        if (!session.runLua(qsl("assert(#ttsGetVoices() > 0)"))) {
+            QSKIP("Qt's mock speech engine is unavailable here, so nothing can be made to speak");
+        }
+        QVERIFY(session.runLua(qsl(R"lua(
+headlessSpeech = ""
+for _, name in ipairs({"ttsSpeechQueued", "ttsSpeechStarted", "ttsSpeechReady", "ttsSpeechError"}) do
+  registerAnonymousEventHandler(name, function(event, text)
+    headlessSpeech = headlessSpeech .. event:gsub("ttsSpeech", "") .. (text and ("(" .. text .. ")") or "") .. " "
+  end)
+end
+)lua")));
+        const auto heard = [&session]() {
+            return luaGlobalString(session.host(), "headlessSpeech").trimmed();
+        };
+        const auto currentLine = [&session]() {
+            return session.runLua(qsl("headlessLine = ttsGetCurrentLine()")) ? luaGlobalString(session.host(), "headlessLine") : QString();
+        };
+        const auto stopTheEngine = [&session]() {
+            if (!session.runLua(qsl("ttsSkip()"))) {
+                return false;
+            }
+            const bool ready = QTest::qWaitFor([&session]() {
+                return session.runLua(qsl("assert(ttsGetState() == 'ttsSpeechReady')"));
+            });
+            QTest::qWait(50);
+            return ready && session.runLua(qsl("headlessSpeech = ''"));
+        };
+        QVERIFY(stopTheEngine());
+
+        // A line asked for while Android's engine starts is said as it comes up, not over what a Ready handler says
+        TLuaInterpreter::speechEngineStartingForTesting() = true;
+        TLuaInterpreter::ttsStateChanged(QTextToSpeech::State::Error);
+        QVERIFY(session.runLua(qsl("ttsSpeak('asked for early')")));
+        TLuaInterpreter::speechEngineStartingForTesting() = std::nullopt;
+        QVERIFY(session.runLua(qsl(R"lua(
+headlessNextLine = "the next line is a long line for the engine to say"
+headlessReader = registerAnonymousEventHandler("ttsSpeechReady", function()
+  if headlessNextLine then
+    ttsSpeak(headlessNextLine)
+    headlessNextLine = nil
+  end
+end)
+)lua")));
+        QCOMPARE(heard(), qsl("Error"));
+        QVERIFY(session.runLua(qsl("headlessSpeech = ''")));
+        TLuaInterpreter::ttsStateChanged(QTextToSpeech::State::Ready);
+        QTRY_COMPARE(heard(), qsl("Started(asked for early) Ready Started(the next line is a long line for the engine to say)"));
+        QCOMPARE(currentLine(), qsl("the next line is a long line for the engine to say"));
+        QVERIFY(session.runLua(qsl("killAnonymousEventHandler(headlessReader)")));
+        QVERIFY(stopTheEngine());
+
+        THeadlessSession::setScriptSpeech([](const QString& text) {
+            return text.startsWith(qsl("app"));
+        });
+        // The app takes the first and the engine the second, before the first's events are raised
+        QVERIFY(session.runLua(qsl("ttsSpeak('app one') ttsSpeak('engine two is a long line for the engine to say')")));
+        QTRY_COMPARE(heard(), qsl("Started(app one) Ready Started(engine two is a long line for the engine to say)"));
+        QCOMPARE(currentLine(), qsl("engine two is a long line for the engine to say"));
+        QVERIFY(stopTheEngine());
+        QVERIFY(session.runLua(qsl("ttsQueue('app three') ttsQueue('engine four is a long line for the engine to say')")));
+        QTRY_COMPARE(heard(),
+                     qsl("Queued(app three) Queued(engine four is a long line for the engine to say) Started(app three) Ready Started(engine four is a long line "
+                         "for the engine to say)"));
+        QVERIFY(stopTheEngine());
+        THeadlessSession::setScriptSpeech(nullptr);
+        QVERIFY(session.shutdown(false));
+    }
+#endif
 };
 
 #include "HeadlessSessionPlatformTest.moc"

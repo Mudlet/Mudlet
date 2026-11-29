@@ -823,6 +823,8 @@ public:
     static int ttsGetState(lua_State*);
     static void ttsBuild();
     static void ttsStateChanged(QTextToSpeech::State state);
+    // Set, it answers whether the engine is still starting, in place of asking Android's engine
+    static std::optional<bool>& speechEngineStartingForTesting();
 #endif // QT_TEXTTOSPEECH_LIB
     static int tempPromptTrigger(lua_State*);
     static int permPromptTrigger(lua_State*);

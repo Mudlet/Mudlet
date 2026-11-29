@@ -1599,7 +1599,8 @@ own touches, as Android's TalkBack, hands the sessions a function with
 `THeadlessSession::setScriptSpeech()`: it is given each text a script speaks, during the script's call,
 and each queued line as the queue reaches it, and returns whether it took it. A text it took counts as
 said at once: `ttsGetState()` answers `ttsSpeechReady`, and `ttsSpeechStarted` and `ttsSpeechReady`
-follow from the event loop. A text it refused is spoken by the engine.
+follow from the event loop. A text it refused is spoken by the engine, once the events of the texts it
+took before have been raised, so a script hears of each line in the order it asked for them.
 
 ### Waits that remain
 

@@ -196,9 +196,9 @@ public:
     // Who says what scripts give ttsSpeak() and ttsQueue() in every session, for a platform whose screen reader
     // should say it in the player's own voice and order rather than over it (Android's TalkBack): speak returns true
     // when it took the text, which then counts as said at once (ttsSpeechStarted and ttsSpeechReady follow from the
-    // event loop), or false to have the text to speech engine say it. It is called during the script's call, or for a
-    // queued line once the engine has finished what it was saying, so it may not call a session. Empty, the engine
-    // says everything.
+    // event loop), or false to have the text to speech engine say it once those of the texts it took are raised. It is
+    // called during the script's call, or for a queued line once the engine has finished what it was saying, so it may
+    // not call a session. Empty, the engine says everything.
     static void setScriptSpeech(std::function<bool(const QString& text)> speak);
 
     // Names mudlet_core's own Qt resources (":/" images, translations and fonts), so a program linking it statically
