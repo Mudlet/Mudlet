@@ -341,7 +341,7 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
         tr("Alias react on user input."), {
         //: Name of a selectable option for the Alias intro
         {qsl("alias1"), tr("How to add a new alias now"),
-        //: Help contents of a selectable option for the Alias intro
+        //: Help contents of a selectable option for the Alias intro. Keep ^ and $ in <code>^hi$</code>, they are regular expression anchors; 'this' and 'ship' must be words that contain your translation of 'hi'
             tr("<ol><li>Click on the 'Add Item' icon above.</li>"
                "<li>Define an input <strong>pattern</strong> as a Perl regular expression: <code>^hi$</code> runs the alias only for the command 'hi', while <code>hi</code> also runs it for 'this' or 'ship'.</li>"
                "<li>Define a 'substitution' <strong>command</strong> to send to the game in clear text <strong>instead of the alias pattern</strong>, or write a script for more complicated needs.</li>"
@@ -7532,7 +7532,6 @@ bool dlgTriggerEditor::saveAlias()
             } else {
                 pItem->setText(0, name);
             }
-            showUnanchoredAliasNotice(pT);
         } else {
             itemDescription = descError;
             pItem->setText(0, name);
@@ -7577,37 +7576,55 @@ QString dlgTriggerEditor::aliasNameForPattern(const TAlias* pT, const QString& t
 bool dlgTriggerEditor::aliasPatternIsPlainText(const QString& pattern)
 {
     static const QRegularExpression metacharacters(qsl(R"([\\^$.|?*+()\[\]{}])"));
-    return !pattern.trimmed().isEmpty() && pattern == pattern.trimmed() && !pattern.contains(metacharacters);
+    return !pattern.isEmpty() && pattern == pattern.trimmed() && !pattern.contains(metacharacters);
 }
 
-void dlgTriggerEditor::showUnanchoredAliasNotice(const TAlias* pT)
+// Only on a save the player asked for: saveAlias() also runs on leaving an item, where the notice would be read out for nothing
+void dlgTriggerEditor::showUnanchoredAliasNotice()
 {
-    const QString pattern = pT->getRegexCode();
-    if (pT->isFolder() || !aliasPatternIsPlainText(pattern)) {
+    const TAlias* pT = currentAliasForNotice();
+    if (!pT) {
         return;
     }
+    const QString pattern = pT->getRegexCode();
     const QString escapedPattern = pattern.toHtmlEscaped();
     //: Example of a longer command that contains an alias pattern, shown in the alias editor's notice about unanchored patterns. %1 is the pattern
     const QString example = tr("say %1").arg(pattern).toHtmlEscaped();
-    //: Notice in the alias editor after saving an alias whose pattern is plain text, so it also runs for longer commands containing it. %1 is the pattern, %2 an example command containing it. Keep the <a> tags around the words that fix it
+    //: Notice in the alias editor after saving an alias whose pattern is plain text, so it also runs for longer commands containing it. %1 is the pattern (used twice), %2 an example command containing it, %3 an internal link target. Keep the <a> tag, href='%3' and its style exactly as they are, around the words that fix it
     showWarning(tr("Any command containing '%1' runs this alias, such as '%2'. <a href='%3' style='color: inherit; text-decoration: underline;'>Match only '%1'</a>")
                         .arg(escapedPattern, example, qsl("mudlet-anchor-alias:%1").arg(pT->getID())));
+}
+
+// The open alias, if it is saved with a plain pattern the form still shows unedited
+const TAlias* dlgTriggerEditor::currentAliasForNotice() const
+{
+    if (!mpCurrentAliasItem) {
+        return nullptr;
+    }
+    const TAlias* pT = mpHost->getAliasUnit()->getAlias(mpCurrentAliasItem->data(0, Qt::UserRole).toInt());
+    if (!pT || pT->isFolder() || !pT->state() || !aliasPatternIsPlainText(pT->getRegexCode())) {
+        return nullptr;
+    }
+    QString shownPattern = mpAliasMainArea->lineEdit_alias_pattern->text();
+    unmarkQString(&shownPattern);
+    return shownPattern == pT->getRegexCode() ? pT : nullptr;
 }
 
 // Wraps a plain pattern in ^...$; nothing in it needs escaping, as aliasPatternIsPlainText() let it through
 void dlgTriggerEditor::anchorAliasPattern(const int aliasID)
 {
     hideSystemMessageArea();
-    if (mCurrentView != EditorViewType::cmAliasView || !mpCurrentAliasItem || mpCurrentAliasItem->data(0, Qt::UserRole).toInt() != aliasID) {
+    const TAlias* pT = currentAliasForNotice();
+    if (!pT || pT->getID() != aliasID) {
+        //: Spoken when the player follows the link in the alias editor's notice after opening another alias or editing the pattern
+        mudlet::self()->announce(tr("The pattern was not changed, as the alias has changed since that notice."), QString(), true);
         return;
     }
-    QString pattern = mpAliasMainArea->lineEdit_alias_pattern->text();
-    unmarkQString(&pattern);
-    if (!aliasPatternIsPlainText(pattern)) {
-        return;
-    }
-    mpAliasMainArea->lineEdit_alias_pattern->setText(qsl("^%1$").arg(pattern));
+    const QString anchored = qsl("^%1$").arg(pT->getRegexCode());
+    mpAliasMainArea->lineEdit_alias_pattern->setText(anchored);
     slot_saveEdits();
+    //: Spoken after the player follows the link in the alias editor's notice. %1 is the new pattern
+    mudlet::self()->announce(tr("The alias pattern is now %1, so it runs only for that exact command.").arg(anchored), QString(), true);
 }
 
 // Returns true when the substitution would match its own pattern, which makes
@@ -12398,6 +12415,7 @@ void dlgTriggerEditor::slot_saveEdits()
         break;
     case EditorViewType::cmAliasView:
         saveAlias();
+        showUnanchoredAliasNotice();
         break;
     case EditorViewType::cmScriptView:
         saveScript();
@@ -12690,6 +12708,7 @@ void dlgTriggerEditor::slot_saveSelectedItem()
         break;
     case EditorViewType::cmAliasView:
         saveAlias();
+        showUnanchoredAliasNotice();
         break;
     case EditorViewType::cmScriptView:
         saveScript();

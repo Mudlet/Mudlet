@@ -24,17 +24,16 @@
  * Run with: ctest -R EditorAliasAnchorNoticeTest -V
  */
 
-#include <QLabel>
 #include <QLineEdit>
 #include <QRegularExpression>
 #include <QtTest/QtTest>
 
+#include "AliasUnit.h"
 #include "Host.h"
 #include "HostDialogs.h"
 #include "MudletApp.h"
 #include "ProfileSessionTestHelper.h"
 #include "TAlias.h"
-#include "AliasUnit.h"
 #include "dlgAliasMainArea.h"
 #include "dlgSystemMessageArea.h"
 #include "dlgTriggerEditor.h"
@@ -175,6 +174,58 @@ private slots:
     {
         saveNewAlias(qsl("^heal(?: (\\w+))?$"));
         QVERIFY2(!noticeShowing(), qPrintable(qsl("a regex pattern raised: %1").arg(mpEditor->systemMessage())));
+    }
+
+    void test_editingAnExistingAliasToPlainTextOffersToAnchor()
+    {
+        saveNewAlias(qsl("^mm$"));
+        QVERIFY(!noticeShowing());
+        mpEditor->mpAliasMainArea->lineEdit_alias_pattern->setText(qsl("mm"));
+        mpEditor->slot_saveEdits();
+        QCoreApplication::processEvents();
+        QVERIFY2(noticeShowing(), "editing an existing alias down to plain text raised no notice");
+        QVERIFY(!anchorLink().isEmpty());
+    }
+
+    void test_linkClickedFromAnotherViewChangesNothing()
+    {
+        saveNewAlias(qsl("vv"));
+        TAlias* pAlias = currentAlias();
+        QVERIFY(pAlias);
+        const QString link = anchorLink();
+        QVERIFY(!link.isEmpty());
+
+        mpEditor->slot_showTriggers();
+        QCoreApplication::processEvents();
+        mpEditor->slot_clickedMessageBox(link);
+        QCoreApplication::processEvents();
+        QCOMPARE(pAlias->getRegexCode(), qsl("vv"));
+        QCOMPARE(mpEditor->mpAliasMainArea->lineEdit_alias_pattern->text(), qsl("vv"));
+    }
+
+    void test_savingWithoutBeingAskedRaisesNoNotice()
+    {
+        saveNewAlias(qsl("^qq$"));
+        mpEditor->mpAliasMainArea->lineEdit_alias_pattern->setText(qsl("qq"));
+        QVERIFY(mpEditor->saveOpenChanges());
+        QCoreApplication::processEvents();
+        QCOMPARE(currentAlias()->getRegexCode(), qsl("qq"));
+        QVERIFY2(!noticeShowing(), qPrintable(qsl("a save the player did not ask for raised: %1").arg(mpEditor->systemMessage())));
+    }
+
+    void test_linkAfterEditingThePatternChangesNothing()
+    {
+        saveNewAlias(qsl("ee"));
+        TAlias* pAlias = currentAlias();
+        QVERIFY(pAlias);
+        const QString link = anchorLink();
+        QVERIFY(!link.isEmpty());
+
+        mpEditor->mpAliasMainArea->lineEdit_alias_pattern->setText(qsl("go home"));
+        mpEditor->slot_clickedMessageBox(link);
+        QCoreApplication::processEvents();
+        QCOMPARE(pAlias->getRegexCode(), qsl("ee"));
+        QCOMPARE(mpEditor->mpAliasMainArea->lineEdit_alias_pattern->text(), qsl("go home"));
     }
 
     void test_linkForAnotherAliasChangesNothing()

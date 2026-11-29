@@ -653,7 +653,8 @@ private:
     bool aliasSubstitutionLoops(const QString& regex, const QString& substitution) const;
     QString aliasNameForPattern(const TAlias* pT, const QString& typedName, const QString& pattern) const;
     static bool aliasPatternIsPlainText(const QString& pattern);
-    void showUnanchoredAliasNotice(const TAlias* pT);
+    const TAlias* currentAliasForNotice() const;
+    void showUnanchoredAliasNotice();
     void anchorAliasPattern(int aliasID);
     void saveTimer();
     void saveKey();
