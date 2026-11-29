@@ -26,6 +26,7 @@
 #include <vector>
 
 class QFrame;
+class QInputMethodQueryEvent;
 class QKeyEvent;
 class QLabel;
 class QPaintEvent;
@@ -79,6 +80,8 @@ private:
     bool handleKey(const QKeyEvent* event);
     static bool typesText(const QEvent* event);
     bool handOverTyping(QEvent* event);
+    QWidget* typingTarget() const;
+    bool answerForTypingTarget(QWidget* pReceiver, QInputMethodQueryEvent* event) const;
     void setStep(int index, int direction);
     void updateCard();
     void positionCard();

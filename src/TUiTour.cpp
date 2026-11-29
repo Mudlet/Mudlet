@@ -418,17 +418,24 @@ bool TUiTour::eventFilter(QObject* watched, QEvent* event)
         resizeToParent();
     }
 
-    // Key presses and IME commits only: shortcuts match before key events are delivered, so menu
+    // Key and input method events only: shortcuts match before key events are delivered, so menu
     // accelerators and the script editor's shortcut still work (filtering ShortcutOverride would not
     // stop them: an unaccepted one still fires). isVisible() matters because the filter is installed
     // before the tour shows and stays until the deferred delete, and the main window needs its keys then
-    if ((type != QEvent::KeyPress && type != QEvent::KeyRelease && type != QEvent::InputMethod) || !isVisible()) {
+    if ((type != QEvent::KeyPress && type != QEvent::KeyRelease && type != QEvent::InputMethod && type != QEvent::InputMethodQuery) || !isVisible()) {
         return QWidget::eventFilter(watched, event);
     }
     // Only the covered window: script editors, detached profiles, popups and modal dialogs keep their keys
     auto* pReceiver = qobject_cast<QWidget*>(watched);
     if (!pReceiver || pReceiver->window() != window()) {
         return QWidget::eventFilter(watched, event);
+    }
+    if (type == QEvent::InputMethodQuery) {
+        return (pReceiver == this || isAncestorOf(pReceiver)) && answerForTypingTarget(pReceiver, static_cast<QInputMethodQueryEvent*>(event));
+    }
+    if (type == QEvent::InputMethod && pReceiver == typingTarget()) {
+        // Forwarded there by handOverTyping()
+        return false;
     }
 
     if (type == QEvent::KeyPress && handleKey(static_cast<QKeyEvent*>(event))) {
@@ -451,9 +458,6 @@ bool TUiTour::eventFilter(QObject* watched, QEvent* event)
 
 bool TUiTour::typesText(const QEvent* event)
 {
-    if (event->type() == QEvent::InputMethod) {
-        return !static_cast<const QInputMethodEvent*>(event)->commitString().isEmpty();
-    }
     if (event->type() != QEvent::KeyPress) {
         return false;
     }
@@ -472,22 +476,56 @@ bool TUiTour::typesText(const QEvent* event)
 // text goes on to the input line. With no profile there is nothing to answer and the tour keeps the keys
 bool TUiTour::handOverTyping(QEvent* event)
 {
-    if (!typesText(event)) {
+    const bool inputMethod = event->type() == QEvent::InputMethod;
+    if (!inputMethod && !typesText(event)) {
         return false;
     }
-    Host* pHost = mpMainWindow->getActiveHost();
-    TMainConsole* pConsole = pHost ? pHost->mainConsoleView() : nullptr;
-    QWidget* pTarget = pConsole ? pConsole->mpCommandLine.data() : nullptr;
+    QWidget* pTarget = typingTarget();
     if (!pTarget) {
         return false;
     }
-    finish(false);
-    // The password box stands in for the input line this way while a game asks for a password
-    while (pTarget->focusProxy()) {
-        pTarget = pTarget->focusProxy();
+    if (inputMethod) {
+        const auto* pInputMethodEvent = static_cast<const QInputMethodEvent*>(event);
+        if (!pInputMethodEvent->preeditString().isEmpty() || pInputMethodEvent->commitString().isEmpty()) {
+            // Focus stays here mid-composition: moving it would commit or drop what is being composed, and
+            // the input method gets its answers from the target meanwhile
+            QCoreApplication::sendEvent(pTarget, event);
+            return true;
+        }
     }
+    finish(false);
     pTarget->setFocus(Qt::OtherFocusReason);
     QCoreApplication::sendEvent(pTarget, event);
+    return true;
+}
+
+QWidget* TUiTour::typingTarget() const
+{
+    Host* pHost = mpMainWindow->getActiveHost();
+    TMainConsole* pConsole = pHost ? pHost->mainConsoleView() : nullptr;
+    QWidget* pTarget = pConsole ? pConsole->mpCommandLine.data() : nullptr;
+    // The password box stands in for the input line this way while a game asks for a password
+    while (pTarget && pTarget->focusProxy()) {
+        pTarget = pTarget->focusProxy();
+    }
+    return pTarget;
+}
+
+// The tour holds the focus but is no text field, so the input method would stay off and compose nothing;
+// answering for the target turns it on as it would be there, a password box's hidden-text hint included
+bool TUiTour::answerForTypingTarget(QWidget* pReceiver, QInputMethodQueryEvent* event) const
+{
+    QWidget* pTarget = typingTarget();
+    if (!pTarget) {
+        return false;
+    }
+    QCoreApplication::sendEvent(pTarget, event);
+    const QPoint offset = pReceiver->mapFromGlobal(pTarget->mapToGlobal(QPoint()));
+    for (const Qt::InputMethodQuery query : {Qt::ImCursorRectangle, Qt::ImAnchorRectangle}) {
+        if (event->queries() & query) {
+            event->setValue(query, event->value(query).toRectF().translated(offset));
+        }
+    }
     return true;
 }
 

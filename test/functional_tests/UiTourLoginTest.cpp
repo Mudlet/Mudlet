@@ -243,6 +243,36 @@ private slots:
         commandLine(pHost)->clear();
     }
 
+    // An input method only composes for a focused text field, and the tour has the focus
+    void test_anInputMethodComposesOverTheTourForTheInputLine()
+    {
+        Host* pHost = HostManager::self()->getHost(qsl("UiTourLogin-Waits"));
+        QVERIFY2(pHost, "needs the profile test_theTourWaitsOutTheLoginAndThenALullInTheGame opens");
+        commandLine(pHost)->clear();
+        mudlet::self()->dactionUiTour->trigger();
+        QPointer<TUiTour> pTour = openTour();
+        QVERIFY(pTour);
+
+        for (QWidget* pFocusTarget : {static_cast<QWidget*>(pTour.data()), static_cast<QWidget*>(pTour->findChild<QPushButton*>())}) {
+            QVERIFY(pFocusTarget);
+            QInputMethodQueryEvent query(Qt::ImEnabled);
+            QApplication::sendEvent(pFocusTarget, &query);
+            QVERIFY2(query.value(Qt::ImEnabled).toBool(), "the input method stays off over the tour");
+        }
+
+        QInputMethodEvent composing(qsl("な"), {});
+        QApplication::sendEvent(pTour, &composing);
+        QVERIFY2(openTour(), "the tour closed mid-composition, which commits or drops what is being composed");
+
+        QInputMethodEvent commit;
+        commit.setCommitString(qsl("名前"));
+        QApplication::sendEvent(pTour, &commit);
+        QVERIFY2(!openTour(), "committed input method text did not close the tour");
+        QCOMPARE(commandLine(pHost)->toPlainText(), qsl("名前"));
+        QTRY_COMPARE(QApplication::focusWidget(), commandLine(pHost));
+        commandLine(pHost)->clear();
+    }
+
     // A game hides a password by taking over the echo, and Mudlet then types it into a box of its own
     void test_aPasswordTypedWhileTheTourIsUpGoesToThePasswordBox()
     {
@@ -256,6 +286,10 @@ private slots:
         mudlet::self()->dactionUiTour->trigger();
         QPointer<TUiTour> pTour = openTour();
         QVERIFY(pTour);
+
+        QInputMethodQueryEvent hints(Qt::ImHints);
+        QApplication::sendEvent(pTour, &hints);
+        QVERIFY2(hints.value(Qt::ImHints).toInt() & Qt::ImhHiddenText, "an input method would show the password");
 
         // An input method's text first, as the command line does not pass that on to the box itself
         QInputMethodEvent commit;
