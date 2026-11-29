@@ -28,8 +28,8 @@
 #include <cstdio>
 
 // Stands in for a package manager replacing bin/mudlet with scripts that answer --version.
-// Each one leaves a file named "asked" beside bin, outside the watched directory, so a test can
-// tell the watcher ran it without that counting as a change.
+// Each one adds a line to a file named "asked" beside bin, outside the watched directory, so a
+// test can count how often the watcher ran it without that counting as a change.
 class ReplacedBinaryWatcherTest : public QObject
 {
     Q_OBJECT
@@ -44,7 +44,7 @@ private:
     {
         QFile script(bin(name));
         QVERIFY(script.open(QIODevice::WriteOnly | QIODevice::Truncate));
-        script.write("#!/bin/sh\ntouch \"$(dirname \"$0\")/../asked\"\n" + body);
+        script.write("#!/bin/sh\necho >> \"$(dirname \"$0\")/../asked\"\n" + body);
         script.close();
         QVERIFY(script.setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner));
     }
@@ -58,14 +58,32 @@ private:
 
     static QByteArray version(const QByteArray& line) { return "echo '" + line + "'\n"; }
 
+    // Fails, leaving a file named "failed" beside bin, until one named "ready" is there too: outside
+    // the watched directory, as the libraries a binary waits for are
+    static QByteArray failsUntilReady() { return "cd \"$(dirname \"$0\")/..\"\n[ -e ready ] || { touch failed; exit 1; }\n"; }
+
+    int asks() const
+    {
+        QFile asked(path(QStringLiteral("asked")));
+        return asked.open(QIODevice::ReadOnly) ? asked.readAll().count('\n') : 0;
+    }
+
+    void touch(const QString& file)
+    {
+        QFile touched(file);
+        QVERIFY(touched.open(QIODevice::WriteOnly));
+    }
+
 private slots:
     void init()
     {
         QVERIFY(mDir.isValid());
+        // Emptied, as a file already there is no change to the directory when a test writes it again
+        QVERIFY(QDir(mDir.filePath(QStringLiteral("bin"))).removeRecursively());
         QVERIFY(QDir(mDir.path()).mkpath(QStringLiteral("bin")));
         QFile::remove(path(QStringLiteral("asked")));
         QFile::remove(path(QStringLiteral("ready")));
-        QFile::remove(bin(QStringLiteral("ready")));
+        QFile::remove(path(QStringLiteral("failed")));
         writeScript(QStringLiteral("mudlet"), version("mudlet 5.0.0 "));
     }
 
@@ -101,7 +119,7 @@ private slots:
         ReplacedBinaryWatcher watcher(bin(QStringLiteral("mudlet")), bin(QStringLiteral("mudlet")), QStringLiteral("5.0.0"));
         QSignalSpy spy(&watcher, &ReplacedBinaryWatcher::signal_newVersionInstalled);
         install(version("mudlet 5.0.0 "));
-        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(path(QStringLiteral("asked"))), 10000);
+        QTRY_COMPARE_WITH_TIMEOUT(asks(), 1, 10000);
         QTest::qWait(500);
         QCOMPARE(spy.count(), 0);
     }
@@ -109,43 +127,71 @@ private slots:
     void otherFileInDirectoryChanged()
     {
         ReplacedBinaryWatcher watcher(bin(QStringLiteral("mudlet")), bin(QStringLiteral("mudlet")), QStringLiteral("5.0.0"));
-        QFile neighbour(bin(QStringLiteral("neighbour")));
-        QVERIFY(neighbour.open(QIODevice::WriteOnly));
-        neighbour.close();
+        touch(bin(QStringLiteral("neighbour")));
         QTest::qWait(2500);
-        QVERIFY(!QFile::exists(path(QStringLiteral("asked"))));
+        QCOMPARE(asks(), 0);
     }
 
-    void askedAgainOnNextChange()
+    void askedOncePerInstall()
     {
         ReplacedBinaryWatcher watcher(bin(QStringLiteral("mudlet")), bin(QStringLiteral("mudlet")), QStringLiteral("5.0.0"));
         QSignalSpy spy(&watcher, &ReplacedBinaryWatcher::signal_newVersionInstalled);
-        // Fails until the rest of the install lands, as a binary can while its libraries are still unpacking
-        install("[ -e \"$(dirname \"$0\")/ready\" ] || exit 1\n" + version("mudlet 5.1.0 "));
-        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(path(QStringLiteral("asked"))), 10000);
-        QTest::qWait(500);
-        QCOMPARE(spy.count(), 0);
-
-        QFile ready(bin(QStringLiteral("ready")));
-        QVERIFY(ready.open(QIODevice::WriteOnly));
-        ready.close();
+        install(version("mudlet 5.1.0 "));
         QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 1, 10000);
-        QCOMPARE(spy.at(0).at(0).toString(), QStringLiteral("5.1.0"));
+
+        for (const auto& neighbour : {QStringLiteral("one"), QStringLiteral("two")}) {
+            touch(bin(neighbour));
+            QTest::qWait(1500);
+        }
+        QCOMPARE(asks(), 1);
     }
 
     void askedAgainWithoutChange()
     {
         ReplacedBinaryWatcher watcher(bin(QStringLiteral("mudlet")), bin(QStringLiteral("mudlet")), QStringLiteral("5.0.0"));
         QSignalSpy spy(&watcher, &ReplacedBinaryWatcher::signal_newVersionInstalled);
-        // What it waits for lands outside the watched directory, as libraries do
-        install("[ -e \"$(dirname \"$0\")/../ready\" ] || exit 1\n" + version("mudlet 5.1.0 "));
-        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(path(QStringLiteral("asked"))), 10000);
+        install(failsUntilReady() + version("mudlet 5.1.0 "));
+        // Not "asked": that is there before the script has looked for "ready"
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(path(QStringLiteral("failed"))), 10000);
 
-        QFile ready(path(QStringLiteral("ready")));
-        QVERIFY(ready.open(QIODevice::WriteOnly));
-        ready.close();
+        touch(path(QStringLiteral("ready")));
         QTRY_COMPARE_WITH_TIMEOUT(spy.count(), 1, 20000);
         QCOMPARE(spy.at(0).at(0).toString(), QStringLiteral("5.1.0"));
+        QCOMPARE(asks(), 2);
+    }
+
+    void otherChangesSpendNoRetries()
+    {
+        ReplacedBinaryWatcher watcher(bin(QStringLiteral("mudlet")), bin(QStringLiteral("mudlet")), QStringLiteral("5.0.0"));
+        install(failsUntilReady() + version("mudlet 5.1.0 "));
+        QTRY_VERIFY_WITH_TIMEOUT(QFile::exists(path(QStringLiteral("failed"))), 10000);
+
+        // Both settle well inside the 5s before the first retry
+        for (const auto& neighbour : {QStringLiteral("one"), QStringLiteral("two")}) {
+            touch(bin(neighbour));
+            QTest::qWait(1300);
+        }
+        QCOMPARE(asks(), 1);
+    }
+
+    void deletedThenRecreated()
+    {
+        // Held open as the running binary is, so that neither install below is given its inode
+        touch(path(QStringLiteral("running")));
+        QFile running(path(QStringLiteral("running")));
+        QVERIFY(running.open(QIODevice::ReadOnly));
+        ReplacedBinaryWatcher watcher(bin(QStringLiteral("mudlet")), path(QStringLiteral("running")), QStringLiteral("5.0.0"));
+        QSignalSpy spy(&watcher, &ReplacedBinaryWatcher::signal_newVersionInstalled);
+
+        // ext4 gives the second of these the inode number the first has just freed
+        int installs = 0;
+        for (const auto& installed : {QByteArrayLiteral("5.1.0"), QByteArrayLiteral("5.2.0")}) {
+            QVERIFY(QFile::remove(bin(QStringLiteral("mudlet"))));
+            writeScript(QStringLiteral("mudlet"), version("mudlet " + installed + " "));
+            ++installs;
+            QTRY_COMPARE_WITH_TIMEOUT(spy.count(), installs, 10000);
+            QCOMPARE(spy.constLast().at(0).toString(), QString::fromLatin1(installed));
+        }
     }
 };
 

@@ -31,7 +31,8 @@
 
 using namespace std::chrono_literals;
 
-// Asked again 5s, 10s, 20s, 40s and 80s after failing, then given up on until it is replaced again
+// Asked again 5s, 10s, 20s, 40s and 80s after failing, then given up on until it is replaced again.
+// On the timer alone: a busy directory would otherwise spend every attempt within the install's first seconds
 static constexpr int csMaxFailures = 6;
 static constexpr std::chrono::seconds csFirstRetryDelay = 5s;
 
@@ -51,7 +52,10 @@ ReplacedBinaryWatcher::ReplacedBinaryWatcher(const QString& installedPath, const
     mSettleTimer.setInterval(1s);
     connect(&mSettleTimer, &QTimer::timeout, this, &ReplacedBinaryWatcher::checkInstalled);
     mRetryTimer.setSingleShot(true);
-    connect(&mRetryTimer, &QTimer::timeout, this, &ReplacedBinaryWatcher::checkInstalled);
+    connect(&mRetryTimer, &QTimer::timeout, this, [this]() {
+        mQueriedId = {};
+        checkInstalled();
+    });
 
     // The directory, not the file: a watch on the file is lost when another is renamed over it
     mWatcher.addPath(QFileInfo(installedPath).absolutePath());
@@ -64,7 +68,7 @@ std::optional<ReplacedBinaryWatcher::FileId> ReplacedBinaryWatcher::fileIdOf(con
     if (::stat(QFile::encodeName(path).constData(), &info) != 0) {
         return std::nullopt;
     }
-    return FileId{info.st_dev, info.st_ino};
+    return FileId{info.st_dev, info.st_ino, info.st_ctim.tv_sec, info.st_ctim.tv_nsec};
 }
 
 // The first line of --version: "mudlet 5.1.0" from a release, "mudlet 5.1.0 -ptb-abc1234" from a
@@ -87,10 +91,12 @@ void ReplacedBinaryWatcher::checkInstalled()
         return;
     }
     const auto installedId = fileIdOf(mInstalledPath);
-    if (!installedId || *installedId == mRunningId || *installedId == mQueriedId) {
+    // By inode alone: this process holds its own, so no other file can be given that number
+    if (!installedId || installedId->sameInode(mRunningId) || *installedId == mQueriedId) {
         return;
     }
     mQueriedId = *installedId;
+    mRetryTimer.stop();
 
     mpVersionQuery = new QProcess(this);
     connect(mpVersionQuery, &QProcess::finished, this, &ReplacedBinaryWatcher::versionReplied);
@@ -127,7 +133,6 @@ void ReplacedBinaryWatcher::abandonQuery()
         mFailingId = mQueriedId;
         mFailures = 0;
     }
-    mQueriedId = {};
     // An install still unpacking may not run yet, and what it waits for can land outside the watched directory
     if (++mFailures < csMaxFailures) {
         mRetryTimer.start(csFirstRetryDelay * (1 << (mFailures - 1)));

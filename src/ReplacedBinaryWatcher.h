@@ -53,7 +53,11 @@ private:
     {
         dev_t device = 0;
         ino_t inode = 0;
+        // An install that deletes the old file first can be handed its inode number back; only these tell the two apart
+        qint64 changedSeconds = 0;
+        qint64 changedNanoseconds = 0;
         bool operator==(const FileId&) const = default;
+        bool sameInode(const FileId& other) const { return device == other.device && inode == other.inode; }
     };
     static std::optional<FileId> fileIdOf(const QString& path);
     void checkInstalled();
@@ -64,7 +68,7 @@ private:
     QString mRunningVersion;
     QString mAnnouncedVersion;
     FileId mRunningId;
-    // The installed file whose version is being, or has been, read, so it is asked only once
+    // The installed file whose version is being, or has been, read, so that other changes in its directory do not ask it again
     FileId mQueriedId;
     FileId mFailingId;
     int mFailures = 0;
