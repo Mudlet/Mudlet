@@ -4326,6 +4326,9 @@ void mudlet::growDockToSizeHint(QDockWidget* dock, bool onlyFromMinimum)
             }
             return;
         }
+        // A console shown or hidden reaches this layout one posted request per level, so until then the side would be
+        // fitted, and kept, against the profiles' old least width
+        uiDesign::invalidateLayoutsUpTo(mpSplitter_profileContainer, this);
         layout()->activate();
         const Qt::DockWidgetArea area = dockWidgetArea(dock);
         const Qt::Orientation orientation = (area == Qt::TopDockWidgetArea || area == Qt::BottomDockWidgetArea) ? Qt::Vertical : Qt::Horizontal;
@@ -9350,6 +9353,12 @@ void mudlet::reattachTab(const QString& profileName, int insertIndex)
     updateMainWindowTitle();
 
     refreshAddonPlacement();
+
+    // Not before: addConsoleToSplitter() can run the event loop while the other profiles' consoles still share the
+    // splitter, and the depth Qt squeezes the map's side to then is the one it keeps
+    if (QDockWidget* pMapDock = mMainWindowDockWidgetMap.value(qsl("map_%1").arg(safeProfileName))) {
+        growDockToSizeHint(pMapDock, true);
+    }
 }
 
 TMainConsole* mudlet::removeConsoleFromSplitter(const QString& profileName)
@@ -10517,7 +10526,6 @@ void mudlet::transferDockWidgetFromDetachedWindow(const QString& profileName, TD
     if (intendedVisible) {
         // Update main window's global reference if it's now visible
         mpCurrentMapDockWidget = detachedDockWidget;
-        growDockToSizeHint(detachedDockWidget, true);
     }
 
     // Update the mapper's parent
