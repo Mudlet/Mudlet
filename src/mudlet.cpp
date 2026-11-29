@@ -6264,16 +6264,16 @@ void mudlet::showUiTourOnceLoggedIn(Host* pHost)
         }
     };
     connect(pLull, &QTimer::timeout, this, showTour);
-    connect(pHost, &Host::signal_playerSentLine, pLull, [pLull, linesSent]() {
-        if (++*linesSent >= linesBeforeTheTour) {
-            pLull->start();
-        }
-    });
-    connect(pHost, &Host::signal_gameDataArrived, pLull, [pLull, linesSent]() {
+    auto restartLullOnceLoggedIn = [pLull, linesSent]() {
         if (*linesSent >= linesBeforeTheTour) {
             pLull->start();
         }
+    };
+    connect(pHost, &Host::signal_playerSentLine, pLull, [linesSent, restartLullOnceLoggedIn]() {
+        ++*linesSent;
+        restartLullOnceLoggedIn();
     });
+    connect(pHost, &Host::signal_gameDataArrived, pLull, restartLullOnceLoggedIn);
     // Offline now, so there is no login left to get in the way of
     connect(&pHost->mTelnet, &cTelnet::signal_disconnected, pLull, showTour);
     connect(&pHost->mTelnet, &cTelnet::signal_connectingCalledOff, pLull, showTour);

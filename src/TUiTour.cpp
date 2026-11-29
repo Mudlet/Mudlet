@@ -460,7 +460,8 @@ bool TUiTour::typesText(const QEvent* event)
     const auto* pKeyEvent = static_cast<const QKeyEvent*>(event);
     // AltGr arrives as Ctrl+Alt on Windows, and macOS types characters with Option (Alt) alone
     const Qt::KeyboardModifiers modifiers = pKeyEvent->modifiers();
-    if (pKeyEvent->key() == Qt::Key_Space || ((modifiers & (Qt::ControlModifier | Qt::MetaModifier)) && !(modifiers & Qt::AltModifier))) {
+    const bool shortcut = (modifiers & (Qt::ControlModifier | Qt::MetaModifier)) && !(modifiers & Qt::AltModifier);
+    if (shortcut || pKeyEvent->key() == Qt::Key_Space) {
         return false;
     }
     const QString text = pKeyEvent->text();

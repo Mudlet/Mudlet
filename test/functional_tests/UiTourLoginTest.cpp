@@ -95,7 +95,7 @@ private:
         return pHost;
     }
 
-    void sendALine(Host* pHost, const QString& line)
+    static void sendALine(Host* pHost, const QString& line)
     {
         TCommandLine* pCommandLine = commandLine(pHost);
         QTest::keyClicks(pCommandLine, line);
