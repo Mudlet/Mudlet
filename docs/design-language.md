@@ -1616,18 +1616,21 @@ pane's spacing and the margin the style leaves over the trees - so
 sets no gap at all while the switches are hidden, since a layout whose rows
 are all hidden still takes the height of its margins. The switch starts on, so
 nothing changes for a player who never touches it.
-Off, a variable holding a Lua function gets no row at any depth - a table's
-member as well as a global - and the search does not find it, which is how the
-hidden switch treats a hidden variable. Like that switch it is a member of the
-editor (`mShowFunctionVariables` beside `showHiddenVars`), kept while the
-profile is open and saved nowhere, and the count beside "Show hidden variables"
-still counts hidden globals only. A row left out changes what its table's box
-reads, not what the profile keeps: Qt works a table's box out from its members'
-rows (`Qt::ItemIsAutoTristate`), and a function's row is never left ticked, so a
-table whose other members are all kept shows the dash while its functions are
-listed and the tick while they are not. What is written into the profile comes
-from `VarUnit::savedVars`, which neither switch touches; a click on a box or a
-row acts on what that box shows.
+Off, a variable holding a Lua function is not shown at any depth - a table's
+member as well as a global - and the search does not find it. Its row is still
+built, and kept hidden with `setHidden()`: Qt works a table's box out from its
+members' rows (`Qt::ItemIsAutoTristate`), so with the rows left out a table of
+functions could be ticked and saved, and would read unticked once they were
+listed. A table's box therefore reads the same whichever way the switch stands,
+and the delegate draws a chevron only for a row with a member on show. A hidden
+variable, by contrast, gets no row while its own switch is off. Like that
+switch, this one is a member of the editor (`mShowFunctionVariables` beside
+`showHiddenVars`), kept while the profile is open and saved nowhere, and the
+count beside "Show hidden variables" still counts hidden globals only. What is
+written into the profile comes from `VarUnit::savedVars`, which neither switch
+touches; a click on a box acts on what that box showed when it was pressed.
+Either switch saves the edit on show before it rebuilds the tree, as leaving
+the view does.
 
 ## 3. Naming
 

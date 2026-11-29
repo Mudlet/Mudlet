@@ -2909,6 +2909,8 @@ void dlgTriggerEditor::slot_toggleHiddenVariables(bool state)
 {
     if (showHiddenVars != state) {
         showHiddenVars = state;
+        // As leaving the view does: the rebuild drops the row the form's edit belongs to
+        saveVar();
         repopulateVars();
         searchAgainForVariables();
     }
@@ -2918,6 +2920,7 @@ void dlgTriggerEditor::slot_toggleFunctionVariables(bool state)
 {
     if (mShowFunctionVariables != state) {
         mShowFunctionVariables = state;
+        saveVar();
         repopulateVars();
         searchAgainForVariables();
     }

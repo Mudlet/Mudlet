@@ -1167,6 +1167,31 @@ private slots:
         QVERIFY2(!varUnit()->savedVars.contains(qsl("qaApiHolder.api")) && !varUnit()->savedVars.contains(qsl("qaApiHolder.api.field")), "ticking the table enrolled one of Mudlet's own tables");
     }
 
+    // The rebuild drops the row the form's edit belongs to, so the edit is saved first, as leaving the view saves it
+    void test_eitherSwitchSavesTheEditOnShowBeforeItRebuildsTheTree()
+    {
+        const auto restore = qScopeGuard([this]() {
+            mpEditor->mpCheckBox_showFunctionVariables->setChecked(true);
+            mpEditor->checkBox_displayAllVariables->setChecked(false);
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("myString = \"north\"\n"));
+            openTheVariablesView();
+        });
+        const QList<QPair<QCheckBox*, QString>> switches{{mpEditor->mpCheckBox_showFunctionVariables.data(), qsl("south")}, {mpEditor->checkBox_displayAllVariables, qsl("west")}};
+        for (const auto& [pSwitch, typed] : switches) {
+            openTheVariablesView();
+            QTreeWidgetItem* pString = variableRow(qsl("myString"));
+            QVERIFY(pString);
+            selectVariable(pString);
+            mpEditor->mpSourceEditorEdbeeDocument->setText(typed);
+
+            pSwitch->click();
+            QCoreApplication::processEvents();
+
+            QVERIFY2(previewOf(variableRow(qsl("myString"))).contains(typed),
+                     qPrintable(qsl("\"%1\" was typed and \"%2\" turned, and the variable now reads \"%3\"").arg(typed, pSwitch->text(), previewOf(variableRow(qsl("myString"))))));
+        }
+    }
+
     // The search walks Lua's tree, not the rows, so it leaves functions out by a test of its own
     void test_theSearchLeavesFunctionsOutWhileTheSwitchIsOff()
     {
