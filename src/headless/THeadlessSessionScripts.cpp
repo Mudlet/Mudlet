@@ -144,7 +144,7 @@ std::optional<int> wholeNumber(const QVariant& value)
 
 bool colorFits(const QVariant& value)
 {
-    static const QRegularExpression rgb(qsl("^(#[0-9A-Fa-f]{6})?$"));
+    static const QRegularExpression rgb(qsl(R"(\A(#[0-9A-Fa-f]{6})?\z)"));
     return value.typeId() == QMetaType::QString && rgb.match(value.toString()).hasMatch();
 }
 
@@ -1317,32 +1317,51 @@ bool THeadlessSession::deleteScriptItem(const ScriptItemKind kind, const int id)
 
 namespace {
 
-// Lua names a chunk by the first line of its name, cut to fit LUA_IDSIZE with "..." after it; it cuts bytes, so it
-// can split a character, which comes back as U+FFFD
-bool chunkNames(const QString& chunk, const QString& name)
+// As luaO_chunkid() names the chunk an item's Lua compiles to: the first line of "word: name", cut to fit LUA_IDSIZE
+// with "..." after it. It cuts bytes, so it can split a character.
+QString chunkOf(const QString& word, const QString& name)
 {
-    if (chunk.endsWith(QLatin1String("..."))) {
-        QString start = chunk.chopped(3);
-        while (start.endsWith(QChar::ReplacementCharacter)) {
-            start.chop(1);
-        }
-        return name.startsWith(start);
+    const QByteArray source = qsl("%1: %2").arg(word, name).toUtf8();
+    constexpr qsizetype room = LUA_IDSIZE - qsizetype(sizeof(" [string \"...\"] "));
+    qsizetype length = 0;
+    while (length < source.size() && source.at(length) != '\n' && source.at(length) != '\r') {
+        ++length;
     }
-    return chunk == name.section(QLatin1Char('\n'), 0, 0);
+    length = std::min(length, room);
+    return length == source.size() ? QString::fromUtf8(source) : QString::fromUtf8(source.left(length).append("..."));
 }
 
 template <class T>
-void findNamed(Host& host, T* pItem, const QString& chunk, QList<T*>& found)
+void findNamed(Host& host, T* pItem, const QString& word, const QString& chunk, const QString& stem, QList<T*>& found)
 {
     if (!shown(host, pItem)) {
         return;
     }
-    if (!pItem->isFolder() && chunkNames(chunk, pItem->getName())) {
+    // A folder's Lua runs as an item's does, and an item without Lua has nothing in its chunk that can raise
+    if (!pItem->getScript().isEmpty() && pItem->getName().startsWith(stem) && chunkOf(word, pItem->getName()) == chunk) {
         found.append(pItem);
     }
     for (auto* pChild : *pItem->getChildrenList()) {
-        findNamed(host, static_cast<T*>(pChild), chunk, found);
+        findNamed(host, static_cast<T*>(pChild), word, chunk, stem, found);
     }
+}
+
+template <class T>
+T* onlyItemOfChunk(Host& host, const QString& word, const QString& chunk)
+{
+    // What a chunk keeps of the name, so that most items are passed over without working out their chunk
+    QString stem = chunk.mid(word.size() + 2);
+    if (stem.endsWith(QLatin1String("..."))) {
+        stem.chop(3);
+    }
+    while (stem.endsWith(QChar::ReplacementCharacter)) {
+        stem.chop(1);
+    }
+    QList<T*> found;
+    for (T* pItem : rootItems<T>(host)) {
+        findNamed(host, pItem, word, chunk, stem, found);
+    }
+    return found.size() == 1 ? found.first() : nullptr;
 }
 
 } // namespace
@@ -1357,7 +1376,7 @@ THeadlessSession::ErrorConsoleEntry THeadlessSession::errorConsoleEntryOf(const 
     // A trigger's, alias's, timer's, key's or button's Lua function is named for its id, unlike its chunk, whose name
     // two items may share
     static const QRegularExpression functionOfItem(qsl(R"(^(Trigger|Alias|Timer|Key|Action)(\d+)$)"));
-    static const QRegularExpression chunkLine(qsl(R"re(\[string "(Trigger|Alias|Script|Timer|Key|Button): ([^"]*)"\]:(\d+):)re"));
+    static const QRegularExpression chunkLine(qsl(R"re(\[string "((Trigger|Alias|Script|Timer|Key|Button): .*?)"\]:(\d+):)re"));
     static const QMap<QString, Kind> kindOfWord{{qsl("Trigger"), Kind::trigger},
                                                 {qsl("Alias"), Kind::alias},
                                                 {qsl("Script"), Kind::script},
@@ -1366,7 +1385,7 @@ THeadlessSession::ErrorConsoleEntry THeadlessSession::errorConsoleEntryOf(const 
                                                 {qsl("Action"), Kind::button},
                                                 {qsl("Button"), Kind::button}};
     const QRegularExpressionMatch chunk = chunkLine.match(message);
-    const std::optional<Kind> chunkKind = chunk.hasMatch() ? std::optional(kindOfWord.value(chunk.captured(1))) : std::nullopt;
+    const std::optional<Kind> chunkKind = chunk.hasMatch() ? std::optional(kindOfWord.value(chunk.captured(2))) : std::nullopt;
     if (const QRegularExpressionMatch match = functionOfItem.match(function); match.hasMatch()) {
         const Kind kind = kindOfWord.value(match.captured(1));
         const int id = match.captured(2).toInt();
@@ -1375,7 +1394,9 @@ THeadlessSession::ErrorConsoleEntry THeadlessSession::errorConsoleEntryOf(const 
             if (T* pItem = shownItem<T>(*mpHost, id)) {
                 entry.kind = kind;
                 entry.id = id;
-                if (chunkKind == kind && chunkNames(chunk.captured(2), pItem->getName())) {
+                // The function may have called one in another item's chunk, so the line is only its own when no
+                // other item's chunk has the same name
+                if (chunkKind == kind && onlyItemOfChunk<T>(*mpHost, chunk.captured(2), chunk.captured(1)) == pItem) {
                     entry.line = chunk.captured(3).toInt();
                 }
             }
@@ -1388,13 +1409,9 @@ THeadlessSession::ErrorConsoleEntry THeadlessSession::errorConsoleEntryOf(const 
     }
     withItemClass(*chunkKind, [&](auto* pClass) {
         using T = std::remove_pointer_t<decltype(pClass)>;
-        QList<T*> found;
-        for (T* pItem : rootItems<T>(*mpHost)) {
-            findNamed(*mpHost, pItem, chunk.captured(2), found);
-        }
-        if (found.size() == 1) {
+        if (T* pItem = onlyItemOfChunk<T>(*mpHost, chunk.captured(2), chunk.captured(1))) {
             entry.kind = *chunkKind;
-            entry.id = found.first()->getID();
+            entry.id = pItem->getID();
             entry.line = chunk.captured(3).toInt();
         }
         return true;

@@ -201,16 +201,16 @@ public:
     // follow consoleFontChanged
     QFont consoleFont() const;
     // For what the session does not cover, such as settings and the map. Null once the profile closes, so
-    // hold it in a QPointer. Not from a handler of outputLine, lineShown, mainConsoleCleared, localText, errorConsoleText, debugText,
-    // hiddenInputWanted or a ...Requested signal but quitRequested and mainWindowResizeRequested: a line it fed would be
+    // hold it in a QPointer. Not from a handler of outputLine, lineShown, mainConsoleCleared, localText, errorConsoleText,
+    // errorConsoleEntry, debugText, hiddenInputWanted or a ...Requested signal but quitRequested and mainWindowResizeRequested: a line it fed would be
     // committed in the middle of a write, which TBuffer does not allow.
     Host* host() const;
 
     // As typed on the command line: its aliases run, and what is sent while not connected is echoed and dropped
     // with nothing said, as in the GUI, so a frontend that types ahead waits for connected(). These, and
     // installPackage(), are refused while a profile loads or shutdown() runs, and from a handler of outputLine,
-    // lineShown, mainConsoleCleared, localText, errorConsoleText, debugText, hiddenInputWanted or a ...Requested
-    // signal but quitRequested and mainWindowResizeRequested, which run mid-write, and fail once a close of the
+    // lineShown, mainConsoleCleared, localText, errorConsoleText, errorConsoleEntry, debugText, hiddenInputWanted or a
+    // ...Requested signal but quitRequested and mainWindowResizeRequested, which run mid-write, and fail once a close of the
     // profile has begun; submit() checks each line of a paste as a call. It is the app's input line being sent: the
     // main command line holds the line while its aliases run, then is emptied or kept as the profile says, unless
     // something wrote to it meanwhile, which is left as written. A command from elsewhere, such as a button, goes
@@ -993,8 +993,9 @@ public:
     // open. A getter, so it may be called from any handler.
     QList<ScriptItemNode> scriptItems(ScriptItemKind kind) const;
     // All of an item's fields, by the names editScriptItem() takes, into item: those of ScriptItemNode, of which it
-    // changes only name, its Lua as "script", and those of its kind (see "Embedding it: triggers, aliases and scripts" in docs/headless.md). False,
-    // with errorString() saying why, for an id not of that kind or temporary.
+    // takes only name and refuses the rest, its Lua as "script", and those of its kind (see "Embedding it: triggers,
+    // aliases and scripts" in docs/headless.md). False, with errorString() saying why, for an id not of that kind or
+    // temporary.
     bool scriptItem(ScriptItemKind kind, int id, QVariantMap& item);
     // The writes below are each false, with errorString() saying why and nothing changed, where submit() is refused,
     // while a trigger, alias, timer, key, button or event handler runs (a script that waits on the event loop), for an
@@ -1009,7 +1010,7 @@ public:
     // kind, a value of the wrong type, an alias whose replacement matches its own pattern, which would call itself
     // forever, and the folder a package's buttons came in, which Mudlet keeps as the package made it.
     bool editScriptItem(ScriptItemKind kind, int id, const QVariantMap& fields);
-    // Switched on or off, as the editor's checkbox does: an item that cannot compile is left off, false with its error.
+    // Switched on or off, as the editor's checkbox does: an item that cannot run is left off, false with its error.
     // One already as asked is left as it is, so a running timer keeps its count, and false for one on with an error.
     bool setScriptItemEnabled(ScriptItemKind kind, int id, bool enabled);
     // Moved into the folder parent, or to the top level for 0, at position among the items shown there, as a drag in
@@ -1092,8 +1093,9 @@ public:
     // debug, a debugc(). What the console prints in green is in object and function, as Mudlet named them (an item's
     // name and its Lua function, or what else ran the Lua), or in event for an event handler's error; for a
     // printError(), function is its function info. Where that names one of the editor's items, or the message's chunk
-    // ("[string \"Trigger: name\"]:3:") names exactly one by its name, id is that item and kind its kind, else id is 0;
-    // line is then the line of the item's Lua the message names, from 1, 0 for none. msecs is when, since the epoch.
+    // ("[string \"Trigger: name\"]:3:") names exactly one with Lua by its name, id is that item and kind its kind, else
+    // id is 0; line is then the line of the item's Lua the message names, from 1, or 0 for none or where the chunk's
+    // name is another item's too. msecs is when, since the epoch.
     struct ErrorConsoleEntry
     {
         bool debug = false;
@@ -1425,8 +1427,8 @@ signals:
     // arguments may be connected
     void errorConsoleText(const QString& profile, const QString& text, const QColor& foreground, const QColor& background);
     // Each Lua error, printError() and debugc() the error console prints, whole, after its errorConsoleText pieces,
-    // for a frontend that lists them with the item that raised each; a map error, a label's link note and the
-    // session's own warnings come only as errorConsoleText. Sent as written, as errorConsoleText is.
+    // for a frontend that lists them with the item that raised each; the mapper's own "[MAP ERROR:]" lines, a label's
+    // link note and the session's own warnings come only as errorConsoleText. Sent as written, as errorConsoleText is.
     void errorConsoleEntry(const QString& profile, const THeadlessSession::ErrorConsoleEntry& entry);
     // A line of outputLine's as the main console shows it once its triggers have run: with what they replaced,
     // recoloured or wrote into it, which may hold line feeds, and not at all if they deleted it. Lines a trigger

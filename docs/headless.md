@@ -954,12 +954,13 @@ handler that takes only the profile and the text may still be connected.
 the errors rather than prints them: a Lua error with the object and function the console names (an item's
 name and its Lua function), or the event whose handler raised it; a `printError()` with its function
 info; a `debugc()`, `debug` true, with its text. Where the function is one of the editor's items
-(`Trigger12`), or the message's chunk (`[string "Script: my script"]:3:`) names exactly one item of
-its kind by its name, `kind` and `id` say which, as `scriptItems()` gives them, and `line` the line of
-its Lua the message names; an error in Lua that no item of the editor holds, such as a temporary
-trigger's, has `id` 0. A map error, a label's link note and the session's own warnings, such as an
-unreadable command history, come only as `errorConsoleText`. It is sent as written, as
-`errorConsoleText` is.
+(`Trigger12`), or the message's chunk (`[string "Script: my script"]:3:`) names exactly one item or
+folder of its kind with Lua by its name, `kind` and `id` say which, as `scriptItems()` gives them, and
+`line` the line of its Lua the message names, which is 0 where another item's chunk has that name
+too, as its Lua may have called a function the other's defined; an error in Lua that no item of the
+editor holds, such as a temporary trigger's, has `id` 0. The mapper's own `[MAP ERROR:]` lines, a
+label's link note and the session's own warnings, such as an unreadable command history, come only
+as `errorConsoleText`. It is sent as written, as `errorConsoleText` is.
 
 `latencyChanged` carries what the GUI's latency box shows: the network's lag, from a command sent to the
 game's reply, while the game marks its prompts with GA or EOR, and none otherwise, where the box shows
@@ -1836,7 +1837,7 @@ what a list shows under the name: a trigger's patterns and a script's event hand
 alias's pattern, a timer's time as `hh:mm:ss.zzz`, a key's name as the editor writes it and the
 command a button sends. It is a getter, so it may be called from any handler. `scriptItem()` gives
 all of one item's fields in a `QVariantMap`, by the names `editScriptItem()` takes: those above,
-of which it changes only `name`, its Lua as `script`, and those of its kind:
+of which it takes only `name` and refuses the rest, its Lua as `script`, and those of its kind:
 
 - a trigger's `patterns`, each a map of `text` and `type`, one of `substring`, `regex`, `startOfLine`,
   `exact`, `lua`, `spacer` (its text the number of lines), `color` (its text as the profile keeps it,
@@ -1871,7 +1872,7 @@ a changed time; one with no time has that for its error, as has a key with
 none chosen, and a key given no name takes its key's, or keeps the one it had. The folder a package or
 module's buttons came in is refused, as the GUI's editor leaves it as the package made it.
 `setScriptItemEnabled()` switches an item on or off as the editor's checkbox does, leaving off one
-that does not compile and running the Lua of a script that was switched off as the profile loaded,
+that cannot run and running the Lua of a script that was switched off as the profile loaded,
 and, as the checkbox only flips one, leaves one already as asked as it is, so a running timer keeps
 its count, though asking for one switched on that cannot run, as one that does not compile, is
 false with its error;

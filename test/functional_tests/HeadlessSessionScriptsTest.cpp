@@ -457,6 +457,7 @@ private slots:
         QVERIFY(!session.editScriptItem(Kind::trigger, id, {{qsl("command"), qsl("after")}, {qsl("patterns"), QVariantList{pattern(qsl("lines"), qsl("spacer"))}}}));
         QVERIFY(!session.editScriptItem(Kind::trigger, id, {{qsl("command"), qsl("after")}, {qsl("patterns"), QVariantList{pattern(QString(), qsl("spacer"))}}}));
         QVERIFY(!session.editScriptItem(Kind::trigger, id, {{qsl("command"), qsl("after")}, {qsl("patterns"), QVariantList{pattern(qsl("-1"), qsl("spacer"))}}}));
+        QVERIFY(!session.editScriptItem(Kind::trigger, id, {{qsl("command"), qsl("after")}, {qsl("highlightFg"), qsl("#ff0000\n")}}));
         QCOMPARE(pTrigger->getCommand(), qsl("before"));
         QVERIFY2(session.editScriptItem(Kind::trigger, id, {{qsl("patterns"), QVariantList{pattern(qsl("2"), qsl("spacer"))}}}), qPrintable(session.errorString()));
         QCOMPARE(pTrigger->getRegexCodePropertyList(), QList<int>({REGEX_LINE_SPACER}));
@@ -861,6 +862,46 @@ assert(enableModuleSync("headlessSyncedModule"))
         QVERIFY2(entries.constFirst().message.contains(QChar::ReplacementCharacter), "SETUP: the chunk's name was not cut inside a character");
         QCOMPARE(entries.constFirst().id, named);
         QCOMPARE(entries.constFirst().line, 2);
+
+        // A name that ends as a cut one does is not taken for one
+        const int loading = session.addScriptItem(Kind::script, 0, 0, false, qsl("Loading..."));
+        QVERIFY(session.editScriptItem(Kind::script, loading, {{qsl("script"), qsl("registerAnonymousEventHandler(\"headlessLoading\", function()\n  error(\"from loading\")\nend)")}}));
+        const int screen = session.addScriptItem(Kind::script, 0, 0, false, qsl("Loading screen"));
+        QVERIFY(session.editScriptItem(Kind::script, screen, {{qsl("script"), qsl("-- draws the loading screen")}}));
+        entries.clear();
+        QVERIFY(session.runLua(qsl(R"lua(raiseEvent("headlessLoading"))lua")));
+        QCOMPARE(entries.size(), 1);
+        QVERIFY(entries.constFirst().message.contains(qsl("from loading")));
+        QCOMPARE(entries.constFirst().id, loading);
+        QCOMPARE(entries.constFirst().line, 2);
+
+        // A folder's Lua is the one that can raise, not that of an item in it named the same with none
+        const int mapper = session.addScriptItem(Kind::script, 0, 0, true, qsl("Mapper"));
+        QVERIFY(session.editScriptItem(Kind::script, mapper, {{qsl("script"), qsl("registerAnonymousEventHandler(\"headlessMapper\", function()\n  error(\"from the mapper\")\nend)")}}));
+        QVERIFY(session.addScriptItem(Kind::script, mapper, 0, false, qsl("Mapper")));
+        entries.clear();
+        QVERIFY(session.runLua(qsl(R"lua(raiseEvent("headlessMapper"))lua")));
+        QCOMPARE(entries.size(), 1);
+        QVERIFY(entries.constFirst().message.contains(qsl("from the mapper")));
+        QCOMPARE(entries.constFirst().kind, Kind::script);
+        QCOMPARE(entries.constFirst().id, mapper);
+        QCOMPARE(entries.constFirst().line, 2);
+
+        // A trigger that calls a function another trigger named the same defined is named, but the line is the other's
+        const int defines = session.addScriptItem(Kind::trigger, 0, 0, false, qsl("twin"));
+        QVERIFY(session.editScriptItem(
+                Kind::trigger,
+                defines,
+                {{qsl("patterns"), QVariantList{pattern(qsl("twin define"), qsl("substring"))}}, {qsl("script"), qsl("headlessTwinRaise = function()\n  error(\"from the first twin\")\nend")}}));
+        const int calls = session.addScriptItem(Kind::trigger, 0, 0, false, qsl("twin"));
+        QVERIFY(session.editScriptItem(Kind::trigger, calls, {{qsl("patterns"), QVariantList{pattern(qsl("twin raise"), qsl("substring"))}}, {qsl("script"), qsl("headlessTwinRaise()")}}));
+        entries.clear();
+        QVERIFY(session.runLua(qsl(R"lua(feedTriggers("twin define\n") feedTriggers("twin raise\n"))lua")));
+        QCOMPARE(entries.size(), 1);
+        QVERIFY2(entries.constFirst().message.contains(qsl(R"([string "Trigger: twin"]:2:)")), qPrintable(entries.constFirst().message));
+        QCOMPARE(entries.constFirst().kind, Kind::trigger);
+        QCOMPARE(entries.constFirst().id, calls);
+        QCOMPARE(entries.constFirst().line, 0);
 
         // A temporary item is none of the editor's
         entries.clear();
