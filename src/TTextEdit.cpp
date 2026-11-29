@@ -94,8 +94,9 @@ TTextEdit::TTextEdit(TConsole* pC, QWidget* pW, TBuffer* pB, Host* pH, bool isLo
     Q_ASSERT_X(mpHost, "TTextEdit::TTextEdit(...)", "mpHost is a nullptr");
     Q_ASSERT_X(mSearchHighlightFgColor != mSearchHighlightBgColor, "TTextEdit::TTextEdit(...)", "search highlight foreground and background colors must not be the same");
     setFont(mpHost->getDisplayFont());
-    mFontHeight = fontMetrics().height();
-    mFontWidth = fontMetrics().averageCharWidth();
+    mFontHeight = std::max(1, fontMetrics().height());
+    // Some fonts have no width at the smallest sizes, and the layout divides by it
+    mFontWidth = std::max(1, fontMetrics().averageCharWidth());
     if (pC->getType() != TConsole::CentralDebugConsole) {
 #if defined(DEBUG_CODEPOINT_PROBLEMS)
         // There is no point in setting this option on the Central Debug Console
@@ -425,8 +426,8 @@ void TTextEdit::updateScreenView()
         return;
     }
 
-    mFontWidth = fontMetrics().averageCharWidth();
-    mFontHeight = fontMetrics().height();
+    mFontWidth = std::max(1, fontMetrics().averageCharWidth());
+    mFontHeight = std::max(1, fontMetrics().height());
     if (isHidden()) {
         return; //NOTE: otherwise mScreenHeight==0 would cause a floating point exception
     }
@@ -3445,7 +3446,8 @@ int TTextEdit::bufferScrollDown(int lines)
 
 int TTextEdit::getColumnCount() const
 {
-    return qRound(width() / QFontMetricsF(font()).averageCharWidth());
+    const qreal charWidth = QFontMetricsF(font()).averageCharWidth();
+    return charWidth > 0 ? qRound(width() / charWidth) : drawnColumnCount();
 }
 
 // Cells are whole pixels wide, so getColumnCount()'s fractional width can

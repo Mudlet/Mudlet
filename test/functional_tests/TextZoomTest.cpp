@@ -389,6 +389,23 @@ private slots:
         QVERIFY(QFontMetrics(mpHost->getDisplayFont()).averageCharWidth() > 0);
         QTRY_VERIFY2(QToolTip::text().contains(qsl("smallest")), qPrintable(QToolTip::text()));
     }
+
+    // The Settings size box and setFontSize() can still pick such a size
+    void test_aFontWithNoWidthDoesNotCrashTheConsole()
+    {
+        TMainConsole* console = startProfile();
+        QVERIFY2(console, "the profile did not start");
+        QFont font(qsl("Nimbus Sans Narrow"), 1);
+        if (!QFontInfo(font).family().startsWith(qsl("Nimbus Sans Narrow")) || QFontMetrics(font).averageCharWidth() != 0) {
+            QSKIP("needs Nimbus Sans Narrow, which has no width at 1pt");
+        }
+        font.setPointSize(4);
+        QVERIFY(mpHost->setDisplayFont(font).first);
+        mpHost->setDisplayFontSize(1);
+        printLines(console);
+        console->mUpperPane->repaint();
+        QCOMPARE(displaySize(), 1);
+    }
 };
 
 #include "TextZoomTest.moc"
