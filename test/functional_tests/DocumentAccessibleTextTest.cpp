@@ -430,7 +430,7 @@ private slots:
         };
         QVERIFY2(points(attribute(heading, qsl("font-size"))) > points(attribute(paragraph, qsl("font-size"))), qPrintable(heading + qsl(" / ") + paragraph));
         QVERIFY2(attribute(code, qsl("font-family")).contains(upper()->style().mono.family()), qPrintable(code));
-        QVERIFY2(!attribute(paragraph, qsl("font-family")).contains(upper()->style().mono.family()), qPrintable(paragraph));
+        QVERIFY2(attribute(paragraph, qsl("font-family")).contains(upper()->style().prose.family()), qPrintable(paragraph));
     }
 
     void test_aLineBoundaryInATableIsTheBuffersRow()

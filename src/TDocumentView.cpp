@@ -130,12 +130,8 @@ int TDocumentView::estimateFor(const int head) const
 
 void TDocumentView::restyle()
 {
-    QFont prose = QApplication::font();
     const QFont display = mpConsole->font();
-    if (display.pointSizeF() > 0) {
-        prose.setPointSizeF(display.pointSizeF());
-    }
-    mStyle = TDocumentStyle::make(display, prose, mpConsole->model().mFgColor, mpConsole->model().mBgColor);
+    mStyle = TDocumentStyle::make(display, display, mpConsole->model().mFgColor, mpConsole->model().mBgColor);
     mTables.clear();
     mRebuildPending = true;
     if (!deferredWhileHidden()) {
@@ -528,15 +524,6 @@ void TDocumentView::resizeEvent(QResizeEvent* event)
     mRebuildPending = true;
     if (!deferredWhileHidden()) {
         catchUp();
-    }
-}
-
-void TDocumentView::changeEvent(QEvent* event)
-{
-    QWidget::changeEvent(event);
-    // The prose font is the application's
-    if (event->type() == QEvent::ApplicationFontChange) {
-        restyle();
     }
 }
 
