@@ -125,6 +125,8 @@ private slots:
     void init()
     {
         mpServer = new TelnetServerStub(qApp);
+        // Its empty welcome line, landing after a test's own lines, would be a row with no text below them
+        mpServer->setSendsWelcome(false);
         mpServer->start(mpLocalhost, 0);
         mpPort = QString::number(mpServer->serverPort());
         mudlet::start();
@@ -137,6 +139,12 @@ private slots:
         mpHost = TestProfile::create(mpHostname, mpLocalhost, mpPort);
         QVERIFY(mpHost);
         mpConsole = mpHost->mainConsoleView();
+        // The connection notice lands when the connection is made, which can be after a test has fed its lines
+        QVERIFY(QTest::qWaitFor(
+                [this]() {
+                    return mpConsole->buffer.lineBuffer.join(QChar::LineFeed).contains(qsl("Open connection made"));
+                },
+                5000));
         mpView = std::make_unique<TDocumentView>(mpConsole, nullptr, false);
         mpView->resize(800, 400);
         mpView->show();
