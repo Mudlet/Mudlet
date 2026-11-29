@@ -6038,6 +6038,9 @@ void dlgTriggerEditor::activeToggle_script()
     // Capture old state for undo
     bool oldState = pT->shouldBeActive();
     pT->setIsActive(!pT->shouldBeActive());
+    if (pT->isActive()) {
+        mpHost->getScriptUnit()->compileSwitchedOn(pT);
+    }
     // Capture new state after toggle
     bool newState = pT->isActive();
 
@@ -7575,11 +7578,11 @@ QString dlgTriggerEditor::aliasNameForPattern(const TAlias* pT, const QString& t
 }
 
 // Returns true when the substitution would match its own pattern, which makes
-// the alias call itself forever. An invalid pattern can't loop - the faulty-regex
-// check surfaces that instead.
+// the alias call itself forever. Neither an invalid pattern (the faulty-regex check
+// surfaces that instead) nor an empty substitution (it sends nothing) can loop.
 bool dlgTriggerEditor::aliasSubstitutionLoops(const QString& regex, const QString& substitution) const
 {
-    if (regex.isEmpty()) {
+    if (regex.isEmpty() || substitution.isEmpty()) {
         return false;
     }
     const QRegularExpression rx(regex);
