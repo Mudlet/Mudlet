@@ -1520,9 +1520,14 @@ bool TCommandLine::handleCtrlTabChange(QKeyEvent* ke, int tabNumber)
 // Ctrl+= or Ctrl++ and Ctrl+- resize the text and Ctrl+0 resets it, as in a browser, unless the player bound the key
 bool TCommandLine::handleTextSizeKey(QKeyEvent* ke)
 {
-    // Shift and the keypad are left out: some layouts need Shift for "+", or for the digits
+    // Shift is left out as some layouts need it for "+" or for the digits, and the keypad so its + and - work too
     const Qt::KeyboardModifiers allExceptShiftAndKeypad = Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier | Qt::GroupSwitchModifier;
     if ((ke->modifiers() & allExceptShiftAndKeypad) != Qt::ControlModifier) {
+        return false;
+    }
+
+    // As for the wheel, only the game window and user windows resize
+    if (!mpConsole || !(mpConsole->getType() & (TConsole::MainConsole | TConsole::UserWindow))) {
         return false;
     }
 
@@ -1530,15 +1535,10 @@ bool TCommandLine::handleTextSizeKey(QKeyEvent* ke)
         return true;
     }
 
-    TConsole* pConsole = (mpConsole && mpConsole->getType() == TConsole::UserWindow) ? mpConsole.data() : mpHost->mainConsoleView();
-    if (!pConsole) {
-        return false;
-    }
-
     if (ke->key() == Qt::Key_0) {
-        pConsole->resetTextSize();
+        mpConsole->resetTextSize();
     } else {
-        pConsole->stepTextSize(ke->key() == Qt::Key_Minus ? -1 : 1);
+        mpConsole->stepTextSize(ke->key() == Qt::Key_Minus ? -1 : 1);
     }
     ke->accept();
     return true;

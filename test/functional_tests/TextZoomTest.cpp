@@ -275,6 +275,107 @@ private slots:
         QVERIFY2(runLua(qsl("assert(zoomKeyRan)")), "the player's key binding did not run");
         QCOMPARE(displaySize(), 20);
     }
+
+    void test_theKeysWithoutCtrlAreStillTyped()
+    {
+        TMainConsole* console = startProfile();
+        QVERIFY2(console, "the profile did not start");
+        TCommandLine* commandLine = console->mpCommandLine;
+        QTest::keyClick(commandLine, Qt::Key_Minus, Qt::NoModifier, '-');
+        QTest::keyClick(commandLine, Qt::Key_Equal, Qt::NoModifier, '=');
+        QTest::keyClick(commandLine, Qt::Key_Plus, Qt::ShiftModifier, '+');
+        QTest::keyClick(commandLine, Qt::Key_Plus, Qt::KeypadModifier, '+');
+        QTest::keyClick(commandLine, Qt::Key_Minus, Qt::KeypadModifier, '-');
+        QTest::keyClick(commandLine, Qt::Key_0, Qt::NoModifier, '0');
+        QCOMPARE(commandLine->toPlainText(), qsl("-=++-0"));
+        QCOMPARE(displaySize(), 14);
+    }
+
+    // Only where Ctrl alone resizes the text does Ctrl+Shift become the fast scroll
+    void test_ctrlShiftWheelOverAMiniconsoleStillScrollsOneLine()
+    {
+        TMainConsole* console = startProfile();
+        QVERIFY2(console, "the profile did not start");
+        QVERIFY(runLua(qsl("createMiniConsole('zoomMini', 10, 10, 400, 300) for i = 1, 300 do echo('zoomMini', 'line ' .. i .. '\\n') end")));
+        TConsole* mini = console->subConsoleWidget(qsl("zoomMini"));
+        QVERIFY(mini);
+        qApp->processEvents();
+        wheel(mini->mUpperPane, 120, Qt::NoModifier);
+        QTest::qWait(50ms);
+        const int before = mini->buffer.mCursorY;
+
+        wheel(mini->mUpperPane, 120, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(before - mini->buffer.mCursorY, 1);
+    }
+
+    void test_ctrlKeysInAUserWindowsInputLineResizeThatWindow()
+    {
+        TMainConsole* console = startProfile();
+        QVERIFY2(console, "the profile did not start");
+        QVERIFY(runLua(qsl("openUserWindow('zoomWindow') setFontSize('zoomWindow', 12) enableCommandLine('zoomWindow')")));
+        TConsole* window = console->subConsoleWidget(qsl("zoomWindow"));
+        QVERIFY(window);
+        QVERIFY(window->mpCommandLine);
+
+        press(window->mpCommandLine, Qt::Key_Equal);
+        QVERIFY2(runLua(qsl("assert(getFontSize('zoomWindow') == 13)")), "Ctrl+= in a user window's input line did not resize that window");
+        press(window->mpCommandLine, Qt::Key_0);
+        QVERIFY2(runLua(qsl("assert(getFontSize('zoomWindow') == 14)")), "Ctrl+0 in a user window's input line did not reset that window");
+        QCOMPARE(displaySize(), 14);
+        mpHost->setDisplayFontSize(20);
+        press(window->mpCommandLine, Qt::Key_0);
+        QCOMPARE(displaySize(), 20);
+    }
+
+    // Like the wheel, the keys leave a miniconsole's text alone, and the game window's too
+    void test_ctrlKeysInAMiniconsolesInputLineLeaveTheGameTextAlone()
+    {
+        TMainConsole* console = startProfile();
+        QVERIFY2(console, "the profile did not start");
+        QVERIFY(runLua(qsl("createMiniConsole('zoomMini', 10, 10, 400, 300) enableCommandLine('zoomMini')")));
+        TConsole* mini = console->subConsoleWidget(qsl("zoomMini"));
+        QVERIFY(mini);
+        QVERIFY(mini->mpCommandLine);
+
+        press(mini->mpCommandLine, Qt::Key_Equal);
+        QCOMPARE(displaySize(), 14);
+    }
+
+    // A font given in pixels has no point size to step from
+    void test_aFontGivenInPixelsStepsFromTheSizeItShowsAt()
+    {
+        TMainConsole* console = startProfile();
+        QVERIFY2(console, "the profile did not start");
+        QFont font = mpHost->getDisplayFont();
+        font.setPixelSize(30);
+        QVERIFY(mpHost->setDisplayFont(font).first);
+        const int shownAt = QFontInfo(mpHost->getDisplayFont()).pointSize();
+        QVERIFY(shownAt > 2);
+
+        press(console->mpCommandLine, Qt::Key_Minus);
+        QCOMPARE(displaySize(), shownAt - 1);
+    }
+
+    // Some fonts have no width at all at the smallest sizes, which the console cannot lay out
+    void test_stepsDownStopAtTheSmallestUsableSize()
+    {
+        TMainConsole* console = startProfile();
+        QVERIFY2(console, "the profile did not start");
+        QFont font(qsl("Nimbus Sans Narrow"), 4);
+        font.setPointSize(1);
+        if (!QFontInfo(font).family().startsWith(qsl("Nimbus Sans Narrow")) || QFontMetrics(font).averageCharWidth() != 0) {
+            QSKIP("needs Nimbus Sans Narrow, which has no width at 1pt");
+        }
+        font.setPointSize(4);
+        QVERIFY(mpHost->setDisplayFont(font).first);
+
+        for (int i = 0; i < 5; ++i) {
+            press(console->mpCommandLine, Qt::Key_Minus);
+        }
+        QVERIFY2(displaySize() > 1, "stepped down to a size with no width");
+        QVERIFY(QFontMetrics(mpHost->getDisplayFont()).averageCharWidth() > 0);
+        QTRY_VERIFY2(QToolTip::text().contains(qsl("smallest")), qPrintable(QToolTip::text()));
+    }
 };
 
 #include "TextZoomTest.moc"

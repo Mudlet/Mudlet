@@ -1176,9 +1176,7 @@ int TTextEdit::paintGraphemeForeground(QPainter& painter, TGlyphCache& glyphCach
      * those we draw decorations manually to support custom colors and advanced
      * underlines.*/
     const bool hasLink = charStyle.linkIndex() > 0;
-    const bool useQtUnderline = (attributes & TChar::Underline)
-            && !(attributes & (TChar::UnderlineWavy | TChar::UnderlineDotted|  TChar::UnderlineDashed))
-            && !hasLink;
+    const bool useQtUnderline = (attributes & TChar::Underline) && !(attributes & (TChar::UnderlineWavy | TChar::UnderlineDotted | TChar::UnderlineDashed)) && !hasLink;
     const bool useQtOverline = (attributes & TChar::Overline) && !hasLink;
     const bool useQtStrikeOut = (attributes & TChar::StrikeOut) && !hasLink;
 
@@ -3320,8 +3318,9 @@ void TTextEdit::moveEvent(QMoveEvent* event)
 
 void TTextEdit::wheelEvent(QWheelEvent* e)
 {
+    const bool resizesText = mpConsole->getType() & (TConsole::MainConsole | TConsole::UserWindow);
     const Qt::KeyboardModifiers held = e->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
-    if (held == Qt::ControlModifier && e->angleDelta().y() != 0 && (mpConsole->getType() & (TConsole::MainConsole | TConsole::UserWindow))) {
+    if (resizesText && held == Qt::ControlModifier && e->angleDelta().y() != 0) {
         // A touchpad sends a step of 120 in many small parts
         mTextSizeWheelRemainder += e->angleDelta().y();
         const int steps = mTextSizeWheelRemainder / 120;
@@ -3343,10 +3342,11 @@ void TTextEdit::wheelEvent(QWheelEvent* e)
     QPointF delta = e->angleDelta();
     // Convert to degrees:
     delta /= 8.0;
-    // Shift slows the scroll to one line/character per click and Control speeds it up. Where Control
-    // alone resizes the text, Ctrl+Shift is the fast scroll:
-    delta.rx() *= (e->modifiers() & Qt::ControlModifier ? xSpeedUp : (e->modifiers() & Qt::ShiftModifier ? 1.0 : 3.0));
-    delta.ry() *= (e->modifiers() & Qt::ControlModifier ? ySpeedUp : (e->modifiers() & Qt::ShiftModifier ? 1.0 : 3.0));
+    // Shift slows the scroll to one line/character per click and Control speeds it up, winning
+    // over Shift only where Control alone resizes the text, so that Ctrl+Shift is the fast scroll there:
+    const bool fast = (e->modifiers() & Qt::ControlModifier) && (resizesText || !(e->modifiers() & Qt::ShiftModifier));
+    delta.rx() *= (fast ? xSpeedUp : (e->modifiers() & Qt::ShiftModifier ? 1.0 : 3.0));
+    delta.ry() *= (fast ? ySpeedUp : (e->modifiers() & Qt::ShiftModifier ? 1.0 : 3.0));
     delta += mMouseWheelRemainder;
     // Convert to 15 degree steps and record them:
     int xDelta = qRound(delta.x() / 15.0);
