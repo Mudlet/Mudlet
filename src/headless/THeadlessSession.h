@@ -1016,6 +1016,29 @@ public:
     bool moveScriptItem(ScriptItemKind kind, int id, int parent, int position);
     // The item gone, and all in it for a folder, as the editor's delete does
     bool deleteScriptItem(ScriptItemKind kind, int id);
+    // Where in an item a search found its text, as the editor's search results name it: a push-down button's command
+    // is commandDown, another button's command; css is a button's style sheet
+    enum class ScriptSearchField { name, command, commandDown, commandUp, pattern, event, css, lua };
+    Q_ENUM(ScriptSearchField)
+    struct ScriptSearchMatch
+    {
+        ScriptItemKind kind = ScriptItemKind::trigger;
+        int id = 0;
+        QString name;
+        ScriptSearchField field = ScriptSearchField::name;
+        // Which of a trigger's patterns or a script's event handlers, or which line of the Lua or the style sheet,
+        // from 0; 0 for the rest
+        int index = 0;
+        // The field, or that line of it, as plain text, and where in it the match starts, from 0
+        QString text;
+        int start = 0;
+    };
+    // Each place text is found in the items scriptItems() gives, as the editor's search finds it: in their names,
+    // commands, patterns, event handlers, style sheets and Lua, every match of a line, the triggers first, then the
+    // aliases, scripts, buttons, timers and keys, each kind depth first. Whatever the case unless caseSensitive, and
+    // with wholeWord only where it is a word of its own. At most limit, with more set when there were others; none
+    // for empty text or with no profile open. A getter, so it may be called from any handler.
+    QList<ScriptSearchMatch> searchScriptItems(const QString& text, bool caseSensitive, bool wholeWord, int limit, bool& more) const;
     // What is wrong with Lua that does not compile: the line Lua names, from 1, or 0 where it names none, and its
     // message without the chunk's name and line before it
     struct LuaProblem
