@@ -31,6 +31,7 @@
 
 #include "Host.h"
 #include "HostDialogs.h"
+#include "MudletApp.h"
 #include "ProfileSessionTestHelper.h"
 #include "TAlias.h"
 #include "AliasUnit.h"
@@ -50,6 +51,7 @@ private:
     dlgTriggerEditor* mpEditor = nullptr;
     Host* mpHost = nullptr;
     const QString mProfileName = qsl("EditorAliasAnchorNotice-Test-Profile");
+    bool mWasFirstLaunch = false;
 
     TAlias* currentAlias() const
     {
@@ -88,6 +90,9 @@ private slots:
         QVERIFY2(mSession.start(mProfileName), qPrintable(mSession.why()));
         mpHost = mSession.host();
 
+        // The placeholder case is about a returning player, whose editor is built on a later launch
+        mWasFirstLaunch = MudletApp::firstLaunch();
+        MudletApp::setFirstLaunch(false);
         mudlet::self()->slot_showTriggerDialog();
         QCoreApplication::processEvents();
         mpEditor = HostDialogs::of(mpHost).mpEditorDialog;
@@ -98,6 +103,7 @@ private slots:
 
     void cleanupTestCase()
     {
+        MudletApp::setFirstLaunch(mWasFirstLaunch);
         mpEditor = nullptr;
         mpHost = nullptr;
         mSession.stop();

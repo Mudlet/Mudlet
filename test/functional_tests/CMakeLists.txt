@@ -290,6 +290,7 @@ set(EDITOR_GROUP_TEST_SOURCES
     ReadabilityAuditTest.cpp
     ScriptEventHandlerLifetimeTest.cpp
     EditorAddItemTest.cpp
+    EditorAliasAnchorNoticeTest.cpp
     EditorFolderViewTest.cpp
     EditorFontTest.cpp
     EditorKeyboardMoveTest.cpp

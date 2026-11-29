@@ -291,6 +291,8 @@ private:
     friend class FeedChecksumRaceTest;
     // A fresh scratch config reads as a first launch, which never shows callouts
     friend class FeatureCalloutTest;
+    // A fresh scratch config reads as a first launch, which hides what a returning player sees
+    friend class EditorAliasAnchorNoticeTest;
     // Sets the password preference as Mudlet.ini would, with no main window and no pool
     friend class CredentialManagerKeychainTest;
     friend class HeadlessSessionTest;
