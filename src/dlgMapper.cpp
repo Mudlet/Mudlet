@@ -284,6 +284,9 @@ void dlgMapper::connectMapCues()
             mp2dMap->setExitSize(mpHost->mLineSize);
             repaintMaps();
             break;
+        case TMap::MapperSetting::BorderSize:
+            mp2dMap->setBorderSize(mpHost->mRoomBorderSize);
+            break;
         case TMap::MapperSetting::RoundRooms:
             slot_toggleRoundRooms(mpHost->mBubbleMode);
             break;
@@ -367,7 +370,6 @@ void dlgMapper::setupEmptyStateOverlay()
     layout->addWidget(startBlankButton);
 
     connect(mpEmptyStateDownloadButton, &QPushButton::clicked, this, [this]() {
-        mEmptyStateDismissed = true;
         if (mpMap) {
             mpMap->downloadMap();
         }
@@ -541,9 +543,6 @@ void dlgMapper::loadMapFromFile()
             success = pHost->loadMapFile(fileName);
         }
         if (success) {
-            if (!isJson) {
-                pHost->mpMap->audit();
-            }
             mEmptyStateDismissed = true;
             MudletApp::getQSettings()->setValue(qsl("lastFileDialogLocation"), QFileInfo(fileName).absolutePath());
         }
@@ -565,7 +564,9 @@ void dlgMapper::updateEmptyStateOverlay()
     if (!mpMap->mpRoomDB->isEmpty()) {
         mEmptyStateDismissed = false;
     }
-    const bool shouldShow = mpMap->mpRoomDB->isEmpty() && !mEmptyStateDismissed;
+    // isHidden(), not isMapProgressVisible(): a download keeps its overlay while the mapper itself is hidden
+    const bool progressShown = mpProgressOverlay && !mpProgressOverlay->isHidden();
+    const bool shouldShow = mpMap->mpRoomDB->isEmpty() && !mEmptyStateDismissed && !progressShown;
     const bool canDownload = !mpMap->getMmpMapLocation().isEmpty();
     if (mpEmptyStateDownloadButton) {
         mpEmptyStateDownloadButton->setVisible(canDownload);
@@ -581,7 +582,7 @@ void dlgMapper::updateEmptyStateOverlay()
         mpEmptyStateOverlay->hide();
     }
     // Don't clobber the progress overlay's own suppression of the empty-state text.
-    if (mp2dMap && !isMapProgressVisible() && mp2dMap->mSuppressEmptyStateMessage != shouldShow) {
+    if (mp2dMap && !progressShown && mp2dMap->mSuppressEmptyStateMessage != shouldShow) {
         mp2dMap->mSuppressEmptyStateMessage = shouldShow;
         mp2dMap->update();
     }
@@ -607,11 +608,6 @@ void dlgMapper::keyPressEvent(QKeyEvent* event)
     if (!pConsole || !pConsole->mpCommandLine || !pConsole->mpCommandLine->takeKeyPress(event)) {
         QWidget::keyPressEvent(event);
     }
-}
-
-int dlgMapper::getCurrentShownAreaIndex()
-{
-    return comboBox_showArea->currentIndex();
 }
 
 void dlgMapper::updateAreaComboBox()
@@ -738,6 +734,25 @@ std::pair<bool, QString> dlgMapper::setMapZoom(qreal zoom, int areaId)
 #endif
 }
 
+std::pair<bool, QString> dlgMapper::centerViewOn(const int roomId)
+{
+    auto centered = mp2dMap->centerview(roomId);
+    if (!centered.first) {
+        return centered;
+    }
+    // The pan is the later request, so a recentre on the player still pending from earlier would undo it at the
+    // next 2D frame. The 3D view is not panned by this, so while it shows, its pending recentre is left to it.
+    if (!showing3DView()) {
+        mpMap->mNewMove = false;
+    }
+    // Set by text, which is not an activation, so the chooser does not switch the area a second time
+    const QString areaName = mpMap->mpRoomDB->getAreaNamesMap().value(mp2dMap->getAreaId());
+    if (!areaName.isEmpty()) {
+        comboBox_showArea->setCurrentText(areaName);
+    }
+    return centered;
+}
+
 int dlgMapper::shownAreaId() const
 {
 #if defined(INCLUDE_3DMAPPER)
@@ -841,14 +856,6 @@ void dlgMapper::connect3DViewControls()
     connect(slider_yRot, SIGNAL(valueChanged(int)), glWidget, SLOT(slot_setCameraPositionY(int)));
     connect(slider_zRot, SIGNAL(valueChanged(int)), glWidget, SLOT(slot_setCameraPositionZ(int)));
 
-    // Player icon adjustment controls
-    connect(slider_playerIconHeight, SIGNAL(valueChanged(int)), glWidget, SLOT(slot_setPlayerIconHeight(int)));
-    connect(slider_playerIconRotX, SIGNAL(valueChanged(int)), glWidget, SLOT(slot_setPlayerIconRotationX(int)));
-    connect(slider_playerIconRotY, SIGNAL(valueChanged(int)), glWidget, SLOT(slot_setPlayerIconRotationY(int)));
-    connect(slider_playerIconRotZ, SIGNAL(valueChanged(int)), glWidget, SLOT(slot_setPlayerIconRotationZ(int)));
-    connect(slider_playerIconScale, SIGNAL(valueChanged(int)), glWidget, SLOT(slot_setPlayerIconScale(int)));
-    connect(pushButton_resetPlayerIcon, SIGNAL(clicked()), glWidget, SLOT(slot_resetPlayerIcon()));
-
     auto* modernWidget = qobject_cast<ModernGLWidget*>(glWidget);
     if (!modernWidget) {
         for (QWidget* control : {static_cast<QWidget*>(slider_scale),
@@ -864,6 +871,12 @@ void dlgMapper::connect3DViewControls()
     }
 
     modernWidget->setCompanion2DMap(mp2dMap);
+    connect(slider_playerIconHeight, &QSlider::valueChanged, modernWidget, &ModernGLWidget::slot_setPlayerIconHeight);
+    connect(slider_playerIconRotX, &QSlider::valueChanged, modernWidget, &ModernGLWidget::slot_setPlayerIconRotationX);
+    connect(slider_playerIconRotY, &QSlider::valueChanged, modernWidget, &ModernGLWidget::slot_setPlayerIconRotationY);
+    connect(slider_playerIconRotZ, &QSlider::valueChanged, modernWidget, &ModernGLWidget::slot_setPlayerIconRotationZ);
+    connect(slider_playerIconScale, &QSlider::valueChanged, modernWidget, &ModernGLWidget::slot_setPlayerIconScale);
+    connect(pushButton_resetPlayerIcon, &QPushButton::clicked, modernWidget, &ModernGLWidget::slot_resetPlayerIcon);
     connect(modernWidget, &ModernGLWidget::areaFlownInto, this, [this](const int areaId) {
         const QString areaName = mpMap->mpRoomDB->getAreaNamesMap().value(areaId);
         if (!areaName.isEmpty()) {
@@ -916,32 +929,47 @@ void dlgMapper::connect3DViewControls()
 
 void dlgMapper::sync3DViewFrom2D()
 {
-    auto* modernWidget = qobject_cast<ModernGLWidget*>(glWidget);
-    if (!modernWidget || !mpMap->mpRoomDB->getArea(mp2dMap->mAreaID)) {
+    if (!mpMap->mpRoomDB->getArea(mp2dMap->mAreaID)) {
         return;
     }
     // The 2D map's y-axis points down the screen
-    modernWidget->syncView(mp2dMap->mAreaID, qRound(mp2dMap->mMapCenterX), qRound(-mp2dMap->mMapCenterY), mp2dMap->mMapCenterZ, mp2dMap->mRoomID);
+    const int x = qRound(mp2dMap->mMapCenterX);
+    const int y = qRound(-mp2dMap->mMapCenterY);
+    // The classic view needs it as much: the level buttons step it, hidden, a level at a time, while the 2D map,
+    // viewing, goes on to the next level with rooms
+    if (auto* classicWidget = qobject_cast<GLWidget*>(glWidget)) {
+        classicWidget->syncView(mp2dMap->mAreaID, x, y, mp2dMap->mMapCenterZ, mp2dMap->mRoomID);
+    } else if (auto* modernWidget = qobject_cast<ModernGLWidget*>(glWidget)) {
+        modernWidget->syncView(mp2dMap->mAreaID, x, y, mp2dMap->mMapCenterZ, mp2dMap->mRoomID);
+    }
 }
 
 void dlgMapper::sync2DViewFrom3D()
 {
-    auto* modernWidget = qobject_cast<ModernGLWidget*>(glWidget);
-    if (!modernWidget) {
+    bool followingPlayer = false;
+    int areaId = 0;
+    QVector3D center;
+    // Read first: switchArea() recenters the 3D view as well
+    if (auto* classicWidget = qobject_cast<GLWidget*>(glWidget)) {
+        followingPlayer = classicWidget->followingPlayer();
+        areaId = classicWidget->shownAreaId();
+        center = classicWidget->viewCenter();
+    } else if (auto* modernWidget = qobject_cast<ModernGLWidget*>(glWidget)) {
+        followingPlayer = modernWidget->followingPlayer();
+        areaId = modernWidget->shownAreaId();
+        center = modernWidget->viewCenter();
+    } else {
         return;
     }
-    if (modernWidget->followingPlayer()) {
+    if (followingPlayer) {
         mp2dMap->mShiftMode = false;
         resetAreaComboBoxToPlayerRoomArea();
         return;
     }
 
-    const int areaId = modernWidget->shownAreaId();
     if (!mpMap->mpRoomDB->getArea(areaId)) {
         return;
     }
-    // Read first: switchArea() recenters the 3D view as well
-    const QVector3D center = modernWidget->viewCenter();
     // The 3D view only centers on whole rooms, so if it was not moved the 2D map keeps its own center
     if (areaId == mp2dMap->mAreaID && qRound(center.x()) == qRound(mp2dMap->mMapCenterX) && qRound(center.y()) == qRound(-mp2dMap->mMapCenterY) && qRound(center.z()) == mp2dMap->mMapCenterZ) {
         return;
@@ -968,6 +996,7 @@ void dlgMapper::slot_toggle3DView(const bool is3DMode)
 #if defined(INCLUDE_3DMAPPER)
     const bool was3DMode = glWidget && !glWidget->isHidden();
     mIs3DMode = is3DMode;
+    mp2dMap->mStepsWith3DView = is3DMode;
     if (glWidget) {
         glWidget->update();
     } else {
@@ -992,6 +1021,11 @@ void dlgMapper::slot_toggle3DView(const bool is3DMode)
 
     mp2dMap->setVisible(!is3DMode);
     glWidget->setVisible(is3DMode);
+    // The 2D map disables these at the last level with rooms when viewing; the 3D view keeps its own levels
+    if (is3DMode) {
+        toolButton_shiftZup->setEnabled(true);
+        toolButton_shiftZdown->setEnabled(true);
+    }
     if (glWidget->isVisible()) {
         widget_3DControls->setVisible(true);
         widget_playerIconControls->setVisible(mpHost->experimentEnabled("experiment.3d-player-icon")
@@ -1234,6 +1268,7 @@ void dlgMapper::slot_toggleShowRoomIDsFromMenu(bool enabled)
     mp2dMap->mShowRoomID = enabled;
     mp2dMap->mpHost->mShowRoomID = enabled;
     repaintMaps();
+    mpMap->requestMapRepaint();
 }
 
 void dlgMapper::slot_toggleShowRoomNames(const bool enabled)

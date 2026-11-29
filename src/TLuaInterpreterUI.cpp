@@ -352,8 +352,9 @@ int TLuaInterpreter::alert(lua_State* L)
     }
 
     const int milliseconds = qRound(luaAlertDuration * 1000.0);
-    TAppFrontend::instance()->alertUser(milliseconds);
-    emit getHostFromLua(L).signal_attentionRequested(milliseconds);
+    Host& host = getHostFromLua(L);
+    TAppFrontend::instance()->alertUser(host, milliseconds);
+    emit host.signal_attentionRequested(milliseconds);
 
     return 0;
 }
@@ -539,13 +540,13 @@ int TLuaInterpreter::createCommandLine(lua_State* L)
         lua_pushfstring(L, "createCommandLine: bad argument #%d type (commandLine name as string expected, got %s!)", commandLineNamePos, luaL_typename(L, commandLineNamePos));
         return lua_error(L);
     }
-    const int x = getVerifiedInt(L, __func__, counter, "commandline x-coordinate");
+    const int x = getVerifiedGeometry(L, __func__, counter, "commandline x-coordinate");
     counter++;
-    const int y = getVerifiedInt(L, __func__, counter, "commandline y-coordinate");
+    const int y = getVerifiedGeometry(L, __func__, counter, "commandline y-coordinate");
     counter++;
-    const int width = getVerifiedInt(L, __func__, counter, "commandline width");
+    const int width = getVerifiedGeometry(L, __func__, counter, "commandline width");
     counter++;
-    const int height = getVerifiedInt(L, __func__, counter, "commandline height");
+    const int height = getVerifiedGeometry(L, __func__, counter, "commandline height");
     counter++;
 
     QString windowName = qsl("main");
@@ -604,13 +605,13 @@ int TLuaInterpreter::createMiniConsole(lua_State* L)
         counter = 2;
     }
 
-    const int x = getVerifiedInt(L, __func__, counter, "miniconsole x-coordinate");
+    const int x = getVerifiedGeometry(L, __func__, counter, "miniconsole x-coordinate");
     counter++;
-    const int y = getVerifiedInt(L, __func__, counter, "miniconsole y-coordinate");
+    const int y = getVerifiedGeometry(L, __func__, counter, "miniconsole y-coordinate");
     counter++;
-    const int width = getVerifiedInt(L, __func__, counter, "miniconsole width");
+    const int width = getVerifiedGeometry(L, __func__, counter, "miniconsole width");
     counter++;
-    const int height = getVerifiedInt(L, __func__, counter, "miniconsole height");
+    const int height = getVerifiedGeometry(L, __func__, counter, "miniconsole height");
 
     QString windowName;
     QString name;
@@ -623,9 +624,6 @@ int TLuaInterpreter::createMiniConsole(lua_State* L)
         name = lua_tostring(L, 2);
     } else {
         name = lua_tostring(L, 1);
-        if (isMain(name)) {
-            name.clear();
-        }
     }
 
     Host& host = getHostFromLua(L);
@@ -656,13 +654,13 @@ int TLuaInterpreter::createScrollBox(lua_State* L)
         counter = 2;
     }
 
-    const int x = getVerifiedInt(L, __func__, counter, "scrollBox x-coordinate");
+    const int x = getVerifiedGeometry(L, __func__, counter, "scrollBox x-coordinate");
     counter++;
-    const int y = getVerifiedInt(L, __func__, counter, "scrollBox y-coordinate");
+    const int y = getVerifiedGeometry(L, __func__, counter, "scrollBox y-coordinate");
     counter++;
-    const int width = getVerifiedInt(L, __func__, counter, "scrollBox width");
+    const int width = getVerifiedGeometry(L, __func__, counter, "scrollBox width");
     counter++;
-    const int height = getVerifiedInt(L, __func__, counter, "scrollBox height");
+    const int height = getVerifiedGeometry(L, __func__, counter, "scrollBox height");
 
     QString windowName;
     QString name;
@@ -675,9 +673,6 @@ int TLuaInterpreter::createScrollBox(lua_State* L)
         name = lua_tostring(L, 2);
     } else {
         name = lua_tostring(L, 1);
-        if (isMain(name)) {
-            name.clear();
-        }
     }
 
     const Host& host = getHostFromLua(L);
@@ -762,13 +757,13 @@ int TLuaInterpreter::createTextEdit(lua_State* L)
         lua_pushfstring(L, "createTextEdit: bad argument #%d type (text edit name as string expected, got %s!)", textEditNamePos, luaL_typename(L, textEditNamePos));
         return lua_error(L);
     }
-    const int x = getVerifiedInt(L, __func__, counter, "text edit x-coordinate");
+    const int x = getVerifiedGeometry(L, __func__, counter, "text edit x-coordinate");
     counter++;
-    const int y = getVerifiedInt(L, __func__, counter, "text edit y-coordinate");
+    const int y = getVerifiedGeometry(L, __func__, counter, "text edit y-coordinate");
     counter++;
-    const int width = getVerifiedInt(L, __func__, counter, "text edit width");
+    const int width = getVerifiedGeometry(L, __func__, counter, "text edit width");
     counter++;
-    const int height = getVerifiedInt(L, __func__, counter, "text edit height");
+    const int height = getVerifiedGeometry(L, __func__, counter, "text edit height");
     counter++;
 
     QString windowName = qsl("main");
@@ -1783,6 +1778,90 @@ int TLuaInterpreter::getLineNumber(lua_State* L)
     return 1;
 }
 
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#silenceLine
+int TLuaInterpreter::silenceLine(lua_State* L)
+{
+    const int argumentCount = lua_gettop(L);
+    if (argumentCount > 1) {
+        lua_pushfstring(L, "%s: at most one argument expected, got %d!", __func__, argumentCount);
+        return lua_error(L);
+    }
+
+    const bool hasMode = argumentCount == 1 && !lua_isnil(L, 1);
+    bool enabled = false;
+    if (hasMode) {
+        if (!checkStringArg(L, __func__, 1, "silencing mode")) {
+            return lua_error(L);
+        }
+        size_t modeLength = 0;
+        const char* modeBytes = lua_tolstring(L, 1, &modeLength);
+        const QLatin1StringView mode(modeBytes, static_cast<qsizetype>(modeLength));
+        if (mode != QLatin1StringView("on") && mode != QLatin1StringView("off")) {
+            return warnArgumentValue(L, __func__, "expected 'on' or 'off'");
+        }
+        enabled = mode == QLatin1StringView("on");
+    }
+
+    auto& host = getHostFromLua(L);
+    auto pModel = host.mainConsoleModelOrNull();
+    if (!pModel) {
+        return 0;
+    }
+
+    if (hasMode) {
+        pModel->buffer.setSilenceIncomingLines(enabled);
+        if (!enabled) {
+            return 0;
+        }
+    }
+
+    if (pModel->buffer.triggerPassUnderWay()) {
+        pModel->buffer.silenceCurrentTriggerLine();
+    } else {
+        pModel->buffer.silenceLine(pModel->mUserCursor.y());
+    }
+    return 0;
+}
+
+int TLuaInterpreter::getLineSilencing(lua_State* L)
+{
+    if (lua_gettop(L) != 0) {
+        lua_pushfstring(L, "%s: no arguments expected!", __func__);
+        return lua_error(L);
+    }
+
+    auto pModel = getHostFromLua(L).mainConsoleModelOrNull();
+    lua_pushboolean(L, pModel && pModel->buffer.getLineSilencing());
+    return 1;
+}
+
+int TLuaInterpreter::silenceText(lua_State* L)
+{
+    const int argumentCount = lua_gettop(L);
+    if (argumentCount != 1) {
+        lua_pushfstring(L, "%s: exactly one argument expected, got %d!", __func__, argumentCount);
+        return lua_error(L);
+    }
+    if (!checkStringArg(L, __func__, 1, "text")) {
+        return lua_error(L);
+    }
+
+    size_t textLength = 0;
+    const char* textBytes = lua_tolstring(L, 1, &textLength);
+    const QString text = QString::fromUtf8(textBytes, static_cast<qsizetype>(textLength));
+    auto pModel = getHostFromLua(L).mainConsoleModelOrNull();
+    if (!pModel) {
+        return 0;
+    }
+
+    if (pModel->buffer.triggerPassUnderWay()) {
+        pModel->buffer.silenceTextInCurrentTriggerLine(text);
+    } else {
+        pModel->buffer.silenceText(pModel->mUserCursor.y(), text);
+    }
+    return 0;
+}
+
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getMainConsoleWidth
 int TLuaInterpreter::getMainConsoleWidth(lua_State* L)
 {
@@ -2563,7 +2642,7 @@ int TLuaInterpreter::moveWindow(lua_State* L)
     const double y1 = getVerifiedDouble(L, __func__, 3, "y");
     const QString text{lua_tostring(L, 1)};
     Host& host = getHostFromLua(L);
-    if (!host.moveWindow(text, static_cast<int>(x1), static_cast<int>(y1))) {
+    if (!host.moveWindow(text, boundedGeometry(x1), boundedGeometry(y1))) {
         return windowNotFoundOrUnsupported(L, host, text);
     }
     lua_pushboolean(L, true);
@@ -2801,7 +2880,7 @@ int TLuaInterpreter::resizeWindow(lua_State* L)
     const double y1 = getVerifiedDouble(L, __func__, 3, "height");
     const QString text{lua_tostring(L, 1)};
     Host& host = getHostFromLua(L);
-    if (!host.resizeWindow(text, static_cast<int>(x1), static_cast<int>(y1))) {
+    if (!host.resizeWindow(text, boundedGeometry(x1), boundedGeometry(y1))) {
         return windowNotFoundOrUnsupported(L, host, text);
     }
     lua_pushboolean(L, true);
@@ -3241,9 +3320,23 @@ int TLuaInterpreter::setBorderColor(lua_State* L)
     const int luaRed = getVerifiedInt(L, __func__, 1, "red");
     const int luaGreen = getVerifiedInt(L, __func__, 2, "green");
     const int luaBlue = getVerifiedInt(L, __func__, 3, "blue");
+    // QColor makes an out-of-range component an invalid colour, which draws as black
+    const auto outOfRange = [](const int value) {
+        return value < 0 || value > 255;
+    };
+    if (outOfRange(luaRed)) {
+        return warnArgumentValue(L, __func__, csmInvalidRedValue.arg(luaRed));
+    }
+    if (outOfRange(luaGreen)) {
+        return warnArgumentValue(L, __func__, csmInvalidGreenValue.arg(luaGreen));
+    }
+    if (outOfRange(luaBlue)) {
+        return warnArgumentValue(L, __func__, csmInvalidBlueValue.arg(luaBlue));
+    }
     const Host& host = getHostFromLua(L);
     host.consoleFrontend()->setBorderColor(QColor(luaRed, luaGreen, luaBlue));
-    return 0;
+    lua_pushboolean(L, true);
+    return 1;
 }
 
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setBorderLeft
@@ -4599,8 +4692,8 @@ int TLuaInterpreter::setWindow(lua_State* L)
     }
 
     if (n > 2) {
-        x = getVerifiedInt(L, __func__, 3, "x-coordinate");
-        y = getVerifiedInt(L, __func__, 4, "y-coordinate");
+        x = getVerifiedGeometry(L, __func__, 3, "x-coordinate");
+        y = getVerifiedGeometry(L, __func__, 4, "y-coordinate");
         show = getVerifiedBool(L, __func__, 5, "show element");
     }
 

@@ -506,7 +506,9 @@ void XMLexport::writeHost(Host* pHost, pugi::xml_node mudletPackage)
     host.append_attribute("mMapperUseAntiAlias") = pHost->mMapperUseAntiAlias ? "yes" : "no";
     host.append_attribute("mMapperShowGrid") = pHost->mMapperShowGrid ? "yes" : "no";
     host.append_attribute("mMapperStitchAreas") = pHost->mMapperStitchAreas ? "yes" : "no";
+    host.append_attribute("mMapperDeletedRoomExitsAsStubs") = pHost->mMapperDeletedRoomExitsAsStubs ? "yes" : "no";
     host.append_attribute("mMapperShowRoomBorders") = pHost->mMapperShowRoomBorders ? "yes" : "no";
+    host.append_attribute("mMapperShowSpecialExitMarkers") = pHost->mMapperShowSpecialExitMarkers ? "yes" : "no";
     host.append_attribute("mVersionInTTYPE") = pHost->mVersionInTTYPE ? "yes" : "no";
     host.append_attribute("mPromptedForVersionInTTYPE") = pHost->mPromptedForVersionInTTYPE ? "yes" : "no";
     host.append_attribute("mForceMXPProcessorOn") = pHost->getForceMXPProcessorOn() ? "yes" : "no";
@@ -546,15 +548,15 @@ void XMLexport::writeHost(Host* pHost, pugi::xml_node mudletPackage)
     const bool useSecureStorage = appVersion >= secureStorageVersion;
 
     if (useSecureStorage) {
-        // Modern versions: store in secure storage, clear from XML
-        if (!pHost->mProxyPassword.isEmpty() && !CredentialManager::storeCredential(pHost->getName(), "proxy", pHost->mProxyPassword)) {
+        // Modern versions: store in secure storage, clear from XML. One given for this run is not stored.
+        if (!pHost->mProxyPassword.isEmpty() && !pHost->proxyPassGiven() && !CredentialManager::storeCredential(pHost->getName(), "proxy", pHost->mProxyPassword)) {
             //: Shown in the profile's main window when it is saved but its proxy password could not be, for example because there is nowhere to keep the key that encrypts it
             pHost->postMessage(tr("[ WARN ]  - The proxy password could not be saved, so the next time this profile is loaded it will have whichever one was saved before, if any."));
         }
         host.append_attribute("mProxyPassword") = "";
     } else {
         // Legacy versions: maintain plaintext password in XML for backward compatibility
-        host.append_attribute("mProxyPassword") = pHost->mProxyPassword.toUtf8().constData();
+        host.append_attribute("mProxyPassword") = pHost->proxyPassGiven() ? "" : pHost->mProxyPassword.toUtf8().constData();
     }
     host.append_attribute("mSslTsl") = pHost->mSslTsl ? "yes" : "no";
     host.append_attribute("mSslIgnoreExpired") = pHost->mSslIgnoreExpired ? "yes" : "no";
@@ -706,6 +708,10 @@ void XMLexport::writeHost(Host* pHost, pugi::xml_node mudletPackage)
         upperLevelColorNode.text().set(pHost->mUpperLevelColor.name().toUtf8().constData());
         upperLevelColorNode.append_attribute("alpha").set_value(pHost->mUpperLevelColor.alpha());
         host.append_child("mRoomBorderColor").text().set(pHost->mRoomBorderColor.name().toUtf8().constData());
+        // Only once set: unset, it follows mRed2
+        if (pHost->mMapperDefaultRoomColor.isValid()) {
+            host.append_child("mMapperDefaultRoomColor").text().set(pHost->mMapperDefaultRoomColor.name().toUtf8().constData());
+        }
         host.append_child("mRoomCollisionBorderColor").text().set(pHost->mRoomCollisionBorderColor.name().toUtf8().constData());
         auto mapGridColorNode = host.append_child("mMapGridColor");
         mapGridColorNode.text().set(pHost->mMapGridColor.name().toUtf8().constData());

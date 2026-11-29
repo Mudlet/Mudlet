@@ -33,6 +33,7 @@
 #include <QElapsedTimer>
 #include <QOpenGLWidget>
 #include <QPointer>
+#include <QVector3D>
 
 class Host;
 class QLabel;
@@ -50,6 +51,12 @@ public:
 
     void wheelEvent(QWheelEvent* e) override;
     void setViewCenter(int, int, int, int);
+    // As the modern view's: the 2D map's center, held while the player is in roomId
+    void syncView(int areaId, int x, int y, int z, int roomId);
+    bool followingPlayer() const;
+    int shownAreaId() const { return mAID; }
+    QVector3D viewCenter() const { return QVector3D(mMapCenterX, mMapCenterY, mMapCenterZ); }
+    static float scaleAfterWheel(float scale, int angleDeltaY);
 
     QSize minimumSizeHint() const override;
     QSize sizeHint() const override;
@@ -91,7 +98,10 @@ public:
 
 private:
     bool contextCreationFailed() const;
+    void applyScale();
     void applyBackgroundTranslucency();
+    // Colors a room whose environment has no color of its own, and its material, if the mapper has a default room color
+    void applyDefaultRoomColor(float* material) const;
     QPointer<Host> mpHost;
     // In place of the map while the window cannot show what this view draws
     QLabel* mpUnsharedLabel = nullptr;

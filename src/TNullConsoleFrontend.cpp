@@ -967,11 +967,13 @@ void TNullMxpFrameFrontend::reportTabArea(const QString& name, const QSize& size
     });
 }
 
-void TNullMxpFrameFrontend::createInternalFrame(const QString& name, const QString& hostName, const QString&, const QRect& geometry, const bool showHeader, const bool scrolling)
+void TNullMxpFrameFrontend::createInternalFrame(const QString& name, const QString& hostName, const QString& title, const QRect& geometry, const bool showHeader, const bool scrolling)
 {
     mHeaders.erase(name);
+    mTitles.erase(name);
     if (showHeader) {
         mHeaders[name].pages.push_back(name);
+        mTitles[name] = title;
     }
     mHosts[name] = hostName;
     mPlaces[name] = geometry.topLeft();
@@ -995,19 +997,21 @@ void TNullMxpFrameFrontend::createInternalFrame(const QString& name, const QStri
 std::optional<QSize> TNullMxpFrameFrontend::createExternalFrame(const QString& name, const QString&, const QSize& size, const bool scrolling)
 {
     mHeaders.erase(name);
+    mTitles.erase(name);
     mHosts[name] = QString();
     mPlaces.erase(name);
     mView.addFrameConsole(name, size, true, QString(), scrolling);
     return size;
 }
 
-void TNullMxpFrameFrontend::createTabFrame(const QString& name, const QString&, const QString& parentName, const QSize& size, const bool scrolling, const bool select)
+void TNullMxpFrameFrontend::createTabFrame(const QString& name, const QString& title, const QString& parentName, const QSize& size, const bool scrolling, const bool select)
 {
     const auto header = mHeaders.find(parentName);
     if (header == mHeaders.end()) {
         return;
     }
     header->second.pages.push_back(name);
+    mTitles[name] = title;
     if (select) {
         header->second.current = header->second.pages.size() - 1;
     }
@@ -1070,6 +1074,55 @@ QPoint TNullMxpFrameFrontend::consolePlace(const QString& name) const
     return (place != mPlaces.end() ? place->second : QPoint()) + QPoint(0, header);
 }
 
+std::optional<TNullMxpFrameFrontend::Tabs> TNullMxpFrameFrontend::tabs(const QString& name) const
+{
+    const auto header = mHeaders.find(name);
+    // Not told once the frame's own console is moved out or deleted, though the GUI keeps drawing the header there
+    if (header == mHeaders.end() || !mView.inOwnFrame(name)) {
+        return std::nullopt;
+    }
+    Tabs tabs;
+    tabs.current = header->second.current;
+    for (const QString& page : header->second.pages) {
+        const auto title = mTitles.find(page);
+        tabs.pages.emplace_back(page, title != mTitles.end() ? title->second : page);
+    }
+    // Only what holds the page in front can hide the header: pageShown() leaves out a script hiding that page itself
+    tabs.shown = pageShown(header->second.pages.at(header->second.current));
+    return tabs;
+}
+
+std::optional<QString> TNullMxpFrameFrontend::headerOf(const QString& name) const
+{
+    for (const auto& [headerName, header] : mHeaders) {
+        if (std::find(header.pages.cbegin(), header.pages.cend(), name) != header.pages.cend()) {
+            return headerName;
+        }
+    }
+    return std::nullopt;
+}
+
+void TNullMxpFrameFrontend::selectPage(const QString& headerName, const QString& pageName)
+{
+    const auto header = mHeaders.find(headerName);
+    if (header == mHeaders.end()) {
+        return;
+    }
+    const std::vector<QString>& pages = header->second.pages;
+    const auto found = std::find(pages.cbegin(), pages.cend(), pageName);
+    if (found == pages.cend()) {
+        return;
+    }
+    const auto page = static_cast<size_t>(found - pages.cbegin());
+    // QTabWidget::setCurrentIndex() to the index already in front changes nothing
+    if (page == header->second.current) {
+        return;
+    }
+    header->second.current = page;
+    mView.sizeFrameConsole(pageName, header->second.area);
+    reportPages();
+}
+
 void TNullMxpFrameFrontend::reportPages()
 {
     mView.mWindowNotifier.note();
@@ -1126,6 +1179,7 @@ void TNullMxpFrameFrontend::reportFramesWithin(const QString& name)
 void TNullMxpFrameFrontend::destroyFrame(const QString& name)
 {
     mHeaders.erase(name);
+    mTitles.erase(name);
     mHosts.erase(name);
     mConsoleSizes.erase(name);
     mPlaces.erase(name);
@@ -1200,6 +1254,7 @@ void TNullMxpFrameFrontend::focusFrame(const QString& name)
 void TNullMxpFrameFrontend::clear()
 {
     mHeaders.clear();
+    mTitles.clear();
     mHosts.clear();
     mConsoleSizes.clear();
     mPlaces.clear();
@@ -1364,7 +1419,7 @@ void TNullConsoleFrontend::createLabel(const QString& windowname, const QString&
 {
     mWindowNotifier.note();
     auto pLabel = std::make_unique<TLabelModel>(mpHost, name);
-    // A script names a label for screen readers through Host, which tells only the model
+    // A script changes a label's accessibility through Host, which tells only the model
     pLabel->mAccessibilityChanged = [this](TLabelModel::AccessibilityChange) {
         mWindowNotifier.note();
     };
@@ -1639,13 +1694,10 @@ TConsoleModel& TNullConsoleFrontend::addSubConsole(const QString& name, const TW
         QObject::connect(&model.mNotifier, &TConsoleModelNotifier::linesAppended, &model.mNotifier, noteScroll);
         QObject::connect(&model.mNotifier, &TConsoleModelNotifier::contentEdited, &model.mNotifier, noteScroll);
         QObject::connect(&model.mNotifier, &TConsoleModelNotifier::linesChanged, &model.mNotifier, noteScroll);
-        // As TConsole::applyTimeStamps(), shown or not
+        // As TConsole::applyTimeStamps(), which leaves a hidden pane's report to its showEvent()
         QObject::connect(&model.mNotifier, &TConsoleModelNotifier::timeStampsToggled, &model.mNotifier, [this, name]() {
             mWindowNotifier.note();
-            // A hidden pane keeps the size it had until the resize it is owed reaches it
-            if (const auto it = mSubConsoles.find(name); it != mSubConsoles.end() && (!it->second.paneResizePending || paneShown(it->second))) {
-                reportConsoleSize(name);
-            }
+            resizePane(name);
         });
         const auto noteText = [this, name]() {
             mWindowNotifier.noteText(name);
@@ -1729,10 +1781,12 @@ void TNullConsoleFrontend::reportConsoleSize(const QString& name)
     }
     const TConsoleModel& model = *it->second.pModel;
     const QSize grid = model.mGridSize;
-    if (!grid.width() || grid == it->second.reportedGrid) {
+    const int timeStampWidth = model.mShowTimeStamps ? TBuffer::smTimeStampFormat.size() : 0;
+    if (!grid.width() || (grid == it->second.reportedGrid && timeStampWidth == it->second.reportedTimeStampWidth)) {
         return;
     }
     it->second.reportedGrid = grid;
+    it->second.reportedTimeStampWidth = timeStampWidth;
     TEvent event{};
     event.mArgumentList.append(qsl("sysConsoleSizeChanged"));
     event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
@@ -1742,7 +1796,7 @@ void TNullConsoleFrontend::reportConsoleSize(const QString& name)
     event.mArgumentTypeList.append(ARGUMENT_TYPE_NUMBER);
     event.mArgumentList.append(QString::number(grid.height()));
     event.mArgumentTypeList.append(ARGUMENT_TYPE_NUMBER);
-    event.mArgumentList.append(QString::number(model.mShowTimeStamps ? TBuffer::smTimeStampFormat.size() : 0));
+    event.mArgumentList.append(QString::number(timeStampWidth));
     event.mArgumentTypeList.append(ARGUMENT_TYPE_NUMBER);
     mpHost->raiseEvent(event);
 }
@@ -2979,7 +3033,6 @@ void TNullConsoleFrontend::addMainCommandLineHistory(const QString& sent)
 {
     // The line as it stands, which an alias that clears it leaves nothing of
     const QString command = mMainCommandLineRewritten ? mpHost->windowRegistry().commandLineText(QString()).value_or(QString()) : sent;
-    mMainCommandLineRewritten = false;
     // As TCommandLine::enterCommand(), past the hidden-input box
     if (command.isEmpty() || !mMainCommandLine.writer || (mpHost->isRemoteEchoingActive() && !mpHost->disablePasswordMasking())) {
         return;
@@ -3064,6 +3117,7 @@ bool TNullConsoleFrontend::replaceCommandLineText(const QString& name, const QSt
         return false;
     }
     if (!mainCommandLine(name)) {
+        mCommandLines.at(name).rewritten = true;
         mpHost->windowRegistry().setCommandLineText(name, plainText(text));
         // Told even where Mudlet's copy is unchanged, as the app's line may hold what it has yet to pass on
         mWindowNotifier.noteCommandLine(name);
@@ -3083,7 +3137,18 @@ bool TNullConsoleFrontend::replaceCommandLineText(const QString& name, const QSt
 
 void TNullConsoleFrontend::typeCommandLine(const QString& name, const QString& text)
 {
+    if (const auto it = mCommandLines.find(name); it != mCommandLines.end()) {
+        it->second.rewritten = true;
+    }
     mpHost->windowRegistry().setCommandLineText(name, plainText(text));
+}
+
+void TNullConsoleFrontend::holdCommandLineForSend(const QString& name)
+{
+    if (const auto it = mCommandLines.find(name); it != mCommandLines.end()) {
+        it->second.sentToAction = it->second.action != 0;
+        it->second.rewritten = false;
+    }
 }
 
 bool TNullConsoleFrontend::commandLineShown(const QString& name) const
@@ -3134,18 +3199,20 @@ void TNullConsoleFrontend::commandLineSent(const QString& name)
     if (!text.isEmpty() && it->second.writer && (!mpHost->isRemoteEchoingActive() || mpHost->disablePasswordMasking())) {
         TCommandHistory::add(it->second.writer->history, text);
     }
-    if (mpHost->mAutoClearCommandLineAfterSend) {
+    const bool lineChangedDuringSend = !it->second.sentToAction && it->second.rewritten;
+    if (mpHost->mAutoClearCommandLineAfterSend && !lineChangedDuringSend) {
         replaceCommandLineText(name, QString());
     }
 }
 
 bool TNullConsoleFrontend::holdMainCommandLineForSend(const QString& line)
 {
-    mMainCommandLineRewritten = false;
-    // A line typed while the game hides input went through the hidden-input box, past the main line
+    // A line typed while the game hides input went through the hidden-input box, past the main line. Such a send
+    // leaves mMainCommandLineRewritten alone, as an outer send still to finish may have had its line written to.
     if (mpHost->passwordEntryWanted()) {
         return false;
     }
+    mMainCommandLineRewritten = false;
     mMainCommandLineTyped = false;
     mMainCommandLineAllSelected = false;
     mMainCommandLineWhollySelected = false;
@@ -3156,7 +3223,12 @@ bool TNullConsoleFrontend::holdMainCommandLineForSend(const QString& line)
 
 void TNullConsoleFrontend::mainCommandLineSent()
 {
-    // TCommandLine::enterCommand() selects a line it keeps
+    // As TCommandLine::enterCommand(), a line changed while it was sent is left for the player. The flag outlives
+    // this send so an outer send that ran this one from the event loop leaves it too.
+    if (mMainCommandLineRewritten) {
+        return;
+    }
+    // TCommandLine::enterCommand() selects a line it keeps as sent
     if (!mpHost->mAutoClearCommandLineAfterSend) {
         mMainCommandLineAllSelected = true;
         mMainCommandLineWhollySelected = true;
@@ -3561,11 +3633,17 @@ std::pair<bool, QString> TNullConsoleFrontend::deleteTextBox(const QString& name
 
 bool TNullConsoleFrontend::setTextBoxText(const QString& name, const QString& text)
 {
+    mWindowNotifier.note();
     if (!mTextBoxes.contains(name)) {
         return false;
     }
     mpHost->windowRegistry().setTextBoxText(name, plainText(text));
     return true;
+}
+
+void TNullConsoleFrontend::typeTextBox(const QString& name, const QString& text)
+{
+    mpHost->windowRegistry().setTextBoxText(name, plainText(text));
 }
 
 bool TNullConsoleFrontend::setTextBoxFont(const QString& name, const QFont& font)
@@ -3580,11 +3658,34 @@ bool TNullConsoleFrontend::setTextBoxFont(const QString& name, const QFont& font
 
 bool TNullConsoleFrontend::setTextBoxReadOnly(const QString& name, const bool readOnly)
 {
+    mWindowNotifier.note();
     const auto it = mTextBoxes.find(name);
     if (it == mTextBoxes.end()) {
         return false;
     }
     it->second.readOnly = readOnly;
+    return true;
+}
+
+bool TNullConsoleFrontend::setTextBoxPlaceholder(const QString& name, const QString& text)
+{
+    mWindowNotifier.note();
+    const auto it = mTextBoxes.find(name);
+    if (it == mTextBoxes.end()) {
+        return false;
+    }
+    it->second.placeholder = text;
+    return true;
+}
+
+bool TNullConsoleFrontend::setTextBoxTabMovesFocus(const QString& name, const bool tabMovesFocus)
+{
+    mWindowNotifier.note();
+    const auto it = mTextBoxes.find(name);
+    if (it == mTextBoxes.end()) {
+        return false;
+    }
+    it->second.tabMovesFocus = tabMovesFocus;
     return true;
 }
 
@@ -4977,6 +5078,16 @@ std::vector<TNullConsoleFrontend::WindowRecord> TNullConsoleFrontend::windowReco
         records.push_back({qsl("mapper"), Kind::mapper, QString(), mMapWidget->geometry, mMapWidget->shown, mMapWidget->shown, mMapWidget->stackOrder, QColor(), QFont(), true});
     }
     return records;
+}
+
+std::optional<TNullConsoleFrontend::TextBoxRecord> TNullConsoleFrontend::textBoxRecord(const QString& name) const
+{
+    const auto it = mTextBoxes.find(name);
+    if (it == mTextBoxes.end()) {
+        return std::nullopt;
+    }
+    const PlainWindow& textBox = it->second;
+    return TextBoxRecord{textBox.readOnly, textBox.placeholder, textBox.styleSheet, textBox.tabMovesFocus, textBox.shown && shownWithin(textBox.userWindow, textBox.box.get())};
 }
 
 std::optional<TNullConsoleFrontend::LabelRecord> TNullConsoleFrontend::labelRecord(const QString& name) const
