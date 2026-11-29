@@ -2055,8 +2055,8 @@ map.help.quick_start = [[
 
     Mudlet Mapper works in tandem with a script, and this generic mapper script needs
     to know 2 things to work:
-      - &lt;dim_grey&gt;room name&lt;reset&gt; $ROOM_NAME_STATUS ($ROOM_NAME)
-      - &lt;dim_grey&gt;exits&lt;reset&gt;     $ROOM_EXITS_STATUS ($ROOM_EXITS)
+      - &lt;dim_grey&gt;room name&lt;reset&gt; $ROOM_NAME_STATUS $ROOM_NAME
+      - &lt;dim_grey&gt;exits&lt;reset&gt;     $ROOM_EXITS_STATUS $ROOM_EXITS
 
     1. &lt;link: start mapping&gt;start mapping &lt;optional area name&gt;&lt;/link&gt;
        If both room name and exits are good, you can start mapping! Give it the
@@ -2449,7 +2449,9 @@ map.defaults = {
         embedded = true,
         dock = "floating",
     },
-    prompt_test_patterns = {"^%[?%a*%]?&lt;.*&gt;", "^%[.*%]%s*&gt;", "^%w*[%.?!:]*&gt;", "^%[.*%]", "^[Hh][Pp]:.*&gt;"},
+    -- the last two: "100hp 50mp &gt;" or "100/100h, 50m &gt;", and "H:100 M:50 &gt;" or "hp 100 mp 50 &gt;"
+    prompt_test_patterns = {"^%[?%a*%]?&lt;.*&gt;", "^%[.*%]%s*&gt;", "^%w*[%.?!:]*&gt;", "^%[.*%]", "^[Hh][Pp]:.*&gt;",
+        "^[%(%[]?%d+[/%d]*%s?%a+[%)%]]?[%s,|]+[%(%[]?%d+.*&gt;", "^%a+:?%s?%d+[%d/%(%)]*[%s,|]+%a+:?%s?%d+.*&gt;"},
     custom_exits = {},  -- format: short_exit = {long_exit, reverse_exit, x_dif, y_dif, z_dif}
                         -- ex: { us = {"upsouth", "downnorth", 0, -1, 1}, dn = {"downnorth", "upsouth", 0, 1, -1} }
     custom_name_search = false,
@@ -2478,6 +2480,7 @@ local language_dirs = {
 
 local move_queue, lines = {}, {}
 local find_portal, vision_fail, room_detected, random_move, force_portal, find_prompt, await_prompt, downloading, walking, help_shown
+local partial_prompt_warned
 local mt = getmetatable(map) or {}
 
 local exitmap = {
@@ -2610,11 +2613,14 @@ local function config(window_changed)
 end
 
 local function parse_help_text(text)
-  text = text:gsub("%$ROOM_NAME_STATUS", (map.currentName and map.currentName ~= "") and '✔️' or '❌')
-  text = text:gsub("%$ROOM_NAME", map.currentName or '')
-
-  text = text:gsub("%$ROOM_EXITS_STATUS", (not map.currentExits or table.is_empty(map.currentExits)) and '❌' or '✔️')
-  text = text:gsub("%$ROOM_EXITS", map.currentExits and table.concat(map.currentExits, ' ') or '')
+  local not_seen = "&lt;dim_grey&gt;not seen yet - connect and look around&lt;reset&gt;"
+  local name_seen = map.currentName and map.currentName ~= ""
+  local exits_seen = map.currentExits and not table.is_empty(map.currentExits)
+  -- function replacements, as a room name may hold a % that gsub would read as a capture
+  text = text:gsub("%$ROOM_NAME_STATUS", function() return name_seen and '✔️' or '❌' end)
+  text = text:gsub("%$ROOM_NAME", function() return name_seen and "(" .. map.currentName .. ")" or not_seen end)
+  text = text:gsub("%$ROOM_EXITS_STATUS", function() return exits_seen and '✔️' or '❌' end)
+  text = text:gsub("%$ROOM_EXITS", function() return exits_seen and "(" .. table.concat(map.currentExits, ' ') .. ")" or not_seen end)
 
   return text
 end
@@ -2719,11 +2725,13 @@ function map.setConfigs(key, val, sub_key)
                 map.echo("Invalid direction/command.", false, true)
             end
         elseif key == "prompt_test_patterns" then
-            if not table.contains(map.configs.prompt_test_patterns) then
+            -- not table.contains, which would also match an index such as 1
+            local index = table.index_of(map.configs.prompt_test_patterns, val)
+            if not index then
                 table.insert(map.configs.prompt_test_patterns, val)
                 map.echo("Prompt pattern added to list: " .. val)
             else
-                table.remove(map.configs.prompt_test_patterns, table.index_of(map.configs.prompt_test_patterns, val))
+                table.remove(map.configs.prompt_test_patterns, index)
                 map.echo("Prompt pattern removed from list: " .. val)
             end
         elseif key == "custom_exits" then
@@ -3609,6 +3617,17 @@ function map.set_mode(mode)
     map.echo("Current mode set to: " .. mode)
 end
 
+-- the lone blank room in the default area that the map window's "Create new map" makes
+local function blank_new_map_room()
+    local rooms = getRooms()
+    local id = next(rooms)
+    if not id or next(rooms, id) ~= nil then return nil end
+    if getRoomArea(id) ~= -1 or (getRoomName(id) or "") ~= "" then return nil end
+    local stubs = getExitStubs1(id)
+    if next(getRoomExits(id)) or next(getSpecialExitsSwap(id) or {}) or (stubs and next(stubs)) then return nil end
+    return id
+end
+
 function map.start_mapping(area_name)
     -- starts mapping, and sets the current area to the given one, or uses the current one
     if not map.currentName then
@@ -3617,9 +3636,17 @@ function map.start_mapping(area_name)
     local rooms
     clear_move_queue("Mapping started")
     area_name = area_name ~= "" and area_name or nil
-    if map.currentArea and not area_name then
+    local blank_room = blank_new_map_room()
+    if map.currentArea and not area_name and not blank_room then
         local areas = getAreaTableSwap()
         area_name = areas[map.currentArea]
+    end
+    if blank_room then
+        deleteRoom(blank_room)
+        if map.currentRoom == blank_room then
+            map.set("currentRoom", nil)
+            map.set("currentArea", nil)
+        end
     end
     if not area_name then
         if roomExists(1) or next(getRooms()) ~= nil then
@@ -4098,7 +4125,21 @@ local function grab_line()
     if await_prompt and not map.save.prompt_pattern[map.character] and isPrompt() and line:find("%d") then
         match_prompt_patterns()
     end
-    if map.save.prompt_pattern[map.character] and string.match(line, map.save.prompt_pattern[map.character]) then
+    local prompt_pattern = map.save.prompt_pattern[map.character]
+    local prompt_end = prompt_pattern and select(2, string.find(line, prompt_pattern))
+    if prompt_end then
+        local rest = string.trim(line:sub(prompt_end + 1))
+        -- what follows a prompt is usually the next room's name, unless it is more of the prompt
+        local prompt_tail = rest:find("&gt;$")
+        if prompt_end &gt; 0 and rest ~= "" and (prompt_tail or isPrompt()) then
+            lines[#lines] = line:sub(1, prompt_end)
+            if partial_prompt_warned ~= prompt_pattern then
+                partial_prompt_warned = prompt_pattern
+                map.echo(string.format("Your prompt pattern %s only matches part of the prompt, so '%s' is not read as a room name. "
+                    .. "Set a pattern for the whole prompt with: &lt;yellow&gt;map prompt %s%s&lt;reset&gt;",
+                    prompt_pattern, rest, prompt_pattern, prompt_tail and ".*&gt;" or ".*"), false, true)
+            end
+        end
         if map.prompt.exits and map.prompt.exits ~= "" then
             raiseEvent("onNewRoom")
         end
