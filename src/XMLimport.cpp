@@ -819,6 +819,15 @@ void XMLimport::readHost(Host* pHost)
     if (attributes().hasAttribute(qsl("enableMarkdown"))) {
         enableMarkdown = attributes().value(qsl("enableMarkdown")) == YES;
     }
+    // Applied with it, so the main window's view is chosen once, from all three
+    std::optional<bool> pageLayout;
+    if (attributes().hasAttribute(qsl("pageLayout"))) {
+        pageLayout = attributes().value(qsl("pageLayout")) == YES;
+    }
+    std::optional<bool> formattedTextSeen;
+    if (attributes().hasAttribute(qsl("formattedTextSeen"))) {
+        formattedTextSeen = attributes().value(qsl("formattedTextSeen")) == YES;
+    }
     setBoolAttributeWithDefault(qsl("enableClosedCaption"), pHost->mEnableClosedCaption, false);
     setBoolAttributeWithDefault(qsl("mEnableMTTS"), pHost->mEnableMTTS, true);
     setBoolAttributeWithDefault(qsl("mEnableMNES"), pHost->mEnableMNES, false);
@@ -1343,6 +1352,12 @@ void XMLimport::readHost(Host* pHost)
     }
     if (enableMarkdown) {
         pHost->setEnableMarkdown(*enableMarkdown);
+    }
+    if (formattedTextSeen) {
+        pHost->mFormattedTextSeen = *formattedTextSeen;
+    }
+    if (pageLayout || formattedTextSeen) {
+        pHost->setPageLayoutEnabled(pageLayout.value_or(pHost->pageLayoutEnabled()));
     }
 }
 

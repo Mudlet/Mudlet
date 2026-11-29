@@ -40,6 +40,7 @@
 #include "TMainConsole.h"
 #include "TParagraphLayout.h"
 #include "TelnetServerStub.h"
+#include "XMLimport.h"
 #include "ctelnet.h"
 #include "mudlet.h"
 
@@ -188,6 +189,45 @@ private:
     }
 
     static QString markdown(const QString& text) { return qsl("\x1b]67;1\x1b\\") + text + qsl("\x1b]67;0\x1b\\"); }
+
+    // The profile as saved, or an empty string with the failure in the second
+    std::pair<QString, QString> savedProfileXml()
+    {
+        QTemporaryDir saveDir;
+        if (!saveDir.isValid()) {
+            return {{}, qsl("could not create a directory to save the profile into")};
+        }
+        mpHost->waitForProfileSave();
+        auto [saved, xmlPath, saveError] = mpHost->saveProfile(saveDir.path(), qsl("mainWindowView"));
+        if (!saved) {
+            return {{}, saveError};
+        }
+        mpHost->waitForProfileSave();
+        QFile file(xmlPath);
+        if (!file.open(QFile::ReadOnly | QFile::Text)) {
+            return {{}, file.errorString()};
+        }
+        return {QString::fromUtf8(file.readAll()), {}};
+    }
+
+    // Reads a profile's settings into the live profile, as a profile load does
+    bool importProfileXml(const QString& xml)
+    {
+        QTemporaryDir importDir;
+        const QString path = qsl("%1/profile.xml").arg(importDir.path());
+        QFile out(path);
+        if (!importDir.isValid() || !out.open(QFile::WriteOnly | QFile::Text)) {
+            return false;
+        }
+        out.write(xml.toUtf8());
+        out.close();
+        QFile in(path);
+        if (!in.open(QFile::ReadOnly | QFile::Text)) {
+            return false;
+        }
+        XMLimport importer(mpHost);
+        return importer.importPackage(&in).first;
+    }
 
     bool selectionLeft() const
     {
@@ -496,6 +536,57 @@ private slots:
         }
         QCOMPARE(told, 1);
         QCOMPARE(formatted, 1);
+    }
+
+    void test_theSettingsAreSavedWithTheProfile()
+    {
+        sendPacket(markdown(qsl("formatted words\n")));
+        settle();
+        QVERIFY(mpConsole->documentShown());
+        const auto [xml, error] = savedProfileXml();
+        QVERIFY2(!xml.isEmpty(), qPrintable(error));
+        QVERIFY(xml.contains(qsl("pageLayout=\"yes\"")));
+        QVERIFY(xml.contains(qsl("formattedTextSeen=\"yes\"")));
+        mpHost->mFormattedTextSeen = false;
+        mpHost->updateMainWindowView();
+        settle();
+        QVERIFY(!mpConsole->documentShown());
+        const int told = linesContaining(qsl("This game sends formatted text"));
+        QVERIFY(importProfileXml(xml));
+        settle();
+        QVERIFY(mpHost->mFormattedTextSeen);
+        QVERIFY(mpConsole->documentShown());
+        QCOMPARE(linesContaining(qsl("This game sends formatted text")), told);
+    }
+
+    void test_thePageLayoutTurnedOffIsSaved()
+    {
+        sendPacket(markdown(qsl("formatted words\n")));
+        settle();
+        mpHost->setPageLayoutEnabled(false);
+        const auto [xml, error] = savedProfileXml();
+        QVERIFY2(!xml.isEmpty(), qPrintable(error));
+        QVERIFY(xml.contains(qsl("pageLayout=\"no\"")));
+        mpHost->setPageLayoutEnabled(true);
+        settle();
+        QVERIFY(mpConsole->documentShown());
+        QVERIFY(importProfileXml(xml));
+        settle();
+        QVERIFY(!mpHost->pageLayoutEnabled());
+        QVERIFY(!mpConsole->documentShown());
+    }
+
+    void test_aProfileSavedBeforeThisStartsOnTheGrid()
+    {
+        auto [xml, error] = savedProfileXml();
+        QVERIFY2(!xml.isEmpty(), qPrintable(error));
+        xml.remove(QRegularExpression(qsl(" (pageLayout|formattedTextSeen)=\"[a-z]*\"")));
+        QVERIFY(!xml.contains(qsl("pageLayout=")));
+        QVERIFY(importProfileXml(xml));
+        settle();
+        QVERIFY(mpHost->pageLayoutEnabled());
+        QVERIFY(!mpHost->mFormattedTextSeen);
+        QVERIFY(!mpConsole->documentShown());
     }
 
     void test_eachProfileSwitchesForItself()
