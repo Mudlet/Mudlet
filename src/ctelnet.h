@@ -245,6 +245,7 @@ public:
     QByteArray decodeBytes(const char*);
     std::string encodeAndCookBytes(const std::string&);
     static std::string escapeIac(std::string data);
+    static std::string coreHelloMessage(const QString& buildSuffix);
 
     // Wraps a two-byte Aardwolf 102 subchannel payload in its subnegotiation
     static std::string buildChannel102Message(const std::string& payload);
@@ -599,6 +600,9 @@ private:
     // IPv6 address ("2001:db8::1"):
     QString mHostUrl;
     int mHostPort = 0;
+    // The profile's own address was changed since the last dial, so reconnect() and the automatic reconnect go to
+    // it instead of where that dial went
+    bool mHostAddressChanged = false;
     bool mWaitingForResponse = false;
     // True between connectIt() and slot_socketHostFound, so
     // getConnectionState() reports HostLookupState during DNS lookup.
