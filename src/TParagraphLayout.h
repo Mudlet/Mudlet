@@ -61,7 +61,8 @@ public:
 
     // Draws with its top left at origin. Selection, search hits and blink are read from the buffer's characters now,
     // so a change of those needs a repaint and no new layout.
-    void draw(QPainter& painter, const QPointF& origin, const TBuffer& buffer, int head, qreal blinkOpacity, qreal fastBlinkOpacity) const;
+    // caret: the caret's row counted from head (y) and its column (x), or none
+    void draw(QPainter& painter, const QPointF& origin, const TBuffer& buffer, int head, qreal blinkOpacity, qreal fastBlinkOpacity, QPoint caret = QPoint(-1, -1)) const;
 
     struct Cell
     {
@@ -77,6 +78,8 @@ public:
     // Where a cell is drawn, measured from the layout's top left
     QRectF cellRect(int row, int column) const;
 
+    // The font the paragraph's text is drawn in, without the formats of its characters
+    static QFont fontFor(const TBuffer& buffer, int head, const TDocumentStyle& style);
     // A height to stand in until the paragraph is laid out
     static int estimatedHeight(const TBuffer& buffer, int head, const TDocumentStyle& style, int width);
     // The width each cell of a table's header or row wants unwrapped, in pixels; empty for any other line
@@ -112,6 +115,8 @@ private:
     // The same for what the characters say now and did not when laid out: selected, found, blinking
     QList<QTextLayout::FormatRange> overlayRuns(const TBuffer& buffer, int head, int from, int length, qreal blinkOpacity, qreal fastBlinkOpacity) const;
     QTextLine lineAtY(qreal y) const;
+    // The caret over the character at position of the rejoined text, in overlays counted from from
+    void addCaretRun(QList<QTextLayout::FormatRange>& overlays, const TBuffer& buffer, int head, int from, int position) const;
 
     TDocumentStyle mStyle;
     TMarkdownBlock::Kind mKind = TMarkdownBlock::Kind::None;

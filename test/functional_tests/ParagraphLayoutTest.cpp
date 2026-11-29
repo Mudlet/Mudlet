@@ -87,6 +87,27 @@ private:
         return image;
     }
 
+    QImage paintWithCaret(const TParagraphLayout& layout, const int head, const int width, const QPoint& caret) const
+    {
+        QImage image(width, layout.height(), QImage::Format_RGB32);
+        image.fill(mStyle.background);
+        QPainter painter(&image);
+        layout.draw(painter, QPointF(0, 0), mpConsole->buffer, head, 1.0, 1.0, caret);
+        return image;
+    }
+
+    static int pixelsOf(const QImage& image, const QRect& area, const QColor& colour)
+    {
+        int count = 0;
+        const QRect inside = area.intersected(image.rect());
+        for (int y = inside.top(); y <= inside.bottom(); ++y) {
+            for (int x = inside.left(); x <= inside.right(); ++x) {
+                count += QColor(image.pixel(x, y)).rgb() == colour.rgb() ? 1 : 0;
+            }
+        }
+        return count;
+    }
+
     static QString sixtyCharacters() { return qsl("The quick brown fox jumps over the lazy dog and then sits down"); }
 
     // Feeds a table of a header and three rows and returns the header's row
@@ -618,6 +639,57 @@ private slots:
         QVERIFY(boldWidth > QFontMetricsF(mStyle.prose).horizontalAdvance(qsl("Wolves")));
         const int width = TParagraphLayout::naturalCellWidths(buffer, buffer.paragraphHead(row), mStyle).at(0);
         QVERIFY2(qAbs(width - boldWidth) <= 1, qPrintable(qsl("%1 against %2").arg(width).arg(boldWidth)));
+    }
+
+    void test_theCaretIsDrawnUnderItsCharacter()
+    {
+        TBuffer& buffer = mpConsole->buffer;
+        const int head = feed(qsl("caret words here and \x1b[41mred\x1b[0m too\n"));
+        const TParagraphLayout layout(buffer, head, mStyle, 800, false);
+        const QImage plain = paint(layout, head, 800);
+        const QImage withCaret = paintWithCaret(layout, head, 800, QPoint(2, 0));
+        const QRectF cell = layout.cellRect(0, 2);
+        QVERIFY2(pixelsOf(withCaret, cell.toRect(), mStyle.caret) > 0, "no caret in its cell");
+        const QRect before(0, 0, qFloor(cell.left()), layout.height());
+        const QRect after(qCeil(cell.right()) + 1, 0, 800 - qCeil(cell.right()) - 1, layout.height());
+        QVERIFY2(plain.copy(before) == withCaret.copy(before), "the caret changed the cells before it");
+        QVERIFY2(plain.copy(after) == withCaret.copy(after), "the caret changed the cells after it");
+
+        const int red = static_cast<int>(buffer.lineBuffer.at(head).indexOf(qsl("red")));
+        const QImage onRed = paintWithCaret(layout, head, 800, QPoint(red + 1, 0));
+        QVERIFY2(pixelsOf(onRed, layout.cellRect(0, red + 1).toRect(), mStyle.caret) > 0, "the caret did not show on a coloured background");
+    }
+
+    void test_theCaretOnAnEmptyRowIsABlock()
+    {
+        TBuffer& buffer = mpConsole->buffer;
+        const int head = feed(qsl("\n"), false);
+        QVERIFY(buffer.lineBuffer.at(head).isEmpty());
+        const TParagraphLayout layout(buffer, head, mStyle, 800, false);
+        QVERIFY(layout.height() > 0);
+        const QImage withCaret = paintWithCaret(layout, head, 800, QPoint(0, 0));
+        const int expected = mStyle.proseAverageWidth * (layout.height() - 2);
+        QVERIFY2(pixelsOf(withCaret, QRect(0, 0, 800, layout.height()), mStyle.caret) >= expected, "no block where the empty row's caret is");
+        QVERIFY(pixelsOf(paint(layout, head, 800), QRect(0, 0, 800, layout.height()), mStyle.caret) == 0);
+    }
+
+    void test_theCaretInATableRowIsInItsCell()
+    {
+        const int header = feedTable();
+        QVERIFY(header >= 0);
+        TBuffer& buffer = mpConsole->buffer;
+        const int sword = nextHead(nextHead(header));
+        const QList<int> widths = {80, 40, 120};
+        const TTableColumns columns = columnsOf(widths);
+        const TParagraphLayout layout(buffer, sword, mStyle, 800, false, &columns);
+        const int column = static_cast<int>(buffer.lineBuffer.at(sword).indexOf(qsl("sword"))) + 1;
+        const QImage plain = paint(layout, sword, 800);
+        const QImage withCaret = paintWithCaret(layout, sword, 800, QPoint(column, 0));
+        const int left = qFloor(columnLeft(widths, 0) - mStyle.tableCellPadding);
+        const int right = qCeil(columnLeft(widths, 0) + widths.at(0) + mStyle.tableCellPadding);
+        QVERIFY2(pixelsOf(withCaret, QRect(left, 0, right - left, layout.height()), mStyle.caret) > 0, "no caret in the first column");
+        const QRect beyond(right, 0, 800 - right, layout.height());
+        QVERIFY2(plain.copy(beyond) == withCaret.copy(beyond), "the caret changed the other columns");
     }
 
     void test_theEstimateOfATableRowIsOneLine()

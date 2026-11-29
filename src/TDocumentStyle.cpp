@@ -38,6 +38,7 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
     style.rule = style.quoteBar;
     style.tableHeaderLine = style.quoteBar;
     style.tableLine = uiDesign::blend(background, foreground, 0.15);
+    style.caret = uiDesign::blend(background, foreground, 0.5);
     // theme-fixed: the grid's timestamp ink and search highlight, so the two views of a console agree
     style.timeStamp = QColor(200, 150, 0);
     style.foundForeground = QColorConstants::Black;

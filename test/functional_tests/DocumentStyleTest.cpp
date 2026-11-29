@@ -109,6 +109,15 @@ private slots:
         QVERIFY(other.tableLine != style.tableLine);
     }
 
+    void test_theCaretsTintIsBetweenTheTextAndTheBackground()
+    {
+        const TDocumentStyle style = TDocumentStyle::make(mono(12), prose(12), QColorConstants::LightGray, QColorConstants::Black);
+        QVERIFY2(style.caret != style.background && style.caret != style.foreground, qPrintable(style.caret.name()));
+        QVERIFY(uiDesign::contrastRatio(style.background, style.caret) > uiDesign::contrastRatio(style.background, style.tableLine));
+        const TDocumentStyle other = TDocumentStyle::make(mono(12), prose(12), QColorConstants::Black, QColorConstants::White);
+        QVERIFY(other.caret != style.caret);
+    }
+
     void test_theTableMeasuresFollowTheProseFont()
     {
         const TDocumentStyle small = TDocumentStyle::make(mono(12), prose(10), QColorConstants::White, QColorConstants::Black);

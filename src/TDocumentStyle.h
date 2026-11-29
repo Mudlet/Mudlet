@@ -44,6 +44,8 @@ struct TDocumentStyle
     // Under a table's header, and the fainter one under each of its rows
     QColor tableHeaderLine;
     QColor tableLine;
+    // Under the caret of caret mode
+    QColor caret;
     int bodyLineHeight = 0;
     // One cell of the display font, as the grid measures it: what the console reports to the game and to scripts
     int monoCellWidth = 0;

@@ -20,6 +20,7 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 
+#include "TCaretPane.h"
 #include "TDocumentStyle.h"
 #include "TDocumentTables.h"
 #include "TParagraphIndex.h"
@@ -32,6 +33,7 @@
 #include <unordered_map>
 
 class TBuffer;
+class TCaretNavigation;
 class TConsole;
 class TPaintPacer;
 class TParagraphLayout;
@@ -39,7 +41,7 @@ class TLinkInteraction;
 class TTextSelection;
 
 // One pane of a console's document view: the buffer drawn as paragraphs of any height, scrolled by the pixel
-class TDocumentView : public QWidget
+class TDocumentView : public QWidget, public TCaretPane
 {
     Q_OBJECT
 
@@ -59,7 +61,7 @@ public:
     void restyle();
     // How links look changed, which the laid out paragraphs carry, but not their text
     void dropLayouts();
-    void forceUpdate() { update(); }
+    void forceUpdate() override { update(); }
 
     qint64 documentHeight() const { return mIndex.totalHeight(); }
     qint64 scrollOffset() const { return mOffset; }
@@ -92,6 +94,28 @@ public:
     void copySelectionAsHtml();
     void selectAll();
     void copySelectionToSearchBar();
+    // Where the paragraph holding the row is, in pixels from the document's top, laid out first
+    std::pair<qint64, qint64> rowSpan(int row);
+
+    QWidget* widget() override { return this; }
+    TBuffer& textBuffer() const override { return buffer(); }
+    TConsole* console() const override;
+    TTextSelection& selection() const override { return *mpSelection; }
+    TLinkInteraction& links() const override { return *mpLinks; }
+    TCaretNavigation& caret() const override { return *mpCaret; }
+    int pageRows() const override;
+    void updateCaret() override;
+    void highlightSelection() override;
+    void unHighlight() override;
+    void paneCopySelection(bool asHtml) override;
+    void showContextMenu(const QPoint& globalPosition) override;
+    void showLinkMenuAt(int linkIndex, const QPoint& globalPosition, bool alreadyActivated) override;
+    QPoint caretGlobalPosition() override;
+    QRect cellRectOnScreen(int line, int column) override;
+    QPoint cellAtScreenPoint(const QPoint& globalPoint) override;
+    bool lineVisible(int line) override;
+    void scrollToLine(int line) override { emit rowWanted(line); }
+    QFont fontAt(int line, int column) override;
 
 signals:
     // After anything that may move the offset or change either height, every paint included
@@ -103,6 +127,8 @@ signals:
     void selectionStarted();
     // The selection's marks on the buffer changed, which the other view of it draws too
     void selectionChanged();
+    // The caret went to this row, which the console's pair of views brings into view
+    void rowWanted(int row);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -117,6 +143,7 @@ protected:
     void hideEvent(QHideEvent* event) override;
 
 private:
+    friend class DocumentCaretTest;
     friend class DocumentPanesTest;
     friend class DocumentLinksTest;
     friend class DocumentSelectionTest;
@@ -143,12 +170,11 @@ private:
         bool below = false;
     };
     Under cellUnder(const QPointF& point);
+    // Where a cell is drawn in the view, from a layout already made; empty off screen or on a row of no height
+    QRect cellRectInView(int line, int column);
     // The link at the cell, 0 for none or off the text
     int linkUnder(const Under& under) const;
-    void showLinkMenuAt(int linkIndex, const QPoint& globalPosition, bool alreadyActivated);
-    void highlightSelection();
     void dropSelectionMarks();
-    void showContextMenu(const QPoint& globalPosition);
     void searchSelectionOnline();
     // Tells scripts of a press or release, as the grid's panes do for the main console
     void raiseMouseEvent(const QMouseEvent* event, bool press);
@@ -196,6 +222,7 @@ private:
     Anchor mAnchor;
     TPaintPacer* mpPacer = nullptr;
     std::unique_ptr<TTextSelection> mpSelection;
+    std::unique_ptr<TCaretNavigation> mpCaret;
     TLinkInteraction* mpLinks = nullptr;
     bool mMouseTracking = false;
     bool mBlinkRegistered = false;

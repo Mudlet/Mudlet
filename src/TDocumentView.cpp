@@ -21,6 +21,7 @@
 
 #include "Host.h"
 #include "TBuffer.h"
+#include "TCaretNavigation.h"
 #include "TConsole.h"
 #include "TConsoleModel.h"
 #include "TPaintPacer.h"
@@ -32,6 +33,7 @@
 #include "utils.h"
 #include "mudlet.h"
 
+#include <QAccessible>
 #include <QAction>
 #include <QApplication>
 #include <QClipboard>
@@ -56,8 +58,8 @@ TDocumentView::TDocumentView(TConsole* pConsole, QWidget* parent, const bool isL
 {
     setAttribute(Qt::WA_OpaquePaintEvent);
     mpSelection = std::make_unique<TTextSelection>(pConsole->buffer, pConsole->mpHost);
-    // aboutToRunMenuPick and menuPickRan go unconnected: with no caret mode there is no keyboard grab to hand back
     mpLinks = new TLinkInteraction(pConsole->buffer, pConsole->model(), this);
+    mpCaret = std::make_unique<TCaretNavigation>(*this, pConsole->mpHost);
     setMouseTracking(true);
     mpPacer = new TPaintPacer(buffer(), this);
     mpPacer->setScreenRows([this]() {
@@ -491,11 +493,14 @@ void TDocumentView::paintEvent(QPaintEvent* event)
     bool blinking = false;
     bool movedAfterLayout = false;
     int lastDrawn = -1;
+    const int caretLine = !mIsLowerPane && mpConsole->mpHost && mpConsole->mpHost->caretEnabled() ? mpCaret->mCaretLine : -1;
     for (int row = mIndex.rowAt(mOffset); row >= 0 && row < drawable && mIndex.top(row) < mOffset + height(); row = rows.paragraphLast(row) + 1) {
         // Heights still settling after the passes above: draw what the buffer has now, and paint again
         movedAfterLayout = layOut(row) || movedAfterLayout;
         if (const TParagraphLayout* layout = cachedLayout(row)) {
-            layout->draw(painter, QPointF(0, mIndex.top(row) - mOffset), rows, row, slow, fast);
+            const bool caretHere = caretLine >= row && caretLine <= rows.paragraphLast(row) && caretLine < drawable;
+            const QPoint caret = caretHere ? QPoint(mpCaret->mCaretColumn, caretLine - row) : QPoint(-1, -1);
+            layout->draw(painter, QPointF(0, mIndex.top(row) - mOffset), rows, row, slow, fast, caret);
             blinking = blinking || layout->hasBlinkingText();
         }
         lastDrawn = row;
@@ -663,6 +668,11 @@ void TDocumentView::highlightSelection()
     if (clipboard->supportsSelection()) {
         // X11 has a second clipboard that's updated on any selection
         clipboard->setText(mpSelection->text(QChar::LineFeed), QClipboard::Selection);
+    }
+    if (QAccessible::isActive()) {
+        const auto [startOffset, endOffset] = mpSelection->accessibleRange();
+        QAccessibleTextSelectionEvent event(this, startOffset, endOffset);
+        QAccessible::updateAccessibility(&event);
     }
 }
 
@@ -967,4 +977,121 @@ void TDocumentView::showContextMenu(const QPoint& globalPosition)
     popup->addSeparator();
     popup->addAction(search);
     popup->popup(globalPosition);
+}
+
+TConsole* TDocumentView::console() const
+{
+    return mpConsole;
+}
+
+int TDocumentView::pageRows() const
+{
+    return std::max(1, height() / std::max(1, mStyle.bodyLineHeight));
+}
+
+std::pair<qint64, qint64> TDocumentView::rowSpan(const int row)
+{
+    catchUp();
+    if (mIndex.rowCount() == 0) {
+        return {0, 0};
+    }
+    const int head = buffer().paragraphHead(std::clamp(row, 0, mIndex.rowCount() - 1));
+    layOut(head);
+    return {mIndex.top(head), mIndex.top(head) + mIndex.height(head)};
+}
+
+void TDocumentView::updateCaret()
+{
+    if (!mIsLowerPane) {
+        emit rowWanted(mpCaret->mCaretLine);
+    }
+    update();
+    if (QAccessible::isActive()) {
+        if (QAccessibleInterface* pInterface = QAccessible::queryAccessibleInterface(this)) {
+            if (const QAccessibleTextInterface* pText = pInterface->textInterface()) {
+                QAccessibleTextCursorEvent event(this, pText->cursorPosition());
+                QAccessible::updateAccessibility(&event);
+            }
+        }
+    }
+}
+
+void TDocumentView::unHighlight()
+{
+    if (mpSelection->followTrim() && mpSelection->mPB.y() >= 0) {
+        if (mpSelection->mPA.y() < 0) {
+            mpSelection->mPA = QPoint(0, 0);
+        }
+        mpSelection->unmarkLines();
+    }
+    emit selectionChanged();
+    if (QAccessible::isActive()) {
+        QAccessibleTextSelectionEvent event(this, -1, -1);
+        QAccessible::updateAccessibility(&event);
+    }
+}
+
+void TDocumentView::paneCopySelection(const bool asHtml)
+{
+    if (asHtml) {
+        copySelectionAsHtml();
+    } else {
+        copySelection();
+    }
+}
+
+QRect TDocumentView::cellRectInView(const int line, const int column)
+{
+    catchUp();
+    if (line < 0 || line >= mIndex.rowCount()) {
+        return QRect();
+    }
+    const int head = buffer().paragraphHead(line);
+    const TParagraphLayout* layout = cachedLayout(head);
+    const qint64 top = mIndex.top(head) - mOffset;
+    if (!layout || mIndex.height(head) == 0 || top + mIndex.height(head) <= 0 || top >= height()) {
+        return QRect();
+    }
+    return layout->cellRect(line - head, column).translated(0, top).toAlignedRect();
+}
+
+QPoint TDocumentView::caretGlobalPosition()
+{
+    const QRect cell = cellRectInView(mpCaret->mCaretLine, mpCaret->mCaretColumn);
+    if (cell.isNull()) {
+        return mapToGlobal(QPoint(0, height()));
+    }
+    return mapToGlobal(QPoint(std::clamp(cell.left(), 0, std::max(0, width() - 1)), std::clamp(cell.bottom() + 1, 0, height())));
+}
+
+QRect TDocumentView::cellRectOnScreen(const int line, const int column)
+{
+    const QRect cell = cellRectInView(line, column);
+    return cell.isNull() ? QRect() : QRect(mapToGlobal(cell.topLeft()), cell.size());
+}
+
+QPoint TDocumentView::cellAtScreenPoint(const QPoint& globalPoint)
+{
+    const Under under = cellUnder(mapFromGlobal(globalPoint));
+    return under.row < 0 ? QPoint(0, 0) : QPoint(under.column, under.row);
+}
+
+bool TDocumentView::lineVisible(const int line)
+{
+    catchUp();
+    return line >= firstVisibleRow() && line <= lastVisibleRow();
+}
+
+QFont TDocumentView::fontAt(const int line, const int column)
+{
+    const TBuffer& rows = buffer();
+    if (line < 0 || line >= static_cast<int>(rows.buffer.size())) {
+        return mStyle.prose;
+    }
+    QFont font = TParagraphLayout::fontFor(rows, rows.paragraphHead(line), mStyle);
+    const TLineFormat& characters = rows.buffer.at(line);
+    if (column >= 0 && column < static_cast<int>(characters.size()) && characters.at(column).isCode()) {
+        font.setFamilies(mStyle.mono.families());
+    }
+    return font;
 }

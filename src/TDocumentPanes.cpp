@@ -112,6 +112,7 @@ TDocumentPanes::TDocumentPanes(TConsole* pConsole, QSplitter* pSplitter, QScroll
     pSplitter->setStretchFactor(pSplitter->indexOf(mpUpper), 6);
     pSplitter->setStretchFactor(pSplitter->indexOf(mpLower), 1);
     mpUpper->installEventFilter(this);
+    connect(mpUpper, &TDocumentView::rowWanted, this, &TDocumentPanes::showRow);
     connect(mpUpper, &TDocumentView::scrolled, this, [this]() {
         updateScrollBar();
         if (mShown && mpUpper->atTail()) {
@@ -231,6 +232,27 @@ void TDocumentPanes::scrollTo(const int line)
     }
     setCursorLine(line);
     updateScrollBar();
+}
+
+void TDocumentPanes::showRow(const int row)
+{
+    if (!mShown || row < 0 || row >= static_cast<int>(mpConsole->buffer.lineBuffer.size())) {
+        return;
+    }
+    const auto [top, bottom] = mpUpper->rowSpan(row);
+    const qint64 offset = mpUpper->scrollOffset();
+    if (top >= offset && bottom <= offset + mpUpper->height()) {
+        return;
+    }
+    if (top < offset) {
+        if (mpLower->isHidden()) {
+            openSplit();
+        }
+        mpUpper->scrollToOffset(top);
+        afterScroll();
+        return;
+    }
+    scrollTo(mpConsole->buffer.paragraphLast(row) + 1);
 }
 
 void TDocumentPanes::clearSplit()

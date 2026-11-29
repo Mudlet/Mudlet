@@ -44,7 +44,7 @@ bool hasNoText(const Kind kind)
     return kind == Kind::Blank || kind == Kind::Rule;
 }
 
-QFont fontFor(const Kind kind, const TMarkdownBlock* block, const TDocumentStyle& style)
+QFont kindFont(const Kind kind, const TMarkdownBlock* block, const TDocumentStyle& style)
 {
     switch (kind) {
     case Kind::Heading:
@@ -172,7 +172,7 @@ TParagraphLayout::TParagraphLayout(const TBuffer& buffer, const int head, const 
 
     mLeft = leftEdgeFor(mKind, block, style, showTimeStamps);
     mLayout.setText(display);
-    mLayout.setFont(fontFor(mKind, block, style));
+    mLayout.setFont(kindFont(mKind, block, style));
     mLayout.setFormats(formats);
     QTextOption option;
     option.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
@@ -356,7 +356,29 @@ QList<QTextLayout::FormatRange> TParagraphLayout::overlayRuns(const TBuffer& buf
     return overlays;
 }
 
-void TParagraphLayout::draw(QPainter& painter, const QPointF& origin, const TBuffer& buffer, const int head, const qreal blinkOpacity, const qreal fastBlinkOpacity) const
+QFont TParagraphLayout::fontFor(const TBuffer& buffer, const int head, const TDocumentStyle& style)
+{
+    const TMarkdownBlock* block = buffer.markdownBlock(head);
+    const Kind kind = block ? block->kind : Kind::None;
+    if (kind == Kind::TableHeader || kind == Kind::TableRow) {
+        QFont font = style.prose;
+        font.setBold(kind == Kind::TableHeader);
+        return font;
+    }
+    return kindFont(kind, block, style);
+}
+
+void TParagraphLayout::addCaretRun(QList<QTextLayout::FormatRange>& overlays, const TBuffer& buffer, const int head, const int from, const int position) const
+{
+    QTextCharFormat format;
+    const TChar* character = charAt(buffer, head, position);
+    format.setForeground(character ? character->foreground() : mStyle.foreground);
+    format.setBackground(mStyle.caret);
+    const int length = position + 1 < mText.size() && mText.at(position).isHighSurrogate() ? 2 : 1;
+    overlays.append({position - from, length, format});
+}
+
+void TParagraphLayout::draw(QPainter& painter, const QPointF& origin, const TBuffer& buffer, const int head, const qreal blinkOpacity, const qreal fastBlinkOpacity, const QPoint caret) const
 {
     Q_ASSERT_X(matches(buffer, head), "TParagraphLayout::draw()", "drawn at a row the buffer no longer has it at");
     painter.save();
@@ -371,6 +393,29 @@ void TParagraphLayout::draw(QPainter& painter, const QPointF& origin, const TBuf
     if (mKind == Kind::Rule) {
         painter.fillRect(QRectF(origin.x() + mLeft, origin.y() + mHeight / 2, mWidth - mLeft - mStyle.sideMargin, 1), mStyle.rule);
     }
+    // The caret's position in the text when it is on a character drawn from it, else -1 and a block is drawn instead
+    int caretPosition = -1;
+    bool caretBlock = false;
+    if (caret.y() >= 0 && caret.y() < rowCount() && mHeight > 0) {
+        const int rowLength = static_cast<int>(mRowTexts.at(caret.y()).size());
+        const int position = textPositionOf(caret.y(), caret.x());
+        const bool onText = caret.x() < rowLength
+                            && (mpRow ? std::any_of(
+                                                mCells.cbegin(),
+                                                mCells.cend(),
+                                                [position](const TMarkdownCell& cell) {
+                                                    return position >= cell.start && position < cell.start + cell.length;
+                                                })
+                                      : position >= mDrawStart);
+        caretPosition = onText ? position : -1;
+        caretBlock = !onText;
+    }
+    const auto drawCaretBlock = [&]() {
+        if (caretBlock) {
+            const QRectF cell = cellRect(caret.y(), caret.x());
+            painter.fillRect(QRectF(origin + cell.topLeft(), QSizeF(mStyle.proseAverageWidth, cell.height())), mStyle.caret);
+        }
+    };
     if (mpRow) {
         if (!mTimeStamp.isEmpty()) {
             painter.setFont(mStyle.mono);
@@ -378,11 +423,13 @@ void TParagraphLayout::draw(QPainter& painter, const QPointF& origin, const TBuf
             painter.drawText(QPointF(origin.x() + mStyle.sideMargin, origin.y() + mpRow->firstBaseline()), mTimeStamp);
         }
         painter.setPen(mStyle.foreground);
-        mpRow->draw(painter, origin, buffer, head, blinkOpacity, fastBlinkOpacity);
+        mpRow->draw(painter, origin, buffer, head, blinkOpacity, fastBlinkOpacity, caretPosition);
+        drawCaretBlock();
         painter.restore();
         return;
     }
     if (mLayout.lineCount() == 0) {
+        drawCaretBlock();
         painter.restore();
         return;
     }
@@ -403,9 +450,13 @@ void TParagraphLayout::draw(QPainter& painter, const QPointF& origin, const TBuf
         painter.drawText(QPointF(origin.x() + right - metrics.horizontalAdvance(mMarker), baseline), mMarker);
     }
 
-    const QList<QTextLayout::FormatRange> overlays = overlayRuns(buffer, head, mDrawStart, static_cast<int>(mLayout.text().size()), blinkOpacity, fastBlinkOpacity);
+    QList<QTextLayout::FormatRange> overlays = overlayRuns(buffer, head, mDrawStart, static_cast<int>(mLayout.text().size()), blinkOpacity, fastBlinkOpacity);
+    if (caretPosition >= 0) {
+        addCaretRun(overlays, buffer, head, mDrawStart, caretPosition);
+    }
     painter.setPen(mStyle.foreground);
     mLayout.draw(&painter, origin, overlays);
+    drawCaretBlock();
     painter.restore();
 }
 
