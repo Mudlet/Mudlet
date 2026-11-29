@@ -721,9 +721,9 @@ private slots:
         mpDetachedWindow = detachSecondProfile();
         QVERIFY(mpDetachedWindow);
         useAndLeaveTheRightDockArea();
-        // Narrower than both consoles side by side, so the window grows just enough to fit them and the map's side
-        // keeps no more than its minimum
-        mudlet::self()->resize(1280, 900);
+        // Down to its minimum, so the probe's layout pass grows the window just enough to fit both consoles and the
+        // map's side keeps no more than its minimum, whatever the platform's fonts and style make those
+        mudlet::self()->resize(1, mudlet::self()->height());
         pConsole->installEventFilter(&squeeze);
         reattachAndWait(mSecondHostname);
         QVERIFY2(squeezed, "the map's side was not down to its minimum while both consoles shared the splitter");
