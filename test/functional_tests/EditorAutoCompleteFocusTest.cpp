@@ -449,6 +449,7 @@ private slots:
         while (mpList->currentItem() && mpList->currentItem()->text() != qsl("wsxbase") && mpList->currentRow() < mpList->count() - 1) {
             QVERIFY(pressInPopup(Qt::Key_Down));
         }
+        QVERIFY(mpList->currentItem());
         QCOMPARE(mpList->currentItem()->text(), qsl("wsxbase"));
         const qsizetype before = recorder.count();
 
