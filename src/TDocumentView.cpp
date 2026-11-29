@@ -664,6 +664,9 @@ void TDocumentView::clearSelection()
 
 void TDocumentView::highlightSelection()
 {
+    // A caret or screen reader selection is the newest too, so copy takes it: before the marks, as the other view's clear
+    // unmarks whole rows
+    emit selectionStarted();
     mpSelection->markLines();
     // Only ever read as whether there is a selection: the view draws it from the marks on the buffer
     mpSelection->mSelectedRegion = QRegion(rect());

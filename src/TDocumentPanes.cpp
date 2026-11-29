@@ -90,6 +90,10 @@ TDocumentPanes::TDocumentPanes(TConsole* pConsole, QSplitter* pSplitter, QScroll
         pView->setFocusProxy(pConsole->mUpperPane->focusProxy());
         pView->hide();
         connect(pView, &TDocumentView::selectionStarted, this, [this, pView]() {
+            // Every selection starts with this, so the other view has had nothing to clear since it last came here
+            if (mpLastSelected == pView) {
+                return;
+            }
             TDocumentView* pOther = pView == mpUpper ? mpLower.data() : mpUpper.data();
             if (pOther) {
                 pOther->clearSelection();
