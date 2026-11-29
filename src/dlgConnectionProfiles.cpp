@@ -326,6 +326,16 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
 
     connect(mpSkipToGamesButton, &QPushButton::clicked, this, &dlgConnectionProfiles::slot_skipToGamesList);
 
+    //: Main button on the first-launch welcome screen, which connects to the built-in tutorial game
+    mpStartTutorialButton = dialog_buttonbox->addButton(tr("Start Tutorial"), QDialogButtonBox::AcceptRole);
+    mpStartTutorialButton->setObjectName(qsl("startTutorialButton"));
+    //: Screen reader description of the Start Tutorial button on the first-launch welcome screen
+    mpStartTutorialButton->setAccessibleDescription(tr("Play a short guided adventure that teaches you how to use Mudlet"));
+    mpStartTutorialButton->setProperty(uiDesign::scmProp_primaryButton, true);
+    mpStartTutorialButton->hide();
+    connect(mpStartTutorialButton, &QPushButton::clicked, this, &dlgConnectionProfiles::slot_startTutorial);
+    mProfilesWindowTitle = windowTitle();
+
     // Pressing Enter in the connection form must always mean "Connect". The
     // tutorial invitation hides the Connect button on first show, which stops
     // Qt's automatic default-button tracking from ever settling on it - Enter
@@ -348,7 +358,6 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
                                     "<p><center><big><b>Welcome to Mudlet!</b></big></center></p>"
                                     "<p><center>Play a short guided adventure to learn<br>"
                                     "how to navigate in games, use triggers, aliases, and scripting.</center></p>"
-                                    "<p><center><a href=\"mudlet-tutorial\">Start Tutorial</a></center></p>"
                                     "<p align=\"right\"><span style=\" font-family:'Sans';\">The Mudlet Team </span>"
                                     "<img src=\":/icons/mudlet_main_16px.png\"/></p>");
 
@@ -421,19 +430,6 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     welcome_message->setDocument(pWelcome_document);
     welcome_message->setOpenLinks(false);
     welcome_message->setOpenExternalLinks(false);
-
-    connect(welcome_message, &QTextBrowser::anchorClicked, this, [this](const QUrl& link) {
-        if (link.toString() == qsl("mudlet-tutorial")) {
-            mTutorialDismissed = true;
-            profile_name_entry->setText(qsl("Mudlet Tutorial"));
-            host_name_entry->setText(qsl("localhost"));
-            port_entry->setText(qsl("0"));
-            validName = true;
-            validUrl = true;
-            validPort = true;
-            loadProfile(true);
-        }
-    });
 
     mpAction_revealPassword = new QAction(this);
     mpAction_revealPassword->setCheckable(true);
@@ -709,8 +705,11 @@ void dlgConnectionProfiles::dismissTutorialInvitation()
     tabWidget_connectionInfo->show();
     informationArea->show();
     mpSkipToGamesButton->hide();
+    mpStartTutorialButton->hide();
     connect_button->show();
     offline_button->show();
+    connect_button->setDefault(true);
+    setWindowTitle(mProfilesWindowTitle);
     // The invitation shrank the dialog to fit its short message; size the
     // restored full interface from its own layout instead:
     resize(sizeHint().expandedTo(minimumSize()));
@@ -725,6 +724,18 @@ void dlgConnectionProfiles::slot_skipToGamesList()
     }
     // Hiding the invitation passed the focus down the chain to the name field
     listWidget_profiles->setFocus();
+}
+
+void dlgConnectionProfiles::slot_startTutorial()
+{
+    mTutorialDismissed = true;
+    profile_name_entry->setText(qsl("Mudlet Tutorial"));
+    host_name_entry->setText(qsl("localhost"));
+    port_entry->setText(qsl("0"));
+    validName = true;
+    validUrl = true;
+    validPort = true;
+    loadProfile(true);
 }
 
 // the dialog can be accepted by pressing Enter on an qlineedit; this is a safeguard against it
@@ -2174,6 +2185,11 @@ void dlgConnectionProfiles::fillout_form()
         connect_button->hide();
         offline_button->hide();
         mpSkipToGamesButton->show();
+        mpStartTutorialButton->show();
+        mpStartTutorialButton->setDefault(true);
+        mpStartTutorialButton->setFocus();
+        //: Window title of the connection dialog while it shows only the first-launch welcome screen
+        setWindowTitle(tr("Welcome to Mudlet"));
         if (isVisible()) {
             fitWelcomeMessageToContents();
         } else {

@@ -278,6 +278,9 @@ private:
     QString mSearchText;
     QTimer* mPasswordSaveTimer = nullptr;
     QPushButton* mpSkipToGamesButton = nullptr;
+    QPushButton* mpStartTutorialButton = nullptr;
+    // The .ui file's title, put back once the first-launch invitation gives way to the games list
+    QString mProfilesWindowTitle;
     bool mTutorialDismissed = false;
     bool mFitWelcomeMessagePending = false;
 
@@ -300,6 +303,7 @@ private slots:
     void slot_applyAppearance();
     void slot_activeTabChanged(const int index);
     void slot_skipToGamesList();
+    void slot_startTutorial();
     void slot_profileContextMenu(QPoint pos);
     void slot_setCustomIcon();
     void slot_setCustomColor();
