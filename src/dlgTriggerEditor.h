@@ -431,6 +431,7 @@ public slots:
     void slot_toggleVariableKept();
     void slot_showVariables();
     void slot_viewErrorsAction();
+    void showUnreadErrors(const int count);
     void slot_setupPatternControls(const int);
     void slot_soundTrigger();
     void slot_colorizeTriggerSetBgColor();
@@ -960,6 +961,7 @@ private:
     // Also what the Ctrl+1 to Ctrl+0 shortcuts are on, which a key grab takes off
     QList<QAction*> mEditorViewActions;
     QListWidgetItem* mpSidebarItem_folders = nullptr;
+    QListWidgetItem* mpSidebarItem_errors = nullptr;
     bool mEditorSidebarActionInFlight = false;
     // Measuring walks every row, and a resize asks on every frame of a drag
     mutable EditorSidebarWidths mEditorSidebarWidths;

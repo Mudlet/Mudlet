@@ -335,14 +335,14 @@ private slots:
         QVERIFY2(buffer.timeBuffer.at(debugLine) < beforeOpen, "a line raised before the editor opened is stamped with a later time");
         QVERIFY2(buffer.timeBuffer.at(timerLine) < beforeOpen, "a line raised before the editor opened is stamped with a later time");
 
-        // The red of the error lines
+        // The red of the error lines' [ERROR:] label
         TTextEdit* pPane = pEditor->mpErrorConsole->mUpperPane;
         const QImage image = pPane->grab().toImage();
         int red = 0;
         for (int y = 0; y < image.height(); ++y) {
             for (int x = 0; x < image.width(); ++x) {
                 const QColor colour = image.pixelColor(x, y);
-                if (colour.red() > 180 && colour.green() < 90 && colour.blue() < 90) {
+                if (colour.red() > 200 && colour.green() < 140 && colour.blue() < 140) {
                     ++red;
                 }
             }

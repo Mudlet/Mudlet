@@ -2421,11 +2421,9 @@ int TLuaInterpreter::errorc(lua_State* L)
     } else {
         luaFunctionInfo = qsl(" <no debug data available> ");
     }
+    printToErrorConsole(host, luaFunctionInfo, QString::fromUtf8(lua_tostring(L, 1)));
     luaFunctionInfo.append(QChar::LineFeed);
     luaErrorText.append(QChar::LineFeed);
-    emit host.signal_errorConsolePrint(QLatin1String("[ERROR:] "), QColor(Qt::blue), QColor(Qt::black));
-    emit host.signal_errorConsolePrint(luaFunctionInfo, QColor(Qt::green), QColor(Qt::black));
-    emit host.signal_errorConsolePrint(qsl("         %1").arg(luaErrorText), QColor(Qt::red), QColor(Qt::black));
 
     if (host.mEchoLuaErrors) {
         const TBuffer& buffer = host.mainConsoleModel().buffer;
@@ -2461,7 +2459,7 @@ int TLuaInterpreter::debug(lua_State* L)
     }
     luaDebugText.append(QChar::LineFeed);
 
-    emit host.signal_errorConsolePrint(QLatin1String("[DEBUG:]"), QColor(Qt::blue), QColor(Qt::black));
+    emit host.signal_errorConsolePrint(QLatin1String("[DEBUG:]"), QColor(130, 170, 255), QColor(Qt::black));
     emit host.signal_errorConsolePrint(luaDebugText, QColor(Qt::green), QColor(Qt::black));
 
     return 0;
@@ -6448,22 +6446,54 @@ std::pair<bool, bool> TLuaInterpreter::callReturnBool(const QString& function, c
     return {!error, returnValue};
 }
 
+// The error console is black in every theme; each ink reads at better than 7:1 on it
+void TLuaInterpreter::printToErrorConsole(Host& host, const QString& source, const QString& message)
+{
+    emit host.signal_errorConsolePrint(qsl("[%1:]").arg(tr("ERROR")), QColor(255, 107, 107), QColor(Qt::black));
+    emit host.signal_errorConsolePrint(qsl(" %1\n").arg(source.trimmed()), QColor(185, 185, 185), QColor(Qt::black));
+    emit host.signal_errorConsolePrint(qsl("        <%1>\n").arg(message), QColor(235, 235, 235), QColor(Qt::black));
+    host.addUnreadError();
+}
+
+// An item's script is compiled into a function named for its type and id, which the player never sees
+QString TLuaInterpreter::errorSource(const QString& name, const QString& function)
+{
+    static const QRegularExpression itemFunction(qsl("^(Trigger|Alias|Timer|Key|Action)\\d+$"));
+    if (const auto match = itemFunction.match(function); match.hasMatch() && !name.isEmpty()) {
+        const QString type = match.captured(1);
+        if (type == QLatin1String("Trigger")) {
+            //: Where a Lua error happened, in the editor's error console; %1 is the name the player gave the trigger
+            return tr("trigger \"%1\"").arg(name);
+        }
+        if (type == QLatin1String("Alias")) {
+            //: Where a Lua error happened, in the editor's error console; %1 is the name the player gave the alias
+            return tr("alias \"%1\"").arg(name);
+        }
+        if (type == QLatin1String("Timer")) {
+            //: Where a Lua error happened, in the editor's error console; %1 is the name the player gave the timer
+            return tr("timer \"%1\"").arg(name);
+        }
+        if (type == QLatin1String("Key")) {
+            //: Where a Lua error happened, in the editor's error console; %1 is the name the player gave the key binding
+            return tr("key \"%1\"").arg(name);
+        }
+        //: Where a Lua error happened, in the editor's error console; %1 is the name the player gave the button
+        return tr("button \"%1\"").arg(name);
+    }
+    return qsl("%1:<%2> %3:<%4>")
+            .arg(
+                    //: object is the Mudlet alias/trigger/script, used in this sample message: object:<Alias1> function:<cure_me>
+                    tr("object"),
+                    name,
+                    //: function is the Lua function, used in this sample message: object:<Alias1> function:<cure_me>
+                    tr("function"),
+                    function);
+}
+
 // No documentation available in wiki - internal function
 void TLuaInterpreter::logError(std::string& e, const QString& name, const QString& function)
 {
-    // Log error to Editor's Errors TConsole:
-    emit mpHost->signal_errorConsolePrint(qsl("[%1:]").arg(tr("ERROR")), QColor(Qt::blue), QColor(Qt::black));
-    emit mpHost->signal_errorConsolePrint(qsl(" %1:<%2> %3:<%4>\n")
-                                                  .arg(
-                                                          //: object is the Mudlet alias/trigger/script, used in this sample message: object:<Alias1> function:<cure_me>
-                                                          tr("object"),
-                                                          name,
-                                                          //: function is the Lua function, used in this sample message: object:<Alias1> function:<cure_me>
-                                                          tr("function"),
-                                                          function),
-                                          QColor(Qt::green),
-                                          QColor(Qt::black));
-    emit mpHost->signal_errorConsolePrint(qsl("        <%1>\n").arg(e.c_str()), QColor(Qt::red), QColor(Qt::black));
+    printToErrorConsole(*mpHost, errorSource(name, function), QString::fromStdString(e));
 
     // Log error to Profile's Main TConsole:
     if (mpHost->mEchoLuaErrors) {
@@ -6489,10 +6519,8 @@ void TLuaInterpreter::logError(std::string& e, const QString& name, const QStrin
 // No documentation available in wiki - internal function
 void TLuaInterpreter::logEventError(const QString& event, const QString& error)
 {
-    // Log error to Editor's Errors TConsole:
-    emit mpHost->signal_errorConsolePrint(qsl("[%1:]").arg(tr("ERROR")), QColor(Qt::blue), QColor(Qt::black));
-    emit mpHost->signal_errorConsolePrint(qsl(" event handler for %1:\n").arg(event), QColor(Qt::green), QColor(Qt::black));
-    emit mpHost->signal_errorConsolePrint(qsl("        <%1>\n").arg(error), QColor(Qt::red), QColor(Qt::black));
+    //: Where a Lua error happened, in the editor's error console; %1 is the name of the event, such as sysDataSendRequest
+    printToErrorConsole(*mpHost, tr("event handler for %1").arg(event), error);
 
     // Log error to Profile's Main TConsole:
     if (mpHost->mEchoLuaErrors) {

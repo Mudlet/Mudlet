@@ -1022,8 +1022,10 @@ void TConsole::resizeEvent(QResizeEvent* event)
 
     if (mType & CentralDebugConsole) {
         positionFindBar();
-        // Wrap to the window, not the initial 100 columns: debug messages are long. Only new messages are
-        // affected, as with the filters. Deferred: the panes are not laid out yet and report the old size.
+    }
+    if (mType & (CentralDebugConsole | ErrorConsole)) {
+        // Wrap to the window, not the initial 100 columns: debug and error messages are long. Deferred: the panes
+        // are not laid out yet and report the old size.
         QTimer::singleShot(0ms, this, [this]() {
             // A hidden console reports no width; don't clamp the wrap to something narrow that would stick:
             const int columns = mUpperPane->getColumnCount();
@@ -1034,7 +1036,15 @@ void TConsole::resizeEvent(QResizeEvent* event)
             // timestamp gutter is drawn outside the wrapped text, so both have
             // to come off or the tail of every full-width line is cut:
             const int gutter = showTimeStamps() ? TBuffer::smTimeStampFormat.size() : 0;
-            setWrapAt(qMax(40, columns - gutter - 1));
+            const int wrapAt = qMax(40, columns - gutter - 1);
+            const bool narrower = wrapAt < getWrapAt();
+            setWrapAt(wrapAt);
+            // The debug console's filters only reach new messages, so it leaves the old ones be; errors are most
+            // often logged before the editor is first opened, at the initial width, and are read afterwards
+            if (mType == ErrorConsole && narrower) {
+                mpModel->wrapLine(0);
+                showNewLines();
+            }
         });
     }
 

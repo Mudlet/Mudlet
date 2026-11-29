@@ -6,18 +6,32 @@
 	<AliasPackage>
 		<Alias isActive="yes" isFolder="no">
 			<name>run lua code</name>
-			<script>local f, e = loadstring("return "..matches[2])
+			<script>local code = matches[2]
+local f, e = loadstring("return " .. code, "=lua")
 if not f then
-  f, e = assert(loadstring(matches[2]))
+  f, e = loadstring(code, "=lua")
 end
 
-local r =
-  function(...)
-    if not table.is_empty({...}) then
-      display(...)
-    end
+-- Red that reads at 4.5:1 on both a black and a white background
+local function showError(message)
+  setFgColor(220, 50, 47)
+  echo(tostring(message) .. "\n")
+  resetFormat()
+end
+
+if not f then
+  showError(e)
+  return
+end
+
+local function show(ok, ...)
+  if not ok then
+    showError(...)
+  elseif not table.is_empty({...}) then
+    display(...)
   end
-r(f())</script>
+end
+show(pcall(f))</script>
 			<command></command>
 			<packageName></packageName>
 			<regex>^lua (.*)$</regex>
