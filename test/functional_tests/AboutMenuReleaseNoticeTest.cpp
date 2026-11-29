@@ -21,7 +21,9 @@
  * When an update is found the toolbar's About button says so, but the
  * "Check for updates..." item in the menubar's About menu kept saying
  * "Check for updates..." (#5110). The toolbar button itself becomes a green "!"
- * and the word "Update", in place of the old colour picture.
+ * and the word "Update", in place of the old colour picture. A build without
+ * the updater gets the same button once a package manager has installed a
+ * newer Mudlet over the running one.
  *
  * Run with: ctest -R AboutMenuReleaseNoticeTest -V
  */
@@ -54,7 +56,6 @@ class AboutMenuReleaseNoticeTest : public QObject
 private:
     QTemporaryDir mConfigDir;
 
-#if defined(INCLUDE_UPDATER)
     // By the actions on the bar: each check leaves the button before it hidden among the bar's children
     static QAction* updateAction()
     {
@@ -73,6 +74,7 @@ private:
         return pAction ? qobject_cast<QToolButton*>(mudlet::self()->mpMainToolBar->widgetForAction(pAction)) : nullptr;
     }
 
+#if defined(INCLUDE_UPDATER)
     // The most heavily inked pixel below the glyph, which is the middle of a stroke of the word. At its own size:
     // on a bar too narrow for it, the button sits in the overflow at the 640x480 of a widget never laid out
     static QColor wordInk(QToolButton* pButton, const QColor& page)
@@ -98,8 +100,8 @@ private:
 private slots:
     void initTestCase()
     {
-#if !defined(INCLUDE_UPDATER)
-        QSKIP("built without the updater");
+#if !defined(INCLUDE_UPDATER) && !defined(Q_OS_LINUX)
+        QSKIP("built without the updater, and only on Linux does anything else put the button on the bar");
 #else
         if (portableMarkerPresent()) {
             QSKIP("portable.txt present - it takes precedence over XDG_CONFIG_HOME, so the config dir cannot be redirected");
@@ -112,9 +114,53 @@ private slots:
         mudlet::self()->setupConfig();
         mudlet::self()->takeOwnershipOfInstanceCoordinator(std::make_unique<MudletInstanceCoordinator>(qsl("MudletInstanceCoordinator")));
         mudlet::self()->init();
+#if defined(INCLUDE_UPDATER)
         QVERIFY(mudlet::self()->pUpdater);
 #endif
+#endif
     }
+
+#if !defined(INCLUDE_UPDATER)
+    // With no profile open, as at the connection dialog
+    void test_installedVersionOffersRestart()
+    {
+        // Checked inside the slot: with some Qt installs moc does not see Q_OS_LINUX, so a guard around it leaves moc calling a slot the compiler never declares
+#if defined(Q_OS_LINUX)
+        auto* pMudlet = mudlet::self();
+        QVERIFY(!pMudlet->getActiveHost());
+        QVERIFY(!updateButton());
+        QVERIFY(!pMudlet->dactionUpdate->isVisible());
+        const QString restartText = mudlet::tr("Update installed - restart to apply");
+        const auto restartItems = [&restartText]() {
+            int found = 0;
+            for (const QAction* pItem : updateButton()->menu()->actions()) {
+                found += pItem->text() == restartText ? 1 : 0;
+            }
+            return found;
+        };
+
+        QVERIFY(QMetaObject::invokeMethod(pMudlet, "slot_newVersionInstalled", Q_ARG(QString, qsl("5.1.0"))));
+
+        QVERIFY2(updateButton(), "a newer Mudlet installed over this one put no update button on the toolbar");
+        QCOMPARE(updateButton()->text(), mudlet::tr("Update"));
+        QVERIFY2(updateButton()->toolTip().contains(qsl("5.1.0")), "the button does not say which version was installed");
+        QCOMPARE(restartItems(), 1);
+        QVERIFY(updateButton()->menu()->actions().contains(pMudlet->findChild<QAction*>(qsl("about_action"))));
+        QVERIFY(pMudlet->dactionUpdate->isVisible());
+        QCOMPARE(pMudlet->dactionUpdate->text(), restartText);
+
+        // A second install in the same session
+        QVERIFY(QMetaObject::invokeMethod(pMudlet, "slot_newVersionInstalled", Q_ARG(QString, qsl("5.2.0"))));
+
+        QVERIFY(updateButton()->toolTip().contains(qsl("5.2.0")));
+        QCOMPARE(restartItems(), 1);
+        const QList<QAction*> actions = pMudlet->mpMainToolBar->actions();
+        const int position = actions.indexOf(updateAction());
+        QVERIFY2(position + 1 < actions.size(), "the second install sent the button to the far end of the bar");
+        QCOMPARE(actions.at(position + 1)->objectName(), qsl("fullscreen_action"));
+#endif
+    }
+#endif
 
 #if defined(INCLUDE_UPDATER)
     void test_menuItemAnnouncesAvailableUpdates()
