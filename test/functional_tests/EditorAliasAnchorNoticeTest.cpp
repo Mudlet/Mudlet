@@ -24,6 +24,7 @@
  * Run with: ctest -R EditorAliasAnchorNoticeTest -V
  */
 
+#include <QAccessible>
 #include <QLineEdit>
 #include <QRegularExpression>
 #include <QtTest/QtTest>
@@ -51,6 +52,26 @@ private:
     Host* mpHost = nullptr;
     const QString mProfileName = qsl("EditorAliasAnchorNotice-Test-Profile");
     bool mWasFirstLaunch = false;
+    inline static QStringList smHeard;
+
+    static void recordAccessibleEvent(QAccessibleEvent* pEvent)
+    {
+        if (pEvent->type() == QAccessible::Announcement) {
+            smHeard << static_cast<QAccessibleAnnouncementEvent*>(pEvent)->message();
+        }
+    }
+
+    void clickListening(const QString& link)
+    {
+        smHeard.clear();
+        const bool wasActive = QAccessible::isActive();
+        const QAccessible::UpdateHandler previousHandler = QAccessible::installUpdateHandler(recordAccessibleEvent);
+        QAccessible::setActive(true);
+        mpEditor->slot_clickedMessageBox(link);
+        QCoreApplication::processEvents();
+        QAccessible::installUpdateHandler(previousHandler);
+        QAccessible::setActive(wasActive);
+    }
 
     TAlias* currentAlias() const
     {
@@ -158,10 +179,10 @@ private slots:
         const QString link = anchorLink();
         QVERIFY2(!link.isEmpty(), qPrintable(qsl("the notice has no link to anchor the pattern: %1").arg(mpEditor->systemMessage())));
 
-        mpEditor->slot_clickedMessageBox(link);
-        QCoreApplication::processEvents();
+        clickListening(link);
 
         QCOMPARE(pAlias->getRegexCode(), qsl("^gg$"));
+        QVERIFY2(smHeard.join(QChar('\n')).contains(qsl("^gg$")), qPrintable(qsl("the screen reader heard: %1").arg(smHeard.join(qsl(" | ")))));
         QCOMPARE(mpEditor->mpAliasMainArea->lineEdit_alias_pattern->text(), qsl("^gg$"));
         QVERIFY2(!noticeShowing(), qPrintable(qsl("a notice stayed up after anchoring: %1").arg(mpEditor->systemMessage())));
 
@@ -226,6 +247,21 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(pAlias->getRegexCode(), qsl("ee"));
         QCOMPARE(mpEditor->mpAliasMainArea->lineEdit_alias_pattern->text(), qsl("go home"));
+    }
+
+    void test_refusedSaveIsNotAnnouncedAsDone()
+    {
+        saveNewAlias(qsl("zz"));
+        TAlias* pAlias = currentAlias();
+        QVERIFY(pAlias);
+        const QString link = anchorLink();
+        QVERIFY(!link.isEmpty());
+
+        // The substitution would run the anchored alias again, so its save is refused
+        mpEditor->mpAliasMainArea->lineEdit_alias_command->setText(qsl("zz"));
+        clickListening(link);
+        QCOMPARE(pAlias->getRegexCode(), qsl("zz"));
+        QVERIFY2(!smHeard.join(QChar('\n')).contains(qsl("^zz$")), qPrintable(qsl("the screen reader heard: %1").arg(smHeard.join(qsl(" | ")))));
     }
 
     void test_linkForAnotherAliasChangesNothing()

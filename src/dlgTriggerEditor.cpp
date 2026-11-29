@@ -7623,6 +7623,10 @@ void dlgTriggerEditor::anchorAliasPattern(const int aliasID)
     const QString anchored = qsl("^%1$").arg(pT->getRegexCode());
     mpAliasMainArea->lineEdit_alias_pattern->setText(anchored);
     slot_saveEdits();
+    // A refused save, such as a substitution that would now loop, has already said why
+    if (pT->getRegexCode() != anchored) {
+        return;
+    }
     //: Spoken after the player follows the link in the alias editor's notice. %1 is the new pattern
     mudlet::self()->announce(tr("The alias pattern is now %1, so it runs only for that exact command.").arg(anchored), QString(), true);
 }
