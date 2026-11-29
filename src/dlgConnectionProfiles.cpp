@@ -655,6 +655,10 @@ bool dlgConnectionProfiles::event(QEvent* event)
 {
     if (event->type() == QEvent::ApplicationFontChange || event->type() == QEvent::FontChange) {
         QMetaObject::invokeMethod(this, &dlgConnectionProfiles::resolveTabFonts, Qt::QueuedConnection);
+        // The invitation's text is held to the height it measured at the old font
+        if (widget_topLeft->isHidden() && !welcome_message->isHidden()) {
+            QMetaObject::invokeMethod(this, &dlgConnectionProfiles::fitWelcomeMessageToContents, Qt::QueuedConnection);
+        }
     }
     if (event->type() == QEvent::StyleChange) {
         // A script's sheet comes or goes with one, on the application or on this dialog

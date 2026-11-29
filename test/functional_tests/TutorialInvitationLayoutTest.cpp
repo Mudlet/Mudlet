@@ -110,6 +110,12 @@ private slots:
         dlg->fillout_form();
         verifyInvitationFits(dlg);
 
+        QFont larger = dlg->font();
+        larger.setPointSizeF(larger.pointSizeF() * 1.5);
+        dlg->setFont(larger);
+        QCoreApplication::processEvents();
+        verifyInvitationFits(dlg);
+
         dlg->deleteLater();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     }
