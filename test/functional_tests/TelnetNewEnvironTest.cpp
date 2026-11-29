@@ -35,6 +35,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QRegularExpression>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -764,6 +765,48 @@ private slots:
         }
     }
 
+    void test_aScriptTurningHyperlinksOffTellsTheGameOnce()
+    {
+        enableNewEnviron();
+        requestSend({});
+        QCOMPARE(newEnvironReplies().size(), 1);
+
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("setConfig('enableOSC8Hyperlinks', false)")));
+        QVERIFY(!mpHost->mEnableOSC8Hyperlinks);
+        QString problem;
+        const EnvironVariable sent = infoVariableNamed("OSC_HYPERLINKS", problem);
+        QVERIFY2(problem.isEmpty(), qPrintable(problem));
+        QCOMPARE(sent.value, QByteArray("0"));
+
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("setConfig('enableOSC8Hyperlinks', false)")));
+        QVERIFY2(newEnvironReplies().isEmpty(), "setting the preference to what it already was sent the game an update");
+    }
+
+    void test_restoringTheServerEncodingItAlreadyHasTellsTheGameNothing_data()
+    {
+        QTest::addColumn<QByteArray>("encoding");
+        QTest::newRow("ASCII") << QByteArray("ASCII");
+        QTest::newRow("UTF-8") << QByteArray("UTF-8");
+    }
+
+    void test_restoringTheServerEncodingItAlreadyHasTellsTheGameNothing()
+    {
+        QFETCH(QByteArray, encoding);
+        const QByteArray original = mpHost->mTelnet.getEncoding();
+        // Drained so the update the restore sends cannot land in the next test's capture
+        auto restore = qScopeGuard([this, original] {
+            mpHost->mTelnet.setEncoding(original, false);
+            sentBytes();
+        });
+        enableNewEnviron();
+        QVERIFY(mpHost->mTelnet.setEncoding(encoding, false).first);
+        requestSend({});
+        QVERIFY(!newEnvironReplies().isEmpty());
+
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("setConfig('serverEncoding', getConfig('serverEncoding'))")));
+        QVERIFY2(newEnvironReplies().isEmpty(), "restoring the encoding the profile already had sent the game an update");
+    }
+
     // A server must see these before it sends the scheme, even in a menu, where an older client types it at the game
     void test_gmcpAndLocalLinksAreAdvertisedWithTheOtherHyperlinkFeatures_data()
     {
@@ -1038,6 +1081,21 @@ private slots:
         QCOMPARE(mainBuffer().spokenLine(row - 1), QString());
         QCOMPARE(mainBuffer().spokenLine(row - 2), QString());
         QCOMPARE(mainBuffer().spokenLine(row + 1), qsl("SpecAfterSpokenTable"));
+    }
+
+    // Text a script silenced is left out of a table row as out of any line, and a cell silenced whole with its name
+    void test_aTableRowLeavesOutWhatWasSilenced()
+    {
+        feed("\x1b]67;1\x1b\\| Item | Qty | Note |\n|---|---|---|\n| sword | 1 | rusty blade |\n\x1b]67;0\x1b\\");
+        feed("SpecAfterSilencedTable\n");
+        const int row = lastCommittedLine() - 1;
+        QCOMPARE(mainBuffer().spokenLine(row), qsl("Item: sword, Qty: 1, Note: rusty blade"));
+        mainBuffer().silenceText(row, qsl("rusty "));
+        QCOMPARE(mainBuffer().spokenLine(row), qsl("Item: sword, Qty: 1, Note: blade"));
+        mainBuffer().silenceText(row, qsl("sword"));
+        QCOMPARE(mainBuffer().spokenLine(row), qsl("Qty: 1, Note: blade"));
+        QVERIFY(mainBuffer().silenceLine(row + 1));
+        QCOMPARE(mainBuffer().spokenLine(row + 1), QString());
     }
 
     // Trimming the first row of a wrapped paragraph off the top hands its tag to the rows left

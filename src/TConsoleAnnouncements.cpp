@@ -50,8 +50,11 @@ void announceNewLines(QWidget* view, const TBuffer& buffer, const int previousLa
     }
 
     for (int i = previousLastLine; i < lastLine; i++) {
-        newLines.append(buffer.spokenLine(i));
-        newLines.append('\n');
+        const QString spoken = buffer.spokenLine(i);
+        newLines.append(spoken);
+        if (!spoken.isEmpty() || buffer.lineBuffer.value(i).isEmpty()) {
+            newLines.append('\n');
+        }
     }
 
     newLines = newLines.trimmed();

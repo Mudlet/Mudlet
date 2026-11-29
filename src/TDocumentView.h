@@ -94,8 +94,9 @@ public:
     void copySelectionAsHtml();
     void selectAll();
     void copySelectionToSearchBar();
-    // Where the row's own drawn lines are, in pixels from the document's top, its paragraph laid out first
-    std::pair<qint64, qint64> rowSpan(int row);
+    // Where the row's own drawn lines are, or with a column the line that cell is drawn on, in pixels from the document's
+    // top, its paragraph laid out first
+    std::pair<qint64, qint64> rowSpan(int row, int column = -1);
 
     QWidget* widget() override { return this; }
     TBuffer& textBuffer() const override { return buffer(); }
@@ -114,7 +115,7 @@ public:
     QRect cellRectOnScreen(int line, int column) override;
     QPoint cellAtScreenPoint(const QPoint& globalPoint) override;
     bool lineVisible(int line) override;
-    void scrollToLine(int line) override { emit rowWanted(line); }
+    void scrollToLine(int line) override { emit rowWanted(line, -1); }
     QFont fontAt(int line, int column) override;
 
 signals:
@@ -129,7 +130,7 @@ signals:
     void selectionChanged();
     // A row the upper view should show, for the caret or a screen reader; the lower view's is not connected, as it
     // stays at the newest text
-    void rowWanted(int row);
+    void rowWanted(int row, int column);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -178,11 +179,13 @@ private:
         bool below = false;
     };
     Under cellUnder(const QPointF& point);
-    // Where a cell is drawn in the view, from a layout already made; empty off screen or on a row of no height
+    // Where a cell is drawn in the view, its paragraph laid out first; empty off screen or on a row of no height
     QRect cellRectInView(int line, int column);
     // The link at the cell, 0 for none or off the text
     int linkUnder(const Under& under) const;
     void dropSelectionMarks();
+    // Raises the event of an entry a package added to the menu with addMouseEvent(), as the grid's panes do
+    void raiseMouseAction(const QString& uniqueName);
     void searchSelectionOnline();
     // Tells scripts of a press or release, as the grid's panes do for the main console
     void raiseMouseEvent(const QMouseEvent* event, bool press);

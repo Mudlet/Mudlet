@@ -443,6 +443,30 @@ private slots:
         QCOMPARE(line, mpConsole->buffer.lineBuffer.at(row) + QChar::LineFeed);
         QCOMPARE(start, offsetOf(row, 0));
     }
+
+    // A table too wide for its columns is drawn as sent, and its text reports the display font it is drawn in
+    void test_aTableDrawnAsSentReportsTheDisplayFont()
+    {
+        QStringList header;
+        QStringList delimiter;
+        QStringList cells;
+        for (int column = 1; column <= 60; ++column) {
+            header << qsl("H%1").arg(column);
+            delimiter << qsl("---");
+            cells << qsl("v%1").arg(column);
+        }
+        feed({qsl("| %1 |").arg(header.join(qsl(" | "))), qsl("|%1|").arg(delimiter.join(QChar('|'))), qsl("| %1 |").arg(cells.join(qsl(" | ")))});
+        paintSettled();
+        const int head = mpConsole->buffer.paragraphHead(rowOf(qsl("H1")));
+        const TParagraphLayout* layout = upper()->cachedLayout(head);
+        QVERIFY(layout);
+        QVERIFY2(!layout->laidOutAsCells(), "the table fits, so it cannot test this");
+        int start = 0;
+        int end = 0;
+        const QString attributes = text()->attributes(offsetOf(head, 2), &start, &end);
+        QVERIFY2(attribute(attributes, qsl("font-family")).contains(upper()->style().mono.family()), qPrintable(attributes));
+        QVERIFY2(attribute(attributes, qsl("font-weight")).isEmpty(), qPrintable(attributes));
+    }
 };
 
 #include "DocumentAccessibleTextTest.moc"
