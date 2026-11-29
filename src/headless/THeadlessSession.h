@@ -178,7 +178,8 @@ public:
     // The device's clipboard as the app reaches it, for a platform where this process may not use the system's (on
     // Android only the app in front may read it): getClipboardText() in every session answers what read returns, and
     // setClipboardText() hands its text to write, each called during the script's call, so neither may call a
-    // session or run the event loop. Without both, the clipboard is the system's again.
+    // session or run the event loop. Without both, the clipboard is the system's again, or with no QGuiApplication
+    // text the session keeps.
     static void setClipboard(std::function<QString()> read, std::function<void(const QString&)> write);
     // The app's own file picker, for invokeFileDialog() in every session: pick gets whether a folder is wanted, the
     // script's title and the folder the picker would open at, and returns the chosen path, or an empty string for a
@@ -188,14 +189,16 @@ public:
     static void setFilePicker(std::function<QString(bool folder, const QString& title, const QString& location)> pick);
     // How the app opens a web page, for a platform where this process cannot start a browser itself (on Android the
     // engine's service may not): openUrl() and openWebPage() in every session return what open returns for a valid
-    // URL, false when it did not open it, as the desktop's QDesktopServices::openUrl() does. It is called during the
-    // script's call, so it may not call a session. Empty, QDesktopServices opens it again.
+    // URL, false when it did not open it, as the desktop's QDesktopServices::openUrl() does, and the page a game's
+    // sign-in asks for. It is called during the script's call or the game's data, so it may not call a session.
+    // Empty, QDesktopServices opens it again.
     static void setWebPageOpener(std::function<bool(const QUrl& url)> open);
     // Who says what scripts give ttsSpeak() and ttsQueue() in every session, for a platform whose screen reader
     // should say it in the player's own voice and order rather than over it (Android's TalkBack): speak returns true
-    // when it took the text, which then counts as said at once (ttsSpeechStarted and ttsSpeechReady), or false to
-    // have the text to speech engine say it as before. It is called during the script's call, so it may not call a
-    // session. Empty, the engine says everything.
+    // when it took the text, which then counts as said at once (ttsSpeechStarted and ttsSpeechReady follow from the
+    // event loop), or false to have the text to speech engine say it. It is called during the script's call, or for a
+    // queued line once the engine has finished what it was saying, so it may not call a session. Empty, the engine
+    // says everything.
     static void setScriptSpeech(std::function<bool(const QString& text)> speak);
 
     // Names mudlet_core's own Qt resources (":/" images, translations and fonts), so a program linking it statically
@@ -1456,7 +1459,7 @@ signals:
     void soundsMutedChanged(THeadlessSession::SoundSource source, bool muted);
     // The session's profile set a sound, music or video going, from a script or from the game, each time it does, as
     // the GUI raises sysMediaStarted, so an app can show its mute button once there is something to mute. Not for
-    // a preload, which plays nothing. From the event loop.
+    // a preload, which plays nothing, nor a paused one resumed, which was told as it began. From the event loop.
     void soundStarted(THeadlessSession::SoundSource source);
     // A command of the profile was added, removed or changed in what addonCommands() gives, by a script, a click, a
     // package's removal or the profile's reset, for the app to read them again. One for all the changes made before the event

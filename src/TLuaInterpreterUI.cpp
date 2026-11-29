@@ -30,8 +30,6 @@
 #include "MudletApp.h"
 #include "TLuaInterpreter.h"
 
-#include <QGuiApplication>
-
 #include <iterator>
 
 #include "FontManager.h"

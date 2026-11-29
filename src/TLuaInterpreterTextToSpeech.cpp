@@ -123,7 +123,6 @@ static void raiseSpeechEvent(const QString& name)
     HostManager::self()->postInterHostEvent(nullptr, event, true);
 }
 
-// Gives text to setScriptSpeech()'s speaker, if there is one and it takes it.
 static bool handOverSpeech(const QString& text)
 {
     if (!speechElsewhere || !speechElsewhere(text)) {
@@ -132,8 +131,15 @@ static bool handOverSpeech(const QString& text)
     speechHandedOver = true;
     speechCurrent = text;
     speechStartAnnounced = true;
-    raiseSpeechStartedEvent(text);
-    raiseSpeechEvent(QLatin1String("ttsSpeechReady"));
+    // From the event loop, as an engine's are: a handler that speaks or queues the next line would otherwise
+    // run inside handOverQueue() with the line still queued, and a reader nest one call deeper per line
+    QTimer::singleShot(0, QCoreApplication::instance(), [text]() {
+        if (!HostManager::self()) {
+            return;
+        }
+        raiseSpeechStartedEvent(text);
+        raiseSpeechEvent(QLatin1String("ttsSpeechReady"));
+    });
     return true;
 }
 
@@ -598,7 +604,7 @@ int TLuaInterpreter::ttsSpeak(lua_State* L)
         // It replaces anything this engine was saying, as say() would
         speechAwaitingEngine.clear();
         if (const QTextToSpeech::State state = speechUnit->state(); state == QTextToSpeech::State::Speaking || state == QTextToSpeech::State::Paused) {
-            // Ready was raised with the hand-over; the stop's own Ready would repeat it
+            // The hand-over raises Ready; the stop's own would repeat it
             speechState = QTextToSpeech::State::Ready;
             speechInterrupting = false;
             speechUnit->stop();

@@ -86,7 +86,8 @@ private:
     {
         lua_State* L = host->getLuaInterpreter()->getLuaGlobalState();
         lua_getglobal(L, name);
-        const QString value = lua_isstring(L, -1) ? QString::fromUtf8(lua_tostring(L, -1)) : QString();
+        // Anything but a string names its type, so an empty string cannot pass for nil
+        const QString value = lua_type(L, -1) == LUA_TSTRING ? QString::fromUtf8(lua_tostring(L, -1)) : qsl("<%1>").arg(QString::fromUtf8(luaL_typename(L, -1)));
         lua_pop(L, 1);
         return value;
     }
@@ -191,19 +192,20 @@ private slots:
 
         QStringList asked;
         QString answer = qsl("/chosen/file.txt");
-        bool timerRan = false;
+        std::optional<bool> shutdownWhilePicking;
         THeadlessSession::setFilePicker([&](const bool wantsFolder, const QString& title, const QString& location) {
             asked.append(qsl("%1|%2|%3").arg(wantsFolder ? qsl("folder") : qsl("file"), title, location));
-            // The player choosing: the event loop runs meanwhile, as under the desktop's modal dialog
-            QTimer::singleShot(0, [&timerRan]() {
-                timerRan = true;
+            // The player choosing: the event loop runs meanwhile, as under the desktop's modal dialog, and the
+            // profile cannot be closed under the script that waits
+            QTimer::singleShot(0, &session, [&session, &shutdownWhilePicking]() {
+                shutdownWhilePicking = session.shutdown(false);
             });
             QTest::qWait(20);
             return answer;
         });
         // true picks a file, false a folder, as the desktop's dialog does
         QCOMPARE(run(qsl("invokeFileDialog(true, 'A file', [[%1]])").arg(folder)), qsl("/chosen/file.txt"));
-        QVERIFY(timerRan);
+        QCOMPARE(shutdownWhilePicking, std::optional<bool>(false));
         answer = qsl("/chosen");
         QCOMPARE(run(qsl("invokeFileDialog(false, 'A folder', [[%1]])").arg(folder)), qsl("/chosen"));
         answer.clear();
@@ -342,6 +344,9 @@ private slots:
         if (!session.runLua(qsl("assert(ttsSpeak)"))) {
             QSKIP("Mudlet was built without text to speech.");
         }
+        if (!session.runLua(qsl("assert(#ttsGetVoices() > 0)"))) {
+            QSKIP("Qt's mock speech engine is unavailable here, so nothing can be made to speak");
+        }
         QVERIFY(session.runLua(qsl(R"lua(
 headlessSpeech = ""
 for _, name in ipairs({"ttsSpeechQueued", "ttsSpeechStarted", "ttsSpeechReady"}) do
@@ -350,10 +355,13 @@ for _, name in ipairs({"ttsSpeechQueued", "ttsSpeechStarted", "ttsSpeechReady"})
   end)
 end
 )lua")));
-        const auto events = [&session]() {
-            const QString events = luaGlobalString(session.host(), "headlessSpeech");
+        const auto heard = [&session]() {
+            return luaGlobalString(session.host(), "headlessSpeech").trimmed();
+        };
+        const auto events = [&session, &heard]() {
+            const QString events = heard();
             session.runLua(qsl("headlessSpeech = ''"));
-            return events.trimmed();
+            return events;
         };
         const auto state = [&session]() {
             return session.runLua(qsl("headlessState = ttsGetState()")) ? luaGlobalString(session.host(), "headlessState") : QString();
@@ -369,13 +377,49 @@ end
         });
         QVERIFY(session.runLua(qsl("ttsSpeak('hello there')")));
         QCOMPARE(said, QStringList{qsl("hello there")});
-        QCOMPARE(events(), qsl("Started(hello there) Ready"));
         QCOMPARE(state(), qsl("ttsSpeechReady"));
+        // From the event loop, as an engine's are
+        QCOMPARE(heard(), QString());
+        QTRY_COMPARE(heard(), qsl("Started(hello there) Ready"));
+        events();
 
         QVERIFY(session.runLua(qsl("ttsQueue('one') ttsQueue('two')")));
         QCOMPARE(said, (QStringList{qsl("hello there"), qsl("one"), qsl("two")}));
-        QCOMPARE(events(), qsl("Queued(one) Started(one) Ready Queued(two) Started(two) Ready"));
         QVERIFY(session.runLua(qsl("assert(#ttsGetQueue() == 0)")));
+        QTRY_COMPARE(heard(), qsl("Queued(one) Queued(two) Started(one) Ready Started(two) Ready"));
+        events();
+
+        // A reader that queues the next line as the last one ends
+        QVERIFY(session.runLua(qsl(R"lua(
+headlessLines = {"b", "c"}
+headlessReader = registerAnonymousEventHandler("ttsSpeechReady", function()
+  local line = table.remove(headlessLines, 1)
+  if line then
+    ttsQueue(line)
+  end
+end)
+ttsQueue("a")
+)lua")));
+        QTRY_COMPARE(said.mid(3), (QStringList{qsl("a"), qsl("b"), qsl("c")}));
+        QTest::qWait(50);
+        QCOMPARE(said.size(), 6);
+        QVERIFY(session.runLua(qsl("assert(#ttsGetQueue() == 0) killAnonymousEventHandler(headlessReader)")));
+        // And one that speaks each line as the last one ends, for more lines than Lua's C stack is deep
+        QVERIFY(session.runLua(qsl(R"lua(
+headlessLeft = 300
+headlessReader = registerAnonymousEventHandler("ttsSpeechReady", function()
+  if headlessLeft > 0 then
+    headlessLeft = headlessLeft - 1
+    ttsSpeak("line " .. headlessLeft)
+  end
+end)
+ttsSpeak("line 300")
+)lua")));
+        QTRY_COMPARE(said.last(), qsl("line 0"));
+        QCOMPARE(said.size(), 6 + 301);
+        QVERIFY(session.runLua(qsl("killAnonymousEventHandler(headlessReader)")));
+        QTest::qWait(50);
+        events();
 
         // Refused, the engine says it, and the app taking the next one stops it mid-utterance
         taking = false;
@@ -389,10 +433,21 @@ end
         QCOMPARE(events(), qsl("Started(over it) Ready"));
         QCOMPARE(said.last(), qsl("over it"));
 
+        // A line queued behind one the engine says goes to the app once the engine is done
+        taking = false;
+        QVERIFY(session.runLua(qsl("ttsSpeak('the engine says this one')")));
+        QTRY_COMPARE(state(), qsl("ttsSpeechStarted"));
+        QVERIFY(session.runLua(qsl("ttsQueue('and the app this one')")));
+        QCOMPARE(said.last(), qsl("over it"));
+        taking = true;
+        QVERIFY(session.runLua(qsl("ttsSkip()")));
+        QTRY_COMPARE(said.last(), qsl("and the app this one"));
+        QVERIFY(session.runLua(qsl("assert(#ttsGetQueue() == 0)")));
+
         THeadlessSession::setScriptSpeech(nullptr);
         QVERIFY(session.runLua(qsl("ttsSpeak('engine again')")));
         QTRY_COMPARE(state(), qsl("ttsSpeechStarted"));
-        QCOMPARE(said.last(), qsl("over it"));
+        QCOMPARE(said.last(), qsl("and the app this one"));
         QVERIFY(session.runLua(qsl("ttsSkip()")));
         QVERIFY(session.shutdown(false));
     }

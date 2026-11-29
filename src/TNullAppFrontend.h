@@ -36,9 +36,9 @@ class QUrl;
 
 // The application shell core code sees while there is no main window: before it is made, after it
 // has gone, and in a run with no GUI. Most queries have no value and most actions fail or do nothing,
-// and a file or folder dialog answers as if the player cancelled it. Profiles open and close through
-// HostManager::self(), quitting ends the application's exec(), and the window layout of profiles with
-// no main window is saved to and loaded from a file of its own.
+// and a file or folder dialog answers as if the player cancelled it, unless an app gave a picker.
+// Profiles open and close through HostManager::self(), quitting ends the application's exec(), and the
+// window layout of profiles with no main window is saved to and loaded from a file of its own.
 class TNullAppFrontend : public TAppFrontend
 {
 public:
@@ -60,7 +60,8 @@ public:
     void setCompactInputLineChecked(Host*, bool) override {}
     void armForceClose() override;
     void writeSettings() override;
-    // As the main window: hands the page to the platform, which an app can take with QDesktopServices::setUrlHandler()
+    // To setWebPageOpener()'s opener, else as the main window: to the platform, which an app can take with
+    // QDesktopServices::setUrlHandler()
     bool openWebPage(const QString& path) override;
     bool showNotification(const QString&, const QString&, std::optional<int>) override { return false; }
     bool drawUpperLowerLevels() const override { return mDrawUpperLowerLevels; }
@@ -99,7 +100,7 @@ public:
     QString clipboardText() override;
     void setClipboardText(const QString& text) override;
     // The clipboard of an app that embeds the session, where this process may not use the system's: read answers
-    // clipboardText() and write takes setClipboardText()'s text from here on. Without both, back to the system's.
+    // clipboardText() and write takes setClipboardText()'s text from here on. Without both, back to its own.
     void setClipboard(std::function<QString()> read, std::function<void(const QString&)> write);
     // The file picker of an app that embeds the session: getOpenFileName() (folder false) and getExistingDirectory()
     // (folder true) answer what pick returns, an empty string for a cancel, from here on. Empty, back to nothing.
