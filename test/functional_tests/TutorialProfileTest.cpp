@@ -169,7 +169,7 @@ private slots:
     {
         Host* pHost = HostManager::self()->getHost(mTutorial);
         QVERIFY2(pHost, "needs the tutorial opened by test_playingTheTutorialDialsNothingAndShowsNoError");
-        const int linesBefore = pHost->mainConsoleModel().buffer.lineBuffer.size();
+        const auto linesBefore = pHost->mainConsoleModel().buffer.lineBuffer.size();
         const QSignalSpy dials(&pHost->mTelnet, &cTelnet::signal_connecting);
         pHost->mTelnet.reconnect();
         QCOMPARE(dials.count(), 0);
