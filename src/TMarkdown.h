@@ -62,7 +62,7 @@ struct TMarkdownMark
     QString name() const;
 };
 
-// How a game would like the tables of one message drawn
+// How a game would like the tables of one message drawn and read out
 struct TMarkdownTableHints
 {
     enum class Grid : quint8 { Unset, None, Rows, Cols, All };
@@ -71,8 +71,8 @@ struct TMarkdownTableHints
     Stripes stripes = Stripes::Unset;
     bool rowHeaders = false;
 
-    // A value the standard does not define for a hint changes nothing, and returns false
-    bool set(QStringView name, QStringView value);
+    // A name that is not a hint, or a value the standard does not define for it, changes nothing
+    void set(QStringView name, QStringView value);
     bool any() const { return grid != Grid::Unset || stripes != Stripes::Unset || rowHeaders; }
     // Empty when unset, else the value as sent
     QString gridName() const;

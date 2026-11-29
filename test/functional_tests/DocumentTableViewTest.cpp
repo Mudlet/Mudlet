@@ -775,6 +775,7 @@ private slots:
         QVERIFY(rowHeight(line) > 0);
         const QImage image = upper()->grab().toImage();
         QVERIFY(shareOf(image, second, upper()->style().tableBand) < 0.05);
+        QVERIFY(shareOf(image, second, upper()->style().tableLine) < 0.05);
     }
 };
 

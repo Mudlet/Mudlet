@@ -153,6 +153,8 @@ public:
         enum class Marker { none, bullet, ordered };
         enum class Task { none, open, done };
         enum class Align { none, left, center, right };
+        enum class Grid { unset, none, rows, cols, all };
+        enum class Stripes { unset, none, rows };
 
         Kind kind = Kind::none;
         // Where the line's own text starts in the text sent with it, after what the console draws in front of it
@@ -174,9 +176,9 @@ public:
         quint32 table = 0;
         // A table row's place below the header, from 1; 0 on any other line
         int row = 0;
-        // The table hints of the line's message, each empty when the game sent none
-        QString grid;
-        QString stripes;
+        // The table hints of the line's message: unset or false when the game sent none, or a value the standard does not define
+        Grid grid = Grid::unset;
+        Stripes stripes = Stripes::unset;
         bool rowHeaders = false;
         // A table's header line only
         QList<Align> align;

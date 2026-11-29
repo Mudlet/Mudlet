@@ -85,26 +85,20 @@ QString TMarkdownMark::name() const
     return {};
 }
 
-bool TMarkdownTableHints::set(QStringView name, QStringView value)
+void TMarkdownTableHints::set(QStringView name, QStringView value)
 {
     if (name == u"grid") {
         static const QList<std::pair<QString, Grid>> grids{{qsl("none"), Grid::None}, {qsl("rows"), Grid::Rows}, {qsl("cols"), Grid::Cols}, {qsl("all"), Grid::All}};
         for (const auto& [text, which] : grids) {
             if (value == text) {
                 grid = which;
-                return true;
             }
         }
-    } else if (name == u"stripes") {
-        if (value == u"none" || value == u"rows") {
-            stripes = value == u"none" ? Stripes::None : Stripes::Rows;
-            return true;
-        }
+    } else if (name == u"stripes" && (value == u"none" || value == u"rows")) {
+        stripes = value == u"none" ? Stripes::None : Stripes::Rows;
     } else if (name == u"rowheaders" && value == u"1") {
         rowHeaders = true;
-        return true;
     }
-    return false;
 }
 
 QString TMarkdownTableHints::gridName() const

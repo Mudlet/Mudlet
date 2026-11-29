@@ -4355,6 +4355,53 @@
    ]
   },
   {
+   "id": "hints-kept-on-a-mark-change",
+   "group": "tables",
+   "rule": "A change sequence keeps the hints its message was sent with",
+   "stock": "n/a",
+   "input": [
+    "\u001b]67;1;id=h3:grid=cols:stripes=rows\u001b\\| a | b |\n|---|---|\n| 1 | 2 |\n\u001b]67;0\u001b\\\u001b]67;2;id=h3:mark=ok\u001b\\"
+   ],
+   "messages": [
+    {
+     "id": "h3",
+     "mark": "ok",
+     "grid": "cols",
+     "stripes": "rows"
+    }
+   ],
+   "lines": [
+    {
+     "kind": "tableHeader",
+     "align": [
+      "none",
+      "none"
+     ],
+     "cells": [
+      {
+       "text": "a"
+      },
+      {
+       "text": "b"
+      }
+     ],
+     "message": 0
+    },
+    {
+     "kind": "tableRow",
+     "cells": [
+      {
+       "text": "1"
+      },
+      {
+       "text": "2"
+      }
+     ],
+     "message": 0
+    }
+   ]
+  },
+  {
    "id": "review-midline-pipe",
    "group": "tables",
    "rule": "A | in the middle of a line makes no table",

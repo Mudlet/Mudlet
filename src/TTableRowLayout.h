@@ -35,7 +35,7 @@ struct TMarkdownBlock;
 struct TMarkdownCell;
 struct TTableColumns;
 
-// What one row of a table draws besides its text
+// How one row of a table is drawn
 struct TTableRowLook
 {
     bool header = false;

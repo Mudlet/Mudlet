@@ -2507,6 +2507,38 @@ THeadlessSession::MarkdownBlock::Align headlessAlign(const TMarkdownBlock::Align
     return Align::none;
 }
 
+THeadlessSession::MarkdownBlock::Grid headlessGrid(const TMarkdownTableHints::Grid grid)
+{
+    using Grid = THeadlessSession::MarkdownBlock::Grid;
+    switch (grid) {
+    case TMarkdownTableHints::Grid::Unset:
+        return Grid::unset;
+    case TMarkdownTableHints::Grid::None:
+        return Grid::none;
+    case TMarkdownTableHints::Grid::Rows:
+        return Grid::rows;
+    case TMarkdownTableHints::Grid::Cols:
+        return Grid::cols;
+    case TMarkdownTableHints::Grid::All:
+        return Grid::all;
+    }
+    return Grid::unset;
+}
+
+THeadlessSession::MarkdownBlock::Stripes headlessStripes(const TMarkdownTableHints::Stripes stripes)
+{
+    using Stripes = THeadlessSession::MarkdownBlock::Stripes;
+    switch (stripes) {
+    case TMarkdownTableHints::Stripes::Unset:
+        return Stripes::unset;
+    case TMarkdownTableHints::Stripes::None:
+        return Stripes::none;
+    case TMarkdownTableHints::Stripes::Rows:
+        return Stripes::rows;
+    }
+    return Stripes::unset;
+}
+
 } // namespace
 
 THeadlessSession::MarkdownBlock THeadlessSession::markdownBlock(const TBuffer& buffer, const int line)
@@ -2524,8 +2556,8 @@ THeadlessSession::MarkdownBlock THeadlessSession::markdownBlock(const TBuffer& b
     block.id = messages.id(pTag->message);
     block.mark = messages.mark(pTag->message).name();
     const TMarkdownTableHints hints = messages.tableHints(pTag->message);
-    block.grid = hints.gridName();
-    block.stripes = hints.stripesName();
+    block.grid = headlessGrid(hints.grid);
+    block.stripes = headlessStripes(hints.stripes);
     block.rowHeaders = hints.rowHeaders;
     block.level = pTag->level;
     block.quote = pTag->quote;

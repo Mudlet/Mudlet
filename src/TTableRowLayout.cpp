@@ -61,7 +61,7 @@ TTableRowLook TTableRowLook::of(const TMarkdownBlock& block, const TTableColumns
     look.rowLine = hints.grid == Grid::Unset || hints.grid == Grid::Rows || hints.grid == Grid::All;
     look.columnLines = hints.grid == Grid::Cols || hints.grid == Grid::All;
     look.box = hints.grid == Grid::All;
-    // An empty header has no height, so the box closes over the first row instead
+    // An empty header has no height, so the box closes over row 1 instead
     look.topLine = look.box && (look.header || (body && columns.headerEmpty && block.row == 1));
     return look;
 }

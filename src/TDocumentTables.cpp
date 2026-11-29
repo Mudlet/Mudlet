@@ -101,7 +101,7 @@ bool TDocumentTables::takeIn(Table& table, const TBuffer& buffer, const int head
         changed = true;
     }
     if (block->kind == Kind::TableHeader && table.columns.headerEmpty != block->emptyTableHeader()) {
-        table.columns.headerEmpty = !table.columns.headerEmpty;
+        table.columns.headerEmpty = block->emptyTableHeader();
         changed = true;
     }
     if (const TMarkdown* pMarkdown = buffer.markdown()) {

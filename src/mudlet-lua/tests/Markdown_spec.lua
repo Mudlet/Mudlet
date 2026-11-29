@@ -180,6 +180,14 @@ describe("Markdown from the game", function()
     assert.are.equal(4, getMarkdownBlock("main", lastLine()).row)
   end)
 
+  it("puts nothing into the buffer for a table's hints", function()
+    local text = "| SpecHintText | b |\n|---|---|\n| sword | 1 |\n"
+    feed(ON .. text .. OFF)
+    local plain = getLines("main", lastLine(3), lastLine() + 1)
+    feed(ESC .. "]67;1;grid=all:stripes=rows:rowheaders=1" .. ESC .. "\\" .. text .. OFF)
+    assert.are.same(plain, getLines("main", lastLine(3), lastLine() + 1))
+  end)
+
   it("starts again at 1 for the next table", function()
     feed(ON .. "| SpecRowsFirst |\n|---|\n| a |\n| b |\n\n| SpecRowsSecond |\n|---|\n| c |\n" .. OFF)
     local block = getMarkdownBlock("main", lastLine())

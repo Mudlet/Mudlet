@@ -743,6 +743,29 @@ private slots:
         QVERIFY2(qAbs(estimate - laidOut) <= 2, qPrintable(qsl("estimated %1, laid out %2").arg(estimate).arg(laidOut)));
     }
 
+    void test_theEstimateOfAnEmptyHeaderIsNoHeight()
+    {
+        const int first = feed(qsl("| | |\n|---|---|\n| SpecEstimatedEmpty | 1 |\n"));
+        TBuffer& buffer = mpConsole->buffer;
+        int header = -1;
+        QTest::qWaitFor(
+                [&]() {
+                    for (int row = first; row < static_cast<int>(buffer.lineBuffer.size()); ++row) {
+                        if (buffer.markdownBlock(row) && buffer.markdownBlock(row)->kind == TMarkdownBlock::Kind::TableHeader) {
+                            header = row;
+                            return true;
+                        }
+                    }
+                    return false;
+                },
+                3000);
+        QVERIFY2(header >= 0, "the table never came");
+        TTableColumns columns = columnsOf({120, 60}, {TMarkdownBlock::Align::None, TMarkdownBlock::Align::None});
+        columns.headerEmpty = true;
+        QCOMPARE(TParagraphLayout(buffer, header, mStyle, 600, false, &columns).height(), 0);
+        QCOMPARE(TParagraphLayout::estimatedHeight(buffer, header, mStyle, 600), 0);
+    }
+
     void test_aRowsLookFollowsTheHints_data()
     {
         using Kind = TMarkdownBlock::Kind;

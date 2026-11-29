@@ -1912,12 +1912,12 @@ end))lua");
         using Block = THeadlessSession::MarkdownBlock;
         const Block header = markdownOf(output, first - 2, 5);
         QCOMPARE(header.kind, Block::Kind::tableHeader);
-        QCOMPARE(header.grid, qsl("all"));
-        QCOMPARE(header.stripes, qsl("rows"));
+        QCOMPARE(header.grid, Block::Grid::all);
+        QCOMPARE(header.stripes, Block::Stripes::rows);
         QVERIFY(header.rowHeaders);
         QCOMPARE(header.row, 0);
         const Block one = markdownOf(output, first, 5);
-        QCOMPARE(one.grid, qsl("all"));
+        QCOMPARE(one.grid, Block::Grid::all);
         QCOMPARE(one.row, 1);
         QCOMPARE(markdownOf(output, first + 1, 5).row, 2);
     }

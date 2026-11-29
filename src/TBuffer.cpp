@@ -12084,8 +12084,8 @@ void TBuffer::editMarkdownRanges(TMarkdownBlock& block, const int cutFrom, const
     }
 }
 
-// A line as a screen reader announces it: a table row with its columns named, as "Item: sword, Qty: 1", and a table's
-// header and delimiter rows not at all
+// A line as a screen reader announces it: a table row with its columns named, as "Item: sword, Qty: 1", a cell with no
+// column name alone and an empty one not at all, and a table's header and delimiter rows not at all
 QString TBuffer::spokenLine(const int lineNumber) const
 {
     const TMarkdownBlock* pBlock = markdownBlock(lineNumber);
@@ -12114,7 +12114,7 @@ QString TBuffer::spokenLine(const int lineNumber) const
         }
     }
     const QString rowText = markdownParagraphText(lineNumber);
-    // The first cell names the row, so it is heard first and with no column name
+    // The first cell names the row, so no column name goes before it
     const bool rowHeaders = mpMarkdown && mpMarkdown->mMessages.tableHints(pBlock->message).rowHeaders;
     QStringList cells;
     for (int column = 0; column < pBlock->cells.size(); ++column) {
