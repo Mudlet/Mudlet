@@ -89,4 +89,21 @@ describe("Tests the main console's wrap to fit the window", function()
     setConfig("wrapToWindow", true)
     assert.are.equal(fitted, getWindowWrap("main"))
   end)
+
+  -- Last: a package's host section resets the profile's other settings to their defaults
+  it("is left on by a package from before the setting", function()
+    local name = ("specWrapToWindowPackage-%d-%d"):format(os.time(), math.random(100000))
+    local path = getMudletHomeDir() .. "/" .. name .. ".xml"
+    local file = assert(io.open(path, "w"))
+    file:write('<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE MudletPackage>\n'
+      .. '<MudletPackage version="1.001"><HostPackage><Host></Host></HostPackage></MudletPackage>\n')
+    file:close()
+    finally(function()
+      uninstallPackage(name)
+      os.remove(path)
+    end)
+    setConfig("wrapToWindow", true)
+    assert.is_true(installPackage(path))
+    assert.is_true(getConfig("wrapToWindow"))
+  end)
 end)

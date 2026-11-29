@@ -561,7 +561,7 @@ public:
     }
 
     void updateDisplayDimensions();
-    void fitWrapToWindow();
+    bool fitWrapToWindow();
 
     // false: the string is why the install was refused. true: installed, or queued behind a profile save,
     // with "<item name>: <error>" for each item whose Lua failed, as Lua's installPackage() hands it to

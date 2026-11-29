@@ -2718,8 +2718,8 @@ void Host::setScreenDimensions(const int width, const int height)
 {
     const bool widthChanged = std::exchange(mScreenWidth, width) != width;
     mScreenHeight = height;
-    if (widthChanged) {
-        fitWrapToWindow();
+    // Every measurement, not only a new width: the first one may match what the profile loaded with
+    if (fitWrapToWindow() || widthChanged) {
         emit signal_mainConsoleWrapChanged();
     }
 }
@@ -2731,15 +2731,16 @@ int Host::windowColumns() const
 }
 
 // With no view nothing is drawn to fit, and a frontend of its own lays the text out itself
-void Host::fitWrapToWindow()
+bool Host::fitWrapToWindow()
 {
     if (!mWrapToWindow || !hasConsoleView() || windowColumns() == mWrapAt) {
-        return;
+        return false;
     }
     mpMainConsoleModel->setWrapAt(windowColumns());
     mWrapAt = windowColumns();
     mWordWrapAnnounceTimer.start();
     updateDisplayDimensions();
+    return true;
 }
 
 void Host::setWrapToWindow(const bool fit)
@@ -2756,12 +2757,13 @@ void Host::setMainConsoleWrapAt(const int columns)
 {
     const bool fitWasOn = std::exchange(mWrapToWindow, false);
     mpMainConsoleModel->setWrapAt(columns);
-    if (std::exchange(mWrapAt, columns) != columns) {
+    const bool wrapChanged = std::exchange(mWrapAt, columns) != columns;
+    if (wrapChanged) {
         mWordWrapAnnounceTimer.stop();
         mTelnet.sendInfoNewEnvironValue(qsl("WORD_WRAP"));
     }
     updateDisplayDimensions();
-    if (fitWasOn) {
+    if (fitWasOn || wrapChanged) {
         emit signal_mainConsoleWrapChanged();
     }
 }

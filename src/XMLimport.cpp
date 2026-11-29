@@ -808,7 +808,12 @@ void XMLimport::readHost(Host* pHost)
     };
 
     setBoolAttributeWithDefault(qsl("announceIncomingText"), pHost->mAnnounceIncomingText, true);
-    setBoolAttributeWithDefault(qsl("wrapToWindow"), pHost->mWrapToWindow, false);
+    // A profile saved before the setting keeps its fixed wrap; a package from before it leaves the player's alone
+    if (attributes().hasAttribute(qsl("wrapToWindow"))) {
+        pHost->setWrapToWindow(attributes().value(qsl("wrapToWindow")) == YES);
+    } else if (mPackageName.isEmpty()) {
+        pHost->mWrapToWindow = false;
+    }
     setBoolAttributeWithDefault(qsl("advertiseScreenReader"), pHost->mAdvertiseScreenReader, false);
     // Through the setter: a package carrying a host section is read into a profile whose labels already exist.
     // Only when it is there, as a package from before the setting would otherwise turn the player's off.

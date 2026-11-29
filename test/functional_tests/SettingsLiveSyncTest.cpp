@@ -616,8 +616,7 @@ private slots:
         QCOMPARE(mpPreferences->wrap_at_spinBox->value(), wrapFromAScript);
     }
 
-    // Fitting the window, the wrap moves with it, the timestamp gutter and the
-    // window size alike: the dialog shows each move and applies none of them
+    // With Fit to window on, a timestamp toggle moves the wrap: the dialog shows the move and applies nothing
     void test_aWrapFittedToTheWindowFollowsItInTheDialog()
     {
         TMainConsole* pConsole = mpHost->mainConsoleView();
@@ -671,6 +670,32 @@ private slots:
         QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("setWindowWrap('main', 61)")));
         QVERIFY(!pFit->isChecked());
         QCOMPARE(mpPreferences->wrap_at_spinBox->value(), 61);
+
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("setWindowWrap('main', 47)")));
+        QCOMPARE(mpPreferences->wrap_at_spinBox->value(), 47);
+    }
+
+    // Ticking it fits the window at once, over a wrap a script set
+    void test_tickingFitToWindowFitsTheWrap()
+    {
+        const auto restore = qScopeGuard([this]() {
+            mpHost->setMainConsoleWrapAt(100);
+        });
+        mpHost->setMainConsoleWrapAt(61);
+        openPreferences();
+        auto* pFit = mpPreferences->findChild<QCheckBox*>(qsl("settingsWrapToWindow"));
+        QVERIFY(pFit);
+        QVERIFY(!pFit->isChecked());
+        QVERIFY(mpHost->windowColumns() != 61);
+
+        QSignalSpy applySpy(mpPreferences, &dlgProfilePreferences::signal_preferencesSaved);
+        pFit->setChecked(true);
+        QVERIFY(!mpPreferences->wrap_at_spinBox->isEnabled());
+        QVERIFY2(TestSettings::waitForApply(applySpy), "the debounce never wrote the settings back");
+        QVERIFY(mpHost->mWrapToWindow);
+        QCOMPARE(mpHost->mWrapAt, mpHost->windowColumns());
+        QCOMPARE(mpHost->mainConsoleModel().mWrapAt, mpHost->windowColumns());
+        QCOMPARE(mpPreferences->wrap_at_spinBox->value(), mpHost->mWrapAt);
     }
 
     // A tick of the box still waiting out the debounce is older than a press of

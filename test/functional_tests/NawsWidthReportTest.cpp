@@ -408,6 +408,24 @@ private slots:
         QCOMPARE(updates.constFirst().width(), besideGutter);
     }
 
+    // A profile loads its last session's wrap before its console exists, so the
+    // console's first measurement fits it even when no resize follows.
+    void fitToWindowFitsALoadedWrapAtTheFirstMeasurement()
+    {
+        auto fixedWrapAgain = qScopeGuard([this]() {
+            mpHost->setMainConsoleWrapAt(100);
+        });
+        mpHost->setWrapToWindow(true);
+        settle();
+        const int columns = mpHost->mScreenWidth;
+        mpHost->mWrapAt = columns + 17;
+        mpHost->mainConsoleModel().setWrapAt(columns + 17);
+
+        mpHost->setScreenDimensions(columns, mpHost->mScreenHeight);
+        QCOMPARE(mpHost->mWrapAt, columns);
+        QCOMPARE(mpHost->mainConsoleModel().mWrapAt, columns);
+    }
+
     // A wrap a script sets is the player's choice from then on, so resizing leaves it alone
     void aScriptSettingTheWrapStopsItFittingTheWindow()
     {

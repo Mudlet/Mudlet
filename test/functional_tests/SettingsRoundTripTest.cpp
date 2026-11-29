@@ -457,6 +457,8 @@ private slots:
 
         mpHost = TestProfile::create(mProfileName, mLocalhost, mPort);
         QVERIFY2(mpHost, "No active host after profile creation");
+        // The wrap spin box these cases type into is disabled while a new profile fits the window
+        mpHost->setMainConsoleWrapAt(100);
     }
 
     void cleanupTestCase()
