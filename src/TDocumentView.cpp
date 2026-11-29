@@ -1084,6 +1084,8 @@ QRect TDocumentView::cellRectInView(const int line, const int column)
         return QRect();
     }
     const int head = buffer().paragraphHead(line);
+    // The layouts can all have been dropped since the last paint, as a link's new look drops them
+    layOut(head);
     const TParagraphLayout* layout = cachedLayout(head);
     const qint64 top = mIndex.top(head) - mOffset;
     if (!layout || mIndex.height(head) == 0 || top + mIndex.height(head) <= 0 || top >= height()) {

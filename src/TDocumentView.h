@@ -179,7 +179,7 @@ private:
         bool below = false;
     };
     Under cellUnder(const QPointF& point);
-    // Where a cell is drawn in the view, from a layout already made; empty off screen or on a row of no height
+    // Where a cell is drawn in the view, its paragraph laid out first; empty off screen or on a row of no height
     QRect cellRectInView(int line, int column);
     // The link at the cell, 0 for none or off the text
     int linkUnder(const Under& under) const;
