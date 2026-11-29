@@ -276,6 +276,14 @@ private slots:
 
     // A game workaround, so it is with the others rather than among the
     // script-writing tools
+    void test_thePageLayoutIsFoundBySearch()
+    {
+        search(qsl("page layout"));
+
+        QCOMPARE(mpPreferences->groupBox_displayOptions->parentWidget(), resultsColumn());
+        QVERIFY2(mpPreferences->checkBox_pageLayout->property("searchMatch").toBool(), "the page layout checkbox was not highlighted");
+    }
+
     void test_theColourSpaceWorkaroundIsOnTheCompatibilityCard()
     {
         search(qsl("SGR"));

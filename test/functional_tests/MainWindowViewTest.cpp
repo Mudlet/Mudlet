@@ -41,6 +41,7 @@
 #include "TParagraphLayout.h"
 #include "TelnetServerStub.h"
 #include "XMLimport.h"
+#include "dlgProfilePreferences.h"
 #include "ctelnet.h"
 #include "mudlet.h"
 
@@ -227,6 +228,18 @@ private:
         }
         XMLimport importer(mpHost);
         return importer.importPackage(&in).first;
+    }
+
+    // The profile's preferences, open, as mudlet::showOptionsDialog() shows them
+    std::unique_ptr<dlgProfilePreferences> openPreferences()
+    {
+        auto pDialog = std::make_unique<dlgProfilePreferences>(mudlet::self(), mpHost);
+        pDialog->resize(1060, 760);
+        pDialog->show();
+        if (!QTest::qWaitForWindowExposed(pDialog.get())) {
+            return nullptr;
+        }
+        return pDialog;
     }
 
     bool selectionLeft() const
@@ -587,6 +600,55 @@ private slots:
         QVERIFY(mpHost->pageLayoutEnabled());
         QVERIFY(!mpHost->mFormattedTextSeen);
         QVERIFY(!mpConsole->documentShown());
+    }
+
+    void test_theCheckboxShowsTheProfilesSetting()
+    {
+        {
+            auto pDialog = openPreferences();
+            QVERIFY(pDialog);
+            auto* pBox = pDialog->findChild<QCheckBox*>(qsl("checkBox_pageLayout"));
+            QVERIFY2(pBox, "no page layout checkbox");
+            QVERIFY(pBox->isChecked());
+            QVERIFY(pBox->isEnabled());
+        }
+        mpHost->setPageLayoutEnabled(false);
+        auto pDialog = openPreferences();
+        QVERIFY(pDialog);
+        QVERIFY(!pDialog->findChild<QCheckBox*>(qsl("checkBox_pageLayout"))->isChecked());
+    }
+
+    void test_uncheckingItShowsTheGrid()
+    {
+        sendPacket(markdown(qsl("formatted words\n")));
+        settle();
+        QVERIFY(mpConsole->documentShown());
+        auto pDialog = openPreferences();
+        QVERIFY(pDialog);
+        auto* pBox = pDialog->findChild<QCheckBox*>(qsl("checkBox_pageLayout"));
+        QVERIFY(pBox);
+        pBox->setChecked(false);
+        settle();
+        QVERIFY(!mpHost->pageLayoutEnabled());
+        QVERIFY(!mpConsole->documentShown());
+        pBox->setChecked(true);
+        settle();
+        QVERIFY(mpConsole->documentShown());
+    }
+
+    void test_itIsDisabledWhileMarkdownIsOff()
+    {
+        auto pDialog = openPreferences();
+        QVERIFY(pDialog);
+        auto* pBox = pDialog->findChild<QCheckBox*>(qsl("checkBox_pageLayout"));
+        auto* pMarkdown = pDialog->findChild<QCheckBox*>(qsl("checkBox_enableMarkdown"));
+        QVERIFY(pBox && pMarkdown);
+        pMarkdown->setChecked(false);
+        settle();
+        QVERIFY(!pBox->isEnabled());
+        pMarkdown->setChecked(true);
+        settle();
+        QVERIFY(pBox->isEnabled());
     }
 
     void test_eachProfileSwitchesForItself()
