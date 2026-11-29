@@ -189,6 +189,9 @@ private:
         QTest::qWait(10ms);
         pComponent->setFocus();
         QTest::qWait(10ms);
+        // edbee suppresses the popup after an Escape until it sees a key typed on an empty word
+        QTest::keyClick(pComponent, Qt::Key_Space);
+        pEditor->textDocument()->setText(QString());
         QTest::keyClicks(pComponent, prefix);
 
         if (!QTest::qWaitFor(&popupIsOpen, 2s)) {
@@ -206,7 +209,7 @@ private:
     // The popup's own window, so Qt's popup routing is what delivers the key.
     // Reports rather than QVERIFYing: a popup that is not there would leave
     // the rest of the case measuring nothing.
-    bool pressInPopup(Qt::Key key)
+    bool pressInPopup(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
     {
         auto* popup = QApplication::activePopupWidget();
         if (!popup || !popup->isVisible()) {
@@ -216,7 +219,13 @@ private:
         if (!window) {
             return false;
         }
-        QTest::keyClick(window, key);
+        if (modifiers == Qt::NoModifier) {
+            QTest::keyClick(window, key);
+        } else {
+            // keyClick() would press the modifier on its own first, which closes the popup
+            QTest::simulateEvent(window, true, key, modifiers, QString(), false);
+            QTest::simulateEvent(window, false, key, modifiers, QString(), false);
+        }
         QTest::qWait(10ms);
         return true;
     }
@@ -458,6 +467,37 @@ private slots:
         // with the popup gone, Escape is the shortcut's again
         QTest::keyClick(mpEditorComponent, Qt::Key_Escape);
         QCOMPARE(triggered, 1);
+    }
+
+    // The editor's own shortcuts on completion keys (Ctrl+Tab switches
+    // sections, Alt+Up moves items) must still work while the popup is open
+    void test_modifiedCompletionKeysStillReachTheEditorShortcuts()
+    {
+        int triggered = 0;
+        QList<QAction*> actions;
+        for (const QKeySequence& sequence : {QKeySequence(Qt::CTRL | Qt::Key_Tab), QKeySequence(Qt::ALT | Qt::Key_Up)}) {
+            auto* action = new QAction(mpArea);
+            action->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+            action->setShortcut(sequence);
+            mpArea->addAction(action);
+            connect(action, &QAction::triggered, this, [&] {
+                ++triggered;
+            });
+            actions << action;
+        }
+        auto removeActions = qScopeGuard([&] {
+            qDeleteAll(actions);
+        });
+
+        QVERIFY2(openPopupFor(manyWordPrefix(), 3), "the autocomplete popup never came up with the three planted suggestions");
+        QVERIFY2(pressInPopup(Qt::Key_Tab, Qt::ControlModifier), "the popup was not there to take Ctrl+Tab");
+        QCOMPARE(triggered, 1);
+        QCOMPARE(mpEditor->textDocument()->text(), manyWordPrefix());
+
+        QVERIFY2(openPopupFor(manyWordPrefix(), 3), "the autocomplete popup did not come back for Alt+Up");
+        QVERIFY2(pressInPopup(Qt::Key_Up, Qt::AltModifier), "the popup was not there to take Alt+Up");
+        QCOMPARE(triggered, 2);
+        QCOMPARE(mpEditor->textDocument()->text(), manyWordPrefix());
     }
 
     // The attribute that keeps the popup window from taking the window

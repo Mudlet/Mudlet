@@ -156,10 +156,8 @@ bool EditorAutoCompleteFocusHandler::eventFilter(QObject* pWatched, QEvent* pEve
             break;
 
         case QEvent::ShortcutOverride:
-            // The popup is a QObject child of the editor, so the editor
-            // window's shortcuts still match while it is open - Escape would
-            // close the find bar instead of the popup. Claiming the override
-            // delivers the key to the popup as a key press.
+            // The popup is a QObject child of the editor, so window shortcuts
+            // such as Escape-closes-find-bar would otherwise take these keys
             if (isPopupOpen()) {
                 auto* keyEvent = static_cast<QKeyEvent*>(pEvent);
                 if (isCompletionKey(keyEvent) && !(keyEvent->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {
@@ -179,11 +177,8 @@ bool EditorAutoCompleteFocusHandler::eventFilter(QObject* pWatched, QEvent* pEve
             break;
 
         case QEvent::Hide:
-            // The list announced each suggestion as the accessibility focus,
-            // and Qt hands the keyboard focus back to the editor on close
-            // without announcing it, so screen readers stay on a suggestion
-            // in a window that no longer exists. Switching to another
-            // application also closes the popup, and must announce nothing.
+            // Qt returns focus to the editor without telling screen readers, which stay
+            // on a suggestion in the closed popup (QTBUG-152429); not on app switches
             if (QAccessible::isActive() && QGuiApplication::applicationState() == Qt::ApplicationActive && QApplication::focusWidget() == mpEditorComponent) {
                 QAccessibleEvent focusEvent(mpEditorComponent, QAccessible::Focus);
                 QAccessible::updateAccessibility(&focusEvent);
