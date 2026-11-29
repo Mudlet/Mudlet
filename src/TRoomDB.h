@@ -123,6 +123,7 @@ private:
 
     int createNewAreaID();
     void roomIdFreed(int id);
+    bool forgetLocationsInRooms(const QSet<int>& ids);
     void deleteDisplacedArea(int, TArea*);
     bool __removeRoom(int id);
     void setAreaRooms(int, const QSet<int>&); // Used by XMLImport to fix rooms data after import
@@ -151,6 +152,8 @@ private:
     int mLowestFreeRoomIdHint = 1;
     TMap* mpMap;
     QSet<int>* mpTempRoomDeletionSet{nullptr}; // Used during bulk room deletion
+    // While removeArea() deletes the area's rooms, whose exits from other areas then go rather than becoming stubs
+    bool mRemovingArea = false;
     // Flag to prevent expensive individual cleanup during bulk destruction
     bool mBulkDeletionMode = false;
     unsigned int mMapGeneration = 0;

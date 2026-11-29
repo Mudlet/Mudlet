@@ -730,32 +730,28 @@ function speedwalk(dirString, backwards, delay, show)
   for k,v in pairs(long_dir) do
     dirString = dirString:gsub(k,v)
   end
-  local reversedir = {
-    n = "s",
-    en = "sw",
-    e = "w",
-    es = "nw",
-    s = "n",
-    ws = "ne",
-    w = "e",
-    wn = "se",
-    u = "d",
-    d = "u",
-    ni = "out",
-    tuo = "in"
-  }
-  if not backwards then
-    for count, direction in string.gmatch(dirString, "([0-9]*)([neswudio][ewnu]?t?)") do
-      count = (count == "" and 1 or count)
-      for i = 1, count do
-        walklist[#walklist + 1] = direction
-      end
+  -- longest name first, so "nne" is n then ne; a lone i or o is sent as is, but has no opposite to walk back
+  local position = 1
+  while true do
+    local count, start = dirString:match("([0-9]*)()[neswudio]", position)
+    if not start then
+      break
     end
-  else
-    for direction, count in string.gmatch(dirString:reverse(), "(t?[ewnu]?[neswudio])([0-9]*)") do
-      count = (count == "" and 1 or count:reverse())
-      for i = 1, count do
-        walklist[#walklist + 1] = reversedir[direction]
+    local direction = dirString:match("^out", start) or dirString:match("^in", start)
+      or dirString:match("^[ns][ew]", start) or dirString:sub(start, start)
+    for i = 1, tonumber(count) or 1 do
+      walklist[#walklist + 1] = direction
+    end
+    position = start + #direction
+  end
+  if backwards then
+    local reversedir = {n = "s", ne = "sw", e = "w", se = "nw", s = "n", sw = "ne", w = "e", nw = "se", u = "d", d = "u", ["in"] = "out", out = "in"}
+    local forwards = walklist
+    walklist = {}
+    for index = #forwards, 1, -1 do
+      local opposite = reversedir[forwards[index]]
+      if opposite then
+        walklist[#walklist + 1] = opposite
       end
     end
   end
@@ -1695,17 +1691,43 @@ local oldgetConfig = getConfig
 -- Left out on purpose: "ircNickName" (with no nick stored it reads as a new random one, and writing it
 -- back also replaces the app-wide nick) and "ircPassword" (it would show up in every dump of the table)
 local configOptions = {
+  "acceptServerGUI",
+  "acceptServerMedia",
   "accessibleLabels",
   "advertiseScreenReader",
+  "alertOnNewData",
   "ambiguousEAsianWidthCharacters",
   "announceIncomingText",
+  "ansiBlack",
+  "ansiBlue",
+  "ansiCyan",
+  "ansiGreen",
+  "ansiLightBlack",
+  "ansiLightBlue",
+  "ansiLightCyan",
+  "ansiLightGreen",
+  "ansiLightMagenta",
+  "ansiLightRed",
+  "ansiLightWhite",
+  "ansiLightYellow",
+  "ansiMagenta",
+  "ansiRed",
+  "ansiWhite",
+  "ansiYellow",
   "askTlsAvailable", 
   "autoClearInputLine",
+  "backgroundColor",
   "blankLinesBehaviour",
   "caretShortcut",
+  "commandBackgroundColor",
+  "commandForegroundColor",
   "commandLineHistorySaveSize",
+  "commandSeparator",
   "compactInputLine",
+  "consoleBufferSize",
   "controlCharacterHandling",
+  "disablePasswordMasking",
+  "echoLuaErrors",
   "editorAutoComplete",
   "editorFont",
   "editorFontFollowsDisplay",
@@ -1722,9 +1744,12 @@ local configOptions = {
   "enableMXP",
   "enableNAWS",
   "enableNEWENVIRON",
+  "enableOSC8Hyperlinks",
   "f3SearchEnabled",
   "fixUnnecessaryLinebreaks",
   "forceNewEnvironNegotiationOff",
+  "foregroundColor",
+  "highlightHistory",
   "inputLineStrictUnixEndings",
   "ircChannels",
   "ircHostName",
@@ -1732,24 +1757,62 @@ local configOptions = {
   "ircHostSecure",
   "lazyCaptureGlobals",
   "logDirectory",                    -- read-only in getConfig
+  "logFileName",
+  "logFileNameFormat",
   "logInHTML",
+  "logTimestamps",
+  "mapAnsiBlack",
+  "mapAnsiBlue",
+  "mapAnsiCyan",
+  "mapAnsiGreen",
+  "mapAnsiLightBlack",
+  "mapAnsiLightBlue",
+  "mapAnsiLightCyan",
+  "mapAnsiLightGreen",
+  "mapAnsiLightMagenta",
+  "mapAnsiLightRed",
+  "mapAnsiLightWhite",
+  "mapAnsiLightYellow",
+  "mapAnsiMagenta",
+  "mapAnsiRed",
+  "mapAnsiWhite",
+  "mapAnsiYellow",
+  "mapBackgroundColor",
+  "mapDeletedRoomExitsAsStubs",
   "mapExitSize",
+  "mapGridColor",
   "mapInfoColor",
+  "mapLargeAreaExitArrows",
+  "mapLinkColor",
+  "mapLowerLevelColor",
   "mapperButton",
   "mapperPanelVisible",
+  "mapPlayerRoomInnerColor",
+  "mapPlayerRoomInnerDiameter",
+  "mapPlayerRoomOuterColor",
+  "mapPlayerRoomOuterDiameter",
+  "mapPlayerRoomStyle",
+  "mapRoomBorderColor",
+  "mapRoomBorderSize",
+  "mapRoomCollisionBorderColor",
   "mapRoomSize",
   "mapRoundRooms",
   "mapShowGrid",
   "mapShowRoomBorders",
+  "mapShowSpecialExitMarkers",
   "mapStitchAreas",
   "mapStyle",
   "mapSymbolFont",
   "mapSymbolFontOnlyUseSelected",
   "mapSymbolFontScaling",
+  "mapUpperLevelColor",
   "muteMediaAPI",
   "muteMediaGame",
   "promptForMXPProcessorOn",
   "promptForVersionInTTYPE",
+  "runAllKeyMatches",
+  "serverEncoding",
+  "serverMayRedefineColors",
   "show3dMapView",
   "showRoomIdsOnMap", 
   "showSentText",
@@ -1760,8 +1823,12 @@ local configOptions = {
   "specialForceGAOff",
   "specialForceMxpNegotiationOff",
   "specialForceMXPProcessorOn",
+  "sslIgnoreAll",
+  "sslIgnoreExpired",
+  "sslIgnoreSelfSigned",
   "undoServerWrap",
   "undoServerWrapWidth",
+  "useMaxConsoleBufferSize",
   "versionInTTYPE",
 }
 local isConfigOption = {}

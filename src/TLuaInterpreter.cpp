@@ -73,6 +73,7 @@
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QLockFile>
+#include <QMutex>
 #include <QCryptographicHash>
 #include <QDataStream>
 #include <QDateTime>
@@ -82,9 +83,13 @@
 #include <QStringConverter>
 #include <QTemporaryDir>
 #include <QTemporaryFile>
+#if QT_CONFIG(thread)
+#include <QThreadPool>
+#endif
 #include <QTextStream>
 #include <QFileInfo>
 #include <QVector>
+#include <array>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -354,6 +359,22 @@ QByteArray builtinLuaHash(const QStringList& files)
     return hash.result().toHex();
 }
 
+struct BuiltinLua
+{
+    QStringList files;
+    QByteArray hash;
+};
+
+// Once a run, as the files are in the program
+const BuiltinLua& builtinLua()
+{
+    static const BuiltinLua lua = [] {
+        const QStringList files = builtinLuaFiles();
+        return BuiltinLua{files, builtinLuaHash(files)};
+    }();
+    return lua;
+}
+
 // By size as well as by name, as a copy cut short by a power loss still has every file
 bool holdsBuiltinLuaFiles(const QString& folder, const QStringList& files)
 {
@@ -448,11 +469,13 @@ void removeOtherBuiltinLuaCopies(const QString& cacheLocation, const QString& fo
 // Lua's io and dofile() cannot read a Qt resource, and loadTranslations() and scripts that use luaGlobalPath
 // read with those, so the built-in copy is loaded from a folder it is unpacked to. Returns that folder's
 // LuaGlobal.lua, or an empty string where it could not be made.
-QString unpackedBuiltinLuaGlobal()
+QString unpackedBuiltinLuaGlobal(const QString& cacheLocation)
 {
-    const QString cacheLocation = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
-    const QStringList files = builtinLuaFiles();
-    const QByteArray hash = builtinLuaHash(files);
+    // TLuaInterpreter::prepareBuiltinLua()'s thread may be unpacking as a profile loads
+    static QMutex oneThreadAtATime;
+    const QMutexLocker oneThread(&oneThreadAtATime);
+    const QStringList& files = builtinLua().files;
+    const QByteArray& hash = builtinLua().hash;
     if (files.isEmpty() || hash.isEmpty()) {
         return {};
     }
@@ -472,7 +495,7 @@ QString unpackedBuiltinLuaGlobal()
         qWarning().noquote() << qsl("TLuaInterpreter: another Mudlet still holds %1, so the built-in Lua files are unpacked without it").arg(lock.fileName());
     }
     if (holdsBuiltinLuaFiles(folder, files)) {
-        markBuiltinLuaCopyInUse(folder);
+        markBuiltinLuaCopyUsed(folder);
         removeOtherBuiltinLuaCopies(cacheLocation, folderName);
         return luaGlobal;
     }
@@ -501,7 +524,7 @@ QString unpackedBuiltinLuaGlobal()
             return {};
         }
     }
-    markBuiltinLuaCopyInUse(folder);
+    markBuiltinLuaCopyUsed(folder);
     removeOtherBuiltinLuaCopies(cacheLocation, folderName);
     return luaGlobal;
 }
@@ -784,7 +807,13 @@ bool TLuaInterpreter::checkBoolArg(lua_State* L, const char* functionName, const
         // use lua_tonumber(...) and round because lua_tointeger(...) can return
         // oversized values (long long int?) on Windows which do not always fit
         // into an int:
-        return {true, QString::number(qRound(lua_tonumber(L, pos)))};
+        const double rounded = std::round(lua_tonumber(L, pos));
+        // Converting NaN or a value outside int's range is undefined; an empty
+        // string fails every caller's toInt() check, so they report an invalid ID
+        if (rounded >= std::numeric_limits<int>::min() && rounded <= std::numeric_limits<int>::max()) {
+            return {true, QString::number(static_cast<int>(rounded))};
+        }
+        return {true, QString()};
     }
 
     return {false, lua_tostring(L, pos)};
@@ -2462,7 +2491,13 @@ std::pair<int, TAction*> TLuaInterpreter::getTActionFromIdOrName(lua_State* L, c
     auto argType = lua_type(L, index);
     TAction* pItem = nullptr;
     if (argType == LUA_TNUMBER) {
-        const int id = qRound(lua_tonumber(L, index));
+        const lua_Number number = lua_tonumber(L, index);
+        const double rounded = std::round(number);
+        // Converting NaN or a value outside int's range is undefined, and no button has such an ID
+        if (!(rounded >= std::numeric_limits<int>::min() && rounded <= std::numeric_limits<int>::max())) {
+            return {warnArgumentValue(L, func, qsl("no button item with ID %1 found").arg(number, 0, 'g', QLocale::FloatingPointShortest).toUtf8().constData()), pItem};
+        }
+        const int id = static_cast<int>(rounded);
         if (id < 0) {
             return {warnArgumentValue(L, func, qsl("item ID (%1) invalid, it must be equal or greater than zero").arg(id).toUtf8().constData()), pItem};
         }
@@ -3829,7 +3864,8 @@ int TLuaInterpreter::sendRaw(lua_State* L)
         return lua_error(L);
     }
     bool wantPrint = true;
-    if (lua_gettop(L) > 1) {
+    // send("command", nil) must behave like send("command"), so a wrapper can pass its own optional argument on
+    if (!lua_isnoneornil(L, 2)) {
         wantPrint = getVerifiedBool(L, "send", 2, "showOnScreen", true);
     }
     const QString text{lua_tostring(L, 1)};
@@ -3848,7 +3884,7 @@ int TLuaInterpreter::sendSocket(lua_State* L)
         return lua_error(L);
     }
     bool parseCodes = false;
-    if (lua_gettop(L) > 1) {
+    if (!lua_isnoneornil(L, 2)) {
         parseCodes = getVerifiedBool(L, __func__, 2, "parse telnet codes {default = false}", true);
     }
     size_t length = 0;
@@ -4052,6 +4088,15 @@ int TLuaInterpreter::getProcessID(lua_State* L)
     return 1;
 }
 
+// error() can raise any value or none; only a string or a number has text to report
+static std::string luaErrorText(lua_State* L)
+{
+    if (lua_isstring(L, -1)) {
+        return lua_tostring(L, -1);
+    }
+    return std::string("error object is a ") + luaL_typename(L, -1) + " value";
+}
+
 // No documentation available in wiki - internal function
 bool TLuaInterpreter::compileAndExecuteScript(const QString& code)
 {
@@ -4064,11 +4109,7 @@ bool TLuaInterpreter::compileAndExecuteScript(const QString& code)
 
     const int error = luaL_dostring(L, code.toUtf8().constData());
     if (error) {
-        std::string e = "no error message available from Lua";
-        if (lua_isstring(L, -1)) {
-            e = "Lua error:";
-            e += lua_tostring(L, -1);
-        }
+        std::string e = "Lua error:" + luaErrorText(L);
         if (TDebug::smDebugMode) {
             qDebug() << "LUA ERROR: code did not compile: ERROR:" << e.c_str();
         }
@@ -4152,11 +4193,7 @@ bool TLuaInterpreter::compile(const QString& code, QString& errorMsg, const QStr
         // is how a failure came to be reported as the script's own name.
         // A load can also fail for want of memory, which is no syntax error
         std::string e = loadStatus == LUA_ERRSYNTAX ? "Lua syntax error:" : "Lua error:";
-        if (lua_isstring(L, -1)) {
-            e.append(lua_tostring(L, -1));
-        } else {
-            e.append("error object is a ").append(luaL_typename(L, -1)).append(" value");
-        }
+        e.append(luaErrorText(L));
         errorMsg = qsl("<b>%1</b>").arg(QString::fromStdString(e).toHtmlEscaped());
         if (TDebug::wants(TDebug::Category::Error)) {
             auto& host = getHostFromLua(L);
@@ -4648,11 +4685,22 @@ void TLuaInterpreter::adjustCaptureGroupsForReplace(int x, int replacedLength, c
     }
 }
 
+static void pushGlobalTable(lua_State* L, const char* name)
+{
+    lua_getglobal(L, name);
+    if (!lua_istable(L, -1)) {
+        lua_pop(L, 1);
+        lua_newtable(L);
+        lua_pushvalue(L, -1);
+        lua_setglobal(L, name);
+    }
+}
+
 // No documentation available in wiki - internal function
 void TLuaInterpreter::setAtcpTable(const QString& var, const QString& arg)
 {
     lua_State* L = pGlobalLua;
-    lua_getglobal(L, "atcp"); //defined in LuaGlobal.lua
+    pushGlobalTable(L, "atcp");
     lua_pushstring(L, var.toUtf8().constData());
     lua_pushstring(L, arg.toUtf8().constData());
     lua_rawset(L, -3);
@@ -4914,22 +4962,14 @@ void TLuaInterpreter::parseJSON(QString& key, const QByteArray& utf8Data, const 
             }
             lua_pushstring(L, tokenList.at(i).toUtf8().constData());
             if (lua_pcall(L, 2, 0, 0)) {
-                std::string e;
-                if (lua_isstring(L, -1)) {
-                    e = "GMCP merge error: ";
-                    e += lua_tostring(L, -1);
-                }
+                std::string e = "GMCP merge error: " + luaErrorText(L);
                 const QString _n = qsl("GMCP merge");
                 const QString _f = qsl("__gmcp_merge_gmcp_sub_tables");
                 logError(e, _n, _f);
             }
         }
     } else {
-        std::string e;
-        if (lua_isstring(L, -1)) {
-            e = "could not decode " + protocol.toStdString() + "." + key.toStdString() + " - any previous value is kept: ";
-            e += lua_tostring(L, -1);
-        }
+        std::string e = "could not decode " + protocol.toStdString() + "." + key.toStdString() + " - any previous value is kept: " + luaErrorText(L);
         const QString _n = "JSON decoder error:";
         const QString _f = "json_to_value";
         logError(e, _n, _f);
@@ -5038,9 +5078,17 @@ void TLuaInterpreter::parseMSSP(const QString& string_data)
                 continue;
             }
 
-            // A variable can carry several values, with the default one last
             const QString msspVAR = payloadList.first();
-            const QString msspVAL = payloadList.last();
+            // A variable can carry several values, with the default one last
+            QString msspVAL = payloadList.last();
+            // setMSSPVariables() has already removed every CR. A line break at either end is
+            // not part of the value, and would spoil the HOSTNAME match and the TLS flags below
+            while (msspVAL.startsWith(QChar::LineFeed)) {
+                msspVAL.remove(0, 1);
+            }
+            while (msspVAL.endsWith(QChar::LineFeed)) {
+                msspVAL.chop(1);
+            }
 
             lua_getglobal(L, "mssp");
             lua_pushstring(L, msspVAR.toUtf8().constData());
@@ -5317,7 +5365,7 @@ void TLuaInterpreter::msdp2Lua(const char* src)
 void TLuaInterpreter::setChannel102Table(int& var, int& arg)
 {
     lua_State* L = pGlobalLua;
-    lua_getglobal(L, "channel102"); //defined in LuaGlobal.lua
+    pushGlobalTable(L, "channel102");
     lua_pushnumber(L, var);
     lua_pushnumber(L, arg);
     lua_rawset(L, -3);
@@ -6210,17 +6258,13 @@ bool TLuaInterpreter::call_luafunction(const int functionRef, const QString& ite
         }
         const int error = lua_pcall(L, 0, LUA_MULTRET, 0);
         if (error) {
-            std::string e = "";
-            if (lua_isstring(L, -1)) {
-                e = "Lua error:";
-                e += lua_tostring(L, -1);
-                const QString _n = "error in anonymous Lua function";
-                const QString _n2 = "no debug data available";
-                logError(e, _n, _n2);
-                if (TDebug::wants(TDebug::Category::Error)) {
-                    auto& host = getHostFromLua(L);
-                    TDebug(Qt::white, Qt::red, TDebug::Category::Error, itemName) << "LUA: ERROR running anonymous Lua function ERROR:" << e.c_str() >> &host;
-                }
+            std::string e = "Lua error:" + luaErrorText(L);
+            const QString _n = "error in anonymous Lua function";
+            const QString _n2 = "no debug data available";
+            logError(e, _n, _n2);
+            if (TDebug::wants(TDebug::Category::Error)) {
+                auto& host = getHostFromLua(L);
+                TDebug(Qt::white, Qt::red, TDebug::Category::Error, itemName) << "LUA: ERROR running anonymous Lua function ERROR:" << e.c_str() >> &host;
             }
         } else {
             if (TDebug::wants(TDebug::Category::LuaSuccess)) {
@@ -6292,17 +6336,13 @@ std::pair<bool, bool> TLuaInterpreter::callLuaFunctionReturnBool(const int funct
         }
         const int error = lua_pcall(L, 0, LUA_MULTRET, 0);
         if (error) {
-            std::string e = "";
-            if (lua_isstring(L, -1)) {
-                e = "Lua error:";
-                e += lua_tostring(L, -1);
-                const QString _n = "error in anonymous Lua function";
-                const QString _n2 = "no debug data available";
-                logError(e, _n, _n2);
-                if (TDebug::wants(TDebug::Category::Error)) {
-                    auto& host = getHostFromLua(L);
-                    TDebug(Qt::white, Qt::red, TDebug::Category::Error, itemName) << "LUA: ERROR running anonymous Lua function ERROR:" << e.c_str() >> &host;
-                }
+            std::string e = "Lua error:" + luaErrorText(L);
+            const QString _n = "error in anonymous Lua function";
+            const QString _n2 = "no debug data available";
+            logError(e, _n, _n2);
+            if (TDebug::wants(TDebug::Category::Error)) {
+                auto& host = getHostFromLua(L);
+                TDebug(Qt::white, Qt::red, TDebug::Category::Error, itemName) << "LUA: ERROR running anonymous Lua function ERROR:" << e.c_str() >> &host;
             }
         } else {
             if (lua_gettop(L) > callerStackTop && lua_isboolean(L, -1)) {
@@ -6348,14 +6388,11 @@ bool TLuaInterpreter::call(const QString& function, const QString& mName, const 
     lua_getglobal(L, function.toUtf8().constData());
     const int error = lua_pcall(L, 0, LUA_MULTRET, 0);
     if (error) {
-        std::string e = "";
-        if (lua_isstring(L, -1)) {
-            e += lua_tostring(L, -1);
-            logError(e, mName, function);
-            if (TDebug::wants(TDebug::Category::Error)) {
-                auto& host = getHostFromLua(L);
-                TDebug(Qt::white, Qt::red, TDebug::Category::Error, mName) << "LUA ERROR: when running script " << mName << " (" << function << "),\nreason: " << e.c_str() << "\n" >> &host;
-            }
+        std::string e = luaErrorText(L);
+        logError(e, mName, function);
+        if (TDebug::wants(TDebug::Category::Error)) {
+            auto& host = getHostFromLua(L);
+            TDebug(Qt::white, Qt::red, TDebug::Category::Error, mName) << "LUA ERROR: when running script " << mName << " (" << function << "),\nreason: " << e.c_str() << "\n" >> &host;
         }
     } else {
         if (TDebug::wants(TDebug::Category::LuaSuccess) && !muteDebugOutput) {
@@ -6389,14 +6426,11 @@ std::pair<bool, bool> TLuaInterpreter::callReturnBool(const QString& function, c
     lua_getglobal(L, function.toUtf8().constData());
     const int error = lua_pcall(L, 0, LUA_MULTRET, 0);
     if (error) {
-        std::string e = "";
-        if (lua_isstring(L, -1)) {
-            e += lua_tostring(L, -1);
-            logError(e, mName, function);
-            if (TDebug::wants(TDebug::Category::Error)) {
-                auto& host = getHostFromLua(L);
-                TDebug(Qt::white, Qt::red, TDebug::Category::Error, mName) << "LUA: ERROR running script " << mName << " (" << function << ") ERROR:" << e.c_str() << "\n" >> &host;
-            }
+        std::string e = luaErrorText(L);
+        logError(e, mName, function);
+        if (TDebug::wants(TDebug::Category::Error)) {
+            auto& host = getHostFromLua(L);
+            TDebug(Qt::white, Qt::red, TDebug::Category::Error, mName) << "LUA: ERROR running script " << mName << " (" << function << ") ERROR:" << e.c_str() << "\n" >> &host;
         }
     } else {
         if (lua_gettop(L) > callerStackTop && lua_isboolean(L, -1)) {
@@ -6487,15 +6521,12 @@ bool TLuaInterpreter::callConditionFunction(std::string& function, const QString
     lua_getfield(L, LUA_GLOBALSINDEX, function.c_str());
     const int error = lua_pcall(L, 0, 1, 0);
     if (error) {
-        std::string e = "";
-        if (lua_isstring(L, -1)) {
-            e += lua_tostring(L, -1);
-            const QString _f = function.c_str();
-            logError(e, mName, _f);
-            if (TDebug::wants(TDebug::Category::Error)) {
-                auto& host = getHostFromLua(L);
-                TDebug(Qt::white, Qt::red, TDebug::Category::Error, mName) << "LUA: ERROR running script " << mName << " (" << function.c_str() << ") ERROR:" << e.c_str() << "\n" >> &host;
-            }
+        std::string e = luaErrorText(L);
+        const QString _f = function.c_str();
+        logError(e, mName, _f);
+        if (TDebug::wants(TDebug::Category::Error)) {
+            auto& host = getHostFromLua(L);
+            TDebug(Qt::white, Qt::red, TDebug::Category::Error, mName) << "LUA: ERROR running script " << mName << " (" << function.c_str() << ") ERROR:" << e.c_str() << "\n" >> &host;
         }
     } else {
         if (TDebug::wants(TDebug::Category::LuaSuccess)) {
@@ -6536,14 +6567,11 @@ bool TLuaInterpreter::callMulti(const QString& function, const QString& mName)
     lua_getglobal(L, function.toUtf8().constData());
     const int error = lua_pcall(L, 0, LUA_MULTRET, 0);
     if (error) {
-        std::string e = "";
-        if (lua_isstring(L, -1)) {
-            e += lua_tostring(L, -1);
-            logError(e, mName, function);
-            if (TDebug::wants(TDebug::Category::Error)) {
-                auto& host = getHostFromLua(L);
-                TDebug(Qt::white, Qt::red, TDebug::Category::Error, mName) << "LUA: ERROR running script " << mName << " (" << function << ") ERROR:" << e.c_str() << "\n" >> &host;
-            }
+        std::string e = luaErrorText(L);
+        logError(e, mName, function);
+        if (TDebug::wants(TDebug::Category::Error)) {
+            auto& host = getHostFromLua(L);
+            TDebug(Qt::white, Qt::red, TDebug::Category::Error, mName) << "LUA: ERROR running script " << mName << " (" << function << ") ERROR:" << e.c_str() << "\n" >> &host;
         }
     } else {
         if (TDebug::wants(TDebug::Category::LuaSuccess)) {
@@ -6579,14 +6607,11 @@ std::pair<bool, bool> TLuaInterpreter::callMultiReturnBool(const QString& functi
     lua_getglobal(L, function.toUtf8().constData());
     const int error = lua_pcall(L, 0, LUA_MULTRET, 0);
     if (error) {
-        std::string e = "";
-        if (lua_isstring(L, -1)) {
-            e += lua_tostring(L, -1);
-            logError(e, mName, function);
-            if (TDebug::wants(TDebug::Category::Error)) {
-                auto& host = getHostFromLua(L);
-                TDebug(Qt::white, Qt::red, TDebug::Category::Error, mName) << "LUA: ERROR running script " << mName << " (" << function << ") ERROR:" << e.c_str() << "\n" >> &host;
-            }
+        std::string e = luaErrorText(L);
+        logError(e, mName, function);
+        if (TDebug::wants(TDebug::Category::Error)) {
+            auto& host = getHostFromLua(L);
+            TDebug(Qt::white, Qt::red, TDebug::Category::Error, mName) << "LUA: ERROR running script " << mName << " (" << function << ") ERROR:" << e.c_str() << "\n" >> &host;
         }
     } else {
         if (lua_gettop(L) > callerStackTop && lua_isboolean(L, -1)) {
@@ -6617,12 +6642,7 @@ bool TLuaInterpreter::callReference(lua_State* L, QString name, int parameters)
     int error = 0;
     error = lua_pcall(L, parameters, LUA_MULTRET, 0);
     if (error) {
-        std::string err = "";
-        if (lua_isstring(L, -1)) {
-            err += lua_tostring(L, -1);
-        } else {
-            err.append("error object is a ").append(luaL_typename(L, -1)).append(" value");
-        }
+        std::string err = luaErrorText(L);
         logError(err, name, qsl("anonymous Lua function"));
         if (TDebug::wants(TDebug::Category::Error)) {
             auto& host = getHostFromLua(L);
@@ -6898,11 +6918,7 @@ bool TLuaInterpreter::callEventHandler(const QString& function, const TEvent& pE
         error = lua_pcall(L, 0, LUA_MULTRET, 0);
     }
     if (error) {
-        std::string err;
-        if (lua_isstring(L, -1)) {
-            err = "Lua error: ";
-            err += lua_tostring(L, -1);
-        }
+        std::string err = "Lua error: " + luaErrorText(L);
         const QString name = "event handler function";
         logError(err, name, function);
 
@@ -6968,10 +6984,7 @@ bool TLuaInterpreter::callEventHandler(const QString& function, const TEvent& pE
     }
 
     if (error) {
-        std::string err = "";
-        if (lua_isstring(L, -1)) {
-            err += lua_tostring(L, -1);
-        }
+        std::string err = luaErrorText(L);
         const QString name = "event handler function";
         logError(err, name, function);
         if (TDebug::wants(TDebug::Category::Error)) {
@@ -7075,15 +7088,12 @@ double TLuaInterpreter::condenseMapLoad()
     lua_getfield(L, LUA_GLOBALSINDEX, "condenseMapLoad");
     const int error = lua_pcall(L, 0, 1, 0);
     if (error) {
-        std::string e = "";
-        if (lua_isstring(L, -1)) {
-            e += lua_tostring(L, -1);
-            const QString _f = luaFunction.toUtf8().constData();
-            logError(e, luaFunction, _f);
-            if (TDebug::wants(TDebug::Category::Error)) {
-                auto& host = getHostFromLua(L);
-                TDebug(Qt::white, Qt::red, TDebug::Category::Error) << "LUA: ERROR running " << luaFunction << " ERROR:" << e.c_str() << "\n" >> &host;
-            }
+        std::string e = luaErrorText(L);
+        const QString _f = luaFunction.toUtf8().constData();
+        logError(e, luaFunction, _f);
+        if (TDebug::wants(TDebug::Category::Error)) {
+            auto& host = getHostFromLua(L);
+            TDebug(Qt::white, Qt::red, TDebug::Category::Error) << "LUA: ERROR running " << luaFunction << " ERROR:" << e.c_str() << "\n" >> &host;
         }
     } else {
         if (TDebug::wants(TDebug::Category::LuaSuccess)) {
@@ -7121,9 +7131,12 @@ int TLuaInterpreter::performHttpRequest(lua_State* L, const char* functionName, 
         return lua_error(L);
     }
 
-    QString dataToPost;
+    // Sent byte for byte: the data may hold NULs, or bytes that are not UTF-8
+    QByteArray dataToPost;
     if (lua_isstring(L, pos + 1)) {
-        dataToPost = lua_tostring(L, pos + 1);
+        size_t dataLength = 0;
+        const char* data = lua_tolstring(L, pos + 1, &dataLength);
+        dataToPost = QByteArray(data, static_cast<qsizetype>(dataLength));
     }
     const QString urlString{lua_tostring(L, pos + 2)};
     QString fileLocation;
@@ -7156,16 +7169,17 @@ int TLuaInterpreter::performHttpRequest(lua_State* L, const char* functionName, 
 
     host.updateProxySettings(host.mLuaInterpreter.mpFileDownloader);
 
+    const QByteArray& payload = fileToUpload.isEmpty() ? dataToPost : fileToUpload;
     QNetworkReply* reply;
     switch (operation) {
     case QNetworkAccessManager::PostOperation:
-        reply = host.mLuaInterpreter.mpFileDownloader->post(request, fileToUpload.isEmpty() ? dataToPost.toUtf8() : fileToUpload);
+        reply = host.mLuaInterpreter.mpFileDownloader->post(request, payload);
         break;
     case QNetworkAccessManager::PutOperation:
-        reply = host.mLuaInterpreter.mpFileDownloader->put(request, fileToUpload.isEmpty() ? dataToPost.toUtf8() : fileToUpload);
+        reply = host.mLuaInterpreter.mpFileDownloader->put(request, payload);
         break;
     default:
-        reply = host.mLuaInterpreter.mpFileDownloader->sendCustomRequest(request, QByteArray{verb}, fileToUpload.isEmpty() ? dataToPost.toUtf8() : fileToUpload);
+        reply = host.mLuaInterpreter.mpFileDownloader->sendCustomRequest(request, QByteArray{verb}, payload);
     }
 
     if (TDebug::wants(TDebug::Category::Network)) {
@@ -7461,6 +7475,19 @@ bool TLuaInterpreter::loadLuaModule(QQueue<QString>& resultMsgsQueue, const QStr
     //                     .arg(description.isEmpty() ? requirement : description));
     resultMsgsQueue.swap(newMessageQueue);
     return true;
+}
+
+void TLuaInterpreter::prepareBuiltinLua()
+{
+#if defined(INCLUDE_BUILTIN_MUDLET_LUA)
+    Q_INIT_RESOURCE(mudlet_lua);
+#endif
+#if QT_CONFIG(thread)
+    // Read on this thread, as Qt on Android keeps the folders it has looked up in a map it does not lock
+    QThreadPool::globalInstance()->start([cacheLocation = QStandardPaths::writableLocation(QStandardPaths::CacheLocation)] {
+        unpackedBuiltinLuaGlobal(cacheLocation);
+    });
+#endif
 }
 
 void TLuaInterpreter::preloadModule(const QByteArray& name, lua_CFunction open)
@@ -7879,6 +7906,8 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "resetRoomArea", TLuaInterpreter::resetRoomArea);
     lua_register(pGlobalLua, "setAreaName", TLuaInterpreter::setAreaName);
     lua_register(pGlobalLua, "getAreaGraph", TLuaInterpreter::getAreaGraph);
+    lua_register(pGlobalLua, "getAreaExploration", TLuaInterpreter::getAreaExploration);
+    lua_register(pGlobalLua, "getAreaConnections", TLuaInterpreter::getAreaConnections);
     lua_register(pGlobalLua, "setAreaGraphPosition", TLuaInterpreter::setAreaGraphPosition);
     lua_register(pGlobalLua, "resetAreaGraphLayout", TLuaInterpreter::resetAreaGraphLayout);
     lua_register(pGlobalLua, "roomLocked", TLuaInterpreter::roomLocked);
@@ -8698,8 +8727,9 @@ void TLuaInterpreter::loadGlobal()
     const QString builtinLuaGlobal = builtinLuaFile(qsl("LuaGlobal.lua"));
     if (QFileInfo::exists(builtinLuaGlobal)) {
         mPossiblePaths.prepend(builtinLuaGlobal);
-        const QString unpackedLuaGlobal = unpackedBuiltinLuaGlobal();
+        const QString unpackedLuaGlobal = unpackedBuiltinLuaGlobal(QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
         if (!unpackedLuaGlobal.isEmpty()) {
+            markBuiltinLuaCopyInUse(QFileInfo(unpackedLuaGlobal).absolutePath());
             mPossiblePaths.prepend(unpackedLuaGlobal);
         }
     }
@@ -9042,23 +9072,24 @@ std::pair<int, QString> TLuaInterpreter::startPermKey(QString& name, QString& pa
 }
 
 // No documentation available in wiki - internal function
-int TLuaInterpreter::startTempKey(int& modifier, int& keycode, const QString& function)
+std::pair<int, QString> TLuaInterpreter::startTempKey(int& modifier, int& keycode, const QString& function)
 {
-    TKey* pT;
-    pT = new TKey("a", mpHost);
+    auto* pT = new TKey("a", mpHost);
     pT->setKeyCode(keycode);
     pT->setKeyModifiers(modifier);
     pT->setIsFolder(false);
     pT->setIsActive(true);
     pT->setTemporary(true);
     pT->registerKey();
-    if (!function.isEmpty()) {
-        pT->setScript(function);
-    }
     const int id = pT->getID();
     pT->setName(QString::number(id));
-    emit mpHost->signal_keyBoundByScript(pT->getID());
-    return id;
+    if (!function.isEmpty() && !pT->setScript(function)) {
+        const QString errMsg = compileErrorAsPlainText(pT->getError());
+        delete pT;
+        return {-1, qsl("unable to compile \"%1\", reason: %2").arg(function, errMsg)};
+    }
+    emit mpHost->signal_keyBoundByScript(id);
+    return {id, QString()};
 }
 
 // No documentation available in wiki - internal function
@@ -10160,6 +10191,136 @@ int TLuaInterpreter::removeFileWatch(lua_State* L)
     return 1;
 }
 
+// The profile's console colours, the sixteen by the names color_table gives them
+static QColor Host::* consoleColorMember(QStringView key)
+{
+    static const std::array<std::pair<QStringView, QColor Host::*>, 20> members{{
+            {u"ansiBlack", &Host::mBlack},
+            {u"ansiRed", &Host::mRed},
+            {u"ansiGreen", &Host::mGreen},
+            {u"ansiYellow", &Host::mYellow},
+            {u"ansiBlue", &Host::mBlue},
+            {u"ansiMagenta", &Host::mMagenta},
+            {u"ansiCyan", &Host::mCyan},
+            {u"ansiWhite", &Host::mWhite},
+            {u"ansiLightBlack", &Host::mLightBlack},
+            {u"ansiLightRed", &Host::mLightRed},
+            {u"ansiLightGreen", &Host::mLightGreen},
+            {u"ansiLightYellow", &Host::mLightYellow},
+            {u"ansiLightBlue", &Host::mLightBlue},
+            {u"ansiLightMagenta", &Host::mLightMagenta},
+            {u"ansiLightCyan", &Host::mLightCyan},
+            {u"ansiLightWhite", &Host::mLightWhite},
+            {u"foregroundColor", &Host::mFgColor},
+            {u"backgroundColor", &Host::mBgColor},
+            {u"commandForegroundColor", &Host::mCommandFgColor},
+            {u"commandBackgroundColor", &Host::mCommandBgColor},
+    }};
+    for (const auto& [name, member] : members) {
+        if (name == key) {
+            return member;
+        }
+    }
+    return nullptr;
+}
+
+// The 2D map's colours, as the preferences' Mapper colors tab keeps them; the sixteen colour the default environments
+static QColor Host::* mapColorMember(QStringView key)
+{
+    static const std::array<std::pair<QStringView, QColor Host::*>, 23> members{{
+            {u"mapBackgroundColor", &Host::mBgColor_2},
+            {u"mapLinkColor", &Host::mFgColor_2},
+            {u"mapRoomBorderColor", &Host::mRoomBorderColor},
+            {u"mapRoomCollisionBorderColor", &Host::mRoomCollisionBorderColor},
+            {u"mapLowerLevelColor", &Host::mLowerLevelColor},
+            {u"mapUpperLevelColor", &Host::mUpperLevelColor},
+            {u"mapGridColor", &Host::mMapGridColor},
+            {u"mapAnsiBlack", &Host::mBlack_2},
+            {u"mapAnsiRed", &Host::mRed_2},
+            {u"mapAnsiGreen", &Host::mGreen_2},
+            {u"mapAnsiYellow", &Host::mYellow_2},
+            {u"mapAnsiBlue", &Host::mBlue_2},
+            {u"mapAnsiMagenta", &Host::mMagenta_2},
+            {u"mapAnsiCyan", &Host::mCyan_2},
+            {u"mapAnsiWhite", &Host::mWhite_2},
+            {u"mapAnsiLightBlack", &Host::mLightBlack_2},
+            {u"mapAnsiLightRed", &Host::mLightRed_2},
+            {u"mapAnsiLightGreen", &Host::mLightGreen_2},
+            {u"mapAnsiLightYellow", &Host::mLightYellow_2},
+            {u"mapAnsiLightBlue", &Host::mLightBlue_2},
+            {u"mapAnsiLightMagenta", &Host::mLightMagenta_2},
+            {u"mapAnsiLightCyan", &Host::mLightCyan_2},
+            {u"mapAnsiLightWhite", &Host::mLightWhite_2},
+    }};
+    for (const auto& [name, member] : members) {
+        if (name == key) {
+            return member;
+        }
+    }
+    return nullptr;
+}
+
+// The player room marker's styles, by the index the preferences' list and the profile keep them at
+static const QStringList& playerRoomStyles()
+{
+    static const QStringList styles{qsl("original"), qsl("redRing"), qsl("blueYellowRing"), qsl("customRing")};
+    return styles;
+}
+
+struct PlayerRoomMarker
+{
+    quint8 style = 0;
+    quint8 outerDiameter = 0;
+    quint8 innerDiameter = 0;
+    QColor outerColor;
+    QColor innerColor;
+};
+
+// From the Host's copy, the one the profile saves
+static PlayerRoomMarker playerRoomMarker(Host& host)
+{
+    PlayerRoomMarker marker;
+    host.getPlayerRoomStyleDetails(marker.style, marker.outerDiameter, marker.innerDiameter, marker.outerColor, marker.innerColor);
+    return marker;
+}
+
+static void setPlayerRoomMarker(Host& host, const PlayerRoomMarker& marker)
+{
+    host.setPlayerRoomStyleDetails(marker.style, marker.outerDiameter, marker.innerDiameter, marker.outerColor, marker.innerColor);
+    TMap* pMap = host.mpMap.data();
+    pMap->mPlayerRoomStyle = marker.style;
+    pMap->mPlayerRoomOuterDiameterPercentage = marker.outerDiameter;
+    pMap->mPlayerRoomInnerDiameterPercentage = marker.innerDiameter;
+    pMap->mPlayerRoomOuterColor = marker.outerColor;
+    pMap->mPlayerRoomInnerColor = marker.innerColor;
+    emit pMap->signal_playerRoomStyleChanged();
+    pMap->requestMapRepaint();
+}
+
+// "#rrggbb" with the alpha of the colour it replaces, which the preferences can pick and #rrggbb cannot say; invalid for anything else
+static QColor hexColorKeepingAlpha(const QString& name, const QColor& replaced)
+{
+    static const QRegularExpression hexColor(qsl("^#[0-9A-Fa-f]{6}$"));
+    if (!hexColor.match(name).hasMatch()) {
+        return {};
+    }
+    QColor color = QColor::fromString(name);
+    color.setAlpha(replaced.alpha());
+    return color;
+}
+
+// As getServerEncoding() gives it: never empty, and without the "M_" of Mudlet's own codecs
+static QByteArray scriptVisibleEncoding(const cTelnet& telnet)
+{
+    QByteArray encoding = telnet.getEncoding();
+    if (encoding.isEmpty()) {
+        encoding = "ASCII";
+    } else if (encoding.startsWith("M_")) {
+        encoding.remove(0, 2);
+    }
+    return encoding;
+}
+
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setConfig
 // Please use same options with same names in setConfig and getConfig and keep them in sync
 // The table argument case for setting multiple properties at once is handled
@@ -10266,6 +10427,84 @@ int TLuaInterpreter::setConfig(lua_State* L)
 #endif
         if (key == qsl("mapShowRoomBorders")) {
             host.mMapperShowRoomBorders = getVerifiedBool(L, __func__, 2, "value");
+            host.mpMap->requestMapRepaint();
+            return success();
+        }
+        if (key == qsl("mapRoomBorderSize")) {
+            // As mapExitSize: it divides the border pen's width and is saved to one decimal place
+            const double size = getVerifiedDouble(L, __func__, 2, "value");
+            if (!std::isfinite(size) || size < 1.0) {
+                return warnArgumentValue(L, __func__, qsl("mapRoomBorderSize must be a number of at least 1, got %1").arg(size));
+            }
+            host.mRoomBorderSize = size;
+            host.mpMap->announceMapperSettingChanged(TMap::MapperSetting::BorderSize);
+            host.mpMap->requestMapRepaint();
+            return success();
+        }
+        if (key == qsl("mapLargeAreaExitArrows")) {
+            host.setLargeAreaExitArrows(getVerifiedBool(L, __func__, 2, "value"));
+            host.mpMap->requestMapRepaint();
+            return success();
+        }
+        if (QColor Host::* member = mapColorMember(QString::fromUtf8(lua_tostring(L, 1)))) {
+            const QString name = getVerifiedString(L, __func__, 2, "value");
+            const QColor color = hexColorKeepingAlpha(name, host.*member);
+            if (!color.isValid()) {
+                return warnArgumentValue(L, __func__, qsl("%1 takes a colour as #rrggbb, got '%2'").arg(QString::fromUtf8(lua_tostring(L, 1)), name));
+            }
+            host.*member = color;
+            if (member == &Host::mBgColor_2) {
+                host.mpMap->announceMapperSettingChanged(TMap::MapperSetting::BackgroundColor);
+            }
+            // The map keeps its own copy of the sixteen for the environments 257 to 272, as the preferences refresh it
+            if (key.startsWith(QLatin1StringView("mapAnsi"))) {
+                host.mpMap->restore16ColorSet();
+            }
+            host.mpMap->requestMapRepaint();
+            return success();
+        }
+        if (key.startsWith(QLatin1StringView("mapPlayerRoom"))) {
+            PlayerRoomMarker marker = playerRoomMarker(host);
+            if (key == qsl("mapPlayerRoomStyle")) {
+                const QString value = getVerifiedString(L, __func__, 2, "value");
+                const qsizetype style = playerRoomStyles().indexOf(value);
+                if (style < 0) {
+                    return warnArgumentChoice(L, __func__, qsl("mapPlayerRoomStyle"), playerRoomStyles(), value);
+                }
+                marker.style = static_cast<quint8>(style);
+                setPlayerRoomMarker(host, marker);
+                return success();
+            }
+            if (key == qsl("mapPlayerRoomOuterDiameter") || key == qsl("mapPlayerRoomInnerDiameter")) {
+                // The preferences' spin boxes' ranges: a percentage of the room, and of the outer diameter
+                const bool outer = key == qsl("mapPlayerRoomOuterDiameter");
+                const int percent = getVerifiedInt(L, __func__, 2, "value");
+                const int lowest = outer ? 50 : 0;
+                const int highest = outer ? 200 : 96;
+                if (percent < lowest || percent > highest) {
+                    return warnArgumentValue(L, __func__, qsl("%1 must be from %2 to %3, got %4").arg(QString::fromUtf8(lua_tostring(L, 1))).arg(lowest).arg(highest).arg(percent));
+                }
+                (outer ? marker.outerDiameter : marker.innerDiameter) = static_cast<quint8>(percent);
+                setPlayerRoomMarker(host, marker);
+                return success();
+            }
+            if (key == qsl("mapPlayerRoomOuterColor") || key == qsl("mapPlayerRoomInnerColor")) {
+                QColor& replaced = key == qsl("mapPlayerRoomOuterColor") ? marker.outerColor : marker.innerColor;
+                const QString name = getVerifiedString(L, __func__, 2, "value");
+                const QColor color = hexColorKeepingAlpha(name, replaced);
+                if (!color.isValid()) {
+                    return warnArgumentValue(L, __func__, qsl("%1 takes a colour as #rrggbb, got '%2'").arg(QString::fromUtf8(lua_tostring(L, 1)), name));
+                }
+                replaced = color;
+                setPlayerRoomMarker(host, marker);
+                return success();
+            }
+        }
+        if (key == qsl("mapShowSpecialExitMarkers")) {
+            host.mMapperShowSpecialExitMarkers = getVerifiedBool(L, __func__, 2, "value");
+            if (host.mpMap) {
+                host.mpMap->refreshArea(-1);
+            }
             return success();
         }
         if (key == qsl("mapShowGrid")) {
@@ -10276,6 +10515,10 @@ int TLuaInterpreter::setConfig(lua_State* L)
         if (key == qsl("mapStitchAreas")) {
             host.mMapperStitchAreas = getVerifiedBool(L, __func__, 2, "value");
             host.mpMap->requestMapRepaint();
+            return success();
+        }
+        if (key == qsl("mapDeletedRoomExitsAsStubs")) {
+            host.mMapperDeletedRoomExitsAsStubs = getVerifiedBool(L, __func__, 2, "value");
             return success();
         }
         if (key == qsl("showUpperLowerLevels")) {
@@ -10417,6 +10660,42 @@ int TLuaInterpreter::setConfig(lua_State* L)
         host.mAskTlsAvailable = getVerifiedBool(L, __func__, 2, "value");
         return success();
     }
+    if (key == qsl("sslIgnoreExpired")) {
+        host.mSslIgnoreExpired = getVerifiedBool(L, __func__, 2, "value");
+        return success();
+    }
+    if (key == qsl("sslIgnoreSelfSigned")) {
+        host.mSslIgnoreSelfSigned = getVerifiedBool(L, __func__, 2, "value");
+        return success();
+    }
+    if (key == qsl("sslIgnoreAll")) {
+        host.mSslIgnoreAll = getVerifiedBool(L, __func__, 2, "value");
+        return success();
+    }
+    if (key == qsl("acceptServerGUI")) {
+        host.mAcceptServerGUI = getVerifiedBool(L, __func__, 2, "value");
+        return success();
+    }
+    if (key == qsl("acceptServerMedia")) {
+        host.mAcceptServerMedia = getVerifiedBool(L, __func__, 2, "value");
+        return success();
+    }
+    if (key == qsl("echoLuaErrors")) {
+        host.mEchoLuaErrors = getVerifiedBool(L, __func__, 2, "value");
+        return success();
+    }
+    if (key == qsl("serverEncoding")) {
+        const QByteArray encoding = getVerifiedString(L, __func__, 2, "value").toUtf8();
+        // setEncoding() tells the game the charset even when it is unchanged, which a setConfig(getConfig()) restore must not
+        if (encoding == scriptVisibleEncoding(host.mTelnet)) {
+            return success();
+        }
+        const QPair<bool, QString> result = host.mTelnet.setEncoding(encoding);
+        if (!result.first) {
+            return warnArgumentValue(L, __func__, result.second);
+        }
+        return success();
+    }
     if (key == qsl("promptForMXPProcessorOn")) {
         host.mPromptedForMXPProcessorOn = getVerifiedBool(L, __func__, 2, "value");
         return success();
@@ -10439,6 +10718,41 @@ int TLuaInterpreter::setConfig(lua_State* L)
     }
     if (key == qsl("autoClearInputLine")) {
         host.mAutoClearCommandLineAfterSend = getVerifiedBool(L, __func__, 2, "value");
+        return success();
+    }
+    if (key == qsl("commandSeparator")) {
+        host.mCommandSeparator = getVerifiedString(L, __func__, 2, "value");
+        return success();
+    }
+    if (key == qsl("highlightHistory")) {
+        host.mHighlightHistory = getVerifiedBool(L, __func__, 2, "value");
+        return success();
+    }
+    if (key == qsl("disablePasswordMasking")) {
+        host.setDisablePasswordMasking(getVerifiedBool(L, __func__, 2, "value"));
+        return success();
+    }
+    if (key == qsl("runAllKeyMatches")) {
+        host.getKeyUnit()->mRunAllKeyMatches = getVerifiedBool(L, __func__, 2, "value");
+        return success();
+    }
+    if (QColor Host::* member = consoleColorMember(QString::fromUtf8(lua_tostring(L, 1)))) {
+        const QString name = getVerifiedString(L, __func__, 2, "value");
+        const QColor color = hexColorKeepingAlpha(name, host.*member);
+        if (!color.isValid()) {
+            return warnArgumentValue(L, __func__, qsl("%1 takes a colour as #rrggbb, got '%2'").arg(QString::fromUtf8(lua_tostring(L, 1)), name));
+        }
+        // The refresh puts the game's current text colours back to the defaults, which a setConfig(getConfig()) restore must not
+        if (color.rgba() == (host.*member).rgba()) {
+            return success();
+        }
+        host.*member = color;
+        host.applyMainConsoleColors();
+        host.updateAnsi16ColorsInTable();
+        return success();
+    }
+    if (key == qsl("serverMayRedefineColors")) {
+        host.setMayRedefineColors(getVerifiedBool(L, __func__, 2, "value"));
         return success();
     }
     if (key == qsl("showSentText")) {
@@ -10606,7 +10920,7 @@ int TLuaInterpreter::setConfig(lua_State* L)
         return success();
     }
     if (key == qsl("editorFontFollowsDisplay")) {
-        host.setEditorFontFollowsDisplay(getVerifiedBool(L, __func__, 2, "value"));
+        host.setEditorFontFollowsDisplay(getVerifiedBool(L, __func__, 2, "value"), Host::EditorFontStart::FontOnShow);
         return success();
     }
     if (key == qsl("mapperPanelVisible")) {
@@ -10673,6 +10987,27 @@ int TLuaInterpreter::setConfig(lua_State* L)
         host.setCommandLineHistorySaveSize(value);
         return success();
     }
+    if (key == qsl("consoleBufferSize")) {
+        const auto value = getVerifiedInt(L, __func__, 2, "value");
+        // The preferences' least; the most is what the machine can hold, to which the buffer clips a bigger one
+        if (value < 100) {
+            return warnArgumentValue(L, __func__, qsl("consoleBufferSize %1 is below the least of 100 lines").arg(value));
+        }
+        // As the preferences: only a change resets the console's limit, and the batch a script gave it
+        if (value != host.getConsoleBufferSize()) {
+            host.setConsoleBufferSize(value);
+            host.applyConsoleBufferSize();
+        }
+        return success();
+    }
+    if (key == qsl("useMaxConsoleBufferSize")) {
+        const bool useMax = getVerifiedBool(L, __func__, 2, "value");
+        if (useMax != host.getUseMaxConsoleBufferSize()) {
+            host.setUseMaxConsoleBufferSize(useMax);
+            host.applyConsoleBufferSize();
+        }
+        return success();
+    }
     if (key == qsl("controlCharacterHandling")) {
         static const QStringList values{"asis", "oem", "picture"};
         const auto value = getVerifiedString(L, __func__, 2, "value");
@@ -10692,6 +11027,29 @@ int TLuaInterpreter::setConfig(lua_State* L)
     }
     if (key == qsl("logInHTML")) {
         host.mIsNextLogFileInHtmlFormat = getVerifiedBool(L, __func__, 2, "value");
+        return success();
+    }
+    if (key == qsl("logTimestamps")) {
+        host.mIsLoggingTimestamps = getVerifiedBool(L, __func__, 2, "value");
+        return success();
+    }
+    if (key == qsl("logFileNameFormat")) {
+        // The preferences' choices; the empty one names the log by logFileName instead of the date
+        static const QStringList values{qsl("yyyy-MM-dd#HH-mm-ss"), qsl("yyyy-MM-ddTHH-mm-ss"), qsl("yyyy-MM-dd"), qsl("yyyy-MM"), QString()};
+        const auto value = getVerifiedString(L, __func__, 2, "value");
+        if (!values.contains(value)) {
+            return warnArgumentChoice(L, __func__, qsl("logFileNameFormat"), values, value);
+        }
+        host.mLogFileNameFormat = value;
+        return success();
+    }
+    if (key == qsl("logFileName")) {
+        const auto value = getVerifiedString(L, __func__, 2, "value");
+        // The log goes in the profile's log folder, never a folder a separator would name
+        if (value.contains(QLatin1Char('/')) || value.contains(QLatin1Char('\\'))) {
+            return warnArgumentValue(L, __func__, qsl("a log file name cannot contain '/' or '\\'"));
+        }
+        host.mLogFileName = value;
         return success();
     }
     if (key == qsl("f3SearchEnabled")) {
@@ -10730,6 +11088,18 @@ int TLuaInterpreter::setConfig(lua_State* L)
     }
     if (key == qsl("enableBlinkText")) {
         host.setEnableBlinkText(getVerifiedBool(L, __func__, 2, "value"));
+        return success();
+    }
+    if (key == qsl("enableOSC8Hyperlinks")) {
+        const bool enabled = getVerifiedBool(L, __func__, 2, "value");
+        if (enabled != host.mEnableOSC8Hyperlinks) {
+            host.mEnableOSC8Hyperlinks = enabled;
+            host.mTelnet.sendInfoNewEnvironOSCHyperlinks();
+        }
+        return success();
+    }
+    if (key == qsl("alertOnNewData")) {
+        host.mAlertOnNewData = getVerifiedBool(L, __func__, 2, "value");
         return success();
     }
 
@@ -10898,6 +11268,39 @@ int TLuaInterpreter::getConfig(lua_State* L)
              [&]() {
                  lua_pushboolean(L, host.mMapperShowRoomBorders);
              }},
+            {qsl("mapRoomBorderSize"),
+             [&]() {
+                 lua_pushnumber(L, host.mRoomBorderSize);
+             }},
+            {qsl("mapLargeAreaExitArrows"),
+             [&]() {
+                 lua_pushboolean(L, host.getLargeAreaExitArrows());
+             }},
+            {qsl("mapPlayerRoomStyle"),
+             [&]() {
+                 const QByteArray style = playerRoomStyles().value(playerRoomMarker(host).style, playerRoomStyles().constFirst()).toUtf8();
+                 lua_pushlstring(L, style.constData(), style.size());
+             }},
+            {qsl("mapPlayerRoomOuterDiameter"),
+             [&]() {
+                 lua_pushnumber(L, playerRoomMarker(host).outerDiameter);
+             }},
+            {qsl("mapPlayerRoomInnerDiameter"),
+             [&]() {
+                 lua_pushnumber(L, playerRoomMarker(host).innerDiameter);
+             }},
+            {qsl("mapPlayerRoomOuterColor"),
+             [&]() {
+                 lua_pushstring(L, playerRoomMarker(host).outerColor.name().toUtf8().constData());
+             }},
+            {qsl("mapPlayerRoomInnerColor"),
+             [&]() {
+                 lua_pushstring(L, playerRoomMarker(host).innerColor.name().toUtf8().constData());
+             }},
+            {qsl("mapShowSpecialExitMarkers"),
+             [&]() {
+                 lua_pushboolean(L, host.mMapperShowSpecialExitMarkers);
+             }},
             {qsl("mapInfoColor"),
              [&]() {
                  lua_newtable(L);
@@ -10917,6 +11320,10 @@ int TLuaInterpreter::getConfig(lua_State* L)
             {qsl("mapStitchAreas"),
              [&]() {
                  lua_pushboolean(L, host.mMapperStitchAreas);
+             }},
+            {qsl("mapDeletedRoomExitsAsStubs"),
+             [&]() {
+                 lua_pushboolean(L, host.mMapperDeletedRoomExitsAsStubs);
              }},
             {qsl("editorAutoComplete"),
              [&]() {
@@ -10988,6 +11395,34 @@ int TLuaInterpreter::getConfig(lua_State* L)
              [&]() {
                  lua_pushboolean(L, host.mAskTlsAvailable);
              }},
+            {qsl("sslIgnoreExpired"),
+             [&]() {
+                 lua_pushboolean(L, host.mSslIgnoreExpired);
+             }},
+            {qsl("sslIgnoreSelfSigned"),
+             [&]() {
+                 lua_pushboolean(L, host.mSslIgnoreSelfSigned);
+             }},
+            {qsl("sslIgnoreAll"),
+             [&]() {
+                 lua_pushboolean(L, host.mSslIgnoreAll);
+             }},
+            {qsl("acceptServerGUI"),
+             [&]() {
+                 lua_pushboolean(L, host.mAcceptServerGUI);
+             }},
+            {qsl("acceptServerMedia"),
+             [&]() {
+                 lua_pushboolean(L, host.mAcceptServerMedia);
+             }},
+            {qsl("echoLuaErrors"),
+             [&]() {
+                 lua_pushboolean(L, host.mEchoLuaErrors);
+             }},
+            {qsl("serverEncoding"),
+             [&]() {
+                 lua_pushstring(L, scriptVisibleEncoding(host.mTelnet).constData());
+             }},
             {qsl("promptForMXPProcessorOn"),
              [&]() {
                  lua_pushboolean(L, host.mPromptedForMXPProcessorOn);
@@ -11011,6 +11446,27 @@ int TLuaInterpreter::getConfig(lua_State* L)
             {qsl("autoClearInputLine"),
              [&]() {
                  lua_pushboolean(L, host.mAutoClearCommandLineAfterSend);
+             }},
+            {qsl("commandSeparator"),
+             [&]() {
+                 const QByteArray separator = host.mCommandSeparator.toUtf8();
+                 lua_pushlstring(L, separator.constData(), separator.size());
+             }},
+            {qsl("highlightHistory"),
+             [&]() {
+                 lua_pushboolean(L, host.mHighlightHistory);
+             }},
+            {qsl("disablePasswordMasking"),
+             [&]() {
+                 lua_pushboolean(L, host.disablePasswordMasking());
+             }},
+            {qsl("runAllKeyMatches"),
+             [&]() {
+                 lua_pushboolean(L, host.getKeyUnit()->mRunAllKeyMatches);
+             }},
+            {qsl("serverMayRedefineColors"),
+             [&]() {
+                 lua_pushboolean(L, host.getMayRedefineColors());
              }},
             {qsl("showSentText"),
              [&]() {
@@ -11119,6 +11575,14 @@ int TLuaInterpreter::getConfig(lua_State* L)
              [&]() {
                  lua_pushnumber(L, host.getCommandLineHistorySaveSize());
              }},
+            {qsl("consoleBufferSize"),
+             [&]() {
+                 lua_pushnumber(L, host.getConsoleBufferSize());
+             }},
+            {qsl("useMaxConsoleBufferSize"),
+             [&]() {
+                 lua_pushboolean(L, host.getUseMaxConsoleBufferSize());
+             }},
             {qsl("controlCharacterHandling"),
              [&]() {
                  const auto controlCharacterMode = host.getControlCharacterMode();
@@ -11136,6 +11600,18 @@ int TLuaInterpreter::getConfig(lua_State* L)
             {qsl("logInHTML"),
              [&]() {
                  lua_pushboolean(L, host.mIsNextLogFileInHtmlFormat);
+             }},
+            {qsl("logTimestamps"),
+             [&]() {
+                 lua_pushboolean(L, host.mIsLoggingTimestamps);
+             }},
+            {qsl("logFileNameFormat"),
+             [&]() {
+                 lua_pushstring(L, host.mLogFileNameFormat.toUtf8().constData());
+             }},
+            {qsl("logFileName"),
+             [&]() {
+                 lua_pushstring(L, host.mLogFileName.toUtf8().constData());
              }},
             {qsl("f3SearchEnabled"),
              [&]() {
@@ -11174,6 +11650,14 @@ int TLuaInterpreter::getConfig(lua_State* L)
             {qsl("enableBlinkText"),
              [&]() {
                  lua_pushboolean(L, host.getEnableBlinkText());
+             }},
+            {qsl("enableOSC8Hyperlinks"),
+             [&]() {
+                 lua_pushboolean(L, host.mEnableOSC8Hyperlinks);
+             }},
+            {qsl("alertOnNewData"),
+             [&]() {
+                 lua_pushboolean(L, host.mAlertOnNewData);
              }},
             {qsl("showUpperLowerLevels"),
              [&]() {
@@ -11214,6 +11698,14 @@ int TLuaInterpreter::getConfig(lua_State* L)
     auto it = configMap.find(key);
     if (it != configMap.end()) {
         it->second();
+        return 1;
+    }
+    if (QColor Host::* member = consoleColorMember(key)) {
+        lua_pushstring(L, (host.*member).name().toUtf8().constData());
+        return 1;
+    }
+    if (QColor Host::* member = mapColorMember(key)) {
+        lua_pushstring(L, (host.*member).name().toUtf8().constData());
         return 1;
     }
 

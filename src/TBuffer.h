@@ -548,6 +548,7 @@ class TBuffer
     static inline const TEncodingTable& csmEncodingTable = TEncodingTable::csmDefaultInstance;
 
     static inline const int TCHAR_IN_BYTES = sizeof(TChar);
+    static inline int smPlatformMaxBufferSize = 0;
 
 public:
     // limit on how many characters a single echo can accept for performance reasons
@@ -741,6 +742,9 @@ public:
     void paste(QPoint&, const TBuffer&);
     void setBufferSize(int requestedLinesLimit, int batch);
     int getMaxBufferSize();
+    // Replaces what getMaxBufferSize() estimates from the machine's memory, for a platform that stops a process long
+    // before that is used up (Android); 0 goes back to the estimate
+    static void setPlatformMaxBufferSize(int lines);
     int getLastClickedLinkIndex() const { return mLastClickedLinkIndex; }
     void setLastClickedLinkIndex(int index) { mLastClickedLinkIndex = index; }
     void clearLastClickedLinkIndex() { mLastClickedLinkIndex = 0; }
@@ -1297,6 +1301,10 @@ public:
     int getFocusedLink() const { return mCurrentFocusedLinkIndex; }
     int getLinkIndexAt(int line, int column) const; // Get link index at specific position
 
+    // A local: link with a menu opens it when activated, rather than running its first item
+    bool linkOpensItsMenu(int linkIndex) const;
+    // A local: link with nothing for a click to do: not a Tab stop, and read when the caret reaches it
+    bool linkIsNote(int linkIndex) const;
     // Accessibility: find next/previous link from a given position for Tab navigation
     // Returns true if found, and sets outLine/outColumn to the start of the link
     // If wrapped is non-null, it is set to true when the search wrapped around the buffer

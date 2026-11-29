@@ -47,16 +47,6 @@ constexpr int scmWellPaddingVertical = 3;
 // smaller square keeps the same curve beside the well's own
 constexpr int scmSwatchRadius = std::max(2, scmRadiusInput - scmWellPaddingVertical);
 
-// Black and white squares four pixels on a side. The picture's own squares are
-// three times as tall as they are wide, as it was drawn to be squeezed into a
-// 3:1 icon, so it is squeezed by the same amount here.
-QPixmap checkerboardTile(const qreal ratio)
-{
-    QPixmap tile = QPixmap(qsl(":/icons/black_white_transparent_check_1x3_ratio.png")).scaled(QSize(48, 16) * ratio, Qt::IgnoreAspectRatio, Qt::FastTransformation);
-    tile.setDevicePixelRatio(ratio);
-    return tile;
-}
-
 } // namespace
 
 AlphaColourWell::AlphaColourWell(QPushButton* pButton)

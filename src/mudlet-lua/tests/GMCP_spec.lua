@@ -185,6 +185,12 @@ describe("Tests the argument and disconnected contract of sendGMCP", function()
     assert.is_false(contains(err, "%1"), tostring(err))
   end)
 
+  it("treats an explicit nil second argument like an omitted one", function()
+    local ok, err = sendGMCP("Core.Ping", nil)
+    assert.is_nil(ok)
+    assert.is_true(contains(err, "not connected to game server"), tostring(err))
+  end)
+
   it("returns nil and an explanatory message while disconnected", function()
     local ok, err = sendGMCP("External.Discord.Hello")
     assert.is_nil(ok)
@@ -466,7 +472,9 @@ describe("Tests that GMCP data decodes as json_to_value decodes it", function()
     end)
     -- a finaliser the collector runs from inside the decoder's own allocations, mid-parse
     local function chain()
-      getmetatable(newproxy(true)).__gc = function()
+      -- held until __gc is set: a cycle run by the closure's allocation would free it as needing no finaliser
+      local proxy = newproxy(true)
+      getmetatable(proxy).__gc = function()
         if not armed or raised then
           return
         end
