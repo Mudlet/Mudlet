@@ -177,7 +177,13 @@ inline Host* create(const QString& profileName,
         return nullptr;
     }
 
-    return mudlet::self()->getActiveHost();
+    Host* pHost = mudlet::self()->getActiveHost();
+    // Formatted text a test feeds would otherwise switch the main window and post a line about it; tests of that
+    // switch turn the page layout back on
+    if (pHost) {
+        pHost->setPageLayoutEnabled(false);
+    }
+    return pHost;
 }
 
 // A test that creates the same profile in every test function must have the

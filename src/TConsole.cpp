@@ -822,7 +822,7 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
     if (mType == MainConsole) {
         mpDocument = new TDocumentPanes(this, splitter, mpScrollBar);
         connect(mpDocument, &TDocumentPanes::splitChanged, this, &TConsole::slot_adjustAccessibleNames);
-        if (TDocumentPanes::wanted()) {
+        if (TDocumentPanes::wanted() || (mpHost && mpHost->pageLayoutWanted())) {
             setDocumentShown(true);
         }
     }

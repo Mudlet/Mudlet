@@ -440,6 +440,8 @@ public:
     void setF3SearchEnabled(bool) override {}
     void setCompactInputLine(bool) override {}
     void setCaretMode(bool) override {}
+    void showPageLayout(bool) override {}
+    bool pageLayoutShown() const override { return false; }
     std::optional<QPoint> mousePosition() const override { return mMousePosition; }
     bool hasKeyboardFocus() const override { return false; }
     TMxpFrameFrontend& mxpFrames() override { return mMxpFrames; }

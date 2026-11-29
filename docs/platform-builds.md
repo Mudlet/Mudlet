@@ -531,4 +531,4 @@ The main console's document view, which draws Markdown from the game as proporti
 
 | `Mudlet.ini` key | Environment variable | Default | Meaning |
 | --- | --- | --- | --- |
-| `documentView` | `MUDLET_DOCUMENT_VIEW` | `false` | `1`, `true`, `on` or `yes` shows the document view in place of the main console's grid; `0`, `false`, `off` or `no` keeps the grid. Any other value keeps the grid and logs a warning. The environment, when set, wins over `Mudlet.ini`. |
+| `documentView` | `MUDLET_DOCUMENT_VIEW` | `false` | For testing: `1`, `true`, `on` or `yes` shows the document view in place of the main console's grid from the start, whatever the profile's settings, and saves nothing; `0`, `false`, `off` or `no` leaves the view to the profile, which lays formatted text out as a page once its game sends some. Any other value keeps the grid and logs a warning. The environment, when set, wins over `Mudlet.ini`. |

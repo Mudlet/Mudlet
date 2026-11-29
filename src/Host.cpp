@@ -525,6 +525,8 @@ Host::Host(int port, const QString& hostname, const QString& login, const QStrin
     mServerWrapFlushTimer.setSingleShot(true);
     mServerWrapFlushTimer.setInterval(TBuffer::csmServerWrapFlushDelayMs);
     connect(&mpMainConsoleModel->mNotifier, &TConsoleModelNotifier::serverWrapLineHeld, &mServerWrapFlushTimer, qOverload<>(&QTimer::start));
+    // Queued: the main window changes once the packet that carried the text is taken in, never inside a trigger
+    connect(&mpMainConsoleModel->mNotifier, &TConsoleModelNotifier::markdownStarted, this, &Host::slot_formattedTextArrived, Qt::QueuedConnection);
     connect(&mServerWrapFlushTimer, &QTimer::timeout, this, [this]() {
         // closeChildren() has emergency-stopped the triggers, and a line held
         // after it re-arms this timer:
@@ -6872,6 +6874,32 @@ void Host::setEnableMarkdown(const bool state)
         finalizeMainConsole();
     }
     mTelnet.sendMarkdownCapability();
+    updateMainWindowView();
+}
+
+void Host::setPageLayoutEnabled(const bool enabled)
+{
+    mPageLayoutEnabled = enabled;
+    updateMainWindowView();
+}
+
+void Host::updateMainWindowView()
+{
+    consoleFrontend()->showPageLayout(pageLayoutWanted());
+}
+
+void Host::slot_formattedTextArrived()
+{
+    if (mFormattedTextSeen) {
+        return;
+    }
+    mFormattedTextSeen = true;
+    if (!pageLayoutWanted() || !hasConsoleView() || consoleFrontend()->pageLayoutShown()) {
+        return;
+    }
+    updateMainWindowView();
+    //: Shown once in a profile's main window, the first time its game sends formatted text (Markdown), when the main window starts laying that text out as a page. "Preferences, Display" names the settings page and section the option is in.
+    postMessage(tr("[ INFO ]  - This game sends formatted text, so the main window now lays it out as a page. To turn this off, see Preferences, Display."));
 }
 
 void Host::setEnableClosedCaption(const bool state)

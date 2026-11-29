@@ -19,6 +19,7 @@
 
 #include <QAccessible>
 #include <QApplication>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -64,7 +65,8 @@ private:
         TBuffer& buffer = mpConsole->buffer;
         const int first = static_cast<int>(buffer.lineBuffer.size()) - 1;
         const int before = static_cast<int>(buffer.lineBuffer.size());
-        QByteArray data = (qsl("\x1b]67;1\x1b\\") + lines.join(QChar::LineFeed) + qsl("\n\x1b]67;0\x1b\\")).toUtf8();
+        // Plain lines: formatted text would switch the main window by itself, which only some of these tests want
+        QByteArray data = (lines.join(QChar::LineFeed) + QChar::LineFeed).toUtf8();
         mpHost->mTelnet.loopbackTest(data);
         QTest::qWaitFor(
                 [&]() {
@@ -169,6 +171,24 @@ private:
     // The upper pane of whichever view shows
     QWidget* shownPane() const { return mpConsole->documentShown() ? static_cast<QWidget*>(upper()) : static_cast<QWidget*>(gridPane()); }
 
+    int linesContaining(const QString& text) const
+    {
+        int count = 0;
+        for (const QString& line : mpConsole->buffer.lineBuffer) {
+            count += line.contains(text) ? 1 : 0;
+        }
+        return count;
+    }
+
+    // One packet as the game sends it, taken in without the event loop running
+    void sendPacket(const QString& text)
+    {
+        QByteArray data = text.toUtf8();
+        mpHost->mTelnet.loopbackTest(data);
+    }
+
+    static QString markdown(const QString& text) { return qsl("\x1b]67;1\x1b\\") + text + qsl("\x1b]67;0\x1b\\"); }
+
     bool selectionLeft() const
     {
         for (const auto& line : mpConsole->buffer.buffer) {
@@ -217,6 +237,7 @@ private slots:
         TestProfile::removeProfileDirectory(mpHostname);
         mpHost = TestProfile::create(mpHostname, mpLocalhost, QString::number(mpServer->serverPort()));
         QVERIFY(mpHost);
+        mpHost->setPageLayoutEnabled(true);
         mpConsole = mpHost->mainConsoleView();
         mudlet::self()->resize(1200, 800);
         QCoreApplication::processEvents();
@@ -379,6 +400,118 @@ private slots:
         mpConsole->setDocumentShown(true);
         paintSettled();
         QCOMPARE(upper()->accessibleName(), qsl("Profile main window past content."));
+    }
+
+    void test_aNewProfileIsOnTheGridWithThePageLayoutAllowed()
+    {
+        QVERIFY(mpHost->pageLayoutEnabled());
+        QVERIFY(!mpHost->mFormattedTextSeen);
+        QVERIFY(!mpConsole->documentShown());
+    }
+
+    void test_plainTextChangesNothing()
+    {
+        sendPacket(qsl("just a plain line\nand another\n"));
+        settle();
+        QVERIFY(!mpConsole->documentShown());
+        QVERIFY(!mpHost->mFormattedTextSeen);
+        QCOMPARE(linesContaining(qsl("This game sends formatted text")), 0);
+    }
+
+    void test_theFirstFormattedTextSwitchesAfterItsPacket()
+    {
+        sendPacket(markdown(qsl("# A heading here\nsome **formatted** words\n")) + qsl("a plain line after\n"));
+        QVERIFY2(!mpConsole->documentShown(), "the view switched inside the packet");
+        settle();
+        QVERIFY(mpConsole->documentShown());
+        QVERIFY(mpHost->mFormattedTextSeen);
+        QCOMPARE(linesContaining(qsl("A heading here")), 1);
+        QCOMPARE(linesContaining(qsl("some formatted words")), 1);
+        QCOMPARE(linesContaining(qsl("a plain line after")), 1);
+        QVERIFY(rowOf(qsl("A heading here")) < rowOf(qsl("a plain line after")));
+        QCOMPARE(linesContaining(qsl("This game sends formatted text")), 1);
+        QVERIFY(rowOf(qsl("This game sends formatted text")) > rowOf(qsl("a plain line after")));
+    }
+
+    void test_moreFormattedTextSaysNothingMore()
+    {
+        sendPacket(markdown(qsl("first formatted\n")));
+        settle();
+        sendPacket(markdown(qsl("second formatted\n")));
+        settle();
+        QCOMPARE(linesContaining(qsl("This game sends formatted text")), 1);
+    }
+
+    void test_withThePageLayoutOffNothingSwitches()
+    {
+        mpHost->setPageLayoutEnabled(false);
+        sendPacket(markdown(qsl("formatted words\n")));
+        settle();
+        QVERIFY(!mpConsole->documentShown());
+        QCOMPARE(linesContaining(qsl("This game sends formatted text")), 0);
+        QVERIFY(mpHost->mFormattedTextSeen);
+    }
+
+    void test_turningThePageLayoutOffAndOnAgain()
+    {
+        sendPacket(markdown(qsl("formatted words\n")));
+        settle();
+        QVERIFY(mpConsole->documentShown());
+        mpHost->setPageLayoutEnabled(false);
+        settle();
+        QVERIFY(!mpConsole->documentShown());
+        mpHost->setPageLayoutEnabled(true);
+        settle();
+        QVERIFY(mpConsole->documentShown());
+        QCOMPARE(linesContaining(qsl("This game sends formatted text")), 1);
+    }
+
+    void test_turningMarkdownOffShowsTheGrid()
+    {
+        sendPacket(markdown(qsl("formatted words\n")));
+        settle();
+        QVERIFY(mpConsole->documentShown());
+        mpHost->setEnableMarkdown(false);
+        settle();
+        QVERIFY(!mpConsole->documentShown());
+        mpHost->setEnableMarkdown(true);
+        settle();
+        QVERIFY(mpConsole->documentShown());
+    }
+
+    void test_theSwitchIsToldOnce()
+    {
+        mpHost->mAnnounceIncomingText = true;
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        sendPacket(markdown(qsl("announced formatted words\n")));
+        settle();
+        feed({qsl("a later line")});
+        int told = 0;
+        int formatted = 0;
+        for (const QString& announcement : std::as_const(smAnnouncements)) {
+            told += announcement.contains(qsl("This game sends formatted text")) ? 1 : 0;
+            formatted += announcement.contains(qsl("announced formatted words")) ? 1 : 0;
+        }
+        QCOMPARE(told, 1);
+        QCOMPARE(formatted, 1);
+    }
+
+    void test_eachProfileSwitchesForItself()
+    {
+        const QString otherName = qsl("Test-MainWindowView-Other");
+        TestProfile::removeProfileDirectory(otherName);
+        Host* pOther = TestProfile::create(otherName, mpLocalhost, QString::number(mpServer->serverPort()));
+        QVERIFY(pOther);
+        auto removeOther = qScopeGuard([&]() {
+            TestProfile::removeProfileDirectory(otherName);
+        });
+        sendPacket(markdown(qsl("formatted words\n")));
+        settle();
+        QVERIFY(mpConsole->documentShown());
+        QVERIFY(!pOther->mFormattedTextSeen);
+        QVERIFY(!pOther->mainConsoleView()->documentShown());
     }
 };
 

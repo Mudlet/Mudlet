@@ -216,6 +216,16 @@ private slots:
         QVERIFY(!pGrid->mainConsoleView()->documentShown());
     }
 
+    void test_theDeveloperSwitchShowsTheViewWithoutTheProfilesSay()
+    {
+        QVERIFY(mpConsole->documentShown());
+        QVERIFY(!mpHost->mFormattedTextSeen);
+        mpHost->setPageLayoutEnabled(false);
+        settle();
+        QVERIFY(mpConsole->documentShown());
+        mpHost->setPageLayoutEnabled(true);
+    }
+
     void test_theConsolesScrollCallsReachTheDocument()
     {
         TBuffer& buffer = mpConsole->buffer;
