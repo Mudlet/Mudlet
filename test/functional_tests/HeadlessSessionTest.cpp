@@ -1843,6 +1843,149 @@ setRoomArea(%2, area)
         QVERIFY(!HostManager::self());
     }
 
+    // The session whose save the other waits on is deleted, so the other saves the pool itself
+    void test_aSaveWaitingOnADeletedSessionsSaveWritesThePool()
+    {
+        // Written in name order, so the joiner's goes first
+        const QString joiner = qsl("Headless Shared Save Gone A");
+        const QString runner = qsl("Headless Shared Save Gone B");
+        QVERIFY(writeProfile(joiner, QString()));
+        QVERIFY(writeProfile(runner, QString()));
+        auto pRunner = std::make_unique<THeadlessSession>();
+        QCOMPARE(pRunner->start({.profile = runner, .connect = false}), THeadlessSession::StartResult::started);
+        THeadlessSession joinerSession;
+        QCOMPARE(joinerSession.start({.profile = joiner, .connect = false}), THeadlessSession::StartResult::started);
+        pRunner->host()->waitForProfileSave();
+        joinerSession.host()->waitForProfileSave();
+        QSignalSpy joinerWrites(joinerSession.host(), &Host::profileSaveStarted);
+        QSignalSpy joinerSaved(&joinerSession, &THeadlessSession::saveFinished);
+
+        {
+            const PoolHold hold(std::chrono::seconds(1));
+            QVERIFY(hold.heldAll());
+            pRunner->saveAsync();
+            QCOMPARE(joinerWrites.count(), 1);
+            QVERIFY(joinerSession.runLua(qsl(R"lua(permAlias("headlessChangedDuringAGoneSave", "", "^xyzzy$", ""))lua")));
+            joinerSession.saveAsync();
+            pRunner.reset();
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(joinerSaved.count(), 1, 10000);
+        QVERIFY2(joinerSaved.at(0).at(0).toBool(), qPrintable(joinerSaved.at(0).at(1).toString()));
+        QVERIFY(newestSave(joiner).contains(qsl("headlessChangedDuringAGoneSave")));
+        QCOMPARE(joinerWrites.count(), 2);
+        QVERIFY(joinerSession.shutdown(false));
+    }
+
+    // Deleted while another session's save writes its profile: that write ends first, and the save answers for it
+    void test_aSessionDeletedWhileAnotherWritesItsProfileLeavesThatSaveWhole()
+    {
+        // Written in name order, so the deleted session's goes first
+        const QString deleted = qsl("Headless Shared Mid Save A");
+        const QString kept = qsl("Headless Shared Mid Save B");
+        QVERIFY(writeProfile(deleted, QString()));
+        QVERIFY(writeProfile(kept, QString()));
+        THeadlessSession keptSession;
+        QCOMPARE(keptSession.start({.profile = kept, .connect = false}), THeadlessSession::StartResult::started);
+        auto pDeleted = std::make_unique<THeadlessSession>();
+        QCOMPARE(pDeleted->start({.profile = deleted, .connect = false}), THeadlessSession::StartResult::started);
+        keptSession.host()->waitForProfileSave();
+        pDeleted->host()->waitForProfileSave();
+        QSignalSpy keptSaved(&keptSession, &THeadlessSession::saveFinished);
+        const QPointer<Host> pDeletedHost(pDeleted->host());
+
+        {
+            const PoolHold hold(std::chrono::seconds(1));
+            QVERIFY(hold.heldAll());
+            keptSession.saveAsync();
+            QVERIFY(pDeletedHost->currentlySavingProfile());
+            pDeleted.reset();
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(keptSaved.count(), 1, 10000);
+        QVERIFY2(keptSaved.at(0).at(0).toBool(), qPrintable(keptSaved.at(0).at(1).toString()));
+        QTRY_VERIFY_WITH_TIMEOUT(!pDeletedHost, 10000);
+        QVERIFY(keptSession.shutdown(false));
+    }
+
+    // Deleted from inside its profile's script after another session's save began, which reaches the profile
+    // while the script still runs
+    void test_aSaveUnderWaySkipsAProfileItsSessionLeft()
+    {
+        const auto restore = inTestMode();
+        // Written in name order, so the kept session's goes first
+        const QString kept = qsl("Headless Shared Skipped A");
+        const QString deleted = qsl("Headless Shared Skipped B");
+        QVERIFY(writeProfile(kept, QString()));
+        QVERIFY(writeProfile(deleted, QString()));
+        THeadlessSession keptSession;
+        QCOMPARE(keptSession.start({.profile = kept, .connect = false}), THeadlessSession::StartResult::started);
+        auto pDeleted = std::make_unique<THeadlessSession>();
+        QCOMPARE(pDeleted->start({.profile = deleted, .connect = false}), THeadlessSession::StartResult::started);
+        keptSession.host()->waitForProfileSave();
+        pDeleted->host()->waitForProfileSave();
+        const QPointer<Host> pDeletedHost(pDeleted->host());
+        QSignalSpy deletedWrites(pDeletedHost.data(), &Host::profileSaveStarted);
+        QSignalSpy keptSaved(&keptSession, &THeadlessSession::saveFinished);
+
+        {
+            const PoolHold hold(std::chrono::milliseconds(300));
+            QVERIFY(hold.heldAll());
+            keptSession.saveAsync();
+            QTimer::singleShot(0, this, [&pDeleted]() {
+                pDeleted.reset();
+            });
+            THeadlessSession* pRunning = pDeleted.get();
+            pRunning->runLua(qsl(R"lua(waitForEvent("headlessNever", 1500))lua"));
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(keptSaved.count(), 1, 10000);
+        QVERIFY2(keptSaved.at(0).at(0).toBool(), qPrintable(keptSaved.at(0).at(1).toString()));
+        QTRY_VERIFY_WITH_TIMEOUT(!pDeletedHost, 10000);
+        QCOMPARE(deletedWrites.count(), 0);
+        QVERIFY(keptSession.shutdown(false));
+    }
+
+    void test_theWholePoolClosesOnceADeletedSessionsScriptReturns_data()
+    {
+        QTest::addColumn<bool>("save");
+        QTest::newRow("save") << true;
+        QTest::newRow("no save") << false;
+    }
+
+    // The other session is deleted from inside its profile's script while this one's shutdown() waits for its own
+    // profile, so this one is left the last, to close a pool whose profile is still running that script
+    void test_theWholePoolClosesOnceADeletedSessionsScriptReturns()
+    {
+        QFETCH(bool, save);
+        const auto restore = inTestMode();
+        const QString suffix = save ? qsl(" Saved") : qsl(" Unsaved");
+        const QString closing = qsl("Headless Shared Busy Closing") + suffix;
+        const QString deleted = qsl("Headless Shared Busy Deleted") + suffix;
+        QVERIFY(writeProfile(closing, QString()));
+        QVERIFY(writeProfile(deleted, QString()));
+        THeadlessSession closingSession;
+        QCOMPARE(closingSession.start({.profile = closing, .connect = false}), THeadlessSession::StartResult::started);
+        auto pDeleted = std::make_unique<THeadlessSession>();
+        QCOMPARE(pDeleted->start({.profile = deleted, .connect = false}), THeadlessSession::StartResult::started);
+        pDeleted->host()->waitForProfileSave();
+        const QPointer<Host> pDeletedHost(pDeleted->host());
+        QSignalSpy deletedWrites(pDeletedHost.data(), &Host::profileSaveStarted);
+        QSignalSpy finished(&closingSession, &THeadlessSession::shutdownFinished);
+
+        // Its close waits for the reset, from the event loop the script below runs
+        QVERIFY(closingSession.runLua(qsl("resetProfile()")));
+        closingSession.shutdownAsync(save);
+        QTimer::singleShot(0, this, [&pDeleted]() {
+            pDeleted.reset();
+        });
+        THeadlessSession* pRunning = pDeleted.get();
+        pRunning->runLua(qsl(R"lua(waitForEvent("headlessNever", 1000))lua"));
+        QVERIFY(!pDeleted);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 10000);
+        QVERIFY(finished.at(0).at(0).toBool());
+        QVERIFY(!pDeletedHost);
+        QVERIFY(!HostManager::self());
+        QCOMPARE(deletedWrites.count(), 0);
+    }
+
     void test_unreadableSaveIsLoadFailed()
     {
         const QString name = qsl("Headless Corrupt");

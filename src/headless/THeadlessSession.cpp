@@ -146,7 +146,8 @@ void deletePoolOnceIdle(std::shared_ptr<HostManager> pPool, const std::optional<
 }
 
 // A deleted session's own profile, closed unsaved once nothing holds up its deletion, while other sessions go on
-// with the pool. Held weakly: a pool that goes first takes the profile with it, unsaved too.
+// with the pool; a write under way, which another session's save may be making, ends first. Held weakly: a pool
+// that goes first takes the profile with it, unsaved too.
 void deleteProfileOnceIdle(const std::weak_ptr<HostManager>& wpPool, const QPointer<Host>& pHost)
 {
     const std::shared_ptr<HostManager> pPool = wpPool.lock();
@@ -154,7 +155,7 @@ void deleteProfileOnceIdle(const std::weak_ptr<HostManager>& wpPool, const QPoin
     if (!pPool || !pHost || pHost->closeStarted() || pPool->getHost(pHost->getName()) != pHost.data()) {
         return;
     }
-    if (gSignalsBeingHandedOut || gConnectionsBeingChanged || pPool->loadingProfile() || pHost->deletionWouldWait() || pHost->profileResetInProgress()) {
+    if (gSignalsBeingHandedOut || gConnectionsBeingChanged || pPool->loadingProfile() || pHost->deletionWouldWait() || pHost->profileResetInProgress() || pHost->currentlySavingProfile()) {
         QTimer::singleShot(50ms, QCoreApplication::instance(), [wpPool, pHost]() {
             deleteProfileOnceIdle(wpPool, pHost);
         });
@@ -2482,6 +2483,13 @@ void THeadlessSession::shutdownOnceOwnProfileGone(const bool save, const std::sh
         return;
     }
     if (mpPool.use_count() == 1) {
+        // The others let go meanwhile, one maybe deleted from inside a script, which deleting its profile would cut off
+        if (poolBusy(*mpPool, true)) {
+            QTimer::singleShot(10ms, this, [this, save, saved, done]() {
+                shutdownOnceOwnProfileGone(save, saved, done);
+            });
+            return;
+        }
         closeWholePool(save, saved, std::move(done));
         return;
     }
@@ -2513,7 +2521,11 @@ bool THeadlessSession::letGoOfPool()
 // rebuild the Lua state the exit handlers and the save are using
 void THeadlessSession::shutdownOnceResetsEnd(const bool save, const std::shared_ptr<bool>& saved, std::function<void(bool)> done)
 {
-    if (resetPending(*mpPool)) {
+    // Those go unsaved on their own, once nothing holds them up
+    const bool leftOpen = std::any_of(mProfilesLeftUnsaved.cbegin(), mProfilesLeftUnsaved.cend(), [this](const QPointer<Host>& pHost) {
+        return pHost && !pHost->closeStarted() && mpPool->getHost(pHost->getName()) == pHost.data();
+    });
+    if (resetPending(*mpPool) || leftOpen) {
         QTimer::singleShot(10ms, this, [this, save, saved, done]() {
             shutdownOnceResetsEnd(save, saved, done);
         });
@@ -2538,14 +2550,6 @@ void THeadlessSession::shutdownOnceResetsEnd(const bool save, const std::shared_
         mpPool->deleteHost(mpHost->getName());
         if (!self) {
             return;
-        }
-    }
-    for (const QPointer<Host>& pHost : std::exchange(mProfilesLeftUnsaved, {})) {
-        if (pHost && !pHost->closeStarted() && mpPool->getHost(pHost->getName()) == pHost.data()) {
-            mpPool->deleteHost(pHost->getName());
-            if (!self) {
-                return;
-            }
         }
     }
     // Once the closes have begun, a session deleted meanwhile leaves the pool to finish them, saves and all
@@ -2645,8 +2649,7 @@ void THeadlessSession::beginSave(std::function<void(bool)> done, const std::opti
     }
     QList<QPointer<Host>> profiles;
     for (const auto& pHost : mpPool->hostList()) {
-        // A deleted session's profile closes unsaved
-        if (pHost->mLoadedOk && !pHost->deletionPending()) {
+        if (pHost->mLoadedOk) {
             profiles.append(pHost.data());
         }
     }
@@ -2680,8 +2683,8 @@ void THeadlessSession::saveEach(QList<QPointer<Host>> profiles, const qsizetype 
 {
     while (!profiles.isEmpty()) {
         const QPointer<Host> pHost = profiles.takeFirst();
-        // A close begun meanwhile saves it, or not, as it was asked to
-        if (!pHost || pHost->closeStarted()) {
+        // A close begun meanwhile saves it, or not, as it was asked to, and a deleted session's closes unsaved
+        if (!pHost || pHost->closeStarted() || pHost->deletionPending()) {
             continue;
         }
         const QString name = pHost->getName();

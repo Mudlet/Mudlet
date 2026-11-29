@@ -1682,7 +1682,8 @@ private:
     bool mJoinedSave = false;
     // The saves the process's sessions have begun, numbering each
     inline static unsigned int smSavesBegun = 0;
-    // The profiles deleted sessions left in the pool to close unsaved, which closing the whole pool would save
+    // The profiles deleted sessions left in the pool to close unsaved, which closing the whole pool waits for
+    // rather than save
     QList<QPointer<Host>> mProfilesLeftUnsaved;
     inline static QList<THeadlessSession*> smSessions;
     struct ShownLine
