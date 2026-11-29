@@ -138,23 +138,7 @@ TParagraphLayout::TParagraphLayout(const TBuffer& buffer, const int head, const 
     }
 
     const QString display = mText.mid(mDrawStart);
-    QList<QTextLayout::FormatRange> formats;
-    for (int position = 0; position < display.size();) {
-        const TChar* character = charAt(buffer, head, position + mDrawStart);
-        int end = position + 1;
-        if (character) {
-            mBlinking = mBlinking || character->isBlinking() || character->isFastBlinking();
-            for (; end < display.size(); ++end) {
-                const TChar* next = charAt(buffer, head, end + mDrawStart);
-                if (!next || next->foregroundRgba() != character->foregroundRgba() || next->backgroundRgba() != character->backgroundRgba()
-                    || next->allDisplayAttributes() != character->allDisplayAttributes() || next->linkIndex() != character->linkIndex()) {
-                    break;
-                }
-            }
-            formats.append({position, end - position, formatOf(*character, buffer)});
-        }
-        position = end;
-    }
+    const QList<QTextLayout::FormatRange> formats = formatRuns(buffer, head, mDrawStart, static_cast<int>(display.size()));
 
     mLeft = leftEdgeFor(mKind, block, style, showTimeStamps);
     mLayout.setText(display);
@@ -273,6 +257,68 @@ QTextCharFormat TParagraphLayout::formatOf(const TChar& character, const TBuffer
     return format;
 }
 
+QList<QTextLayout::FormatRange> TParagraphLayout::formatRuns(const TBuffer& buffer, const int head, const int from, const int length)
+{
+    QList<QTextLayout::FormatRange> formats;
+    for (int position = 0; position < length;) {
+        const TChar* character = charAt(buffer, head, position + from);
+        int end = position + 1;
+        if (character) {
+            mBlinking = mBlinking || character->isBlinking() || character->isFastBlinking();
+            for (; end < length; ++end) {
+                const TChar* next = charAt(buffer, head, end + from);
+                if (!next || next->foregroundRgba() != character->foregroundRgba() || next->backgroundRgba() != character->backgroundRgba()
+                    || next->allDisplayAttributes() != character->allDisplayAttributes() || next->linkIndex() != character->linkIndex()) {
+                    break;
+                }
+            }
+            formats.append({position, end - position, formatOf(*character, buffer)});
+        }
+        position = end;
+    }
+    return formats;
+}
+
+QList<QTextLayout::FormatRange> TParagraphLayout::overlayRuns(const TBuffer& buffer, const int head, const int from, const int length, const qreal blinkOpacity, const qreal fastBlinkOpacity) const
+{
+    // What the buffer's characters say now, over what they said when the paragraph was laid out
+    QList<QTextLayout::FormatRange> overlays;
+    for (int position = 0; position < length; ++position) {
+        const TChar* character = charAt(buffer, head, position + from);
+        if (!character) {
+            continue;
+        }
+        const bool selected = character->isSelected();
+        const bool blinking = (character->isBlinking() && blinkOpacity < 1.0) || (character->isFastBlinking() && fastBlinkOpacity < 1.0);
+        if (!selected && !character->isFound() && !blinking) {
+            continue;
+        }
+        QColor foreground = character->isFound() ? mStyle.foundForeground : character->foreground();
+        QColor background = character->isFound() ? mStyle.foundBackground : character->background();
+        if (background.alpha() == 0) {
+            background = mStyle.background;
+        }
+        if (character->isReversed() != selected) {
+            std::swap(foreground, background);
+        }
+        if (blinking) {
+            foreground.setAlphaF(foreground.alphaF() * (character->isFastBlinking() ? fastBlinkOpacity : blinkOpacity));
+        }
+        if (!overlays.isEmpty()) {
+            QTextLayout::FormatRange& previous = overlays.last();
+            if (previous.start + previous.length == position && previous.format.foreground().color() == foreground && previous.format.background().color() == background) {
+                ++previous.length;
+                continue;
+            }
+        }
+        QTextCharFormat format;
+        format.setForeground(foreground);
+        format.setBackground(background);
+        overlays.append({position, 1, format});
+    }
+    return overlays;
+}
+
 void TParagraphLayout::draw(QPainter& painter, const QPointF& origin, const TBuffer& buffer, const int head, const qreal blinkOpacity, const qreal fastBlinkOpacity) const
 {
     Q_ASSERT_X(matches(buffer, head), "TParagraphLayout::draw()", "drawn at a row the buffer no longer has it at");
@@ -309,42 +355,7 @@ void TParagraphLayout::draw(QPainter& painter, const QPointF& origin, const TBuf
         painter.drawText(QPointF(origin.x() + right - metrics.horizontalAdvance(mMarker), baseline), mMarker);
     }
 
-    // What the buffer's characters say now, over what they said when the paragraph was laid out
-    QList<QTextLayout::FormatRange> overlays;
-    const int length = static_cast<int>(mLayout.text().size());
-    for (int position = 0; position < length; ++position) {
-        const TChar* character = charAt(buffer, head, position + mDrawStart);
-        if (!character) {
-            continue;
-        }
-        const bool selected = character->isSelected();
-        const bool blinking = (character->isBlinking() && blinkOpacity < 1.0) || (character->isFastBlinking() && fastBlinkOpacity < 1.0);
-        if (!selected && !character->isFound() && !blinking) {
-            continue;
-        }
-        QColor foreground = character->isFound() ? mStyle.foundForeground : character->foreground();
-        QColor background = character->isFound() ? mStyle.foundBackground : character->background();
-        if (background.alpha() == 0) {
-            background = mStyle.background;
-        }
-        if (character->isReversed() != selected) {
-            std::swap(foreground, background);
-        }
-        if (blinking) {
-            foreground.setAlphaF(foreground.alphaF() * (character->isFastBlinking() ? fastBlinkOpacity : blinkOpacity));
-        }
-        if (!overlays.isEmpty()) {
-            QTextLayout::FormatRange& previous = overlays.last();
-            if (previous.start + previous.length == position && previous.format.foreground().color() == foreground && previous.format.background().color() == background) {
-                ++previous.length;
-                continue;
-            }
-        }
-        QTextCharFormat format;
-        format.setForeground(foreground);
-        format.setBackground(background);
-        overlays.append({position, 1, format});
-    }
+    const QList<QTextLayout::FormatRange> overlays = overlayRuns(buffer, head, mDrawStart, static_cast<int>(mLayout.text().size()), blinkOpacity, fastBlinkOpacity);
     painter.setPen(mStyle.foreground);
     mLayout.draw(&painter, origin, overlays);
     painter.restore();

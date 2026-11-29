@@ -88,6 +88,10 @@ private:
     int textPositionOf(int row, int column) const;
     const TChar* charAt(const TBuffer& buffer, int head, int textPosition) const;
     QTextCharFormat formatOf(const TChar& character, const TBuffer& buffer) const;
+    // The formats of the buffer's characters for this stretch of the rejoined text, counted from its start
+    QList<QTextLayout::FormatRange> formatRuns(const TBuffer& buffer, int head, int from, int length);
+    // The same for what the characters say now and did not when laid out: selected, found, blinking
+    QList<QTextLayout::FormatRange> overlayRuns(const TBuffer& buffer, int head, int from, int length, qreal blinkOpacity, qreal fastBlinkOpacity) const;
     QTextLine lineAtY(qreal y) const;
 
     TDocumentStyle mStyle;
