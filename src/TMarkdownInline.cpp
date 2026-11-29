@@ -407,8 +407,13 @@ int Line::closeLink(const int at)
         literalRange(opener.pos, close + 1);
         return close + 1;
     }
-    // Where an OSC 8 link covers its text, the standard has the markup shown as typed
+    // Where an OSC 8 link covers its text, the standard has the markup shown as typed, so what a code span or an escape
+    // in the text already took out is put back
     if (osc8Covers(textFrom, at)) {
+        for (int j = opener.pos; j <= close; ++j) {
+            mRemoved[static_cast<size_t>(j)] = false;
+            mFlags[static_cast<size_t>(j)].setFlag(TChar::Code, false);
+        }
         literalRange(opener.pos, close + 1);
         return close + 1;
     }
