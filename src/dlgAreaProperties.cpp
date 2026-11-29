@@ -221,6 +221,12 @@ void dlgAreaProperties::accept()
         return;
     }
     TArea* pArea = mpMap->mpRoomDB->getArea(mAreaId);
+    // Deleted and named anew under its ID, it is listed again, as an area with no data of its own yet
+    if (!pArea && mpMap->mpRoomDB->getAreaNamesMap().contains(mAreaId)) {
+        tellNothingWasKept(areaChangedText());
+        QDialog::reject();
+        return;
+    }
     if (!pArea) {
         //: Shown on OK when a script deleted the area while the area properties dialog was open
         tellNothingWasKept(tr("The area was deleted while this was open, so nothing was kept."));
@@ -230,8 +236,7 @@ void dlgAreaProperties::accept()
     // The dialog is not modal: a script may have deleted the area and made another under its ID, or defined the
     // fields anew, and the rows would then be written to the wrong area, or checked against types no longer the map's
     if (pArea->serial() != mAreaSerial || TAreaFields::fields(*mpMap) != mFields) {
-        //: Shown on OK when a script replaced the area or redefined the area properties while the area properties dialog was open
-        tellNothingWasKept(tr("The area or its properties were changed while this was open, so nothing was kept."));
+        tellNothingWasKept(areaChangedText());
         QDialog::reject();
         return;
     }
@@ -274,6 +279,12 @@ bool dlgAreaProperties::rowEdited(const Row& row)
 bool dlgAreaProperties::anyRowEdited() const
 {
     return std::any_of(mRows.cbegin(), mRows.cend(), &dlgAreaProperties::rowEdited);
+}
+
+QString dlgAreaProperties::areaChangedText()
+{
+    //: Shown on OK when a script replaced the area or redefined the area properties while the area properties dialog was open
+    return tr("The area or its properties were changed while this was open, so nothing was kept.");
 }
 
 // Closing a dialog nobody typed in loses nothing, so OK then says nothing either

@@ -326,6 +326,22 @@ private slots:
         QVERIFY(!mpDialog || !mpDialog->isVisible());
     }
 
+    // Deleted and named anew under its ID, the area is still listed, so it was changed rather than deleted
+    void okSaysTheAreaChangedOnceItIsNamedAnewUnderItsId()
+    {
+        buildMap();
+        openDialog();
+        mpDialog->show();
+        lineFor(qsl("population"))->setText(qsl("1200"));
+        QVERIFY(roomDB()->removeArea(mZoneId));
+        QVERIFY(roomDB()->setAreaName(mZoneId, qsl("Another zone")));
+        QVERIFY(!roomDB()->getArea(mZoneId));
+
+        const QString told = textOfTheMessageOnOk();
+
+        QVERIFY2(told.contains(qsl("changed")), qPrintable(told));
+    }
+
     // Nothing typed, nothing lost: OK closes without a message, whatever happened to the area meanwhile
     void okOnAnUntouchedDialogSaysNothingOnceTheAreaIsDeleted()
     {

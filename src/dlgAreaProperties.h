@@ -75,6 +75,7 @@ private:
     [[nodiscard]] bool anyRowEdited() const;
     // A message on OK that nothing was kept, given only where there were edits to keep
     void tellNothingWasKept(const QString& why);
+    [[nodiscard]] static QString areaChangedText();
 
     QPointer<TMap> mpMap;
     int mAreaId = 0;
