@@ -63,7 +63,7 @@ public:
     explicit dlgPackageManager(QWidget* parent, Host*);
     bool readPackageRepositoryFile();
     void resetPackageList();
-    QString removePackages(const QStringList& packageNames);
+    QString removePackages(const QStringList& packageNames, QStringList* pRemoved = nullptr);
     QString installPackageFiles(const QStringList& fileNames);
 
 signals:
@@ -163,6 +163,7 @@ private:
     dlgSystemMessageArea* mpNotice = nullptr;
     // Kept uninked: a label bakes a link's colour in at setText(), so an appearance change inks it again
     QString mNoticeMessage;
+    // Empty when several listed packages went, so the link opens Explore unfiltered
     QString mReinstallPackage;
     QLabel* mpIntro = nullptr;
     QLabel* mpEmptyState = nullptr;

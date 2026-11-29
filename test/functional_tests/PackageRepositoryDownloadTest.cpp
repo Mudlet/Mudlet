@@ -1052,6 +1052,32 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(settle() && manager.isNull(), 15s);
     }
 
+    // With no listing there is nothing to search and nothing to compare versions against, so neither
+    // an empty search nor an empty Updates list may be blamed on the player or called up to date
+    void test_anEmptyListWithNoListingSaysTheListingIsMissing()
+    {
+        mpProxy->setAnswer(StubProxy::Answer::Refuse);
+        QFile::remove(qsl("%1/mpkg.packages.json").arg(profileHome()));
+
+        QPointer<dlgPackageManager> manager = new dlgPackageManager(nullptr, mpHost);
+        manager->show();
+        auto* pEmpty = manager->findChild<QLabel*>(qsl("packagesEmptyState"));
+        QVERIFY(pEmpty);
+        // Let the refused download finish, so this is the state a player offline is left in
+        QTRY_VERIFY_WITH_TIMEOUT(settle() && manager->findChildren<QNetworkAccessManager*>().isEmpty(), 15s);
+
+        manager->pushButton_explore->click();
+        QVERIFY2(pEmpty->isVisible() && pEmpty->text().contains(qsl("not available")), qPrintable(qsl("Explore with no listing says: %1").arg(pEmpty->text())));
+        manager->lineEdit_searchBar->setText(qsl("anything"));
+        QVERIFY2(pEmpty->isVisible() && pEmpty->text().contains(qsl("not available")), qPrintable(qsl("a search with no listing to search says: %1").arg(pEmpty->text())));
+
+        manager->pushButton_updates->click();
+        QVERIFY2(pEmpty->isVisible() && pEmpty->text().contains(qsl("not available")), qPrintable(qsl("Updates with no listing to compare against says: %1").arg(pEmpty->text())));
+
+        manager->close();
+        QTRY_VERIFY_WITH_TIMEOUT(settle() && manager.isNull(), 15s);
+    }
+
     // A plain .xml package comes with no title, author, version or description to show
     void test_anInstalledPackageWithNoDetailsSaysSo()
     {

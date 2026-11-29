@@ -895,6 +895,8 @@ void dlgPackageManager::slot_installPackageFromRepository()
             const QByteArray data = reply->readAll();
             if (file->write(data) != data.size()) {
                 qWarning() << "dlgPackageManager::slot_installMultiple() ERROR - failed to write downloaded data:" << file->errorString();
+                // The abort reports itself as a cancelled transfer, which would hide the disk's own reason
+                reply->setProperty("writeError", file->errorString());
                 reply->abort();
             }
         });
@@ -918,8 +920,19 @@ void dlgPackageManager::slot_installPackageFromRepository()
             }
 
             if (reply->error() != QNetworkReply::NoError) {
-                //: Package manager: network error, package couldn't be downloaded. %1 is the package name, %2 the error the network reported, kept so a player can quote it when asking for help
-                QMessageBox::warning(this, tr("Installation Failed"), tr("Package '%1' could not be downloaded due to a network error: %2").arg(packageName, reply->errorString()));
+                QString why;
+                if (const QString writeError = reply->property("writeError").toString(); !writeError.isEmpty()) {
+                    //: Package manager: the downloaded package could not be written to the profile folder. %1 is the package name, %2 the reason given by the operating system
+                    why = tr("Package '%1' could not be saved to your profile folder: %2").arg(packageName, writeError);
+                } else if (reply->error() == QNetworkReply::OperationCanceledError) {
+                    // Not the player's cancel, which returned above: the request's transfer timeout ends it this way
+                    //: Package manager: the download of a package stopped because no data arrived for too long. %1 is the package name
+                    why = tr("Package '%1' could not be downloaded: the server took too long to answer.").arg(packageName);
+                } else {
+                    //: Package manager: network error, package couldn't be downloaded. %1 is the package name, %2 the error the network reported, kept so a player can quote it when asking for help
+                    why = tr("Package '%1' could not be downloaded due to a network error: %2").arg(packageName, reply->errorString());
+                }
+                QMessageBox::warning(this, tr("Installation Failed"), why);
                 pendingDownloads->remove(packageName);
             }
 
@@ -1132,12 +1145,16 @@ QString dlgPackageManager::packageWebsiteUrl(const QString& packageName) const
 
 // Returns what to tell the user about refused removals, empty if none. Split from the slot so the
 // wording can be tested: the dialog has no Lua entry point and the box below blocks.
-QString dlgPackageManager::removePackages(const QStringList& packageNames)
+QString dlgPackageManager::removePackages(const QStringList& packageNames, QStringList* pRemoved)
 {
     QStringList refusedWhileSaving;
     QStringList noLongerInstalled;
     for (const QString& package : packageNames) {
         if (mpHost->uninstallPackage(package, enums::PackageModuleType::Package)) {
+            // Answered yes but still installed: deferred behind its own install, or put back by a handler
+            if (pRemoved && !mpHost->mInstalledPackages.contains(package)) {
+                pRemoved->append(package);
+            }
             continue;
         }
         // Otherwise the package went after the row was drawn (a sibling in this selection can remove it
@@ -1171,13 +1188,8 @@ void dlgPackageManager::slot_removePackages()
     }
 
     mpNotice->hide();
-    const QString msg = removePackages(selectedPackages);
     QStringList removedPackages;
-    for (const QString& package : std::as_const(selectedPackages)) {
-        if (!mpHost->mInstalledPackages.contains(package)) {
-            removedPackages << package;
-        }
-    }
+    const QString msg = removePackages(selectedPackages, &removedPackages);
     showRemovedNotice(removedPackages);
     if (!msg.isEmpty()) {
         //: Title of the dialog that says why a package the user asked to remove was not removed
@@ -1394,8 +1406,8 @@ void dlgPackageManager::showImportStatus(const QString& message)
     mpNotice->show();
 }
 
-// Not a confirmation beforehand: the notice says what went and, for a package the online
-// listing holds, links to where it can be had again
+// Removal asks for no confirmation, so the notice is what says what went and, for a package
+// the online listing holds, links to where it can be had again
 void dlgPackageManager::showRemovedNotice(const QStringList& removedPackages)
 {
     if (!mpNotice || removedPackages.isEmpty()) {
@@ -1424,7 +1436,7 @@ void dlgPackageManager::showRemovedNotice(const QStringList& removedPackages)
         for (const QString& package : std::as_const(listed)) {
             escapedListed << package.toHtmlEscaped();
         }
-        //: Package manager - follows "Removed <packages>." for the ones in the online listing. %1 is a comma separated list of their names. Keep the <a> tag: it is the link that opens the Explore view
+        //: Package manager - follows "Removed <packages>." for the ones in the online listing. %1 is a comma separated list of their names, which may be a single name. Keep the <a> tag: it is the link that opens the Explore view
         message += qsl(" ") + tr("%1 can be installed again from <a href=\"explore\">Explore</a>.").arg(escapedListed.join(qsl(", ")));
     }
 
@@ -1492,18 +1504,18 @@ void dlgPackageManager::updateEmptyState()
     }
 
     const QString searchText = lineEdit_searchBar->text();
-    if (!searchText.isEmpty()) {
+    if (mCurrentView != NavigationView::Installed && packageLookup.isEmpty()) {
+        //: Package manager - shown in the empty list of the Explore or Updates view when the online listing of packages has not been downloaded or cannot be read
+        mpEmptyState->setText(tr("The online listing of packages is not available: it is still downloading, or the download failed. Reopen the Package Manager to try again."));
+    } else if (!searchText.isEmpty()) {
         //: Package manager - shown in the empty list when the search box matches nothing. %1 is what was typed in the search box
         mpEmptyState->setText(tr("No packages match '%1'.").arg(searchText));
     } else if (mCurrentView == NavigationView::Installed) {
         //: Package manager - shown in the empty list of the Installed view
         mpEmptyState->setText(tr("This profile has no packages yet. Find some under Explore."));
-    } else if (mCurrentView == NavigationView::Updates) {
+    } else {
         //: Package manager - shown in the empty list of the Updates view
         mpEmptyState->setText(tr("All packages are up to date."));
-    } else {
-        //: Package manager - shown in the empty list of the Explore view while the online listing has not been read
-        mpEmptyState->setText(tr("The online listing of packages is not available yet."));
     }
     mpEmptyState->show();
 }

@@ -211,13 +211,13 @@ private slots:
     {
         auto* pIntro = mpManager->findChild<QLabel*>(qsl("packagesIntro"));
         QVERIFY2(pIntro, "there is no label named 'packagesIntro' - nothing says what a package is");
-        QStringList intros;
-        for (QPushButton* pButton : {mpManager->pushButton_explore, mpManager->pushButton_installed, mpManager->pushButton_updates}) {
+        QVERIFY2(pIntro->isVisible() && pIntro->text().contains(qsl("this profile")), qPrintable(qsl("the window opens on Installed but its line says: %1").arg(pIntro->text())));
+        const QList<QPair<QPushButton*, QString>> views{
+                {mpManager->pushButton_explore, qsl("share")}, {mpManager->pushButton_updates, qsl("newer version")}, {mpManager->pushButton_installed, qsl("this profile")}};
+        for (const auto& [pButton, phrase] : views) {
             pButton->click();
-            QVERIFY2(pIntro->isVisible() && !pIntro->text().isEmpty(), qPrintable(qsl("the %1 view says nothing about what it lists").arg(pButton->objectName())));
-            intros << pIntro->text();
+            QVERIFY2(pIntro->isVisible() && pIntro->text().contains(phrase), qPrintable(qsl("the %1 view's line says: %2").arg(pButton->objectName(), pIntro->text())));
         }
-        QCOMPARE(intros.removeDuplicates(), 0);
     }
 
     void test_theRepositoryIsListedAlphabeticallyWhateverTheCase()

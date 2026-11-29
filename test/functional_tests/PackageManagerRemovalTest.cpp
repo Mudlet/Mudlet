@@ -118,7 +118,8 @@ private slots:
                  "The sysUninstall handler could not be registered");
 
         auto* manager = new dlgPackageManager(nullptr, host);
-        const QString msg = manager->removePackages(QStringList({qsl("removal-a"), qsl("removal-b")}));
+        QStringList removed;
+        const QString msg = manager->removePackages(QStringList({qsl("removal-a"), qsl("removal-b")}), &removed);
         delete manager;
 
         QVERIFY2(!host->mInstalledPackages.contains(qsl("removal-a")), "SETUP: the package the user named was not removed at all");
@@ -128,6 +129,8 @@ private slots:
 
         QVERIFY2(!msg.contains(qsl("being saved")), qPrintable(qsl("A package a handler had already removed was blamed on a profile save: %1").arg(msg)));
         QVERIFY2(msg.contains(qsl("no longer installed")) && msg.contains(qsl("removal-b")), qPrintable(qsl("The package that had gone was not named as such: %1").arg(msg)));
+        // The notice names these, and must not also claim the one the box says there was nothing to remove of
+        QCOMPARE(removed, QStringList{qsl("removal-a")});
     }
 
     // The other half of the same wording: a save really running is still the
@@ -218,10 +221,10 @@ private slots:
 
         QFile index(MudletApp::getMudletPath(enums::profileHomePath, mpHostname + QDir::separator() + qsl("mpkg.packages.json")));
         QVERIFY(index.open(QIODevice::WriteOnly));
-        QVERIFY(index.write(R"({"packages": [{"mpackage": "removal-listed"}]})") > 0);
+        QVERIFY(index.write(R"({"packages": [{"mpackage": "removal-listed"}, {"mpackage": "removal-pair-a"}, {"mpackage": "removal-pair-b"}]})") > 0);
         index.close();
 
-        host->mInstalledPackages << qsl("removal-listed") << qsl("removal-local<b>");
+        host->mInstalledPackages << qsl("removal-listed") << qsl("removal-local<b>") << qsl("removal-pair-a") << qsl("removal-pair-b");
         auto* manager = new dlgPackageManager(nullptr, host);
         manager->show();
         auto* notice = manager->findChild<dlgSystemMessageArea*>(qsl("packagesNotice"));
@@ -258,6 +261,22 @@ private slots:
         QVERIFY2(localMessage.contains(qsl("Removed removal-local&lt;b&gt;.")), qPrintable(qsl("the name was not given, or not escaped for the rich-text notice: %1").arg(localMessage)));
         QVERIFY2(!localMessage.contains(qsl("explore")), qPrintable(qsl("a package the online listing does not hold is sent to Explore: %1").arg(localMessage)));
 
+        // Several at once: every one named, and the link has no single package to look for
+        manager->packageList->clearSelection();
+        for (const QString& name : {qsl("removal-pair-a"), qsl("removal-pair-b")}) {
+            const auto rows = manager->packageList->findItems(name, Qt::MatchExactly);
+            QCOMPARE(rows.size(), 1);
+            rows.constFirst()->setSelected(true);
+        }
+        QCOMPARE(manager->packageList->selectedItems().size(), 2);
+        manager->pushButton_remove->click();
+        const QString pairMessage = notice->notificationAreaMessageBox->text();
+        QVERIFY2(pairMessage.contains(qsl("removal-pair-a")) && pairMessage.contains(qsl("removal-pair-b")) && pairMessage.contains(qsl("href=\"explore\"")), qPrintable(pairMessage));
+        QVERIFY2(!pairMessage.contains(qsl("removal-local")), qPrintable(qsl("the notice still carries an earlier removal: %1").arg(pairMessage)));
+        emit notice->notificationAreaMessageBox->linkActivated(qsl("explore"));
+        QVERIFY2(manager->pushButton_explore->isChecked(), "the link does not open Explore");
+        QVERIFY2(manager->lineEdit_searchBar->text().isEmpty(), qPrintable(qsl("the link searched for '%1' after several packages went").arg(manager->lineEdit_searchBar->text())));
+
         delete manager;
         host->waitForProfileSave();
     }
@@ -285,10 +304,7 @@ private:
         return mudlet::self()->getActiveHost();
     }
 
-    void deleteProfileDirectory(const QString& profileName)
-    {
-        TestProfile::removeProfileDirectory(profileName);
-    }
+    void deleteProfileDirectory(const QString& profileName) { TestProfile::removeProfileDirectory(profileName); }
 };
 
 #include "PackageManagerRemovalTest.moc"

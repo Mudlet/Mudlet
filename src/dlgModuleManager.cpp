@@ -151,8 +151,6 @@ void dlgModuleManager::layoutModules()
     }
     moduleTable->resizeColumnsToContents();
     mpEmptyState->setVisible(!moduleTable->rowCount());
-    // setRowCount(0) drops the selection without itemSelectionChanged when nothing else is selected
-    updateUninstallButton();
 }
 
 void dlgModuleManager::updateUninstallButton()
