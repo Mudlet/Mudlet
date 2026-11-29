@@ -2220,6 +2220,11 @@ void Host::setMmpMapLocation(const QString& data)
     if (!url.isValid()) {
         return;
     }
+    if (TMap::mmpMapUrl(urlValue.toString()).isEmpty()) {
+        //: Shown in the main console when a game offers its map at an address that is not a web one, such as a file on the player's computer
+        postMessage(tr("[ WARN ]  - The game offered a map that is not at a web (http or https) address, so it is not offered for download."));
+        return;
+    }
 
     mpMap->setMmpMapLocation(urlValue.toString());
 }
@@ -2264,6 +2269,11 @@ void Host::reportDisplayFontChangeToEditor()
 // Shaped as the "main window font" one above
 void Host::raiseEditorFontChange()
 {
+    if (mEditorFontReportHeld) {
+        mEditorFontReportPending = true;
+        return;
+    }
+
     // As in raiseSettingChangedEvent(): a value read from the profile's own file is not a change
     if (!TAppFrontend::hasView() || hasConsoleView()) {
         const QFont font = getEditorFont();
@@ -2283,6 +2293,31 @@ void Host::raiseEditorFontChange()
     const QFont reported = getEditorFont();
     mEditorFontReported = TFontAttributes(reported);
     emit signal_editorFontChanged(reported);
+}
+
+Host::EditorFontReportHold::EditorFontReportHold(Host* pHost)
+{
+    if (pHost && !pHost->mEditorFontReportHeld) {
+        mpHost = pHost;
+        mpHost->mEditorFontReportHeld = true;
+    }
+}
+
+Host::EditorFontReportHold::~EditorFontReportHold()
+{
+    release();
+}
+
+void Host::EditorFontReportHold::release()
+{
+    if (!mpHost) {
+        return;
+    }
+    Host* pHost = std::exchange(mpHost, nullptr);
+    pHost->mEditorFontReportHeld = false;
+    if (std::exchange(pHost->mEditorFontReportPending, false)) {
+        pHost->raiseEditorFontChange();
+    }
 }
 
 // a little message to make the player feel special for helping us find bugs
@@ -4226,9 +4261,8 @@ std::pair<bool, QString> Host::installPackage(const QString& fileName, enums::Pa
         --mPackageInstallsInProgress;
     });
 
-    // Every failure below returns a reason, and some callers drop it: the repository
-    // install names only which packages failed, and default-package installs ignore
-    // it. Say it here too. Script installs pass quiet and get the reason back as a
+    // Every failure below returns a reason, and default-package installs ignore it,
+    // so say it here too. Script installs pass quiet and get the reason back as a
     // return value, so they are left to report it themselves.
     // Not for a module sync: it reinstalls the same archive on every save and reloadModule(),
     // so an unreadable source would repeat the message forever.
@@ -6600,14 +6634,23 @@ std::unique_ptr<QNetworkProxy>& Host::getConnectionProxy()
     auto& proxy = mpConnectionProxy;
     proxy->setHostName(mProxyAddress);
     proxy->setPort(mProxyPort);
-    if (!mProxyUsername.isEmpty()) {
-        proxy->setUser(mProxyUsername);
-    }
-    if (!mProxyPassword.isEmpty()) {
-        proxy->setPassword(mProxyPassword);
-    }
+    // Unconditionally, as the proxy is kept between connections: credentials the player has since
+    // cleared would otherwise still be offered, to whichever proxy is now set
+    proxy->setUser(mProxyUsername);
+    proxy->setPassword(mProxyPassword);
 
     return mpConnectionProxy;
+}
+
+void Host::setProxyPassword(const QString& password)
+{
+    // The saved profile never holds it, so loading reads secure storage, which would hand back a cleared one. Only
+    // when one was there to clear: an empty field can also be a password that could not be read at load.
+    if (password.isEmpty() && !mProxyPassword.isEmpty() && !CredentialManager::removeCredential(getName(), qsl("proxy"))) {
+        //: Shown in the profile's main window when the player cleared the proxy password but the saved copy of it could not be deleted
+        postMessage(tr("[ WARN ]  - The saved proxy password could not be deleted, so the next time this profile is loaded it will have that password again."));
+    }
+    mProxyPassword = password;
 }
 
 void Host::loadSecuredPassword()
@@ -8176,6 +8219,7 @@ void Host::setLargeAreaExitArrows(const bool state)
         mLargeAreaExitArrows = state;
         if (mpMap) {
             consoleFrontend()->setMapLargeAreaExitArrows(state);
+            mpMap->requestMapRepaint();
         }
     }
 }
@@ -8670,17 +8714,30 @@ void Host::setEditorFontFromString(const QString& fontData)
     setEditorFont(font);
 }
 
-void Host::setEditorFontFollowsDisplay(const bool follows)
+void Host::setEditorFontFollowsDisplay(const bool follows, const EditorFontStart start)
 {
     if (mEditorFontFollowsDisplay == follows) {
         return;
     }
-    if (!follows && !mEditorFont.has_value()) {
-        setEditorFont(getDisplayFont());
+    if (!follows && (start == EditorFontStart::FontOnShow || !mEditorFont.has_value())) {
+        setEditorFont(getDisplayFontForSaving());
     }
     mEditorFontFollowsDisplay = follows;
     raiseSettingChangedEvent(qsl("editorFontFollowsDisplay"), follows);
     raiseEditorFontChange();
+}
+
+void Host::setFontsAntiAlias(const bool antiAlias)
+{
+    if (fontsAntiAlias() == antiAlias) {
+        return;
+    }
+    mNoAntiAlias = !antiAlias;
+    // The display font carries the strategy to a following editor. Not refreshEditorFont(): straight
+    // after a load that only records the font, so the first toggle would never reach the editor
+    if (!mEditorFontFollowsDisplay && mEditorFont.has_value()) {
+        raiseEditorFontChange();
+    }
 }
 
 QFont Host::getAndClearTempDisplayFont()
