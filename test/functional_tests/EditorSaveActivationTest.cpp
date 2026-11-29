@@ -30,15 +30,20 @@
 #include <QtTest/QtTest>
 
 #include "AliasUnit.h"
+#include "EditorTreeDelegate.h"
 #include "Host.h"
 #include "HostDialogs.h"
 #include "ProfileSessionTestHelper.h"
+#include "ScriptUnit.h"
 #include "TAlias.h"
+#include "TLuaInterpreter.h"
+#include "TScript.h"
 #include "TTimer.h"
 #include "TTrigger.h"
 #include "TimerUnit.h"
 #include "TriggerUnit.h"
 #include "dlgAliasMainArea.h"
+#include "dlgScriptsMainArea.h"
 #include "dlgSystemMessageArea.h"
 #include "dlgTimersMainArea.h"
 #include "dlgTriggerEditor.h"
@@ -100,6 +105,14 @@ private:
         mpEditor->mpAliasMainArea->lineEdit_alias_name->setText(name);
         mpEditor->mpAliasMainArea->lineEdit_alias_pattern->setText(pattern);
         return pT;
+    }
+
+    bool runLua(const QString& code) { return mpHost->getLuaInterpreter()->compileAndExecuteScript(code); }
+
+    QTreeWidgetItem* rowNamed(QTreeWidget* pTree, const QString& name) const
+    {
+        const QList<QTreeWidgetItem*> found = pTree->findItems(name, Qt::MatchExactly | Qt::MatchRecursive, 0);
+        return found.size() == 1 ? found.constFirst() : nullptr;
     }
 
     TTimer* addTimer(const QString& name)
@@ -245,6 +258,9 @@ private slots:
         save();
         QVERIFY2(!pT->shouldBeActive(), "a new timer switched itself on with its first save");
         QVERIFY2(notice().contains(mpEditor->mpAction_toggleActive->text()), qPrintable(qsl("the notice after a new timer's first save reads \"%1\", naming no button that starts it").arg(notice())));
+
+        save();
+        QVERIFY2(notice().isEmpty(), qPrintable(qsl("a timer's second save repeated the first save's notice: \"%1\"").arg(notice())));
     }
 
     void test_aNewAliasOffersToSaveRatherThanToSwitchOff()
@@ -257,6 +273,10 @@ private slots:
         QVERIFY(pT);
         mpEditor->updateEditorActivateAction();
         QCOMPARE(mpEditor->mpAction_toggleActive->text(), mpEditor->tr("Save to switch on"));
+        auto* pDelegate = qobject_cast<uiDesign::EditorTreeDelegate*>(mpEditor->treeWidget_aliases->itemDelegate());
+        QVERIFY(pDelegate);
+        const QString tip = pDelegate->dotToolTip(mpEditor->treeWidget_aliases->currentIndex());
+        QVERIFY2(tip.contains(qsl("Not saved yet")), qPrintable(qsl("the dot of a never-saved alias says \"%1\"").arg(tip)));
         QCOMPARE(activeCount(), activeBefore);
 
         mpEditor->mpAction_toggleActive->trigger();
@@ -277,6 +297,101 @@ private slots:
         save();
         QVERIFY2(pT->shouldBeActive(), "the error switched the alias off, so this case cannot show it counted as on");
         QCOMPARE(activeCount(), running - 1);
+    }
+
+    void test_anAliasStoppedAcrossAnEmergencyStopRunsAgainOnceFixed()
+    {
+        TAlias* pT = addAlias(qsl("qaStoppedAlias"), qsl("^qastopped$"));
+        QVERIFY(pT);
+        save();
+        mpEditor->mpAliasMainArea->lineEdit_alias_pattern->setText(qsl("^qastopped($"));
+        save();
+        mpHost->stopAllTriggers();
+        mpHost->reenableAllTriggers();
+        QVERIFY2(!pT->isActive(), "a broken alias came back from the emergency stop running");
+
+        mpEditor->mpAliasMainArea->lineEdit_alias_pattern->setText(qsl("^qastopped$"));
+        save();
+        QVERIFY2(pT->isActive(), "an alias the emergency stop found broken stayed off after its pattern was fixed");
+    }
+
+    void test_aTriggerFixedDuringAnEmergencyStopWaitsForIt()
+    {
+        TTrigger* pT = addTrigger(qsl("qaHeldTrigger"), qsl("You are held"));
+        QVERIFY(pT);
+        setCode(qsl("send(\"wait\")"));
+        save();
+        setCode(qsl("send(\"wait\""));
+        save();
+        mpHost->stopAllTriggers();
+        setCode(qsl("send(\"wait\")"));
+        save();
+        const QString shown = notice();
+        const bool runDuringStop = pT->isActive();
+        mpHost->reenableAllTriggers();
+        QVERIFY2(!runDuringStop, "a trigger fixed during the emergency stop ran before the stop was lifted");
+        QVERIFY2(shown.contains(qsl("emergency stop")), qPrintable(qsl("the notice after a fix during the stop reads \"%1\"").arg(shown)));
+        QVERIFY2(pT->isActive(), "the trigger fixed during the stop did not run once it was lifted");
+    }
+
+    void test_aTriggerFixedInAGroupThatIsOffIsNotSaidToWork()
+    {
+        QVERIFY(runLua(qsl("permGroup('qaOffGroup', 'trigger') permSubstringTrigger('qaInOffGroup', 'qaOffGroup', {'You are cold'}, [[send('wear coat')]]) "
+                           "disableTrigger('qaOffGroup')")));
+        mpEditor->slot_showTriggers();
+        mpEditor->rebuildStaleTrees();
+        QTreeWidgetItem* pItem = rowNamed(mpEditor->treeWidget_triggers, qsl("qaInOffGroup"));
+        QVERIFY2(pItem, "the trigger made for this case is not in the tree once");
+        mpEditor->treeWidget_triggers->setCurrentItem(pItem);
+        mpEditor->slot_triggerSelected(pItem);
+        setCode(qsl("send('wear coat'"));
+        save();
+        setCode(qsl("send('wear coat')"));
+        save();
+        QVERIFY2(!notice().contains(qsl("works again")), "a fixed trigger whose group is off was said to work again");
+        QVERIFY2(notice().contains(qsl("group")), qPrintable(qsl("the notice for a fixed trigger in a group that is off reads \"%1\"").arg(notice())));
+    }
+
+    void test_aTimerInAGroupThatIsOffStillCountsAsSwitchedOn()
+    {
+        QVERIFY(runLua(qsl("permGroup('qaTimerGroup', 'timer') permTimer('qaGroupedTimer', 'qaTimerGroup', 30, [[echo('tick')]]) "
+                           "enableTimer('qaTimerGroup') enableTimer('qaGroupedTimer')")));
+        mpEditor->slot_showTimers();
+        mpEditor->rebuildStaleTrees();
+        const int countedWithGroupOn = activeCount();
+        QVERIFY(runLua(qsl("disableTimer('qaTimerGroup')")));
+        QCOMPARE(activeCount(), countedWithGroupOn - 1);
+    }
+
+    void test_closingDoesNotRerunAnUnchangedScript()
+    {
+        mpEditor->slot_showScripts();
+        mpEditor->treeWidget_scripts->setCurrentItem(mpEditor->mpScriptsBaseItem);
+        mpEditor->addScript(false);
+        QCoreApplication::processEvents();
+        mpEditor->mpScriptsMainArea->lineEdit_script_name->setText(qsl("qaCloseCounter"));
+        setCode(qsl("qaCloseRuns = (qaCloseRuns or 0) + 1"));
+        save();
+        QVERIFY(runLua(qsl("qaRunsBeforeClose = qaCloseRuns")));
+
+        mpEditor->close();
+        QCoreApplication::processEvents();
+        QVERIFY2(runLua(qsl("if qaCloseRuns ~= qaRunsBeforeClose then error('ran again') end")), "closing the editor ran the open script again though nothing in it changed");
+    }
+
+    void test_closingWithANewErrorStaysOpenOnceToShowIt()
+    {
+        TAlias* pT = addAlias(qsl("qaErrorOnClose"), qsl("^qaerroronclose$"));
+        QVERIFY(pT);
+        save();
+        mpEditor->mpAliasMainArea->lineEdit_alias_pattern->setText(qsl("^qaerroronclose($"));
+        mpEditor->close();
+        QCoreApplication::processEvents();
+        QVERIFY2(mpEditor->isVisible(), "the editor closed over the error its save had just found");
+
+        mpEditor->close();
+        QCoreApplication::processEvents();
+        QVERIFY2(!mpEditor->isVisible(), "closing a second time, with the error already shown, did not close");
     }
 
     void test_closingTheWindowSavesTheOpenItem()
