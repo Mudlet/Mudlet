@@ -314,6 +314,35 @@ private slots:
         QVERIFY(!upper()->hasSelectedText());
     }
 
+    // An entry a package added with addMouseEvent() is on the menu, and its handler gets the selection as on the grid
+    void test_theMenuOffersAPackagesMouseEvent()
+    {
+        feed({qsl("The quick brown fox")});
+        const int row = rowOf(qsl("The quick brown fox"));
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(
+                qsl("function documentMouseHandler(_, _, window, startCol, startLine, endCol, endLine)\n"
+                    "  setClipboardText(string.format('%s %s %s %s %s', window, tostring(startCol), tostring(startLine), tostring(endCol), tostring(endLine)))\n"
+                    "end\n"
+                    "registerAnonymousEventHandler('documentMouseEvent', 'documentMouseHandler')\n"
+                    "addMouseEvent('documentMouseUnique', 'documentMouseEvent', 'Show the selection', 'Its tooltip')\n")));
+        drag(upper(), pointOf(upper(), row, 4), pointOf(upper(), row, 8));
+        QTest::mouseClick(upper(), Qt::RightButton, Qt::NoModifier, pointOf(upper(), row, 4));
+        settle();
+        QMenu* menu = upper()->findChild<QMenu*>();
+        QVERIFY(menu);
+        const QList<QAction*> actions = menu->actions();
+        const auto entry = std::find_if(actions.cbegin(), actions.cend(), [](QAction* pAction) {
+            return pAction->text() == qsl("Show the selection");
+        });
+        QVERIFY2(entry != actions.cend(), "the package's entry is not on the menu");
+        QCOMPARE((*entry)->toolTip(), qsl("Its tooltip"));
+        QApplication::clipboard()->clear();
+        (*entry)->trigger();
+        menu->close();
+        delete menu;
+        QCOMPARE(QApplication::clipboard()->text(), qsl("main 4 %1 8 %1").arg(row));
+    }
+
     void test_theMenuOffersCopyOnlyWithASelection()
     {
         feed({qsl("The quick brown fox")});

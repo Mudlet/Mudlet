@@ -139,6 +139,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     OpaqueConsolePaintTest.cpp
     ConnectButtonIconsTest.cpp
     PrimaryButtonStatesTest.cpp
+    UnderlinedTabStripTest.cpp
 )
 
 # Profiles: their config dir, their folders, and loading, saving and deleting them
@@ -146,6 +147,7 @@ set(PROFILE_GROUP_TEST_SOURCES
     CloseDuringProfileLoadTest.cpp
     ConfigDirOverrideTest.cpp
     ConnectionDialogCrashTest.cpp
+    ConnectionDialogDateFormatTest.cpp
     ConnectionDialogEscapeTest.cpp
     ConnectionDialogFocusTest.cpp
     ConnectionDialogHistorySizeTest.cpp
@@ -198,6 +200,7 @@ set(TELNET_GROUP_TEST_SOURCES
     TelnetBenchmark.cpp
     TelnetCharsetNegotiationTest.cpp
     TelnetChannel102WireTest.cpp
+    TelnetGmcpSendEncodingTest.cpp
     CrashTestHookTest.cpp
     TelnetConnectFailureTest.cpp
     TelnetConnectLookupRaceTest.cpp
@@ -364,7 +367,7 @@ set(MAP_GROUP_TEST_SOURCES
 
 # GLWidget, CameraController and GeometryManager are only compiled into the library with the 3D mapper
 if(USE_3DMAPPER)
-    list(APPEND MAP_GROUP_TEST_SOURCES CameraAngleLimitTest.cpp CameraViewTest.cpp ExitSceneTest.cpp LabelTextureCacheTest.cpp LegacyMapZoomTest.cpp Map3DViewEditingTest.cpp Map3DViewInteractionTest.cpp Map3DViewSyncTest.cpp ModernMapperGeometryTest.cpp ModernMapperRenderTest.cpp ModernMapperSceneTest.cpp ModernRoomTextureTest.cpp)
+    list(APPEND MAP_GROUP_TEST_SOURCES CameraAngleLimitTest.cpp CameraViewTest.cpp ExitSceneTest.cpp LabelTextureCacheTest.cpp LegacyMapPickTest.cpp LegacyMapZoomTest.cpp Map3DViewEditingTest.cpp Map3DViewInteractionTest.cpp Map3DViewSyncTest.cpp ModernMapperGeometryTest.cpp ModernMapperRenderTest.cpp ModernMapperSceneTest.cpp ModernRoomTextureTest.cpp)
 endif()
 
 # Packages and modules: installing them, saving them and removing them
@@ -376,6 +379,7 @@ set(PACKAGE_GROUP_TEST_SOURCES
     DefaultPackagesTest.cpp
     DualPackageModuleTest.cpp
     ModuleManagerListingTest.cpp
+    ModuleManagerShellTest.cpp
     ModuleSaveTeardownTest.cpp
     ModuleSyncReloadTest.cpp
     ModuleSyncSaveReentryTest.cpp

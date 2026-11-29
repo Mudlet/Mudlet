@@ -162,6 +162,7 @@ set(UNIT_TESTS
     TParagraphIndexTest
     TTableColumnsTest
     TKeySequenceEditTest
+    TScrollBoxWidgetTest
     TEncodingHelperTest
     PasswordMigrationTest
     TMediaPathTraversalTest
