@@ -35,7 +35,8 @@ jobs:
     name: ${{matrix.buildname}}
     runs-on: ${{matrix.os}}
     if: ${{ github.repository_owner == 'Mudlet' }}
-    # GitHub keeps one pending job per group, so a burst of merges builds only the newest commit; the rest show as cancelled
+    # GitHub keeps one pending job per group, so in a burst of merges the commits queued behind the running build
+    # are skipped for the newest; skipped ones show as cancelled
     concurrency:
       group: ${{ github.workflow }}-${{ matrix.buildname }}-${{ (github.event_name == 'push' && github.ref == 'refs/heads/development') && 'development-push' || github.run_id }}
       cancel-in-progress: false

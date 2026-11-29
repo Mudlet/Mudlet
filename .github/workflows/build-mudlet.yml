@@ -33,8 +33,8 @@ jobs:
     name: ${{matrix.buildname}}
     runs-on: ${{matrix.os}}
     if: ${{ github.repository_owner == 'Mudlet' }}
-    # GitHub keeps one pending job per group, so a burst of merges builds only the newest commit rather
-    # than queueing every one for the few macOS runners it gives the repository; the rest show as cancelled
+    # GitHub keeps one pending job per group, so in a burst of merges the commits queued behind the running build
+    # are skipped for the newest, rather than each waiting for the few macOS runners; skipped ones show as cancelled
     concurrency:
       group: ${{ github.workflow }}-${{ matrix.buildname }}-${{ (github.event_name == 'push' && github.ref == 'refs/heads/development') && 'development-push' || github.run_id }}
       cancel-in-progress: false
@@ -504,9 +504,10 @@ jobs:
       run: ccache --evict-older-than "$(( $(date +%s) - CCACHE_BUILD_START + 60 ))s"
 
     - name: Save ccache
+      # 'ubuntu (x86_64)' never builds a push to development, so it saves its cache from its PTB run
       if: >-
         always() && github.ref_name == 'development'
-        && github.event_name != 'schedule' && github.event.inputs.scheduled != 'true'
+        && ((github.event_name != 'schedule' && github.event.inputs.scheduled != 'true') || github.job == 'compile-mudlet-nightly')
         && env.MUDLET_PGO_BUILD != 'true'
       uses: actions/cache/save@v6
       with:
@@ -944,7 +945,7 @@ jobs:
   # alongside the builds, it keeps the previous push's entries, which they restore.
   prune-superseded-ccache:
     name: Delete superseded ccache entries
-    # Skipped on PTBs, which save no ccache. A failed sweep must not fail the run:
+    # Skipped on PTBs: the next push's sweep covers the one entry they save. A failed sweep must not fail the run:
     # releases from development are built from whichever platforms' runs succeeded.
     if: >-
       github.repository_owner == 'Mudlet' && github.ref == 'refs/heads/development'
