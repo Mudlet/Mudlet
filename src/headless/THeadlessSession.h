@@ -935,9 +935,9 @@ public:
     // The environments the map gives a colour of its own, by number, as the GUI's room colour dialog lists them; none with no profile
     // open. A getter, so it may be called from any handler.
     QList<MapEnv> mapEnvs() const;
-    // The profile's triggers, aliases and scripts, as the GUI's script editor shows and edits them. Temporary items,
-    // which scripts make and the editor does not show, are left out of each, ids included.
-    enum class ScriptItemKind { trigger, alias, script };
+    // The profile's triggers, aliases, scripts, timers, keys and buttons, as the GUI's script editor shows and edits
+    // them. Temporary items, which scripts make and the editor does not show, are left out of each, ids included.
+    enum class ScriptItemKind { trigger, alias, script, timer, key, button };
     Q_ENUM(ScriptItemKind)
     struct ScriptItemNode
     {
@@ -948,12 +948,18 @@ public:
         bool folder = false;
         // Switched on, as the editor's checkbox shows it, whether or not it can run
         bool enabled = false;
-        // Runs: switched on, compiled, and in folders that run
+        // Runs: switched on, compiled, and in folders that run; an offset timer, one inside another timer, when that
+        // timer does
         bool active = false;
         // The package or module it came with, its own or the nearest folder's above it; empty for the player's own
         QString package;
-        // Why it cannot run, as plain text: a pattern or its Lua that did not compile
+        // Why it cannot run, as plain text: a pattern or its Lua that did not compile, a timer with no time, a key
+        // with none chosen
         QString error;
+        // What a list shows under the name, as plain text: a trigger's patterns and a script's event handlers, one a
+        // line, an alias's pattern, a timer's time as hh:mm:ss.zzz, a key's name as the editor writes it and the
+        // command a button sends; empty for a folder of timers, keys or buttons
+        QString summary;
     };
     // Each item of that kind, depth first, a folder before what is in it, in the editor's order; none with no profile
     // open. A getter, so it may be called from any handler.
@@ -963,17 +969,17 @@ public:
     // with errorString() saying why, for an id not of that kind or temporary.
     bool scriptItem(ScriptItemKind kind, int id, QVariantMap& item);
     // The writes below are each false, with errorString() saying why and nothing changed, where submit() is refused,
-    // while a trigger, alias or event handler runs (a script that waits on the event loop), for an id not of that kind
-    // or temporary, and for a parent that is not a folder.
+    // while a trigger, alias, timer, key, button or event handler runs (a script that waits on the event loop), for an
+    // id not of that kind or temporary, and for a parent that is not a folder.
     // A new item or folder, as the editor's add makes one: named name, switched on but not running until its first
-    // editScriptItem(), at position among the folder parent's items shown (0 first; past the end appends), or at the
-    // top level for parent 0. Its id, or 0.
+    // editScriptItem() (a timer or a button switched off), at position among the folder parent's items shown (0 first;
+    // past the end appends), or at the top level for parent 0. Its id, or 0.
     int addScriptItem(ScriptItemKind kind, int parent, int position, bool folder, const QString& name);
     // Sets the fields given, keeping the rest, then saves the item as the editor's save does: the name trimmed, its
     // patterns and Lua compiled, a new item set running if it compiled, and an item that did not compile stopped
     // with its error kept. True for that too: scriptItem() then gives the error. False also for a field not of that
-    // kind, a value of the wrong type, and an alias whose replacement matches its own pattern, which would call itself
-    // forever.
+    // kind, a value of the wrong type, an alias whose replacement matches its own pattern, which would call itself
+    // forever, and the folder a package's buttons came in, which Mudlet keeps as the package made it.
     bool editScriptItem(ScriptItemKind kind, int id, const QVariantMap& fields);
     // Switched on or off, as the editor's checkbox does: an item that cannot compile is left off, false with its error.
     bool setScriptItemEnabled(ScriptItemKind kind, int id, bool enabled);
