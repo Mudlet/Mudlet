@@ -969,7 +969,7 @@ void Host::installModulesList(const QStringList& modules)
 
 bool Host::runsMudletTutorial() const
 {
-    return mHostName == qsl("Mudlet Tutorial") && mUrl.compare(qsl("localhost"), Qt::CaseInsensitive) == 0;
+    return mHostName == qsl("Mudlet Tutorial") && mUrl.compare(qsl("localhost"), Qt::CaseInsensitive) == 0 && mPort == 0;
 }
 
 void Host::loadMapAndConnect(const bool connect)

@@ -18,10 +18,10 @@
  ***************************************************************************/
 
 /*
- * The Mudlet Tutorial's game runs inside Mudlet, on localhost with no port. Dialling it
- * greeted every new player with "Unable to connect to localhost:0 ... Check your internet
- * connection" under the interface tour, whose last step then told them to connect to the
- * tutorial they were already in.
+ * The Mudlet Tutorial's game runs inside Mudlet, at localhost port 0. Opening it to play
+ * dials nothing, Connect from inside it says there is no server, a real address or port
+ * under the same name is still dialled, and the interface tour run over it neither
+ * welcomes the player twice nor sends them off to connect to the tutorial they are in.
  *
  * Run with: ctest -R TutorialProfileTest -V
  */
@@ -38,6 +38,7 @@
 
 #include <QLabel>
 #include <QPushButton>
+#include <QSignalSpy>
 
 #include "GroupedTest.h"
 
@@ -50,51 +51,58 @@ class TutorialProfileTest : public QObject
 private:
     QTemporaryDir mXdgDir;
     QByteArray mSavedXdg;
+    const QString mTutorial = qsl("Mudlet Tutorial");
 
-    // Joined with nothing between: a message longer than the wrap width is split across lines
-    static bool mainBufferHolds(Host* host, const QString& text) { return host->mainConsoleModel().buffer.lineBuffer.join(QString()).contains(text); }
-
-    static Host* openProfileToPlay(const QString& name)
+    // Whitespace dropped from both: a message longer than the wrap width is split across lines
+    static bool mainBufferHolds(Host* host, QString text)
     {
-        if (!HostManager::self()->addHost(name, QString(), QString(), QString())) {
-            return nullptr;
-        }
-        Host* pHost = HostManager::self()->getHost(name);
-        pHost->loadProfileSave(QString());
-        pHost->setUrl(qsl("localhost"));
-        pHost->setPort(0);
-        mudlet::self()->addConsoleForNewHost(pHost);
-        pHost->loadMapAndConnect(true);
-        return pHost;
+        static const QRegularExpression whitespace(qsl("\\s+"));
+        return host->mainConsoleModel().buffer.lineBuffer.join(QString()).remove(whitespace).contains(text.remove(whitespace));
     }
 
-    static QString lastTourStepText(Host* pHost)
+    // As the connection dialog leaves a profile it is about to open, then opened the way it opens it
+    static Host* openToPlay(const QString& name)
     {
-        mudlet::self()->activateProfile(pHost);
-        auto* pTour = new TUiTour(mudlet::self());
-        pTour->start();
-        auto* pNext = pTour->findChild<QPushButton*>(qsl("uiTourNextButton"));
-        // Next turns into Finish on the last step, which closes the tour, so stop one click short
-        static const QRegularExpression progressText(qsl("^(\\d+) of (\\d+)$"));
-        for (int guard = 0; guard < 20; ++guard) {
-            QString progress;
-            for (auto* pLabel : pTour->findChildren<QLabel*>()) {
-                if (progressText.match(pLabel->text()).hasMatch()) {
-                    progress = pLabel->text();
-                }
+        MudletApp::writeProfileData(name, qsl("url"), qsl("localhost"));
+        MudletApp::writeProfileData(name, qsl("port"), qsl("0"));
+        mudlet::self()->openProfile(name, true);
+        return HostManager::self()->getHost(name);
+    }
+
+    static TUiTour* openTour()
+    {
+        for (auto* pTour : mudlet::self()->findChildren<TUiTour*>()) {
+            if (pTour->isVisible()) {
+                return pTour;
             }
-            const auto match = progressText.match(progress);
-            if (match.hasMatch() && match.captured(1) == match.captured(2)) {
-                break;
-            }
-            pNext->click();
         }
+        return nullptr;
+    }
+
+    static QString cardText(TUiTour* pTour)
+    {
         QStringList texts;
         for (auto* pLabel : pTour->findChildren<QLabel*>()) {
             texts << pLabel->text();
         }
-        delete pTour;
         return texts.join(QChar::LineFeed);
+    }
+
+    // Next turns into Finish on the last step, which closes the tour, so this stops one click short
+    static QString lastStepText(TUiTour* pTour)
+    {
+        static const QRegularExpression progressText(qsl("^(\\d+) of (\\d+)$"));
+        auto* pNext = pTour->findChild<QPushButton*>(qsl("uiTourNextButton"));
+        for (int click = 0; click < 20; ++click) {
+            for (auto* pLabel : pTour->findChildren<QLabel*>()) {
+                const auto match = progressText.match(pLabel->text());
+                if (match.hasMatch() && match.captured(1) == match.captured(2)) {
+                    return cardText(pTour);
+                }
+            }
+            pNext->click();
+        }
+        return {};
     }
 
 private slots:
@@ -117,6 +125,8 @@ private slots:
         mudlet::self()->setStorePasswordsSecurely(false);
         mudlet::self()->show();
         QVERIFY(QTest::qWaitForWindowExposed(mudlet::self()));
+        // A fresh config is a first launch, so the first profile opened gets the interface tour
+        QVERIFY(TUiTour::shouldShowOnFirstProfile());
     }
 
     void cleanupTestCase()
@@ -125,54 +135,87 @@ private slots:
         delete mudlet::self();
     }
 
-    // The control: the same address under another name is dialled, and its failure is what the player was shown
-    void test_anotherProfileOnTheSameAddressIsStillDialled()
-    {
-        Host* pHost = openProfileToPlay(qsl("Tutorial-Control-Test"));
-        QVERIFY(pHost);
-        QVERIFY2(QTest::qWaitFor(
-                         [pHost]() {
-                             return mainBufferHolds(pHost, qsl("Unable to connect"));
-                         },
-                         10s),
-                 "a profile on localhost:0 was not dialled, so the tutorial case below proves nothing");
-    }
-
+    // A dial is under way from the moment connectIt() returns, well before any message about it
     void test_playingTheTutorialDialsNothingAndShowsNoError()
     {
-        Host* pHost = openProfileToPlay(qsl("Mudlet Tutorial"));
+        Host* pHost = openToPlay(mTutorial);
         QVERIFY(pHost);
         QVERIFY(pHost->runsMudletTutorial());
-        QTest::qWait(1000);
         QCOMPARE(pHost->mTelnet.getConnectionState(), QAbstractSocket::UnconnectedState);
-        QVERIFY2(!mainBufferHolds(pHost, qsl("Attempting")), "the tutorial dialled out");
         QVERIFY2(!mainBufferHolds(pHost, qsl("Unable to connect")), "the tutorial opened on a connection error");
         QVERIFY2(!mainBufferHolds(pHost, qsl("offline mode")), "a player who asked to play the tutorial was told it opened offline");
     }
 
-    void test_connectingFromTheTutorialSaysThereIsNoServer()
+    void test_theTourOverTheTutorialSkipsItsWelcomeAndDoesNotSendThePlayerToIt()
     {
-        Host* pHost = HostManager::self()->getHost(qsl("Mudlet Tutorial"));
-        QVERIFY(pHost);
-        pHost->mTelnet.reconnect();
-        QTest::qWait(1000);
-        QCOMPARE(pHost->mTelnet.getConnectionState(), QAbstractSocket::UnconnectedState);
-        QVERIFY2(mainBufferHolds(pHost, qsl("no game server to connect to")), "connecting from the tutorial did not say why nothing happened");
-        QVERIFY2(!mainBufferHolds(pHost, qsl("Unable to connect")), "connecting from the tutorial dialled localhost:0");
+        QVERIFY2(QTest::qWaitFor(
+                         []() {
+                             return openTour() != nullptr;
+                         },
+                         5s),
+                 "opening the tutorial as the first profile brought up no tour");
+        TUiTour* pTour = openTour();
+        QVERIFY2(!cardText(pTour).contains(qsl("Welcome to Mudlet!")), "the tour welcomed a player the tutorial welcomes itself");
+
+        const QString lastStep = lastStepText(pTour);
+        QVERIFY2(!lastStep.isEmpty(), "the tour never reached its last step");
+        QVERIFY2(!lastStep.contains(qsl("connect to the <b>Mudlet Tutorial</b>")), qPrintable(lastStep));
+        QVERIFY2(lastStep.contains(qsl("You are in the <b>Mudlet Tutorial</b>")), qPrintable(lastStep));
+        delete pTour;
     }
 
-    void test_theToursLastStepDoesNotSendTheTutorialPlayerToTheTutorial()
+    void test_connectingFromTheTutorialSaysThereIsNoServer()
     {
-        Host* pTutorial = HostManager::self()->getHost(qsl("Mudlet Tutorial"));
+        Host* pHost = HostManager::self()->getHost(mTutorial);
+        QVERIFY2(pHost, "needs the tutorial opened by test_playingTheTutorialDialsNothingAndShowsNoError");
+        const QSignalSpy dials(&pHost->mTelnet, &cTelnet::signal_connecting);
+        pHost->mTelnet.reconnect();
+        QCOMPARE(dials.count(), 0);
+        QVERIFY2(mainBufferHolds(pHost, qsl("no game server to connect to")), "connecting from the tutorial did not say why nothing happened");
+    }
+
+    // The controls: each is one condition away from the tutorial, and each is dialled
+    void test_aScriptInTheTutorialCanStillDialARealPort()
+    {
+        Host* pHost = HostManager::self()->getHost(mTutorial);
+        QVERIFY2(pHost, "needs the tutorial opened by test_playingTheTutorialDialsNothingAndShowsNoError");
+        const QSignalSpy dials(&pHost->mTelnet, &cTelnet::signal_connecting);
+        pHost->mTelnet.connectIt(qsl("localhost"), 4000);
+        QCOMPARE(dials.count(), 1);
+        pHost->mTelnet.disconnectIt();
+    }
+
+    void test_theTutorialsNameElsewhereIsStillAGame()
+    {
+        Host* pHost = HostManager::self()->getHost(mTutorial);
+        QVERIFY2(pHost, "needs the tutorial opened by test_playingTheTutorialDialsNothingAndShowsNoError");
+        pHost->setUrl(qsl("127.0.0.1"));
+        QVERIFY(!pHost->runsMudletTutorial());
+        pHost->setUrl(qsl("localhost"));
+        pHost->setPort(4000);
+        QVERIFY(!pHost->runsMudletTutorial());
+        pHost->setPort(0);
+        QVERIFY(pHost->runsMudletTutorial());
+    }
+
+    void test_anotherProfileAtTheTutorialsAddressIsDialled()
+    {
+        Host* pHost = openToPlay(qsl("Tutorial-Control-Test"));
+        QVERIFY(pHost);
+        QVERIFY2(pHost->mTelnet.getConnectionState() != QAbstractSocket::UnconnectedState || mainBufferHolds(pHost, qsl("Unable to connect")),
+                 "a profile at localhost:0 was not dialled, so the tutorial cases prove nothing");
+    }
+
+    void test_theTourElsewhereStillPointsAtTheTutorial()
+    {
         Host* pOther = HostManager::self()->getHost(qsl("Tutorial-Control-Test"));
-        QVERIFY(pTutorial && pOther);
-
-        const QString elsewhere = lastTourStepText(pOther);
-        QVERIFY2(elsewhere.contains(qsl("connect to the <b>Mudlet Tutorial</b>")), qPrintable(elsewhere));
-
-        const QString inTutorial = lastTourStepText(pTutorial);
-        QVERIFY2(!inTutorial.contains(qsl("connect to the <b>Mudlet Tutorial</b>")), qPrintable(inTutorial));
-        QVERIFY2(inTutorial.contains(qsl("You are in the <b>Mudlet Tutorial</b>")), qPrintable(inTutorial));
+        QVERIFY2(pOther, "needs the profile opened by test_anotherProfileAtTheTutorialsAddressIsDialled");
+        mudlet::self()->activateProfile(pOther);
+        auto* pTour = new TUiTour(mudlet::self());
+        pTour->start();
+        const QString lastStep = lastStepText(pTour);
+        delete pTour;
+        QVERIFY2(lastStep.contains(qsl("connect to the <b>Mudlet Tutorial</b>")), qPrintable(lastStep));
     }
 };
 
