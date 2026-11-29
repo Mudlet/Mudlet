@@ -41,7 +41,7 @@ jobs:
     env: &compile-env
       LUA_VERSION: '5.1.5'
       CCACHE_MAXSIZE: ${{ matrix.ccache_maxsize || '500M' }}
-      CCACHE_COMPRESSLEVEL: ${{ (github.ref_name == 'development' && github.event_name != 'schedule' && github.event.inputs.scheduled != 'true') && '19' || '1' }}
+      CCACHE_COMPRESSLEVEL: ${{ (github.ref_name == 'development' && ((github.event_name != 'schedule' && github.event.inputs.scheduled != 'true') || (github.job == 'compile-mudlet-nightly' && matrix.pgo != 'true'))) && '19' || '1' }}
       # macOS and Linux releases are built profile-guided - see cmake/ProfileGuidedOptimization.cmake -
       # and so are macOS PTBs, at their own build type, so a broken profile-guided build shows up the
       # next morning rather than on release day. Linux PTBs are AddressSanitizer builds instead, so
