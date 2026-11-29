@@ -855,6 +855,7 @@ void cTelnet::connectIt(const QString& address, int port)
 
     mHostUrl = address;
     mHostPort = port;
+    mHostAddressChanged = false;
     if (mpTransport) {
         dialTransport();
         return;
@@ -881,7 +882,7 @@ void cTelnet::reconnect()
 
     // if we've opened the profile offline and wish to connect, the last
     // connection parameters aren't yet set
-    if (mHostUrl.isEmpty() || mHostPort == 0) {
+    if (mHostUrl.isEmpty() || mHostPort == 0 || mHostAddressChanged) {
         connectIt(mpHost->getUrl(), mpHost->getPort());
     } else {
         connectIt(mHostUrl, mHostPort);
@@ -1773,7 +1774,11 @@ void cTelnet::finishDisconnection()
     // And if the conditions are right start the reconnection attempt straight
     // away:
     if (mAutoReconnect && !mDontReconnect && timeOffset >= 5000) {
-        connectIt(mHostUrl, mHostPort);
+        if (mHostAddressChanged && mpHost) {
+            connectIt(mpHost->getUrl(), mpHost->getPort());
+        } else {
+            connectIt(mHostUrl, mHostPort);
+        }
     }
     mDontReconnect = false;
     mDisconnectRequested = false;
@@ -4018,8 +4023,7 @@ void cTelnet::processTelnetCommand(const std::string& telnetCommand)
             output = TN_IAC;
             output += TN_SB;
             output += OPT_GMCP;
-            // MudletApp::buildSuffix() could, conceivably contain a non-ASCII character:
-            output += encodeAndCookBytes(std::string(R"(Core.Hello { "client": "Mudlet", "version": ")") + APP_VERSION + MudletApp::buildSuffix().toUtf8().constData() + std::string(R"("})"));
+            output += coreHelloMessage(MudletApp::buildSuffix());
             output += TN_IAC;
             output += TN_SE;
             socketOutRaw(output);
@@ -5491,6 +5495,10 @@ void cTelnet::setMSPVariables(const QByteArray& msg)
         return;
     }
 
+    // The spec's volume for a request with no V=. Priority stays unset: a default
+    // of fifty would refuse every sound without P= while another one plays.
+    mediaData.setMediaVolume(TMediaData::MediaVolumeMax);
+
     // The spec separates parameters by "one or more spaces"
     const QStringList argumentList = transcodedMsg.split(QChar::Space, Qt::SkipEmptyParts);
 
@@ -5709,7 +5717,7 @@ void cTelnet::atcpComposerSave(QString txt)
             // Escape the text for the GMCP message that we will send to the game, put the result inside of quotes.
             // Backslashes are escaped first because they are contained in the others, then quotes and new lines.
             output += " \"";
-            output += encodeAndCookBytes(txt.replace('\\', QLatin1String(R"(\\)")).replace('\"', QLatin1String(R"(\")")).replace('\n', QLatin1String(R"(\n)")).toStdString());
+            output += escapeIac(txt.replace('\\', QLatin1String(R"(\\)")).replace('\"', QLatin1String(R"(\")")).replace('\n', QLatin1String(R"(\n)")).toStdString());
             output += "\"";
         }
         output += TN_IAC;
@@ -7385,6 +7393,12 @@ std::string cTelnet::encodeAndCookBytes(const std::string& data)
         return escapeIac(TEncodingHelper::encode(QString::fromStdString(data), mEncoding).toStdString());
     }
     return escapeIac(data);
+}
+
+// GMCP is UTF-8 whatever the game's encoding, and a packager's MUDLET_VERSION_BUILD can make the suffix non-ASCII
+std::string cTelnet::coreHelloMessage(const QString& buildSuffix)
+{
+    return escapeIac(std::string(R"(Core.Hello { "client": "Mudlet", "version": ")") + APP_VERSION + buildSuffix.toUtf8().constData() + R"("})");
 }
 
 // A lone 0xff byte in outbound data would be read as the start of a telnet

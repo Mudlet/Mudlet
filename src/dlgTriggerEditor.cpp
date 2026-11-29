@@ -214,8 +214,6 @@ static constexpr int scmEditorSearchResultIndent = 14;
 static constexpr int scmEditorCodeHeaderGlyphSize = 13;
 static constexpr int scmEditorCodeHeaderInset = 4;
 
-static constexpr int scmEditorColorWellHeight = 22;
-static constexpr int scmEditorColorWellWidth = 40;
 static constexpr int scmEditorRowControlGap = 8;
 static constexpr int scmEditorOptionRowGap = 24;
 // Wide enough for the toolbar's labels and the trigger options strip on one line; restoreWindowGeometry()
@@ -5980,6 +5978,9 @@ void dlgTriggerEditor::activeToggle_script()
     // Capture old state for undo
     bool oldState = pT->shouldBeActive();
     pT->setIsActive(!pT->shouldBeActive());
+    if (pT->isActive()) {
+        mpHost->getScriptUnit()->compileSwitchedOn(pT);
+    }
     // Capture new state after toggle
     bool newState = pT->isActive();
 
@@ -7517,11 +7518,11 @@ QString dlgTriggerEditor::aliasNameForPattern(const TAlias* pT, const QString& t
 }
 
 // Returns true when the substitution would match its own pattern, which makes
-// the alias call itself forever. An invalid pattern can't loop - the faulty-regex
-// check surfaces that instead.
+// the alias call itself forever. Neither an invalid pattern (the faulty-regex check
+// surfaces that instead) nor an empty substitution (it sends nothing) can loop.
 bool dlgTriggerEditor::aliasSubstitutionLoops(const QString& regex, const QString& substitution) const
 {
-    if (regex.isEmpty()) {
+    if (regex.isEmpty() || substitution.isEmpty()) {
         return false;
     }
     const QRegularExpression rx(regex);
@@ -15635,7 +15636,7 @@ void dlgTriggerEditor::buildTriggerOptionsStrip()
                           tr("The colour behind the matched text. Choose Keep in the picker to leave the game's own."));
     for (QPushButton* pWell : {pForm->pushButtonFgColor, pForm->pushButtonBgColor}) {
         pWell->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-        pWell->setFixedSize(scmEditorColorWellWidth, scmEditorColorWellHeight);
+        pWell->setFixedSize(uiDesign::scmColourWellWidth, uiDesign::scmColourWellHeight);
         pHighlightLayout->addWidget(pWell);
     }
     pHighlightLayout->insertWidget(0, pForm->checkBox_triggerColorizer);
@@ -16558,7 +16559,7 @@ void dlgTriggerEditor::updateEditorSidebarToggle()
         return;
     }
     const bool namesShowing = mEditorSidebarLabelsShown && mEditorSidebarNamesFit;
-    mpToggle_editorSidebar->setPointingLeft(namesShowing);
+    mpToggle_editorSidebar->setPointingAtPane(namesShowing);
 
     //: Tooltip and accessible name of the chevron on the line down the right of the script editor's sidebar while the section names are showing. Pressing it leaves the sidebar in place as a rail of icons - it closes nothing - so the wording is about the labels rather than the sidebar.
     const QString minimise = tr("Minimise the sidebar to icons");
