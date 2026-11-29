@@ -1837,6 +1837,11 @@ refused, while a trigger, alias or event handler runs (as one does that waits on
 for an id not of that kind, a parent that is not a folder, a field not of that kind or a value of the
 wrong type. What they change is written with the profile's next save, as the GUI's editor's is.
 
+`checkLua()` compiles Lua without running it, for an editor to say what is wrong as a script is
+typed: nothing for code that compiles, else the line Lua names (0 where it names none) and its
+message. It compiles in a Lua state of its own, so it needs no profile and touches none, and
+finds what the save would: Lua 5.1's syntax errors.
+
 ## Embedding it: commands and buttons that scripts add
 
 `addonCommands()` lists the commands the session's profile's scripts added with `addCommand()`, which

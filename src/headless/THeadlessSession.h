@@ -982,6 +982,17 @@ public:
     bool moveScriptItem(ScriptItemKind kind, int id, int parent, int position);
     // The item gone, and all in it for a folder, as the editor's delete does
     bool deleteScriptItem(ScriptItemKind kind, int id);
+    // What is wrong with Lua that does not compile: the line Lua names, from 1, or 0 where it names none, and its
+    // message without the chunk's name and line before it
+    struct LuaProblem
+    {
+        int line = 0;
+        QString message;
+    };
+    // Compiles code as Lua 5.1, without running it and in a state of its own, so that no profile need be open and none
+    // is touched: nothing for code that compiles, as the editor's save would find it, else what Lua says is wrong.
+    // For an editor to check a script as it is typed.
+    static std::optional<LuaProblem> checkLua(const QString& code);
     // A window the profile's scripts made, or the console of an MXP frame the game opened, as the GUI would show
     // it, for the app to draw: Mudlet draws none of them. A Geyser gauge, button or container is the labels and
     // windows it is made of. An MXP frame is a mini console in all but who made it: the same text, links, scroll
