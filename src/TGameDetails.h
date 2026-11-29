@@ -83,7 +83,7 @@ public:
     }
 
     // clang-format off
-    // keep the tutorial first; add new games at the end - the list is not in alphabetical order
+    // The connection dialog lists the games in this order: keep the tutorial first for new players and append new games
     inline static const QList<GameDetail> scmDefaultGames = {
             { qsl("Mudlet Tutorial"),
             qsl("localhost"),
