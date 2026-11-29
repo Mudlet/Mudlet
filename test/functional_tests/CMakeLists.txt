@@ -394,6 +394,7 @@ set(STARTERUI_GROUP_TEST_SOURCES
     TutorialInvitationFocusTest.cpp
     TutorialInvitationGateTest.cpp
     TutorialInvitationLayoutTest.cpp
+    TutorialProfileTest.cpp
     UiTourKeyboardTest.cpp
 )
 

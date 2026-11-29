@@ -747,6 +747,11 @@ void cTelnet::connectIt(const QString& address, int port)
     if (mpHost && mpHost->deletionPending()) {
         return;
     }
+    if (mpHost && mpHost->runsMudletTutorial() && address.compare(qsl("localhost"), Qt::CaseInsensitive) == 0) {
+        //: Shown when the player tries to connect while in the Mudlet Tutorial, whose game runs inside Mudlet itself
+        postMessage(tr("[ INFO ]  - The Mudlet Tutorial is played right here in Mudlet, so there is no game server to connect to."));
+        return;
+    }
     if (mDisconnectionPending) {
         if (mDecompressionRecursionDepth > 0) {
             // A trigger on the last words of the connection that ended: tearing

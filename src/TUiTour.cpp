@@ -236,12 +236,17 @@ void TUiTour::buildSteps()
                       //: Body of the interface tour step highlighting the preferences
                       tr("Fonts, colors, the map, accessibility options and much more can be adjusted in the settings, right here.")});
 
+    Host* activeHost = mpMainWindow->getActiveHost();
     mSteps.push_back({nullptr,
                       //: Title of the last step of the interface tour
                       tr("That's it - have fun!"),
-                      //: Body of the last step of the interface tour. The tour can be re-run via the named menu entry.
-                      tr("For a hands-on lesson, connect to the <b>Mudlet Tutorial</b> game. "
-                         "And if you ever want to see this tour again, it lives in Help → Take a UI tour.")});
+                      activeHost && activeHost->runsMudletTutorial()
+                              //: Body of the last step of the interface tour, shown while the player is in the Mudlet Tutorial. The tour can be re-run via the named menu entry.
+                              ? tr("You are in the <b>Mudlet Tutorial</b>, a small game for learning how to play. "
+                                   "And if you ever want to see this tour again, it lives in Help → Take a UI tour.")
+                              //: Body of the last step of the interface tour. The tour can be re-run via the named menu entry.
+                              : tr("For a hands-on lesson, connect to the <b>Mudlet Tutorial</b> game. "
+                                   "And if you ever want to see this tour again, it lives in Help → Take a UI tour.")});
 }
 
 void TUiTour::setStep(int index, int direction)

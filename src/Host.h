@@ -222,6 +222,8 @@ public:
     void setDiscordGameName(const QString& name) { mDiscordGameName = name; }
     int getPort() { return mPort; }
     void setPort(const int port) { mPort = port; }
+    // The tutorial's game is played inside Mudlet, so this profile has no server to connect to
+    bool runsMudletTutorial() const;
     void setAutoReconnect(const bool reconnect) { mTelnet.setAutoReconnect(reconnect); }
     QString& getLogin() { return mLogin; }
     void setLogin(const QString& login) { mLogin = login; }
