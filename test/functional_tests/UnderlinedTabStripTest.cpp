@@ -110,7 +110,9 @@ private:
     static constexpr int scmInkTolerance = 2;
     // A glyph's ink starts a fraction of a pixel off the side bearing its font reports
     static constexpr int scmBearingTolerance = 1;
-    // The halfway threshold can leave out the faintest column at either end of a word's ink
+    // A thin stroke's strongest pixel moves with the fraction of a pixel the word starts at
+    static constexpr int scmThinStrokeTolerance = 8;
+    // A word starts a fraction of a pixel in, so the halfway threshold can drop a faint end column in one drawing only
     static constexpr int scmInkExtentSlack = 2;
     static constexpr int scmScriptTabMinimumWidth = 120;
 
@@ -264,6 +266,46 @@ private:
         return inkCoverage(drawn, QRect(QPoint(0, 0), drawn.deviceIndependentSize().toSize()), behind, ink);
     }
 
+    // A word drawn whole from scmDrawnOrigin and read as inkSpan() and strongestInk() read a grab. A font's own metrics
+    // count faint end columns the halfway threshold leaves out, and a thin stroke never reaches the ink's full colour.
+    struct DrawnWord
+    {
+        int first = -1;
+        int last = -1;
+        int advance = 0;
+        QColor strongest;
+        int extent() const { return first < 0 ? 0 : last - first + 1; }
+    };
+    static constexpr int scmDrawnOrigin = 8;
+
+    static DrawnWord drawnWhole(const QFont& font, const QString& text, const QColor& ink, const QColor& behind, const qreal ratio)
+    {
+        const QFontMetrics metrics(font);
+        DrawnWord word;
+        word.advance = metrics.horizontalAdvance(text);
+        const QSize size(word.advance + 2 * scmDrawnOrigin, metrics.height() + 4);
+        QImage drawn(size * ratio, QImage::Format_ARGB32);
+        drawn.setDevicePixelRatio(ratio);
+        drawn.fill(behind);
+        QPainter painter(&drawn);
+        painter.setFont(font);
+        painter.setPen(ink);
+        painter.drawText(QPoint(scmDrawnOrigin, 2 + metrics.ascent()), text);
+        painter.end();
+        const int reach = TestPixels::distance(behind, ink);
+        for (int x = 0; x < size.width(); ++x) {
+            for (int y = 0; y < size.height(); ++y) {
+                if (2 * TestPixels::distance(TestPixels::sampled(drawn, QPoint(x, y)), behind) >= reach) {
+                    word.first = word.first < 0 ? x : word.first;
+                    word.last = x;
+                    break;
+                }
+            }
+        }
+        word.strongest = strongestInk(drawn, QRect(QPoint(0, 0), size), behind);
+        return word;
+    }
+
     static QFont drawnFont(const QTabBar* pBar, const int index)
     {
         QFont font = pBar->font();
@@ -275,13 +317,11 @@ private:
 
     static QColor wordInk(const QTabBar* pBar, const int index, const uiDesign::ThemeTokens& tokens) { return index == pBar->currentIndex() ? tokens.accentText : tokens.mutedText; }
 
-    // How far in from the edge it is drawn from a word's ink starts: its first glyph's bearing left to right, its last
-    // glyph's right to left
-    static int leadingBearing(const Strip& strip, const int index)
+    // How far in from the edge it is drawn from a word's ink starts, read off the word drawn whole
+    static int leadingBearing(const Strip& strip, const int index, const QColor& ink, const QColor& behind, const qreal ratio)
     {
-        const QFontMetricsF metrics(drawnFont(strip.pBar, index));
-        const QString word = strip.pBar->tabText(index);
-        return std::max(0, qRound(rightToLeft(strip) ? metrics.rightBearing(word.back()) : metrics.leftBearing(word.front())));
+        const DrawnWord word = drawnWhole(drawnFont(strip.pBar, index), strip.pBar->tabText(index), ink, behind, ratio);
+        return std::max(0, rightToLeft(strip) ? scmDrawnOrigin + word.advance - 1 - word.last : word.first - scmDrawnOrigin);
     }
 
     // A sheet's :hover is read off the tab's State_MouseOver, which QTabBar sets from hover events of its own; no
@@ -359,7 +399,7 @@ private:
         }
 
         // (b) the first word starts on the content's line
-        const int bearing = leadingBearing(strip, 0);
+        const int bearing = leadingBearing(strip, 0, wordInk(pBar, 0, tokens), commonestColour(grab, wordLineClearOfTheCross(strip, 0)), grab.devicePixelRatio());
         const int chosenLead = rtl ? chosenLast : chosenFirst;
         const int contentLead = rtl ? strip.contentRight : strip.contentLeft;
         qInfo().noquote() << qsl("  %1: the first word's leading ink is at %2 with a %3px bearing, the content's leading edge under the strip at %4")
@@ -380,8 +420,9 @@ private:
             const QColor ink = wordInk(pBar, index, tokens);
             const auto [first, last] = inkSpan(grab, strip, index, ink);
             const int inked = first < 0 ? 0 : last - first + 1;
-            const int whole = qRound(QFontMetricsF(drawnFont(pBar, index)).tightBoundingRect(pBar->tabText(index)).width());
-            QVERIFY2(first >= 0 && inked + scmInkExtentSlack >= whole,
+            const QColor wordSurface = commonestColour(grab, wordLineClearOfTheCross(strip, index));
+            const int whole = drawnWhole(drawnFont(pBar, index), pBar->tabText(index), ink, wordSurface, grab.devicePixelRatio()).extent();
+            QVERIFY2(first >= 0 && whole > 0 && inked + scmInkExtentSlack >= whole,
                      qPrintable(qsl("%1: tab %2's word inks %3px of the %4px \"%5\" inks drawn whole, so it is cut short")
                                         .arg(where, QString::number(index), QString::number(inked), QString::number(whole), pBar->tabText(index))));
 
@@ -411,7 +452,7 @@ private:
             // Every word, chosen or not, starts on its tab's leading edge
             const int lead = rtl ? last : first;
             const int lineLead = rtl ? line.right() : line.left();
-            const int wordBearing = leadingBearing(strip, index);
+            const int wordBearing = leadingBearing(strip, index, ink, wordSurface, grab.devicePixelRatio());
             QVERIFY2(std::abs(lead - inward * wordBearing - lineLead) <= scmBearingTolerance,
                      qPrintable(qsl("%1: tab %2's word has its leading ink at %3 (a %4px bearing in), off its tab's leading edge at %5")
                                         .arg(where, QString::number(index), QString::number(lead), QString::number(wordBearing), QString::number(lineLead))));
@@ -615,8 +656,10 @@ private:
             QVERIFY2(TestPixels::readsAs(fill, scriptTabFill(), scmInkTolerance),
                      qPrintable(qsl("%1: tab %2 is filled %3 rather than the script's %4").arg(where, QString::number(index), fill.name(), scriptTabFill().name())));
             const QColor ink = strongestInk(grab, tab, fill);
-            QVERIFY2(TestPixels::readsAs(ink, scriptTabInk(), scmInkTolerance),
-                     qPrintable(qsl("%1: tab %2's word is written in %3 rather than the script's %4").arg(where, QString::number(index), ink.name(), scriptTabInk().name())));
+            const QColor wanted = drawnWhole(pBar->font(), pBar->tabText(index), scriptTabInk(), fill, grab.devicePixelRatio()).strongest;
+            QVERIFY2(TestPixels::readsAs(ink, wanted, scmThinStrokeTolerance),
+                     qPrintable(qsl("%1: tab %2's word is written in %3, where the script's %4 drawn in this font reads %5")
+                                        .arg(where, QString::number(index), ink.name(), scriptTabInk().name(), wanted.name())));
 
             // Qt's own cross: the size the application style gives it, where Qt lays it at the tab's trailing end rather
             // than beside the word, a gap short of it
@@ -1029,9 +1072,13 @@ private slots:
         mSession.stop();
     }
 
-    // A test that stops part way leaves its script's sheet set, which would take the next test's strips
+    // A test that stops part way leaves its script's sheet set, which would take the next test's strips, and the dark
+    // appearance it was reading in
     void cleanup()
     {
+        if (QTest::currentTestFailed() && mudlet::self()) {
+            TestPixels::setAppearanceAndWait(enums::Appearance::light);
+        }
         qApp->setStyleSheet(QString());
         if (mpConnection) {
             mpConnection->setStyleSheet(QString());
