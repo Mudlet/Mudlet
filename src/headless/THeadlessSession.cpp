@@ -145,8 +145,8 @@ void deletePoolOnceIdle(std::shared_ptr<HostManager> pPool, const std::optional<
     gpClosingPool = nullptr;
 }
 
-// A deleted session's own profile, closed unsaved as deletePoolOnceIdle() closes a whole pool, while other sessions
-// go on with the pool. Held weakly: a pool that goes first takes the profile with it, unsaved too.
+// A deleted session's own profile, closed unsaved once nothing holds up its deletion, while other sessions go on
+// with the pool. Held weakly: a pool that goes first takes the profile with it, unsaved too.
 void deleteProfileOnceIdle(const std::weak_ptr<HostManager>& wpPool, const QPointer<Host>& pHost)
 {
     const std::shared_ptr<HostManager> pPool = wpPool.lock();
@@ -448,16 +448,7 @@ THeadlessSession::THeadlessSession(QObject* parent)
 THeadlessSession::~THeadlessSession()
 {
     smSessions.removeAll(this);
-    // The sessions waiting on this one's save ask again, from the event loop, as this may be deleted inside a call of theirs
-    for (const SaveJoiner& joiner : std::exchange(mSaveJoiners, {})) {
-        if (joiner.session) {
-            QTimer::singleShot(0ms, joiner.session.data(), [pSession = joiner.session, done = joiner.done]() {
-                pSession->mSaving = false;
-                pSession->mJoinedSave = false;
-                pSession->beginSave(done);
-            });
-        }
-    }
+    askSavesAgain(std::exchange(mSaveJoiners, {}));
     closeDebugConsole();
     if (!mpPool) {
         return;
@@ -476,6 +467,20 @@ THeadlessSession::~THeadlessSession()
     // Anything busy is waited for from a timer, not from an event loop run here as shutdown() does
     // A save asked for is waited for as the blocking save()'s wait would have been, giving up after as long
     deletePoolOnceIdle(std::move(mpPool), mSaving ? std::optional(std::chrono::steady_clock::now() + std::chrono::seconds(30)) : std::nullopt);
+}
+
+// From the event loop, as the session whose save they waited on may be deleted inside a call of theirs
+void THeadlessSession::askSavesAgain(const QList<SaveJoiner>& joiners)
+{
+    for (const SaveJoiner& joiner : joiners) {
+        if (joiner.session) {
+            QTimer::singleShot(0ms, joiner.session.data(), [pSession = joiner.session, done = joiner.done, askedAfter = joiner.askedAfter]() {
+                pSession->mSaving = false;
+                pSession->mJoinedSave = false;
+                pSession->beginSave(done, askedAfter);
+            });
+        }
+    }
 }
 
 QList<THeadlessSession*> THeadlessSession::sessionsSharingPool()
@@ -2418,6 +2423,13 @@ void THeadlessSession::beginShutdown(const bool save, const std::shared_ptr<bool
 void THeadlessSession::closeWholePool(const bool save, const std::shared_ptr<bool>& saved, std::function<void(bool)> done)
 {
     gpClosingPool = mpPool.get();
+    // Until the mark below, only the profile of a deleted session is marked
+    mProfilesLeftUnsaved.clear();
+    for (const auto& pHost : mpPool->hostList()) {
+        if (pHost->deletionPending()) {
+            mProfilesLeftUnsaved.append(pHost.data());
+        }
+    }
     mpPool->markDeletionPending();
     shutdownOnceResetsEnd(save, saved, std::move(done));
 }
@@ -2528,6 +2540,14 @@ void THeadlessSession::shutdownOnceResetsEnd(const bool save, const std::shared_
             return;
         }
     }
+    for (const QPointer<Host>& pHost : std::exchange(mProfilesLeftUnsaved, {})) {
+        if (pHost && !pHost->closeStarted() && mpPool->getHost(pHost->getName()) == pHost.data()) {
+            mpPool->deleteHost(pHost->getName());
+            if (!self) {
+                return;
+            }
+        }
+    }
     // Once the closes have begun, a session deleted meanwhile leaves the pool to finish them, saves and all
     *saved = true;
     // From the event loop: this is told from inside the pool, which the end of the shutdown deletes
@@ -2588,7 +2608,7 @@ void THeadlessSession::saveAsync()
     });
 }
 
-void THeadlessSession::beginSave(std::function<void(bool)> done)
+void THeadlessSession::beginSave(std::function<void(bool)> done, const std::optional<unsigned int> askedAfter)
 {
     if (mSaving) {
         qWarning() << "THeadlessSession: save() while another save has not answered is refused; call it once that has";
@@ -2614,26 +2634,33 @@ void THeadlessSession::beginSave(std::function<void(bool)> done)
         done(false);
         return;
     }
-    // That save writes every profile of the pool too
+    // That save writes every profile of the pool too, so this one waits for it rather than write them alongside
     for (THeadlessSession* pSession : sessionsSharingPool()) {
         if (pSession->mSaving && !pSession->mJoinedSave) {
             mSaving = true;
             mJoinedSave = true;
-            pSession->mSaveJoiners.append({this, std::move(done)});
+            pSession->mSaveJoiners.append({this, std::move(done), askedAfter.value_or(smSavesBegun)});
             return;
         }
     }
     QList<QPointer<Host>> profiles;
     for (const auto& pHost : mpPool->hostList()) {
-        if (pHost->mLoadedOk) {
+        // A deleted session's profile closes unsaved
+        if (pHost->mLoadedOk && !pHost->deletionPending()) {
             profiles.append(pHost.data());
         }
     }
     mSaving = true;
-    saveEach(profiles, mUnsavedProfiles.size(), {}, [this, done](const bool answer) {
+    const unsigned int begun = ++smSavesBegun;
+    saveEach(profiles, mUnsavedProfiles.size(), {}, [this, done, begun](const bool answer) {
         mSaving = false;
+        QList<SaveJoiner> askingAgain;
         for (const SaveJoiner& joiner : std::exchange(mSaveJoiners, {})) {
             if (!joiner.session) {
+                continue;
+            }
+            if (joiner.askedAfter >= begun) {
+                askingAgain.append(joiner);
                 continue;
             }
             joiner.session->mSaving = false;
@@ -2643,6 +2670,7 @@ void THeadlessSession::beginSave(std::function<void(bool)> done)
             }
             joiner.done(answer);
         }
+        askSavesAgain(askingAgain);
         done(answer);
     });
 }

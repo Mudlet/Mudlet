@@ -148,10 +148,10 @@ public:
     };
 
     // invalidName, invalidConnectionDetails: a profile was to be made under a name, or given a host, port or
-    // TLS, that the connection dialog would not take; nothing is stored. poolClosing: the profiles of a
-    // session, this one or another, are still closing, from its shutdown() or, once it is deleted, from the
-    // event loop. invalidConfigDir: the configDir is not absolute, cannot be made or is not a folder, or
-    // is the GUI's, or another folder, the GUI's or one chosen, is in use; nothing is made.
+    // TLS, that the connection dialog would not take; nothing is stored. poolClosing: the pool is closing,
+    // from the last session's shutdown() or, once the last one is deleted, from the event loop.
+    // invalidConfigDir: the configDir is not absolute, cannot be made or is not a folder, or is the GUI's, or
+    // another folder, the GUI's or one chosen, is in use; nothing is made.
     enum class StartResult { started, noSuchProfile, invalidName, invalidConnectionDetails, notOpened, loadFailed, poolClosing, invalidConfigDir };
     Q_ENUM(StartResult)
 
@@ -551,7 +551,7 @@ public:
     // which the GUI's console does not take. Refused where submit() is.
     bool dropOnMainConsole(const QMimeData& data, const QPoint& position);
     // The main window's mute buttons: sounds that scripts play, and sounds the game sends over GMCP or MSP. Muting
-    // is for every profile, as in the GUI: the session's own and those its scripts opened, and a change raises
+    // is for every profile of the pool, as in the GUI: every session's and those scripts opened, and a change raises
     // sysSettingChanged with muteMediaAPI or muteMediaGame in each. toggleAllSoundsMuted() is the button for
     // both: it unmutes both when both are muted, and otherwise mutes both. Refused where submit() is.
     enum class SoundSource { scripts, game };
@@ -1203,7 +1203,8 @@ public:
     // sysExitEvent and, if asked, a save for every profile that loaded, then the pool goes. Meanwhile no profile
     // opens, and none dials the game or logs in, a live connection staying for the exit handlers. While another
     // session shares the pool, only this session's profile closes, as its tab's close button would, and the
-    // other sessions' profiles and those scripts opened run on, until the last session's shutdown() closes them.
+    // other sessions' profiles and those scripts opened run on, until the last session's shutdown() closes them
+    // as above; a deleted session's profile closes unsaved even then.
     // Refused while a profile of the pool loads, reconnects or runs a script, nested event loop or map
     // operation, and during another shutdown() of this session. It may run the event loop; a session the
     // frontend deletes there returns at once, false if the save asked for was not yet made.
@@ -1212,15 +1213,16 @@ public:
     // loop once the saves are written and the pool, or the profile it closed alone, has gone. A session deleted
     // meanwhile tells nothing.
     void shutdownAsync(bool save);
-    // The save shutdown(true) makes, with the profiles left running: every profile that loaded, the session's own
-    // and ones its scripts opened, writes its save, synced modules, map and profile.ini, and the window layout is written,
-    // with no sysExitEvent, so a frontend the system may stop without warning, such as a phone app sent to the
+    // The save shutdown(true) makes, with the profiles left running: every profile of the pool that loaded, every
+    // session's and ones scripts opened, but not a deleted session's, writes its save, synced modules, map and
+    // profile.ini, and the window layout is written, with no sysExitEvent, so a frontend the system may stop without warning, such as a phone app sent to the
     // background, loses nothing. It returns once they are on disk, running the event loop as it waits, and refuses
     // as shutdown() does, though not for a reconnect. A profile whose save could not be loaded is left as it is,
     // keeping its last good save and map. False if a profile was not saved, a close a script began meanwhile
     // included, or the layout was not, errorString() saying which; a session the frontend deletes in the event
     // loop returns at once, false. Every profile of the pool is written, so one asked for while another session
-    // of the pool saves waits for that save and answers as it does.
+    // of the pool saves waits for that save and then writes them again, as that one may have written a profile
+    // before a change made since.
     bool save();
     // save() without waiting: saveFinished() follows from the event loop once the profiles are written. Failed
     // while another save asked for has not answered.
@@ -1443,8 +1445,8 @@ signals:
     void connected(const QString& profile);
     // The connection ended, or could not be made, or was called off while connecting; from the event loop
     void disconnected(const QString& profile);
-    // The session's profile closed; any other profile its scripts opened runs on until shutdown(). Not sent once
-    // shutdown() has been called, even for a close a script made before it
+    // The session's profile closed; any other profile its scripts opened runs on until the last session's
+    // shutdown(). Not sent once shutdown() has been called, even for a close a script made before it
     void quitRequested();
     // mainConsoleGrid() or mainConsoleTextRect() changed, from a border a script or MXP set, a font change,
     // setMainWindowSize() or setScreenSize(). From the event loop, with both as they are then, and only when they
@@ -1496,7 +1498,8 @@ private:
     bool letGoOfPool();
     // This session and every other that holds the same pool
     QList<THeadlessSession*> sessionsSharingPool();
-    void beginSave(std::function<void(bool)> done);
+    // askedAfter: smSavesBegun when the save was first asked for, for one asked again
+    void beginSave(std::function<void(bool)> done, std::optional<unsigned int> askedAfter = std::nullopt);
     void saveEach(QList<QPointer<Host>> profiles, qsizetype closesUnsavedBefore, QStringList unsaved, std::function<void(bool)> done);
     bool storeConnectionDetails(const Options&, std::optional<bool> tls);
     bool storeConnectionDetail(const QString& item, const QString& value);
@@ -1664,15 +1667,23 @@ private:
     unsigned int mButtonsQueuedRun = 0;
     // Shared by every session of the process, so the pool goes with the last one to let it go
     std::shared_ptr<HostManager> mpPool;
-    // A save() another session of the pool asked for while this one's ran, answered with this one's answer
+    // A save() another session of the pool asked for while this one's ran. One asked for after this one began asks
+    // again once it ends, as this one may have written a profile before a change made since; one asked for before
+    // takes its answer.
     struct SaveJoiner
     {
         QPointer<THeadlessSession> session;
         std::function<void(bool)> done;
+        unsigned int askedAfter = 0;
     };
     QList<SaveJoiner> mSaveJoiners;
+    static void askSavesAgain(const QList<SaveJoiner>& joiners);
     // Waiting on another session's save rather than running its own
     bool mJoinedSave = false;
+    // The saves the process's sessions have begun, numbering each
+    inline static unsigned int smSavesBegun = 0;
+    // The profiles deleted sessions left in the pool to close unsaved, which closing the whole pool would save
+    QList<QPointer<Host>> mProfilesLeftUnsaved;
     inline static QList<THeadlessSession*> smSessions;
     struct ShownLine
     {

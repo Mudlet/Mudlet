@@ -193,26 +193,35 @@ bool THeadlessSession::setApplicationActive(const bool active)
     if (active == mApplicationActive) {
         return true;
     }
+    QList<std::pair<QPointer<THeadlessSession>, unsigned int>> sharing;
     for (THeadlessSession* pSession : sessionsSharingPool()) {
         pSession->mApplicationActive = active;
-        ++pSession->mApplicationActiveChanges;
+        sharing.append({pSession, ++pSession->mApplicationActiveChanges});
     }
-    const unsigned int change = mApplicationActiveChanges;
     if (!mpPool) {
         return true;
     }
     TEvent event{};
     event.mArgumentList << QLatin1String("sysApplicationFocusChangeEvent") << (active ? QLatin1String("1") : QLatin1String("0"));
     event.mArgumentTypeList << ARGUMENT_TYPE_STRING << ARGUMENT_TYPE_BOOLEAN;
-    // A handler may open or close a profile, or delete the session
+    // A handler may open or close a profile, or delete a session, this one included
     QList<QPointer<Host>> profiles;
     for (const auto& pHost : mpPool->hostList()) {
         profiles.append(pHost.data());
     }
-    const QPointer<THeadlessSession> self(this);
+    // One that changed it again, through any of the sessions, has told every profile already
+    const auto toldAgainOrGone = [&sharing]() {
+        bool anyLeft = false;
+        for (const auto& [pSession, change] : std::as_const(sharing)) {
+            if (pSession && pSession->mApplicationActiveChanges != change) {
+                return true;
+            }
+            anyLeft = anyLeft || pSession;
+        }
+        return !anyLeft;
+    };
     for (const QPointer<Host>& pHost : std::as_const(profiles)) {
-        // A handler that changed it again has told every profile already
-        if (!self || mApplicationActiveChanges != change) {
+        if (toldAgainOrGone()) {
             break;
         }
         if (pHost && pHost->mLoadedOk && !pHost->closeStarted()) {

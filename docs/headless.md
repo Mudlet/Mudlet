@@ -1602,10 +1602,12 @@ modules, as tabs do, and each session's calls and signals are for its own profil
 - `shutdown()` of a session while another holds the pool closes that session's profile alone, with its
   `sysExitEvent` and, if asked, its save, as its tab's close button would. The other profiles run on.
   The last session's `shutdown()` closes what is left, the profiles scripts opened included, and the
-  pool goes; only then is a `start()` refused with `poolClosing`.
-- Deleting a session while another holds the pool closes its profile, unsaved, in the same way.
+  pool goes; a `start()` is refused with `poolClosing` only while that close runs.
+- Deleting a session while another holds the pool closes its profile, unsaved, in the same way, and
+  another session's `save()` or `shutdown(true)` does not write it meanwhile.
 - `save()` writes every profile of the pool, so one asked for while another session's save runs waits
-  for that save and answers as it does, rather than writing them all again.
+  for that save and then writes them again, as that one may have written a profile before a change
+  made since.
 - `setApplicationActive()` is the app's state, so the sessions of a pool share it: a change through any
   of them raises `sysApplicationFocusChangeEvent` once in each profile, and a session that joins takes the
   pool's. `setWindowMinimized()` stays each session's own, as it decides only its profile's
