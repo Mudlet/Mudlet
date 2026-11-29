@@ -703,11 +703,7 @@ std::optional<THeadlessSession::StartResult> THeadlessSession::prepareStart(Opti
         }
         mProfileName = name;
     }
-    // Before the details or passwords are stored, which would change those of the profile running
-    if (mpPool->getHost(mProfileName)) {
-        mpPool.reset();
-        //: Error from a frontend with no window asked to open a profile that another of its sessions, or a script, has open already. %1 is the profile name
-        mErrorString = tr("The profile \"%1\" is open already.").arg(mProfileName);
+    if (profileOpenAlready()) {
         return StartResult::notOpened;
     }
     const bool newProfile = !QDir(MudletApp::getMudletPath(enums::profileHomePath, mProfileName)).exists();
@@ -737,6 +733,10 @@ THeadlessSession::StartResult THeadlessSession::finishStart(const Options& optio
 {
     // The load runs the event loop, where the frontend may delete the session
     const QPointer<THeadlessSession> self(this);
+    // Again, as another session's start of the same new profile may have opened it while this one's stale passwords went
+    if (profileOpenAlready()) {
+        return StartResult::notOpened;
+    }
     if (!storeConnectionDetails(options, tls)) {
         mpPool.reset();
         return StartResult::notOpened;
@@ -1271,6 +1271,18 @@ THeadlessSession::StartResult THeadlessSession::finishStart(const Options& optio
 }
 
 // What the connection dialog writes as it is typed into, and Host reads as it is made
+// Checked before the details or passwords are stored, which would change those of the profile running
+bool THeadlessSession::profileOpenAlready()
+{
+    if (!mpPool->getHost(mProfileName)) {
+        return false;
+    }
+    mpPool.reset();
+    //: Error from a frontend with no window asked to open a profile that another of its sessions, or a script, has open already. %1 is the profile name
+    mErrorString = tr("The profile \"%1\" is open already.").arg(mProfileName);
+    return true;
+}
+
 bool THeadlessSession::storeConnectionDetails(const Options& options, const std::optional<bool> tls)
 {
     QList<std::pair<QString, QString>> items;

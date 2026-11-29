@@ -951,6 +951,39 @@ end)
         QVERIFY(session.host()->getPass().isEmpty());
     }
 
+    // Both find the new profile not open yet, then wait for their stale passwords to go; the one that loads second
+    // would write its details over those of the profile the first has open
+    void test_aSecondStartOfANewProfileLeavesTheFirstsDetails()
+    {
+        const QString name = qsl("Headless Two Starts Of One");
+        // The first pool of the process reads the setting from Mudlet.ini, over anything set before it
+        {
+            const HostManager firstPool;
+        }
+        const bool storedSecurely = MudletApp::storingPasswordsSecurely();
+        MudletApp::setStorePasswordsSecurely(true);
+        const auto restore = qScopeGuard([storedSecurely]() {
+            MudletApp::setStorePasswordsSecurely(storedSecurely);
+        });
+        QVERIFY(!QDir(MudletApp::getMudletPath(enums::profileHomePath, name)).exists());
+
+        THeadlessSession first;
+        THeadlessSession second;
+        QSignalSpy firstStarted(&first, &THeadlessSession::startFinished);
+        QSignalSpy secondStarted(&second, &THeadlessSession::startFinished);
+        first.startAsync({.profile = name, .connect = false, .host = qsl("first.example"), .port = 1111, .tls = true, .login = qsl("first")});
+        second.startAsync({.profile = name, .connect = false, .host = qsl("second.example"), .port = 2222, .tls = false, .login = qsl("second")});
+        QTRY_COMPARE_WITH_TIMEOUT(firstStarted.count(), 1, 10000);
+        QTRY_COMPARE_WITH_TIMEOUT(secondStarted.count(), 1, 10000);
+        QCOMPARE(firstStarted.at(0).at(0).value<THeadlessSession::StartResult>(), THeadlessSession::StartResult::started);
+        QCOMPARE(secondStarted.at(0).at(0).value<THeadlessSession::StartResult>(), THeadlessSession::StartResult::notOpened);
+        QCOMPARE(MudletApp::readProfileData(name, qsl("url")), qsl("first.example"));
+        QCOMPARE(MudletApp::readProfileData(name, qsl("port")), qsl("1111"));
+        QCOMPARE(MudletApp::readProfileData(name, qsl("ssl_tsl")), QString::number(Qt::Checked));
+        QCOMPARE(MudletApp::readProfileData(name, qsl("login")), qsl("first"));
+        QVERIFY(first.shutdown(false));
+    }
+
     // The dialog clears only a name typed for a new profile; a game's, the keychain shares with every config root
     void test_aGameOpenedForTheFirstTimeKeepsItsStoredPassword()
     {

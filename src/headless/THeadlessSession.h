@@ -1485,6 +1485,7 @@ private:
     void beginStart(const Options&, std::function<void(StartResult)> done);
     std::optional<StartResult> prepareStart(Options&, std::optional<bool>& tls, bool& stalePasswords);
     StartResult finishStart(const Options&, std::optional<bool> tls, const QString& password, const QString& proxyPassword);
+    bool profileOpenAlready();
     void beginInstallPackage(const QString& path, std::function<void(PackageResult)> done);
     void finishInstallPackage(const QString& path, std::function<void(PackageResult)> done);
     // saved is set once the closes that save have begun, for a session deleted after that
