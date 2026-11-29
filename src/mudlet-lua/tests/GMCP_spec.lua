@@ -472,7 +472,9 @@ describe("Tests that GMCP data decodes as json_to_value decodes it", function()
     end)
     -- a finaliser the collector runs from inside the decoder's own allocations, mid-parse
     local function chain()
-      getmetatable(newproxy(true)).__gc = function()
+      -- held until __gc is set: a cycle run by the closure's allocation would free it as needing no finaliser
+      local proxy = newproxy(true)
+      getmetatable(proxy).__gc = function()
         if not armed or raised then
           return
         end
