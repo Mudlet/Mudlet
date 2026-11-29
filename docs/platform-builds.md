@@ -468,8 +468,8 @@ hang is in, and `WASM_LUA_TESTS_ONLY=<spec file>` runs that file alone.
 `.github/workflows/wasm-build.yml` builds and runs both on pushes to `development` (the newest of
 a burst) and every pull request that touches the sources, caching the dependency prefix, and once a
 week builds that prefix from scratch. It links with Emscripten's runtime checks, which the preset
-leaves out, so that a stack overflow or a read or write through a null pointer aborts the run instead of going
-unnoticed; they make the module about a tenth larger. To do the same, configure with:
+leaves out, so that a stack overflow or a read or write through a null pointer aborts the run
+instead of going unnoticed; they make the module about a tenth larger. To do the same, configure with:
 
 ```bash
 cmake --preset wasm-headless -DCMAKE_EXE_LINKER_FLAGS="-sASSERTIONS=1 -sSTACK_OVERFLOW_CHECK=2 -sSAFE_HEAP=1"
