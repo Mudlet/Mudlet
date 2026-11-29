@@ -326,6 +326,20 @@ private slots:
         QVERIFY(!mpDialog || !mpDialog->isVisible());
     }
 
+    // Nothing typed, nothing lost: OK closes without a message, whatever happened to the area meanwhile
+    void okOnAnUntouchedDialogSaysNothingOnceTheAreaIsDeleted()
+    {
+        buildMap();
+        openDialog();
+        mpDialog->show();
+        QVERIFY(roomDB()->removeArea(mZoneId));
+
+        const QString told = textOfTheMessageOnOk();
+
+        QVERIFY2(told.isEmpty(), qPrintable(told));
+        QVERIFY(!mpDialog || !mpDialog->isVisible());
+    }
+
     // The fields defined anew while the dialog is open: its rows were checked against the old ones
     void okWritesNothingOnceTheFieldsAreRedefined()
     {

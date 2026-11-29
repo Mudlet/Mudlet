@@ -35,6 +35,8 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 
+#include <algorithm>
+
 dlgAreaProperties::dlgAreaProperties(TMap* pMap, const int areaId, QWidget* parent)
 : QDialog(parent)
 , mpMap(pMap)
@@ -170,7 +172,7 @@ void dlgAreaProperties::buildRows(QWidget* pForm)
 std::optional<QString> dlgAreaProperties::rowText(const Row& row, QString& error) const
 {
     // Untouched, it keeps what the area had to the byte, spaces and "yes" for "true" included
-    if (row.pList ? row.pList->currentIndex() == row.initialIndex : row.pLine->text() == row.initialText) {
+    if (!rowEdited(row)) {
         return row.original;
     }
     QString text;
@@ -213,29 +215,23 @@ std::optional<QString> dlgAreaProperties::rowText(const Row& row, QString& error
 void dlgAreaProperties::accept()
 {
     if (!mpMap || mpMap->mpRoomDB->mapGeneration() != mMapGeneration) {
-        //: Title of the message listing area properties that could not be kept
-        QMessageBox::warning(this, tr("Area properties"),
-                             //: Shown on OK when a script loaded or deleted the map while the area properties dialog was open
-                             tr("The map was replaced while this was open, so nothing was kept."));
+        //: Shown on OK when a script loaded or deleted the map while the area properties dialog was open
+        tellNothingWasKept(tr("The map was replaced while this was open, so nothing was kept."));
         QDialog::reject();
         return;
     }
     TArea* pArea = mpMap->mpRoomDB->getArea(mAreaId);
     if (!pArea) {
-        //: Title of the message listing area properties that could not be kept
-        QMessageBox::warning(this, tr("Area properties"),
-                             //: Shown on OK when a script deleted the area while the area properties dialog was open
-                             tr("The area was deleted while this was open, so nothing was kept."));
+        //: Shown on OK when a script deleted the area while the area properties dialog was open
+        tellNothingWasKept(tr("The area was deleted while this was open, so nothing was kept."));
         QDialog::reject();
         return;
     }
     // The dialog is not modal: a script may have deleted the area and made another under its ID, or defined the
     // fields anew, and the rows would then be written to the wrong area, or checked against types no longer the map's
     if (pArea->serial() != mAreaSerial || TAreaFields::fields(*mpMap) != mFields) {
-        //: Title of the message listing area properties that could not be kept
-        QMessageBox::warning(this, tr("Area properties"),
-                             //: Shown on OK when a script replaced the area or redefined the area properties while the area properties dialog was open
-                             tr("The area or its properties were changed while this was open, so nothing was kept."));
+        //: Shown on OK when a script replaced the area or redefined the area properties while the area properties dialog was open
+        tellNothingWasKept(tr("The area or its properties were changed while this was open, so nothing was kept."));
         QDialog::reject();
         return;
     }
@@ -268,6 +264,25 @@ void dlgAreaProperties::accept()
         mpMap->setUnsaved(__func__);
     }
     QDialog::accept();
+}
+
+bool dlgAreaProperties::rowEdited(const Row& row)
+{
+    return row.pList ? row.pList->currentIndex() != row.initialIndex : row.pLine->text() != row.initialText;
+}
+
+bool dlgAreaProperties::anyRowEdited() const
+{
+    return std::any_of(mRows.cbegin(), mRows.cend(), &dlgAreaProperties::rowEdited);
+}
+
+// Closing a dialog nobody typed in loses nothing, so OK then says nothing either
+void dlgAreaProperties::tellNothingWasKept(const QString& why)
+{
+    if (anyRowEdited()) {
+        //: Title of the message listing area properties that could not be kept
+        QMessageBox::warning(this, tr("Area properties"), why);
+    }
 }
 
 void dlgAreaProperties::applyAreaPropertiesStyle()

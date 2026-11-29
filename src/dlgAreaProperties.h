@@ -70,6 +70,11 @@ private:
     void applyAreaPropertiesStyle();
     // What a row asks to keep: none to remove the value, or the text to store; an error where it does not fit
     std::optional<QString> rowText(const Row&, QString& error) const;
+    // Whether a row's editor, or any row's, differs from how the dialog filled it in
+    [[nodiscard]] static bool rowEdited(const Row&);
+    [[nodiscard]] bool anyRowEdited() const;
+    // A message on OK that nothing was kept, given only where there were edits to keep
+    void tellNothingWasKept(const QString& why);
 
     QPointer<TMap> mpMap;
     int mAreaId = 0;
