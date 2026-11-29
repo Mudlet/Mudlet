@@ -105,6 +105,8 @@ public:
     // Set by an app that draws a phone layout, which leaves out the interface of a package not declaring
     // mobile = [[yes]]; every profile reads it with getConfig("mobileLayout")
     static void setMobileLayout(bool mobile);
+    // See THeadlessSession::prepareBuiltinLua()
+    static void prepareBuiltinLua();
     void abortAllDownloads();
     void initIndenterGlobals();
     lua_State* getLuaGlobalState();

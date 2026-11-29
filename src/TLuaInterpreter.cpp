@@ -73,6 +73,7 @@
 #include <QJsonObject>
 #include <QJsonParseError>
 #include <QLockFile>
+#include <QMutex>
 #include <QCryptographicHash>
 #include <QDataStream>
 #include <QDateTime>
@@ -82,6 +83,9 @@
 #include <QStringConverter>
 #include <QTemporaryDir>
 #include <QTemporaryFile>
+#if QT_CONFIG(thread)
+#include <QThreadPool>
+#endif
 #include <QTextStream>
 #include <QFileInfo>
 #include <QVector>
@@ -354,6 +358,22 @@ QByteArray builtinLuaHash(const QStringList& files)
     return hash.result().toHex();
 }
 
+struct BuiltinLua
+{
+    QStringList files;
+    QByteArray hash;
+};
+
+// Once a run, as the files are in the program
+const BuiltinLua& builtinLua()
+{
+    static const BuiltinLua lua = [] {
+        const QStringList files = builtinLuaFiles();
+        return BuiltinLua{files, builtinLuaHash(files)};
+    }();
+    return lua;
+}
+
 // By size as well as by name, as a copy cut short by a power loss still has every file
 bool holdsBuiltinLuaFiles(const QString& folder, const QStringList& files)
 {
@@ -448,11 +468,13 @@ void removeOtherBuiltinLuaCopies(const QString& cacheLocation, const QString& fo
 // Lua's io and dofile() cannot read a Qt resource, and loadTranslations() and scripts that use luaGlobalPath
 // read with those, so the built-in copy is loaded from a folder it is unpacked to. Returns that folder's
 // LuaGlobal.lua, or an empty string where it could not be made.
-QString unpackedBuiltinLuaGlobal()
+QString unpackedBuiltinLuaGlobal(const QString& cacheLocation)
 {
-    const QString cacheLocation = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
-    const QStringList files = builtinLuaFiles();
-    const QByteArray hash = builtinLuaHash(files);
+    // TLuaInterpreter::prepareBuiltinLua()'s thread may be unpacking as a profile loads
+    static QMutex oneThreadAtATime;
+    const QMutexLocker oneThread(&oneThreadAtATime);
+    const QStringList& files = builtinLua().files;
+    const QByteArray& hash = builtinLua().hash;
     if (files.isEmpty() || hash.isEmpty()) {
         return {};
     }
@@ -472,7 +494,7 @@ QString unpackedBuiltinLuaGlobal()
         qWarning().noquote() << qsl("TLuaInterpreter: another Mudlet still holds %1, so the built-in Lua files are unpacked without it").arg(lock.fileName());
     }
     if (holdsBuiltinLuaFiles(folder, files)) {
-        markBuiltinLuaCopyInUse(folder);
+        markBuiltinLuaCopyUsed(folder);
         removeOtherBuiltinLuaCopies(cacheLocation, folderName);
         return luaGlobal;
     }
@@ -501,7 +523,7 @@ QString unpackedBuiltinLuaGlobal()
             return {};
         }
     }
-    markBuiltinLuaCopyInUse(folder);
+    markBuiltinLuaCopyUsed(folder);
     removeOtherBuiltinLuaCopies(cacheLocation, folderName);
     return luaGlobal;
 }
@@ -786,7 +808,13 @@ bool TLuaInterpreter::checkBoolArg(lua_State* L, const char* functionName, const
         // use lua_tonumber(...) and round because lua_tointeger(...) can return
         // oversized values (long long int?) on Windows which do not always fit
         // into an int:
-        return {true, QString::number(qRound(lua_tonumber(L, pos)))};
+        const double rounded = std::round(lua_tonumber(L, pos));
+        // Converting NaN or a value outside int's range is undefined; an empty
+        // string fails every caller's toInt() check, so they report an invalid ID
+        if (rounded >= std::numeric_limits<int>::min() && rounded <= std::numeric_limits<int>::max()) {
+            return {true, QString::number(static_cast<int>(rounded))};
+        }
+        return {true, QString()};
     }
 
     return {false, lua_tostring(L, pos)};
@@ -4061,6 +4089,15 @@ int TLuaInterpreter::getProcessID(lua_State* L)
     return 1;
 }
 
+// error() can raise any value or none; only a string or a number has text to report
+static std::string luaErrorText(lua_State* L)
+{
+    if (lua_isstring(L, -1)) {
+        return lua_tostring(L, -1);
+    }
+    return std::string("error object is a ") + luaL_typename(L, -1) + " value";
+}
+
 // No documentation available in wiki - internal function
 bool TLuaInterpreter::compileAndExecuteScript(const QString& code)
 {
@@ -4073,11 +4110,7 @@ bool TLuaInterpreter::compileAndExecuteScript(const QString& code)
 
     const int error = luaL_dostring(L, code.toUtf8().constData());
     if (error) {
-        std::string e = "no error message available from Lua";
-        if (lua_isstring(L, -1)) {
-            e = "Lua error:";
-            e += lua_tostring(L, -1);
-        }
+        std::string e = "Lua error:" + luaErrorText(L);
         if (TDebug::smDebugMode) {
             qDebug() << "LUA ERROR: code did not compile: ERROR:" << e.c_str();
         }
@@ -4161,11 +4194,7 @@ bool TLuaInterpreter::compile(const QString& code, QString& errorMsg, const QStr
         // is how a failure came to be reported as the script's own name.
         // A load can also fail for want of memory, which is no syntax error
         std::string e = loadStatus == LUA_ERRSYNTAX ? "Lua syntax error:" : "Lua error:";
-        if (lua_isstring(L, -1)) {
-            e.append(lua_tostring(L, -1));
-        } else {
-            e.append("error object is a ").append(luaL_typename(L, -1)).append(" value");
-        }
+        e.append(luaErrorText(L));
         errorMsg = qsl("<b>%1</b>").arg(QString::fromStdString(e).toHtmlEscaped());
         if (TDebug::wants(TDebug::Category::Error)) {
             auto& host = getHostFromLua(L);
@@ -4934,22 +4963,14 @@ void TLuaInterpreter::parseJSON(QString& key, const QByteArray& utf8Data, const 
             }
             lua_pushstring(L, tokenList.at(i).toUtf8().constData());
             if (lua_pcall(L, 2, 0, 0)) {
-                std::string e;
-                if (lua_isstring(L, -1)) {
-                    e = "GMCP merge error: ";
-                    e += lua_tostring(L, -1);
-                }
+                std::string e = "GMCP merge error: " + luaErrorText(L);
                 const QString _n = qsl("GMCP merge");
                 const QString _f = qsl("__gmcp_merge_gmcp_sub_tables");
                 logError(e, _n, _f);
             }
         }
     } else {
-        std::string e;
-        if (lua_isstring(L, -1)) {
-            e = "could not decode " + protocol.toStdString() + "." + key.toStdString() + " - any previous value is kept: ";
-            e += lua_tostring(L, -1);
-        }
+        std::string e = "could not decode " + protocol.toStdString() + "." + key.toStdString() + " - any previous value is kept: " + luaErrorText(L);
         const QString _n = "JSON decoder error:";
         const QString _f = "json_to_value";
         logError(e, _n, _f);
@@ -6238,17 +6259,13 @@ bool TLuaInterpreter::call_luafunction(const int functionRef, const QString& ite
         }
         const int error = lua_pcall(L, 0, LUA_MULTRET, 0);
         if (error) {
-            std::string e = "";
-            if (lua_isstring(L, -1)) {
-                e = "Lua error:";
-                e += lua_tostring(L, -1);
-                const QString _n = "error in anonymous Lua function";
-                const QString _n2 = "no debug data available";
-                logError(e, _n, _n2);
-                if (TDebug::wants(TDebug::Category::Error)) {
-                    auto& host = getHostFromLua(L);
-                    TDebug(Qt::white, Qt::red, TDebug::Category::Error, itemName) << "LUA: ERROR running anonymous Lua function ERROR:" << e.c_str() >> &host;
-                }
+            std::string e = "Lua error:" + luaErrorText(L);
+            const QString _n = "error in anonymous Lua function";
+            const QString _n2 = "no debug data available";
+            logError(e, _n, _n2);
+            if (TDebug::wants(TDebug::Category::Error)) {
+                auto& host = getHostFromLua(L);
+                TDebug(Qt::white, Qt::red, TDebug::Category::Error, itemName) << "LUA: ERROR running anonymous Lua function ERROR:" << e.c_str() >> &host;
             }
         } else {
             if (TDebug::wants(TDebug::Category::LuaSuccess)) {
@@ -6320,17 +6337,13 @@ std::pair<bool, bool> TLuaInterpreter::callLuaFunctionReturnBool(const int funct
         }
         const int error = lua_pcall(L, 0, LUA_MULTRET, 0);
         if (error) {
-            std::string e = "";
-            if (lua_isstring(L, -1)) {
-                e = "Lua error:";
-                e += lua_tostring(L, -1);
-                const QString _n = "error in anonymous Lua function";
-                const QString _n2 = "no debug data available";
-                logError(e, _n, _n2);
-                if (TDebug::wants(TDebug::Category::Error)) {
-                    auto& host = getHostFromLua(L);
-                    TDebug(Qt::white, Qt::red, TDebug::Category::Error, itemName) << "LUA: ERROR running anonymous Lua function ERROR:" << e.c_str() >> &host;
-                }
+            std::string e = "Lua error:" + luaErrorText(L);
+            const QString _n = "error in anonymous Lua function";
+            const QString _n2 = "no debug data available";
+            logError(e, _n, _n2);
+            if (TDebug::wants(TDebug::Category::Error)) {
+                auto& host = getHostFromLua(L);
+                TDebug(Qt::white, Qt::red, TDebug::Category::Error, itemName) << "LUA: ERROR running anonymous Lua function ERROR:" << e.c_str() >> &host;
             }
         } else {
             if (lua_gettop(L) > callerStackTop && lua_isboolean(L, -1)) {
@@ -6376,14 +6389,11 @@ bool TLuaInterpreter::call(const QString& function, const QString& mName, const 
     lua_getglobal(L, function.toUtf8().constData());
     const int error = lua_pcall(L, 0, LUA_MULTRET, 0);
     if (error) {
-        std::string e = "";
-        if (lua_isstring(L, -1)) {
-            e += lua_tostring(L, -1);
-            logError(e, mName, function);
-            if (TDebug::wants(TDebug::Category::Error)) {
-                auto& host = getHostFromLua(L);
-                TDebug(Qt::white, Qt::red, TDebug::Category::Error, mName) << "LUA ERROR: when running script " << mName << " (" << function << "),\nreason: " << e.c_str() << "\n" >> &host;
-            }
+        std::string e = luaErrorText(L);
+        logError(e, mName, function);
+        if (TDebug::wants(TDebug::Category::Error)) {
+            auto& host = getHostFromLua(L);
+            TDebug(Qt::white, Qt::red, TDebug::Category::Error, mName) << "LUA ERROR: when running script " << mName << " (" << function << "),\nreason: " << e.c_str() << "\n" >> &host;
         }
     } else {
         if (TDebug::wants(TDebug::Category::LuaSuccess) && !muteDebugOutput) {
@@ -6417,14 +6427,11 @@ std::pair<bool, bool> TLuaInterpreter::callReturnBool(const QString& function, c
     lua_getglobal(L, function.toUtf8().constData());
     const int error = lua_pcall(L, 0, LUA_MULTRET, 0);
     if (error) {
-        std::string e = "";
-        if (lua_isstring(L, -1)) {
-            e += lua_tostring(L, -1);
-            logError(e, mName, function);
-            if (TDebug::wants(TDebug::Category::Error)) {
-                auto& host = getHostFromLua(L);
-                TDebug(Qt::white, Qt::red, TDebug::Category::Error, mName) << "LUA: ERROR running script " << mName << " (" << function << ") ERROR:" << e.c_str() << "\n" >> &host;
-            }
+        std::string e = luaErrorText(L);
+        logError(e, mName, function);
+        if (TDebug::wants(TDebug::Category::Error)) {
+            auto& host = getHostFromLua(L);
+            TDebug(Qt::white, Qt::red, TDebug::Category::Error, mName) << "LUA: ERROR running script " << mName << " (" << function << ") ERROR:" << e.c_str() << "\n" >> &host;
         }
     } else {
         if (lua_gettop(L) > callerStackTop && lua_isboolean(L, -1)) {
@@ -6515,15 +6522,12 @@ bool TLuaInterpreter::callConditionFunction(std::string& function, const QString
     lua_getfield(L, LUA_GLOBALSINDEX, function.c_str());
     const int error = lua_pcall(L, 0, 1, 0);
     if (error) {
-        std::string e = "";
-        if (lua_isstring(L, -1)) {
-            e += lua_tostring(L, -1);
-            const QString _f = function.c_str();
-            logError(e, mName, _f);
-            if (TDebug::wants(TDebug::Category::Error)) {
-                auto& host = getHostFromLua(L);
-                TDebug(Qt::white, Qt::red, TDebug::Category::Error, mName) << "LUA: ERROR running script " << mName << " (" << function.c_str() << ") ERROR:" << e.c_str() << "\n" >> &host;
-            }
+        std::string e = luaErrorText(L);
+        const QString _f = function.c_str();
+        logError(e, mName, _f);
+        if (TDebug::wants(TDebug::Category::Error)) {
+            auto& host = getHostFromLua(L);
+            TDebug(Qt::white, Qt::red, TDebug::Category::Error, mName) << "LUA: ERROR running script " << mName << " (" << function.c_str() << ") ERROR:" << e.c_str() << "\n" >> &host;
         }
     } else {
         if (TDebug::wants(TDebug::Category::LuaSuccess)) {
@@ -6564,14 +6568,11 @@ bool TLuaInterpreter::callMulti(const QString& function, const QString& mName)
     lua_getglobal(L, function.toUtf8().constData());
     const int error = lua_pcall(L, 0, LUA_MULTRET, 0);
     if (error) {
-        std::string e = "";
-        if (lua_isstring(L, -1)) {
-            e += lua_tostring(L, -1);
-            logError(e, mName, function);
-            if (TDebug::wants(TDebug::Category::Error)) {
-                auto& host = getHostFromLua(L);
-                TDebug(Qt::white, Qt::red, TDebug::Category::Error, mName) << "LUA: ERROR running script " << mName << " (" << function << ") ERROR:" << e.c_str() << "\n" >> &host;
-            }
+        std::string e = luaErrorText(L);
+        logError(e, mName, function);
+        if (TDebug::wants(TDebug::Category::Error)) {
+            auto& host = getHostFromLua(L);
+            TDebug(Qt::white, Qt::red, TDebug::Category::Error, mName) << "LUA: ERROR running script " << mName << " (" << function << ") ERROR:" << e.c_str() << "\n" >> &host;
         }
     } else {
         if (TDebug::wants(TDebug::Category::LuaSuccess)) {
@@ -6607,14 +6608,11 @@ std::pair<bool, bool> TLuaInterpreter::callMultiReturnBool(const QString& functi
     lua_getglobal(L, function.toUtf8().constData());
     const int error = lua_pcall(L, 0, LUA_MULTRET, 0);
     if (error) {
-        std::string e = "";
-        if (lua_isstring(L, -1)) {
-            e += lua_tostring(L, -1);
-            logError(e, mName, function);
-            if (TDebug::wants(TDebug::Category::Error)) {
-                auto& host = getHostFromLua(L);
-                TDebug(Qt::white, Qt::red, TDebug::Category::Error, mName) << "LUA: ERROR running script " << mName << " (" << function << ") ERROR:" << e.c_str() << "\n" >> &host;
-            }
+        std::string e = luaErrorText(L);
+        logError(e, mName, function);
+        if (TDebug::wants(TDebug::Category::Error)) {
+            auto& host = getHostFromLua(L);
+            TDebug(Qt::white, Qt::red, TDebug::Category::Error, mName) << "LUA: ERROR running script " << mName << " (" << function << ") ERROR:" << e.c_str() << "\n" >> &host;
         }
     } else {
         if (lua_gettop(L) > callerStackTop && lua_isboolean(L, -1)) {
@@ -6645,12 +6643,7 @@ bool TLuaInterpreter::callReference(lua_State* L, QString name, int parameters)
     int error = 0;
     error = lua_pcall(L, parameters, LUA_MULTRET, 0);
     if (error) {
-        std::string err = "";
-        if (lua_isstring(L, -1)) {
-            err += lua_tostring(L, -1);
-        } else {
-            err.append("error object is a ").append(luaL_typename(L, -1)).append(" value");
-        }
+        std::string err = luaErrorText(L);
         logError(err, name, qsl("anonymous Lua function"));
         if (TDebug::wants(TDebug::Category::Error)) {
             auto& host = getHostFromLua(L);
@@ -6926,11 +6919,7 @@ bool TLuaInterpreter::callEventHandler(const QString& function, const TEvent& pE
         error = lua_pcall(L, 0, LUA_MULTRET, 0);
     }
     if (error) {
-        std::string err;
-        if (lua_isstring(L, -1)) {
-            err = "Lua error: ";
-            err += lua_tostring(L, -1);
-        }
+        std::string err = "Lua error: " + luaErrorText(L);
         const QString name = "event handler function";
         logError(err, name, function);
 
@@ -6996,10 +6985,7 @@ bool TLuaInterpreter::callEventHandler(const QString& function, const TEvent& pE
     }
 
     if (error) {
-        std::string err = "";
-        if (lua_isstring(L, -1)) {
-            err += lua_tostring(L, -1);
-        }
+        std::string err = luaErrorText(L);
         const QString name = "event handler function";
         logError(err, name, function);
         if (TDebug::wants(TDebug::Category::Error)) {
@@ -7103,15 +7089,12 @@ double TLuaInterpreter::condenseMapLoad()
     lua_getfield(L, LUA_GLOBALSINDEX, "condenseMapLoad");
     const int error = lua_pcall(L, 0, 1, 0);
     if (error) {
-        std::string e = "";
-        if (lua_isstring(L, -1)) {
-            e += lua_tostring(L, -1);
-            const QString _f = luaFunction.toUtf8().constData();
-            logError(e, luaFunction, _f);
-            if (TDebug::wants(TDebug::Category::Error)) {
-                auto& host = getHostFromLua(L);
-                TDebug(Qt::white, Qt::red, TDebug::Category::Error) << "LUA: ERROR running " << luaFunction << " ERROR:" << e.c_str() << "\n" >> &host;
-            }
+        std::string e = luaErrorText(L);
+        const QString _f = luaFunction.toUtf8().constData();
+        logError(e, luaFunction, _f);
+        if (TDebug::wants(TDebug::Category::Error)) {
+            auto& host = getHostFromLua(L);
+            TDebug(Qt::white, Qt::red, TDebug::Category::Error) << "LUA: ERROR running " << luaFunction << " ERROR:" << e.c_str() << "\n" >> &host;
         }
     } else {
         if (TDebug::wants(TDebug::Category::LuaSuccess)) {
@@ -7493,6 +7476,19 @@ bool TLuaInterpreter::loadLuaModule(QQueue<QString>& resultMsgsQueue, const QStr
     //                     .arg(description.isEmpty() ? requirement : description));
     resultMsgsQueue.swap(newMessageQueue);
     return true;
+}
+
+void TLuaInterpreter::prepareBuiltinLua()
+{
+#if defined(INCLUDE_BUILTIN_MUDLET_LUA)
+    Q_INIT_RESOURCE(mudlet_lua);
+#endif
+#if QT_CONFIG(thread)
+    // Read on this thread, as Qt on Android keeps the folders it has looked up in a map it does not lock
+    QThreadPool::globalInstance()->start([cacheLocation = QStandardPaths::writableLocation(QStandardPaths::CacheLocation)] {
+        unpackedBuiltinLuaGlobal(cacheLocation);
+    });
+#endif
 }
 
 void TLuaInterpreter::preloadModule(const QByteArray& name, lua_CFunction open)
@@ -8737,8 +8733,9 @@ void TLuaInterpreter::loadGlobal()
     const QString builtinLuaGlobal = builtinLuaFile(qsl("LuaGlobal.lua"));
     if (QFileInfo::exists(builtinLuaGlobal)) {
         mPossiblePaths.prepend(builtinLuaGlobal);
-        const QString unpackedLuaGlobal = unpackedBuiltinLuaGlobal();
+        const QString unpackedLuaGlobal = unpackedBuiltinLuaGlobal(QStandardPaths::writableLocation(QStandardPaths::CacheLocation));
         if (!unpackedLuaGlobal.isEmpty()) {
+            markBuiltinLuaCopyInUse(QFileInfo(unpackedLuaGlobal).absolutePath());
             mPossiblePaths.prepend(unpackedLuaGlobal);
         }
     }
@@ -10308,6 +10305,13 @@ int TLuaInterpreter::setConfig(lua_State* L)
             host.mMapperShowRoomBorders = getVerifiedBool(L, __func__, 2, "value");
             return success();
         }
+        if (key == qsl("mapShowSpecialExitMarkers")) {
+            host.mMapperShowSpecialExitMarkers = getVerifiedBool(L, __func__, 2, "value");
+            if (host.mpMap) {
+                host.mpMap->refreshArea(-1);
+            }
+            return success();
+        }
         if (key == qsl("mapShowGrid")) {
             host.mMapperShowGrid = getVerifiedBool(L, __func__, 2, "value");
             host.mpMap->announceMapperSettingChanged(TMap::MapperSetting::ShowGrid);
@@ -10650,7 +10654,7 @@ int TLuaInterpreter::setConfig(lua_State* L)
         return success();
     }
     if (key == qsl("editorFontFollowsDisplay")) {
-        host.setEditorFontFollowsDisplay(getVerifiedBool(L, __func__, 2, "value"));
+        host.setEditorFontFollowsDisplay(getVerifiedBool(L, __func__, 2, "value"), Host::EditorFontStart::FontOnShow);
         return success();
     }
     if (key == qsl("mapperPanelVisible")) {
@@ -10941,6 +10945,10 @@ int TLuaInterpreter::getConfig(lua_State* L)
             {qsl("mapShowRoomBorders"),
              [&]() {
                  lua_pushboolean(L, host.mMapperShowRoomBorders);
+             }},
+            {qsl("mapShowSpecialExitMarkers"),
+             [&]() {
+                 lua_pushboolean(L, host.mMapperShowSpecialExitMarkers);
              }},
             {qsl("mapInfoColor"),
              [&]() {
