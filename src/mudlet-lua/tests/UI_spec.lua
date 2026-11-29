@@ -1759,6 +1759,10 @@ describe("Tests UI functions", function()
         { "<87%hp 80%m>", { hp = "87%", mp = "80%" } },
         { "HP: 523/600 MP: 210/250", { hp = "523/600", mp = "210/250" } },
         { "HP: 523/600 MP:", { hp = "523/600" } },
+        { "Exp 45% <523/600hp 80/80m>", { hp = "523/600", mp = "80/80" } },
+        { "XP 45% 523/600 hp 80/80 mp >", { hp = "523/600", mp = "80/80" } },
+        { "HP: 523/600 80/100mv", { hp = "523/600", mv = "80/100" } },
+        { "<Hp:100/100 Mana:50/50 120/150mv>", { hp = "100/100", mp = "50/50", mv = "120/150" } },
       }
       for _, case in ipairs(cases) do
         local line, expected = case[1], case[2]
@@ -2528,14 +2532,17 @@ describe("Tests UI functions", function()
     end
 
     local stubbed = { "container", "map", "mapPlaceholder", "mapHasData", "dormant" }
-    local saved, savedGmcp, savedExpand, shown, expanded
+    local saved, savedGmcp, savedExpand, savedPackages, shown, expanded
 
     before_each(function()
       saved, shown, expanded = {}, {}, {}
       for _, key in ipairs(stubbed) do
         saved[key] = BaseUI[key]
       end
-      savedGmcp, savedExpand = _G.gmcp, _G.expandAlias
+      savedGmcp, savedExpand, savedPackages = _G.gmcp, _G.expandAlias, _G.getPackages
+      saved.roomsThisConnection = BaseUI.roomsThisConnection
+      BaseUI.roomsThisConnection = nil
+      _G.getPackages = function() return { "generic_mapper" } end
       BaseUI.container, BaseUI.map = {}, nil
       BaseUI.mapPlaceholder = { echo = function(self, text)
         self.message = text
@@ -2550,7 +2557,8 @@ describe("Tests UI functions", function()
       for _, key in ipairs(stubbed) do
         BaseUI[key] = saved[key]
       end
-      _G.gmcp, _G.expandAlias = savedGmcp, savedExpand
+      _G.gmcp, _G.expandAlias, _G.getPackages = savedGmcp, savedExpand, savedPackages
+      BaseUI.roomsThisConnection = saved.roomsThisConnection
     end)
 
     it("should not send a game that sends its rooms into text-mapper setup", function()
@@ -2565,10 +2573,114 @@ describe("Tests UI functions", function()
       assert.are.same({}, expanded)
     end)
 
+    it("should still send a game without rooms into text-mapper setup", function()
+      _G.gmcp = {}
+      BaseUI.mapPlaceholderClicked()
+      assert.are.same({ "map basics" }, expanded)
+    end)
+
+    it("should forget the last game's rooms once disconnected", function()
+      _G.gmcp = { Room = { Info = { num = 1001, exits = { n = 1002 } } } }
+      BaseUI.checkMapData("gmcp.Room.Info")
+      assert.is_true(BaseUI.gameSendsRooms())
+      BaseUI.roomsThisConnection = false
+      assert.is_false(BaseUI.gameSendsRooms())
+      BaseUI.mapPlaceholderClicked()
+      assert.are.same({ "map basics" }, expanded)
+    end)
+
     it("should not take a room with no number or exits for one it can map", function()
       _G.gmcp = { Room = { Info = { name = "Market Square" } } }
       BaseUI.checkMapData("gmcp.Room.Info")
       assert.are.same({}, shown)
+    end)
+  end)
+
+  describe("Test the starter UI's main console wrap", function()
+    if not (type(BaseUI) == "table" and type(BaseUI.fitWrap) == "function") then
+      it("needs the base UI package installed", function()
+        pending("BaseUI.fitWrap is unavailable in this profile")
+      end)
+      return
+    end
+
+    local savedBase, savedGlobals, wrap, columns, saves, dormant
+
+    before_each(function()
+      savedBase = { settings = BaseUI.settings, container = BaseUI.container, dormant = BaseUI.dormant, saveSettings = BaseUI.saveSettings }
+      savedGlobals = { getWindowWrap = _G.getWindowWrap, setWindowWrap = _G.setWindowWrap, getColumnCount = _G.getColumnCount }
+      wrap, columns, saves, dormant = 100, 71, 0, false
+      BaseUI.settings, BaseUI.container = {}, { hidden = false }
+      BaseUI.dormant = function() return dormant end
+      BaseUI.saveSettings = function() saves = saves + 1 end
+      _G.getWindowWrap = function() return wrap end
+      _G.setWindowWrap = function(_, width) wrap = width end
+      _G.getColumnCount = function() return columns end
+    end)
+
+    after_each(function()
+      for key, value in pairs(savedBase) do
+        BaseUI[key] = value
+      end
+      for key, value in pairs(savedGlobals) do
+        _G[key] = value
+      end
+    end)
+
+    it("should wrap at the columns beside the dock and give the wrap back when it goes", function()
+      BaseUI.fitWrap()
+      assert.are.equal(70, wrap)
+      BaseUI.container.hidden = true
+      BaseUI.fitWrap()
+      assert.are.equal(100, wrap)
+      assert.is_nil(BaseUI.settings.fittedWrap)
+    end)
+
+    it("should give the wrap back while standing aside", function()
+      BaseUI.fitWrap()
+      dormant = true
+      BaseUI.fitWrap()
+      assert.are.equal(100, wrap)
+    end)
+
+    it("should widen a fitted wrap in the next session when the window is wider", function()
+      BaseUI.settings = { ownWrap = 100, fittedWrap = 70 }
+      wrap, columns = 70, 91
+      BaseUI.fitWrap()
+      assert.are.equal(90, wrap)
+      assert.are.equal(100, BaseUI.settings.ownWrap)
+    end)
+
+    it("should remember a wrap the player sets while the dock is up", function()
+      BaseUI.fitWrap()
+      wrap = 120
+      saves = 0
+      BaseUI.fitWrap()
+      assert.are.equal(70, wrap)
+      assert.are.equal(120, BaseUI.settings.ownWrap)
+      assert.is_true(saves > 0, "the player's wrap was not saved")
+      BaseUI.container.hidden = true
+      BaseUI.fitWrap()
+      assert.are.equal(120, wrap)
+    end)
+
+    it("should leave the wrap alone while the console cannot be measured", function()
+      columns = 0
+      BaseUI.fitWrap()
+      assert.are.equal(100, wrap)
+      BaseUI.settings = { ownWrap = 100, fittedWrap = 70 }
+      wrap = 70
+      BaseUI.fitWrap()
+      assert.are.equal(70, wrap)
+    end)
+
+    it("should neither change nor save a wrap that already fits", function()
+      wrap = 60
+      BaseUI.fitWrap()
+      saves = 0
+      BaseUI.fitWrap()
+      assert.are.equal(60, wrap)
+      assert.are.equal(0, saves)
     end)
   end)
 
@@ -2580,21 +2692,29 @@ describe("Tests UI functions", function()
       return
     end
 
-    local savedGauges, savedRender, savedVitals, painted
+    local stubbed = { "gauges", "renderVitals", "vitalsData", "armChatTriggers", "createVitalsTriggers",
+      "forgetTextEnemy", "conditionSightings", "vitalsLock", "shapeSightings", "scoreRequested", "scoreWindowUntil",
+      "sawGmcpVitals", "sawMsdpVitals", "msdpReady", "gmcpChat", "roomsThisConnection" }
+    local saved, painted
 
     before_each(function()
-      savedGauges, savedRender, savedVitals = BaseUI.gauges, BaseUI.renderVitals, BaseUI.vitalsData
-      painted = {}
+      saved, painted = {}, {}
+      for _, key in ipairs(stubbed) do
+        saved[key] = BaseUI[key]
+      end
       local function gauge(key)
         return { setValue = function(_, current, max, text) painted[key] = { current, max, text } end }
       end
-      BaseUI.gauges = { hp = gauge("hp"), mp = gauge("mp") }
-      BaseUI.renderVitals = function() end
+      BaseUI.gauges = { hp = gauge("hp"), mp = gauge("mp"), enemy = gauge("enemy") }
+      local noop = function() end
+      BaseUI.renderVitals, BaseUI.armChatTriggers, BaseUI.createVitalsTriggers, BaseUI.forgetTextEnemy = noop, noop, noop, noop
       BaseUI.vitalsData = { hp = { current = 120, max = 120 }, mp = { current = 80, max = 80 } }
     end)
 
     after_each(function()
-      BaseUI.gauges, BaseUI.renderVitals, BaseUI.vitalsData = savedGauges, savedRender, savedVitals
+      for _, key in ipairs(stubbed) do
+        BaseUI[key] = saved[key]
+      end
     end)
 
     it("should stop showing the last session's numbers", function()

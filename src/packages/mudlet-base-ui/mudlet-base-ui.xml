@@ -1078,13 +1078,20 @@ local promptLabels = {
   xp = [=[xp|exp|tnl]=],
 }
 -- The guards alone cannot read "Hp 120/120 Mp 80/80": "120/120 Mp" looks like a
--- number-first reading. The line's first value settles it: when a label leads it,
--- the whole line is label-first, so number-first shapes stand down and label-first
--- ones no longer need their guard
-local valueLedByLabel = [=[(?:(?!\d+\s*[/%]).)*?\b(?:]=] .. promptLabels.hp .. [=[|]=] .. promptLabels.mp
-  .. [=[|]=] .. promptLabels.mv .. [=[|]=] .. promptLabels.xp .. [=[)\s*[:=]?\s*\d+\s*[/%]]=]
-local numberFirst = [=[(?i)^(?!]=] .. valueLedByLabel .. [=[).*?]=] .. numberFirstGuard
-local labelFirst = [=[(?i)(?:^(?=]=] .. valueLedByLabel .. [=[).*?|]=] .. labelFirstGuard .. [=[)]=]
+-- number-first reading. The line's first pair (or percentage) settles it: when a
+-- label leads it, label-first shapes drop their guard, and number-first ones only
+-- read a value that does not follow a word ("HP: 523/600 80/100mv" keeps its mv)
+local function ledByLabel(value)
+  return [=[(?:(?!\d+\s*]=] .. value .. [=[).)*?\b(?:]=] .. promptLabels.hp .. [=[|]=] .. promptLabels.mp
+    .. [=[|]=] .. promptLabels.mv .. [=[|]=] .. promptLabels.xp .. [=[)\s*[:=]?\s*\d+\s*]=] .. value
+end
+local afterWord = [=[(?&lt;![a-z]|[a-z][ ]|[a-z][ ]{2}|[a-z][ ]{3}|[a-z][ ]{4})]=]
+local function numberFirst(value)
+  return [=[(?i)^(?:(?!]=] .. ledByLabel(value) .. [=[).*?|.*?]=] .. afterWord .. [=[)]=] .. numberFirstGuard
+end
+local function labelFirst(value)
+  return [=[(?i)(?:^(?=]=] .. ledByLabel(value) .. [=[).*?|]=] .. labelFirstGuard .. [=[)]=]
+end
 -- percentages and current-only prompts need the conservative spellings: a
 -- looser one turns ordinary prose into a reading
 local coreLabels = {
@@ -1190,13 +1197,13 @@ local needsBit = { [needsSlash] = 1, [needsParen] = 2, [needsOf] = 4, [needsPerc
 local vitalsLinePatterns = {
   -- self-sufficient prompt shapes: cur/max with the label after the numbers
   { stat = "hp", kind = "curmax", needs = needsSlash, gated = true,
-    regex = numberFirst .. [=[(\d+)\s*/\s*(\d+)\s*(?:]=] .. promptLabels.hp .. [=[)\b]=] },
+    regex = numberFirst("/") .. [=[(\d+)\s*/\s*(\d+)\s*(?:]=] .. promptLabels.hp .. [=[)\b]=] },
   { stat = "mp", kind = "curmax", needs = needsSlash, gated = true,
-    regex = numberFirst .. [=[(\d+)\s*/\s*(\d+)\s*(?:]=] .. promptLabels.mp .. [=[|m)\b]=] },
+    regex = numberFirst("/") .. [=[(\d+)\s*/\s*(\d+)\s*(?:]=] .. promptLabels.mp .. [=[|m)\b]=] },
   { stat = "mv", kind = "curmax", needs = needsSlash, gated = true,
-    regex = numberFirst .. [=[(\d+)\s*/\s*(\d+)\s*(?:]=] .. promptLabels.mv .. [=[)\b]=] },
+    regex = numberFirst("/") .. [=[(\d+)\s*/\s*(\d+)\s*(?:]=] .. promptLabels.mv .. [=[)\b]=] },
   { stat = "xp", kind = "curmax", needs = needsSlash, gated = true,
-    regex = numberFirst .. [=[(\d+)\s*/\s*(\d+)\s*(?:]=] .. promptLabels.xp .. [=[)\b]=] },
+    regex = numberFirst("/") .. [=[(\d+)\s*/\s*(\d+)\s*(?:]=] .. promptLabels.xp .. [=[)\b]=] },
   -- self-sufficient prompt shapes: cur/max with the label first. The
   -- explicit-separator form is trusted anywhere; the separator-less form
   -- needs the digit lookbehinds so "523/600 hp ..." cannot have its own
@@ -1204,32 +1211,32 @@ local vitalsLinePatterns = {
   { stat = "hp", kind = "curmax", needs = needsSlash, gated = true,
     regex = [=[(?i)(?&lt;!%)\b(?:]=] .. promptLabels.hp .. [=[)[:=]\s*(\d+)\s*/\s*(\d+)]=] },
   { stat = "hp", kind = "curmax", needs = needsSlash, gated = true,
-    regex = labelFirst .. [=[\b(?:]=] .. promptLabels.hp .. [=[)\s*(\d+)\s*/\s*(\d+)]=] },
+    regex = labelFirst("/") .. [=[\b(?:]=] .. promptLabels.hp .. [=[)\s*(\d+)\s*/\s*(\d+)]=] },
   { stat = "mp", kind = "curmax", needs = needsSlash, gated = true,
     regex = [=[(?i)(?&lt;!%)\b(?:]=] .. promptLabels.mp .. [=[)[:=]\s*(\d+)\s*/\s*(\d+)]=] },
   { stat = "mp", kind = "curmax", needs = needsSlash, gated = true,
-    regex = labelFirst .. [=[\b(?:]=] .. promptLabels.mp .. [=[)\s*(\d+)\s*/\s*(\d+)]=] },
+    regex = labelFirst("/") .. [=[\b(?:]=] .. promptLabels.mp .. [=[)\s*(\d+)\s*/\s*(\d+)]=] },
   { stat = "mv", kind = "curmax", needs = needsSlash, gated = true,
     regex = [=[(?i)(?&lt;!%)\b(?:]=] .. promptLabels.mv .. [=[)[:=]\s*(\d+)\s*/\s*(\d+)]=] },
   { stat = "mv", kind = "curmax", needs = needsSlash, gated = true,
-    regex = labelFirst .. [=[\b(?:]=] .. promptLabels.mv .. [=[)\s*(\d+)\s*/\s*(\d+)]=] },
+    regex = labelFirst("/") .. [=[\b(?:]=] .. promptLabels.mv .. [=[)\s*(\d+)\s*/\s*(\d+)]=] },
   { stat = "xp", kind = "curmax", needs = needsSlash, gated = true,
     regex = [=[(?i)(?&lt;!%)\b(?:]=] .. promptLabels.xp .. [=[)[:=]\s*(\d+)\s*/\s*(\d+)]=] },
   { stat = "xp", kind = "curmax", needs = needsSlash, gated = true,
-    regex = labelFirst .. [=[\b(?:]=] .. promptLabels.xp .. [=[)\s*(\d+)\s*/\s*(\d+)]=] },
+    regex = labelFirst("/") .. [=[\b(?:]=] .. promptLabels.xp .. [=[)\s*(\d+)\s*/\s*(\d+)]=] },
   -- labelled percentages need no maximum at all
   { stat = "hp", kind = "percent", needs = needsPercent, gated = true,
-    regex = numberFirst .. [=[(\d+)%\s*(?:]=] .. coreLabels.hp .. [=[)\b]=] },
+    regex = numberFirst("%") .. [=[(\d+)%\s*(?:]=] .. coreLabels.hp .. [=[)\b]=] },
   { stat = "hp", kind = "percent", needs = needsPercent, gated = true,
     regex = [=[(?i)(?&lt;!%)\b(?:]=] .. coreLabels.hp .. [=[)[:=]\s*(\d+)%]=] },
   { stat = "hp", kind = "percent", needs = needsPercent, gated = true,
-    regex = labelFirst .. [=[\b(?:]=] .. coreLabels.hp .. [=[)\s*(\d+)%]=] },
+    regex = labelFirst("%") .. [=[\b(?:]=] .. coreLabels.hp .. [=[)\s*(\d+)%]=] },
   { stat = "mp", kind = "percent", needs = needsPercent, gated = true,
-    regex = numberFirst .. [=[(\d+)%\s*(?:]=] .. coreLabels.mp .. [=[|m)\b]=] },
+    regex = numberFirst("%") .. [=[(\d+)%\s*(?:]=] .. coreLabels.mp .. [=[|m)\b]=] },
   { stat = "mp", kind = "percent", needs = needsPercent, gated = true,
     regex = [=[(?i)(?&lt;!%)\b(?:]=] .. coreLabels.mp .. [=[)[:=]\s*(\d+)%]=] },
   { stat = "mp", kind = "percent", needs = needsPercent, gated = true,
-    regex = labelFirst .. [=[\b(?:]=] .. coreLabels.mp .. [=[)\s*(\d+)%]=] },
+    regex = labelFirst("%") .. [=[\b(?:]=] .. coreLabels.mp .. [=[)\s*(\d+)%]=] },
   -- score-screen shapes, all trusted on first sight. A single labelled row,
   -- with or without a separator, possibly behind table borders:
   -- "Health : 523/600", "| Hit Points 3,600/3,600 |"
@@ -2270,6 +2277,9 @@ function BaseUI.mapHasData()
 end
 
 function BaseUI.gameSendsRooms()
+  if BaseUI.roomsThisConnection == false then
+    return false
+  end
   local rooms = {}
   addGmcpNodes({ "room", "info" }, rooms)
   for _, room in ipairs(rooms) do
@@ -2302,6 +2312,9 @@ function BaseUI.checkMapData(event)
     return
   end
   if not BaseUI.mapHasData() then
+    if event and event:lower() == "gmcp.room.info" then
+      BaseUI.roomsThisConnection = true
+    end
     local placeholder = BaseUI.mapPlaceholder
     if event and placeholder and BaseUI.gameSendsRooms() and placeholder.message ~= mapPlaceholderText() then
       placeholder:echo(mapPlaceholderText(), theme.textDim)
@@ -2346,26 +2359,25 @@ end
 function BaseUI.fitWrap()
   local settings = BaseUI.settings
   local wrap = getWindowWrap("main")
-  if wrap ~= settings.fittedWrap then
-    settings.ownWrap = wrap
-  end
-  local ownWrap = settings.ownWrap or wrap
+  local ownWrap = wrap == settings.fittedWrap and settings.ownWrap or wrap
   local target = ownWrap
   local dock = BaseUI.container
   if dock and not dock.hidden and not BaseUI.dormant() then
-    -- a console in a background tab is measured as next to no width
-    local columns = getColumnCount("main")
-    if columns and columns &gt;= 40 then
-      target = math.min(ownWrap, columns)
+    -- a console in a background tab is measured as next to no width, so wait
+    -- for its tab to come forward; the last column is one a line can lose
+    local columns = (getColumnCount("main") or 0) - 1
+    if columns &lt; 40 then
+      return
     end
+    target = math.min(ownWrap, columns)
+  end
+  local fitted = target ~= ownWrap and target or nil
+  if settings.ownWrap ~= ownWrap or settings.fittedWrap ~= fitted then
+    settings.ownWrap, settings.fittedWrap = ownWrap, fitted
+    BaseUI.saveSettings()
   end
   if target ~= wrap then
     setWindowWrap("main", target)
-  end
-  local fitted = target ~= ownWrap and target or nil
-  if settings.fittedWrap ~= fitted then
-    settings.fittedWrap = fitted
-    BaseUI.saveSettings()
   end
 end
 
@@ -3161,10 +3173,11 @@ end
 
 -- a reconnect (possibly to a different game or character) starts the ladder
 -- fresh: recurrence counters, the source lock and the one-time score request
--- are all per-connection state. Painted gauges keep their last values until
--- fresh data arrives, except the enemy bar: its fight is over.
+-- are all per-connection state. The gauges are blanked until fresh data arrives.
 function BaseUI.handleDisconnect()
   BaseUI.vitalsData = {}
+  -- gmcp keeps the last game's tables across a reconnect
+  BaseUI.roomsThisConnection = false
   BaseUI.conditionSightings = {}
   BaseUI.forgetTextEnemy()
   BaseUI.vitalsLock = 0
