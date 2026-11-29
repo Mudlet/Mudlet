@@ -5329,6 +5329,8 @@ private:
         if (!host) {
             QFAIL("The profile did not load.");
         }
+        // These cases put lines of up to 100 characters into a small window, which a wrap fitted to it would split
+        host->setMainConsoleWrapAt(100);
         if (!QTest::qWaitFor(
                     [host]() {
                         return host->mTelnet.getConnectionState() == QAbstractSocket::ConnectedState;
