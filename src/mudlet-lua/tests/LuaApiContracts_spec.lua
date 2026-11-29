@@ -654,11 +654,33 @@ describe("Tests silenceLine", function()
     assert.is_true(stopped)
   end)
 
-  it("rejects invalid modes", function()
-    assertArgError(function() silenceLine("main") end, "expected 'on' or 'off'")
-    assertArgError(function() silenceLine("of") end, "expected 'on' or 'off'")
+  after_each(function()
+    silenceLine("off")
+  end)
+
+  it("accepts nil without changing continuous silencing", function()
+    for _, mode in ipairs({"off", "on"}) do
+      silenceLine(mode)
+      local enabled = getLineSilencing()
+      assert.equals(0, select("#", silenceLine(nil)))
+      assert.equals(enabled, getLineSilencing())
+    end
+  end)
+
+  it("returns nil and a reason for unknown modes without changing continuous silencing", function()
+    for _, mode in ipairs({"off", "on"}) do
+      silenceLine(mode)
+      local enabled = getLineSilencing()
+      for _, invalid in ipairs({"main", "of", "", "ON", "on ", "on\0"}) do
+        assert.equals(2, select("#", silenceLine(invalid)))
+        assertRefused("expected 'on' or 'off'", silenceLine(invalid))
+        assert.equals(enabled, getLineSilencing())
+      end
+    end
+  end)
+
+  it("rejects an invalid argument type", function()
     assertArgError(function() silenceLine(true) end, "string expected")
-    assertArgError(function() silenceLine(nil) end, "string expected")
   end)
 
   it("rejects extra arguments", function()

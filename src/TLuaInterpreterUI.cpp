@@ -1786,8 +1786,9 @@ int TLuaInterpreter::silenceLine(lua_State* L)
         return lua_error(L);
     }
 
+    const bool hasMode = argumentCount == 1 && !lua_isnil(L, 1);
     bool enabled = false;
-    if (argumentCount == 1) {
+    if (hasMode) {
         if (!checkStringArg(L, __func__, 1, "silencing mode")) {
             return lua_error(L);
         }
@@ -1795,8 +1796,7 @@ int TLuaInterpreter::silenceLine(lua_State* L)
         const char* modeBytes = lua_tolstring(L, 1, &modeLength);
         const QLatin1StringView mode(modeBytes, static_cast<qsizetype>(modeLength));
         if (mode != QLatin1StringView("on") && mode != QLatin1StringView("off")) {
-            lua_pushfstring(L, "%s: expected 'on' or 'off'!", __func__);
-            return lua_error(L);
+            return warnArgumentValue(L, __func__, "expected 'on' or 'off'");
         }
         enabled = mode == QLatin1StringView("on");
     }
@@ -1807,7 +1807,7 @@ int TLuaInterpreter::silenceLine(lua_State* L)
         return 0;
     }
 
-    if (argumentCount == 1) {
+    if (hasMode) {
         pModel->buffer.setSilenceIncomingLines(enabled);
         if (!enabled) {
             return 0;

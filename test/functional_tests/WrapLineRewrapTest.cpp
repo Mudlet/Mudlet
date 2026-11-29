@@ -431,6 +431,12 @@ private slots:
         QTest::newRow("single-does-not-enable") << qsl("tempExactMatchTrigger('once', function() silenceLine() end)") << qsl("feedTriggers('once\\nafter\\n')") << qsl("once") << qsl("after");
         QTest::newRow("single-does-not-disable") << qsl("tempExactMatchTrigger('once', function() silenceLine() end)") << qsl("feedTriggers('start\\nonce\\nstill hidden\\nstop\\nafter\\n')")
                                                  << qsl("startoncestillhidden") << qsl("stopafter");
+        QTest::newRow("nil-does-not-enable") << qsl("tempExactMatchTrigger('once', function() silenceLine(nil) end)") << qsl("feedTriggers('once\\nafter\\n')") << qsl("once") << qsl("after");
+        QTest::newRow("nil-does-not-disable") << qsl("tempExactMatchTrigger('once', function() silenceLine(nil) end)") << qsl("feedTriggers('start\\nonce\\nstill hidden\\nstop\\nafter\\n')")
+                                              << qsl("startoncestillhidden") << qsl("stopafter");
+        QTest::newRow("invalid-mode-keeps-line-audible") << qsl(
+                "tempExactMatchTrigger('once', function() local result, message = silenceLine('invalid'); assert(result == nil and type(message) == 'string') end)")
+                                                         << qsl("feedTriggers('once\\nafter\\n')") << QString() << qsl("onceafter");
         QTest::newRow("deleted-target") << qsl("tempExactMatchTrigger('removed', function() deleteLine() end)") << qsl("feedTriggers('before\\nstart\\nremoved\\nstop\\nafter\\n')") << qsl("start")
                                         << qsl("beforestopafter");
         QTest::newRow("repeated-on-and-off") << QString() << qsl("feedTriggers('stop\\nstart\\nstart\\nhidden\\nstop\\nstop\\nafter\\n')") << qsl("startstarthidden") << qsl("stopstopstopafter");
