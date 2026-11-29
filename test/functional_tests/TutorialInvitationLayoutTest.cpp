@@ -202,6 +202,9 @@ private:
         QVERIFY2(documentHeight > 0, "an invitation that measures as empty proves nothing - are the bundled fonts registered?");
         QVERIFY2(pWelcome->minimumHeight() >= documentHeight,
                  qPrintable(qsl("the invitation may be shrunk to %1 pixels although its text needs %2, which cuts off its last line").arg(pWelcome->minimumHeight()).arg(documentHeight)));
+        const int roomForText = documentHeight + 2 * pWelcome->frameWidth();
+        QVERIFY2(pWelcome->maximumHeight() <= roomForText,
+                 qPrintable(qsl("the invitation may grow to %1 pixels although its text needs %2, which leaves a blank band under it").arg(pWelcome->maximumHeight()).arg(roomForText)));
         QVERIFY2(pWelcome->verticalScrollBar()->maximum() == 0, qPrintable(qsl("the invitation does not fit: it can be scrolled by %1 pixels").arg(pWelcome->verticalScrollBar()->maximum())));
     }
 };

@@ -2234,12 +2234,12 @@ void dlgConnectionProfiles::fitGamesListToItsColumns()
 
 // A QTextBrowser reports the same size hint whatever it holds, so shrinking the
 // dialog around the invitation with adjustSize() alone cuts off its last line
-// and leaves a scrollbar. Give it a floor its own text fits into first.
+// and leaves a scrollbar, or leaves a blank band below text shorter than that hint. Hold it to its text's height.
 void dlgConnectionProfiles::fitWelcomeMessageToContents()
 {
     auto* pDocument = welcome_message->document();
     pDocument->setTextWidth(welcome_message->viewport()->width());
-    welcome_message->setMinimumHeight(qCeil(pDocument->size().height()) + 2 * welcome_message->frameWidth());
+    welcome_message->setFixedHeight(qCeil(pDocument->size().height()) + 2 * welcome_message->frameWidth());
     adjustSize();
 }
 
