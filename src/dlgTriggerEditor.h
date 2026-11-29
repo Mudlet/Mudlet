@@ -152,6 +152,7 @@ class dlgTriggerEditor : public QMainWindow, private Ui::trigger_editor
     friend class EditorIconScaleTest;
     friend class EditorKeyCaptureTest;
     friend class EditorKeyGrabShortcutsTest;
+    friend class EditorKeyboardFocusTest;
     friend class EditorKeyboardMoveTest;
     friend class EditorLazyCreationTest;
     friend class EditorMinimumSizeTest;
@@ -870,7 +871,10 @@ private:
     TTimer* getTimerFromTreeItem(QTreeWidgetItem* item);
     TKey* getKeyFromTreeItem(QTreeWidgetItem* item);
     TAction* getActionFromTreeItem(QTreeWidgetItem* item);
-    void updatePatternTabOrder();
+    [[nodiscard]] bool sidebarRowChosenByKeyboard() const;
+    void updateEditorTabOrder();
+    [[nodiscard]] QList<QWidget*> editorFormTabStops(const EditorViewType view) const;
+    [[nodiscard]] QWidget* firstScriptEventStop() const;
     QWidget* firstFocusablePatternWidget(const dlgTriggerPatternEdit* patternItem) const;
     bool focusNextPatternItem(const dlgTriggerPatternEdit* currentItem);
     bool focusPreviousPatternItem(const dlgTriggerPatternEdit* currentItem);
@@ -961,6 +965,10 @@ private:
     QList<QAction*> mEditorViewActions;
     QListWidgetItem* mpSidebarItem_folders = nullptr;
     bool mEditorSidebarActionInFlight = false;
+    // From a press on the sidebar to its release, so a row chosen then is told from one arrowed to
+    bool mEditorSidebarMouseDown = false;
+    // While a row reached from the keyboard opens its view, which would otherwise focus that view's tree
+    bool mEditorSidebarKeepsFocus = false;
     // Measuring walks every row, and a resize asks on every frame of a drag
     mutable EditorSidebarWidths mEditorSidebarWidths;
     mutable bool mEditorSidebarWidthsKnown = false;

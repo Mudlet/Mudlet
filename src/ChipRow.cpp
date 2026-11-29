@@ -326,6 +326,18 @@ void ChipRow::beginAdd()
     openField(-1);
 }
 
+QList<QWidget*> ChipRow::tabStops() const
+{
+    QList<QWidget*> stops;
+    for (int i = 0, total = mpFlow->count(); i < total; ++i) {
+        QWidget* pWidget = mpFlow->itemAt(i)->widget();
+        if (pWidget && pWidget->focusPolicy() != Qt::NoFocus) {
+            stops << pWidget;
+        }
+    }
+    return stops;
+}
+
 void ChipRow::setChipWords(const QString& accessibleName, const QString& removeTooltip)
 {
     mChipAccessibleName = accessibleName;
@@ -502,6 +514,7 @@ void ChipRow::rebuild()
 
     mpFlow->invalidate();
     updateGeometry();
+    emit tabStopsChanged();
 }
 
 void ChipRow::openField(const int index)
