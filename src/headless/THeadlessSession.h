@@ -1039,6 +1039,41 @@ public:
     // with wholeWord only where it is a word of its own. At most limit, with more set when there were others; none
     // for empty text or with no profile open. A getter, so it may be called from any handler.
     QList<ScriptSearchMatch> searchScriptItems(const QString& text, bool caseSensitive, bool wholeWord, int limit, bool& more) const;
+    // The Lua types the editor's Variables view tells apart; other is nil, userdata and threads, which it does not list
+    enum class VariableType { other, boolean, number, string, table, function };
+    Q_ENUM(VariableType)
+    // A member of a table, or a global: a table's or a function's key is named by a registry reference that changes
+    // with every read, as in the Variables view, so it cannot be asked for again
+    struct VariableKey
+    {
+        QString name;
+        VariableType keyType = VariableType::string;
+    };
+    struct Variable
+    {
+        VariableKey key;
+        VariableType type = VariableType::other;
+        // The whole of a string, number or boolean, as the Variables view edits it; empty for the rest
+        QString value;
+        bool hidden = false;
+        // A table's members, the hidden ones among them, and whether every one has a number for its key
+        int members = 0;
+        bool membersIndexed = false;
+    };
+    struct VariableListing
+    {
+        // False when the path names no table, or no profile is open, with errorString() saying why
+        bool found = false;
+        QList<Variable> variables;
+        // How many hidden ones were left out
+        int hiddenLeftOut = 0;
+    };
+    // The members of the table path names, from the globals down, or the globals for an empty path, read afresh and in
+    // the order the editor's Variables view lists them, leaving out what it leaves out (functions it holds for
+    // triggers, aliases, timers, keys and buttons, the package table, _G, a table already listed under another name,
+    // userdata and threads), and the hidden ones unless showHidden. One level, so that a frontend asks only for the
+    // tables the player opens.
+    VariableListing variables(const QList<VariableKey>& path, bool showHidden);
     // What is wrong with Lua that does not compile: the line Lua names, from 1, or 0 where it names none, and its
     // message without the chunk's name and line before it
     struct LuaProblem

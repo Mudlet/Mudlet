@@ -1894,6 +1894,15 @@ field or line itself and where the match starts in it. The text is found whateve
 asked otherwise, and with whole words only where it is a word of its own (`\b` before and after it,
 as the editor's option does). A frontend gives the most it will take, and is told when there were more.
 
+`variables()` lists the profile's Lua variables as the editor's Variables view does, one table at a time:
+the globals for an empty path, else the members of the table the path names, each step a name and its
+key's type. They are read afresh at each call and come in the view's order (number keys first, by
+value, then the rest whatever their case), each with its key, its type (`VariableType`), the whole
+value of a string, number or boolean, whether it is hidden, and for a table how many members it has
+and whether every key is a number. What the view leaves out is left out, and the hidden variables too
+unless asked for, with how many those were. A table or a function used as a key is named, as in the
+view, by a reference that changes at each read, so a table under such a key cannot be asked for.
+
 ## Embedding it: commands and buttons that scripts add
 
 `addonCommands()` lists the commands the session's profile's scripts added with `addCommand()`, which
