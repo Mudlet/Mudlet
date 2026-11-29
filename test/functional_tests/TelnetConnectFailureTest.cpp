@@ -388,10 +388,16 @@ private slots:
     {
         Host* host = startProfile();
         QVERIFY(host);
+        // Counted from where each attempt ends, as Windows takes a second or two to refuse a loopback port
         host->mTelnet.mConnectionUnansweredNoticeDelay = 300ms;
 
         QVERIFY(connectToADeadPort(host));
         QVERIFY2(waitForTextInBuffer(host, qsl("Unable to connect")), "the connection attempt did not fail");
+        QVERIFY2(!host->mTelnet.mTimerConnectionUnanswered->isActive(), "a connection attempt that failed left its notice to come");
+        const int noticesAfterTheFailure = countLines(host, qsl("Still waiting for"));
+        QTest::qWait(1s);
+        QCOMPARE(countLines(host, qsl("Still waiting for")), noticesAfterTheFailure);
+
         QVERIFY2(disconnectAndWait(host), "the profile never noticed its own disconnect");
         const int connectionsBefore = countLines(host, qsl("connection made"));
         host->mTelnet.connectIt(mLocalhost, mPort);
@@ -401,9 +407,10 @@ private slots:
                          },
                          8s),
                  "the profile never reconnected to the stub");
-
+        QVERIFY2(!host->mTelnet.mTimerConnectionUnanswered->isActive(), "a connection that was made left its notice to come");
+        const int noticesAfterTheConnection = countLines(host, qsl("Still waiting for"));
         QTest::qWait(1s);
-        QVERIFY2(!bufferContains(host, qsl("Still waiting for")), "a connection attempt that had already ended was noticed as unanswered");
+        QCOMPARE(countLines(host, qsl("Still waiting for")), noticesAfterTheConnection);
     }
 
     // Scripts learn that the profile is offline from sysDisconnectionEvent, and a connection that
