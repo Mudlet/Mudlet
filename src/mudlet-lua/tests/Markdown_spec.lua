@@ -351,6 +351,13 @@ describe("Markdown from the game", function()
     assert.are.equal("[**SpecCovered** y](send:z)", getMarkdownBlock("main", lastLine()).text)
   end)
 
+  it("shows a code span and an escape in a Markdown link an OSC 8 link covers as typed", function()
+    feed(ON .. "[`SpecCoveredCode` \\* " .. osc8("send:x", "y") .. "](send:z)\n" .. OFF)
+    local line = lastLine()
+    assert.are.equal("[`SpecCoveredCode` \\* y](send:z)", getMarkdownBlock("main", line).text)
+    assert.is_false(formatOf(line, 2).code, "the covered link's code span was still styled as code")
+  end)
+
   it("hides an OSC 8 spoiler at the end of a Markdown line without losing its place", function()
     feed(ON .. "SpecKiller is " .. osc8('local:?config={"spoiler":true}', "Bob") .. "\n" .. OFF)
     assert.are.equal("SpecKiller is    ", lineText(lastLine()))
