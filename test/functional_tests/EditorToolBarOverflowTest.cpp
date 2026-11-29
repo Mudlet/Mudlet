@@ -571,6 +571,10 @@ private slots:
         exporters.first()->close();
         // Closing them hands focus back to the editor, a moment later; the profile in front stays the one the player chose
         QTRY_COMPARE(QApplication::activeWindow(), mpEditor);
+        // The editor can be active again before the hand-back's own timers have run, and one going to the profile
+        // instead would change the one in front only then
+        QTest::qWait(200);
+        QCOMPARE(QApplication::activeWindow(), mpEditor);
         QCOMPARE(mudlet::self()->getActiveHost(), pOtherHost);
     }
 
