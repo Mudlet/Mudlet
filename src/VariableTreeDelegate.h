@@ -63,17 +63,20 @@ public:
 
 signals:
     // The row is the tree's current item by now. The editor applies the toggle,
-    // since VarUnit decides which of a table's members may be kept.
-    void keptToggleRequested();
+    // since VarUnit decides which of a table's members may be kept. The state is
+    // the box as it was pressed: making a kept table current redraws it as ticked.
+    void keptToggleRequested(Qt::CheckState keptWhenPressed);
 
 protected:
     void restyleInks(const ThemeTokens& tokens) override;
     void clearGlyphs() const override;
     [[nodiscard]] bool carriesDot(const QModelIndex& index) const override;
     [[nodiscard]] int dotSlotSize() const override;
+    void dotAboutToBePressed(const QModelIndex& index) override;
     void dotPressed() override;
 
 private:
+    Qt::CheckState mKeptWhenPressed = Qt::Unchecked;
     enum class KeptState { None = 0, Off = 1, Some = 2, All = 3 };
     static constexpr int scmKeptStateCount = 4;
 

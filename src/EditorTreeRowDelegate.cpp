@@ -90,10 +90,17 @@ EditorTreeRowDelegate::ChevronState EditorTreeRowDelegate::chevronOf(const QMode
         return ChevronState::None;
     }
     const QAbstractItemModel* pModel = index.model();
-    if (!pModel || pModel->rowCount(index) < 1) {
+    if (!pModel) {
         return ChevronState::None;
     }
-    return mpTree->isExpanded(index) ? ChevronState::Open : ChevronState::Closed;
+    // The Variables view hides rows rather than leaving them out, and a row whose members are all hidden opens onto nothing
+    const int rows = pModel->rowCount(index);
+    for (int row = 0; row < rows; ++row) {
+        if (!mpTree->isRowHidden(row, index)) {
+            return mpTree->isExpanded(index) ? ChevronState::Open : ChevronState::Closed;
+        }
+    }
+    return ChevronState::None;
 }
 
 QPixmap EditorTreeRowDelegate::chevronGlyph(const ChevronState state) const
@@ -161,6 +168,11 @@ QRect EditorTreeRowDelegate::dotHitRect(const QStyleOptionViewItem& option, cons
     const int dotSize = dotSlotSize();
     const QRect dotRect(decorationRect.left() + lead, decorationRect.top() + (decorationRect.height() - dotSize) / 2, dotSize, dotSize);
     return dotRect.adjusted(-scmTreeMarkHitSlack, -scmTreeMarkHitSlack, scmTreeMarkHitSlack, scmTreeMarkHitSlack);
+}
+
+void EditorTreeRowDelegate::dotAboutToBePressed(const QModelIndex& index)
+{
+    Q_UNUSED(index)
 }
 
 QRect EditorTreeRowDelegate::chevronHitRect(const QStyleOptionViewItem& option, const QModelIndex& index) const
@@ -264,6 +276,7 @@ bool EditorTreeRowDelegate::editorEvent(QEvent* pEvent, QAbstractItemModel* pMod
     }
 
     if (QTreeWidgetItem* pItem = mpTree->itemFromIndex(index)) {
+        dotAboutToBePressed(index);
         mpTree->setCurrentItem(pItem);
         dotPressed();
     }

@@ -206,9 +206,14 @@ int VariableTreeDelegate::dotSlotSize() const
     return scmTreeKeptMarkSize;
 }
 
+void VariableTreeDelegate::dotAboutToBePressed(const QModelIndex& index)
+{
+    mKeptWhenPressed = static_cast<Qt::CheckState>(index.data(Qt::CheckStateRole).toInt());
+}
+
 void VariableTreeDelegate::dotPressed()
 {
-    emit keptToggleRequested();
+    emit keptToggleRequested(mKeptWhenPressed);
 }
 
 QString VariableTreeDelegate::displayNameFor(const QModelIndex& index) const

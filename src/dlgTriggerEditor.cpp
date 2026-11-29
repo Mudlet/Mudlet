@@ -9413,16 +9413,19 @@ void dlgTriggerEditor::slot_variableChanged(QTreeWidgetItem* pItem)
     }
 }
 
-// VariableTreeDelegate makes the clicked row current before calling this. Qt's
-// tristate cascade also ticks members VarUnit refuses to save (functions,
-// references, oversized tables), so those are unticked again afterwards.
-void dlgTriggerEditor::slot_toggleVariableKept()
+// VariableTreeDelegate makes the clicked row current before calling this, and
+// slot_variableSelected() redraws a kept table's box as ticked, members and all,
+// without enrolling them - so the toggle goes by the box as it was pressed, and
+// enrols each member itself. Qt's tristate cascade also ticks members VarUnit
+// refuses to save (functions, references, oversized tables), so those are
+// unticked again afterwards.
+void dlgTriggerEditor::slot_toggleVariableKept(const Qt::CheckState keptWhenPressed)
 {
     QTreeWidgetItem* pItem = treeWidget_variables->currentItem();
     if (!pItem || !(pItem->flags() & Qt::ItemIsUserCheckable)) {
         return;
     }
-    if (pItem->checkState(0) == Qt::Checked) {
+    if (keptWhenPressed == Qt::Checked) {
         pItem->setCheckState(0, Qt::Unchecked);
         return;
     }
@@ -9434,6 +9437,8 @@ void dlgTriggerEditor::slot_toggleVariableKept()
     for (QTreeWidgetItem* pMember : members) {
         if (!treeWidget_variables->rowCanBeSaved(vu, pMember)) {
             pMember->setCheckState(0, Qt::Unchecked);
+        } else if (TVar* pVariable = treeWidget_variables->variableForRow(vu, pMember)) {
+            vu->addSavedVar(pVariable);
         }
     }
 }

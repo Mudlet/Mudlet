@@ -106,7 +106,7 @@ private:
     };
 
     struct VariableRowLook;
-    void addVariableRows(VarUnit* pVarUnit, QTreeWidgetItem* pParent, TVar* pVariable, const VariableRowFilter& filter, const VariableRowLook& look);
+    void addVariableRows(VarUnit* pVarUnit, QTreeWidgetItem* pParent, TVar* pVariable, const VariableRowFilter& filter, VariableRowLook& look);
     bool rowsStandForCurrentVariables(VarUnit* pVarUnit) const;
     void adoptVariableTree(VarUnit* pVarUnit);
 

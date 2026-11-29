@@ -430,7 +430,7 @@ public slots:
     void slot_hideVariable(bool);
     void slot_variableSelected(QTreeWidgetItem*);
     void slot_variableChanged(QTreeWidgetItem*);
-    void slot_toggleVariableKept();
+    void slot_toggleVariableKept(Qt::CheckState keptWhenPressed);
     void slot_showVariables();
     void slot_viewErrorsAction();
     void slot_setupPatternControls(const int);

@@ -255,11 +255,14 @@ private:
         return misses;
     }
 
-    // Every row under the heading by its dotted path, and the ones standing for a function among them
+    // Every row on show under the heading by its dotted path, and the ones standing for a function among them
     static void collectRows(QTreeWidgetItem* pParent, const QString& prefix, QStringList& paths, QStringList& functions)
     {
         for (int i = 0; pParent && i < pParent->childCount(); ++i) {
             QTreeWidgetItem* pRow = pParent->child(i);
+            if (pRow->isHidden()) {
+                continue;
+            }
             const QString path = prefix.isEmpty() ? pRow->text(0) : qsl("%1.%2").arg(prefix, pRow->text(0));
             paths << path;
             if (pRow->data(0, Qt::UserRole).toInt() == LUA_TFUNCTION) {
@@ -469,6 +472,40 @@ private slots:
         QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pTable).center());
         QCoreApplication::processEvents();
         QCOMPARE(pTable->checkState(0), Qt::Unchecked);
+    }
+
+    // Making a kept table current redraws its box as ticked, so the click has to go by the dash that was pressed
+    void test_clickingAPartlyKeptTablesBoxKeepsTheRest()
+    {
+        openTheVariablesView();
+        QTreeWidgetItem* pTable = variableRow(qsl("myKeyed"));
+        QTreeWidgetItem* pAlpha = memberRow(pTable, qsl("alpha"));
+        QTreeWidgetItem* pBeta = memberRow(pTable, qsl("beta"));
+        QVERIFY(pTable && pAlpha && pBeta);
+        const auto restore = qScopeGuard([this]() {
+            for (const QString& name : {qsl("myKeyed"), qsl("myKeyed.alpha"), qsl("myKeyed.beta")}) {
+                varUnit()->savedVars.remove(name);
+            }
+            openTheVariablesView();
+        });
+        const QSet<QString>& kept = varUnit()->savedVars;
+
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pAlpha).center());
+        QCoreApplication::processEvents();
+        QCOMPARE(pTable->checkState(0), Qt::PartiallyChecked);
+        QVERIFY2(!kept.contains(qsl("myKeyed.beta")), "the member this case leaves out is kept already");
+
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pTable).center());
+        QCoreApplication::processEvents();
+        QCOMPARE(pTable->checkState(0), Qt::Checked);
+        QCOMPARE(pBeta->checkState(0), Qt::Checked);
+        QVERIFY2(kept.contains(qsl("myKeyed")) && kept.contains(qsl("myKeyed.alpha")) && kept.contains(qsl("myKeyed.beta")),
+                 qPrintable(qsl("a click on a partly kept table did not keep all of it; what is kept is: %1").arg(QStringList(kept.begin(), kept.end()).join(qsl(", ")))));
+
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pTable).center());
+        QCoreApplication::processEvents();
+        QCOMPARE(pTable->checkState(0), Qt::Unchecked);
+        QVERIFY2(!kept.contains(qsl("myKeyed")) && !kept.contains(qsl("myKeyed.alpha")) && !kept.contains(qsl("myKeyed.beta")), "a click on a fully kept table did not stop the profile keeping it");
     }
 
     // The profile cannot save a Lua function
@@ -971,6 +1008,58 @@ private slots:
         mpEditor->slot_showTriggers();
         QCoreApplication::processEvents();
         QVERIFY2(!pSwitch->isVisible(), "the switch for functions is still showing outside the Variables view");
+    }
+
+    // A table's box follows its member rows, so the function rows have to be there, hidden, for the
+    // box and what the profile keeps to agree whichever way the switch stands
+    void test_aTablesBoxReadsTheSameWithFunctionsLeftOut()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaOnlyFunctions = { run = function() return 2 end }\n"
+                                                                     "qaMixed = { run = function() return 3 end, label = \"tools\" }\n")),
+                 "the variables this case reads could not be made");
+        QCheckBox* pSwitch = mpEditor->mpCheckBox_showFunctionVariables;
+        QVERIFY(pSwitch);
+        const auto restore = qScopeGuard([this, pSwitch]() {
+            pSwitch->setChecked(true);
+            varUnit()->savedVars.remove(qsl("qaOnlyFunctions"));
+            varUnit()->savedVars.remove(qsl("qaMixed"));
+            varUnit()->savedVars.remove(qsl("qaMixed.label"));
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaOnlyFunctions = nil\nqaMixed = nil\n"));
+            openTheVariablesView();
+        });
+        openTheVariablesView();
+        pSwitch->setChecked(false);
+        QCoreApplication::processEvents();
+        mpVariablesTree->expandAll();
+        QCoreApplication::processEvents();
+
+        QTreeWidgetItem* pOnlyFunctions = variableRow(qsl("qaOnlyFunctions"));
+        QTreeWidgetItem* pMixed = variableRow(qsl("qaMixed"));
+        QVERIFY(pOnlyFunctions && pMixed);
+        QTreeWidgetItem* pRun = memberRow(pOnlyFunctions, qsl("run"));
+        QVERIFY2(pRun != nullptr, "with functions left out the table has no row for its function, so its box cannot follow it");
+        QVERIFY2(pRun->isHidden(), "the function's row is on show with the switch off");
+        QVERIFY2(delegate()->chevronHitRect(delegate()->rowOption(indexOf(pOnlyFunctions)), indexOf(pOnlyFunctions)).isEmpty(), "a table whose members are all hidden still offers to unfold");
+        QVERIFY2(!delegate()->chevronHitRect(delegate()->rowOption(indexOf(pMixed)), indexOf(pMixed)).isEmpty(), "a table with a member on show cannot be unfolded");
+
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pOnlyFunctions).center());
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pMixed).center());
+        QCoreApplication::processEvents();
+        const Qt::CheckState onlyFunctionsBox = pOnlyFunctions->checkState(0);
+        const Qt::CheckState mixedBox = pMixed->checkState(0);
+        const QSet<QString> kept = varUnit()->savedVars;
+        QCOMPARE(onlyFunctionsBox != Qt::Unchecked, kept.contains(qsl("qaOnlyFunctions")));
+        QCOMPARE(mixedBox, Qt::PartiallyChecked);
+        QVERIFY2(kept.contains(qsl("qaMixed")) && kept.contains(qsl("qaMixed.label")), "ticking a table with functions left out did not keep it and its other member");
+
+        pSwitch->setChecked(true);
+        QCoreApplication::processEvents();
+        pOnlyFunctions = variableRow(qsl("qaOnlyFunctions"));
+        pMixed = variableRow(qsl("qaMixed"));
+        QVERIFY(pOnlyFunctions && pMixed);
+        QCOMPARE(pOnlyFunctions->checkState(0), onlyFunctionsBox);
+        QCOMPARE(pMixed->checkState(0), mixedBox);
+        QVERIFY2(varUnit()->savedVars == kept, "listing the functions again changed what the profile keeps");
     }
 
     // The search walks Lua's tree, not the rows, so it leaves functions out by a test of its own
