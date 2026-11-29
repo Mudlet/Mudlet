@@ -423,6 +423,37 @@ private slots:
         QVERIFY(columnsAt(tables, header));
         QCOMPARE(tables.measuredCount(), 2);
     }
+    void test_rowsBetweenTheMeasuredAndALaterOneAreTakenIn()
+    {
+        QVERIFY(connected());
+        feedOpen(qsl("| Item | Qty | Notes |\n|:-----|----:|:-----:|\n| sword | 1 | sharp |\n"));
+        const int sword = rowContaining(qsl("sword"));
+        QVERIFY2(sword > 0, "the held rows never came");
+        TDocumentTables tables;
+        QVERIFY(columnsAt(tables, sword));
+        feedRaw(qsl("| a much longer first cell than any before | 2 | x |\n| b | 3 | y |\n| c | 4 | z |\n\x1b]67;0\x1b\\"));
+        const int last = rowContaining(qsl("z"));
+        QVERIFY(last > sword);
+        const int wide = rowContaining(qsl("a much longer"));
+        QVERIFY(columnsAt(tables, last));
+        const TTableColumns* columns = columnsAt(tables, sword);
+        QCOMPARE(columns->widths.at(0), TParagraphLayout::naturalCellWidths(mpConsole->buffer, wide, mStyle).at(0));
+        QCOMPARE(tables.measuredCount(), 1);
+    }
+
+    void test_rowsRenumberedKeepTheWidthsWithoutMeasuring()
+    {
+        const int header = feedTable();
+        QVERIFY(header >= 0);
+        const int sword = nextHead(nextHead(header));
+        TDocumentTables tables;
+        const QList<int> widths = columnsAt(tables, sword)->widths;
+        tables.linesRenumbered();
+        const TTableColumns* columns = columnsAt(tables, nextHead(sword));
+        QVERIFY(columns);
+        QCOMPARE(columns->widths, widths);
+        QCOMPARE(tables.measuredCount(), 1);
+    }
 };
 
 #include "DocumentTablesTest.moc"

@@ -39,6 +39,8 @@ public:
     void rowsChanged(const TBuffer& buffer, int firstRow, int lastRow, qint64 firstLineId, const TDocumentStyle& style);
     // Lines before this id are gone
     void trimmedTo(qint64 lineId);
+    // Rows were added or removed: each table keeps its widths, and takes its lines in again as they are drawn
+    void linesRenumbered();
     void clear() { mTables.clear(); }
     // For tests: how many times a table was measured from its rows
     int measuredCount() const { return mMeasuredCount; }
@@ -52,14 +54,18 @@ private:
         TTableColumns columns;
         // The widest each column's cells want, over the lines taken in
         QList<int> natural;
+        // The lines taken in, none missed between; unknown once rows are renumbered
         qint64 firstLineId = 0;
         qint64 lastLineId = 0;
+        bool linesKnown = true;
         // The text width the columns were fitted to, -1 before they are
         int fittedTo = -1;
     };
 
     // Takes the line's cells in; true when a column grew
-    static bool takeIn(Table& table, const TBuffer& buffer, int head, qint64 lineId, const TDocumentStyle& style);
+    static bool takeIn(Table& table, const TBuffer& buffer, int head, const TDocumentStyle& style);
+    // Takes in a line outside the lines taken in, and those between it and them; true when a column grew
+    static bool takeInUpTo(Table& table, const TBuffer& buffer, int head, qint64 lineId, const TDocumentStyle& style);
     void measure(Table& table, const TBuffer& buffer, int head, qint64 lineId, const TDocumentStyle& style);
     void fit(Table& table, const TDocumentStyle& style, int textWidth);
 

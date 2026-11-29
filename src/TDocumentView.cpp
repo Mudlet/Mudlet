@@ -180,7 +180,7 @@ void TDocumentView::catchUp()
     }
     // Rows that went some other way than off the top cannot be followed one by one
     if (mIndex.rowCount() > wantedRows()) {
-        mTables.clear();
+        mTables.linesRenumbered();
         rebuild();
     }
 }
@@ -261,7 +261,7 @@ void TDocumentView::rowsChanged(const int firstRow, const int lastRow)
     }
     if (mRebuildPending || rowsWentInAboveTheEnd(firstRow)) {
         if (rowsWentInAboveTheEnd(firstRow)) {
-            mTables.clear();
+            mTables.linesRenumbered();
         }
         mRebuildPending = true;
         update();
@@ -285,7 +285,7 @@ void TDocumentView::rowsChanged(const int firstRow, const int lastRow)
 // A gag trigger deletes a line in every packet, so the rebuild waits for the packet's end or the next paint
 void TDocumentView::contentEdited()
 {
-    mTables.clear();
+    mTables.linesRenumbered();
     mRebuildPending = true;
     update();
 }

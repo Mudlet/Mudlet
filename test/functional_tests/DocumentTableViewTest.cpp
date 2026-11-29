@@ -519,6 +519,21 @@ private slots:
         QVERIFY(upper()->lastVisibleRow() >= header);
         QVERIFY(upper()->lastVisibleRow() <= delimiter);
     }
+    // As a gag does in every packet
+    void test_aDeletedLineDoesNotMeasureTheTableAgain()
+    {
+        QVERIFY(connected());
+        feed(table());
+        feed({qsl("a line under the table")});
+        paintSettled();
+        const int sword = nextHead(nextHead(lastHeader()));
+        QVERIFY(upper()->cachedLayout(sword) && upper()->cachedLayout(sword)->tableSerial() != 0);
+        const int measured = upper()->mTables.measuredCount();
+        QVERIFY(lua(qsl("moveCursor(0, %1) deleteLine()").arg(mpConsole->buffer.lineBuffer.lastIndexOf(qsl("a line under the table")))));
+        paintSettled();
+        QVERIFY(upper()->cachedLayout(sword) && upper()->cachedLayout(sword)->tableSerial() != 0);
+        QCOMPARE(upper()->mTables.measuredCount(), measured);
+    }
 };
 
 #include "DocumentTableViewTest.moc"
