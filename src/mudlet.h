@@ -529,7 +529,7 @@ public slots:
     void slot_showPreferencesDialog();
     void slot_showScriptDialog();
     void slot_showUiTour();
-    void slot_uiTourClosed();
+    void slot_uiTourClosed(bool completed);
     static void restoreProfileFocus(const QString& profileName);
     // Back to pOpener if it is still there, else to the profile
     static void restoreFocusAfterTool(const QString& profileName, const QPointer<QWidget>& pOpener);

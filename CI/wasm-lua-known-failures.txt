@@ -128,6 +128,7 @@ Failure Package_spec.lua: Tests the game loader packages mg-loader tries again o
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial cleans up as well when it was installed as a module
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial does not install a generic mapper the profile did not have
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial ends the lesson but stays installed when the player skips it
+Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial explains the main window and input line when no UI tour ran first
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial gives back a global hq that a player's script had
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial gives back a mapping script's doSpeedWalk even after its map script was run again
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial gives back the input, doSpeedWalk and windows it took
@@ -137,9 +138,11 @@ Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial keeps the lesso
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial leaves alone a doSpeedWalk that a mapping script installed after it set
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial leaves no doSpeedWalk behind in a profile that had none, even after its map script was run again
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial lets the player's commands through to the game once they have skipped it
+Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial makes a panel's text smaller when the window shrinks, and larger again when it grows
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial says so when the tutorial could not be removed
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial shows the player's windows again when the lesson ends
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial still answers inventory during the story before the map
+Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial stops listening for window resizes once the lesson is uninstalled
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial uninstalls itself when the player asks not to see it again
 Failure ServerWrap_spec.lua: Tests undoing the game's own line wrapping flushes a lone full-width line once the game goes quiet
 Failure ServerWrap_spec.lua: Tests undoing the game's own line wrapping runs the flushed line's triggers in trigger context, and only them
