@@ -87,6 +87,35 @@ private:
         return event.isAccepted();
     }
 
+    static void printLines(TConsole* console)
+    {
+        for (int line = 1; line <= 300; ++line) {
+            console->print(qsl("line %1\n").arg(line));
+        }
+        qApp->processEvents();
+    }
+
+    // The first scroll up splits the console, and the split's scroll runs on a 0ms timer
+    static void scrollUpOnce(TConsole* console)
+    {
+        wheel(console->mUpperPane, 120, Qt::NoModifier);
+        QTest::qWait(50ms);
+    }
+
+    TConsole* scrolledUpMiniconsole(TMainConsole* console) const
+    {
+        if (!runLua(qsl("createMiniConsole('zoomMini', 10, 10, 400, 300) for i = 1, 300 do echo('zoomMini', 'line ' .. i .. '\\n') end"))) {
+            return nullptr;
+        }
+        TConsole* mini = console->subConsoleWidget(qsl("zoomMini"));
+        if (!mini) {
+            return nullptr;
+        }
+        qApp->processEvents();
+        scrollUpOnce(mini);
+        return mini;
+    }
+
     static void press(TCommandLine* commandLine, const Qt::Key key, const Qt::KeyboardModifiers modifiers = Qt::ControlModifier)
     {
         QTest::keyClick(commandLine, key, modifiers);
@@ -136,10 +165,7 @@ private slots:
     {
         TMainConsole* console = startProfile();
         QVERIFY2(console, "the profile did not start");
-        for (int line = 1; line <= 300; ++line) {
-            console->print(qsl("line %1\n").arg(line));
-        }
-        qApp->processEvents();
+        printLines(console);
 
         QVERIFY2(wheel(console->mUpperPane, 120, Qt::ControlModifier), "Ctrl+wheel was left for something else to use");
         QCOMPARE(displaySize(), 15);
@@ -167,13 +193,8 @@ private slots:
     {
         TMainConsole* console = startProfile();
         QVERIFY2(console, "the profile did not start");
-        for (int line = 1; line <= 300; ++line) {
-            console->print(qsl("line %1\n").arg(line));
-        }
-        qApp->processEvents();
-        // The first scroll up splits the console, and the split's scroll runs on a 0ms timer
-        wheel(console->mUpperPane, 120, Qt::NoModifier);
-        QTest::qWait(50ms);
+        printLines(console);
+        scrollUpOnce(console);
         const int before = console->buffer.mCursorY;
 
         wheel(console->mUpperPane, 120, Qt::ControlModifier | Qt::ShiftModifier);
@@ -185,12 +206,8 @@ private slots:
     {
         TMainConsole* console = startProfile();
         QVERIFY2(console, "the profile did not start");
-        QVERIFY(runLua(qsl("createMiniConsole('zoomMini', 10, 10, 400, 300) for i = 1, 300 do echo('zoomMini', 'line ' .. i .. '\\n') end")));
-        TConsole* mini = console->subConsoleWidget(qsl("zoomMini"));
-        QVERIFY(mini);
-        qApp->processEvents();
-        wheel(mini->mUpperPane, 120, Qt::NoModifier);
-        QTest::qWait(50ms);
+        TConsole* mini = scrolledUpMiniconsole(console);
+        QVERIFY2(mini, "the miniconsole was not made");
         const int before = mini->buffer.mCursorY;
 
         wheel(mini->mUpperPane, 120, Qt::ControlModifier);
@@ -296,12 +313,8 @@ private slots:
     {
         TMainConsole* console = startProfile();
         QVERIFY2(console, "the profile did not start");
-        QVERIFY(runLua(qsl("createMiniConsole('zoomMini', 10, 10, 400, 300) for i = 1, 300 do echo('zoomMini', 'line ' .. i .. '\\n') end")));
-        TConsole* mini = console->subConsoleWidget(qsl("zoomMini"));
-        QVERIFY(mini);
-        qApp->processEvents();
-        wheel(mini->mUpperPane, 120, Qt::NoModifier);
-        QTest::qWait(50ms);
+        TConsole* mini = scrolledUpMiniconsole(console);
+        QVERIFY2(mini, "the miniconsole was not made");
         const int before = mini->buffer.mCursorY;
 
         wheel(mini->mUpperPane, 120, Qt::ControlModifier | Qt::ShiftModifier);

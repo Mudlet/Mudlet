@@ -1615,12 +1615,13 @@ void TConsole::stepTextSize(const int steps)
         // A size past what the Settings offer, set by a script, is kept rather than cut back by a step up
         const int largest = std::max(current, Host::scmMaxDisplayFontSizeChoice);
         const int size = std::min(current + steps, largest);
-        applyTextSize(size,
-                      size == largest
-                              //: Shown briefly over the text after Ctrl+= or Ctrl+wheel when it cannot get any bigger; %1 is the font size in points
-                              ? tr("Text size %1 (largest)").arg(size)
-                              //: Shown briefly over the text after Ctrl+=, Ctrl+- or Ctrl+wheel changes its size; %1 is the font size in points
-                              : tr("Text size %1").arg(size));
+        if (size == largest) {
+            //: Shown briefly over the text after Ctrl+= or Ctrl+wheel when it cannot get any bigger; %1 is the font size in points
+            applyTextSize(size, tr("Text size %1 (largest)").arg(size));
+        } else {
+            //: Shown briefly over the text after Ctrl+=, Ctrl+- or Ctrl+wheel changes its size; %1 is the font size in points
+            applyTextSize(size, tr("Text size %1").arg(size));
+        }
         return;
     }
 
@@ -1634,12 +1635,13 @@ void TConsole::stepTextSize(const int steps)
     while (size < current && !usableAt(size)) {
         ++size;
     }
-    applyTextSize(size,
-                  (size == 1 || !usableAt(size - 1))
-                          //: Shown briefly over the text after Ctrl+- or Ctrl+wheel when it cannot get any smaller; %1 is the font size in points
-                          ? tr("Text size %1 (smallest)").arg(size)
-                          //: Shown briefly over the text after Ctrl+=, Ctrl+- or Ctrl+wheel changes its size; %1 is the font size in points
-                          : tr("Text size %1").arg(size));
+    if (size == 1 || !usableAt(size - 1)) {
+        //: Shown briefly over the text after Ctrl+- or Ctrl+wheel when it cannot get any smaller; %1 is the font size in points
+        applyTextSize(size, tr("Text size %1 (smallest)").arg(size));
+    } else {
+        //: Shown briefly over the text after Ctrl+=, Ctrl+- or Ctrl+wheel changes its size; %1 is the font size in points
+        applyTextSize(size, tr("Text size %1").arg(size));
+    }
 }
 
 void TConsole::resetTextSize()

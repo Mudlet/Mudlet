@@ -3344,9 +3344,11 @@ void TTextEdit::wheelEvent(QWheelEvent* e)
     delta /= 8.0;
     // Shift slows the scroll to one line/character per click and Control speeds it up, winning
     // over Shift only where Control alone resizes the text, so that Ctrl+Shift is the fast scroll there:
-    const bool fast = (e->modifiers() & Qt::ControlModifier) && (resizesText || !(e->modifiers() & Qt::ShiftModifier));
-    delta.rx() *= (fast ? xSpeedUp : (e->modifiers() & Qt::ShiftModifier ? 1.0 : 3.0));
-    delta.ry() *= (fast ? ySpeedUp : (e->modifiers() & Qt::ShiftModifier ? 1.0 : 3.0));
+    const bool slow = e->modifiers().testFlag(Qt::ShiftModifier);
+    const bool fast = (e->modifiers() & Qt::ControlModifier) && (resizesText || !slow);
+    const double normalSpeed = slow ? 1.0 : 3.0;
+    delta.rx() *= (fast ? xSpeedUp : normalSpeed);
+    delta.ry() *= (fast ? ySpeedUp : normalSpeed);
     delta += mMouseWheelRemainder;
     // Convert to 15 degree steps and record them:
     int xDelta = qRound(delta.x() / 15.0);

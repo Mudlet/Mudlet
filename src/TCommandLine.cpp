@@ -760,12 +760,7 @@ bool TCommandLine::event(QEvent* event)
             if (handleTextSizeKey(ke)) {
                 return true;
             }
-            if (keybindingMatched(ke)) {
-                return true;
-            }
-
-            processNormalKey(ke);
-            return false;
+            [[fallthrough]];
 
         default:
             // Process as a possible key binding if there are ANY modifiers
