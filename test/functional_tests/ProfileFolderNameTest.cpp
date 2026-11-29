@@ -69,13 +69,13 @@ private:
         QVERIFY(MudletApp::writeProfileData(name, qsl("port"), qsl("23")).first);
     }
 
-    // The Connect and Offline buttons are the only AcceptRole buttons in the
-    // dialog's button box (they are private members of the dialog itself):
+    // Connect and Offline are private members of the dialog, so they are found by name; the first-launch
+    // Start Tutorial button shares their AcceptRole
     QList<QAbstractButton*> acceptButtons(dlgConnectionProfiles* dialog) const
     {
         QList<QAbstractButton*> buttons;
-        for (auto* button : dialog->dialog_buttonbox->buttons()) {
-            if (dialog->dialog_buttonbox->buttonRole(button) == QDialogButtonBox::AcceptRole) {
+        for (const QString& name : {qsl("connectButton"), qsl("offlineButton")}) {
+            if (auto* button = dialog->dialog_buttonbox->findChild<QAbstractButton*>(name)) {
                 buttons << button;
             }
         }

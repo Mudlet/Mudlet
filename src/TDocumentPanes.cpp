@@ -90,6 +90,10 @@ TDocumentPanes::TDocumentPanes(TConsole* pConsole, QSplitter* pSplitter, QScroll
         pView->setFocusProxy(pConsole->mUpperPane->focusProxy());
         pView->hide();
         connect(pView, &TDocumentView::selectionStarted, this, [this, pView]() {
+            // Every selection starts with this, so the other view has had nothing to clear since it last came here
+            if (mpLastSelected == pView) {
+                return;
+            }
             TDocumentView* pOther = pView == mpUpper ? mpLower.data() : mpUpper.data();
             if (pOther) {
                 pOther->clearSelection();
@@ -239,12 +243,17 @@ void TDocumentPanes::scrollTo(const int line)
     updateScrollBar();
 }
 
-void TDocumentPanes::showRow(const int row)
+void TDocumentPanes::showRow(const int row, const int column)
 {
     if (!mShown || row < 0 || row >= static_cast<int>(mpConsole->buffer.lineBuffer.size())) {
         return;
     }
-    const auto [top, bottom] = mpUpper->rowSpan(row);
+    auto span = mpUpper->rowSpan(row);
+    // A row taller than the pane cannot have both its ends on screen, so the caret's own line is what is shown
+    if (column >= 0 && span.second - span.first > mpUpper->height()) {
+        span = mpUpper->rowSpan(row, column);
+    }
+    const auto [top, bottom] = span;
     const qint64 offset = mpUpper->scrollOffset();
     if (top >= offset && bottom <= offset + mpUpper->height()) {
         return;

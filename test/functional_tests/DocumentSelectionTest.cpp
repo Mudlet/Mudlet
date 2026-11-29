@@ -29,6 +29,7 @@
 #include "MudletInstanceCoordinator.h"
 #include "PortableModeTestHelper.h"
 #include "ProfileTestHelper.h"
+#include "TAccessibleTextEdit.h"
 #include "TBuffer.h"
 #include "TCommandLine.h"
 #include "TDocumentPanes.h"
@@ -314,6 +315,35 @@ private slots:
         QVERIFY(!upper()->hasSelectedText());
     }
 
+    // An entry a package added with addMouseEvent() is on the menu, and its handler gets the selection as on the grid
+    void test_theMenuOffersAPackagesMouseEvent()
+    {
+        feed({qsl("The quick brown fox")});
+        const int row = rowOf(qsl("The quick brown fox"));
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(
+                qsl("function documentMouseHandler(_, _, window, startCol, startLine, endCol, endLine)\n"
+                    "  setClipboardText(string.format('%s %s %s %s %s', window, tostring(startCol), tostring(startLine), tostring(endCol), tostring(endLine)))\n"
+                    "end\n"
+                    "registerAnonymousEventHandler('documentMouseEvent', 'documentMouseHandler')\n"
+                    "addMouseEvent('documentMouseUnique', 'documentMouseEvent', 'Show the selection', 'Its tooltip')\n")));
+        drag(upper(), pointOf(upper(), row, 4), pointOf(upper(), row, 8));
+        QTest::mouseClick(upper(), Qt::RightButton, Qt::NoModifier, pointOf(upper(), row, 4));
+        settle();
+        QMenu* menu = upper()->findChild<QMenu*>();
+        QVERIFY(menu);
+        const QList<QAction*> actions = menu->actions();
+        const auto entry = std::find_if(actions.cbegin(), actions.cend(), [](QAction* pAction) {
+            return pAction->text() == qsl("Show the selection");
+        });
+        QVERIFY2(entry != actions.cend(), "the package's entry is not on the menu");
+        QCOMPARE((*entry)->toolTip(), qsl("Its tooltip"));
+        QApplication::clipboard()->clear();
+        (*entry)->trigger();
+        menu->close();
+        delete menu;
+        QCOMPARE(QApplication::clipboard()->text(), qsl("main 4 %1 8 %1").arg(row));
+    }
+
     void test_theMenuOffersCopyOnlyWithASelection()
     {
         feed({qsl("The quick brown fox")});
@@ -495,6 +525,33 @@ private slots:
         QApplication::clipboard()->clear();
         QVERIFY(mpConsole->mpCommandLine->copyConsoleSelection());
         QCOMPARE(QApplication::clipboard()->text(), qsl("Line 200"));
+        mpConsole->scrollDown(100000);
+        settle();
+    }
+
+    // A selection made through the screen reader's text interface is the newest, so it is the one copied
+    void test_aScreenReaderSelectionIsTheOneCopied()
+    {
+        feed(numbered(200));
+        QVERIFY(mpConsole->scrollUp(5));
+        settle();
+        QVERIFY(lower()->isVisible());
+        const TBuffer& buffer = mpConsole->buffer;
+        const int lowerRow = rowOf(qsl("Line 200 of some words"));
+        drag(lower(), pointOf(lower(), lowerRow, 0), pointOf(lower(), lowerRow, 7));
+        QVERIFY(lower()->hasSelectedText());
+        const int upperRow = rowOf(qsl("Line 100 of some words"));
+        int offset = 0;
+        for (int row = 0; row < upperRow; ++row) {
+            offset += static_cast<int>(buffer.lineBuffer.at(row).size()) + 1;
+        }
+        TAccessibleTextEdit accessible(upper());
+        accessible.addSelection(offset, offset + 4);
+        QVERIFY(upper()->hasSelectedText());
+        QVERIFY2(!lower()->hasSelectedText(), "the lower pane kept its selection");
+        QApplication::clipboard()->clear();
+        QVERIFY(mpConsole->mpCommandLine->copyConsoleSelection());
+        QCOMPARE(QApplication::clipboard()->text(), qsl("Line"));
         mpConsole->scrollDown(100000);
         settle();
     }

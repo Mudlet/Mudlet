@@ -2944,6 +2944,22 @@ you can use it but there could be issues with aligning columns of text</string>
             </property>
            </widget>
           </item>
+          <item row="4" column="2">
+           <widget class="QCheckBox" name="checkBox_showSpecialExitMarkers">
+            <property name="toolTip">
+             <string>&lt;p&gt;Marks every room that has special exits with a dot in its top right corner.&lt;/p&gt;</string>
+            </property>
+            <property name="accessibleDescription">
+             <string>Marks every room that has special exits with a dot in its top right corner.</string>
+            </property>
+            <property name="text">
+             <string>Show a dot on rooms with special exits</string>
+            </property>
+            <property name="checked">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
           <item row="1" column="1">
            <widget class="QCheckBox" name="checkBox_largeAreaExitArrows">
             <property name="text">
@@ -3790,8 +3806,11 @@ you can use it but there could be issues with aligning columns of text</string>
             <property name="enabled">
              <bool>false</bool>
             </property>
-            <property name="text">
+            <property name="accessibleName">
              <string>Outer ring color</string>
+            </property>
+            <property name="text">
+             <string notr="true"/>
             </property>
            </widget>
           </item>
@@ -3800,8 +3819,11 @@ you can use it but there could be issues with aligning columns of text</string>
             <property name="enabled">
              <bool>false</bool>
             </property>
-            <property name="text">
+            <property name="accessibleName">
              <string>Inner ring color</string>
+            </property>
+            <property name="text">
+             <string notr="true"/>
             </property>
            </widget>
           </item>
@@ -3849,9 +3871,6 @@ you can use it but there could be issues with aligning columns of text</string>
             <property name="suffix">
              <string>%</string>
             </property>
-            <property name="prefix">
-             <string>Outer diameter: </string>
-            </property>
             <property name="minimum">
              <number>50</number>
             </property>
@@ -3879,9 +3898,6 @@ you can use it but there could be issues with aligning columns of text</string>
             </property>
             <property name="suffix">
              <string>%</string>
-            </property>
-            <property name="prefix">
-             <string>Inner diameter: </string>
             </property>
             <property name="maximum">
              <number>96</number>
@@ -5899,6 +5915,7 @@ you can use it but there could be issues with aligning columns of text</string>
   <tabstop>buttonDownloadMap</tabstop>
   <tabstop>mMapperUseAntiAlias</tabstop>
   <tabstop>checkbox_mMapperShowRoomBorders</tabstop>
+  <tabstop>checkBox_showSpecialExitMarkers</tabstop>
   <tabstop>checkBox_drawUpperLowerLevels</tabstop>
   <tabstop>checkBox_largeAreaExitArrows</tabstop>
   <tabstop>checkBox_invertMapZoom</tabstop>

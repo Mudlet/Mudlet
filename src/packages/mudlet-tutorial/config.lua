@@ -11,11 +11,11 @@ You play a young adventurer who has recently graduated from the adventuring scho
 
 ### Usage
 
-After installing, just following along with the onscreen commands.
+After installing, just follow along with the onscreen commands.
 
 ### See Also
 
 * https://mudlet.org
 * https://wiki.mudlet.org]]
-version = [[6]]
+version = [[7]]
 created = "2025-09-07T10:32:00+07:00"
