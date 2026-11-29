@@ -253,19 +253,20 @@ bool MudletProxyStyleTest::announce(const QVariantMap& changedProperties)
     return QDBusConnection(csmStandInConnection).send(signal);
 }
 
-// A bus keeps the order of the messages between two connections, so once the
-// stand-in has answered this, every signal it sent before has reached the style.
-// The style's own reads can still finish after it: Qt hands on a reply that came
-// in before its QDBusPendingCallWatcher existed one queued event later.
+// Bus order means the stand-in's earlier signals reach the style before this reply, but a style read whose
+// reply beat its QDBusPendingCallWatcher (parented to the style) is handed on one queued event later.
 bool MudletProxyStyleTest::roundTrip(const MudletProxyStyle& style)
 {
     QDBusMessage request = QDBusMessage::createMethodCall(csmService, csmPath, csmPropertiesInterface, qsl("Get"));
     request << csmStatusInterface << qsl("IsEnabled");
     QDBusPendingCallWatcher watcher(QDBusConnection::sessionBus().asyncCall(request));
     QSignalSpy finished(&watcher, &QDBusPendingCallWatcher::finished);
-    return finished.wait() && QTest::qWaitFor([&style] {
-               return style.findChildren<QDBusPendingCallWatcher*>().isEmpty();
-           });
+    if (!finished.wait()) {
+        return false;
+    }
+    return QTest::qWaitFor([&style] {
+        return style.findChildren<QDBusPendingCallWatcher*>().isEmpty();
+    });
 }
 
 // QSKIP returns from the function it is written in, so this cannot be a helper.
