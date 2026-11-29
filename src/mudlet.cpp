@@ -3949,8 +3949,9 @@ void mudlet::updateShowErrorsAction()
 {
     // The menu's own words, as the .ui file gives them
     const QString showErrors = QCoreApplication::translate("main_window", "Show errors");
-    Host* pHost = getActiveHost();
-    const int count = pHost && !mDetachedWindows.contains(pHost->getName()) ? pHost->unreadErrorCount() : 0;
+    // Not the active host: a detached window makes its own profile active while it opens the editor
+    Host* pHost = addonShownProfileIn(this);
+    const int count = pHost ? pHost->unreadErrorCount() : 0;
     //: The "Show errors" item in the "Toolbox" menu while the profile's scripts have had errors the player has not seen yet; %1 is "Show errors"
     dactionShowErrors->setText(count > 0 ? tr("%1 (%n new)", nullptr, count).arg(showErrors) : showErrors);
     for (const auto& pDetachedWindow : std::as_const(mDetachedWindows)) {
