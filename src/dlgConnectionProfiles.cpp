@@ -1142,6 +1142,7 @@ void dlgConnectionProfiles::slot_updateName(const QString& newName)
         const QString shownName = newName.trimmed();
         pItem->setIcon(customIcon(shownName.isEmpty() ? tr("new profile name") : shownName, std::nullopt));
     }
+    presentTutorialAsBuiltIn();
     validateProfile();
 }
 
@@ -2038,15 +2039,17 @@ void dlgConnectionProfiles::slot_itemClicked(QListWidgetItem* pItem)
         }
     }
 
-    // The catalog's tutorial entry; HostManager installs the tutorial only for this name and "localhost"
-    bool portIsNumber = false;
-    const int port = port_entry->text().trimmed().toInt(&portIsNumber);
-    presentTutorialAsBuiltIn(profile_name == qsl("Mudlet Tutorial") && host_name_entry->text().trimmed().compare(qsl("localhost"), Qt::CaseInsensitive) == 0 && portIsNumber && port == 0);
+    presentTutorialAsBuiltIn();
 }
 
 // The tutorial's game runs inside Mudlet: an edited address would quietly stop it being the tutorial, and it asks for no sign-in
-void dlgConnectionProfiles::presentTutorialAsBuiltIn(const bool builtIn)
+void dlgConnectionProfiles::presentTutorialAsBuiltIn()
 {
+    // The catalog's tutorial entry; HostManager installs the tutorial only for this name and "localhost"
+    bool portIsNumber = false;
+    const int port = port_entry->text().trimmed().toInt(&portIsNumber);
+    const bool builtIn =
+            profile_name_entry->text().trimmed() == qsl("Mudlet Tutorial") && host_name_entry->text().trimmed().compare(qsl("localhost"), Qt::CaseInsensitive) == 0 && portIsNumber && port == 0;
     for (QWidget* pServerDetail :
          std::initializer_list<QWidget*>{label_serverUrl, host_name_entry, label_port, port_entry, port_ssl_tsl, label_characterName, login_entry, label_password, character_password_entry}) {
         pServerDetail->setHidden(builtIn);

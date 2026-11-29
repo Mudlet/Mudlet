@@ -244,7 +244,7 @@ private:
     // load that ran closed it - so all it may do is fill a password field the user has not typed in.
     void passwordArrivedLate(const QString& profileName, bool success, const QString& password, const QString& errorMessage);
     void revealConnectionDetails();
-    void presentTutorialAsBuiltIn(bool builtIn);
+    void presentTutorialAsBuiltIn();
     bool showingOnlyMyProfiles() const;
 
     static constexpr int scmMyGamesTab = 0;

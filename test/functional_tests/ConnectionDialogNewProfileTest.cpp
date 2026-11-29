@@ -229,6 +229,14 @@ private slots:
             QVERIFY2(pWidget->isHidden(), qPrintable(qsl("%1 is offered for the tutorial").arg(pWidget->objectName())));
         }
 
+        // Renamed, it is no longer the tutorial, and its address is what it will connect to
+        pDialog->profile_name_entry->setText(qsl("My tutorial"));
+        QVERIFY2(pDialog->mpTutorialBuiltInLabel->isHidden(), "A renamed tutorial is still said to be built into Mudlet");
+        for (QWidget* pWidget : serverDetails + signIn) {
+            QVERIFY2(!pWidget->isHidden(), qPrintable(qsl("%1 is missing from a renamed tutorial").arg(pWidget->objectName())));
+        }
+        pDialog->profile_name_entry->setText(qsl("Mudlet Tutorial"));
+
         pDialog->slot_addProfile();
 
         QVERIFY2(pDialog->mpTutorialBuiltInLabel->isHidden(), "A new profile is said to be built into Mudlet");
