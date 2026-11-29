@@ -29,6 +29,7 @@
 #include "enums.h"
 #include "utils.h"
 
+#include <QHash>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QString>
@@ -178,7 +179,11 @@ private:
     QWidget* mpAliasEdgeBar = nullptr;
     QTimer* mpAliasRecheckTimer = nullptr;
     bool mAliasTextEdited = false;
+    // Per command, offsets relative to it; valid while the alias tree hashes to mAliasPreviewState
+    QHash<QString, QList<AliasHighlight>> mAliasPreviewCache;
+    size_t mAliasPreviewState = 0;
     inline static constexpr int scmMaxAliasPreviewCommands = 64;
+    inline static constexpr int scmMaxAliasPreviewCache = 256;
 
     class UserEditScope
     {

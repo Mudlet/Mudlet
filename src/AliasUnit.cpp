@@ -372,6 +372,27 @@ bool AliasUnit::processDataStream(const QString& data)
     return state;
 }
 
+static void hashPreviewState(const TAlias* pAlias, size_t& seed)
+{
+    seed = qHashMulti(seed, pAlias, pAlias->isActive(), pAlias->shouldBeActive(), pAlias->mpRegex.data(), pAlias->mName);
+    if (!pAlias->mpMyChildrenList) {
+        return;
+    }
+    for (const auto* child : *pAlias->mpMyChildrenList) {
+        hashPreviewState(static_cast<const TAlias*>(child), seed);
+    }
+}
+
+// Everything previewMatches() depends on besides the command; a recompiled pattern gets a new pcre2_code
+size_t AliasUnit::previewStateHash() const
+{
+    size_t seed = 0;
+    for (const auto* alias : mAliasRootNodeList) {
+        hashPreviewState(alias, seed);
+    }
+    return seed;
+}
+
 std::vector<AliasPreviewMatch> AliasUnit::previewMatches(const QString& command) const
 {
     std::vector<AliasPreviewMatch> matches;

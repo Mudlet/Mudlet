@@ -79,6 +79,7 @@ public:
     void reParentAlias(int childID, int oldParentID, int newParentID, TreeItemInsertMode mode, int position = 0);
     bool processDataStream(const QString&);
     std::vector<AliasPreviewMatch> previewMatches(const QString& command) const;
+    size_t previewStateHash() const;
     void stopAllTriggers();
     void reenableAllTriggers();
     std::tuple<QString, int, int, int> assembleReport();

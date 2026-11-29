@@ -213,14 +213,28 @@ void TCommandLine::refreshAliasHighlight()
         // Past this a pasted batch would rerun every alias over every command on each key
         if (segments.size() <= scmMaxAliasPreviewCommands) {
             AliasUnit* pAliasUnit = mpHost->getAliasUnit();
+            const size_t aliasState = pAliasUnit->previewStateHash();
+            if (aliasState != mAliasPreviewState || mAliasPreviewCache.size() > scmMaxAliasPreviewCache) {
+                mAliasPreviewCache.clear();
+                mAliasPreviewState = aliasState;
+            }
             for (const auto& [segmentStart, segmentEnd] : std::as_const(segments)) {
-                for (const auto& match : pAliasUnit->previewMatches(text.mid(segmentStart, segmentEnd - segmentStart))) {
-                    // A zero-width match still fires the alias, so show the whole command it fires on
-                    if (match.end > match.start) {
-                        highlights.append({segmentStart + match.start, segmentStart + match.end, match.aliasName});
-                    } else {
-                        highlights.append({segmentStart, segmentEnd, match.aliasName});
+                const QString command = text.mid(segmentStart, segmentEnd - segmentStart);
+                auto cached = mAliasPreviewCache.constFind(command);
+                if (cached == mAliasPreviewCache.cend()) {
+                    QList<AliasHighlight> found;
+                    for (const auto& match : pAliasUnit->previewMatches(command)) {
+                        // A zero-width match still fires the alias, so show the whole command it fires on
+                        if (match.end > match.start) {
+                            found.append({match.start, match.end, match.aliasName});
+                        } else {
+                            found.append({0, static_cast<int>(command.length()), match.aliasName});
+                        }
                     }
+                    cached = mAliasPreviewCache.insert(command, found);
+                }
+                for (const auto& highlight : *cached) {
+                    highlights.append({segmentStart + highlight.start, segmentStart + highlight.end, highlight.aliasName});
                 }
             }
         }
