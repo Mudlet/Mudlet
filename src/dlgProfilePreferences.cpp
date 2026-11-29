@@ -43,6 +43,7 @@
 #include "TAction.h"
 #include "TAlias.h"
 #include "TConsole.h"
+#include "TFeatureCallout.h"
 #include "TKey.h"
 #include "TMainConsole.h"
 #include "TMap.h"
@@ -1555,6 +1556,8 @@ void dlgProfilePreferences::setSearchKeywords()
     synonyms.append({label_store_passwords_in, tr("password, keyring, keychain, credentials, sign in, two-factor, 2FA")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for showing the password as it is typed.
     synonyms.append({disable_password_masking_checkbox, tr("password, masking, hidden characters")});
+    //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for tinting input line text that would run an alias.
+    synonyms.append({checkBox_highlightAliasesInInput, tr("alias, highlight, tint, command line")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for telling the game that a screen reader is in use.
     synonyms.append({checkBox_advertiseScreenReader, tr("screen reader, NVDA, JAWS, VoiceOver, Orca, accessibility")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for reaching buttons in scripts and packages with the keyboard.
@@ -4607,6 +4610,7 @@ void dlgProfilePreferences::initWithHost(Host* pHost)
     auto_clear_input_line_checkbox->setChecked(pHost->mAutoClearCommandLineAfterSend);
     disable_password_masking_checkbox->setChecked(pHost->disablePasswordMasking());
     checkBox_highlightHistory->setChecked(pHost->mHighlightHistory);
+    checkBox_highlightAliasesInInput->setChecked(pHost->mHighlightAliasesInInput);
     command_separator_lineedit->setText(pHost->mCommandSeparator);
     checkBox_USE_IRE_DRIVER_BUGFIX->setChecked(pHost->mUSE_IRE_DRIVER_BUGFIX);
     checkBox_enableTextAnalyzer->setChecked(pHost->mEnableTextAnalyzer);
@@ -7272,6 +7276,10 @@ void dlgProfilePreferences::applyAll()
         }
         if (mSnapshot.dirty(checkBox_highlightHistory)) {
             pHost->mHighlightHistory = checkBox_highlightHistory->isChecked();
+        }
+        if (mSnapshot.dirty(checkBox_highlightAliasesInInput)) {
+            pHost->mHighlightAliasesInInput = checkBox_highlightAliasesInInput->isChecked();
+            TFeatureCallout::dismiss(qsl("aliasInputHighlight"));
         }
         if (mSnapshot.dirty(command_separator_lineedit)) {
             pHost->mCommandSeparator = command_separator_lineedit->text();

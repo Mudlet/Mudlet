@@ -378,15 +378,8 @@ static void hashPreviewState(const TAlias* pAlias, size_t& seed)
         return;
     }
     // Contents rather than addresses, which the allocator reuses; the child count pins down the tree's shape
-    seed = qHashMulti(seed,
-                      pAlias->isActive(),
-                      pAlias->shouldBeActive(),
-                      pAlias->isFolder(),
-                      pAlias->mpRegex.isNull(),
-                      pAlias->mRegexJitCompiled,
-                      pAlias->mRegexCode,
-                      pAlias->mName,
-                      pAlias->mpMyChildrenList->size());
+    seed = qHashMulti(
+            seed, pAlias->isActive(), pAlias->shouldBeActive(), pAlias->isFolder(), pAlias->mpRegex.isNull(), pAlias->mRegexJitCompiled, pAlias->mRegexCode, pAlias->mpMyChildrenList->size());
     for (const auto* child : *pAlias->mpMyChildrenList) {
         hashPreviewState(static_cast<const TAlias*>(child), seed);
     }

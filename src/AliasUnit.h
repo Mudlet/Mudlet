@@ -47,7 +47,6 @@ struct AliasPreviewMatch
 {
     int start = 0;
     int end = 0;
-    QString aliasName;
 };
 
 class AliasUnit

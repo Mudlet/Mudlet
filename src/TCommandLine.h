@@ -47,7 +47,6 @@ class TCommandLine : public QPlainTextEdit //QLineEdit
     Q_OBJECT
 
     enum MoveDirection { MOVE_UP, MOVE_DOWN };
-    enum class AliasHighlightStyle { Off, Tint, Chip, Edge };
 
 public:
     Q_DISABLE_COPY(TCommandLine)
@@ -115,7 +114,6 @@ public slots:
 private:
     bool event(QEvent*) override;
     void resizeEvent(QResizeEvent*) override;
-    void paintEvent(QPaintEvent*) override;
     void changeEvent(QEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
     void mouseReleaseEvent(QMouseEvent*) override;
@@ -140,8 +138,8 @@ private:
     QMargins frameSides() const;
     void scheduleAliasHighlight();
     void refreshAliasHighlight();
-    QList<QRectF> spanRects(int start, int end) const;
-    QString aliasHighlightLabel() const;
+    bool aliasHighlightEnabled() const;
+    void offerAliasHighlightCallout();
 
     QPointer<Host> mpHost;
     enums::CommandLineType mType = enums::UnknownCommandLine;
@@ -169,16 +167,14 @@ private:
     {
         int start = 0;
         int end = 0;
-        QString aliasName;
         bool operator==(const AliasHighlight&) const = default;
     };
     // Document positions of what the aliases would match if the line were sent now
     QList<AliasHighlight> mAliasHighlights;
-    AliasHighlightStyle mAliasHighlightStyle = AliasHighlightStyle::Tint;
     bool mAliasHighlightPending = false;
-    QWidget* mpAliasEdgeBar = nullptr;
     QTimer* mpAliasRecheckTimer = nullptr;
     bool mAliasTextEdited = false;
+    bool mAliasCalloutOffered = false;
     // Per command, offsets relative to it; valid while the alias tree hashes to mAliasPreviewState
     QHash<QString, QList<AliasHighlight>> mAliasPreviewCache;
     size_t mAliasPreviewState = 0;

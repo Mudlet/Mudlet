@@ -300,7 +300,7 @@ void TAlias::collectPreviewMatches(const QByteArray& haystack, pcre2_match_data*
             const PCRE2_SIZE* ovector = pcre2_get_ovector_pointer(pMatchData);
             const int start = QString::fromUtf8(haystack.constData(), ovector[0]).length();
             const int length = QString::fromUtf8(haystack.constData() + ovector[0], ovector[1] - ovector[0]).length();
-            matches.push_back({start, start + length, mName});
+            matches.push_back({start, start + length});
         }
     }
 
