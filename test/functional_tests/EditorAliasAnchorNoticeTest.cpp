@@ -1,0 +1,190 @@
+/***************************************************************************
+ *   Copyright (C) 2026 by Vadim Peretokin - vadim.peretokin@mudlet.org    *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *                                                                         *
+ *   This program is distributed in the hope that it will be useful,       *
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
+ *   GNU General Public License for more details.                          *
+ *                                                                         *
+ *   You should have received a copy of the GNU General Public License     *
+ *   along with this program; if not, write to the                         *
+ *   Free Software Foundation, Inc.,                                       *
+ *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
+ ***************************************************************************/
+
+/*
+ * Saving an alias whose pattern is plain text, which also runs for any command containing it,
+ * offers to anchor it in the editor's notice; the pattern itself is only changed on that click.
+ *
+ * Run with: ctest -R EditorAliasAnchorNoticeTest -V
+ */
+
+#include <QLabel>
+#include <QLineEdit>
+#include <QRegularExpression>
+#include <QtTest/QtTest>
+
+#include "Host.h"
+#include "HostDialogs.h"
+#include "ProfileSessionTestHelper.h"
+#include "TAlias.h"
+#include "AliasUnit.h"
+#include "dlgAliasMainArea.h"
+#include "dlgSystemMessageArea.h"
+#include "dlgTriggerEditor.h"
+#include "mudlet.h"
+
+#include "GroupedTest.h"
+
+class EditorAliasAnchorNoticeTest : public QObject
+{
+    Q_OBJECT
+
+private:
+    TestProfile::Session mSession;
+    dlgTriggerEditor* mpEditor = nullptr;
+    Host* mpHost = nullptr;
+    const QString mProfileName = qsl("EditorAliasAnchorNotice-Test-Profile");
+
+    TAlias* currentAlias() const
+    {
+        if (!mpEditor->mpCurrentAliasItem) {
+            return nullptr;
+        }
+        return mpHost->getAliasUnit()->getAlias(mpEditor->mpCurrentAliasItem->data(0, Qt::UserRole).toInt());
+    }
+
+    bool noticeShowing() const { return mpEditor->mpSystemMessageArea->isVisible(); }
+
+    QString anchorLink() const
+    {
+        static const QRegularExpression link(qsl("href='(mudlet-anchor-alias:\\d+)'"));
+        return link.match(mpEditor->systemMessage()).captured(1);
+    }
+
+    void saveNewAlias(const QString& pattern)
+    {
+        mpEditor->slot_showAliases();
+        mpEditor->addAlias(false);
+        QCoreApplication::processEvents();
+        mpEditor->mpAliasMainArea->lineEdit_alias_pattern->setText(pattern);
+        mpEditor->mpAliasMainArea->lineEdit_alias_command->setText(qsl("get gold from corpse"));
+        mpEditor->slot_saveEdits();
+        QCoreApplication::processEvents();
+    }
+
+private slots:
+    void initTestCase()
+    {
+        if (TestProfile::Session::configCannotBeRedirected()) {
+            QSKIP(TestProfile::Session::configCannotBeRedirectedReason());
+        }
+
+        QVERIFY2(mSession.start(mProfileName), qPrintable(mSession.why()));
+        mpHost = mSession.host();
+
+        mudlet::self()->slot_showTriggerDialog();
+        QCoreApplication::processEvents();
+        mpEditor = HostDialogs::of(mpHost).mpEditorDialog;
+        QVERIFY2(mpEditor != nullptr, "Editor dialog should be created");
+        mpEditor->show();
+        QCoreApplication::processEvents();
+    }
+
+    void cleanupTestCase()
+    {
+        mpEditor = nullptr;
+        mpHost = nullptr;
+        mSession.stop();
+    }
+
+    void test_plainTextPatterns_data()
+    {
+        QTest::addColumn<QString>("pattern");
+        QTest::addColumn<bool>("plain");
+
+        QTest::newRow("word") << qsl("gg") << true;
+        QTest::newRow("phrase") << qsl("get gold") << true;
+        QTest::newRow("punctuation without meaning") << qsl("don't-stop!") << true;
+        QTest::newRow("empty") << QString() << false;
+        QTest::newRow("whitespace") << qsl("  ") << false;
+        QTest::newRow("padded") << qsl("gg ") << false;
+        QTest::newRow("anchored") << qsl("^gg$") << false;
+        QTest::newRow("start anchor only") << qsl("^gg") << false;
+        QTest::newRow("end anchor only") << qsl("gg$") << false;
+        QTest::newRow("dot") << qsl("g.g") << false;
+        QTest::newRow("capture") << qsl("heal (\\w+)") << false;
+        QTest::newRow("alternation") << qsl("n|s") << false;
+        QTest::newRow("class") << qsl("[ab]") << false;
+        QTest::newRow("quantifier") << qsl("go{2}") << false;
+        QTest::newRow("escape") << qsl("\\bgg\\b") << false;
+        QTest::newRow("optional") << qsl("colou?r") << false;
+        QTest::newRow("plus") << qsl("a+") << false;
+        QTest::newRow("star") << qsl("a*") << false;
+    }
+
+    void test_plainTextPatterns()
+    {
+        QFETCH(QString, pattern);
+        QFETCH(bool, plain);
+        QCOMPARE(dlgTriggerEditor::aliasPatternIsPlainText(pattern), plain);
+    }
+
+    void test_placeholderExplainsAnchoring()
+    {
+        saveNewAlias(QString());
+        QVERIFY2(mpEditor->mpAliasMainArea->lineEdit_alias_pattern->placeholderText().contains(qsl("^myalias$")),
+                 qPrintable(qsl("the empty pattern box says \"%1\"").arg(mpEditor->mpAliasMainArea->lineEdit_alias_pattern->placeholderText())));
+    }
+
+    void test_plainPatternOffersToAnchorAndClickAnchors()
+    {
+        saveNewAlias(qsl("gg"));
+        TAlias* pAlias = currentAlias();
+        QVERIFY(pAlias);
+        QCOMPARE(pAlias->getRegexCode(), qsl("gg"));
+        QVERIFY2(noticeShowing(), "saving a plain-text alias pattern raised no notice");
+        QVERIFY2(mpEditor->systemMessage().contains(qsl("Match only 'gg'")), qPrintable(mpEditor->systemMessage()));
+        const QString link = anchorLink();
+        QVERIFY2(!link.isEmpty(), qPrintable(qsl("the notice has no link to anchor the pattern: %1").arg(mpEditor->systemMessage())));
+
+        mpEditor->slot_clickedMessageBox(link);
+        QCoreApplication::processEvents();
+
+        QCOMPARE(pAlias->getRegexCode(), qsl("^gg$"));
+        QCOMPARE(mpEditor->mpAliasMainArea->lineEdit_alias_pattern->text(), qsl("^gg$"));
+        QVERIFY2(!noticeShowing(), qPrintable(qsl("a notice stayed up after anchoring: %1").arg(mpEditor->systemMessage())));
+
+        mpEditor->slot_saveEdits();
+        QCoreApplication::processEvents();
+        QVERIFY2(!noticeShowing(), qPrintable(qsl("an anchored pattern still raised: %1").arg(mpEditor->systemMessage())));
+    }
+
+    void test_regexPatternRaisesNoNotice()
+    {
+        saveNewAlias(qsl("^heal(?: (\\w+))?$"));
+        QVERIFY2(!noticeShowing(), qPrintable(qsl("a regex pattern raised: %1").arg(mpEditor->systemMessage())));
+    }
+
+    void test_linkForAnotherAliasChangesNothing()
+    {
+        saveNewAlias(qsl("kk"));
+        const QString staleLink = anchorLink();
+        QVERIFY(!staleLink.isEmpty());
+
+        saveNewAlias(qsl("jj"));
+        TAlias* pAlias = currentAlias();
+        QVERIFY(pAlias);
+        mpEditor->slot_clickedMessageBox(staleLink);
+        QCoreApplication::processEvents();
+        QCOMPARE(pAlias->getRegexCode(), qsl("jj"));
+    }
+};
+
+#include "EditorAliasAnchorNoticeTest.moc"
+MUDLET_GROUPED_TEST_MAIN(EditorAliasAnchorNoticeTest)
