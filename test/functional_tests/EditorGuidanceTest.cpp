@@ -237,7 +237,9 @@ private slots:
         mpEditor->treeWidget_actions->setCurrentItem(mpEditor->mpActionBaseItem);
         mpEditor->slot_addNewItem();
         const int buttonID = mpEditor->treeWidget_actions->currentItem()->data(0, Qt::UserRole).toInt();
-        const int toolBarID = mpHost->getActionUnit()->getAction(buttonID)->getParent()->getID();
+        TAction* pHolder = mpHost->getActionUnit()->getAction(buttonID)->getParent();
+        QVERIFY2(pHolder, "a button added at the top level has no toolbar to be shown in");
+        const int toolBarID = pHolder->getID();
         mpEditor->mpUndoStack->undo();
         QVERIFY(!mpHost->getActionUnit()->getAction(buttonID));
         QVERIFY(!mpHost->getActionUnit()->getAction(toolBarID));
