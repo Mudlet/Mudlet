@@ -299,6 +299,7 @@ set(mudlet_app_SRCS
     TPaintPacer.cpp
     TParagraphIndex.cpp
     TParagraphLayout.cpp
+    TTableColumns.cpp
     TPasswordEntry.cpp
     TConsole.cpp
     TConsoleAnnouncements.cpp
@@ -660,6 +661,7 @@ set(mudlet_app_HDRS
     TPaintPacer.h
     TParagraphIndex.h
     TParagraphLayout.h
+    TTableColumns.h
     TPasswordEntry.h
     TConsole.h
     TConsoleAnnouncements.h
