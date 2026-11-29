@@ -35,6 +35,11 @@ jobs:
     name: ${{matrix.buildname}}
     runs-on: ${{matrix.os}}
     if: ${{ github.repository_owner == 'Mudlet' }}
+    # GitHub keeps one pending job per group, so in a burst of merges the commits queued behind the running build
+    # are skipped for the newest; skipped ones show as cancelled
+    concurrency:
+      group: ${{ github.workflow }}-${{ matrix.buildname }}-${{ (github.event_name == 'push' && github.ref == 'refs/heads/development') && 'development-push' || github.run_id }}
+      cancel-in-progress: false
     env:
       SIGNPATH_SIGNING_ENABLED: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
       SIGNPATH_POLICY_SLUG: ${{ startsWith(github.ref, 'refs/tags/') && 'release-signing' || 'test-signing' }}
