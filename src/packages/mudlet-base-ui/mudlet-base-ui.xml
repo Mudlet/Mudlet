@@ -645,6 +645,10 @@ local pictureGlyph = "▣"
 -- so with it the map does not simply appear as they explore
 -- sysUninstallPackage arrives while the package is still listed, hence `leaving`
 local function mapPlaceholderText(leaving)
+  -- the generic mapper reads room text, so its setup is no help to a game that sends rooms
+  if BaseUI.gameSendsRooms() then
+    return "No map yet&lt;br&gt;Your game sends rooms:&lt;br&gt;a mapping script for it&lt;br&gt;can draw them here"
+  end
   if leaving ~= "generic_mapper" and table.contains(getPackages(), "generic_mapper") then
     return "No map yet&lt;br&gt;Type &lt;b&gt;map basics&lt;/b&gt;&lt;br&gt;to start one"
   end
@@ -932,11 +936,17 @@ function BaseUI.routeChatLine(family)
   if not BaseUI.chats then
     return
   end
+  -- what the player said themselves is not news to them
+  local own = line:find("^You ") ~= nil
   BaseUI.chats.all:appendBuffer()
-  BaseUI.noteChatActivity("all")
+  if not own then
+    BaseUI.noteChatActivity("all")
+  end
   if family and BaseUI.chats[family] then
     BaseUI.chats[family]:appendBuffer()
-    BaseUI.noteChatActivity(family)
+    if not own then
+      BaseUI.noteChatActivity(family)
+    end
   end
   BaseUI.checkMapData()
   table.insert(BaseUI.recentCaptures, { text = line, time = getEpoch() })
@@ -1067,6 +1077,14 @@ local promptLabels = {
   mv = [=[mv|moves?|movement|end(?:urance)?|st(?:amina)?]=],
   xp = [=[xp|exp|tnl]=],
 }
+-- The guards alone cannot read "Hp 120/120 Mp 80/80": "120/120 Mp" looks like a
+-- number-first reading. The line's first value settles it: when a label leads it,
+-- the whole line is label-first, so number-first shapes stand down and label-first
+-- ones no longer need their guard
+local valueLedByLabel = [=[(?:(?!\d+\s*[/%]).)*?\b(?:]=] .. promptLabels.hp .. [=[|]=] .. promptLabels.mp
+  .. [=[|]=] .. promptLabels.mv .. [=[|]=] .. promptLabels.xp .. [=[)\s*[:=]?\s*\d+\s*[/%]]=]
+local numberFirst = [=[(?i)^(?!]=] .. valueLedByLabel .. [=[).*?]=] .. numberFirstGuard
+local labelFirst = [=[(?i)(?:^(?=]=] .. valueLedByLabel .. [=[).*?|]=] .. labelFirstGuard .. [=[)]=]
 -- percentages and current-only prompts need the conservative spellings: a
 -- looser one turns ordinary prose into a reading
 local coreLabels = {
@@ -1172,13 +1190,13 @@ local needsBit = { [needsSlash] = 1, [needsParen] = 2, [needsOf] = 4, [needsPerc
 local vitalsLinePatterns = {
   -- self-sufficient prompt shapes: cur/max with the label after the numbers
   { stat = "hp", kind = "curmax", needs = needsSlash, gated = true,
-    regex = [=[(?i)]=] .. numberFirstGuard .. [=[(\d+)\s*/\s*(\d+)\s*(?:]=] .. promptLabels.hp .. [=[)\b]=] },
+    regex = numberFirst .. [=[(\d+)\s*/\s*(\d+)\s*(?:]=] .. promptLabels.hp .. [=[)\b]=] },
   { stat = "mp", kind = "curmax", needs = needsSlash, gated = true,
-    regex = [=[(?i)]=] .. numberFirstGuard .. [=[(\d+)\s*/\s*(\d+)\s*(?:]=] .. promptLabels.mp .. [=[|m)\b]=] },
+    regex = numberFirst .. [=[(\d+)\s*/\s*(\d+)\s*(?:]=] .. promptLabels.mp .. [=[|m)\b]=] },
   { stat = "mv", kind = "curmax", needs = needsSlash, gated = true,
-    regex = [=[(?i)]=] .. numberFirstGuard .. [=[(\d+)\s*/\s*(\d+)\s*(?:]=] .. promptLabels.mv .. [=[)\b]=] },
+    regex = numberFirst .. [=[(\d+)\s*/\s*(\d+)\s*(?:]=] .. promptLabels.mv .. [=[)\b]=] },
   { stat = "xp", kind = "curmax", needs = needsSlash, gated = true,
-    regex = [=[(?i)]=] .. numberFirstGuard .. [=[(\d+)\s*/\s*(\d+)\s*(?:]=] .. promptLabels.xp .. [=[)\b]=] },
+    regex = numberFirst .. [=[(\d+)\s*/\s*(\d+)\s*(?:]=] .. promptLabels.xp .. [=[)\b]=] },
   -- self-sufficient prompt shapes: cur/max with the label first. The
   -- explicit-separator form is trusted anywhere; the separator-less form
   -- needs the digit lookbehinds so "523/600 hp ..." cannot have its own
@@ -1186,32 +1204,32 @@ local vitalsLinePatterns = {
   { stat = "hp", kind = "curmax", needs = needsSlash, gated = true,
     regex = [=[(?i)(?&lt;!%)\b(?:]=] .. promptLabels.hp .. [=[)[:=]\s*(\d+)\s*/\s*(\d+)]=] },
   { stat = "hp", kind = "curmax", needs = needsSlash, gated = true,
-    regex = [=[(?i)]=] .. labelFirstGuard .. [=[\b(?:]=] .. promptLabels.hp .. [=[)\s*(\d+)\s*/\s*(\d+)]=] },
+    regex = labelFirst .. [=[\b(?:]=] .. promptLabels.hp .. [=[)\s*(\d+)\s*/\s*(\d+)]=] },
   { stat = "mp", kind = "curmax", needs = needsSlash, gated = true,
     regex = [=[(?i)(?&lt;!%)\b(?:]=] .. promptLabels.mp .. [=[)[:=]\s*(\d+)\s*/\s*(\d+)]=] },
   { stat = "mp", kind = "curmax", needs = needsSlash, gated = true,
-    regex = [=[(?i)]=] .. labelFirstGuard .. [=[\b(?:]=] .. promptLabels.mp .. [=[)\s*(\d+)\s*/\s*(\d+)]=] },
+    regex = labelFirst .. [=[\b(?:]=] .. promptLabels.mp .. [=[)\s*(\d+)\s*/\s*(\d+)]=] },
   { stat = "mv", kind = "curmax", needs = needsSlash, gated = true,
     regex = [=[(?i)(?&lt;!%)\b(?:]=] .. promptLabels.mv .. [=[)[:=]\s*(\d+)\s*/\s*(\d+)]=] },
   { stat = "mv", kind = "curmax", needs = needsSlash, gated = true,
-    regex = [=[(?i)]=] .. labelFirstGuard .. [=[\b(?:]=] .. promptLabels.mv .. [=[)\s*(\d+)\s*/\s*(\d+)]=] },
+    regex = labelFirst .. [=[\b(?:]=] .. promptLabels.mv .. [=[)\s*(\d+)\s*/\s*(\d+)]=] },
   { stat = "xp", kind = "curmax", needs = needsSlash, gated = true,
     regex = [=[(?i)(?&lt;!%)\b(?:]=] .. promptLabels.xp .. [=[)[:=]\s*(\d+)\s*/\s*(\d+)]=] },
   { stat = "xp", kind = "curmax", needs = needsSlash, gated = true,
-    regex = [=[(?i)]=] .. labelFirstGuard .. [=[\b(?:]=] .. promptLabels.xp .. [=[)\s*(\d+)\s*/\s*(\d+)]=] },
+    regex = labelFirst .. [=[\b(?:]=] .. promptLabels.xp .. [=[)\s*(\d+)\s*/\s*(\d+)]=] },
   -- labelled percentages need no maximum at all
   { stat = "hp", kind = "percent", needs = needsPercent, gated = true,
-    regex = [=[(?i)]=] .. numberFirstGuard .. [=[(\d+)%\s*(?:]=] .. coreLabels.hp .. [=[)\b]=] },
+    regex = numberFirst .. [=[(\d+)%\s*(?:]=] .. coreLabels.hp .. [=[)\b]=] },
   { stat = "hp", kind = "percent", needs = needsPercent, gated = true,
     regex = [=[(?i)(?&lt;!%)\b(?:]=] .. coreLabels.hp .. [=[)[:=]\s*(\d+)%]=] },
   { stat = "hp", kind = "percent", needs = needsPercent, gated = true,
-    regex = [=[(?i)]=] .. labelFirstGuard .. [=[\b(?:]=] .. coreLabels.hp .. [=[)\s*(\d+)%]=] },
+    regex = labelFirst .. [=[\b(?:]=] .. coreLabels.hp .. [=[)\s*(\d+)%]=] },
   { stat = "mp", kind = "percent", needs = needsPercent, gated = true,
-    regex = [=[(?i)]=] .. numberFirstGuard .. [=[(\d+)%\s*(?:]=] .. coreLabels.mp .. [=[|m)\b]=] },
+    regex = numberFirst .. [=[(\d+)%\s*(?:]=] .. coreLabels.mp .. [=[|m)\b]=] },
   { stat = "mp", kind = "percent", needs = needsPercent, gated = true,
     regex = [=[(?i)(?&lt;!%)\b(?:]=] .. coreLabels.mp .. [=[)[:=]\s*(\d+)%]=] },
   { stat = "mp", kind = "percent", needs = needsPercent, gated = true,
-    regex = [=[(?i)]=] .. labelFirstGuard .. [=[\b(?:]=] .. coreLabels.mp .. [=[)\s*(\d+)%]=] },
+    regex = labelFirst .. [=[\b(?:]=] .. coreLabels.mp .. [=[)\s*(\d+)%]=] },
   -- score-screen shapes, all trusted on first sight. A single labelled row,
   -- with or without a separator, possibly behind table borders:
   -- "Health : 523/600", "| Hit Points 3,600/3,600 |"
@@ -2133,6 +2151,7 @@ function BaseUI.standAside(_, packageName)
     BaseUI.container:hide()
     BaseUI.container:adjustBorder()
   end
+  BaseUI.fitWrap()
   -- a section dragged out of the dock is no longer its child to hide
   BaseUI.layoutDock()
   -- hiding an embedded mapper shrinks the profile's one map widget to 0x0, and
@@ -2205,6 +2224,10 @@ function BaseUI.uninstall()
     -- back the border the dock was attached to
     pcall(BaseUI.container.delete, BaseUI.container)
   end
+  local settings = BaseUI.settings
+  if settings.fittedWrap and getWindowWrap("main") == settings.fittedWrap then
+    setWindowWrap("main", settings.ownWrap)
+  end
   os.remove(settingsFile)
   -- last, since everything above is written in terms of it: a reinstall builds
   -- itself from nothing rather than from what this session left behind
@@ -2246,8 +2269,19 @@ function BaseUI.mapHasData()
   return roomExists(1) or next(getRooms()) ~= nil
 end
 
+function BaseUI.gameSendsRooms()
+  local rooms = {}
+  addGmcpNodes({ "room", "info" }, rooms)
+  for _, room in ipairs(rooms) do
+    if room.num ~= nil and type(room.exits) == "table" then
+      return true
+    end
+  end
+  return false
+end
+
 function BaseUI.mapPlaceholderClicked()
-  if table.contains(getPackages(), "generic_mapper") then
+  if not BaseUI.gameSendsRooms() and table.contains(getPackages(), "generic_mapper") then
     expandAlias("map basics")
   end
 end
@@ -2268,6 +2302,10 @@ function BaseUI.checkMapData(event)
     return
   end
   if not BaseUI.mapHasData() then
+    local placeholder = BaseUI.mapPlaceholder
+    if event and placeholder and BaseUI.gameSendsRooms() and placeholder.message ~= mapPlaceholderText() then
+      placeholder:echo(mapPlaceholderText(), theme.textDim)
+    end
     return
   end
   -- a game's Client.GUI package opens or loads the map while it is being installed,
@@ -2300,6 +2338,35 @@ local function dockWidth(windowWidth, margin)
   local console = consoleColumns * (calcFontSize("main") + 0.5) + consoleChrome
   local room = windowWidth - getBorderLeft() - margin - console
   return math.floor(math.min(windowWidth / 4, math.max(narrowestDock, room)))
+end
+
+-- Lines wrapped wider than the console beside the dock are cut off at its edge, so the
+-- main console wraps at what is visible while the dock is up, and at the wrap it had
+-- before whenever it is not. A wrap that is not the one set here is the player's own.
+function BaseUI.fitWrap()
+  local settings = BaseUI.settings
+  local wrap = getWindowWrap("main")
+  if wrap ~= settings.fittedWrap then
+    settings.ownWrap = wrap
+  end
+  local ownWrap = settings.ownWrap or wrap
+  local target = ownWrap
+  local dock = BaseUI.container
+  if dock and not dock.hidden and not BaseUI.dormant() then
+    -- a console in a background tab is measured as next to no width
+    local columns = getColumnCount("main")
+    if columns and columns &gt;= 40 then
+      target = math.min(ownWrap, columns)
+    end
+  end
+  if target ~= wrap then
+    setWindowWrap("main", target)
+  end
+  local fitted = target ~= ownWrap and target or nil
+  if settings.fittedWrap ~= fitted then
+    settings.fittedWrap = fitted
+    BaseUI.saveSettings()
+  end
 end
 
 -- A width the player gave the dock by dragging its edge is left alone for the session
@@ -2347,6 +2414,7 @@ function BaseUI.build()
   BaseUI.container.exitLabel:setClickCallback("BaseUI.hide")
   -- before the chat panes print anything: printed lines keep the wrap they had
   BaseUI.fitDock()
+  BaseUI.fitWrap()
   -- Sits in the dock's title bar beside the minimize and close buttons Adjustable
   -- puts there, one slot further in - 3.8 continues its own 1.4/2.6 spacing, so this
   -- tracks whatever it does. Like those two it has to be a direct child rather than
@@ -2488,8 +2556,9 @@ function BaseUI.selectChatTab(key)
   BaseUI.refreshChatTabs()
 end
 
+-- the All tab shows every line, so nothing it is showing is unread elsewhere
 function BaseUI.noteChatActivity(key)
-  if key == BaseUI.activeChatTab then
+  if key == BaseUI.activeChatTab or BaseUI.activeChatTab == "all" then
     return
   end
   BaseUI.unread[key] = (BaseUI.unread[key] or 0) + 1
@@ -2567,6 +2636,14 @@ local function dockPlaces()
       or gaugePanelHeight(BaseUI.usedGaugeSlots)
     places[key] = { y = y, height = height }
     y = y + height + layout[key].gap
+  end
+  -- the vitals header hangs into the gap above the bars, and in a dock under
+  -- about 1000px that gap is narrower than the header, so the section above
+  -- ends where the header starts rather than running on under it
+  local above = places[docked[#docked - 1]]
+  if places.vitals and above then
+    above.height = places.vitals.y - above.y
+    above.headerBelow = true
   end
   return places
 end
@@ -2665,8 +2742,13 @@ function BaseUI.placeSection(key, place)
     -- down. There is nothing to hang into when it is the topmost section left.
     local overhang = key == "vitals" and place.y * BaseUI.container.Inside:get_height() &gt; layout.header
     section:move("0%", overhang and asPercent(place.y) .. "-" .. layout.header or asPercent(place.y))
-    section:resize("100%", key == "vitals" and asPercent(place.height) .. "+" .. layout.header
-      or asPercent(place.height))
+    local height = asPercent(place.height)
+    if key == "vitals" then
+      height = height .. "+" .. layout.header
+    elseif place.headerBelow then
+      height = height .. "-" .. layout.header
+    end
+    section:resize("100%", height)
   end
   BaseUI.styleSection(key)
   -- everything goes while the UI is dormant; a vitals panel with no bars has
@@ -3095,6 +3177,14 @@ function BaseUI.handleDisconnect()
   BaseUI.armChatTriggers()
   -- only re-arms because the lock was cleared above
   BaseUI.createVitalsTriggers()
+  -- bars left showing the last numbers read as the player's state in the next session
+  for _, stat in ipairs(vitalsStats) do
+    local gauge = BaseUI.gauges[stat.key]
+    if gauge and not stat.transient then
+      gauge:setValue(0, 1, stat.label .. " –")
+    end
+  end
+  BaseUI.renderVitals()
 end
 
 function BaseUI.addChatMessage()
@@ -3199,6 +3289,7 @@ function BaseUI.hide()
     BaseUI.container:hide()
     BaseUI.container:adjustBorder()
   end
+  BaseUI.fitWrap()
   BaseUI.layoutDock()
   cecho("\n&lt;cyan&gt;[ Mudlet UI ] Hidden - type &lt;yellow&gt;baseui show&lt;cyan&gt; to bring it back.&lt;reset&gt;\n")
 end
@@ -3231,6 +3322,7 @@ function BaseUI.show()
     -- after the dock is back, not before: showing it shows every section in it,
     -- including one with nothing in it to show
     BaseUI.layoutDock()
+    BaseUI.fitWrap()
     BaseUI.checkMapData()
     cecho("\n&lt;cyan&gt;[ Mudlet UI ] Shown.&lt;reset&gt;\n")
   else
@@ -3412,6 +3504,8 @@ onEvent("sysDisconnectionEvent", "BaseUI.handleDisconnect")
 onEvent("sysDataSendRequest", "BaseUI.noteCommandSent")
 onEvent("AdjustableContainerRepositionFinish", "BaseUI.sectionDropped")
 onEvent("sysWindowResizeEvent", "BaseUI.fitDock")
+-- after fitDock, so it measures the console beside the dock as fitted
+onEvent("sysWindowResizeEvent", "BaseUI.fitWrap")
 onEvent("sysServerGuiInstalled", "BaseUI.standAside")
 onEvent("sysUninstallPackage", "BaseUI.packageRemoved")
 onEvent("sysInstallPackage", "BaseUI.mapperInstalled")

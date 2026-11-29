@@ -1731,6 +1731,46 @@ describe("Tests UI functions", function()
       assert.are.equal(250, mp.max)
     end)
 
+    -- the distinct values a line gives a stat, so a wrong one beside the right one still fails
+    local function readingsOf(hits, stat)
+      local found, seen = {}, {}
+      for _, hit in ipairs(hits) do
+        if hit.stat == stat then
+          local value = hit.percent and (hit.percent .. "%") or (hit.current .. "/" .. tostring(hit.max))
+          if not seen[value] then
+            seen[value] = true
+            found[#found + 1] = value
+          end
+        end
+      end
+      return found
+    end
+
+    describe("should give each stat its own numbers", function()
+      local cases = {
+        { "Hp 120/120 Mp 80/80 Mv 90/90 >", { hp = "120/120", mp = "80/80", mv = "90/90" } },
+        { "Hp 50/100 Mp 30/40 Mv 90/90 >", { hp = "50/100", mp = "30/40", mv = "90/90" } },
+        { "HP 120/120  MP 80/80", { hp = "120/120", mp = "80/80" } },
+        { "hp100/120 mp50/60", { hp = "100/120", mp = "50/60" } },
+        { "Hp 87% Mp 80%", { hp = "87%", mp = "80%" } },
+        { "<523/600hp 210/250m 80/100mv>", { hp = "523/600", mp = "210/250", mv = "80/100" } },
+        { "523/600 hp 400/500 mp", { hp = "523/600", mp = "400/500" } },
+        { "<100/120hp 50/60mana>", { hp = "100/120", mp = "50/60" } },
+        { "<87%hp 80%m>", { hp = "87%", mp = "80%" } },
+        { "HP: 523/600 MP: 210/250", { hp = "523/600", mp = "210/250" } },
+        { "HP: 523/600 MP:", { hp = "523/600" } },
+      }
+      for _, case in ipairs(cases) do
+        local line, expected = case[1], case[2]
+        it(line, function()
+          local hits = BaseUI.parseVitalsLine(line)
+          for _, stat in ipairs({ "hp", "mp", "mv" }) do
+            assert.are.same(expected[stat] and { expected[stat] } or {}, readingsOf(hits, stat), stat)
+          end
+        end)
+      end
+    end)
+
     it("should parse a Swedish LK/MP prompt with aligned numbers", function()
       local hits = BaseUI.parseVitalsLine("LK:  74/114  MP:   34/98")
       local hp = reading(hits, "hp", "curmax")
@@ -2393,6 +2433,173 @@ describe("Tests UI functions", function()
       see("| Race: Undead Atavian | Health: 4252/4252 |")
       BaseUI.onVitalsLine()
       assert.are.equal(1, #applied)
+    end)
+
+    it("should give each stat of a label-first prompt its own numbers", function()
+      see("Hp 50/100 Mp 30/40 Mv 90/90 >")
+      see("Hp 50/100 Mp 30/40 Mv 90/90 >")
+      see("Hp 50/100 Mp 30/40 Mv 90/90 >")
+      -- a score row at the start of a line is read on first sight, so only the last pass has the gated stats
+      assert.are.same({ hp = { current = 50, max = 100 }, mp = { current = 30, max = 40 }, mv = { current = 90, max = 90 } },
+        applied[#applied])
+      for _, update in ipairs(applied) do
+        assert.is_true(update.mp == nil or update.mp.current == 30, "mp read from another stat's numbers")
+      end
+    end)
+  end)
+
+  describe("Test the starter UI's chat unread counts", function()
+    if not (type(BaseUI) == "table" and type(BaseUI.routeChatLine) == "function") then
+      it("needs the base UI package installed", function()
+        pending("BaseUI.routeChatLine is unavailable in this profile")
+      end)
+      return
+    end
+
+    local stubbed = { "unread", "activeChatTab", "refreshChatTabs", "chats", "build", "checkMapData", "dormant",
+      "lastChatLine", "gmcpChat", "recentCaptures" }
+    local globals = { "line", "getLineNumber", "selectCurrentLine", "copy", "deselect" }
+    local saved, savedGlobals, lineNumber
+
+    before_each(function()
+      saved, savedGlobals, lineNumber = {}, {}, 5000
+      for _, key in ipairs(stubbed) do
+        saved[key] = BaseUI[key]
+      end
+      for _, key in ipairs(globals) do
+        savedGlobals[key] = _G[key]
+      end
+      local pane = { appendBuffer = function() end }
+      BaseUI.chats = { all = pane, tells = pane, channels = pane }
+      BaseUI.unread = { all = 0, tells = 0, channels = 0 }
+      BaseUI.refreshChatTabs = function() end
+      BaseUI.build = function() end
+      BaseUI.checkMapData = function() end
+      BaseUI.dormant = function() return false end
+      BaseUI.lastChatLine, BaseUI.gmcpChat, BaseUI.recentCaptures = nil, false, {}
+      _G.getLineNumber = function() return lineNumber end
+      _G.selectCurrentLine, _G.copy, _G.deselect = function() end, function() end, function() end
+    end)
+
+    after_each(function()
+      for _, key in ipairs(stubbed) do
+        BaseUI[key] = saved[key]
+      end
+      for _, key in ipairs(globals) do
+        _G[key] = savedGlobals[key]
+      end
+    end)
+
+    local function hear(text, family)
+      lineNumber = lineNumber + 1
+      _G.line = text
+      BaseUI.routeChatLine(family)
+    end
+
+    it("should not count what the player said themselves", function()
+      BaseUI.activeChatTab = "channels"
+      hear("You tell Bob, 'hello'", "tells")
+      hear("You say, 'hello'")
+      assert.are.same({ all = 0, tells = 0, channels = 0 }, BaseUI.unread)
+      hear("Bob tells you, 'hello'", "tells")
+      assert.are.same({ all = 1, tells = 1, channels = 0 }, BaseUI.unread)
+    end)
+
+    it("should not count lines the All tab is already showing", function()
+      BaseUI.activeChatTab = "all"
+      hear("Bob tells you, 'hello'", "tells")
+      hear("Ann gossips, 'copper pots?'", "channels")
+      assert.are.same({ all = 0, tells = 0, channels = 0 }, BaseUI.unread)
+    end)
+
+    it("should count lines for the All tab while another tab is showing", function()
+      BaseUI.activeChatTab = "tells"
+      hear("Ann gossips, 'copper pots?'", "channels")
+      assert.are.same({ all = 1, tells = 0, channels = 1 }, BaseUI.unread)
+    end)
+  end)
+
+  describe("Test the starter UI's map placeholder", function()
+    if not (type(BaseUI) == "table" and type(BaseUI.checkMapData) == "function") then
+      it("needs the base UI package installed", function()
+        pending("BaseUI.checkMapData is unavailable in this profile")
+      end)
+      return
+    end
+
+    local stubbed = { "container", "map", "mapPlaceholder", "mapHasData", "dormant" }
+    local saved, savedGmcp, savedExpand, shown, expanded
+
+    before_each(function()
+      saved, shown, expanded = {}, {}, {}
+      for _, key in ipairs(stubbed) do
+        saved[key] = BaseUI[key]
+      end
+      savedGmcp, savedExpand = _G.gmcp, _G.expandAlias
+      BaseUI.container, BaseUI.map = {}, nil
+      BaseUI.mapPlaceholder = { echo = function(self, text)
+        self.message = text
+        shown[#shown + 1] = text
+      end }
+      BaseUI.mapHasData = function() return false end
+      BaseUI.dormant = function() return false end
+      _G.expandAlias = function(command) expanded[#expanded + 1] = command end
+    end)
+
+    after_each(function()
+      for _, key in ipairs(stubbed) do
+        BaseUI[key] = saved[key]
+      end
+      _G.gmcp, _G.expandAlias = savedGmcp, savedExpand
+    end)
+
+    it("should not send a game that sends its rooms into text-mapper setup", function()
+      _G.gmcp = { Room = { Info = { num = 1001, name = "Market Square", exits = { n = 1002 } } } }
+      BaseUI.checkMapData("gmcp.Room.Info")
+      assert.are.equal(1, #shown)
+      assert.is_nil(shown[1]:find("map basics", 1, true))
+      assert.is_truthy(shown[1]:find("mapping script", 1, true))
+      BaseUI.checkMapData("gmcp.Room.Info")
+      assert.are.equal(1, #shown)
+      BaseUI.mapPlaceholderClicked()
+      assert.are.same({}, expanded)
+    end)
+
+    it("should not take a room with no number or exits for one it can map", function()
+      _G.gmcp = { Room = { Info = { name = "Market Square" } } }
+      BaseUI.checkMapData("gmcp.Room.Info")
+      assert.are.same({}, shown)
+    end)
+  end)
+
+  describe("Test the starter UI's gauges across a disconnect", function()
+    if not (type(BaseUI) == "table" and type(BaseUI.handleDisconnect) == "function") then
+      it("needs the base UI package installed", function()
+        pending("BaseUI.handleDisconnect is unavailable in this profile")
+      end)
+      return
+    end
+
+    local savedGauges, savedRender, savedVitals, painted
+
+    before_each(function()
+      savedGauges, savedRender, savedVitals = BaseUI.gauges, BaseUI.renderVitals, BaseUI.vitalsData
+      painted = {}
+      local function gauge(key)
+        return { setValue = function(_, current, max, text) painted[key] = { current, max, text } end }
+      end
+      BaseUI.gauges = { hp = gauge("hp"), mp = gauge("mp") }
+      BaseUI.renderVitals = function() end
+      BaseUI.vitalsData = { hp = { current = 120, max = 120 }, mp = { current = 80, max = 80 } }
+    end)
+
+    after_each(function()
+      BaseUI.gauges, BaseUI.renderVitals, BaseUI.vitalsData = savedGauges, savedRender, savedVitals
+    end)
+
+    it("should stop showing the last session's numbers", function()
+      BaseUI.handleDisconnect()
+      assert.are.same({ hp = { 0, 1, "HP –" }, mp = { 0, 1, "MP –" } }, painted)
     end)
   end)
 
