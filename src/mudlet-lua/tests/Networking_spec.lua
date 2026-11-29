@@ -3984,7 +3984,7 @@ describe("sending protocol data to a game server that has not negotiated", funct
     local function linesSince()
       return table.concat(getLines("main", mark, getLastLineNumber("main") + 1), "\n")
     end
-    -- Mudlet Web still words it the older way
+    -- Mudlet Web says "User Disconnected"
     local function reportedAsTheUsers()
       local lines = linesSince()
       return contains(lines, "Disconnected, as requested") or contains(lines, "User Disconnected")

@@ -61,6 +61,7 @@
 #include <QNetworkProxy>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QScopedValueRollback>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QSignalBlocker>
@@ -905,6 +906,7 @@ void cTelnet::disconnectIt()
     mTimerFailedConnectionRetry->stop();
     mTimerConnectionUnanswered->stop();
     mFailedConnectionCount = 0;
+    mTypedCommandNotSentReported = false;
     const bool lookingUpHost = mHostLookupId != -1 || mTransportState == TransportState::Dialling;
     // There is no socket yet while the name lookup is outstanding, so without
     // this a Disconnect during the lookup is followed by the connection being
@@ -1500,6 +1502,7 @@ void cTelnet::noteConnectionMade()
 
 void cTelnet::announceConnection()
 {
+    mTypedCommandNotSentReported = false;
     mpHost->mLuaInterpreter.call(qsl("onConnect"), QString());
     mConnectionTimer.start();
     mTimerLogin->start(autoLoginDelay(qsl("autoLoginUsernameDelay"), AUTO_LOGIN_USERNAME_DELAY_MS));
@@ -1688,9 +1691,7 @@ void cTelnet::finishDisconnection()
 
             QStringList reasons;
             if (mDontReconnect) {
-                /*: A reason why a connection to a game server ended, could be
- one of several to be listed. This text used in two places,
- ensure the same text is used in both.*/
+                //: A reason why a secure connection to a game server ended, listed with the certificate errors that also ended it
                 reasons.append(tr("User Disconnected"));
             } else if (handshakeFailedBeforeCertificate) {
                 //: A reason why a connection to a game server ended: the secure (TLS) handshake failed before the game sent a certificate.
@@ -1784,14 +1785,13 @@ void cTelnet::finishDisconnection()
     // Always display the connection time:
     postMessage(msg);
 
-    const bool reconnecting = mConnectAttempts != attemptsBeforeEvent || (mAutoReconnect && !mDontReconnect && timeOffset >= 5000);
+    const bool reconnecting = mRedialFollows || reconnectOnStack() || mConnectAttempts != attemptsBeforeEvent || (mAutoReconnect && !mDontReconnect && timeOffset >= 5000);
     if (announced && !reconnecting && !mpHost->isClosingDown()) {
         if (const QString hint = TAppFrontend::instance()->reconnectHint(); !hint.isEmpty()) {
             //: Shown after the connection to the game has ended; %1 is a sentence saying how to connect again, e.g. "Use Games ▸ Reconnect (Alt+R) to connect."
             postMessage(tr("[ INFO ]  - %1").arg(hint));
         }
     }
-    mTypedCommandNotSentReported = false;
 
 #if !defined(QT_NO_SSL)
     if (sslerr) {
@@ -3730,7 +3730,10 @@ void cTelnet::autoEnableTTYPEVersion()
         }
         postMessage(tr("[ INFO ]  - This game appears to use KaVir's protocol handler, which works best when Mudlet reports its version number during connection. Version reporting in terminal type "
                        "has been automatically enabled for improved color support. Reconnecting..."));
-        disconnectIt();
+        {
+            const QScopedValueRollback redialFollows(mRedialFollows, true);
+            disconnectIt();
+        }
         reconnect();
     });
 }

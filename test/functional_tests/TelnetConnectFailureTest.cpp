@@ -596,6 +596,55 @@ private slots:
         QVERIFY2(countLines(host, qsl("Games ▸ Reconnect")) == hintsBefore + 1, "the player was not told how to connect again");
     }
 
+    void test_noReconnectHintWhileMudletIsAlreadyReconnecting()
+    {
+        Host* host = startProfile();
+        QVERIFY(host);
+        const auto dropAndWaitForTheEnding = [&]() {
+            const int endingsBefore = countLines(host, qsl("Connection time:"));
+            mpServer->dropClient();
+            return QTest::qWaitFor(
+                    [&]() {
+                        return countLines(host, qsl("Connection time:")) > endingsBefore;
+                    },
+                    20s);
+        };
+        const auto waitForAConnection = [&](const int connectionsBefore) {
+            return QTest::qWaitFor(
+                    [&]() {
+                        return mpServer->connectionCount() > connectionsBefore && host->mTelnet.getConnectionState() == QAbstractSocket::ConnectedState;
+                    },
+                    20s);
+        };
+        const int hintsBefore = countLines(host, qsl("Games ▸ Reconnect"));
+
+        int connectionsBefore = mpServer->connectionCount();
+        const int endingsBefore = countLines(host, qsl("Connection time:"));
+        host->mTelnet.reconnect();
+        QVERIFY2(waitForAConnection(connectionsBefore), "reconnecting never reached the game");
+        QVERIFY2(countLines(host, qsl("Connection time:")) > endingsBefore, "reconnecting did not end the connection it replaced, so this proves nothing");
+        QVERIFY2(countLines(host, qsl("Games ▸ Reconnect")) == hintsBefore, "the player was told to reconnect while reconnecting");
+
+        QVERIFY(host->getLuaInterpreter()->compileAndExecuteScript(qsl("local handler\n"
+                                                                       "handler = registerAnonymousEventHandler(\"sysDisconnectionEvent\", function()\n"
+                                                                       "  killAnonymousEventHandler(handler)\n"
+                                                                       "  connectToServer(\"127.0.0.1\", %1)\n"
+                                                                       "end)")
+                                                                           .arg(mpServer->serverPort())));
+        connectionsBefore = mpServer->connectionCount();
+        QVERIFY2(dropAndWaitForTheEnding(), "the profile never noticed the game dropping the connection");
+        QVERIFY2(waitForAConnection(connectionsBefore), "the script's own connection never reached the game");
+        QVERIFY2(countLines(host, qsl("Games ▸ Reconnect")) == hintsBefore, "the player was told to reconnect while a script already was");
+
+        host->mTelnet.setAutoReconnect(true);
+        QTest::qWait(5500ms);
+        connectionsBefore = mpServer->connectionCount();
+        QVERIFY2(dropAndWaitForTheEnding(), "the profile never noticed the game dropping the connection");
+        QVERIFY2(waitForAConnection(connectionsBefore), "the automatic reconnection never reached the game");
+        host->mTelnet.setAutoReconnect(false);
+        QVERIFY2(countLines(host, qsl("Games ▸ Reconnect")) == hintsBefore, "the player was told to reconnect while Mudlet already was");
+    }
+
     // The failure path must stay out of the way of a disconnect the player asked for, which
     // already has its own messages.
     void test_aDisconnectTheUserAskedForIsNotReportedAsAFailureToConnect()

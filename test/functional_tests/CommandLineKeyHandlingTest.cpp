@@ -229,7 +229,7 @@ private:
         return found;
     }
 
-    // signal_disconnected comes ahead of the messages that report the disconnection, which end with the connection time
+    // signal_disconnected comes ahead of the messages that report the disconnection, the connection time among them
     bool disconnectAndWait()
     {
         const int endingsBefore = countLines(qsl("Connection time:"));
@@ -2059,7 +2059,7 @@ private slots:
         QVERIFY2(lineContaining(notice).contains(qsl("Reconnect")), qPrintable(lineContaining(notice)));
         sendCommand(pCommandLine, qsl("look"));
         QCOMPARE(countLines(notice), 1);
-        // A script's send() is left as it always was
+        // A script's send() gets no notice
         QVERIFY(runLua(qsl("send('score')")));
         QCOMPARE(countLines(notice), 1);
 
@@ -2070,6 +2070,42 @@ private slots:
         QCOMPARE(countLines(notice), 1);
         sendCommand(pCommandLine, qsl("help"));
         QCOMPARE(countLines(notice), 2);
+    }
+
+    void test_aCommandTypedWhileConnectingSaysSoAndALaterDisconnectionIsStillNoticed()
+    {
+        TCommandLine* pCommandLine = freshCommandLine();
+        QVERIFY(pCommandLine);
+        auto reconnectAfterwards = qScopeGuard([this]() {
+            if (mpHost->mTelnet.getConnectionState() != QAbstractSocket::ConnectedState) {
+                QVERIFY(connectAgain());
+            }
+        });
+        QVERIFY(disconnectAndWait());
+        const int stillConnectingBefore = countLines(qsl("Still connecting - your command wasn't sent."));
+        const int notConnectedBefore = countLines(qsl("Not connected - your command wasn't sent."));
+
+        QSignalSpy connected(&mpHost->mTelnet, &cTelnet::signal_connected);
+        mpHost->mTelnet.connectIt(mLocalhost, mpServer->serverPort());
+        const QAbstractSocket::SocketState state = mpHost->mTelnet.getConnectionState();
+        QVERIFY2(state == QAbstractSocket::HostLookupState || state == QAbstractSocket::ConnectingState, "the attempt was already over, so this proves nothing");
+        sendCommand(pCommandLine, qsl("help"));
+        QCOMPARE(countLines(qsl("Still connecting - your command wasn't sent.")), stillConnectingBefore + 1);
+        QCOMPARE(countLines(qsl("Not connected - your command wasn't sent.")), notConnectedBefore);
+        QVERIFY(!connected.isEmpty() || connected.wait(15s));
+
+        QVERIFY(disconnectAndWait());
+        sendCommand(pCommandLine, qsl("help"));
+        QCOMPARE(countLines(qsl("Not connected - your command wasn't sent.")), notConnectedBefore + 1);
+
+        // An attempt called off before it connects ends no connection to reset the notice with
+        mpHost->mTelnet.connectIt(mLocalhost, mpServer->serverPort());
+        sendCommand(pCommandLine, qsl("help"));
+        QCOMPARE(countLines(qsl("Still connecting - your command wasn't sent.")), stillConnectingBefore + 2);
+        mpHost->mTelnet.disconnectIt();
+        QTest::qWait(500ms);
+        sendCommand(pCommandLine, qsl("help"));
+        QCOMPARE(countLines(qsl("Not connected - your command wasn't sent.")), notConnectedBefore + 2);
     }
 };
 

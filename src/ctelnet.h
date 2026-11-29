@@ -813,8 +813,10 @@ private:
     // Same sort of thing if an encoder fails to be found/loaded:
     bool mEncoderFailureNoticeIssued = false;
     int mGameCommandsNotWritten = 0;
-    // Until the next connection attempt or disconnection, so a player typing on is told once
+    // Until the player next connects, tries to or disconnects, so a player typing on is told once
     bool mTypedCommandNotSentReported = false;
+    // Set while disconnecting only to connect again straight after, so the player is not told how to reconnect
+    bool mRedialFollows = false;
 
     // Set if the current connection is via a proxy
     bool mConnectViaProxy = false;

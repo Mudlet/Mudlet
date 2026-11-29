@@ -537,6 +537,8 @@ registerAnonymousEventHandler("sysConnectionEvent", function() send("hello") end
         QTRY_VERIFY2_WITH_TIMEOUT(printed(local).contains(qsl("[ ALERT ] - Disconnected")), qPrintable(printed(local)), 10000);
         QVERIFY2(printed(local).contains(qsl(" kicked\n")), qPrintable(printed(local)));
         QVERIFY2(!printed(local).contains(qsl("as requested")), qPrintable(printed(local)));
+        // There is no menu or button to reconnect with here
+        QVERIFY2(!printed(local).contains(qsl("Reconnect")), qPrintable(printed(local)));
         QVERIFY(session.shutdown(false));
     }
 
