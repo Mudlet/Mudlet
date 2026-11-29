@@ -311,6 +311,8 @@ private slots:
         if (connected.isEmpty()) {
             QVERIFY2(connected.wait(15s), "The test profile never connected to the recording server.");
         }
+        // A new profile fits its wrap to the window, and the window settling would announce it mid-test
+        mpHost->setMainConsoleWrapAt(100);
     }
 
     void cleanupTestCase()
@@ -910,6 +912,37 @@ private slots:
         // MNES rides on NEW_ENVIRON, so it cannot be advertised without it.
         mpHost->mEnableNEWENVIRON = false;
         QVERIFY2(!(mpHost->mTelnet.getNewEnvironDataMap().value(qsl("MTTS")).second.toInt() & MTTS_STD_MNES), "MNES was advertised in MTTS with NEW_ENVIRON turned off");
+    }
+
+    // A wrap fitted to a window being dragged is announced once it settles, not
+    // at every step, while a wrap a script sets is announced at once.
+    void test_wordWrapIsAnnouncedOnceAFittedWrapSettles()
+    {
+        const QSize sizeBefore = mudlet::self()->size();
+        const auto restore = qScopeGuard([this, sizeBefore]() {
+            mpHost->setMainConsoleWrapAt(100);
+            mudlet::self()->resize(sizeBefore);
+        });
+        enableNewEnviron();
+        requestSend(named(NEW_ENVIRON_USERVAR, "WORD_WRAP"));
+        QCOMPARE(newEnvironReplies().size(), 1);
+
+        mpHost->setWrapToWindow(true);
+        for (const int width : {900, 840, 780}) {
+            mudlet::self()->resize(width, sizeBefore.height());
+            QCoreApplication::processEvents();
+        }
+        QTRY_VERIFY_WITH_TIMEOUT(mpHost->mWrapAt == mpHost->windowColumns() && mpHost->mWrapAt != 100, 5s);
+        QTest::qWait(600);
+        const QList<Subnegotiation> replies = newEnvironReplies();
+        QVERIFY2(replies.size() == 1, qPrintable(qsl("%1 replies to a settled fit").arg(replies.size())));
+        QCOMPARE(variableNamed(variablesIn(replies.first().payload.mid(1)), "WORD_WRAP").value, QByteArray::number(mpHost->mWrapAt));
+
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("setWindowWrap('main', 70)")));
+        QString problem;
+        const EnvironVariable announced = infoVariableNamed("WORD_WRAP", problem);
+        QVERIFY2(problem.isEmpty(), qPrintable(problem));
+        QCOMPARE(announced.value, QByteArray("70"));
     }
 };
 
