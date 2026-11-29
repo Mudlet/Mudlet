@@ -972,6 +972,10 @@ set_tests_properties(SettingsAppearanceTest
                      SettingsShellNavigationTest
                      PROPERTIES TIMEOUT 300)
 
+# SidebarToggleTest restyles the whole application four times in one case, which a
+# loaded macOS runner stretches past the 60s default though the file runs in ~4s idle
+set_tests_properties(SidebarToggleTest PROPERTIES TIMEOUT 300)
+
 # PackageRepositoryDownloadTest passes in seconds, so this timeout is only ever
 # reached by a run that is already failing - and each of its QTRY assertions has
 # to be allowed to run out, 15s apiece, before it can say what went wrong. That
