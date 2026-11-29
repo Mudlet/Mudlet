@@ -19,8 +19,6 @@
 
 #include <QAccessible>
 #include <QApplication>
-#include <QClipboard>
-#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -160,7 +158,7 @@ private:
     }
 
     // Qt only hands events to the handler while accessibility is active, and with no screen reader here only
-    // setActive() makes it so
+    // setActive() makes it so, from Qt 6.10
     static bool startRecording()
     {
         smAnnouncements.clear();
@@ -260,6 +258,9 @@ private slots:
         }
         feed({qsl("quiet line")});
         QVERIFY(smAnnouncements.isEmpty());
+        mpHost->mAnnounceIncomingText = true;
+        feed({qsl("loud line")});
+        QCOMPARE(smAnnouncements, QStringList({qsl("loud line")}));
     }
 
     void test_aTableRowIsAnnouncedWithItsHeaders()
@@ -315,7 +316,7 @@ private slots:
         }
         QVERIFY(lua(qsl("clearWindow()")));
         feed({qsl("after the clear")});
-        QVERIFY2(smAnnouncements.join(QChar::LineFeed).contains(qsl("after the clear")), qPrintable(smAnnouncements.join(qsl(" | "))));
+        QCOMPARE(smAnnouncements, QStringList({qsl("after the clear")}));
     }
 
     void test_aRemovalWhileSplitLeavesTheUpperCaretAlone()

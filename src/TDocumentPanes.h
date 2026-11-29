@@ -52,7 +52,7 @@ public:
     bool scrollUp(int lines);
     bool scrollDown(int lines);
     void scrollTo(int line);
-    // Scrolls the least that shows the row's paragraph in the upper view, opening or closing the split as scrolling does
+    // Scrolls the least that shows the row in the upper view, opening or closing the split as scrolling does
     void showRow(int row);
     void clearSplit();
     bool followsNewLines() const;

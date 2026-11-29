@@ -393,7 +393,8 @@ void TParagraphLayout::draw(QPainter& painter, const QPointF& origin, const TBuf
     if (mKind == Kind::Rule) {
         painter.fillRect(QRectF(origin.x() + mLeft, origin.y() + mHeight / 2, mWidth - mLeft - mStyle.sideMargin, 1), mStyle.rule);
     }
-    // The caret's position in the text when it is on a character drawn from it, else -1 and a block is drawn instead
+    // With the caret in this paragraph: its position in the text when on a drawn character, else -1 and a block is
+    // drawn in its cell
     int caretPosition = -1;
     bool caretBlock = false;
     if (caret.y() >= 0 && caret.y() < rowCount() && mHeight > 0) {

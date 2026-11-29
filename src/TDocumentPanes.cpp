@@ -156,6 +156,7 @@ void TDocumentPanes::setShown(const bool shown)
         restyle();
         mpUpper->scrollToTail();
         afterScroll();
+        // What is already on screen is not read out on showing
         mAnnouncedUpTo = mpConsole->buffer.getLastLineNumber() + mpConsole->buffer.linesTrimmedTotal();
         emit splitChanged();
         return;
@@ -255,7 +256,12 @@ void TDocumentPanes::showRow(const int row)
         afterScroll();
         return;
     }
-    scrollTo(mpConsole->buffer.paragraphLast(row) + 1);
+    mpUpper->scrollToOffset(bottom - mpUpper->height());
+    if (mpUpper->atTail()) {
+        clearSplit();
+        return;
+    }
+    afterScroll();
 }
 
 void TDocumentPanes::clearSplit()

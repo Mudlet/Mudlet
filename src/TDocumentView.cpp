@@ -996,9 +996,19 @@ std::pair<qint64, qint64> TDocumentView::rowSpan(const int row)
     if (mIndex.rowCount() == 0) {
         return {0, 0};
     }
-    const int head = buffer().paragraphHead(std::clamp(row, 0, mIndex.rowCount() - 1));
+    const TBuffer& rows = buffer();
+    const int clamped = std::clamp(row, 0, mIndex.rowCount() - 1);
+    const int head = rows.paragraphHead(clamped);
     layOut(head);
-    return {mIndex.top(head), mIndex.top(head) + mIndex.height(head)};
+    const qint64 top = mIndex.top(head);
+    const TParagraphLayout* layout = cachedLayout(head);
+    if (!layout || mIndex.height(head) == 0) {
+        return {top, top};
+    }
+    const int length = static_cast<int>(rows.lineBuffer.at(clamped).size());
+    const QRectF first = layout->cellRect(clamped - head, 0);
+    const QRectF last = layout->cellRect(clamped - head, std::max(0, length - 1));
+    return {top + qFloor(std::min(first.top(), last.top())), top + qCeil(std::max(first.bottom(), last.bottom()))};
 }
 
 void TDocumentView::updateCaret()
@@ -1053,13 +1063,18 @@ QRect TDocumentView::cellRectInView(const int line, const int column)
     if (!layout || mIndex.height(head) == 0 || top + mIndex.height(head) <= 0 || top >= height()) {
         return QRect();
     }
-    return layout->cellRect(line - head, column).translated(0, top).toAlignedRect();
+    const QRect cell = layout->cellRect(line - head, column).translated(0, top).toAlignedRect();
+    return rect().intersects(cell) ? cell : QRect();
 }
 
 QPoint TDocumentView::caretGlobalPosition()
 {
     const QRect cell = cellRectInView(mpCaret->mCaretLine, mpCaret->mCaretColumn);
     if (cell.isNull()) {
+        // A row of no height, as a table's delimiter is, still has a place
+        if (lineVisible(mpCaret->mCaretLine)) {
+            return mapToGlobal(QPoint(0, static_cast<int>(rowSpan(mpCaret->mCaretLine).first - mOffset)));
+        }
         return mapToGlobal(QPoint(0, height()));
     }
     return mapToGlobal(QPoint(std::clamp(cell.left(), 0, std::max(0, width() - 1)), std::clamp(cell.bottom() + 1, 0, height())));
@@ -1080,7 +1095,11 @@ QPoint TDocumentView::cellAtScreenPoint(const QPoint& globalPoint)
 bool TDocumentView::lineVisible(const int line)
 {
     catchUp();
-    return line >= firstVisibleRow() && line <= lastVisibleRow();
+    if (line < 0 || line >= mIndex.rowCount()) {
+        return false;
+    }
+    const auto [top, bottom] = rowSpan(line);
+    return top >= mOffset && bottom <= mOffset + height();
 }
 
 QFont TDocumentView::fontAt(const int line, const int column)

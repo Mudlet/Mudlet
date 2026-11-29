@@ -20,6 +20,7 @@
 #include <QApplication>
 #include <QClipboard>
 #include <QLineEdit>
+#include <QMenu>
 #include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
@@ -42,6 +43,28 @@
 #include "mudlet.h"
 
 #include "GroupedTest.h"
+
+// Counts the paints a widget is sent
+class PaintCounter : public QObject
+{
+public:
+    explicit PaintCounter(QWidget* pWidget)
+    : QObject(pWidget)
+    {
+        pWidget->installEventFilter(this);
+    }
+
+    int mPaints = 0;
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (event->type() == QEvent::Paint) {
+            ++mPaints;
+        }
+        return QObject::eventFilter(watched, event);
+    }
+};
 
 class DocumentCaretTest : public QObject
 {
@@ -289,7 +312,7 @@ private slots:
         QVERIFY(!lower()->isHidden());
         const int last = rowOf(qsl("Line 200 of some words"));
         mpHost->mCaretEnabled = true;
-        // Each pane has a caret piece of its own; only the upper one's is ever drawn
+        // Each pane has its own TCaretNavigation; only the upper one's caret is ever drawn
         for (TDocumentView* pView : {upper(), lower()}) {
             pView->mpCaret->mCaretLine = last;
             pView->mpCaret->mCaretColumn = 1;
@@ -332,6 +355,9 @@ private slots:
         const int delimiter = rowOf(qsl("sword")) - 1;
         QVERIFY(mpConsole->buffer.markdownBlock(delimiter) && mpConsole->buffer.markdownBlock(delimiter)->kind == TMarkdownBlock::Kind::TableDelimiter);
         mpHost->mCaretEnabled = true;
+        // A caret the grabs can show, so the one below is not equal for want of a table on screen
+        upper()->mpCaret->setPosition(rowOf(qsl("sword")), 3);
+        QVERIFY(grabWith(upper(), false) != grabWith(upper(), true));
         upper()->mpCaret->setPosition(delimiter, 0);
         QVERIFY(grabWith(upper(), false) == grabWith(upper(), true));
     }
@@ -341,10 +367,76 @@ private slots:
         feed(numbered(5));
         paintSettled();
         mpHost->mCaretEnabled = true;
-        upper()->mpCaret->setPosition(rowOf(qsl("Line 5 of some words")), 3);
-        QVERIFY(lua(qsl("clearWindow() deleteLine()")));
-        QVERIFY(mpConsole->buffer.lineBuffer.isEmpty());
+        const int caretLine = rowOf(qsl("Line 5 of some words"));
+        upper()->mpCaret->setPosition(caretLine, 3);
+        // Lines taken from the top leave text on screen and the caret past the end of the buffer
+        QVERIFY(lua(qsl("for i = 1, 3 do moveCursor(0, 0) deleteLine() end")));
+        QVERIFY(caretLine >= mpConsole->buffer.lineBuffer.size());
+        QVERIFY(!mpConsole->buffer.lineBuffer.join(QString()).isEmpty());
         QVERIFY(grabWith(upper(), false) == grabWith(upper(), true));
+    }
+
+    void test_turningCaretModeOffRepaintsTheView()
+    {
+        feed(numbered(5));
+        mpHost->setCaretEnabled(true);
+        upper()->mpCaret->setPosition(rowOf(qsl("Line 3 of some words")), 2);
+        paintSettled();
+        PaintCounter counter(upper());
+        mpHost->setCaretEnabled(false);
+        drainDeferredFocusChange();
+        QVERIFY2(counter.mPaints > 0, "the caret is left on screen");
+    }
+
+    void test_aCaretInATallParagraphStaysInView()
+    {
+        mudlet::self()->resize(1200, 360);
+        settle();
+        feed({QString(qsl("a very long paragraph of words ")).repeated(160)});
+        paintSettled();
+        const int head = mpConsole->buffer.paragraphHead(rowOf(qsl("a very long paragraph")));
+        const int last = mpConsole->buffer.paragraphLast(head);
+        mpHost->setCaretEnabled(true);
+        upper()->mpCaret->setPosition(head, 0);
+        paintSettled();
+        QVERIFY2(upper()->mIndex.height(head) > upper()->height(), "the paragraph fits, so it cannot test this");
+        for (int row = head; row <= last; ++row) {
+            paintSettled();
+            const QRect cell = upper()->cellRectInView(row, 0);
+            QVERIFY2(!cell.isNull() && upper()->rect().contains(cell), qPrintable(qsl("row %1 of %2 to %3 is not in view").arg(row).arg(head).arg(last)));
+            press(upper(), Qt::Key_Down);
+        }
+    }
+
+    void test_aMenuOnARowOfNoHeightOpensAtTheRow()
+    {
+        feed({qsl("| Item | Qty |"), qsl("|------|----:|"), qsl("| sword | 1 |")});
+        paintSettled();
+        const int delimiter = rowOf(qsl("sword")) - 1;
+        mpHost->mCaretEnabled = true;
+        upper()->mpCaret->setPosition(delimiter, 0);
+        paintSettled();
+        const QPoint local = upper()->mapFromGlobal(upper()->caretGlobalPosition());
+        const qint64 rowTop = upper()->rowSpan(delimiter).first - upper()->scrollOffset();
+        QVERIFY2(qAbs(local.y() - rowTop) <= upper()->style().bodyLineHeight, qPrintable(qsl("the menu opens at %1, the row is at %2").arg(local.y()).arg(rowTop)));
+    }
+
+    void test_theMenuKeyOpensTheViewsMenuAndKeepsCaretMode()
+    {
+        feed(numbered(3));
+        mpHost->setCaretEnabled(true);
+        upper()->mpCaret->setPosition(rowOf(qsl("Line 2 of some words")), 0);
+        for (QMenu* stale : upper()->findChildren<QMenu*>()) {
+            delete stale;
+        }
+        QTest::keyClick(upper(), Qt::Key_Menu);
+        settle();
+        QMenu* menu = upper()->findChild<QMenu*>();
+        QVERIFY2(menu, "no menu parented on the view");
+        QVERIFY(mpHost->caretEnabled());
+        menu->close();
+        settle();
+        QVERIFY(mpHost->caretEnabled());
     }
 
     void test_theCaretOnTheEmptyLastRowIsNotDrawn()

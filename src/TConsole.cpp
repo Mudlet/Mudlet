@@ -2831,7 +2831,6 @@ void TConsole::setProxyForFocus(TCommandLine* pCommandLine)
     }
 }
 
-// At present this only supports/works on the main console
 TCaretPane* TConsole::caretPane() const
 {
     if (documentShown()) {
@@ -2840,6 +2839,7 @@ TCaretPane* TConsole::caretPane() const
     return mUpperPane;
 }
 
+// At present this only supports/works on the main console
 void TConsole::setCaretMode(bool enabled)
 {
     TCaretPane* pPane = caretPane();

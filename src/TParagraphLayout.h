@@ -115,7 +115,7 @@ private:
     // The same for what the characters say now and did not when laid out: selected, found, blinking
     QList<QTextLayout::FormatRange> overlayRuns(const TBuffer& buffer, int head, int from, int length, qreal blinkOpacity, qreal fastBlinkOpacity) const;
     QTextLine lineAtY(qreal y) const;
-    // The caret over the character at position of the rejoined text, in overlays counted from from
+    // Adds the caret's overlay on the character at position of the rejoined text; overlay starts count from `from`
     void addCaretRun(QList<QTextLayout::FormatRange>& overlays, const TBuffer& buffer, int head, int from, int position) const;
 
     TDocumentStyle mStyle;

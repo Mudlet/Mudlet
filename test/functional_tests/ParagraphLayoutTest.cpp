@@ -690,6 +690,44 @@ private slots:
         QVERIFY2(pixelsOf(withCaret, QRect(left, 0, right - left, layout.height()), mStyle.caret) > 0, "no caret in the first column");
         const QRect beyond(right, 0, 800 - right, layout.height());
         QVERIFY2(plain.copy(beyond) == withCaret.copy(beyond), "the caret changed the other columns");
+
+        const int qty = static_cast<int>(buffer.lineBuffer.at(sword).indexOf(qsl("1"), column));
+        const QImage inQty = paintWithCaret(layout, sword, 800, QPoint(qty, 0));
+        const int qtyLeft = qFloor(columnLeft(widths, 1) - mStyle.tableCellPadding);
+        const int qtyRight = qCeil(columnLeft(widths, 1) + widths.at(1) + mStyle.tableCellPadding);
+        QVERIFY2(pixelsOf(inQty, QRect(qtyLeft, 0, qtyRight - qtyLeft, layout.height()), mStyle.caret) > 0, "no caret in the second column");
+        QVERIFY2(plain.copy(QRect(0, 0, qtyLeft, layout.height())) == inQty.copy(QRect(0, 0, qtyLeft, layout.height())), "the caret changed the first column");
+    }
+
+    void test_theCaretOnARuleIsABlock()
+    {
+        TBuffer& buffer = mpConsole->buffer;
+        const int head = feed(qsl("---\n"));
+        QVERIFY(buffer.markdownBlock(head) && buffer.markdownBlock(head)->kind == TMarkdownBlock::Kind::Rule);
+        const TParagraphLayout layout(buffer, head, mStyle, 800, false);
+        QVERIFY2(paint(layout, head, 800) != paintWithCaret(layout, head, 800, QPoint(1, 0)), "no caret on the rule");
+    }
+
+    void test_theCaretOnAWrappedRowIsInItsCell()
+    {
+        TBuffer& buffer = mpConsole->buffer;
+        const int head = feed(QString(qsl("wrapped words that go on ")).repeated(12) + qsl("\n"));
+        QVERIFY2(buffer.paragraphLast(head) > head, "the buffer did not wrap the line");
+        const TParagraphLayout layout(buffer, head, mStyle, 800, false);
+        const QImage plain = paint(layout, head, 800);
+        const QImage withCaret = paintWithCaret(layout, head, 800, QPoint(5, 1));
+        const QRect cell = layout.cellRect(1, 5).toAlignedRect().adjusted(-1, -1, 1, 1);
+        int inside = 0;
+        int outside = 0;
+        for (int y = 0; y < plain.height(); ++y) {
+            for (int x = 0; x < plain.width(); ++x) {
+                if (plain.pixel(x, y) != withCaret.pixel(x, y)) {
+                    (cell.contains(x, y) ? inside : outside) += 1;
+                }
+            }
+        }
+        QVERIFY2(inside > 0, "no caret in the cell of the wrapped row");
+        QCOMPARE(outside, 0);
     }
 
     void test_theEstimateOfATableRowIsOneLine()

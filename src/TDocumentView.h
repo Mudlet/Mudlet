@@ -94,7 +94,7 @@ public:
     void copySelectionAsHtml();
     void selectAll();
     void copySelectionToSearchBar();
-    // Where the paragraph holding the row is, in pixels from the document's top, laid out first
+    // Where the row's own drawn lines are, in pixels from the document's top, its paragraph laid out first
     std::pair<qint64, qint64> rowSpan(int row);
 
     QWidget* widget() override { return this; }
@@ -127,7 +127,8 @@ signals:
     void selectionStarted();
     // The selection's marks on the buffer changed, which the other view of it draws too
     void selectionChanged();
-    // The caret went to this row, which the console's pair of views brings into view
+    // A row the upper view should show, for the caret or a screen reader; the lower view's is not connected, as it
+    // stays at the newest text
     void rowWanted(int row);
 
 protected:

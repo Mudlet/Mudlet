@@ -19,7 +19,6 @@
 
 #include <QAccessible>
 #include <QApplication>
-#include <QClipboard>
 #include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
@@ -319,6 +318,26 @@ private slots:
             raised = raised || (smEvents.at(index) == QAccessible::TextCaretMoved && smEventObjects.at(index) == upper());
         }
         QVERIFY(raised);
+    }
+
+    void test_aCaretSelectionTellsTheScreenReader()
+    {
+        feedDocument();
+        mpHost->setCaretEnabled(true);
+        upper()->mpCaret->setPosition(rowOf(qsl("sword")), 0);
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        auto stop = qScopeGuard([]() {
+            stopRecording();
+        });
+        QTest::keyClick(upper(), Qt::Key_Right, Qt::ShiftModifier);
+        QTest::keyClick(upper(), Qt::Key_Right);
+        int selected = 0;
+        for (int index = 0; index < smEvents.size(); ++index) {
+            selected += smEvents.at(index) == QAccessible::TextSelectionChanged && smEventObjects.at(index) == upper() ? 1 : 0;
+        }
+        QVERIFY2(selected >= 2, "the selection made and ended by the caret was not told");
     }
 
     void test_characterRectIsWhereTheCharacterIsDrawn()
