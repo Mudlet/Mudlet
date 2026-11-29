@@ -19,7 +19,7 @@
 
 /*
  * The Mudlet Tutorial's game runs inside Mudlet, at localhost port 0. Opening it to play
- * dials nothing, Connect from inside it says there is no server, a real address or port
+ * or pressing Connect from inside it dials nothing and says nothing, a real address or port
  * under the same name is still dialled, and the interface tour run over it neither
  * welcomes the player twice nor sends them off to connect to the tutorial they are in.
  *
@@ -164,14 +164,15 @@ private slots:
         delete pTour;
     }
 
-    void test_connectingFromTheTutorialSaysThereIsNoServer()
+    void test_connectingFromTheTutorialQuietlyDialsNothing()
     {
         Host* pHost = HostManager::self()->getHost(mTutorial);
         QVERIFY2(pHost, "needs the tutorial opened by test_playingTheTutorialDialsNothingAndShowsNoError");
+        const int linesBefore = pHost->mainConsoleModel().buffer.lineBuffer.size();
         const QSignalSpy dials(&pHost->mTelnet, &cTelnet::signal_connecting);
         pHost->mTelnet.reconnect();
         QCOMPARE(dials.count(), 0);
-        QVERIFY2(mainBufferHolds(pHost, qsl("no game server to connect to")), "connecting from the tutorial did not say why nothing happened");
+        QCOMPARE(pHost->mainConsoleModel().buffer.lineBuffer.size(), linesBefore);
     }
 
     // The controls: each is one condition away from the tutorial, and each is dialled

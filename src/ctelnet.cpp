@@ -747,9 +747,8 @@ void cTelnet::connectIt(const QString& address, int port)
     if (mpHost && mpHost->deletionPending()) {
         return;
     }
+    // The tutorial's game runs inside Mudlet, so there is nothing to dial
     if (port == 0 && mpHost && mpHost->runsMudletTutorial()) {
-        //: Shown when the player tries to connect while in the Mudlet Tutorial, whose game runs inside Mudlet itself
-        postMessage(tr("[ INFO ]  - The Mudlet Tutorial is played right here in Mudlet, so there is no game server to connect to."));
         return;
     }
     if (mDisconnectionPending) {
