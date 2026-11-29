@@ -2440,9 +2440,9 @@ describe("Tests UI functions", function()
     end)
 
     it("should give each stat of a label-first prompt its own numbers", function()
-      see("Hp 50/100 Mp 30/40 Mv 90/90 >")
-      see("Hp 50/100 Mp 30/40 Mv 90/90 >")
-      see("Hp 50/100 Mp 30/40 Mv 90/90 >")
+      for _ = 1, 3 do
+        see("Hp 50/100 Mp 30/40 Mv 90/90 >")
+      end
       -- a score row at the start of a line is read on first sight, so only the last pass has the gated stats
       assert.are.same({ hp = { current = 50, max = 100 }, mp = { current = 30, max = 40 }, mv = { current = 90, max = 90 } },
         applied[#applied])
@@ -2531,7 +2531,7 @@ describe("Tests UI functions", function()
       return
     end
 
-    local stubbed = { "container", "map", "mapPlaceholder", "mapHasData", "dormant" }
+    local stubbed = { "container", "map", "mapPlaceholder", "mapHasData", "dormant", "roomsThisConnection" }
     local saved, savedGmcp, savedExpand, savedPackages, shown, expanded
 
     before_each(function()
@@ -2540,7 +2540,6 @@ describe("Tests UI functions", function()
         saved[key] = BaseUI[key]
       end
       savedGmcp, savedExpand, savedPackages = _G.gmcp, _G.expandAlias, _G.getPackages
-      saved.roomsThisConnection = BaseUI.roomsThisConnection
       BaseUI.roomsThisConnection = nil
       _G.getPackages = function() return { "generic_mapper" } end
       BaseUI.container, BaseUI.map = {}, nil
@@ -2558,7 +2557,6 @@ describe("Tests UI functions", function()
         BaseUI[key] = saved[key]
       end
       _G.gmcp, _G.expandAlias, _G.getPackages = savedGmcp, savedExpand, savedPackages
-      BaseUI.roomsThisConnection = saved.roomsThisConnection
     end)
 
     it("should not send a game that sends its rooms into text-mapper setup", function()

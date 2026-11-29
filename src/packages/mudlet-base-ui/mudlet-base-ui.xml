@@ -2316,8 +2316,11 @@ function BaseUI.checkMapData(event)
       BaseUI.roomsThisConnection = true
     end
     local placeholder = BaseUI.mapPlaceholder
-    if event and placeholder and BaseUI.gameSendsRooms() and placeholder.message ~= mapPlaceholderText() then
-      placeholder:echo(mapPlaceholderText(), theme.textDim)
+    if event and placeholder and BaseUI.gameSendsRooms() then
+      local text = mapPlaceholderText()
+      if placeholder.message ~= text then
+        placeholder:echo(text, theme.textDim)
+      end
     end
     return
   end
