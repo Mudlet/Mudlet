@@ -215,6 +215,8 @@ private:
     // Gives every paragraph the room a mark is drawn in, once the view holds a mark, and lays the view out again
     void openMarkGutter();
     void markChanged(quint32 message);
+    // Says a mark's name when the caret has just come to the paragraph its message starts at
+    void announceCaretParagraph();
 
     QPointer<TConsole> mpConsole;
     const bool mIsLowerPane;
@@ -241,6 +243,8 @@ private:
     bool mMarksSeen = false;
     // Rows just taken in hold the view's first mark
     bool mMarksFound = false;
+    // The line id of the paragraph the caret was last in, so a mark's name is said once on arriving at it
+    qint64 mCaretAnnouncedLine = -1;
     // For tests: layouts made, and of those the ones remade because the buffer changed under them; whole rebuilds;
     // paragraphs given an estimated height
     int mLaidOutCount = 0;

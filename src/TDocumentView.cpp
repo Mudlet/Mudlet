@@ -1058,6 +1058,27 @@ void TDocumentView::updateCaret()
                 QAccessible::updateAccessibility(&event);
             }
         }
+        announceCaretParagraph();
+    }
+}
+
+void TDocumentView::announceCaretParagraph()
+{
+    const TBuffer& rows = buffer();
+    const int line = mpCaret->mCaretLine;
+    if (mIsLowerPane || line < 0 || line >= rows.lineBuffer.size()) {
+        return;
+    }
+    const int head = rows.paragraphHead(line);
+    const qint64 headId = lineIdOf(head);
+    if (headId == mCaretAnnouncedLine) {
+        return;
+    }
+    mCaretAnnouncedLine = headId;
+    // Said when the caret arrives rather than with arriving text, which would put a word in front of every marked line
+    const TMarkGutter gutter = documentMarks::gutterFor(rows, head, rows.paragraphLast(head));
+    if (gutter.dot) {
+        mudlet::self()->announce(documentMarks::spokenName(gutter.mark), QString(), true);
     }
 }
 

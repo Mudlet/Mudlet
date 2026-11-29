@@ -17,6 +17,7 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 
+#include <QAccessible>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -28,6 +29,7 @@
 #include "PortableModeTestHelper.h"
 #include "ProfileTestHelper.h"
 #include "TBuffer.h"
+#include "TCaretNavigation.h"
 #include "TConsoleModel.h"
 #include "TDocumentMarks.h"
 #include "TDocumentPanes.h"
@@ -155,6 +157,40 @@ private:
         return QColor(image.pixel(qRound(x * ratio), qRound(y * ratio))).rgb();
     }
 
+    inline static QStringList smAnnouncements;
+
+    static void record(QAccessibleEvent* event)
+    {
+        if (event->type() == QAccessible::Announcement) {
+            smAnnouncements.append(static_cast<QAccessibleAnnouncementEvent*>(event)->message());
+        }
+    }
+
+    // Qt only hands events to the handler while accessibility is active, and with no screen reader here only
+    // setActive() makes it so, from Qt 6.10
+    static bool startRecording()
+    {
+        smAnnouncements.clear();
+        QAccessible::installUpdateHandler(record);
+        QAccessible::setActive(true);
+        return QAccessible::isActive();
+    }
+
+    static void stopRecording()
+    {
+        QAccessible::setActive(false);
+        QAccessible::installUpdateHandler(nullptr);
+    }
+
+    static int announced(const QString& words) { return static_cast<int>(smAnnouncements.count(words)); }
+
+    void moveCaretTo(const QString& text)
+    {
+        upper()->mpCaret->setPosition(rowOf(text), 0);
+        upper()->updateCaret();
+        settle();
+    }
+
     static QColor colourOf(const TDocumentStyle& style, const TMarkdownMark::Kind kind)
     {
         TMarkdownMark mark;
@@ -205,6 +241,10 @@ private slots:
 
     void cleanup()
     {
+        stopRecording();
+        if (mpHost && mpHost->caretEnabled()) {
+            mpHost->setCaretEnabled(false);
+        }
         mpDocument = nullptr;
         mpHost = nullptr;
         mpConsole = nullptr;
@@ -499,6 +539,40 @@ private slots:
         const qreal newest = firstLineMiddle(lower(), qsl("newest"));
         QVERIFY2(newest >= 0 && newest < lower()->height(), "the newest message is not in the lower pane");
         QCOMPARE(pixelAt(bottom, gutterX(lower()), newest), ok.rgb());
+    }
+
+    void test_theCaretReachingAMarkedMessageSaysItsName()
+    {
+        send(marked(qsl("mark=warn"), qsl("careful now\nmore of it\n")));
+        paintSettled(upper());
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        TMarkdownMark warn;
+        warn.kind = TMarkdownMark::Kind::Warn;
+        const QString name = documentMarks::spokenName(warn);
+        mpHost->setCaretEnabled(true);
+        settle();
+        moveCaretTo(qsl("careful now"));
+        QCOMPARE(announced(name), 1);
+        upper()->mpCaret->setPosition(rowOf(qsl("careful now")), 3);
+        upper()->updateCaret();
+        settle();
+        QCOMPARE(announced(name), 1);
+        moveCaretTo(qsl("more of it"));
+        QCOMPARE(announced(name), 1);
+        moveCaretTo(qsl("careful now"));
+        QCOMPARE(announced(name), 2);
+    }
+
+    void test_arrivingTextSaysNoMarkName()
+    {
+        mpHost->mAnnounceIncomingText = true;
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        send(marked(qsl("mark=error"), qsl("ouch\n")));
+        QCOMPARE(smAnnouncements, QStringList({qsl("ouch")}));
     }
 };
 
