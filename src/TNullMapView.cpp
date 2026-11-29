@@ -51,6 +51,11 @@ TNullMapView::TNullMapView(Host* pHost, QObject* parent, const bool raisesEvents
         mPainter.flushSymbolPixmapCache();
     });
     connect(pMap, &TMap::signal_roomDeleted, this, &TNullMapView::forgetDeletedRoom);
+    // The frame drawn last is of a map that is gone, and the mouse was over it
+    connect(pMap, &TMap::signal_mapCleared, this, [this]() {
+        mLaidOut = false;
+        mLastPointer.reset();
+    });
     // What makes the GUI's dlgMapper repaint its 2D map
     connect(pMap, &TMap::signal_areaChanged, this, &TNullMapView::schedulePaint);
     connect(pMap, &TMap::signal_mapLoaded, this, &TNullMapView::schedulePaint);
@@ -117,6 +122,10 @@ void TNullMapView::setShown(const bool shown)
         return;
     }
     mShown = shown;
+    if (!shown) {
+        // The mouse cannot be over a map that is not shown, nor still be once it shows again
+        mLastPointer.reset();
+    }
     schedulePaint();
     // The GUI paints a widget as it is shown
     if (shown) {
@@ -342,6 +351,7 @@ void TNullMapView::render(QPainter& painter, const QSize& size, const qreal layo
     view.mpMap = pMap;
     view.mpHost = mpHost;
     view.mSize = (QSizeF(size) * scale).toSize();
+    view.mMapViewOnly = mpHost->mMapViewOnly;
     view.eSize = mpHost->mLineSize;
     view.mBSize = mpHost->mRoomBorderSize;
     view.rSize = mpHost->mRoomSize;
@@ -539,6 +549,8 @@ void TNullMapView::clearRoomSelection()
 // SelectionRectangleHandler's press, with no rectangle as there is no drag to size it, then T2DMap's
 void TNullMapView::press(const QPoint& position, const Qt::MouseButton button, const Qt::KeyboardModifiers modifiers)
 {
+    // Before the press event, whose handlers may ask getMapMousePosition()
+    mLastPointer = position;
     TRoomDB* pRoomDB = mpHost->mpMap->mpRoomDB.get();
     if (button == Qt::LeftButton && !modifiers.testFlag(Qt::AltModifier) && mLaidOut && pRoomDB->getRoom(mView.mRoomID)) {
         if (const TArea* pArea = pRoomDB->getArea(mDrawnView.mAreaID)) {
@@ -564,6 +576,7 @@ void TNullMapView::press(const QPoint& position, const Qt::MouseButton button, c
 // one last drawn, not one that has followed the player since
 void TNullMapView::doubleClick(const QPoint& position)
 {
+    mLastPointer = position;
     TMapPainter::View view = mDrawnView;
     // The painter takes a selected room as picked too, so it must be the selection the presses since have left
     view.mMultiSelectionSet = mView.mMultiSelectionSet;
@@ -588,6 +601,7 @@ void TNullMapView::doubleClick(const QPoint& position)
 
 bool TNullMapView::wheel(const QPointF& position, const QPoint& angleDelta, const Qt::KeyboardModifiers modifiers)
 {
+    mLastPointer = position;
     TArea* pArea = mpHost->mpMap->mpRoomDB->getArea(mView.mAreaID);
     if (!pArea) {
         return false;
@@ -649,7 +663,29 @@ std::pair<bool, QString> TNullMapView::exportAreaToImage(const int areaId, const
     return result;
 }
 
-// As dlgMapper::setMapZoom() and T2DMap::setMapZoom()
+void TNullMapView::notePointer(const QPointF& position)
+{
+    mLastPointer = position;
+}
+
+void TNullMapView::forgetPointer()
+{
+    mLastPointer.reset();
+}
+
+std::optional<TMapViewFrontend::MapPoint> TNullMapView::mousePositionOnMap() const
+{
+    // Only while the frame drawn last shows an area that is still there, as its scale and origin are that area's
+    if (!mShown || !showsArea() || !mLastPointer) {
+        return std::nullopt;
+    }
+    const std::optional<QPointF> point = mDrawnView.mapPointAt(laidOut(*mLastPointer));
+    if (!point) {
+        return std::nullopt;
+    }
+    return MapPoint{point->x(), point->y(), mDrawnView.mMapCenterZ};
+}
+
 // As T2DMap::centerview() for the main view: the view pans to the room as a drag would, so paint() leaves it there
 // until the player's room changes
 std::pair<bool, QString> TNullMapView::centerViewOn(const int roomId)
@@ -690,6 +726,7 @@ std::pair<bool, QString> TNullMapView::centerViewOn(const int roomId)
     return {true, QString()};
 }
 
+// As dlgMapper::setMapZoom() and T2DMap::setMapZoom()
 std::pair<bool, QString> TNullMapView::setMapZoom(const qreal zoom, const int areaId)
 {
     if (const QString error = TMap::zoomError(zoom); !error.isEmpty()) {
