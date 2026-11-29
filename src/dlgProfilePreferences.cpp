@@ -2508,8 +2508,10 @@ void dlgProfilePreferences::reflowMapperCards()
     // once they no longer fit side by side, and lines up with the top of the first while they do
     QWidget* pLeadingChoices =
             makeFlowPiece(groupBox_mapViewOptions, qsl("settingsMapViewLeadingChoices"), QBoxLayout::TopToBottom, {mMapperUseAntiAlias, checkBox_drawUpperLowerLevels, checkBox_invertMapZoom});
-    QWidget* pTrailingChoices = makeFlowPiece(
-            groupBox_mapViewOptions, qsl("settingsMapViewTrailingChoices"), QBoxLayout::TopToBottom, {checkbox_mMapperShowRoomBorders, checkBox_largeAreaExitArrows, checkBox_showDefaultArea});
+    QWidget* pTrailingChoices = makeFlowPiece(groupBox_mapViewOptions,
+                                              qsl("settingsMapViewTrailingChoices"),
+                                              QBoxLayout::TopToBottom,
+                                              {checkbox_mMapperShowRoomBorders, checkBox_showSpecialExitMarkers, checkBox_largeAreaExitArrows, checkBox_showDefaultArea});
     QList<QWidget*> mapViewRows{makeFlowRow(groupBox_mapViewOptions, qsl("settingsMapViewChoices"), {pLeadingChoices, pTrailingChoices}, scmChoiceGroupGap, uiDesign::FlowLayout::LineAlignment::Top)};
 #if defined(INCLUDE_3DMAPPER)
     mapViewRows.append(makeFlowRow(groupBox_mapViewOptions, qsl("settingsMapperRow_mapStyle"), {label_mapStyle, comboBox_mapStyle}));
@@ -4753,6 +4755,7 @@ void dlgProfilePreferences::initWithHost(Host* pHost)
     checkBox_mForceMXPProcessorOn->setChecked(pHost->getForceMXPProcessorOn());
     mMapperUseAntiAlias->setChecked(pHost->mMapperUseAntiAlias);
     checkbox_mMapperShowRoomBorders->setChecked(pHost->mMapperShowRoomBorders);
+    checkBox_showSpecialExitMarkers->setChecked(pHost->mMapperShowSpecialExitMarkers);
     checkBox_drawUpperLowerLevels->setChecked(mudlet::self()->mDrawUpperLowerLevels);
     acceptServerGUI->setChecked(pHost->mAcceptServerGUI);
     acceptServerMedia->setChecked(pHost->mAcceptServerMedia);
@@ -5258,6 +5261,7 @@ void dlgProfilePreferences::initWithHost(Host* pHost)
         connect(spinBox_borderSize, qOverload<int>(&QSpinBox::valueChanged), this, &dlgProfilePreferences::slot_borderSizeChanged, Qt::UniqueConnection);
         connect(doubleSpinBox_gridSize, qOverload<double>(&QDoubleSpinBox::valueChanged), this, &dlgProfilePreferences::slot_gridSizeChanged, Qt::UniqueConnection);
         connect(checkbox_mMapperShowRoomBorders, &QCheckBox::toggled, this, &dlgProfilePreferences::slot_changeMapperShowRoomBorders, Qt::UniqueConnection);
+        connect(checkBox_showSpecialExitMarkers, &QCheckBox::toggled, this, &dlgProfilePreferences::slot_changeMapperShowSpecialExitMarkers, Qt::UniqueConnection);
         connect(checkBox_drawUpperLowerLevels, &QCheckBox::toggled, this, &dlgProfilePreferences::slot_changeDrawUpperLowerLevels, Qt::UniqueConnection);
         connect(mMapperUseAntiAlias, &QCheckBox::toggled, this, &dlgProfilePreferences::slot_changeMapperUseAntiAlias, Qt::UniqueConnection);
     } else {
@@ -5838,6 +5842,7 @@ void dlgProfilePreferences::disconnectHostRelatedControls()
     disconnect(checkBox_largeAreaExitArrows, &QCheckBox::toggled, nullptr, nullptr);
     disconnect(checkBox_invertMapZoom, &QCheckBox::toggled, nullptr, nullptr);
     disconnect(checkbox_mMapperShowRoomBorders, &QCheckBox::toggled, nullptr, nullptr);
+    disconnect(checkBox_showSpecialExitMarkers, &QCheckBox::toggled, nullptr, nullptr);
     disconnect(checkBox_drawUpperLowerLevels, &QCheckBox::toggled, nullptr, nullptr);
     disconnect(mMapperUseAntiAlias, &QCheckBox::toggled, nullptr, nullptr);
     if (mpDoubleSpinBox_mapSymbolFontFudge) {
@@ -5867,6 +5872,7 @@ void dlgProfilePreferences::clearHostDetails()
     checkBox_mForceMXPProcessorOn->setChecked(false);
     mMapperUseAntiAlias->setChecked(false);
     checkbox_mMapperShowRoomBorders->setChecked(false);
+    checkBox_showSpecialExitMarkers->setChecked(false);
     checkBox_drawUpperLowerLevels->setChecked(false);
     acceptServerGUI->setChecked(false);
     acceptServerMedia->setChecked(false);
@@ -6069,7 +6075,7 @@ void dlgProfilePreferences::loadEditorTab()
     checkBox_editorFontFollowsDisplay->setChecked(pHost->editorFontFollowsDisplay());
     showEditorFont(pHost->getEditorFont());
     connect(checkBox_editorFontFollowsDisplay, &QCheckBox::toggled, this, &dlgProfilePreferences::reflectEditorFontControls, Qt::UniqueConnection);
-    connect(fontComboBox_editorFont, &QFontComboBox::currentFontChanged, this, &dlgProfilePreferences::reflectEditorFontControls, Qt::UniqueConnection);
+    connect(fontComboBox_editorFont, &QFontComboBox::currentFontChanged, this, &dlgProfilePreferences::slot_editorFontFamilyChanged, Qt::UniqueConnection);
     connect(spinBox_editorFontSize, qOverload<int>(&QSpinBox::valueChanged), this, &dlgProfilePreferences::reflectEditorFontControls, Qt::UniqueConnection);
     connect(pHost, &Host::signal_editorFontChanged, this, &dlgProfilePreferences::slot_hostEditorFontChanged, Qt::UniqueConnection);
 
@@ -7621,6 +7627,9 @@ void dlgProfilePreferences::applyAll()
         if (mSnapshot.dirty(checkbox_mMapperShowRoomBorders)) {
             pHost->mMapperShowRoomBorders = checkbox_mMapperShowRoomBorders->isChecked();
         }
+        if (mSnapshot.dirty(checkBox_showSpecialExitMarkers)) {
+            pHost->mMapperShowSpecialExitMarkers = checkBox_showSpecialExitMarkers->isChecked();
+        }
         if (mSnapshot.dirty(checkBox_drawUpperLowerLevels)) {
             pMudlet->setDrawUpperLowerLevels(checkBox_drawUpperLowerLevels->isChecked());
         }
@@ -7686,6 +7695,9 @@ void dlgProfilePreferences::applyAll()
         if (mSnapshot.dirty(comboBox_logFileNameFormat)) {
             pHost->mLogFileNameFormat = comboBox_logFileNameFormat->currentData().toString();
         }
+        // The anti-aliasing and editor font writes each raise the editor font change, the first while the Host still
+        // holds the font the later ones replace
+        Host::EditorFontReportHold editorFontReportHold(pHost);
         if (mSnapshot.dirty(checkBox_antiAlias)) {
             pHost->setFontsAntiAlias(checkBox_antiAlias->isChecked());
         }
@@ -7791,6 +7803,7 @@ void dlgProfilePreferences::applyAll()
         }
         // Ahead of the switch: a family or size picked straight after unticking it is the font the editor
         // leaves the display font for, and switching first would put the Host's own back into the controls
+        bool ownFontStored = false;
         if (!checkBox_editorFontFollowsDisplay->isChecked() && mSnapshot.anyDirty({fontComboBox_editorFont, spinBox_editorFontSize})) {
             const QFont base = pHost->editorFontBase();
             const QString family = mSnapshot.dirty(fontComboBox_editorFont) ? fontComboBox_editorFont->currentFont().family() : base.family();
@@ -7798,11 +7811,15 @@ void dlgProfilePreferences::applyAll()
             const QFont font = pHost->createFontWithSettings(family, size);
             if (QFontMetrics(font).averageCharWidth() > 0) {
                 pHost->setEditorFont(font);
+                ownFontStored = true;
             }
         }
         if (mSnapshot.dirty(checkBox_editorFontFollowsDisplay)) {
-            pHost->setEditorFontFollowsDisplay(checkBox_editorFontFollowsDisplay->isChecked());
+            // A pick stored above sits on top of the font on show, so the earlier choice keeps it; a refused
+            // pick stored nothing, and the font on show is what the player leaves from
+            pHost->setEditorFontFollowsDisplay(checkBox_editorFontFollowsDisplay->isChecked(), ownFontStored ? Host::EditorFontStart::EarlierChoice : Host::EditorFontStart::FontOnShow);
         }
+        editorFontReportHold.release();
         // Re-theming an open script editor fully reconfigures edbee, so only when one of these changed
         auto* pDialogs = HostDialogs::find(pHost);
         if (auto* pEditor = pDialogs ? pDialogs->mpEditorDialog.data() : nullptr;
@@ -10099,6 +10116,19 @@ void dlgProfilePreferences::slot_changeMapperShowRoomBorders(const bool state)
     mpMapColourPreview->update();
 }
 
+void dlgProfilePreferences::slot_changeMapperShowSpecialExitMarkers(const bool state)
+{
+    Host* pHost = mpHost;
+    if (!pHost) {
+        return;
+    }
+
+    pHost->mMapperShowSpecialExitMarkers = state;
+    if (pHost->mpMap) {
+        pHost->mpMap->refreshArea(-1);
+    }
+}
+
 void dlgProfilePreferences::slot_changeDrawUpperLowerLevels(const bool state)
 {
     mudlet::self()->setDrawUpperLowerLevels(state);
@@ -10338,14 +10368,8 @@ void dlgProfilePreferences::slot_hostDisplayFontChanged(const QFont& font)
     // Not the user's edits, so they must not keep refreshFromSettings() from re-reading the rest - nor
     // the line edits inside the list and the spin box, which the snapshot holds as well. The anti-alias
     // box stays dirty, as this runs for the dialog's own toggle too and applyAll() must still store it
-    for (QWidget* pControl : {static_cast<QWidget*>(fontComboBox_displayFont), static_cast<QWidget*>(spinBox_displayFontSize)}) {
-        mSnapshot.take(pControl);
-        for (const auto* pPart : pControl->findChildren<QWidget*>()) {
-            if (SettingsSnapshot::carriesValue(pPart)) {
-                mSnapshot.take(pPart);
-            }
-        }
-    }
+    mSnapshot.takeWithParts(fontComboBox_displayFont);
+    mSnapshot.takeWithParts(spinBox_displayFontSize);
 }
 
 void dlgProfilePreferences::slot_displayFontAliasingChanged()
@@ -10354,14 +10378,22 @@ void dlgProfilePreferences::slot_displayFontAliasingChanged()
 }
 
 // Writes the controls only, so the caller decides whether the snapshot is to follow
-void dlgProfilePreferences::showEditorFont(const QFont& font)
+void dlgProfilePreferences::showEditorFont(const QFont& font, const bool showFamily, const bool showSize)
 {
     {
         const QSignalBlocker comboBlocker(fontComboBox_editorFont);
         const QSignalBlocker sizeBlocker(spinBox_editorFontSize);
-        fontComboBox_editorFont->setCurrentFont(font);
-        spinBox_editorFontSize->setMaximum(std::max(font.pointSize(), 40));
-        spinBox_editorFontSize->setValue(std::max(1, font.pointSize()));
+        if (showFamily) {
+            fontComboBox_editorFont->setCurrentFont(font);
+        }
+        if (showSize) {
+            spinBox_editorFontSize->setMaximum(std::max(font.pointSize(), 40));
+            spinBox_editorFontSize->setValue(std::max(1, font.pointSize()));
+        }
+    }
+    if (showFamily) {
+        // The blocker kept slot_editorFontFamilyChanged() from doing this
+        rememberEditorFontFamilyShown();
     }
     reflectEditorFontControls();
 }
@@ -10383,30 +10415,51 @@ void dlgProfilePreferences::reflectEditorFontControls()
     showFontWarnings(font, label_editorFontInvalid, label_editorFontVariableWidth);
 }
 
-// A script, or the display font moving while the editor follows it
+void dlgProfilePreferences::rememberEditorFontFamilyShown()
+{
+    const QString family = fontComboBox_editorFont->currentFont().family();
+    mEditorFontFamilyShown = (mpHost && mpHost->resolveFontFamily(family).available) ? family : QString();
+}
+
+void dlgProfilePreferences::slot_editorFontFamilyChanged()
+{
+    // As in slot_displayFontChanged(): the list moves off a family by itself as its package is uninstalled
+    const QString shownBefore = mEditorFontFamilyShown;
+    rememberEditorFontFamilyShown();
+    if (mpHost && !shownBefore.isEmpty() && !mpHost->resolveFontFamily(shownBefore).available) {
+        // Clean, so the apply this move scheduled stores nothing and the Host's own stand-in, reported next, takes its place
+        mSnapshot.takeWithParts(fontComboBox_editorFont);
+    }
+    reflectEditorFontControls();
+}
+
+// A script, or the display font moving while the editor follows it. It also fires inside applyAll() and on a click
+// of the anti-alias box, so a control holding an edit keeps it, still dirty, for applyAll() to write
 void dlgProfilePreferences::slot_hostEditorFontChanged(const QFont& font)
 {
     if (mpHost.isNull()) {
         return;
     }
-    {
+    const bool showFollow = !mSnapshot.editedWithParts(checkBox_editorFontFollowsDisplay);
+    const bool showFamily = !mSnapshot.editedWithParts(fontComboBox_editorFont);
+    const bool showSize = !mSnapshot.editedWithParts(spinBox_editorFontSize);
+    // As in slot_hostDisplayFontChanged(): what is refreshed from the Host is not the user's edit
+    if (showFollow) {
         const QSignalBlocker followBlocker(checkBox_editorFontFollowsDisplay);
         checkBox_editorFontFollowsDisplay->setChecked(mpHost->editorFontFollowsDisplay());
+        mSnapshot.takeWithParts(checkBox_editorFontFollowsDisplay);
     }
-    showEditorFont(font);
+    showEditorFont(font, showFamily, showSize);
+    if (showFamily) {
+        mSnapshot.takeWithParts(fontComboBox_editorFont);
+    }
+    if (showSize) {
+        mSnapshot.takeWithParts(spinBox_editorFontSize);
+    }
     auto config = edbeePreviewWidget->config();
     config->beginChanges();
     config->setFont(font);
     config->endChanges();
-    // As in slot_hostDisplayFontChanged(): not the user's edits
-    for (QWidget* pControl : {static_cast<QWidget*>(checkBox_editorFontFollowsDisplay), static_cast<QWidget*>(fontComboBox_editorFont), static_cast<QWidget*>(spinBox_editorFontSize)}) {
-        mSnapshot.take(pControl);
-        for (const auto* pPart : pControl->findChildren<QWidget*>()) {
-            if (SettingsSnapshot::carriesValue(pPart)) {
-                mSnapshot.take(pPart);
-            }
-        }
-    }
 }
 
 // The timestamp button and scripts move this setting while the dialog is in front, and the newer choice
