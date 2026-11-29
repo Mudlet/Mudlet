@@ -6762,6 +6762,55 @@ describe("Tests uninstalling the Mudlet Tutorial", function()
     assert.are.equal(3, profile.mapInfoChanges)
   end)
 
+  it("explains the main window and input line when no UI tour ran first", function()
+    keepTheProfile()
+
+    install()
+    assert.is_true(lessonStarted(), "the lesson never started")
+    _G.hq.mainMenuLabel.windowList["hq.mainMenuLabel.nextButton"].clickCallback()
+
+    assert.is_not_nil(_G.hq.guiStep1Container, "the main window panel was not shown")
+    assert.is_nil(_G.hq.guiStep3Container)
+  end)
+
+  it("does not explain the main window and input line again right after the UI tour", function()
+    keepTheProfile()
+    mudlet.uiTourPending = true
+
+    install()
+    pumpEvents(100)
+    raiseEvent("sysUiTourFinished")
+    assert.is_true(lessonStarted(), "the lesson never started after the UI tour")
+    _G.hq.mainMenuLabel.windowList["hq.mainMenuLabel.nextButton"].clickCallback()
+
+    assert.is_nil(_G.hq.guiStep1Container, "the main window panel repeated the UI tour")
+    assert.is_nil(_G.hq.guiStep2Container, "the input line panel repeated the UI tour")
+    assert.is_not_nil(_G.hq.guiStep3Container, "the lesson did not go on to the input line's buttons")
+  end)
+
+  it("makes a panel's text smaller when the window shrinks, and larger again when it grows", function()
+    keepTheProfile()
+
+    install()
+    assert.is_true(lessonStarted(), "the lesson never started")
+    local hq = _G.hq
+    local panel = hq.mainMenuLabel
+    hq.mainMenuContainer:resize("800px", "600px")
+    raiseEvent("sysWindowResizeEvent")
+    assert.is_true(waitUntil(function() return panel.fontSize == hq.fontSize end, 2000),
+                   "a large panel did not keep the full text size")
+
+    hq.mainMenuContainer:resize("250px", "200px")
+    raiseEvent("sysWindowResizeEvent")
+    assert.is_true(waitUntil(function() return panel.fontSize < hq.fontSize end, 2000),
+                   "the text was not made smaller to fit the smaller panel")
+
+    hq.mainMenuContainer:resize("800px", "600px")
+    raiseEvent("sysWindowResizeEvent")
+    assert.is_true(waitUntil(function() return panel.fontSize == hq.fontSize end, 2000),
+                   "the text did not grow back once the panel had room")
+  end)
+
   it("leaves no doSpeedWalk behind in a profile that had none, even after its map script was run again", function()
     override("doSpeedWalk", nil)
     keepTheProfile()

@@ -11,7 +11,7 @@ You play a young adventurer who has recently graduated from the adventuring scho
 
 ### Usage
 
-After installing, just following along with the onscreen commands.
+After installing, just follow along with the onscreen commands.
 
 ### See Also
 
