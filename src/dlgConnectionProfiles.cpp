@@ -2196,12 +2196,12 @@ void dlgConnectionProfiles::fillout_form()
         // Hide the profile list and show only the tutorial-focused welcome
         widget_topLeft->hide();
         welcome_message->show();
+        welcome_message->setDocument(mpInvitationDocument);
         tabWidget_connectionInfo->hide();
         informationArea->hide();
         connect_button->hide();
         offline_button->hide();
         mpSkipToGamesButton->show();
-        welcome_message->setDocument(mpInvitationDocument);
         mpStartTutorialButton->show();
         mpStartTutorialButton->setDefault(true);
         mpStartTutorialButton->setFocus();

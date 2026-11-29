@@ -283,7 +283,7 @@ private:
     // The welcome text with its Start Tutorial link, and without it for the invitation, which has the button instead
     QTextDocument* mpWelcomeDocument = nullptr;
     QTextDocument* mpInvitationDocument = nullptr;
-    // The .ui file's title, put back once the first-launch invitation gives way to the games list
+    // The .ui file's title, restored when the invitation is dismissed
     QString mProfilesWindowTitle;
     bool mTutorialDismissed = false;
     bool mFitWelcomeMessagePending = false;

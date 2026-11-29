@@ -239,9 +239,10 @@ private slots:
     }
 
 private:
-    // Being unable to scroll it is the behavioural question; the floor and ceiling
-    // on its height are what the offscreen platform can still answer, as it never shrinks the
-    // dialog around the invitation the way a real window manager does
+    // Being unable to scroll it is the behavioural question; the floor and
+    // ceiling on its height are what the offscreen platform can still answer,
+    // as it never shrinks the dialog around the invitation the way a real
+    // window manager does
     void verifyInvitationFits(dlgConnectionProfiles* dlg) const
     {
         auto* pWelcome = dlg->welcome_message;
