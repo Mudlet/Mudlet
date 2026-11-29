@@ -40,7 +40,6 @@
 #include "dlgModuleManager.h"
 #include "dlgTriggerEditor.h"
 #include <QResizeEvent>
-#include <QHBoxLayout>
 #include <QVBoxLayout>
 #include <QMenuBar>
 #include <QAction>
@@ -221,12 +220,8 @@ void TDetachedWindow::setupUI()
         mpTabBar->setTabData(0, mCurrentProfileName);
     }
 
-    // QTabBar lays its first tab out at x = 0 and ignores its own contents margins
-    auto pTabStrip = new QHBoxLayout;
-    pTabStrip->setContentsMargins(uiDesign::scmTabStripInset, 0, 0, 0);
-    pTabStrip->setSpacing(0);
-    pTabStrip->addWidget(mpTabBar);
-    mpMainLayout->addLayout(pTabStrip);
+    // Across the whole window, so the hairline the tabs stand on does; the first name's inset is the tab's own
+    mpMainLayout->addWidget(mpTabBar);
 
     // Create a stacked widget to hold multiple consoles
     mpConsoleContainer = new QStackedWidget(centralWidget);
@@ -366,19 +361,14 @@ void TDetachedWindow::createMenus()
     connect(mpMenuNotepadAction, &QAction::triggered, this, &TDetachedWindow::slot_showNotesDialog);
     toolboxMenu->addAction(mpMenuNotepadAction);
 
+    toolboxMenu->addSeparator();
+
     //: This is an item in the "Toolbox" menu in the menubar of a detached Mudlet window.
     mpMenuPackageManagerAction = new QAction(tr("&Package manager"), this);
     //: This explains the "Package manager" item in the "Toolbox" menu in the menubar of a detached Mudlet window.
     mpMenuPackageManagerAction->setStatusTip(tr("Install and remove collections of Mudlet lua items (packages)."));
     connect(mpMenuPackageManagerAction, &QAction::triggered, this, &TDetachedWindow::slot_showPackageManagerDialog);
     toolboxMenu->addAction(mpMenuPackageManagerAction);
-
-    //: This is an item in the "Toolbox" menu in the menubar of a detached Mudlet window.
-    auto replayAction = new QAction(tr("Load &replay"), this);
-    //: This explains the "Load replay" item in the "Toolbox" menu in the menubar of a detached Mudlet window.
-    replayAction->setStatusTip(tr("Load a previous saved game session that can be used to test Mudlet lua systems (off-line!)."));
-    connect(replayAction, &QAction::triggered, this, &TDetachedWindow::slot_showReplayDialog);
-    toolboxMenu->addAction(replayAction);
 
     //: This is an item in the "Toolbox" menu in the menubar of a detached Mudlet window. Its "&" letter must differ from the other items in that menu, "Show map" among them.
     mpMenuModuleManagerAction = new QAction(tr("M&odule manager"), this);
@@ -393,6 +383,15 @@ void TDetachedWindow::createMenus()
     packageExporterAction->setStatusTip(tr("Gather and bundle up collections of Mudlet Lua items and other reasources into a module."));
     connect(packageExporterAction, &QAction::triggered, this, &TDetachedWindow::slot_showPackageExporterDialog);
     toolboxMenu->addAction(packageExporterAction);
+
+    toolboxMenu->addSeparator();
+
+    //: This is an item in the "Toolbox" menu in the menubar of a detached Mudlet window.
+    auto replayAction = new QAction(tr("Load &replay"), this);
+    //: This explains the "Load replay" item in the "Toolbox" menu in the menubar of a detached Mudlet window.
+    replayAction->setStatusTip(tr("Load a previous saved game session that can be used to test Mudlet lua systems (off-line!)."));
+    connect(replayAction, &QAction::triggered, this, &TDetachedWindow::slot_showReplayDialog);
+    toolboxMenu->addAction(replayAction);
 
     //: This is an item in the "Toolbox" menu in the menubar of a detached Mudlet window.
     mpMenuToggleReplayAction = new QAction(tr("Record replay"), this);

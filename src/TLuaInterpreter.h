@@ -102,6 +102,8 @@ public:
     // disk, in every Lua state made afterwards. The last one given for a name is the one found; one with
     // no name or no function is refused.
     static void preloadModule(const QByteArray& name, lua_CFunction open);
+    // See THeadlessSession::prepareBuiltinLua()
+    static void prepareBuiltinLua();
     void abortAllDownloads();
     void initIndenterGlobals();
     lua_State* getLuaGlobalState();
@@ -501,6 +503,9 @@ public:
     static int killTrigger(lua_State*);
     static int getLineCount(lua_State*);
     static int getLineNumber(lua_State*);
+    static int silenceLine(lua_State*);
+    static int getLineSilencing(lua_State*);
+    static int silenceText(lua_State*);
     static int getColumnNumber(lua_State*);
     static int selectCaptureGroup(lua_State*);
     static int tempLineTrigger(lua_State*);
@@ -850,6 +855,7 @@ public:
     static int resetDiscordData(lua_State*);
     static int getPlayerRoom(lua_State*);
     static int getMapSelection(lua_State*);
+    static int getMapMousePosition(lua_State*);
     static int addWordToDictionary(lua_State*);
     static int removeWordFromDictionary(lua_State*);
     static int spellCheckWord(lua_State*);
