@@ -1112,6 +1112,36 @@ private slots:
         QCOMPARE(mainBuffer().spokenLine(bow), qsl("Item: bow, Qty: 2"));
     }
 
+    void test_markdownRowHeadersAreSpokenFirstAndAlone()
+    {
+        feed("\x1b]67;1;rowheaders=1\x1b\\| Item | Qty | Price |\n|---|---|---|\n| rusty sword | 1 | 12 |\n\x1b]67;0\x1b\\");
+        feed("SpecAfterRowHeaders\n");
+        QCOMPARE(mainBuffer().spokenLine(lastCommittedLine() - 1), qsl("rusty sword, Qty: 1, Price: 12"));
+    }
+
+    void test_markdownTableWithNoHeaderIsSpokenWithoutLabels()
+    {
+        feed("\x1b]67;1\x1b\\| | |\n|:--|--:|\n| Strength | 18 |\n\x1b]67;0\x1b\\");
+        feed("SpecAfterNoHeader\n");
+        const int row = lastCommittedLine() - 1;
+        QCOMPARE(mainBuffer().spokenLine(row), qsl("Strength, 18"));
+        QCOMPARE(mainBuffer().spokenLine(row - 2), QString());
+    }
+
+    void test_markdownColumnWithNoHeaderTextIsSpokenAlone()
+    {
+        feed("\x1b]67;1\x1b\\| Item | |\n|---|---|\n| sword | rusty |\n\x1b]67;0\x1b\\");
+        feed("SpecAfterHalfHeader\n");
+        QCOMPARE(mainBuffer().spokenLine(lastCommittedLine() - 1), qsl("Item: sword, rusty"));
+    }
+
+    void test_markdownEmptyUnlabelledCellIsNotSpoken()
+    {
+        feed("\x1b]67;1;rowheaders=1\x1b\\| Item | Qty |\n|---|---|\n| | 3 |\n\x1b]67;0\x1b\\");
+        feed("SpecAfterEmptyRowHeader\n");
+        QCOMPARE(mainBuffer().spokenLine(lastCommittedLine() - 1), qsl("Qty: 3"));
+    }
+
     // A deletion from one wrapped paragraph's middle into another's keeps the second's tag on the rows it leaves
     void test_aDeletionAcrossTwoParagraphsKeepsTheSecondsTag()
     {

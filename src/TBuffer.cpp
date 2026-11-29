@@ -12114,14 +12114,19 @@ QString TBuffer::spokenLine(const int lineNumber) const
         }
     }
     const QString rowText = markdownParagraphText(lineNumber);
+    // The first cell names the row, so it is heard first and with no column name
+    const bool rowHeaders = mpMarkdown && mpMarkdown->mMessages.tableHints(pBlock->message).rowHeaders;
     QStringList cells;
     for (int column = 0; column < pBlock->cells.size(); ++column) {
         const QString value = rowText.mid(pBlock->cells.at(column).start, pBlock->cells.at(column).length);
-        if (pHeader && column < pHeader->cells.size()) {
-            const TMarkdownCell& name = pHeader->cells.at(column);
+        QString name;
+        if (pHeader && column < pHeader->cells.size() && !(rowHeaders && column == 0)) {
+            name = headerText.mid(pHeader->cells.at(column).start, pHeader->cells.at(column).length);
+        }
+        if (!name.isEmpty()) {
             //: How a screen reader hears one cell of a table row from the game: the column's name, then the cell's text
-            cells.append(QObject::tr("%1: %2").arg(headerText.mid(name.start, name.length), value));
-        } else {
+            cells.append(QObject::tr("%1: %2").arg(name, value));
+        } else if (!value.isEmpty()) {
             cells.append(value);
         }
     }
