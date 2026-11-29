@@ -159,7 +159,7 @@ TParagraphLayout::TParagraphLayout(const TBuffer& buffer, const int head, const 
         mTableSerial = columns->serial;
         if (!columns->widths.isEmpty()) {
             mLeft = leftEdgeFor(mKind, block, style, showTimeStamps);
-            if (mKind != Kind::TableDelimiter) {
+            if (mKind != Kind::TableDelimiter && !block->emptyTableHeader()) {
                 mpRow = std::make_unique<TTableRowLayout>(*this, buffer, head, mCells, *columns, TTableRowLook::of(*block, *columns), mLeft);
                 mHeight = mpRow->height();
             }
@@ -528,7 +528,7 @@ int TParagraphLayout::estimatedHeight(const TBuffer& buffer, const int head, con
     if (kind == Kind::Rule) {
         return style.ruleHeight;
     }
-    if (kind == Kind::TableDelimiter) {
+    if (kind == Kind::TableDelimiter || (block && block->emptyTableHeader())) {
         return 0;
     }
     if (kind == Kind::TableHeader || kind == Kind::TableRow) {

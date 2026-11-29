@@ -166,6 +166,12 @@ QString TTableRowLayout::text() const
 
 void TTableRowLayout::draw(QPainter& painter, const QPointF& origin, const TBuffer& buffer, const int head, const qreal blinkOpacity, const qreal fastBlinkOpacity, const int caretPosition) const
 {
+    const TDocumentStyle& style = mOwner.mStyle;
+    const qreal left = origin.x() + mLeft;
+    const qreal top = origin.y();
+    if (mLook.shaded) {
+        painter.fillRect(QRectF(left, top, mTableWidth, mHeight - 1), style.tableBand);
+    }
     for (const Cell& cell : mCells) {
         QList<QTextLayout::FormatRange> overlays = mOwner.overlayRuns(buffer, head, cell.start, cell.length, blinkOpacity, fastBlinkOpacity);
         if (caretPosition >= cell.start && caretPosition < cell.start + cell.length) {
@@ -173,8 +179,21 @@ void TTableRowLayout::draw(QPainter& painter, const QPointF& origin, const TBuff
         }
         cell.layout->draw(&painter, origin, overlays);
     }
-    const TDocumentStyle& style = mOwner.mStyle;
-    painter.fillRect(QRectF(origin.x() + mLeft, origin.y() + mHeight - 1, mTableWidth, 1), mLook.header ? style.tableHeaderLine : style.tableLine);
+    if (mLook.rowLine) {
+        painter.fillRect(QRectF(left, top + mHeight - 1, mTableWidth, 1), mLook.header ? style.tableHeaderLine : style.tableLine);
+    }
+    if (mLook.columnLines) {
+        for (size_t column = 1; column < mCells.size(); ++column) {
+            painter.fillRect(QRectF(origin.x() + mCells.at(column).left - style.tableCellPadding, top, 1, mHeight), style.tableLine);
+        }
+    }
+    if (mLook.box) {
+        painter.fillRect(QRectF(left, top, 1, mHeight), style.tableLine);
+        painter.fillRect(QRectF(left + mTableWidth - 1, top, 1, mHeight), style.tableLine);
+    }
+    if (mLook.topLine) {
+        painter.fillRect(QRectF(left, top, mTableWidth, 1), style.tableLine);
+    }
 }
 
 int TTableRowLayout::positionAt(const QPointF& point, bool& onText) const

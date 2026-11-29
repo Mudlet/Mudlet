@@ -55,13 +55,14 @@ private:
     TMainConsole* mpConsole = nullptr;
     TDocumentPanes* mpDocument = nullptr;
 
-    // Returns the row the first line went on
-    int feed(const QStringList& lines)
+    // Returns the row the first line went on; hints are the table hints the on sequence carries
+    int feed(const QStringList& lines, const QString& hints = QString())
     {
         TBuffer& buffer = mpConsole->buffer;
         const int first = static_cast<int>(buffer.lineBuffer.size()) - 1;
         const int before = static_cast<int>(buffer.lineBuffer.size());
-        QByteArray data = (qsl("\x1b]67;1\x1b\\") + lines.join(QChar::LineFeed) + qsl("\n\x1b]67;0\x1b\\")).toUtf8();
+        const QString on = hints.isEmpty() ? qsl("\x1b]67;1\x1b\\") : qsl("\x1b]67;1;%1\x1b\\").arg(hints);
+        QByteArray data = (on + lines.join(QChar::LineFeed) + qsl("\n\x1b]67;0\x1b\\")).toUtf8();
         mpHost->mTelnet.loopbackTest(data);
         QTest::qWaitFor(
                 [&]() {
@@ -221,6 +222,38 @@ private:
     }
 
     bool lua(const QString& script) { return mpHost->getLuaInterpreter()->compileAndExecuteScript(script); }
+
+    qreal rowTop(const int head) const { return upper()->mIndex.top(head) - upper()->mOffset; }
+    int rowHeight(const int head) const { return upper()->mIndex.height(head); }
+
+    // Where the line between a column and the one before it is drawn: a cell's padding before its text, which starts
+    // at the cell's left edge in a column aligned left
+    qreal columnEdge(const int head, const int cell) const { return upper()->cachedLayout(head)->cellRect(0, cellStart(head, cell)).left() - upper()->style().tableCellPadding; }
+
+    static QRgb pixelAt(const QImage& image, const qreal x, const qreal y)
+    {
+        const qreal ratio = image.devicePixelRatio();
+        return QColor(image.pixel(qRound(x * ratio), qRound(y * ratio))).rgb();
+    }
+
+    // The share of a row's pixels in this colour
+    qreal shareOf(const QImage& image, const int head, const QColor& colour) const
+    {
+        const qreal ratio = image.devicePixelRatio();
+        const int top = qRound(rowTop(head) * ratio);
+        const int bottom = qRound((rowTop(head) + rowHeight(head)) * ratio);
+        int count = 0;
+        int all = 0;
+        for (int y = std::max(0, top); y < std::min(bottom, image.height()); ++y) {
+            for (int x = 0; x < image.width(); ++x) {
+                ++all;
+                count += QColor(image.pixel(x, y)).rgb() == colour.rgb() ? 1 : 0;
+            }
+        }
+        return all ? static_cast<qreal>(count) / all : 0;
+    }
+
+    static QStringList simpleTable(const QString& stem) { return {qsl("| %1 | b |").arg(stem), qsl("|---|---|"), qsl("| sword | 1 |"), qsl("| shield | 2 |"), qsl("| bow | 3 |")}; }
 
 private slots:
     void initTestCase()
@@ -554,6 +587,194 @@ private slots:
         QVERIFY2(buffer.buffer.at(row).at(column).isBold(), "the hover never took");
         QVERIFY(upper()->cachedLayout(row));
         QCOMPARE(upper()->cachedLayout(row)->height(), height);
+    }
+
+    void test_stripesShadeEverySecondRow()
+    {
+        QVERIFY(connected());
+        feed(simpleTable(qsl("SpecStripes")), qsl("stripes=rows"));
+        const int sword = nextHead(nextHead(lastHeader()));
+        const int shield = nextHead(sword);
+        const int bow = nextHead(shield);
+        paintSettled();
+        const QImage image = upper()->grab().toImage();
+        const TDocumentStyle& style = upper()->style();
+        const qreal x = columnEdge(sword, 0) + 2;
+        QCOMPARE(pixelAt(image, x, rowTop(shield) + 1), style.tableBand.rgb());
+        QCOMPARE(pixelAt(image, x, rowTop(sword) + 1), style.background.rgb());
+        QCOMPARE(pixelAt(image, x, rowTop(bow) + 1), style.background.rgb());
+    }
+
+    void test_columnLinesAreDrawnBetweenColumns()
+    {
+        QVERIFY(connected());
+        feed(simpleTable(qsl("SpecColumnLines")), qsl("grid=cols"));
+        const int sword = nextHead(nextHead(lastHeader()));
+        paintSettled();
+        const QImage image = upper()->grab().toImage();
+        const TDocumentStyle& style = upper()->style();
+        QCOMPARE(pixelAt(image, columnEdge(sword, 1), rowTop(sword) + 1), style.tableLine.rgb());
+        QCOMPARE(pixelAt(image, columnEdge(sword, 0) + 2, rowTop(sword) + rowHeight(sword) - 1), style.background.rgb());
+    }
+
+    void test_gridNoneDrawsNoLines()
+    {
+        QVERIFY(connected());
+        feed(simpleTable(qsl("SpecNoLines")), qsl("grid=none"));
+        const int header = lastHeader();
+        const int sword = nextHead(nextHead(header));
+        paintSettled();
+        const QImage image = upper()->grab().toImage();
+        const TDocumentStyle& style = upper()->style();
+        const qreal x = columnEdge(sword, 0) + 2;
+        QCOMPARE(pixelAt(image, x, rowTop(header) + rowHeight(header) - 1), style.background.rgb());
+        QCOMPARE(pixelAt(image, x, rowTop(sword) + rowHeight(sword) - 1), style.background.rgb());
+        QCOMPARE(pixelAt(image, columnEdge(sword, 1), rowTop(sword) + 1), style.background.rgb());
+    }
+
+    void test_gridAllDrawsABox()
+    {
+        QVERIFY(connected());
+        feed(simpleTable(qsl("SpecBox")), qsl("grid=all"));
+        const int header = lastHeader();
+        const int sword = nextHead(nextHead(header));
+        paintSettled();
+        const QImage image = upper()->grab().toImage();
+        const TDocumentStyle& style = upper()->style();
+        const qreal left = columnEdge(sword, 0);
+        QCOMPARE(pixelAt(image, left, rowTop(sword) + 1), style.tableLine.rgb());
+        QCOMPARE(pixelAt(image, left + 10, rowTop(header)), style.tableLine.rgb());
+        QCOMPARE(pixelAt(image, columnEdge(sword, 1), rowTop(sword) + 1), style.tableLine.rgb());
+        // Along the row's top padding, past its last cell's text, the only thing drawn is the box's right edge
+        const qreal ratio = image.devicePixelRatio();
+        const int y = qRound((rowTop(sword) + 1) * ratio);
+        int right = image.width() - 1;
+        while (right > 0 && QColor(image.pixel(right, y)).rgb() == style.background.rgb()) {
+            --right;
+        }
+        QVERIFY2(right / ratio > rightOf(sword, 1), qPrintable(qsl("the last line drawn is at %1, the text ends at %2").arg(right / ratio).arg(rightOf(sword, 1))));
+        QCOMPARE(QColor(image.pixel(right, y)).rgb(), style.tableLine.rgb());
+    }
+
+    void test_rowHeadersAreBold()
+    {
+        QVERIFY(connected());
+        feed(simpleTable(qsl("SpecBoldRows")), qsl("rowheaders=1"));
+        const int bold = nextHead(nextHead(lastHeader()));
+        feed(simpleTable(qsl("SpecPlainRows")));
+        const int plain = nextHead(nextHead(lastHeader()));
+        QVERIFY(plain > bold);
+        paintSettled();
+        const QImage image = upper()->grab().toImage();
+        QCOMPARE(rowHeight(bold), rowHeight(plain));
+        const qreal ratio = image.devicePixelRatio();
+        const auto crop = [&](const int head, const qreal left, const qreal width) {
+            return image.copy(QRect(qRound(left * ratio), qRound(rowTop(head) * ratio), qRound(width * ratio), qRound((rowHeight(head) - 1) * ratio)));
+        };
+        const qreal firstWidth = columnEdge(plain, 1) - columnEdge(plain, 0);
+        QVERIFY2(crop(bold, columnEdge(bold, 0), firstWidth) != crop(plain, columnEdge(plain, 0), firstWidth), "the row header was drawn as plain text");
+        QVERIFY2(crop(bold, columnEdge(bold, 1), 30) == crop(plain, columnEdge(plain, 1), 30), "the second cell was drawn differently");
+    }
+
+    void test_anEmptyHeaderTakesNoRoom()
+    {
+        QVERIFY(connected());
+        feed({qsl("| | |"), qsl("|:--|--:|"), qsl("| Strength | 18 |"), qsl("| Wisdom | 9 |")});
+        const int header = lastHeader();
+        QVERIFY(header >= 0);
+        const int strength = nextHead(nextHead(header));
+        paintSettled();
+        QVERIFY(upper()->cachedLayout(strength) && upper()->cachedLayout(strength)->tableSerial() != 0);
+        QCOMPARE(rowHeight(header), 0);
+        QCOMPARE(upper()->mIndex.top(strength), upper()->mIndex.top(header));
+    }
+
+    void test_anEmptyHeaderCanBeScrolledToAndSelectedAcross()
+    {
+        QVERIFY(connected());
+        feed(numbered(60));
+        feed({qsl("| | |"), qsl("|---|---|"), qsl("| sword | 1 |")});
+        const int header = lastHeader();
+        const int above = header - 1;
+        const int delimiter = nextHead(header);
+        const int sword = nextHead(delimiter);
+        paintSettled();
+        drag(upper(), pointOf(upper(), above, 0), pointOf(upper(), sword, 0));
+        const QStringList copiedLines = copied(upper()).split(QChar::LineFeed);
+        QCOMPARE(copiedLines.size(), 4);
+        QCOMPARE(copiedLines.at(1), mpConsole->buffer.lineBuffer.at(header));
+        upper()->clearSelection();
+        feed(numbered(200));
+        mpConsole->scrollTo(header);
+        paintSettled();
+        QVERIFY2(upper()->lastVisibleRow() >= above && upper()->lastVisibleRow() <= header,
+                 qPrintable(qsl("rows %1 to %2 shown, the header is %3").arg(upper()->firstVisibleRow()).arg(upper()->lastVisibleRow()).arg(header)));
+        mpConsole->scrollTo(delimiter + 1);
+        paintSettled();
+        QVERIFY(upper()->lastVisibleRow() >= above);
+        QVERIFY(upper()->lastVisibleRow() <= delimiter + 1);
+    }
+
+    void test_aTrimKeepsTheBands()
+    {
+        QVERIFY(connected());
+        TBuffer& buffer = mpConsole->buffer;
+        // An odd batch, so a band worked out from a row's place in the buffer would move
+        buffer.setBufferSize(320, 31);
+        QStringList lines{qsl("| Name | Value |"), qsl("|---|---|")};
+        for (int row = 0; row < 300; ++row) {
+            lines << qsl("| r%1 | v%1 |").arg(row);
+        }
+        feed(lines, qsl("stripes=rows"));
+        paintSettled();
+        QVERIFY(mpConsole->scrollUp(100));
+        paintSettled();
+        const int top = nextHead(upper()->firstVisibleRow());
+        const int second = nextHead(top);
+        const QString topText = buffer.lineBuffer.at(top);
+        const QString secondText = buffer.lineBuffer.at(second);
+        QVERIFY2(topText.startsWith(QLatin1Char('r')) && secondText.startsWith(QLatin1Char('r')), qPrintable(topText));
+        const QImage before = upper()->grab().toImage();
+        const QRgb topShade = pixelAt(before, columnEdge(top, 0) + 2, rowTop(top) + 1);
+        const QRgb secondShade = pixelAt(before, columnEdge(second, 0) + 2, rowTop(second) + 1);
+        QVERIFY2(topShade != secondShade, "neighbouring rows share a shade, so this proves nothing");
+        const qint64 trimmed = buffer.linesTrimmedTotal();
+        feed(numbered(100, qsl("Flood")));
+        paintSettled();
+        QVERIFY2(buffer.linesTrimmedTotal() > trimmed, "the buffer never trimmed, so nothing here was tested");
+        QVERIFY2((buffer.linesTrimmedTotal() - trimmed) % 2 == 1, "an even trim cannot move a band");
+        const int nowTop = static_cast<int>(buffer.lineBuffer.indexOf(topText));
+        const int nowSecond = static_cast<int>(buffer.lineBuffer.indexOf(secondText));
+        QVERIFY(nowTop >= 0 && nowSecond > nowTop);
+        const QImage after = upper()->grab().toImage();
+        QCOMPARE(pixelAt(after, columnEdge(nowTop, 0) + 2, rowTop(nowTop) + 1), topShade);
+        QCOMPARE(pixelAt(after, columnEdge(nowSecond, 0) + 2, rowTop(nowSecond) + 1), secondShade);
+    }
+
+    void test_aTableDrawnAsSentIgnoresItsHints()
+    {
+        QVERIFY(connected());
+        QString header = qsl("|");
+        QString delimiter = qsl("|");
+        QStringList cells;
+        for (int column = 1; column <= 30; ++column) {
+            header.append(qsl(" |"));
+            delimiter.append(qsl("---|"));
+            cells << qsl("cell %1 x").arg(column);
+        }
+        const QString row = qsl("| %1 |").arg(cells.join(qsl(" | ")));
+        feed({header, delimiter, row, row}, qsl("grid=all:stripes=rows"));
+        const int top = lastHeader();
+        QVERIFY(top >= 0);
+        const int line = nextHead(top);
+        const int second = nextHead(nextHead(line));
+        paintSettled();
+        QVERIFY(upper()->cachedLayout(second));
+        QVERIFY2(upper()->cachedLayout(second)->displayText().contains(QChar(0x2502)), "the table was not drawn as sent, so this proves nothing");
+        QVERIFY2(rowHeight(top) >= upper()->style().monoLineSpacing, qPrintable(qsl("the empty header is %1 high").arg(rowHeight(top))));
+        QVERIFY(rowHeight(line) > 0);
+        const QImage image = upper()->grab().toImage();
+        QVERIFY(shareOf(image, second, upper()->style().tableBand) < 0.05);
     }
 };
 
