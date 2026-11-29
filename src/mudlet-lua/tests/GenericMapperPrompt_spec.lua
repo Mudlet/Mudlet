@@ -191,10 +191,10 @@ describe("Tests that the generic mapper finds a game's prompt", function()
     end)
 
     it("does not take the rest of a GA prompt that does not end in > for the room name", function()
-      local realIsPrompt = isPrompt
-      isPrompt = function() return line:match("^%d+hp %d+mp$") ~= nil end
+      local realIsPrompt = _G.isPrompt
+      _G.isPrompt = function() return line:match("^%d+hp %d+mp$") ~= nil end
       local echoes = captureEchoes()
-      finally(function() isPrompt = realIsPrompt end)
+      finally(function() _G.isPrompt = realIsPrompt end)
       feedTriggers("\n100hp 50mp\nThe Town Square\nA quiet square with a fountain.\nObvious exits: north, south\n100hp 50mp\n")
       assert.are.equal("The Town Square", map.currentName)
       local warning = table.concat(echoes, "\n")
