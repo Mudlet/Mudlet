@@ -10467,9 +10467,12 @@ void dlgProfilePreferences::followMainConsoleWrap()
     }
     const QSignalBlocker checkBoxBlocker(mpCheckBox_wrapToWindow);
     const QSignalBlocker spinBoxBlocker(wrap_at_spinBox);
-    mpCheckBox_wrapToWindow->setChecked(mpHost->mWrapToWindow);
-    frame_wrap_at->setDisabled(mpHost->mWrapToWindow);
-    mSnapshot.take(mpCheckBox_wrapToWindow);
+    // A box the player changed still differs from the profile unless the profile changed since, so a resize keeps it
+    if (!mSnapshot.dirty(mpCheckBox_wrapToWindow) || mpCheckBox_wrapToWindow->isChecked() == mpHost->mWrapToWindow) {
+        mpCheckBox_wrapToWindow->setChecked(mpHost->mWrapToWindow);
+        frame_wrap_at->setDisabled(mpHost->mWrapToWindow);
+        mSnapshot.take(mpCheckBox_wrapToWindow);
+    }
     if (mpHost->mWrapToWindow || !mSnapshot.dirty(wrap_at_spinBox)) {
         wrap_at_spinBox->setValue(mpHost->mWrapAt);
         mSnapshot.take(wrap_at_spinBox);

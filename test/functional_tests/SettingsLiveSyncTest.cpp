@@ -698,6 +698,31 @@ private slots:
         QCOMPARE(mpPreferences->wrap_at_spinBox->value(), mpHost->mWrapAt);
     }
 
+    // A resize while a tick of the box waits out the debounce moves the window's
+    // columns, not the player's choice, so the tick is still applied
+    void test_aResizeKeepsATickNotYetApplied()
+    {
+        const QSize sizeBefore = mudlet::self()->size();
+        const auto restore = qScopeGuard([this, sizeBefore]() {
+            mpHost->setMainConsoleWrapAt(100);
+            mudlet::self()->resize(sizeBefore);
+        });
+        mpHost->setMainConsoleWrapAt(61);
+        openPreferences();
+        auto* pFit = mpPreferences->findChild<QCheckBox*>(qsl("settingsWrapToWindow"));
+        QVERIFY(pFit);
+
+        QSignalSpy applySpy(mpPreferences, &dlgProfilePreferences::signal_preferencesSaved);
+        pFit->setChecked(true);
+        const int columnsBefore = mpHost->mScreenWidth;
+        mudlet::self()->resize(sizeBefore.width() - 120, sizeBefore.height());
+        QTRY_VERIFY_WITH_TIMEOUT(mpHost->mScreenWidth != columnsBefore, 5s);
+        QVERIFY2(pFit->isChecked(), "the resize put the box back before the tick was applied");
+        QVERIFY2(TestSettings::waitForApply(applySpy), "the debounce never wrote the settings back");
+        QVERIFY(mpHost->mWrapToWindow);
+        QCOMPARE(mpHost->mWrapAt, mpHost->windowColumns());
+    }
+
     // A tick of the box still waiting out the debounce is older than a press of
     // the button after it, so the apply must not put the box's value back
     void test_theTimeStampButtonWinsOverATickNotYetApplied()
