@@ -6603,6 +6603,7 @@ describe("Tests uninstalling the Mudlet Tutorial", function()
     menu.clickCallback()
 
     assert.is_true(waitUntil(function() return not packageInstalled(name) end, 2000), "the tutorial is still installed")
+    runTheQueuedProfileSave()
     assert.is_falsy(shownLabel.hidden)
     assert.are.same({}, lessonWindowsLeft())
   end)
