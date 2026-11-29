@@ -703,9 +703,9 @@ private slots:
     // front. With a single profile those are the same and nothing is proven.
     void theToolbarDrivesTheReplayingProfileNotTheActiveOne()
     {
-        // A gap no profile start outlasts: on a slow runner loading the second profile took longer than the
-        // three-chunk replay, which then ended by itself before the toolbar could be tried on it
-        const QString file = writeReplay(qsl("twoprofiles.dat"), {{20, QByteArrayLiteral("REPLAY_ONE\r\n")}, {60000, QByteArrayLiteral("REPLAY_TWO\r\n")}});
+        // Long enough that the replay is still running once the second profile has started, however slow the start
+        constexpr int gapNoProfileStartOutlastsMsec = 60000;
+        const QString file = writeReplay(qsl("twoprofiles.dat"), {{20, QByteArrayLiteral("REPLAY_ONE\r\n")}, {gapNoProfileStartOutlastsMsec, QByteArrayLiteral("REPLAY_TWO\r\n")}});
         QVERIFY(!file.isEmpty());
         QVERIFY(MudletReplay::self()->load(mpHost, file));
         QTRY_VERIFY(bufferContains(qsl("REPLAY_ONE")));
