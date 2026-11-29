@@ -32,11 +32,13 @@
 #include "TEvent.h"
 #include "TGameDetails.h"
 #include "TGameTransport.h"
+#include "TKey.h"
 #include "TLuaInterpreter.h"
 #include "TMap.h"
 #include "TNullAppFrontend.h"
 #include "TNullConsoleFrontend.h"
 
+#include <QAbstractEventDispatcher>
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
@@ -422,6 +424,9 @@ THeadlessSession::THeadlessSession(QObject* parent)
 #endif
     if (auto* pView = dynamic_cast<TNullAppFrontend*>(TAppFrontend::instance())) {
         connect(&pView->mNotifier, &TNullAppFrontendNotifier::configWritten, this, &THeadlessSession::noteConfigWritten);
+    }
+    if (auto* pDispatcher = QAbstractEventDispatcher::instance(thread())) {
+        connect(pDispatcher, &QAbstractEventDispatcher::aboutToBlock, this, &THeadlessSession::checkKeyBindings);
     }
 }
 
@@ -1175,6 +1180,7 @@ THeadlessSession::StartResult THeadlessSession::finishStart(const Options& optio
     noteOutputStateAtLoad();
     noteAreaAtLoad();
     noteWindowsAtLoad();
+    noteKeyBindingsAtLoad();
     // A copy, as a handler may delete the session while its argument is in use
     const QString profile = mProfileName;
     emit profileLoaded(profile);
@@ -2087,6 +2093,46 @@ bool hiddenInputKeepsKey(const Host& host, const QKeyEvent& event, const QString
     return printable && (modifierKeys == Qt::NoModifier || layoutModifier);
 }
 
+// The bindings KeyUnit::firstMatch() can reach: each switched on, in folders switched on
+void appendMatchedKeys(Host& host, std::vector<int>& combinations)
+{
+    if (host.isClosingDown()) {
+        return;
+    }
+    const QMap<int, TKey*> keys = host.getKeyUnit()->getKeyList();
+    for (const TKey* pKey : keys) {
+        if (!pKey || pKey->isFolder() || !pKey->isActive()) {
+            continue;
+        }
+        bool reached = true;
+        for (const TKey* pFolder = pKey->getParent(); pFolder && reached; pFolder = pFolder->getParent()) {
+            reached = pFolder->isActive();
+        }
+        if (reached) {
+            combinations.push_back(QKeyCombination(pKey->getKeyModifiers(), pKey->getKeyCode()).toCombined());
+        }
+    }
+}
+
+// What keyBindings() follows from, cheaper to compare than it: the matching keys, hidden input and the caret-mode key
+void noteKeyBindingsState(Host& host, std::vector<int>& state)
+{
+    state.clear();
+    appendMatchedKeys(host, state);
+    state.push_back(host.passwordEntryWanted());
+    state.push_back(static_cast<int>(host.mCaretShortcut));
+}
+
+// Whether offerKey() offers the bindings a key given no text, ahead of the line's own keys or after them
+bool bindingsOffered(const Host& host, const QKeyCombination combination, const bool hiddenInput)
+{
+    const QKeyEvent event(QEvent::KeyPress, combination.key(), combination.keyboardModifiers());
+    if (hiddenInput) {
+        return !hiddenInputKeepsKey(host, event, nullptr);
+    }
+    return (combination.keyboardModifiers() & Qt::KeypadModifier) || !commandLineKeepsKey(host, event);
+}
+
 } // namespace
 
 THeadlessSession::KeyResult THeadlessSession::pressKey(const Qt::Key key, const Qt::KeyboardModifiers modifiers)
@@ -2153,6 +2199,62 @@ THeadlessSession::KeyResult THeadlessSession::offerKey(const Qt::Key key, const 
     //: Error from a frontend with no window that was given a key press which none of the profile's key bindings takes
     mErrorString = tr("No key binding of the profile takes that key.");
     return KeyResult::noBinding;
+}
+
+QList<QKeyCombination> THeadlessSession::keyBindings() const
+{
+    QList<QKeyCombination> result;
+    if (!mpHost) {
+        return result;
+    }
+    std::vector<int> combinations;
+    appendMatchedKeys(*mpHost, combinations);
+    std::sort(combinations.begin(), combinations.end());
+    combinations.erase(std::unique(combinations.begin(), combinations.end()), combinations.end());
+    const bool hiddenInput = mpHost->passwordEntryWanted();
+    for (const int combined : combinations) {
+        const QKeyCombination combination = QKeyCombination::fromCombined(combined);
+        if (bindingsOffered(*mpHost, combination, hiddenInput)) {
+            result.append(combination);
+        }
+    }
+    return result;
+}
+
+void THeadlessSession::noteKeyBindingsAtLoad()
+{
+    mKeyBindingsRun = mRun;
+    noteKeyBindingsState(*mpHost, mKeyBindingsMatched);
+    mKeyBindingsTold = keyBindings();
+}
+
+// A binding can change by a script, a package, the editor, a folder's switch or the emergency stop, and what is
+// offered by the game hiding input, none of which tells of it, so what they come to is compared instead
+void THeadlessSession::checkKeyBindings()
+{
+    if (mKeyBindingsRun != mRun || !mpHost || mpHost->closeStarted()) {
+        return;
+    }
+    noteKeyBindingsState(*mpHost, mKeyBindingsMatchedNow);
+    if (mKeyBindingsMatchedNow == mKeyBindingsMatched) {
+        return;
+    }
+    std::swap(mKeyBindingsMatched, mKeyBindingsMatchedNow);
+    QList<QKeyCombination> bindings = keyBindings();
+    if (bindings == mKeyBindingsTold) {
+        return;
+    }
+    mKeyBindingsTold = std::move(bindings);
+    // Not as the loop is about to wait, which a handler that runs the event loop would make re-entrant
+    QMetaObject::invokeMethod(
+            this,
+            [this, run = mRun]() {
+                if (run == mRun) {
+                    const QString profile = mProfileName;
+                    emit keyBindingsChanged(profile);
+                }
+            },
+            Qt::QueuedConnection);
 }
 
 bool THeadlessSession::setCommandLineText(const QString& text, const CommandLineEdit edit)

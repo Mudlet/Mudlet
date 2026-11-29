@@ -45,6 +45,7 @@
 #include <memory>
 #include <optional>
 #include <utility>
+#include <vector>
 
 struct lua_State;
 class Host;
@@ -478,6 +479,13 @@ public:
     // With what the key typed, as QKeyEvent::text(), even if empty, by which the hidden-input box judges it as
     // the GUI's does
     KeyResult pressKey(Qt::Key key, Qt::KeyboardModifiers modifiers, const QString& text);
+    // The combinations of key and modifiers that pressKey() offers a binding of the profile now, for a frontend
+    // that must tell as the key goes down whether it is for its input line: those of each binding switched on in
+    // folders switched on, as KeyUnit matches them, less those the GUI's line, or while hidden input is wanted
+    // its box, keeps for itself, as pressKey() judges a key given no text. Each once, in the order of
+    // QKeyCombination::toCombined(). The shortcut of a command addonCommands() lists runs the command instead.
+    // Empty with no profile open. A getter, so it may be called from any handler.
+    QList<QKeyCombination> keyBindings() const;
     // typed: the player typed it. notTyped: the app set it itself, as the GUI's line does for a history recall
     // or Tab completion, or put back text from a script that it set aside while hidden input was wanted.
     enum class CommandLineEdit { typed, notTyped };
@@ -1524,6 +1532,12 @@ signals:
     // A package was installed or removed, by the session, a script or the profile's own default packages, for the app
     // to read installedPackages() again. One for all the changes made before the event loop runs, from the event loop.
     void packagesChanged(const QString& profile);
+
+    // What keyBindings() gives differs from what it gave as profileLoaded was sent, or at the last of these: a
+    // binding added, removed, edited or switched on or off, by a script, a package, the editor or the emergency
+    // stop, hidden input wanted or no longer, or the caret-mode key changed. From the event loop, which checks
+    // each time it is about to wait.
+    void keyBindingsChanged(const QString& profile);
     // With Options::supplyTransport, the profile wants a connection to host:port, as it starts, reconnects or a script
     // connects: answer with transportConnected(), or transportClosed() if it cannot be made, passing connection, its
     // id. tlsRequested is the profile's secure connection setting, for the app to honour as it can; the profile calls
@@ -1630,6 +1644,8 @@ private:
     void connectWindowRelays(Host*, unsigned int run);
     void connectPackageRelays(Host*, unsigned int run);
     void noteWindowsAtLoad();
+    void noteKeyBindingsAtLoad();
+    void checkKeyBindings();
     struct WindowsTold;
     WindowsTold windowsNow() const;
     // pWindow is null for the main console; pressedOnText is the grab's, where one has the event. False where the
@@ -1759,6 +1775,15 @@ private:
     unsigned int mAddonCommandsQueuedRun = 0;
     // The same for buttonsChanged
     unsigned int mButtonsQueuedRun = 0;
+    // The run whose keyBindings() checkKeyBindings() compares, from its profileLoaded on; 0 for none
+    unsigned int mKeyBindingsRun = 0;
+    // What it compares first, as the event loop is about to wait each time: the combined key and modifiers of the
+    // bindings that match, in KeyUnit's order, then the hidden input and caret-mode key, which keyBindings()
+    // depends on too; keyBindings() is worked out only when this changes.
+    std::vector<int> mKeyBindingsMatched;
+    // Each check's, kept so the check at every wait allocates nothing
+    std::vector<int> mKeyBindingsMatchedNow;
+    QList<QKeyCombination> mKeyBindingsTold;
     std::unique_ptr<HostManager> mpPool;
     struct ShownLine
     {

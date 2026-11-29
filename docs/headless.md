@@ -510,6 +510,17 @@ not built on Qt has to copy:
   `Qt::ShiftModifier`.
 - AltGr arrives as Ctrl+Alt on Windows, and on X11 it can carry `Qt::GroupSwitchModifier`.
 
+A frontend has to tell as a key goes down whether it is for its own input line, and waiting for
+`pressKey()` to answer would hold up the typing. `keyBindings()` gives the combinations `pressKey()`
+offers a binding now: those of the bindings that match, switched on in folders that are switched on,
+less the keys the line or the hidden-input box keeps for itself, as listed above. A frontend sends
+`pressKey()` only those, and handles every other key as its line does. `keyBindingsChanged` follows,
+from the event loop, each change to that list: a binding added, removed, edited or switched by a
+script, a package, the editor or the emergency stop, hidden input wanted or no longer, or the
+caret-mode key changed. As nothing in Mudlet tells of all of those, the session compares the bindings
+that match each time the event loop is about to wait, which costs a walk over the profile's keys, and
+works out the list again only when they differ.
+
 `commandLineTextRequested` carries the whole of the main command line each time a script's
 `printCmdLine()`, `appendCmdLine()`, `clearCmdLine()` or `sendCmdLine()` sets it, for the app's input
 line to show as the GUI's command line does; `clearCmdLine()` sends an empty line. As the GUI's line does,
@@ -875,7 +886,8 @@ the session refuses their calls then as it does any made during the shutdown, a 
 `poolClosing`. Of those that follow a state, some are sent once a turn however many changes it held,
 naming what changed, for the app to read again: `scriptWindowsChanged`, `windowTextChanged`,
 `windowCommandLineTextChanged`, `linksChanged`, `addonCommandsChanged`, `buttonsChanged` and
-`mapRepaintRequested`. The others carry the value as it is when they are sent, and only when it differs
+`mapRepaintRequested`; and `keyBindingsChanged`, only when `keyBindings()` differs from what it gave
+at `profileLoaded` or the last one sent. The others carry the value as it is when they are sent, and only when it differs
 from the one last sent or the one read at `profileLoaded`: `consoleFontChanged`, `consoleWrapChanged`,
 `consoleColorsChanged`, `timeStampsShownChanged` and `mainConsoleAreaChanged`. So a change made and
 undone within a turn sends nothing, and nothing follows `profileLoaded` for what the load did. A map
