@@ -275,6 +275,7 @@ public:
     void setupPreInstallPackages(const QString&, const QString&, const bool);
     void setToolBarIconSize(int);
     void restyleToolBarIcons();
+    QMenu* replaceAboutWithUpdateButton(const QString& toolTip);
     void restyleMainToolBar();
     static QString toolBarShellStyleSheet(const QString& barSelector);
     static bool sheetStylesToolBars(const QString& sheet);
@@ -607,6 +608,10 @@ private slots:
 #if defined(INCLUDE_UPDATER)
     void slot_updateAvailable(const int);
     void slot_updateInstalled();
+#endif
+#if defined(Q_OS_LINUX) && !defined(INCLUDE_UPDATER)
+    void slot_newVersionInstalled(const QString& version);
+    void slot_restartIntoInstalledVersion();
 #endif
     void slot_updateShortcuts();
     void slot_windowStateChanged(const Qt::WindowStates);
