@@ -855,6 +855,7 @@ void cTelnet::connectIt(const QString& address, int port)
 
     mHostUrl = address;
     mHostPort = port;
+    mHostAddressChanged = false;
     if (mpTransport) {
         dialTransport();
         return;
@@ -881,7 +882,7 @@ void cTelnet::reconnect()
 
     // if we've opened the profile offline and wish to connect, the last
     // connection parameters aren't yet set
-    if (mHostUrl.isEmpty() || mHostPort == 0) {
+    if (mHostUrl.isEmpty() || mHostPort == 0 || mHostAddressChanged) {
         connectIt(mpHost->getUrl(), mpHost->getPort());
     } else {
         connectIt(mHostUrl, mHostPort);
@@ -1773,7 +1774,11 @@ void cTelnet::finishDisconnection()
     // And if the conditions are right start the reconnection attempt straight
     // away:
     if (mAutoReconnect && !mDontReconnect && timeOffset >= 5000) {
-        connectIt(mHostUrl, mHostPort);
+        if (mHostAddressChanged && mpHost) {
+            connectIt(mpHost->getUrl(), mpHost->getPort());
+        } else {
+            connectIt(mHostUrl, mHostPort);
+        }
     }
     mDontReconnect = false;
     mDisconnectRequested = false;
@@ -4018,8 +4023,7 @@ void cTelnet::processTelnetCommand(const std::string& telnetCommand)
             output = TN_IAC;
             output += TN_SB;
             output += OPT_GMCP;
-            // MudletApp::buildSuffix() could, conceivably contain a non-ASCII character:
-            output += encodeAndCookBytes(std::string(R"(Core.Hello { "client": "Mudlet", "version": ")") + APP_VERSION + MudletApp::buildSuffix().toUtf8().constData() + std::string(R"("})"));
+            output += coreHelloMessage(MudletApp::buildSuffix());
             output += TN_IAC;
             output += TN_SE;
             socketOutRaw(output);
@@ -5385,6 +5389,8 @@ void cTelnet::setGMCPVariables(QByteArrayView msg)
             packageMessage.startsWith(QLatin1String("External.Discord.Status"), Qt::CaseInsensitive) || packageMessage.startsWith(QLatin1String("External.Discord.Info"), Qt::CaseInsensitive);
     const bool forMedia = mpHost->mAcceptServerMedia && packageMessage.startsWith(qsl("Client.Media"), Qt::CaseInsensitive);
     const bool forLogin = packageMessage.startsWith(qsl("Char.Login"), Qt::CaseInsensitive);
+    // A reconnect token signs in without the password, so gmcp gets none of this message
+    const bool loginToken = !packageMessage.compare(qsl("Char.Login.Token"), Qt::CaseInsensitive);
     if (forDiscord || forMedia || forLogin) {
         QString dataText = fromUtf8KeepingBom(data);
         if (forDiscord) {
@@ -5398,7 +5404,7 @@ void cTelnet::setGMCPVariables(QByteArrayView msg)
         }
     }
 
-    mpHost->mLuaInterpreter.setGMCPTable(packageMessage, data);
+    mpHost->mLuaInterpreter.setGMCPTable(packageMessage, loginToken ? QByteArrayLiteral("{}") : data);
 
     // A game that brings its own interface can decline the built-in starter UI
     // up front with Client.GUI {"baseui": false}. The same event an installed
@@ -5488,6 +5494,10 @@ void cTelnet::setMSPVariables(const QByteArray& msg)
         mpHost->mpMedia->stopMedia(mediaData);
         return;
     }
+
+    // The spec's volume for a request with no V=. Priority stays unset: a default
+    // of fifty would refuse every sound without P= while another one plays.
+    mediaData.setMediaVolume(TMediaData::MediaVolumeMax);
 
     // The spec separates parameters by "one or more spaces"
     const QStringList argumentList = transcodedMsg.split(QChar::Space, Qt::SkipEmptyParts);
@@ -5707,7 +5717,7 @@ void cTelnet::atcpComposerSave(QString txt)
             // Escape the text for the GMCP message that we will send to the game, put the result inside of quotes.
             // Backslashes are escaped first because they are contained in the others, then quotes and new lines.
             output += " \"";
-            output += encodeAndCookBytes(txt.replace('\\', QLatin1String(R"(\\)")).replace('\"', QLatin1String(R"(\")")).replace('\n', QLatin1String(R"(\n)")).toStdString());
+            output += escapeIac(txt.replace('\\', QLatin1String(R"(\\)")).replace('\"', QLatin1String(R"(\")")).replace('\n', QLatin1String(R"(\n)")).toStdString());
             output += "\"";
         }
         output += TN_IAC;
@@ -6225,6 +6235,92 @@ void cTelnet::recordReplayChunk(const qint32 interval, const char* data, const q
 #endif
 }
 
+// A reconnect token signs in without the password and replays get shared, so a Char.Login.Token is
+// recorded as its name alone. A name that could still be one is held back, as a message can be split across reads.
+QByteArray cTelnet::redactedForReplay(const char* data, const qint32 length)
+{
+    static constexpr QLatin1StringView loginToken("Char.Login.Token");
+    // setGMCPVariables() drops a leading BOM, so a token named after one still reaches the authenticator
+    static constexpr QByteArrayView bom("\xEF\xBB\xBF");
+    QByteArray recorded;
+    recorded.reserve(length);
+    for (const char ch : QByteArrayView(data, length)) {
+        switch (mReplayRedaction) {
+        case ReplayRedaction::Text:
+            recorded += ch;
+            if (ch == TN_IAC) {
+                mReplayRedaction = ReplayRedaction::Iac;
+            }
+            break;
+        case ReplayRedaction::WithheldIac:
+            if (ch == TN_IAC) {
+                mReplayRedaction = ReplayRedaction::Withheld;
+                break;
+            }
+            // Any IAC but IAC IAC ends what is withheld, as processSocketData() takes it for a missing SE
+            recorded += TN_IAC;
+            [[fallthrough]];
+        case ReplayRedaction::Iac:
+            recorded += ch;
+            if (ch == TN_SB) {
+                mReplayRedaction = ReplayRedaction::SubnegotiationOption;
+            } else if (ch == TN_WILL || ch == TN_WONT || ch == TN_DO || ch == TN_DONT) {
+                mReplayRedaction = ReplayRedaction::NegotiatedOption;
+            } else {
+                mReplayRedaction = ReplayRedaction::Text;
+            }
+            break;
+        case ReplayRedaction::NegotiatedOption:
+            // The option, even an IAC, as processSocketData() takes it
+            recorded += ch;
+            mReplayRedaction = ReplayRedaction::Text;
+            break;
+        case ReplayRedaction::SubnegotiationOption:
+            recorded += ch;
+            if (static_cast<unsigned char>(ch) == OPT_GMCP) {
+                mReplayGmcpName.clear();
+                mReplayRedaction = ReplayRedaction::GmcpName;
+            } else if (ch == TN_IAC) {
+                mReplayRedaction = ReplayRedaction::Iac;
+            } else {
+                mReplayRedaction = ReplayRedaction::Text;
+            }
+            break;
+        case ReplayRedaction::GmcpName: {
+            const bool nameEnds = ch == TN_IAC || ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == '\0';
+            if (!nameEnds) {
+                mReplayGmcpName += ch;
+            }
+            QByteArrayView name(mReplayGmcpName);
+            if (name.startsWith(bom)) {
+                name = name.sliced(bom.size());
+            }
+            if (!nameEnds) {
+                if (!bom.startsWith(mReplayGmcpName) && !loginToken.startsWith(QLatin1StringView(name), Qt::CaseInsensitive)) {
+                    recorded += mReplayGmcpName;
+                    mReplayRedaction = ReplayRedaction::Text;
+                }
+                break;
+            }
+            recorded += mReplayGmcpName;
+            if (!loginToken.compare(QLatin1StringView(name), Qt::CaseInsensitive)) {
+                mReplayRedaction = ch == TN_IAC ? ReplayRedaction::WithheldIac : ReplayRedaction::Withheld;
+            } else {
+                recorded += ch;
+                mReplayRedaction = ch == TN_IAC ? ReplayRedaction::Iac : ReplayRedaction::Text;
+            }
+            break;
+        }
+        case ReplayRedaction::Withheld:
+            if (ch == TN_IAC) {
+                mReplayRedaction = ReplayRedaction::WithheldIac;
+            }
+            break;
+        }
+    }
+    return recorded;
+}
+
 bool cTelnet::startReplayRecording(const QString& fileName)
 {
     if (mRecordReplay) {
@@ -6237,6 +6333,7 @@ bool cTelnet::startReplayRecording(const QString& fileName)
     mRecordLastChunkMSecTimeOffset = 0;
     mRecordingChunkTimer.start();
     mRecordingChunkCount = 0;
+    mReplayRedactionUnseeded = true;
     mRecordReplay = true;
     return true;
 }
@@ -6815,8 +6912,8 @@ void cTelnet::processSocketData(char* in_buffer, int amount, const bool loopback
     // went through out_buffer above):
     cleandata.reserve(static_cast<size_t>(datalen));
 
-    // A compressed read can inflate to nothing. Older Mudlets refuse a replay
-    // holding an empty chunk, so its wait carries over to the next chunk.
+    // A read can come to nothing once inflated, or once redacted below. Older Mudlets
+    // refuse a replay holding an empty chunk, so its wait carries over to the next chunk.
     const bool recordingThisRead = !loopbackTesting && mRecordReplay && datalen > 0;
     // Replays play back without a decompressor, so what follows an MCCP start
     // sequence in a plain read is held back until parsing shows whether
@@ -6835,12 +6932,29 @@ void cTelnet::processSocketData(char* in_buffer, int amount, const bool loopback
     const auto recordPart = [this, &waitToRecord, &waitRecorded](const char* data, const qint32 length) {
         // Processing can end the recording, e.g. a script disconnecting
         if (length > 0 && mRecordReplay) {
-            recordReplayChunk(waitToRecord, data, length);
-            waitToRecord = 0;
-            waitRecorded = true;
+            const QByteArray recorded = redactedForReplay(data, length);
+            // What redaction held back from the read before can take this past the most playback accepts in a chunk
+            for (qsizetype from = 0; from < recorded.size(); from += static_cast<qsizetype>(BUFFER_SIZE)) {
+                const auto size = std::min(static_cast<qsizetype>(BUFFER_SIZE), recorded.size() - from);
+                recordReplayChunk(waitToRecord, recorded.constData() + from, static_cast<qint32>(size));
+                waitToRecord = 0;
+                waitRecorded = true;
+            }
         }
     };
     if (recordingThisRead) {
+        if (mReplayRedactionUnseeded) {
+            // Seeded here rather than when recording starts: that can be partway through a read, or before connecting resets the parser.
+            // Started inside a subnegotiation, the recording would play its rest back as text, and it could be a token.
+            if (insb) {
+                mReplayRedaction = iac ? ReplayRedaction::WithheldIac : ReplayRedaction::Withheld;
+            } else if (iac2) {
+                mReplayRedaction = ReplayRedaction::NegotiatedOption;
+            } else {
+                mReplayRedaction = iac ? ReplayRedaction::Iac : ReplayRedaction::Text;
+            }
+            mReplayRedactionUnseeded = false;
+        }
         recordPart(buffer, heldBackToRecord ? compressionStartAt : datalen);
     }
 
@@ -6958,6 +7072,14 @@ void cTelnet::processSocketData(char* in_buffer, int amount, const bool loopback
                                 // MCCP1's has no IAC before its SE, so it would swallow what follows
                                 recordPart(heldBackToRecord, static_cast<qint32>(buffer + i - 2 - heldBackToRecord));
                                 heldBackRecorded = true;
+                            }
+                            // The parser starts the compressed stream clean, and the start sequence that got it there is not recorded
+                            const bool gmcpNameHeld = mReplayRedaction == ReplayRedaction::GmcpName;
+                            mReplayRedaction = ReplayRedaction::Text;
+                            if (heldBackToRecord && gmcpNameHeld) {
+                                // Even a whole token name has no data with it here, as the parser ended its subnegotiation
+                                const QByteArray name = std::exchange(mReplayGmcpName, {});
+                                recordPart(name.constData(), static_cast<qint32>(name.size()));
                             }
                             buffer += i + 3; //bugfix: BenH
                             int restLength = datalen - i - 3;
@@ -7271,6 +7393,12 @@ std::string cTelnet::encodeAndCookBytes(const std::string& data)
         return escapeIac(TEncodingHelper::encode(QString::fromStdString(data), mEncoding).toStdString());
     }
     return escapeIac(data);
+}
+
+// GMCP is UTF-8 whatever the game's encoding, and a packager's MUDLET_VERSION_BUILD can make the suffix non-ASCII
+std::string cTelnet::coreHelloMessage(const QString& buildSuffix)
+{
+    return escapeIac(std::string(R"(Core.Hello { "client": "Mudlet", "version": ")") + APP_VERSION + buildSuffix.toUtf8().constData() + R"("})");
 }
 
 // A lone 0xff byte in outbound data would be read as the start of a telnet

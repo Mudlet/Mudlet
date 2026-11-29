@@ -245,6 +245,7 @@ public:
     QByteArray decodeBytes(const char*);
     std::string encodeAndCookBytes(const std::string&);
     static std::string escapeIac(std::string data);
+    static std::string coreHelloMessage(const QString& buildSuffix);
 
     // Wraps a two-byte Aardwolf 102 subchannel payload in its subnegotiation
     static std::string buildChannel102Message(const std::string& payload);
@@ -437,6 +438,7 @@ private:
     // feedTelnet(...) Lua function.
     void processSocketData(char* data, int size, const bool loopbackTesting = false);
     void recordReplayChunk(qint32 interval, const char* data, qint32 length);
+    QByteArray redactedForReplay(const char* data, qint32 length);
     void initStreamDecompressor();
     int decompressBuffer(char*& in_buffer, int& length, char* out_buffer);
     // Sends DONT for the running MCCP stream and stops decompressing it, for a
@@ -598,6 +600,9 @@ private:
     // IPv6 address ("2001:db8::1"):
     QString mHostUrl;
     int mHostPort = 0;
+    // The profile's own address was changed since the last dial, so reconnect() and the automatic reconnect go to
+    // it instead of where that dial went
+    bool mHostAddressChanged = false;
     bool mWaitingForResponse = false;
     // True between connectIt() and slot_socketHostFound, so
     // getConnectionState() reports HostLookupState during DNS lookup.
@@ -736,6 +741,11 @@ private:
     int mRecordingChunkCount = 0;
     std::unique_ptr<QSaveFile> mpReplayFile;
     bool mRecordReplay = false;
+    // Where redactedForReplay() has got to, kept between reads as a message can be split across them
+    enum class ReplayRedaction { Text, Iac, NegotiatedOption, SubnegotiationOption, GmcpName, Withheld, WithheldIac };
+    ReplayRedaction mReplayRedaction = ReplayRedaction::Text;
+    bool mReplayRedactionUnseeded = false;
+    QByteArray mReplayGmcpName;
     int mCycleCountMTTS = 0;
     QSet<QString> newEnvironVariablesSent;
     bool mReplayHasFaultyFormat = false;

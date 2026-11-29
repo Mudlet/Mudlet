@@ -781,6 +781,25 @@ private slots:
         QCOMPARE(sent.value(qsl("token_storage")), QJsonValue(true));
     }
 
+    // GMCP is UTF-8 whatever the game's text encoding, so a Latin-1 profile must not send Latin-1
+    // bytes, or a substitute for what Latin-1 cannot hold, inside the JSON
+    void testCredentialsStayUtf8OnALatin1Game()
+    {
+        Host* host = connectAndNegotiate();
+        QVERIFY(host);
+        QVERIFY(host->mTelnet.setEncoding(QByteArrayLiteral("ISO 8859-1"), false).first);
+        host->setLogin(qsl("joão"));
+        host->setPass(qsl("sécret€"));
+
+        mpServer->clearReceived();
+        mpServer->sendGmcp(qsl("Char.Login.Default {\"version\": 2, \"type\": [\"password-credentials\"]}"));
+
+        QJsonObject sent;
+        QVERIFY2(waitForClientGmcp(qsl("Char.Login.Credentials"), sent), "client did not send Char.Login.Credentials");
+        QCOMPARE(sent.value(qsl("account")).toString(), qsl("joão"));
+        QCOMPARE(sent.value(qsl("password")).toString(), qsl("sécret€"));
+    }
+
     void testAbsentServerVersionEchoesVersionOne()
     {
         Host* host = connectAndNegotiate();
@@ -1054,6 +1073,20 @@ private slots:
         mpServer->sendGmcp(qsl("Char.Login.Token {\"account\": \"acct:char\", \"token\": \"second-token\"}"));
         QVERIFY2(waitForStoredToken(host, qsl("second-token")), "the second token should overwrite the first");
         QCOMPARE(consoleOccurrences(host, qsl("signed in automatically next time")), 1);
+    }
+
+    // No script or package may read a reconnect token from gmcp. The event still fires, so a script can tell the game sent one.
+    void testATokenNeverReachesTheGmcpTable()
+    {
+        Host* host = connectAndNegotiate();
+        QVERIFY(host);
+        markSignInOffered(host);
+        host->mLuaInterpreter.compileAndExecuteScript(qsl("registerAnonymousEventHandler('gmcp.Char.Login.Token', function() "
+                                                          "echo(next(gmcp.Char.Login.Token) == nil and 'TOKEN_UNREADABLE\\n' or 'TOKEN_READABLE\\n') end)"));
+        mpServer->sendGmcp(qsl("Char.Login.Token {\"account\": \"acct:char\", \"token\": \"opaque-token\"}"));
+        QVERIFY2(waitForConsoleContains(host, qsl("TOKEN_")), "the gmcp.Char.Login.Token event did not fire");
+        QVERIFY2(consoleContains(host, qsl("TOKEN_UNREADABLE")), "a script could read the reconnect token from gmcp");
+        QVERIFY2(waitForStoredToken(host, qsl("opaque-token")), "the token should still be stored for the next sign-in");
     }
 
     // A token is kept only from a game that offered Char.Login on this connection: from any other,
@@ -1468,6 +1501,24 @@ private slots:
         QVERIFY2(!consoleContains(host, qsl("signed in automatically next time")), "a silent rotation must not be announced as a new opt-in");
     }
 
+    void testReconnectAccountStaysUtf8OnALatin1Game()
+    {
+        Host* host = connectAndNegotiate(true);
+        QVERIFY(host);
+        QVERIFY(host->mTelnet.setEncoding(QByteArrayLiteral("ISO 8859-1"), false).first);
+        host->setLogin(QString());
+        host->setPass(QString());
+        const QString tokenJson = qsl("{\"account\": \"joão€\", \"token\": \"saved-token\"}");
+        QVERIFY(CredentialManager::storeCredential(host->getName(), qsl("reconnect"), tokenJson));
+
+        mpServer->clearReceived();
+        mpServer->sendGmcp(qsl("Char.Login.Default {\"version\": 2, \"type\": [\"password-credentials\"]}"));
+
+        QJsonObject sent;
+        QVERIFY2(waitForClientGmcp(qsl("Char.Login.Reconnect"), sent), "client did not replay the saved token");
+        QCOMPARE(sent.value(qsl("account")).toString(), qsl("joão€"));
+    }
+
     void testSavedTokenIsReplayedWhenOauthIsNotAdvertised()
     {
         // The standard verifies a reconnect token ahead of the advertised methods rather than as one
@@ -1555,6 +1606,23 @@ private slots:
         QVERIFY2(waitForClientGmcp(qsl("Char.Login.Credentials"), sent), "client did not send the resume form");
         QCOMPARE(sent.value(qsl("provider")).toString(), qsl("discord"));
         QCOMPARE(mpServer->countReceived(qsl("Char.Login.Reconnect")), 0);
+    }
+
+    void testResumeAccountStaysUtf8OnALatin1Game()
+    {
+        Host* host = connectAndNegotiate();
+        QVERIFY(host);
+        QVERIFY(host->mTelnet.setEncoding(QByteArrayLiteral("ISO 8859-1"), false).first);
+        host->setLogin(QString());
+        host->setPass(QString());
+        QVERIFY(CredentialManager::storeCredential(host->getName(), qsl("reconnect"), qsl("{\"account\": \"joão€\", \"provider\": \"discord\"}")));
+
+        mpServer->clearReceived();
+        mpServer->sendGmcp(qsl("Char.Login.Default {\"version\": 2, \"type\": [\"oauth\", \"password-credentials\"]}"));
+
+        QJsonObject sent;
+        QVERIFY2(waitForClientGmcp(qsl("Char.Login.Credentials"), sent), "client did not send the resume form");
+        QCOMPARE(sent.value(qsl("account")).toString(), qsl("joão€"));
     }
 
     void testResumeHintIsNotSentToAServerThatDoesNotOfferOauth()

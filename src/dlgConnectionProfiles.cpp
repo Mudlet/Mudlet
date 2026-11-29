@@ -215,19 +215,7 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
 {
     setupUi(this);
 
-    mDateTimeFormat = mudlet::self()->getUserLocale().dateTimeFormat();
-    if (mDateTimeFormat.contains(QLatin1Char('t'))) {
-        // There is a timezone identifier in there - which (apart from perhaps
-        // the period around DST changes) we don't really need and which takes
-        // up space:
-        if (mDateTimeFormat.contains(QLatin1String(" t"))) {
-            // Deal with the space if the time zone is appended to the end of
-            // the string:
-            mDateTimeFormat.remove(QLatin1String(" t"), Qt::CaseSensitive);
-        } else {
-            mDateTimeFormat.remove(QLatin1Char('t'), Qt::CaseSensitive);
-        }
-    }
+    mDateTimeFormat = utils::dateTimeFormatWithoutZone(mudlet::self()->getUserLocale().dateTimeFormat());
     // Undoes the sizing the .ui pins for 64px bitmaps; done here rather than in the file so
     // its object names and connections stay where the rest of this window expects them
     if (QLayout* pNoticeLayout = notificationArea->layout()) {
@@ -269,10 +257,15 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     mpTabBar->insertTab(scmMyGamesTab, tr("My games"));
     //: Tab showing every game Mudlet has a built-in profile for
     mpTabBar->insertTab(scmAllGamesTab, tr("All games"));
-    mpTabBar->setExpanding(false);
     mpTabBar->setAccessibleName(tr("games shown"));
     mpTabBar->setAccessibleDescription(tr("Switch between showing only your own games and all of the games Mudlet knows about."));
+    // Before prepareTabStrip(), so a script's sheet that takes the tabs finds them packed as they were before the design
+    mpTabBar->setExpanding(false);
+    uiDesign::prepareTabStrip(mpTabBar);
+    uiDesign::prepareTabStrip(tabWidget_connectionInfo->tabBar());
     verticalLayout_gamesList->insertWidget(0, mpTabBar);
+    // Or the list's own frame lies against the hairline and the two read as one thick line
+    verticalLayout_gamesList->insertSpacing(1, uiDesign::scmTabPaneInset);
     setTabOrder(mpTabBar, listWidget_profiles);
     // setTabOrder() drops the games list from the head of the focus chain; without this the name
     // field opens focused, where typing a game's name renames a profile instead of picking that game
@@ -308,7 +301,6 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     QAbstractButton* abort = dialog_buttonbox->button(QDialogButtonBox::Cancel);
     connect_button = dialog_buttonbox->addButton(tr("Connect"), QDialogButtonBox::AcceptRole);
     connect_button->setObjectName(qsl("connectButton"));
-    connect_button->setProperty(uiDesign::scmProp_primaryButton, true);
     connect_button->setAccessibleDescription(btn_connOrLoad_disabled_accessDesc);
     offline_button = dialog_buttonbox->addButton(tr("Offline"), QDialogButtonBox::AcceptRole);
     offline_button->setObjectName(qsl("offlineButton"));
@@ -404,7 +396,6 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
         const QIcon icon_new(QIcon::fromTheme(qsl("document-new"), QIcon(qsl(":/icons/document-new.png"))));
         const QIcon icon_connect(QIcon::fromTheme(qsl("dialog-ok-apply"), QIcon(qsl(":/icons/preferences-web-browser-cache.png"))));
 
-        offline_button->setIcon(QIcon(qsl(":/icons/mudlet_editor.png")));
         connect_button->setIcon(icon_connect);
         new_profile_button->setIcon(icon_new);
         remove_profile_button->setIcon(QIcon::fromTheme(qsl("edit-delete"), QIcon(qsl(":/icons/edit-delete.png"))));
@@ -546,12 +537,33 @@ void dlgConnectionProfiles::slot_applyAppearance()
     applyConnectionShellStyle();
 }
 
-// Sheets go on the pages and button containers, not the tab widget, which would take the tab bar
-// with it, nor the dialog, whose stylesheet a profile's Lua one is assigned to on every show
+// Sheets go on the pages, the button containers and the two tab strips, never the dialog, whose stylesheet
+// a profile's Lua one is assigned to on every show
 void dlgConnectionProfiles::applyConnectionShellStyle()
 {
     const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
     const QColor errorColour = uiDesign::errorInk(tokens);
+
+    const bool designedTabs = uiDesign::prepareTabStrip(mpTabBar);
+    uiDesign::prepareTabStrip(tabWidget_connectionInfo->tabBar());
+    // On the bar itself: a sheet on widget_topLeft would reach the games list, which draws its own selection
+    mpTabBar->setStyleSheet(designedTabs ? uiDesign::tabBarStyleSheet(qsl("QWidget#widget_topLeft"), tokens, uiDesign::scmTabPaneInset, mpTabBar->layoutDirection()) : QString());
+    // No inset: the strip's first word and the form under it start on the tab widget's own edge, the line the
+    // information box below them stands on
+    tabWidget_connectionInfo->setStyleSheet(designedTabs ? uiDesign::tabBarStyleSheet(qsl("QTabWidget#tabWidget_connectionInfo"), tokens, 0, tabWidget_connectionInfo->layoutDirection()) : QString());
+    for (QWidget* pPage : {tab_connection_info, tab_options}) {
+        QLayout* pForm = pPage->layout();
+        if (!pForm) {
+            continue;
+        }
+        if (designedTabs) {
+            QStyle* pStyle = pPage->style();
+            pForm->setContentsMargins(0, pStyle->pixelMetric(QStyle::PM_LayoutTopMargin, nullptr, pPage), 0, pStyle->pixelMetric(QStyle::PM_LayoutBottomMargin, nullptr, pPage));
+        } else {
+            // The pane a script's sheet leaves is Qt's framed one, which the labels stand clear of
+            pForm->unsetContentsMargins();
+        }
+    }
 
     // Unscoped: the page the sheet is set on is the scope
     const QString sheet = uiDesign::inputStyleSheet(tokens)
@@ -578,7 +590,8 @@ void dlgConnectionProfiles::applyConnectionShellStyle()
     const QString buttonSheet = uiDesign::buttonStyleSheet(tokens);
     // The Copy menu is parented under this row, so the row's sheet reaches it
     profileAdminArea->setStyleSheet(buttonSheet + uiDesign::menuStyleSheet(tokens));
-    widget_bottom->setStyleSheet(buttonSheet);
+    // Marked by weight alone: an accent fill beside two plain buttons reads as a button held down
+    widget_bottom->setStyleSheet(buttonSheet + qsl("QPushButton#connectButton { font-weight: 600; }"));
     uiDesign::letPopupsTakeTheFieldsCorner(profileAdminArea);
 
     uiDesign::keepClickFocusOffControls(tabWidget_connectionInfo);
@@ -612,8 +625,8 @@ void dlgConnectionProfiles::applyConnectionShellStyle()
 void dlgConnectionProfiles::resolveTabFonts()
 {
     tabWidget_connectionInfo->ensurePolished();
-    uiDesign::resolveFontsUnderStyleSheets(tab_connection_info);
-    uiDesign::resolveFontsUnderStyleSheets(tab_options);
+    // From the tab widget rather than the pages: it carries the strip's sheet, which no font crosses otherwise
+    uiDesign::resolveFontsUnderStyleSheets(tabWidget_connectionInfo);
 }
 
 // A widget under a sheet takes the application's face from its own font change event, so the tabs
@@ -624,6 +637,10 @@ bool dlgConnectionProfiles::event(QEvent* event)
         QMetaObject::invokeMethod(this, &dlgConnectionProfiles::resolveTabFonts, Qt::QueuedConnection);
     }
     if (event->type() == QEvent::StyleChange) {
+        // A script's sheet comes or goes with one, on the application or on this dialog
+        if (uiDesign::tabStripOutOfDate(mpTabBar)) {
+            applyConnectionShellStyle();
+        }
         QMetaObject::invokeMethod(this, &dlgConnectionProfiles::fitGamesListToItsColumns, Qt::QueuedConnection);
     }
     return QDialog::event(event);
@@ -2726,6 +2743,31 @@ void dlgConnectionProfiles::slot_copyOnlySettingsOfProfile()
     }
 }
 
+/*static*/ QString dlgConnectionProfiles::nameForCopy(const QString& name, const QStringList& takenNames)
+{
+    qsizetype digitsStart = name.size();
+    while (digitsStart > 0 && name.at(digitsStart - 1) >= u'0' && name.at(digitsStart - 1) <= u'9') {
+        --digitsStart;
+    }
+
+    QString stem = name;
+    qulonglong number = 0;
+    qsizetype width = 0;
+    const qsizetype digitCount = name.size() - digitsStart;
+    // Counting on past every taken name cannot overflow from 18 digits; a longer number stays in the stem
+    if (digitCount > 0 && digitCount <= 18) {
+        stem = name.first(digitsStart);
+        number = name.sliced(digitsStart).toULongLong();
+        width = digitCount;
+    }
+
+    QString candidate;
+    do {
+        candidate = stem + QString::number(++number).rightJustified(width, u'0');
+    } while (takenNames.contains(candidate, Qt::CaseInsensitive) || signInRemovalPending(candidate));
+    return candidate;
+}
+
 bool dlgConnectionProfiles::copyProfileWidget(QString& profile_name, QString& oldname, QListWidgetItem*& pItem) const
 {
     profile_name = profile_name_entry->text().trimmed();
@@ -2734,20 +2776,7 @@ bool dlgConnectionProfiles::copyProfileWidget(QString& profile_name, QString& ol
         return false;
     }
 
-    // prepend n+1 to end of the profile name
-    if (profile_name.at(profile_name.size() - 1).isDigit()) {
-        int i = 1;
-        do {
-            profile_name = profile_name.left(profile_name.size() - 1) + QString::number(profile_name.at(profile_name.size() - 1).digitValue() + i++);
-        } while (mProfileList.contains(profile_name) || signInRemovalPending(profile_name));
-    } else {
-        int i = 1;
-        QString profile_name2;
-        do {
-            profile_name2 = profile_name + QString::number(i++);
-        } while (mProfileList.contains(profile_name2) || signInRemovalPending(profile_name2));
-        profile_name = profile_name2;
-    }
+    profile_name = nameForCopy(profile_name, mProfileList);
 
     pItem = new (std::nothrow) QListWidgetItem();
     if (!pItem) {
