@@ -89,6 +89,16 @@ public:
         return byLetters ? byLetters < 0 : text() < other.text();
     }
 };
+
+// For the rich-text notice, where a name could otherwise carry markup
+QString escapedNameList(const QStringList& names)
+{
+    QStringList escaped;
+    for (const QString& name : names) {
+        escaped << name.toHtmlEscaped();
+    }
+    return escaped.join(qsl(", "));
+}
 } // namespace
 
 dlgPackageManager::dlgPackageManager(QWidget* parent, Host* pHost)
@@ -1422,22 +1432,14 @@ void dlgPackageManager::showRemovedNotice(const QStringList& removedPackages)
     }
     mReinstallPackage = listed.size() == 1 ? listed.constFirst() : QString();
 
-    QStringList escaped;
-    for (const QString& package : removedPackages) {
-        escaped << package.toHtmlEscaped();
-    }
     //: Package manager - notice shown after packages were removed from the profile. %1 is a comma separated list of their names
-    QString message = tr("Removed %1.").arg(escaped.join(qsl(", ")));
+    QString message = tr("Removed %1.").arg(escapedNameList(removedPackages));
     if (listed.size() == 1 && removedPackages.size() == 1) {
         //: Package manager - follows "Removed <package>." when the package is in the online listing. Keep the <a> tag: it is the link that opens the Explore view on that package
         message += qsl(" ") + tr("You can install it again from <a href=\"explore\">Explore</a>.");
     } else if (!listed.isEmpty()) {
-        QStringList escapedListed;
-        for (const QString& package : std::as_const(listed)) {
-            escapedListed << package.toHtmlEscaped();
-        }
         //: Package manager - follows "Removed <packages>." for the ones in the online listing. %1 is a comma separated list of their names, which may be a single name. Keep the <a> tag: it is the link that opens the Explore view
-        message += qsl(" ") + tr("%1 can be installed again from <a href=\"explore\">Explore</a>.").arg(escapedListed.join(qsl(", ")));
+        message += qsl(" ") + tr("%1 can be installed again from <a href=\"explore\">Explore</a>.").arg(escapedNameList(listed));
     }
 
     mpNotice->notificationAreaIconLabelError->hide();
