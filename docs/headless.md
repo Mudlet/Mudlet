@@ -1381,6 +1381,19 @@ than a `leave`'s, whether or not a window ran anything for it, as for the moves 
 window was at the press if it has gone since, and with nil and
 "the profile has no main window" until the first.
 
+## Embedding it: a phone layout
+
+An app that draws a phone layout, and leaves out the interface of each package whose `config.lua`
+does not declare `mobile = [[yes]]`, says so before a session loads a profile:
+
+```cpp
+THeadlessSession::setMobileLayout(true);
+```
+
+Every profile's scripts then read `getConfig("mobileLayout")` as `true`, `false` unless the app set it,
+and `setConfig()` refuses it. The starter UI reads it so that it does not stand aside for a game's own
+interface the app leaves out, which would leave the player with none.
+
 ## Embedding it: calls that do not wait
 
 `start()`, `installPackage()`, `save()` and `shutdown()` return only once they are done, and run the

@@ -102,6 +102,9 @@ public:
     // disk, in every Lua state made afterwards. The last one given for a name is the one found; one with
     // no name or no function is refused.
     static void preloadModule(const QByteArray& name, lua_CFunction open);
+    // Set by an app that draws a phone layout, which leaves out the interface of a package not declaring
+    // mobile = [[yes]]; every profile reads it with getConfig("mobileLayout")
+    static void setMobileLayout(bool mobile);
     void abortAllDownloads();
     void initIndenterGlobals();
     lua_State* getLuaGlobalState();
