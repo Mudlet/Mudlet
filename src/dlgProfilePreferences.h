@@ -611,7 +611,7 @@ private:
     {
         QLabel* pName = nullptr;
         QPushButton* pChoose = nullptr;
-        QColor Host::*pHeld = nullptr;
+        QColor Host::* pHeld = nullptr;
         bool seeThrough = false;
         uiDesign::ColourValue* pValue = nullptr;
     };

@@ -2733,11 +2733,15 @@ int Host::windowColumns() const
 // With no view nothing is drawn to fit, and a frontend of its own lays the text out itself
 bool Host::fitWrapToWindow()
 {
-    if (!mWrapToWindow || !hasConsoleView() || windowColumns() == mWrapAt) {
+    if (!mWrapToWindow || !hasConsoleView()) {
         return false;
     }
-    mpMainConsoleModel->setWrapAt(windowColumns());
-    mWrapAt = windowColumns();
+    const int columns = windowColumns();
+    if (columns == mWrapAt) {
+        return false;
+    }
+    mpMainConsoleModel->setWrapAt(columns);
+    mWrapAt = columns;
     mWordWrapAnnounceTimer.start();
     updateDisplayDimensions();
     return true;
