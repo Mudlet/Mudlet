@@ -2387,6 +2387,8 @@ void dlgTriggerEditor::createPatternItem(int index)
     pItem->toolButton_deletePattern->setAccessibleName(tr("Delete pattern %1").arg(index + 1));
     //: Name of a pattern row's text field as a screen reader speaks it. %1 is the number of the row it belongs to.
     pItem->singleLineTextEdit_pattern->setAccessibleName(tr("Pattern %1").arg(index + 1));
+    //: Name of the dropdown that sets what kind of pattern a row holds, as a screen reader speaks it. %1 is the number of the row it belongs to.
+    pItem->comboBox_patternType->setAccessibleName(tr("Pattern %1 type").arg(index + 1));
     // Its glyph only shows under the mouse, so the keyboard needs its own way in
     pItem->toolButton_deletePattern->setFocusPolicy(Qt::TabFocus);
     pItem->toolButton_deletePattern->setFixedSize(scmEditorPatternDeleteButtonSize, scmEditorPatternDeleteButtonSize);
@@ -16076,6 +16078,8 @@ void dlgTriggerEditor::buildVariableTypeRows()
         pRow->addWidget(pControl);
     }
     pRow->addStretch(1);
+    // Qt on Windows names a dropdown after a buddy label only when the two share a parent, and this one just left its label's
+    mpVarsMainArea->comboBox_variable_key_type->setAccessibleName(mpVarsMainArea->label_variable_key->text());
 
     pGrid->addWidget(pRowWidget, row, column + 1, 1, span);
 }
@@ -16100,6 +16104,8 @@ void dlgTriggerEditor::buildActionRows()
     pRowWidget->setObjectName(qsl("editorActionRotationRow"));
     pRowWidget->setProperty("editorPanelSurface", true);
     mpWidget_actionRotationRow = pRowWidget;
+    // Qt on Windows names a dropdown after a buddy label only when the two share a parent, and this one just left its label's
+    mpActionsMainArea->comboBox_action_button_rotation->setAccessibleName(mpActionsMainArea->label_action_button_rotation->text());
     auto* pRow = new QHBoxLayout(pRowWidget);
     pRow->setContentsMargins(0, 0, 0, 0);
     pRow->setSpacing(scmEditorRowControlGap);

@@ -27,6 +27,8 @@
 
 #include <QAccessible>
 #include <QApplication>
+#include <QComboBox>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPlainTextEdit>
@@ -111,6 +113,20 @@ private:
     // What a screen reader is given, which is not always QWidget::accessibleName(): a buddy label names a field too
     static QString accessibleNameOf(QWidget* pWidget)
     {
+        // Qt names a combo box after its current text on Unix and macOS only; on Windows the name is its own or that
+        // of a label beside it, so that is the rule held to on every platform
+        if (qobject_cast<QComboBox*>(pWidget)) {
+            if (!pWidget->accessibleName().isEmpty() || !pWidget->parentWidget()) {
+                return pWidget->accessibleName();
+            }
+            for (QObject* pSibling : pWidget->parentWidget()->children()) {
+                auto* pLabel = qobject_cast<QLabel*>(pSibling);
+                if (pLabel && pLabel->buddy() == pWidget) {
+                    return pLabel->text();
+                }
+            }
+            return QString();
+        }
         QAccessibleInterface* pInterface = pWidget ? QAccessible::queryAccessibleInterface(pWidget) : nullptr;
         return pInterface ? pInterface->text(QAccessible::Name) : QString();
     }
