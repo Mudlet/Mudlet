@@ -6545,9 +6545,25 @@ describe("Tests uninstalling the Mudlet Tutorial", function()
     defer(function() if _G.hq then _G.hq.help = realHelp end end)
 
     expandAlias("quit", false)
+    _G.hq.char = { inv = { "some silver coins" } }
     expandAlias("i", false)
 
     assert.are.same({}, echoed)
+  end)
+
+  it("still answers inventory during the story before the map", function()
+    keepTheProfile()
+    install()
+    assert.is_true(lessonStarted(), "the lesson never started")
+    _G.hq.state = "INTRODUCTION"
+    _G.hq.char = {}
+    local echoed = {}
+    local realEcho = _G.echo
+    override("echo", function(text, ...) echoed[#echoed + 1] = tostring(text) return realEcho(text, ...) end)
+
+    expandAlias("i", false)
+
+    assert.truthy(table.concat(echoed):find("You aren't carrying anything", 1, true), table.concat(echoed))
   end)
 
   it("says so when the tutorial could not be removed", function()

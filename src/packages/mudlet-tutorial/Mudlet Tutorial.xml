@@ -295,7 +295,7 @@ end</script>
 			</Alias>
 			<Alias isActive="yes" isFolder="no">
 				<name>Inventory</name>
-				<script>if hq.state ~= "PLAYING" then return end
+				<script>if hq.state == "ENDED" or not hq.char then return end
 
 if hq.char.inv and #hq.char.inv &gt; 0 then
   echo("You are carrying;\n")
