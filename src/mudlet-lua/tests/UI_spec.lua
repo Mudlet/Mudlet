@@ -2473,7 +2473,7 @@ describe("Tests UI functions", function()
       for _, key in ipairs(globals) do
         savedGlobals[key] = _G[key]
       end
-      local pane = { appendBuffer = function() end }
+      local pane = { appendBuffer = function() end, show = function() end, hide = function() end }
       BaseUI.chats = { all = pane, tells = pane, channels = pane }
       BaseUI.unread = { all = 0, tells = 0, channels = 0 }
       BaseUI.refreshChatTabs = function() end
@@ -2520,6 +2520,14 @@ describe("Tests UI functions", function()
       BaseUI.activeChatTab = "tells"
       hear("Ann gossips, 'copper pots?'", "channels")
       assert.are.same({ all = 1, tells = 0, channels = 1 }, BaseUI.unread)
+    end)
+
+    it("should clear every count once the All tab is showing those lines", function()
+      BaseUI.activeChatTab = "channels"
+      hear("Bob tells you, 'hello'", "tells")
+      assert.are.same({ all = 1, tells = 1, channels = 0 }, BaseUI.unread)
+      BaseUI.selectChatTab("all")
+      assert.are.same({ all = 0, tells = 0, channels = 0 }, BaseUI.unread)
     end)
   end)
 
@@ -2585,6 +2593,18 @@ describe("Tests UI functions", function()
       assert.is_false(BaseUI.gameSendsRooms())
       BaseUI.mapPlaceholderClicked()
       assert.are.same({ "map basics" }, expanded)
+    end)
+
+    it("should remember rooms sent while hidden and say so once shown", function()
+      _G.gmcp = { Room = { Info = { num = 1001, exits = { n = 1002 } } } }
+      BaseUI.roomsThisConnection = false
+      BaseUI.dormant = function() return true end
+      BaseUI.checkMapData("gmcp.Room.Info")
+      assert.are.same({}, shown)
+      BaseUI.dormant = function() return false end
+      BaseUI.checkMapData()
+      assert.are.equal(1, #shown)
+      assert.is_truthy(shown[1]:find("mapping script", 1, true))
     end)
 
     it("should not take a room with no number or exits for one it can map", function()
