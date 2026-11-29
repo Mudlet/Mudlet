@@ -518,6 +518,8 @@ private slots:
     // level change has gone to, and an area deleted since reads nothing
     void theCoordinatesAreOfTheFrameDrawn()
     {
+        // Viewing-only level stepping skips levels without rooms, so give it one to step to
+        QVERIFY(map()->setRoomCoordinates(scmEastRoom, 2, 0, 1));
         setUpPlayerView();
         T2DMap mapperMap;
         mapperMap.mpMap = map();
