@@ -19,9 +19,10 @@
 
 /*
  * The Mudlet Tutorial's game runs inside Mudlet, at localhost port 0. Opening it to play
- * or pressing Connect from inside it dials nothing and says nothing, a real address or port
- * under the same name is still dialled, and the interface tour run over it neither
- * welcomes the player twice nor sends them off to connect to the tutorial they are in.
+ * dials nothing and shows no connection error, pressing Connect from inside it dials nothing
+ * and says nothing, a real address or port under the same name is still dialled, and the
+ * interface tour run over it neither welcomes the player twice nor sends them off to
+ * connect to the tutorial they are in.
  *
  * Run with: ctest -R TutorialProfileTest -V
  */
