@@ -406,15 +406,7 @@ Host::Host(int port, const QString& hostname, const QString& login, const QStrin
         }
     }
 
-    if (MudletApp::storingPasswordsSecurely()) {
-        loadSecuredPassword();
-    } else {
-        QString password{readProfileData(qsl("password"))};
-        if (!password.isEmpty()) {
-            setPass(password);
-            password.clear();
-        }
-    }
+    loadStoredPassword();
 
     if (MudletApp::publicTest()) {
         thankForUsingPTB();
@@ -904,7 +896,7 @@ void Host::startProfileScripts()
 {
     // enable script compilation (which is off by default)
     mBlockScriptCompile = false;
-    if (!hasConsoleView() && !mBorders.isNull()) {
+    if (!hasConsoleView() && (!mBorders.isNull() || mMainAreaCells || mMainAreaPixels)) {
         layOutMainAreaWithNoView(MainAreaChange::load);
     }
     // This uses the external LuaGlobal.lua file to load all the other external
@@ -1826,6 +1818,7 @@ void Host::resetProfile_phase2()
     mEventMap.clear();
     mLuaInterpreter.abortAllDownloads();
     mLuaInterpreter.initLuaGlobals();
+    mainConsoleModel().buffer.setSilenceIncomingLines(false);
     // initLuaGlobals() closed the old lua_State, so the LuaInterface (and its
     // VarUnit tree of registry references) must be rebuilt against the new one.
     // The VarUnit's name-keyed saved/hidden bookkeeping does not depend on the
@@ -3146,7 +3139,7 @@ bool Host::hasConsoleView() const
 
 bool Host::mapOpen() const
 {
-    return mpMap && mapViewFrontend();
+    return mpMap && (mapViewFrontend() || (!hasConsoleView() && mpNullConsoleFrontend->mAppMapOpened));
 }
 
 TMapViewFrontend* Host::mapViewFrontend() const
@@ -3383,6 +3376,13 @@ void Host::setMainConsoleBufferSize(int linesLimit, int batchDeleteSize, bool us
     }
     buffer.setBufferSize(linesLimit, batchDeleteSize);
     mConsoleBufferSize = linesLimit;
+}
+
+void Host::applyConsoleBufferSize()
+{
+    TBuffer& buffer = mpMainConsoleModel->buffer;
+    const int linesLimit = mUseMaxConsoleBufferSize ? buffer.getMaxBufferSize() : mConsoleBufferSize;
+    buffer.setBufferSize(linesLimit, std::max(100, linesLimit / 5));
 }
 
 // Hot: the trigger engine reads the model for every character of a colour
@@ -3923,6 +3923,12 @@ void Host::reportScriptsThatFailedToLoad()
     }
     //: %1 is the names of the scripts, separated by ", " and each already in its own pair of quotes
     postMessage(tr("[ WARN ]  - These scripts failed to run when the profile loaded: \"%1\". Open them in the editor to see why.").arg(names.join(qsl("\", \""))));
+}
+
+void Host::reportScriptsThatFailedToRun(const QStringList& names)
+{
+    //: %1 is the names of the scripts, separated by ", " and each already in its own pair of quotes
+    postMessage(tr("[ WARN ]  - These scripts failed to run when switched on or moved into a switched on group: \"%1\". Open them in the editor to see why.").arg(names.join(qsl("\", \""))));
 }
 
 // sanitizePackageName() strips folders and extensions wherever they appear, so a name of nothing else
@@ -6651,6 +6657,67 @@ void Host::setProxyPassword(const QString& password)
         postMessage(tr("[ WARN ]  - The saved proxy password could not be deleted, so the next time this profile is loaded it will have that password again."));
     }
     mProxyPassword = password;
+}
+
+void Host::loadStoredPassword()
+{
+    if (MudletApp::storingPasswordsSecurely()) {
+        loadSecuredPassword();
+        return;
+    }
+    QString password{readProfileData(qsl("password"))};
+    if (!password.isEmpty()) {
+        setPass(password);
+        password.clear();
+    }
+}
+
+void Host::changeAddress(const QString& url, const int port, const bool tls)
+{
+    mUrl = url;
+    mPort = port;
+    mSslTsl = tls;
+    // Even when it is the profile's address: connectToServer() and a telnets:// link dial elsewhere without changing it
+    mUseTlsThisSession = false;
+    mTelnet.mHostAddressChanged = true;
+}
+
+void Host::changeLogin(const QString& login)
+{
+    if (login == mLogin) {
+        return;
+    }
+    mLogin = login;
+    mTelnet.setAutoLoginPending(hasAutoLoginCredentials() && mTelnet.autoLoginTimersRunning());
+}
+
+void Host::changeGivenPass(const QString& password)
+{
+    if (password.isEmpty() && !mPassGiven) {
+        return;
+    }
+    SecureStringUtils::secureStringClear(mPass);
+    mPassGiven = false;
+    if (password.isEmpty()) {
+        loadStoredPassword();
+    } else {
+        givePass(password);
+    }
+    mTelnet.setAutoLoginPending(hasAutoLoginCredentials() && mTelnet.autoLoginTimersRunning());
+}
+
+void Host::changeGivenProxyPass(const QString& password)
+{
+    if (password.isEmpty() && !mProxyPassGiven) {
+        return;
+    }
+    SecureStringUtils::secureStringClear(mProxyPassword);
+    mProxyPassGiven = false;
+    if (password.isEmpty()) {
+        mProxyPassword = CredentialManager::retrieveCredential(getName(), "proxy");
+    } else {
+        giveProxyPass(password);
+    }
 }
 
 void Host::loadSecuredPassword()
