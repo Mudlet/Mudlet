@@ -214,8 +214,6 @@ static constexpr int scmEditorSearchResultIndent = 14;
 static constexpr int scmEditorCodeHeaderGlyphSize = 13;
 static constexpr int scmEditorCodeHeaderInset = 4;
 
-static constexpr int scmEditorColorWellHeight = 22;
-static constexpr int scmEditorColorWellWidth = 40;
 static constexpr int scmEditorRowControlGap = 8;
 static constexpr int scmEditorOptionRowGap = 24;
 // Wide enough for the toolbar's labels and the trigger options strip on one line; restoreWindowGeometry()
@@ -611,6 +609,9 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
 
     // main areas
     mpTriggersMainArea = new dlgTriggersMainArea(this);
+    // Named before applyEditorShellStyle() first runs: its rules reach the pattern list and its scroll bar by this
+    // name, and a later pass with the colours unchanged does nothing
+    mpTriggersMainArea->scrollArea->setObjectName(qsl("editorPatternScroll"));
     layoutColumn->addWidget(mpTriggersMainArea, 1);
     connect(mpTriggersMainArea->pushButtonFgColor, &QAbstractButton::clicked, this, &dlgTriggerEditor::slot_colorizeTriggerSetFgColor);
     connect(mpTriggersMainArea->pushButtonBgColor, &QAbstractButton::clicked, this, &dlgTriggerEditor::slot_colorizeTriggerSetBgColor);
@@ -1445,6 +1446,11 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     connect(treeWidget_variables, &QTreeWidget::itemChanged, this, &dlgTriggerEditor::slot_variableChanged);
     connect(treeWidget_variables, &QTreeWidget::itemSelectionChanged, this, &dlgTriggerEditor::slot_treeSelectionChanged);
     connect(treeWidget_searchResults, &QTreeWidget::itemClicked, this, &dlgTriggerEditor::slot_itemSelectedInSearchResults);
+    connect(treeWidget_searchResults, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* pItem) {
+        if (pItem && pItem->data(0, uiDesign::SearchResultDelegate::RowKindRole).toInt() == uiDesign::SearchResultDelegate::ActionRow) {
+            slot_itemSelectedInSearchResults(pItem);
+        }
+    });
 
     // triggers
     connect(mpTriggersMainArea->lineEdit_trigger_name, &QLineEdit::textEdited, this, &dlgTriggerEditor::slot_itemEdited);
@@ -1698,7 +1704,6 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
 
     mpScrollArea = mpTriggersMainArea->scrollArea;
     // QAbstractScrollArea fills its viewport with QPalette::Base, which drew the pattern rows as a field-coloured box
-    mpScrollArea->setObjectName(qsl("editorPatternScroll"));
     mpScrollArea->setFrameShape(QFrame::NoFrame);
     mpScrollArea->viewport()->setAutoFillBackground(false);
     mpWidget_triggerItems = new QWidget;
@@ -3088,7 +3093,20 @@ void dlgTriggerEditor::writeSettings()
 
 void dlgTriggerEditor::slot_itemSelectedInSearchResults(QTreeWidgetItem* pItem)
 {
-    if (!pItem) {
+    if (!pItem || (mSearchVariablesOfferTaken.isValid() && mSearchVariablesOfferTaken.elapsed() < QApplication::doubleClickInterval())) {
+        return;
+    }
+
+    if (pItem->data(0, uiDesign::SearchResultDelegate::RowKindRole).toInt() == uiDesign::SearchResultDelegate::ActionRow) {
+        mSearchVariablesOfferTaken.start();
+        mpAction_searchIncludeVariables->setChecked(true);
+        slot_toggleSearchIncludeVariables(true);
+        // Deferred: searching again clears the tree, and with it the row whose click is still being handled
+        QTimer::singleShot(0ms, this, [this]() {
+            slot_searchMudletItems(comboBox_searchTerms->findText(mSearchTerm, Qt::MatchFixedString | Qt::MatchCaseSensitive));
+            // Restarted: the second click waits behind a slow search, which must not use up the window
+            mSearchVariablesOfferTaken.start();
+        });
         return;
     }
 
@@ -3627,7 +3645,8 @@ void dlgTriggerEditor::slot_searchMudletItems(const int index)
         }
     }
 
-    if (!treeWidget_searchResults->topLevelItemCount()) {
+    const bool noMatches = !treeWidget_searchResults->topLevelItemCount();
+    if (noMatches) {
         //: Shown in place of search results when a search found nothing: %1 is what was typed into the search field, in the quotation marks the locale uses
         auto* pNotice = new QTreeWidgetItem(QStringList{tr("No matches for %1").arg(QLocale().quoteString(s))});
         pNotice->setData(0, uiDesign::SearchResultDelegate::RowKindRole, static_cast<int>(uiDesign::SearchResultDelegate::NoticeRow));
@@ -3635,6 +3654,18 @@ void dlgTriggerEditor::slot_searchMudletItems(const int index)
         pNotice->setData(0, Qt::AccessibleTextRole, pNotice->text(0));
         pNotice->setFlags(Qt::ItemIsEnabled);
         treeWidget_searchResults->addTopLevelItem(pNotice);
+    }
+
+    // Variables are left out unless asked for, which reads as "not found" to someone looking for one
+    if (!(mSearchOptions & enums::EditorSearchOptionIncludeVariables) && (noMatches || mCurrentView == EditorViewType::cmVarsView)) {
+        //: Clickable last row of the editor's search results when variables were left out of the search; clicking it turns on "Include variables" and searches again
+        auto* pOffer = new QTreeWidgetItem(QStringList{tr("Search variables too")});
+        pOffer->setData(0, uiDesign::SearchResultDelegate::RowKindRole, static_cast<int>(uiDesign::SearchResultDelegate::ActionRow));
+        pOffer->setData(0, uiDesign::SearchResultDelegate::TitleRole, pOffer->text(0));
+        pOffer->setData(0, Qt::AccessibleTextRole, pOffer->text(0));
+        pOffer->setToolTip(0, mpAction_searchIncludeVariables->toolTip());
+        pOffer->setFlags(Qt::ItemIsEnabled);
+        treeWidget_searchResults->addTopLevelItem(pOffer);
     }
 
     mpSourceEditorEdbee->controller()->textSearcher()->setSearchTerm(s);
@@ -5947,6 +5978,9 @@ void dlgTriggerEditor::activeToggle_script()
     // Capture old state for undo
     bool oldState = pT->shouldBeActive();
     pT->setIsActive(!pT->shouldBeActive());
+    if (pT->isActive()) {
+        mpHost->getScriptUnit()->compileSwitchedOn(pT);
+    }
     // Capture new state after toggle
     bool newState = pT->isActive();
 
@@ -7484,11 +7518,11 @@ QString dlgTriggerEditor::aliasNameForPattern(const TAlias* pT, const QString& t
 }
 
 // Returns true when the substitution would match its own pattern, which makes
-// the alias call itself forever. An invalid pattern can't loop - the faulty-regex
-// check surfaces that instead.
+// the alias call itself forever. Neither an invalid pattern (the faulty-regex check
+// surfaces that instead) nor an empty substitution (it sends nothing) can loop.
 bool dlgTriggerEditor::aliasSubstitutionLoops(const QString& regex, const QString& substitution) const
 {
-    if (regex.isEmpty()) {
+    if (regex.isEmpty() || substitution.isEmpty()) {
         return false;
     }
     const QRegularExpression rx(regex);
@@ -15043,13 +15077,24 @@ int dlgTriggerEditor::findSearchMatch(const QString& haystack, const QString& ne
     }
 
     if (mSearchOptions & enums::EditorSearchOptionWholeWord) {
-        QRegularExpression::PatternOptions options = QRegularExpression::NoPatternOption;
+        QRegularExpression::PatternOptions options = QRegularExpression::UseUnicodePropertiesOption;
         if (!(mSearchOptions & enums::EditorSearchOptionCaseSensitive)) {
             options |= QRegularExpression::CaseInsensitiveOption;
         }
         if (needle != mWholeWordSearchNeedle || options != mWholeWordSearchRegex.patternOptions()) {
-            mWholeWordSearchRegex = QRegularExpression(qsl("\\b%1\\b").arg(QRegularExpression::escape(needle)), options);
+            // Not \b: beside punctuation it demands a word character, so "^You" could not match at a line start,
+            // and \w leaves out some combining marks, such as the spacing vowel signs of Indic scripts
+            static const QString wordChar = qsl("[\\w\\p{M}]");
+            static const QRegularExpression startsWithWordChar(qsl("^%1").arg(wordChar), QRegularExpression::UseUnicodePropertiesOption);
+            static const QRegularExpression endsWithWordChar(qsl("%1$").arg(wordChar), QRegularExpression::UseUnicodePropertiesOption);
+            const QString leading = startsWithWordChar.match(needle).hasMatch() ? qsl("(?<!%1)").arg(wordChar) : QString();
+            const QString trailing = endsWithWordChar.match(needle).hasMatch() ? qsl("(?!%1)").arg(wordChar) : QString();
+            mWholeWordSearchRegex = QRegularExpression(leading + QRegularExpression::escape(needle) + trailing, options);
             mWholeWordSearchNeedle = needle;
+        }
+        // Callers resume one code unit on, which can land inside a surrogate pair where PCRE2 finds nothing
+        if (from > 0 && from < haystack.size() && haystack.at(from).isLowSurrogate()) {
+            ++from;
         }
         const QRegularExpressionMatch match = mWholeWordSearchRegex.match(haystack, from);
         if (match.hasMatch()) {
@@ -15584,7 +15629,7 @@ void dlgTriggerEditor::buildTriggerOptionsStrip()
                           tr("The colour behind the matched text. Choose Keep in the picker to leave the game's own."));
     for (QPushButton* pWell : {pForm->pushButtonFgColor, pForm->pushButtonBgColor}) {
         pWell->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-        pWell->setFixedSize(scmEditorColorWellWidth, scmEditorColorWellHeight);
+        pWell->setFixedSize(uiDesign::scmColourWellWidth, uiDesign::scmColourWellHeight);
         pHighlightLayout->addWidget(pWell);
     }
     pHighlightLayout->insertWidget(0, pForm->checkBox_triggerColorizer);
@@ -16507,7 +16552,7 @@ void dlgTriggerEditor::updateEditorSidebarToggle()
         return;
     }
     const bool namesShowing = mEditorSidebarLabelsShown && mEditorSidebarNamesFit;
-    mpToggle_editorSidebar->setPointingLeft(namesShowing);
+    mpToggle_editorSidebar->setPointingAtPane(namesShowing);
 
     //: Tooltip and accessible name of the chevron on the line down the right of the script editor's sidebar while the section names are showing. Pressing it leaves the sidebar in place as a rail of icons - it closes nothing - so the wording is about the labels rather than the sidebar.
     const QString minimise = tr("Minimise the sidebar to icons");
@@ -16867,10 +16912,12 @@ void dlgTriggerEditor::setupEditorPanel()
     // With allColumnsShowFocus, QTreeView::drawRow() asks the style for the focus rect with no widget, so the trees'
     // "outline: none" cannot reach it and a square hairline is drawn round the rounded pill; per item, the delegate
     // asks with the widget in hand. The .ui sets it on all but the results tree, listed so all nine are settled here.
-    const QList<QTreeWidget*> focusMarkedTrees{
+    const QList<QTreeWidget*> everyTree{
             treeWidget_triggers, treeWidget_aliases, treeWidget_timers, treeWidget_scripts, treeWidget_actions, treeWidget_keys, treeWidget_variables, mpFolderTree, treeWidget_searchResults};
-    for (QTreeWidget* pTreeWidget : focusMarkedTrees) {
+    for (QTreeWidget* pTreeWidget : everyTree) {
         pTreeWidget->setAllColumnsShowFocus(false);
+        // Or a bar coming in narrows every row: the trailing counts move left and names are cut sooner
+        uiDesign::keepRoomForVerticalScrollBar(pTreeWidget);
     }
 
     treeWidget_searchResults->setObjectName(qsl("editorSearchResults"));
@@ -16887,6 +16934,15 @@ void dlgTriggerEditor::setupEditorPanel()
     treeWidget_searchResults->setSortingEnabled(false);
     mpSearchResultDelegate = new uiDesign::SearchResultDelegate(treeWidget_searchResults);
     treeWidget_searchResults->setItemDelegate(mpSearchResultDelegate);
+
+    // QHeaderView stretches the last column no narrower than its size on becoming the last, the style's 100 pixel
+    // default, and at the item pane's narrowest the viewport less the bar's room is narrower than that. After every
+    // setColumnCount() and hideColumn() above, as each picks that size again; column 0 is the one every tree shows.
+    for (QTreeWidget* pTreeWidget : everyTree) {
+        QHeaderView* pHeader = pTreeWidget->header();
+        pHeader->setMinimumSectionSize(0);
+        pHeader->resizeSection(0, 0);
+    }
 
     // The shell stylesheet selects on this name
     widget_searchTerm->setObjectName(qsl("editorSearchRow"));

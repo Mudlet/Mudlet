@@ -25,6 +25,8 @@
  *    sitting there through it collecting further clicks (PR #5313, issue #5303);
  *  - asking again for the profile that is already open reconnects it instead of
  *    loading it a second time (PR #7778, issue #7698);
+ *  - the auto-reconnect setting and character name changed for the open profile
+ *    reach it, rather than waiting on disk until it is next opened;
  *  - a password changed for the open profile is the one it signs in with next,
  *    rather than waiting on disk until it is next opened;
  *  - a character name and password typed for the profile that is already open
@@ -374,7 +376,8 @@ private slots:
         typeOver(dialog()->character_password_entry, typedPassword);
         QCOMPARE(dialog()->login_entry->text(), typedName);
         QCOMPARE(dialog()->character_password_entry->text(), typedPassword);
-        QVERIFY2(pHost->getLogin() == mSavedName && pHost->getPass() == mSavedPassword, "Typing alone reached the open profile, so pressing the button would prove nothing");
+        // The name reaches the open profile as it is typed; the password waits for typing to pause
+        QVERIFY2(pHost->getPass() == mSavedPassword, "Typing alone reached the open profile's password, so pressing the button would prove nothing");
 
         const ScopedAutoLoginDelays delays(200, 200);
         const qsizetype before = mpServer->receivedSoFar().size();
@@ -653,6 +656,36 @@ private slots:
         const QString sentText = QString::fromLatin1(sent.toPercentEncoding(" "));
         QVERIFY2(passwordSent, qPrintable(qsl("The game was not sent the password typed in the dialog, but: %1").arg(sentText)));
         QVERIFY2(sent.contains(nameLine), qPrintable(qsl("The game was not sent the name typed in the dialog, but: %1").arg(sentText)));
+    }
+
+    // The dialog is the only place to set auto-reconnect, and it leaves both of
+    // these editable for a profile that is already open
+    void test_changesToTheOpenProfileReachIt()
+    {
+        QVERIFY2(openTheTestProfile(), "The test profile could not be opened, so there is nothing for the dialog to change");
+        QVERIFY2(reopenDialog(), "No dialog to test against");
+        QVERIFY(selectTestProfile());
+        auto* pHost = HostManager::self()->getHost(mProfileName);
+        QVERIFY(pHost);
+
+        const bool wasReconnecting = pHost->mTelnet.mAutoReconnect;
+        QCOMPARE(dialog()->auto_reconnect->isChecked(), wasReconnecting);
+        dialog()->auto_reconnect->click();
+        QCOMPARE(pHost->mTelnet.mAutoReconnect, !wasReconnecting);
+        dialog()->auto_reconnect->click();
+        QCOMPARE(pHost->mTelnet.mAutoReconnect, wasReconnecting);
+
+        // Unticking it is how a player stops a game that is down from being retried
+        dialog()->auto_reconnect->setChecked(true);
+        pHost->mTelnet.mTimerFailedConnectionRetry->start(1h);
+        dialog()->auto_reconnect->click();
+        QVERIFY(!pHost->mTelnet.mAutoReconnect);
+        QVERIFY2(!pHost->mTelnet.mTimerFailedConnectionRetry->isActive(), "Turning auto-reconnect off left a retry of a failed connection waiting to run");
+
+        dialog()->login_entry->selectAll();
+        QTest::keyClicks(dialog()->login_entry, qsl("Hero"));
+        QCOMPARE(pHost->getLogin(), qsl("Hero"));
+        QCOMPARE(MudletApp::readProfileData(mProfileName, qsl("login")), qsl("Hero"));
     }
 };
 

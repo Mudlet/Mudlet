@@ -122,6 +122,9 @@ struct TMapPainterView
     bool isCenterViewCall = false;
     // Drawn over the map but under the map info box
     std::function<void(QPainter&)> mPaintBelowInfoBox;
+    // Cleared for a caller that shows the map info box itself: the frame leaves it out, and PaintResult::mapInfo
+    // holds its lines
+    bool mPaintMapInfo = true;
     // A click at mPHighlight that the drawing of a room resolves: it clears mPick, and mStartSpeedWalk when the
     // room it lands on is one to speedwalk to
     QPoint mPHighlight;
@@ -150,6 +153,14 @@ public:
     void setView(const View& view) { static_cast<View&>(*this) = view; }
     const View& view() const { return *this; }
 
+    // One contributor's part of the map info box
+    struct MapInfoLine
+    {
+        QString text;
+        bool bold = false;
+        bool italic = false;
+        QColor color;
+    };
     // What painting a view resolved, for its caller to act on: no Lua runs in here but the map info contributors'
     struct PaintResult
     {
@@ -162,10 +173,15 @@ public:
         // Rooms outside the area now shown left the selection, so its room list is stale
         bool selectionPruned = false;
         int lodExitIndexRoomsHandedOver = -1;
+        // The map info box of a view that does not paint it (View::mPaintMapInfo)
+        QList<MapInfoLine> mapInfo;
     };
     // Paints the whole view, the map info box included, at view.mSize. viewSettled is handed the frame's view just
     // before the info box's contributors run, so the Lua they run can read this frame's area and zoom from its caller.
     void paintView(QPainter&, const View&, PaintResult&, const std::function<void(const View&)>& viewSettled = {});
+    // What the profile's enabled map info contributors give for the room, in the order the box shows them, but for
+    // those that give no text; each runs here, a script's in Lua. infoColor is the colour of one that gives none.
+    static QList<MapInfoLine> mapInfo(Host* pHost, TMap* pMap, int roomID, int displayAreaId, int selectionSize, QColor& infoColor);
     // Returns where the box ends, down from the top
     static int paintMapInfo(const QElapsedTimer& renderTimer,
                             QPainter& painter,
@@ -209,8 +225,8 @@ public:
     {
         const TRoom* destination = nullptr;
         int destinationId = 0;
-        // The destination's reverse exit doesn't lead back. Not the sole arrow test: an exit also gets
-        // an arrow when a sibling exit to the same room is one-way.
+        // The destination's reverse exit doesn't lead back - with mDirectionalExitLines, no exit back pairs with it (wayBack()).
+        // Not the sole arrow test: an exit also gets an arrow when a sibling exit to the same room is one-way.
         bool oneWay = false;
         // A straight custom line between the two rooms draws this exit's line, but not this room's door on it.
         bool drawnByCustomLine = false;
@@ -230,9 +246,16 @@ public:
     static void paintLabelHighlight(QPainter& painter, QRectF labelPaintRectangle, const QSizeF& clickSize);
     static int customLineDestination(const TRoom& room, const QString& key);
     static bool customLineRunsStraightTo(const TRoom& owner, const TRoom& other);
-    // Whether exit's destination leads back through the opposite exit and draws that one as a custom line reaching room,
-    // which then shows the two-way connection a bent plain line would draw again beside it
+    // The compass exit of exit's destination that pairs with exit, the same pair seen from either room: a reverse exit
+    // first, then the others in direction order, each exit back pairing once; 0 if none is left for it. An exit into its
+    // own room pairs only with the reverse exit, and only if that loops too
+    static int wayBack(const TRoom& room, const ExitToPaint& exit);
+    // Whether exit's destination draws its way back as a custom line reaching room, which then shows the two-way
+    // connection a bent plain line would draw again beside it
     static bool returnExitHasCustomLine(const TRoom& room, const ExitToPaint& exit);
+    // Whether exit is drawn as one-way: its destination's reverse exit does not lead back, nor, with directional lines,
+    // an exit that pairs with it. The map and its exported image decide alike
+    static bool exitIsOneWay(const TRoom& room, const ExitToPaint& exit, bool directionalExitLines);
     // directionalExitLines in Mudlet.ini, on unless set to false there; read when a view is made
     static bool directionalExitLinesEnabled();
 
@@ -336,6 +359,9 @@ public:
     // From the room's center to the destination's: straight, or, with mDirectionalExitLines, leaving each end in its
     // exit's direction when the other room does not lie that way
     QVector<QPointF> exitLinePath(const TRoom& room, const ExitToPaint& exit, const QPointF& from, const QPointF& to, bool* leavesByStub = nullptr) const;
+    // An exit back into its own room has no line to draw, so it is a hollow ring just outside the room in its direction -
+    // hollow, unlike a stub's dot. Returns the line from the room's centre to the ring's, for a door to sit on.
+    QLineF drawLoopExit(QPainter&, const QPointF& centre, int direction, qreal cellWidth, qreal cellHeight, qreal borderWidth) const;
 
     // Draws an area at a size of its own into an image file, written on a pool thread; how that goes is reported to
     // the profile. The returned pair says whether the export started, or why not.
@@ -351,7 +377,7 @@ private:
     void resolveAreaExitClick(QPainter&, const QMap<int, QPointF>& areaExitsMap, const int speedWalkStartRoomId);
     void spendClick();
     // Why the save failed, empty when it did not
-    static QString performImageSave(const QPixmap& pixmap, const QString& filePath, const QString& format);
+    static QString performImageSave(const QImage& image, const QString& filePath, const QString& format);
     int width() const { return mSize.width(); }
     int height() const { return mSize.height(); }
 
