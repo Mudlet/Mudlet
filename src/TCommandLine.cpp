@@ -36,6 +36,7 @@
 #include "TEvent.h"
 #include "mudlet.h"
 #include "AliasUnit.h"
+#include "TAppFrontend.h"
 #include "TFeatureCallout.h"
 #include "uiDesign.h"
 
@@ -168,21 +169,25 @@ void TCommandLine::offerAliasHighlightCallout()
         return;
     }
     mAliasCalloutOffered = true;
+    QPointer<Host> pHost = mpHost;
+    auto openSetting = [pHost]() {
+        if (pHost) {
+            TAppFrontend::instance()->showOptionsDialog(qsl("inputLine/checkBox_highlightAliasesInInput"), pHost.data());
+        }
+    };
     if (mpHost->mHighlightAliasesInInput) {
         //: Title of a balloon pointing at the input line the first time it tints a command that would run an alias
         const QString title = tr("Tinted text runs an alias");
-        //: Body of a balloon pointing at the input line the first time it tints a command that would run an alias
-        const QString body = tr("As you type, the part of a command that would run one of your aliases is tinted. "
-                                "You can turn this off in Settings, on the Input line tab.");
-        TFeatureCallout::maybeShow(qsl("aliasInputHighlight"), this, title, body);
+        //: Body of a balloon pointing at the input line the first time it tints a command that would run an alias. Keep the <a> tags around the words that open Settings
+        const QString body = tr("As you type, the part of a command that would run one of your aliases is tinted. You can turn this off in <a href=\"settings\">Settings, on the Input line tab</a>.");
+        TFeatureCallout::maybeShow(qsl("aliasInputHighlight"), this, title, body, openSetting);
         return;
     }
     //: Title of a balloon pointing at the input line, for a profile where tinting commands that would run an alias is turned off
     const QString title = tr("See which commands run an alias");
-    //: Body of a balloon pointing at the input line, for a profile where tinting commands that would run an alias is turned off
-    const QString body = tr("Mudlet can tint the part of a command that would run one of your aliases as you type. "
-                            "Turn it on in Settings, on the Input line tab.");
-    TFeatureCallout::maybeShow(qsl("aliasInputHighlight"), this, title, body);
+    //: Body of a balloon pointing at the input line, for a profile where tinting commands that would run an alias is turned off. Keep the <a> tags around the words that open Settings
+    const QString body = tr("Mudlet can tint the part of a command that would run one of your aliases as you type. Turn it on in <a href=\"settings\">Settings, on the Input line tab</a>.");
+    TFeatureCallout::maybeShow(qsl("aliasInputHighlight"), this, title, body, openSetting);
 }
 
 void TCommandLine::refreshAliasHighlight()
