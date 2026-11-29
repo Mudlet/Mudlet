@@ -213,6 +213,10 @@ cTelnet::cTelnet(Host* pH, const QString& profileName)
     mTimerFailedConnectionRetry->setSingleShot(true);
     connect(mTimerFailedConnectionRetry, &QTimer::timeout, this, &cTelnet::reconnect);
 
+    mTimerConnectionUnanswered = new QTimer(this);
+    mTimerConnectionUnanswered->setSingleShot(true);
+    connect(mTimerConnectionUnanswered, &QTimer::timeout, this, &cTelnet::reportConnectionStillUnanswered);
+
     mpReplayChunkTimer = new QTimer(this);
     mpReplayChunkTimer->setSingleShot(true);
     connect(mpReplayChunkTimer, &QTimer::timeout, this, &cTelnet::slot_processReplayChunk);
@@ -713,6 +717,7 @@ void cTelnet::abandonConnectionAttempt()
     abandonHostLookup();
     mLookingUpHost = false;
     mTimerFailedConnectionRetry->stop();
+    mTimerConnectionUnanswered->stop();
     cancelLoginTimers();
     // Until the connection is made, and under TLS until it is encrypted, mpSocket is not yet the dialling socket
     if (mpSocket != &mSocket_ipV4 && mSocket_ipV4.state() != QAbstractSocket::UnconnectedState) {
@@ -766,6 +771,7 @@ void cTelnet::connectIt(const QString& address, int port)
     mLookingUpHost = true;
 
     mTimerFailedConnectionRetry->stop();
+    mTimerConnectionUnanswered->stop();
     // Cleared before the aborts below so that a socket erroring as it is torn
     // down cannot be counted against the attempt being started here:
     mPendingConnectionAttempts = 0;
@@ -855,6 +861,7 @@ void cTelnet::connectIt(const QString& address, int port)
 
     mHostUrl = address;
     mHostPort = port;
+    mHostAddressChanged = false;
     if (mpTransport) {
         dialTransport();
         return;
@@ -869,6 +876,7 @@ void cTelnet::connectIt(const QString& address, int port)
     // https://bugreports.qt.io/browse/QTBUG-67646 was (finally) fixed in
     // Qt 5.12.5:
     mHostLookupId = QHostInfo::lookupHost(address, this, &cTelnet::slot_socketHostFound);
+    mTimerConnectionUnanswered->start(mConnectionUnansweredNoticeDelay);
 }
 
 void cTelnet::reconnect()
@@ -881,7 +889,7 @@ void cTelnet::reconnect()
 
     // if we've opened the profile offline and wish to connect, the last
     // connection parameters aren't yet set
-    if (mHostUrl.isEmpty() || mHostPort == 0) {
+    if (mHostUrl.isEmpty() || mHostPort == 0 || mHostAddressChanged) {
         connectIt(mpHost->getUrl(), mpHost->getPort());
     } else {
         connectIt(mHostUrl, mHostPort);
@@ -894,6 +902,7 @@ void cTelnet::disconnectIt()
     mDisconnectRequested = true;
     mLookingUpHost = false;
     mTimerFailedConnectionRetry->stop();
+    mTimerConnectionUnanswered->stop();
     mFailedConnectionCount = 0;
     const bool lookingUpHost = mHostLookupId != -1 || mTransportState == TransportState::Dialling;
     // There is no socket yet while the name lookup is outstanding, so without
@@ -920,6 +929,7 @@ void cTelnet::abortConnection()
     mDontReconnect = true;
     mDisconnectRequested = true;
     mTimerFailedConnectionRetry->stop();
+    mTimerConnectionUnanswered->stop();
     mFailedConnectionCount = 0;
     abandonHostLookup();
     if (mpSocket) {
@@ -1054,9 +1064,15 @@ void cTelnet::slot_socketError()
         return;
     }
 
-    if (mPendingConnectionAttempts <= 0 || --mPendingConnectionAttempts > 0) {
-        // Nothing outstanding to report on, or the other address family is still trying: with
-        // both an IPv4 and an IPv6 address to hand only the last one to fail ends the attempt
+    if (mPendingConnectionAttempts <= 0) {
+        return;
+    }
+    if (mConnectErrorString.isEmpty() || pSocket->error() == QAbstractSocket::ConnectionRefusedError) {
+        mConnectError = pSocket->error();
+        mConnectErrorString = pSocket->errorString();
+    }
+    if (--mPendingConnectionAttempts > 0) {
+        // With both an IPv4 and an IPv6 address to hand only the last one to fail ends the attempt
         return;
     }
 
@@ -1075,14 +1091,13 @@ void cTelnet::slot_socketError()
  failed was the one to the proxy rather than to the game itself.*/
         postMessage(tr("[ ERROR ] - Unable to connect to %1:%2 via proxy - %3.\n"
                        "Check the proxy details entered in the profile preferences.")
-                            .arg(displayAddress, QString::number(mHostPort), pSocket->errorString()));
+                            .arg(displayAddress, QString::number(mHostPort), mConnectErrorString));
     } else {
         /*: %1 is the URL or the IP address (suitably wrapped if it is an IPv6 one) of the Game
- Server, %2 is the port number and %3 is the reason the connection could not be made,
- as reported by the operating system, e.g. "Connection refused".*/
-        postMessage(tr("[ ERROR ] - Unable to connect to %1:%2 - %3.\n"
-                       "Check your internet connection and the details entered for the game server.")
-                            .arg(displayAddress, QString::number(mHostPort), pSocket->errorString()));
+ Server, %2 is the port number, %3 is the reason the connection could not be made,
+ as reported by the operating system, e.g. "Connection refused", and %4 is a sentence
+ suggesting what the player can do about it.*/
+        postMessage(tr("[ ERROR ] - Unable to connect to %1:%2 - %3.\n%4").arg(displayAddress, QString::number(mHostPort), mConnectErrorString, connectionFailureAdvice(mConnectError)));
     }
 
     handleFailedConnection();
@@ -1095,6 +1110,7 @@ void cTelnet::slot_socketError()
 void cTelnet::handleFailedConnection()
 {
     mPendingConnectionAttempts = 0;
+    mTimerConnectionUnanswered->stop();
     ++mFailedConnectionCount;
 
     if (!mpHost || mpHost->isClosingDown()) {
@@ -1467,6 +1483,7 @@ void cTelnet::slot_socketConnected()
 void cTelnet::noteConnectionMade()
 {
     mPendingConnectionAttempts = 0;
+    mTimerConnectionUnanswered->stop();
     mFailedConnectionCount = 0;
     // A connection has been made, so whatever ended the last one is spent. Left standing from a
     // Disconnect pressed while there was nothing to disconnect, it would inhibit the automatic
@@ -1773,7 +1790,11 @@ void cTelnet::finishDisconnection()
     // And if the conditions are right start the reconnection attempt straight
     // away:
     if (mAutoReconnect && !mDontReconnect && timeOffset >= 5000) {
-        connectIt(mHostUrl, mHostPort);
+        if (mHostAddressChanged && mpHost) {
+            connectIt(mpHost->getUrl(), mpHost->getPort());
+        } else {
+            connectIt(mHostUrl, mHostPort);
+        }
     }
     mDontReconnect = false;
     mDisconnectRequested = false;
@@ -1892,10 +1913,17 @@ void cTelnet::slot_socketHostFound(QHostInfo hostInfo)
                                                                                               "The server name is not correct, or your nameservers are not\n"
                                                                                               "working properly.\n")
                 >> mpHost;
-        //: %1 is the URL of the Game Server
-        postMessage(tr("[ ERROR ] - Unable to connect to \"%1\".\n"
-                       "Check your internet connection and the details entered for the game server.")
-                            .arg(mHostUrl));
+        if (hostInfo.error() == QHostInfo::HostNotFound && !mConnectViaProxy) {
+            //: %1 is the URL of the Game Server, for which the name lookup found nothing
+            postMessage(tr("[ ERROR ] - Unable to connect to \"%1\" - no server by that name could be found.\n"
+                           "Check the spelling of the server address, and that you are connected to the internet.")
+                                .arg(mHostUrl));
+        } else {
+            //: %1 is the URL of the Game Server
+            postMessage(tr("[ ERROR ] - Unable to connect to \"%1\".\n"
+                           "Check your internet connection and the details entered for the game server.")
+                                .arg(mHostUrl));
+        }
         handleFailedConnection();
         return;
     }
@@ -1903,6 +1931,8 @@ void cTelnet::slot_socketHostFound(QHostInfo hostInfo)
     // One connection attempt is started below per address family found, and only the failure of
     // the last of them to fail is a failure to connect - see slot_socketError():
     mPendingConnectionAttempts = (hasIPv4_address ? 1 : 0) + (hasIPv6_address ? 1 : 0);
+    mConnectError = QAbstractSocket::UnknownSocketError;
+    mConnectErrorString.clear();
 
     // Report found IP addresses:
     QStringList addressesToReport;
@@ -7591,6 +7621,48 @@ QString cTelnet::displayHostAddress() const
  separate the latter from the former, however some Far-East locales may
  expect to use the wide versions of these character here.*/
     return isRawIPv6Address(mHostUrl) ? tr("[%1]").arg(mHostUrl) : mHostUrl;
+}
+
+QString cTelnet::connectionFailureAdvice(const QAbstractSocket::SocketError error) const
+{
+    switch (error) {
+    case QAbstractSocket::ConnectionRefusedError:
+        /*: Shown after a connection to a game was refused. %1 is the URL or the IP address
+ (suitably wrapped if it is an IPv6 one) of the Game Server and %2 is the port number.*/
+        return tr("%1 isn't accepting connections on port %2. The game may be down, or the port may be wrong.").arg(displayHostAddress(), QString::number(mHostPort));
+    case QAbstractSocket::HostNotFoundError:
+        //: Shown after a connection to a game failed because %1, the server address the player entered, does not exist.
+        return tr("No server called %1 could be found. Check the spelling of the server address, and that you are connected to the internet.").arg(mHostUrl);
+    case QAbstractSocket::SocketTimeoutError:
+    case QAbstractSocket::NetworkError:
+        //: Shown after a connection to a game timed out, or the network to it could not be reached.
+        return tr("Check your internet connection. If it is working, the game may be down or the server address may be wrong.");
+    default:
+        //: Shown after a connection to a game failed for a reason with no more specific advice.
+        return tr("Check your internet connection and the details entered for the game server.");
+    }
+}
+
+void cTelnet::reportConnectionStillUnanswered()
+{
+    // The other address family can still be dialling after this one's drop has cleared the count
+    const bool stillDialling =
+            mHostLookupId != -1 || mPendingConnectionAttempts > 0 || mSocket_ipV4.state() != QAbstractSocket::UnconnectedState || mSocket_ipV6.state() != QAbstractSocket::UnconnectedState;
+    if (!mpHost || mpHost->isClosingDown() || mpSocket || !stillDialling || mDontReconnect) {
+        return;
+    }
+    // The game is up and only the secure handshake is outstanding, which nothing times out
+    if (mSocket_ipV4.state() == QAbstractSocket::ConnectedState || mSocket_ipV6.state() == QAbstractSocket::ConnectedState) {
+        /*: Shown once while a secure connection to a game is taking a long time. %1 is the URL of
+ the Game Server and %2 is the port number.*/
+        postMessage(tr("[ INFO ]  - %1:%2 answered, but the secure connection has not been set up yet. "
+                       "Check that this port is the game's port for secure connections.")
+                            .arg(displayHostAddress(), QString::number(mHostPort)));
+        return;
+    }
+    /*: Shown once while a connection to a game is taking a long time. %1 is the URL or the IP
+ address (suitably wrapped if it is an IPv6 one) of the Game Server and %2 is the port number.*/
+    postMessage(tr("[ INFO ]  - Still waiting for %1:%2 to answer... A game that is down can take a couple of minutes to time out.").arg(displayHostAddress(), QString::number(mHostPort)));
 }
 
 QString cTelnet::assembleTelnetOptionsReport() const

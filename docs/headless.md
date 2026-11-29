@@ -205,6 +205,40 @@ With no Java VM registered with Qt - `mudlet-headless` run as a bare executable,
 load Qt Core through `System.loadLibrary` - the KeyStore cannot be reached, so the folder keeps them all
 under `credentials/`, and the log says so.
 
+`setLogin()` and `setPassword()` change the automatic login's name and password in the profile that is
+running: the next connection logs in with them, with no close and load of the profile, and so does the
+one that is open if its login is still to come. The name is trimmed and
+stored with the profile, as `options.login` is, and an empty one clears it. The password is for this run
+only, as `options.password` is, and nothing stores it; an empty one withdraws the one given, and the
+password stored for the profile, if any, is read again. Both are false, with `errorString()` saying why,
+where `submit()` is refused, and `setLogin()` also when the name could not be stored.
+
+`setAddress()` and `setAutoReconnect()` change the running profile's server and automatic reconnect.
+`setAddress()` takes the server, its port and whether it is
+reached securely, and stores them as `options.host`, `options.port` and `options.tls` are stored, so an empty
+host or a port of 0 leaves the profile's. Lua's `reconnect()`, the retry after a failed connection and the
+automatic reconnect go to the new address from then on, where they would have gone to the one last connected
+to, and every later connection takes the TLS choice, `connectToServer()`'s included. A connection that is open
+stays as it is, and one still looking its server up takes the TLS choice as it is when the lookup ends, as it
+does a change made in the profile preferences. `setAutoReconnect()` is the dialog's "Reconnect automatically",
+stored with the profile: it counts from the next time the connection is lost or fails, and turning it off
+also calls off a retry that is waiting. Both are false where `submit()` is refused
+and when a detail could not be stored, and `setAddress()` also for details `start()` would refuse.
+
+`proxy()` and `setProxy()` read and change the proxy of the profile preferences, which the connection dialog
+does not hold: whether the game is reached through a SOCKS5 proxy, and the proxy's address, port and user
+name (`THeadlessSession::Proxy`). A change is kept with the profile and written with its next save, as the
+preferences' is, and used from the next connection and the next download; a connection that is open stays as
+it is. The address is trimmed. `setProxy()` refuses a port outside 0 to 65535, an address that is not a
+host's, and a proxy to use that has no address or no port, which the preferences take and then connect
+without a proxy, saying nothing. The proxy's password is `options.proxyPassword` at the start and
+`setProxyPassword()` in the running profile: for this run only, as `options.password` is, so the profile's
+save neither stores it nor writes it to the profile's file; an empty one withdraws the one given, and the one
+stored for the profile, if any, is read again. A proxy that refuses the connection, or the user name and
+password, fails the connection as in the GUI, with its message in the profile's console. All three are false,
+with `errorString()` saying why, where `submit()` is refused. No Lua function reads or changes the proxy, as
+none does in the GUI.
+
 Each of `outputLine`'s runs covers part of the line, in order, with the colours and styles the game
 asked for (`THeadlessSession::TextStyle`: bold, italic, underline, overline, strike-out, reverse, blink,
 fast blink, concealed), and says whether each colour is the profile's own, which a frontend may swap
@@ -223,14 +257,28 @@ as a line of its own: an `echo()` after `clearWindow()` or a `feedTriggers()`, a
 `send()`; an `echo()` after `deleteLine()` comes with `continuesLine`, as below. An app that draws the console as the GUI does draws `lineShown`, wrapping each
 line itself, as for `outputLine`; a line a trigger split with `wrapLine()` comes whole, with the line feeds
 it held, and if a trigger then deletes its first part, what is left of it comes as the line. A change a later
-trigger makes to a line already sent, as by moving the cursor up to it, is not sent again, though what it
-inserts is sent as a line of its own.
+trigger makes to a line already sent, as by moving the cursor up to it, is not sent again by `lineShown`,
+though what it inserts is sent as a line of its own; `linesUpdated` tells of it, as below.
 
 Their fifth argument, `arrivalMSecs`, is when the line arrived, in milliseconds since the epoch: the
 time the GUI's timestamps show beside it. A line a trigger wrote has the time of the console line it went
 into, its own when it is a line of its own. It is -1 for a line with none. A handler that takes only the
-first three, four or five arguments may still be connected. `localText` carries no time of its own: it is sent as
+first three, four, five or six arguments may still be connected. `localText` carries no time of its own: it is sent as
 it is written, so the time its handler runs is when that text was written.
+
+`lineShown`'s last argument, `lineIds`, has an id for each line of its text, as its line feeds part it,
+which no other line of the main console has while that one lasts, and 0 for a line it does not follow, as it
+follows none while `linesUpdated` is not connected. Nor does it follow a line that a trigger's `echo()` or
+`replace()` began with a line feed: the console makes it a line of its own only after it was sent.
+While `linesUpdated` is connected, a script that later changes one of those lines where it stands
+(`replace()`, `setFgColor()`, `setLink()` or `insertText()` on a line it moved the cursor up to) or
+deletes it with `deleteLine()` has the line sent again in `linesUpdated`, as a `LineUpdate`: its id, and
+its text, runs and prompt flag as `lineShown` would send them now, or `deleted`. It comes from the event
+loop, once for all the lines a turn changed, those deleted first and then the rest in the order they
+stand. Lines trimmed off the top as the console outgrows its limit, and those before a `clearWindow()`,
+are dropped without one. A line split by `wrapLine()` or an `insertText()` of a line feed keeps its id on
+its first part only, which a later change updates, and the change of a link's state is told by
+`linksChanged`, not here.
 
 `timeStampsShown()` says whether the main console shows those times beside its lines, as the GUI's
 timestamp button does, and `setTimeStampsShown()` presses that button: the choice is saved for the
@@ -370,6 +418,14 @@ rooms to go through. They are sent from the event loop, or, for an export or imp
 steps, where only the session's own signals are delivered, so its start and changes can arrive while the script that began it, or
 the `start()` that loads a JSON map, still runs, but its end arrives only once that has returned. A map download, which only an app can begin,
 through `host()`, carries on after its script returns.
+
+`loadMapFile()` and `saveMapFile()` are the Mapper tab's Load and Save buttons of the GUI's preferences, for an
+app that has no such tab: the file's ending picks Mudlet's XML, JSON or binary map, as the GUI's file dialog does,
+a binary map is saved in the format the profile saves its maps in, and the main console says how it went, as in
+the GUI. They run within their call, as a script's `loadMap()` does, so a JSON or XML map's progress arrives as
+for a script's import, and `cancelMapOperation()` from a handler of it aborts a JSON one, leaving the profile's map
+as it was. They take only a whole path, and refuse while a map download, import or export runs.
+`deleteMap()` is that tab's "Delete map": the map is emptied, and the files saved before stay, as in the GUI.
 
 A map operation or package download still open when its profile closes, or when `shutdown()` or a later
 `start()` lets the profile go, gets its end there, so every start an app is sent is followed by one end.
@@ -565,6 +621,12 @@ What it guarantees about hidden input is narrow:
   pending, or the profile has masking turned off, the game may hide what is typed with
   `hiddenInputWanted` false; text set then is taken, and scripts can read it, as they can read the
   GUI's command line then.
+
+`playReplay()` is the GUI's replay button: it plays the replay file at a path, a relative one read from the
+app's working directory, in the session's profile as the player's replay, not a script's, so `localText` says it is loading and when it is over as
+the main console does, and `replayStarted` follows from the event loop. It is false, with the reason in
+`errorString()`, while a replay plays in any profile, for a file that cannot be read or is not a replay,
+and where `pauseReplay()` is refused for anything but a replay playing.
 
 `pauseReplay()`, `resumeReplay()` and `stopReplay()` are the GUI's replay toolbar for a replay of the
 session's profile. A paused replay plays nothing more until it is resumed, and then carries on with what
@@ -835,7 +897,7 @@ naming what changed, for the app to read again: `scriptWindowsChanged`, `windowT
 `windowCommandLineTextChanged`, `linksChanged`, `addonCommandsChanged`, `buttonsChanged` and
 `mapRepaintRequested`. The others carry the value as it is when they are sent, and only when it differs
 from the one last sent or the one read at `profileLoaded`: `consoleFontChanged`, `consoleWrapChanged`,
-`consoleColorsChanged`, `timeStampsShownChanged` and `mainConsoleAreaChanged`. So a change made and
+`consoleColorsChanged`, `timeStampsShownChanged`, `mainConsoleAreaChanged` and `mainBorderColorChanged`. So a change made and
 undone within a turn sends nothing, and nothing follows `profileLoaded` for what the load did. A map
 export or import runs the event loop as it goes, so these can arrive while the script that began it
 still runs.
@@ -960,6 +1022,11 @@ signal comes from the event loop, with both as they are then, and only when they
 app last had, so a script that sets a border twice in one turn sends one, and one that sets it and takes
 it back sends none.
 
+`mainBorderColor()` is the colour a script's `setBorderColor()` gives the room the borders leave around
+the main console, which the GUI paints there and `getBorderColor()` reads: black until a script sets one.
+Read it at `profileLoaded`; `mainBorderColorChanged` carries it when it changes, from the event loop and only when
+it differs from what the app last had, as `mainConsoleAreaChanged` does.
+
 A script's `setMainWindowSize(width, height)` sets its own profile's area in pixels, as the app's call
 would, and answers `true`, or `nil` and a message for a size the app's call refuses.
 `mainWindowResizeRequested` tells the app the size it asked for, from the event loop: an app that can
@@ -1070,6 +1137,15 @@ As the GUI's does, a draw that moves to another area raises `sysMapAreaChanged`.
 the profile's Lua, so the call is refused where `submit()` is, from a handler of `outputLine` and the
 other signals sent in the middle of a write.
 
+The map's outlines, line weights and the room size below which a room's border fades and then goes are
+in pixels, so a small window an app shows enlarged would have its rooms drawn as tiny rooms magnified:
+filled dots for the levels above and below, rooms without borders, thinner exits. Such an app passes
+`renderMap()` a `layoutScale`, how many of the units it lays its own maps out in make one of the
+window's pixels, from 1 to 16: the map is laid out at the size times that and drawn scaled down to the
+size, so its rooms look as on a map laid out at that larger size. The zoom, the rooms across the narrow
+side, is the area's as before, and `mapPointer()`, `moveMapView()` and `mapView()` keep to the size's
+pixels.
+
 `mapRepaintRequested` says when the GUI would draw the map again: a script opened the map, showed it
 again or replaced it with an embedded mapper, the player moved or a script centred the map, the map
 loaded or changed, or its zoom, colours, settings or info box did. It comes once a turn
@@ -1092,7 +1168,57 @@ notch of the wheel and for a wheel turn on a map whose last draw showed no area,
 does, and it is refused where `renderMap()` is. Once the map is drawn, and while its window is `shown`,
 `getMousePosition()` follows each `mapPointer()` call, even one the map does nothing for: the `position`
 is taken as that point of the `mapper` window among `scriptWindows()`, which the GUI's map fills from its
-top left, so the app draws the map at that window's size for the two to agree.
+top left, so the app draws the map at that window's size for the two to agree. `getMapMousePosition()` reads
+the map coordinates at the last such point, and at the last `move` over the `mapper` window with no button
+held; a `leave` of that window, hiding the map and a map cleared or loaded make it nil until the next.
+
+`moveMapView()` is a drag and a pinch on a touch screen, which the GUI's mouse has no way to give: it moves
+what the script's map (`MapTarget::script`) or the app's own (`MapTarget::app`) last drew by a distance in
+its pixels, then zooms it by a factor about a point, which stays under the fingers, from 3 rooms across the
+narrow side to `mapView()`'s `maxZoom` (half as much again as the area's widest side, at least 30 rooms), as
+the area's zoom, as the wheel sets it. The next draw lays it out, as for the wheel, and `mapRepaintRequested`
+follows each call. A move that leaves the view off the player, as a pan or a zoom about a point other than the
+middle does, stops the map following the player until the player moves to another room, as the GUI's pan
+does, or until `followPlayerOnMap()` centres it on the player again. `mapView()` says what the last draw laid
+out, for an app to keep what it draws over the map, and a gesture still under way, in step with it: the area
+and level, the zoom and its limits, whether it follows the player, the player's room (the map's first room while
+the player is in none, as the GUI's map takes it), a room's cell in pixels
+and the rooms of that area and level it drew, each at its middle, at most 500, those nearest the middle where
+there were more, and the levels of that area that have rooms. Both calls are false, with the reason in `errorString()`, where `mapPointer()` and
+`appMapPointer()` are, and for a map whose last draw showed no area; `followPlayerOnMap()` also for a map with no
+rooms.
+
+An app that shows the map info box itself, in its own text, calls `setMapInfoPainted(false)`: `renderMap()` and
+`renderAppMap()` then leave the box out, and `mapInfo()` gives what a map's last draw would have painted, the
+part of each contributor the profile has enabled (the built-in ones and those of `registerMapInfo()`) with its
+text, bold, italic and colour, in the box's order, and the box's background. The contributors run at each draw
+as before, a script's in Lua, so `mapInfo()` changes only with a draw, and `mapRepaintRequested` says when.
+
+`showMapLevel()` and `showMapArea()` are the GUI's level buttons and area box for those maps. A level is one of
+the area's that has rooms, shown about the same point; an area is shown following the player where they are in
+it, else about the room nearest the middle of the level shown, or of its level with the most rooms where it has
+none on that one. Either leaves the map off the player as a pan does, and an area shown on the script's map raises
+`sysMapAreaChanged` as the area box does. They are false, with the reason in
+`errorString()`, where `moveMapView()` is (`showMapArea()` also when the last draw showed no area), and for a level
+or an area with no rooms. `centreMapOnRoom()` centres the script's map on a room as choosing it in the GUI's map
+search does, leaving the map off the player and the selection as it was in the room's area; it is false before
+`renderMap()` has drawn a map a script opened, where `submit()` is refused, and for a room not in the map.
+`walkToRoom()` walks to a room as a double-click on it does, with no map drawn: it is false for a room not in the
+map and with no room for the player. `roomInfo()` gives a room's name, area,
+coordinates and exits (the twelve directions, then the special exits, each with the room it leads to and whether it
+is locked), and `steps`, the fewest exits from the player's room by rooms and exits that are not locked, as the
+speedwalk goes, or -1 for none; `findRooms()` gives each room found its `steps` too, and whether it is in the
+player's area. `mapAreas()` lists the areas that have rooms, by name.
+
+The map can be edited with no T2DMap, as the GUI's mapper edits it in its editing mode and the Lua API in any:
+`roomInfo()` also gives a room's symbol, environment and the colour that draws it, weight and lock, and `editRoom()`
+sets any of those, its name and its place; `setRoomExit()` leads one of a room's twelve exits to another room, or
+removes it, both ways if asked, and `lockRoomExit()` locks it; `addRoomBeside()` makes a room one place from
+another, in its area, with exits both ways; `deleteRoom()`, `setPlayerRoom()` and `renameArea()` do as
+`deleteRoom()`, `centerview()` and `setAreaName()` do. `mapEnvs()` lists the environments a room can be given, with
+their colours, as the GUI's room colour dialog lists them: the profile's sixteen colours as 257 to 272, and those a
+script or the player added. Each edit marks the map unsaved and draws it again, and is false, with the reason in
+`errorString()`, for a room or area not in the map or an edit it cannot take, changing nothing.
 
 `setMapViewOnly()` switches the map between viewing and editing, as the item of the GUI map's menu does, and
 `mapViewOnly()` reads which it is; a new profile's map is view-only, and the profile saves it. Scripts hear
@@ -1163,6 +1289,11 @@ and the app draws what that says, as it draws the main console from `lineShown`.
   `getRowCount()` give them, so the whole console while it is not scrolled back and about three quarters
   of its height while it is. `scrollBar` is whether `enableScrollBar()` asked for one, and `timeStamps`
   whether `enableTimeStamps()` has each row's time shown beside it. The other kinds have none of these.
+- for a command line, its `styleSheet`, as a script's `setCmdLineStyleSheet()` gave it (Geyser's
+  `CommandLine` calls it from `setStyleSheet()`, and `MiniConsole` from `setCmdLineStyleSheet()`),
+  which the GUI's command line takes as its widget's sheet; empty until a script sets one, and for the
+  other kinds. The main command line's sheet, `setCmdLineStyleSheet()` with no name or `"main"`, is not
+  here: that line is the app's own input line.
 
 The list has parents before the windows they hold, and each parent's windows from the lowest up, the
 main window's area's before the docks, so an app that draws it in order draws each window over what it
@@ -1233,6 +1364,10 @@ trimmed under the row it is scrolled back to.
 - `toolTip` and `toolTipDuration`, in seconds, 0 for the platform's own;
 - `cursor`, unset for the parent's, or the shape `setLabelCursor()` gave it, or `Qt::BitmapCursor` with
   `customCursor` and `customCursorHotSpot` from `setLabelCustomCursor()`;
+- `accessibleValue`, as `setLabelAccessibleValue()` gave it: `value`, from `min` to `max`, which a screen
+  reader reads as a progress bar's, and none for a label without one or that `accessibleButton` says is a button. `Geyser.Gauge:setValue()` and `setGauge()`
+  give it to the gauge's back label, so an app that draws the gauge has its value without reading the front label's
+  width;
 - `clickThrough`, as `enableClickthrough()` sets it;
 - `accessibleName` and `accessibleButton`, what a screen reader says for it and whether it is told it is
   a button;
@@ -1404,6 +1539,28 @@ than a `leave`'s, whether or not a window ran anything for it, as for the moves 
 window was at the press if it has gone since, and with nil and
 "the profile has no main window" until the first.
 
+`pointer()` runs a label's callbacks, not the links in its text: Mudlet lays out no rich text for a label, so
+the app finds the link the player tapped and passes it to `followLabelLink(label, href)`, which follows it as
+the GUI's label follows a click on it. The link is marked visited where `setLinkStyle()` gave the label a
+visited colour, which restyles its `text` and so names it in `scriptWindowsChanged`, for an anchor the link
+style reaches: `<a href="...">` or `<a href='...'>`, with no entity in a double-quoted `href`, as the visited
+links are compared with the `href` as written, in a label where `containsAnchorTag()` finds a link. Then a
+`send:` link's text goes to the game through the aliases, a `prompt:` link's text replaces the main command
+line's, which `commandLineTextRequested` tells, an `http:` or `https:` link opens through `QDesktopServices`, a
+`javascript:` link, or one of any other scheme that is not a Lua method call, such as `mailto:` or `ftp://`,
+runs nothing and is noted in the error console, and anything else runs as Lua, all before it returns. The scheme is
+read as a browser reads it, in any case and without the whitespace around the `href`, and a `send:` or
+`prompt:` link's text keeps a trailing space. It returns `ran`, or `failed`, with `errorString()` saying why,
+for a Lua error, a link not run, a web link nothing opened and a `prompt:` link while the game hides input
+(`hiddenInputWanted`): the GUI then puts the text in its hidden-input box, which a frontend with no window
+does not have, so the link is not followed or marked visited. It is `unknown`, with `errorString()` saying
+why, for a name that is not a label's, for an `href` that is not one of the label's links as its `text`
+holds them now, read as Qt reads them, and for any while the GUI's label takes no
+click on its links: while `containsAnchorTag()` finds no anchor in its `text`, as a raw `<` in a quoted `href`
+or a space after a tag's `<` hides one, and while it is `clickThrough`. It is `refused` where `runLua()` is. An app
+that opens web links its own way, as one whose engine runs where it cannot start a browser, may keep them from
+it; they are then not marked visited.
+
 ## Embedding it: calls that do not wait
 
 `start()`, `installPackage()`, `save()` and `shutdown()` return only once they are done, and run the
@@ -1574,6 +1731,21 @@ Hunspell reads the files with plain file calls, so the folder must be a real one
 app copies its dictionaries into from its package; a `:/` or `assets:/` path is refused, and
 `setDictionaryFolder()` returns `false`.
 
+## Embedding it: the most lines a console keeps
+
+The profile preferences' "Use maximum lines possible" gives the main console as many lines as
+`TBuffer::getMaxBufferSize()` estimates the machine's memory can hold, and a bigger buffer size, the profile's or one `setConsoleBufferSize()` asks for, is clipped to that. A phone
+stops a process long before its memory is used up, so an app there names its own most before it
+starts a session:
+
+```cpp
+THeadlessSession::setMaxConsoleBufferSize(40000);
+```
+
+Every buffer size set afterwards, in any session, takes it in place of the estimate; below 100 it is
+100, and 0 or less goes back to the estimate. A profile keeps the size it saved, as on a desktop with less
+memory than the one it was saved on.
+
 ## What still needs a window
 
 Some of what a profile can do has nothing to stand in for the GUI's widgets yet, and does nothing,
@@ -1657,6 +1829,30 @@ change from the event loop, whoever made it, a script's `setConfig()` in any of 
 and also a call that left it as it was, so an app's mute buttons can follow it as the GUI's do. It stops
 once the session's own profile has closed, as the session's other signals do, even while profiles its
 scripts opened live on. They are refused where `submit()` is.
+
+## Embedding it: the profile's settings
+
+An app with its own settings screen reads and changes a profile's settings with `settings()` and
+`setSettings()`, by the keys Lua's `getConfig()` and `setConfig()` take, rather than building Lua for
+`runLua()` that cannot answer with what it read.
+The game's text encoding is the key `serverEncoding`, by the names `getServerEncodingsList()` gives.
+The input line's are `commandSeparator`, `highlightHistory`, `disablePasswordMasking` and `runAllKeyMatches`, as the
+preferences' Input line tab has them.
+The console's colours are text in `#rrggbb` form: the sixteen ANSI ones by the names `color_table` gives them
+(`ansiBlack` to `ansiLightWhite`), then `foregroundColor`, `backgroundColor`, `commandForegroundColor` and
+`commandBackgroundColor`, with `serverMayRedefineColors` beside them; a change keeps the colour's alpha and
+reaches text decoded after it.
+`enableOSC8Hyperlinks` and `alertOnNewData` turn OSC 8 links and the new text alert on and off.
+
+`settings()` fills a `QVariantMap` with the value of each key it is given, as `getConfig()` gives it
+with `true` for its second argument: a `bool`, a `double` or a `QString`, an option of several by its
+name, as `showSentText` gives `"never"`, `"always"` or `"script"`. A key `getConfig()` does not know, or
+that gives a table or nothing, is left out. `setSettings()` changes each key as `setConfig()` does,
+events included, and fills a `QMap` with each one it did not take and why: the message `setConfig()`
+gave, its Lua error for a value of the wrong type, or that the value was not a `bool`, a number or a
+string. What it took is kept as a script's change to that key is: most with the profile at its next save,
+and a few, such as the app-wide `showTabConnectionIndicators`, elsewhere. Both call Mudlet's own functions, so a script that has put its own `getConfig` or `setConfig` in
+the globals changes nothing. They are false, reading or changing nothing, where `runLua()` is refused.
 
 ## Embedding it: commands and buttons that scripts add
 

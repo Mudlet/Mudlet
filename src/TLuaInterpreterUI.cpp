@@ -1893,6 +1893,90 @@ int TLuaInterpreter::getLineNumber(lua_State* L)
     return 1;
 }
 
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#silenceLine
+int TLuaInterpreter::silenceLine(lua_State* L)
+{
+    const int argumentCount = lua_gettop(L);
+    if (argumentCount > 1) {
+        lua_pushfstring(L, "%s: at most one argument expected, got %d!", __func__, argumentCount);
+        return lua_error(L);
+    }
+
+    const bool hasMode = argumentCount == 1 && !lua_isnil(L, 1);
+    bool enabled = false;
+    if (hasMode) {
+        if (!checkStringArg(L, __func__, 1, "silencing mode")) {
+            return lua_error(L);
+        }
+        size_t modeLength = 0;
+        const char* modeBytes = lua_tolstring(L, 1, &modeLength);
+        const QLatin1StringView mode(modeBytes, static_cast<qsizetype>(modeLength));
+        if (mode != QLatin1StringView("on") && mode != QLatin1StringView("off")) {
+            return warnArgumentValue(L, __func__, "expected 'on' or 'off'");
+        }
+        enabled = mode == QLatin1StringView("on");
+    }
+
+    auto& host = getHostFromLua(L);
+    auto pModel = host.mainConsoleModelOrNull();
+    if (!pModel) {
+        return 0;
+    }
+
+    if (hasMode) {
+        pModel->buffer.setSilenceIncomingLines(enabled);
+        if (!enabled) {
+            return 0;
+        }
+    }
+
+    if (pModel->buffer.triggerPassUnderWay()) {
+        pModel->buffer.silenceCurrentTriggerLine();
+    } else {
+        pModel->buffer.silenceLine(pModel->mUserCursor.y());
+    }
+    return 0;
+}
+
+int TLuaInterpreter::getLineSilencing(lua_State* L)
+{
+    if (lua_gettop(L) != 0) {
+        lua_pushfstring(L, "%s: no arguments expected!", __func__);
+        return lua_error(L);
+    }
+
+    auto pModel = getHostFromLua(L).mainConsoleModelOrNull();
+    lua_pushboolean(L, pModel && pModel->buffer.getLineSilencing());
+    return 1;
+}
+
+int TLuaInterpreter::silenceText(lua_State* L)
+{
+    const int argumentCount = lua_gettop(L);
+    if (argumentCount != 1) {
+        lua_pushfstring(L, "%s: exactly one argument expected, got %d!", __func__, argumentCount);
+        return lua_error(L);
+    }
+    if (!checkStringArg(L, __func__, 1, "text")) {
+        return lua_error(L);
+    }
+
+    size_t textLength = 0;
+    const char* textBytes = lua_tolstring(L, 1, &textLength);
+    const QString text = QString::fromUtf8(textBytes, static_cast<qsizetype>(textLength));
+    auto pModel = getHostFromLua(L).mainConsoleModelOrNull();
+    if (!pModel) {
+        return 0;
+    }
+
+    if (pModel->buffer.triggerPassUnderWay()) {
+        pModel->buffer.silenceTextInCurrentTriggerLine(text);
+    } else {
+        pModel->buffer.silenceText(pModel->mUserCursor.y(), text);
+    }
+    return 0;
+}
+
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getMainConsoleWidth
 int TLuaInterpreter::getMainConsoleWidth(lua_State* L)
 {
@@ -3872,6 +3956,84 @@ int TLuaInterpreter::getLabelLiveRegion(lua_State* L)
     }
 
     return warnArgumentValue(L, __func__, qsl("label name '%1' not found").arg(labelName));
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setLabelAccessibleValue
+int TLuaInterpreter::setLabelAccessibleValue(lua_State* L)
+{
+    // The name is built after the last check that can raise: lua_error() longjmps past its destructor
+    if (!checkStringArg(L, __func__, 1, "label name")) {
+        return lua_error(L);
+    }
+    const double given = getVerifiedDouble(L, __func__, 2, "value");
+    // The range is optional: 0 to 100 without it
+    TLabelAccessibleValue value;
+    if (!lua_isnoneornil(L, 3)) {
+        value.min = getVerifiedDouble(L, __func__, 3, "minimum", true);
+    }
+    if (!lua_isnoneornil(L, 4)) {
+        value.max = getVerifiedDouble(L, __func__, 4, "maximum", true);
+    }
+    const QString labelName = lua_tostring(L, 1);
+    if (labelName.isEmpty()) {
+        return warnArgumentValue(L, __func__, "a label cannot have an empty string as its name");
+    }
+    if (!std::isfinite(given) || !std::isfinite(value.min) || !std::isfinite(value.max)) {
+        return warnArgumentValue(L, __func__, "the value, minimum and maximum must be finite numbers");
+    }
+    if (value.min >= value.max) {
+        return warnArgumentValue(L, __func__, qsl("the minimum (%1) must be less than the maximum (%2)").arg(value.min).arg(value.max));
+    }
+    // As a progress bar shows it: one past either end, as a gauge that is not strict may be, is at that end
+    value.value = std::clamp(given, value.min, value.max);
+
+    Host& host = getHostFromLua(L);
+    if (!host.setLabelAccessibleValue(labelName, value)) {
+        return warnArgumentValue(L, __func__, qsl("label name '%1' not found").arg(labelName));
+    }
+
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getLabelAccessibleValue
+int TLuaInterpreter::getLabelAccessibleValue(lua_State* L)
+{
+    const QString labelName = getVerifiedString(L, __func__, 1, "label name");
+    if (labelName.isEmpty()) {
+        return warnArgumentValue(L, __func__, "a label cannot have an empty string as its name");
+    }
+
+    const Host& host = getHostFromLua(L);
+    const std::optional<std::optional<TLabelAccessibleValue>> value = host.labelAccessibleValue(labelName);
+    if (!value) {
+        return warnArgumentValue(L, __func__, qsl("label name '%1' not found").arg(labelName));
+    }
+    if (!*value) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_pushnumber(L, (*value)->value);
+    lua_pushnumber(L, (*value)->min);
+    lua_pushnumber(L, (*value)->max);
+    return 3;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#clearLabelAccessibleValue
+int TLuaInterpreter::clearLabelAccessibleValue(lua_State* L)
+{
+    const QString labelName = getVerifiedString(L, __func__, 1, "label name");
+    if (labelName.isEmpty()) {
+        return warnArgumentValue(L, __func__, "a label cannot have an empty string as its name");
+    }
+
+    Host& host = getHostFromLua(L);
+    if (!host.setLabelAccessibleValue(labelName, std::nullopt)) {
+        return warnArgumentValue(L, __func__, qsl("label name '%1' not found").arg(labelName));
+    }
+
+    lua_pushboolean(L, true);
+    return 1;
 }
 
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getLabelAccessibleRole

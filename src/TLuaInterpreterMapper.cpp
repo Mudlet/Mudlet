@@ -817,7 +817,12 @@ int TLuaInterpreter::centerview(lua_State* L)
     }
 
     if (!movePlayer) {
-        if (auto [centered, refusal] = host.mapViewFrontend()->centerViewOn(roomId); !centered) {
+        TMapViewFrontend* pView = host.mapViewFrontend();
+        // An app's own map counts as open but keeps its own centre
+        if (!pView) {
+            return warnArgumentValue(L, __func__, "you haven't opened a map yet");
+        }
+        if (auto [centered, refusal] = pView->centerViewOn(roomId); !centered) {
             return warnArgumentValue(L, __func__, refusal);
         }
         lua_pushboolean(L, true);
@@ -2343,6 +2348,23 @@ int TLuaInterpreter::getHiddenMapMenuItems(lua_State* L)
         lua_rawseti(L, -2, ++index);
     }
     return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getMapMousePosition
+int TLuaInterpreter::getMapMousePosition(lua_State* L)
+{
+    const Host& host = getHostFromLua(L);
+    if (!host.mapOpen()) {
+        return warnArgumentValue(L, __func__, "no map present or loaded");
+    }
+    const std::optional<TMapViewFrontend::MapPoint> position = host.mapViewFrontend()->mousePositionOnMap();
+    if (!position) {
+        return warnArgumentValue(L, __func__, "the mouse is not over the 2D map");
+    }
+    lua_pushnumber(L, position->x);
+    lua_pushnumber(L, position->y);
+    lua_pushinteger(L, position->z);
+    return 3;
 }
 
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getMapSelection
