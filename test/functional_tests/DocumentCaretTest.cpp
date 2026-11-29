@@ -342,7 +342,19 @@ private slots:
         paintSettled();
         mpHost->mCaretEnabled = true;
         upper()->mpCaret->setPosition(rowOf(qsl("Line 5 of some words")), 3);
-        QVERIFY(lua(qsl("clearWindow()")));
+        QVERIFY(lua(qsl("clearWindow() deleteLine()")));
+        QVERIFY(mpConsole->buffer.lineBuffer.isEmpty());
+        QVERIFY(grabWith(upper(), false) == grabWith(upper(), true));
+    }
+
+    void test_theCaretOnTheEmptyLastRowIsNotDrawn()
+    {
+        feed(numbered(5));
+        paintSettled();
+        const int lastRow = static_cast<int>(mpConsole->buffer.lineBuffer.size()) - 1;
+        QVERIFY(mpConsole->buffer.lineBuffer.at(lastRow).isEmpty());
+        mpHost->mCaretEnabled = true;
+        upper()->mpCaret->setPosition(lastRow, 0);
         QVERIFY(grabWith(upper(), false) == grabWith(upper(), true));
     }
 
@@ -483,14 +495,16 @@ private slots:
         feed(numbered(3));
         mpHost->setCaretEnabled(true);
         upper()->mpCaret->setPosition(rowOf(qsl("Line 3 of some words")), 4);
-        QVERIFY(lua(qsl("clearWindow()")));
+        QVERIFY(lua(qsl("clearWindow() deleteLine()")));
         settle();
+        QVERIFY(mpConsole->buffer.lineBuffer.isEmpty());
+        // As on the grid, the keys do nothing on an empty buffer, and the caret left past it is not drawn
+        const int line = upper()->mpCaret->mCaretLine;
         for (const Qt::Key key : {Qt::Key_Up, Qt::Key_Down, Qt::Key_Left, Qt::Key_Right, Qt::Key_Home, Qt::Key_End, Qt::Key_PageUp, Qt::Key_PageDown}) {
             press(upper(), key);
-            QVERIFY2(upper()->mpCaret->mCaretLine < std::max(1, static_cast<int>(mpConsole->buffer.lineBuffer.size())),
-                     qPrintable(qsl("key %1 left the caret on line %2").arg(key).arg(upper()->mpCaret->mCaretLine)));
+            QCOMPARE(upper()->mpCaret->mCaretLine, line);
         }
-        paintSettled();
+        QVERIFY(grabWith(upper(), false) == grabWith(upper(), true));
     }
 
     void test_aSearchHitTakesTheCaret()
@@ -502,6 +516,19 @@ private slots:
         QVERIFY(mpHost->caretEnabled());
         QCOMPARE(upper()->mpCaret->mCaretLine, row);
         QCOMPARE(upper()->mpCaret->mCaretColumn, 9);
+        QCOMPARE(mudlet::self()->focusWidget(), upper());
+    }
+
+    void test_closingTheFindBarKeepsCaretMode()
+    {
+        feed({qsl("find the needle here"), qsl("and more after it")});
+        mpConsole->showSearchBar();
+        QVERIFY(QMetaObject::invokeMethod(mpConsole, "focusOnSearchResultAndAnnounce", Q_ARG(int, 9), Q_ARG(int, rowOf(qsl("find the needle here")))));
+        settle();
+        QVERIFY(mpHost->caretEnabled());
+        QVERIFY(QMetaObject::invokeMethod(mpConsole, "hideSearchBar"));
+        drainDeferredFocusChange();
+        QVERIFY(mpHost->caretEnabled());
         QCOMPARE(mudlet::self()->focusWidget(), upper());
     }
 

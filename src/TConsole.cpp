@@ -1158,6 +1158,10 @@ void TConsole::bufferCleared()
     clearSplit();
     if (mType == MainConsole) {
         mUpperPane->showNewLines();
+        // Tells a screen reader of the removal and starts its count again, as the grid's pane does just above
+        if (documentShown()) {
+            mpDocument->showNewLines();
+        }
         mUpperPane->forceUpdate();
         mLowerPane->forceUpdate();
         return;

@@ -401,7 +401,8 @@ void TDocumentPanes::announceNewLines()
     const int previous = static_cast<int>(std::max<qint64>(0, mAnnouncedUpTo - trimmed));
     mAnnouncedUpTo = lastLine + trimmed;
     if (mpConsole->mpHost && consoleAnnouncements::wanted(*mpConsole->mpHost, mpConsole->getType() == TConsole::MainConsole)) {
-        consoleAnnouncements::announceNewLines(mpUpper, buffer, previous, lastLine);
+        // A removal moves the caret of the view it is raised on to the end: the live one, as on the grid
+        consoleAnnouncements::announceNewLines(mpLower->isVisible() ? mpLower.data() : mpUpper.data(), buffer, previous, lastLine);
     }
 }
 

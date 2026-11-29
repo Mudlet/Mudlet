@@ -307,6 +307,37 @@ private slots:
         QVERIFY(smRemovedFrom.contains(upper()));
     }
 
+    void test_textAfterAClearIsAnnounced()
+    {
+        feed(numbered(5));
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        QVERIFY(lua(qsl("clearWindow()")));
+        feed({qsl("after the clear")});
+        QVERIFY2(smAnnouncements.join(QChar::LineFeed).contains(qsl("after the clear")), qPrintable(smAnnouncements.join(qsl(" | "))));
+    }
+
+    void test_aRemovalWhileSplitLeavesTheUpperCaretAlone()
+    {
+        feed(numbered(200));
+        paintSettled();
+        mpHost->setCaretEnabled(true);
+        const int row = rowOf(qsl("Line 50 of some words"));
+        upper()->mpCaret->setPosition(row, 2);
+        paintSettled();
+        QVERIFY(!lower()->isHidden());
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        QVERIFY(lua(qsl("moveCursor(0, %1) deleteLine()").arg(rowOf(qsl("Line 200 of some words")))));
+        mpConsole->showNewLines();
+        paintSettled();
+        QVERIFY(smRemovedFrom.contains(lower()));
+        QCOMPARE(upper()->mpCaret->mCaretLine, row);
+        QVERIFY(!lower()->isHidden());
+    }
+
     void test_showingTheViewAnnouncesNothingOld()
     {
         mpDocument->setShown(false);
