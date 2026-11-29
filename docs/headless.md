@@ -1864,13 +1864,16 @@ save does: the name trimmed, its patterns and Lua compiled, a new item set runni
 stopped and switched off, with its error kept for `scriptItem()` to give, which the call is still
 true for. Saving a script runs it, as in the GUI. An alias given no name takes its pattern, and one
 whose replacement matches its own pattern is refused, as it would call itself forever. A timer
-that is switched on counts from its save; one with no time has that for its error, as has a key with
+that is switched on carries on counting at its save, or starts if it was not, and counts afresh from
+a changed time; one with no time has that for its error, as has a key with
 none chosen, and a key given no name takes its key's, or keeps the one it had. The folder a package or
 module's buttons came in is refused, as the GUI's editor leaves it as the package made it.
 `setScriptItemEnabled()` switches an item on or off as the editor's checkbox does, leaving off one
 that does not compile and running the Lua of a script that was switched off as the profile loaded;
 `moveScriptItem()` moves one into a folder or to the top level, as a drag in the editor does, and
-refuses a folder into itself; `deleteScriptItem()` deletes one, and all in it.
+refuses a folder into itself; `deleteScriptItem()` deletes one, and all in it. Neither takes the
+folder a module's items came in, which the editor keeps where the module put it until the module is
+uninstalled, though what is in it can be moved and deleted.
 A change to a button redraws the toolbars, so `buttonsChanged()` follows it.
 Each write is false, with the reason in `errorString()` and nothing changed, where `submit()` is
 refused, while a trigger, alias, timer, key, button or event handler runs (as one does that waits on
@@ -1879,10 +1882,11 @@ be made here, though one the profile has is read and changed as any other), a fi
 or a value of the wrong type. What they change is written with the profile's next save, as the GUI's
 editor's is.
 
-`checkLua()` compiles Lua without running it, for an editor to say what is wrong as a script is
-typed: nothing for code that compiles, else the line Lua names (0 where it names none) and its
-message. It compiles in a Lua state of its own, so it needs no profile and touches none, and
-finds what the save would: Lua 5.1's syntax errors.
+`checkLua()` compiles Lua without running it, for an editor to say what is wrong as it is typed:
+nothing for code that compiles, else the line Lua names (0 where it names none) and its message. It
+compiles in a Lua state of its own, so it needs no profile and touches none, and finds what the save
+of an item of the kind it is given would: Lua 5.1's syntax errors, in a script's Lua as it is and in
+anything else's as the body of a function, as Mudlet runs those, where `...` is not allowed.
 
 `searchScriptItems()` finds text in the items `scriptItems()` gives, as the editor's search box does:
 in each item's name and command, a trigger's patterns, an alias's pattern, a script's event handlers,
@@ -1892,8 +1896,9 @@ pattern give one match however often the text is in them; a pattern, an event ha
 of a style sheet or of Lua give one for each place it is. Each match has its item's kind, id and name,
 the field it is in (`ScriptSearchField`), which pattern, event handler or line that is, from 0, the
 field or line itself and where the match starts in it. The text is found whatever its case unless
-asked otherwise, and with whole words only where it is a word of its own (`\b` before and after it,
-as the editor's option does). A frontend gives the most it will take, and is told when there were more.
+asked otherwise, and with whole words only where it is not part of a longer word, as the editor's
+option does, so a text that starts or ends with punctuation, such as `^You`, is found beside anything.
+A frontend gives the most it will take, and is told when there were more.
 
 `variables()` lists the profile's Lua variables as the editor's Variables view does, one table at a time:
 the globals for an empty path, else the members of the table the path names, each step a name and its

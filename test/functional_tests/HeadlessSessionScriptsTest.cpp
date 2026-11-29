@@ -450,6 +450,9 @@ private slots:
         QVERIFY(!session.editScriptItem(Kind::trigger, id, {{qsl("command"), qsl("after")}, {qsl("fireLength"), -1}}));
         QVERIFY(!session.editScriptItem(Kind::trigger, id, {{qsl("command"), qsl("after")}, {qsl("patterns"), QVariantList{pattern(qsl("x"), qsl("nonsense"))}}}));
         QVERIFY(!session.editScriptItem(Kind::trigger, id, {{qsl("command"), 7}}));
+        // A spacer is a count of lines, as the editor's box for it gives
+        QVERIFY(!session.editScriptItem(Kind::trigger, id, {{qsl("command"), qsl("after")}, {qsl("patterns"), QVariantList{pattern(qsl("lines"), qsl("spacer"))}}}));
+        QVERIFY(!session.editScriptItem(Kind::trigger, id, {{qsl("command"), qsl("after")}, {qsl("patterns"), QVariantList{pattern(QString(), qsl("spacer"))}}}));
         QCOMPARE(pTrigger->getCommand(), qsl("before"));
 
         QVERIFY(!session.editScriptItem(Kind::alias, id, {{qsl("command"), qsl("after")}}));
@@ -574,8 +577,9 @@ assert(enableModuleSync("headlessSyncedModule"))
 
     void test_checkLuaFindsWhatTheSaveWouldWithoutRunningIt()
     {
-        QVERIFY(!THeadlessSession::checkLua(qsl("x = 1")));
-        const auto problem = THeadlessSession::checkLua(qsl("local a = 1\n\nif a then\nprint(")); // NOLINT
+        const QString broken = qsl("local a = 1\n\nif a then\nprint(");
+        QVERIFY(!THeadlessSession::checkLua(Kind::script, qsl("x = 1")));
+        const auto problem = THeadlessSession::checkLua(Kind::script, broken);
         QVERIFY(problem);
         QCOMPARE(problem->line, 4);
         QVERIFY(!problem->message.isEmpty());
@@ -584,13 +588,87 @@ assert(enableModuleSync("headlessSyncedModule"))
         THeadlessSession session;
         const QString failed = startEmpty(session, qsl("Headless Scripts Check Lua"));
         QVERIFY2(failed.isEmpty(), qPrintable(failed));
-        QVERIFY(!THeadlessSession::checkLua(qsl("headlessChecked = true")));
+        QVERIFY(!THeadlessSession::checkLua(Kind::script, qsl("headlessChecked = true")));
         QVERIFY(luaGlobalString(session, "headlessChecked").isEmpty());
         // The save's compile finds the same
         const int id = session.addScriptItem(Kind::script, 0, 0, false, qsl("checked"));
-        QVERIFY(session.editScriptItem(Kind::script, id, {{qsl("script"), qsl("local a = 1\n\nif a then\nprint(")}}));
+        QVERIFY(session.editScriptItem(Kind::script, id, {{qsl("script"), broken}}));
         QVERIFY(!session.host()->getScriptUnit()->getScript(id)->state());
+        QVERIFY(!THeadlessSession::checkLua(Kind::script, qsl("print(...)")));
+
+        // A trigger's Lua is the body of a function, which takes no ...
+        const int trigger = session.addScriptItem(Kind::trigger, 0, 0, false, qsl("checked trigger"));
+        QVERIFY(session.editScriptItem(Kind::trigger, trigger, {{qsl("patterns"), QVariantList{pattern(qsl("checked"), qsl("substring"))}}, {qsl("script"), qsl("print(...)")}}));
+        QVERIFY(!session.host()->getTriggerUnit()->getTrigger(trigger)->state());
+        QVERIFY(THeadlessSession::checkLua(Kind::trigger, qsl("print(...)")));
+        // and ends a line after it, where Lua finds what it lacks
+        QCOMPARE(THeadlessSession::checkLua(Kind::trigger, broken)->line, 5);
+        QVERIFY(!THeadlessSession::checkLua(Kind::trigger, qsl("headlessChecked = true")));
         QVERIFY(session.shutdown(false));
+    }
+
+    // The editor pins a module's own folder in place, and offers to uninstall the module rather than delete it
+    void test_aModulesOwnFolderIsNeitherMovedNorDeleted()
+    {
+        const QString modulePath = mConfigDir.filePath(qsl("headlessPinnedModule.xml"));
+        QVERIFY(writeFile(modulePath, R"(<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE MudletPackage>
+<MudletPackage version="1.001">
+<AliasPackage><Alias isActive="yes" isFolder="no"><name>pinnedAlias</name><script></script><command></command><packageName></packageName><regex>^pinned$</regex></Alias></AliasPackage>
+</MudletPackage>
+)"));
+        THeadlessSession session;
+        const QString failed = startEmpty(session, qsl("Headless Scripts Pinned Module"));
+        QVERIFY2(failed.isEmpty(), qPrintable(failed));
+        QVERIFY2(session.runLua(qsl(R"lua(assert(installModule([==[%1]==])))lua").arg(modulePath)), qPrintable(session.errorString()));
+        QTRY_VERIFY_WITH_TIMEOUT(idNamed(session, Kind::alias, qsl("pinnedAlias")), 5000);
+        const int alias = idNamed(session, Kind::alias, qsl("pinnedAlias"));
+        const int moduleFolder = node(session, Kind::alias, alias)->parent;
+        QVERIFY(moduleFolder);
+        QVERIFY(session.host()->getAliasUnit()->getAlias(moduleFolder)->mModuleMasterFolder);
+        const int folder = session.addScriptItem(Kind::alias, 0, 1, true, qsl("player's folder"));
+        QVERIFY(folder);
+
+        QVERIFY(!session.deleteScriptItem(Kind::alias, moduleFolder));
+        QVERIFY(!session.errorString().isEmpty());
+        QVERIFY(session.host()->getAliasUnit()->getAlias(alias));
+        QVERIFY(!session.moveScriptItem(Kind::alias, moduleFolder, folder, 0));
+        QVERIFY(!session.errorString().isEmpty());
+        QCOMPARE(node(session, Kind::alias, moduleFolder)->parent, 0);
+        // What is in it is the player's to move, as in the editor
+        QVERIFY2(session.moveScriptItem(Kind::alias, alias, folder, 0), qPrintable(session.errorString()));
+        QVERIFY(session.shutdown(false));
+    }
+
+    // A handler of what an item's Lua does may delete the session, as a frontend's can
+    void test_aSessionDeletedWhileAnItemsLuaRunsIsLeftAlone()
+    {
+        const QString name = qsl("Headless Scripts Deleted While Running");
+        QVERIFY(writeProfile(
+                name,
+                qsl(R"(<ScriptPackage><Script isActive="no" isFolder="no"><name>deleting</name><packageName></packageName><script>debugc("headless deleting")</script><eventHandlerList/></Script></ScriptPackage>)")));
+        for (const bool byEdit : {false, true}) {
+            QObject owner;
+            auto* pSession = new THeadlessSession(&owner);
+            const QPointer<THeadlessSession> session(pSession);
+            QCOMPARE(pSession->start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+            const QPointer<Host> profile(pSession->host());
+            const int id = idNamed(*pSession, Kind::script, qsl("deleting"));
+            QVERIFY(id);
+            if (byEdit) {
+                QVERIFY(pSession->setScriptItemEnabled(Kind::script, id, true));
+            }
+            connect(pSession, &THeadlessSession::errorConsoleEntry, pSession, [pSession]() {
+                delete pSession;
+            });
+            if (byEdit) {
+                pSession->editScriptItem(Kind::script, id, {{qsl("name"), qsl("deleting")}});
+            } else {
+                pSession->setScriptItemEnabled(Kind::script, id, true);
+            }
+            QVERIFY2(session.isNull(), "SETUP: the handler did not delete the session");
+            QTRY_VERIFY_WITH_TIMEOUT(profile.isNull(), 10000);
+        }
     }
 
     // As the Package Manager lists and removes them
@@ -746,6 +824,33 @@ assert(enableModuleSync("headlessSyncedModule"))
         QCOMPARE(session.searchScriptItems(qsl("find"), false, true, 100, more).size(), 3);
         QCOMPARE(session.searchScriptItems(qsl("find"), false, false, 2, more).size(), 2);
         QVERIFY(more);
+        QVERIFY(session.shutdown(false));
+    }
+
+    // As the editor's whole-word option: beside punctuation, and in any script, not as \b would
+    void test_wholeWordsAreFoundAsTheEditorFindsThem()
+    {
+        THeadlessSession session;
+        const QString failed = startEmpty(session, qsl("Headless Scripts Whole Words"));
+        QVERIFY2(failed.isEmpty(), qPrintable(failed));
+        const int trigger = session.addScriptItem(Kind::trigger, 0, 0, false, qsl("words"));
+        QVERIFY(session.editScriptItem(
+                Kind::trigger, trigger, {{qsl("patterns"), QVariantList{pattern(qsl("^You see"), qsl("regex"))}}, {qsl("script"), qsl("send(\"a\")\nprint(\"привет мир\")\n-- 😀😀 young")}}));
+        using Field = THeadlessSession::ScriptSearchField;
+        const auto found = [&session](const QString& text) {
+            bool more = false;
+            QList<std::tuple<Field, int, int>> result;
+            for (const auto& match : session.searchScriptItems(text, false, true, 100, more)) {
+                result.append({match.field, match.index, match.start});
+            }
+            return result;
+        };
+        QCOMPARE(found(qsl("^You")), (QList<std::tuple<Field, int, int>>{{Field::pattern, 0, 0}}));
+        QCOMPARE(found(qsl("You")), (QList<std::tuple<Field, int, int>>{{Field::pattern, 0, 1}}));
+        QCOMPARE(found(qsl("send(")), (QList<std::tuple<Field, int, int>>{{Field::lua, 0, 0}}));
+        QCOMPARE(found(qsl("ПРИВЕТ")), (QList<std::tuple<Field, int, int>>{{Field::lua, 1, 7}}));
+        QCOMPARE(found(qsl("😀")), (QList<std::tuple<Field, int, int>>{{Field::lua, 2, 3}, {Field::lua, 2, 5}}));
+        QVERIFY(found(qsl("ou")).isEmpty());
         QVERIFY(session.shutdown(false));
     }
 

@@ -15115,30 +15115,13 @@ int dlgTriggerEditor::findSearchMatch(const QString& haystack, const QString& ne
     }
 
     if (mSearchOptions & enums::EditorSearchOptionWholeWord) {
-        QRegularExpression::PatternOptions options = QRegularExpression::UseUnicodePropertiesOption;
-        if (!(mSearchOptions & enums::EditorSearchOptionCaseSensitive)) {
-            options |= QRegularExpression::CaseInsensitiveOption;
-        }
-        if (needle != mWholeWordSearchNeedle || options != mWholeWordSearchRegex.patternOptions()) {
-            // Not \b: beside punctuation it demands a word character, so "^You" could not match at a line start,
-            // and \w leaves out some combining marks, such as the spacing vowel signs of Indic scripts
-            static const QString wordChar = qsl("[\\w\\p{M}]");
-            static const QRegularExpression startsWithWordChar(qsl("^%1").arg(wordChar), QRegularExpression::UseUnicodePropertiesOption);
-            static const QRegularExpression endsWithWordChar(qsl("%1$").arg(wordChar), QRegularExpression::UseUnicodePropertiesOption);
-            const QString leading = startsWithWordChar.match(needle).hasMatch() ? qsl("(?<!%1)").arg(wordChar) : QString();
-            const QString trailing = endsWithWordChar.match(needle).hasMatch() ? qsl("(?!%1)").arg(wordChar) : QString();
-            mWholeWordSearchRegex = QRegularExpression(leading + QRegularExpression::escape(needle) + trailing, options);
+        const bool caseSensitive = mSearchOptions & enums::EditorSearchOptionCaseSensitive;
+        const bool cachedCaseSensitive = !mWholeWordSearchRegex.patternOptions().testFlag(QRegularExpression::CaseInsensitiveOption);
+        if (needle != mWholeWordSearchNeedle || caseSensitive != cachedCaseSensitive) {
+            mWholeWordSearchRegex = utils::wholeWordSearch(needle, caseSensitive);
             mWholeWordSearchNeedle = needle;
         }
-        // Callers resume one code unit on, which can land inside a surrogate pair where PCRE2 finds nothing
-        if (from > 0 && from < haystack.size() && haystack.at(from).isLowSurrogate()) {
-            ++from;
-        }
-        const QRegularExpressionMatch match = mWholeWordSearchRegex.match(haystack, from);
-        if (match.hasMatch()) {
-            return match.capturedStart();
-        }
-        return -1;
+        return utils::wholeWordSearchMatch(mWholeWordSearchRegex, haystack, from);
     }
 
     return haystack.indexOf(needle, from, (mSearchOptions & enums::EditorSearchOptionCaseSensitive) ? Qt::CaseSensitive : Qt::CaseInsensitive);

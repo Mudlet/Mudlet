@@ -58,7 +58,7 @@ const QStringList& patternTypes()
     return types;
 }
 
-// By TAction::mLocation, which has no 1 since Mudlet dropped the bar at the foot
+// By TAction::mLocation, at whose 1 no bar is drawn
 const QStringList& barLocations()
 {
     static const QStringList locations{qsl("top"), QString(), qsl("left"), qsl("right"), qsl("floating")};
@@ -199,7 +199,13 @@ bool fitsField(const FieldType type, const QVariant& value)
                 return false;
             }
             const QVariantMap pattern = entry.toMap();
-            return pattern.size() == 2 && pattern.value(qsl("text")).typeId() == QMetaType::QString && patternTypes().contains(pattern.value(qsl("type")).toString());
+            const QString type = pattern.value(qsl("type")).toString();
+            if (pattern.size() != 2 || pattern.value(qsl("text")).typeId() != QMetaType::QString || !patternTypes().contains(type)) {
+                return false;
+            }
+            // A spacer's text is its count of lines, as the editor's box for it gives
+            bool count = false;
+            return type != qsl("spacer") || (pattern.value(qsl("text")).toString().toInt(&count) >= 0 && count);
         });
     }
     }
@@ -385,7 +391,7 @@ QString summaryOf(TScript* pItem)
 
 QString summaryOf(TTimer* pItem)
 {
-    // A new timer's time is a null QTime, which toString() gives as empty
+    // Through its msecs, so that a new timer's null QTime shows as 0 rather than as empty
     return pItem->isFolder() ? QString() : QTime::fromMSecsSinceStartOfDay(pItem->getTime().msecsSinceStartOfDay()).toString(qsl("hh:mm:ss.zzz"));
 }
 
@@ -498,7 +504,7 @@ QVariantMap fieldsOf(TAction* pItem)
     return {{qsl("commandDown"), pItem->getCommandButtonDown()},
             {qsl("commandUp"), pItem->getCommandButtonUp()},
             {qsl("pushDown"), pItem->isPushDownButton()},
-            // As the bars are drawn: any place Mudlet no longer has is the top
+            // As the editor's box for it shows them: the 1 no bar is drawn at, and any unknown place, as the top
             {qsl("location"), barLocations().value(pItem->mLocation == 1 ? 0 : pItem->mLocation, barLocations().constFirst())},
             {qsl("orientation"), barOrientations().at(pItem->mOrientation == 1 ? 1 : 0)},
             {qsl("columns"), std::max(1, pItem->getButtonColumns())},
@@ -788,6 +794,12 @@ QString noFolder(const int id)
     return THeadlessSession::tr("There is no folder %1 of that kind.").arg(id);
 }
 
+QString moduleFolderPinned()
+{
+    //: Error from a frontend with no window that was asked to move or delete the folder a module's triggers, aliases, scripts, timers, keys or buttons came in, which the script editor keeps where the module put it
+    return THeadlessSession::tr("A module's own folder stays where the module put it; uninstall the module to remove it.");
+}
+
 } // namespace
 
 QList<THeadlessSession::ScriptItemNode> THeadlessSession::scriptItems(const ScriptItemKind kind) const
@@ -826,7 +838,7 @@ public:
     , mLimit(limit)
     {
         if (wholeWord) {
-            mWord = QRegularExpression(qsl("\\b%1\\b").arg(QRegularExpression::escape(text)), caseSensitive ? QRegularExpression::NoPatternOption : QRegularExpression::CaseInsensitiveOption);
+            mWord = utils::wholeWordSearch(text, caseSensitive);
         }
     }
 
@@ -903,8 +915,7 @@ private:
         if (mWord.pattern().isEmpty()) {
             return haystack.indexOf(mText, from, mCase);
         }
-        const QRegularExpressionMatch match = mWord.match(haystack, from);
-        return match.hasMatch() ? match.capturedStart() : -1;
+        return utils::wholeWordSearchMatch(mWord, haystack, from);
     }
 
     void add(const Field field, const int index, const QString& text, const int start)
@@ -1084,14 +1095,15 @@ bool THeadlessSession::scriptItem(const ScriptItemKind kind, const int id, QVari
     });
 }
 
-std::optional<THeadlessSession::LuaProblem> THeadlessSession::checkLua(const QString& code)
+std::optional<THeadlessSession::LuaProblem> THeadlessSession::checkLua(const ScriptItemKind kind, const QString& code)
 {
     lua_State* L = luaL_newstate();
     if (!L) {
         return LuaProblem{0, qsl("not enough memory")};
     }
     std::optional<LuaProblem> problem;
-    const QByteArray utf8 = code.toUtf8();
+    // As TTrigger::compileScript() and its siblings wrap it, where a function body takes no ...
+    const QByteArray utf8 = (kind == ScriptItemKind::script ? code : qsl("function f() %1\nend").arg(code)).toUtf8();
     // "=code" names the chunk as is, so a message starts "code:<line>: "
     if (luaL_loadbuffer(L, utf8.constData(), utf8.size(), "=code") != 0) {
         const QString message = lua_isstring(L, -1) ? QString::fromUtf8(lua_tostring(L, -1)) : qsl("it does not compile");
@@ -1185,8 +1197,12 @@ bool THeadlessSession::editScriptItem(const ScriptItemKind kind, const int id, c
                 return false;
             }
         }
+        const QPointer<THeadlessSession> self(this);
         saveItem(*mpHost, pItem, merged);
-        redrawBars<T>(*mpHost);
+        // Saving a script runs its Lua, which may close the profile, or a handler of what it does delete the session
+        if (self && mpHost) {
+            redrawBars<T>(*mpHost);
+        }
         return true;
     });
 }
@@ -1203,7 +1219,13 @@ bool THeadlessSession::setScriptItemEnabled(const ScriptItemKind kind, const int
             mErrorString = noItem(id);
             return false;
         }
+        const QPointer<THeadlessSession> self(this);
         switchItem(*mpHost, pItem, enabled);
+        // Switching a script on can run its Lua, which may close the profile, or a handler of what it does delete
+        // the session
+        if (!self || !mpHost) {
+            return true;
+        }
         const bool runnable = pItem->state();
         if (!runnable) {
             pItem->setIsActive(false);
@@ -1227,6 +1249,10 @@ bool THeadlessSession::moveScriptItem(const ScriptItemKind kind, const int id, c
         T* pItem = shownItem<T>(*mpHost, id);
         if (!pItem) {
             mErrorString = noItem(id);
+            return false;
+        }
+        if (pItem->mModuleMasterFolder) {
+            mErrorString = moduleFolderPinned();
             return false;
         }
         T* pParent = nullptr;
@@ -1260,6 +1286,10 @@ bool THeadlessSession::deleteScriptItem(const ScriptItemKind kind, const int id)
         T* pItem = shownItem<T>(*mpHost, id);
         if (!pItem) {
             mErrorString = noItem(id);
+            return false;
+        }
+        if (pItem->mModuleMasterFolder) {
+            mErrorString = moduleFolderPinned();
             return false;
         }
         delete pItem;

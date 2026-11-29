@@ -1012,9 +1012,11 @@ public:
     // Switched on or off, as the editor's checkbox does: an item that cannot compile is left off, false with its error.
     bool setScriptItemEnabled(ScriptItemKind kind, int id, bool enabled);
     // Moved into the folder parent, or to the top level for 0, at position among the items shown there, as a drag in
-    // the editor moves it. False also for a move into itself or a folder inside it.
+    // the editor moves it. False also for a move into itself or a folder inside it, and for the folder a module's
+    // items came in, which the editor keeps where the module put it.
     bool moveScriptItem(ScriptItemKind kind, int id, int parent, int position);
-    // The item gone, and all in it for a folder, as the editor's delete does
+    // The item gone, and all in it for a folder, as the editor's delete does; false for a module's own folder, which
+    // goes with the module.
     bool deleteScriptItem(ScriptItemKind kind, int id);
     // Where in an item a search found its text, as the editor's search results name it: a push-down button's command
     // is commandDown, another button's command; css is a button's style sheet
@@ -1081,10 +1083,10 @@ public:
         int line = 0;
         QString message;
     };
-    // Compiles code as Lua 5.1, without running it and in a state of its own, so that no profile need be open and none
-    // is touched: nothing for code that compiles, as the editor's save would find it, else what Lua says is wrong.
-    // For an editor to check a script as it is typed.
-    static std::optional<LuaProblem> checkLua(const QString& code);
+    // Compiles code as Lua 5.1 as the save of an item of that kind would, a script's as it is and anything else's as the
+    // body of a function, without running it and in a state of its own, so that no profile need be open and none is
+    // touched: nothing for code that compiles, else what Lua says is wrong. For an editor to check Lua as it is typed.
+    static std::optional<LuaProblem> checkLua(ScriptItemKind kind, const QString& code);
     // An entry of the editor's error console, as errorConsoleEntry sends it: a Lua error, a printError() or, for
     // debug, a debugc(). What the console prints in green is in object and function, as Mudlet named them (an item's
     // name and its Lua function, or what else ran the Lua), or in event for an event handler's error; for a
