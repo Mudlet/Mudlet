@@ -64,6 +64,16 @@ private:
         return nullptr;
     }
 
+    bool startTutorialFromTheMenu() const
+    {
+        QAction* action = tutorialAction();
+        if (!action) {
+            return false;
+        }
+        action->trigger();
+        return true;
+    }
+
     bool tutorialInstalled(Host* host) const { return host->mInstalledPackages.contains(mTutorial); }
 
     void closeProfile(const QString& name)
@@ -118,7 +128,7 @@ private slots:
         QVERIFY(!HostManager::self()->getHost(mTutorial));
         QVERIFY(!QDir(MudletApp::getMudletPath(enums::profileHomePath, mTutorial)).exists());
 
-        tutorialAction()->trigger();
+        QVERIFY2(startTutorialFromTheMenu(), "the Help menu has no tutorial entry");
 
         Host* host = HostManager::self()->getHost(mTutorial);
         QVERIFY2(host, "the tutorial profile was not opened");
@@ -139,7 +149,7 @@ private slots:
         QVERIFY(tutorial);
         const int hostsBefore = HostManager::self()->getHostCount();
 
-        tutorialAction()->trigger();
+        QVERIFY2(startTutorialFromTheMenu(), "the Help menu has no tutorial entry");
 
         QCOMPARE(HostManager::self()->getHostCount(), hostsBefore);
         QCOMPARE(mudlet::self()->getActiveHost(), tutorial);
@@ -153,7 +163,7 @@ private slots:
         QVERIFY(host->uninstallPackage(mTutorial, enums::PackageModuleType::Package, true));
         QVERIFY(!tutorialInstalled(host));
 
-        tutorialAction()->trigger();
+        QVERIFY2(startTutorialFromTheMenu(), "the Help menu has no tutorial entry");
 
         QVERIFY2(tutorialInstalled(host), "the tutorial was not put back");
     }
@@ -166,7 +176,7 @@ private slots:
         closeProfile(mTutorial);
         QVERIFY(QDir(MudletApp::getMudletPath(enums::profileHomePath, mTutorial)).exists());
 
-        tutorialAction()->trigger();
+        QVERIFY2(startTutorialFromTheMenu(), "the Help menu has no tutorial entry");
 
         host = HostManager::self()->getHost(mTutorial);
         QVERIFY2(host, "the saved tutorial profile was not opened");
