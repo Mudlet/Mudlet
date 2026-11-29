@@ -265,6 +265,33 @@ public:
         return false;
     }
 };
+
+// Closing takes a dialog with a parent down with its window while its exec() is still running,
+// which on macOS crashes once the native file panel returns. A parentless one, such as the
+// update dialog asking for the restart, outlives the close.
+QWidget* modalDialogBlockingClose()
+{
+    QWidget* pModal = QApplication::activeModalWidget();
+    return pModal && pModal->parentWidget() ? pModal : nullptr;
+}
+
+// Qt answers an application quit (macOS Dock, logout) by closing the modal dialog before the
+// main window, so closeEvent() would no longer see it although its exec() has not returned
+class QuitDuringModalDialogBlocker : public QObject
+{
+public:
+    using QObject::QObject;
+
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (event->type() != QEvent::Quit || watched != qApp || !modalDialogBlockingClose()) {
+            return false;
+        }
+        qWarning() << "mudlet: not quitting while a modal dialog is open.";
+        event->ignore();
+        return true;
+    }
+};
 } // namespace
 
 /*static*/ void mudlet::start()
@@ -1374,6 +1401,7 @@ mudlet::mudlet()
     static DebugProfileObserver debugProfileObserver;
     TDebug::setProfileObserver(&debugProfileObserver);
     qApp->installEventFilter(new TransientParentRelinker(this));
+    qApp->installEventFilter(new QuitDuringModalDialogBlocker(this));
     connect(TSpeechBridge::instance(), &TSpeechBridge::microphoneOwnerChanged, this, &mudlet::refreshMicrophoneMarkers);
     // Queued, so a tab change before the event loop first runs - while a test or startup is still
     // building profiles - does not reach Discord, which also only starts polling then.
@@ -4688,6 +4716,12 @@ void mudlet::closeEvent(QCloseEvent* event)
             event->ignore();
             return;
         }
+    }
+
+    if (modalDialogBlockingClose()) {
+        qWarning() << "mudlet::closeEvent(...) WARNING - not closing while a modal dialog is open.";
+        event->ignore();
+        return;
     }
 
     QStringList hostsToDestroy;
@@ -8750,8 +8784,20 @@ void mudlet::armForceClose()
     QTimer::singleShot(0ms, this, [this]() {
         // Deferring by one event loop iteration is meant to land outside Lua,
         // but the pump runs the event loop from inside Lua, so it can land
-        // right back in it. Retrying terminates: the pump is capped at 30s, and a
-        // profile's close ends once its save question is answered.
+        // right back in it. Retrying terminates: the pump is capped at 30s, a
+        // profile's close ends once its save question is answered, and a dialog
+        // once the player closes it.
+        const auto retryLater = [this]() {
+            QTimer::singleShot(50ms, this, [this]() {
+                mForceClosePending = false;
+                armForceClose();
+            });
+        };
+        // Unlogged, as the player can leave a dialog open for a long time
+        if (modalDialogBlockingClose()) {
+            retryLater();
+            return;
+        }
         for (auto pHost : mHostManager) {
             if (pHost->getLuaInterpreter()->pumpingEvents()) {
                 qWarning() << "mudlet::armForceClose() - a nested event loop is running, waiting for it to finish";
@@ -8760,10 +8806,7 @@ void mudlet::armForceClose()
             } else {
                 continue;
             }
-            QTimer::singleShot(50ms, this, [this]() {
-                mForceClosePending = false;
-                armForceClose();
-            });
+            retryLater();
             return;
         }
         forceClose();
