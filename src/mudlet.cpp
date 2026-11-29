@@ -4326,8 +4326,8 @@ void mudlet::growDockToSizeHint(QDockWidget* dock, bool onlyFromMinimum)
             }
             return;
         }
-        // A console shown or hidden reaches this layout one posted request per level, so until then the side would be
-        // fitted, and kept, against the profiles' old least width
+        // Layout requests climb one posted event per level, so without this flush the side would be sized, for good,
+        // against the splitter's stale minimum width
         uiDesign::invalidateLayoutsUpTo(mpSplitter_profileContainer, this);
         layout()->activate();
         const Qt::DockWidgetArea area = dockWidgetArea(dock);
@@ -9354,8 +9354,8 @@ void mudlet::reattachTab(const QString& profileName, int insertIndex)
 
     refreshAddonPlacement();
 
-    // Not before: addConsoleToSplitter() can run the event loop while the other profiles' consoles still share the
-    // splitter, and the depth Qt squeezes the map's side to then is the one it keeps
+    // Grown here, not when the dock moves over: addConsoleToSplitter() runs the event loop while the other profiles'
+    // consoles still share the splitter, and Qt keeps the depth it squeezes the map's side to then
     if (QDockWidget* pMapDock = mMainWindowDockWidgetMap.value(qsl("map_%1").arg(safeProfileName))) {
         growDockToSizeHint(pMapDock, true);
     }
