@@ -37,6 +37,7 @@
 class QDir;
 class QListView;
 class QTabBar;
+class QTextDocument;
 
 namespace pugi {
 class xml_document;
@@ -102,6 +103,9 @@ public:
     // namesWithSignInBeingRemoved(). For anything that creates a profile outside this dialog, such as a telnet:// link.
     static bool signInRemovalPending(const QString& name);
     static QString profileFolderPath(const QString& profilesPath, const QString& profile);
+    // "Name" gives "Name1", "Name19" gives "Name20" and "Name01" gives "Name02", or the next number on
+    // from that which is not in takenNames (ignoring case) and has no sign-in still being removed
+    static QString nameForCopy(const QString& name, const QStringList& takenNames);
     // files whose presence alone does not warrant confirming a profile's removal
     static const QStringList scmConnectionDetailFiles;
     // a testing aid rather than a game, and the one list entry that is offered
@@ -278,6 +282,12 @@ private:
     QString mSearchText;
     QTimer* mPasswordSaveTimer = nullptr;
     QPushButton* mpSkipToGamesButton = nullptr;
+    QPushButton* mpStartTutorialButton = nullptr;
+    // The welcome text with its Start Tutorial link, and without it for the invitation, which has the button instead
+    QTextDocument* mpWelcomeDocument = nullptr;
+    QTextDocument* mpInvitationDocument = nullptr;
+    // The .ui file's title, restored when the invitation is dismissed
+    QString mProfilesWindowTitle;
     bool mTutorialDismissed = false;
     bool mFitWelcomeMessagePending = false;
 
@@ -300,6 +310,7 @@ private slots:
     void slot_applyAppearance();
     void slot_activeTabChanged(const int index);
     void slot_skipToGamesList();
+    void slot_startTutorial();
     void slot_profileContextMenu(QPoint pos);
     void slot_setCustomIcon();
     void slot_setCustomColor();
