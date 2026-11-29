@@ -249,6 +249,7 @@ private slots:
         // Once, not twice: the key is answered on the press, and the release
         // that follows it must not finish the tour a second time
         QCOMPARE(finished.count(), 1);
+        QVERIFY2(!finished.at(0).at(0).toBool(), "leaving the tour early with Escape was reported as going through it");
     }
 
     // An arrow key on a focused card button used to hand the focus on to the
@@ -383,6 +384,7 @@ private slots:
         // have nothing to point at and are passed over
         QCOMPARE(stepsShownPressingOnlyTheRightArrow(), (QStringList{qsl("1 of 6"), qsl("4 of 6"), qsl("5 of 6"), qsl("6 of 6")}));
         QCOMPARE(finished.count(), 1);
+        QVERIFY2(finished.at(0).at(0).toBool(), "going through to the last step was not reported as completing the tour");
         QTRY_VERIFY2(!openTour(), "a tour was still open after the last step");
     }
 
