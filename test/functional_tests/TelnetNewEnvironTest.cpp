@@ -1083,6 +1083,21 @@ private slots:
         QCOMPARE(mainBuffer().spokenLine(row + 1), qsl("SpecAfterSpokenTable"));
     }
 
+    // Text a script silenced is left out of a table row as out of any line, and a cell silenced whole with its name
+    void test_aTableRowLeavesOutWhatWasSilenced()
+    {
+        feed("\x1b]67;1\x1b\\| Item | Qty | Note |\n|---|---|---|\n| sword | 1 | rusty blade |\n\x1b]67;0\x1b\\");
+        feed("SpecAfterSilencedTable\n");
+        const int row = lastCommittedLine() - 1;
+        QCOMPARE(mainBuffer().spokenLine(row), qsl("Item: sword, Qty: 1, Note: rusty blade"));
+        mainBuffer().silenceText(row, qsl("rusty "));
+        QCOMPARE(mainBuffer().spokenLine(row), qsl("Item: sword, Qty: 1, Note: blade"));
+        mainBuffer().silenceText(row, qsl("sword"));
+        QCOMPARE(mainBuffer().spokenLine(row), qsl("Qty: 1, Note: blade"));
+        QVERIFY(mainBuffer().silenceLine(row + 1));
+        QCOMPARE(mainBuffer().spokenLine(row + 1), QString());
+    }
+
     // Trimming the first row of a wrapped paragraph off the top hands its tag to the rows left
     void test_trimmingTheTopOffAWrappedParagraphKeepsItsTag()
     {
