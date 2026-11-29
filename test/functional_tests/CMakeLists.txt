@@ -972,8 +972,8 @@ set_tests_properties(SettingsAppearanceTest
                      SettingsShellNavigationTest
                      PROPERTIES TIMEOUT 300)
 
-# SidebarToggleTest restyles the whole application four times in one case, which a
-# loaded macOS runner stretches past the 60s default though the file runs in ~4s idle
+# SidebarToggleTest restyles the whole application several times in one case, which a
+# loaded macOS runner can stretch past the 60s default though it takes seconds when idle
 set_tests_properties(SidebarToggleTest PROPERTIES TIMEOUT 300)
 
 # PackageRepositoryDownloadTest passes in seconds, so this timeout is only ever
