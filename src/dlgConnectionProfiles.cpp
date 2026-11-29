@@ -271,7 +271,7 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     // field opens focused, where typing a game's name renames a profile instead of picking that game
     listWidget_profiles->setFocus();
 
-    //: Shown in the connection dialog for the Mudlet Tutorial in place of the game server's address and port, as the tutorial's game runs inside Mudlet itself
+    //: Shown in the connection dialog for the Mudlet Tutorial in place of the server address, port and sign-in fields, as the tutorial's game runs inside Mudlet itself
     mpTutorialBuiltInLabel = new QLabel(tr("Built into Mudlet - no internet needed"), tab_connection_info);
     mpTutorialBuiltInLabel->setObjectName(qsl("tutorialBuiltInLabel"));
     mpTutorialBuiltInLabel->hide();
@@ -2038,7 +2038,7 @@ void dlgConnectionProfiles::slot_itemClicked(QListWidgetItem* pItem)
         }
     }
 
-    // Matches Host::runsMudletTutorial(); HostManager installs the tutorial only for this name and address
+    // The catalog's tutorial entry; HostManager installs the tutorial only for this name and "localhost"
     bool portIsNumber = false;
     const int port = port_entry->text().trimmed().toInt(&portIsNumber);
     presentTutorialAsBuiltIn(profile_name == qsl("Mudlet Tutorial") && host_name_entry->text().trimmed().compare(qsl("localhost"), Qt::CaseInsensitive) == 0 && portIsNumber && port == 0);
