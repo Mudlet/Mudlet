@@ -109,6 +109,51 @@ MUDLET_TEST_FAILURE_MARKER="$CONFIG_DIR/busted-tests-failed" \
 xvfb-run -a ./build/src/mudlet --profile "Mudlet self-test" --mirror --offline
 ```
 
+### Running every spec file in a process of its own
+
+`CI/run-lua-specs.py` runs each spec file in a fresh Mudlet process of its own,
+several at a time, which is how the Linux CI job runs them. Each process gets a
+config root of its own (with `mudlet/profiles` created up front) and a failure
+marker of its own, and is handed its spec file as `TESTS_DIRECTORY`. The run
+passes only when every spec file passes on its own.
+
+The Linux CI job runs each spec file alone, so a spec file must pass without any
+other having run before it.
+
+```sh
+# Linux: every job slot gets an X server of its own
+python3 -I CI/run-lua-specs.py --jobs 3 --xvfb \
+  -- ./build/src/mudlet --profile "Mudlet self-test" --mirror --offline
+
+# macOS; QT_QPA_PLATFORM=offscreen is optional and keeps the windows off the screen
+QT_QPA_PLATFORM=offscreen python3 -I CI/run-lua-specs.py --jobs 4 \
+  -- ./build/src/mudlet.app/Contents/MacOS/mudlet --profile "Mudlet self-test" --mirror --offline
+```
+
+The HTTP server, telnet fixture, MMCP peer and fake Discord that CI starts each
+serve one client, so the spec files that talk to one run one at a time, ahead of
+the others. The runner recognises them by a fixture's variable in their text
+(`MUDLET_TEST_HTTP_PORT`, `MUDLET_TEST_TELNET_DIR`, `MUDLET_TEST_MMCP_DIR`,
+`MUDLET_TEST_DISCORD_*`), so a new spec file that reads one is handled the same
+way. `--fixture-env K=V` sets a variable for those spec files alone.
+
+The runner stops before it starts anything when a `portable.txt` is in place
+beside the Mudlet executable or in `~/.config/mudlet`: Mudlet then keeps every
+profile in the folder that file names, so the processes would share one profile.
+
+`--logs` picks whose output is printed, each spec file's as soon as it has
+finished: `all`, `failed` or `none` (default: `all` on GitHub Actions, `failed`
+elsewhere). The slowest spec files, the failures with their reasons and the totals
+follow at the end. Each config root is deleted once its spec file has finished,
+unless `--keep` is given. The temporary work directory the runner makes is
+deleted at the end, also unless `--keep` is given; a work directory named with
+`--work-dir` is never deleted. `--list` prints the spec files, fixture specs
+marked, without starting anything. The runner's self-test needs no Mudlet:
+
+```sh
+python3 -I CI/test-run-lua-specs.py
+```
+
 ## Running the fuzzers
 
 `TelnetTriggerFuzz_spec.lua` drives random bytes through the telnet parser and
@@ -144,6 +189,22 @@ list of variables.
 
 Some seeds abort today: the fuzzers reach bugs that are still open, so treat an
 abort as a finding to reduce and report rather than as a broken harness.
+
+`IngestSgrFuzz_spec.lua` is a differential fuzzer rather than a crash hunter: it
+feeds batches of random lines dense in SGR sequences one read per line, all in one
+read and in one read cut at a random byte, and requires the same text and formats
+from each, so the ingest worker's parse is checked against the main thread's. A
+second run with `MUDLET_INGEST_THREAD=verify` checks differently: the main thread
+then keeps its own parse of every line, so the rounds cannot fail on the worker
+and any line it made differently shows only as a logged
+`TBuffer ingest worker MISMATCH`.
+
+`LegacyEncodingFuzz_spec.lua` sets each multibyte server encoding Mudlet decodes
+itself (GBK, GB18030, BIG5, BIG5-HKSCS, SHIFT_JIS, EUC-JP, EUC-KR, and UTF-8 for
+comparison) and feeds random lines of valid, truncated and invalid characters as
+one read and again in reads of one to seven bytes, requiring the same text and
+formats from both, so a character split across reads is checked. Like the telnet
+fuzzer it needs `--offline`, as it feeds through `feedTelnet()`.
 
 `MapFileFuzz_spec.lua` and `XmlImportFuzz_spec.lua` aim at the file loaders
 instead. The first saves a map in each binary format version the save side

@@ -63,6 +63,7 @@ public:
     bool readPackageRepositoryFile();
     void resetPackageList();
     QString removePackages(const QStringList& packageNames);
+    QString installPackageFiles(const QStringList& fileNames);
 
 signals:
     void packageManagerClosing(const QString& profileName);
@@ -92,6 +93,7 @@ private:
     void clearPackageDetails();
     void closeEvent(QCloseEvent* event) override;
     void showEvent(QShowEvent* event) override;
+    void changeEvent(QEvent* event) override;
     void restoreColumnSplit();
     void downloadIcon(const QString& packageName);
     void downloadRepositoryIndex();
