@@ -23,6 +23,7 @@
 #include "MudletApp.h"
 #include "TBuffer.h"
 #include "TConsole.h"
+#include "TConsoleAnnouncements.h"
 #include "TConsoleModel.h"
 #include "TDocumentView.h"
 #include "TTextEdit.h"
@@ -155,6 +156,8 @@ void TDocumentPanes::setShown(const bool shown)
         restyle();
         mpUpper->scrollToTail();
         afterScroll();
+        mAnnouncedUpTo = mpConsole->buffer.getLastLineNumber() + mpConsole->buffer.linesTrimmedTotal();
+        emit splitChanged();
         return;
     }
     closeSplit();
@@ -269,6 +272,7 @@ void TDocumentPanes::openSplit()
     }
     mpLower->show();
     mpSplitter->refresh();
+    emit splitChanged();
     if (!mSplitSized) {
         // The first time, as the grid's panes start; after that the splitter keeps the size the player dragged it to
         mSplitSized = true;
@@ -294,6 +298,7 @@ void TDocumentPanes::closeSplit()
     mpLower->hide();
     mpSplitter->refresh();
     reportSize();
+    emit splitChanged();
 }
 
 bool TDocumentPanes::followsNewLines() const
@@ -384,6 +389,19 @@ void TDocumentPanes::showNewLines()
     mpLower->showNewLines();
     if (mpUpper->atTail()) {
         setCursorLine(mpConsole->buffer.size());
+    }
+    announceNewLines();
+}
+
+void TDocumentPanes::announceNewLines()
+{
+    TBuffer& buffer = mpConsole->buffer;
+    const qint64 trimmed = buffer.linesTrimmedTotal();
+    const int lastLine = buffer.getLastLineNumber();
+    const int previous = static_cast<int>(std::max<qint64>(0, mAnnouncedUpTo - trimmed));
+    mAnnouncedUpTo = lastLine + trimmed;
+    if (mpConsole->mpHost && consoleAnnouncements::wanted(*mpConsole->mpHost, mpConsole->getType() == TConsole::MainConsole)) {
+        consoleAnnouncements::announceNewLines(mpUpper, buffer, previous, lastLine);
     }
 }
 

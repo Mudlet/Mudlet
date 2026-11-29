@@ -64,6 +64,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     DocumentTableViewTest.cpp
     DocumentCaretTest.cpp
     DocumentAccessibleTextTest.cpp
+    DocumentAnnouncementsTest.cpp
     PasswordEntryTest.cpp
     DetachedWindowMenuShortcutsTest.cpp
     FramePacingTest.cpp

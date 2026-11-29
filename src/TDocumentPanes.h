@@ -73,6 +73,10 @@ public:
     void copySelectionToSearchBar();
     void clearSelection();
 
+signals:
+    // The lower view showed or hid, or the pair showed again, which changes what the views are called
+    void splitChanged();
+
 protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
@@ -88,6 +92,8 @@ private:
     // Moves the buffer's cursor and the model's copy of it together
     void setCursorLine(int line);
     void updateScrollBar();
+    // Reads out the lines that came since it last did, when a screen reader wants them
+    void announceNewLines();
     void scrollBarMoved(int value);
     void reportSize();
 
@@ -98,6 +104,8 @@ private:
     QPointer<TDocumentView> mpLower;
     QPointer<TDocumentView> mpLastSelected;
     bool mShown = false;
+    // The line id one past the last line read out; lines are read out once for the pair of views, counted past trims
+    qint64 mAnnouncedUpTo = 0;
     bool mSplitSized = false;
     // Set while the scroll bar is moved to match the view, which scrollBarMoved() must not take for the player
     bool mUpdatingScrollBar = false;

@@ -821,6 +821,7 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
 
     if (mType == MainConsole && TDocumentPanes::wanted()) {
         mpDocument = new TDocumentPanes(this, splitter, mpScrollBar);
+        connect(mpDocument, &TDocumentPanes::splitChanged, this, &TConsole::slot_adjustAccessibleNames);
         setDocumentShown(true);
     }
 
@@ -2642,36 +2643,40 @@ void TConsole::slot_adjustAccessibleNames()
             setAccessibleDescription(tr("Error messages are shown here in the editor."));
         }
         return;
-    case MainConsole:
+    case MainConsole: {
         setAccessibleDescription(tr("Game content is shown here. It may contain subconsoles and a mapper window."));
         if (multipleProfilesActive) {
             setAccessibleName(tr("Main Window for \"%1\" profile.").arg(mProfileName));
         } else {
             setAccessibleName(tr("Main Window."));
         }
-        if (mLowerPane->isVisible()) {
+        // Whichever view shows the console is the one a screen reader meets
+        QWidget* pUpper = documentShown() ? static_cast<QWidget*>(mpDocument->upper()) : mUpperPane;
+        QWidget* pLower = documentShown() ? static_cast<QWidget*>(mpDocument->lower()) : mLowerPane;
+        if (pLower->isVisible()) {
             if (multipleProfilesActive) {
                 //: accessibility-friendly name to describe the upper half of a Mudlet profile's main window when you've scrolled up, %1 is the name of the profile when more than one is loaded.
-                mUpperPane->setAccessibleName(tr("Profile \"%1\" main window past content.").arg(mProfileName));
+                pUpper->setAccessibleName(tr("Profile \"%1\" main window past content.").arg(mProfileName));
                 //: accessibility-friendly name to describe the lower half of a Mudlet profile's main window when you've scrolled up, %1 is the name of the profile when more than one is loaded.
-                mLowerPane->setAccessibleName(tr("Profile \"%1\" main window live content.").arg(mProfileName));
+                pLower->setAccessibleName(tr("Profile \"%1\" main window live content.").arg(mProfileName));
             } else {
                 //: accessibility-friendly name to describe the upper half of a Mudlet profile's main window when you've scrolled up and only one profile is loaded.
-                mUpperPane->setAccessibleName(tr("Profile main window past content."));
+                pUpper->setAccessibleName(tr("Profile main window past content."));
                 //: accessibility-friendly name to describe the lower half of a Mudlet profile's main window when you've scrolled up and only one profile is loaded.
-                mLowerPane->setAccessibleName(tr("Profile main window live content."));
+                pLower->setAccessibleName(tr("Profile main window live content."));
             }
         } else {
             if (multipleProfilesActive) {
                 //: accessibility-friendly name to describe the upper half of a Mudlet profile's main window when it is not scrolled up, %1 is the name of the profile when more than one is loaded.
-                mUpperPane->setAccessibleName(tr("Profile \"%1\" main window.").arg(mProfileName));
+                pUpper->setAccessibleName(tr("Profile \"%1\" main window.").arg(mProfileName));
             } else {
                 //: accessibility-friendly name to describe the upper half of a Mudlet profile's main window when it is not scrolled up and only one profile is loaded.
-                mUpperPane->setAccessibleName(tr("Profile main window."));
+                pUpper->setAccessibleName(tr("Profile main window."));
             }
-            mLowerPane->setAccessibleName(QString());
+            pLower->setAccessibleName(QString());
         }
         return;
+    }
     case SubConsole:
         if (multipleProfilesActive) {
             setAccessibleName(tr("Embedded window \"%1\" for \"%2\" profile.").arg(mConsoleName, mProfileName));

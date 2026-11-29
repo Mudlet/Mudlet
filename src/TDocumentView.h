@@ -149,6 +149,7 @@ protected:
 
 private:
     friend class DocumentAccessibleTextTest;
+    friend class DocumentAnnouncementsTest;
     friend class DocumentCaretTest;
     friend class DocumentPanesTest;
     friend class DocumentLinksTest;
