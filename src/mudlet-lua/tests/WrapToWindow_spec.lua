@@ -1,3 +1,15 @@
+local function readFile(path)
+  local file = io.open(path, "r")
+  if not file then
+    return nil
+  end
+  local contents = file:read("*a")
+  file:close()
+  return contents
+end
+
+local testMode = os.getenv("MUDLET_TEST_MODE")
+
 -- With "wrapToWindow" on, the main console wraps at the columns its window
 -- shows beside the timestamp gutter, so no line runs off the right edge. A
 -- wrap a script sets with setWindowWrap() is the player's from then on.
@@ -89,6 +101,40 @@ describe("Tests the main console's wrap to fit the window", function()
     setConfig("wrapToWindow", true)
     assert.are.equal(fitted, getWindowWrap("main"))
   end)
+
+  -- The write runs on a pool thread, and only test mode can pump the event loop to wait for it
+  for _, fit in ipairs({true, false}) do
+    it("saves the setting " .. (fit and "on" or "off") .. " with the profile", function()
+      if not testMode then
+        pending("waiting for the save needs pumpEvents()")
+        return
+      end
+      setConfig("wrapToWindow", fit)
+      local folder = getMudletHomeDir() .. "/wraptowindow-spec"
+      lfs.mkdir(folder)
+      local saved, path
+      for _ = 1, 100 do
+        saved, path = saveProfile(folder)
+        if saved or not tostring(path):find("a save is already in progress", 1, true) then
+          break
+        end
+        pumpEvents(50)
+      end
+      assert.is_true(saved, path)
+      local contents
+      for _ = 1, 200 do
+        contents = readFile(path)
+        if contents and contents:find("</MudletPackage>", 1, true) then
+          break
+        end
+        pumpEvents(50)
+      end
+      os.remove(path)
+      lfs.rmdir(folder)
+      local expected = ('wrapToWindow="%s"'):format(fit and "yes" or "no")
+      assert.is_truthy(contents and contents:find(expected, 1, true), "the saved profile does not hold " .. expected)
+    end)
+  end
 
   -- Last: a package's host section resets the profile's other settings to their defaults
   it("is left on by a package from before the setting", function()
