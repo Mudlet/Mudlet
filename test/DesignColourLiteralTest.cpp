@@ -124,6 +124,8 @@ class DesignColourLiteralTest : public QObject
                           QStringLiteral("ExporterTreeDelegate.h"),
                           QStringLiteral("dlgRoomProperties.cpp"),
                           QStringLiteral("dlgRoomProperties.h"),
+                          QStringLiteral("dlgModuleManager.cpp"),
+                          QStringLiteral("dlgModuleManager.h"),
                           QStringLiteral("dlgColorTrigger.cpp"),
                           QStringLiteral("dlgSystemMessageArea.cpp"),
                           QStringLiteral("TDetachedWindow.cpp"),
