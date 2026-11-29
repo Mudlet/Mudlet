@@ -2229,7 +2229,7 @@ void THeadlessSession::noteKeyBindingsAtLoad()
 }
 
 // A binding can change by a script, a package, the editor, a folder's switch or the emergency stop, and what is
-// offered by the game hiding input, none of which tells of it, so what they come to is compared instead
+// offered by the game hiding input, and nothing tells of all of those, so what they come to is compared instead
 void THeadlessSession::checkKeyBindings()
 {
     if (mKeyBindingsRun != mRun || !mpHost || mpHost->closeStarted()) {

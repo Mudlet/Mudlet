@@ -1010,6 +1010,7 @@ public:
     // forever, and the folder a package's buttons came in, which Mudlet keeps as the package made it.
     bool editScriptItem(ScriptItemKind kind, int id, const QVariantMap& fields);
     // Switched on or off, as the editor's checkbox does: an item that cannot compile is left off, false with its error.
+    // One already as asked is left as it is, so a running timer keeps its count, and false for one on with an error.
     bool setScriptItemEnabled(ScriptItemKind kind, int id, bool enabled);
     // Moved into the folder parent, or to the top level for 0, at position among the items shown there, as a drag in
     // the editor moves it. False also for a move into itself or a folder inside it, and for the folder a module's
@@ -1038,8 +1039,8 @@ public:
     // Each place text is found in the items scriptItems() gives, as the editor's search finds it: in their names,
     // commands, patterns, event handlers, style sheets and Lua, every match of a line, the triggers first, then the
     // aliases, scripts, buttons, timers and keys, each kind depth first. Whatever the case unless caseSensitive, and
-    // with wholeWord only where it is a word of its own. At most limit, with more set when there were others; none
-    // for empty text or with no profile open. A getter, so it may be called from any handler.
+    // with wholeWord only where it is not part of a longer word. At most limit, with more set when there were others;
+    // none for empty text or with no profile open. A getter, so it may be called from any handler.
     QList<ScriptSearchMatch> searchScriptItems(const QString& text, bool caseSensitive, bool wholeWord, int limit, bool& more) const;
     // The Lua types the editor's Variables view tells apart; other is nil, userdata and threads, which it does not list
     enum class VariableType { other, boolean, number, string, table, function };
@@ -1423,8 +1424,9 @@ signals:
     // With the colours the editor's error console prints the piece in; a handler that takes only the first two
     // arguments may be connected
     void errorConsoleText(const QString& profile, const QString& text, const QColor& foreground, const QColor& background);
-    // Each entry the error console prints, whole, after its errorConsoleText pieces, for a frontend that lists them
-    // with the item that raised each. Sent as written, as errorConsoleText is.
+    // Each Lua error, printError() and debugc() the error console prints, whole, after its errorConsoleText pieces,
+    // for a frontend that lists them with the item that raised each; a map error, a label's link note and the
+    // session's own warnings come only as errorConsoleText. Sent as written, as errorConsoleText is.
     void errorConsoleEntry(const QString& profile, const THeadlessSession::ErrorConsoleEntry& entry);
     // A line of outputLine's as the main console shows it once its triggers have run: with what they replaced,
     // recoloured or wrote into it, which may hold line feeds, and not at all if they deleted it. Lines a trigger
@@ -1838,7 +1840,7 @@ private:
     // The run whose keyBindings() checkKeyBindings() compares, from its profileLoaded on; 0 for none
     unsigned int mKeyBindingsRun = 0;
     // What it compares first, as the event loop is about to wait each time: the combined key and modifiers of the
-    // bindings that match, in KeyUnit's order, then the hidden input and caret-mode key, which keyBindings()
+    // bindings that match, by their ids, then the hidden input and caret-mode key, which keyBindings()
     // depends on too; keyBindings() is worked out only when this changes.
     std::vector<int> mKeyBindingsMatched;
     // Each check's, kept so the check at every wait allocates nothing

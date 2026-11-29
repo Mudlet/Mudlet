@@ -279,6 +279,9 @@ private slots:
         QVERIFY(pAlias->isActive());
         QVERIFY(session.runLua(qsl(R"lua(expandAlias("hop east", false))lua")));
         QCOMPARE(luaGlobalString(session, "headlessHopped"), qsl("east"));
+        // Against the pattern it keeps
+        QVERIFY(!session.editScriptItem(Kind::alias, id, {{qsl("command"), qsl("hop west")}}));
+        QVERIFY(pAlias->getCommand().isEmpty());
         QVERIFY(session.shutdown(false));
     }
 
@@ -453,7 +456,11 @@ private slots:
         // A spacer is a count of lines, as the editor's box for it gives
         QVERIFY(!session.editScriptItem(Kind::trigger, id, {{qsl("command"), qsl("after")}, {qsl("patterns"), QVariantList{pattern(qsl("lines"), qsl("spacer"))}}}));
         QVERIFY(!session.editScriptItem(Kind::trigger, id, {{qsl("command"), qsl("after")}, {qsl("patterns"), QVariantList{pattern(QString(), qsl("spacer"))}}}));
+        QVERIFY(!session.editScriptItem(Kind::trigger, id, {{qsl("command"), qsl("after")}, {qsl("patterns"), QVariantList{pattern(qsl("-1"), qsl("spacer"))}}}));
         QCOMPARE(pTrigger->getCommand(), qsl("before"));
+        QVERIFY2(session.editScriptItem(Kind::trigger, id, {{qsl("patterns"), QVariantList{pattern(qsl("2"), qsl("spacer"))}}}), qPrintable(session.errorString()));
+        QCOMPARE(pTrigger->getRegexCodePropertyList(), QList<int>({REGEX_LINE_SPACER}));
+        QCOMPARE(pTrigger->getPatternsList(), QStringList({qsl("2")}));
 
         QVERIFY(!session.editScriptItem(Kind::alias, id, {{qsl("command"), qsl("after")}}));
         QVERIFY(!session.addScriptItem(Kind::trigger, id, 0, false, qsl("not in a folder")));
@@ -671,6 +678,93 @@ assert(enableModuleSync("headlessSyncedModule"))
         }
     }
 
+    // ScriptUnit::reParentScript() runs a script moved out of a folder switched off
+    void test_aSessionDeletedWhileAMovedScriptRunsIsLeftAlone()
+    {
+        const QString name = qsl("Headless Scripts Deleted While Moving");
+        QVERIFY(writeProfile(name,
+                             qsl(R"(<ScriptPackage><ScriptGroup isActive="no" isFolder="yes"><name>off</name><packageName></packageName><script></script><eventHandlerList/>)"
+                                 R"(<Script isActive="yes" isFolder="no"><name>moving</name><packageName></packageName><script>debugc("headless moving")</script><eventHandlerList/></Script>)"
+                                 R"(</ScriptGroup></ScriptPackage>)")));
+        QObject owner;
+        auto* pSession = new THeadlessSession(&owner);
+        const QPointer<THeadlessSession> session(pSession);
+        QCOMPARE(pSession->start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        const QPointer<Host> profile(pSession->host());
+        const int id = idNamed(*pSession, Kind::script, qsl("moving"));
+        QVERIFY(id);
+        QVERIFY2(pSession->host()->getScriptUnit()->getScript(id)->waitingToRun(), "SETUP: the script ran as the profile loaded");
+        connect(pSession, &THeadlessSession::errorConsoleEntry, pSession, [pSession]() {
+            delete pSession;
+        });
+        pSession->moveScriptItem(Kind::script, id, 0, 0);
+        QVERIFY2(session.isNull(), "SETUP: the moved script did not run");
+        QTRY_VERIFY_WITH_TIMEOUT(profile.isNull(), 10000);
+    }
+
+    // The editor's checkbox only flips an item, so it never switches one to what it is
+    void test_switchingAnItemToWhatItIsChangesNothing()
+    {
+        THeadlessSession session;
+        const QString failed = startEmpty(
+                session,
+                qsl("Headless Scripts Switched As It Is"),
+                qsl(R"(<ScriptPackage><Script isActive="yes" isFolder="no"><name>broken</name><packageName></packageName><script>if then</script><eventHandlerList/></Script></ScriptPackage>)"));
+        QVERIFY2(failed.isEmpty(), qPrintable(failed));
+        const int script = idNamed(session, Kind::script, qsl("broken"));
+        QVERIFY(script);
+        QVERIFY2(node(session, Kind::script, script)->enabled, "SETUP: the load switched the broken script off");
+        QVERIFY2(!node(session, Kind::script, script)->error.isEmpty(), "SETUP: the script compiled");
+        QVERIFY(!session.setScriptItemEnabled(Kind::script, script, true));
+        QCOMPARE(session.errorString(), node(session, Kind::script, script)->error);
+        QVERIFY(node(session, Kind::script, script)->enabled);
+
+        // A running timer keeps its count through that and through a save of the same time, and counts afresh from a new
+        const int timer = session.addScriptItem(Kind::timer, 0, 0, false, qsl("counting"));
+        QVERIFY(session.editScriptItem(Kind::timer, timer, {{qsl("time"), 10000}, {qsl("script"), qsl("headlessCounted = true")}}));
+        QVERIFY(session.setScriptItemEnabled(Kind::timer, timer, true));
+        QTimer* pQTimer = session.host()->getTimerUnit()->getTimer(timer)->getQTimer();
+        QVERIFY(pQTimer->isActive());
+        QTest::qWait(300);
+        QVERIFY(session.setScriptItemEnabled(Kind::timer, timer, true));
+        QVERIFY(pQTimer->isActive());
+        QVERIFY(pQTimer->remainingTime() < 9800);
+        QVERIFY(session.editScriptItem(Kind::timer, timer, {{qsl("time"), 10000}, {qsl("script"), qsl("headlessCounted = 1")}}));
+        QVERIFY(pQTimer->isActive());
+        QVERIFY(pQTimer->remainingTime() < 9800);
+        QVERIFY(session.editScriptItem(Kind::timer, timer, {{qsl("time"), 20000}}));
+        QVERIFY(pQTimer->isActive());
+        QVERIFY(pQTimer->remainingTime() > 19000);
+        QVERIFY(session.shutdown(false));
+    }
+
+    // As from a frontend's own function that an item's Lua calls, or while one waits on the event loop
+    void test_itemsAreNotChangedWhileOneRuns()
+    {
+        THeadlessSession session;
+        const QString failed = startEmpty(session, qsl("Headless Scripts While Running"));
+        QVERIFY2(failed.isEmpty(), qPrintable(failed));
+        const int id = session.addScriptItem(Kind::trigger, 0, 0, false, qsl("running"));
+        QVERIFY(session.editScriptItem(
+                Kind::trigger, id, {{qsl("patterns"), QVariantList{pattern(qsl("run"), qsl("substring"))}}, {qsl("script"), qsl("headlessDeleted = tostring(headlessDeleteRunning())")}}));
+        static THeadlessSession* spSession = nullptr;
+        static int sId = 0;
+        static QString sError;
+        spSession = &session;
+        sId = id;
+        lua_register(session.host()->getLuaInterpreter()->getLuaGlobalState(), "headlessDeleteRunning", [](lua_State* L) {
+            lua_pushboolean(L, spSession->deleteScriptItem(Kind::trigger, sId));
+            sError = spSession->errorString();
+            return 1;
+        });
+        QVERIFY(session.runLua(qsl(R"lua(feedTriggers("run\n"))lua")));
+        QCOMPARE(luaGlobalString(session, "headlessDeleted"), qsl("false"));
+        QVERIFY(sError.contains(qsl("running")));
+        QVERIFY(session.host()->getTriggerUnit()->getTrigger(id));
+        QVERIFY(session.deleteScriptItem(Kind::trigger, id));
+        QVERIFY(session.shutdown(false));
+    }
+
     // As the Package Manager lists and removes them
     void test_packagesAreListedAndRemoved()
     {
@@ -837,10 +931,10 @@ assert(enableModuleSync("headlessSyncedModule"))
         QVERIFY(session.editScriptItem(
                 Kind::trigger, trigger, {{qsl("patterns"), QVariantList{pattern(qsl("^You see"), qsl("regex"))}}, {qsl("script"), qsl("send(\"a\")\nprint(\"привет мир\")\n-- 😀😀 young")}}));
         using Field = THeadlessSession::ScriptSearchField;
-        const auto found = [&session](const QString& text) {
+        const auto found = [&session](const QString& text, const bool caseSensitive = false) {
             bool more = false;
             QList<std::tuple<Field, int, int>> result;
-            for (const auto& match : session.searchScriptItems(text, false, true, 100, more)) {
+            for (const auto& match : session.searchScriptItems(text, caseSensitive, true, 100, more)) {
                 result.append({match.field, match.index, match.start});
             }
             return result;
@@ -851,6 +945,8 @@ assert(enableModuleSync("headlessSyncedModule"))
         QCOMPARE(found(qsl("ПРИВЕТ")), (QList<std::tuple<Field, int, int>>{{Field::lua, 1, 7}}));
         QCOMPARE(found(qsl("😀")), (QList<std::tuple<Field, int, int>>{{Field::lua, 2, 3}, {Field::lua, 2, 5}}));
         QVERIFY(found(qsl("ou")).isEmpty());
+        QCOMPARE(found(qsl("you")), (QList<std::tuple<Field, int, int>>{{Field::pattern, 0, 1}}));
+        QVERIFY(found(qsl("you"), true).isEmpty());
         QVERIFY(session.shutdown(false));
     }
 

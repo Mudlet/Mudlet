@@ -504,7 +504,8 @@ QVariantMap fieldsOf(TAction* pItem)
     return {{qsl("commandDown"), pItem->getCommandButtonDown()},
             {qsl("commandUp"), pItem->getCommandButtonUp()},
             {qsl("pushDown"), pItem->isPushDownButton()},
-            // As the editor's box for it shows them: the 1 no bar is drawn at, and any unknown place, as the top
+            // The 1 no bar is drawn at as the top, as the editor's box for it shows it, and any unknown place, which
+            // the box leaves blank, as the top its save makes it
             {qsl("location"), barLocations().value(pItem->mLocation == 1 ? 0 : pItem->mLocation, barLocations().constFirst())},
             {qsl("orientation"), barOrientations().at(pItem->mOrientation == 1 ? 1 : 0)},
             {qsl("columns"), std::max(1, pItem->getButtonColumns())},
@@ -1161,12 +1162,12 @@ bool THeadlessSession::editScriptItem(const ScriptItemKind kind, const int id, c
     const QMap<QString, FieldType>& editable = editableFields(kind);
     for (auto field = fields.cbegin(); field != fields.cend(); ++field) {
         if (!editable.contains(field.key())) {
-            //: Error from a frontend with no window that was asked to change a field of a trigger, alias or script that it does not have or that cannot be changed; %1 is the field's name, which is not translated
+            //: Error from a frontend with no window that was asked to change a field of a trigger, alias, script, timer, key or button that it does not have or that cannot be changed; %1 is the field's name, which is not translated
             mErrorString = tr("\"%1\" is not a field of that kind that can be changed.").arg(field.key());
             return false;
         }
         if (!fitsField(editable.value(field.key()), field.value())) {
-            //: Error from a frontend with no window that was given a value of the wrong type for a field of a trigger, alias or script; %1 is the field's name, which is not translated
+            //: Error from a frontend with no window that was given a value of the wrong type for a field of a trigger, alias, script, timer, key or button; %1 is the field's name, which is not translated
             mErrorString = tr("The value given for \"%1\" is not one it takes.").arg(field.key());
             return false;
         }
@@ -1219,6 +1220,15 @@ bool THeadlessSession::setScriptItemEnabled(const ScriptItemKind kind, const int
             mErrorString = noItem(id);
             return false;
         }
+        // The editor's checkbox only flips an item, so one already as asked is left as it is: a running timer keeps
+        // its count, and one switched on that does not compile stays switched on
+        if (pItem->shouldBeActive() == enabled) {
+            if (enabled && !pItem->state()) {
+                mErrorString = errorOf(pItem);
+                return false;
+            }
+            return true;
+        }
         const QPointer<THeadlessSession> self(this);
         switchItem(*mpHost, pItem, enabled);
         // Switching a script on can run its Lua, which may close the profile, or a handler of what it does delete
@@ -1264,14 +1274,19 @@ bool THeadlessSession::moveScriptItem(const ScriptItemKind kind, const int id, c
             }
             for (const T* pAncestor = pParent; pAncestor; pAncestor = pAncestor->getParent()) {
                 if (pAncestor == pItem) {
-                    //: Error from a frontend with no window that was asked to move a folder of triggers, aliases or scripts into itself or into a folder inside it
+                    //: Error from a frontend with no window that was asked to move a folder of triggers, aliases, scripts, timers, keys or buttons into itself or into a folder inside it
                     mErrorString = tr("A folder cannot be moved into itself or into a folder inside it.");
                     return false;
                 }
             }
         }
+        const QPointer<THeadlessSession> self(this);
         reParent(*mpHost, pItem, parent, unitPosition<T>(*mpHost, pParent, pItem, position));
-        redrawBars<T>(*mpHost);
+        // A script moved out of a folder switched off runs, which may close the profile, or a handler of what it does
+        // delete the session
+        if (self && mpHost) {
+            redrawBars<T>(*mpHost);
+        }
         return true;
     });
 }

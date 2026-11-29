@@ -950,14 +950,16 @@ them in: a Lua error comes as `[ERROR:]` in blue, where it was in green and the 
 black. It is sent as written, as `localText` is, so its handler must not call the session back. A
 handler that takes only the profile and the text may still be connected.
 
-`errorConsoleEntry` follows each entry's pieces with the entry whole, for a frontend that lists the
-errors rather than prints them: a Lua error with the object and function the console names (an item's
+`errorConsoleEntry` follows each Lua entry's pieces with the entry whole, for a frontend that lists
+the errors rather than prints them: a Lua error with the object and function the console names (an item's
 name and its Lua function), or the event whose handler raised it; a `printError()` with its function
 info; a `debugc()`, `debug` true, with its text. Where the function is one of the editor's items
 (`Trigger12`), or the message's chunk (`[string "Script: my script"]:3:`) names exactly one item of
 its kind by its name, `kind` and `id` say which, as `scriptItems()` gives them, and `line` the line of
 its Lua the message names; an error in Lua that no item of the editor holds, such as a temporary
-trigger's, has `id` 0. It is sent as written, as `errorConsoleText` is.
+trigger's, has `id` 0. A map error, a label's link note and the session's own warnings, such as an
+unreadable command history, come only as `errorConsoleText`. It is sent as written, as
+`errorConsoleText` is.
 
 `latencyChanged` carries what the GUI's latency box shows: the network's lag, from a command sent to the
 game's reply, while the game marks its prompts with GA or EOR, and none otherwise, where the box shows
@@ -1869,7 +1871,9 @@ a changed time; one with no time has that for its error, as has a key with
 none chosen, and a key given no name takes its key's, or keeps the one it had. The folder a package or
 module's buttons came in is refused, as the GUI's editor leaves it as the package made it.
 `setScriptItemEnabled()` switches an item on or off as the editor's checkbox does, leaving off one
-that does not compile and running the Lua of a script that was switched off as the profile loaded;
+that does not compile and running the Lua of a script that was switched off as the profile loaded,
+and, as the checkbox only flips one, leaves one already as asked as it is, so a running timer keeps
+its count, though asking for one switched on that does not compile is false with its error;
 `moveScriptItem()` moves one into a folder or to the top level, as a drag in the editor does, and
 refuses a folder into itself; `deleteScriptItem()` deletes one, and all in it. Neither takes the
 folder a module's items came in, which the editor keeps where the module put it until the module is
@@ -1877,8 +1881,9 @@ uninstalled, though what is in it can be moved and deleted.
 A change to a button redraws the toolbars, so `buttonsChanged()` follows it.
 Each write is false, with the reason in `errorString()` and nothing changed, where `submit()` is
 refused, while a trigger, alias, timer, key, button or event handler runs (as one does that waits on
-the event loop), for an id not of that kind, a parent that is not a folder (so an offset timer cannot
-be made here, though one the profile has is read and changed as any other), a field not of that kind
+the event loop), for an id not of that kind, a parent that is not a folder (so neither a trigger
+chain, a trigger put inside another, nor an offset timer can be made or rearranged here, though those
+a profile has are read, changed and moved out as any other), a field not of that kind
 or a value of the wrong type. What they change is written with the profile's next save, as the GUI's
 editor's is.
 
@@ -1897,7 +1902,8 @@ of a style sheet or of Lua give one for each place it is. Each match has its ite
 the field it is in (`ScriptSearchField`), which pattern, event handler or line that is, from 0, the
 field or line itself and where the match starts in it. The text is found whatever its case unless
 asked otherwise, and with whole words only where it is not part of a longer word, as the editor's
-option does, so a text that starts or ends with punctuation, such as `^You`, is found beside anything.
+option does, so a text that starts or ends with punctuation, such as `^You`, is found beside anything
+at that end.
 A frontend gives the most it will take, and is told when there were more.
 
 `variables()` lists the profile's Lua variables as the editor's Variables view does, one table at a time:
