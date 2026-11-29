@@ -518,6 +518,14 @@ void TDetachedWindow::createMenus()
     helpMenu->addAction(helpAction);
 
     //: This is an item in the "Help" menu in the menubar of a detached Mudlet window.
+    auto tutorialAction = new QAction(tr("Play the Mudlet Tutorial"), this);
+    tutorialAction->setObjectName(qsl("helpMenuTutorial"));
+    //: This explains the "Play the Mudlet Tutorial" item in the "Help" menu in the menubar of a detached Mudlet window.
+    tutorialAction->setStatusTip(tr("Opens the Mudlet Tutorial, a small practice game that runs inside Mudlet and teaches you how to play."));
+    connect(tutorialAction, &QAction::triggered, pMudlet, &mudlet::slot_startTutorial);
+    helpMenu->addAction(tutorialAction);
+
+    //: This is an item in the "Help" menu in the menubar of a detached Mudlet window.
     auto videoAction = new QAction(tr("&Video tutorials"), this);
     //: This explains the "Video tutorials" item in the "Help" menu in the menubar of a detached Mudlet window.
     videoAction->setStatusTip(tr("Opens an (on-line) collection of \"Educational Mudlet screencasts\" in your system web-browser."));

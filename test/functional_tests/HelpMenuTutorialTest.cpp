@@ -231,6 +231,13 @@ private slots:
         QVERIFY2(!detached->isMinimized(), "the detached tutorial window was left minimized");
         QCOMPARE(mudlet::self()->getDetachedWindows().value(mTutorial), detached);
 
+        // The detached window has a Help menu of its own
+        QVERIFY(mudlet::self()->setActiveProfileTab(mOtherProfile));
+        auto detachedEntry = detached->findChild<QAction*>(qsl("helpMenuTutorial"));
+        QVERIFY2(detachedEntry, "the detached window's Help menu has no tutorial entry");
+        detachedEntry->trigger();
+        QCOMPARE(mudlet::self()->getActiveHost(), tutorial);
+
         mudlet::self()->slot_reattachAllDetachedWindows();
         QTRY_VERIFY_WITH_TIMEOUT(mudlet::self()->getDetachedWindows().isEmpty(), 5s);
     }
