@@ -285,6 +285,26 @@ public:
     enum class PackageResult { installed, installedWithErrors, alreadyInstalled, failed };
     Q_ENUM(PackageResult)
     PackageResult installPackage(const QString& path);
+    // A package the profile has installed, as the GUI's Package Manager lists it, by the details its config.lua gave:
+    // empty for one that gave none, such as a plain .xml package
+    struct InstalledPackage
+    {
+        QString name;
+        QString title;
+        QString author;
+        QString version;
+        // As the Package Manager shows it: Markdown, with $packagePath standing for the package's folder
+        QString description;
+        // The icon's file in the package's folder, for an app to read as a label's image; empty when it gave none or
+        // the file is not there
+        QString icon;
+    };
+    // In the order they were installed, as getPackages() gives them. Empty with no profile open.
+    QList<InstalledPackage> installedPackages() const;
+    // As the Package Manager's Remove: its items go, sysUninstall and sysUninstallPackage are raised, and the profile
+    // is saved. False for one not installed, while the profile is saving, as the Package Manager refuses it, and
+    // where submit() is refused.
+    bool uninstallPackage(const QString& name);
     // installPackage() without waiting: it returns at once, and packageInstallFinished() follows from the event loop.
     // A save running now is waited out from the event loop, not in this call. Failed while another install asked
     // for has not answered.
@@ -1480,6 +1500,9 @@ signals:
     // What buttonBars() gives changed, by a script, a package or the profile's reset, for the app to read the bars
     // again. One for all the changes made before the event loop runs, from the event loop.
     void buttonsChanged(const QString& profile);
+    // A package was installed or removed, by the session, a script or the profile's own default packages, for the app
+    // to read installedPackages() again. One for all the changes made before the event loop runs, from the event loop.
+    void packagesChanged(const QString& profile);
     // With Options::supplyTransport, the profile wants a connection to host:port, as it starts, reconnects or a script
     // connects: answer with transportConnected(), or transportClosed() if it cannot be made, passing connection, its
     // id. tlsRequested is the profile's secure connection setting, for the app to honour as it can; the profile calls
@@ -1583,6 +1606,7 @@ private:
     void connectLinkRelays(Host*, unsigned int run);
     void sendLinksChanged(unsigned int run);
     void connectWindowRelays(Host*, unsigned int run);
+    void connectPackageRelays(Host*, unsigned int run);
     void noteWindowsAtLoad();
     struct WindowsTold;
     WindowsTold windowsNow() const;
@@ -1670,6 +1694,8 @@ private:
     bool mLoadFailed = false;
     bool mRemovingStalePasswords = false;
     bool mInstallingPackage = false;
+    // The run a packagesChanged is queued for, so a burst of changes sends one
+    unsigned int mPackagesQueuedRun = 0;
     bool mSaving = false;
     bool mConfigSavedPending = false;
     bool mSecureConnectionOffered = false;

@@ -26,6 +26,7 @@ add_library(mudlet_headless STATIC
     THeadlessSessionCommands.cpp
     THeadlessSession.h
     THeadlessSessionOutput.cpp
+    THeadlessSessionPackages.cpp
     THeadlessSessionCompletion.cpp
     THeadlessSessionLinks.cpp
     THeadlessSessionMap.cpp

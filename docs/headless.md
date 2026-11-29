@@ -1992,3 +1992,22 @@ that leaves the line in place, and a line the app set itself (`CommandLineEdit::
 until the line is typed into or completed. The call returns nothing for each of these, with `errorString()`
 saying which, as it does when no line sent before starts with what was typed, while the game hides what is
 typed, and wherever `submit()` is refused.
+
+## Embedding it: the installed packages
+
+An app with its own package manager lists and removes a profile's packages as the GUI's Package Manager does,
+with no `dlgPackageManager`, and installs them with `installPackage()` or `installPackageAsync()` above.
+
+`installedPackages()` gives each package in the order it was installed, as `getPackages()` does, with the title,
+author, version and description its `config.lua` gave, all empty for a package that gave none, such as a plain
+`.xml` one. The description is the Package Manager's Markdown, with `$packagePath` already standing for the
+package's folder, and `icon` is the icon's file, for the app to read as it reads a label's image, or empty when
+the package gave none or the file is missing.
+
+`uninstallPackage()` is the Package Manager's Remove: the package's items go, `sysUninstall` and
+`sysUninstallPackage` are raised, and the profile is saved. As there, it is refused while the profile is being
+saved, and `errorString()` says to try again in a moment; it is also refused for a package that is not installed,
+and where `submit()` is refused.
+
+`packagesChanged` follows any install or removal, by the app, a script or the profile's own default packages, for
+the app to read `installedPackages()` again: one for all the changes made before the event loop runs.

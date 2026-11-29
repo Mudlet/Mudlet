@@ -737,6 +737,7 @@ THeadlessSession::StartResult THeadlessSession::finishStart(const Options& optio
                 connectAreaRelays(pNewHost, run);
                 connectLinkRelays(pNewHost, run);
                 connectWindowRelays(pNewHost, run);
+                connectPackageRelays(pNewHost, run);
                 connect(pNewHost, &Host::signal_errorConsolePrint, this, [this](const QString& text, const QColor& foreground, const QColor& background) {
                     const QString profile = mProfileName;
                     ++gSignalsBeingHandedOut;
