@@ -171,6 +171,7 @@ private:
     };
     // Document positions of what the aliases would match if the line were sent now
     QList<AliasHighlight> mAliasHighlights;
+    QTextCharFormat mAliasTintFormat;
     bool mAliasHighlightPending = false;
     QTimer* mpAliasRecheckTimer = nullptr;
     bool mAliasTextEdited = false;

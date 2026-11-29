@@ -219,8 +219,8 @@ void TCommandLine::refreshAliasHighlight()
             }
             lineStart = lineEnd + 1;
         }
-        // Past this a pasted batch would rerun every alias over every command on each key
-        if (segments.size() <= scmMaxAliasPreviewCommands) {
+        // Past these a paste would rerun every alias over every command on each key, or cost its whole length in cache
+        if (segments.size() <= scmMaxAliasPreviewCommands && text.length() <= scmMaxAliasPreviewCacheLength) {
             AliasUnit* pAliasUnit = mpHost->getAliasUnit();
             const size_t aliasState = pAliasUnit->previewStateHash();
             if (aliasState != mAliasPreviewState || mAliasPreviewCacheLength > scmMaxAliasPreviewCacheLength) {
@@ -256,20 +256,23 @@ void TCommandLine::refreshAliasHighlight()
     } else if (!mpAliasRecheckTimer->isActive()) {
         mpAliasRecheckTimer->start();
     }
+    QTextCharFormat format;
+    if (!highlights.isEmpty()) {
+        const QColor background = mpHost->mCommandLineBgColor;
+        const QColor accent = uiDesign::readableOn(background, uiDesign::themeTokens().accent, mpHost->mCommandLineFgColor, uiDesign::scmQuietMinimumRatio);
+        const QColor wash = uiDesign::blend(background, accent, uiDesign::scmAccentWashStrength);
+        format.setBackground(wash);
+        format.setForeground(uiDesign::readableOn(wash, accent, mpHost->mCommandLineFgColor, uiDesign::scmTextMinimumRatio));
+    }
     // An ExtraSelection's cursor follows edits, so any edit - even one that leaves the same text - needs fresh ones
-    if (!mAliasTextEdited && highlights == mAliasHighlights) {
+    if (!mAliasTextEdited && highlights == mAliasHighlights && format == mAliasTintFormat) {
         return;
     }
     mAliasTextEdited = false;
     mAliasHighlights = highlights;
+    mAliasTintFormat = format;
     QList<QTextEdit::ExtraSelection> selections;
     if (!mAliasHighlights.isEmpty()) {
-        const QColor background = mpHost->mCommandLineBgColor;
-        const QColor accent = uiDesign::readableOn(background, uiDesign::themeTokens().accent, mpHost->mCommandLineFgColor, uiDesign::scmQuietMinimumRatio);
-        const QColor wash = uiDesign::blend(background, accent, uiDesign::scmAccentWashStrength);
-        QTextCharFormat format;
-        format.setBackground(wash);
-        format.setForeground(uiDesign::readableOn(wash, accent, mpHost->mCommandLineFgColor, uiDesign::scmTextMinimumRatio));
         for (const auto& highlight : std::as_const(mAliasHighlights)) {
             QTextEdit::ExtraSelection selection;
             selection.cursor = QTextCursor(document());
