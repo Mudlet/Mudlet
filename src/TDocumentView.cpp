@@ -1012,7 +1012,7 @@ int TDocumentView::pageRows() const
     return std::max(1, height() / std::max(1, mStyle.bodyLineHeight));
 }
 
-std::pair<qint64, qint64> TDocumentView::rowSpan(const int row)
+std::pair<qint64, qint64> TDocumentView::rowSpan(const int row, const int column)
 {
     catchUp();
     if (mIndex.rowCount() == 0) {
@@ -1027,6 +1027,10 @@ std::pair<qint64, qint64> TDocumentView::rowSpan(const int row)
     if (!layout || mIndex.height(head) == 0) {
         return {top, top};
     }
+    if (column >= 0) {
+        const QRectF cell = layout->cellRect(clamped - head, column);
+        return {top + qFloor(cell.top()), top + qCeil(cell.bottom())};
+    }
     const int length = static_cast<int>(rows.lineBuffer.at(clamped).size());
     const QRectF first = layout->cellRect(clamped - head, 0);
     const QRectF last = layout->cellRect(clamped - head, std::max(0, length - 1));
@@ -1036,7 +1040,7 @@ std::pair<qint64, qint64> TDocumentView::rowSpan(const int row)
 void TDocumentView::updateCaret()
 {
     if (!mIsLowerPane) {
-        emit rowWanted(mpCaret->mCaretLine);
+        emit rowWanted(mpCaret->mCaretLine, mpCaret->mCaretColumn);
     }
     update();
     if (QAccessible::isActive()) {

@@ -94,8 +94,9 @@ public:
     void copySelectionAsHtml();
     void selectAll();
     void copySelectionToSearchBar();
-    // Where the row's own drawn lines are, in pixels from the document's top, its paragraph laid out first
-    std::pair<qint64, qint64> rowSpan(int row);
+    // Where the row's own drawn lines are, or with a column the line that cell is drawn on, in pixels from the document's
+    // top, its paragraph laid out first
+    std::pair<qint64, qint64> rowSpan(int row, int column = -1);
 
     QWidget* widget() override { return this; }
     TBuffer& textBuffer() const override { return buffer(); }
@@ -114,7 +115,7 @@ public:
     QRect cellRectOnScreen(int line, int column) override;
     QPoint cellAtScreenPoint(const QPoint& globalPoint) override;
     bool lineVisible(int line) override;
-    void scrollToLine(int line) override { emit rowWanted(line); }
+    void scrollToLine(int line) override { emit rowWanted(line, -1); }
     QFont fontAt(int line, int column) override;
 
 signals:
@@ -129,7 +130,7 @@ signals:
     void selectionChanged();
     // A row the upper view should show, for the caret or a screen reader; the lower view's is not connected, as it
     // stays at the newest text
-    void rowWanted(int row);
+    void rowWanted(int row, int column);
 
 protected:
     void paintEvent(QPaintEvent* event) override;

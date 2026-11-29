@@ -242,12 +242,17 @@ void TDocumentPanes::scrollTo(const int line)
     updateScrollBar();
 }
 
-void TDocumentPanes::showRow(const int row)
+void TDocumentPanes::showRow(const int row, const int column)
 {
     if (!mShown || row < 0 || row >= static_cast<int>(mpConsole->buffer.lineBuffer.size())) {
         return;
     }
-    const auto [top, bottom] = mpUpper->rowSpan(row);
+    auto span = mpUpper->rowSpan(row);
+    // A row taller than the pane cannot have both its ends on screen, so the caret's own line is what is shown
+    if (column >= 0 && span.second - span.first > mpUpper->height()) {
+        span = mpUpper->rowSpan(row, column);
+    }
+    const auto [top, bottom] = span;
     const qint64 offset = mpUpper->scrollOffset();
     if (top >= offset && bottom <= offset + mpUpper->height()) {
         return;
