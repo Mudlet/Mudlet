@@ -126,6 +126,9 @@ HostManager* gpClosingPool = nullptr;
 // in the pool shows. One pool a process, so not a session's own: the pool of one deleted from a handler waits on it.
 int gSignalsBeingHandedOut = 0;
 
+// Those a session's save() is writing, from before the write starts until its last step has run
+QList<QPointer<Host>> gProfilesBeingSaved;
+
 // Closes the profiles, unsaved, once none of those signals is being sent, nothing in the pool is busy or waiting
 // to reset, no profile taken out of it is still being let go and, until savesUntil, no save the session asked for runs
 void deletePoolOnceIdle(std::shared_ptr<HostManager> pPool, const std::optional<std::chrono::steady_clock::time_point> savesUntil = std::nullopt)
@@ -146,8 +149,8 @@ void deletePoolOnceIdle(std::shared_ptr<HostManager> pPool, const std::optional<
 }
 
 // A deleted session's own profile, closed unsaved once nothing holds up its deletion, while other sessions go on
-// with the pool; a write under way, which another session's save may be making, ends first. Held weakly: a pool
-// that goes first takes the profile with it, unsaved too.
+// with the pool; another session's save writing it ends first. Held weakly: a pool that goes first takes the
+// profile with it, unsaved too.
 void deleteProfileOnceIdle(const std::weak_ptr<HostManager>& wpPool, const QPointer<Host>& pHost)
 {
     const std::shared_ptr<HostManager> pPool = wpPool.lock();
@@ -155,7 +158,7 @@ void deleteProfileOnceIdle(const std::weak_ptr<HostManager>& wpPool, const QPoin
     if (!pPool || !pHost || pHost->closeStarted() || pPool->getHost(pHost->getName()) != pHost.data()) {
         return;
     }
-    if (gSignalsBeingHandedOut || gConnectionsBeingChanged || pPool->loadingProfile() || pHost->deletionWouldWait() || pHost->profileResetInProgress() || pHost->currentlySavingProfile()) {
+    if (gSignalsBeingHandedOut || gConnectionsBeingChanged || pPool->loadingProfile() || pHost->deletionWouldWait() || pHost->profileResetInProgress() || gProfilesBeingSaved.contains(pHost)) {
         QTimer::singleShot(50ms, QCoreApplication::instance(), [wpPool, pHost]() {
             deleteProfileOnceIdle(wpPool, pHost);
         });
@@ -2688,12 +2691,17 @@ void THeadlessSession::saveEach(QList<QPointer<Host>> profiles, const qsizetype 
             continue;
         }
         const QString name = pHost->getName();
+        gProfilesBeingSaved.removeIf([](const QPointer<Host>& pSaved) {
+            return pSaved.isNull();
+        });
+        gProfilesBeingSaved.append(pHost);
         // Dropped with a profile deleted under its save, which was then not written
         auto step = std::make_shared<StepOnce>(this, [this, name, profiles, closesUnsavedBefore, unsaved, done](const bool) mutable {
             unsaved.append(name);
             saveEach(profiles, closesUnsavedBefore, unsaved, done);
         });
         pHost->saveForClose([this, pHost, name, profiles, closesUnsavedBefore, unsaved, done, step](bool saved) mutable {
+            gProfilesBeingSaved.removeOne(pHost);
             if (!step->takeOver()) {
                 return;
             }
