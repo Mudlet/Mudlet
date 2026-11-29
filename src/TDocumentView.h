@@ -148,6 +148,7 @@ protected:
     void focusOutEvent(QFocusEvent* event) override;
 
 private:
+    friend class DocumentAccessibleTextTest;
     friend class DocumentCaretTest;
     friend class DocumentPanesTest;
     friend class DocumentLinksTest;
