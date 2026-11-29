@@ -31,15 +31,30 @@ class QPainter;
 class QTextLayout;
 class TBuffer;
 class TParagraphLayout;
+struct TMarkdownBlock;
 struct TMarkdownCell;
 struct TTableColumns;
+
+// What one row of a table draws besides its text
+struct TTableRowLook
+{
+    bool header = false;
+    bool firstCellBold = false;
+    bool shaded = false;
+    bool rowLine = true;
+    bool columnLines = false;
+    bool box = false;
+    bool topLine = false;
+
+    static TTableRowLook of(const TMarkdownBlock& block, const TTableColumns& columns);
+};
 
 // One row of a table laid out as cells in the table's columns, for the TParagraphLayout that owns it
 class TTableRowLayout
 {
 public:
     // cells: each cell's start and length in the owner's rejoined text
-    TTableRowLayout(TParagraphLayout& owner, const TBuffer& buffer, int head, const QList<TMarkdownCell>& cells, const TTableColumns& columns, bool header, qreal left);
+    TTableRowLayout(TParagraphLayout& owner, const TBuffer& buffer, int head, const QList<TMarkdownCell>& cells, const TTableColumns& columns, const TTableRowLook& look, qreal left);
     ~TTableRowLayout();
     TTableRowLayout(const TTableRowLayout&) = delete;
     TTableRowLayout& operator=(const TTableRowLayout&) = delete;
@@ -55,7 +70,7 @@ public:
     qreal firstBaseline() const;
 
     // The width each of the owner's cells wants unwrapped, in pixels
-    static QList<int> naturalWidths(TParagraphLayout& owner, const TBuffer& buffer, int head, bool header);
+    static QList<int> naturalWidths(TParagraphLayout& owner, const TBuffer& buffer, int head, bool header, bool firstCellBold);
 
 private:
     struct Cell
@@ -68,14 +83,14 @@ private:
         std::unique_ptr<QTextLayout> layout;
     };
 
-    static void setUp(QTextLayout& layout, TParagraphLayout& owner, const TBuffer& buffer, int head, const TMarkdownCell& cell, bool header, Qt::Alignment alignment);
+    static void setUp(QTextLayout& layout, TParagraphLayout& owner, const TBuffer& buffer, int head, const TMarkdownCell& cell, bool bold, Qt::Alignment alignment);
 
     const TParagraphLayout& mOwner;
     std::vector<Cell> mCells;
     qreal mLeft = 0;
     qreal mTableWidth = 0;
     int mHeight = 0;
-    bool mHeader = false;
+    TTableRowLook mLook;
 };
 
 #endif // MUDLET_TTABLEROWLAYOUT_H

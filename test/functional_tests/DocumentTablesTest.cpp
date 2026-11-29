@@ -508,6 +508,53 @@ private slots:
         QCOMPARE(columnsAt(tables, wide - 1)->widths.at(0), wideWidth);
         QCOMPARE(tables.measuredCount(), 1);
     }
+
+    void test_theTablesHintsComeFromItsMessage()
+    {
+        QVERIFY(connected());
+        feedRaw(qsl("\x1b]67;1;grid=cols:stripes=rows\x1b\\| SpecHintedHead | b |\n|---|---|\n| SpecHintedRow | 2 |\n\x1b]67;0\x1b\\"));
+        feedRaw(qsl("\x1b]67;1\x1b\\| SpecPlainHead | b |\n|---|---|\n| SpecPlainRow | 2 |\n\x1b]67;0\x1b\\"));
+        const int hinted = rowContaining(qsl("SpecHintedRow"));
+        const int plain = rowContaining(qsl("SpecPlainRow"));
+        QVERIFY2(hinted > 0 && plain > hinted, "the tables never came");
+        TDocumentTables tables;
+        const TTableColumns* columns = columnsAt(tables, hinted);
+        QCOMPARE(columns->hints.grid, TMarkdownTableHints::Grid::Cols);
+        QCOMPARE(columns->hints.stripes, TMarkdownTableHints::Stripes::Rows);
+        QVERIFY(!columns->hints.rowHeaders);
+        QVERIFY(columnsAt(tables, plain)->hints == TMarkdownTableHints());
+    }
+
+    void test_anEmptyHeaderIsRecorded()
+    {
+        feed(qsl("| | |\n|---|---|\n| SpecUnderEmptyHead | 1 |\n"));
+        feed(qsl("| a | |\n|---|---|\n| SpecUnderHalfHead | 1 |\n"));
+        const int empty = rowContaining(qsl("SpecUnderEmptyHead"));
+        const int half = rowContaining(qsl("SpecUnderHalfHead"));
+        QVERIFY2(empty > 0 && half > empty, "the tables never came");
+        TDocumentTables tables;
+        QVERIFY(columnsAt(tables, headerAbove(empty))->headerEmpty);
+        QVERIFY(!columnsAt(tables, headerAbove(half))->headerEmpty);
+    }
+
+    void test_rowHeadersAreMeasuredBold()
+    {
+        QVERIFY(connected());
+        const QString table = qsl("| Name | v |\n|---|---|\n| SpecMeasuredBoldWidestCell | %1 |\n\x1b]67;0\x1b\\");
+        feedRaw(qsl("\x1b]67;1;rowheaders=1\x1b\\") + table.arg(qsl("SpecBoldTable")));
+        const int bold = rowContaining(qsl("SpecBoldTable"));
+        feedRaw(qsl("\x1b]67;1\x1b\\") + table.arg(qsl("SpecPlainTable")));
+        const int plain = rowContaining(qsl("SpecPlainTable"));
+        QVERIFY2(bold > 0 && plain > bold, "the tables never came");
+        TDocumentTables tables;
+        const int boldWidth = columnsAt(tables, bold)->widths.at(0);
+        const int plainWidth = columnsAt(tables, plain)->widths.at(0);
+        QVERIFY2(boldWidth > plainWidth, qPrintable(qsl("bold %1, plain %2").arg(boldWidth).arg(plainWidth)));
+        QFont boldProse = mStyle.prose;
+        boldProse.setBold(true);
+        const int advance = static_cast<int>(std::ceil(QFontMetricsF(boldProse).horizontalAdvance(qsl("SpecMeasuredBoldWidestCell"))));
+        QVERIFY2(qAbs(boldWidth - advance) <= 1, qPrintable(qsl("measured %1, the bold advance is %2").arg(boldWidth).arg(advance)));
+    }
 };
 
 #include "DocumentTablesTest.moc"

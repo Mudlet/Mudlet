@@ -35,6 +35,7 @@
 #include "TMarkdown.h"
 #include "TParagraphLayout.h"
 #include "TTableColumns.h"
+#include "TTableRowLayout.h"
 #include "TelnetServerStub.h"
 #include "ctelnet.h"
 #include "mudlet.h"
@@ -740,6 +741,66 @@ private slots:
         const int laidOut = TParagraphLayout(buffer, shield, mStyle, 600, false, &columns).height();
         const int estimate = TParagraphLayout::estimatedHeight(buffer, shield, mStyle, 600);
         QVERIFY2(qAbs(estimate - laidOut) <= 2, qPrintable(qsl("estimated %1, laid out %2").arg(estimate).arg(laidOut)));
+    }
+
+    void test_aRowsLookFollowsTheHints_data()
+    {
+        using Kind = TMarkdownBlock::Kind;
+        using Grid = TMarkdownTableHints::Grid;
+        using Stripes = TMarkdownTableHints::Stripes;
+        QTest::addColumn<Kind>("kind");
+        QTest::addColumn<int>("row");
+        QTest::addColumn<Grid>("grid");
+        QTest::addColumn<Stripes>("stripes");
+        QTest::addColumn<bool>("rowHeaders");
+        QTest::addColumn<bool>("headerEmpty");
+        // One letter for each part drawn: Header, First cell bold, Shaded, Row line, Column lines, boX, Top line
+        QTest::addColumn<QString>("look");
+        QTest::newRow("no hints, header") << Kind::TableHeader << 0 << Grid::Unset << Stripes::Unset << false << false << qsl("HR");
+        QTest::newRow("no hints, row") << Kind::TableRow << 1 << Grid::Unset << Stripes::Unset << false << false << qsl("R");
+        QTest::newRow("grid none, header") << Kind::TableHeader << 0 << Grid::None << Stripes::Unset << false << false << qsl("H");
+        QTest::newRow("grid none, row") << Kind::TableRow << 1 << Grid::None << Stripes::Unset << false << false << QString();
+        QTest::newRow("grid rows") << Kind::TableRow << 1 << Grid::Rows << Stripes::Unset << false << false << qsl("R");
+        QTest::newRow("grid cols, header") << Kind::TableHeader << 0 << Grid::Cols << Stripes::Unset << false << false << qsl("HC");
+        QTest::newRow("grid cols, row") << Kind::TableRow << 1 << Grid::Cols << Stripes::Unset << false << false << qsl("C");
+        QTest::newRow("grid all, header") << Kind::TableHeader << 0 << Grid::All << Stripes::Unset << false << false << qsl("HRCXT");
+        QTest::newRow("grid all, row 1") << Kind::TableRow << 1 << Grid::All << Stripes::Unset << false << false << qsl("RCX");
+        QTest::newRow("grid all, row 1 under an empty header") << Kind::TableRow << 1 << Grid::All << Stripes::Unset << false << true << qsl("RCXT");
+        QTest::newRow("grid all, row 2 under an empty header") << Kind::TableRow << 2 << Grid::All << Stripes::Unset << false << true << qsl("RCX");
+        QTest::newRow("stripes, header") << Kind::TableHeader << 0 << Grid::Unset << Stripes::Rows << false << false << qsl("HR");
+        QTest::newRow("stripes, row 1") << Kind::TableRow << 1 << Grid::Unset << Stripes::Rows << false << false << qsl("R");
+        QTest::newRow("stripes, row 2") << Kind::TableRow << 2 << Grid::Unset << Stripes::Rows << false << false << qsl("SR");
+        QTest::newRow("stripes none, row 2") << Kind::TableRow << 2 << Grid::Unset << Stripes::None << false << false << qsl("R");
+        QTest::newRow("rowheaders, header") << Kind::TableHeader << 0 << Grid::Unset << Stripes::Unset << true << false << qsl("HR");
+        QTest::newRow("rowheaders, row") << Kind::TableRow << 1 << Grid::Unset << Stripes::Unset << true << false << qsl("FR");
+    }
+
+    void test_aRowsLookFollowsTheHints()
+    {
+        QFETCH(TMarkdownBlock::Kind, kind);
+        QFETCH(int, row);
+        QFETCH(TMarkdownTableHints::Grid, grid);
+        QFETCH(TMarkdownTableHints::Stripes, stripes);
+        QFETCH(bool, rowHeaders);
+        QFETCH(bool, headerEmpty);
+        QFETCH(QString, look);
+        TMarkdownBlock block;
+        block.kind = kind;
+        block.row = static_cast<quint32>(row);
+        TTableColumns columns;
+        columns.hints.grid = grid;
+        columns.hints.stripes = stripes;
+        columns.hints.rowHeaders = rowHeaders;
+        columns.headerEmpty = headerEmpty;
+        const TTableRowLook drawn = TTableRowLook::of(block, columns);
+        QString letters;
+        for (const auto& [part, letter] :
+             {std::pair{drawn.header, u'H'}, {drawn.firstCellBold, u'F'}, {drawn.shaded, u'S'}, {drawn.rowLine, u'R'}, {drawn.columnLines, u'C'}, {drawn.box, u'X'}, {drawn.topLine, u'T'}}) {
+            if (part) {
+                letters.append(QChar(letter));
+            }
+        }
+        QCOMPARE(letters, look);
     }
 };
 

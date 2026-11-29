@@ -44,6 +44,8 @@ struct TDocumentStyle
     // Under a table's header, and the fainter one under each of its rows
     QColor tableHeaderLine;
     QColor tableLine;
+    // Behind every second row of a table the game asked to have striped
+    QColor tableBand;
     // Behind the caret's character, and the block drawn where it has none
     QColor caret;
     int bodyLineHeight = 0;

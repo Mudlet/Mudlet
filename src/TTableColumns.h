@@ -33,6 +33,9 @@ struct TTableColumns
     QList<TMarkdownBlock::Align> align;
     // Of each column's text in pixels, without padding; empty when the table does not fit and is drawn as sent
     QList<int> widths;
+    TMarkdownTableHints hints;
+    // A header row with no text in it means the table has none, so it is drawn with no height
+    bool headerEmpty = false;
 
     // Fits columns that want these widths into the pixels available. Empty when sharing would leave a column
     // narrower than minimum.

@@ -25,6 +25,8 @@
 #include <QCoreApplication>
 #include <QTextBoundaryFinder>
 
+#include <algorithm>
+
 #include "utils.h"
 
 TMarkdownMark TMarkdownMark::parse(QStringView value, bool* valid)
@@ -133,6 +135,13 @@ QString TMarkdownTableHints::stripesName() const
         return qsl("rows");
     }
     return {};
+}
+
+bool TMarkdownBlock::emptyTableHeader() const
+{
+    return kind == Kind::TableHeader && std::all_of(cells.cbegin(), cells.cend(), [](const TMarkdownCell& cell) {
+               return cell.length == 0;
+           });
 }
 
 QString TMarkdownBlock::kindName(const Kind kind)

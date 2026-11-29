@@ -109,6 +109,8 @@ struct TMarkdownBlock
     QList<TMarkdownLink> links;
 
     static QString kindName(Kind kind);
+    // A header row with no text in any cell, which gives the table no header
+    bool emptyTableHeader() const;
 };
 
 class TMarkdownMessages
