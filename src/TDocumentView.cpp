@@ -23,6 +23,7 @@
 #include "TBuffer.h"
 #include "TConsole.h"
 #include "TConsoleModel.h"
+#include "TEvent.h"
 #include "TPaintPacer.h"
 #include "TLinkInteraction.h"
 #include "TMainConsole.h"
@@ -960,5 +961,40 @@ void TDocumentView::showContextMenu(const QPoint& globalPosition)
     popup->addAction(selectAllAction);
     popup->addSeparator();
     popup->addAction(search);
+    if (Host* pHost = mpConsole->mpHost) {
+        for (auto entry = pHost->mConsoleActions.cbegin(); entry != pHost->mConsoleActions.cend(); ++entry) {
+            const QString uniqueName = entry.key();
+            auto* mouseAction = new QAction(entry.value().at(1), popup);
+            mouseAction->setToolTip(entry.value().at(2));
+            popup->addAction(mouseAction);
+            connect(mouseAction, &QAction::triggered, this, [this, uniqueName]() {
+                raiseMouseAction(uniqueName);
+            });
+        }
+    }
     popup->popup(globalPosition);
+}
+
+void TDocumentView::raiseMouseAction(const QString& uniqueName)
+{
+    Host* pHost = mpConsole->mpHost;
+    // The menu is non-modal, so a script can removeMouseEvent() while it is still open
+    const QStringList mouseEvent = pHost ? pHost->mConsoleActions.value(uniqueName) : QStringList();
+    if (mouseEvent.isEmpty()) {
+        return;
+    }
+    TEvent event{};
+    event.mArgumentList.append(mouseEvent.at(0));
+    event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    event.mArgumentList.append(uniqueName);
+    event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    event.mArgumentList.append(mpConsole->mConsoleName);
+    event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    // mPA and mPB outlive a dropped selection, so without one the handler gets nils rather than old coordinates
+    const bool selected = hasSelectedText();
+    for (const int coordinate : {mpSelection->mPA.x(), mpSelection->mPA.y(), mpSelection->mPB.x(), mpSelection->mPB.y()}) {
+        event.mArgumentList.append(selected ? QString::number(coordinate) : QString());
+        event.mArgumentTypeList.append(selected ? ARGUMENT_TYPE_NUMBER : ARGUMENT_TYPE_NIL);
+    }
+    pHost->raiseEvent(event);
 }
