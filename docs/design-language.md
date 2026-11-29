@@ -1898,16 +1898,15 @@ New) and `widget_bottom` (the skip button and the button box):
 | `connectionFieldState` | What the validator has to say about this field: `error`, and absent while the field is fine |
 | `uiMenuButton` | Shared, not this window's: on Copy, which stays a `QToolButton` so its trailing half can open a menu - see "Buttons" |
 
-The two buttons the button box builds at runtime are named so that a test can
-reach them: `connectButton` and `offlineButton`. Connect carries
+The buttons the button box builds at runtime are named so that a test can
+reach them: `connectButton`, `offlineButton` and `startTutorialButton`. Connect
+is a plain button marked by a semibold word, since an accent fill beside two
+plain buttons reads as one held down, and it keeps `setDefault(true)`, so Return
+means Connect. Start Tutorial is up only on the first-launch invitation, in
+place of Connect and Offline, as the one act that screen exists for: it carries
 `uiDesign::scmProp_primaryButton`, as the package exporter's Export button
-does, so the shared recipe draws it as the window's one primary act, and that
-recipe's own `:disabled` rule gives a Connect the validator has switched off the
-ordinary unavailable look rather than leaving it lit. Pressed, it lays
-`hoverSoft` over its deepened wash and inks its word with
-`uiDesign::primaryPressedInk()`, walked on from `accentText` for that one
-fill, so `accentText` itself need not move for every other place it is drawn.
-It keeps `setDefault(true)`, so Return still means Connect.
+does, and takes the default and the focus while the invitation is up, handing
+the default back to Connect when it gives way to the games list.
 
 A field holding a value that cannot be changed carries no property of its own.
 It is drawn by the `:read-only` pseudo-state, which Qt evaluates at paint time,

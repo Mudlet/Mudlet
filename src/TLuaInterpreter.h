@@ -503,6 +503,9 @@ public:
     static int killTrigger(lua_State*);
     static int getLineCount(lua_State*);
     static int getLineNumber(lua_State*);
+    static int silenceLine(lua_State*);
+    static int getLineSilencing(lua_State*);
+    static int silenceText(lua_State*);
     static int getColumnNumber(lua_State*);
     static int selectCaptureGroup(lua_State*);
     static int tempLineTrigger(lua_State*);
@@ -852,6 +855,7 @@ public:
     static int resetDiscordData(lua_State*);
     static int getPlayerRoom(lua_State*);
     static int getMapSelection(lua_State*);
+    static int getMapMousePosition(lua_State*);
     static int addWordToDictionary(lua_State*);
     static int removeWordFromDictionary(lua_State*);
     static int spellCheckWord(lua_State*);
