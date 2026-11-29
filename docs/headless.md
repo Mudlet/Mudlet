@@ -853,7 +853,7 @@ runs on one thread, and the session's signals are emitted on it. Which of three 
 decides what its handler may do.
 
 **Sent mid-write.** `outputLine`, `lineShown`, `mainConsoleCleared`, `localText`, `localTextStyled`,
-`errorConsoleText`, `debugText`, `hiddenInputWanted`, `typedLineMoveRequested`,
+`errorConsoleText`, `errorConsoleEntry`, `debugText`, `hiddenInputWanted`, `typedLineMoveRequested`,
 `commandLineTextRequested`, `notificationRequested`, `attentionRequested`, `announcementRequested` and
 the three `transport…Requested` are sent from inside whatever wrote the text or asked: the read of the
 game's data, a script, or the session call that ran it. That is what keeps them in order with one
@@ -937,6 +937,15 @@ them.
 them in: a Lua error comes as `[ERROR:]` in blue, where it was in green and the message in red, all on
 black. It is sent as written, as `localText` is, so its handler must not call the session back. A
 handler that takes only the profile and the text may still be connected.
+
+`errorConsoleEntry` follows each entry's pieces with the entry whole, for a frontend that lists the
+errors rather than prints them: a Lua error with the object and function the console names (an item's
+name and its Lua function), or the event whose handler raised it; a `printError()` with its function
+info; a `debugc()`, `debug` true, with its text. Where the function is one of the editor's items
+(`Trigger12`), or the message's chunk (`[string "Script: my script"]:3:`) names exactly one item of
+its kind by its name, `kind` and `id` say which, as `scriptItems()` gives them, and `line` the line of
+its Lua the message names; an error in Lua that no item of the editor holds, such as a temporary
+trigger's, has `id` 0. It is sent as written, as `errorConsoleText` is.
 
 `latencyChanged` carries what the GUI's latency box shows: the network's lag, from a command sent to the
 game's reply, while the game marks its prompts with GA or EOR, and none otherwise, where the box shows

@@ -1019,6 +1019,24 @@ public:
     // is touched: nothing for code that compiles, as the editor's save would find it, else what Lua says is wrong.
     // For an editor to check a script as it is typed.
     static std::optional<LuaProblem> checkLua(const QString& code);
+    // An entry of the editor's error console, as errorConsoleEntry sends it: a Lua error, a printError() or, for
+    // debug, a debugc(). What the console prints in green is in object and function, as Mudlet named them (an item's
+    // name and its Lua function, or what else ran the Lua), or in event for an event handler's error; for a
+    // printError(), function is its function info. Where that names one of the editor's items, or the message's chunk
+    // ("[string \"Trigger: name\"]:3:") names exactly one by its name, id is that item and kind its kind, else id is 0;
+    // line is then the line of the item's Lua the message names, from 1, 0 for none. msecs is when, since the epoch.
+    struct ErrorConsoleEntry
+    {
+        bool debug = false;
+        QString object;
+        QString function;
+        QString event;
+        QString message;
+        ScriptItemKind kind = ScriptItemKind::trigger;
+        int id = 0;
+        int line = 0;
+        qint64 msecs = 0;
+    };
     // A window the profile's scripts made, or the console of an MXP frame the game opened, as the GUI would show
     // it, for the app to draw: Mudlet draws none of them. A Geyser gauge, button or container is the labels and
     // windows it is made of. An MXP frame is a mini console in all but who made it: the same text, links, scroll
@@ -1337,6 +1355,9 @@ signals:
     // With the colours the editor's error console prints the piece in; a handler that takes only the first two
     // arguments may be connected
     void errorConsoleText(const QString& profile, const QString& text, const QColor& foreground, const QColor& background);
+    // Each entry the error console prints, whole, after its errorConsoleText pieces, for a frontend that lists them
+    // with the item that raised each. Sent as written, as errorConsoleText is.
+    void errorConsoleEntry(const QString& profile, const THeadlessSession::ErrorConsoleEntry& entry);
     // A line of outputLine's as the main console shows it once its triggers have run: with what they replaced,
     // recoloured or wrote into it, which may hold line feeds, and not at all if they deleted it. Lines a trigger
     // feeds follow the line it ran on, as they are shown, and so does what it wrote anywhere else (an echo()
@@ -1554,6 +1575,7 @@ signals:
     void mainWindowResizeRequested(const QString& profile, const QSize& pixels);
 
 private:
+    ErrorConsoleEntry errorConsoleEntryOf(const QString& object, const QString& function, const QString& event, const QString& message, bool debug) const;
     void tellLater(std::function<void()> tell);
     void noteConfigWritten();
     void tellConfigSaved();

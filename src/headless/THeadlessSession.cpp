@@ -744,6 +744,13 @@ THeadlessSession::StartResult THeadlessSession::finishStart(const Options& optio
                     emit errorConsoleText(profile, text, foreground, background);
                     --gSignalsBeingHandedOut;
                 });
+                connect(pNewHost, &Host::signal_errorConsoleEntry, this, [this](const QString& object, const QString& function, const QString& event, const QString& message, const bool debug) {
+                    const ErrorConsoleEntry entry = errorConsoleEntryOf(object, function, event, message, debug);
+                    const QString profile = mProfileName;
+                    ++gSignalsBeingHandedOut;
+                    emit errorConsoleEntry(profile, entry);
+                    --gSignalsBeingHandedOut;
+                });
                 // Held by the profile, which an exit handler may still be running once the session has gone
                 pNewHost->setNotificationHandler([self = QPointer<THeadlessSession>(this)](const QString& title, const QString& text, std::optional<int> milliseconds) {
                     if (!self || self->signalsBlocked() || !self->isSignalConnected(QMetaMethod::fromSignal(&THeadlessSession::notificationRequested))) {
