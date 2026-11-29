@@ -27,6 +27,7 @@
 #include "MapStyle.h"
 #include "CredentialManager.h"
 #include "Host.h"
+#include "MudletApp.h"
 #include "SecureStringUtils.h"
 #include "ShortcutsManager.h"
 #include "TAction.h"
@@ -50,6 +51,7 @@
 #include <QtMath>
 #include <QVersionNumber>
 
+#include <algorithm>
 #include <memory>
 
 XMLimport::XMLimport(Host* pH)
@@ -85,6 +87,7 @@ std::pair<bool, QString> XMLimport::importPackage(QFile* pfile, QString packName
         if (module) {
             mpKey->mModuleMasterFolder = true;
             mpKey->mModuleMember = true;
+            mpKey->mLoadedFromModule = mPackageName;
         }
         mpKey->mPackageName = mPackageName;
         mpKey->setIsActive(true);
@@ -95,6 +98,7 @@ std::pair<bool, QString> XMLimport::importPackage(QFile* pfile, QString packName
         if (module) {
             mpTrigger->mModuleMasterFolder = true;
             mpTrigger->mModuleMember = true;
+            mpTrigger->mLoadedFromModule = mPackageName;
         }
         mpTrigger->mPackageName = mPackageName;
         mpTrigger->setIsActive(true);
@@ -105,6 +109,7 @@ std::pair<bool, QString> XMLimport::importPackage(QFile* pfile, QString packName
         if (module) {
             mpTimer->mModuleMasterFolder = true;
             mpTimer->mModuleMember = true;
+            mpTimer->mLoadedFromModule = mPackageName;
         }
         mpTimer->mPackageName = mPackageName;
         mpTimer->setIsActive(true);
@@ -115,6 +120,7 @@ std::pair<bool, QString> XMLimport::importPackage(QFile* pfile, QString packName
         if (module) {
             mpAlias->mModuleMasterFolder = true;
             mpAlias->mModuleMember = true;
+            mpAlias->mLoadedFromModule = mPackageName;
         }
         mpAlias->mPackageName = mPackageName;
         mpAlias->setIsActive(true);
@@ -127,6 +133,7 @@ std::pair<bool, QString> XMLimport::importPackage(QFile* pfile, QString packName
         if (module) {
             mpAction->mModuleMasterFolder = true;
             mpAction->mModuleMember = true;
+            mpAction->mLoadedFromModule = mPackageName;
         }
         mpAction->mPackageName = mPackageName;
         mpAction->setIsActive(true);
@@ -137,6 +144,7 @@ std::pair<bool, QString> XMLimport::importPackage(QFile* pfile, QString packName
         if (module) {
             mpScript->mModuleMasterFolder = true;
             mpScript->mModuleMember = true;
+            mpScript->mLoadedFromModule = mPackageName;
         }
         mpScript->mPackageName = mPackageName;
         mpScript->setIsActive(true);
@@ -162,7 +170,10 @@ std::pair<bool, QString> XMLimport::importPackage(QFile* pfile, QString packName
                     versionString = attributes().value(qsl("version")).toString();
                     if (!versionString.isEmpty()) {
                         bool isOk = false;
-                        const float versionNumber = versionString.toFloat(&isOk);
+                        // No Mudlet wrote a version that reads as NaN, negative or past 255: it is refused as a later
+                        // Mudlet's, rather than overflowing qFloor() or wrapping the quint8 major version
+                        const float parsedVersion = versionString.toFloat(&isOk);
+                        const float versionNumber = parsedVersion >= 0.0f ? std::min(parsedVersion, 255.0f) : 255.0f;
                         if (isOk) {
                             mVersionMajor = qFloor(versionNumber);
                             mVersionMinor = qRound(1000.0 * versionNumber) - (1000 * mVersionMajor);
@@ -430,7 +441,10 @@ void XMLimport::readEnvColors()
     while (!atEnd()) {
         readNext();
 
-        if (name() == qsl("environment")) {
+        if (isEndElement() && name() == qsl("environments")) {
+            break;
+        }
+        if (isStartElement() && name() == qsl("environment")) {
             readEnvColor();
         }
     }
@@ -462,9 +476,16 @@ void XMLimport::readArea()
 {
     if (attributes().hasAttribute(qsl("id"))) {
         const int id = attributes().value(qsl("id")).toString().toInt();
-        const QString name = attributes().value(qsl("name")).toString();
+        const QString wantedName = attributes().value(qsl("name")).toString();
+        TRoomDB* pRoomDB = mpHost->mpMap->mpRoomDB.get();
 
-        mpHost->mpMap->mpRoomDB->addArea(id, name);
+        // Game maps reuse area names, which addArea() refuses: the area would be
+        // dropped, or remade for its rooms under an "Unnamed Area" name
+        QString name = wantedName;
+        for (int suffix = 1; !name.isEmpty() && pRoomDB->hasAreaName(name); ++suffix) {
+            name = qsl("%1_%2").arg(wantedName).arg(suffix, 3, 10, QLatin1Char('0'));
+        }
+        pRoomDB->addArea(id, name);
     }
 }
 
@@ -853,6 +874,7 @@ void XMLimport::readHost(Host* pHost)
     setBoolAttribute(qsl("mMapperUseAntiAlias"), pHost->mMapperUseAntiAlias);
     setBoolAttribute(qsl("mMapperShowGrid"), pHost->mMapperShowGrid);
     setBoolAttributeWithDefault(qsl("mMapperStitchAreas"), pHost->mMapperStitchAreas, true);
+    setBoolAttributeWithDefault(qsl("mMapperDeletedRoomExitsAsStubs"), pHost->mMapperDeletedRoomExitsAsStubs, false);
     setBoolAttribute(qsl("mEditorAutoComplete"), pHost->mEditorAutoComplete);
     setBoolAttribute(qsl("mVersionInTTYPE"), pHost->mVersionInTTYPE);
     setBoolAttribute(qsl("mPromptedForVersionInTTYPE"), pHost->mPromptedForVersionInTTYPE);
@@ -893,17 +915,21 @@ void XMLimport::readHost(Host* pHost)
     const QVersionNumber secureStorageVersion = QVersionNumber(4, 20, 0);
     const bool useSecureStorage = appVersion >= secureStorageVersion;
 
+    // One given for this run is the one used, whatever is stored
+    const bool proxyPassGiven = pHost->proxyPassGiven();
     if (!storedProxyPassword.isEmpty()) {
         if (useSecureStorage) {
             // Modern application: migrate plaintext password to secure storage and clear from XML
             CredentialManager::storeCredential(pHost->getName(), "proxy", storedProxyPassword);
-            pHost->mProxyPassword = storedProxyPassword;
+            if (!proxyPassGiven) {
+                pHost->mProxyPassword = storedProxyPassword;
+            }
             SecureStringUtils::secureStringClear(storedProxyPassword); // Clear after migration
-        } else {
+        } else if (!proxyPassGiven) {
             // Legacy application: keep plaintext password for backward compatibility
             pHost->mProxyPassword = storedProxyPassword;
         }
-    } else if (useSecureStorage) {
+    } else if (useSecureStorage && !proxyPassGiven) {
         // Modern application: load from secure storage if available
         CredentialManager::ReadOutcome outcome = CredentialManager::ReadOutcome::NothingStored;
         pHost->mProxyPassword = CredentialManager::retrieveCredential(pHost->getName(), "proxy", &outcome);
@@ -920,14 +946,19 @@ void XMLimport::readHost(Host* pHost)
     const bool useSharedDictionary = attributes().value(qsl("mUseSharedDictionary")) == YES;
     pHost->setUserDictionaryOptions(enableUserDictionary, useSharedDictionary);
     pHost->mMapperShowRoomBorders = readDefaultTrueBool(qsl("mMapperShowRoomBorders"));
+    pHost->mMapperShowSpecialExitMarkers = readDefaultTrueBool(qsl("mMapperShowSpecialExitMarkers"));
     pHost->mEditorTheme = attributes().value(QLatin1String("mEditorTheme")).toString();
     pHost->mEditorThemeFile = attributes().value(QLatin1String("mEditorThemeFile")).toString();
     if (pHost->mEditorTheme.isEmpty() || pHost->mEditorThemeFile.isEmpty()) {
-        pHost->mEditorTheme = qsl("Mudlet");
-        pHost->mEditorThemeFile = qsl("Mudlet.tmTheme");
+        pHost->mEditorTheme = MudletApp::scmEditorThemeNameLight;
+        pHost->mEditorThemeFile = MudletApp::scmEditorThemeFileLight;
     }
     pHost->mEditorThemeDark = attributes().value(QLatin1String("mEditorThemeDark")).toString();
     pHost->mEditorThemeFileDark = attributes().value(QLatin1String("mEditorThemeFileDark")).toString();
+    // Both halves, because a profile that was in dark mode when it last picked a
+    // theme could have picked the bundled one there too
+    MudletApp::migrateBundledEditorTheme(pHost->mEditorTheme, pHost->mEditorThemeFile);
+    MudletApp::migrateBundledEditorTheme(pHost->mEditorThemeDark, pHost->mEditorThemeFileDark);
     pHost->mThemePreviewItemID = attributes().value(QLatin1String("mThemePreviewItemID")).toInt();
     pHost->mThemePreviewType = attributes().value(QLatin1String("mThemePreviewType")).toString();
     pHost->setHaveColorSpaceId(attributes().value(QLatin1String("mSGRCodeHasColSpaceId")).toString() == QLatin1String("yes"));
@@ -1340,6 +1371,7 @@ bool XMLimport::readHostColorElement(Host* pHost, QAnyStringView elementName)
             {qsl("mLightWhite"), &Host::mLightWhite},
             {qsl("mFgColor2"), &Host::mFgColor_2},
             {qsl("mRoomBorderColor"), &Host::mRoomBorderColor},
+            {qsl("mMapperDefaultRoomColor"), &Host::mMapperDefaultRoomColor},
             {qsl("mRoomCollisionBorderColor"), &Host::mRoomCollisionBorderColor},
             {qsl("mBlack2"), &Host::mBlack_2},
             {qsl("mLightBlack2"), &Host::mLightBlack_2},
@@ -1444,6 +1476,7 @@ int XMLimport::readTrigger(TTrigger* pParent)
 
     if (module) {
         pT->mModuleMember = true;
+        pT->mLoadedFromModule = mPackageName;
     }
 
     mpHost->getTriggerUnit()->registerTrigger(pT);
@@ -1582,6 +1615,7 @@ int XMLimport::readTimer(TTimer* pParent)
 
     if (module) {
         pT->mModuleMember = true;
+        pT->mLoadedFromModule = mPackageName;
     }
 
     const QString what = name().toString();
@@ -1653,6 +1687,7 @@ int XMLimport::readAlias(TAlias* pParent)
     pT->setIsFolder(attributes().value(qsl("isFolder")) == YES);
     if (module) {
         pT->mModuleMember = true;
+        pT->mLoadedFromModule = mPackageName;
     }
 
     QStringList itemErrors;
@@ -1732,6 +1767,7 @@ int XMLimport::readAction(TAction* pParent)
 
     if (module) {
         pT->mModuleMember = true;
+        pT->mLoadedFromModule = mPackageName;
     }
 
     const QString what = name().toString();
@@ -1829,6 +1865,7 @@ int XMLimport::readScript(TScript* pParent)
 
     if (module) {
         script->mModuleMember = true;
+        script->mLoadedFromModule = mPackageName;
     }
 
     const QString what = name().toString();
@@ -1894,6 +1931,7 @@ int XMLimport::readKey(TKey* pParent)
     pT->setIsFolder(attributes().value(qsl("isFolder")) == YES);
     if (module) {
         pT->mModuleMember = true;
+        pT->mLoadedFromModule = mPackageName;
     }
 
     const QString what = name().toString();

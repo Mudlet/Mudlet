@@ -27,23 +27,61 @@
 #include "ui_connection_profiles.h"
 #include <functional>
 #include <optional>
+#include <QColor>
 #include <QHash>
 #include <QPointer>
 #include <QRegularExpression>
+#include <QStyledItemDelegate>
 #include <QTimer>
 #include <QKeyEvent>
 
 class QDir;
+class QListView;
 class QTabBar;
 
 namespace pugi {
 class xml_document;
 }
 
+namespace uiDesign {
+struct ThemeTokens;
+}
+
+// Paints the chip itself: QStyledItemDelegate::paint() draws the platform's selection underline,
+// and `::item:hover` / `::item:selected` rules would hand the whole list to Qt's stylesheet style.
+class ProfileChipDelegate : public QStyledItemDelegate
+{
+    Q_OBJECT
+
+public:
+    // The list's surface showing through the gap keeps the ring legible on a bright banner
+    static constexpr int scmChipHaloGap = 2;
+    static constexpr int scmChipHaloWidth = 2;
+
+    explicit ProfileChipDelegate(QObject* parent = nullptr);
+
+    void restyle(const uiDesign::ThemeTokens& tokens);
+    QColor haloInk() const;
+    QColor chosenInk() const;
+
+    // Public so the window's test reads where the halo is drawn rather than guessing
+    QRect chipRect(const QListView* pView, const QModelIndex& index) const;
+
+    void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override;
+    // Holds the halo inside the item: a view repaints only the item's rectangle on hover
+    // changes, leaving fragments of anything drawn outside it
+    QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override;
+
+private:
+    QColor mHaloInk;
+    QColor mChosenInk;
+};
+
 class dlgConnectionProfiles : public QDialog, public Ui::connection_profiles
 {
     Q_OBJECT
 
+    friend class ConnectionDialogEscapeTest;
     friend class ConnectionDialogKeychainWaitTest;
     friend class ConnectionDialogOfflineProfileTest;
     friend class SelfTestProfileIconTest;
@@ -65,6 +103,9 @@ public:
     // namesWithSignInBeingRemoved(). For anything that creates a profile outside this dialog, such as a telnet:// link.
     static bool signInRemovalPending(const QString& name);
     static QString profileFolderPath(const QString& profilesPath, const QString& profile);
+    // "Name" gives "Name1", "Name19" gives "Name20" and "Name01" gives "Name02", or the next number on
+    // from that which is not in takenNames (ignoring case) and has no sign-in still being removed
+    static QString nameForCopy(const QString& name, const QStringList& takenNames);
     // files whose presence alone does not warrant confirming a profile's removal
     static const QStringList scmConnectionDetailFiles;
     // a testing aid rather than a game, and the one list entry that is offered
@@ -109,6 +150,7 @@ public slots:
 
 protected:
     bool eventFilter(QObject*, QEvent*) override;
+    bool event(QEvent*) override;
     void showEvent(QShowEvent*) override;
     void dragEnterEvent(QDragEnterEvent*) override;
     void dropEvent(QDropEvent*) override;
@@ -119,6 +161,7 @@ protected:
 
 private:
     static bool copyFolder(const QString& sourceFolder, const QString& destFolder);
+    void clearProfileSearch();
     void dismissTutorialInvitation();
     QString getDescription(const QString& profile_name) const;
     bool validateConnect();
@@ -173,11 +216,15 @@ private:
     QPair<bool, QString> saveProfileDetail(const QString& profile, const QString& item, const QString& what);
     void showUnsavedChange(const QString& message, const QString& profile, const QString& item);
     void fitWelcomeMessageToContents();
+    void fitGamesListToItsColumns();
     void continueProfileSave(QListWidgetItem* pItem, const QString& newProfileName, const QString& newProfileHost, const QString& newProfilePort, const int newProfileSslTsl);
     void setItemName(QListWidgetItem*, const QString&) const;
     void setItemTooltip(QListWidgetItem*, const QString& description, const bool iconLoaded) const;
     QIcon customIcon(const QString&, const std::optional<QColor>&) const;
     void addLetterToProfileSearch(const int);
+    void applyConnectionShellStyle();
+    void resolveTabFonts();
+    void setFieldState(QLineEdit* pField, const QString& state);
     void clearNotificationArea();
     void loadPasswordAsync(const QString& profileName);
     // While a keychain read is outstanding the dialog stays up and says so, rather than hiding
@@ -188,9 +235,16 @@ private:
     // whether there was one - the dialog is on its way out when there was
     bool completePendingProfileLoad(const QString& profileName);
     // Drops a queued load that nothing is going to complete, and gives the dialog its buttons back
+    // unless a copy is still waiting on a read
     void abandonPendingProfileLoad();
-    // What a keychain read answers with
-    void passwordRetrieved(const QString& profileName, bool success, const QString& password, const QString& errorMessage);
+    // A copy takes the password from the field, so one chosen while the source's password is still
+    // being read is held back until that read answers
+    bool queueCopyBehindPasswordRead(void (dlgConnectionProfiles::*copy)());
+    void runPendingCopy(const QString& profileName);
+    bool dropPendingCopy(const QString& profileName);
+    // What a keychain read answers with; readFailed when it timed out or was refused, not when nothing is stored
+    void passwordRetrieved(const QString& profileName, bool success, const QString& password, const QString& errorMessage, bool readFailed = false);
+    void schedulePasswordLoad(const QString& profile_name);
     // What a read that had timed out answers with afterwards, while the dialog is still open - a
     // load that ran closed it - so all it may do is fill a password field the user has not typed in.
     void passwordArrivedLate(const QString& profileName, bool success, const QString& password, const QString& errorMessage);
@@ -208,19 +262,17 @@ private:
     bool validPort = false;
 
     QStringList mProfileList;
-    QPalette mRegularPalette;
-    QPalette mOKPalette;
-    QPalette mErrorPalette;
-    QPalette mReadOnlyPalette;
     QAction* mpCopyProfile = nullptr;
     // switches the profiles list between the user's own games and the full catalog
     QTabBar* mpTabBar = nullptr;
+    ProfileChipDelegate* mpProfileChipDelegate = nullptr;
     QPushButton* offline_button = nullptr;
     QPushButton* connect_button = nullptr;
     QString mDiscordApplicationId;
     QString mDiscordInviteURL;
     QAction* mpAction_revealPassword;
-    // true for the duration of the 'Copy profile' action
+    // Up while a copy fills in the new profile: stops selecting it from blanking and re-reading the
+    // password, and stops validateProfile() flagging the half-filled form
     bool mCopyingProfile = false;
     bool mImportingProfiles = false;
     // true while a profile is selected or refreshed programmatically, so that
@@ -246,11 +298,17 @@ private:
     bool mPendingConnect = false;      // Whether to connect (true) or just load (false)
     QString mKeychainOperationProfile; // Whose password a keychain read is fetching, if any
     bool mKeychainWaitShown = false;   // Whether the dialog is showing the keychain wait
+    // Whose password load arrived while that read was in flight, to run once it answers
+    QString mDeferredPasswordLoadProfile;
+    // The copy action waiting for the read of mPendingCopyProfile's password, if any
+    void (dlgConnectionProfiles::*mPendingCopy)() = nullptr;
+    QString mPendingCopyProfile;
     // The profile and item a shown notice says could not be saved, so saving that one later clears it
     QPair<QString, QString> mUnsavedChange;
 
 
 private slots:
+    void slot_applyAppearance();
     void slot_activeTabChanged(const int index);
     void slot_skipToGamesList();
     void slot_profileContextMenu(QPoint pos);
@@ -258,7 +316,6 @@ private slots:
     void slot_setCustomColor();
     void slot_resetCustomIcon();
     void slot_togglePasswordVisibility(const bool);
-    void slot_reenableAllProfileItems();
     void slot_loadPasswordAsync();
     void slot_passwordTextChanged();
 };

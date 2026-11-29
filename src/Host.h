@@ -28,9 +28,11 @@
 
 #include "ActionUnit.h"
 #include "AliasUnit.h"
+#include "EventNames.h"
 #include "KeyUnit.h"
 #include "ScriptUnit.h"
 #include "GifTracker.h"
+#include "TBackgroundTask.h"
 #include "TConsoleModel.h"
 #include "TLuaInterpreter.h"
 #include "TimerUnit.h"
@@ -43,7 +45,6 @@
 #include <QColor>
 #include <QFile>
 #include <QFont>
-#include <QFuture>
 #include <QList>
 #include <QMargins>
 #include <QPointer>
@@ -54,7 +55,9 @@
 #include <QTimer>
 
 #include <chrono>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 
 #include "TMxpMudlet.h"
@@ -67,6 +70,7 @@ class xml_document;
 
 class QJsonObject;
 class QKeyEvent;
+class QMouseEvent;
 class QSettings;
 
 class TEvent;
@@ -183,6 +187,8 @@ class Host : public QObject
     friend class HostManager;
     // Allows the functional test to close a profile with no view, and to hold a save open past a shortened wait:
     friend class HeadlessHostSmokeTest;
+    // Allows the functional test to run a map autosave without waiting minutes for its timer:
+    friend class MapAutosaveTest;
 
 public:
     Host(int port, const QString& mHostName, const QString& login, const QString& pass, int host_id);
@@ -217,8 +223,14 @@ public:
     int getPort() { return mPort; }
     void setPort(const int port) { mPort = port; }
     void setAutoReconnect(const bool reconnect) { mTelnet.setAutoReconnect(reconnect); }
+    // The server and whether it is reached securely, changed while the profile runs: the next connect, reconnect
+    // or automatic reconnect goes there, and a connection that is open stays where it is
+    void changeAddress(const QString& url, int port, bool tls);
     QString& getLogin() { return mLogin; }
     void setLogin(const QString& login) { mLogin = login; }
+    // The login name, changed while the profile runs: the automatic login reads it at its login step, so it is for
+    // the next connection unless this one's login is still to come
+    void changeLogin(const QString& login);
     QString& getPass() { return mPass; }
     void setPass(const QString& password) { mPass = password; }
     // One given for this run, as a headless frontend's option is, which the stored one does not replace; an
@@ -232,6 +244,23 @@ public:
         mPass = QString(password.constData(), password.size());
         mPassGiven = true;
     }
+    // The one given for this run, changed while the profile runs: an empty one withdraws it, and the stored one,
+    // if any, is read again as at the load. The automatic login reads it at its password step, so it is for the
+    // next connection unless this one's password step is still to come.
+    void changeGivenPass(const QString& password);
+    // The proxy's password given for this run, as givePass() gives the game's: the load does not replace it
+    // with the stored one and a save does not store it. An empty one is none.
+    void giveProxyPass(const QString& password)
+    {
+        if (password.isEmpty()) {
+            return;
+        }
+        mProxyPassword = QString(password.constData(), password.size());
+        mProxyPassGiven = true;
+    }
+    bool proxyPassGiven() const { return mProxyPassGiven; }
+    // As changeGivenPass(), for the proxy's: it is used from the next connection.
+    void changeGivenProxyPass(const QString& password);
     // A password still being fetched from the keychain counts: the auto-login is timer based, so
     // the password step has to be armed before the read that answers it comes back, or there is
     // no prompt left for a late answer to be typed at.
@@ -309,18 +338,32 @@ public:
     bool isClosingDown() const { return mIsClosingDown; }
     // Also true while a close with no view runs sysExitEvent and its save, before isClosingDown()
     bool closeStarted() const { return mIsClosingDown || mClosingWithNoView; }
+    // For a profile whose deletion is decided but waits, as a deleted session's pool does, so that it does not
+    // dial the game meanwhile; a dial already under way is called off with it
+    void markDeletionPending();
+    bool deletionPending() const { return mDeletionPending; }
     bool isClosingForced() const { return mForcedClose; }
     bool requestClose();
     // A main console raises sysExitEvent as it closes; a profile that never had one gets it from this.
     void raiseExitEventIfOwed();
-    // The save a close makes without asking: the profile, Mudlet's settings and the map, waited for; false if
-    // either the profile or the map failed
+    // The save a close makes without asking: the profile, Mudlet's settings and the map; done is told false if the
+    // profile or the map failed, or, writing nothing, if the profile is still loading and its map has not loaded yet.
+    // It waits for no save: done runs once they are written, or at once when nothing is written.
+    void saveForClose(std::function<void(bool saved)> done);
+    // The same, waited for in waitForProfileSave(), for the desktop GUI's close, which must answer at once
     bool saveForClose();
     // Whether deleting the profile now would pull its Lua state or map from under code still running
     // on them; asks a map operation to stop, so the wait ends.
     bool deletionMustWait();
     // What deletionMustWait() answers, without asking anything to stop
     bool deletionWouldWait() const;
+    // Whether a close with no main window has run sysExitEvent and is still writing its save
+    bool closeSaveInFlight() const { return mCloseSaveInFlight; }
+    // Runs then once that save is written and the close is done: now if none is under way. Never once the Host is gone.
+    void whenCloseSaveEnds(std::function<void()> then);
+    // A script, nested event loop, map operation or profile save: what deletionWouldWait() waits for, bar a
+    // reconnect on the stack, which only a deletion must outwait
+    bool busyRunning() const;
 
     // The profile load, in this order, as the GUI and HostManager::openProfile() run it, the GUI doing its
     // window work between the steps. The first returns true when the profile has no save of its own yet,
@@ -342,6 +385,12 @@ public:
     const KeyUnit* getKeyUnit() const { return &mKeyUnit; }
     ScriptUnit* getScriptUnit() { return &mScriptUnit; }
     GifTracker* getGifTracker() { return &mGifTracker; }
+
+    // Sorted case-insensitively, without repeats. Not const: the units hand out
+    // their contents only through non-const accessors.
+    // Reads every item's code, so it is for when the names are about to be offered
+    QList<eventNames::Entry> knownEventNames();
+    static QList<eventNames::Entry> eventNameEntries(const QStringList& names);
 
     void send(QString cmd, bool wantPrint = true, bool dontExpandAliases = false);
 
@@ -373,7 +422,8 @@ public:
     // through it and has no other windows.
     TConsoleFrontend* consoleFrontend() const;
     bool hasConsoleView() const;
-    // Whether scripts see the map as open: once there is a mapper, a closed one included
+    // Whether scripts see the map as open: once there is a mapper, a closed one included, or once an app showed its
+    // own map, as the GUI's main window's mapper is once the player opens it
     bool mapOpen() const;
     // The mapper whose 2D map scripts ask about; with no console view, the one the null view has recorded
     TMapViewFrontend* mapViewFrontend() const;
@@ -403,6 +453,9 @@ public:
     // The main console's scrollback limit is also the profile's setting. With
     // useMaximum the most this machine can hold stands in for the limit given.
     void setMainConsoleBufferSize(int linesLimit, int batchDeleteSize, bool useMaximum);
+    // The main console's limit from the profile's buffer size and its use of the maximum, as the preferences apply
+    // them, with a batch of a fifth of it (at least 100)
+    void applyConsoleBufferSize();
     // Paint the named console's selection, and write what follows in the same
     // format. Each answers whether it found the console.
     bool setWindowFgColor(const QString& name, const QColor& color);
@@ -471,6 +524,8 @@ public:
     std::pair<bool, QString> reloadModule(const QString& reloadModuleName, const QString& syncingFromHost = QString());
     std::pair<bool, QString> changeModuleSync(const QString& enableModuleName, const QLatin1String& value);
     std::pair<bool, QString> getModuleSync(const QString& moduleName);
+    // Whether a profile save rewrites the module's file, and so drops an item moved out of it
+    bool moduleSavesBack(const QString& moduleName) const;
     bool blockScripts() { return mBlockScriptCompile; }
     void refreshPackageFonts();
 
@@ -478,6 +533,8 @@ public:
     void registerAnonymousEventHandler(const QString& name, const QString& fun);
     void unregisterEventHandler(const QString&, TScript*);
     void raiseEvent(const TEvent& event);
+    // sysWindowMousePressEvent or sysWindowMouseReleaseEvent, for a press or release at a point in that window
+    void raiseWindowMouseEvent(const QString& window, const QMouseEvent& event, bool press);
     // This disables all the triggers/timers/keys in preparation to resetting
     // them - and sets a timer to do resetProfile_phase2() when it is safe to do
     // so. We need to do it this way because a lua script containing the call to
@@ -515,7 +572,9 @@ public:
     // installPackage()'s reason for refusing a package under a name a package already has
     static QString packageAlreadyInstalledReason(const QString& packageName) { return qsl("package %1 is already installed").arg(packageName); }
     void reportScriptsThatFailedToLoad();
-    bool uninstallPackage(const QString&, enums::PackageModuleType thing);
+    void reportScriptsThatFailedToRun(const QStringList& names);
+    // With waitOutASave a running profile save is waited out, as a script's installPackage() does, rather than refused
+    bool uninstallPackage(const QString&, enums::PackageModuleType thing, bool waitOutASave = false);
     // The name a package file is installed under, unless its manifest renames it
     QString sanitizePackageName(const QString packageName) const;
     bool removeDir(const QString&, const QString&);
@@ -523,7 +582,13 @@ public:
     // config.lua that would not run apart from one that simply names no package
     void readPackageConfig(const QString&, QString&, bool, QString* whyNotRead = nullptr);
     QString getPackageConfig(const QString&, bool isModule = false, QString* whyNotRead = nullptr);
+    // Saves the change to the package's config.lua, which loadPackageInfo() reads it back from; an empty
+    // string is success, otherwise why it could not be saved, and nothing is changed
+    QString setPackageInfo(const QString& packageName, const QString& info, const QString& value);
     void postMessage(const QString message) { mTelnet.postMessage(message); }
+    // For an app that embeds Mudlet, as there is no main window to show a notification: answers whether it showed it
+    void setNotificationHandler(std::function<bool(const QString& title, const QString& text, std::optional<int> milliseconds)> handler) { mNotificationHandler = std::move(handler); }
+    bool requestNotification(const QString& title, const QString& text, std::optional<int> milliseconds) { return mNotificationHandler && mNotificationHandler(title, text, milliseconds); }
     void printToMainConsole(const QString& msg);
     void printToMainConsole(const QString& msg, QColor fgColor, QColor bgColor);
     void printSystemMessage(const QString& msg);
@@ -541,6 +606,7 @@ public:
     // creates.
     void writeProfileIniData(const QString& item, const QString& what);
     QString readProfileIniData(const QString& item);
+    void removeProfileIniData(const QString& item);
     // Now, not from the event loop; false if the file could not be written
     bool syncProfileIni();
     void xmlSaved(const QString& xmlName);
@@ -557,6 +623,9 @@ public:
     // nested in the waiting script. A save that syncs modules still reloads them in the other profiles as
     // it ends, and their scripts can raise a global event that reaches this profile's handlers.
     void waitForProfileSave(bool onlyTheSavesOwnEvents = false);
+    // Runs then once no save is running: now if none is, else from the event loop once the save has ended, or
+    // has gone mProfileSaveNotificationTimeout past its writes without saying so. Never once the Host is gone.
+    void whenProfileSaveEnds(std::function<void()> then);
     inline static const QString scmProfileSaveWatcherName = qsl("profileSaveWatcher");
     // waitForProfileSave() pumps the event loop with this Host still in use on the stack below it
     bool waitingForProfileSave() const { return mProfileSaveWaitDepth > 0; }
@@ -595,6 +664,8 @@ public:
     // cannot tell them apart while a stand-in is up.
     enum class DisplayFontChange { Adjustment, UserChoice };
     std::pair<bool, QString> setDisplayFont(const QFont&, DisplayFontChange = DisplayFontChange::Adjustment);
+    // How the editor starts out when it stops following the display font
+    enum class EditorFontStart { EarlierChoice, FontOnShow };
     void setDisplayFontFromString(const QString&);
     void setDisplayFontSize(int size);
     QFont createFontWithSettings(const QString& fontName, int pointSize) const;
@@ -654,7 +725,7 @@ public:
     // letters have no width stood in for by the bundled default
     QFont getEditorFont();
     bool editorFontFollowsDisplay() const { return mEditorFontFollowsDisplay; }
-    void setEditorFontFollowsDisplay(const bool);
+    void setEditorFontFollowsDisplay(const bool, const EditorFontStart = EditorFontStart::EarlierChoice);
     // Only the family and the point size are kept
     void setEditorFont(const QFont&);
     void setEditorFontFromString(const QString&);
@@ -665,12 +736,27 @@ public:
     QFont editorFontBase();
     // The display font moved, which moves the editor's too while it follows
     void reportDisplayFontChangeToEditor();
+    // Holds the editor font change back until release(), or the end of its scope, then raises it at most
+    // once, with the font as it ends up. A hold taken while another is held leaves the raising to that one.
+    class EditorFontReportHold
+    {
+    public:
+        explicit EditorFontReportHold(Host*);
+        ~EditorFontReportHold();
+        EditorFontReportHold(const EditorFontReportHold&) = delete;
+        EditorFontReportHold& operator=(const EditorFontReportHold&) = delete;
+        void release();
+
+    private:
+        Host* mpHost = nullptr;
+    };
     int getConsoleBufferSize() const { return mConsoleBufferSize; }
     void setConsoleBufferSize(int size) { mConsoleBufferSize = size; }
     bool getUseMaxConsoleBufferSize() const { return mUseMaxConsoleBufferSize; }
     void setUseMaxConsoleBufferSize(bool useMax) { mUseMaxConsoleBufferSize = useMax; }
     void updateProxySettings(QNetworkAccessManager* manager);
     std::unique_ptr<QNetworkProxy>& getConnectionProxy();
+    void setProxyPassword(const QString&);
     void updateAnsi16ColorsInTable();
     void updateExtendedAnsiColorsInTable();
     // Store/retrieve all the settings in one call:
@@ -720,8 +806,8 @@ public:
     // Text or a link put into the main console's line while a trigger runs over
     // it, or a replacement there, moves the trigger's captures to follow it.
     bool insertWindowText(const QString& name, const QString& text);
-    // Puts text in place of the console's selection.
-    bool replaceWindowText(const QString& name, const QString& text);
+    // Puts text in place of the console's selection, in the colours of its first character when keepColor is set.
+    bool replaceWindowText(const QString& name, const QString& text, bool keepColor);
     std::pair<bool, QString> openWindow(const QString& name, bool loadLayout, bool autoDock, const QString& area);
     // Whether windowname can hold a new mini console, scroll box, command line, text edit or label:
     // "" or "main" (any case) is the main console, else it must be a registered user window or scroll box.
@@ -864,8 +950,42 @@ public:
     static constexpr int scmMaxBorderSize = 1'000'000;
     void setUserBorders(const QMargins);
     void setMxpBorders(const QMargins);
+    // With no view: the main window's area, which the borders take from. Given in the main console's cells, a
+    // font change counts it again in the new font's; given in pixels, the font decides the grid.
+    QSize mainAreaCells() const { return mMainAreaCells.value_or(QSize(mScreenWidth, mScreenHeight)); }
+    void setMainAreaCells(const QSize& cells)
+    {
+        mMainAreaCells = cells;
+        mMainAreaPixels.reset();
+    }
+    void setMainAreaPixels(const QSize& pixels) { mMainAreaPixels = pixels; }
+    // The frontend gave the area: from mainWindowResizeRequested's handler, answering the size and request that
+    // names, or later, answering what a script last asked for, as a window resizes once its window system answers,
+    // or with nothing asked for, of its own accord. False for an answer to a request a newer one has replaced, which
+    // is not to be laid out: the newer one's answer decides.
+    bool noteMainAreaGiven(const std::optional<std::pair<QSize, quint64>>& answering);
+    // Nothing listens for that request, so nothing will answer it
+    void noteMainWindowRequestUnheard(quint64 request);
+    bool mainAreaInPixels() const { return mMainAreaPixels.has_value(); }
+    // With no view: where the main console's text goes in the main window's area, what the borders leave of it
+    QRect mainTextRectWithNoView() const;
+    // With no view, as the GUI lays the main console out: fits its grid to what the borders leave of the main
+    // window's area, then tells scripts as a change of border or a resize of the main window does there; a font
+    // change, which does not resize the main window, tells them nothing. A handler can close the profile. Nothing
+    // is laid out while the save loads; load lays out what it left, and tells scripts nothing, as none has run yet.
+    enum class MainAreaChange { borders, area, font, load };
+    void layOutMainAreaWithNoView(MainAreaChange);
+    // With no view, a script's setMainWindowSize(): tells the frontend, then takes the size as one it gave in
+    // pixels, as there is no window's frame or menu to take from it. Refuses, as the frontend's own call does, a
+    // size that holds no character of the main console's font or more than NAWS can carry. A size the frontend
+    // answered with the one it gave is not asked for again till it gives one of its own accord or a script asks
+    // for another, as a window manager that holds the GUI's window gives it no new size, so a resize handler that
+    // asks for it settles.
+    std::pair<bool, QString> resizeMainWindowWithNoView(const QSize& pixels);
     void loadMap();
     bool saveMapFile(const QString& location, int saveVersion = 0);
+    // Call before writing or reading the profile's map files: the newest of them is the one a profile loads
+    void waitForMapAutosave();
     bool loadMapFile(const QString& location);
     bool importMapFile(const QString& location, QString* errMsg = nullptr);
     std::tuple<QString, bool> getCmdLineSettings(const enums::CommandLineType, const QString&);
@@ -892,12 +1012,15 @@ public:
     }
     void sendCmdLine(const QString& cmd);
     bool fontsAntiAlias() const { return !mNoAntiAlias; }
-    void setFontsAntiAlias(const bool antiAlias) { mNoAntiAlias = !antiAlias; }
+    void setFontsAntiAlias(const bool);
 
 private:
-    // A main console's close, for a profile that never had one; with nobody to ask, an unforced close
-    // saves only if save on exit is set. False, doing nothing, for a profile already closing.
-    bool closeWithNoView();
+    // A main console's close, for a profile that never had one; it saves, as the GUI's "Yes" does, unless the
+    // profile's save did not load or is still loading. False, doing nothing, for a profile already closing. It
+    // returns once sysExitEvent has run; closed runs once the save is written, and until then deletionMustWait().
+    bool closeWithNoView(std::function<void()> closed = {});
+    void runSaveEndContinuations();
+    void checkSaveEndWatchdog();
     QSettings& profileIni();
 
     bool mNoAntiAlias = false;
@@ -916,11 +1039,14 @@ private:
     // registered yet, so another profile's uninstall must not judge its display font missing
     bool mDisplayFontCheckReached = false;
     bool mEditorFontFollowsDisplay = true;
-    // Taken from the display font the first time the editor leaves it, so it starts from what is on show
+    // Taken from the display font when the editor leaves it with nothing of its own, or when a player or
+    // script asks to start from what is on show
     std::optional<QFont> mEditorFont;
     // What the editor's listeners were last given: getEditorFont() resolves the family on every read,
     // so a package bringing or taking it away changes the font without anything being set
     std::optional<TFontAttributes> mEditorFontReported;
+    bool mEditorFontReportHeld = false;
+    bool mEditorFontReportPending = false;
     // The main console view aliases it by reference, which is safe as every frontend destroys the view before
     // the Host (mudlet::profileClosing()).
     std::unique_ptr<TConsoleModel> mpMainConsoleModel;
@@ -952,6 +1078,7 @@ private:
     std::unique_ptr<TNullConsoleFrontend> mpNullConsoleFrontend;
     bool mExitEventOwed = true;
     bool mClosingWithNoView = false;
+    bool mDeletionPending = false;
 
 public:
     cTelnet mTelnet;
@@ -1000,6 +1127,8 @@ public:
     bool mFORCE_SAVE_ON_EXIT = true;
 
     bool mSslTsl = false;
+    // A game's telnets:// link asks for TLS until the profile closes; unlike mSslTsl it is never saved
+    bool mUseTlsThisSession = false;
     bool mSslIgnoreExpired = false;
     bool mSslIgnoreSelfSigned = false;
     bool mSslIgnoreAll = false;
@@ -1015,6 +1144,8 @@ public:
     // loading even though the buttons start out with themselves NOT being
     // pushed down:
     bool mIsProfileLoadingSequence = false;
+    // Its saved map has been loaded, so what it holds is the player's even while the load sequence runs on
+    bool mLoadedMap = false;
 
 
     QScopedPointer<TMap> mpMap;
@@ -1113,6 +1244,9 @@ public:
     bool mResetProfile = false;
     int mScreenHeight = 25;
     int mScreenWidth = 90;
+    // With no view, what the game is told (NAWS) in place of mScreenWidth and mScreenHeight, from a frontend that
+    // counts the main console's columns and rows in a font of its own: THeadlessSession::setGameScreenSize()
+    std::optional<QSize> mGameScreenSize;
 
     // has the profile save data been loaded without issues?
     // if there were issues during loading, we should not save anything on close
@@ -1154,15 +1288,18 @@ public:
     bool mEditorAutoComplete = true;
 
     // code editor theme for light mode (human-friendly name)
-    QString mEditorTheme = QLatin1String("Mudlet");
+    QString mEditorTheme = QLatin1String("Mudlet Light");
     // code editor theme file for light mode on disk for edbee to load
-    QString mEditorThemeFile = QLatin1String("Mudlet.tmTheme");
+    QString mEditorThemeFile = QLatin1String("Mudlet Light.tmTheme");
     // code editor theme for dark mode (human-friendly name), auto-populated on first dark mode switch
     QString mEditorThemeDark;
     // code editor theme file for dark mode on disk for edbee to load
     QString mEditorThemeFileDark;
+    // Both answer the bundled theme when the profile's own is not on this machine, rather than
+    // edbee's own fallback. Never saved, so reinstalling the chosen theme brings it back.
     QString getEditorTheme() const;
     QString getEditorThemeFile() const;
+    void storedEditorTheme(QString& themeName, QString& themeFile) const;
     void editorThemeChanged();
 
     // search engine URL prefix to search query
@@ -1225,6 +1362,9 @@ public:
     QColor mUpperLevelColor{scmDefaultUpperLevelColor};
     static constexpr QColor scmDefaultRoomBorderColor{QColorConstants::LightGray};
     QColor mRoomBorderColor{scmDefaultRoomBorderColor};
+    // For rooms whose environment has no colour of its own; unset, it is mRed_2, as those rooms were before it existed
+    QColor mMapperDefaultRoomColor;
+    QColor mapperDefaultRoomColor() const { return mMapperDefaultRoomColor.isValid() ? mMapperDefaultRoomColor : mRed_2; }
     QColor mRoomCollisionBorderColor{QColorConstants::Yellow};
     QColor mMapGridColor{QColor(211, 211, 211, 64)};
 
@@ -1272,9 +1412,14 @@ public:
     QColor mCommandLineBgColor{Qt::black};
     bool mMapperUseAntiAlias = true;
     bool mMapperShowRoomBorders = true;
+    // A dot in the corner of every room with special exits
+    bool mMapperShowSpecialExitMarkers = true;
     bool mMapperShowGrid = false;
     // The modern 3D view draws the areas next to the one shown past its edges, and previews of those it cannot place
     bool mMapperStitchAreas = true;
+    // Deleting a room leaves the exits that led to it as stubs rather than removing them (mapDeletedRoomExitsAsStubs);
+    // deleting a whole area still removes them
+    bool mMapperDeletedRoomExitsAsStubs = false;
     // What the built-in map buttons (main toolbar, Show Map menu entry and its
     // shortcut, detached window toolbar) do for this profile; scripts set it
     // through setConfig("mapperButton", ...). Deliberately not saved with the
@@ -1334,6 +1479,10 @@ public:
     // shortcuts options visually impaired players have to switch between the input line and the main window
     enum class CaretShortcut { None, Tab, CtrlTab, F6 };
     Q_ENUM(CaretShortcut)
+    // The combination a Mudlet shortcut would hold to clash with this choice (Meta+Tab for Ctrl+Tab on macOS); empty for None
+    static QKeyCombination caretShortcutCombination(CaretShortcut);
+    // Whether a key with these modifiers is the one the given choice toggles caret mode with
+    static bool caretShortcutMatches(CaretShortcut, QKeyCombination);
     // shortcut to switch between the input line and the main window
     CaretShortcut mCaretShortcut = CaretShortcut::None;
     // Bumped each time TMainConsole::focusActiveCommandLine() or caret mode takes the keyboard, so that function's
@@ -1370,6 +1519,9 @@ signals:
     // The font getEditorFont() answers with may have moved
     void signal_editorFontChanged(const QFont& font);
     void signal_passwordEntryWantedChanged(bool wanted);
+    // The whole of the main command line once a script sets it or a send empties it, from a view with no
+    // widget to show it
+    void signal_commandLineTextRequested(const QString& text);
     void signal_forceMXPProcessorOnChanged(bool enabled);
     // The frontend (TMainConsole) owns the dialogs these drive; the strings are
     // built here so they stay in Host's translation context.
@@ -1388,6 +1540,10 @@ signals:
     void signal_packageListChanged();
     void signal_profileStyleSheetChanged(const QString& styleSheet);
     void signal_consoleFontChanged(const QFont& font);
+    // With no view: the main console's grid, or where its text goes, may have changed
+    void signal_mainAreaLaidOut();
+    // request counts the requests made, so an answer to one a newer one has replaced is known
+    void signal_mainWindowResizeRequested(const QSize& pixels, quint64 request);
     void signal_editorSearchOptionsChanged(const enums::EditorSearchOptions);
     void signal_editorShowBidiChanged(const bool);
     void signal_showIdsInEditorChanged(const bool);
@@ -1398,6 +1554,8 @@ signals:
     void signal_profileResetting();
     // A package or module's items are gone, so whatever its Lua placed in the frontend has to go too.
     void signal_packageRemoved(const QString& packageName);
+    // The buttons or bars a frontend draws, or a push-down button's state, changed; the GUI redraws its own.
+    void signal_buttonsChanged();
     // The frontend owns the editor, notepad and IRC client it opens for a
     // profile. On close it closes them and lets go of them; on destruction it
     // deletes them there and then, while the units the editor references still
@@ -1415,12 +1573,17 @@ signals:
     void signal_scriptToggled(int id);
     void signal_scriptCodeChanged(int id);
     void signal_itemsChangedByScript();
+    void signal_emergencyStopChanged(bool stopped);
     void signal_keyBoundByScript(int id);
     void signal_errorConsolePrint(const QString& text, const QColor& fgColor, const QColor& bgColor);
     // For the profile's module manager, if it has one: a script installed or
     // uninstalled a module, or turned a module's sync on or off.
     void signal_moduleListChangedByScript();
     void signal_moduleSyncChangedByScript(const QString& module, bool sync);
+    // A script's alert(), for an app that embeds Mudlet: for how long, 0 until the player comes back to it
+    void signal_attentionRequested(int milliseconds);
+    // Plain text for screen readers, with announce()'s processing style, for an app that embeds Mudlet
+    void signal_announcementRequested(const QString& text, const QString& processing);
 
 public slots:
     void slot_timerFires();
@@ -1445,6 +1608,8 @@ private:
     bool installPackageFonts(const QString& packageName);
     void processGMCPDiscordStatus(const QJsonObject& discordInfo);
     void processGMCPDiscordInfo(const QJsonObject& discordInfo);
+    // The password stored for the profile, from the keychain or the profile's own file
+    void loadStoredPassword();
     void loadSecuredPassword();
     // The lookup loadSecuredPassword() starts, on a manager of its own that this deletes once the
     // lookup has answered. Apart so that a test can hand in a manager that stands in for the keychain.
@@ -1470,7 +1635,7 @@ private:
         enums::PackageModuleType thing;
         bool operator==(const DeferredUninstall&) const = default;
     };
-    void runUninstallsDeferredByAnInstall(const QList<DeferredUninstall>& deferred);
+    void runUninstallsDeferredByAnInstall(const QList<DeferredUninstall>& deferred, bool waitedForASave = false);
     static void createModuleBackup(const QString& filename, const QString& saveName);
     // A single module queued to be written out during a profile save. Its XML document
     // is built on the main thread (XMLexport::writeModuleXML()); serializing it to disk
@@ -1494,21 +1659,23 @@ private:
     QList<ModuleWriteJob> prepareModuleSaves(bool backup);
     // Writes the prepared module documents (and updates their zips) to disk. Static on
     // purpose: it must keep working after the Host that ordered it has been destroyed,
-    // so it may not reach for any member. Usually a thread pool task, but a waiter in
-    // waitForProfileSave() can steal it onto the main thread, so it must suit either.
-    // False if a module was not written.
-    static bool writeModuleFiles(const QList<ModuleWriteJob>& jobs);
-    static bool updateModuleZip(const ModuleWriteJob& job);
-    // Main thread only: snapshot of the still-pending profile-save futures, so a
-    // background task never reads `writers`/`saveFutures` while the main thread mutates
+    // so it may not reach for any member. Usually a thread pool task, but where saves run
+    // inline (see TBackgroundTask) it runs on the main thread, so it must suit either.
+    // False if a module was not written, with a console line for each in failures.
+    static bool writeModuleFiles(const QList<ModuleWriteJob>& jobs, QStringList& failures);
+    static bool updateModuleZip(const ModuleWriteJob& job, QString& reason);
+    // Main thread only: snapshot of the still-pending profile saves, so a
+    // background task never reads `writers`/`saveResults` while the main thread mutates
     // them (that concurrent access is a heap-corrupting data race).
-    QList<QFuture<bool>> pendingXmlSaveFutures() const;
+    QList<TBackgroundResult> pendingXmlSaves() const;
     void waitForAsyncXmlSave();
     void reloadModules();
     void startMapAutosave(const int interval);
     void timerEvent(QTimerEvent* event) override;
     void autoSaveMap();
-    void closeChildren();
+    void autoSaveMapInBackground(const QString& path);
+    // connectionEnded, for a close with no view, has the connection wait from the event loop for the game to close too
+    void closeChildren(std::function<void()> connectionEnded = {});
     void installModulesList(const QStringList&);
     void setupSandboxedLuaState(lua_State* L);
 
@@ -1558,6 +1725,14 @@ private:
     int mProfileSaveWaitDepth = 0;
     // Long enough that reaching it means something is wrong, not that a disk is busy
     std::chrono::milliseconds mProfileSaveNotificationTimeout = std::chrono::seconds(30);
+    QList<std::function<void()>> mSaveEndContinuations;
+    // While mSaveEndContinuations waits: catches a save that has written everything and never says it has ended
+    QTimer mSaveEndWatchdog;
+    std::optional<std::chrono::steady_clock::time_point> mSaveWritesEndedAt;
+    // While the blocking saveForClose() waits, which runs the continuations itself
+    int mSaveEndContinuationsHeld = 0;
+    bool mCloseSaveInFlight = false;
+    QList<std::function<void()>> mCloseEndContinuations;
 
     QFile mErrorLogFile;
 
@@ -1582,6 +1757,7 @@ private:
     QString mLogin;
     QString mPass;
     bool mPassGiven = false;
+    bool mProxyPassGiven = false;
     bool mSecuredPasswordPending = false;
     // The store refused the saved password, as against having none or not being there at all
     bool mSecuredPasswordUnreadable = false;
@@ -1596,15 +1772,28 @@ private:
     bool mSaveProfileOnExit = false;
 
     // To keep things simple for Lua the first stopwatch will be allocated a key
-    // of 1 - and anything less that that will be rejected - and we force
-    // createStopWatch() to return 0 during script loading so that we do not get
-    // superious stopwatches from being created then (when
-    // mIsProfileLoadingSequence is true):
+    // of 1 - and anything less than that will be rejected - and
+    // createStopWatch() returns 0 while mBlockStopWatchCreation is set:
     std::map<int, std::unique_ptr<stopWatch>> mStopWatchMap;
 
     QMap<QString, QStringList> mAnonymousEventHandlerFunctions;
 
+    void rememberEventName(const QString& name);
+    // Session only: the one record of names a game sends, and of no use to another profile. Its protocols
+    // name a fixed set, so the limit only guards against a game that misbehaves.
+    QSet<QString> mGameEventNamesSeen;
+    static constexpr int scmGameEventNamesLimit = 2000;
+    // Names scripts raise, each with when it was last raised: a script can build a new name every time,
+    // so only the most recent are kept, and one raised again stays
+    QHash<QString, quint64> mScriptEventNamesSeen;
+    quint64 mScriptEventNameTick = 0;
+    static constexpr int scmScriptEventNamesLimit = 200;
+    // Trimmed back to the limit only once this many more have come, so a flood of new names sorts rarely
+    static constexpr int scmScriptEventNamesSlack = 50;
+
     QStringList mActiveModules;
+
+    std::function<bool(const QString&, const QString&, std::optional<int>)> mNotificationHandler;
 
     bool mHaveMapperScript = false;
     // This option makes the control on the preferences tristated so the value
@@ -1624,7 +1813,9 @@ private:
     // keeps track of all of the array writers we're currently operating with
     QHash<QString, std::shared_ptr<XMLexport>> writers;
 
-    QFuture<bool> mModuleFuture;
+    TBackgroundResult mModuleWrite;
+    TBackgroundResult mMapAutosave;
+    bool mMapAutosaveResultPending = false;
 
     // Will be null/empty if is to use Mudlet's default/own presence
     QString mDiscordApplicationID;
@@ -1735,6 +1926,15 @@ private:
     QMargins mBorders;
     QMargins mUserBorders;
     QMargins mMxpBorders;
+    // Unset till a frontend gives an area or a border first takes from it, so till then it is the grid
+    std::optional<QSize> mMainAreaCells;
+    std::optional<QSize> mMainAreaPixels;
+    // What a script's setMainWindowSize() asked for that the frontend answered, till it gives an area of its own accord
+    // or a script asks for another
+    std::optional<QSize> mAnsweredMainWindowRequest;
+    // What a script's setMainWindowSize() last asked for, till the frontend answers it or nothing listens for it
+    std::optional<QSize> mUnansweredMainWindowRequest;
+    quint64 mMainWindowRequests = 0;
 
     // 0 to scmMaxCommandLineHistorySaveSize lines, for ALL command lines; 0 turns
     // saving the history off:

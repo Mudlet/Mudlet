@@ -55,6 +55,9 @@ public:
     void setName(const QString& name) { mName = name; }
     void compile(bool saveLoadingError = false);
     void compileAll(bool saveLoadingError = false);
+    void markForCompile();
+    void registerEventHandlers();
+    bool waitingToRun() const { return mNeedsToBeCompiled; }
     bool compileScript(bool saveLoadingError = false);
     void execute();
     QString getScript() const { return mScript; }
@@ -73,10 +76,15 @@ public:
     void unmarkAsNew();
 
     bool exportItem = true;
+    // After a move: a member under a module's folder, and at the top level only while its module's file still holds it
+    void updateModuleMembership();
     bool mModuleMasterFolder = false;
+    // The module whose file this was loaded from
+    QString mLoadedFromModule;
     bool mIsNew = true;
 
 private:
+    void setModuleMembership(bool);
     TScript() = default;
     QString mName;
     QString mScript;

@@ -559,6 +559,11 @@ private slots:
 
         T2DMap* p2dMap = showAreaAtTheOrigin(areaId);
         QVERIFY(p2dMap);
+        // Only straight lines share a path: bent, the northeast exit leaves through its own stub and crosses the custom line
+        const bool directionalExitLines = std::exchange(p2dMap->mDirectionalExitLines, false);
+        const auto restore = qScopeGuard([p2dMap, directionalExitLines]() {
+            p2dMap->mDirectionalExitLines = directionalExitLines;
+        });
         const Frame frame = renderMapFrame(p2dMap);
         QCOMPARE(p2dMap->getAreaId(), areaId);
         QVERIFY(frame.pixelsPerUnit > 10.0);
@@ -877,6 +882,12 @@ private slots:
 
         T2DMap* p2dMap = showAreaAtTheOrigin(areaId);
         QVERIFY(p2dMap);
+        // Straight lines only: bent, room 3412's west exit back makes room 3411's north-east exit two-way, and its
+        // custom line then draws that connection
+        const bool directionalExitLines = std::exchange(p2dMap->mDirectionalExitLines, false);
+        const auto restore = qScopeGuard([p2dMap, directionalExitLines]() {
+            p2dMap->mDirectionalExitLines = directionalExitLines;
+        });
         removeCustomLine(pOtherEnd, qsl("w"));
         const Frame withoutLine = renderMapFrame(p2dMap);
         // Running straight back to room 3401, though the exit it is for leads to room 3403; drawn with no
@@ -968,6 +979,11 @@ private slots:
         QVERIFY(pRoomDB->getRoom(3612)->setExit(3611, DIR_WEST));
         T2DMap* p2dMap = showAreaAtTheOrigin(areaId);
         QVERIFY(p2dMap);
+        // Bent, the northeast exit leaves through its own stub and the custom line no longer covers it
+        const bool directionalExitLines = std::exchange(p2dMap->mDirectionalExitLines, false);
+        const auto restore = qScopeGuard([p2dMap, directionalExitLines]() {
+            p2dMap->mDirectionalExitLines = directionalExitLines;
+        });
 
         const int withoutLines = countInExport(p2dMap, areaId, qsl("export-lines-without"), plainLineColoured);
         QVERIFY(withoutLines >= 0);

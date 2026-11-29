@@ -21,11 +21,19 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 
+#include <QColor>
 #include <QHash>
 #include <QProxyStyle>
+#include <QRect>
 #include <QSet>
 #include <QString>
 #include <QTabBar>
+
+class QStyleOptionTab;
+
+namespace uiDesign {
+struct ThemeTokens;
+}
 
 // Connection status indicator drawn next to the tab text by TStyle. We paint
 // it ourselves rather than via QTabBar::setTabIcon() because the macOS native
@@ -38,13 +46,18 @@ enum class TabConnectionIndicator {
     Error,
 };
 
+// Painted, not styled: a QTabBar::tab rule hands the tab to QStyleSheetStyle, which has no
+// per-tab state for the font emphasis or the indicator; QTabBar's drag offsets are private
 class TStyle : public QProxyStyle
 {
 public:
-    // Indicator diameter + left margin + right margin, in logical pixels.
-    // Tuned so the dot is not crammed against the close button or the
-    // tab text.
-    static constexpr int sIndicatorReservedWidth = 20;
+    static constexpr int sIndicatorDiameter = 8;
+    static constexpr int sIndicatorGap = 6;
+    static constexpr int sIndicatorReservedWidth = sIndicatorDiameter + sIndicatorGap;
+    static constexpr int sIndicatorRingWidth = 2;
+    // A script's sheet pads the word by its own rules, which are not known here; this is where the
+    // indicator has always stood on a tab such a sheet draws
+    static constexpr int sIndicatorInsetUnderScriptSheet = 11;
 
     explicit TStyle(QTabBar* bar)
     : mpTabBar(bar)
@@ -54,9 +67,11 @@ public:
     ~TStyle() = default;
 
     void drawControl(ControlElement element, const QStyleOption* option, QPainter* painter, const QWidget* widget = nullptr) const override;
+    void drawPrimitive(PrimitiveElement element, const QStyleOption* option, QPainter* painter, const QWidget* widget = nullptr) const override;
     QRect subElementRect(SubElement element, const QStyleOption* option, const QWidget* widget = nullptr) const override;
     QSize sizeFromContents(ContentsType type, const QStyleOption* option, const QSize& contentsSize, const QWidget* widget = nullptr) const override;
     int pixelMetric(PixelMetric metric, const QStyleOption* option = nullptr, const QWidget* widget = nullptr) const override;
+    int styleHint(StyleHint hint, const QStyleOption* option = nullptr, const QWidget* widget = nullptr, QStyleHintReturn* returnData = nullptr) const override;
     void setTabBold(const QString& tabName, const bool state) { setNamedTabState(tabName, state, mBoldTabsSet); }
     void setTabBold(const int index, const bool state) { setIndexedTabState(index, state, mBoldTabsSet); }
     void setTabItalic(const QString& tabName, const bool state) { setNamedTabState(tabName, state, mItalicTabsSet); }
@@ -75,13 +90,29 @@ public:
     bool setTabConnectionIndicator(int index, TabConnectionIndicator state);
     TabConnectionIndicator tabConnectionIndicator(const QString& tabName) const;
     TabConnectionIndicator tabConnectionIndicator(int index) const;
+    bool scriptSheetTakesTheTabs() const;
 
 private:
+    // content is what the underline runs under: indicator, word and cross. indicator and close
+    // stay null on a tab that carries neither
+    struct TabLayout
+    {
+        QRect content;
+        QRect indicator;
+        QRect text;
+        QRect close;
+    };
+
+    QColor wordInk(const QStyleOptionTab* tabOption, const uiDesign::ThemeTokens& tokens) const;
+    TabLayout layoutTab(const QStyleOptionTab* tabOption) const;
+    int tabIndexOf(const QStyleOptionTab* tabOption) const;
     bool indexedTabState(int index, const QSet<QString>& effect) const;
     bool namedTabState(const QString& tabName, const QSet<QString>& effect) const;
     void setNamedTabState(const QString& tabName, bool state, QSet<QString>& effect);
     void setIndexedTabState(int index, bool state, QSet<QString>& effect);
-    void paintConnectionIndicator(QPainter* painter, const QStyleOptionTab* tabOption, TabConnectionIndicator state) const;
+    void paintTab(QPainter* painter, const QStyleOptionTab* tabOption, const QWidget* widget, const bool shape, const bool label) const;
+    void paintThroughApplicationSheet(ControlElement element, const QStyleOptionTab* tabOption, QPainter* painter, const QWidget* widget) const;
+    void paintConnectionIndicator(QPainter* painter, const QRect& box, TabConnectionIndicator state, const uiDesign::ThemeTokens& tokens, const QColor& ringInk) const;
 
     QTabBar* mpTabBar;
     // The sets that hold the tab names that have the particular effect, we
@@ -107,10 +138,19 @@ public:
     {
         setStyle(&mStyle);
         setAcceptDrops(true);
+        // Without it QTabBar::initStyleOption() never sets State_MouseOver
+        setAttribute(Qt::WA_Hover);
+        // The hairline the tabs stand on, across the whole bar
+        setDrawBase(true);
+        expandOnlyUnderAScriptSheet();
     }
     ~TTabBar() = default;
 
     QSize tabSizeHint(int index) const override;
+    // A profile name may contain "&", which QTabBar would draw as a mnemonic and bind to Alt+<letter>
+    int addTab(const QString& text) { return QTabBar::addTab(literalLabel(text)); }
+    int insertTab(const int index, const QString& text) { return QTabBar::insertTab(index, literalLabel(text)); }
+    void setTabText(const int index, const QString& text) { QTabBar::setTabText(index, literalLabel(text)); }
     void applyPrefixToDisplayedText(const int index, const QString& prefix = QString());
     void applyPrefixToDisplayedText(const QString& tabName, const QString& prefix = QString());
     void setTabBold(const QString& tabName, const bool state) { mStyle.setTabBold(tabName, state); }
@@ -168,7 +208,12 @@ signals:
     void tabReattachRequested(const QString& tabName, int index);
 
 private:
+    static QString literalLabel(const QString& text) { return QString(text).replace(QLatin1Char('&'), QLatin1String("&&")); }
     void relayoutTab(int index);
+    // Words packed from the leading edge, but under a script's sheet the tabs share the bar's width as they always have
+    void expandOnlyUnderAScriptSheet() { setExpanding(mStyle.scriptSheetTakesTheTabs()); }
+    // True only when the button still had the application style, the one case needing a re-measure
+    bool adoptCloseButton(int index);
 
     // This instance of TStyle needs a pointer to a QTabBar on instantiation:
     TStyle mStyle;
@@ -187,6 +232,8 @@ private slots:
     void onDetachedTabReattach(const QString& tabName);
 
 protected:
+    void changeEvent(QEvent* event) override;
+    void tabInserted(int index) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;
     void mouseReleaseEvent(QMouseEvent* event) override;

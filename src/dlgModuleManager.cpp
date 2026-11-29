@@ -26,13 +26,19 @@
 #include "mudlet.h"
 #include "MudletApp.h"
 #include "TMainConsole.h"
+#include "dlgSystemMessageArea.h"
+#include "uiDesign.h"
 
 #include <QFileDialog>
 #include <QMessageBox>
 #include <QSettings>
-#include <QTimer>
+#include <QToolButton>
+#include <QVBoxLayout>
 
-using namespace std::chrono_literals;
+static constexpr int scmModulesInset = uiDesign::scmTabPaneInset * 2;
+// The .ui's grid gave the explanation this much; the table stretches and would take it all
+static constexpr int scmExplanationMinimumHeight = 230;
+static constexpr int scmModulesButtonGlyphSize = 16;
 
 
 dlgModuleManager::dlgModuleManager(QWidget* parent, Host* pHost)
@@ -40,6 +46,9 @@ dlgModuleManager::dlgModuleManager(QWidget* parent, Host* pHost)
 , mpHost(pHost)
 {
     setupUi(this);
+    buildShell();
+    applyModuleManagerShellStyle();
+    connect(mudlet::self(), &mudlet::signal_appearanceChanged, this, &dlgModuleManager::slot_applyAppearance);
 
     // nothing is selected yet, so there is no help to show
     helpButton->setDisabled(true);
@@ -49,6 +58,14 @@ dlgModuleManager::dlgModuleManager(QWidget* parent, Host* pHost)
     connect(installButton, &QAbstractButton::clicked, this, &dlgModuleManager::slot_installModule);
     connect(helpButton, &QAbstractButton::clicked, this, &dlgModuleManager::slot_helpModule);
     connect(moduleTable, &QTableWidget::itemClicked, this, &dlgModuleManager::slot_moduleClicked);
+    // Help opens the current row's page, which the arrow keys and a rebuild move without a click
+    connect(moduleTable, &QTableWidget::currentItemChanged, this, [this](QTableWidgetItem* current) {
+        if (current) {
+            slot_moduleClicked(current);
+        } else {
+            helpButton->setDisabled(true);
+        }
+    });
     connect(moduleTable, &QTableWidget::itemChanged, this, &dlgModuleManager::slot_moduleChanged);
     connect(mpHost->mainConsoleView(), &QWidget::destroyed, this, &dlgModuleManager::close);
     connect(mpHost, &Host::signal_packageListChanged, this, &dlgModuleManager::layoutModules);
@@ -166,28 +183,84 @@ void dlgModuleManager::slot_installModule()
     lastDir = QFileInfo(fileNames.first()).absolutePath();
     settings.setValue(qsl("lastFileDialogLocation"), lastDir);
 
-    QStringList failedModules;
+    installModules(fileNames);
+}
 
+// Split from the slot so it can be tested: the file dialog there blocks
+void dlgModuleManager::installModules(const QStringList& fileNames)
+{
+    // An earlier failure says nothing about this attempt
+    mpNotice->hide();
+
+    const QString failures = installModuleFiles(fileNames);
+    layoutModules();
+
+    if (!failures.isEmpty()) {
+        showImportStatus(failures);
+    }
+}
+
+// Returns the notice naming each file that failed and why, empty if none. The reason
+// otherwise goes only to the main console, behind this window.
+QString dlgModuleManager::installModuleFiles(const QStringList& fileNames)
+{
+    if (!mpHost) {
+        return {};
+    }
+
+    QStringList failures;
     for (const QString& fileName : fileNames) {
-        if (mpHost->installPackage(fileName, enums::PackageModuleType::ModuleFromUI).first) {
-            mpHost->waitForProfileSave();
+        // Mid-save, installPackage() answers yes and tries later, leaving no reason to report
+        mpHost->waitForProfileSave();
+        const auto [installed, reason] = mpHost->installPackage(fileName, enums::PackageModuleType::ModuleFromUI);
+        if (installed) {
+            continue;
+        }
+        //: Module manager - one line of the notice listing modules that failed to import. %1 is the file name, %2 the reason it was refused
+        failures << tr("Failed to import %1: %2").arg(QFileInfo(fileName).fileName(), reason);
+    }
+    return failures.join(QLatin1Char('\n'));
+}
+
+// Returns what to tell the user about refused removals, empty if none. Split from the slot so the
+// wording can be tested: the dialog has no Lua entry point and the box in the slot blocks.
+QString dlgModuleManager::removeModules(const QStringList& moduleNames)
+{
+    if (!mpHost) {
+        return {};
+    }
+
+    QStringList refusedWhileSaving;
+    QStringList noLongerInstalled;
+    for (const QString& moduleName : moduleNames) {
+        if (mpHost->uninstallPackage(moduleName, enums::PackageModuleType::ModuleFromUI)) {
+            continue;
+        }
+        // Otherwise the module went after the row was drawn (a sibling in this selection can remove it
+        // from its sysUninstall handler), so do not blame a save that is not running.
+        if (mpHost->currentlySavingProfile()) {
+            refusedWhileSaving << moduleName;
         } else {
-            const QString baseName = QFileInfo(fileName).fileName();
-            failedModules << baseName;
-            qWarning() << "dlgModuleManager::slot_installModule() ERROR - failed to import" << baseName;
+            noLongerInstalled << moduleName;
         }
     }
 
-    for (int i = moduleTable->rowCount() - 1; i >= 0; --i) {
-        moduleTable->removeRow(i);
+    QStringList sentences;
+    if (refusedWhileSaving.size() == 1) {
+        //: %1 is the name of the module the user asked to remove
+        sentences << tr("\"%1\" could not be removed while the profile is being saved. Please try again in a moment.").arg(refusedWhileSaving.constFirst());
+    } else if (!refusedWhileSaving.isEmpty()) {
+        //: %1 is a comma separated list of the modules that are still installed
+        sentences << tr("These could not be removed while the profile is being saved: %1. Please try again in a moment.").arg(refusedWhileSaving.join(qsl(", ")));
     }
-
-    layoutModules();
-
-    if (!failedModules.isEmpty()) {
-        //: Module manager - status message shown when some modules failed to import. %1 is a comma-separated list of module names
-        showImportStatus(tr("Failed to import: %1").arg(failedModules.join(qsl(", "))));
+    if (noLongerInstalled.size() == 1) {
+        //: %1 is the name of the module the user asked to remove, which turned out not to be installed any more
+        sentences << tr("\"%1\" is no longer installed, so there was nothing to remove.").arg(noLongerInstalled.constFirst());
+    } else if (!noLongerInstalled.isEmpty()) {
+        //: %1 is a comma separated list of the modules that turned out not to be installed any more
+        sentences << tr("These are no longer installed, so there was nothing to remove: %1.").arg(noLongerInstalled.join(qsl(", ")));
     }
+    return sentences.join(qsl(" "));
 }
 
 void dlgModuleManager::slot_uninstallModule()
@@ -196,28 +269,25 @@ void dlgModuleManager::slot_uninstallModule()
         return;
     }
 
-    const int cRow = moduleTable->currentRow();
-    QTableWidgetItem* pI = moduleTable->item(cRow, 0);
-    if (!pI) {
+    // Read every name before uninstalling: that pumps the event loop while a save finishes, and a handler
+    // that removes a module rebuilds this table, deleting its items.
+    QStringList moduleNames;
+    for (int row = 0; row < moduleTable->rowCount(); ++row) {
+        if (auto* nameItem = moduleTable->item(row, 0); nameItem && nameItem->isSelected()) {
+            moduleNames << nameItem->text();
+        }
+    }
+    if (moduleNames.isEmpty()) {
         return;
     }
-    // Read before uninstalling: that pumps the event loop while a save finishes, and a handler that
-    // removes a module rebuilds this table, deleting this row's item.
-    const QString moduleName = pI->text();
-    if (!mpHost->uninstallPackage(moduleName, enums::PackageModuleType::ModuleFromUI)) {
-        QString msg;
-        if (mpHost->currentlySavingProfile()) {
-            //: %1 is the name of the module the user asked to remove
-            msg = tr("\"%1\" could not be removed while the profile is being saved. Please try again in a moment.").arg(moduleName);
-        } else {
-            //: %1 is the name of the module the user asked to remove, which turned out not to be installed any more
-            msg = tr("\"%1\" is no longer installed, so there was nothing to remove.").arg(moduleName);
-        }
-        //: Title of the dialog that says why a module the user asked to remove was not removed
-        QMessageBox::warning(this, tr("Removal failed"), msg);
-    }
+
+    const QString msg = removeModules(moduleNames);
     // Rebuild even if refused: only that clears a stale row
     layoutModules();
+    if (!msg.isEmpty()) {
+        //: Title of the dialog that says why one or more modules the user asked to remove were not removed
+        QMessageBox::warning(this, tr("Removal failed"), msg);
+    }
 }
 
 void dlgModuleManager::slot_moduleClicked(QTableWidgetItem* pItem)
@@ -311,12 +381,91 @@ void dlgModuleManager::slot_helpModule()
     }
 }
 
+// Sheets go on the shell, not the dialog, as in every window that has adopted the design: a sheet
+// on the dialog would be lost to any profile stylesheet given to it
+void dlgModuleManager::buildShell()
+{
+    mpShell = new QWidget(this);
+    mpShell->setObjectName(qsl("modulesShell"));
+    uiDesign::markAsShellSurface(mpShell);
+    auto* pShellLayout = new QVBoxLayout(mpShell);
+    pShellLayout->setContentsMargins(scmModulesInset, scmModulesInset, scmModulesInset, scmModulesInset);
+    pShellLayout->setSpacing(scmModulesInset);
+
+    for (QWidget* pWidget : std::initializer_list<QWidget*>{moduleTable, textEdit, label_importStatus, widget_2}) {
+        uiDesign::removeFromLayoutTree(gridLayout, pWidget);
+    }
+    delete gridLayout;
+    gridLayout = nullptr;
+    auto* pDialogLayout = new QVBoxLayout(this);
+    pDialogLayout->setContentsMargins(0, 0, 0, 0);
+    pDialogLayout->addWidget(mpShell);
+
+    pShellLayout->addWidget(moduleTable, 1);
+
+    // An explanation to read, not a field to type in, so it loses the sunken box
+    textEdit->setFrameShape(QFrame::NoFrame);
+    textEdit->setMinimumHeight(scmExplanationMinimumHeight);
+    pShellLayout->addWidget(textEdit);
+
+    label_importStatus->hide();
+    mpNotice = new dlgSystemMessageArea(mpShell);
+    mpNotice->setObjectName(qsl("modulesNotice"));
+    mpNotice->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Maximum);
+    if (QLayout* pNoticeLayout = mpNotice->layout()) {
+        pNoticeLayout->setContentsMargins(0, 0, 0, 0);
+    }
+    mpNotice->notificationAreaIconLabelError->hide();
+    mpNotice->notificationAreaIconLabelInformation->hide();
+    mpNotice->notificationAreaIconLabelWarning->show();
+    // It reports file names, and a '<' in one would otherwise be taken for markup
+    mpNotice->notificationAreaMessageBox->setTextFormat(Qt::PlainText);
+    mpNotice->hide();
+    pShellLayout->addWidget(mpNotice);
+    connect(mpNotice->messageAreaCloseButton, &QAbstractButton::clicked, mpNotice, &QWidget::hide);
+
+    // The .ui file orders the row by drawing it right to left, which also puts every button's glyph after its words
+    widget_2->unsetLayoutDirection();
+    for (QPushButton* pButton : {helpButton, installButton, uninstallButton}) {
+        horizontalLayout->removeWidget(pButton);
+        horizontalLayout->addWidget(pButton);
+    }
+    pShellLayout->addWidget(widget_2, 0, Qt::AlignTrailing);
+}
+
+void dlgModuleManager::slot_applyAppearance()
+{
+    applyModuleManagerShellStyle();
+}
+
+void dlgModuleManager::applyModuleManagerShellStyle()
+{
+    const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+    const QString table = qsl("QTableWidget#moduleTable");
+
+    mpShell->setStyleSheet(qsl("#modulesShell { background-color: %1; }").arg(tokens.page.name()) + uiDesign::buttonStyleSheet(tokens, qsl("#modulesShell"))
+                           + qsl("#modulesShell QTextEdit#textEdit { background: transparent; border: none; color: %1; }").arg(tokens.mutedText.name())
+                           + uiDesign::itemCheckMarkStyleSheet(table, tokens) + uiDesign::scrollBarStyleSheet(table, tokens, tokens.field)
+                           + uiDesign::scrollBarStyleSheet(qsl("#modulesShell QTextEdit#textEdit"), tokens, tokens.page));
+
+    // Tinted pixmaps keep the old appearance's ink until taken again here
+    installButton->setIcon(uiDesign::tintedIcon(qsl(":/icons/packages-install-file.svg"), tokens));
+    uninstallButton->setIcon(uiDesign::tintedIcon(qsl(":/icons/editor-delete.svg"), tokens));
+    helpButton->setIcon(uiDesign::tintedIcon(qsl(":/icons/about-docs.svg"), tokens));
+    for (QPushButton* pButton : {installButton, uninstallButton, helpButton}) {
+        pButton->setIconSize(QSize(scmModulesButtonGlyphSize, scmModulesButtonGlyphSize));
+    }
+    mpNotice->messageAreaCloseButton->setIcon(uiDesign::tintedIcon(qsl(":/icons/editor-clear.svg"), tokens));
+    mpNotice->messageAreaCloseButton->setIconSize(QSize(scmModulesButtonGlyphSize, scmModulesButtonGlyphSize));
+
+    uiDesign::keepClickFocusOffControls(mpShell);
+}
+
+// No timeout: a failure that hides itself can go unread. The next install clears it too.
 void dlgModuleManager::showImportStatus(const QString& message)
 {
-    label_importStatus->setText(message);
-    label_importStatus->setStyleSheet(qsl("QLabel { padding: 8px; }"));
-    label_importStatus->show();
-    QTimer::singleShot(4s, label_importStatus, &QWidget::hide);
+    mpNotice->notificationAreaMessageBox->setText(message);
+    mpNotice->show();
 }
 
 void dlgModuleManager::closeEvent(QCloseEvent* event)

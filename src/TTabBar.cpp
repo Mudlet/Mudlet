@@ -18,14 +18,9 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 
-/***************************************************************************
- *   This class is entirely concerned with overcoming the inability to     *
- *   modify the text format for individual tabs in a QTabBar widget        *
- *   via stylesheets on an index or tab text basis.                        *
- ***************************************************************************/
-
 #include "TTabBar.h"
 
+#include "uiDesign.h"
 #include "utils.h"
 
 #include <QApplication>
@@ -33,6 +28,7 @@
 #include <QStyleOption>
 #include <QStyleOptionTab>
 #include <QPainter>
+#include <QPen>
 #include <QVariant>
 #include <QMouseEvent>
 #include <QDrag>
@@ -44,136 +40,307 @@
 static const int VERTICAL_MOVEMENT_RATIO_THRESHOLD = 60; // Percentage of movement that must be vertical
 static const int TAB_REORDER_DELAY_MS = 150;             // Delay before allowing tab detachment
 
+// A script's sheet that names QTabBar, through setAppStyleSheet() or setProfileStyleSheet(), keeps the last word over
+// the strip
+bool TStyle::scriptSheetTakesTheTabs() const
+{
+    // setGlobalStyleSheet() puts a profile's sheet on the bar itself
+    return uiDesign::scriptSheetTakesTheTabs(mpTabBar);
+}
+
+// Qt paints a reordered tab's drag pixmap with the rect moved to the origin, so tabAt() on it
+// names the wrong tab or none; tabIndex is set since Qt 6.8
+int TStyle::tabIndexOf(const QStyleOptionTab* tabOption) const
+{
+    if (!tabOption) {
+        return -1;
+    }
+    if (tabOption->tabIndex >= 0) {
+        return tabOption->tabIndex;
+    }
+    return mpTabBar ? mpTabBar->tabAt(tabOption->rect.center()) : -1;
+}
+
+// Each tab leads with scmTabStripInset of the gap and trails the rest, so the first name stands where it always has and
+// every name after it a whole gap on from the one before
+TStyle::TabLayout TStyle::layoutTab(const QStyleOptionTab* tabOption) const
+{
+    TabLayout layout;
+    if (!tabOption) {
+        return layout;
+    }
+
+    const QRect bounds = tabOption->rect;
+    const QRect content = bounds.adjusted(uiDesign::scmTabStripInset, 0, uiDesign::scmTabStripInset - uiDesign::scmTabGap, 0);
+    // The word's own line, clear of the air and the underline below it
+    const QRect line(content.left(), bounds.top() + uiDesign::scmTabPaddingTop, content.width(), qMax(0, bounds.height() - uiDesign::scmTabPaddingTop - uiDesign::scmTabPaddingBottom));
+
+    int left = content.left();
+    int right = content.right();
+
+    QRect indicator;
+    if (tabConnectionIndicator(tabIndexOf(tabOption)) != TabConnectionIndicator::None) {
+        indicator = QRect(left, line.top() + (line.height() - sIndicatorDiameter) / 2, sIndicatorDiameter, sIndicatorDiameter);
+        left += sIndicatorReservedWidth;
+    }
+
+    QRect close;
+    if (!tabOption->rightButtonSize.isEmpty()) {
+        const QSize wanted = tabOption->rightButtonSize;
+        close = QRect(content.right() - wanted.width() + 1, line.top() + (line.height() - wanted.height()) / 2, wanted.width(), wanted.height());
+        right = close.left() - 1 - uiDesign::scmTabCloseGap;
+    }
+
+    const QRect text(left, line.top(), qMax(0, right - left + 1), line.height());
+
+    layout.content = QStyle::visualRect(tabOption->direction, bounds, content);
+    layout.indicator = indicator.isNull() ? indicator : QStyle::visualRect(tabOption->direction, bounds, indicator);
+    layout.text = QStyle::visualRect(tabOption->direction, bounds, text);
+    layout.close = close.isNull() ? close : QStyle::visualRect(tabOption->direction, bounds, close);
+    return layout;
+}
+
+// New output is marked in the full text ink as well as by its weight, so the mark reads louder than a quiet tab; the
+// chosen tab's accent word and underline keep the two apart, and a hovered word takes the accent without the underline
+QColor TStyle::wordInk(const QStyleOptionTab* tabOption, const uiDesign::ThemeTokens& tokens) const
+{
+    if (!(tabOption->state & State_Enabled)) {
+        return tokens.disabledText;
+    }
+    if (tabOption->state & State_Selected) {
+        return uiDesign::readableOn(tokens.page, tokens.accentText, tokens.text, uiDesign::scmTextMinimumRatio);
+    }
+    if (tabOption->state & State_MouseOver) {
+        return tokens.accentText;
+    }
+    const QString tabName = mpTabBar ? mpTabBar->tabData(tabIndexOf(tabOption)).toString() : QString();
+    if (mBoldTabsSet.contains(tabName) || mItalicTabsSet.contains(tabName) || mUnderlineTabsSet.contains(tabName)) {
+        return tokens.text;
+    }
+    return tokens.mutedText;
+}
+
 void TStyle::drawControl(ControlElement element, const QStyleOption* option, QPainter* painter, const QWidget* widget) const
 {
+    const auto* tabOption = qstyleoption_cast<const QStyleOptionTab*>(option);
+    if (tabOption && (element == CE_TabBarTab || element == CE_TabBarTabShape || element == CE_TabBarTabLabel)) {
+        if (scriptSheetTakesTheTabs()) {
+            paintThroughApplicationSheet(element, tabOption, painter, widget);
+        } else {
+            paintTab(painter, tabOption, widget, element != CE_TabBarTabLabel, element != CE_TabBarTabShape);
+        }
+        return;
+    }
+
     // Delegate to the application style (DarkTheme) rather than our proxy base
     // style, which resolves to a separate Fusion instance that doesn't have
     // dark palette colors on Windows 10
-    auto* appStyle = qApp->style();
+    qApp->style()->drawControl(element, option, painter, widget);
+}
 
-    const auto* tabOption = (element == QStyle::CE_TabBarTab) ? qstyleoption_cast<const QStyleOptionTab*>(option) : nullptr;
-    const int tabIndex = (tabOption && mpTabBar) ? mpTabBar->tabAt(tabOption->rect.center()) : -1;
+void TStyle::paintThroughApplicationSheet(const ControlElement element, const QStyleOptionTab* tabOption, QPainter* painter, const QWidget* widget) const
+{
+    const int index = tabIndexOf(tabOption);
+    const QString tabName = mpTabBar ? mpTabBar->tabData(index).toString() : QString();
+    painter->save();
+    // Only for a marked tab: the painter already carries the font a sheet's QTabBar::tab rule sets
+    if (mBoldTabsSet.contains(tabName) || mItalicTabsSet.contains(tabName) || mUnderlineTabsSet.contains(tabName)) {
+        QFont font = widget ? widget->font() : painter->font();
+        font.setBold(mBoldTabsSet.contains(tabName));
+        font.setItalic(mItalicTabsSet.contains(tabName));
+        font.setUnderline(mUnderlineTabsSet.contains(tabName));
+        painter->setFont(font);
+    }
+    qApp->style()->drawControl(element, tabOption, painter, widget);
+    painter->restore();
 
-    if (element == QStyle::CE_TabBarTab && widget) {
-        QString tabName = mpTabBar ? mpTabBar->tabData(tabIndex).toString() : QString();
-        QFont font = widget->font();
-        bool isStyleChanged = false;
-        if (mBoldTabsSet.contains(tabName) || mItalicTabsSet.contains(tabName) || mUnderlineTabsSet.contains(tabName)) {
-            painter->save();
-            font.setBold(mBoldTabsSet.contains(tabName));
-            font.setItalic(mItalicTabsSet.contains(tabName));
-            font.setUnderline(mUnderlineTabsSet.contains(tabName));
-            isStyleChanged = true;
-            painter->setFont(font);
-        }
+    const TabConnectionIndicator state = tabConnectionIndicator(index);
+    if (element != CE_TabBarTab || state == TabConnectionIndicator::None) {
+        return;
+    }
+    const QRect bounds = tabOption->rect;
+    const QRect box(bounds.left() + sIndicatorInsetUnderScriptSheet, bounds.top() + (bounds.height() - sIndicatorDiameter) / 2, sIndicatorDiameter, sIndicatorDiameter);
+    const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+    paintConnectionIndicator(painter, QStyle::visualRect(tabOption->direction, bounds, box), state, tokens, tokens.mutedText);
+}
 
-        appStyle->drawControl(element, option, painter, widget);
+void TStyle::paintTab(QPainter* painter, const QStyleOptionTab* tabOption, const QWidget* widget, const bool shape, const bool label) const
+{
+    const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+    const TabLayout layout = layoutTab(tabOption);
+    const bool chosen = tabOption->state & State_Selected;
 
-        if (isStyleChanged) {
-            painter->restore();
-        }
+    painter->save();
+    painter->setRenderHint(QPainter::Antialiasing, true);
 
-    } else {
-        appStyle->drawControl(element, option, painter, widget);
+    // Over the hairline along the bar's bottom row; from the keyboard it grows up into the air under the word
+    if (shape && chosen) {
+        const int thickness = (tabOption->state & State_HasFocus) ? uiDesign::scmTabFocusUnderlineWidth : uiDesign::scmTabUnderlineWidth;
+        painter->fillRect(QRect(layout.content.left(), tabOption->rect.bottom() - thickness + 1, layout.content.width(), thickness), tokens.accent);
     }
 
-    // Hook CE_TabBarTab (not CE_TabBarTabLabel) - the macOS native style
-    // draws the whole tab in CE_TabBarTab and never sub-dispatches to
-    // CE_TabBarTabLabel. tabAt() may return -1; tabConnectionIndicator()
-    // treats that as None.
-    if (tabOption) {
-        const TabConnectionIndicator state = tabConnectionIndicator(tabIndex);
-        if (state != TabConnectionIndicator::None) {
-            paintConnectionIndicator(painter, tabOption, state);
+    if (label) {
+        const QString tabName = mpTabBar ? mpTabBar->tabData(tabIndexOf(tabOption)).toString() : QString();
+        QFont font = widget ? widget->font() : painter->font();
+        if (mBoldTabsSet.contains(tabName)) {
+            font.setBold(true);
+        } else if (chosen) {
+            font.setWeight(uiDesign::scmTabChosenWeight);
+        }
+        font.setItalic(mItalicTabsSet.contains(tabName));
+        font.setUnderline(mUnderlineTabsSet.contains(tabName));
+        painter->setFont(font);
+
+        const QColor ink = wordInk(tabOption, tokens);
+        painter->setPen(ink);
+        const int mnemonic = qApp->style()->styleHint(SH_UnderlineShortcut, tabOption, widget) ? Qt::TextShowMnemonic : Qt::TextHideMnemonic;
+        // From the leading edge: every tab is measured bold, so a lighter word centred in its box would stand off the line
+        painter->drawText(layout.text, QStyle::visualAlignment(tabOption->direction, Qt::AlignLeft | Qt::AlignVCenter) | mnemonic, tabOption->text);
+
+        const TabConnectionIndicator state = tabConnectionIndicator(tabIndexOf(tabOption));
+        if (state != TabConnectionIndicator::None && !layout.indicator.isNull()) {
+            paintConnectionIndicator(painter, layout.indicator, state, tokens, ink);
         }
     }
+
+    painter->restore();
+}
+
+void TStyle::drawPrimitive(PrimitiveElement element, const QStyleOption* option, QPainter* painter, const QWidget* widget) const
+{
+    if (element == PE_IndicatorTabClose && option && scriptSheetTakesTheTabs()) {
+        qApp->style()->drawPrimitive(element, option, painter, widget);
+        return;
+    }
+
+    if (element == PE_IndicatorTabClose && option) {
+        // Only the option: through QStyleSheetStyle (a profile sheet on the bar) the widget
+        // is the tab bar, not the close button that asked
+        const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+        const bool lit = option->state & (State_Raised | State_Sunken);
+        const QColor ink = !(option->state & State_Enabled) ? tokens.disabledText : (lit ? tokens.accentText : tokens.mutedText);
+        const qreal ratio = painter->device() ? painter->device()->devicePixelRatioF() : 1.0;
+        const QPixmap cross = uiDesign::themedGlyphPixmap(qsl(":/icons/editor-clear.svg"), ink, uiDesign::scmTabCloseBoxSize, uiDesign::scmTabCloseGlyphSize, ratio);
+        if (!cross.isNull()) {
+            const QSize drawn = cross.deviceIndependentSize().toSize();
+            painter->drawPixmap(QPoint(option->rect.left() + (option->rect.width() - drawn.width()) / 2, option->rect.top() + (option->rect.height() - drawn.height()) / 2), cross);
+        }
+        return;
+    }
+
+    if (element == PE_FrameTabBarBase) {
+        // A script's sheet has always drawn its tabs with no base under them
+        if (option && !scriptSheetTakesTheTabs()) {
+            uiDesign::paintTabStripHairline(painter, option->rect, uiDesign::themeTokens());
+        }
+        return;
+    }
+
+    QProxyStyle::drawPrimitive(element, option, painter, widget);
 }
 
 QRect TStyle::subElementRect(SubElement element, const QStyleOption* option, const QWidget* widget) const
 {
-    QRect rect = QProxyStyle::subElementRect(element, option, widget);
-
-    // Reserve space at the leading edge of the tab so long tab text is not
-    // painted underneath the indicator.
-    if (element == SE_TabBarTabText) {
-        const auto* tabOption = qstyleoption_cast<const QStyleOptionTab*>(option);
-        if (tabOption && mpTabBar) {
-            const TabConnectionIndicator state = tabConnectionIndicator(mpTabBar->tabAt(tabOption->rect.center()));
-            if (state != TabConnectionIndicator::None) {
-                const QRect leftBtn = QProxyStyle::subElementRect(SE_TabBarTabLeftButton, option, widget);
-                const int reservationStart = leftBtn.isValid() ? leftBtn.right() + 1 : rect.left();
-                rect.setLeft(qMax(rect.left(), reservationStart) + sIndicatorReservedWidth);
-                // Mirror the reservation on the trailing edge so Qt's centering
-                // lands on the tab's true center rather than being offset toward
-                // the close button.
-                rect.setRight(rect.right() - sIndicatorReservedWidth);
-            }
+    const auto* tabOption = qstyleoption_cast<const QStyleOptionTab*>(option);
+    if (tabOption && scriptSheetTakesTheTabs()) {
+        return qApp->style()->subElementRect(element, option, widget);
+    }
+    if (tabOption) {
+        switch (element) {
+        case SE_TabBarTabText:
+            return layoutTab(tabOption).text;
+        case SE_TabBarTabRightButton:
+            return layoutTab(tabOption).close;
+        case SE_TabBarTabLeftButton:
+            return QRect();
+        default:
+            break;
         }
     }
 
-    return rect;
+    return QProxyStyle::subElementRect(element, option, widget);
 }
 
-// Tab geometry has to come from the same style that paints the tabs, which
-// drawControl() above delegates to the application style. Our proxy base is
-// null, so it resolves to a separate instance of the platform's native style;
-// letting the dark theme's Fusion style paint tabs sized by the macOS native
-// style clips the descenders off the tab text. styleHint() and
-// subElementRect() deliberately stay on the native base so the close button
-// keeps its platform-native side (the leading edge on macOS) - do not
-// delegate them to the application style as well.
+// Sizes must come from the style that paints. The rest goes to qApp->style(): our proxy base is a
+// separate instance of the platform's native style and would size a look nothing here draws
 QSize TStyle::sizeFromContents(ContentsType type, const QStyleOption* option, const QSize& contentsSize, const QWidget* widget) const
 {
+    if (type == CT_TabBarTab && !scriptSheetTakesTheTabs()) {
+        // QTabBar has already added the text, the frame and the buttons
+        return contentsSize;
+    }
     return qApp->style()->sizeFromContents(type, option, contentsSize, widget);
 }
 
 int TStyle::pixelMetric(PixelMetric metric, const QStyleOption* option, const QWidget* widget) const
 {
-    return qApp->style()->pixelMetric(metric, option, widget);
+    if (scriptSheetTakesTheTabs()) {
+        return qApp->style()->pixelMetric(metric, option, widget);
+    }
+
+    switch (metric) {
+    case PM_TabBarTabHSpace:
+        return uiDesign::scmTabGap;
+    case PM_TabBarTabVSpace:
+        return uiDesign::scmTabPaddingTop + uiDesign::scmTabPaddingBottom;
+    case PM_TabCloseIndicatorWidth:
+    case PM_TabCloseIndicatorHeight:
+        return uiDesign::scmTabCloseBoxSize;
+    case PM_TabBarTabOverlap:
+    case PM_TabBarTabShiftHorizontal:
+    case PM_TabBarTabShiftVertical:
+    case PM_TabBarBaseHeight:
+    case PM_TabBarBaseOverlap:
+        return 0;
+    default:
+        return qApp->style()->pixelMetric(metric, option, widget);
+    }
 }
 
-void TStyle::paintConnectionIndicator(QPainter* painter, const QStyleOptionTab* tabOption, TabConnectionIndicator state) const
+int TStyle::styleHint(StyleHint hint, const QStyleOption* option, const QWidget* widget, QStyleHintReturn* returnData) const
 {
-    constexpr int diameter = 8;
-    // Provides a comfortable gap from the close button on the leading
-    // edge and the tab text on the trailing edge.
-    constexpr int leftMargin = 8;
-    const QRect& tabRect = tabOption->rect;
-    // Sit just past the close button (which is on the leading edge on macOS)
-    // so the two do not overlap; fall back to the tab's leading edge when
-    // there is no close button.
-    const QRect leftBtn = QProxyStyle::subElementRect(SE_TabBarTabLeftButton, tabOption, mpTabBar);
-    const int startX = leftBtn.isValid() ? leftBtn.right() + 1 : tabRect.left();
-    const int x = startX + leftMargin;
-    const int y = tabRect.center().y() - diameter / 2 + 1;
-    const QRect dotRect(x, y, diameter, diameter);
+    switch (hint) {
+    case SH_TabBar_CloseButtonPosition:
+        // macOS alone would put the cross in front of the word
+        return QTabBar::RightSide;
+    case SH_TabBar_Alignment:
+        return Qt::AlignLeft;
+    default:
+        return QProxyStyle::styleHint(hint, option, widget, returnData);
+    }
+}
+
+// Walked against the page: no tab is filled, so that is what every indicator stands on
+void TStyle::paintConnectionIndicator(QPainter* painter, const QRect& box, TabConnectionIndicator state, const uiDesign::ThemeTokens& tokens, const QColor& ringInk) const
+{
+    const auto stateInk = [&tokens](const qreal hue) {
+        return uiDesign::readableOn(tokens.page, uiDesign::stateColor(hue, tokens.darkPage), tokens.text, uiDesign::scmQuietMinimumRatio);
+    };
 
     painter->save();
     painter->setRenderHint(QPainter::Antialiasing, true);
+    painter->setPen(Qt::NoPen);
 
     switch (state) {
     case TabConnectionIndicator::Connected:
-        painter->setBrush(QColor(50, 180, 50));
-        painter->setPen(QPen(QColor(40, 150, 40), 1));
-        painter->drawEllipse(dotRect);
+        painter->setBrush(stateInk(uiDesign::scmStateHue_ok));
+        painter->drawEllipse(box);
         break;
     case TabConnectionIndicator::Connecting:
-        painter->setBrush(QColor(220, 180, 50));
-        painter->setPen(QPen(QColor(180, 150, 40), 1));
-        painter->drawEllipse(dotRect);
+        painter->setBrush(stateInk(uiDesign::scmStateHue_warning));
+        painter->drawEllipse(box);
         break;
     case TabConnectionIndicator::Error: {
-        painter->setBrush(QColor(220, 50, 50));
-        painter->setPen(QPen(QColor(180, 40, 40), 1));
+        painter->setBrush(stateInk(uiDesign::scmStateHue_error));
         QPolygon triangle;
-        triangle << QPoint(dotRect.center().x(), dotRect.top()) << QPoint(dotRect.left(), dotRect.bottom()) << QPoint(dotRect.right(), dotRect.bottom());
+        triangle << QPoint(box.center().x(), box.top()) << QPoint(box.left(), box.bottom()) << QPoint(box.right(), box.bottom());
         painter->drawPolygon(triangle);
         break;
     }
     case TabConnectionIndicator::Disconnected:
-        painter->setBrush(Qt::transparent);
-        painter->setPen(QPen(QColor(120, 120, 120), 2));
-        painter->drawEllipse(dotRect);
+        painter->setBrush(Qt::NoBrush);
+        painter->setPen(QPen(ringInk, sIndicatorRingWidth));
+        painter->drawEllipse(box);
         break;
     case TabConnectionIndicator::None:
         break;
@@ -299,24 +466,20 @@ QSize TTabBar::tabSizeHint(int index) const
 {
     QSize s = QTabBar::tabSizeHint(index);
 
-    if (mStyle.tabBold(index) || mStyle.tabItalic(index) || mStyle.tabUnderline(index)) {
-        const QFontMetrics fm(font());
-        // Note that this method must use (because it is associated with sizing
-        // the text to show) the (possibly Qt modified to include an
-        // accelarator) actual tabText and not the profile name that we have
-        // stored in the tabData:
-        const int w = fm.horizontalAdvance(tabText(index));
+    // Every tab is measured bold, as new output marks it, which is wider than the chosen tab's semibold, so the
+    // strip does not shift for either. Sizing uses tabText(), which Qt may have given an accelerator, not tabData.
+    const QFontMetrics fm(font());
+    const int w = fm.horizontalAdvance(tabText(index));
 
-        QFont f = font();
-        f.setBold(mStyle.tabBold(index));
-        f.setItalic(mStyle.tabItalic(index));
-        f.setUnderline(mStyle.tabUnderline(index));
-        const QFontMetrics bfm(f);
+    QFont f = font();
+    f.setBold(true);
+    f.setItalic(mStyle.tabItalic(index));
+    f.setUnderline(mStyle.tabUnderline(index));
+    const QFontMetrics bfm(f);
 
-        const int bw = bfm.horizontalAdvance(tabText(index));
+    const int bw = bfm.horizontalAdvance(tabText(index));
 
-        s.setWidth(s.width() - w + bw);
-    }
+    s.setWidth(s.width() - w + bw);
 
     // Reserve room for the connection indicator we paint ourselves
     // (see TabConnectionIndicator declaration for why).
@@ -327,12 +490,50 @@ QSize TTabBar::tabSizeHint(int index) const
     return s;
 }
 
+bool TTabBar::adoptCloseButton(const int index)
+{
+    auto* pClose = tabButton(index, QTabBar::RightSide);
+    if (!pClose || pClose->testAttribute(Qt::WA_SetStyle)) {
+        return false;
+    }
+    pClose->setStyle(&mStyle);
+    pClose->resize(pClose->sizeHint());
+    return true;
+}
+
+void TTabBar::changeEvent(QEvent* event)
+{
+    // A script's sheet arrives or goes, on the bar or on the application, with a StyleChange
+    if (event->type() == QEvent::StyleChange) {
+        expandOnlyUnderAScriptSheet();
+    }
+    QTabBar::changeEvent(event);
+}
+
+// QTabBar::insertTab() sizes the cross from the application style and lays out before calling
+// this; the refresh re-measures the tabs, which reads the adopted button's current size()
+void TTabBar::tabInserted(int index)
+{
+    if (adoptCloseButton(index)) {
+        refreshAfterApplicationStyleChange();
+    }
+    QTabBar::tabInserted(index);
+}
+
 // QApplication::setStyle() delivers StyleChange only to widgets without
 // WA_SetStyle, and installing our TStyle sets that attribute - so the bar
 // keeps tab sizes computed against the previous application style unless
 // we hand it the event it was skipped for.
 void TTabBar::refreshAfterApplicationStyleChange()
 {
+    // QTabBar::setTabsClosable() makes crosses without calling tabInserted()
+    for (int i = 0, total = count(); i < total; ++i) {
+        adoptCloseButton(i);
+        // An application sheet may just have taken the tabs or let them go
+        if (auto* pClose = tabButton(i, QTabBar::RightSide)) {
+            pClose->resize(pClose->sizeHint());
+        }
+    }
     QEvent event(QEvent::StyleChange);
     QApplication::sendEvent(this, &event);
     updateGeometry();
@@ -421,7 +622,7 @@ void TTabBar::relayoutTab(const int index)
     // QTabBar caches each tab's size and only asks tabSizeHint() again from its
     // private refresh(), which setTabText() triggers - without it a tab whose
     // font just became wider would clip its text:
-    setTabText(index, tabText(index));
+    QTabBar::setTabText(index, tabText(index));
 }
 
 QStringList TTabBar::tabNames() const
@@ -438,14 +639,14 @@ void TTabBar::applyPrefixToDisplayedText(const QString& tabName, const QString& 
 {
     const int index = tabIndex(tabName);
     if (index > -1) {
-        QTabBar::setTabText(index, qsl("%1%2").arg(prefix, tabData(index).toString()));
+        setTabText(index, qsl("%1%2").arg(prefix, tabData(index).toString()));
     }
 }
 
 void TTabBar::applyPrefixToDisplayedText(int index, const QString& prefix)
 {
     if (index > -1) {
-        QTabBar::setTabText(index, qsl("%1%2").arg(prefix, tabData(index).toString()));
+        setTabText(index, qsl("%1%2").arg(prefix, tabData(index).toString()));
     }
 }
 

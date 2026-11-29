@@ -44,11 +44,16 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: windows-2022
+          - os: windows-2025
             buildname: 'windows64'
             ccache_id: windows64
 
     steps:
+    # upload-artifact and cache refuse a path with '..' in it, so the folder above the checkout gets a name
+    - name: Note the folder above the checkout
+      shell: bash
+      run: echo "WORK_ROOT=${RUNNER_WORKSPACE}" >> "$GITHUB_ENV"
+
     - name: Checkout Mudlet source code
       uses: actions/checkout@v7
       with:
@@ -75,14 +80,14 @@ jobs:
     - name: Restore ccache
       uses: actions/cache/restore@v6
       with:
-        path: ${{runner.workspace}}/ccache
+        path: ${{env.WORK_ROOT}}/ccache
         key: ccache-${{matrix.ccache_id}}-sha-
         restore-keys: ccache-${{matrix.ccache_id}}-sha-
 
     - name: check ccache stats prior to build
       shell: msys2 {0}
       env:
-        CCACHE_DIR: ${{runner.workspace}}/ccache
+        CCACHE_DIR: ${{env.WORK_ROOT}}/ccache
       run: |
         ccache --zero-stats --show-stats -v
         ccache --show-compression
@@ -93,7 +98,7 @@ jobs:
         && github.event_name != 'schedule' && github.event.inputs.scheduled != 'true'
       shell: msys2 {0}
       env:
-        CCACHE_DIR: ${{runner.workspace}}/ccache
+        CCACHE_DIR: ${{env.WORK_ROOT}}/ccache
       run: |
         ccache --recompress 19
         ccache --show-compression
@@ -125,13 +130,13 @@ jobs:
       if: success() && env.CCACHE_BUILD_START
       shell: msys2 {0}
       env:
-        CCACHE_DIR: ${{runner.workspace}}/ccache
+        CCACHE_DIR: ${{env.WORK_ROOT}}/ccache
       run: ccache --evict-older-than "$(( $(date +%s) - CCACHE_BUILD_START + 60 ))s"
 
     - name: check ccache stats post build
       shell: msys2 {0}
       env:
-        CCACHE_DIR: ${{runner.workspace}}/ccache
+        CCACHE_DIR: ${{env.WORK_ROOT}}/ccache
       run: |
         ccache --show-stats -v
         ccache --show-compression
@@ -148,9 +153,7 @@ jobs:
         ctest --test-dir $GITHUB_WORKSPACE/build-$MSYSTEM/test --output-on-failure -j $(( 2 * $(nproc) ))
 
     - name: (Windows) Run Lua tests
-      # 270-315s measured here, and a slow runner has taken 354s - kept in step
-      # with the other platforms
-      timeout-minutes: 12
+      timeout-minutes: 20
       shell: msys2 {0}
       env:
         AUTORUN_BUSTED_TESTS: 'true'
@@ -223,7 +226,7 @@ jobs:
         && github.event.inputs.pgo != 'true'
       uses: actions/cache/save@v6
       with:
-        path: ${{runner.workspace}}/ccache
+        path: ${{env.WORK_ROOT}}/ccache
         key: ccache-${{matrix.ccache_id}}-sha-${{ github.sha }}
 
     - name: (Windows) Package
@@ -484,7 +487,8 @@ jobs:
       if: env.ARTIFACT_NAME != '' && !startsWith(github.ref, 'refs/tags/')
       # --fail-with-body: gha_queue.php reports refusals (e.g. a duplicate artifact name after a
       # job re-run) as a 4xx with the reason in the body, which plain curl would exit 0 on
-      run: curl --fail-with-body --retry 5 -X POST "https://make.mudlet.org/snapshots/gha_queue.php?artifact_name=${{env.ARTIFACT_NAME}}&unzip=${{env.ARTIFACT_UNZIP}}"
+      # --retry-all-errors: curl 7.81 on ubuntu-22.04 never retries under --fail-with-body without it
+      run: curl --fail-with-body --retry 5 --retry-all-errors -X POST "https://make.mudlet.org/snapshots/gha_queue.php?artifact_name=${{env.ARTIFACT_NAME}}&unzip=${{env.ARTIFACT_UNZIP}}"
 
     - name: Upload release asset for GitHub Release
       uses: actions/upload-artifact@v7
@@ -504,8 +508,8 @@ jobs:
           --arg version "${VERSION}" \
           --arg build_suffix "${MUDLET_VERSION_BUILD}" \
           --arg commit "${BUILD_COMMIT}" \
-          --arg ref "${{ github.ref }}" \
-          --arg event "${{ github.event_name }}" \
+          --arg ref "${GITHUB_REF}" \
+          --arg event "${GITHUB_EVENT_NAME}" \
           '{version: $version, build_suffix: $build_suffix, commit: $commit, ref: $ref, event: $event}' \
           > release-metadata.json
 

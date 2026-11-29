@@ -1,18 +1,20 @@
 name: 📦 Create GitHub Release
 on:
-  workflow_run:
+  # Runs the default branch's copy of this file, and the first step skips pull request builds
+  workflow_run: # zizmor: ignore[dangerous-triggers]
     workflows: ["🔨 Build Mudlet", "🔨 Build Mudlet (windows)"]
     types: [completed]
     branches: [master, development, release-*, Mudlet-*]
 
-# actions: write is for starting the Linux package build once a release is out
-permissions:
-  contents: write
-  actions: write
+permissions: {}
 
 jobs:
   create-release:
     runs-on: ubuntu-latest
+    # actions: read is for downloading the build workflows' artifacts
+    permissions:
+      contents: write
+      actions: read
     if: >
       github.repository_owner == 'Mudlet' &&
       github.event.workflow_run.conclusion == 'success'
@@ -504,9 +506,16 @@ jobs:
         run: |
           mkdir -p appcast
 
-          # sparkle:version must match CFBundleVersion in the built app
-          export BUNDLE_VERSION="${RELEASE_TAG#Mudlet-}"
           export RELEASE_VERSION
+
+          # From the built commit at the workspace root, not release-scripts/, so the
+          # feed matches the LSMinimumSystemVersion of the app it offers
+          MIN_MACOS=$(sed -n 's/^ *set(CMAKE_OSX_DEPLOYMENT_TARGET "\([0-9.]*\)".*/\1/p' CMakeLists.txt)
+          if [[ -z "${MIN_MACOS}" ]]; then
+            echo "::error::Could not read CMAKE_OSX_DEPLOYMENT_TARGET from CMakeLists.txt"
+            exit 1
+          fi
+          export MIN_MACOS
 
           # Convert changelog to HTML for Sparkle's description field. Not exported:
           # one environment variable over 128KB makes every later command fail
@@ -537,6 +546,26 @@ jobs:
 
             export FILE_SIZE=$(stat --printf="%s" "${DMG_FILE}")
             DMG_NAME=$(basename "${DMG_FILE}")
+
+            # sparkle:version must be the CFBundleVersion of the app in this dmg, so
+            # take what the build that named the dmg read from its app. The two
+            # macOS builds can differ - one re-run on a later day carries a later
+            # version - and this workflow always runs as it is on the default
+            # branch, also for a build of a commit that records no bundle version:
+            # there the app's version is the tag's, as it always was
+            BUNDLE_VERSION=$(find metadata/ -name 'release-metadata.json' -type f -exec jq -r --arg dmg "${DMG_NAME}" --arg arch "${ARCH}" '
+              select((.bundle_version // "") != "")
+              | select("Mudlet-\(.version)\(.build_suffix)-\(.commit)-\($arch).dmg" == $dmg
+                    or "Mudlet-\(.version)-\($arch).dmg" == $dmg)
+              | .bundle_version' {} + | grep -m1 . || true)
+            if [[ -z "${BUNDLE_VERSION}" ]]; then
+              BUNDLE_VERSION="${RELEASE_TAG#Mudlet-}"
+            elif [[ ! "${BUNDLE_VERSION}" =~ ^[0-9A-Za-z.-]+$ ]]; then
+              echo "::error::Release metadata carries an unusable bundle version"
+              exit 1
+            fi
+            export BUNDLE_VERSION
+
             export DOWNLOAD_URL=$(echo "${RELEASE_JSON}" | jq -r --arg name "${DMG_NAME}" '.assets[] | select(.name == $name) | .url')
 
             if [[ -z "${DOWNLOAD_URL}" || "${DOWNLOAD_URL}" == "null" ]]; then
@@ -558,7 +587,7 @@ jobs:
                 <pubDate>$PUB_DATE</pubDate>
                 <sparkle:version>$BUNDLE_VERSION</sparkle:version>
                 <sparkle:shortVersionString>$RELEASE_VERSION</sparkle:shortVersionString>
-                <sparkle:minimumSystemVersion>11.0</sparkle:minimumSystemVersion>
+                <sparkle:minimumSystemVersion>$MIN_MACOS</sparkle:minimumSystemVersion>
                 <description><![CDATA[$CHANGELOG_HTML]]></description>
                 <enclosure
                   url="$DOWNLOAD_URL"
@@ -620,6 +649,9 @@ jobs:
   linux-packages:
     name: Build the Linux packages
     needs: create-release
+    # for starting the package build and following its run
+    permissions:
+      actions: write
     # once the release is verified, even if a later step such as the appcast upload then fails
     if: >
       needs.create-release.outputs.published == 'true' &&

@@ -80,8 +80,8 @@ class TMap : public QObject
     friend class FrontendRoutingContractTest;
 
 public:
-    // Host settings the 2D map keeps a copy of to draw with, and the 3D view's style
-    enum class MapperSetting { RoomSize, ExitSize, RoundRooms, ShowRoomIds, ShowGrid, Style };
+    // Host settings the 2D map keeps a copy of to draw with, and those a 3D view sets itself up from
+    enum class MapperSetting { RoomSize, ExitSize, BorderSize, RoundRooms, ShowRoomIds, ShowGrid, Style, BackgroundColor };
 
 signals:
     void signal_saveErrorChanged(bool hasError);
@@ -91,15 +91,20 @@ signals:
     // Reaches every 2D map showing this map, the mapper's and each secondary view's
     void signal_roomDeleted(int roomId);
 
-    // Cues for the mapper drawing this map (mpMapper); the colour and symbol
-    // cache ones also reach every secondary map view, and with the 3D mapper
-    // built in so do the repaint and mapper-setting ones.
+    // Cues for the mapper drawing this map (mpMapper); the colour, symbol
+    // cache, repaint and mapper-setting ones also reach every secondary map view.
     void signal_mapperColoursChanged();
     void signal_mapCleared();
     void signal_mapLabelsChanged();
     void signal_mapLoaded(bool showPlayerArea);
     void signal_mapperShowRequested();
     void signal_mapDownloadEnded();
+    // A download that downloadMap() began has ended, once for each: loaded, or
+    // not, with the message the console was given saying why, which can be empty;
+    // after its progress has closed, where it had started. For a URL that is not
+    // valid or not a web address, or a map folder that cannot be made, it comes
+    // before downloadMap() returns.
+    void signal_mapDownloadFinished(bool loaded, const QString& reason);
     void signal_symbolCachesStale();
     void signal_playerRoomStyleChanged();
     void signal_areaListChanged();
@@ -121,6 +126,9 @@ signals:
     void signal_mapProgressSetValue(int value);
     void signal_mapProgressDisableCancel();
     void signal_mapProgressClose();
+    // A long operation has a moment for a window showing its progress to repaint, and to take an Abort. Only a view
+    // that has one connects it; nothing else should run the event loop here, as the operation is still on the stack.
+    void signal_mapProgressRepaintWanted();
 
 private:
     QString mDefaultAreaName;
@@ -209,8 +217,10 @@ public:
     void pushErrorMessagesToFile(QString, bool isACleanup = false);
 
     // Downloads a map, then installs it via readXmlMapFile().
-    // Protected from running twice by 'mImportRunning' flag
-    void downloadMap(const QString& remoteUrl = QString(), const QString& localFileName = QString());
+    // Protected from running twice by 'mImportRunning' flag: false where it
+    // refused for that, or for an import or export running, which it says in the
+    // console; otherwise signal_mapDownloadFinished() follows.
+    bool downloadMap(const QString& remoteUrl = QString(), const QString& localFileName = QString());
 
     // like 'downloadMap' but for local files:
     bool importMap(QFile&, QString* errMsg = nullptr);
@@ -238,12 +248,14 @@ public:
     void disableTransferProgressCancel();
     void clearTransferProgress();
 
-    // True while a map import, export or download is on the stack. Those pump
-    // QCoreApplication::processEvents() to keep their progress display alive, so anything
+    // True while a map import, export or download is on the stack. The desktop GUI pumps
+    // the event loop from signal_mapProgressRepaintWanted() to keep its progress dialog alive, so anything
     // delivered from an event loop can find itself running nested inside one -
     // and destroying this map's Host from there would free the operation's own
     // "this" (#9520). Whoever would do that has to wait for this to go false.
     bool mapOperationInProgress() const { return mMapOperationDepth > 0; }
+    // A map download or XML import is under way, which downloadMap() and importMap() refuse a second of
+    bool importRunning() const { return mImportRunning; }
     // Ask an operation that is in progress to stop at its next opportunity, so
     // that a caller waiting on the above does not wait for a whole map. Only the
     // JSON import and export poll this; an XML import or a download runs to its
@@ -279,6 +291,9 @@ public:
 
     void setMmpMapLocation(const QString& location);
     QString getMmpMapLocation() const;
+    // The URL downloadMap() fetches a game's MMP map location from, or an empty
+    // one where that would not be a web (http or https) URL with a host
+    static QUrl mmpMapUrl(const QString& location);
 
     // has setRoomNamesShown ever been called on this map?
     bool getRoomNamesPresent();
@@ -442,6 +457,8 @@ public:
     heuristicScale mHeuristicScale;
     bool mMapGraphNeedsUpdate = true;
     bool mNewMove = true;
+    // mNewMove as a count, so each TNullMapView follows a move once although the first to see the flag clears it
+    quint64 mNewMoves = 0;
 
     // WARNING: Do not change this value without careful consideration - increasing
     // the default map format makes it difficult for players to share maps with
@@ -558,10 +575,10 @@ private:
     std::vector<quint8> mSearchState;
     std::vector<vertex> mSearchTouched;
 
-    // Held for the whole of a map operation that pumps the event loop, so that
-    // mapOperationInProgress() can tell anything re-entered from that pump that
-    // this map is on the stack. Nested operations are counted, not flagged: an
-    // XML import can start from inside a download's pump.
+    // Held for the whole of a map operation, under which the GUI pumps the event
+    // loop, so that mapOperationInProgress() can tell anything re-entered from
+    // that pump that this map is on the stack. Nested operations are counted, not
+    // flagged: restore() reads a JSON map from within its own operation.
     class MapOperationScope
     {
     public:
@@ -599,14 +616,14 @@ private:
     std::optional<int> mPendingAreaId;
     std::unique_ptr<TAreaGraph> mpAreaGraph;
 
-    void addDirectionalRoute(std::vector<std::pair<unsigned int, route>>& bestRoutes,
+    void addDirectionalRoute(std::vector<std::pair<int, route>>& bestRoutes,
                              const QMap<QString, int>& exitWeights,
+                             bool recheckTargetLocks,
                              unsigned int source,
                              TRoom* pSourceR,
                              int target,
                              quint8 direction,
-                             const QString& exitKey,
-                             const QSet<unsigned int>& unUsableRoomSet);
+                             const QString& exitKey);
     const QString createFileHeaderLine(QString, QChar);
     void warnIfMapProgressUnwired(const char* context, bool transferPath);
     void writeJsonUserData(QJsonObject&) const;
@@ -635,6 +652,9 @@ private:
     QString mLocalMapFileName;
     int mExpectedFileSize = 0;
     bool mImportRunning = false;
+    // Why the download running failed, as slot_downloadError() or
+    // slot_downloadCancel() said, for signal_mapDownloadFinished()
+    QString mDownloadFailure;
 
     // Engine-side mirror of the frontend-owned dialog, which the engine can't
     // read back. mMapProgressStandalone also serves as the "import/export already
