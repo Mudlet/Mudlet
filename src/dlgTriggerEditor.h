@@ -287,7 +287,7 @@ public:
     void clearCompileState();
     // Shown on the heading, never the banner: a banner repeated on each tree rebuild named whichever broken item came last
     void reportCompileError(const QString& error);
-    // A pattern that does not compile is the form's to show, so only a script error goes to the heading
+    // A script error goes to the code heading; any other item error, such as a bad pattern, to the banner
     void reportItemError(const QString& error, bool scriptCompiled);
     void markFieldError(QWidget* pField, const QString& error);
     // patternRows holds the row each of the trigger's patterns came from, in getPatternsList() order
@@ -1258,6 +1258,8 @@ private:
     EditorViewType mLastDismissedBannerView = EditorViewType::cmUnknownView;
     QString mLastDismissedBannerContent;
     QString mCurrentBannerKey;
+    // The banner shows the open item's own error, which goes with the item rather than the view
+    bool mBannerShowsItemError = false;
 
     // The item whose script the error banner's line link points into
     EditorViewType mErrorLineView = EditorViewType::cmUnknownView;

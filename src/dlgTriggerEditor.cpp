@@ -461,7 +461,7 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
         //: Name of a selectable option for the Button intro
         {qsl("button1"), tr("How to add a new button now"),
         //: Help contents of a selectable option for the Button intro
-            tr("<ol><li>Click on 'Add Button' in the toolbar above. A button added here gets a new <strong>toolbar</strong> to hold it.</li>"
+            tr("<ol><li>Click on 'Add Button' in the toolbar above. A button added at the top level gets a new <strong>toolbar</strong> to hold it.</li>"
                "<li>Use 'Add Toolbar or Menu' for more toolbars, or for <strong>menus</strong> and sub-menus inside a toolbar.</li>"
                "<li>Define a <strong>command</strong> or script to execute when pressed.</li>"
                "<li><strong>Activate</strong> the button, and the toolbar or menu it is in.</li></ol>"
@@ -482,7 +482,7 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
         {qsl("key1"), tr("How to add a new keybinding now"),
         //: Help contents of a selectable option for the Keys intro
             tr("<ol><li>Click on 'Add Key' in the toolbar above.</li>"
-               "<li>Click the key binding field that says <strong>'Click to set'</strong> and then press your key combination, e.g. including modifier keys like Control, Shift, etc.</li>"
+               "<li>Click the key binding field marked <strong>'Click to set'</strong> and then press your key combination, e.g. including modifier keys like Control, Shift, etc.</li>"
                "<li>Define a clear text <strong>command</strong> that you want to send to the game if the key is pressed, or write a script for more complicated needs.</li>"
                "<li><strong>Activate</strong> the new key binding.</li></ol>")},
         //: Name of a selectable option for the Keys intro
@@ -11388,11 +11388,12 @@ void dlgTriggerEditor::changeView(EditorViewType view)
     // when that view's own banner is suppressed. showIntro() will put up the
     // right banner for the new view if one is allowed. Errors and warnings
     // (which clear mCurrentBannerKey) are not hidden by this block, though the
-    // pre-existing permanently-hidden check below still can hide them. Using
+    // permanently-hidden check below still can hide them; an item's own error
+    // is, as it belongs to the item rather than the view. Using
     // clearEditorNotification() rather than hideSystemMessageArea() as the
     // latter would also discard the current script's unacknowledged loading
     // error.
-    if (bannerUndoToastShowing || !mCurrentBannerKey.isEmpty()) {
+    if (bannerUndoToastShowing || !mCurrentBannerKey.isEmpty() || mBannerShowsItemError) {
         clearEditorNotification();
     }
 
@@ -12133,6 +12134,7 @@ void dlgTriggerEditor::reportItemError(const QString& error, const bool scriptCo
 {
     if (scriptCompiled) {
         showError(error);
+        mBannerShowsItemError = true;
     } else {
         reportCompileError(error);
     }
@@ -12251,6 +12253,7 @@ void dlgTriggerEditor::setSystemMessage(const QString& content)
     auto* pMessageBox = mpSystemMessageArea->notificationAreaMessageBox;
     pMessageBox->setProperty(scmProp_editorRichText, content);
     pMessageBox->setText(inkedSystemMessage(content));
+    mBannerShowsItemError = false;
 }
 
 QString dlgTriggerEditor::systemMessage() const

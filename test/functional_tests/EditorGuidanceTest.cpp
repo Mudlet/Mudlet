@@ -87,6 +87,23 @@ private:
     QTreeWidgetItem* addTrigger()
     {
         mpEditor->slot_showTriggers();
+        QVERIFY2(mpEditor->systemMessage().contains(qsl("failed to compile")), "coming back to the trigger did not show its pattern error again");
+
+        // A healthy trigger opened after it is not marked
+        QTreeWidgetItem* pBadItem = mpEditor->treeWidget_triggers->currentItem();
+        addTrigger();
+        mpEditor->mpTriggersMainArea->lineEdit_trigger_name->setText(qsl("qaGoodPattern"));
+        setPattern(0, qsl("fine"), REGEX_SUBSTRING);
+        mpEditor->slot_saveEdits();
+        QTreeWidgetItem* pGoodItem = mpEditor->treeWidget_triggers->currentItem();
+        mpEditor->treeWidget_triggers->setCurrentItem(pBadItem);
+        mpEditor->treeWidget_triggers->setCurrentItem(pGoodItem);
+        for (int row = 0; row < mpEditor->mTriggerPatternEdit.size(); ++row) {
+            QCOMPARE(fieldState(patternField(row)), QString());
+            QVERIFY(!patternField(row)->toolTip().contains(qsl("failed to compile")));
+        }
+        QVERIFY(!mpEditor->mpSystemMessageArea->isVisibleTo(mpEditor) || !mpEditor->systemMessage().contains(qsl("failed to compile")));
+        mpEditor->treeWidget_triggers->setCurrentItem(pBadItem);
         mpEditor->treeWidget_triggers->setCurrentItem(mpEditor->mpTriggerBaseItem);
         mpEditor->slot_addNewItem();
         mpEditor->showPatternItems(3);
@@ -170,6 +187,12 @@ private slots:
         }
         QCOMPARE(examples, 6);
         QVERIFY(!mpHost->getKeyUnit()->findItems(qsl("my jump key"), true, true).empty());
+        const std::vector<int> aliases = mpHost->getAliasUnit()->findItems(qsl("My greetings"), true, true);
+        QCOMPARE(aliases.size(), 1);
+        QCOMPARE(mpHost->getAliasUnit()->getAlias(aliases.front())->getRegexCode(), qsl("hi"));
+        const std::vector<int> triggers = mpHost->getTriggerUnit()->findItems(qsl("My drink trigger"));
+        QCOMPARE(triggers.size(), 1);
+        QCOMPARE(mpHost->getTriggerUnit()->getTrigger(triggers.front())->getPatternsList(), QStringList{qsl("You are thirsty.")});
     }
 
     void test_aButtonAddedAtTheTopGetsAToolbarOfItsOwn()
@@ -212,6 +235,35 @@ private slots:
         mpEditor->mpUndoStack->undo();
         QVERIFY2(!mpHost->getActionUnit()->getAction(buttonID), "undoing the add left the button behind");
         QVERIFY2(!mpHost->getActionUnit()->getAction(toolBarID), "undoing the add left the toolbar made for the button behind");
+
+        mpEditor->mpUndoStack->redo();
+        const std::vector<int> redone = mpHost->getActionUnit()->findItems(name);
+        QCOMPARE(redone.size(), 1);
+        TAction* pRedoneButton = mpHost->getActionUnit()->getAction(redone.front());
+        QVERIFY2(pRedoneButton->getParent() && pRedoneButton->getParent()->isFolder(), "redoing the add brought the button back without its toolbar");
+        QVERIFY(pRedoneButton->getParent()->isActive());
+        const int redoneToolBarID = pRedoneButton->getParent()->getID();
+        mpEditor->mpUndoStack->undo();
+        QVERIFY(mpHost->getActionUnit()->findItems(name).empty());
+        QVERIFY(!mpHost->getActionUnit()->getAction(redoneToolBarID));
+    }
+
+    void test_aButtonAddedAtTheTopAndUndoneAtOnceLeavesNothing()
+    {
+        mpEditor->slot_showActions();
+        mpEditor->treeWidget_actions->setCurrentItem(mpEditor->mpActionBaseItem);
+        mpEditor->slot_addNewItem();
+        const int buttonID = mpEditor->treeWidget_actions->currentItem()->data(0, Qt::UserRole).toInt();
+        const int toolBarID = mpHost->getActionUnit()->getAction(buttonID)->getParent()->getID();
+        mpEditor->mpUndoStack->undo();
+        QVERIFY(!mpHost->getActionUnit()->getAction(buttonID));
+        QVERIFY(!mpHost->getActionUnit()->getAction(toolBarID));
+        mpEditor->mpUndoStack->redo();
+        TAction* pToolBar = mpHost->getActionUnit()->getAction(mpEditor->treeWidget_actions->currentItem()->data(0, Qt::UserRole).toInt());
+        QVERIFY(pToolBar);
+        TAction* pBar = pToolBar->isFolder() ? pToolBar : pToolBar->getParent();
+        QVERIFY2(pBar && pBar->isFolder() && pBar->getChildrenList()->size() == 1, "redoing an unsaved add did not bring back the toolbar holding one button");
+        mpEditor->mpUndoStack->undo();
     }
 
     void test_aButtonAddedInsideAToolbarGetsNoSecondOne()
@@ -244,6 +296,11 @@ private slots:
         QVERIFY2(mpEditor->mEditorCompileMessage.isEmpty(), qPrintable(qsl("a pattern error was put over the Lua script: %1").arg(mpEditor->mEditorCompileMessage)));
         QVERIFY2(mpEditor->mpSystemMessageArea->isVisibleTo(mpEditor), "nothing over the form says what is wrong with the pattern");
 
+        mpEditor->slot_showActions();
+        QVERIFY2(!mpEditor->mpSystemMessageArea->isVisibleTo(mpEditor) || !mpEditor->systemMessage().contains(qsl("failed to compile")),
+                 "the trigger's pattern error followed the player to the Buttons view");
+        mpEditor->slot_showTriggers();
+
         // Opened again, the row is marked again
         QTreeWidgetItem* pItem = mpEditor->treeWidget_triggers->currentItem();
         mpEditor->treeWidget_triggers->setCurrentItem(mpEditor->mpTriggerBaseItem);
@@ -257,6 +314,26 @@ private slots:
         mpEditor->slot_saveEdits();
         QCOMPARE(fieldState(patternField(savedRow)), QString());
         QVERIFY(!patternField(savedRow)->toolTip().contains(qsl("failed to compile")));
+        QVERIFY2(!mpEditor->mpSystemMessageArea->isVisibleTo(mpEditor), "the pattern error stayed up after the pattern was mended");
+    }
+
+    void test_aBadPatternAndABadScriptAreEachShownWhereTheyAre()
+    {
+        addTrigger();
+        mpEditor->mpTriggersMainArea->lineEdit_trigger_name->setText(qsl("qaBadBoth"));
+        setPattern(0, qsl("broken("), REGEX_PERL);
+        mpEditor->mpSourceEditorEdbee->textDocument()->setText(qsl("send(\"a\""));
+        mpEditor->slot_saveEdits();
+        QVERIFY2(mpEditor->mEditorCompileMessage.contains(qsl("before the end of the script")), qPrintable(mpEditor->mEditorCompileMessage));
+        QCOMPARE(fieldState(patternField(0)), qsl("error"));
+        QVERIFY(patternField(0)->toolTip().contains(qsl("failed to compile")));
+
+        mpEditor->mpSourceEditorEdbee->textDocument()->setText(QString());
+        mpEditor->slot_saveEdits();
+        QVERIFY2(mpEditor->mEditorCompileMessage.isEmpty(), qPrintable(mpEditor->mEditorCompileMessage));
+        QCOMPARE(fieldState(patternField(0)), qsl("error"));
+        QVERIFY2(mpEditor->mpSystemMessageArea->isVisibleTo(mpEditor) && mpEditor->systemMessage().contains(qsl("failed to compile")),
+                 "with the script mended, nothing over the form says what is wrong with the pattern");
     }
 
     void test_aScriptErrorStillGoesOverTheScript()
@@ -286,6 +363,21 @@ private slots:
         QCOMPARE(fieldState(pPattern), qsl("error"));
         QVERIFY2(pPattern->toolTip().contains(qsl("faulty regular expression")), qPrintable(pPattern->toolTip()));
         QVERIFY2(mpEditor->mEditorCompileMessage.isEmpty(), qPrintable(qsl("a pattern error was put over the Lua script: %1").arg(mpEditor->mEditorCompileMessage)));
+
+        // A healthy alias opened after it is not marked
+        QTreeWidgetItem* pBadItem = mpEditor->treeWidget_aliases->currentItem();
+        mpEditor->treeWidget_aliases->setCurrentItem(mpEditor->mpAliasBaseItem);
+        mpEditor->slot_addNewItem();
+        mpEditor->mpAliasMainArea->lineEdit_alias_name->setText(qsl("qaGoodAlias"));
+        pPattern->setText(qsl("^fine$"));
+        mpEditor->slot_saveEdits();
+        QTreeWidgetItem* pGoodItem = mpEditor->treeWidget_aliases->currentItem();
+        mpEditor->treeWidget_aliases->setCurrentItem(pBadItem);
+        QCOMPARE(fieldState(pPattern), qsl("error"));
+        mpEditor->treeWidget_aliases->setCurrentItem(pGoodItem);
+        QCOMPARE(fieldState(pPattern), QString());
+        QCOMPARE(pPattern->toolTip(), restingToolTip);
+        mpEditor->treeWidget_aliases->setCurrentItem(pBadItem);
 
         pPattern->setText(qsl("^mended$"));
         mpEditor->slot_saveEdits();

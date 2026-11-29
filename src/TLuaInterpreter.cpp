@@ -4173,7 +4173,6 @@ QString TLuaInterpreter::formatLuaCode(const QString& code)
     return result;
 }
 
-// No documentation available in wiki - internal function
 // An item's script is the body of "function <name>() <script>\nend", so its lines are the chunk's own and
 // only the closing "end" is not the player's
 bool TLuaInterpreter::compileFunctionBody(const QString& functionName, const QString& script, QString& errorMsg, const QString& name)
@@ -4181,8 +4180,8 @@ bool TLuaInterpreter::compileFunctionBody(const QString& functionName, const QSt
     return compile(qsl("function %1() %2\nend").arg(functionName, script), errorMsg, name, script.count(QChar::LineFeed) + 1);
 }
 
-// Lua blames the wrapper's "end" for anything left open when the script runs out, and the wrapper's own
-// "function" for a block that is not closed
+// Lua blames the wrapper's "end" for anything left open when the script runs out, and names the wrapper's
+// "function" as unclosed when the script's own block took its "end"
 QString TLuaInterpreter::pointSyntaxErrorAtScript(const QString& luaError, const int lastScriptLine)
 {
     static const QRegularExpression location(qsl(R"(^(.*?\[string ".*?"\]:)(\d+):(.*)$)"), QRegularExpression::DotMatchesEverythingOption);
@@ -4194,10 +4193,14 @@ QString TLuaInterpreter::pointSyntaxErrorAtScript(const QString& luaError, const
     static const QRegularExpression wrapperEnd(qsl(R"( near '(?:end|<eof>)'(\s*)$)"));
     QString message = match.captured(3);
     message.remove(wrapperFunction);
-    message.replace(wrapperEnd, qsl(" before the end of the script\\1"));
+    // "'<eof>' expected near 'end'" is the player's own extra "end", so Lua's words already name it
+    if (!message.startsWith(qsl(" '<eof>' expected"))) {
+        message.replace(wrapperEnd, qsl(" before the end of the script\\1"));
+    }
     return match.captured(1) + QString::number(lastScriptLine) + qsl(":") + message;
 }
 
+// No documentation available in wiki - internal function
 bool TLuaInterpreter::compile(const QString& code, QString& errorMsg, const QString& name, const int lastScriptLine)
 {
     const ScriptCallerScope callerScope(*this, false);
