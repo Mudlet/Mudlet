@@ -267,15 +267,15 @@ private slots:
         QCOMPARE(activeCount(), activeBefore + 1);
     }
 
-    void test_aBrokenTriggerIsNotCountedAsActive()
+    void test_aBrokenAliasIsNotCountedAsActive()
     {
-        TTrigger* pT = addTrigger(qsl("qaCountedTrigger"), qsl("You are tired"));
+        TAlias* pT = addAlias(qsl("qaCountedAlias"), qsl("^qacounted$"));
         QVERIFY(pT);
-        setCode(qsl("send(\"sleep\")"));
         save();
         const int running = activeCount();
-        setCode(qsl("send(\"sleep\""));
+        mpEditor->mpAliasMainArea->lineEdit_alias_pattern->setText(qsl("^qacounted($"));
         save();
+        QVERIFY2(pT->shouldBeActive(), "the error switched the alias off, so this case cannot show it counted as on");
         QCOMPARE(activeCount(), running - 1);
     }
 
