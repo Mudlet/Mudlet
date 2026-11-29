@@ -37,6 +37,7 @@
 class QDir;
 class QListView;
 class QTabBar;
+class QTextDocument;
 
 namespace pugi {
 class xml_document;
@@ -281,6 +282,12 @@ private:
     QString mSearchText;
     QTimer* mPasswordSaveTimer = nullptr;
     QPushButton* mpSkipToGamesButton = nullptr;
+    QPushButton* mpStartTutorialButton = nullptr;
+    // The welcome text with its Start Tutorial link, and without it for the invitation, which has the button instead
+    QTextDocument* mpWelcomeDocument = nullptr;
+    QTextDocument* mpInvitationDocument = nullptr;
+    // The .ui file's title, restored when the invitation is dismissed
+    QString mProfilesWindowTitle;
     bool mTutorialDismissed = false;
     bool mFitWelcomeMessagePending = false;
 
@@ -303,6 +310,7 @@ private slots:
     void slot_applyAppearance();
     void slot_activeTabChanged(const int index);
     void slot_skipToGamesList();
+    void slot_startTutorial();
     void slot_profileContextMenu(QPoint pos);
     void slot_setCustomIcon();
     void slot_setCustomColor();
