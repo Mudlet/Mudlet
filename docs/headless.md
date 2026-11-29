@@ -1857,7 +1857,7 @@ all of one item's fields in a `QVariantMap`, by the names `editScriptItem()` tak
 
 `addScriptItem()` makes an item or a folder as the editor's add does: switched on, but not running
 until its first `editScriptItem()`, or switched off for a timer or a button, at a place among the
-items the editor shows in that folder. A new toolbar is at the top, its buttons side by side.
+items the editor shows in that folder. A new toolbar is at the top and `vertical`, as the GUI's editor leaves one.
 `editScriptItem()` sets the fields it is given and keeps the rest, then saves the item as the editor's
 save does: the name trimmed, its patterns and Lua compiled, a new item set running if that worked
 (but not during the emergency stop, which starts it as it ends) and a trigger that did not compile

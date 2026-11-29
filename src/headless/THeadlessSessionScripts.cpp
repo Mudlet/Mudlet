@@ -673,12 +673,12 @@ void saveItem(Host& host, TAction* pItem, const QVariantMap& fields)
 
 // As the editor's checkbox
 template <class T>
-void switchItem(T* pItem, const bool enabled)
+void switchItem(Host&, T* pItem, const bool enabled)
 {
     pItem->setIsActive(enabled);
 }
 
-void switchItem(TTimer* pItem, const bool enabled)
+void switchItem(Host&, TTimer* pItem, const bool enabled)
 {
     const bool offset = pItem->isOffsetTimer();
     if (offset) {
@@ -697,20 +697,19 @@ void switchItem(TTimer* pItem, const bool enabled)
     }
 }
 
-void switchItem(TAction* pItem, const bool enabled)
+// A script switched off when the profile loaded has not run yet, so switching it on runs it
+void switchItem(Host& host, TScript* pItem, const bool enabled)
+{
+    pItem->setIsActive(enabled);
+    if (pItem->isActive()) {
+        host.getScriptUnit()->compileSwitchedOn(pItem);
+    }
+}
+
+void switchItem(Host&, TAction* pItem, const bool enabled)
 {
     pItem->setIsActive(enabled);
     pItem->setDataChanged();
-}
-
-// As the editor refuses to save one: its replacement would match its own pattern, so it would call itself forever
-bool aliasLoops(const QString& pattern, const QString& replacement)
-{
-    if (pattern.isEmpty()) {
-        return false;
-    }
-    const QRegularExpression regex(pattern);
-    return regex.isValid() && regex.match(replacement).capturedStart() != -1;
 }
 
 // As the editor's add makes one, in its order
@@ -745,9 +744,10 @@ T* newItem(Host& host, T* pParent, const bool folder, const QString& name)
         pItem->setCommandButtonUp(QString());
         pItem->setCommandButtonDown(QString());
         pItem->setIsPushDownButton(false);
-        // Not the 1 the GUI's add gives it, which no strip is drawn for: its editor's first save makes that 0
+        // Where the GUI's add and its editor's first save leave a toolbar: at the top, vertical. Not the 1 that add
+        // gives mLocation, which no strip is drawn for, and which that save makes the top's 0.
         pItem->mLocation = 0;
-        pItem->mOrientation = 0;
+        pItem->mOrientation = 1;
     }
     pItem->setScript(QString());
     pItem->setIsFolder(folder);
@@ -1171,7 +1171,7 @@ bool THeadlessSession::editScriptItem(const ScriptItemKind kind, const int id, c
             merged.insert(field.key(), field.value());
         }
         if constexpr (std::is_same_v<T, TAlias>) {
-            if (aliasLoops(merged.value(qsl("pattern")).toString(), merged.value(qsl("command")).toString())) {
+            if (TAlias::substitutionLoops(merged.value(qsl("pattern")).toString(), merged.value(qsl("command")).toString())) {
                 //: Error from a frontend with no window that was asked to save an alias whose replacement text would itself match the alias's pattern
                 mErrorString = tr("The alias's replacement matches its own pattern, so it would call itself forever.");
                 return false;
@@ -1203,7 +1203,7 @@ bool THeadlessSession::setScriptItemEnabled(const ScriptItemKind kind, const int
             mErrorString = noItem(id);
             return false;
         }
-        switchItem(pItem, enabled);
+        switchItem(*mpHost, pItem, enabled);
         const bool runnable = pItem->state();
         if (!runnable) {
             pItem->setIsActive(false);

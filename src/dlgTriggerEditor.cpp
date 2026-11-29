@@ -7474,7 +7474,7 @@ bool dlgTriggerEditor::saveAlias()
     name = aliasNameForPattern(pT, name, regex);
     const QString substitution = mpAliasMainArea->lineEdit_alias_command->text();
     //check if sub will trigger regex, ignore if there's nothing in regex - could be an alias group
-    if (aliasSubstitutionLoops(regex, substitution)) {
+    if (TAlias::substitutionLoops(regex, substitution)) {
         //we have a loop
         showAliasLoopWarning(pItem, name);
         return false;
@@ -7568,21 +7568,6 @@ QString dlgTriggerEditor::aliasNameForPattern(const TAlias* pT, const QString& t
         return trimmedPattern;
     }
     return typedName;
-}
-
-// Returns true when the substitution would match its own pattern, which makes
-// the alias call itself forever. Neither an invalid pattern (the faulty-regex check
-// surfaces that instead) nor an empty substitution (it sends nothing) can loop.
-bool dlgTriggerEditor::aliasSubstitutionLoops(const QString& regex, const QString& substitution) const
-{
-    if (regex.isEmpty() || substitution.isEmpty()) {
-        return false;
-    }
-    const QRegularExpression rx(regex);
-    if (!rx.isValid()) {
-        return false;
-    }
-    return rx.match(substitution).capturedStart() != -1;
 }
 
 // The delegate paints a row's state off its unit, so only the description is set here.
@@ -18977,7 +18962,7 @@ void dlgTriggerEditor::slot_saveProperty_AliasPattern()
 
     // Mirror the explicit-save guard: refuse a pattern that would make the alias loop.
     const QString substitution = mpAliasMainArea->lineEdit_alias_command->text();
-    if (aliasSubstitutionLoops(newPattern, substitution)) {
+    if (TAlias::substitutionLoops(newPattern, substitution)) {
         showAliasLoopWarning(mpCurrentAliasItem, pT->getName());
         return;
     }
@@ -19020,7 +19005,7 @@ void dlgTriggerEditor::slot_saveProperty_AliasCommand()
     // Mirror the explicit-save guard: a substitution must not match its own pattern.
     QString regex = mpAliasMainArea->lineEdit_alias_pattern->text();
     unmarkQString(&regex);
-    if (aliasSubstitutionLoops(regex, newCommand)) {
+    if (TAlias::substitutionLoops(regex, newCommand)) {
         showAliasLoopWarning(mpCurrentAliasItem, pT->getName());
         return;
     }

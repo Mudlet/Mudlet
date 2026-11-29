@@ -36,6 +36,7 @@
 #include <QMap>
 #include <QMultiMap>
 #include <QPair>
+#include <QRegularExpression>
 #include <QSharedPointer>
 
 #include <cstdint>
@@ -436,6 +437,18 @@ bool TAlias::checkIfNew()
 void TAlias::unmarkAsNew()
 {
     mIsNew = false;
+}
+
+bool TAlias::substitutionLoops(const QString& pattern, const QString& substitution)
+{
+    if (pattern.isEmpty() || substitution.isEmpty()) {
+        return false;
+    }
+    const QRegularExpression regex(pattern);
+    if (!regex.isValid()) {
+        return false;
+    }
+    return regex.match(substitution).capturedStart() != -1;
 }
 
 void TAlias::updateModuleMembership()
