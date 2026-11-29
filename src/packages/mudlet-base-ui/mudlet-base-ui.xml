@@ -2390,6 +2390,12 @@ function BaseUI.fitDock()
   dock:adjustBorder()
 end
 
+-- one handler, since anonymous handlers for an event run in no set order
+function BaseUI.windowResized()
+  BaseUI.fitDock()
+  BaseUI.fitWrap()
+end
+
 function BaseUI.build()
   if BaseUI.container then
     return
@@ -2625,7 +2631,7 @@ local function dockPlaces()
       flexible = flexible + (layout[key].height or 0)
     end
   end
-  -- with the bars in the dock the sections end where the bars start; without
+  -- with the bars in the dock the sections end where the vitals header starts; without
   -- them there is the rest of the dock to fill. The bars' height is no part of
   -- the pool either way (layout.vitals has no share of its own), so the map and
   -- the chat window keep the same place whatever the bar count.
@@ -2637,9 +2643,8 @@ local function dockPlaces()
     places[key] = { y = y, height = height }
     y = y + height + layout[key].gap
   end
-  -- the vitals header hangs into the gap above the bars, and in a dock under
-  -- about 1000px that gap is narrower than the header, so the section above
-  -- ends where the header starts rather than running on under it
+  -- the vitals header hangs into the gap above the bars, which in a short dock is
+  -- narrower than the header, so the section above always ends where it starts
   local above = places[docked[#docked - 1]]
   if places.vitals and above then
     above.height = places.vitals.y - above.y
@@ -3503,9 +3508,7 @@ onEvent("sysProtocolEnabled", "BaseUI.enableMsdpVitals")
 onEvent("sysDisconnectionEvent", "BaseUI.handleDisconnect")
 onEvent("sysDataSendRequest", "BaseUI.noteCommandSent")
 onEvent("AdjustableContainerRepositionFinish", "BaseUI.sectionDropped")
-onEvent("sysWindowResizeEvent", "BaseUI.fitDock")
--- after fitDock, so it measures the console beside the dock as fitted
-onEvent("sysWindowResizeEvent", "BaseUI.fitWrap")
+onEvent("sysWindowResizeEvent", "BaseUI.windowResized")
 onEvent("sysServerGuiInstalled", "BaseUI.standAside")
 onEvent("sysUninstallPackage", "BaseUI.packageRemoved")
 onEvent("sysInstallPackage", "BaseUI.mapperInstalled")

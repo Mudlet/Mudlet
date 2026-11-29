@@ -829,9 +829,6 @@ private slots:
 private:
     // every section's band of the dock, in percentages of it, which is what the
     // layout is written in and what survives a window of any size
-    // where the vitals header starts, in the percentages measureSections() reports
-    static QString headerTop() { return qsl("(78 - 2000 / BaseUI.container.Inside:get_height())"); }
-
     QString measureSections() const
     {
         return qsl("local inside = BaseUI.container.Inside\n"
@@ -844,6 +841,9 @@ private:
                    "  }\n"
                    "end");
     }
+
+    // where the vitals header starts, in the percentages measureSections() reports
+    static QString headerTop() { return qsl("(78 - 2000 / BaseUI.container.Inside:get_height())"); }
 
     Host* startProfileWithDock()
     {
