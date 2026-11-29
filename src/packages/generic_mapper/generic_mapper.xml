@@ -3650,7 +3650,9 @@ local function blank_new_map_room()
     if next(getRoomExits(id)) or next(getSpecialExitsSwap(id) or {}) or (stubs and next(stubs)) then return nil end
     local x, y, z = getRoomCoordinates(id)
     if x ~= 0 or y ~= 0 or z ~= 0 or getRoomEnv(id) ~= -1 or (getRoomChar(id) or "") ~= ""
-        or next(getAllRoomUserData(id) or {}) then
+        or next(getAllRoomUserData(id) or {}) or getRoomWeight(id) ~= 1 or roomLocked(id)
+        or getRoomBorderColor(id) or getRoomBorderThickness(id)
+        or next(getDoors(id) or {}) or next(getCustomLines(id) or {}) then
         return nil
     end
     return id
@@ -4146,6 +4148,11 @@ local function match_prompt_patterns()
     end
 end
 
+-- text after a prompt that is more of the prompt, such as "50mp &gt;", rather than a room title like "Square &lt;Safe&gt;"
+local function prompt_leftover(text)
+    return text:find("&gt;$") and text:find("%d") and not text:find("&lt;")
+end
+
 local function grab_line()
     table.insert(lines,line)
     -- unasked, only a line the game itself ends as a prompt (GA/EOR) is safe to test:
@@ -4162,7 +4169,7 @@ local function grab_line()
             rest = string.trim(string.gsub(rest, ignored, ""))
         end
         -- what follows a prompt is usually the next room's name, unless it is more of the prompt
-        local prompt_tail = rest:find("&gt;$")
+        local prompt_tail = prompt_leftover(rest)
         if prompt_end &gt; 0 and rest ~= "" and not rest:find(prompt_pattern) and (prompt_tail or isPrompt()) then
             lines[#lines] = line:sub(1, prompt_end)
             if partial_prompt_warned ~= prompt_pattern then
@@ -4204,8 +4211,7 @@ local function name_search()
             end
             if string.find(cur_line,prompt_pattern) then
                 cur_line = string.trim(string.gsub(cur_line,prompt_pattern,""))
-                -- a leftover ending like a prompt is the rest of one, not a room name
-                if cur_line ~= "" and not cur_line:find("&gt;$") then
+                if cur_line ~= "" and not prompt_leftover(cur_line) then
                     room_name = cur_line
                     room_name_line = line_count
                 else

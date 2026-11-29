@@ -149,6 +149,19 @@ describe("Tests starting the generic mapper", function()
       assert.is_false(pcall(map.start_mapping, nil))
       assert.is_true(roomExists(blankRoom))
     end)
+
+    for what, edit in pairs({
+      ["a weight"] = function() setRoomWeight(blankRoom, 5) end,
+      ["a lock"] = function() lockRoom(blankRoom, true) end,
+      ["a border color"] = function() setRoomBorderColor(blankRoom, 255, 0, 0) end,
+      ["a border thickness"] = function() setRoomBorderThickness(blankRoom, 3) end,
+    }) do
+      it("keeps the room once the player has given it " .. what, function()
+        edit()
+        assert.is_false(pcall(map.start_mapping, nil))
+        assert.is_true(roomExists(blankRoom))
+      end)
+    end
   end)
 
   describe("on a map that already has rooms", function()
