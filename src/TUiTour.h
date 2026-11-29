@@ -77,6 +77,8 @@ private:
     void finish(bool completed);
     void createCard();
     bool handleKey(const QKeyEvent* event);
+    static bool typesText(const QEvent* event);
+    bool handOverTyping(QEvent* event);
     void setStep(int index, int direction);
     void updateCard();
     void positionCard();

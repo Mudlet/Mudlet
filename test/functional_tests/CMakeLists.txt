@@ -398,6 +398,7 @@ set(STARTERUI_GROUP_TEST_SOURCES
     TutorialInvitationGateTest.cpp
     TutorialInvitationLayoutTest.cpp
     UiTourKeyboardTest.cpp
+    UiTourLoginTest.cpp
 )
 
 # The settings dialog: its sidebar-and-cards shell, the deep links into it, how

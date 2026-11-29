@@ -29,6 +29,7 @@
 #include <QFrame>
 #include <QGuiApplication>
 #include <QHBoxLayout>
+#include <QInputMethodEvent>
 #include <QKeyEvent>
 #include <QLabel>
 #include <QMenu>
@@ -433,6 +434,9 @@ bool TUiTour::eventFilter(QObject* watched, QEvent* event)
     if (type == QEvent::KeyPress && handleKey(static_cast<QKeyEvent*>(event))) {
         return true;
     }
+    if (handOverTyping(event)) {
+        return true;
+    }
     // Tab and Space still work on the card's own buttons
     if (isAncestorOf(pReceiver)) {
         return QWidget::eventFilter(watched, event);
@@ -442,6 +446,45 @@ bool TUiTour::eventFilter(QObject* watched, QEvent* event)
     if (type == QEvent::KeyPress) {
         setFocus();
     }
+    return true;
+}
+
+bool TUiTour::typesText(const QEvent* event)
+{
+    if (event->type() == QEvent::InputMethod) {
+        return !static_cast<const QInputMethodEvent*>(event)->commitString().isEmpty();
+    }
+    if (event->type() != QEvent::KeyPress) {
+        return false;
+    }
+    const auto* pKeyEvent = static_cast<const QKeyEvent*>(event);
+    if (pKeyEvent->key() == Qt::Key_Space || pKeyEvent->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) {
+        return false;
+    }
+    const QString text = pKeyEvent->text();
+    return !text.isEmpty() && text.at(0).isPrint();
+}
+
+// Typing is an answer to the game - a login's name or password, or a prompt - so the tour gives way and the
+// text goes on to the input line. With no profile there is nothing to answer and the tour keeps the keys
+bool TUiTour::handOverTyping(QEvent* event)
+{
+    if (!typesText(event)) {
+        return false;
+    }
+    Host* pHost = mpMainWindow->getActiveHost();
+    TMainConsole* pConsole = pHost ? pHost->mainConsoleView() : nullptr;
+    QWidget* pTarget = pConsole ? pConsole->mpCommandLine.data() : nullptr;
+    if (!pTarget) {
+        return false;
+    }
+    finish(false);
+    // The password box stands in for the input line this way while a game asks for a password
+    while (pTarget->focusProxy()) {
+        pTarget = pTarget->focusProxy();
+    }
+    pTarget->setFocus(Qt::OtherFocusReason);
+    QCoreApplication::sendEvent(pTarget, event);
     return true;
 }
 

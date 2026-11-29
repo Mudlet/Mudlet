@@ -6247,6 +6247,39 @@ void mudlet::showUiTour(const bool skipIntroStep)
     mpUiTour->start();
 }
 
+// Over a game's login the tour would take the keys of a name or password, and many games time a
+// login out, so it waits for the player's lines and then a lull in the game's text
+void mudlet::showUiTourOnceLoggedIn(Host* pHost)
+{
+    constexpr int linesBeforeTheTour = 3;
+    auto* pLull = new QTimer(pHost);
+    pLull->setSingleShot(true);
+    pLull->setInterval(4s);
+    auto linesSent = std::make_shared<int>(0);
+    // Can run twice, say a disconnection just after the lull: rememberShown() makes the second do nothing
+    auto showTour = [this, pHost, pLull]() {
+        pLull->deleteLater();
+        // The Help menu, or another profile, may have shown it meanwhile
+        if (!pHost->isClosingDown() && TUiTour::shouldShowOnFirstProfile()) {
+            showUiTour(false);
+        }
+    };
+    connect(pLull, &QTimer::timeout, this, showTour);
+    connect(pHost, &Host::signal_playerSentLine, pLull, [pLull, linesSent]() {
+        if (++*linesSent >= linesBeforeTheTour) {
+            pLull->start();
+        }
+    });
+    connect(pHost, &Host::signal_gameDataArrived, pLull, [pLull, linesSent]() {
+        if (*linesSent >= linesBeforeTheTour) {
+            pLull->start();
+        }
+    });
+    // Offline now, so there is no login left to get in the way of
+    connect(&pHost->mTelnet, &cTelnet::signal_disconnected, pLull, showTour);
+    connect(&pHost->mTelnet, &cTelnet::signal_connectingCalledOff, pLull, showTour);
+}
+
 // Covers every way the tour can go away: Finish, Skip and Esc all close it
 void mudlet::slot_uiTourClosed(const bool completed)
 {
@@ -7122,7 +7155,11 @@ void mudlet::slot_connectionDialogueFinished(const QString& profile, bool connec
         const bool skipIntroStep = profile == qsl("Mudlet Tutorial");
         // give the freshly opened profile a moment to finish laying out before
         // the tour starts highlighting parts of it
-        QTimer::singleShot(1s, this, [this, skipIntroStep]() {
+        QTimer::singleShot(1s, this, [this, skipIntroStep, pHost = QPointer<Host>(pHost)]() {
+            if (!skipIntroStep && pHost && pHost->mTelnet.getConnectionState() != QAbstractSocket::UnconnectedState) {
+                showUiTourOnceLoggedIn(pHost);
+                return;
+            }
             showUiTour(skipIntroStep);
         });
     }
