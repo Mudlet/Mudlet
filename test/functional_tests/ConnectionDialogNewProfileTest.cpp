@@ -151,6 +151,7 @@ private slots:
             QVERIFY2(refusal.startsWith(qsl("Port number")) || !shown.contains(qsl("Port number")), qPrintable(shown));
         }
     }
+
     // The name and address New asks for are on the "Connect to" tab, so New
     // has to bring it forward from whichever tab the last game was shown on
     void test_newShowsTheFieldsToFillIn()
