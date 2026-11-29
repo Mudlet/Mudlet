@@ -2761,7 +2761,7 @@ paste('main')
         QVERIFY2(host->mainConsoleView(), "The active host has no main console.");
         QVERIFY2(!host->mainConsoleShowsTimeStamps(), "The profile started with timestamps on, so turning them on proves nothing.");
         const auto sizeWithGutter = [host](const int gutter) {
-            return QSize(std::min(host->mScreenWidth, host->mWrapAt) - gutter, host->mScreenHeight);
+            return QSize(std::min(host->mScreenWidth - gutter, host->mWrapAt), host->mScreenHeight);
         };
         const auto nawsReaches = [this, &sizeWithGutter](const int gutter) {
             return QTest::qWaitFor(
@@ -2964,7 +2964,7 @@ noViewTimeStampReport = table.concat(noViewTimeStampProblems, '; ')
         QVERIFY2(!host->mainConsoleView(), "loadProfile() built a view, so this no longer tests the view-less path.");
         QVERIFY(!host->mainConsoleShowsTimeStamps());
         const auto sizeWithGutter = [host](const int gutter) {
-            return QSize(std::min(host->mScreenWidth, host->mWrapAt) - gutter, host->mScreenHeight);
+            return QSize(std::min(host->mScreenWidth - gutter, host->mWrapAt), host->mScreenHeight);
         };
         const auto nawsReaches = [this, &sizeWithGutter](const int gutter) {
             return QTest::qWaitFor(
@@ -3025,6 +3025,7 @@ noViewTimeStampReport = table.concat(noViewTimeStampProblems, '; ')
         QVERIFY2(host->mProfileLoadError.isEmpty(), qPrintable(qsl("Reading the seeded profile save failed: %1").arg(host->mProfileLoadError)));
         QVERIFY2(!host->mainConsoleView(), "loadProfile() built a view, so this no longer tests the view-less path.");
         QCOMPARE(host->mWrapAt, 57);
+        QVERIFY2(!host->mWrapToWindow, "A save from before Fit to window existed was switched to it.");
 
         runLua(host, qsl("loadedWrap = getWindowWrap('main')\n"));
         QCOMPARE(luaGlobalNumber(host, "loadedWrap"), 57);
@@ -3039,6 +3040,7 @@ noViewTimeStampReport = table.concat(noViewTimeStampProblems, '; ')
         Host* freshHost = mudlet::self()->loadProfile(mHostname, false);
         QVERIFY2(freshHost && freshHost != host, "The unsaved profile was not loaded.");
         QVERIFY2(!freshHost->mainConsoleView(), "loadProfile() built a view, so this no longer tests the view-less path.");
+        QVERIFY2(freshHost->mWrapToWindow, "A new profile does not wrap to fit its window.");
         runLua(freshHost, qsl("freshWrap = getWindowWrap('main')\n"));
         QCOMPARE(luaGlobalNumber(freshHost, "freshWrap"), freshHost->mWrapAt);
     }

@@ -212,7 +212,6 @@ private slots:
     void slot_toggleAdvertiseScreenReader(const bool);
     void slot_toggleAccessibleLabels(const bool);
     void slot_toggleEnableOSC8Hyperlinks(const bool);
-    void slot_changeWrapAt();
     void slot_toggleUseMaxBufferSize(bool checked);
     void slot_deleteMap();
     void slot_changeLargeAreaExitArrows(const bool);
@@ -473,7 +472,10 @@ private:
     // Kept so that initWithHost(), which runs again for each profile, can replace it rather than stack another
     QMetaObject::Connection mMapStyleConnection;
     QMetaObject::Connection mTimeStampsConnection;
+    QMetaObject::Connection mMainConsoleWrapConnection;
     void followMainConsoleTimeStamps();
+    void followMainConsoleWrap();
+    void retranslateWrapToWindowControls();
     void followMapStyle();
     std::unique_ptr<QTimer> hidePasswordMigrationLabelTimer;
     QMap<QString, QKeySequence> currentShortcuts;
@@ -508,6 +510,8 @@ private:
     QWidget* mpWidget_sidebar = nullptr;
     QWidget* mpWidget_titleRow = nullptr;
     QLabel* mpLabel_wordmark = nullptr;
+    QCheckBox* mpCheckBox_wrapToWindow = nullptr;
+    QLabel* mpLabel_windowColumns = nullptr;
     QCheckBox* mpCheckBox_triggerMatchPool = nullptr;
     QLabel* mpLabel_triggerMatchThreads = nullptr;
     QSpinBox* mpSpinBox_triggerMatchThreads = nullptr;
@@ -607,7 +611,7 @@ private:
     {
         QLabel* pName = nullptr;
         QPushButton* pChoose = nullptr;
-        QColor Host::* pHeld = nullptr;
+        QColor Host::*pHeld = nullptr;
         bool seeThrough = false;
         uiDesign::ColourValue* pValue = nullptr;
     };

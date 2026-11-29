@@ -4729,17 +4729,13 @@ int TLuaInterpreter::setWindowWrap(lua_State* L)
         // offer these values either
         return warnArgumentValue(L, __func__, qsl("wrapAt must be greater than zero, got %1").arg(luaFrom));
     }
-    pModel->setWrapAt(luaFrom);
     // only the main console's width belongs to the profile - it is what the
     // preferences dialog shows, what NEW-ENVIRON reports as WORD_WRAP and what
     // caps the width NAWS reports to the game
     if (pModel == &host.mainConsoleModel()) {
-        const int priorWrapAt = host.mWrapAt;
-        host.mWrapAt = luaFrom;
-        if (priorWrapAt != luaFrom) {
-            host.mTelnet.sendInfoNewEnvironValue(qsl("WORD_WRAP"));
-        }
-        host.updateDisplayDimensions();
+        host.setMainConsoleWrapAt(luaFrom);
+    } else {
+        pModel->setWrapAt(luaFrom);
     }
     lua_pushboolean(L, true);
     return 1;

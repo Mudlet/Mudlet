@@ -10660,6 +10660,10 @@ int TLuaInterpreter::setConfig(lua_State* L)
         host.mUndoServerWrapWidth = width;
         return success();
     }
+    if (key == qsl("wrapToWindow")) {
+        host.setWrapToWindow(getVerifiedBool(L, __func__, 2, "value"));
+        return success();
+    }
     if (key == qsl("askTlsAvailable")) {
         host.mAskTlsAvailable = getVerifiedBool(L, __func__, 2, "value");
         return success();
@@ -11384,6 +11388,10 @@ int TLuaInterpreter::getConfig(lua_State* L)
             {qsl("undoServerWrapWidth"),
              [&]() {
                  lua_pushnumber(L, host.mUndoServerWrapWidth);
+             }},
+            {qsl("wrapToWindow"),
+             [&]() {
+                 lua_pushboolean(L, host.mWrapToWindow);
              }},
             {qsl("logDirectory"),
              [&]() {

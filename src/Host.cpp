@@ -541,6 +541,12 @@ Host::Host(int port, const QString& hostname, const QString& login, const QStrin
     mpMainConsoleModel->setIndentCount(mWrapIndentCount);
     mpMainConsoleModel->setHangingIndentCount(mWrapHangingIndentCount);
     mpNullConsoleFrontend->makeMainCommandLine(std::get<1>(getCmdLineSettings(enums::MainCommandLine, QString())));
+
+    mWordWrapAnnounceTimer.setSingleShot(true);
+    mWordWrapAnnounceTimer.setInterval(300ms);
+    connect(&mWordWrapAnnounceTimer, &QTimer::timeout, this, [this]() {
+        mTelnet.sendInfoNewEnvironValue(qsl("WORD_WRAP"));
+    });
 }
 
 Host::~Host()
@@ -2708,6 +2714,58 @@ void Host::updateDisplayDimensions()
     mTelnet.checkNAWS();
 }
 
+void Host::setScreenDimensions(const int width, const int height)
+{
+    const bool widthChanged = std::exchange(mScreenWidth, width) != width;
+    mScreenHeight = height;
+    if (widthChanged) {
+        fitWrapToWindow();
+        emit signal_mainConsoleWrapChanged();
+    }
+}
+
+int Host::windowColumns() const
+{
+    const int gutter = mainConsoleShowsTimeStamps() ? TBuffer::smTimeStampFormat.size() : 0;
+    return std::max(1, mScreenWidth - gutter);
+}
+
+// With no view nothing is drawn to fit, and a frontend of its own lays the text out itself
+void Host::fitWrapToWindow()
+{
+    if (!mWrapToWindow || !hasConsoleView() || windowColumns() == mWrapAt) {
+        return;
+    }
+    mpMainConsoleModel->setWrapAt(windowColumns());
+    mWrapAt = windowColumns();
+    mWordWrapAnnounceTimer.start();
+    updateDisplayDimensions();
+}
+
+void Host::setWrapToWindow(const bool fit)
+{
+    if (std::exchange(mWrapToWindow, fit) == fit) {
+        return;
+    }
+    fitWrapToWindow();
+    emit signal_mainConsoleWrapChanged();
+}
+
+// A wrap chosen by a person or a script, so the window no longer sets it
+void Host::setMainConsoleWrapAt(const int columns)
+{
+    const bool fitWasOn = std::exchange(mWrapToWindow, false);
+    mpMainConsoleModel->setWrapAt(columns);
+    if (std::exchange(mWrapAt, columns) != columns) {
+        mWordWrapAnnounceTimer.stop();
+        mTelnet.sendInfoNewEnvironValue(qsl("WORD_WRAP"));
+    }
+    updateDisplayDimensions();
+    if (fitWasOn) {
+        emit signal_mainConsoleWrapChanged();
+    }
+}
+
 void Host::stopAllTriggers()
 {
     mEmergencyStop = true;
@@ -3284,6 +3342,8 @@ std::optional<bool> Host::setWindowTimeStamps(const QString& name, const bool sh
         pModel->mShowTimeStamps = shown;
         if (pModel == mpMainConsoleModel.get()) {
             saveMainConsoleTimeStamps(mHostName, shown);
+            fitWrapToWindow();
+            emit signal_mainConsoleWrapChanged();
         }
         emit pModel->mNotifier.timeStampsToggled();
     }

@@ -144,7 +144,7 @@ private:
     int reportableWidth(const Host* pHost) const
     {
         const int gutter = pHost->mainConsoleView()->showTimeStamps() ? TBuffer::smTimeStampFormat.size() : 0;
-        return std::min(pHost->mScreenWidth, pHost->mWrapAt) - gutter;
+        return std::min(pHost->mScreenWidth - gutter, pHost->mWrapAt);
     }
 
     static QSize screenSize(const Host* pHost) { return QSize(pHost->mScreenWidth, pHost->mScreenHeight); }
@@ -240,6 +240,9 @@ private slots:
         QVERIFY2(profileLoaded.wait(6s), "the first profile did not finish loading");
         mpHost = mudlet::self()->getActiveHost();
         QVERIFY(mpHost);
+        // A new profile wraps to fit the window; most of these cases need a fixed wrap the window can be narrower than
+        QVERIFY(mpHost->mWrapToWindow);
+        mpHost->setMainConsoleWrapAt(100);
 
         // IAC DO NAWS, so the client starts reporting its window size at all
         mpServer->sendRaw(QByteArray("\xFF\xFD\x1F", 3));
@@ -354,9 +357,9 @@ private slots:
         QCOMPARE(updates.constFirst().width(), withoutGutter - TBuffer::smTimeStampFormat.size());
     }
 
-    // A wrap width no wider than the gutter leaves the game a single column,
-    // never a width of 0 or one that wraps round to a very wide window.
-    void aWrapNarrowerThanTheGutterReportsOneColumn()
+    // The wrap counts game text alone and the gutter is drawn beside it, so a
+    // wrap no wider than the gutter is still the width the game can fill.
+    void aWrapNarrowerThanTheGutterReportsTheWrap()
     {
         settle();
         const int wrapBefore = mpHost->mWrapAt;
@@ -370,7 +373,56 @@ private slots:
         runLua(mpHost, qsl("setWindowWrap('main', %1)").arg(wrapBefore));
 
         QVERIFY2(!updates.isEmpty(), describe(updates).constData());
-        QCOMPARE(updates.constLast().width(), 1);
+        QCOMPARE(updates.constLast().width(), 5);
+    }
+
+    // Fit to window wraps at the columns the window shows beside the gutter,
+    // follows the window as it is resized and tells the game that width.
+    void fitToWindowWrapsAtTheColumnsTheWindowShows()
+    {
+        auto fixedWrapAgain = qScopeGuard([this]() {
+            mpHost->setMainConsoleWrapAt(100);
+        });
+        mpHost->setWrapToWindow(true);
+        settle();
+        QCOMPARE(mpHost->mWrapAt, mpHost->mScreenWidth);
+        QCOMPARE(mpHost->mainConsoleModel().mWrapAt, mpHost->mScreenWidth);
+        const int wide = mpHost->mWrapAt;
+
+        mpServer->clearNawsUpdates();
+        mudlet::self()->resize(800, 800);
+        settle();
+        QVERIFY2(mpHost->mScreenWidth < wide, "the narrowed window shows as many columns as before");
+        QCOMPARE(mpHost->mWrapAt, mpHost->mScreenWidth);
+        auto updates = mpServer->nawsUpdates();
+        QVERIFY2(updates.size() == 1, describe(updates).constData());
+        QCOMPARE(updates.constFirst().width(), mpHost->mScreenWidth);
+
+        mpServer->clearNawsUpdates();
+        mpHost->mainConsoleView()->slot_toggleTimeStamps(true);
+        settle();
+        const int besideGutter = mpHost->mScreenWidth - TBuffer::smTimeStampFormat.size();
+        QCOMPARE(mpHost->mWrapAt, besideGutter);
+        updates = mpServer->nawsUpdates();
+        QVERIFY2(updates.size() == 1, describe(updates).constData());
+        QCOMPARE(updates.constFirst().width(), besideGutter);
+    }
+
+    // A wrap a script sets is the player's choice from then on, so resizing leaves it alone
+    void aScriptSettingTheWrapStopsItFittingTheWindow()
+    {
+        auto fixedWrapAgain = qScopeGuard([this]() {
+            mpHost->setMainConsoleWrapAt(100);
+        });
+        mpHost->setWrapToWindow(true);
+        settle();
+        runLua(mpHost, qsl("setWindowWrap('main', 70)"));
+        QVERIFY(!mpHost->mWrapToWindow);
+
+        mudlet::self()->resize(800, 800);
+        settle();
+        QCOMPARE(mpHost->mWrapAt, 70);
+        QCOMPARE(mpHost->mainConsoleModel().mWrapAt, 70);
     }
 
     // Scrolling back splits the main window in two, but the window is no
