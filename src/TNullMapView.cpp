@@ -342,6 +342,7 @@ void TNullMapView::render(QPainter& painter, const QSize& size, const qreal layo
     view.mpMap = pMap;
     view.mpHost = mpHost;
     view.mSize = (QSizeF(size) * scale).toSize();
+    view.mMapViewOnly = mpHost->mMapViewOnly;
     view.eSize = mpHost->mLineSize;
     view.mBSize = mpHost->mRoomBorderSize;
     view.rSize = mpHost->mRoomSize;
