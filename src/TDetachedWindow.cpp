@@ -371,7 +371,7 @@ void TDetachedWindow::createMenus()
     //: This is an item in the "Toolbox" menu in the menubar of a detached Mudlet window.
     auto replayAction = new QAction(tr("Load &replay"), this);
     //: This explains the "Load replay" item in the "Toolbox" menu in the menubar of a detached Mudlet window.
-    replayAction->setStatusTip(tr("Load a previous saved game session that can be used to test Mudlet lua systems (off-line!)."));
+    replayAction->setStatusTip(tr("Load a previously saved game session that can be used to test Mudlet lua systems (off-line!)."));
     connect(replayAction, &QAction::triggered, this, &TDetachedWindow::slot_showReplayDialog);
     toolboxMenu->addAction(replayAction);
 
@@ -385,7 +385,7 @@ void TDetachedWindow::createMenus()
     //: This is an item in the "Toolbox" menu in the menubar of a detached Mudlet window. Its "&" letter must differ from the other items in that menu, "Show errors" among them.
     auto packageExporterAction = new QAction(tr("Package e&xporter"), this);
     //: This explains the "Package exporter" item in the "Toolbox" menu in the menubar of a detached Mudlet window.
-    packageExporterAction->setStatusTip(tr("Gather and bundle up collections of Mudlet Lua items and other reasources into a module."));
+    packageExporterAction->setStatusTip(tr("Gather and bundle up collections of Mudlet Lua items and other resources into a module."));
     connect(packageExporterAction, &QAction::triggered, this, &TDetachedWindow::slot_showPackageExporterDialog);
     toolboxMenu->addAction(packageExporterAction);
 
@@ -418,7 +418,7 @@ void TDetachedWindow::createMenus()
     //: This is an item in the "Options" menu in the menubar of a detached Mudlet window.
     mpMenuPreferencesAction = new QAction(tr("&Preferences"), this);
     //: This explains the "Preferences" item in the "Options" menu in the menubar of a detached Mudlet window.
-    mpMenuPreferencesAction->setStatusTip(tr("Configure setting for the Mudlet application globally and for the current profile."));
+    mpMenuPreferencesAction->setStatusTip(tr("Configure settings for the Mudlet application globally and for the current profile."));
     connect(mpMenuPreferencesAction, &QAction::triggered, this, &TDetachedWindow::slot_showPreferencesDialog);
     optionsMenu->addAction(mpMenuPreferencesAction);
 
@@ -511,8 +511,8 @@ void TDetachedWindow::createMenus()
     auto helpMenu = menuBar()->addMenu(tr("Help"));
 
     //: This is an item in the "Help" menu in the menubar of a detached Mudlet window.
-    auto helpAction = new QAction(tr("&API Reference"), this);
-    //: This explains the "API Reference" item in the "Help" menu in the menubar of a detached Mudlet window.
+    auto helpAction = new QAction(tr("&Manual"), this);
+    //: This explains the "Manual" item in the "Help" menu in the menubar of a detached Mudlet window.
     helpAction->setStatusTip(tr("Opens the Mudlet manual in your web browser."));
     connect(helpAction, &QAction::triggered, pMudlet, &mudlet::slot_showHelpDialog);
     helpMenu->addAction(helpAction);
@@ -542,7 +542,7 @@ void TDetachedWindow::createMenus()
     //: This is an item in the "Help" menu in the menubar of a detached Mudlet window.
     auto liveHelpChatAction = new QAction(tr("&Live help chat"), this);
     //: This explains the "Live help chat" item in the "Help" menu in the menubar of a detached Mudlet window.
-    liveHelpChatAction->setStatusTip(tr("Opens a connect to an IRC server (LiberaChat) in your system web-browser."));
+    liveHelpChatAction->setStatusTip(tr("Opens a connection to an IRC server (LiberaChat) in your system web-browser."));
     connect(liveHelpChatAction, &QAction::triggered, pMudlet, &mudlet::slot_showHelpDialogIrc);
     helpMenu->addAction(liveHelpChatAction);
 

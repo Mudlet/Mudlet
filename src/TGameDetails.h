@@ -83,7 +83,7 @@ public:
     }
 
     // clang-format off
-    // games are to be added here in alphabetical order, except the tutorial which should be first
+    // keep the tutorial first; add new games at the end - the list is not in alphabetical order
     inline static const QList<GameDetail> scmDefaultGames = {
             { qsl("Mudlet Tutorial"),
             qsl("localhost"),
