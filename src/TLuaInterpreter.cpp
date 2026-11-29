@@ -7620,6 +7620,9 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "moveCursor", TLuaInterpreter::moveCursor);
     lua_register(pGlobalLua, "getLines", TLuaInterpreter::getLines);
     lua_register(pGlobalLua, "getLineNumber", TLuaInterpreter::getLineNumber);
+    lua_register(pGlobalLua, "silenceLine", TLuaInterpreter::silenceLine);
+    lua_register(pGlobalLua, "getLineSilencing", TLuaInterpreter::getLineSilencing);
+    lua_register(pGlobalLua, "silenceText", TLuaInterpreter::silenceText);
     lua_register(pGlobalLua, "insertHTML", TLuaInterpreter::insertHTML);
     lua_register(pGlobalLua, "insertText", TLuaInterpreter::insertText);
     lua_register(pGlobalLua, "enableTrigger", TLuaInterpreter::enableTrigger);
@@ -7679,6 +7682,9 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "getLabelAccessibleRole", TLuaInterpreter::getLabelAccessibleRole);
     lua_register(pGlobalLua, "setLabelLiveRegion", TLuaInterpreter::setLabelLiveRegion);
     lua_register(pGlobalLua, "getLabelLiveRegion", TLuaInterpreter::getLabelLiveRegion);
+    lua_register(pGlobalLua, "setLabelAccessibleValue", TLuaInterpreter::setLabelAccessibleValue);
+    lua_register(pGlobalLua, "getLabelAccessibleValue", TLuaInterpreter::getLabelAccessibleValue);
+    lua_register(pGlobalLua, "clearLabelAccessibleValue", TLuaInterpreter::clearLabelAccessibleValue);
     lua_register(pGlobalLua, "setLabelCursor", TLuaInterpreter::setLabelCursor);
     lua_register(pGlobalLua, "setLabelCustomCursor", TLuaInterpreter::setLabelCustomCursor);
     lua_register(pGlobalLua, "raiseWindow", TLuaInterpreter::raiseWindow);
@@ -8130,6 +8136,7 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "getPlayerRoom", TLuaInterpreter::getPlayerRoom);
     lua_register(pGlobalLua, "getSelection", TLuaInterpreter::getSelection);
     lua_register(pGlobalLua, "getMapSelection", TLuaInterpreter::getMapSelection);
+    lua_register(pGlobalLua, "getMapMousePosition", TLuaInterpreter::getMapMousePosition);
     lua_register(pGlobalLua, "enableClickthrough", TLuaInterpreter::enableClickthrough);
     lua_register(pGlobalLua, "disableClickthrough", TLuaInterpreter::disableClickthrough);
     lua_register(pGlobalLua, "setLinkStyle", TLuaInterpreter::setLinkStyle);
