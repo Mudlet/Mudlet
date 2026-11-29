@@ -251,6 +251,11 @@ Adopted (styled through `uiDesign`, guarded by the tests below):
   fields and selections" and puts the form back to how the window opened - always on show and
   disabled while there is nothing on it to clear; the picker's first entry does the same act,
   and both ask first when words were typed by hand
+- Module manager `dlgModuleManager` - one shell (`modulesShell`) on the page tone carrying the
+  buttons with glyphs (Install and Uninstall the package manager's, Module Help the About
+  dialog's docs), the table's ticks and scroll bars, the explanation as `mutedText` without its
+  sunken box, and import failures in the shared notice (`modulesNotice`) until dismissed; the
+  table's rows and headings are still platform-drawn
 - Profile tab strip `TTabBar` (main window and detached windows) - the tab recipe's look painted by
   its own style from the shared constants: words packed from the leading edge on a hairline across
   the whole window, the chosen one `accentText` at the chosen weight on the accent underline, a
@@ -280,7 +285,6 @@ for anything it adds, and adoption is one window per pull request):
 - Mapper dock `dlgMapper` and its map controls; `dlgRoomProperties` apart from its two colour rows,
   `dlgRoomExits`, `dlgMapLabel`
   (whose three colours are already `uiDesign::AlphaColourWell`s, guarded by `MapLabelColourWellTest`)
-- Module manager `dlgModuleManager`
 - Composer `dlgComposer`, IRC `dlgIRC`
 - Colour trigger picker `dlgColorTrigger`, UI tour
 - User-made toolbars `TToolBar` / `TEasyButtonBar` (profile-owned look, mostly out of scope)

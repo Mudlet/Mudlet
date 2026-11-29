@@ -1665,6 +1665,8 @@ static bool withinViewportBounds(const QRect& bounds, const int x, const int y)
 
 // Of the dot on the end of an exit stub, as a fraction of a room's spacing
 static constexpr qreal cStubDotRadius = 0.1;
+// Of the ring of an exit leading back into its own room, likewise
+static constexpr qreal cLoopExitRadius = 0.15;
 
 // drawPolyline() is 2-3x slower than drawLine(), and almost every exit path is a straight line
 static void drawExitPath(QPainter& painter, const QVector<QPointF>& path)
@@ -1730,6 +1732,23 @@ QVector<QPointF> TMapPainter::exitLinePath(const TRoom& room, const ExitToPaint&
     }
     path << to;
     return path;
+}
+
+QLineF TMapPainter::drawLoopExit(QPainter& painter, const QPointF& centre, const int direction, const qreal cellWidth, const qreal cellHeight, const qreal borderWidth) const
+{
+    const QVector3D unit = TMap::scmUnitVectors.value(direction);
+    const bool diagonal = unit.x() != 0.0f && unit.y() != 0.0f;
+    // Out to the room's edge: its corner on a diagonal, which a round room does not reach
+    const qreal edgeScale = diagonal && mBubbleMode ? 1.0 / std::numbers::sqrt2 : 1.0;
+    const QPointF edge(centre.x() + unit.x() * (rSize * cellWidth / 2.0 + borderWidth) * edgeScale, centre.y() + unit.y() * (rSize * cellHeight / 2.0 + borderWidth) * edgeScale);
+    const qreal radius = cLoopExitRadius * qMin(cellWidth, cellHeight);
+    const qreal unitLength = diagonal ? std::numbers::sqrt2 : 1.0;
+    const QPointF ringCentre(edge.x() + unit.x() / unitLength * radius, edge.y() + unit.y() / unitLength * radius);
+    painter.save();
+    painter.setBrush(Qt::NoBrush);
+    painter.drawEllipse(ringCentre, radius, radius);
+    painter.restore();
+    return QLineF(centre, ringCentre);
 }
 
 void TMapPainter::paintRoomExits(QPainter& painter,
@@ -2184,6 +2203,14 @@ void TMapPainter::paintRoomExits(QPainter& painter,
             }
 
             const TRoom* pE = exit.destination;
+            if (rID == _id) {
+                const int borderWidth = !lodTier && roomBorderShown(*room) ? roomBorderWidth(*room) : 0;
+                const QLineF loopLine = drawLoopExit(painter, QPointF(rx, ry), exit.direction, mRoomWidth, mRoomHeight, borderWidth);
+                if (const QString doorKey = TRoom::dirCodeToShortString(exit.direction); room->doors.value(doorKey)) {
+                    drawDoor(painter, *room, doorKey, loopLine);
+                }
+                continue;
+            }
             const bool areaExit = pE->getArea() != mAreaID;
             const float ex = pE->x() * mRoomWidth + mRX;
             const float ey = pE->y() * mRoomHeight * -1 + mRY;
@@ -3210,7 +3237,11 @@ void TMapPainter::paintFrame(QPainter& painter, PaintResult& result, const std::
     if (viewSettled) {
         viewSettled(*this);
     }
-    paintMapInfo(renderTimer, painter, mpHost, mpMap, roomID, mAreaID, mMultiSelectionSet.size(), infoColor, xOffset, 20, width(), mFontHeight);
+    if (mPaintMapInfo) {
+        paintMapInfo(renderTimer, painter, mpHost, mpMap, roomID, mAreaID, mMultiSelectionSet.size(), infoColor, xOffset, 20, width(), mFontHeight);
+    } else {
+        result.mapInfo = mapInfo(mpHost, mpMap, roomID, mAreaID, mMultiSelectionSet.size(), infoColor);
+    }
 
     if (!mHelpMsg.isEmpty()) {
         painter.setPen(QColor(255, 155, 50));
@@ -3288,6 +3319,38 @@ void TMapPainter::resolveAreaExitClick(QPainter& painter, const QMap<int, QPoint
     }
 }
 
+QList<TMapPainter::MapInfoLine> TMapPainter::mapInfo(Host* pHost, TMap* pMap, int roomID, int displayAreaId, int selectionSize, QColor& infoColor)
+{
+    QList<MapInfoLine> lines;
+    if (!pMap || !pMap->mMapInfoContributorManager || !pHost) {
+        return lines;
+    }
+    TRoom* pRoom = pMap->mpRoomDB->getRoom(roomID);
+    if (!pRoom) {
+        return lines;
+    }
+    // The caller holds raw TRoom/TArea pointers across this, and a Lua contributor can
+    // register or kill contributors, so walk a copy and skip any that went away.
+    const TMap::ScriptCallbackScope callbackScope(pMap);
+    const int areaId = pRoom->getArea();
+    const QList<QString> keys = pMap->mMapInfoContributorManager->getContributorKeys();
+    for (const auto& key : keys) {
+        if (pHost->mMapInfoContributors.contains(key)) {
+            const MapInfoCallback contributor = pMap->mMapInfoContributorManager->getContributor(key);
+            if (!contributor) {
+                continue;
+            }
+            const MapInfoProperties properties = contributor(roomID, selectionSize, areaId, displayAreaId, infoColor);
+            // Nothing is painted for a contributor with nothing to say, as one whose script failed
+            if (properties.text.isEmpty()) {
+                continue;
+            }
+            lines.append(MapInfoLine{properties.text, properties.isBold, properties.isItalic, properties.color.isValid() ? properties.color : infoColor});
+        }
+    }
+    return lines;
+}
+
 int TMapPainter::paintMapInfo(const QElapsedTimer& renderTimer,
                               QPainter& painter,
                               Host* pHost,
@@ -3313,8 +3376,7 @@ int TMapPainter::paintMapInfo(const QElapsedTimer& renderTimer,
         return yOffset;
     }
 
-    TRoom* pRoom = pMap->mpRoomDB->getRoom(roomID);
-    if (!pRoom) {
+    if (!pMap->mpRoomDB->getRoom(roomID)) {
         return yOffset;
     }
 
@@ -3329,22 +3391,9 @@ int TMapPainter::paintMapInfo(const QElapsedTimer& renderTimer,
     }
     painter.setFont(font);
 
-    // The caller holds raw TRoom/TArea pointers across this, and a Lua contributor can
-    // register or kill contributors, so walk a copy and skip any that went away.
-    const TMap::ScriptCallbackScope callbackScope(pMap);
-    const QList<QString> keys = pMap->mMapInfoContributorManager->getContributorKeys();
-    for (const auto& key : keys) {
-        if (pHost->mMapInfoContributors.contains(key)) {
-            const MapInfoCallback contributor = pMap->mMapInfoContributorManager->getContributor(key);
-            if (!contributor) {
-                continue;
-            }
-            auto properties = contributor(roomID, selectionSize, pRoom->getArea(), displayAreaId, infoColor);
-            if (!properties.color.isValid()) {
-                properties.color = infoColor;
-            }
-            yOffset += paintMapInfoContributor(painter, xOffset, yOffset, properties, infoBackground, fontHeight, widgetWidth);
-        }
+    const QList<MapInfoLine> lines = mapInfo(pHost, pMap, roomID, displayAreaId, selectionSize, infoColor);
+    for (const MapInfoLine& line : lines) {
+        yOffset += paintMapInfoContributor(painter, xOffset, yOffset, {line.bold, line.italic, line.text, line.color}, infoBackground, fontHeight, widgetWidth);
     }
 
 #ifdef QT_DEBUG
@@ -4162,6 +4211,15 @@ std::pair<bool, QString> TMapPainter::exportArea(int areaId, const QString& file
                     }
                 }
 
+                if (exitRoomId == roomId) {
+                    painter.setPen(pen);
+                    const int borderWidth = roomBorderShown(*room) ? roomBorderWidth(*room) : 0;
+                    const QLineF loopLine = drawLoopExit(painter, QPointF(rx, ry), direction, finalRoomSize, finalRoomSize, borderWidth);
+                    if (!doorKey.isEmpty() && room->doors.value(doorKey, 0) > 0) {
+                        drawDoor(painter, *room, doorKey, loopLine);
+                    }
+                    continue;
+                }
                 if (!areaExit) {
                     // Same-area exit: draw line to destination room (original logic)
                     const float exitRoomX = exitRoom->x() * finalRoomSize + (padding - (pArea->min_x * finalRoomSize));
