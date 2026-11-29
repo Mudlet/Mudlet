@@ -269,6 +269,7 @@ set(EDITOR_GROUP_TEST_SOURCES
     EditorOptionsPanelDefaultTest.cpp
     EditorPlacementPersistenceTest.cpp
     EditorReshowTest.cpp
+    EditorSaveActivationTest.cpp
     EditorSplitterRestoreTest.cpp
     EditorStatusBarTest.cpp
     EditorTabAtStartTest.cpp

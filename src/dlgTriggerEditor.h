@@ -134,6 +134,7 @@ class dlgTriggerEditor : public QMainWindow, private Ui::trigger_editor
     friend class dlgTriggerEditorUndoRedoTest;
     friend class EditorActivateActionTest;
     friend class EditorAddItemTest;
+    friend class EditorSaveActivationTest;
     friend class EditorBannerViewSwitchTest;
     friend class EditorCaretReadingTest;
     friend class EditorChromeTest;
@@ -277,6 +278,7 @@ public:
     void fitEditorToolBarToItsLength();
     void updateEditorItemActionToolTips();
     void updateEditorActivateAction();
+    [[nodiscard]] bool savingSwitchesChosenItemOn(QTreeWidget* pTree) const;
     void setupEditorPanel();
     void setupEditorCodeHeader();
     [[nodiscard]] QString codeHeaderTitleFor(const EditorViewType view) const;
@@ -363,6 +365,7 @@ public:
     // The one place the package banner is raised from
     void showPackageWarning(const QString& packageName, QTreeWidgetItem* pItem = nullptr);
     void showInfo(const QString&);
+    void showRepairedNotice(const QString& name);
     void children_icon_triggers(QTreeWidgetItem* pWidgetItemParent);
     void children_icon_alias(QTreeWidgetItem* pWidgetItemParent);
     void children_icon_key(QTreeWidgetItem* pWidgetItemParent);
