@@ -60,6 +60,8 @@
 #include <QFrame>
 #include <QHash>
 #include <QHostAddress>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QLineEdit>
 #include <QPointer>
 #include <QProgressDialog>
@@ -77,6 +79,7 @@
 #include "MudletInstanceCoordinator.h"
 #include "MudletApp.h"
 #include "ProfileTestHelper.h"
+#include "T2DMap.h"
 #include "TMainConsole.h"
 #include "TMap.h"
 #include "TRoom.h"
@@ -146,6 +149,8 @@ public:
         // 200 with a Content-Length far larger than what is ever sent, so the
         // download stays in flight until the client gives up on it
         Stalled,
+        // 302 to the body, as the Location
+        Redirect,
     };
 
     explicit StubMapServer(QObject* parent = nullptr)
@@ -262,6 +267,11 @@ private:
             sendHeader(socket, scmAssumedFileSize);
             socket->write(route.body);
             socket->flush();
+            return;
+        case Answer::Redirect:
+            socket->write("HTTP/1.1 302 Found\r\nLocation: " + route.body + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            socket->flush();
+            socket->disconnectFromHost();
             return;
         }
     }
@@ -547,6 +557,20 @@ private:
             mpHost->showHideOrCreateMapper(false);
         }
         return mpHost->mpMap->mapper();
+    }
+
+    // The overlay's buttons carry no object names, so the text is the only
+    // handle on the right one - through translate() rather than a literal,
+    // so a run with a translator loaded still finds it.
+    static QPushButton* emptyStateDownloadButton(const QFrame* overlay)
+    {
+        const auto buttons = overlay->findChildren<QPushButton*>();
+        for (QPushButton* button : buttons) {
+            if (button->text() == QCoreApplication::translate("dlgMapper", "Download from game")) {
+                return button;
+            }
+        }
+        return nullptr;
     }
 
     // A reply reports its progress no more often than an interval of Qt's own,
@@ -941,6 +965,71 @@ private slots:
         QVERIFY2(runDownload(mpMapServer->url(qsl("/map.xml"))), "the download after a canceled one was refused, so the import flag was left set");
     }
 
+    // A frontend with no console of its own, such as an app over libmudlet, learns
+    // from signal_mapDownloadFinished() how each download it began ended, and from
+    // downloadMap()'s answer whether one began at all.
+    void test_eachDownloadEndsWithItsResult()
+    {
+        TMap* pMap = mpHost->mpMap.data();
+        QSignalSpy finishedSpy(pMap, &TMap::signal_mapDownloadFinished);
+        QSignalSpy closeSpy(pMap, &TMap::signal_mapProgressClose);
+        // After the progress closed, so a frontend has taken the progress down by then
+        QStringList order;
+        QObject orderContext;
+        connect(pMap, &TMap::signal_mapProgressClose, &orderContext, [&order]() {
+            order << qsl("close");
+        });
+        connect(pMap, &TMap::signal_mapDownloadFinished, &orderContext, [&order]() {
+            order << qsl("finished");
+        });
+        const auto closedFirst = [&order]() {
+            return order.size() >= 2 && order.last() == qsl("finished") && order.at(order.size() - 2) == qsl("close");
+        };
+
+        QVERIFY2(runDownload(mpMapServer->url(qsl("/map.xml"))), "the map download never finished");
+        QCOMPARE(finishedSpy.count(), 1);
+        QCOMPARE(finishedSpy.at(0).at(0).toBool(), true);
+        QCOMPARE(finishedSpy.at(0).at(1).toString(), QString());
+        QVERIFY2(closedFirst(), qPrintable(order.join(qsl(", "))));
+
+        finishedSpy.clear();
+        order.clear();
+        QVERIFY2(runDownload(mpMapServer->url(qsl("/nosuchmap.xml"))), "the failed map download never finished");
+        QCOMPARE(finishedSpy.count(), 1);
+        QCOMPARE(finishedSpy.at(0).at(0).toBool(), false);
+        QVERIFY2(finishedSpy.at(0).at(1).toString().contains(qsl("Map download encountered an error")), qPrintable(finishedSpy.at(0).at(1).toString()));
+        // Of the URL, which a game can fill with secrets, only its scheme and host
+        QVERIFY2(!finishedSpy.at(0).at(1).toString().contains(qsl("/nosuchmap.xml")), qPrintable(finishedSpy.at(0).at(1).toString()));
+        QVERIFY2(finishedSpy.at(0).at(1).toString().contains(mpMapServer->url(QString())), qPrintable(finishedSpy.at(0).at(1).toString()));
+        QVERIFY2(closedFirst(), qPrintable(order.join(qsl(", "))));
+
+        finishedSpy.clear();
+        pMap->downloadMap(qsl("%zz"));
+        QCOMPARE(finishedSpy.count(), 1);
+        QCOMPARE(finishedSpy.at(0).at(0).toBool(), false);
+        QVERIFY2(finishedSpy.at(0).at(1).toString().contains(qsl("invalid URL")), qPrintable(finishedSpy.at(0).at(1).toString()));
+
+        finishedSpy.clear();
+        closeSpy.clear();
+        order.clear();
+        QVERIFY(pMap->downloadMap(mpMapServer->url(qsl("/stalled.xml"))));
+        QVERIFY2(QTest::qWaitFor(
+                         [this]() {
+                             return mpMapServer->requestedPaths().contains(qsl("/stalled.xml"));
+                         },
+                         10s),
+                 "the download never reached the server");
+        // Refused, so no result of its own follows
+        QVERIFY(!pMap->downloadMap(mpMapServer->url(qsl("/map.xml"))));
+        QCOMPARE(finishedSpy.count(), 0);
+        pMap->slot_downloadCancel();
+        QCOMPARE(finishedSpy.count(), 1);
+        QCOMPARE(finishedSpy.at(0).at(0).toBool(), false);
+        QVERIFY2(finishedSpy.at(0).at(1).toString().contains(qsl("canceled, on user's request")), qPrintable(finishedSpy.at(0).at(1).toString()));
+        QCOMPARE(closeSpy.count(), 1);
+        QVERIFY2(closedFirst(), qPrintable(order.join(qsl(", "))));
+    }
+
     // Taking that exit is what leaves the profile's map where it was - in
     // memory and on disk. Writing the aborted reply's nothing over the
     // destination file and handing that to the reader, which clears the map
@@ -1049,6 +1138,79 @@ private slots:
         QVERIFY2(runDownload(QString()), "the map download never finished");
 
         QCOMPARE(mpMapServer->requestedPaths(), QStringList{qsl("/mmp.xml")});
+    }
+
+    // Client.Map can name a file on the player's computer, or something else
+    // that is not on the web, for Mudlet to read as the profile's map. Such a
+    // location is never kept, so there is nothing to offer, and the console says
+    // so without repeating it.
+    void test_aGameCanOfferOnlyAMapOnTheWeb()
+    {
+        TMap* pMap = mpHost->mpMap.data();
+        const QString localMap = mConfigDir.filePath(qsl("offered-local.xml"));
+        QFile file(localMap);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(scmMapXml), scmMapXml.size());
+        file.close();
+        const auto offer = [this](const QString& location) {
+            mpHost->setMmpMapLocation(QString::fromUtf8(QJsonDocument(QJsonObject{{qsl("url"), location}}).toJson()));
+        };
+
+        const QStringList refused{QUrl::fromLocalFile(localMap).toString(), localMap, qsl("data:text/xml,<map/>"), qsl("qrc:/map.xml"), qsl("ftp://example.com/map.xml"), qsl("https:///map.xml")};
+        for (const QString& location : refused) {
+            mConsoleMark = mpHost->mainConsoleView()->buffer.getLastLineNumber();
+            offer(location);
+            QVERIFY2(pMap->getMmpMapLocation().isEmpty(), qPrintable(qsl("%1 was kept as the game's map").arg(location)));
+            QVERIFY2(consoleShows(qsl("not at a web (http or https) address")), qPrintable(consoleTextSinceMark()));
+            QVERIFY2(!consoleShows(location), qPrintable(consoleTextSinceMark()));
+        }
+
+        // Read as downloadMap() reads it: the scheme in any case, or none, which is http
+        for (const QString& location : {qsl("HTTPS://example.com/map.xml"), qsl("example.com/map.xml")}) {
+            offer(location);
+            QCOMPARE(pMap->getMmpMapLocation(), location);
+        }
+    }
+
+    // The URL a redirect leads to can be the one asked for and more, a token say, which is no more shown than that
+    void test_aRedirectsUrlIsShownAsItsHostToo()
+    {
+        TMap* pMap = mpHost->mpMap.data();
+        mpMapServer->serve(qsl("/redirected"), QByteArrayLiteral("/redirected.gone?token=SECRET"), StubMapServer::Answer::Redirect);
+        QSignalSpy finishedSpy(pMap, &TMap::signal_mapDownloadFinished);
+        QVERIFY2(runDownload(mpMapServer->url(qsl("/redirected"))), "the redirected download never finished");
+        QVERIFY2(mpMapServer->requestedPaths().contains(qsl("/redirected.gone?token=SECRET")), "the redirect was not followed");
+        QCOMPARE(finishedSpy.count(), 1);
+        const QString reason = finishedSpy.at(0).at(1).toString();
+        QVERIFY2(reason.contains(qsl("Map download encountered an error")), qPrintable(reason));
+        QVERIFY2(!reason.contains(qsl("SECRET")) && !reason.contains(qsl(".gone")), qPrintable(reason));
+        QVERIFY2(reason.contains(mpMapServer->url(QString())), qPrintable(reason));
+        QVERIFY2(!consoleShows(qsl("SECRET")), qPrintable(consoleTextSinceMark()));
+    }
+
+    // A location TMap was given directly, past Host's check, is still not fetched
+    void test_aStoredMapLocationNotOnTheWebIsNotDownloaded()
+    {
+        TMap* pMap = mpHost->mpMap.data();
+        const QString localMap = mConfigDir.filePath(qsl("stored-local.xml"));
+        QFile file(localMap);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        QCOMPARE(file.write(scmMapXml), scmMapXml.size());
+        file.close();
+        pMap->setMmpMapLocation(QUrl::fromLocalFile(localMap).toString());
+        QSignalSpy startSpy(pMap, &TMap::signal_mapTransferProgressStart);
+        QSignalSpy finishedSpy(pMap, &TMap::signal_mapDownloadFinished);
+
+        QVERIFY(pMap->downloadMap());
+
+        QVERIFY2(consoleShows(qsl("not at a web (http or https) address")), qPrintable(consoleTextSinceMark()));
+        QVERIFY2(!consoleShows(localMap), qPrintable(consoleTextSinceMark()));
+        QCOMPARE(startSpy.count(), 0);
+        QCOMPARE(finishedSpy.count(), 1);
+        QCOMPARE(finishedSpy.at(0).at(0).toBool(), false);
+        QVERIFY2(finishedSpy.at(0).at(1).toString().contains(qsl("not at a web (http or https) address")), qPrintable(finishedSpy.at(0).at(1).toString()));
+        QVERIFY(!pMap->hasActiveTransferProgress());
+        QVERIFY2(runDownload(mpMapServer->url(qsl("/map.xml"))), "the download after a refused location was refused, so the import flag was left set");
     }
 
     // The game answers, but with a document that stops part way through - the
@@ -1424,17 +1586,7 @@ private slots:
 
         auto* overlay = pMapper->findChild<QFrame*>(qsl("emptyStateOverlay"));
         QVERIFY2(overlay, "the mapper has no empty-state overlay");
-        // The overlay's buttons carry no object names, so the text is the only
-        // handle on the right one - through translate() rather than a literal,
-        // so a run with a translator loaded still finds it.
-        QPushButton* downloadButton = nullptr;
-        const auto buttons = overlay->findChildren<QPushButton*>();
-        for (QPushButton* button : buttons) {
-            if (button->text() == QCoreApplication::translate("dlgMapper", "Download from game")) {
-                downloadButton = button;
-                break;
-            }
-        }
+        QPushButton* downloadButton = emptyStateDownloadButton(overlay);
         QVERIFY2(downloadButton, "the mapper's empty state has no \"Download from game\" button");
         QVERIFY2(downloadButton->isHidden(), "the download button was offered before the game had advertised a map");
 
@@ -1482,6 +1634,78 @@ private slots:
                          15s),
                  "the download after an aborted one never finished");
         QVERIFY2(consoleShows(qsl("map downloaded and stored")), "the download after an aborted one was refused, so the import flag was left set");
+    }
+
+    // A download started from the empty state that comes to nothing must give
+    // back its choices, or the player is left with a blank map and nothing to retry with
+    void test_theMappersEmptyStateReturnsWhenADownloadComesToNothing()
+    {
+        dlgMapper* pMapper = ensureMapper();
+        QVERIFY2(pMapper && pMapper->isVisible(), "the mapper is not on screen to show its empty state");
+        TMap* pMap = mpHost->mpMap.data();
+        pMap->mapClear();
+        pMap->setMmpMapLocation(mpMapServer->url(qsl("/stalled.xml")));
+        pMapper->updateEmptyStateOverlay();
+
+        auto* emptyState = pMapper->findChild<QFrame*>(qsl("emptyStateOverlay"));
+        auto* progress = pMapper->findChild<QFrame*>(qsl("mapProgressOverlay"));
+        QVERIFY(emptyState && progress);
+        QVERIFY2(emptyState->isVisible(), "an empty map with an MMP location did not offer its empty state");
+        QPushButton* downloadButton = emptyStateDownloadButton(emptyState);
+        QVERIFY(downloadButton);
+
+        downloadButton->click();
+        QVERIFY2(progress->isVisible(), "the download put no progress overlay on the mapper");
+        QVERIFY2(!emptyState->isVisible(), "the empty state stayed up over the download's progress");
+        progress->findChild<QPushButton*>()->click();
+        QVERIFY2(emptyState->isVisible(), "an aborted download left the empty map without its choices");
+
+        pMap->setMmpMapLocation(mpMapServer->url(qsl("/nosuchmap.xml")));
+        downloadButton->click();
+        QVERIFY2(QTest::qWaitFor(
+                         [pMap]() {
+                             return !pMap->hasActiveTransferProgress();
+                         },
+                         15s),
+                 "the failed map download never finished");
+        QVERIFY2(consoleShows(qsl("Map download encountered an error")), qPrintable(consoleTextSinceMark()));
+        QVERIFY2(emptyState->isVisible(), "a failed download left the empty map without its choices");
+
+        pMap->setMmpMapLocation(mpMapServer->url(qsl("/map.xml")));
+        downloadButton->click();
+        QVERIFY2(QTest::qWaitFor(
+                         [pMap]() {
+                             return !pMap->hasActiveTransferProgress();
+                         },
+                         15s),
+                 "the map download never finished");
+        QVERIFY2(consoleShows(qsl("map downloaded and stored")), qPrintable(consoleTextSinceMark()));
+        QVERIFY2(!emptyState->isVisible(), "the empty state came back over the map that was just downloaded");
+    }
+
+    // A mapper hidden mid-download still has the progress overlay to come back to, so an
+    // update meanwhile must leave the 2D map's own empty-map text suppressed under it
+    void test_theEmptyMapTextStaysSuppressedUnderADownloadWhileTheMapperIsHidden()
+    {
+        dlgMapper* pMapper = ensureMapper();
+        QVERIFY2(pMapper && pMapper->isVisible(), "the mapper is not on screen to show the download's progress");
+        auto* p2dMap = pMapper->findChild<T2DMap*>();
+        auto* progress = pMapper->findChild<QFrame*>(qsl("mapProgressOverlay"));
+        QVERIFY(p2dMap && progress);
+        TMap* pMap = mpHost->mpMap.data();
+        pMap->mapClear();
+
+        pMap->downloadMap(mpMapServer->url(qsl("/stalled.xml")));
+        QVERIFY2(progress->isVisible(), "the download put no progress overlay on the mapper");
+        QVERIFY(p2dMap->mSuppressEmptyStateMessage);
+
+        pMapper->hide();
+        pMapper->updateEmptyStateOverlay();
+        pMapper->show();
+        const bool suppressed = p2dMap->mSuppressEmptyStateMessage;
+        pMap->slot_downloadCancel();
+        QVERIFY2(!pMap->hasActiveTransferProgress(), "the stalled download could not be cancelled");
+        QVERIFY2(suppressed, "the 2D map's empty-map text came back under the download's progress");
     }
 
     // The empty map's "Load map..." loads from its file dialog's finished(), while QFileDialog::done() is still running.

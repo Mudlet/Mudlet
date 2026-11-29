@@ -69,6 +69,20 @@ THeadlessSession::ScriptWindow::Kind kindOf(const Record::Kind kind)
     Q_UNREACHABLE();
 }
 
+THeadlessSession::LabelContent::LiveRegion liveRegionOf(const TLabelLiveRegion liveRegion)
+{
+    using LiveRegion = THeadlessSession::LabelContent::LiveRegion;
+    switch (liveRegion) {
+    case TLabelLiveRegion::Off:
+        return LiveRegion::off;
+    case TLabelLiveRegion::Polite:
+        return LiveRegion::polite;
+    case TLabelLiveRegion::Assertive:
+        return LiveRegion::assertive;
+    }
+    Q_UNREACHABLE();
+}
+
 THeadlessSession::ScriptWindow scriptWindowOf(const Record& record, const int stackOrder)
 {
     THeadlessSession::ScriptWindow window{record.name, kindOf(record.kind), record.parent, record.geometry, record.visible, record.shown, stackOrder, record.background, record.font, record.inDock};
@@ -241,6 +255,21 @@ QList<THeadlessSession::ScriptWindow> THeadlessSession::scriptWindows() const
             windows.append(scriptWindowOf(records[i], 0));
         }
     }
+    for (ScriptWindow& window : windows) {
+        if (window.kind != ScriptWindow::Kind::mxpFrame) {
+            continue;
+        }
+        if (const std::optional<TNullMxpFrameFrontend::Tabs> tabs = pView->nullMxpFrames().tabs(window.name)) {
+            // Not emplace(): clang judges FrameTabs not default-constructible while ScriptWindow is incomplete
+            window.frameTabs = ScriptWindow::FrameTabs{};
+            ScriptWindow::FrameTabs& frameTabs = *window.frameTabs;
+            for (const auto& [page, title] : tabs->pages) {
+                frameTabs.pages.append({page, title});
+            }
+            frameTabs.current = static_cast<int>(tabs->current);
+            frameTabs.shown = tabs->shown;
+        }
+    }
     return windows;
 }
 
@@ -274,11 +303,16 @@ void THeadlessSession::connectWindowRelays(Host* pHost, const unsigned int run)
                 }
                 WindowsTold now = windowsNow();
                 QStringList names = changedNames(byName(mDeliveredWindows->windows), byName(now.windows));
-                for (auto it = now.labels.cbegin(); it != now.labels.cend(); ++it) {
-                    if (const auto told = mDeliveredWindows->labels.constFind(it.key()); told != mDeliveredWindows->labels.cend() && *told != it.value()) {
-                        names << it.key();
+                // A label or text box told before whose content differs
+                const auto changedContent = [&names](const auto& told, const auto& current) {
+                    for (auto it = current.cbegin(); it != current.cend(); ++it) {
+                        if (const auto was = told.constFind(it.key()); was != told.cend() && *was != it.value()) {
+                            names << it.key();
+                        }
                     }
-                }
+                };
+                changedContent(mDeliveredWindows->labels, now.labels);
+                changedContent(mDeliveredWindows->textBoxes, now.textBoxes);
                 if (names.isEmpty()) {
                     return;
                 }
@@ -375,6 +409,7 @@ bool THeadlessSession::submitWindowCommandLine(const QString& commandLine, const
         return pHost ? dynamic_cast<TNullConsoleFrontend*>(pHost->consoleFrontend()) : nullptr;
     };
     const QStringList commands = pHost->commandLineText(commandLine).value_or(QString()).split(QChar::LineFeed);
+    view()->holdCommandLineForSend(commandLine);
     // TCommandLine::enterCommand() goes on with its own line, so one an action made again under the name gets none
     const QPointer<const QObject> pLine(view()->commandLineInstance(commandLine));
     const auto sameLine = [&view, &commandLine, &pLine]() {
@@ -416,14 +451,17 @@ bool THeadlessSession::submitWindowCommandLine(const QString& commandLine, const
 
 THeadlessSession::WindowsTold THeadlessSession::windowsNow() const
 {
-    WindowsTold now{scriptWindows(), {}};
+    WindowsTold now{scriptWindows(), {}, {}};
     for (const ScriptWindow& window : std::as_const(now.windows)) {
-        if (window.kind != ScriptWindow::Kind::label) {
-            continue;
-        }
-        // The list is the null view's and the content the registry's model, which could disagree
-        if (std::optional<LabelContent> content = labelContent(window.name)) {
-            now.labels.insert(window.name, std::move(*content));
+        if (window.kind == ScriptWindow::Kind::label) {
+            // The list is the null view's and the content the registry's model, which could disagree
+            if (std::optional<LabelContent> content = labelContent(window.name)) {
+                now.labels.insert(window.name, std::move(*content));
+            }
+        } else if (window.kind == ScriptWindow::Kind::textBox) {
+            if (std::optional<TextBoxContent> content = textBoxContent(window.name)) {
+                now.textBoxes.insert(window.name, std::move(*content));
+            }
         }
     }
     return now;
@@ -463,8 +501,53 @@ std::optional<THeadlessSession::LabelContent> THeadlessSession::labelContent(con
     content.clickThrough = pModel->mClickThrough;
     content.accessibleName = pModel->effectiveAccessibleName();
     content.accessibleButton = pModel->actsAsButton();
+    content.liveRegion = liveRegionOf(pModel->mLiveRegion);
     content.styleSheet = pModel->mStyleSheet;
     return content;
+}
+
+std::optional<THeadlessSession::TextBoxContent> THeadlessSession::textBoxContent(const QString& name) const
+{
+    const auto* pView = mpHost ? dynamic_cast<TNullConsoleFrontend*>(mpHost->consoleFrontend()) : nullptr;
+    const std::optional<TNullConsoleFrontend::TextBoxRecord> record = pView ? pView->textBoxRecord(name) : std::nullopt;
+    // The record is the null view's and the text the registry's, which could disagree
+    const std::optional<QString> text = record ? mpHost->windowRegistry().textBoxText(name) : std::nullopt;
+    if (!text) {
+        return std::nullopt;
+    }
+    return TextBoxContent{*text, record->readOnly, record->placeholder, record->styleSheet, record->tabMovesFocus};
+}
+
+bool THeadlessSession::setTextBoxText(const QString& name, const QString& text)
+{
+    if (!usable()) {
+        return false;
+    }
+    auto* pView = dynamic_cast<TNullConsoleFrontend*>(mpHost->consoleFrontend());
+    const std::optional<TNullConsoleFrontend::TextBoxRecord> record = pView ? pView->textBoxRecord(name) : std::nullopt;
+    if (!record) {
+        //: Error from a frontend with no window that was given what the player typed in a text box that the profile's scripts have not made; %1 is the name it gave
+        mErrorString = tr("The profile has no text box called \"%1\".").arg(name);
+        return false;
+    }
+    if (!record->shown) {
+        //: Error from a frontend with no window that was given what the player typed in a text box that a script has hidden, or that is in a hidden window, which a player could not type in; %1 is its name
+        mErrorString = tr("The text box \"%1\" is not shown, so nothing can be typed in it.").arg(name);
+        return false;
+    }
+    if (record->readOnly) {
+        //: Error from a frontend with no window that was given what the player typed in a text box that a script made read-only; %1 is its name
+        mErrorString = tr("The text box \"%1\" is read-only, so nothing can be typed in it.").arg(name);
+        return false;
+    }
+    pView->typeTextBox(name, text);
+    // The app has what the player typed, so it is not told it back; what a script sets is told
+    if (mDeliveredWindows) {
+        if (const auto told = mDeliveredWindows->textBoxes.find(name); told != mDeliveredWindows->textBoxes.end()) {
+            told->text = mpHost->windowRegistry().textBoxText(name).value_or(QString());
+        }
+    }
+    return true;
 }
 
 bool THeadlessSession::setUserWindowGeometry(const QString& name, const QRect& geometry, const bool floating)
@@ -508,6 +591,34 @@ bool THeadlessSession::closeUserWindow(const QString& name)
     //: Error from a frontend with no window closing a user window the profile could not hide; %1 is its name
     mErrorString = tr("The user window \"%1\" could not be closed.").arg(name);
     return false;
+}
+
+bool THeadlessSession::selectFrameTab(const QString& page)
+{
+    if (!usable()) {
+        return false;
+    }
+    auto* pView = dynamic_cast<TNullConsoleFrontend*>(mpHost->consoleFrontend());
+    const std::optional<QString> header = pView ? pView->nullMxpFrames().headerOf(page) : std::nullopt;
+    if (!header) {
+        //: Error from a frontend with no window asked to bring forward a tab of an MXP frame (a window the game opened) that is no page of any frame's tab header; %1 is the name it gave
+        mErrorString = tr("No MXP frame has a tab called \"%1\".").arg(page);
+        return false;
+    }
+    TNullMxpFrameFrontend& frames = pView->nullMxpFrames();
+    const std::optional<TNullMxpFrameFrontend::Tabs> tabs = frames.tabs(*header);
+    if (!tabs) {
+        //: Error from a frontend with no window asked to bring forward a tab of an MXP frame (a window the game opened) whose own console a script moved out of the frame or deleted, so its tab header is not given to the frontend; %1 is the name of the frame the header is on
+        mErrorString = tr("A script moved the console of the MXP frame \"%1\" out of it or deleted it, so its tabs cannot be brought forward here.").arg(*header);
+        return false;
+    }
+    if (!tabs->shown) {
+        //: Error from a frontend with no window asked to bring forward a tab of an MXP frame (a window the game opened) whose tab header is hidden, as inside a hidden window, so a player could not click it; %1 is the name of the frame the header is on
+        mErrorString = tr("The tabs of the MXP frame \"%1\" are not shown, so none of them can be brought forward.").arg(*header);
+        return false;
+    }
+    frames.selectPage(*header, page);
+    return true;
 }
 
 bool THeadlessSession::pointer(const QString& window, const WindowPointerEvent& event)

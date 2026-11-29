@@ -711,6 +711,70 @@ describe("Media playback effects with a generated sound file", function()
     assert.equals(0, #getPlayingSounds())
   end)
 
+  it("playSoundFile refuses an MP3 that turns from stereo to mono, which crashes Qt's FFmpeg backend", function()
+    if mediaPlaybackUnavailable() then
+      return
+    end
+    -- Silent 128 kbps MPEG-1 layer III frames, about 40 to a second, cycling through the given channel modes, at
+    -- 44.1 kHz or, given rate 1, 48 kHz
+    local function frames(modes, count, rate)
+      rate = rate or 0
+      local out = {}
+      for i = 1, count do
+        out[i] = string.char(0xFF, 0xFB, 0x90 + rate * 4, modes[(i - 1) % #modes + 1] * 64) .. string.rep("\0", rate == 0 and 413 or 380)
+      end
+      return table.concat(out)
+    end
+    local stereo, jointStereo, mono = 0, 1, 3
+    local tagged = frames({stereo}, 80)
+    -- a frame header inside the last frame's data, which no frame follows, then an ID3v1 tag
+    tagged = tagged:sub(1, -21) .. string.char(0xFF, 0xFB, 0x90, mono * 64) .. string.rep("\0", 16) .. "TAG" .. string.rep("\0", 125)
+    local files = {
+      ["busted-turns-mono.mp3"] = frames({stereo, jointStereo}, 40) .. frames({mono}, 40),
+      ["busted-turns-mono-48k.mp3"] = frames({stereo}, 40) .. frames({mono}, 40, 1),
+      ["busted-turns-mono-last.mp3"] = frames({stereo}, 40) .. frames({mono}, 1),
+      ["busted-turns-mono-last-48k.mp3"] = frames({stereo}, 40) .. frames({mono}, 1, 1),
+      -- playback can start in the stereo part
+      ["busted-mono-stereo-mono.mp3"] = frames({mono}, 20) .. frames({stereo}, 20) .. frames({mono}, 20),
+      ["busted-wildcard-a.mp3"] = frames({stereo}, 20) .. frames({mono}, 20),
+      ["busted-wildcard-b.mp3"] = frames({stereo}, 40),
+      ["busted-turns-stereo.mp3"] = frames({mono}, 40) .. frames({stereo}, 40),
+      ["busted-stereo-tagged.mp3"] = tagged,
+    }
+    lfs.mkdir(mediaDirectory)
+    for name, contents in pairs(files) do
+      local path = mediaDirectory .. "/" .. name
+      local handle = io.open(path, "wb")
+      handle:write(contents)
+      handle:close()
+      onCleanup(function() os.remove(path) end)
+    end
+    local started = {}
+    collect("sysMediaStarted", started)
+
+    for _, name in ipairs({"busted-turns-mono.mp3", "busted-turns-mono-48k.mp3", "busted-turns-mono-last.mp3", "busted-turns-mono-last-48k.mp3",
+                          "busted-mono-stereo-mono.mp3"}) do
+      playSoundFile({name = name})
+    end
+    -- past the first second, where the mono frames would reach the resampler
+    pumpEvents(2000)
+    assert.equals(0, #started)
+
+    for i, name in ipairs({"busted-turns-stereo.mp3", "busted-stereo-tagged.mp3"}) do
+      playSoundFile({name = name})
+      assert.equals("sysMediaFinished", (waitForEvent("sysMediaFinished", 5000)))
+      assert.equals(i, #started)
+      assert.equals(name, started[i].file)
+    end
+
+    -- a wildcard passes over a refused match to one that plays
+    for i = 3, 6 do
+      playSoundFile({name = "busted-wildcard-*.mp3"})
+      assert.equals("sysMediaFinished", (waitForEvent("sysMediaFinished", 5000)))
+      assert.equals("busted-wildcard-b.mp3", started[i].file)
+    end
+  end)
+
   it("playSoundFile plays a file given in the ordered argument form", function()
     if mediaPlaybackUnavailable() then
       return
@@ -1250,6 +1314,80 @@ describe("Media playback effects with a generated sound file", function()
     assert.equals(fixtureBody, readFile(downloaded))
   end)
 
+  describe("media download events take the shape of downloadFile's", function()
+    -- Every argument of each event for a file whose path contains name, packed so a trailing nil still counts
+    local function captureFor(eventName, name)
+      local captured = {}
+      local handler = registerAnonymousEventHandler(eventName, function(...)
+        local args = {n = select("#", ...), ...}
+        if contains(tostring(args[eventName == "sysDownloadDone" and 2 or 3]), name) then
+          captured[#captured + 1] = args
+        end
+      end)
+      onCleanup(function() killAnonymousEventHandler(handler) end)
+      return captured
+    end
+
+    it("sysDownloadDone carries file, bytes, response and a nil request id", function()
+      if noFixtureServer() then
+        return
+      end
+      local downloaded = mediaDirectory .. "/" .. fixtureFile
+      lfs.mkdir(mediaDirectory)
+      preserveMediaDirectory()
+      os.remove(downloaded)
+      onCleanup(function() os.remove(downloaded) end)
+
+      local done = captureFor("sysDownloadDone", fixtureFile)
+      assert.is_true(loadSoundFile({name = fixtureFile, url = fixtureUrl()}))
+      waitForCount("sysDownloadDone", done, 1)
+
+      assert.equals(1, #done)
+      local args = done[1]
+      assert.equals(5, args.n)
+      assert.equals(#fixtureBody, args[3])
+      assert.equals("table", type(args[4]))
+      assert.equals(200, args[4].status)
+      assert.equals("1", args[4].cookies["mudlet-fixture"])
+      assert.is_nil(args[5])
+    end)
+
+    it("a failed download carries message, file, url, response, body and a nil request id", function()
+      if noFixtureServer() then
+        return
+      end
+      local name = "busted-media-missing.wav"
+      local errors = captureFor("sysDownloadError", name)
+      -- /missing is not below /media, so the fixture server answers 404
+      assert.is_true(loadSoundFile({name = name, url = fixtureUrl() .. "/missing"}))
+      waitForCount("sysDownloadError", errors, 1)
+
+      assert.equals(1, #errors)
+      local args = errors[1]
+      assert.equals(7, args.n)
+      assert.equals(fixtureUrl() .. "/missing/" .. name, args[4])
+      assert.equals("table", type(args[5]))
+      assert.equals(404, args[5].status)
+      assert.equals("string", type(args[6]))
+      assert.is_nil(args[7])
+    end)
+
+    it("a refused url carries message, file, url and nil for the response, body and request id", function()
+      local name = "busted-media-refused-shape.wav"
+      local errors = captureFor("sysDownloadError", name)
+      assert.is_true(loadSoundFile({name = name, url = "ftp://example.invalid/sounds"}))
+      waitForCount("sysDownloadError", errors, 1)
+
+      assert.equals(1, #errors)
+      local args = errors[1]
+      assert.equals(7, args.n)
+      assert.equals("ftp://example.invalid/sounds/" .. name, args[4])
+      assert.is_nil(args[5])
+      assert.is_nil(args[6])
+      assert.is_nil(args[7])
+    end)
+  end)
+
   it("a preload from a url keeps the file without playing it", function()
     if noFixtureServer() then
       return
@@ -1357,6 +1495,268 @@ describe("Media playback effects with a generated sound file", function()
     assert.equals(1, #playing)
     assert.equals(40, playing[1].pan)
     assert.equals(20, playing[1].volume)
+  end)
+
+  local function waitForPlaying(key)
+    for _ = 1, 20 do
+      if #getPlayingSounds({key = key}) > 0 then
+        return
+      end
+      waitForEvent("sysMediaStarted", 500)
+    end
+  end
+
+  it("a stop sent while the file is still downloading keeps the sound from starting once it lands", function()
+    if noFixtureServer() then
+      return
+    end
+    if mediaPlaybackUnavailable() then
+      return
+    end
+    local downloadName = "busted-media-stop-download.wav"
+    local downloaded = mediaDirectory .. "/" .. downloadName
+    lfs.mkdir(mediaDirectory)
+    os.remove(downloaded)
+    onCleanup(function() os.remove(downloaded) end)
+    onCleanup(function() stopSounds() end)
+    local done, started = {}, {}
+    collect("sysDownloadDone", done)
+    collect("sysMediaStarted", started)
+
+    assert.is_true(playSoundFile({name = downloadName, url = fixtureUrl() .. "/media", volume = 60, key = "busted-media-stop-download"}))
+    assert.is_true(stopSounds({key = "busted-media-stop-download"}))
+    waitForCount("sysDownloadDone", done, 1)
+    waitForEvent("sysMediaStarted", quietMilliseconds)
+
+    assert.equals(1, #done)
+    assert.equals(0, #started)
+    assert.equals(0, #getPlayingSounds())
+    -- still saved, so the next play of it needs no download
+    assert.is_not_nil(lfs.attributes(downloaded, "mode"), "the stopped download did not keep its file")
+  end)
+
+  it("an update sent after a stop does not start the download it stopped", function()
+    if noFixtureServer() then
+      return
+    end
+    if mediaPlaybackUnavailable() then
+      return
+    end
+    local downloadName = "busted-media-stop-update-download.wav"
+    local downloaded = mediaDirectory .. "/" .. downloadName
+    lfs.mkdir(mediaDirectory)
+    os.remove(downloaded)
+    onCleanup(function() os.remove(downloaded) end)
+    onCleanup(function() stopSounds() end)
+    local done, started = {}, {}
+    collect("sysDownloadDone", done)
+    collect("sysMediaStarted", started)
+
+    assert.is_true(playSoundFile({name = downloadName, url = fixtureUrl() .. "/media", volume = 60, key = "busted-media-stop-update-download"}))
+    assert.is_true(stopSounds({key = "busted-media-stop-update-download"}))
+    assert.is_true(updateSounds({key = "busted-media-stop-update-download", pan = 20, volume = 40}))
+    waitForCount("sysDownloadDone", done, 1)
+    waitForEvent("sysMediaStarted", quietMilliseconds)
+
+    assert.equals(1, #done)
+    assert.equals(0, #started)
+    assert.equals(0, #getPlayingSounds())
+  end)
+
+  it("a stop from a sysDownloadDone handler keeps the downloaded sound from starting", function()
+    if noFixtureServer() then
+      return
+    end
+    if mediaPlaybackUnavailable() then
+      return
+    end
+    local downloadName = "busted-media-stop-on-done.wav"
+    local downloaded = mediaDirectory .. "/" .. downloadName
+    lfs.mkdir(mediaDirectory)
+    os.remove(downloaded)
+    onCleanup(function() os.remove(downloaded) end)
+    onCleanup(function() stopSounds() end)
+    local done, started = {}, {}
+    local handler = registerAnonymousEventHandler("sysDownloadDone", function(_, path)
+      if contains(path, downloadName) then
+        done[#done + 1] = path
+        stopSounds({key = "busted-media-stop-on-done"})
+      end
+    end)
+    onCleanup(function() killAnonymousEventHandler(handler) end)
+    collect("sysMediaStarted", started)
+
+    assert.is_true(playSoundFile({name = downloadName, url = fixtureUrl() .. "/media", volume = 60, key = "busted-media-stop-on-done"}))
+    waitForCount("sysDownloadDone", done, 1)
+    waitForEvent("sysMediaStarted", quietMilliseconds)
+
+    assert.equals(1, #done)
+    assert.equals(0, #started)
+    assert.equals(0, #getPlayingSounds())
+  end)
+
+  it("a stop for other media leaves a file still downloading to play once it lands", function()
+    if noFixtureServer() then
+      return
+    end
+    if mediaPlaybackUnavailable() then
+      return
+    end
+    local downloadName = "busted-media-stop-other-download.wav"
+    local downloaded = mediaDirectory .. "/" .. downloadName
+    lfs.mkdir(mediaDirectory)
+    os.remove(downloaded)
+    onCleanup(function() os.remove(downloaded) end)
+    onCleanup(function() stopSounds() end)
+
+    assert.is_true(playSoundFile({name = downloadName, url = fixtureUrl() .. "/media", volume = 60, key = "busted-media-stop-other-download"}))
+    assert.is_true(stopSounds({key = "busted-media-some-other-key"}))
+    assert.is_true(stopMusic())
+    assert.equals("sysMediaStarted", (waitForEvent("sysMediaStarted", 10000)))
+    assert.equals(1, #getPlayingSounds({key = "busted-media-stop-other-download"}))
+  end)
+
+  it("purgeMediaCache keeps a file still downloading from starting once it lands", function()
+    if noFixtureServer() then
+      return
+    end
+    if mediaPlaybackUnavailable() then
+      return
+    end
+    local downloadName = "busted-media-purge-download.wav"
+    local downloaded = mediaDirectory .. "/" .. downloadName
+    lfs.mkdir(mediaDirectory)
+    preserveMediaDirectory()
+    onCleanup(function() os.remove(downloaded) end)
+    onCleanup(function() stopSounds() end)
+    local done, started = {}, {}
+    collect("sysDownloadDone", done)
+    collect("sysMediaStarted", started)
+
+    assert.is_true(playSoundFile({name = downloadName, url = fixtureUrl() .. "/media", volume = 60, key = "busted-media-purge-download"}))
+    assert.is_true(purgeMediaCache())
+    -- Otherwise the download fails to save and raises sysDownloadError, so would never play anyway
+    lfs.mkdir(mediaDirectory)
+    waitForCount("sysDownloadDone", done, 1)
+    waitForEvent("sysMediaStarted", quietMilliseconds)
+
+    assert.equals(1, #done)
+    assert.equals(0, #started, "the purge did not reach the file still downloading")
+  end)
+
+  it("an MSP Off keeps an MSP sound still downloading from starting once it lands", function()
+    if noFixtureServer() then
+      return
+    end
+    if mediaPlaybackUnavailable() then
+      return
+    end
+    local downloadName = "busted-msp-off-download.wav"
+    local downloaded = mediaDirectory .. "/" .. downloadName
+    lfs.mkdir(mediaDirectory)
+    os.remove(downloaded)
+    onCleanup(function() os.remove(downloaded) end)
+    onCleanup(function() stopSounds() end)
+    feedTelnet("<T_IAC><T_DO><O_MSP>")
+    onCleanup(function() feedTelnet("<T_IAC><T_DONT><O_MSP>") end)
+    local done, started = {}, {}
+    collect("sysDownloadDone", done)
+    collect("sysMediaStarted", started)
+
+    assert.is_true(receiveMSP("!!SOUND(" .. downloadName .. " U=" .. fixtureUrl() .. "/media/)"))
+    assert.is_true(receiveMSP("!!SOUND(Off)"))
+    waitForCount("sysDownloadDone", done, 1)
+    waitForEvent("sysMediaStarted", quietMilliseconds)
+
+    assert.equals(1, #done, "the MSP sound never reached the download, so this proves nothing")
+    assert.equals(0, #started, "the MSP Off did not reach the sound still downloading")
+  end)
+
+  it("a play with a priority leaves lower-priority and unprioritized files still downloading to play once they land", function()
+    if noFixtureServer() then
+      return
+    end
+    if mediaPlaybackUnavailable() then
+      return
+    end
+    writeSoundFiles()
+    local downloads = {
+      {name = "busted-media-priority-lower-download.wav", key = "busted-media-priority-lower-download", priority = 30},
+      {name = "busted-media-priority-unset-download.wav", key = "busted-media-priority-unset-download"},
+    }
+    lfs.mkdir(mediaDirectory)
+    for _, download in ipairs(downloads) do
+      local downloaded = mediaDirectory .. "/" .. download.name
+      os.remove(downloaded)
+      onCleanup(function() os.remove(downloaded) end)
+    end
+    onCleanup(function() stopSounds() end)
+    local done = {}
+    collect("sysDownloadDone", done)
+
+    for _, download in ipairs(downloads) do
+      assert.is_true(playSoundFile({name = download.name, url = fixtureUrl() .. "/media", volume = 60, priority = download.priority, key = download.key}))
+    end
+    assert.is_true(playSoundFile({name = longSoundFile, volume = 60, priority = 50, key = "busted-media-priority-local"}))
+    -- Still playing, it would outrank the lower-priority download when it lands
+    assert.is_true(stopSounds({key = "busted-media-priority-local"}))
+    waitForCount("sysDownloadDone", done, 2)
+    for _, download in ipairs(downloads) do
+      waitForPlaying(download.key)
+      assert.equals(1, #getPlayingSounds({key = download.key}), "a play with a priority kept " .. download.name .. " from starting")
+    end
+  end)
+
+  it("a play with a priority leaves a higher-priority file still downloading to play once it lands", function()
+    if noFixtureServer() then
+      return
+    end
+    if mediaPlaybackUnavailable() then
+      return
+    end
+    writeSoundFiles()
+    local downloadName = "busted-media-priority-higher-download.wav"
+    local downloaded = mediaDirectory .. "/" .. downloadName
+    lfs.mkdir(mediaDirectory)
+    os.remove(downloaded)
+    onCleanup(function() os.remove(downloaded) end)
+    onCleanup(function() stopSounds() end)
+
+    assert.is_true(playSoundFile({name = downloadName, url = fixtureUrl() .. "/media", volume = 60, priority = 80, key = "busted-media-priority-higher"}))
+    assert.is_true(playSoundFile({name = longSoundFile, volume = 60, priority = 50, key = "busted-media-priority-lower-local"}))
+    waitForPlaying("busted-media-priority-higher")
+    assert.equals(1, #getPlayingSounds({key = "busted-media-priority-higher"}))
+  end)
+
+  it("a stop with a priority keeps only files still downloading at or below it from playing", function()
+    if noFixtureServer() then
+      return
+    end
+    if mediaPlaybackUnavailable() then
+      return
+    end
+    local above = {name = "busted-media-stop-priority-above.wav", key = "busted-media-stop-priority-above", priority = 80}
+    local below = {name = "busted-media-stop-priority-below.wav", key = "busted-media-stop-priority-below", priority = 30}
+    lfs.mkdir(mediaDirectory)
+    for _, download in ipairs({above, below}) do
+      local downloaded = mediaDirectory .. "/" .. download.name
+      os.remove(downloaded)
+      onCleanup(function() os.remove(downloaded) end)
+    end
+    onCleanup(function() stopSounds() end)
+    local done = {}
+    collect("sysDownloadDone", done)
+
+    for _, download in ipairs({above, below}) do
+      assert.is_true(playSoundFile({name = download.name, url = fixtureUrl() .. "/media", volume = 60, priority = download.priority, key = download.key}))
+    end
+    assert.is_true(stopSounds({priority = 50}))
+    waitForCount("sysDownloadDone", done, 2)
+    waitForPlaying(above.key)
+    waitForEvent("sysMediaStarted", quietMilliseconds)
+
+    assert.equals(1, #getPlayingSounds({key = above.key}))
+    assert.equals(0, #getPlayingSounds({key = below.key}))
   end)
 
   it("loadVideoFile reports a download error for a url it cannot fetch from", function()
@@ -2533,6 +2933,218 @@ describe("Media playback effects with a generated sound file", function()
     assert.equals(0, #getPlayingSounds())
   end)
 
+  it("a finish position ends each pass of a loop count, not the whole request", function()
+    if mediaPlaybackUnavailable() then
+      return
+    end
+    local finished, started = {}, {}
+    collect("sysMediaFinished", finished)
+    collect("sysMediaStarted", started)
+
+    writeSoundFiles()
+    assert.is_true(playSoundFile({name = longSoundFile, finish = 300, loops = 3, key = "busted-finish-loops"}))
+    waitForCount("sysMediaFinished", finished, 3)
+    waitForEvent("sysMediaStarted", quietMilliseconds)
+    assert.equals(3, #started)
+    assert.equals(3, #finished)
+    assert.equals(0, #getPlayingSounds())
+  end)
+
+  it("a finish position with endless loops repeats the stretch before it until stopped", function()
+    if mediaPlaybackUnavailable() then
+      return
+    end
+    local started = {}
+    collect("sysMediaStarted", started)
+
+    writeSoundFiles()
+    -- Each pass is 300ms from 8000ms in, so three starts fit inside waitForCount's
+    -- five seconds only if every later pass also seeks to the start: one from the
+    -- top of the file plays 8300ms before the next begins.
+    assert.is_true(playMusicFile({name = longSoundFile, start = 8000, finish = 8300, loops = -1, key = "busted-finish-forever"}))
+    waitForCount("sysMediaStarted", started, 3)
+    assert.is_true(#started >= 3)
+    assert.equals(1, #getPlayingMusic({key = "busted-finish-forever"}))
+    assert.is_true(stopMusic({key = "busted-finish-forever"}))
+    local startedBeforeStop = #started
+    waitForEvent("sysMediaStarted", quietMilliseconds)
+    assert.equals(startedBeforeStop, #started, "a pass started after the loop was stopped")
+    assert.equals(0, #getPlayingMusic({key = "busted-finish-forever"}))
+  end)
+
+  it("a sysMediaFinished handler between finish-ended passes can stop the rest", function()
+    if mediaPlaybackUnavailable() then
+      return
+    end
+    local finished, started = {}, {}
+    collect("sysMediaFinished", finished)
+    collect("sysMediaStarted", started)
+    local handler = registerAnonymousEventHandler("sysMediaFinished", function(_, _, _, _, key)
+      if key == "busted-finish-stopped" then
+        stopSounds({key = "busted-finish-stopped"})
+      end
+    end)
+    onCleanup(function() killAnonymousEventHandler(handler) end)
+
+    writeSoundFiles()
+    assert.is_true(playSoundFile({name = longSoundFile, finish = 300, loops = 3, key = "busted-finish-stopped"}))
+    waitForCount("sysMediaFinished", finished, 1)
+    waitForEvent("sysMediaStarted", quietMilliseconds)
+    assert.equals(1, #started, "a pass started after the handler stopped the sound")
+    assert.equals(0, #getPlayingSounds({key = "busted-finish-stopped"}))
+  end)
+
+  it("a sound a sysMediaFinished handler plays between finish-ended passes leaves the loop its passes", function()
+    if mediaPlaybackUnavailable() then
+      return
+    end
+    local finished, started = {}, {}
+    collect("sysMediaFinished", finished)
+    collect("sysMediaStarted", started)
+    local handler
+    handler = registerAnonymousEventHandler("sysMediaFinished", function(_, _, _, _, key)
+      if key == "busted-finish-handed-over" then
+        killAnonymousEventHandler(handler)
+        playSoundFile({name = soundFile, loops = 2, key = "busted-finish-taken-over"})
+      end
+    end)
+    onCleanup(function() killAnonymousEventHandler(handler) end)
+
+    writeSoundFiles()
+    assert.is_true(playSoundFile({name = longSoundFile, finish = 300, loops = 3, key = "busted-finish-handed-over"}))
+    waitForCount("sysMediaFinished", finished, 5)
+    waitForEvent("sysMediaStarted", quietMilliseconds)
+    local counts = {}
+    for _, event in ipairs(finished) do
+      counts["finished " .. event.key] = (counts["finished " .. event.key] or 0) + 1
+    end
+    for _, event in ipairs(started) do
+      counts["started " .. event.key] = (counts["started " .. event.key] or 0) + 1
+    end
+    assert.same({
+      ["started busted-finish-handed-over"] = 3,
+      ["finished busted-finish-handed-over"] = 3,
+      ["started busted-finish-taken-over"] = 2,
+      ["finished busted-finish-taken-over"] = 2,
+    }, counts)
+  end)
+
+  it("another file a sysMediaFinished handler plays under the key replaces the rest of a finish-ended loop", function()
+    if mediaPlaybackUnavailable() then
+      return
+    end
+    local finished, started = {}, {}
+    collect("sysMediaFinished", finished)
+    collect("sysMediaStarted", started)
+    local handler
+    handler = registerAnonymousEventHandler("sysMediaFinished", function(_, _, _, _, key)
+      if key == "busted-finish-replaced" then
+        killAnonymousEventHandler(handler)
+        playSoundFile({name = soundFile, key = "busted-finish-replaced"})
+      end
+    end)
+    onCleanup(function() killAnonymousEventHandler(handler) end)
+
+    writeSoundFiles()
+    assert.is_true(playSoundFile({name = longSoundFile, finish = 300, loops = -1, key = "busted-finish-replaced"}))
+    waitForCount("sysMediaFinished", finished, 2)
+    waitForEvent("sysMediaStarted", quietMilliseconds)
+    assert.equals(2, #started, "the loop started another pass after it was replaced")
+    assert.equals(2, #finished)
+    assert.equals(0, #getPlayingSounds({key = "busted-finish-replaced"}))
+  end)
+
+  it("the same music a sysMediaFinished handler plays under the key replaces a finish-ended loop", function()
+    if mediaPlaybackUnavailable() then
+      return
+    end
+    local started = {}
+    collect("sysMediaStarted", started)
+    local handler
+    handler = registerAnonymousEventHandler("sysMediaFinished", function(_, _, _, _, key)
+      if key == "busted-finish-replayed" then
+        killAnonymousEventHandler(handler)
+        playMusicFile({name = longSoundFile, key = "busted-finish-replayed"})
+      end
+    end)
+    onCleanup(function()
+      killAnonymousEventHandler(handler)
+      stopMusic({key = "busted-finish-replayed"})
+    end)
+
+    writeSoundFiles()
+    assert.is_true(playMusicFile({name = longSoundFile, finish = 300, loops = -1, key = "busted-finish-replayed"}))
+    waitForCount("sysMediaStarted", started, 2)
+    waitForEvent("sysMediaStarted", quietMilliseconds)
+    assert.equals(2, #started, "the loop started another pass beside the replayed track")
+    assert.equals(1, #getPlayingMusic({key = "busted-finish-replayed"}))
+  end)
+
+  it("a finish-ended loop stays stoppable when a handler crowds the player list between passes", function()
+    if mediaPlaybackUnavailable() then
+      return
+    end
+    local started = {}
+    collect("sysMediaStarted", started)
+    local handler
+    handler = registerAnonymousEventHandler("sysMediaFinished", function(_, _, _, _, key)
+      if key == "busted-finish-crowded" then
+        killAnonymousEventHandler(handler)
+        for i = 1, 30 do
+          playSoundFile({name = soundFile, key = "busted-finish-crowd-" .. i})
+        end
+      end
+    end)
+    onCleanup(function() killAnonymousEventHandler(handler) end)
+
+    writeSoundFiles()
+    assert.is_true(playSoundFile({name = longSoundFile, finish = 300, loops = -1, key = "busted-finish-crowded"}))
+    local loopStarts = function()
+      local count = 0
+      for _, event in ipairs(started) do
+        if event.key == "busted-finish-crowded" then
+          count = count + 1
+        end
+      end
+      return count
+    end
+    for _ = 1, 10 do
+      if loopStarts() >= 3 then
+        break
+      end
+      waitForEvent("sysMediaStarted", 1000)
+    end
+    assert.is_true(loopStarts() >= 3, "the loop did not carry on past the crowding handler")
+    stopSounds({key = "busted-finish-crowded"})
+    local startedBeforeStop = loopStarts()
+    waitForEvent("sysMediaStarted", quietMilliseconds)
+    assert.equals(startedBeforeStop, loopStarts(), "a pass started after the loop was stopped")
+  end)
+
+  it("a finish at or before the start ends an endless loop after one pass", function()
+    if mediaPlaybackUnavailable() then
+      return
+    end
+    local finished, started = {}, {}
+    collect("sysMediaFinished", finished)
+    collect("sysMediaStarted", started)
+
+    writeSoundFiles()
+    assert.is_true(playSoundFile({name = longSoundFile, start = 5000, finish = 4000, loops = -1, key = "busted-finish-backwards"}))
+    waitForCount("sysMediaFinished", finished, 1)
+    waitForEvent("sysMediaStarted", quietMilliseconds)
+    assert.equals(1, #started)
+    assert.equals(1, #finished)
+    assert.equals(0, #getPlayingSounds({key = "busted-finish-backwards"}))
+
+    assert.is_true(playSoundFile({name = longSoundFile, start = 5000, finish = 5000, loops = -1, key = "busted-finish-at-start"}))
+    waitForCount("sysMediaFinished", finished, 2)
+    waitForEvent("sysMediaStarted", quietMilliseconds)
+    assert.equals(2, #started)
+    assert.equals(2, #finished)
+    assert.equals(0, #getPlayingSounds({key = "busted-finish-at-start"}))
+  end)
+
   it("a stop asked to fade away leaves the sound playing until the fade runs out", function()
     if mediaPlaybackUnavailable() then
       return
@@ -3205,6 +3817,53 @@ describe("Media playback effects with a generated sound file", function()
     -- sysMediaStarted to wait for, so give the player the turns it would need
     pumpEvents(quietMilliseconds)
     assert.equals(0, #started, "a Client.Media.Load played the file it had just fetched")
+  end)
+
+  it("a Client.Media.Stop message keeps a file still downloading from starting once it lands", function()
+    if noFixtureServer() then
+      return
+    end
+    if mediaPlaybackUnavailable() then
+      return
+    end
+    local downloadName = "busted-gmcp-stop-download.wav"
+    local downloaded = mediaDirectory .. "/" .. downloadName
+    lfs.mkdir(mediaDirectory)
+    os.remove(downloaded)
+    onCleanup(function() os.remove(downloaded) end)
+    stopGmcpMediaAfterwards()
+
+    local done, started = {}, {}
+    collect("sysDownloadDone", done)
+    collect("sysMediaStarted", started)
+
+    feedGmcp('Client.Media.Play {"name": "' .. downloadName .. '", "url": "' .. fixtureUrl() .. '/media", "key": "busted-gmcp-stop-download"}')
+    feedGmcp('Client.Media.Stop {}')
+    waitForCount("sysDownloadDone", done, 1)
+    pumpEvents(quietMilliseconds)
+
+    assert.equals(1, #done)
+    assert.equals(0, #started, "a Client.Media.Stop did not reach the file still downloading")
+  end)
+
+  it("a Client.Media.Stop message leaves a file a script is still downloading to play once it lands", function()
+    if noFixtureServer() then
+      return
+    end
+    if mediaPlaybackUnavailable() then
+      return
+    end
+    local downloadName = "busted-gmcp-stop-api-download.wav"
+    local downloaded = mediaDirectory .. "/" .. downloadName
+    lfs.mkdir(mediaDirectory)
+    os.remove(downloaded)
+    onCleanup(function() os.remove(downloaded) end)
+    onCleanup(function() stopSounds() end)
+
+    assert.is_true(playSoundFile({name = downloadName, url = fixtureUrl() .. "/media", volume = 60, key = "busted-gmcp-stop-api-download"}))
+    feedGmcp('Client.Media.Stop {}')
+    waitForPlaying("busted-gmcp-stop-api-download")
+    assert.equals(1, #getPlayingSounds({key = "busted-gmcp-stop-api-download"}))
   end)
 
   it("a Client.Media.Play message that names the video type is played as a video", function()
@@ -4302,6 +4961,29 @@ describe("Tests the text-to-speech Lua API", function()
         cleanups = {}
       end)
 
+      -- Checked from a build with TTS, the only place the real functions can be
+      -- listed: a script calling one that Other.lua has no shim for errors on a
+      -- build without TTS instead of carrying on.
+      it("Other.lua has a shim for every tts function, for builds without TTS", function()
+        if ttsUnsupported() then
+          return
+        end
+        local path = debug.getinfo(packageUrlDrop, "S").source:gsub("^@", "")
+        local file = assert(io.open(path, "r"))
+        local source = file:read("*a")
+        file:close()
+        local list = assert(source:match("if not ttsSpeak then.-local funcs = (%b{})"))
+        local shimmed = {}
+        for name in list:gmatch('"(tts%w+)"') do
+          shimmed[name] = true
+        end
+        for name, value in pairs(_G) do
+          if type(value) == "function" and name:match("^tts%u") then
+            assert.is_true(shimmed[name] == true, name .. " has no shim")
+          end
+        end
+      end)
+
       it("ttsSpeak rejects whitespace-only text", function()
         if ttsUnsupported() then
           return
@@ -4318,6 +5000,24 @@ describe("Tests the text-to-speech Lua API", function()
         local ok, err = ttsQueue("\t \n")
         assert.is_nil(ok)
         assert.is_true(err:find("skipped empty text to speak (TTS)", 1, true) ~= nil)
+      end)
+
+      -- Only the brackets are dropped, so these would otherwise reach the
+      -- engine as nothing at all, which stalls the queue (#4688).
+      it("ttsSpeak and ttsQueue reject text that is nothing but angle brackets", function()
+        if ttsUnsupported() then
+          return
+        end
+        ttsClearQueue()
+        for _, markup in ipairs({"<>", "< >", "&lt;&gt;", " <<>> "}) do
+          local ok, err = ttsSpeak(markup)
+          assert.is_nil(ok, markup)
+          assert.is_true(err:find("skipped empty text to speak (TTS)", 1, true) ~= nil, markup)
+          ok, err = ttsQueue(markup)
+          assert.is_nil(ok, markup)
+          assert.is_true(err:find("skipped empty text to speak (TTS)", 1, true) ~= nil, markup)
+        end
+        assert.equals(0, #ttsGetQueue())
       end)
 
       it("ttsSpeak and ttsQueue raise a Lua error for a non-string argument", function()
@@ -4860,10 +5560,16 @@ describe("Tests the text-to-speech Lua API", function()
 describe("FFmpeg's hardware device types", function()
   local variables = {"QT_FFMPEG_DECODING_HW_DEVICE_TYPES", "QT_FFMPEG_ENCODING_HW_DEVICE_TYPES"}
 
-  it("are named on Linux only, unless already set, so Qt does not try each one when the first sound plays", function()
+  it("are named on Linux and Windows, unless already set, so Qt does not try each one when the first sound plays", function()
     local named = "vaapi,vdpau,qsv,drm"
+    if getOS() == "windows" then
+      for _, variable in ipairs(variables) do
+        assert.equals("d3d11va,dxva2", os.getenv(variable))
+      end
+      return
+    end
     if getOS() ~= "linux" then
-      -- Qt's own list there holds the platform's decoders, such as D3D11 and VideoToolbox
+      -- Qt's own list there holds the platform's decoders, such as VideoToolbox
       for _, variable in ipairs(variables) do
         assert.are_not.equals(named, os.getenv(variable))
         assert.are_not.equals("cuda," .. named, os.getenv(variable))

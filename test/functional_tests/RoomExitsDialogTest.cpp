@@ -35,8 +35,10 @@
  */
 
 #include <QAbstractItemDelegate>
+#include <QAccessible>
 #include <QCheckBox>
 #include <QFileInfo>
+#include <QGroupBox>
 #include <QLineEdit>
 #include <QPushButton>
 #include <QRadioButton>
@@ -321,6 +323,71 @@ private slots:
         QCOMPARE(pDlg->getActionOnExit(pDlg->down), pDlg->mpAction_noExit);
     }
 
+    // Each control's screen reader name must include its direction and be
+    // unique across the dialog
+    void everyExitControlHasItsOwnScreenReaderName()
+    {
+        buildMap();
+        auto* pDlg = openDialogOn(scmSubjectRoom);
+
+        QSet<QString> namesSeen;
+        for (auto* pGroup : {pDlg->groupBox_nw,
+                             pDlg->groupBox_n,
+                             pDlg->groupBox_ne,
+                             pDlg->groupBox_up,
+                             pDlg->groupBox_w,
+                             pDlg->groupBox_e,
+                             pDlg->groupBox_down,
+                             pDlg->groupBox_sw,
+                             pDlg->groupBox_s,
+                             pDlg->groupBox_se,
+                             pDlg->groupBox_in,
+                             pDlg->groupBox_out}) {
+            const auto controls = pGroup->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly);
+            QCOMPARE(controls.size(), 8);
+            for (auto* pControl : controls) {
+                QAccessibleInterface* pInterface = QAccessible::queryAccessibleInterface(pControl);
+                QVERIFY(pInterface);
+                const QString name = pInterface->text(QAccessible::Name);
+                QVERIFY2(name.contains(pGroup->title()), qPrintable(qsl("%1 is read out as \"%2\"").arg(pControl->objectName(), name)));
+                QVERIFY2(!namesSeen.contains(name), qPrintable(qsl("%1 shares the name \"%2\"").arg(pControl->objectName(), name)));
+                namesSeen.insert(name);
+            }
+        }
+
+        // The checks above still pass if two controls of one exit swap names
+        const QString nw = pDlg->groupBox_nw->title();
+        QCOMPARE(pDlg->nw->accessibleName(), qsl("%1 exit room ID").arg(nw));
+        QCOMPARE(pDlg->noroute_nw->accessibleName(), qsl("%1 exit: no route").arg(nw));
+        QCOMPARE(pDlg->stub_nw->accessibleName(), qsl("%1 exit: stub exit").arg(nw));
+        QCOMPARE(pDlg->weight_nw->accessibleName(), qsl("%1 exit weight").arg(nw));
+        QCOMPARE(pDlg->doortype_none_nw->accessibleName(), qsl("%1 exit: no door").arg(nw));
+        QCOMPARE(pDlg->doortype_open_nw->accessibleName(), qsl("%1 exit: open door").arg(nw));
+        QCOMPARE(pDlg->doortype_closed_nw->accessibleName(), qsl("%1 exit: closed door").arg(nw));
+        QCOMPARE(pDlg->doortype_locked_nw->accessibleName(), qsl("%1 exit: locked door").arg(nw));
+    }
+
+    void theNoRouteBoxesCanBeReachedFromTheKeyboard()
+    {
+        buildMap();
+        auto* pDlg = openDialogOn(scmSubjectRoom);
+
+        for (auto* pNoRoute : {pDlg->noroute_nw,
+                               pDlg->noroute_n,
+                               pDlg->noroute_ne,
+                               pDlg->noroute_up,
+                               pDlg->noroute_w,
+                               pDlg->noroute_e,
+                               pDlg->noroute_down,
+                               pDlg->noroute_sw,
+                               pDlg->noroute_s,
+                               pDlg->noroute_se,
+                               pDlg->noroute_in,
+                               pDlg->noroute_out}) {
+            QVERIFY2(pNoRoute->focusPolicy() & Qt::TabFocus, qPrintable(qsl("%1 cannot be tabbed to").arg(pNoRoute->objectName())));
+        }
+    }
+
     void typingAKnownRoomIdOpensUpTheRestOfTheRow()
     {
         buildMap();
@@ -465,6 +532,22 @@ private slots:
         QVERIFY(!subject()->hasExitLock(DIR_NORTH));
     }
 
+    // A door left on a direction with no exit reappears on whatever exit setExit() puts there next
+    void deletingAnExitClearsItsDoor()
+    {
+        buildMap();
+        auto* pDlg = openDialogOn(scmSubjectRoom);
+        QVERIFY(pDlg->doortype_closed_n->isChecked());
+
+        clearByTyping(pDlg->n);
+        QVERIFY2(pDlg->doortype_closed_n->isChecked(), "the button has to reach Save still checked for save() to be what drops the door");
+        QVERIFY(pDlg->button_save->isEnabled());
+        pDlg->button_save->click();
+
+        QCOMPARE(subject()->getExit(DIR_NORTH), -1);
+        QCOMPARE(subject()->getDoor(qsl("n")), 0);
+    }
+
     void namingNoRoomDeletesTheExitAndItsSpeedwalkLock()
     {
         buildMap();
@@ -495,6 +578,21 @@ private slots:
 
         QVERIFY(subject()->hasExitStub(DIR_EAST));
         QVERIFY2(subject()->hasExitLock(DIR_EAST), "the lock ticked on a stub was not saved");
+    }
+
+    void aDoorSetOnAStubIsSaved()
+    {
+        buildMap();
+        auto* pDlg = openDialogOn(scmSubjectRoom);
+        QVERIFY(pDlg->stub_e->isChecked());
+        QVERIFY(pDlg->doortype_locked_e->isEnabled());
+
+        pDlg->doortype_locked_e->click();
+        QVERIFY(pDlg->button_save->isEnabled());
+        pDlg->button_save->click();
+
+        QVERIFY(subject()->hasExitStub(DIR_EAST));
+        QCOMPARE(subject()->getDoor(qsl("e")), 3);
     }
 
     void aStoredStubLockSurvivesAnUnrelatedSave()

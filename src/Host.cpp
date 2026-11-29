@@ -406,15 +406,7 @@ Host::Host(int port, const QString& hostname, const QString& login, const QStrin
         }
     }
 
-    if (MudletApp::storingPasswordsSecurely()) {
-        loadSecuredPassword();
-    } else {
-        QString password{readProfileData(qsl("password"))};
-        if (!password.isEmpty()) {
-            setPass(password);
-            password.clear();
-        }
-    }
+    loadStoredPassword();
 
     if (MudletApp::publicTest()) {
         thankForUsingPTB();
@@ -573,8 +565,9 @@ Host::~Host()
     mStopWatchMap.clear();
 
     // No line will now arrive to let out the one log() holds back, nor appendLog() text queued behind it
-    if (mpMainConsoleModel) {
-        mpMainConsoleModel->buffer.logRemainingOutput();
+    if (mpMainConsoleModel && mpMainConsoleModel->mLogToLogFile) {
+        mpMainConsoleModel->closeLogFile();
+        mpMainConsoleModel->mLogToLogFile = false;
     }
 
     mErrorLogStream.flush();
@@ -903,7 +896,7 @@ void Host::startProfileScripts()
 {
     // enable script compilation (which is off by default)
     mBlockScriptCompile = false;
-    if (!hasConsoleView() && !mBorders.isNull()) {
+    if (!hasConsoleView() && (!mBorders.isNull() || mMainAreaCells || mMainAreaPixels)) {
         layOutMainAreaWithNoView(MainAreaChange::load);
     }
     // This uses the external LuaGlobal.lua file to load all the other external
@@ -991,6 +984,11 @@ void Host::loadMapAndConnect(const bool connect)
     // on the defaults rather than on the profile's own settings
     mTelnet.cacheHostSettings();
 
+    if (!mLoadedOk) {
+        //: Shown after the error saying the profile's save could not be loaded
+        postMessage(QCoreApplication::translate("mudlet", "[ WARN ]  - Profile \"%1\" opened in offline mode, but its profile save could not be loaded.").arg(getName()));
+        return;
+    }
     const QString infoMsg = QCoreApplication::translate("mudlet", "[  OK  ]  - Profile \"%1\" loaded in offline mode.").arg(getName());
     postMessage(infoMsg);
 }
@@ -1335,7 +1333,9 @@ void Host::timerEvent(QTimerEvent* event)
 
 void Host::autoSaveMap()
 {
-    if (mpMap->isUnsaved()) {
+    // A map import, export or download pumps events while the map may be only part built; the map stays unsaved,
+    // so the next autosave writes the whole of it
+    if (mpMap->isUnsaved() && !mpMap->mapOperationInProgress()) {
 #if defined(DEBUG_MAPAUTOSAVE)
         QString nowString = QDateTime::currentDateTimeUtc().toString("HH:mm:ss.zzz");
 #endif
@@ -1818,6 +1818,7 @@ void Host::resetProfile_phase2()
     mEventMap.clear();
     mLuaInterpreter.abortAllDownloads();
     mLuaInterpreter.initLuaGlobals();
+    mainConsoleModel().buffer.setSilenceIncomingLines(false);
     // initLuaGlobals() closed the old lua_State, so the LuaInterface (and its
     // VarUnit tree of registry references) must be rebuilt against the new one.
     // The VarUnit's name-keyed saved/hidden bookkeeping does not depend on the
@@ -2212,6 +2213,11 @@ void Host::setMmpMapLocation(const QString& data)
     if (!url.isValid()) {
         return;
     }
+    if (TMap::mmpMapUrl(urlValue.toString()).isEmpty()) {
+        //: Shown in the main console when a game offers its map at an address that is not a web one, such as a file on the player's computer
+        postMessage(tr("[ WARN ]  - The game offered a map that is not at a web (http or https) address, so it is not offered for download."));
+        return;
+    }
 
     mpMap->setMmpMapLocation(urlValue.toString());
 }
@@ -2256,6 +2262,11 @@ void Host::reportDisplayFontChangeToEditor()
 // Shaped as the "main window font" one above
 void Host::raiseEditorFontChange()
 {
+    if (mEditorFontReportHeld) {
+        mEditorFontReportPending = true;
+        return;
+    }
+
     // As in raiseSettingChangedEvent(): a value read from the profile's own file is not a change
     if (!TAppFrontend::hasView() || hasConsoleView()) {
         const QFont font = getEditorFont();
@@ -2275,6 +2286,31 @@ void Host::raiseEditorFontChange()
     const QFont reported = getEditorFont();
     mEditorFontReported = TFontAttributes(reported);
     emit signal_editorFontChanged(reported);
+}
+
+Host::EditorFontReportHold::EditorFontReportHold(Host* pHost)
+{
+    if (pHost && !pHost->mEditorFontReportHeld) {
+        mpHost = pHost;
+        mpHost->mEditorFontReportHeld = true;
+    }
+}
+
+Host::EditorFontReportHold::~EditorFontReportHold()
+{
+    release();
+}
+
+void Host::EditorFontReportHold::release()
+{
+    if (!mpHost) {
+        return;
+    }
+    Host* pHost = std::exchange(mpHost, nullptr);
+    pHost->mEditorFontReportHeld = false;
+    if (std::exchange(pHost->mEditorFontReportPending, false)) {
+        pHost->raiseEditorFontChange();
+    }
 }
 
 // a little message to make the player feel special for helping us find bugs
@@ -3103,7 +3139,7 @@ bool Host::hasConsoleView() const
 
 bool Host::mapOpen() const
 {
-    return mpMap && mapViewFrontend();
+    return mpMap && (mapViewFrontend() || (!hasConsoleView() && mpNullConsoleFrontend->mAppMapOpened));
 }
 
 TMapViewFrontend* Host::mapViewFrontend() const
@@ -3342,6 +3378,13 @@ void Host::setMainConsoleBufferSize(int linesLimit, int batchDeleteSize, bool us
     mConsoleBufferSize = linesLimit;
 }
 
+void Host::applyConsoleBufferSize()
+{
+    TBuffer& buffer = mpMainConsoleModel->buffer;
+    const int linesLimit = mUseMaxConsoleBufferSize ? buffer.getMaxBufferSize() : mConsoleBufferSize;
+    buffer.setBufferSize(linesLimit, std::max(100, linesLimit / 5));
+}
+
 // Hot: the trigger engine reads the model for every character of a colour
 // pattern, so this hands back a reference rather than a shared_ptr copy - the
 // latter costs an atomic increment and decrement per call.
@@ -3362,6 +3405,7 @@ void Host::refreshMainConsoleColors()
     mpMainConsoleModel->mCommandBgColor = mCommandBgColor;
     mpMainConsoleModel->mFormatCurrent.setColors(mFgColor, mBgColor);
     mpMainConsoleModel->buffer.updateColors();
+    mTriggerUnit.refreshColorPatterns();
     emit mpMainConsoleModel->mNotifier.colorsChanged();
 }
 
@@ -3881,6 +3925,12 @@ void Host::reportScriptsThatFailedToLoad()
     postMessage(tr("[ WARN ]  - These scripts failed to run when the profile loaded: \"%1\". Open them in the editor to see why.").arg(names.join(qsl("\", \""))));
 }
 
+void Host::reportScriptsThatFailedToRun(const QStringList& names)
+{
+    //: %1 is the names of the scripts, separated by ", " and each already in its own pair of quotes
+    postMessage(tr("[ WARN ]  - These scripts failed to run when switched on or moved into a switched on group: \"%1\". Open them in the editor to see why.").arg(names.join(qsl("\", \""))));
+}
+
 // sanitizePackageName() strips folders and extensions wherever they appear, so a name of nothing else
 // comes back as "." or ".." ("...mpackage" gives ".."), and the archive is unpacked straight into
 // whatever this settles on - ".." being the folder holding every profile.
@@ -4217,11 +4267,9 @@ std::pair<bool, QString> Host::installPackage(const QString& fileName, enums::Pa
         --mPackageInstallsInProgress;
     });
 
-    // Every failure below returns a reason, and most callers drop it: the package
-    // manager logs it silently, the repository install names only which packages failed,
-    // and default-package and module-sync installs ignore it. Say it once here instead. Script
-    // installs pass quiet and get the reason back as a return value, so they are
-    // left to report it themselves rather than having it appear unbidden.
+    // Every failure below returns a reason, and default-package installs ignore it,
+    // so say it here too. Script installs pass quiet and get the reason back as a
+    // return value, so they are left to report it themselves.
     // Not for a module sync: it reinstalls the same archive on every save and reloadModule(),
     // so an unreadable source would repeat the message forever.
     auto fail = [this, &fileName, quiet, thing](const QString& reason) -> std::pair<bool, QString> {
@@ -6148,13 +6196,19 @@ void Host::processGMCPDiscordStatus(const QJsonObject& discordInfo)
         Discord::self()->setStateText(this, state.toString());
     }
 
-    auto largeImages = discordInfo.value(qsl("largeimage"));
-    if (largeImages != QJsonValue::Undefined) {
-        auto largeImage = largeImages.toArray().first();
-        if (largeImage != QJsonValue::Undefined) {
-            Discord::self()->setServerOrigin(this, DiscordSetLargeIcon);
-            Discord::self()->setLargeImage(this, largeImage.toString());
+    // The standard sends an icon key as a one-element array, but a bare string is taken too
+    const auto iconKey = [&discordInfo](const QString& field) -> QJsonValue {
+        const auto value = discordInfo.value(field);
+        if (value.isArray()) {
+            return value.toArray().first();
         }
+        return value.isString() ? value : QJsonValue(QJsonValue::Undefined);
+    };
+
+    const auto largeImage = iconKey(qsl("largeimage"));
+    if (largeImage != QJsonValue::Undefined) {
+        Discord::self()->setServerOrigin(this, DiscordSetLargeIcon);
+        Discord::self()->setLargeImage(this, largeImage.toString());
     }
 
     auto largeImageText = discordInfo.value(qsl("largeimagetext"));
@@ -6163,13 +6217,10 @@ void Host::processGMCPDiscordStatus(const QJsonObject& discordInfo)
         Discord::self()->setLargeImageText(this, largeImageText.toString());
     }
 
-    auto smallImages = discordInfo.value(qsl("smallimage"));
-    if (smallImages != QJsonValue::Undefined) {
-        auto smallImage = smallImages.toArray().first();
-        if (smallImage != QJsonValue::Undefined) {
-            Discord::self()->setServerOrigin(this, DiscordSetSmallIcon);
-            Discord::self()->setSmallImage(this, smallImage.toString());
-        }
+    const auto smallImage = iconKey(qsl("smallimage"));
+    if (smallImage != QJsonValue::Undefined) {
+        Discord::self()->setServerOrigin(this, DiscordSetSmallIcon);
+        Discord::self()->setSmallImage(this, smallImage.toString());
     }
 
     auto smallImageText = discordInfo.value(qsl("smallimagetext"));
@@ -6589,14 +6640,84 @@ std::unique_ptr<QNetworkProxy>& Host::getConnectionProxy()
     auto& proxy = mpConnectionProxy;
     proxy->setHostName(mProxyAddress);
     proxy->setPort(mProxyPort);
-    if (!mProxyUsername.isEmpty()) {
-        proxy->setUser(mProxyUsername);
-    }
-    if (!mProxyPassword.isEmpty()) {
-        proxy->setPassword(mProxyPassword);
-    }
+    // Unconditionally, as the proxy is kept between connections: credentials the player has since
+    // cleared would otherwise still be offered, to whichever proxy is now set
+    proxy->setUser(mProxyUsername);
+    proxy->setPassword(mProxyPassword);
 
     return mpConnectionProxy;
+}
+
+void Host::setProxyPassword(const QString& password)
+{
+    // The saved profile never holds it, so loading reads secure storage, which would hand back a cleared one. Only
+    // when one was there to clear: an empty field can also be a password that could not be read at load.
+    if (password.isEmpty() && !mProxyPassword.isEmpty() && !CredentialManager::removeCredential(getName(), qsl("proxy"))) {
+        //: Shown in the profile's main window when the player cleared the proxy password but the saved copy of it could not be deleted
+        postMessage(tr("[ WARN ]  - The saved proxy password could not be deleted, so the next time this profile is loaded it will have that password again."));
+    }
+    mProxyPassword = password;
+}
+
+void Host::loadStoredPassword()
+{
+    if (MudletApp::storingPasswordsSecurely()) {
+        loadSecuredPassword();
+        return;
+    }
+    QString password{readProfileData(qsl("password"))};
+    if (!password.isEmpty()) {
+        setPass(password);
+        password.clear();
+    }
+}
+
+void Host::changeAddress(const QString& url, const int port, const bool tls)
+{
+    mUrl = url;
+    mPort = port;
+    mSslTsl = tls;
+    // Even when it is the profile's address: connectToServer() and a telnets:// link dial elsewhere without changing it
+    mUseTlsThisSession = false;
+    mTelnet.mHostAddressChanged = true;
+}
+
+void Host::changeLogin(const QString& login)
+{
+    if (login == mLogin) {
+        return;
+    }
+    mLogin = login;
+    mTelnet.setAutoLoginPending(hasAutoLoginCredentials() && mTelnet.autoLoginTimersRunning());
+}
+
+void Host::changeGivenPass(const QString& password)
+{
+    if (password.isEmpty() && !mPassGiven) {
+        return;
+    }
+    SecureStringUtils::secureStringClear(mPass);
+    mPassGiven = false;
+    if (password.isEmpty()) {
+        loadStoredPassword();
+    } else {
+        givePass(password);
+    }
+    mTelnet.setAutoLoginPending(hasAutoLoginCredentials() && mTelnet.autoLoginTimersRunning());
+}
+
+void Host::changeGivenProxyPass(const QString& password)
+{
+    if (password.isEmpty() && !mProxyPassGiven) {
+        return;
+    }
+    SecureStringUtils::secureStringClear(mProxyPassword);
+    mProxyPassGiven = false;
+    if (password.isEmpty()) {
+        mProxyPassword = CredentialManager::retrieveCredential(getName(), "proxy");
+    } else {
+        giveProxyPass(password);
+    }
 }
 
 void Host::loadSecuredPassword()
@@ -6999,6 +7120,10 @@ bool Host::parentWindowMissing(const QString& windowname) const
 
 std::pair<bool, QString> Host::createMiniConsole(const QString& windowname, const QString& name, int x, int y, int width, int height)
 {
+    // Nothing could delete it: deleteMiniConsole() refuses the empty name
+    if (name.isEmpty()) {
+        return {false, QLatin1String("a miniconsole cannot have an empty string as its name")};
+    }
     if (parentWindowMissing(windowname)) {
         return {false, qsl("window '%1' not found").arg(windowname)};
     }
@@ -7029,6 +7154,9 @@ std::pair<bool, QString> Host::createMiniConsole(const QString& windowname, cons
 
 std::pair<bool, QString> Host::createScrollBox(const QString& windowname, const QString& name, int x, int y, int width, int height) const
 {
+    if (name.isEmpty()) {
+        return {false, QLatin1String("a scrollbox cannot have an empty string as its name")};
+    }
     if (parentWindowMissing(windowname)) {
         return {false, qsl("window '%1' not found").arg(windowname)};
     }
@@ -7054,6 +7182,10 @@ std::pair<bool, QString> Host::createScrollBox(const QString& windowname, const 
 
 std::pair<bool, QString> Host::createLabel(const QString& windowname, const QString& name, int x, int y, int width, int height, bool fillBg, bool clickthrough)
 {
+    // Nothing could delete it: deleteLabel() refuses the empty name
+    if (name.isEmpty()) {
+        return {false, QLatin1String("a label cannot have an empty string as its name")};
+    }
     if (parentWindowMissing(windowname)) {
         return {false, qsl("window '%1' not found").arg(windowname)};
     }
@@ -8154,6 +8286,7 @@ void Host::setLargeAreaExitArrows(const bool state)
         mLargeAreaExitArrows = state;
         if (mpMap) {
             consoleFrontend()->setMapLargeAreaExitArrows(state);
+            mpMap->requestMapRepaint();
         }
     }
 }
@@ -8202,30 +8335,56 @@ void Host::setCaretEnabled(bool enabled)
     consoleFrontend()->setCaretMode(enabled);
 }
 
+#if defined(Q_OS_MACOS)
+// The Ctrl key arrives as Qt::MetaModifier on macOS, where Qt::ControlModifier is Command
+static constexpr Qt::KeyboardModifier caretControlKey = Qt::MetaModifier;
+#else
+static constexpr Qt::KeyboardModifier caretControlKey = Qt::ControlModifier;
+#endif
+
 // Whether this key press is the one selected in the accessibility preferences
 // to toggle caret mode - such a press must reach the caret-toggling key
 // handlers instead of being swallowed by an application-wide QShortcut,
 // which the user could have remapped onto any of these keys:
 bool Host::caretShortcutMatches(const QKeyEvent* ke) const
 {
+    return caretShortcutMatches(mCaretShortcut, ke->keyCombination());
+}
+
+bool Host::caretShortcutMatches(const CaretShortcut shortcut, const QKeyCombination combination)
+{
     constexpr Qt::KeyboardModifiers allModifiers = Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier | Qt::KeypadModifier | Qt::GroupSwitchModifier;
-#if defined(Q_OS_MACOS)
-    // The Ctrl key arrives as Qt::MetaModifier on macOS, where Qt::ControlModifier is Command
-    constexpr Qt::KeyboardModifier controlKey = Qt::MetaModifier;
-#else
-    constexpr Qt::KeyboardModifier controlKey = Qt::ControlModifier;
-#endif
-    switch (mCaretShortcut) {
+    constexpr Qt::KeyboardModifier controlKey = caretControlKey;
+    const Qt::Key key = combination.key();
+    const Qt::KeyboardModifiers modifiers = combination.keyboardModifiers();
+    // A Shift+Tab press arrives as Key_Backtab, so a shortcut spelt with Shift and Tab is never the caret key's
+    const bool tab = key == Qt::Key_Tab && !(modifiers & Qt::ShiftModifier);
+    switch (shortcut) {
     case CaretShortcut::None:
         return false;
     case CaretShortcut::Tab:
-        return ke->key() == Qt::Key_Tab && !(ke->modifiers() & controlKey);
+        return tab && !(modifiers & controlKey);
     case CaretShortcut::CtrlTab:
-        return ke->key() == Qt::Key_Tab && (ke->modifiers() & controlKey);
+        return tab && (modifiers & controlKey);
     case CaretShortcut::F6:
-        return ke->key() == Qt::Key_F6 && (ke->modifiers() & allModifiers) == Qt::NoModifier;
+        return key == Qt::Key_F6 && (modifiers & allModifiers) == Qt::NoModifier;
     }
     return false;
+}
+
+QKeyCombination Host::caretShortcutCombination(const CaretShortcut shortcut)
+{
+    switch (shortcut) {
+    case CaretShortcut::None:
+        return QKeyCombination::fromCombined(0);
+    case CaretShortcut::Tab:
+        return QKeyCombination(Qt::Key_Tab);
+    case CaretShortcut::CtrlTab:
+        return QKeyCombination(caretControlKey, Qt::Key_Tab);
+    case CaretShortcut::F6:
+        return QKeyCombination(Qt::Key_F6);
+    }
+    return QKeyCombination::fromCombined(0);
 }
 
 void Host::setFocusOnHostActiveCommandLine()
@@ -8622,17 +8781,30 @@ void Host::setEditorFontFromString(const QString& fontData)
     setEditorFont(font);
 }
 
-void Host::setEditorFontFollowsDisplay(const bool follows)
+void Host::setEditorFontFollowsDisplay(const bool follows, const EditorFontStart start)
 {
     if (mEditorFontFollowsDisplay == follows) {
         return;
     }
-    if (!follows && !mEditorFont.has_value()) {
-        setEditorFont(getDisplayFont());
+    if (!follows && (start == EditorFontStart::FontOnShow || !mEditorFont.has_value())) {
+        setEditorFont(getDisplayFontForSaving());
     }
     mEditorFontFollowsDisplay = follows;
     raiseSettingChangedEvent(qsl("editorFontFollowsDisplay"), follows);
     raiseEditorFontChange();
+}
+
+void Host::setFontsAntiAlias(const bool antiAlias)
+{
+    if (fontsAntiAlias() == antiAlias) {
+        return;
+    }
+    mNoAntiAlias = !antiAlias;
+    // The display font carries the strategy to a following editor. Not refreshEditorFont(): straight
+    // after a load that only records the font, so the first toggle would never reach the editor
+    if (!mEditorFontFollowsDisplay && mEditorFont.has_value()) {
+        raiseEditorFontChange();
+    }
 }
 
 QFont Host::getAndClearTempDisplayFont()

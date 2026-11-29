@@ -26,12 +26,16 @@
 #include "ui_room_properties.h"
 
 #include <QColor>
-#include <QListWidget>
+#include <QMap>
 
 #include <optional>
 
 class Host;
 class TRoom;
+
+namespace uiDesign {
+class ColourValue;
+}
 
 class dlgRoomProperties : public QDialog, public Ui::room_properties
 {
@@ -40,6 +44,7 @@ class dlgRoomProperties : public QDialog, public Ui::room_properties
 public:
     Q_DISABLE_COPY(dlgRoomProperties)
     explicit dlgRoomProperties(Host*, QWidget* parent = nullptr);
+    ~dlgRoomProperties() override;
     void
     init(QHash<QString, int> usedNames, QHash<int, int>& pColors, QHash<QString, int>& pSymbols, QHash<int, int>& pWeights, QHash<bool, int> lockStatus, int hiddenRoomCount, const QSet<int>& roomIds);
     void accept() override;
@@ -66,9 +71,19 @@ signals:
                             int newBorderThickness,
                             QSet<int> roomIds);
     void signal_preview_border(QSet<int> roomIds);
+    // Only the keys the player changed: a value to set, or std::nullopt to remove the key
+    void signal_save_userData(QMap<QString, std::optional<QString>> changes, QSet<int> roomIds);
+    // Only for a single room, and only when its game ID was changed; an empty hash clears it
+    void signal_save_hash(int roomId, QString hash);
+    // Only when an area was picked that not every room is in already
+    void signal_save_area(int areaId, QSet<int> roomIds);
 
 private:
     QColor backgroundBasedColor(QColor);
+    void restyleColourRows();
+    bool resetOffered(const QColor& chosen) const;
+    bool borderColoursDiffer() const;
+    void showBorderColour();
     QColor defaultSymbolColor();
     QString getNewSymbol();
     void initSymbolInstructions();
@@ -82,10 +97,19 @@ private:
     void initBorderInstructions();
     void emitBorderPreview();
     void restoreOriginalBorders();
+    void initGeneral();
+    void initUserData();
+    void addUserDataRow(const QString& key, const std::optional<QString>& value, const bool keyEditable);
+    void showUserDataValueMixed(QTableWidgetItem*, const bool mixed);
+    QMap<QString, std::optional<QString>> userDataChanges() const;
+    // Says which keys typed into added rows are kept elsewhere and so will not be saved from the table
+    void updateUserDataKeyWarning();
     TRoom* liveRoom(const int) const;
     QSet<int> liveRoomIds() const;
 
     Host* mpHost = nullptr;
+    uiDesign::ColourValue* mpSymbolColour = nullptr;
+    uiDesign::ColourValue* mpBorderColour = nullptr;
     QSet<int> mRoomIds;
     QHash<int, quint64> mRoomSerials;
     QHash<QString, int> mpSymbols;
@@ -98,9 +122,19 @@ private:
     QColor selectedBorderColor;
     int mBorderThickness = 0;
     bool mBorderColorWasChanged = false;
+    // An opacity set for rooms that differ in colour, which each room takes with its own colour
+    std::optional<int> mBorderAlphaOnly;
     bool mBorderThicknessWasChanged = false;
     QHash<int, QColor> mOriginalBorderColors;
     QHash<int, int> mOriginalBorderThicknesses;
+    // Each key the selected rooms hold, with its value, or std::nullopt where they do not all hold the same one
+    QMap<QString, std::optional<QString>> mOriginalUserData;
+    QString mOriginalHash;
+    // The rooms' area, or std::nullopt where they are in different ones
+    std::optional<int> mOriginalAreaId;
+    // The rooms' description, or std::nullopt where they do not all have the same one
+    std::optional<QString> mOriginalDescription;
+    bool mDescriptionWasEdited = false;
     QString multipleValuesPlaceholder = tr("(Multiple values...)");
 
 private slots:
@@ -109,7 +143,6 @@ private slots:
     void slot_updatePreview();
     void slot_resetSymbolColor();
 
-    void slot_selectRoomColor(QListWidgetItem*);
     void slot_defineNewColor();
     void slot_openRoomColorSelector();
 
@@ -118,8 +151,14 @@ private slots:
 
     void slot_openBorderColorSelector();
     void slot_borderColorSelected(const QColor&);
+    void slot_borderOpacitySelected(const QColor&);
     void slot_resetBorderColor();
     void slot_borderThicknessChanged(int);
+
+    void slot_addUserData();
+    void slot_removeUserData();
+    void slot_userDataItemChanged(QTableWidgetItem*);
+    void slot_hashChanged(const QString&);
 };
 
 #endif // MUDLET_DLGROOMPROPERTIES_H

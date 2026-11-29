@@ -67,6 +67,30 @@ QTextCursor cursorAtWordStart(QTextDocument* pDocument, const int position)
     cursor.setPosition(cursor.selectionStart());
     return cursor;
 }
+
+bool formatAlreadyApplied(const QTextCursor& cursor, const QTextCharFormat& format)
+{
+    const int start = cursor.selectionStart();
+    const int end = cursor.selectionEnd();
+    for (QTextBlock block = cursor.document()->findBlock(start); block.isValid() && block.position() < end; block = block.next()) {
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const QTextFragment fragment = it.fragment();
+            if (fragment.position() + fragment.length() > start && fragment.position() < end && fragment.charFormat() != format) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// Every mark is an undo record, even an unchanged one, and the undo stack never shrinks
+void setSpellCheckFormat(QTextCursor& cursor, const QTextCharFormat& format)
+{
+    if (cursor.hasSelection() && formatAlreadyApplied(cursor, format)) {
+        return;
+    }
+    cursor.setCharFormat(format);
+}
 } // namespace
 
 TCommandLine::TCommandLine(Host* pHost, const QString& name, enums::CommandLineType type, TConsole* pConsole, QWidget* parent)
@@ -133,6 +157,7 @@ TCommandLine::TCommandLine(Host* pHost, const QString& name, enums::CommandLineT
 
 TCommandLine::UserEditScope::UserEditScope(TCommandLine& line)
 : mLine(line)
+, mOuterEditInProgress(line.mUserEditInProgress)
 {
     const QTextCursor cursor = mLine.textCursor();
     const QString text = mLine.toPlainText();
@@ -142,7 +167,7 @@ TCommandLine::UserEditScope::UserEditScope(TCommandLine& line)
 
 TCommandLine::UserEditScope::~UserEditScope()
 {
-    mLine.mUserEditInProgress = false;
+    mLine.mUserEditInProgress = mOuterEditInProgress;
 }
 
 void TCommandLine::restorePlayerTypedLine(const QString& text)
@@ -175,8 +200,11 @@ void TCommandLine::slot_contentsChange()
 void TCommandLine::insertFromMimeData(const QMimeData* source)
 {
     // Paste, drop and middle-click all land here
-    const UserEditScope userEdit(*this);
-    QPlainTextEdit::insertFromMimeData(source);
+    {
+        const UserEditScope userEdit(*this);
+        QPlainTextEdit::insertFromMimeData(source);
+    }
+    adjustHeight();
 }
 
 bool TCommandLine::claimsShortcutOverride(const QKeyEvent* ke) const
@@ -209,20 +237,65 @@ void TCommandLine::pressClaimedControlTab([[maybe_unused]] QObject* receiver, [[
 #endif
 }
 
-void TCommandLine::processNormalKey(QEvent* event)
+void TCommandLine::processNormalKey(QKeyEvent* keyEvent)
 {
-    {
-        const UserEditScope userEdit(*this);
-        QPlainTextEdit::event(event);
-    }
+    const QString textBefore = toPlainText();
+    const QTextCursor cursorBefore = textCursor();
+    const QString keyText = keyEvent->text();
+    const bool printable = !keyText.isEmpty() && keyText.at(0).isPrint();
+    const bool typing = printable && !(keyEvent->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
+    editAndSpellCheck(keyEvent, typing ? KeyEdit::Typing : KeyEdit::Other);
     adjustHeight();
 
     mHistoryBuffer = 0;
-    if (mCompletion.lineEdited(toPlainText())) {
+    // A key that changes neither text nor caret, such as Shift on its way to Shift+End, keeps Up's walk where it is
+    const QString text = toPlainText();
+    const QTextCursor cursor = textCursor();
+    const bool changed = text != textBefore || cursor.position() != cursorBefore.position() || cursor.anchor() != cursorBefore.anchor();
+    if (mCompletion.lineEdited(text) && changed) {
         mCompletion.restartHistoryWalk();
     }
+}
 
-    spellCheck();
+void TCommandLine::editAndSpellCheck(QKeyEvent* keyEvent, const KeyEdit kind)
+{
+    const int key = keyEvent->key();
+    const bool modifierAlone = key == Qt::Key_Shift || key == Qt::Key_Control || key == Qt::Key_Alt || key == Qt::Key_AltGr || key == Qt::Key_Meta;
+    // Marking after these would put back a mark that Undo just took away, even after
+    // the bare Ctrl a Ctrl+Z starts with; closing a block after Undo or Redo would also
+    // split the step they land on
+    const bool leavesMarksAlone = modifierAlone || keyEvent->matches(QKeySequence::Undo) || keyEvent->matches(QKeySequence::Redo);
+    // The key and the mark it leads to are one undo step, or Undo would take back only the mark
+    const bool grouped = mpHost->getEnableSpellCheck() && !leavesMarksAlone;
+    // Outlives the edit block, as contentsChange waits for the block to close
+    const UserEditScope userEdit(*this);
+    // Undo returns the caret to where the cursor that opened the block was
+    QTextCursor editBlock = textCursor();
+    if (grouped) {
+        // A run of typing stays one step, as Qt makes it with spell check off
+        const bool continuesRun =
+                kind != KeyEdit::Other && kind == mLastKeyEdit && document()->revision() == mLastKeyEditRevision && editBlock.position() == mLastKeyEditPosition && !editBlock.hasSelection();
+        if (continuesRun) {
+            editBlock.joinPreviousEditBlock();
+        } else {
+            editBlock.beginEditBlock();
+        }
+        // However the caret got here, a mouse click or the menu's Undo included
+        keepMarkOffNextCharacter();
+    }
+    QPlainTextEdit::event(keyEvent);
+    if (!leavesMarksAlone) {
+        spellCheck();
+    }
+    if (grouped) {
+        editBlock.endEditBlock();
+        // A block edited inside an edit block is laid out only when its geometry is asked for,
+        // so without this adjustHeight() would read the line count from before the key
+        blockBoundingRect(textCursor().block());
+        mLastKeyEdit = kind;
+        mLastKeyEditRevision = document()->revision();
+        mLastKeyEditPosition = textCursor().position();
+    }
 }
 
 bool TCommandLine::keybindingMatched(QKeyEvent* keyEvent)
@@ -316,20 +389,7 @@ bool TCommandLine::event(QEvent* event)
         }
 
         if (ke->matches(QKeySequence::Copy)) { // Copy is Ctrl+C and possibly Ctrl+Ins, F16
-            // Check for console selections in both upper and lower panes
-            // Prioritize console selection over command line text
-            const bool hasUpperPaneSelection = !mpConsole->mUpperPane->mSelectedRegion.isEmpty();
-            const bool hasLowerPaneSelection = !mpConsole->mLowerPane->mSelectedRegion.isEmpty();
-
-            if (hasUpperPaneSelection) {
-                // Copy from upper pane if it has a selection
-                mpConsole->mUpperPane->slot_copySelectionToClipboard();
-                ke->accept();
-                return true;
-            }
-            if (hasLowerPaneSelection) {
-                // Copy from lower pane if it has a selection
-                mpConsole->mLowerPane->slot_copySelectionToClipboard();
+            if (copyConsoleSelection()) {
                 ke->accept();
                 return true;
             }
@@ -368,7 +428,10 @@ bool TCommandLine::event(QEvent* event)
                 mCompletion.reset();
                 mCompletion.resetHistoryWalk();
                 mHistoryBuffer = 0;
-                break;
+                // Part of the run of typing, so one Undo takes back several words
+                editAndSpellCheck(ke, KeyEdit::Typing);
+                adjustHeight();
+                return true;
             }
 
             if (keybindingMatched(ke)) {
@@ -385,7 +448,6 @@ bool TCommandLine::event(QEvent* event)
             if ((ke->modifiers() & (allModifiers & ~(Qt::ShiftModifier))) == Qt::NoModifier) {
                 // Process as plain <BACKTAB> - (ignoring implicit <SHIFT>)
                 handleTabCompletion(false);
-                adjustHeight();
                 ke->accept();
                 return true;
             }
@@ -439,13 +501,7 @@ bool TCommandLine::event(QEvent* event)
                 mHistoryBuffer = 0;
                 mCompletion.reset();
                 mCompletion.resetHistoryWalk();
-                {
-                    // This does the actual deletion of the character:
-                    const UserEditScope userEdit(*this);
-                    QPlainTextEdit::event(event);
-                }
-                // Recheck spelling of shortened word:
-                spellCheck();
+                editAndSpellCheck(ke, KeyEdit::Backspace);
                 adjustHeight();
                 return true;
             }
@@ -462,13 +518,7 @@ bool TCommandLine::event(QEvent* event)
                 mHistoryBuffer = 0;
                 mCompletion.reset();
                 mCompletion.resetHistoryWalk();
-                {
-                    // This does the actual deletion of the character:
-                    const UserEditScope userEdit(*this);
-                    QPlainTextEdit::event(event);
-                }
-                // Recheck spelling of shortened word:
-                spellCheck();
+                editAndSpellCheck(ke, KeyEdit::Delete);
                 adjustHeight();
                 return true;
             }
@@ -706,13 +756,13 @@ bool TCommandLine::event(QEvent* event)
                 return true;
             }
 
-            processNormalKey(event);
+            processNormalKey(ke);
             return false;
         }
     }
 
     if (event->type() == QEvent::KeyPress || event->type() == QEvent::InputMethod) {
-        // Keys that fell through the switch, Space among them, and dead-key and IME composition
+        // Keys that fell through the switch, a modified Space among them, and dead-key and IME composition
         const UserEditScope userEdit(*this);
         return QPlainTextEdit::event(event);
     }
@@ -878,10 +928,20 @@ void TCommandLine::spellCheck()
     QTextCursor oldCursor = textCursor();
     QTextCursor c = cursorAtWordStart(document(), oldCursor.position());
     spellCheckWord(c);
+    setTextCursor(oldCursor);
+    keepMarkOffNextCharacter();
+}
+
+void TCommandLine::keepMarkOffNextCharacter()
+{
+    // With a selection this would strip the marks from the selected words instead
+    if (textCursor().hasSelection()) {
+        return;
+    }
+    // Sets only what the next character typed gets, which is not an undo record
     QTextCharFormat f;
     f.setFontUnderline(false);
-    oldCursor.setCharFormat(f);
-    setTextCursor(oldCursor);
+    setCurrentCharFormat(f);
 }
 
 void TCommandLine::slot_popupMenu()
@@ -920,9 +980,18 @@ void TCommandLine::fillSpellCheckList(QMouseEvent* event, QMenu* popup)
 
     auto codecName = mpHost->spellChecker().systemCodecName();
     auto handle_system = mpHost->spellChecker().systemHandle();
+    // Spelling entries only for a word the line underlines, which needs a dictionary that lacks it
+    if (!handle_system || codecName.isEmpty()) {
+        return;
+    }
+    // The dictionary used from "the system" may not be UTF-8 encoded so we
+    // will need to transform the UTF-16BE "QString" to the appropriate encoding:
+    const QByteArray encodedText = TEncodingHelper::encode(mSpellCheckedWord, codecName);
+    if (Hunspell_spell(handle_system, encodedText.constData())) {
+        return;
+    }
+
     auto handle_profile = mpHost->spellChecker().userHandle();
-    bool haveAddOption = false;
-    bool haveRemoveOption = false;
     QAction* action_addWord = nullptr;
     QAction* action_removeWord = nullptr;
     QAction* action_dictionarySeparatorLine = nullptr;
@@ -972,35 +1041,17 @@ void TCommandLine::fillSpellCheckList(QMouseEvent* event, QMenu* popup)
     int userSuggestionsCount = 0;
     char** pSystemSuggestionsList = nullptr;
     char** pUserSuggestionsList = nullptr;
-    if (handle_system && !codecName.isEmpty()) {
-        // The dictionary used from "the system" may not be UTF-8 encoded so we
-        // will need to transform the UTF-16BE "QString" to the appropriate encoding:
-        const QByteArray encodedText = TEncodingHelper::encode(mSpellCheckedWord, codecName);
-        if (!Hunspell_spell(handle_system, encodedText.constData())) {
-            // The word is NOT in the main system dictionary:
-            if (handle_profile) {
-                // Have a user dictionary so check it:
-                if (!Hunspell_spell(handle_profile, utf8Text.constData())) {
-                    // The word is NOT in the profile one either - so enable add option
-                    haveAddOption = true;
-                } else {
-                    // However the word is in the profile one - so enable remove option
-                    haveRemoveOption = true;
-                }
-
-                if (haveAddOption) {
-                    action_addWord->setEnabled(true);
-                    connect(action_addWord, &QAction::triggered, this, &TCommandLine::slot_addWord);
-                }
-                if (haveRemoveOption) {
-                    action_removeWord->setEnabled(true);
-                    connect(action_removeWord, &QAction::triggered, this, &TCommandLine::slot_removeWord);
-                }
-            }
+    if (handle_profile) {
+        if (Hunspell_spell(handle_profile, utf8Text.constData())) {
+            action_removeWord->setEnabled(true);
+            connect(action_removeWord, &QAction::triggered, this, &TCommandLine::slot_removeWord);
+        } else {
+            action_addWord->setEnabled(true);
+            connect(action_addWord, &QAction::triggered, this, &TCommandLine::slot_addWord);
         }
-
-        systemSuggestionsCount = Hunspell_suggest(handle_system, &pSystemSuggestionsList, encodedText.constData());
     }
+
+    systemSuggestionsCount = Hunspell_suggest(handle_system, &pSystemSuggestionsList, encodedText.constData());
 
     if (handle_profile) {
         userSuggestionsCount = Hunspell_suggest(handle_profile, &pUserSuggestionsList, utf8Text.constData());
@@ -1165,6 +1216,9 @@ void TCommandLine::enterCommand(QKeyEvent* event)
     // Emit signal for hyperlink visibility triggers before processing the command
     emit commandSubmitted();
 
+    const int revisionAtSubmit = document()->revision();
+    // Taken before the action runs, as it may reset itself
+    const bool sentToAction = mType != enums::MainCommandLine && mActionFunction;
     QStringList commandList = toPlainText().split(QChar::LineFeed);
 
     for (QString& command : commandList) {
@@ -1193,19 +1247,24 @@ void TCommandLine::enterCommand(QKeyEvent* event)
         TCommandHistory::add(mHistoryList, toPlainText());
     }
 
-    if (mpHost->mAutoClearCommandLineAfterSend) {
+    // A line changed while it was sent, say by an alias's printCmdLine(), is left for the player to finish. Not so
+    // for a setCmdLineAction() field: packages' settings fields write their value back and expect it replaced.
+    const bool lineChangedDuringSend = !sentToAction && document()->revision() != revisionAtSubmit;
+    if (!lineChangedDuringSend) {
+        if (mpHost->mAutoClearCommandLineAfterSend) {
 #if defined(Q_OS_MACOS)
-        // clearing the input line on macOS 11.6 makes VoiceOver announce the removed text,
-        // essentially re-announcing everything we've typed. This workaround fixes this behaviour
-        // and does not seem to negatively affect other platforms
-        hide();
+            // clearing the input line on macOS 11.6 makes VoiceOver announce the removed text,
+            // essentially re-announcing everything we've typed. This workaround fixes this behaviour
+            // and does not seem to negatively affect other platforms
+            hide();
 #endif
-        clear();
+            clear();
 #if defined(Q_OS_MACOS)
-        show();
+            show();
 #endif
-    } else {
-        selectAll();
+        } else {
+            selectAll();
+        }
     }
     adjustHeight();
 }
@@ -1220,6 +1279,7 @@ void TCommandLine::handleTabCompletion(bool direction)
     mudlet::self()->announce(completion->word);
     moveCursor(QTextCursor::End, QTextCursor::MoveAnchor);
     mCompletion.setShownLine(toPlainText());
+    adjustHeight();
 }
 
 // Hitting the cursor up key gets you in autocompletion mode.
@@ -1232,8 +1292,7 @@ void TCommandLine::handleAutoCompletion(const bool forward)
 {
     const QString line = toPlainText();
     const QTextCursor playerCursor = textCursor();
-    const bool tailSelected = playerCursor.selectionStart() == mCompletion.shownLine().size() && playerCursor.selectionEnd() == line.size();
-    const auto completion = mCompletion.historyComplete(line, tailSelected, mHistoryList, forward);
+    const auto completion = mCompletion.historyComplete(line, completionTailSelected(), mHistoryList, forward);
     if (completion.tailCut) {
         setPlainText(completion.typed);
     }
@@ -1257,14 +1316,29 @@ void TCommandLine::handleAutoCompletion(const bool forward)
     }
 }
 
+bool TCommandLine::completionTailSelected() const
+{
+    const QTextCursor cursor = textCursor();
+    return cursor.selectionStart() == mCompletion.shownLine().size() && cursor.selectionEnd() == toPlainText().size();
+}
+
+bool TCommandLine::walkingHistoryCompletion() const
+{
+    if (!mpHost->mHighlightHistory || !mCompletion.showingHistoryCompletion(toPlainText(), completionTailSelected())) {
+        return false;
+    }
+    // A completion that is just what was typed has no tail to take back, so it is the player's line unless a newer match is left
+    return textCursor().hasSelection() || mCompletion.newerHistoryMatch(mHistoryList);
+}
+
 // cursor up/down: turns on autocompletion mode and cycles through all possible matches
 // In case nothing has been typed it cycles through the command history in
 // reverse order compared to cursor down.
 
 void TCommandLine::historyMove(MoveDirection direction)
 {
-    // DOWN at position 0 with text: save to history and clear input
-    if (direction == MOVE_DOWN && mHistoryBuffer == 0 && !toPlainText().isEmpty() && (!mpHost->isRemoteEchoingActive() || mpHost->disablePasswordMasking())) {
+    // DOWN at position 0 with text: save to history and clear input, unless Down can still walk back through Up's completions
+    if (direction == MOVE_DOWN && mHistoryBuffer == 0 && !toPlainText().isEmpty() && !walkingHistoryCompletion() && (!mpHost->isRemoteEchoingActive() || mpHost->disablePasswordMasking())) {
         TCommandHistory::add(mHistoryList, toPlainText());
 
         clear();
@@ -1299,8 +1373,16 @@ void TCommandLine::historyMove(MoveDirection direction)
 
 void TCommandLine::slot_clearSelection(bool yes)
 {
-    if (yes) {
-        mpConsole->clearSelection();
+    if (!yes) {
+        return;
+    }
+    mpConsole->clearSelection();
+    // The line's own text is now the latest selection, wherever the last one was made
+    if (TMainConsole* pMainConsole = mpHost->mainConsoleView(); pMainConsole && pMainConsole->mpLastSelectedPane) {
+        TTextEdit* pPane = pMainConsole->mpLastSelectedPane;
+        pPane->unHighlight();
+        pPane->mSelectedRegion = QRegion(0, 0, 0, 0);
+        pPane->forceUpdate();
     }
 }
 
@@ -1344,7 +1426,7 @@ void TCommandLine::spellCheckWord(QTextCursor& c)
         // We don't check when there is no dictionary or the word is too short,
         // but may need to undo any prior underline:
         f.setFontUnderline(false);
-        c.setCharFormat(f);
+        setSpellCheckFormat(c, f);
         return;
     }
 
@@ -1354,7 +1436,7 @@ void TCommandLine::spellCheckWord(QTextCursor& c)
     if (codecName.isEmpty()) {
         // If we don't know the encoding, we can't safely spell-check
         f.setFontUnderline(false);
-        c.setCharFormat(f);
+        setSpellCheckFormat(c, f);
         return;
     }
 
@@ -1386,7 +1468,7 @@ void TCommandLine::spellCheckWord(QTextCursor& c)
         // Word is spelt correctly
         f.setFontUnderline(false);
     }
-    c.setCharFormat(f);
+    setSpellCheckFormat(c, f);
 }
 
 bool TCommandLine::handleCtrlTabChange(QKeyEvent* ke, int tabNumber)
@@ -1447,9 +1529,9 @@ void TCommandLine::clearMarksOnWholeLine()
     QTextCharFormat f;
     QTextCursor c(document());
     c.select(QTextCursor::Document);
-    c.setCharFormat(f);
+    setSpellCheckFormat(c, f);
     f.setFontUnderline(false);
-    oldCursor.setCharFormat(f);
+    setSpellCheckFormat(oldCursor, f);
     setTextCursor(oldCursor);
 }
 
@@ -1677,4 +1759,21 @@ void TCommandLine::slot_saveHistory()
 TConsole* TCommandLine::console() const
 {
     return mpConsole;
+}
+
+bool TCommandLine::copyConsoleSelection()
+{
+    TMainConsole* pMainConsole = mpHost->mainConsoleView();
+    TTextEdit* pLastSelected = pMainConsole ? pMainConsole->mpLastSelectedPane.data() : nullptr;
+    // A script can hide a window with its selection still in it
+    if (pLastSelected && !pLastSelected->isVisible()) {
+        pLastSelected = nullptr;
+    }
+    for (TTextEdit* pPane : {pLastSelected, mpConsole ? mpConsole->mUpperPane : nullptr, mpConsole ? mpConsole->mLowerPane : nullptr}) {
+        if (pPane && pPane->hasSelectedText()) {
+            pPane->slot_copySelectionToClipboard();
+            return true;
+        }
+    }
+    return false;
 }
