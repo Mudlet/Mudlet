@@ -444,19 +444,22 @@ private slots:
     // opened from one of Mudlet's windows is in exec() took the dialog down with its window, which
     // on macOS crashed as the native file panel returned. A parentless dialog, as the update
     // dialog asking for the restart is, still lets the close through to the profiles, and so
-    // does one opened with open() that deletes itself on close.
+    // does one opened with open() that deletes itself on close - but not a parentless one opened
+    // over a dialog in exec(), as the changelog's load error can be.
     void test_aQuitWhileADialogIsOpenWaitsForTheDialog_data()
     {
         QTest::addColumn<bool>("quitTheApplication");
         QTest::addColumn<QString>("parent");
         QTest::addColumn<bool>("inExec");
         QTest::addColumn<bool>("closeGoesThrough");
+        QTest::addColumn<bool>("parentlessDialogAbove");
         for (const bool quit : {false, true}) {
             const char* how = quit ? "quit" : "close";
-            QTest::addRow("%s, dialog on the main window", how) << quit << qsl("main window") << true << false;
-            QTest::addRow("%s, dialog on the editor", how) << quit << qsl("editor") << true << false;
-            QTest::addRow("%s, parentless dialog", how) << quit << QString() << true << true;
-            QTest::addRow("%s, self-deleting dialog opened on the main window", how) << quit << qsl("main window") << false << true;
+            QTest::addRow("%s, dialog on the main window", how) << quit << qsl("main window") << true << false << false;
+            QTest::addRow("%s, dialog on the editor", how) << quit << qsl("editor") << true << false << false;
+            QTest::addRow("%s, parentless dialog", how) << quit << QString() << true << true << false;
+            QTest::addRow("%s, self-deleting dialog opened on the main window", how) << quit << qsl("main window") << false << true << false;
+            QTest::addRow("%s, parentless dialog over a dialog on the editor", how) << quit << qsl("editor") << true << false << true;
         }
     }
 
@@ -466,6 +469,7 @@ private slots:
         QFETCH(QString, parent);
         QFETCH(bool, inExec);
         QFETCH(bool, closeGoesThrough);
+        QFETCH(bool, parentlessDialogAbove);
         // The save question then shows whether the close reached the profile, and cancelling it
         // keeps the profile for the test after this one
         mpHost->mFORCE_SAVE_ON_EXIT = false;
@@ -497,7 +501,7 @@ private slots:
         bool asked = false;
         bool accepted = true;
         bool openAfterTheRequest = false;
-        QTimer::singleShot(50ms, &scope, [&]() {
+        const auto ask = [&]() {
             asked = true;
             if (quitTheApplication) {
                 QEvent quit(QEvent::Quit);
@@ -510,6 +514,18 @@ private slots:
             if (dialog) {
                 dialog->reject();
             }
+        };
+        QTimer::singleShot(50ms, &scope, [&]() {
+            if (!parentlessDialogAbove) {
+                ask();
+                return;
+            }
+            QDialog above;
+            QTimer::singleShot(50ms, &above, [&]() {
+                ask();
+                above.reject();
+            });
+            above.exec();
         });
         // Bounded, so a request that never comes back fails the test rather than hanging it
         QTimer::singleShot(10s, &scope, [&dialog]() {

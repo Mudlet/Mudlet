@@ -269,10 +269,16 @@ public:
 // Closing takes a dialog with a parent down with its window, which crashes on macOS if it is a
 // native file panel in exec(). A parentless one (the update dialog's Restart) outlives the close,
 // and exec() clears WA_DeleteOnClose while it runs, so a self-deleting one is not in exec().
+// Not just the active modal widget: a parentless one can be open over one in exec().
 bool modalDialogBlocksClose()
 {
-    const QWidget* pModal = QApplication::activeModalWidget();
-    return pModal && pModal->parentWidget() && !pModal->testAttribute(Qt::WA_DeleteOnClose);
+    const auto windows = QApplication::topLevelWidgets();
+    for (const QWidget* pWindow : windows) {
+        if (pWindow->isModal() && pWindow->isVisible() && pWindow->parentWidget() && !pWindow->testAttribute(Qt::WA_DeleteOnClose)) {
+            return true;
+        }
+    }
+    return false;
 }
 
 // Qt answers an application quit (macOS Dock, logout) by closing the modal dialog before the
