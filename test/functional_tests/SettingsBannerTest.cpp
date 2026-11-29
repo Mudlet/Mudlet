@@ -111,6 +111,13 @@ private slots:
         // DialogTeardownTest for why sharing the developer's one does not work
         QVERIFY(mConfigDir.isValid());
         QVERIFY(QDir().mkpath(qsl("%1/mudlet/profiles").arg(mConfigDir.path())));
+        // The banner is for players who knew the old settings: settings already on file read as one of them
+        {
+            QSettings settings(qsl("%1/mudlet/Mudlet.ini").arg(mConfigDir.path()), QSettings::IniFormat);
+            settings.setValue(qsl("telnetHandlerAsked"), true);
+            settings.sync();
+            QCOMPARE(settings.status(), QSettings::NoError);
+        }
         mSavedXdg = qgetenv("XDG_CONFIG_HOME");
         qputenv("XDG_CONFIG_HOME", mConfigDir.path().toUtf8());
 
@@ -123,6 +130,7 @@ private slots:
         mudlet::self()->takeOwnershipOfInstanceCoordinator(std::make_unique<MudletInstanceCoordinator>(qsl("MudletInstanceCoordinator")));
         mudlet::self()->init();
         mudlet::self()->setStorePasswordsSecurely(false);
+        QVERIFY2(mudlet::self()->experiencedMudletPlayer(), "this case is about a returning player, who is the one the banner is for");
         deleteProfileDirectory(mProfileName);
 
         mpHost = TestProfile::create(mProfileName, mLocalhost, mPort);
@@ -161,12 +169,12 @@ private slots:
         QCOMPARE(settingsFile, qsl("%1/mudlet/Mudlet.ini").arg(mConfigDir.path()));
     }
 
-    void test_aFreshInstallShowsTheBanner()
+    void test_aReturningPlayerIsShownTheBanner()
     {
         openPreferences();
 
         QFrame* pBanner = banner();
-        QVERIFY2(pBanner, "the migration banner was not built on a fresh installation");
+        QVERIFY2(pBanner, "the migration banner was not built for a returning player");
         QVERIFY2(pBanner->isVisible(), "the migration banner was built but not shown");
         QWidget* pGeneralColumn = columnOf(qsl("general"));
         QVERIFY2(pGeneralColumn, "the General page is not there under the object name this looks it up by");

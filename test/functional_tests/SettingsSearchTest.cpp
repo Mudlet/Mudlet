@@ -543,6 +543,83 @@ private slots:
         QCOMPARE(mpPreferences->groupBox_accessibility->parentWidget(), resultsColumn());
     }
 
+    // What someone new types for the common things they come looking for, and the card that answers it
+    void test_aNewcomersWordsFindTheSettingTheyMean_data()
+    {
+        QTest::addColumn<QString>("query");
+        QTest::addColumn<QString>("card");
+
+        for (const QString& query : {qsl("bigger"), qsl("smaller"), qsl("text size"), qsl("zoom"), qsl("font"), qsl("readable")}) {
+            QTest::newRow(qPrintable(query)) << query << qsl("groupBox_font");
+        }
+        for (const QString& query : {qsl("sound"), qsl("music"), qsl("audio"), qsl("mute"), qsl("volume")}) {
+            QTest::newRow(qPrintable(query)) << query << qsl("card_serverPermissions");
+        }
+        for (const QString& query : {qsl("dark mode"), qsl("theme"), qsl("color scheme")}) {
+            QTest::newRow(qPrintable(query)) << query << qsl("card_theme");
+        }
+        for (const QString& query : {qsl("colors"), qsl("text color")}) {
+            QTest::newRow(qPrintable(query)) << query << qsl("groupBox_displayColors");
+        }
+        for (const QString& query : {qsl("wrap"), qsl("long lines")}) {
+            QTest::newRow(qPrintable(query)) << query << qsl("groupBox_wrapping");
+        }
+        for (const QString& query : {qsl("screen reader"), qsl("blind")}) {
+            QTest::newRow(qPrintable(query)) << query << qsl("groupBox_accessibility");
+        }
+        for (const QString& query : {qsl("command line"), qsl("input line"), qsl("the input")}) {
+            QTest::newRow(qPrintable(query)) << query << qsl("groupBox_input");
+        }
+        QTest::newRow("map") << qsl("map") << qsl("groupBox_mapFiles");
+        for (const QString& query : {qsl("log"), qsl("logging"), qsl("record")}) {
+            QTest::newRow(qPrintable(query)) << query << qsl("groupBox_logOptions");
+        }
+    }
+
+    void test_aNewcomersWordsFindTheSettingTheyMean()
+    {
+        QFETCH(QString, query);
+        QFETCH(QString, card);
+
+        auto* pCard = mpPreferences->findChild<QGroupBox*>(card);
+        QVERIFY2(pCard, qPrintable(qsl("there is no card named %1").arg(card)));
+        search(query);
+        QVERIFY2(pCard->parentWidget() == resultsColumn(), qPrintable(qsl("searching for '%1' did not find %2").arg(query, card)));
+    }
+
+    // The switch that silences a game is on a card shared with another permission, so the switch itself is lit
+    void test_muteLightsUpTheSwitchThatSilencesTheGame()
+    {
+        search(qsl("mute"));
+
+        QStringList lit = highlightedWidgets();
+        QVERIFY2(lit.contains(qsl("acceptServerMedia")) || lit.contains(qsl("settingsWrappedLabel")), qPrintable(qsl("lit up instead: %1").arg(lit.join(qsl(", ")))));
+        QVERIFY2(!mpPreferences->acceptServerGUI->property("searchMatch").toBool(), "searching for 'mute' lit up the other permission on the card");
+    }
+
+    // As substrings, "at" and "top" match inside "that" and "stop", which drew in cards about neither
+    void test_shortWordsDoNotMatchInsideLongerOnes()
+    {
+        search(qsl("input at top"));
+
+        for (const QWidget* pCard : {static_cast<QWidget*>(mpPreferences->groupBox_displayOptions),
+                                     static_cast<QWidget*>(mpPreferences->groupBox_specialOptions),
+                                     static_cast<QWidget*>(mpPreferences->groupBox_main_window_shortcuts)}) {
+            QVERIFY2(pCard->parentWidget() != resultsColumn(), qPrintable(qsl("'input at top' found %1 by the 'top' inside 'stop'").arg(pCard->objectName())));
+        }
+
+        search(qsl("input at"));
+        QCOMPARE(mpPreferences->groupBox_input->parentWidget(), resultsColumn());
+    }
+
+    // A newcomer never saw the settings this banner says were redesigned
+    void test_aNewcomerIsNotToldTheSettingsHaveANewLook()
+    {
+        QVERIFY2(!mudlet::self()->experiencedMudletPlayer(), "this test's fresh config root was taken for a returning player's, so it says nothing about a newcomer");
+        QVERIFY2(!MudletApp::getQSettings()->value(qsl("settingsRedesignBannerSeen"), false).toBool(), "the banner was dismissed already, so its absence proves nothing");
+        QVERIFY2(!mpPreferences->findChild<QFrame*>(qsl("settingsMigrationBanner")), "a newcomer was greeted with the 'Same settings, new look!' banner");
+    }
+
     void test_theBritishSpellingFindsTheColourCards()
     {
         for (const QString& query : {qsl("colour"), qsl("colours")}) {

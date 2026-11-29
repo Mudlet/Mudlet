@@ -1654,7 +1654,7 @@ you can use it but there could be issues with aligning columns of text</string>
           <item row="3" column="0" colspan="2">
            <widget class="QCheckBox" name="checkBox_showTabConnectionIndicators">
             <property name="toolTip">
-             <string>Display whenever a tab is connected or a disconnected</string>
+             <string>Display whenever a tab is connected or disconnected</string>
             </property>
             <property name="text">
              <string>Show connection status on tabs</string>

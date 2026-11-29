@@ -413,20 +413,53 @@ QString highlightTextOf(const QWidget* pWidget)
     return keywords.isEmpty() ? text : qsl("%1 %2").arg(text, keywords);
 }
 
+namespace {
+// Han, kana and Hangul are written without spaces between words, so a single character is a word and
+// has no word start to anchor to
+bool writtenWithoutSpaces(const QString& needle)
+{
+    switch (needle.at(0).script()) {
+    case QChar::Script_Han:
+    case QChar::Script_Hiragana:
+    case QChar::Script_Katakana:
+    case QChar::Script_Hangul:
+        return true;
+    default:
+        return false;
+    }
+}
+} // namespace
+
 bool wordEnoughToSearch(const QStringList& needles)
 {
     for (const QString& needle : needles) {
-        if (needle.size() >= 2) {
+        if (needle.size() >= 2 || writtenWithoutSpaces(needle)) {
             return true;
         }
-        switch (needle.at(0).script()) {
-        case QChar::Script_Han:
-        case QChar::Script_Hiragana:
-        case QChar::Script_Katakana:
-        case QChar::Script_Hangul:
+    }
+    return false;
+}
+
+QStringList searchNeedles(const QString& query)
+{
+    const QStringList words = foldForSearch(query).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    QStringList needles;
+    for (const QString& word : words) {
+        if (word.size() >= 3 || writtenWithoutSpaces(word)) {
+            needles << word;
+        }
+    }
+    return needles.isEmpty() ? words : needles;
+}
+
+bool searchTextMatches(const QString& foldedText, const QString& needle)
+{
+    if (needle.size() >= 4 || writtenWithoutSpaces(needle)) {
+        return foldedText.contains(needle);
+    }
+    for (qsizetype from = foldedText.indexOf(needle); from >= 0; from = foldedText.indexOf(needle, from + 1)) {
+        if (from == 0 || !foldedText.at(from - 1).isLetterOrNumber()) {
             return true;
-        default:
-            break;
         }
     }
     return false;
