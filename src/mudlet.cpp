@@ -6256,10 +6256,9 @@ void mudlet::showUiTourOnceLoggedIn(Host* pHost)
     pLull->setSingleShot(true);
     pLull->setInterval(4s);
     auto linesSent = std::make_shared<int>(0);
-    // Can run twice, say a disconnection just after the lull: rememberShown() makes the second do nothing
     auto showTour = [this, pHost, pLull]() {
         pLull->deleteLater();
-        // The Help menu, or another profile, may have shown it meanwhile
+        // It may have been shown already: by this running twice, the Help menu or another profile
         if (!pHost->isClosingDown() && TUiTour::shouldShowOnFirstProfile()) {
             showUiTour(false);
         }
@@ -6278,6 +6277,9 @@ void mudlet::showUiTourOnceLoggedIn(Host* pHost)
     // Offline now, so there is no login left to get in the way of
     connect(&pHost->mTelnet, &cTelnet::signal_disconnected, pLull, showTour);
     connect(&pHost->mTelnet, &cTelnet::signal_connectingCalledOff, pLull, showTour);
+    // A game that is never quiet, or a player who plays by keypad and macros, would otherwise hold the tour and
+    // mudlet.uiTourPending for the whole session; typing hands over to the input line by now anyway
+    QTimer::singleShot(90s, pLull, showTour);
 }
 
 // Covers every way the tour can go away: Finish, Skip and Esc all close it

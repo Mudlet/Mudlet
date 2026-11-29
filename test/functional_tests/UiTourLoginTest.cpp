@@ -19,11 +19,8 @@
 
 /*
  * The interface tour opens by itself over a new player's first profile. Over a
- * game that profile is at the login, and the tour takes the main window's keys
- * so its arrow keys work: a name typed then went nowhere and Enter moved the
- * tour on, while the game's login timer ran. Over a live game the tour waits
- * for the player's first few lines and a lull in the game's text, and whatever
- * the player types while it is up closes it and reaches the input line.
+ * live game it waits for the player's first few lines and a lull in the game's
+ * text, and anything typed while it is up closes it and reaches the input line.
  *
  * Run with: ctest -R UiTourLoginTest -V
  */
@@ -36,12 +33,15 @@
 #include "TCommandLine.h"
 #include "TLuaInterpreter.h"
 #include "TMainConsole.h"
+#include "TPasswordEntry.h"
 #include "TUiTour.h"
 #include "TelnetServerStub.h"
 #include "mudlet.h"
 
 #include <QtTest/QtTest>
 
+#include <QInputMethodEvent>
+#include <QKeyEvent>
 #include <QPointer>
 #include <QPushButton>
 #include <QSignalSpy>
@@ -70,6 +70,8 @@ private:
     }
 
     static TCommandLine* commandLine(Host* pHost) { return pHost->mainConsoleView()->mpCommandLine.data(); }
+
+    static TPasswordEntry* passwordBox(Host* pHost) { return pHost->mainConsoleView()->findChild<TPasswordEntry*>(); }
 
     static bool tourPending(Host* pHost) { return pHost->getLuaInterpreter()->compileAndExecuteScript(qsl("assert(mudlet.uiTourPending == true)")); }
 
@@ -135,7 +137,7 @@ private slots:
         delete mpGame;
     }
 
-    // Each case is a new player's first profile
+    // Each case starts as if the tour had never been shown
     void init()
     {
         MudletApp::getQSettings()->setValue(qsl("uiTourShown"), false);
@@ -203,6 +205,71 @@ private slots:
         QVERIFY2(!finished.at(0).at(0).toBool(), "typing past the tour was reported as going through it");
         QVERIFY(pHost->getLuaInterpreter()->compileAndExecuteScript(qsl("assert(mudlet.uiTourPending == false)")));
         commandLine(pHost)->clear();
+    }
+
+    // AltGr arrives as Ctrl+Alt on Windows, and Option as Alt on macOS: an "@" in a name is typed that way
+    void test_aCharacterTypedWithAltGrReachesTheInputLine()
+    {
+        Host* pHost = HostManager::self()->getHost(qsl("UiTourLogin-Waits"));
+        QVERIFY2(pHost, "needs the profile test_theTourWaitsOutTheLoginAndThenALullInTheGame opens");
+        commandLine(pHost)->clear();
+        mudlet::self()->dactionUiTour->trigger();
+        QPointer<TUiTour> pTour = openTour();
+        QVERIFY(pTour);
+
+        QKeyEvent altGr(QEvent::KeyPress, Qt::Key_Q, Qt::ControlModifier | Qt::AltModifier, qsl("@"));
+        QApplication::sendEvent(pTour, &altGr);
+
+        QVERIFY2(!openTour(), "a character typed with AltGr did not close the tour");
+        QCOMPARE(commandLine(pHost)->toPlainText(), qsl("@"));
+        commandLine(pHost)->clear();
+    }
+
+    void test_anInputMethodCommitReachesTheInputLine()
+    {
+        Host* pHost = HostManager::self()->getHost(qsl("UiTourLogin-Waits"));
+        QVERIFY2(pHost, "needs the profile test_theTourWaitsOutTheLoginAndThenALullInTheGame opens");
+        commandLine(pHost)->clear();
+        mudlet::self()->dactionUiTour->trigger();
+        QPointer<TUiTour> pTour = openTour();
+        QVERIFY(pTour);
+
+        QInputMethodEvent commit;
+        commit.setCommitString(qsl("名前"));
+        QApplication::sendEvent(pTour, &commit);
+
+        QVERIFY2(!openTour(), "input method text did not close the tour");
+        QCOMPARE(commandLine(pHost)->toPlainText(), qsl("名前"));
+        commandLine(pHost)->clear();
+    }
+
+    // A game hides a password by taking over the echo, and Mudlet then types it into a box of its own
+    void test_aPasswordTypedWhileTheTourIsUpGoesToThePasswordBox()
+    {
+        Host* pHost = HostManager::self()->getHost(qsl("UiTourLogin-Waits"));
+        QVERIFY2(pHost, "needs the profile test_theTourWaitsOutTheLoginAndThenALullInTheGame opens");
+        commandLine(pHost)->clear();
+        pHost->mTelnet.connectIt(qsl("127.0.0.1"), mpGame->serverPort());
+        QTRY_VERIFY(pHost->mTelnet.getConnectionState() == QAbstractSocket::ConnectedState && mpGame->clientConnected());
+        mpGame->sendRaw(QByteArray("\xff\xfb\x01Password: "));
+        QTRY_VERIFY(passwordBox(pHost) && passwordBox(pHost)->isVisible());
+        mudlet::self()->dactionUiTour->trigger();
+        QPointer<TUiTour> pTour = openTour();
+        QVERIFY(pTour);
+
+        // An input method's text first, as the command line does not pass that on to the box itself
+        QInputMethodEvent commit;
+        commit.setCommitString(qsl("s3"));
+        QApplication::sendEvent(pTour, &commit);
+        for (const char letter : QByteArray("cret!")) {
+            QTest::keyClick(mudlet::self()->windowHandle(), letter);
+        }
+
+        QVERIFY2(!openTour(), "typing a password did not close the tour");
+        QCOMPARE(passwordBox(pHost)->text(), qsl("s3cret!"));
+        QVERIFY2(commandLine(pHost)->toPlainText().isEmpty(), "a password went into the input line, in the clear");
+        mpGame->sendRaw(QByteArray("\xff\xfc\x01"));
+        QTRY_VERIFY(!passwordBox(pHost) || !passwordBox(pHost)->isVisible());
     }
 
     void test_theTourKeepsItsOwnKeysWithAProfileOpen()
