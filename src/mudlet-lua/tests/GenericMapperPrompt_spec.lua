@@ -22,11 +22,19 @@ describe("Tests that the generic mapper finds a game's prompt", function()
 
   local grabLine = upvalue(map.eventHandler, "grab_line")
   local mapperState = {"mapping", "currentRoom", "currentArea", "currentName", "currentExits", "prevRoom", "prevName", "prevExits"}
-  local saved, savedPrompt, savedPatterns, savedDefaultPatterns, dockWasShowing, savedCreateMapper
+  local saved, savedPrompt, savedPatterns, savedDefaultPatterns, savedRemoved, dockWasShowing, savedCreateMapper, savedEcho
 
   local function forgetPartialPromptWarning()
     local _, index = upvalue(grabLine, "partial_prompt_warned")
-    debug.setupvalue(grabLine, index, nil)
+    if index then
+      debug.setupvalue(grabLine, index, nil)
+    end
+  end
+
+  local function captureEchoes()
+    local echoes = {}
+    map.echo = function(what) echoes[#echoes + 1] = tostring(what) end
+    return echoes
   end
 
   local function matchingPattern(text)
@@ -62,10 +70,12 @@ describe("Tests that the generic mapper finds a game's prompt", function()
     for _, key in ipairs(mapperState) do
       saved[key] = map[key]
     end
+    savedEcho = map.echo
     savedPrompt = map.save.prompt_pattern[map.character]
     -- without a saved config the mapper's list is the defaults table itself
     savedPatterns = map.configs.prompt_test_patterns
     savedDefaultPatterns = map.defaults.prompt_test_patterns
+    savedRemoved = map.configs.prompt_test_patterns_removed
     map.defaults.prompt_test_patterns = {unpack(savedDefaultPatterns)}
     map.configs.prompt_test_patterns = {unpack(savedPatterns)}
     -- the mapper saves its configs to the profile, which would outlive the spec
@@ -82,9 +92,11 @@ describe("Tests that the generic mapper finds a game's prompt", function()
     for _, key in ipairs(mapperState) do
       map.set(key, saved[key])
     end
+    map.echo = savedEcho
     map.save.prompt_pattern[map.character] = savedPrompt
     map.configs.prompt_test_patterns = savedPatterns
     map.defaults.prompt_test_patterns = savedDefaultPatterns
+    map.configs.prompt_test_patterns_removed = savedRemoved
     table.save:revert()
     forgetPartialPromptWarning()
   end)
@@ -105,8 +117,13 @@ describe("Tests that the generic mapper finds a game's prompt", function()
       end)
     end
 
-    -- the first patterns predate these and match some, such as "[ Exits: north ]", already
-    local addedPatterns = {select(6, unpack(map.defaults.prompt_test_patterns))}
+    -- only the hp/mp patterns: the others already match non-prompts such as "[ Exits: north ]"
+    local addedPatterns = {}
+    for _, pattern in ipairs(map.defaults.prompt_test_patterns) do
+      if ("100hp 50mp >"):match(pattern) or ("H:100 M:50 >"):match(pattern) then
+        addedPatterns[#addedPatterns + 1] = pattern
+      end
+    end
     local notPrompts = {
       "The Town Square", "Obvious exits: north, east.", "100 Main Street", "3rd Floor Landing",
       "Room 101", "Floor 2 > Lobby", "Level 3, Room 12", "A guard says: Move along > now",
@@ -160,21 +177,28 @@ describe("Tests that the generic mapper finds a game's prompt", function()
     end)
 
     it("warns once that the pattern needs to cover the whole prompt", function()
-      local echoes = {}
-      local echo = spy.new(function(what) echoes[#echoes + 1] = what end)
-      local realEcho = map.echo
-      map.echo = echo
-      finally(function() map.echo = realEcho end)
+      local echoes = captureEchoes()
       feedTriggers("\n100hp 50mp >\n" .. room)
       local warnings = 0
       for _, what in ipairs(echoes) do
-        if tostring(what):find("only matches part of the prompt", 1, true) then
+        if what:find("only matches part of the prompt", 1, true) then
           warnings = warnings + 1
           assert.truthy(what:find("50mp >", 1, true), what)
           assert.truthy(what:find("map prompt ^%d+hp.*>", 1, true), what)
         end
       end
       assert.are.equal(1, warnings)
+    end)
+
+    it("does not take the rest of a GA prompt that does not end in > for the room name", function()
+      local realIsPrompt = isPrompt
+      isPrompt = function() return line:match("^%d+hp %d+mp$") ~= nil end
+      local echoes = captureEchoes()
+      finally(function() isPrompt = realIsPrompt end)
+      feedTriggers("\n100hp 50mp\nThe Town Square\nA quiet square with a fountain.\nObvious exits: north, south\n100hp 50mp\n")
+      assert.are.equal("The Town Square", map.currentName)
+      local warning = table.concat(echoes, "\n")
+      assert.truthy(warning:find("map prompt ^%d+hp.*<reset>", 1, true), warning)
     end)
   end)
 
@@ -184,19 +208,79 @@ describe("Tests that the generic mapper finds a game's prompt", function()
     assert.are.equal("The Town Square", map.currentName)
   end)
 
+  it("does not warn about a pattern that matches the whole prompt", function()
+    local echoes = captureEchoes()
+    map.make_prompt_pattern("%d+hp %d+mp >")
+    feedTriggers("\n100hp 50mp >The Town Square\nA quiet square with a fountain.\nObvious exits: north, south\n")
+    assert.falsy(table.concat(echoes, "\n"):find("only matches part of the prompt", 1, true))
+  end)
+
+  it("does not warn when the game sends two prompts on one line", function()
+    local echoes = captureEchoes()
+    map.make_prompt_pattern("%d+hp %d+mp >")
+    feedTriggers("\n100hp 50mp > 100hp 50mp >\n")
+    assert.falsy(table.concat(echoes, "\n"):find("only matches part of the prompt", 1, true))
+  end)
+
   describe("'map config prompt_test_patterns'", function()
+    local reloadConfigs = upvalue(map.setConfigs, "config")
+
+    -- the profile's saved configs would otherwise replace the ones in memory on every reload
+    before_each(function()
+      stub(table, "load")
+    end)
+
+    after_each(function()
+      table.load:revert()
+    end)
+
+    local function count(pattern)
+      local found = 0
+      for _, v in ipairs(map.configs.prompt_test_patterns) do
+        if v == pattern then found = found + 1 end
+      end
+      return found
+    end
+
+    it("keeps a removed default pattern out of the list when the configs are reloaded", function()
+      local defaults = map.defaults.prompt_test_patterns
+      local removed = defaults[4]
+      map.setConfigs("prompt_test_patterns", removed)
+      reloadConfigs()
+      assert.are.equal(0, count(removed))
+      assert.are.equal(#defaults - 1, #map.configs.prompt_test_patterns)
+      for _, pattern in ipairs(defaults) do
+        if pattern ~= removed then
+          assert.are.equal(1, count(pattern), pattern)
+        end
+      end
+      map.setConfigs("prompt_test_patterns", removed)
+      reloadConfigs()
+      assert.are.equal(1, count(removed))
+    end)
+
+    it("adds new default patterns to a list saved before they existed", function()
+      local defaults = map.defaults.prompt_test_patterns
+      map.configs.prompt_test_patterns = {defaults[1], defaults[2], "^HP%d+"}
+      reloadConfigs()
+      assert.are.equal("^HP%d+", map.configs.prompt_test_patterns[3])
+      for _, pattern in ipairs(defaults) do
+        assert.are.equal(1, count(pattern), pattern)
+      end
+    end)
+
     it("adds a pattern that is not in the list", function()
-      local count = #map.configs.prompt_test_patterns
+      local size = #map.configs.prompt_test_patterns
       map.setConfigs("prompt_test_patterns", "^HP%d+")
-      assert.are.equal(count + 1, #map.configs.prompt_test_patterns)
-      assert.are.equal("^HP%d+", map.configs.prompt_test_patterns[count + 1])
+      assert.are.equal(size + 1, #map.configs.prompt_test_patterns)
+      assert.are.equal("^HP%d+", map.configs.prompt_test_patterns[size + 1])
     end)
 
     it("removes a pattern that is already in the list", function()
       map.setConfigs("prompt_test_patterns", "^HP%d+")
-      local count = #map.configs.prompt_test_patterns
+      local size = #map.configs.prompt_test_patterns
       map.setConfigs("prompt_test_patterns", "^HP%d+")
-      assert.are.equal(count - 1, #map.configs.prompt_test_patterns)
+      assert.are.equal(size - 1, #map.configs.prompt_test_patterns)
       assert.is_nil(table.index_of(map.configs.prompt_test_patterns, "^HP%d+"))
     end)
   end)

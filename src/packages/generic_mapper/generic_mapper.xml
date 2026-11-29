@@ -2449,7 +2449,7 @@ map.defaults = {
         embedded = true,
         dock = "floating",
     },
-    -- the last two: "100hp 50mp &gt;" or "100/100h, 50m &gt;", and "H:100 M:50 &gt;" or "hp 100 mp 50 &gt;"
+    -- hp/mp prompts with the number first ("100hp 50mp &gt;") or the label first ("H:100 M:50 &gt;")
     prompt_test_patterns = {"^%[?%a*%]?&lt;.*&gt;", "^%[.*%]%s*&gt;", "^%w*[%.?!:]*&gt;", "^%[.*%]", "^[Hh][Pp]:.*&gt;",
         "^[%(%[]?%d+[/%d]*%s?%a+[%)%]]?[%s,|]+[%(%[]?%d+.*&gt;", "^%a+:?%s?%d+[%d/%(%)]*[%s,|]+%a+:?%s?%d+.*&gt;"},
     custom_exits = {},  -- format: short_exit = {long_exit, reverse_exit, x_dif, y_dif, z_dif}
@@ -2542,8 +2542,20 @@ local function config(window_changed)
     if io.exists(path.."/configs.lua") then
         table.load(path.."/configs.lua",configs)
     end
+    local saved_patterns = configs.prompt_test_patterns or {}
     -- overwrite default values with stored config values
     configs = table.update(defaults, configs)
+    -- table.update merges lists by index, which would bring back a removed default pattern
+    local patterns, removed = {}, configs.prompt_test_patterns_removed or {}
+    for _, pattern in ipairs(saved_patterns) do
+        if not table.index_of(patterns, pattern) then table.insert(patterns, pattern) end
+    end
+    for _, pattern in ipairs(defaults.prompt_test_patterns) do
+        if not table.index_of(patterns, pattern) and not table.index_of(removed, pattern) then
+            table.insert(patterns, pattern)
+        end
+    end
+    configs.prompt_test_patterns = patterns
     map.configs = configs
     map.configs.translate = {}
     for k, v in pairs(map.configs.lang_dirs) do
@@ -2615,12 +2627,18 @@ end
 local function parse_help_text(text)
   local not_seen = "&lt;dim_grey&gt;not seen yet - connect and look around&lt;reset&gt;"
   local name_seen = map.currentName and map.currentName ~= ""
-  local exits_seen = map.currentExits and not table.is_empty(map.currentExits)
+  -- set_room keys the exits by direction, room detection lists them
+  local exits = {}
+  for k, v in pairs(map.currentExits or {}) do
+    table.insert(exits, type(k) == "string" and k or v)
+  end
+  table.sort(exits)
+  local exits_seen = #exits &gt; 0
   -- function replacements, as a room name may hold a % that gsub would read as a capture
   text = text:gsub("%$ROOM_NAME_STATUS", function() return name_seen and '✔️' or '❌' end)
   text = text:gsub("%$ROOM_NAME", function() return name_seen and "(" .. map.currentName .. ")" or not_seen end)
   text = text:gsub("%$ROOM_EXITS_STATUS", function() return exits_seen and '✔️' or '❌' end)
-  text = text:gsub("%$ROOM_EXITS", function() return exits_seen and "(" .. table.concat(map.currentExits, ' ') .. ")" or not_seen end)
+  text = text:gsub("%$ROOM_EXITS", function() return exits_seen and "(" .. table.concat(exits, ' ') .. ")" or not_seen end)
 
   return text
 end
@@ -2727,11 +2745,16 @@ function map.setConfigs(key, val, sub_key)
         elseif key == "prompt_test_patterns" then
             -- not table.contains, which would also match an index such as 1
             local index = table.index_of(map.configs.prompt_test_patterns, val)
+            local removed = map.configs.prompt_test_patterns_removed or {}
+            map.configs.prompt_test_patterns_removed = removed
             if not index then
                 table.insert(map.configs.prompt_test_patterns, val)
+                local removed_index = table.index_of(removed, val)
+                if removed_index then table.remove(removed, removed_index) end
                 map.echo("Prompt pattern added to list: " .. val)
             else
                 table.remove(map.configs.prompt_test_patterns, index)
+                if table.index_of(map.defaults.prompt_test_patterns, val) then table.insert(removed, val) end
                 map.echo("Prompt pattern removed from list: " .. val)
             end
         elseif key == "custom_exits" then
@@ -3625,11 +3648,17 @@ local function blank_new_map_room()
     if getRoomArea(id) ~= -1 or (getRoomName(id) or "") ~= "" then return nil end
     local stubs = getExitStubs1(id)
     if next(getRoomExits(id)) or next(getSpecialExitsSwap(id) or {}) or (stubs and next(stubs)) then return nil end
+    local x, y, z = getRoomCoordinates(id)
+    if x ~= 0 or y ~= 0 or z ~= 0 or getRoomEnv(id) ~= -1 or (getRoomChar(id) or "") ~= ""
+        or next(getAllRoomUserData(id) or {}) then
+        return nil
+    end
     return id
 end
 
 function map.start_mapping(area_name)
-    -- starts mapping, and sets the current area to the given one, or uses the current one
+    -- starts mapping, and sets the current area to the given one, or uses the current one;
+    -- a blank "Create new map" room is deleted first, and the current area then ignored
     if not map.currentName then
         show_err("Room detection not yet working, see &lt;yellow&gt;map basics&lt;reset&gt; for guidance.")
     end
@@ -4129,9 +4158,12 @@ local function grab_line()
     local prompt_end = prompt_pattern and select(2, string.find(line, prompt_pattern))
     if prompt_end then
         local rest = string.trim(line:sub(prompt_end + 1))
+        for _, ignored in ipairs(map.save.ignore_patterns) do
+            rest = string.trim(string.gsub(rest, ignored, ""))
+        end
         -- what follows a prompt is usually the next room's name, unless it is more of the prompt
         local prompt_tail = rest:find("&gt;$")
-        if prompt_end &gt; 0 and rest ~= "" and (prompt_tail or isPrompt()) then
+        if prompt_end &gt; 0 and rest ~= "" and not rest:find(prompt_pattern) and (prompt_tail or isPrompt()) then
             lines[#lines] = line:sub(1, prompt_end)
             if partial_prompt_warned ~= prompt_pattern then
                 partial_prompt_warned = prompt_pattern
@@ -4210,7 +4242,7 @@ local function name_search()
             end
         end
         lines = {}
-        room_name = room_name:sub(1,100)
+        room_name = room_name and room_name:sub(1,100)
     end
     -- store description for later use in room matching
     if map.configs.use_description_matching and #description_lines > 0 then
