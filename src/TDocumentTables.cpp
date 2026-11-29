@@ -1,0 +1,142 @@
+/***************************************************************************
+ *   Copyright (C) 2026 by Mike Conley - mike.conley@stickmud.com          *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *                                                                         *
+ *   This program is distributed in the hope that it will be useful,       *
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
+ *   GNU General Public License for more details.                          *
+ *                                                                         *
+ *   You should have received a copy of the GNU General Public License     *
+ *   along with this program; if not, write to the                         *
+ *   Free Software Foundation, Inc.,                                       *
+ *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
+ ***************************************************************************/
+
+#include "TDocumentTables.h"
+
+#include "TBuffer.h"
+#include "TDocumentStyle.h"
+#include "TParagraphLayout.h"
+
+#include <algorithm>
+
+namespace {
+
+using Kind = TMarkdownBlock::Kind;
+
+bool isTableLine(const TMarkdownBlock* block)
+{
+    return block && (block->kind == Kind::TableHeader || block->kind == Kind::TableDelimiter || block->kind == Kind::TableRow);
+}
+
+} // namespace
+
+const TTableColumns* TDocumentTables::columnsFor(const TBuffer& buffer, const int head, const qint64 lineId, const TDocumentStyle& style, const int textWidth)
+{
+    const TMarkdownBlock* block = buffer.markdownBlock(head);
+    if (!isTableLine(block)) {
+        return nullptr;
+    }
+    auto [it, inserted] = mTables.try_emplace(block->table);
+    Table& table = it->second;
+    if (inserted) {
+        measure(table, buffer, head, lineId, style);
+    } else if ((lineId < table.firstLineId || lineId > table.lastLineId) && takeIn(table, buffer, head, lineId, style)) {
+        table.fittedTo = -1;
+    }
+    if (table.fittedTo != textWidth) {
+        fit(table, style, textWidth);
+    }
+    return &table.columns;
+}
+
+void TDocumentTables::rowsChanged(const TBuffer& buffer, const int firstRow, const int lastRow, const qint64 firstLineId, const TDocumentStyle& style)
+{
+    const int rows = static_cast<int>(buffer.lineBuffer.size());
+    for (int row = std::max(0, firstRow); row <= lastRow && row < rows; row = buffer.paragraphLast(row) + 1) {
+        const int head = buffer.paragraphHead(row);
+        const TMarkdownBlock* block = buffer.markdownBlock(head);
+        if (!isTableLine(block)) {
+            continue;
+        }
+        const auto it = mTables.find(block->table);
+        if (it != mTables.end() && takeIn(it->second, buffer, head, firstLineId + (head - firstRow), style) && it->second.fittedTo >= 0) {
+            fit(it->second, style, it->second.fittedTo);
+        }
+    }
+}
+
+void TDocumentTables::trimmedTo(const qint64 lineId)
+{
+    std::erase_if(mTables, [lineId](const auto& entry) {
+        return entry.second.lastLineId < lineId;
+    });
+}
+
+bool TDocumentTables::takeIn(Table& table, const TBuffer& buffer, const int head, const qint64 lineId, const TDocumentStyle& style)
+{
+    table.firstLineId = std::min(table.firstLineId, lineId);
+    table.lastLineId = std::max(table.lastLineId, lineId);
+    const TMarkdownBlock* block = buffer.markdownBlock(head);
+    if (block->kind == Kind::TableHeader) {
+        table.columns.align = block->align;
+    }
+    bool grew = false;
+    const QList<int> natural = TParagraphLayout::naturalCellWidths(buffer, head, style);
+    for (int column = 0; column < natural.size(); ++column) {
+        if (column >= table.natural.size()) {
+            table.natural.append(natural.at(column));
+            grew = true;
+        } else if (natural.at(column) > table.natural.at(column)) {
+            table.natural[column] = natural.at(column);
+            grew = true;
+        }
+    }
+    return grew;
+}
+
+void TDocumentTables::measure(Table& table, const TBuffer& buffer, const int head, const qint64 lineId, const TDocumentStyle& style)
+{
+    ++mMeasuredCount;
+    const quint32 id = buffer.markdownBlock(head)->table;
+    table.firstLineId = lineId;
+    table.lastLineId = lineId;
+    takeIn(table, buffer, head, lineId, style);
+    // A row a script rewrote, or a line sent between rows, has no tag and is passed over; any other tag ends the table
+    const auto takes = [&](const int other) {
+        const TMarkdownBlock* block = buffer.markdownBlock(other);
+        if (!block) {
+            return true;
+        }
+        if (!isTableLine(block) || block->table != id) {
+            return false;
+        }
+        takeIn(table, buffer, other, lineId + (other - head), style);
+        return true;
+    };
+    for (int row = head, steps = 0; row > 0 && steps < csmRowsEachWay; ++steps) {
+        row = buffer.paragraphHead(row - 1);
+        if (!takes(row)) {
+            break;
+        }
+    }
+    const int rows = static_cast<int>(buffer.lineBuffer.size());
+    for (int row = buffer.paragraphLast(head) + 1, steps = 0; row < rows && steps < csmRowsEachWay; row = buffer.paragraphLast(row) + 1, ++steps) {
+        if (!takes(row)) {
+            break;
+        }
+    }
+}
+
+void TDocumentTables::fit(Table& table, const TDocumentStyle& style, const int textWidth)
+{
+    const int padding = 2 * style.tableCellPadding * static_cast<int>(table.natural.size());
+    table.columns.widths = TTableColumns::fit(table.natural, textWidth - padding, style.tableMinimumColumn);
+    table.columns.serial = ++mLastSerial;
+    table.fittedTo = textWidth;
+}

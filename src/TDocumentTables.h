@@ -1,0 +1,71 @@
+#ifndef MUDLET_TDOCUMENTTABLES_H
+#define MUDLET_TDOCUMENTTABLES_H
+
+/***************************************************************************
+ *   Copyright (C) 2026 by Mike Conley - mike.conley@stickmud.com          *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *                                                                         *
+ *   This program is distributed in the hope that it will be useful,       *
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
+ *   GNU General Public License for more details.                          *
+ *                                                                         *
+ *   You should have received a copy of the GNU General Public License     *
+ *   along with this program; if not, write to the                         *
+ *   Free Software Foundation, Inc.,                                       *
+ *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
+ ***************************************************************************/
+
+#include "TTableColumns.h"
+
+#include <unordered_map>
+
+class TBuffer;
+struct TDocumentStyle;
+
+// The tables one document view has measured, by table id: the columns the rows of each are laid out in
+class TDocumentTables
+{
+public:
+    // The columns for the table line at head, whose line id is lineId; nullptr for any other line. The table is
+    // measured the first time one of its lines is asked for, and fitted to textWidth, the pixels the view has for
+    // text. The pointer is good until the next call.
+    const TTableColumns* columnsFor(const TBuffer& buffer, int head, qint64 lineId, const TDocumentStyle& style, int textWidth);
+    // These rows' characters changed: a table row among them may now want a wider column
+    void rowsChanged(const TBuffer& buffer, int firstRow, int lastRow, qint64 firstLineId, const TDocumentStyle& style);
+    // Lines before this id are gone
+    void trimmedTo(qint64 lineId);
+    void clear() { mTables.clear(); }
+    // For tests: how many times a table was measured from its rows
+    int measuredCount() const { return mMeasuredCount; }
+
+    // As far as TBuffer::spokenLine() looks for the rest of a table
+    static constexpr int csmRowsEachWay = TMarkdownParser::csmMaxHeldRows * 4;
+
+private:
+    struct Table
+    {
+        TTableColumns columns;
+        // The widest each column's cells want, over the lines taken in
+        QList<int> natural;
+        qint64 firstLineId = 0;
+        qint64 lastLineId = 0;
+        // The text width the columns were fitted to, -1 before they are
+        int fittedTo = -1;
+    };
+
+    // Takes the line's cells in; true when a column grew
+    static bool takeIn(Table& table, const TBuffer& buffer, int head, qint64 lineId, const TDocumentStyle& style);
+    void measure(Table& table, const TBuffer& buffer, int head, qint64 lineId, const TDocumentStyle& style);
+    void fit(Table& table, const TDocumentStyle& style, int textWidth);
+
+    std::unordered_map<quint32, Table> mTables;
+    quint32 mLastSerial = 0;
+    int mMeasuredCount = 0;
+};
+
+#endif // MUDLET_TDOCUMENTTABLES_H
