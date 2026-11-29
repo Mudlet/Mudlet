@@ -93,6 +93,13 @@ public:
         // asks for it with transportDialRequested, and never uses its own. Only for the session's profile, not
         // ones its scripts open. See "The game connection" in docs/headless.md
         bool supplyTransport = false;
+        // The main window's area as setMainWindowSize() gives it in pixels, or else as setScreenSize() gives it in
+        // characters, taken once the save has loaded and laid out with its font and borders before the first script
+        // runs, which then reads that size and is sent no sysWindowResizeEvent for it. Empty for none. A screen
+        // size of more than 65535 either way is refused; a main window that holds no character of the profile's
+        // font, or more than 65535, is not taken, and setMainWindowSize() refuses it once the profile has loaded.
+        QSize mainWindowSize;
+        QSize screenSize;
     };
 
     // How the game asked for a run of a line to be shown. Reverse is not applied to the colours: the GUI
@@ -146,6 +153,11 @@ public:
     // profile opened or reset afterwards. Given again for a name, it replaces the earlier one; with no name or no
     // function it is refused. docs/headless.md lists the modules Mudlet itself requires.
     static void preloadLuaModule(const QByteArray& name, int (*open)(lua_State*));
+    // Starts getting the built-in Lua files ready (docs/headless.md) on a thread of Qt's pool, the work the first
+    // profile to load otherwise does: up to a few hundred milliseconds on a phone's first run after an install. For an
+    // app with time to spare before a profile opens, once the application's name is set; a profile that loads
+    // meanwhile waits for it.
+    static void prepareBuiltinLua();
     // A real folder of <name>.aff/.dic Hunspell dictionaries the app carries, searched ahead of the system's and in place
     // of Mudlet's bundled ones by every dictionary opened afterwards. Refused (false) for a :/ or assets:/ path, which
     // Hunspell cannot read; empty forgets it.
@@ -638,7 +650,7 @@ public:
     // A window the profile's scripts made, or the console of an MXP frame the game opened, as the GUI would show
     // it, for the app to draw: Mudlet draws none of them. A Geyser gauge, button or container is the labels and
     // windows it is made of. An MXP frame is a mini console in all but who made it: the same text, links, scroll
-    // and pointer. Its tab header is not told, only, in shown, whether its page is the one in front.
+    // and pointer. Its tab header, where it has one, is in frameTabs, and selectFrameTab() brings a page forward.
     struct ScriptWindow
     {
         enum class Kind { miniConsole, userWindow, label, commandLine, textBox, scrollBox, mapper, mxpFrame };
@@ -702,6 +714,29 @@ public:
         // Whether it suits a phone's screen: made by none of the packages, or by one that packageMobile() says does,
         // for an app on a small screen to leave out the others unless the player asks for them
         bool mobile = true;
+        // An MXP frame's tab header, drawn in the 30 pixels above its console: each page by the name of the MXP frame
+        // it shows and its tab's title, this frame's own console first, and the index of the one in front. None for
+        // an MXP frame without a header (no TITLE, FLOATING or EXTERNAL, laid out under 50 pixels tall unless sized in
+        // characters, or a page), for one whose own console a script moved out or deleted, and for the other kinds.
+        // A page whose console a script moved out or deleted keeps its tab.
+        struct FrameTabs
+        {
+            struct Page
+            {
+                QString name;
+                QString title;
+
+                bool operator==(const Page&) const = default;
+            };
+            QList<Page> pages;
+            int current = 0;
+            // Whether a player can see and click it: not inside a hidden EXTERNAL frame or on a page behind another
+            // tab. A script hiding the page in front, this frame's own console included, leaves the header drawn.
+            bool shown = false;
+
+            bool operator==(const FrameTabs&) const = default;
+        };
+        std::optional<FrameTabs> frameTabs;
 
         bool operator==(const ScriptWindow&) const = default;
     };
@@ -830,6 +865,14 @@ public:
     bool setUserWindowGeometry(const QString& name, const QRect& geometry, bool floating);
     // The dock's close button: hides the user window, as hideWindow() does. Refused as setUserWindowGeometry() is.
     bool closeUserWindow(const QString& name);
+    // Brings the MXP frame page forward in the tab header it is a page of, as the player's click on its tab in the GUI
+    // does: it comes to the front, and the page that was in front no longer shows (its console stays shown if a script
+    // moved it out), nor do the frames opened in it. scriptWindowsChanged names the header's frame and the pages, and
+    // frames in them, whose shown changes; that raises no event in the GUI, so none here. False for a name that is no page
+    // of a header, for a header whose frameTabs is not shown, whichever page is asked for, for a header that has no
+    // frameTabs, its frame's own console being moved out or deleted, and where runLua() is refused; else true, changing
+    // nothing for the page already in front.
+    bool selectFrameTab(const QString& page);
     // What the app's mouse did over one of the windows, for pointer(); mapPointer() takes a MapPointerEvent
     struct WindowPointerEvent
     {
