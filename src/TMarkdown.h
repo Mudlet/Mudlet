@@ -101,6 +101,8 @@ struct TMarkdownBlock
     quint32 message = 0;
     quint32 sectionId = 0;
     quint32 table = 0;
+    // A table row's place below the header, from 1, as the game sent it, so a trim or a gag never moves a band
+    quint32 row = 0;
     QString language;
     QList<Align> align;
     QList<TMarkdownCell> cells;
@@ -210,6 +212,7 @@ private:
     struct Row
     {
         TMarkdownBlock::Kind kind = TMarkdownBlock::Kind::TableRow;
+        quint32 number = 0;
         QList<Text> cells;
         // Of each cell, in the cell's own columns
         QList<QList<TMarkdownLink>> links;
@@ -242,6 +245,7 @@ private:
     // Set once rows have been shown, after which later rows are padded to them
     bool mWidthsFixed = false;
     quint32 mTable = 0;
+    quint32 mTableRows = 0;
     QList<TMarkdownBlock::Align> mAlign;
     QList<int> mWidths;
     QList<Row> mHeldRows;

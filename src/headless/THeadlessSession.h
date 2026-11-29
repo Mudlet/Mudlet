@@ -172,6 +172,12 @@ public:
         bool open = false;
         QString language;
         quint32 table = 0;
+        // A table row's place below the header, from 1; 0 on any other line
+        int row = 0;
+        // The table hints of the line's message, each empty when the game sent none
+        QString grid;
+        QString stripes;
+        bool rowHeaders = false;
         // A table's header line only
         QList<Align> align;
         QList<MarkdownCell> cells;

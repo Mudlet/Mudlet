@@ -2523,6 +2523,10 @@ THeadlessSession::MarkdownBlock THeadlessSession::markdownBlock(const TBuffer& b
     const TMarkdownMessages& messages = buffer.markdown()->mMessages;
     block.id = messages.id(pTag->message);
     block.mark = messages.mark(pTag->message).name();
+    const TMarkdownTableHints hints = messages.tableHints(pTag->message);
+    block.grid = hints.gridName();
+    block.stripes = hints.stripesName();
+    block.rowHeaders = hints.rowHeaders;
     block.level = pTag->level;
     block.quote = pTag->quote;
     block.list = pTag->list;
@@ -2533,6 +2537,7 @@ THeadlessSession::MarkdownBlock THeadlessSession::markdownBlock(const TBuffer& b
     block.open = pTag->open;
     block.language = pTag->language;
     block.table = pTag->table;
+    block.row = static_cast<int>(pTag->row);
     for (const TMarkdownBlock::Align align : pTag->align) {
         block.align.append(headlessAlign(align));
     }

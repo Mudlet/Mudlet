@@ -1068,7 +1068,11 @@ and links, which the signal's text and runs carry. An app that lays Markdown out
   is a task. A summary line opens a section, and `open` says the game sent it open. A code line has the
   `language` its block named.
 - A table's lines share `table`, its header line holds `align`, and a row's `cells` index its text. Rows come
-  once the table is complete, or the game has been quiet a moment, after which later rows come one by one.
+  once the table is complete, or the game has been quiet a moment, after which later rows come one by one. A
+  row's `row` is its place below the header, from 1, counting every row the game sent, so a band drawn on even
+  rows stays put when lines are trimmed or gagged.
+- `grid`, `stripes` and `rowHeaders` are the [table hints](https://wiki.mudlet.org/w/Standards:Markdown_Text_for_MUDs#Table_Hints)
+  of the line's message, empty or false when the game sent none or a value the standard does not define.
 - `message` names the message the line is part of, with its `id` and its `mark` as the line is sent.
   `markdownMarkChanged(profile, message, mark)` tells of a later change to that mark, for a message whose lines
   the console no longer holds too. Key messages by `message`: a later message can take an `id`, and a change no

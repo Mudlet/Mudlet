@@ -157,6 +157,36 @@ describe("Markdown from the game", function()
     assert.are.equal(head.cells[2].start, row.cells[2].start)
   end)
 
+  it("numbers a table's rows from 1 below the header", function()
+    feed(ON .. "| SpecRowsHead | b |\n|---|---|\n| a1 | b1 |\n| a2 | b2 |\n| a3 | b3 |\n" .. OFF)
+    for back, number in ipairs({3, 2, 1}) do
+      assert.are.equal(number, getMarkdownBlock("main", lastLine(back)).row)
+    end
+    assert.are.equal("tableDelimiter", getMarkdownBlock("main", lastLine(4)).kind)
+    assert.is_nil(getMarkdownBlock("main", lastLine(4)).row, "the delimiter row was numbered")
+    assert.are.equal("tableHeader", getMarkdownBlock("main", lastLine(5)).kind)
+    assert.is_nil(getMarkdownBlock("main", lastLine(5)).row, "the header was numbered")
+  end)
+
+  it("numbers rows past a flush of held rows", function()
+    local header = getLastLineNumber("main")
+    feed(ON .. "| SpecRowsFlush | b |\n|---|---|\n| a1 | b1 |\n| a2 | b2 |\n")
+    settle(function() return getLastLineNumber("main") >= header + 4 end)
+    assert.are.equal(header + 4, getLastLineNumber("main"), "the held rows were not shown before the next ones came")
+    feed("| a3 | b3 |\n| a4 | b4 |\n" .. OFF)
+    local table = getMarkdownBlock("main", header).table
+    assert.are.equal(table, getMarkdownBlock("main", lastLine()).table)
+    assert.are.equal(3, getMarkdownBlock("main", lastLine(2)).row)
+    assert.are.equal(4, getMarkdownBlock("main", lastLine()).row)
+  end)
+
+  it("starts again at 1 for the next table", function()
+    feed(ON .. "| SpecRowsFirst |\n|---|\n| a |\n| b |\n\n| SpecRowsSecond |\n|---|\n| c |\n" .. OFF)
+    local block = getMarkdownBlock("main", lastLine())
+    assert.are.equal("c", block.cells[1].text)
+    assert.are.equal(1, block.row)
+  end)
+
   it("holds no more than 500 lines of a table", function()
     local rows = {}
     for index = 1, 501 do
@@ -285,6 +315,14 @@ describe("Markdown from the game", function()
     assert.is_nil(getMarkdownBlock("main", lastLine(2)), "the edited row kept its tag")
     assert.are.equal("tableRow", getMarkdownBlock("main", lastLine()).kind)
     assert.are.equal("tableHeader", getMarkdownBlock("main", lastLine(4)).kind)
+  end)
+
+  it("keeps a row's number when an earlier row is deleted", function()
+    onLine("SpecRowGone", function() deleteLine() end)
+    feed(ON .. "| SpecRowsGag | b |\n|---|---|\n| SpecRowGone | 1 |\n| SpecRowKept | 2 |\n" .. OFF)
+    local block = getMarkdownBlock("main", lastLine())
+    assert.are.equal("SpecRowKept", block.cells[1].text)
+    assert.are.equal(2, block.row)
   end)
 
   it("keeps the tag when a trigger only restyles the line", function()

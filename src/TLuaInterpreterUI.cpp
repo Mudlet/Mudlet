@@ -2131,6 +2131,9 @@ int TLuaInterpreter::getMarkdownBlock(lua_State* L)
     if (block.table) {
         setNumber("table", block.table);
     }
+    if (block.row) {
+        setNumber("row", block.row);
+    }
     if (const TMarkdown* pMarkdown = buffer.markdown()) {
         if (const QString mark = pMarkdown->mMessages.mark(block.message).name(); !mark.isEmpty()) {
             setString("mark", mark);

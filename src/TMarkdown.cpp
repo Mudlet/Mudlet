@@ -474,7 +474,9 @@ QList<TMarkdownParser::Output> TMarkdownParser::addLine(const QString& sourceTex
             QList<Text> cells = splitRow(row);
             if (mInTable) {
                 mItems.clear();
-                holdRow(renderedRow(TMarkdownBlock::Kind::TableRow, std::move(cells)), out);
+                Row tableRow = renderedRow(TMarkdownBlock::Kind::TableRow, std::move(cells));
+                tableRow.number = ++mTableRows;
+                holdRow(std::move(tableRow), out);
                 return out;
             }
             if (mHavePendingRow && delimiterRow(cells) && cells.size() == mPendingCells.size() && cells.size() <= csmMaxTableColumns) {
@@ -483,6 +485,7 @@ QList<TMarkdownParser::Output> TMarkdownParser::addLine(const QString& sourceTex
                 mInTable = true;
                 mWidthsFixed = false;
                 ++mTable;
+                mTableRows = 0;
                 mAlign.clear();
                 for (const Text& cell : std::as_const(cells)) {
                     const bool left = cell.text.startsWith(u':');
@@ -848,6 +851,7 @@ TMarkdownParser::Output TMarkdownParser::rowLine(const Row& row) const
 {
     Output line = make(row.kind, 0, {}, {});
     line.block.table = mTable;
+    line.block.row = row.number;
     const auto append = [&line](const QString& text, const TChar& format) {
         line.text.append(text);
         line.format.insert(line.format.end(), static_cast<size_t>(text.size()), format);

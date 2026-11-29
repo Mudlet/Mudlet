@@ -1893,6 +1893,35 @@ end))lua");
         QVERIFY(block.message > 0);
     }
 
+    void test_aTableLineCarriesItsHintsAndRowNumber()
+    {
+        const QString name = qsl("Headless Markdown Table Hints");
+        QVERIFY(writeProfile(name, QString()));
+        THeadlessSession session;
+        QSignalSpy output(&session, &THeadlessSession::outputLine);
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        const qsizetype before = output.size();
+        QVERIFY(session.runLua(qsl("feedTelnet('\\27]67;1;grid=all:stripes=rows:rowheaders=1\\27\\\\| A | B |\\n|---|---|\\n| first | 1 |\\n| second | 2 |\\n\\27]67;0\\27\\\\')")));
+        QTRY_VERIFY_WITH_TIMEOUT(output.size() >= before + 4, 5000);
+        const QStringList texts = outputTexts(output);
+        qsizetype first = -1;
+        for (qsizetype index = 0; index < texts.size() && first < 0; ++index) {
+            first = texts.at(index).startsWith(qsl("first ")) ? index : -1;
+        }
+        QVERIFY2(first >= 2, qPrintable(texts.join(QChar::LineFeed)));
+        using Block = THeadlessSession::MarkdownBlock;
+        const Block header = markdownOf(output, first - 2, 5);
+        QCOMPARE(header.kind, Block::Kind::tableHeader);
+        QCOMPARE(header.grid, qsl("all"));
+        QCOMPARE(header.stripes, qsl("rows"));
+        QVERIFY(header.rowHeaders);
+        QCOMPARE(header.row, 0);
+        const Block one = markdownOf(output, first, 5);
+        QCOMPARE(one.grid, qsl("all"));
+        QCOMPARE(one.row, 1);
+        QCOMPARE(markdownOf(output, first + 1, 5).row, 2);
+    }
+
     void test_aPromptWhileMarkdownIsOnIsNotABlock()
     {
         const QString name = qsl("Headless Markdown Prompt");
