@@ -1135,15 +1135,17 @@ void dlgConnectionProfiles::slot_updateSslTslPort(int state)
     }
 }
 
-void dlgConnectionProfiles::slot_updateName(const QString& newName)
+void dlgConnectionProfiles::slot_updateName(const QString&)
 {
-    // A new profile's tile would read "new profile name" until the name is committed
-    if (QListWidgetItem* pItem = listWidget_profiles->currentItem(); pItem && pItem->data(csmNameRole).toString() == tr("new profile name")) {
-        const QString shownName = newName.trimmed();
-        pItem->setIcon(customIcon(shownName.isEmpty() ? tr("new profile name") : shownName, std::nullopt));
-    }
     presentTutorialAsBuiltIn();
     validateProfile();
+    // A new profile's tile would read "new profile name" until the name is committed; read after
+    // validating, as that strips characters a name cannot have
+    if (QListWidgetItem* pItem = listWidget_profiles->currentItem(); pItem && pItem->data(csmNameRole).toString() == tr("new profile name")) {
+        const QString shownName = profile_name_entry->text().trimmed();
+        const bool taken = mProfileList.contains(shownName, Qt::CaseInsensitive);
+        pItem->setIcon(customIcon(shownName.isEmpty() || taken ? tr("new profile name") : shownName, std::nullopt));
+    }
 }
 
 void dlgConnectionProfiles::slot_saveName()

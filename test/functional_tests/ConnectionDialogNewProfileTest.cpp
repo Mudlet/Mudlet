@@ -207,6 +207,10 @@ private slots:
         pDialog->profile_name_entry->setText(typed);
 
         QVERIFY2(tileShows(typed), "The new profile's tile did not follow the name typed");
+
+        QVERIFY2(!pDialog->mProfileList.isEmpty(), "No existing profile to clash with");
+        pDialog->profile_name_entry->setText(pDialog->mProfileList.constFirst());
+        QVERIFY2(tileShows(dlgConnectionProfiles::tr("new profile name")), "The new profile's tile shows a name another profile already has");
     }
 
     // Its address and port are how Mudlet recognises the tutorial, not a server
@@ -230,7 +234,10 @@ private slots:
         }
 
         // Renamed, it is no longer the tutorial, and its address is what it will connect to
+        const QSize size = pDialog->listWidget_profiles->iconSize();
+        const QImage tileBefore = tutorials.first()->icon().pixmap(size).toImage();
         pDialog->profile_name_entry->setText(qsl("My tutorial"));
+        QVERIFY2(tutorials.first()->icon().pixmap(size).toImage() == tileBefore, "Only a new profile's tile should follow the name typed");
         QVERIFY2(pDialog->mpTutorialBuiltInLabel->isHidden(), "A renamed tutorial is still said to be built into Mudlet");
         for (QWidget* pWidget : serverDetails + signIn) {
             QVERIFY2(!pWidget->isHidden(), qPrintable(qsl("%1 is missing from a renamed tutorial").arg(pWidget->objectName())));
