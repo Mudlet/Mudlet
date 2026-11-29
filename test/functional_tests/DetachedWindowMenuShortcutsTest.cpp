@@ -320,6 +320,28 @@ private slots:
         verifyMenuNamesProfile(items, mSecondHostname, 1, qsl("a main window tab's menu"));
     }
 
+    // A new player looking for the manual should find one name for it whichever
+    // window they are in, and the toolbar button's name is the one they see first
+    void test_theHelpMenuNamesTheManualAsTheToolbarDoes()
+    {
+        QVERIFY(mpDetachedWindow);
+        const auto* pToolbarAction = mudlet::self()->findChild<QAction*>(qsl("manual_action"));
+        QVERIFY2(pToolbarAction, "the main toolbar has no manual button");
+        const QString toolbarName = pToolbarAction->text();
+
+        QCOMPARE(shownText(mudlet::self()->dactionHelp->text()), toolbarName);
+
+        const QMenu* pHelpMenu = nullptr;
+        for (const QAction* pMenuAction : mpDetachedWindow->menuBar()->actions()) {
+            if (pMenuAction->menu() && shownText(pMenuAction->text()) == mudlet::self()->menuHelp->title()) {
+                pHelpMenu = pMenuAction->menu();
+            }
+        }
+        QVERIFY2(pHelpMenu, "the detached window has no Help menu");
+        QVERIFY(!pHelpMenu->actions().isEmpty());
+        QCOMPARE(shownText(pHelpMenu->actions().constFirst()->text()), toolbarName);
+    }
+
     // The reported symptom, driven the way the user hit it. Last, since it leaves
     // the profile closed
     void test_theCloseProfileShortcutClosesTheProfile()
