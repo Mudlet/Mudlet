@@ -17865,6 +17865,10 @@ void dlgTriggerEditor::updateEditorItemCounts()
         ++total;
         // Its own state, not its groups': a trigger in a closed filter chain is off through no choice of theirs. A new
         // item not yet saved, or one an error stops, is switched on but does not run.
+        const QString description = pItem->data(0, Qt::AccessibleDescriptionRole).toString();
+        if (description == descNewItem || description == descNewFolder) {
+            continue;
+        }
         if (switchedOnAndWorking(mpHost, pItem->data(0, Qt::UserRole).toInt())) {
             ++active;
         }
@@ -19085,7 +19089,11 @@ void dlgTriggerEditor::slot_saveProperty_AliasPattern()
     QString oldStateXML = exportAliasToXML(pT, SnapshotScope::ItemOnly);
     const QString typedName = mpAliasMainArea->lineEdit_alias_name->text().trimmed();
     const QString name = aliasNameForPattern(pT, typedName, newPattern);
+    const bool wasBroken = !pT->state();
     pT->setRegexCode(newPattern);
+    if (wasBroken && pT->state() && pT->shouldBeActive() && !mpHost->mEmergencyStop) {
+        pT->setIsActive(true);
+    }
     if (name != typedName) {
         pT->setName(name);
         mpCurrentAliasItem->setText(0, name);
@@ -19097,6 +19105,9 @@ void dlgTriggerEditor::slot_saveProperty_AliasPattern()
 
     // Surface a faulty regex the same way the explicit Save button does.
     applyAliasState(mpCurrentAliasItem, pT);
+    if (wasBroken && pT->state() && pT->shouldBeActive()) {
+        showRepairedNotice(pT->getName(), pT->ancestorsShownActive(mpHost->mEmergencyStop));
+    }
 }
 
 void dlgTriggerEditor::slot_saveProperty_AliasCommand()

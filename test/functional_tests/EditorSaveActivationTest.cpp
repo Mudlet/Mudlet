@@ -313,6 +313,38 @@ private slots:
         QVERIFY2(pT->isActive(), "an alias the emergency stop found broken stayed off after its pattern was fixed");
     }
 
+    void test_anAliasFixedByLeavingItsPatternFieldRunsAgain()
+    {
+        TAlias* pT = addAlias(qsl("qaTabbedAlias"), qsl("^qatabbed$"));
+        QVERIFY(pT);
+        save();
+        mpEditor->mpAliasMainArea->lineEdit_alias_pattern->setText(qsl("^qatabbed($"));
+        save();
+        mpHost->stopAllTriggers();
+        mpHost->reenableAllTriggers();
+        QVERIFY2(!pT->isActive(), "a broken alias came back from the emergency stop running");
+
+        mpEditor->mpAliasMainArea->lineEdit_alias_pattern->setText(qsl("^qatabbed$"));
+        emit mpEditor->mpAliasMainArea->lineEdit_alias_pattern->editingFinished();
+        QCoreApplication::processEvents();
+        QVERIFY2(pT->isActive(), "an alias fixed by leaving its pattern field stayed off");
+        QVERIFY2(notice().contains(qsl("works again")), qPrintable(qsl("leaving the fixed pattern field said \"%1\"").arg(notice())));
+        save();
+        QVERIFY2(pT->isActive(), "saving an alias already fixed by leaving its pattern field switched it off");
+    }
+
+    void test_aNewAliasIsNotCountedDuringAnEmergencyStop()
+    {
+        mpEditor->slot_showAliases();
+        mpHost->stopAllTriggers();
+        const int activeBefore = activeCount();
+        TAlias* pT = addAlias(qsl("qaStopUnsavedAlias"), qsl("^qastopunsaved$"));
+        QVERIFY(pT);
+        const int activeAfter = activeCount();
+        mpHost->reenableAllTriggers();
+        QCOMPARE(activeAfter, activeBefore);
+    }
+
     void test_aTriggerFixedDuringAnEmergencyStopWaitsForIt()
     {
         TTrigger* pT = addTrigger(qsl("qaHeldTrigger"), qsl("You are held"));
