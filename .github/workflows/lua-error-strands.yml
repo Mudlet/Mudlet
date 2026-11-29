@@ -21,6 +21,11 @@ on:
       - '.github/workflows/lua-error-strands.yml'
   workflow_dispatch:
 
+# A new push to a pull request cancels its superseded run; a burst of merges to development checks only the newest commit
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/development' && 'development-push') || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   lua-error-strands:
     name: Check for heap objects stranded across lua_error()
