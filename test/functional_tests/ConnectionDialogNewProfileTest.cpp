@@ -215,6 +215,30 @@ private slots:
         QVERIFY2(tileShows(dlgConnectionProfiles::tr("new profile name")), "The new profile's tile shows a name another profile already has");
     }
 
+    // A profile saved under the placeholder's text keeps the artwork it was given
+    void test_aSavedProfileNamedLikeThePlaceholderKeepsItsTile()
+    {
+        auto* pDialog = dialog();
+        QVERIFY2(pDialog, "No connection dialog to test against");
+        const QString placeholderName = dlgConnectionProfiles::tr("new profile name");
+        QVERIFY(QDir().mkpath(MudletApp::getMudletPath(enums::profileHomePath, placeholderName)));
+        pDialog->mpTabBar->setCurrentIndex(dlgConnectionProfiles::scmMyGamesTab);
+        pDialog->fillout_form();
+        const auto saved = pDialog->findData(*pDialog->listWidget_profiles, placeholderName, dlgConnectionProfiles::csmNameRole);
+        QVERIFY2(!saved.isEmpty(), "The saved profile is not listed");
+        pDialog->listWidget_profiles->setCurrentItem(saved.first());
+        QPixmap artwork(pDialog->listWidget_profiles->iconSize());
+        artwork.fill(Qt::magenta);
+        saved.first()->setIcon(QIcon(artwork));
+
+        pDialog->profile_name_entry->setText(qsl("%1 renamed").arg(placeholderName));
+
+        QVERIFY2(saved.first()->icon().pixmap(artwork.size()).toImage() == artwork.toImage(), "A saved profile's artwork was replaced by a generated tile");
+        pDialog->profile_name_entry->setText(placeholderName);
+        QVERIFY(QDir(MudletApp::getMudletPath(enums::profileHomePath, placeholderName)).removeRecursively());
+        pDialog->fillout_form();
+    }
+
     // Its address and port are how Mudlet recognises the tutorial, not a server
     // to reach, and it has no character to sign in as
     void test_theTutorialIsShownAsBuiltIntoMudlet()

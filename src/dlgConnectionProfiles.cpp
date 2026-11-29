@@ -1142,7 +1142,9 @@ void dlgConnectionProfiles::slot_updateName(const QString&)
     // A new profile's tile would read "new profile name" until the name is committed; read after
     // validating, as that strips characters a name cannot have
     const QString placeholderName = tr("new profile name");
-    if (QListWidgetItem* pItem = listWidget_profiles->currentItem(); pItem && pItem->data(csmNameRole).toString() == placeholderName) {
+    const QString placeholderFolder = profileFolderPath(MudletApp::getMudletPath(enums::profilesPath), placeholderName);
+    const bool placeholderSaved = !placeholderFolder.isEmpty() && QDir(placeholderFolder).exists();
+    if (QListWidgetItem* pItem = listWidget_profiles->currentItem(); pItem && !placeholderSaved && pItem->data(csmNameRole).toString() == placeholderName) {
         const QString shownName = profile_name_entry->text().trimmed();
         const bool taken = mProfileList.contains(shownName, Qt::CaseInsensitive);
         pItem->setIcon(customIcon(shownName.isEmpty() || taken ? placeholderName : shownName, std::nullopt));
