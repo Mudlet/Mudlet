@@ -1136,7 +1136,11 @@ QFont TDocumentView::fontAt(const int line, const int column)
     if (line < 0 || line >= static_cast<int>(rows.buffer.size())) {
         return mStyle.prose;
     }
-    QFont font = TParagraphLayout::fontFor(rows, rows.paragraphHead(line), mStyle);
+    const int head = rows.paragraphHead(line);
+    // A table too wide for its columns is drawn as sent, in the display font
+    layOut(head);
+    const TParagraphLayout* layout = cachedLayout(head);
+    QFont font = TParagraphLayout::fontFor(rows, head, mStyle, !layout || layout->laidOutAsCells());
     const TLineFormat& characters = rows.buffer.at(line);
     if (column >= 0 && column < static_cast<int>(characters.size()) && characters.at(column).isCode()) {
         font.setFamilies(mStyle.mono.families());

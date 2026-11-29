@@ -356,11 +356,11 @@ QList<QTextLayout::FormatRange> TParagraphLayout::overlayRuns(const TBuffer& buf
     return overlays;
 }
 
-QFont TParagraphLayout::fontFor(const TBuffer& buffer, const int head, const TDocumentStyle& style)
+QFont TParagraphLayout::fontFor(const TBuffer& buffer, const int head, const TDocumentStyle& style, const bool tableAsCells)
 {
     const TMarkdownBlock* block = buffer.markdownBlock(head);
     const Kind kind = block ? block->kind : Kind::None;
-    if (kind == Kind::TableHeader || kind == Kind::TableRow) {
+    if (tableAsCells && (kind == Kind::TableHeader || kind == Kind::TableRow)) {
         QFont font = style.prose;
         font.setBold(kind == Kind::TableHeader);
         return font;
