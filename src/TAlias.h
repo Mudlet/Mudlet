@@ -62,12 +62,12 @@ public:
     bool setScript(const QString& script);
     QString getRegexCode() const { return mRegexCode; }
     void setRegexCode(const QString&);
+    const QString& regexError() const { return mRegexError; }
     void setCommand(const QString& command) { mCommand = command; }
     QString getCommand() const { return mCommand; }
     QString packageName(TAlias* pAlias);
     bool checkIfNew();
     void unmarkAsNew();
-
 
 
     bool match(const QByteArray& haystack);
@@ -78,6 +78,7 @@ public:
     QString mName;
     QString mCommand;
     QString mRegexCode;
+    QString mRegexError;
     QSharedPointer<pcre2_code> mpRegex;
     QSharedPointer<pcre2_match_data> mpMatchData;
     bool mRegexJitCompiled = false;
@@ -115,7 +116,7 @@ inline QDebug& operator<<(QDebug& debug, const TAlias* alias)
     debug.nospace() << ", command=" << alias->getCommand();
     debug.nospace() << ", regexCode=" << alias->getRegexCode();
     debug.nospace() << ", funcName=" << alias->mFuncName;
-    debug.nospace() << ", script is in: " << (alias->mRegisteredAnonymousLuaFunction ? "string": "Lua function");
+    debug.nospace() << ", script is in: " << (alias->mRegisteredAnonymousLuaFunction ? "string" : "Lua function");
     debug.nospace() << ", script=" << alias->getScript();
     debug.nospace() << ", registeredAnonymousLuaFunction=" << alias->mRegisteredAnonymousLuaFunction;
     debug.nospace() << ')';

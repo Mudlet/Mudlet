@@ -149,6 +149,7 @@ class dlgTriggerEditor : public QMainWindow, private Ui::trigger_editor
     friend class EditorFolderViewTest;
     friend class EditorFontTest;
     friend class EditorFormShellTest;
+    friend class EditorGuidanceTest;
     friend class EditorIconScaleTest;
     friend class EditorKeyCaptureTest;
     friend class EditorKeyGrabShortcutsTest;
@@ -286,6 +287,11 @@ public:
     void clearCompileState();
     // Shown on the heading, never the banner: a banner repeated on each tree rebuild named whichever broken item came last
     void reportCompileError(const QString& error);
+    // A pattern that does not compile is the form's to show, so only a script error goes to the heading
+    void reportItemError(const QString& error, bool scriptCompiled);
+    void markFieldError(QWidget* pField, const QString& error);
+    // patternRows holds the row each of the trigger's patterns came from, in getPatternsList() order
+    void markPatternErrors(const TTrigger* pT, const QList<const dlgTriggerPatternEdit*>& patternRows);
     // Bracket a save: what reportCompileError() is given is held to the end and the heading written once, so a save
     // that passed clears the note a failed one left
     void beginSaveErrorCapture();

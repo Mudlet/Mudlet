@@ -345,6 +345,8 @@ public:
     QString getName() const { return mName; }
     void setName(const QString& name);
     const QStringList& getPatternsList() const { return mPatterns; }
+    // Keyed by the pattern's place in getPatternsList()
+    const QMap<int, QString>& patternErrors() const { return mPatternErrors; }
     QList<int> getRegexCodePropertyList() const { return mPatternKinds; }
     QColor getFgColor() const { return mFgColor; }
     QColor getBgColor() const { return mBgColor; }
@@ -569,6 +571,7 @@ public:
     QPointer<Host> mpHost;
     QString mName;
     QStringList mPatterns;
+    QMap<int, QString> mPatternErrors;
     int mRootSnapshotPosition = scmNeverSnapshotted;
     bool exportItem = true;
     bool moduleMember() const { return mModuleMember; }

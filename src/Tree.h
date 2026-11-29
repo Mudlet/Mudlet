@@ -72,6 +72,7 @@ public:
     QString& getError();
     void setError(QString);
     inline bool state() const;
+    bool scriptCompiled() const { return mOK_code; }
     /* No longer used - most cases were accessing the member directly
     QString getPackageName() const { return mPackageName; }
     void setPackageName(const QString& n) { mPackageName = n; }

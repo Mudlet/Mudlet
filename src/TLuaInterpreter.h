@@ -118,7 +118,9 @@ public:
     void delete_luafunction(const QString& name);
     std::pair<bool, bool> callLuaFunctionReturnBool(int functionRef, const QString& itemName = QString());
     double condenseMapLoad();
-    bool compile(const QString& code, QString& error, const QString& name);
+    bool compile(const QString& code, QString& error, const QString& name, int lastScriptLine = 0);
+    bool compileFunctionBody(const QString& functionName, const QString& script, QString& error, const QString& name);
+    static QString pointSyntaxErrorAtScript(const QString& luaError, int lastScriptLine);
     static QString compileErrorAsPlainText(const QString& error);
     void setAtcpTable(const QString&, const QString&);
     void signalMXPEvent(const QString& type, const QMap<QString, QString>& attrs, const QStringList& actions, const QString& caption = QString());
