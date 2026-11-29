@@ -39,6 +39,7 @@
 #include <QPushButton>
 #include <QScrollArea>
 #include <QSettings>
+#include <QStackedWidget>
 
 #include "MudletApp.h"
 #include "PortableModeTestHelper.h"
@@ -230,6 +231,42 @@ private slots:
             QVERIFY2(pColumn->layout()->indexOf(pBanner) < 0, qPrintable(qsl("the dismissed banner came back on the '%1' page").arg(key)));
         }
         QVERIFY2(pBanner->isHidden(), "the dismissed banner is still showing somewhere");
+    }
+
+    // Search lends cards out by their position in each page's column, which a banner above them would shift,
+    // so a search with the banner up has to hand every card back where it was and the banner back on top
+    void test_aSearchWithTheBannerUpPutsEveryCardAndTheBannerBack()
+    {
+        openPreferences();
+        QFrame* pBanner = banner();
+        QVERIFY(pBanner);
+        const auto placements = [this]() {
+            QStringList result;
+            QStackedWidget* pStack = TestSettings::stack(mpPreferences);
+            for (int page = 0, pages = pStack->count(); page < pages; ++page) {
+                auto* pScrollArea = qobject_cast<QScrollArea*>(pStack->widget(page));
+                if (!pScrollArea || pScrollArea->objectName() == qsl("settingsPage_searchResults")) {
+                    continue;
+                }
+                QLayout* pLayout = pScrollArea->widget()->layout();
+                for (int item = 0, items = pLayout->count(); item < items; ++item) {
+                    if (QWidget* pCard = pLayout->itemAt(item)->widget(); pCard) {
+                        result << qsl("%1[%2] = %3").arg(pScrollArea->objectName(), QString::number(item), pCard->objectName());
+                    }
+                }
+            }
+            return result;
+        };
+        const QStringList before = placements();
+
+        QVERIFY2(TestSettings::search(mpPreferences, qsl("color")), "the search never ran");
+        QVERIFY2(!pBanner->isVisible(), "the banner stayed up over the search results");
+        QVERIFY2(TestSettings::search(mpPreferences, qsl("gmcp")), "the search never ran");
+        QVERIFY2(TestSettings::search(mpPreferences, QString()), "the search never ran");
+
+        QCOMPARE(placements(), before);
+        QCOMPARE(columnOf(qsl("general"))->layout()->indexOf(pBanner), 0);
+        QCOMPARE(mpPreferences->findChildren<QFrame*>(qsl("settingsMigrationBanner")).size(), 1);
     }
 
     void test_aLaterDialogDoesNotShowTheBanner()

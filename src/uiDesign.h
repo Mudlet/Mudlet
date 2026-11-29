@@ -379,11 +379,12 @@ QString highlightTextOf(const QWidget* pWidget);
 // One ideograph is a word, one Latin letter is not: a lone letter matches most of the dialog
 bool wordEnoughToSearch(const QStringList& needles);
 
-// The folded words of a query to match. One- and two-letter words ("at", "to") are dropped while a longer
-// word is left: as substrings they match inside most of the dialog's text.
+// The folded words of a query to match. A one- or two-letter Latin, Greek or Cyrillic word ("at", "to") is
+// dropped unless nothing longer is left: as a substring it matches inside most of the dialog's text.
 QStringList searchNeedles(const QString& query);
 
-// A needle under four letters matches only at the start of a word, so "top" does not find "stop"
+// A Latin, Greek or Cyrillic needle under four letters matches only at the start of a word, so "top" does
+// not find "stop"; any other needle matches anywhere
 bool searchTextMatches(const QString& foldedText, const QString& needle);
 
 inline constexpr qreal scmGripDotDiameter = 2.0;

@@ -37,6 +37,7 @@
 #include <tuple>
 
 #include <QBoxLayout>
+#include <QCheckBox>
 #include <QColorSpace>
 #include <QGroupBox>
 #include <QLabel>
@@ -590,14 +591,25 @@ private slots:
     // The switch that silences a game is on a card shared with another permission, so the switch itself is lit
     void test_muteLightsUpTheSwitchThatSilencesTheGame()
     {
+        // A checkbox too wide for its card hands its words, and so its highlight, to a wrapping label
+        const auto lit = [this](QCheckBox* pCheckBox) {
+            if (pCheckBox->property("searchMatch").toBool()) {
+                return true;
+            }
+            for (const auto* pLabel : mpPreferences->findChildren<QLabel*>()) {
+                if (pLabel->buddy() == pCheckBox && pLabel->property("searchMatch").toBool()) {
+                    return true;
+                }
+            }
+            return false;
+        };
         search(qsl("mute"));
 
-        QStringList lit = highlightedWidgets();
-        QVERIFY2(lit.contains(qsl("acceptServerMedia")) || lit.contains(qsl("settingsWrappedLabel")), qPrintable(qsl("lit up instead: %1").arg(lit.join(qsl(", ")))));
-        QVERIFY2(!mpPreferences->acceptServerGUI->property("searchMatch").toBool(), "searching for 'mute' lit up the other permission on the card");
+        QVERIFY2(lit(mpPreferences->acceptServerMedia), "searching for 'mute' did not light up the switch that lets the game play sounds");
+        QVERIFY2(!lit(mpPreferences->acceptServerGUI), "searching for 'mute' lit up the other permission on the card");
     }
 
-    // As substrings, "at" and "top" match inside "that" and "stop", which drew in cards about neither
+    // As substrings, "at" and "top" match inside "that" and "stop", and would draw in cards about neither
     void test_shortWordsDoNotMatchInsideLongerOnes()
     {
         search(qsl("input at top"));
@@ -612,13 +624,70 @@ private slots:
         QCOMPARE(mpPreferences->groupBox_input->parentWidget(), resultsColumn());
     }
 
-    // A newcomer never saw the settings this banner says were redesigned
+    // A newcomer never saw the settings this banner says were redesigned, and is not shown it later either,
+    // once they have played long enough to count as experienced
     void test_aNewcomerIsNotToldTheSettingsHaveANewLook()
     {
         QVERIFY2(!mudlet::self()->experiencedMudletPlayer(), "this test's fresh config root was taken for a returning player's, so it says nothing about a newcomer");
-        QVERIFY2(!MudletApp::getQSettings()->value(qsl("settingsRedesignBannerSeen"), false).toBool(), "the banner was dismissed already, so its absence proves nothing");
+        delete mpPreferences;
+        MudletApp::getQSettings()->remove(qsl("settingsRedesignBannerSeen"));
+        openPreferences();
+
         QVERIFY2(!mpPreferences->findChild<QFrame*>(qsl("settingsMigrationBanner")), "a newcomer was greeted with the 'Same settings, new look!' banner");
+        QVERIFY2(MudletApp::getQSettings()->value(qsl("settingsRedesignBannerSeen"), false).toBool(), "the banner was held back without being recorded as seen, so it would turn up months later");
     }
+
+    // The matching rules on their own, including scripts that join short words onto the front of longer ones
+    void test_shortWordsAreMatchedAtWordStartsInSpaceSeparatedScriptsOnly_data()
+    {
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<QString>("needle");
+        QTest::addColumn<bool>("matches");
+
+        QTest::newRow("inside a word") << qsl("stop") << qsl("top") << false;
+        QTest::newRow("whole text") << qsl("top") << qsl("top") << true;
+        QTest::newRow("after a space") << qsl("a top") << qsl("top") << true;
+        QTest::newRow("after punctuation") << qsl("x-top") << qsl("top") << true;
+        QTest::newRow("after a digit") << qsl("1top") << qsl("top") << false;
+        QTest::newRow("a later word start") << qsl("stop top") << qsl("top") << true;
+        QTest::newRow("four letters anywhere") << qsl("colour") << qsl("olou") << true;
+        QTest::newRow("Han") << QString::fromUtf8("\xe6\x96\x87\xe5\xad\x97\xe9\xa2\x9c\xe8\x89\xb2") << QString::fromUtf8("\xe9\xa2\x9c") << true;
+        // "colour" with the article "al-" joined on, and Hebrew "colour" with "ha-"
+        QTest::newRow("Arabic prefix") << QString::fromUtf8("\xd8\xa7\xd9\x84\xd9\x84\xd9\x88\xd9\x86") << QString::fromUtf8("\xd9\x84\xd9\x88\xd9\x86") << true;
+        QTest::newRow("Hebrew prefix") << QString::fromUtf8("\xd7\x94\xd7\xa6\xd7\x91\xd7\xa2") << QString::fromUtf8("\xd7\xa6\xd7\x91\xd7\xa2") << true;
+    }
+
+    void test_shortWordsAreMatchedAtWordStartsInSpaceSeparatedScriptsOnly()
+    {
+        QFETCH(QString, text);
+        QFETCH(QString, needle);
+        QFETCH(bool, matches);
+
+        QCOMPARE(uiDesign::searchTextMatches(text, needle), matches);
+    }
+
+    void test_theWordsOfAQuery()
+    {
+        QCOMPARE(uiDesign::searchNeedles(qsl("Input at top")), QStringList({qsl("input"), qsl("top")}));
+        QCOMPARE(uiDesign::searchNeedles(qsl("at")), QStringList({qsl("at")}));
+        QCOMPARE(uiDesign::searchNeedles(qsl("a b")), QStringList({qsl("a"), qsl("b")}));
+        QVERIFY(!uiDesign::wordEnoughToSearch(uiDesign::searchNeedles(qsl("a b"))));
+        QCOMPARE(uiDesign::searchNeedles(QString::fromUtf8("\xe8\x89\xb2 at")), QStringList({QString::fromUtf8("\xe8\x89\xb2")}));
+        // Arabic "font", two letters, beside "big"
+        QCOMPARE(uiDesign::searchNeedles(QString::fromUtf8("\xd8\xae\xd8\xb7 \xd9\x83\xd8\xa8\xd9\x8a\xd8\xb1")).size(), 2);
+        QVERIFY(uiDesign::searchNeedles(QString()).isEmpty());
+    }
+
+#ifdef INCLUDE_MCPSERVER
+    // A query of nothing but short words is still a query
+    void test_aTwoLetterQueryOnItsOwnIsSearched()
+    {
+        auto* pCard = mpPreferences->findChild<QGroupBox*>(qsl("card_mcpAssistant"));
+        QVERIFY2(pCard, "there is no AI assistant card");
+        search(qsl("AI"));
+        QCOMPARE(pCard->parentWidget(), resultsColumn());
+    }
+#endif
 
     void test_theBritishSpellingFindsTheColourCards()
     {

@@ -155,6 +155,7 @@ private slots:
         mudlet::self()->takeOwnershipOfInstanceCoordinator(std::make_unique<MudletInstanceCoordinator>(qsl("MudletInstanceCoordinator")));
         mudlet::self()->init();
         mudlet::self()->setStorePasswordsSecurely(false);
+        QVERIFY2(mudlet::self()->experiencedMudletPlayer(), "the migration banner case needs a returning player");
         deleteProfileDirectory(mProfileName);
 
         mpHost = TestProfile::create(mProfileName, mLocalhost, mPort);

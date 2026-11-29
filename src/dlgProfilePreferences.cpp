@@ -1040,8 +1040,13 @@ void dlgProfilePreferences::buildShell()
 // mpFrame_migrationBanner stays null once dismissed
 void dlgProfilePreferences::buildMigrationBanner()
 {
-    // A newcomer never saw the old settings
-    if (!mudlet::self()->experiencedMudletPlayer() || MudletApp::getQSettings()->value(qsl("settingsRedesignBannerSeen"), false).toBool()) {
+    if (MudletApp::getQSettings()->value(qsl("settingsRedesignBannerSeen"), false).toBool()) {
+        return;
+    }
+    // A newcomer most likely started on these settings. Recorded, or the banner would turn up once they had
+    // played long enough to count as experienced.
+    if (!mudlet::self()->experiencedMudletPlayer()) {
+        MudletApp::getQSettings()->setValue(qsl("settingsRedesignBannerSeen"), true);
         return;
     }
 
@@ -5387,7 +5392,7 @@ void dlgProfilePreferences::initWithHost(Host* pHost)
                         break;
                     default: {
                     } // There are a significant number of other errors
-                    // that are not handled here!
+                        // that are not handled here!
                     }
                 }
             }
