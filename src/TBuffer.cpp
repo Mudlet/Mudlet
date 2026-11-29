@@ -8306,6 +8306,9 @@ QSet<int> TBuffer::liveLinkIdsOutsideTheLines()
     if (mpMarkdown) {
         ids |= mpMarkdown->mParser.heldLinkIds();
     }
+    for (auto link = mMarkdownLinksToCommit.cbegin(); link != mMarkdownLinksToCommit.cend(); ++link) {
+        ids.insert(link.key());
+    }
     return ids;
 }
 
@@ -11654,7 +11657,27 @@ bool TBuffer::commitMarkdownLine(QString& line, TLineFormat& chars, const char c
 
 void TBuffer::commitMarkdownLines(QList<TMarkdownLine>&& lines)
 {
+    const auto linksOn = [](const std::vector<TChar>& format) {
+        QSet<int> ids;
+        for (const TChar& character : format) {
+            if (const int id = character.linkIndex()) {
+                ids.insert(id);
+            }
+        }
+        return ids;
+    };
+    // Rows the parser let go of are on no line until committed, and a trigger on an earlier one can sweep the link store
+    for (const TMarkdownLine& line : std::as_const(lines)) {
+        for (const int id : linksOn(line.format)) {
+            ++mMarkdownLinksToCommit[id];
+        }
+    }
     for (TMarkdownLine& line : lines) {
+        for (const int id : linksOn(line.format)) {
+            if (--mMarkdownLinksToCommit[id] <= 0) {
+                mMarkdownLinksToCommit.remove(id);
+            }
+        }
         // commitLineData() drops it, so it takes no block with it
         if (line.text.isEmpty() && mpHost->mBlankLineBehaviour == Host::BlankLineBehaviour::Hide) {
             continue;
@@ -11865,8 +11888,11 @@ void TBuffer::linkMarkdownLine(TMarkdownLine& line)
             applyMarkdownLinkLooks(line.text, line.format, id, run.start, run.length, styling, onOneLine && runsOfLink.value(id) == 1);
         }
     }
+    // A link that runs on to a row still to be committed keeps its looks for that row
     for (auto link = runsOfLink.cbegin(); link != runsOfLink.cend(); ++link) {
-        mMarkdownLinkLooks.remove(link.key());
+        if (!mMarkdownLinksToCommit.contains(link.key())) {
+            mMarkdownLinkLooks.remove(link.key());
+        }
     }
 }
 

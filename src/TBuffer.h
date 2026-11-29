@@ -1033,6 +1033,8 @@ private:
     // An OSC 8 link's spoiler or visibility on a Markdown line, applied once the line is rendered, and whether the link
     // began on that line
     QHash<int, std::pair<Mudlet::HyperlinkStyling, bool>> mMarkdownLinkLooks;
+    // For each link on the Markdown lines commitMarkdownLines() has yet to commit, how many of those lines carry it
+    QHash<int, int> mMarkdownLinksToCommit;
     // Links whose visibility was registered for the line being committed, their length, and whether they start hidden
     struct PlacedLink
     {
