@@ -6229,15 +6229,16 @@ void mudlet::showUiTour(const bool skipIntroStep)
 
 void mudlet::slot_startTutorial()
 {
+    // Left open, the dialog would sit over the lesson
+    if (mpConnectionDialog) {
+        mpConnectionDialog->close();
+    }
+
     const QString profileName = qsl("Mudlet Tutorial");
     Host* pHost = mHostManager.getHost(profileName);
     if (pHost) {
         setActiveProfileTab(profileName);
     } else {
-        // Left open, the dialog would sit over the lesson
-        if (mpConnectionDialog) {
-            mpConnectionDialog->close();
-        }
         openProfile(profileName, true);
         pHost = mHostManager.getHost(profileName);
         if (!pHost) {

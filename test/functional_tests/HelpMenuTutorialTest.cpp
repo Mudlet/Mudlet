@@ -31,6 +31,9 @@
 #include "MudletApp.h"
 #include "MudletInstanceCoordinator.h"
 #include "PortableModeTestHelper.h"
+#include "TDetachedWindow.h"
+#include "TTabBar.h"
+#include "dlgConnectionProfiles.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
@@ -38,6 +41,7 @@
 #include <QAction>
 #include <QMenu>
 #include <QPointer>
+#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -75,6 +79,37 @@ private:
     }
 
     bool tutorialInstalled(Host* host) const { return host->mInstalledPackages.contains(mTutorial); }
+
+    inline static int sFailedInstalls = 0;
+    inline static QtMessageHandler sPreviousHandler = nullptr;
+
+    static void countFailedInstalls(QtMsgType type, const QMessageLogContext& context, const QString& message)
+    {
+        if (message.contains(qsl("installPackage()")) && message.contains(qsl("failed"))) {
+            ++sFailedInstalls;
+        }
+        sPreviousHandler(type, context, message);
+    }
+
+    static bool connectionDialogShowing() { return mudlet::self()->mpConnectionDialog && mudlet::self()->mpConnectionDialog->isVisible(); }
+
+    // The dialog is put on screen from a queued call
+    static bool showConnectionDialog()
+    {
+        mudlet::self()->slot_showConnectionDialog();
+        return QTest::qWaitFor(connectionDialogShowing, 5s);
+    }
+
+    static QString newestSave(const QString& profile)
+    {
+        const QDir dir(MudletApp::getMudletPath(enums::profileXmlFilesPath, profile));
+        const QStringList saves = dir.entryList(QStringList{qsl("*.xml")}, QDir::Files, QDir::Time);
+        if (saves.isEmpty()) {
+            return QString();
+        }
+        QFile file(dir.filePath(saves.first()));
+        return file.open(QIODevice::ReadOnly) ? QString::fromUtf8(file.readAll()) : QString();
+    }
 
     void closeProfile(const QString& name)
     {
@@ -127,9 +162,11 @@ private slots:
     {
         QVERIFY(!HostManager::self()->getHost(mTutorial));
         QVERIFY(!QDir(MudletApp::getMudletPath(enums::profileHomePath, mTutorial)).exists());
+        QVERIFY(showConnectionDialog());
 
         QVERIFY2(startTutorialFromTheMenu(), "the Help menu has no tutorial entry");
 
+        QVERIFY2(!connectionDialogShowing(), "the connection dialog was left over the tutorial");
         Host* host = HostManager::self()->getHost(mTutorial);
         QVERIFY2(host, "the tutorial profile was not opened");
         QVERIFY2(host->mainConsoleView(), "the tutorial profile was loaded but never given its console");
@@ -148,12 +185,54 @@ private slots:
         Host* tutorial = HostManager::self()->getHost(mTutorial);
         QVERIFY(tutorial);
         const int hostsBefore = HostManager::self()->getHostCount();
+        // installPackage() refuses one that is already installed with an error to the player, leaving the list as it was
+        sFailedInstalls = 0;
+        sPreviousHandler = qInstallMessageHandler(countFailedInstalls);
 
         QVERIFY2(startTutorialFromTheMenu(), "the Help menu has no tutorial entry");
 
         QCOMPARE(HostManager::self()->getHostCount(), hostsBefore);
         QCOMPARE(mudlet::self()->getActiveHost(), tutorial);
         QCOMPARE(tutorial->mInstalledPackages.count(mTutorial), 1);
+        // An install asked for during a save runs, and reports, once the save is done
+        QTRY_VERIFY_WITH_TIMEOUT(!tutorial->currentlySavingProfile(), 10s);
+        QTest::qWait(100);
+        qInstallMessageHandler(sPreviousHandler);
+        QCOMPARE(sFailedInstalls, 0);
+    }
+
+    void test_startingItClosesTheConnectionDialogWhenTheProfileIsOpen()
+    {
+        QVERIFY(HostManager::self()->getHost(mTutorial));
+        QVERIFY(showConnectionDialog());
+
+        QVERIFY2(startTutorialFromTheMenu(), "the Help menu has no tutorial entry");
+
+        QVERIFY2(!connectionDialogShowing(), "the connection dialog was left over the tutorial");
+    }
+
+    void test_startingItBringsBackATutorialInADetachedWindow()
+    {
+        Host* tutorial = HostManager::self()->getHost(mTutorial);
+        QVERIFY(tutorial);
+        const int tabIndex = mudlet::self()->mpTabBar->tabIndex(mTutorial);
+        QVERIFY(tabIndex >= 0);
+        mudlet::self()->slot_tabDetachRequested(tabIndex, QPoint(200, 200));
+        QPointer<TDetachedWindow> detached = mudlet::self()->getDetachedWindows().value(mTutorial);
+        QVERIFY2(detached, "the tutorial could not be detached");
+        detached->showMinimized();
+        QVERIFY(mudlet::self()->setActiveProfileTab(mOtherProfile));
+        QCOMPARE(mudlet::self()->getActiveHost(), HostManager::self()->getHost(mOtherProfile));
+
+        QVERIFY2(startTutorialFromTheMenu(), "the Help menu has no tutorial entry");
+
+        QCOMPARE(mudlet::self()->getActiveHost(), tutorial);
+        QVERIFY2(detached, "the detached window went away");
+        QVERIFY2(!detached->isMinimized(), "the detached tutorial window was left minimized");
+        QCOMPARE(mudlet::self()->getDetachedWindows().value(mTutorial), detached);
+
+        mudlet::self()->slot_reattachAllDetachedWindows();
+        QTRY_VERIFY_WITH_TIMEOUT(mudlet::self()->getDetachedWindows().isEmpty(), 5s);
     }
 
     void test_startingItPutsBackATutorialRemovedFromTheOpenProfile()
@@ -174,7 +253,9 @@ private slots:
         QVERIFY(host);
         QVERIFY(host->uninstallPackage(mTutorial, enums::PackageModuleType::Package, true));
         closeProfile(mTutorial);
-        QVERIFY(QDir(MudletApp::getMudletPath(enums::profileHomePath, mTutorial)).exists());
+        const QString save = newestSave(mTutorial);
+        QVERIFY2(save.contains(qsl("<mInstalledPackages>")), "the profile was not saved on close");
+        QVERIFY2(!save.contains(qsl("<string>%1</string>").arg(mTutorial)), "the save still lists the tutorial, so reopening it proves nothing");
 
         QVERIFY2(startTutorialFromTheMenu(), "the Help menu has no tutorial entry");
 
