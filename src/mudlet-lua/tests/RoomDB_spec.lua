@@ -85,6 +85,8 @@ describe("Tests the room and area database behind the map", function()
     end)
 
     it("deleteArea leaves the player nowhere when they stood in one of its rooms, as deleteRoom does", function()
+      -- getPlayerRoom() needs an open map, which a spec file run on its own has not got yet
+      assert.is_true(openMapWidget())
       local savedPlayerRoom = getPlayerRoom()
       local area = addAreaName("RoomDBSpecStoodIn")
       local standing = makeRoom(area, 0, 0, 10)
