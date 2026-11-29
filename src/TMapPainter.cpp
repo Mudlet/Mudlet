@@ -50,9 +50,11 @@
 #include <QRadialGradient>
 #include <QSettings>
 #include <QSetIterator>
+#include <QVarLengthArray>
 #include <QVector3D>
 
 #include <algorithm>
+#include <array>
 #include <climits>
 #include <cmath>
 #include <numbers>
@@ -133,18 +135,93 @@ bool TMapPainter::directionalExitLinesEnabled()
     return !settings || settings->value(qsl("directionalExitLines"), true).toBool();
 }
 
-bool TMapPainter::returnExitHasCustomLine(const TRoom& room, const ExitToPaint& exit)
+// The compass exits of to that lead back to from, the reverse of direction first
+static QVarLengthArray<int, 8> exitsLeadingBack(const TRoom& from, const int direction, const TRoom& to)
 {
-    if (!exit.destination) {
+    QVarLengthArray<int, 8> exits;
+    const int reverse = TMap::scmReverseDirections.value(direction);
+    if (reverse && to.getExit(reverse) == from.getId()) {
+        exits.append(reverse);
+    }
+    for (int back = DIR_NORTH; back <= DIR_SOUTHWEST; ++back) {
+        if (back != reverse && to.getExit(back) == from.getId()) {
+            exits.append(back);
+        }
+    }
+    return exits;
+}
+
+int TMapPainter::wayBack(const TRoom& room, const ExitToPaint& exit)
+{
+    if (!exit.destination || exit.direction < DIR_NORTH || exit.direction > DIR_SOUTHWEST) {
+        return 0;
+    }
+    // A loop is no way back from itself: it pairs only with the reverse exit, and only if that loops too
+    if (exit.destination->getId() == room.getId()) {
+        const int reverse = TMap::scmReverseDirections.value(exit.direction);
+        return room.getExit(reverse) == room.getId() ? reverse : 0;
+    }
+    // Worked out from the room with the lower ID, so that both rooms come to the same pairs whichever one asks
+    const bool roomFirst = room.getId() <= exit.destination->getId();
+    const TRoom& first = roomFirst ? room : *exit.destination;
+    const TRoom& second = roomFirst ? *exit.destination : room;
+    QVarLengthArray<int, 8> firstExits;
+    QVarLengthArray<int, 8> secondExits;
+    for (int direction = DIR_NORTH; direction <= DIR_SOUTHWEST; ++direction) {
+        if (first.getExit(direction) == second.getId()) {
+            firstExits.append(direction);
+        }
+        if (second.getExit(direction) == first.getId()) {
+            secondExits.append(direction);
+        }
+    }
+    std::array<int, DIR_SOUTHWEST + 1> partnerOfFirst{};
+    std::array<int, DIR_SOUTHWEST + 1> partnerOfSecond{};
+    // An exit and its reverse pair first, then the others in direction order, each exit back taken once
+    for (const int direction : std::as_const(firstExits)) {
+        const int reverse = TMap::scmReverseDirections.value(direction);
+        if (secondExits.contains(reverse)) {
+            partnerOfFirst[direction] = reverse;
+            partnerOfSecond[reverse] = direction;
+        }
+    }
+    auto itSecond = secondExits.cbegin();
+    for (const int direction : std::as_const(firstExits)) {
+        if (partnerOfFirst[direction]) {
+            continue;
+        }
+        while (itSecond != secondExits.cend() && partnerOfSecond[*itSecond]) {
+            ++itSecond;
+        }
+        if (itSecond == secondExits.cend()) {
+            break;
+        }
+        partnerOfFirst[direction] = *itSecond;
+        partnerOfSecond[*itSecond] = direction;
+    }
+    return roomFirst ? partnerOfFirst[exit.direction] : partnerOfSecond[exit.direction];
+}
+
+bool TMapPainter::exitIsOneWay(const TRoom& room, const ExitToPaint& exit, const bool directionalExitLines)
+{
+    const int reverse = TMap::scmReverseDirections.value(exit.direction);
+    if (reverse && exit.destination->getExit(reverse) == room.getId()) {
         return false;
     }
-    const int reverse = TMap::scmReverseDirections.value(exit.direction);
-    if (!reverse || exit.destination->getExit(reverse) != room.getId()) {
+    // An exit back that pairs with it makes it two-way: north to a room whose west exit returns is walkable both ways
+    // and is drawn as one solid line, not two arrows
+    return !directionalExitLines || !wayBack(room, exit);
+}
+
+bool TMapPainter::returnExitHasCustomLine(const TRoom& room, const ExitToPaint& exit)
+{
+    const int back = wayBack(room, exit);
+    if (!back) {
         return false;
     }
     // Only a line that gets back here draws the connection; one that stops short leaves the plain line needed. Within
     // the tolerance customLineRunsStraightTo() allows
-    const QList<QPointF> points = exit.destination->customLines.value(TRoom::dirCodeToShortString(reverse));
+    const QList<QPointF> points = exit.destination->customLines.value(TRoom::dirCodeToShortString(back));
     return !points.isEmpty() && QLineF(points.last(), QPointF(room.x(), room.y())).length() <= 0.1;
 }
 
@@ -178,7 +255,12 @@ bool TMapPainter::customLineRunsStraightTo(const TRoom& owner, const TRoom& othe
     return false;
 }
 
-// key format: <QColor.name()><QString of one or more QChars>
+// A grid mode room fills its whole cell, so its symbol is made at a different size
+static QString symbolPixmapKey(const QColor& symbolColor, const QString& symbol, const bool gridMode)
+{
+    return qsl("%1_%2_%3").arg(symbolColor.name(), gridMode ? qsl("g") : qsl("n"), symbol);
+}
+
 void TMapPainter::addSymbolToPixmapCache(const QString key, const QString text, const QColor symbolColor, const bool gridMode)
 {
     // Prevents small, unreadable symbols:
@@ -198,10 +280,14 @@ void TMapPainter::addSymbolToPixmapCache(const QString key, const QString text, 
         symbolRectangle = QRectF(0.0, 0.0, mRoomWidth * rSize, mRoomHeight * rSize);
     }
 
-    auto pixmap = new QPixmap(symbolRectangle.toRect().size());
+    // At the target's device pixel ratio: a 1x pixmap is scaled up when painted, which makes the symbol blocky or blurred
+    const QSize logicalSize = symbolRectangle.toRect().size();
+    auto pixmap = new QPixmap((QSizeF(logicalSize) * mSymbolPixmapDevicePixelRatio).toSize());
+    pixmap->setDevicePixelRatio(mSymbolPixmapDevicePixelRatio);
     pixmap->fill(Qt::transparent);
 
-    if (symbolRectangle.width() < symbolLowerSizeLimit || symbolRectangle.height() < symbolLowerSizeLimit) {
+    // A tiny export zoom can leave a symbol no device pixels to be painted on
+    if (pixmap->isNull() || symbolRectangle.width() < symbolLowerSizeLimit || symbolRectangle.height() < symbolLowerSizeLimit) {
         // if the space to draw the symbol on is too small then do not create
         // anything on the pixmap as it will be unreadable - instead insert an
         // empty pixmap:
@@ -210,7 +296,7 @@ void TMapPainter::addSymbolToPixmapCache(const QString key, const QString text, 
     }
 
     QPainter symbolPainter(pixmap);
-    RoomAppearance::paintSymbol(symbolPainter, pixmap->rect(), text, symbolColor, mpMap->mMapSymbolFont, mpMap->mMapSymbolFontFudgeFactor, mSymbolFontSize);
+    RoomAppearance::paintSymbol(symbolPainter, QRect(QPoint(), logicalSize), text, symbolColor, mpMap->mMapSymbolFont, mpMap->mMapSymbolFontFudgeFactor, mSymbolFontSize);
     symbolPainter.end();
 
     if (!mSymbolPixmapCache.insert(key, pixmap)) {
@@ -608,7 +694,7 @@ void TMapPainter::drawRoom(QPainter& painter,
     // Do we need to draw the room symbol:
     if (!(mShowRoomID && areRoomIdsLegible) && !pRoom->mSymbol.isEmpty()) {
         const QColor symbolColor = RoomAppearance::symbolColor(pRoom->mSymbolColor, roomColor);
-        auto pixmapKey = qsl("%1_%2").arg(symbolColor.name(), pRoom->mSymbol);
+        const QString pixmapKey = symbolPixmapKey(symbolColor, pRoom->mSymbol, isGridMode);
         if (!mSymbolPixmapCache.contains(pixmapKey)) {
             addSymbolToPixmapCache(pixmapKey, pRoom->mSymbol, symbolColor, isGridMode);
         }
@@ -636,13 +722,15 @@ void TMapPainter::drawRoom(QPainter& painter,
                 *                         |  +---+  |
                 *                         |Rectangle|
                 *                         +---------+
-                *                            |<->|<--symbolRect.width()
-                *            x-offset---->|<>|<-- (roomRectangle.width() - symbolRect.width())/2.0
+                *                            |<->|<--symbolSize.width()
+                *            x-offset---->|<>|<-- (roomRectangle.width() - symbolSize.width())/2.0
                 * similarly for the y-offset
                 */
 
-            painter.drawPixmap(QPoint(qRound(roomRectangle.left() + ((roomRectangle.width() - pix->width()) / 2.0)), qRound(roomRectangle.top() + ((roomRectangle.height() - pix->height()) / 2.0))),
-                               *pix);
+            const QSizeF symbolSize = pix->deviceIndependentSize();
+            const int symbolLeft = qRound(roomRectangle.left() + (roomRectangle.width() - symbolSize.width()) / 2.0);
+            const int symbolTop = qRound(roomRectangle.top() + (roomRectangle.height() - symbolSize.height()) / 2.0);
+            painter.drawPixmap(QPoint(symbolLeft, symbolTop), *pix);
         }
 
         painter.restore();
@@ -675,6 +763,19 @@ void TMapPainter::drawRoom(QPainter& painter,
     }
 
     ExitAppearance::paintExitMarkers(painter, pen, *pRoom, rx, ry, mRoomWidth * rSize, mRoomHeight * rSize, roomColor, mMapperUseAntiAlias);
+
+    // Not below the level of detail threshold, where the rooms drawn in bulk show none and only the player's room
+    // would still get one
+    if (mpHost->mMapperShowSpecialExitMarkers && !pRoom->getSpecialExits().isEmpty() && mRoomWidth >= cLodPixelThreshold) {
+        // Rooms are drawn one by one, so a neighbour drawn later covers whatever of the dot reaches it
+        // A round room is drawn rSize of the cell across in grid mode too, where the rectangle fills the cell, so
+        // only a square grid room has no gap around it
+        const qreal gap = (isGridMode && !mBubbleMode) ? 0.0 : qMin(mRoomWidth, mRoomHeight) * (1.0 - rSize);
+        const qreal diameter = mRoomWidth * rSize;
+        const qreal markerWidth = mBubbleMode ? diameter : roomRectangle.width();
+        const qreal markerHeight = mBubbleMode ? diameter : roomRectangle.height();
+        ExitAppearance::paintSpecialExitMarker(painter, rx, ry, markerWidth, markerHeight, gap, mBubbleMode);
+    }
 }
 
 bool TMapPainter::roomBorderShown(const TRoom& room) const
@@ -1041,6 +1142,7 @@ void TMapPainter::drawGridModeRooms(QPainter& painter,
     QList<QPair<TRoom*, QRectF>> selectedRooms;
     QList<QPair<TRoom*, QRectF>> highlightedRooms;
     QList<QPair<TRoom*, QPointF>> verticalExitRooms;
+    QList<QPair<TRoom*, QRectF>> specialExitRooms;
     TRoom* pPlayerRoom = nullptr;
     bool playerRoomCollision = false;
 
@@ -1092,6 +1194,10 @@ void TMapPainter::drawGridModeRooms(QPainter& painter,
         if (room->getUp() > 0 || room->exitStubs.contains(DIR_UP) || room->getDown() > 0 || room->exitStubs.contains(DIR_DOWN) || room->getIn() > 0 || room->exitStubs.contains(DIR_IN)
             || room->getOut() > 0 || room->exitStubs.contains(DIR_OUT)) {
             verticalExitRooms.append({room, QPointF(rx, ry)});
+        }
+
+        if (mpHost->mMapperShowSpecialExitMarkers && !room->getSpecialExits().isEmpty()) {
+            specialExitRooms.append({room, roomRect});
         }
     }
 
@@ -1282,14 +1388,15 @@ void TMapPainter::drawGridModeRooms(QPainter& painter,
         if (!showVnums && !room->mSymbol.isEmpty()) {
             const QColor roomColor = environmentColor(room->environment);
             const QColor symbolColor = RoomAppearance::symbolColor(room->mSymbolColor, roomColor);
-            const QString pixmapKey = qsl("%1_%2").arg(symbolColor.name(), room->mSymbol);
+            const QString pixmapKey = symbolPixmapKey(symbolColor, room->mSymbol, true);
             if (!mSymbolPixmapCache.contains(pixmapKey)) {
                 addSymbolToPixmapCache(pixmapKey, room->mSymbol, symbolColor, true);
             }
             if (const QPixmap* pix = mSymbolPixmapCache.object(pixmapKey); pix && !pix->isNull()) {
                 painter.save();
                 painter.setBackgroundMode(Qt::TransparentMode);
-                painter.drawPixmap(QPoint(qRound(roomRect.left() + (roomRect.width() - pix->width()) / 2.0), qRound(roomRect.top() + (roomRect.height() - pix->height()) / 2.0)), *pix);
+                const QSizeF symbolSize = pix->deviceIndependentSize();
+                painter.drawPixmap(QPoint(qRound(roomRect.left() + (roomRect.width() - symbolSize.width()) / 2.0), qRound(roomRect.top() + (roomRect.height() - symbolSize.height()) / 2.0)), *pix);
                 painter.restore();
             }
         }
@@ -1303,6 +1410,12 @@ void TMapPainter::drawGridModeRooms(QPainter& painter,
             painter.drawText(roomRect, Qt::AlignCenter, QString::number(room->getId()));
             painter.restore();
         }
+    }
+
+    // After the symbols and room ids, which drawRoom() paints the dot over as well
+    for (const auto& [room, roomRect] : specialExitRooms) {
+        const QPointF center = roomRect.center();
+        ExitAppearance::paintSpecialExitMarker(painter, center.x(), center.y(), roomRect.width(), roomRect.height(), 0.0, mBubbleMode);
     }
 
     const qreal timeDecor = timer.nsecsElapsed() / 1000000.0;
@@ -1594,19 +1707,15 @@ QVector<QPointF> TMapPainter::exitLinePath(const TRoom& room, const ExitToPaint&
         return QPointF(center.x() + unit.x() * mRoomWidth / 2.0, center.y() + unit.y() * mRoomHeight / 2.0);
     };
 
-    // The way back in, preferring the reverse direction, so both rooms of a two-way exit draw the same path
-    int backDirection = 0;
-    const int reverse = TMap::scmReverseDirections.value(exit.direction);
-    if (destination.getExit(reverse) == room.getId()) {
-        backDirection = reverse;
-    } else {
-        for (int direction = DIR_NORTH; direction <= DIR_SOUTHWEST; ++direction) {
-            if (destination.getExit(direction) == room.getId()) {
-                backDirection = direction;
-                break;
-            }
+    // Into the exit back it pairs with, so that both lines of a pair take one path; an exit with no pair goes in as it
+    // always did, through the reverse exit or else the first exit back
+    const int backDirection = [&] {
+        if (const int paired = wayBack(room, exit)) {
+            return paired;
         }
-    }
+        const QVarLengthArray<int, 8> exitsBack = exitsLeadingBack(room, exit.direction, destination);
+        return exitsBack.isEmpty() ? 0 : exitsBack.first();
+    }();
 
     // One end bending turns the line off the other end's axis too, so then both leave through their stubs
     if (liesAhead(room, exit.direction, destination) && (!backDirection || liesAhead(destination, backDirection, room))) {
@@ -1872,6 +1981,9 @@ void TMapPainter::paintRoomExits(QPainter& painter,
         // line would land on top of it or under it, whichever room paints last. Only where that line is painted.
         for (ExitToPaint& exit : exitList) {
             const TRoom* pDestination = exit.destination;
+            if (exit.oneWay) {
+                exit.oneWay = exitIsOneWay(*room, exit, mDirectionalExitLines);
+            }
             exit.drawnByCustomLine = !exit.oneWay
                                      && (customLineRunsStraightTo(*room, *pDestination)
                                          || (customLineRooms.contains(exit.destinationId) && exitsReachWidget(pDestination) && customLineRunsStraightTo(*pDestination, *room)));
@@ -2362,6 +2474,10 @@ void TMapPainter::paintFrame(QPainter& painter, PaintResult& result, const std::
         // all the previously generated pixmaps:
         flushSymbolPixmapCache();
         mCachedBubbleMode = mBubbleMode;
+    }
+    if (const qreal devicePixelRatio = painter.device()->devicePixelRatio(); devicePixelRatio != mSymbolPixmapDevicePixelRatio) {
+        flushSymbolPixmapCache();
+        mSymbolPixmapDevicePixelRatio = devicePixelRatio;
     }
 
     resetSymbolFontSize();
@@ -3586,6 +3702,7 @@ std::pair<bool, QString> TMapPainter::exportArea(int areaId, const QString& file
 
     // Flush symbol cache to ensure symbols are regenerated with export dimensions
     flushSymbolPixmapCache();
+    mSymbolPixmapDevicePixelRatio = zoom;
 
     // Calculate if room IDs should be legible based on export room size
     // Similar to logic in paintEvent, but using export dimensions
@@ -3878,26 +3995,14 @@ std::pair<bool, QString> TMapPainter::exportArea(int areaId, const QString& file
                     roomExitList.push_back({exitRoomId, dirKey});
                     TRoom* exitRoom = mpMap->mpRoomDB->getRoom(exitRoomId);
                     if (exitRoom) {
-                        // Check if it's a one-way exit (return direction doesn't point back)
-                        bool isOneWay = false;
-                        if (dirKey == "n" && exitRoom->getSouth() != roomId)
-                            isOneWay = true;
-                        else if (dirKey == "s" && exitRoom->getNorth() != roomId)
-                            isOneWay = true;
-                        else if (dirKey == "e" && exitRoom->getWest() != roomId)
-                            isOneWay = true;
-                        else if (dirKey == "w" && exitRoom->getEast() != roomId)
-                            isOneWay = true;
-                        else if (dirKey == "ne" && exitRoom->getSouthwest() != roomId)
-                            isOneWay = true;
-                        else if (dirKey == "nw" && exitRoom->getSoutheast() != roomId)
-                            isOneWay = true;
-                        else if (dirKey == "se" && exitRoom->getNorthwest() != roomId)
-                            isOneWay = true;
-                        else if (dirKey == "sw" && exitRoom->getNortheast() != roomId)
-                            isOneWay = true;
-
-                        if (isOneWay) {
+                        // Decided as paintRoomExits() decides it, so the image shows the arrows the map does
+                        ExitToPaint exit{exitRoom, exitRoomId, true, false, 0};
+                        for (int direction = DIR_NORTH; direction <= DIR_SOUTHWEST; ++direction) {
+                            if (TRoom::dirCodeToShortString(direction) == dirKey) {
+                                exit.direction = direction;
+                            }
+                        }
+                        if (exitIsOneWay(*room, exit, mDirectionalExitLines)) {
                             roomOneWayExits.push_back({exitRoomId, dirKey});
                         }
                     }
@@ -4248,11 +4353,12 @@ std::pair<bool, QString> TMapPainter::exportArea(int areaId, const QString& file
     // The symbols were drawn at the export's room size, which the view's next frame would otherwise reuse as its own
     flushSymbolPixmapCache();
 
+    // A QImage, as only the GUI thread may use a QPixmap
+    const TBackgroundResult save = TBackgroundTask::runForReason([image = pixmap.toImage(), filePath, format = TMap::exportImageFormat(filePath)]() {
+        return performImageSave(image, filePath, format);
+    });
     // Each export has a watcher of its own: several can be in flight at once,
     // from calls made back to back or one per z level
-    const TBackgroundResult save = TBackgroundTask::runForReason([pixmap, filePath, format = TMap::exportImageFormat(filePath)]() {
-        return performImageSave(pixmap, filePath, format);
-    });
     save.whenFinished(saveOwner, QString(), [save, pHost = QPointer<Host>(mpHost), profileName = mpHost->getName()]() {
         const QString errorMessage = save.reason();
         if (!errorMessage.isEmpty()) {
@@ -4268,9 +4374,9 @@ std::pair<bool, QString> TMapPainter::exportArea(int areaId, const QString& file
     return {true, {}};
 }
 
-QString TMapPainter::performImageSave(const QPixmap& pixmap, const QString& filePath, const QString& format)
+QString TMapPainter::performImageSave(const QImage& image, const QString& filePath, const QString& format)
 {
-    if (!pixmap.save(filePath, format.toLocal8Bit().data())) {
+    if (!image.save(filePath, format.toLocal8Bit().data())) {
         return qsl("Failed to save image to %1").arg(filePath);
     }
 
