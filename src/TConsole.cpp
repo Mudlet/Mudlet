@@ -51,6 +51,7 @@
 #include <QApplication>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontInfo>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -66,6 +67,7 @@
 #include <QSplitter>
 #include <QStyleOptionSlider>
 #include <QTextBoundaryFinder>
+#include <QToolTip>
 #include <QToolButton>
 #include <QVideoWidget>
 #include <chrono>
@@ -1594,6 +1596,64 @@ void TConsole::setFontSize(int size)
         mDisplayFontDetails.mPointSize = size;
         setFont(mDisplayFontDetails.makeFont(), true);
     }
+}
+
+int TConsole::textSize() const
+{
+    if (mType != MainConsole) {
+        return mDisplayFontDetails.mPointSize;
+    }
+    const QFont font = mpHost->getDisplayFont();
+    // A font given in pixels has no point size, so take the one Qt shows it at
+    return font.pointSize() > 0 ? font.pointSize() : QFontInfo(font).pointSize();
+}
+
+void TConsole::stepTextSize(const int steps)
+{
+    const int current = textSize();
+    if (steps > 0) {
+        // A size past what the Settings offer, set by a script, is kept rather than cut back by a step up
+        const int largest = std::max(current, Host::scmMaxDisplayFontSizeChoice);
+        const int size = std::min(current + steps, largest);
+        applyTextSize(size,
+                      size == largest
+                              //: Shown briefly over the game text after Ctrl+= or Ctrl+wheel when it cannot get any bigger; %1 is the font size in points
+                              ? tr("Text size %1 (largest)").arg(size)
+                              //: Shown briefly over the game text after Ctrl+= or Ctrl+wheel makes it bigger; %1 is the font size in points
+                              : tr("Text size %1").arg(size));
+        return;
+    }
+    const int size = std::max(current + steps, 1);
+    applyTextSize(size,
+                  size == 1
+                          //: Shown briefly over the game text after Ctrl+- or Ctrl+wheel when it cannot get any smaller; %1 is the font size in points
+                          ? tr("Text size %1 (smallest)").arg(size)
+                          //: Shown briefly over the game text after Ctrl+- or Ctrl+wheel makes it smaller; %1 is the font size in points
+                          : tr("Text size %1").arg(size));
+}
+
+void TConsole::resetTextSize()
+{
+    const int size = TFontAttributes().mPointSize;
+    //: Shown briefly over the game text after Ctrl+0 puts it back to the default size; %1 is the font size in points
+    applyTextSize(size, tr("Text size %1 (default)").arg(size));
+}
+
+void TConsole::applyTextSize(const int size, const QString& notice)
+{
+    if (mType == MainConsole) {
+        if (size != textSize()) {
+            // As the Settings size box does, so it is saved with the profile
+            mpHost->setDisplayFontSize(size);
+            mpHost->mTelnet.sendInfoNewEnvironValue(qsl("FONT_SIZE"));
+        }
+    } else {
+        setFontSize(size);
+    }
+
+    const QPoint topMiddle(mUpperPane->width() / 2 - QFontMetrics(QToolTip::font()).horizontalAdvance(notice) / 2, 0);
+    QToolTip::showText(mUpperPane->mapToGlobal(topMiddle), notice, mUpperPane, QRect(), 1500);
+    mudlet::self()->announce(notice, QString(), true);
 }
 
 bool TConsole::setConsoleBackgroundImage(const QString& imgPath, int mode)

@@ -3320,6 +3320,19 @@ void TTextEdit::moveEvent(QMoveEvent* event)
 
 void TTextEdit::wheelEvent(QWheelEvent* e)
 {
+    const Qt::KeyboardModifiers held = e->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+    if (held == Qt::ControlModifier && e->angleDelta().y() != 0 && (mpConsole->getType() & (TConsole::MainConsole | TConsole::UserWindow))) {
+        // A touchpad sends a step of 120 in many small parts
+        mTextSizeWheelRemainder += e->angleDelta().y();
+        const int steps = mTextSizeWheelRemainder / 120;
+        mTextSizeWheelRemainder -= steps * 120;
+        if (steps != 0) {
+            mpConsole->stepTextSize(steps);
+        }
+        e->accept();
+        return;
+    }
+
     // Make the speed up be half of the (upper pane) lines - need to round it so
     // that a decimal part does not make the end +/- value for up/down different
     // in magnitude:
@@ -3330,11 +3343,10 @@ void TTextEdit::wheelEvent(QWheelEvent* e)
     QPointF delta = e->angleDelta();
     // Convert to degrees:
     delta /= 8.0;
-    // Allow the control key to introduce a speed up - but also allow it to be
-    // overridden by a shift key to slow the scroll down to one line/character
-    // per click:
-    delta.rx() *= (e->modifiers() & Qt::ShiftModifier ? 1.0 : (e->modifiers() & Qt::ControlModifier ? xSpeedUp : 3.0));
-    delta.ry() *= (e->modifiers() & Qt::ShiftModifier ? 1.0 : (e->modifiers() & Qt::ControlModifier ? ySpeedUp : 3.0));
+    // Shift slows the scroll to one line/character per click and Control speeds it up. Where Control
+    // alone resizes the text, Ctrl+Shift is the fast scroll:
+    delta.rx() *= (e->modifiers() & Qt::ControlModifier ? xSpeedUp : (e->modifiers() & Qt::ShiftModifier ? 1.0 : 3.0));
+    delta.ry() *= (e->modifiers() & Qt::ControlModifier ? ySpeedUp : (e->modifiers() & Qt::ShiftModifier ? 1.0 : 3.0));
     delta += mMouseWheelRemainder;
     // Convert to 15 degree steps and record them:
     int xDelta = qRound(delta.x() / 15.0);

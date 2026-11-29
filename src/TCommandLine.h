@@ -133,6 +133,7 @@ private:
     bool keybindingWouldMatchProfileSwitchShortcut(const QKeyEvent*) const;
     void spellCheckWord(QTextCursor& c);
     bool handleCtrlTabChange(QKeyEvent* key, int tabNumber);
+    bool handleTextSizeKey(QKeyEvent*);
     void restoreHistory();
     int heightForRows(const int) const;
     void centerRows();

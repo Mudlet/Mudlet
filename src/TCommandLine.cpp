@@ -745,9 +745,26 @@ bool TCommandLine::event(QEvent* event)
             return false;
 
         case Qt::Key_0:
+            // Ctrl+0 picks the tenth game's tab while there is one
+            if (mudlet::self()->mpTabBar->count() < 10 && handleTextSizeKey(ke)) {
+                return true;
+            }
             if (handleCtrlTabChange(ke, 10)) {
                 return true;
             }
+            return false;
+
+        case Qt::Key_Equal:
+        case Qt::Key_Plus:
+        case Qt::Key_Minus:
+            if (handleTextSizeKey(ke)) {
+                return true;
+            }
+            if (keybindingMatched(ke)) {
+                return true;
+            }
+
+            processNormalKey(ke);
             return false;
 
         default:
@@ -1498,6 +1515,33 @@ bool TCommandLine::handleCtrlTabChange(QKeyEvent* ke, int tabNumber)
 
     processNormalKey(ke);
     return false;
+}
+
+// Ctrl+= or Ctrl++ and Ctrl+- resize the text and Ctrl+0 resets it, as in a browser, unless the player bound the key
+bool TCommandLine::handleTextSizeKey(QKeyEvent* ke)
+{
+    // Shift and the keypad are left out: some layouts need Shift for "+", or for the digits
+    const Qt::KeyboardModifiers allExceptShiftAndKeypad = Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier | Qt::GroupSwitchModifier;
+    if ((ke->modifiers() & allExceptShiftAndKeypad) != Qt::ControlModifier) {
+        return false;
+    }
+
+    if (keybindingMatched(ke)) {
+        return true;
+    }
+
+    TConsole* pConsole = (mpConsole && mpConsole->getType() == TConsole::UserWindow) ? mpConsole.data() : mpHost->mainConsoleView();
+    if (!pConsole) {
+        return false;
+    }
+
+    if (ke->key() == Qt::Key_0) {
+        pConsole->resetTextSize();
+    } else {
+        pConsole->stepTextSize(ke->key() == Qt::Key_Minus ? -1 : 1);
+    }
+    ke->accept();
+    return true;
 }
 
 void TCommandLine::recheckWholeLine()
