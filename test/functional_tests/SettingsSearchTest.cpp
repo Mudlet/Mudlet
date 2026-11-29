@@ -614,9 +614,7 @@ private slots:
     {
         search(qsl("input at top"));
 
-        for (const QWidget* pCard : {static_cast<QWidget*>(mpPreferences->groupBox_displayOptions),
-                                     static_cast<QWidget*>(mpPreferences->groupBox_specialOptions),
-                                     static_cast<QWidget*>(mpPreferences->groupBox_main_window_shortcuts)}) {
+        for (const QGroupBox* pCard : {mpPreferences->groupBox_displayOptions, mpPreferences->groupBox_specialOptions, mpPreferences->groupBox_main_window_shortcuts}) {
             QVERIFY2(pCard->parentWidget() != resultsColumn(), qPrintable(qsl("'input at top' found %1 by the 'top' inside 'stop'").arg(pCard->objectName())));
         }
 

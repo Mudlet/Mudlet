@@ -1043,8 +1043,7 @@ void dlgProfilePreferences::buildMigrationBanner()
     if (MudletApp::getQSettings()->value(qsl("settingsRedesignBannerSeen"), false).toBool()) {
         return;
     }
-    // A newcomer most likely started on these settings. Recorded, or the banner would turn up once they had
-    // played long enough to count as experienced.
+    // Marked seen, or a newcomer would get the banner once they had played long enough to count as experienced
     if (!mudlet::self()->experiencedMudletPlayer()) {
         MudletApp::getQSettings()->setValue(qsl("settingsRedesignBannerSeen"), true);
         return;
