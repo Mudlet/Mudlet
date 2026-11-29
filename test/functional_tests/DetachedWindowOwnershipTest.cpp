@@ -682,6 +682,9 @@ private slots:
         QVERIFY(pDock);
         QVERIFY(pDock->isVisible());
         QTRY_VERIFY2(pDock->width() > pDock->minimumSizeHint().width(), qPrintable(qsl("the map is only %1 pixels wide, its minimum").arg(pDock->width())));
+        // A width given while the window still fitted both profiles is taken back once its layout catches up
+        QTest::qWait(200ms);
+        QVERIFY2(pDock->width() > pDock->minimumSizeHint().width(), qPrintable(qsl("the map went back to %1 pixels wide, its minimum").arg(pDock->width())));
     }
 
     // Moved and then hidden before the move was laid out, the dock waits to be shown again, which a closing profile never does

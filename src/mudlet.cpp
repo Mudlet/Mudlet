@@ -4331,6 +4331,10 @@ void mudlet::growDockToSizeHint(QDockWidget* dock, bool onlyFromMinimum)
             }
             return;
         }
+        // Bottom up, as each layout hands a changed minimum to its parent only when it next runs: a profile just moved can
+        // still leave the window holding the room the profiles needed before, and the resize below would be held to that
+        mpHBoxLayout_profileContainer->activate();
+        centralWidget()->layout()->activate();
         layout()->activate();
         const Qt::DockWidgetArea area = dockWidgetArea(dock);
         const Qt::Orientation orientation = (area == Qt::TopDockWidgetArea || area == Qt::BottomDockWidgetArea) ? Qt::Vertical : Qt::Horizontal;
@@ -9371,6 +9375,12 @@ void mudlet::reattachTab(const QString& profileName, int insertIndex)
     updateMainWindowTitle();
 
     refreshAddonPlacement();
+
+    // Not from the transfer: addConsoleToSplitter() runs the event loop while both profiles' consoles are shown, and a
+    // grow then is held to the room they leave
+    if (QDockWidget* pMapDock = mMainWindowDockWidgetMap.value(qsl("map_%1").arg(safeProfileName)); pMapDock && pMapDock->isVisible()) {
+        growDockToSizeHint(pMapDock, true);
+    }
 }
 
 TMainConsole* mudlet::removeConsoleFromSplitter(const QString& profileName)
@@ -10538,7 +10548,6 @@ void mudlet::transferDockWidgetFromDetachedWindow(const QString& profileName, TD
     if (intendedVisible) {
         // Update main window's global reference if it's now visible
         mpCurrentMapDockWidget = detachedDockWidget;
-        growDockToSizeHint(detachedDockWidget, true);
     }
 
     // Update the mapper's parent
