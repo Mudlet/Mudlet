@@ -2450,9 +2450,11 @@ void THeadlessSession::closeWholePool(const bool save, const std::shared_ptr<boo
 // Another session holds the pool, so this one's profile closes as its tab's close button would, and the pool stays
 void THeadlessSession::shutdownOwnProfile(const bool save, const std::shared_ptr<bool>& saved, std::function<void(bool)> done)
 {
-    // A reset, as in shutdownOnceResetsEnd(); a script begun meanwhile would have the close ignored or delete the
-    // profile under it, and another session's save writing it would answer that it was not written
-    if (mpHost && !mpHost->closeStarted() && (mpHost->profileResetInProgress() || mpHost->busyRunning() || gProfilesBeingSaved.contains(mpHost))) {
+    // As deleteProfileOnceIdle() waits: a retry can fire inside the app's own event loop, run from a handler of a
+    // line the profile is still writing, and another session's save writing it would answer that it was not written
+    if (mpHost && !mpHost->closeStarted()
+        && (gSignalsBeingHandedOut || gConnectionsBeingChanged || mpPool->loadingProfile() || mpHost->deletionWouldWait() || mpHost->profileResetInProgress()
+            || gProfilesBeingSaved.contains(mpHost))) {
         QTimer::singleShot(10ms, this, [this, save, saved, done]() {
             shutdownOwnProfile(save, saved, done);
         });

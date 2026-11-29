@@ -30,6 +30,7 @@
 #include <QDir>
 #include <QDirIterator>
 #include <QElapsedTimer>
+#include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
 #include <QFontDatabase>
@@ -1936,6 +1937,65 @@ setRoomArea(%2, area)
             QVERIFY2(leftFinished.at(0).at(0).toBool(), qPrintable(pDeleted->errorString()));
         }
         QTRY_VERIFY_WITH_TIMEOUT(!pDeletedHost, 10000);
+        QVERIFY(keptSession.shutdown(false));
+    }
+
+    void test_aSharedShutdownWaitsOutAnAppLoopInsideAGameLine_data()
+    {
+        QTest::addColumn<bool>("save");
+        QTest::newRow("save") << true;
+        QTest::newRow("no save") << false;
+    }
+
+    // Another session's save holds this one's shutdown() up, and the app's handler of a game line runs the event
+    // loop, where the shutdown would go on to close the profile still writing that line
+    void test_aSharedShutdownWaitsOutAnAppLoopInsideAGameLine()
+    {
+        QFETCH(bool, save);
+        const QString suffix = save ? qsl(" Saved") : qsl(" Unsaved");
+        // Written in name order, so the closing session's goes first
+        const QString closing = qsl("Headless Shared App Loop A") + suffix;
+        const QString kept = qsl("Headless Shared App Loop B") + suffix;
+        QVERIFY(writeProfile(closing, QString()));
+        QVERIFY(writeProfile(kept, QString()));
+        THeadlessSession keptSession;
+        QCOMPARE(keptSession.start({.profile = kept, .connect = false}), THeadlessSession::StartResult::started);
+        THeadlessSession closingSession;
+        QCOMPARE(closingSession.start({.profile = closing, .connect = false}), THeadlessSession::StartResult::started);
+        keptSession.host()->waitForProfileSave();
+        closingSession.host()->waitForProfileSave();
+        const QPointer<Host> pClosingHost(closingSession.host());
+        QSignalSpy keptSaved(&keptSession, &THeadlessSession::saveFinished);
+        QSignalSpy finished(&closingSession, &THeadlessSession::shutdownFinished);
+        bool loopRan = false;
+        bool profileOutlivedTheLoop = false;
+        connect(&closingSession, &THeadlessSession::outputLine, this, [&pClosingHost, &loopRan, &profileOutlivedTheLoop](const QString&, const QString& text) {
+            if (text != qsl("headless line under an app loop")) {
+                return;
+            }
+            QEventLoop loop;
+            QTimer::singleShot(1000, &loop, &QEventLoop::quit);
+            loop.exec();
+            loopRan = true;
+            profileOutlivedTheLoop = !pClosingHost.isNull();
+        });
+
+        {
+            const PoolHold hold(std::chrono::milliseconds(300));
+            QVERIFY(hold.heldAll());
+            keptSession.saveAsync();
+            QVERIFY(pClosingHost->currentlySavingProfile());
+            closingSession.shutdownAsync(save);
+            std::string line = "headless line under an app loop\n";
+            pClosingHost->printOnDisplay(line, true);
+        }
+        QVERIFY(loopRan);
+        QVERIFY(profileOutlivedTheLoop);
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 10000);
+        QVERIFY2(finished.at(0).at(0).toBool(), qPrintable(closingSession.errorString()));
+        QTRY_COMPARE_WITH_TIMEOUT(keptSaved.count(), 1, 10000);
+        QVERIFY2(keptSaved.at(0).at(0).toBool(), qPrintable(keptSaved.at(0).at(1).toString()));
+        QTRY_VERIFY_WITH_TIMEOUT(!pClosingHost, 10000);
         QVERIFY(keptSession.shutdown(false));
     }
 
