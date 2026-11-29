@@ -1709,7 +1709,7 @@ experiment saved it as `false` for every player who never ticked it.
   or a `menu-*.svg` of their own. Unavailable, the glyph is `disabledText`, which
   is walked to read on the card and the field, rather than the bar's
   `disabledBarText`, walked on the page alone. On the row under the pointer the
-  colour gives way to `HighlightedText`, and on a menu the base style draws a
+  colour gives way to `HighlightedText`, and on a menu the base style draws, a
   switched-on entry's picture carries its outline, so it is no longer the toolbar
   button's picture in that state (see Menus). Whether a menu shows the glyphs at all is
   `Qt::AA_DontShowIconsInMenus`, which the "Show icons on menus" setting sets.
