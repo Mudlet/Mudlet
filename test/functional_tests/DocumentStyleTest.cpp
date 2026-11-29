@@ -23,6 +23,7 @@
 
 #include "TBuffer.h"
 #include "TDocumentStyle.h"
+#include "TMarkdown.h"
 #include "uiDesign.h"
 
 #include "GroupedTest.h"
@@ -133,6 +134,47 @@ private slots:
         QVERIFY(large.tableCellPadding > small.tableCellPadding);
         QVERIFY(large.tableRowPadding > small.tableRowPadding);
         QVERIFY(large.tableMinimumColumn > small.tableMinimumColumn);
+    }
+
+    void test_markColours_data()
+    {
+        QTest::addColumn<QColor>("foreground");
+        QTest::addColumn<QColor>("background");
+        QTest::newRow("dark profile") << QColor(QColorConstants::LightGray) << QColor(QColorConstants::Black);
+        QTest::newRow("light profile") << QColor(QColorConstants::Black) << QColor(QColorConstants::White);
+    }
+
+    void test_markColours()
+    {
+        QFETCH(QColor, foreground);
+        QFETCH(QColor, background);
+        using Kind = TMarkdownMark::Kind;
+        const TDocumentStyle style = TDocumentStyle::make(mono(12), prose(12), foreground, background);
+        auto colourOf = [&](const Kind kind) {
+            TMarkdownMark mark;
+            mark.kind = kind;
+            return style.markColor(mark);
+        };
+        const QColor ok = colourOf(Kind::Ok);
+        const QColor warn = colourOf(Kind::Warn);
+        const QColor error = colourOf(Kind::Error);
+        QVERIFY(ok != warn && warn != error && ok != error);
+        QCOMPARE(colourOf(Kind::Info), foreground);
+        QCOMPARE(colourOf(Kind::Busy), foreground);
+        const QColor neutral = colourOf(Kind::Neutral);
+        QVERIFY(neutral != foreground && neutral != ok && neutral != warn && neutral != error);
+        for (const QColor& colour : {ok, warn, error, neutral, colourOf(Kind::Info)}) {
+            QVERIFY2(uiDesign::contrastRatio(colour, background) >= uiDesign::scmQuietMinimumRatio, qPrintable(colour.name()));
+        }
+        TMarkdownMark forced;
+        forced.kind = Kind::Color;
+        forced.color = qRgb(0xff, 0x88, 0x00);
+        QCOMPARE(style.markColor(forced), QColor(0xff, 0x88, 0x00)); // theme-fixed: the colour a game sends, as sent
+        QCOMPARE(style.markGutter, 0);
+        QCOMPARE(style.markGutterWidth, style.monoCellWidth);
+        QVERIFY(style.markDotSize >= 5);
+        QCOMPARE(style.markDotSize % 2, 1);
+        QVERIFY(style.markLine.isValid() && style.markLine != background);
     }
 };
 

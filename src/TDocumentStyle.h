@@ -23,6 +23,8 @@
 #include <QColor>
 #include <QFont>
 
+struct TMarkdownMark;
+
 // The fonts, tints and measures a document view draws with, worked out from the profile's display font, which prose
 // uses too, and its colours, and made again when any of them changes
 struct TDocumentStyle
@@ -30,6 +32,9 @@ struct TDocumentStyle
     static TDocumentStyle make(const QFont& displayFont, const QFont& proseFont, const QColor& foreground, const QColor& background);
     // Bold prose, scaled by the design language's type steps: level 1 Display, level 2 Title, 3 to 6 Body
     QFont heading(int level) const;
+    // A mark's dot: the theme's state colours for ok, warn and error, the text's for info and busy, a quiet one for
+    // neutral, and a game's own colour as sent
+    QColor markColor(const TMarkdownMark& mark) const;
 
     QFont mono;
     QFont prose;
@@ -48,6 +53,8 @@ struct TDocumentStyle
     QColor tableBand;
     // Behind the caret's character, and the block drawn where it has none
     QColor caret;
+    // The line joining the marks of messages that follow one another
+    QColor markLine;
     int bodyLineHeight = 0;
     // One cell of the display font, as the grid measures it: what the console reports to the game and to scripts
     int monoCellWidth = 0;
@@ -61,6 +68,11 @@ struct TDocumentStyle
     // Left and right of the text
     int sideMargin = 0;
     int timeStampWidth = 0;
+    // The mark gutter, right of the timestamps: none until the view holds a mark, then markGutterWidth
+    int markGutter = 0;
+    int markGutterWidth = 0;
+    // Odd, so the joining line runs through the dot's middle pixel
+    int markDotSize = 0;
     // Either side of a table cell's text, and above and below it
     int tableCellPadding = 0;
     int tableRowPadding = 0;

@@ -20,6 +20,7 @@
 #include "TDocumentStyle.h"
 
 #include "TBuffer.h"
+#include "TMarkdown.h"
 #include "uiDesign.h"
 
 #include <QFontMetrics>
@@ -40,6 +41,7 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
     style.tableLine = uiDesign::blend(background, foreground, 0.15);
     style.tableBand = uiDesign::blend(background, foreground, 0.07);
     style.caret = uiDesign::blend(background, foreground, 0.5);
+    style.markLine = style.quoteBar;
     // theme-fixed: the grid's timestamp ink and search highlight, so the two views of a console agree
     style.timeStamp = QColor(200, 150, 0);
     style.foundForeground = QColorConstants::Black;
@@ -56,6 +58,8 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
     style.quoteIndent = style.listIndent;
     style.sideMargin = style.monoCellWidth / 2;
     style.timeStampWidth = monoMetrics.horizontalAdvance(TBuffer::smTimeStampFormat);
+    style.markGutterWidth = style.monoCellWidth;
+    style.markDotSize = std::max(5, static_cast<int>(style.monoCellWidth * 0.55) | 1);
     style.monoLineSpacing = monoMetrics.lineSpacing();
     style.proseAverageWidth = proseMetrics.averageCharWidth();
     style.tableCellPadding = proseMetrics.horizontalAdvance(QChar('0'));
@@ -67,6 +71,32 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
         style.headingAverageWidth[level - 1] = headingMetrics.averageCharWidth();
     }
     return style;
+}
+
+QColor TDocumentStyle::markColor(const TMarkdownMark& mark) const
+{
+    const bool darkPage = background.lightness() < 128;
+    auto walked = [&](const QColor& wanted) {
+        return uiDesign::readableOn(background, wanted, foreground, uiDesign::scmQuietMinimumRatio);
+    };
+    switch (mark.kind) {
+    case TMarkdownMark::Kind::Ok:
+        return walked(uiDesign::stateColor(uiDesign::scmStateHue_ok, darkPage));
+    case TMarkdownMark::Kind::Warn:
+        return walked(uiDesign::stateColor(uiDesign::scmStateHue_warning, darkPage));
+    case TMarkdownMark::Kind::Error:
+        return walked(uiDesign::stateColor(uiDesign::scmStateHue_error, darkPage));
+    case TMarkdownMark::Kind::Neutral:
+        return walked(uiDesign::blend(background, foreground, 0.5));
+    case TMarkdownMark::Kind::Color:
+        // theme-fixed: a colour the game chose, shown as it was sent
+        return QColor(mark.color);
+    case TMarkdownMark::Kind::Info:
+    case TMarkdownMark::Kind::Busy:
+    case TMarkdownMark::Kind::None:
+        break;
+    }
+    return foreground;
 }
 
 QFont TDocumentStyle::heading(const int level) const
