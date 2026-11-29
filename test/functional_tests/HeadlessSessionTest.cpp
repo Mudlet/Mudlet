@@ -1810,29 +1810,41 @@ setRoomArea(%2, area)
         QTRY_VERIFY(ticks(0) > 0 && ticks(1) > 0 && ticks(2) > 0);
 
         const QPointer<Host> pSecondHost(sessions.at(1)->host());
+        const auto autosave = [&names](const int i) {
+            return MudletApp::getMudletPath(enums::profileMapPathFileName, names.at(i), qsl("autosave.dat"));
+        };
+        QVERIFY(!QFileInfo::exists(autosave(0)));
+        QVERIFY(!QFileInfo::exists(autosave(1)));
         {
             const PoolHold hold(std::chrono::seconds(1));
             QVERIFY(hold.heldAll());
             sessions.at(0)->host()->autoSaveMap();
-            pSecondHost->autoSaveMap();
             QVERIFY2(sessions.at(0)->shutdown(false), qPrintable(sessions.at(0)->errorString()));
+            // Its close waited for its own autosave
+            QVERIFY(QFileInfo::exists(autosave(0)));
         }
         QVERIFY(!sessions.at(0)->host());
         QVERIFY(!HostManager::self()->getHost(names.at(0)));
         QCOMPARE(HostManager::self()->getHostCount(), 2);
-        QVERIFY(QFileInfo::exists(MudletApp::getMudletPath(enums::profileMapPathFileName, names.at(0), qsl("autosave.dat"))));
         QVERIFY(pSecondHost);
         QCOMPARE(sessions.at(1)->host(), pSecondHost.data());
-        pSecondHost->waitForMapAutosave();
         const int secondTicks = ticks(1);
         const int thirdTicks = ticks(2);
         QTRY_VERIFY(ticks(1) > secondTicks && ticks(2) > thirdTicks);
-        QVERIFY(mapFileHoldsRooms(MudletApp::getMudletPath(enums::profileMapPathFileName, names.at(0), qsl("autosave.dat")), {9301}, {9302}));
-        QVERIFY(mapFileHoldsRooms(MudletApp::getMudletPath(enums::profileMapPathFileName, names.at(1), qsl("autosave.dat")), {9302}, {9301}));
+        QVERIFY(mapFileHoldsRooms(autosave(0), {9301}, {9302}));
 
         const QPointer<Host> pThirdHost(sessions.at(2)->host());
-        sessions.at(2).reset();
-        QTRY_VERIFY_WITH_TIMEOUT(!pThirdHost, 10000);
+        {
+            const PoolHold hold(std::chrono::seconds(2));
+            QVERIFY(hold.heldAll());
+            pSecondHost->autoSaveMap();
+            sessions.at(2).reset();
+            // Closed without waiting for another profile's autosave, which is still held
+            QTRY_VERIFY_WITH_TIMEOUT(!pThirdHost, 1000);
+            QVERIFY(!QFileInfo::exists(autosave(1)));
+        }
+        pSecondHost->waitForMapAutosave();
+        QVERIFY(mapFileHoldsRooms(autosave(1), {9302}, {9301}));
         QCOMPARE(HostManager::self()->getHostCount(), 1);
         const int ticksAlone = ticks(1);
         QTRY_VERIFY(ticks(1) > ticksAlone);
@@ -1876,12 +1888,24 @@ setRoomArea(%2, area)
         QVERIFY(joinerSession.shutdown(false));
     }
 
-    // Deleted while another session's save writes its profile: that write ends first, and the save answers for it
-    void test_aSessionDeletedWhileAnotherWritesItsProfileLeavesThatSaveWhole()
+    void test_aProfileLeftWhileAnotherSessionWritesItLeavesThatSaveWhole_data()
     {
-        // Written in name order, so the deleted session's goes first
-        const QString deleted = qsl("Headless Shared Mid Save A");
-        const QString kept = qsl("Headless Shared Mid Save B");
+        QTest::addColumn<QString>("leaving");
+        QTest::newRow("session deleted") << qsl("Deleted");
+        QTest::newRow("shutdown without saving") << qsl("Unsaved");
+        QTest::newRow("shutdown saving") << qsl("Saved");
+    }
+
+    // Deleted or shut down while another session's save writes its profile: that write ends first, and the save
+    // answers for it
+    void test_aProfileLeftWhileAnotherSessionWritesItLeavesThatSaveWhole()
+    {
+        QFETCH(QString, leaving);
+        const QString suffix = qsl(" ") + leaving;
+        const bool deleting = leaving == qsl("Deleted");
+        // Written in name order, so the left session's goes first
+        const QString deleted = qsl("Headless Shared Mid Save A") + suffix;
+        const QString kept = qsl("Headless Shared Mid Save B") + suffix;
         QVERIFY(writeProfile(deleted, QString()));
         QVERIFY(writeProfile(kept, QString()));
         THeadlessSession keptSession;
@@ -1891,6 +1915,7 @@ setRoomArea(%2, area)
         keptSession.host()->waitForProfileSave();
         pDeleted->host()->waitForProfileSave();
         QSignalSpy keptSaved(&keptSession, &THeadlessSession::saveFinished);
+        QSignalSpy leftFinished(pDeleted.get(), &THeadlessSession::shutdownFinished);
         const QPointer<Host> pDeletedHost(pDeleted->host());
 
         {
@@ -1898,10 +1923,18 @@ setRoomArea(%2, area)
             QVERIFY(hold.heldAll());
             keptSession.saveAsync();
             QVERIFY(pDeletedHost->currentlySavingProfile());
-            pDeleted.reset();
+            if (deleting) {
+                pDeleted.reset();
+            } else {
+                pDeleted->shutdownAsync(leaving == qsl("Saved"));
+            }
         }
         QTRY_COMPARE_WITH_TIMEOUT(keptSaved.count(), 1, 10000);
         QVERIFY2(keptSaved.at(0).at(0).toBool(), qPrintable(keptSaved.at(0).at(1).toString()));
+        if (!deleting) {
+            QTRY_COMPARE_WITH_TIMEOUT(leftFinished.count(), 1, 10000);
+            QVERIFY2(leftFinished.at(0).at(0).toBool(), qPrintable(pDeleted->errorString()));
+        }
         QTRY_VERIFY_WITH_TIMEOUT(!pDeletedHost, 10000);
         QVERIFY(keptSession.shutdown(false));
     }
