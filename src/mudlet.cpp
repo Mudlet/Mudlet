@@ -4331,8 +4331,7 @@ void mudlet::growDockToSizeHint(QDockWidget* dock, bool onlyFromMinimum)
             }
             return;
         }
-        // Bottom up, as each layout hands a changed minimum to its parent only when it next runs: a profile just moved can
-        // still leave the window holding the room the profiles needed before, and the resize below would be held to that
+        // Bottom up: a layout passes a changed minimum to its parent only when it runs, so the window can still be holding the room the profiles needed before
         mpHBoxLayout_profileContainer->activate();
         centralWidget()->layout()->activate();
         layout()->activate();
@@ -9376,8 +9375,7 @@ void mudlet::reattachTab(const QString& profileName, int insertIndex)
 
     refreshAddonPlacement();
 
-    // Not from the transfer: addConsoleToSplitter() runs the event loop while both profiles' consoles are shown, and a
-    // grow then is held to the room they leave
+    // After addConsoleToSplitter(), whose processEvents() runs while both profiles' consoles are shown and would hold a grow to the room they leave
     if (QDockWidget* pMapDock = mMainWindowDockWidgetMap.value(qsl("map_%1").arg(safeProfileName)); pMapDock && pMapDock->isVisible()) {
         growDockToSizeHint(pMapDock, true);
     }

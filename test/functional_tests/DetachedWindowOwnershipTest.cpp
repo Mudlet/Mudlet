@@ -663,6 +663,8 @@ private slots:
         useAndLeaveTheRightDockArea();
         pDock->show();
         QTRY_VERIFY2(pDock->width() > pDock->minimumSizeHint().width(), qPrintable(qsl("the map is only %1 pixels wide, its minimum").arg(pDock->width())));
+        QTest::qWait(200ms);
+        QVERIFY2(pDock->width() > pDock->minimumSizeHint().width(), qPrintable(qsl("the map went back to %1 pixels wide, its minimum").arg(pDock->width())));
     }
 
     // The reattach shows the dock with its signals blocked, so no show hook sees it
@@ -682,7 +684,7 @@ private slots:
         QVERIFY(pDock);
         QVERIFY(pDock->isVisible());
         QTRY_VERIFY2(pDock->width() > pDock->minimumSizeHint().width(), qPrintable(qsl("the map is only %1 pixels wide, its minimum").arg(pDock->width())));
-        // A width given while the window still fitted both profiles is taken back once its layout catches up
+        // The width must survive the layout catching up, not just appear once
         QTest::qWait(200ms);
         QVERIFY2(pDock->width() > pDock->minimumSizeHint().width(), qPrintable(qsl("the map went back to %1 pixels wide, its minimum").arg(pDock->width())));
     }
