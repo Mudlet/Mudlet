@@ -932,6 +932,7 @@ TBuffer::TBuffer(const TBuffer& other)
 , promptBuffer(other.promptBuffer)
 , wrapGapBuffer(other.wrapGapBuffer)
 , markdownBuffer(other.markdownBuffer.size(), 0)
+, lineIdBuffer(other.lineIdBuffer)
 , mLinkStore(other.mLinkStore)
 , mLinesLimit(other.mLinesLimit)
 , mBatchDeleteSize(other.mBatchDeleteSize)
@@ -1027,6 +1028,8 @@ TBuffer::TBuffer(const TBuffer& other)
 , mLastFoundLine(other.mLastFoundLine)
 , mSelectionStylingFromLine(other.mSelectionStylingFromLine)
 {
+    mNextLineId = other.mNextLineId;
+    mLineIdsKept = other.mLineIdsKept;
     mTagWatchdog->setSingleShot(true);
     QObject::connect(mTagWatchdog.get(), &QTimer::timeout, [this]() {
         processMxpWatchdogCallback();
@@ -1046,6 +1049,9 @@ TBuffer& TBuffer::operator=(const TBuffer& other)
         // A copy holds text only: its tags would name blocks in the source's store
         markdownBuffer = QList<quint32>(other.markdownBuffer.size(), 0);
         mpMarkdown.reset();
+        lineIdBuffer = other.lineIdBuffer;
+        mNextLineId = other.mNextLineId;
+        mLineIdsKept = other.mLineIdsKept;
         mLinkStore = other.mLinkStore;
         mLinesLimit = other.mLinesLimit;
         mBatchDeleteSize = other.mBatchDeleteSize;
@@ -3073,6 +3079,9 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch, con
         }
         wrapGapBuffer.append(0);
         markdownBuffer.append(markdownBlockId);
+        if (mLineIdsKept) {
+            lineIdBuffer.append(mNextLineId++);
+        }
     } else {
         if (!line.isEmpty()) {
             // The last line is empty, so this is the whole of it
@@ -3260,6 +3269,9 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch, con
         promptBuffer << false;
         wrapGapBuffer.append(0);
         markdownBuffer.append(0);
+        if (mLineIdsKept) {
+            lineIdBuffer.append(mNextLineId++);
+        }
     }
 
     if (static_cast<int>(buffer.size()) > mLinesLimit) {
@@ -6629,6 +6641,24 @@ void TBuffer::appendLine(
     }
 }
 
+void TBuffer::keepLineIds()
+{
+    if (mLineIdsKept) {
+        return;
+    }
+    mLineIdsKept = true;
+    lineIdBuffer.reserve(lineBuffer.size());
+    for (qsizetype i = 0; i < lineBuffer.size(); ++i) {
+        lineIdBuffer.append(mNextLineId++);
+    }
+}
+
+void TBuffer::dropLineIds()
+{
+    mLineIdsKept = false;
+    lineIdBuffer = QList<qint64>();
+}
+
 void TBuffer::appendEmptyLine()
 {
     buffer.emplace_back();
@@ -6637,6 +6667,9 @@ void TBuffer::appendEmptyLine()
     promptBuffer << false;
     wrapGapBuffer.append(0);
     markdownBuffer.append(0);
+    if (mLineIdsKept) {
+        lineIdBuffer.append(mNextLineId++);
+    }
 }
 
 // This was called "insert" but that is commonly used for built in methods and
@@ -7226,6 +7259,8 @@ int TBuffer::wrapLine(int startLine, int maxWidth, int indentSize, int hangingIn
         quint16 wrapGap;
         bool prompt;
         quint32 markdown;
+        // 0 for a line split off the source line, which is given an id of its own
+        qint64 id;
     };
     // Most calls rewrap a single incoming line into a few, which fit in this array's own inline storage
     QVarLengthArray<RewrappedLine, 8> rewrapped;
@@ -7269,7 +7304,7 @@ int TBuffer::wrapLine(int startLine, int maxWidth, int indentSize, int hangingIn
         // trivial case
         if (buffer[i].empty()) {
             keepWholeForHeld(i);
-            rewrapped.append({std::move(newBufferLine), newLineText, time, wrapGapBuffer.at(i), false, markdownBuffer.at(i)});
+            rewrapped.append({std::move(newBufferLine), newLineText, time, wrapGapBuffer.at(i), false, markdownBuffer.at(i), mLineIdsKept ? lineIdBuffer.at(i) : 0});
             continue;
         }
 
@@ -7290,7 +7325,7 @@ int TBuffer::wrapLine(int startLine, int maxWidth, int indentSize, int hangingIn
         }
         if (lineBreaks.isEmpty()) {
             keepWholeForHeld(i);
-            rewrapped.append({std::move(buffer[i]), lineText, time, wrapGapBuffer.at(i), isPrompt, markdownBuffer.at(i)});
+            rewrapped.append({std::move(buffer[i]), lineText, time, wrapGapBuffer.at(i), isPrompt, markdownBuffer.at(i), mLineIdsKept ? lineIdBuffer.at(i) : 0});
             continue;
         }
         if (i == mPreTriggerPassLineNumber) {
@@ -7358,7 +7393,8 @@ int TBuffer::wrapLine(int startLine, int maxWidth, int indentSize, int hangingIn
                               segmentTime,
                               static_cast<quint16>(std::min<int>(wrapGap, std::numeric_limits<quint16>::max())),
                               isPrompt,
-                              previousSegmentEnd < 0 ? markdownBuffer.at(i) : 0});
+                              previousSegmentEnd < 0 ? markdownBuffer.at(i) : 0,
+                              previousSegmentEnd < 0 && mLineIdsKept ? lineIdBuffer.at(i) : 0});
             previousSegmentEnd = w.lastChar;
             newBufferLine.clear();
             newLineText = QString();
@@ -7372,6 +7408,9 @@ int TBuffer::wrapLine(int startLine, int maxWidth, int indentSize, int hangingIn
         promptBuffer.pop_back();
         wrapGapBuffer.pop_back();
         markdownBuffer.pop_back();
+        if (mLineIdsKept) {
+            lineIdBuffer.pop_back();
+        }
     }
 
     const int rewrappedLines = static_cast<int>(rewrapped.size());
@@ -7385,6 +7424,9 @@ int TBuffer::wrapLine(int startLine, int maxWidth, int indentSize, int hangingIn
                 wrapGapBuffer.back() = line.wrapGap;
             }
             markdownBuffer.back() = line.markdown;
+            if (line.id) {
+                lineIdBuffer.back() = line.id;
+            }
         } else {
             buffer.push_back(std::move(line.chars));
             lineBuffer.append(std::move(line.text));
@@ -7392,6 +7434,9 @@ int TBuffer::wrapLine(int startLine, int maxWidth, int indentSize, int hangingIn
             promptBuffer.push_back(line.prompt);
             wrapGapBuffer.append(line.wrapGap);
             markdownBuffer.append(line.markdown);
+            if (mLineIdsKept) {
+                lineIdBuffer.append(line.id ? line.id : mNextLineId++);
+            }
         }
     }
 
@@ -8173,6 +8218,9 @@ void TBuffer::clear()
     promptBuffer.push_back(false);
     wrapGapBuffer.append(0);
     markdownBuffer.append(0);
+    if (mLineIdsKept) {
+        lineIdBuffer.append(mNextLineId++);
+    }
 }
 
 void TBuffer::clearLinkState(const QSet<int>& stillLiveLinkIds)
@@ -8367,6 +8415,9 @@ void TBuffer::shrinkBuffer()
     }
 
     triggerPassLinesRemoved(0, mBatchDeleteSize - 1);
+    if (mpModel && mpModel->mNotifier.linesRemovedConnected()) {
+        emit mpModel->mNotifier.linesRemoved(0, mBatchDeleteSize - 1, true);
+    }
     for (int i = 0; i < mBatchDeleteSize; ++i) {
         // The lines going away were written a whole buffer ago, so freeing each
         // one stalls on a cache miss for its allocator header. Asking for the
@@ -8394,6 +8445,9 @@ void TBuffer::shrinkBuffer()
         markdownBuffer.pop_front();
         buffer.pop_front();
         mCursorY--;
+    }
+    if (mLineIdsKept) {
+        lineIdBuffer.remove(0, mBatchDeleteSize);
     }
     // We need to adjust the search result line as some lines have now gone
     // away:
@@ -8507,17 +8561,26 @@ bool TBuffer::deleteLines(int from, int to)
             for (int i = to; i >= from; --i) {
                 if (!wrapsFromPreviousLine(i)) {
                     timeBuffer[to + 1] = timeBuffer.at(i);
+                    if (mLineIdsKept) {
+                        lineIdBuffer[to + 1] = lineIdBuffer.at(i);
+                    }
                     break;
                 }
             }
         }
 
         triggerPassLinesRemoved(from, to);
+        if (mpModel && mpModel->mNotifier.linesRemovedConnected()) {
+            emit mpModel->mNotifier.linesRemoved(from, to, false);
+        }
         lineBuffer.remove(from, delta);
         timeBuffer.remove(from, delta);
         promptBuffer.remove(from, delta);
         wrapGapBuffer.remove(from, delta);
         markdownBuffer.remove(from, delta);
+        if (mLineIdsKept) {
+            lineIdBuffer.remove(from, delta);
+        }
 
         buffer.erase(buffer.begin() + from, buffer.begin() + to + 1);
         if (mpModel) {
