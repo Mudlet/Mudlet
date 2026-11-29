@@ -386,9 +386,6 @@ private:
     // where it's available."
     // Degrees not yet used up by a whole 15 degree step:
     QPointF mMouseWheelRemainder;
-
-    // skip over the following characters when searching for a word
-    const QStringList mCtrlSelectionIgnores = {" ", ".", ",", ";", ":", "\"", "'", "`", "!", "?", "\\", "/", "|", "~", "*", "(", ")", "[", "]", "{", "}", "<", ">"};
 };
 
 #endif // MUDLET_TTEXTEDIT_H

@@ -74,6 +74,16 @@ public:
     QFont fontAt(int) const override { return font(); }
 
     QStringList mCalls;
+    int mHandedBack = 0;
+
+protected:
+    void keyPressEvent(QKeyEvent* event) override
+    {
+        if (!mpCaret->keyPress(event)) {
+            ++mHandedBack;
+            QWidget::keyPressEvent(event);
+        }
+    }
 
 private:
     TConsole* mpConsole;
@@ -154,6 +164,7 @@ private slots:
         mpPane->caret().mOldCaretColumn = 0;
         buffer().setFocusedLink(0);
         mpPane->mCalls.clear();
+        mpPane->mHandedBack = 0;
     }
 
     void cleanup()
@@ -210,6 +221,69 @@ private slots:
         mpPane->caret().moveToLink(false);
         QCOMPARE(mpPane->caret().mCaretLine, mLinkLine);
         QCOMPARE(mpPane->caret().mCaretColumn, static_cast<int>(qsl("LINKONE ").size()));
+    }
+
+    void test_arrowKeysMoveTheCaret()
+    {
+        const int alpha = static_cast<int>(buffer().lineBuffer.indexOf(qsl("alpha bravo charlie")));
+        mpPane->caret().setPosition(alpha, 4);
+        QTest::keyClick(mpPane.get(), Qt::Key_Right);
+        QCOMPARE(mpPane->caret().mCaretColumn, 5);
+        QTest::keyClick(mpPane.get(), Qt::Key_Left);
+        QCOMPARE(mpPane->caret().mCaretColumn, 4);
+        QTest::keyClick(mpPane.get(), Qt::Key_Down);
+        QCOMPARE(mpPane->caret().mCaretLine, alpha + 1);
+        QCOMPARE(mpPane->caret().mCaretColumn, 4);
+        QTest::keyClick(mpPane.get(), Qt::Key_Up);
+        QCOMPARE(mpPane->caret().mCaretLine, alpha);
+        QCOMPARE(mpPane->caret().mCaretColumn, 4);
+        QCOMPARE(mpPane->mHandedBack, 0);
+    }
+
+    void test_pageKeysMoveByThePanesRows()
+    {
+        QVERIFY(lua(qsl("for i = 1, 20 do echo('filler ' .. i .. '\\n') end")));
+        mpPane->caret().setPosition(1, 0);
+        QTest::keyClick(mpPane.get(), Qt::Key_PageDown);
+        QCOMPARE(mpPane->caret().mCaretLine, 4);
+        QTest::keyClick(mpPane.get(), Qt::Key_PageUp);
+        QCOMPARE(mpPane->caret().mCaretLine, 1);
+    }
+
+    void test_aKeyThatIsNotTheCaretsIsHandedBack()
+    {
+        QKeyEvent f5(QEvent::KeyPress, Qt::Key_F5, Qt::NoModifier);
+        QVERIFY(!mpPane->caret().keyPress(&f5));
+        mpHost->setCaretEnabled(false);
+        QKeyEvent right(QEvent::KeyPress, Qt::Key_Right, Qt::NoModifier);
+        QVERIFY(!mpPane->caret().keyPress(&right));
+    }
+
+    void test_shiftRightSelectsThroughThePane()
+    {
+        const int alpha = static_cast<int>(buffer().lineBuffer.indexOf(qsl("alpha bravo charlie")));
+        mpPane->caret().setPosition(alpha, 0);
+        mpPane->mCalls.clear();
+        QTest::keyClick(mpPane.get(), Qt::Key_Right, Qt::ShiftModifier);
+        QCOMPARE(mpPane->mCalls, QStringList({qsl("unHighlight"), qsl("highlight"), qsl("updateCaret")}));
+        QCOMPARE(mpPane->selection().mPA, QPoint(0, alpha));
+        QCOMPARE(mpPane->selection().mPB, QPoint(1, alpha));
+        mpPane->selection().mShiftSelection = false;
+    }
+
+    void test_ctrlCCopiesThroughThePane()
+    {
+        QTest::keyClick(mpPane.get(), Qt::Key_C, Qt::ControlModifier);
+        QTest::keyClick(mpPane.get(), Qt::Key_C, Qt::ControlModifier | Qt::ShiftModifier);
+        QCOMPARE(mpPane->mCalls, QStringList({qsl("copy"), qsl("copyHtml")}));
+    }
+
+    void test_theMenuKeyOpensThePanesMenuAtTheCaret()
+    {
+        mpPane->caret().setPosition(1, 0);
+        mpPane->mCalls.clear();
+        QTest::keyClick(mpPane.get(), Qt::Key_Menu);
+        QCOMPARE(mpPane->mCalls, QStringList({qsl("contextMenu 7,9")}));
     }
 };
 

@@ -21,8 +21,11 @@
  ***************************************************************************/
 
 #include <QPointer>
+#include <QStringList>
 
 class Host;
+class QFocusEvent;
+class QKeyEvent;
 class TCaretPane;
 
 // The caret of caret mode, in buffer lines and columns, and the keys that move it
@@ -35,6 +38,15 @@ public:
     void setPosition(int line, int column);
     // Onto the first or the last link, where Tab leaving the script buttons lands; nowhere new with no links
     void moveToLink(bool first);
+    // False when the key is not the caret's, and the view hands it to QWidget::keyPressEvent()
+    bool keyPress(QKeyEvent* event);
+    // The caret mode key arriving as a ShortcutOverride; true when it was claimed
+    bool shortcutOverride(QKeyEvent* event);
+    // Whether Tab and Backtab stay with the view, for the caret's link keys
+    bool keepsTabKeys() const;
+    void focusIn(QFocusEvent* event);
+    void focusOut(QFocusEvent* event);
+    void showKeyboardContextMenu();
 
     int mCaretLine = 0;
     int mCaretColumn = 0;
@@ -46,6 +58,8 @@ public:
 private:
     TCaretPane& mPane;
     QPointer<Host> mpHost;
+    // skip over the following characters when searching for a word
+    const QStringList mCtrlSelectionIgnores = {" ", ".", ",", ";", ":", "\"", "'", "`", "!", "?", "\\", "/", "|", "~", "*", "(", ")", "[", "]", "{", "}", "<", ">"};
 };
 
 #endif // MUDLET_TCARETNAVIGATION_H
