@@ -82,6 +82,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     CommandLineSpellCheckTest.cpp
     LabelSvgBackgroundTest.cpp
     CaretNavigationTest.cpp
+    CaretPaneTest.cpp
     MainConsoleSelectionTest.cpp
     MainToolBarGlyphTest.cpp
     MainToolBarStyleTest.cpp

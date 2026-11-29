@@ -30,6 +30,7 @@
 #include "Host.h"
 #include "TBuffer.h"
 #include "TCommandLine.h"
+#include "TCaretNavigation.h"
 #include "TConsoleAnnouncements.h"
 #include "TConsole.h"
 #include "TDebug.h"
@@ -143,6 +144,7 @@ TTextEdit::TTextEdit(TConsole* pC, QWidget* pW, TBuffer* pB, Host* pH, bool isLo
     connect(mpPacer, &TPaintPacer::scrollBarWanted, this, &TTextEdit::applyPendingScrollBarUpdate);
 
     mpLinks = new TLinkInteraction(*mpBuffer, mpConsole->model(), this);
+    mpCaret = std::make_unique<TCaretNavigation>(*this, mpHost.data());
 #if defined(Q_OS_WINDOWS) || defined(Q_OS_LINUX)
     // A menu item may open a dialog, whose keys caret mode's keyboard grab would keep for this pane
     connect(mpLinks, &TLinkInteraction::aboutToRunMenuPick, this, [this]() {
@@ -638,7 +640,7 @@ void TTextEdit::layoutLine(int lineNumber, int lineOfScreen, const TChar& timeSt
     }
 
     // If caret mode is enabled and the line is empty, still draw the caret.
-    if (mpHost->caretEnabled() && mCaretLine == lineNumber && lineText.isEmpty()) {
+    if (mpHost->caretEnabled() && mpCaret->mCaretLine == lineNumber && lineText.isEmpty()) {
         GraphemeRun caretRun;
         caretRun.textRect = QRect(0, mFontHeight * lineOfScreen, mFontWidth, mFontHeight);
         caretRun.bgColor = mCaretColor;
@@ -1008,7 +1010,7 @@ int TTextEdit::layoutGrapheme(LineLayout& layout, const QPoint& cursor, QStringV
     if (charWidth > 0) {
         run.textRect = QRect(mFontWidth * cursor.x(), mFontHeight * cursor.y(), mFontWidth * charWidth, mFontHeight);
     }
-    const bool caretIsHere = mpHost->caretEnabled() && mCaretLine == line && mCaretColumn == column;
+    const bool caretIsHere = mpHost->caretEnabled() && mpCaret->mCaretLine == line && mpCaret->mCaretColumn == column;
     resolveRunColors(run, charStyle, caretIsHere);
     if (Q_UNLIKELY(charStyle.hasSplitFormat()) && charWidth == 2) {
         run.halfRect = QRect(run.textRect.x(), run.textRect.y(), mFontWidth, mFontHeight);
@@ -3695,55 +3697,17 @@ void TTextEdit::reportCodepointErrors()
 
 void TTextEdit::moveCaretToLink(bool first)
 {
-    int line = 0;
-    int column = 0;
-    if (!mpBuffer || !mpBuffer->findNextLink(0, -1, line, column)) {
-        return;
-    }
-    // Walked forward rather than searched back from the end, which would skip a link the end sits on
-    int nextLine = line;
-    int nextColumn = column;
-    bool wrapped = false;
-    while (!first && mpBuffer->findNextLink(line, column, nextLine, nextColumn, &wrapped) && !wrapped) {
-        line = nextLine;
-        column = nextColumn;
-    }
-    setCaretPosition(line, column);
+    mpCaret->moveToLink(first);
 }
 
 void TTextEdit::setCaretPosition(int line, int column)
 {
-    mCaretLine = line;
-    mCaretColumn = column;
-
-    if (!mpHost->caretEnabled() || !mpBuffer) {
-        return;
-    }
-
-    int linkIndex = mpBuffer->getLinkIndexAt(line, column);
-    int previousFocusedLink = mpBuffer->getFocusedLink();
-
-    if (linkIndex > 0) {
-        if (previousFocusedLink != linkIndex) {
-            mpBuffer->setFocusedLink(linkIndex);
-            mpLinks->announceFocus(linkIndex);
-        }
-    } else {
-        if (previousFocusedLink != 0) {
-            mpBuffer->setFocusedLink(0);
-        }
-    }
-
-    updateCaret();
+    mpCaret->setPosition(line, column);
 }
 
 void TTextEdit::initializeCaret()
 {
-    if (!mpBuffer) {
-        return;
-    }
-    const int line = qMax(0, static_cast<int>(mpBuffer->lineBuffer.length()) - 2);
-    setCaretPosition(line, 0);
+    mpCaret->initialize();
 }
 
 void TTextEdit::updateCaret()
@@ -3751,15 +3715,15 @@ void TTextEdit::updateCaret()
     int lineOffset = imageTopLine();
 
     if (!mIsLowerPane) {
-        if (mCaretLine < lineOffset) {
-            scrollTo(mCaretLine + 1);
-        } else if (mCaretLine >= lineOffset + mScreenHeight) {
+        if (mpCaret->mCaretLine < lineOffset) {
+            scrollTo(mpCaret->mCaretLine + 1);
+        } else if (mpCaret->mCaretLine >= lineOffset + mScreenHeight) {
             // Turning caret mode on calls this before moving a caret that deleteLine() may have left on an emptied buffer
             const int emptyLastLine = !mpBuffer->lineBuffer.isEmpty() && mpBuffer->lineBuffer.last().isEmpty();
-            if (mCaretLine == mpBuffer->lineBuffer.length() - 1 - emptyLastLine) {
-                scrollTo(mCaretLine + 2);
+            if (mpCaret->mCaretLine == mpBuffer->lineBuffer.length() - 1 - emptyLastLine) {
+                scrollTo(mpCaret->mCaretLine + 2);
             } else {
-                scrollTo(mCaretLine + 1);
+                scrollTo(mpCaret->mCaretLine + 1);
             }
         }
     }
@@ -3815,11 +3779,45 @@ void TTextEdit::showLinkMenuAt(const int linkIndex, const QPoint& globalPosition
     mpLinks->buildMenu(linkIndex, this, font(), alreadyActivated)->popup(globalPosition);
 }
 
+TConsole* TTextEdit::console() const
+{
+    return mpConsole;
+}
+
+void TTextEdit::paneCopySelection(const bool asHtml)
+{
+    if (asHtml) {
+        slot_copySelectionToClipboardHTML();
+    } else {
+        slot_copySelectionToClipboard();
+    }
+}
+
+bool TTextEdit::lineVisible(const int line)
+{
+    const int topLine = imageTopLine();
+    return line >= topLine && line < topLine + mScreenHeight;
+}
+
+QRect TTextEdit::cellRectOnScreen(const int line, const int column)
+{
+    if (!lineVisible(line)) {
+        return QRect();
+    }
+    return QRect(mapToGlobal(QPoint(column * mFontWidth, (line - imageTopLine()) * mFontHeight)), QSize(mFontWidth, mFontHeight));
+}
+
+QPoint TTextEdit::cellAtScreenPoint(const QPoint& globalPoint)
+{
+    const QPoint local = mapFromGlobal(globalPoint);
+    return QPoint(local.x() / mFontWidth, imageTopLine() + local.y() / mFontHeight);
+}
+
 QPoint TTextEdit::caretGlobalPosition()
 {
     const int lineOffset = imageTopLine();
-    const int visibleLine = qBound(lineOffset, mCaretLine, lineOffset + mScreenHeight - 1);
-    return mapToGlobal(QPoint(mCaretColumn * mFontWidth, (visibleLine - lineOffset + 1) * mFontHeight));
+    const int visibleLine = qBound(lineOffset, mpCaret->mCaretLine, lineOffset + mScreenHeight - 1);
+    return mapToGlobal(QPoint(mpCaret->mCaretColumn * mFontWidth, (visibleLine - lineOffset + 1) * mFontHeight));
 }
 
 bool TTextEdit::focusNextPrevChild(bool next)
@@ -3877,7 +3875,7 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
     // link that is no longer under the caret.
     const int focusedLinkIndex = mpBuffer->getFocusedLink();
     const bool activatesFocusedLink = event->key() == Qt::Key_Space && focusedLinkIndex > 0 && !mpBuffer->linkIsNote(focusedLinkIndex)
-                                      && mpBuffer->getLinkIndexAt(mCaretLine, mCaretColumn) == focusedLinkIndex && !mpBuffer->mLinkStore.getLinksConst(focusedLinkIndex).isEmpty();
+                                      && mpBuffer->getLinkIndexAt(mpCaret->mCaretLine, mpCaret->mCaretColumn) == focusedLinkIndex && !mpBuffer->mLinkStore.getLinksConst(focusedLinkIndex).isEmpty();
     if (!activatesFocusedLink && !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) && !event->text().isEmpty() && event->text().front().isPrint()) {
         if (mpConsole && mpConsole->mpCommandLine) {
             mpHost->setCaretEnabled(false);
@@ -3904,7 +3902,7 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
         default:
             break;
         }
-    } else if (mCaretLine >= mpBuffer->lineBuffer.size()) {
+    } else if (mpCaret->mCaretLine >= mpBuffer->lineBuffer.size()) {
         initializeCaret();
     }
 
@@ -3914,19 +3912,19 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
     auto adjustCaretColumn = [&]() {
         // If the new line is shorter, we need to adjust the column.
         qsizetype newLineLength = mpBuffer->line(newCaretLine).length();
-        if (mCaretColumn >= newLineLength) {
+        if (mpCaret->mCaretColumn >= newLineLength) {
             newCaretColumn = newLineLength == 0 ? 0 : newLineLength - 1;
 
             // Don't overwrite a previously saved old column value. We will want
             // to return to the original column that was selected by the user.
-            if (mOldCaretColumn == 0) {
-                mOldCaretColumn = mCaretColumn;
+            if (mpCaret->mOldCaretColumn == 0) {
+                mpCaret->mOldCaretColumn = mpCaret->mCaretColumn;
             }
-        } else if (mOldCaretColumn != 0) {
-            if (mOldCaretColumn < newLineLength) {
+        } else if (mpCaret->mOldCaretColumn != 0) {
+            if (mpCaret->mOldCaretColumn < newLineLength) {
                 // Now that the line is long enough again, restore the old column value.
-                newCaretColumn = mOldCaretColumn;
-                mOldCaretColumn = 0;
+                newCaretColumn = mpCaret->mOldCaretColumn;
+                mpCaret->mOldCaretColumn = 0;
             } else {
                 newCaretColumn = newLineLength - 1;
             }
@@ -3941,7 +3939,8 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
         int outLine = 0;
         int outCol = 0;
         bool wrapped = false;
-        const bool found = forward ? mpBuffer->findNextLink(mCaretLine, mCaretColumn, outLine, outCol, &wrapped) : mpBuffer->findPreviousLink(mCaretLine, mCaretColumn, outLine, outCol, &wrapped);
+        const bool found = forward ? mpBuffer->findNextLink(mpCaret->mCaretLine, mpCaret->mCaretColumn, outLine, outCol, &wrapped)
+                                   : mpBuffer->findPreviousLink(mpCaret->mCaretLine, mpCaret->mCaretColumn, outLine, outCol, &wrapped);
         // Past either end of the links, or with none, the focus goes on to the script buttons instead of wrapping,
         // as a web page's controls follow its links
         if ((!found || wrapped) && mpHost->mainConsoleView() && mpHost->mainConsoleView()->focusKeyboardButton(forward)) {
@@ -3971,8 +3970,8 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
     auto updateSelection = [&](bool useNewColumn) {
         if (QGuiApplication::keyboardModifiers().testFlag(Qt::ShiftModifier) && !mpSelection->mShiftSelection) {
             mpSelection->mShiftSelection = true;
-            mpSelection->mDragStart.setY(mCaretLine);
-            mpSelection->mDragStart.setX(mCaretColumn);
+            mpSelection->mDragStart.setY(mpCaret->mCaretLine);
+            mpSelection->mDragStart.setX(mpCaret->mCaretColumn);
             mpSelection->mDragSelectionEnd.setY(newCaretLine);
             // Anchor the moving end at the new caret position (mirroring the
             // continuation branch below). Using the old column here made the
@@ -3981,7 +3980,7 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
             // immediate Ctrl+C copied nothing. Guard against the sentinel
             // newCaretColumn (-1) that Shift+Left leaves when the caret is
             // already at the top-left (0, 0), keeping the safe fallback.
-            mpSelection->mDragSelectionEnd.setX(useNewColumn && newCaretColumn >= 0 ? newCaretColumn : mCaretColumn);
+            mpSelection->mDragSelectionEnd.setX(useNewColumn && newCaretColumn >= 0 ? newCaretColumn : mpCaret->mCaretColumn);
             unHighlight();
             normaliseSelection();
             highlightSelection();
@@ -3992,12 +3991,12 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
                 mpSelection->mSelectedRegion = QRegion(0, 0, 0, 0);
 
                 // keep cursor position as-is because it is only the selection that should be cleared
-                newCaretLine = mCaretLine;
-                newCaretColumn = mCaretColumn;
+                newCaretLine = mpCaret->mCaretLine;
+                newCaretColumn = mpCaret->mCaretColumn;
                 return;
             }
             mpSelection->mDragSelectionEnd.setY(newCaretLine);
-            mpSelection->mDragSelectionEnd.setX(useNewColumn ? newCaretColumn : mCaretColumn);
+            mpSelection->mDragSelectionEnd.setX(useNewColumn ? newCaretColumn : mpCaret->mCaretColumn);
 
             unHighlight();
             normaliseSelection();
@@ -4007,12 +4006,12 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
 
     switch (event->key()) {
     case Qt::Key_Up: {
-        if (mCaretLine == 0) {
-            newCaretLine = mCaretLine;
+        if (mpCaret->mCaretLine == 0) {
+            newCaretLine = mpCaret->mCaretLine;
             newCaretColumn = 0;
         } else {
-            newCaretLine = mCaretLine - 1;
-            newCaretColumn = mCaretColumn;
+            newCaretLine = mpCaret->mCaretLine - 1;
+            newCaretColumn = mpCaret->mCaretColumn;
         }
 
         adjustCaretColumn();
@@ -4020,12 +4019,12 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
     } break;
     case Qt::Key_Down: {
         int emptyLastLine = mpBuffer->lineBuffer.last().isEmpty();
-        if (mCaretLine >= mpBuffer->lineBuffer.length() - 1 - emptyLastLine) {
-            newCaretLine = mCaretLine;
-            newCaretColumn = mpBuffer->line(mCaretLine).length() - 1;
+        if (mpCaret->mCaretLine >= mpBuffer->lineBuffer.length() - 1 - emptyLastLine) {
+            newCaretLine = mpCaret->mCaretLine;
+            newCaretColumn = mpBuffer->line(mpCaret->mCaretLine).length() - 1;
         } else {
-            newCaretLine = mCaretLine + 1;
-            newCaretColumn = mCaretColumn;
+            newCaretLine = mpCaret->mCaretLine + 1;
+            newCaretColumn = mpCaret->mCaretColumn;
         }
 
         adjustCaretColumn();
@@ -4033,11 +4032,11 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
     } break;
     case Qt::Key_Left: {
         bool jumpedLines = false;
-        if (mCaretColumn > 0) {
+        if (mpCaret->mCaretColumn > 0) {
             if (QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier)) {
-                const auto& line = mpBuffer->line(mCaretLine);
+                const auto& line = mpBuffer->line(mpCaret->mCaretLine);
                 QTextBoundaryFinder finder(QTextBoundaryFinder::Word, line);
-                finder.setPosition(mCaretColumn);
+                finder.setPosition(mpCaret->mCaretColumn);
                 int nextBoundary{};
                 QString currentLetter{};
 
@@ -4046,30 +4045,30 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
                     currentLetter = line.mid(nextBoundary, 1);
                 } while (nextBoundary != 0 && mCtrlSelectionIgnores.contains(currentLetter));
 
-                newCaretLine = mCaretLine;
+                newCaretLine = mpCaret->mCaretLine;
                 newCaretColumn = nextBoundary;
             } else {
-                newCaretLine = mCaretLine;
-                newCaretColumn = mCaretColumn - 1;
+                newCaretLine = mpCaret->mCaretLine;
+                newCaretColumn = mpCaret->mCaretColumn - 1;
             }
-        } else if (mCaretLine > 0) {
-            newCaretLine = mCaretLine - 1;
+        } else if (mpCaret->mCaretLine > 0) {
+            newCaretLine = mpCaret->mCaretLine - 1;
             newCaretColumn = mpBuffer->lineBuffer.at(newCaretLine).length() - 1;
             jumpedLines = true;
         }
 
         // use newCaretColumn if we jumped lines or the selection extends to the left of the cursor
-        const bool selectionBehindCursor = newCaretColumn < mCaretColumn;
+        const bool selectionBehindCursor = newCaretColumn < mpCaret->mCaretColumn;
 
         updateSelection(jumpedLines || selectionBehindCursor);
     } break;
     case Qt::Key_Right: {
         bool jumpedLines = false;
-        if (mCaretColumn < (mpBuffer->lineBuffer.at(mCaretLine).length() - 1)) {
+        if (mpCaret->mCaretColumn < (mpBuffer->lineBuffer.at(mpCaret->mCaretLine).length() - 1)) {
             if (QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier)) {
-                const auto& line = mpBuffer->line(mCaretLine);
+                const auto& line = mpBuffer->line(mpCaret->mCaretLine);
                 QTextBoundaryFinder finder(QTextBoundaryFinder::Word, line);
-                finder.setPosition(mCaretColumn);
+                finder.setPosition(mpCaret->mCaretColumn);
                 int nextBoundary{};
                 QString currentLetter{};
 
@@ -4080,24 +4079,24 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
 
                 nextBoundary = std::min<qsizetype>(nextBoundary, line.length() - 1);
                 newCaretColumn = nextBoundary;
-                newCaretLine = mCaretLine;
+                newCaretLine = mpCaret->mCaretLine;
             } else {
-                newCaretColumn = mCaretColumn + 1;
-                newCaretLine = mCaretLine;
+                newCaretColumn = mpCaret->mCaretColumn + 1;
+                newCaretLine = mpCaret->mCaretLine;
             }
             // last line of the buffer is empty, so we need to check for that:
-        } else if (mCaretLine < (mpBuffer->lineBuffer.length() - 2)) {
-            newCaretLine = mCaretLine + 1;
+        } else if (mpCaret->mCaretLine < (mpBuffer->lineBuffer.length() - 2)) {
+            newCaretLine = mpCaret->mCaretLine + 1;
             newCaretColumn = 0;
             jumpedLines = true;
         } else {
             // last line, last character in the buffer
-            newCaretLine = mCaretLine;
-            newCaretColumn = mCaretColumn;
+            newCaretLine = mpCaret->mCaretLine;
+            newCaretColumn = mpCaret->mCaretColumn;
         }
 
         // use newCaretColumn if we jumped lines or the selection extends to the right of the cursor
-        const bool selectionBehindCursor = newCaretColumn > mCaretColumn;
+        const bool selectionBehindCursor = newCaretColumn > mpCaret->mCaretColumn;
 
         updateSelection(jumpedLines || selectionBehindCursor);
     } break;
@@ -4125,14 +4124,14 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
                 app->announce(tr("Jumped to latest content."), QString(), true);
             }
         } else {
-            newCaretColumn = mpBuffer->lineBuffer.at(mCaretLine).length() - 1;
+            newCaretColumn = mpBuffer->lineBuffer.at(mpCaret->mCaretLine).length() - 1;
         }
         break;
     case Qt::Key_PageUp:
-        newCaretLine = std::max(mCaretLine - mScreenHeight, 0);
+        newCaretLine = std::max(mpCaret->mCaretLine - mScreenHeight, 0);
         break;
     case Qt::Key_PageDown:
-        newCaretLine = std::min<qsizetype>(mCaretLine + mScreenHeight, mpBuffer->lineBuffer.length() - 2);
+        newCaretLine = std::min<qsizetype>(mpCaret->mCaretLine + mScreenHeight, mpBuffer->lineBuffer.length() - 2);
         break;
     case Qt::Key_Return:
     case Qt::Key_Enter:
@@ -4225,11 +4224,11 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
     }
 
     if (newCaretLine == -1) {
-        newCaretLine = mCaretLine;
+        newCaretLine = mpCaret->mCaretLine;
     }
 
     if (newCaretColumn == -1) {
-        newCaretColumn = mCaretColumn;
+        newCaretColumn = mpCaret->mCaretColumn;
     }
 
     setCaretPosition(newCaretLine, newCaretColumn);

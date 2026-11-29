@@ -48,6 +48,7 @@
 #include "TConsoleModel.h"
 #include "TMainConsole.h"
 #include "TMarkdown.h"
+#include "TCaretNavigation.h"
 #include "TTextEdit.h"
 #include "TUiTour.h"
 #include "TelnetServerStub.h"
@@ -3621,10 +3622,10 @@ private slots:
     QVERIFY2(mpHost->caretEnabled(), "opening the menu took the player out of caret mode");
 
     // Through the window, as a real key arrives: caret mode's keyboard grab would otherwise beat the menu to it
-    const int caretLine = pane->mCaretLine;
+    const int caretLine = pane->mpCaret->mCaretLine;
     QTest::keyClick(pane->window()->windowHandle(), Qt::Key_Down);
     QVERIFY2(menu->activeAction(), "the menu did not get the key");
-    QCOMPARE(pane->mCaretLine, caretLine);
+    QCOMPARE(pane->mpCaret->mCaretLine, caretLine);
 
     menu->close();
     QTRY_VERIFY(!pane->findChild<QMenu *>());
@@ -3677,8 +3678,8 @@ private slots:
                     Qt::ControlModifier);
     QApplication::sendEvent(pane, &press);
 
-    QCOMPARE(pane->mCaretLine, secondLine);
-    QCOMPARE(pane->mCaretColumn, secondCol);
+    QCOMPARE(pane->mpCaret->mCaretLine, secondLine);
+    QCOMPARE(pane->mpCaret->mCaretColumn, secondCol);
     QCOMPARE(console->buffer.getFocusedLink(), secondLinkId);
 
     mpHost->setCaretEnabled(false);
@@ -3704,8 +3705,8 @@ private slots:
     QKeyEvent press(QEvent::KeyPress, Qt::Key_BracketLeft, Qt::ControlModifier);
     QApplication::sendEvent(pane, &press);
 
-    QCOMPARE(pane->mCaretLine, firstLine);
-    QCOMPARE(pane->mCaretColumn, firstCol);
+    QCOMPARE(pane->mpCaret->mCaretLine, firstLine);
+    QCOMPARE(pane->mpCaret->mCaretColumn, firstCol);
     QCOMPARE(console->buffer.getFocusedLink(), firstLinkId);
 
     mpHost->setCaretEnabled(false);

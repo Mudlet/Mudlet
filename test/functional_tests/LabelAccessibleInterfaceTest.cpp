@@ -40,6 +40,7 @@
 #include "TCommandLine.h"
 #include "TLabel.h"
 #include "TLuaInterpreter.h"
+#include "TCaretNavigation.h"
 #include "TTextEdit.h"
 #include "TMainConsole.h"
 #include "TelnetServerStub.h"
@@ -521,17 +522,17 @@ private slots:
         key(Qt::Key_Tab);
         QTRY_VERIFY2(mpHost->caretEnabled(), "leaving the last button did not go back to the main window");
         QTRY_COMPARE(QApplication::focusWidget(), pane());
-        QCOMPARE(pane()->mCaretLine, lineHolding(qsl("LINKONE")));
+        QCOMPARE(pane()->mpCaret->mCaretLine, lineHolding(qsl("LINKONE")));
         key(Qt::Key_Tab);
-        QCOMPARE(pane()->mCaretLine, lineHolding(qsl("LINKTWO")));
+        QCOMPARE(pane()->mpCaret->mCaretLine, lineHolding(qsl("LINKTWO")));
         key(Qt::Key_Tab);
         QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(label()));
 
         key(Qt::Key_Backtab, Qt::ShiftModifier);
         QTRY_COMPARE(QApplication::focusWidget(), pane());
-        QCOMPARE(pane()->mCaretLine, lineHolding(qsl("LINKTWO")));
+        QCOMPARE(pane()->mpCaret->mCaretLine, lineHolding(qsl("LINKTWO")));
         key(Qt::Key_Backtab, Qt::ShiftModifier);
-        QCOMPARE(pane()->mCaretLine, lineHolding(qsl("LINKONE")));
+        QCOMPARE(pane()->mpCaret->mCaretLine, lineHolding(qsl("LINKONE")));
         key(Qt::Key_Backtab, Qt::ShiftModifier);
         QTRY_COMPARE(QApplication::focusWidget(), pLower);
         key(Qt::Key_Backtab, Qt::ShiftModifier);
@@ -549,11 +550,11 @@ private slots:
         QTRY_COMPARE(QApplication::focusWidget(), pane());
 
         key(Qt::Key_Tab);
-        QCOMPARE(pane()->mCaretLine, lineHolding(qsl("LINKONE")));
+        QCOMPARE(pane()->mpCaret->mCaretLine, lineHolding(qsl("LINKONE")));
         key(Qt::Key_Tab);
-        QCOMPARE(pane()->mCaretLine, lineHolding(qsl("LINKTWO")));
+        QCOMPARE(pane()->mpCaret->mCaretLine, lineHolding(qsl("LINKTWO")));
         key(Qt::Key_Tab);
-        QCOMPARE(pane()->mCaretLine, lineHolding(qsl("LINKONE")));
+        QCOMPARE(pane()->mpCaret->mCaretLine, lineHolding(qsl("LINKONE")));
         QCOMPARE(QApplication::focusWidget(), pane());
     }
 
@@ -574,7 +575,7 @@ private slots:
         QTRY_COMPARE(QApplication::focusWidget(), pane());
         // backwards from the bottom, the links come first
         key(Qt::Key_BracketLeft, Qt::ControlModifier);
-        QCOMPARE(pane()->mCaretLine, lineHolding(qsl("LINKTWO")));
+        QCOMPARE(pane()->mpCaret->mCaretLine, lineHolding(qsl("LINKTWO")));
         key(Qt::Key_BracketLeft, Qt::ControlModifier);
         key(Qt::Key_BracketLeft, Qt::ControlModifier);
         QTRY_COMPARE(QApplication::focusWidget(), mpHost->mainConsoleView()->labelWidget(lower));

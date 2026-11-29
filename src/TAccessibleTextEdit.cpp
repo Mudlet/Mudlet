@@ -24,6 +24,7 @@
 #include <QTextBoundaryFinder>
 #include "TAccessibleTextEdit.h"
 #include "TBuffer.h"
+#include "TCaretNavigation.h"
 #include "TConsole.h"
 #include "TTextSelection.h"
 #include "Host.h"
@@ -222,7 +223,7 @@ int TAccessibleTextEdit::offsetForPosition(int line, int column) const
  */
 int TAccessibleTextEdit::cursorPosition() const
 {
-    auto position = offsetForPosition(textEdit()->mCaretLine, textEdit()->mCaretColumn);
+    auto position = offsetForPosition(textEdit()->mpCaret->mCaretLine, textEdit()->mpCaret->mCaretColumn);
     return position;
 }
 
@@ -252,7 +253,7 @@ QString TAccessibleTextEdit::text(QAccessible::Text text) const
             return QString();
         }
         if (edit->mpHost->caretEnabled()) {
-            int linkIndex = edit->mpBuffer->getLinkIndexAt(edit->mCaretLine, edit->mCaretColumn);
+            int linkIndex = edit->mpBuffer->getLinkIndexAt(edit->mpCaret->mCaretLine, edit->mpCaret->mCaretColumn);
             if (linkIndex > 0) {
                 return edit->mpBuffer->getLinkTooltip(linkIndex);
             }
@@ -471,7 +472,7 @@ QString TAccessibleTextEdit::attributes(int offset, int* startOffset, int* endOf
     const bool isStrikeOut = attributes & TChar::StrikeOut;
     const bool isUnderline = attributes & TChar::Underline;
     const bool isReverse = attributes & TChar::Reverse;
-    const bool caretIsHere = edit->mpHost->caretEnabled() && edit->mCaretLine == line && edit->mCaretColumn == column;
+    const bool caretIsHere = edit->mpHost->caretEnabled() && edit->mpCaret->mCaretLine == line && edit->mpCaret->mCaretColumn == column;
 
     // Different weight values are not handled.
     if (isBold) {
@@ -554,8 +555,8 @@ QString TAccessibleTextEdit::attributes(int offset, int* startOffset, int* endOf
     const QRgb sigFg = charStyle.foregroundRgba();
     const QRgb sigBg = charStyle.backgroundRgba();
     const bool sigSelected = charStyle.isSelected();
-    const int caretCol = edit->mCaretColumn;
-    const bool caretOnThisLine = edit->mpHost->caretEnabled() && edit->mCaretLine == line;
+    const int caretCol = edit->mpCaret->mCaretColumn;
+    const bool caretOnThisLine = edit->mpHost->caretEnabled() && edit->mpCaret->mCaretLine == line;
     const int lineSize = static_cast<int>(bufferLine.size());
 
     auto sameSignature = [&](int col) {

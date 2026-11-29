@@ -330,6 +330,7 @@ set(mudlet_app_SRCS
     TTextBox.cpp
     TTextEdit.cpp
     TTextSelection.cpp
+    TCaretNavigation.cpp
     ToolBarOverflow.cpp
     TToolBar.cpp
     TTreeWidget.cpp
@@ -694,6 +695,8 @@ set(mudlet_app_HDRS
     TTextBox.h
     TTextEdit.h
     TTextSelection.h
+    TCaretNavigation.h
+    TCaretPane.h
     ToolBarOverflow.h
     TToolBar.h
     TTreeWidget.h

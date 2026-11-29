@@ -1,0 +1,51 @@
+#ifndef MUDLET_TCARETNAVIGATION_H
+#define MUDLET_TCARETNAVIGATION_H
+
+/***************************************************************************
+ *   Copyright (C) 2026 by Mike Conley - mike.conley@stickmud.com          *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *                                                                         *
+ *   This program is distributed in the hope that it will be useful,       *
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
+ *   GNU General Public License for more details.                          *
+ *                                                                         *
+ *   You should have received a copy of the GNU General Public License     *
+ *   along with this program; if not, write to the                         *
+ *   Free Software Foundation, Inc.,                                       *
+ *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
+ ***************************************************************************/
+
+#include <QPointer>
+
+class Host;
+class TCaretPane;
+
+// The caret of caret mode, in buffer lines and columns, and the keys that move it
+class TCaretNavigation
+{
+public:
+    TCaretNavigation(TCaretPane& pane, Host* pHost);
+
+    void initialize();
+    void setPosition(int line, int column);
+    // Onto the first or the last link, where Tab leaving the script buttons lands; nowhere new with no links
+    void moveToLink(bool first);
+
+    int mCaretLine = 0;
+    int mCaretColumn = 0;
+    // If the current line is shorter than the previous one, hold here the
+    // previous column value so that we can return to it if the next line is
+    // long enough again.
+    int mOldCaretColumn = 0;
+
+private:
+    TCaretPane& mPane;
+    QPointer<Host> mpHost;
+};
+
+#endif // MUDLET_TCARETNAVIGATION_H

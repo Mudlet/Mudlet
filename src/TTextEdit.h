@@ -28,6 +28,8 @@
  ***************************************************************************/
 
 
+#include "TCaretPane.h"
+
 #include <QColor>
 #include <QPointer>
 #include <QImage>
@@ -43,6 +45,7 @@
 
 class Host;
 class TBuffer;
+class TCaretNavigation;
 class TConsole;
 class TChar;
 class TGlyphCache;
@@ -54,7 +57,7 @@ class QScrollBar;
 class QString;
 
 
-class TTextEdit : public QWidget
+class TTextEdit : public QWidget, public TCaretPane
 {
     Q_OBJECT
 
@@ -67,10 +70,10 @@ public:
     void paintEvent(QPaintEvent*) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
     // The console's own menu, without anything for a link at that position
-    void showContextMenu(const QPoint& globalPosition);
+    void showContextMenu(const QPoint& globalPosition) override;
     void drawForeground(QPainter&, const QRect&);
     void showNewLines();
-    void forceUpdate();
+    void forceUpdate() override;
     // Records that the text of these buffer lines changed where it stands,
     // rather than the whole screen being untrustworthy. Unlike forceUpdate()
     // this keeps the scroll shortcut: the rows the lines land on simply join
@@ -94,8 +97,8 @@ public:
     void updateScrollBar(int);
     void calculateHMaxRange();
     void updateHorizontalScrollBar();
-    void highlightSelection();
-    void unHighlight();
+    void highlightSelection() override;
+    void unHighlight() override;
     void endDrag() { mMouseTracking = false; }
     void focusInEvent(QFocusEvent* event) override;
     int imageTopLine();
@@ -124,13 +127,26 @@ public:
 
     void initializeCaret();
     void setCaretPosition(int line, int column);
-    // Onto the first or the last link, where Tab leaving the script buttons lands; nowhere new with no links
     void moveCaretToLink(bool first);
     QString linkAnnouncement(int linkIndex) const;
-    void updateCaret();
+    void updateCaret() override;
     void showKeyboardContextMenu();
-    void showLinkMenuAt(int linkIndex, const QPoint& globalPosition, bool alreadyActivated = false);
-    QPoint caretGlobalPosition();
+    void showLinkMenuAt(int linkIndex, const QPoint& globalPosition, bool alreadyActivated = false) override;
+    QPoint caretGlobalPosition() override;
+
+    QWidget* widget() override { return this; }
+    TBuffer& textBuffer() const override { return *mpBuffer; }
+    TConsole* console() const override;
+    TTextSelection& selection() const override { return *mpSelection; }
+    TLinkInteraction& links() const override { return *mpLinks; }
+    TCaretNavigation& caret() const override { return *mpCaret; }
+    int pageRows() const override { return mScreenHeight; }
+    void paneCopySelection(bool asHtml) override;
+    QRect cellRectOnScreen(int line, int column) override;
+    QPoint cellAtScreenPoint(const QPoint& globalPoint) override;
+    bool lineVisible(int line) override;
+    void scrollToLine(int line) override { scrollTo(line); }
+    QFont fontAt(int) const override { return font(); }
 
     QColor mBgColor;
     // position of cursor, in characters, across the entire buffer. The upper
@@ -138,13 +154,8 @@ public:
     int& mCursorY;
     int mCursorX = 0;
 
-    // Position of "caret", the cursor used for accessibility purposes.
-    int mCaretLine = 0;
-    int mCaretColumn = 0;
-    // If the current line is shorter than the previous one, hold here the
-    // previous column value so that we can return to it if the next line is
-    // long enough again.
-    int mOldCaretColumn = 0;
+    // The caret of caret mode, the cursor used for accessibility purposes
+    std::unique_ptr<TCaretNavigation> mpCaret;
 
     friend class AnalyseCharactersTest;
     friend class CopyAsImageTest;
