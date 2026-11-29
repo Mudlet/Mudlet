@@ -28,6 +28,7 @@
 
 class Host;
 class QCloseEvent;
+class QLabel;
 class dlgSystemMessageArea;
 
 class dlgModuleManager : public QDialog, public Ui::module_manager
@@ -65,11 +66,14 @@ private:
     void applyModuleManagerShellStyle();
     void installModules(const QStringList& fileNames);
     void showImportStatus(const QString& message);
+    void updateUninstallButton();
     QString moduleHelpUrl(const QString& moduleName) const;
 
     Host* mpHost = nullptr;
     QWidget* mpShell = nullptr;
     dlgSystemMessageArea* mpNotice = nullptr;
+    QLabel* mpIntro = nullptr;
+    QLabel* mpEmptyState = nullptr;
 };
 
 #endif

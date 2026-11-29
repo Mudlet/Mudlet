@@ -35,6 +35,7 @@
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 
@@ -184,6 +185,39 @@ private slots:
 
         QVERIFY(mpManager->pushButton_installed->isChecked());
         QCOMPARE(listedNames(), QStringList{mNamedPackage});
+    }
+
+    // The search box can carry text a view has nothing for, as when an install from Explore lands back on Installed
+    void test_aSearchThatMatchesNothingSaysSo()
+    {
+        auto* pEmpty = mpManager->findChild<QLabel*>(qsl("packagesEmptyState"));
+        QVERIFY2(pEmpty, "there is no label named 'packagesEmptyState' - an empty list says nothing");
+        QVERIFY2(!pEmpty->isVisible(), "the list says it is empty while it lists packages");
+
+        mpManager->lineEdit_searchBar->setText(qsl("nothing-is-called-this"));
+        QVERIFY2(listedNames().isEmpty(), "SETUP: the search matched a package");
+        QVERIFY2(pEmpty->isVisible(), "a search that matches nothing leaves a blank list");
+        QVERIFY2(pEmpty->text().contains(qsl("'nothing-is-called-this'")), qPrintable(pEmpty->text()));
+
+        mpManager->pushButton_explore->click();
+        mpManager->lineEdit_searchBar->setText(qsl("nothing-is-called-this"));
+        QVERIFY2(pEmpty->isVisible(), "a search of the online listing that matches nothing leaves a blank list");
+
+        mpManager->lineEdit_searchBar->clear();
+        QVERIFY2(!pEmpty->isVisible(), "the list still says nothing matches once the search is cleared");
+    }
+
+    void test_eachViewSaysWhatItLists()
+    {
+        auto* pIntro = mpManager->findChild<QLabel*>(qsl("packagesIntro"));
+        QVERIFY2(pIntro, "there is no label named 'packagesIntro' - nothing says what a package is");
+        QStringList intros;
+        for (QPushButton* pButton : {mpManager->pushButton_explore, mpManager->pushButton_installed, mpManager->pushButton_updates}) {
+            pButton->click();
+            QVERIFY2(pIntro->isVisible() && !pIntro->text().isEmpty(), qPrintable(qsl("the %1 view says nothing about what it lists").arg(pButton->objectName())));
+            intros << pIntro->text();
+        }
+        QCOMPARE(intros.removeDuplicates(), 0);
     }
 
     void test_theRepositoryIsListedAlphabeticallyWhateverTheCase()

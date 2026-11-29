@@ -38,6 +38,7 @@ class Host;
 class QAction;
 class QHBoxLayout;
 class QEvent;
+class QLabel;
 class QMenu;
 class QNetworkReply;
 class QPushButton;
@@ -126,6 +127,11 @@ private:
     // eats further into a name that has already been cut
     void showPackageName(const QString& name);
     void showImportStatus(const QString& message);
+    void showRemovedNotice(const QStringList& removedPackages);
+    void inkNotice();
+    void followNoticeLink(const QString& link);
+    void updateIntro();
+    void updateEmptyState();
     void showMissingFromIndex(const QString& packageName);
     void syncViewBar();
     void updateUpdatesBadge();
@@ -155,6 +161,11 @@ private:
     bool mActionRowFitting = false;
     bool mActionRowFitPending = false;
     dlgSystemMessageArea* mpNotice = nullptr;
+    // Kept uninked: a label bakes a link's colour in at setText(), so an appearance change inks it again
+    QString mNoticeMessage;
+    QString mReinstallPackage;
+    QLabel* mpIntro = nullptr;
+    QLabel* mpEmptyState = nullptr;
     QAction* mpAction_searchGlyph = nullptr;
     QIcon mInstallGlyph;
     QIcon mUpdateGlyph;

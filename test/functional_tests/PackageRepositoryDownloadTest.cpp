@@ -542,6 +542,26 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(settle() && manager.isNull(), 15s);
     }
 
+    // The words the network gave are what a player can quote when asking for help
+    void test_aFailedDownloadSaysWhatTheNetworkSaid()
+    {
+        mpProxy->setAnswer(StubProxy::Answer::Refuse);
+        MessageBoxDismisser dismisser;
+
+        QPointer<dlgPackageManager> manager = openManagerListing({repositoryEntry(qsl("unreachable-package"), qsl("unreachable-package.mpackage"))});
+        QVERIFY2(selectPackages(manager, {qsl("unreachable-package")}), "The package under test was not listed in the Explore view");
+        QVERIFY(QMetaObject::invokeMethod(manager, "slot_installPackageFromRepository"));
+
+        QTRY_VERIFY_WITH_TIMEOUT(!dismisser.seen().isEmpty(), 15s);
+        const QString message = dismisser.seen().constFirst();
+        const QRegularExpressionMatch reason = QRegularExpression(qsl("network error: (.+)$")).match(message);
+        QVERIFY2(reason.hasMatch() && !reason.captured(1).trimmed().isEmpty(), qPrintable(qsl("The failure does not say what the network reported: %1").arg(message)));
+
+        QTRY_VERIFY_WITH_TIMEOUT(settle() && !downloadDialogStillUp(manager), 15s);
+        manager->close();
+        QTRY_VERIFY_WITH_TIMEOUT(settle() && manager.isNull(), 15s);
+    }
+
     // A selected package the repository index cannot answer for never gets as far
     // as a request, so no reply will ever end the batch on its behalf: the count
     // has to be settled where the selection is refused, and the batch closed after
