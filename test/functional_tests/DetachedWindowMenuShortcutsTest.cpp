@@ -325,15 +325,18 @@ private slots:
     void test_theHelpMenuNamesTheManualAsTheToolbarDoes()
     {
         QVERIFY(mpDetachedWindow);
-        const auto* pToolbarAction = mudlet::self()->findChild<QAction*>(qsl("manual_action"));
+        const mudlet* pMudlet = mudlet::self();
+        const auto* pToolbarAction = pMudlet->findChild<QAction*>(qsl("manual_action"));
         QVERIFY2(pToolbarAction, "the main toolbar has no manual button");
         const QString toolbarName = pToolbarAction->text();
 
-        QCOMPARE(shownText(mudlet::self()->dactionHelp->text()), toolbarName);
+        QCOMPARE(shownText(pMudlet->dactionHelp->text()), toolbarName);
 
+        const QString helpMenuTitle = pMudlet->menuHelp->title();
         const QMenu* pHelpMenu = nullptr;
-        for (const QAction* pMenuAction : mpDetachedWindow->menuBar()->actions()) {
-            if (pMenuAction->menu() && shownText(pMenuAction->text()) == mudlet::self()->menuHelp->title()) {
+        const auto menuBarActions = mpDetachedWindow->menuBar()->actions();
+        for (const QAction* pMenuAction : menuBarActions) {
+            if (pMenuAction->menu() && shownText(pMenuAction->text()) == helpMenuTitle) {
                 pHelpMenu = pMenuAction->menu();
             }
         }
