@@ -460,7 +460,7 @@ jobs:
     - name: recompress the restored ccache
       if: >-
         github.ref_name == 'development'
-        && github.event_name != 'schedule' && github.event.inputs.scheduled != 'true'
+        && ((github.event_name != 'schedule' && github.event.inputs.scheduled != 'true') || github.job == 'compile-mudlet-nightly')
       run: |
         ccache --recompress 19
         ccache --show-compression
