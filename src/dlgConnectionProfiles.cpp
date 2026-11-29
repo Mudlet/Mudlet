@@ -271,6 +271,12 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     // field opens focused, where typing a game's name renames a profile instead of picking that game
     listWidget_profiles->setFocus();
 
+    //: Shown in the connection dialog for the Mudlet Tutorial in place of the game server's address and port, as the tutorial's game runs inside Mudlet itself
+    mpTutorialBuiltInLabel = new QLabel(tr("Built into Mudlet - no internet needed"), tab_connection_info);
+    mpTutorialBuiltInLabel->setObjectName(qsl("tutorialBuiltInLabel"));
+    mpTutorialBuiltInLabel->hide();
+    gridLayout->addWidget(mpTutorialBuiltInLabel, 1, 1, 1, 2);
+
     if (!mudlet::self()->mOnlyShownPredefinedProfiles.isEmpty()) {
         // dedicated single-game builds only ever show their own game(s), so
         // there is nothing to switch between
@@ -1131,7 +1137,11 @@ void dlgConnectionProfiles::slot_updateSslTslPort(int state)
 
 void dlgConnectionProfiles::slot_updateName(const QString& newName)
 {
-    Q_UNUSED(newName)
+    // A new profile's tile would read "new profile name" until the name is committed
+    if (QListWidgetItem* pItem = listWidget_profiles->currentItem(); pItem && pItem->data(csmNameRole).toString() == tr("new profile name")) {
+        const QString shownName = newName.trimmed();
+        pItem->setIcon(customIcon(shownName.isEmpty() ? tr("new profile name") : shownName, std::nullopt));
+    }
     validateProfile();
 }
 
@@ -1409,6 +1419,8 @@ void dlgConnectionProfiles::slot_addProfile()
     dismissTutorialInvitation();
     fillout_form();
     revealConnectionDetails();
+    // The name and address to fill in are on this tab, whichever one the last game was showing
+    tabWidget_connectionInfo->setCurrentWidget(tab_connection_info);
 
     const QString newname = tr("new profile name");
 
@@ -2025,6 +2037,21 @@ void dlgConnectionProfiles::slot_itemClicked(QListWidgetItem* pItem)
             clearNotificationArea();
         }
     }
+
+    // Matches Host::runsMudletTutorial(); HostManager installs the tutorial only for this name and address
+    bool portIsNumber = false;
+    const int port = port_entry->text().trimmed().toInt(&portIsNumber);
+    presentTutorialAsBuiltIn(profile_name == qsl("Mudlet Tutorial") && host_name_entry->text().trimmed().compare(qsl("localhost"), Qt::CaseInsensitive) == 0 && portIsNumber && port == 0);
+}
+
+// The tutorial's game runs inside Mudlet: an edited address would quietly stop it being the tutorial, and it asks for no sign-in
+void dlgConnectionProfiles::presentTutorialAsBuiltIn(const bool builtIn)
+{
+    for (QWidget* pServerDetail :
+         std::initializer_list<QWidget*>{label_serverUrl, host_name_entry, label_port, port_entry, port_ssl_tsl, label_characterName, login_entry, label_password, character_password_entry}) {
+        pServerDetail->setHidden(builtIn);
+    }
+    mpTutorialBuiltInLabel->setVisible(builtIn);
 }
 
 // (re-)creates the dialogs profile list
@@ -3032,6 +3059,8 @@ bool dlgConnectionProfiles::validateProfile()
         const QString selectedFolder = profileFolderPath(MudletApp::getMudletPath(enums::profilesPath), selectedName);
         const bool nameIsFolderOnDisk = (name == selectedName.trimmed()) && !selectedFolder.isEmpty() && QDir(selectedFolder).exists();
         const bool nameUnchangedAndOnDisk = nameIsFolderOnDisk && MudletApp::profileNameUsableAsIs(name);
+        // Nothing has been typed over the placeholder New puts in the name field yet
+        const bool unnamedNewProfile = !nameIsFolderOnDisk && selectedName == tr("new profile name") && name == selectedName;
         const QChar invalidChar = nameUnchangedAndOnDisk ? QChar() : MudletApp::firstInvalidProfileNameChar(name);
         if (!invalidChar.isNull()) {
             notificationAreaIconLabelWarning->show();
@@ -3128,13 +3157,26 @@ bool dlgConnectionProfiles::validateProfile()
         const QString url = host_name_entry->text().trimmed();
         check.setHost(url);
 
-        if (url.isEmpty()) {
+        if (unnamedNewProfile) {
+            notificationAreaIconLabelWarning->show();
+            notificationAreaMessageBox->setText(qsl("%1\n%2\n\n")
+                                                        .arg(notificationAreaMessageBox->text(),
+                                                             url.isEmpty()
+                                                                     //: Shown in the connection dialog after New, while the profile still has neither a name of its own nor a game server address
+                                                                     ? tr("Please enter a name for this profile and the address of the game server to connect to it.")
+                                                                     //: Shown in the connection dialog after New, while the profile still has no name of its own
+                                                                     : tr("Please enter a name for this profile.")));
+            validName = false;
+            valid = false;
+        } else if (url.isEmpty()) {
             notificationAreaIconLabelWarning->show();
             notificationAreaMessageBox->setText(
                     qsl("%1\n%2\n\n")
                             .arg(notificationAreaMessageBox->text(),
                                  //: Shown in the connection dialog when a profile has no game server address. "Offline" is the dialog's own button and should be translated the same way it is
                                  tr("Please enter the address of the game server to connect to it. Without one this profile can still be opened with the Offline button.")));
+        }
+        if (url.isEmpty()) {
             hostState = qsl("error");
             validUrl = false;
             valid = false;
