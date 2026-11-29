@@ -326,6 +326,27 @@ private slots:
         QVERIFY(!mpDialog || !mpDialog->isVisible());
     }
 
+    // As setAreaFieldValue() is refused while a map is loaded or saved, so is OK, and the edits stay for later
+    void okWaitsWhileTheMapIsLoadedOrSaved()
+    {
+        buildMap();
+        openDialog();
+        mpDialog->show();
+        lineFor(qsl("population"))->setText(qsl("1200"));
+        QString told;
+        {
+            const TMap::MapOperationScope operation(map());
+            told = textOfTheMessageOnOk();
+        }
+
+        QVERIFY2(told.contains(qsl("loaded or saved")), qPrintable(told));
+        QVERIFY(mpDialog && mpDialog->isVisible());
+        QVERIFY(zone()->mUserData.isEmpty());
+
+        mpDialog->accept();
+        QCOMPARE(zone()->mUserData, (QMap<QString, QString>{{qsl("population"), qsl("1200")}}));
+    }
+
     // Deleted and named anew under its ID, the area is still listed, so it was changed rather than deleted
     void okSaysTheAreaChangedOnceItIsNamedAnewUnderItsId()
     {

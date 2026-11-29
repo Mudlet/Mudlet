@@ -220,6 +220,15 @@ void dlgAreaProperties::accept()
         QDialog::reject();
         return;
     }
+    // setAreaFieldValue() is refused then too: an export runs events between areas, and could save values that do not
+    // match the fields it already wrote. The edits stay, for OK again once it is over.
+    if (mpMap->mapOperationInProgress() && anyRowEdited()) {
+        //: Title of the message listing area properties that could not be kept
+        QMessageBox::warning(this, tr("Area properties"),
+                             //: Shown on OK in the area properties dialog while the map is being loaded or saved
+                             tr("The map is being loaded or saved. Press OK again once that is done."));
+        return;
+    }
     TArea* pArea = mpMap->mpRoomDB->getArea(mAreaId);
     // Deleted and named anew under its ID, it is listed again, as an area with no data of its own yet
     if (!pArea && mpMap->mpRoomDB->getAreaNamesMap().contains(mAreaId)) {
