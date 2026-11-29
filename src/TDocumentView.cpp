@@ -24,6 +24,7 @@
 #include "TCaretNavigation.h"
 #include "TConsole.h"
 #include "TConsoleModel.h"
+#include "TEvent.h"
 #include "TPaintPacer.h"
 #include "TLinkInteraction.h"
 #include "TMainConsole.h"
@@ -51,6 +52,7 @@
 #include <QWheelEvent>
 
 #include <algorithm>
+#include <cmath>
 
 TDocumentView::TDocumentView(TConsole* pConsole, QWidget* parent, const bool isLowerPane)
 : QWidget(parent)
@@ -372,18 +374,24 @@ void TDocumentView::scrollToRow(const int row)
     if (mIndex.rowCount() == 0) {
         return;
     }
-    const int head = rows.paragraphHead(std::clamp(row, 0, mIndex.rowCount() - 1));
-    if (rows.paragraphLast(head) >= mIndex.rowCount() - 1) {
-        scrollToTail();
-        return;
-    }
+    const int target = std::clamp(row, 0, mIndex.rowCount() - 1);
+    const int head = rows.paragraphHead(target);
     // Laid out from there up a view's height, the paragraphs that will be on screen keep their heights when painted
     qint64 covered = 0;
     for (int above = head; above >= 0 && covered < height(); above = above > 0 ? rows.paragraphHead(above - 1) : -1) {
         layOut(above);
         covered += mIndex.height(above);
     }
-    scrollToOffset(mIndex.top(head) + mIndex.height(head) - height());
+    qint64 bottom = mIndex.top(head) + mIndex.height(head);
+    // A paragraph taller than the view puts the row asked for at the bottom, as its own last line would leave it off screen
+    if (const TParagraphLayout* layout = cachedLayout(head); layout && mIndex.height(head) > height()) {
+        const int length = static_cast<int>(rows.lineBuffer.at(target).size());
+        bottom = mIndex.top(head) + static_cast<qint64>(std::ceil(layout->cellRect(target - head, std::max(0, length - 1)).bottom()));
+    } else if (rows.paragraphLast(head) >= mIndex.rowCount() - 1) {
+        scrollToTail();
+        return;
+    }
+    scrollToOffset(bottom - height());
 }
 
 int TDocumentView::firstVisibleRow() const
@@ -977,6 +985,17 @@ void TDocumentView::showContextMenu(const QPoint& globalPosition)
     popup->addAction(selectAllAction);
     popup->addSeparator();
     popup->addAction(search);
+    if (Host* pHost = mpConsole->mpHost) {
+        for (auto entry = pHost->mConsoleActions.cbegin(); entry != pHost->mConsoleActions.cend(); ++entry) {
+            const QString uniqueName = entry.key();
+            auto* mouseAction = new QAction(entry.value().at(1), popup);
+            mouseAction->setToolTip(entry.value().at(2));
+            popup->addAction(mouseAction);
+            connect(mouseAction, &QAction::triggered, this, [this, uniqueName]() {
+                raiseMouseAction(uniqueName);
+            });
+        }
+    }
     popup->popup(globalPosition);
 }
 
@@ -1150,4 +1169,28 @@ void TDocumentView::focusOutEvent(QFocusEvent* event)
 {
     mpCaret->focusOut(event);
     QWidget::focusOutEvent(event);
+}
+
+void TDocumentView::raiseMouseAction(const QString& uniqueName)
+{
+    Host* pHost = mpConsole->mpHost;
+    // The menu is non-modal, so a script can removeMouseEvent() while it is still open
+    const QStringList mouseEvent = pHost ? pHost->mConsoleActions.value(uniqueName) : QStringList();
+    if (mouseEvent.isEmpty()) {
+        return;
+    }
+    TEvent event{};
+    event.mArgumentList.append(mouseEvent.at(0));
+    event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    event.mArgumentList.append(uniqueName);
+    event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    event.mArgumentList.append(mpConsole->mConsoleName);
+    event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    // mPA and mPB outlive a dropped selection, so without one the handler gets nils rather than old coordinates
+    const bool selected = hasSelectedText();
+    for (const int coordinate : {mpSelection->mPA.x(), mpSelection->mPA.y(), mpSelection->mPB.x(), mpSelection->mPB.y()}) {
+        event.mArgumentList.append(selected ? QString::number(coordinate) : QString());
+        event.mArgumentTypeList.append(selected ? ARGUMENT_TYPE_NUMBER : ARGUMENT_TYPE_NIL);
+    }
+    pHost->raiseEvent(event);
 }

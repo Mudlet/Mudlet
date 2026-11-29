@@ -183,6 +183,8 @@ private:
     // The link at the cell, 0 for none or off the text
     int linkUnder(const Under& under) const;
     void dropSelectionMarks();
+    // Raises the event of an entry a package added to the menu with addMouseEvent(), as the grid's panes do
+    void raiseMouseAction(const QString& uniqueName);
     void searchSelectionOnline();
     // Tells scripts of a press or release, as the grid's panes do for the main console
     void raiseMouseEvent(const QMouseEvent* event, bool press);

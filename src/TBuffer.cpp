@@ -1197,9 +1197,17 @@ void TBuffer::setBufferSize(int requestedLinesLimit, int batch)
     return lastText;
 }
 
+/* static */ void TBuffer::setPlatformMaxBufferSize(const int lines)
+{
+    smPlatformMaxBufferSize = lines > 0 ? std::max(lines, 100) : 0;
+}
+
 // naive calculation to get a reasonable limit for a maximum buffer size
 int TBuffer::getMaxBufferSize()
 {
+    if (smPlatformMaxBufferSize) {
+        return smPlatformMaxBufferSize;
+    }
     const int64_t memoryTotal = physicalMemoryTotal();
     // Mudlet is 32bit mainly on Windows, see where the practical limit for a process 2GB:
     // https://docs.microsoft.com/en-us/windows/win32/memory/memory-limits-for-windows-releases#memory-and-address-space-limits
@@ -3163,6 +3171,9 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch, con
         const quint64 committedColors = colorFingerprint(buffer.back());
 #endif
         mpHost->runTriggers(lineIndex);
+        if (mSilenceIncomingLines) {
+            silenceCurrentTriggerLine();
+        }
 #ifndef QT_NO_DEBUG
         // A write bypassing materialisePreTriggerPassLine() fails silently (color triggers match the
         // recolored text), so catch it here, wherever earlier triggers moved the line to:
@@ -7467,6 +7478,76 @@ QString& TBuffer::line(int lineNumber)
     return lineBuffer[lineNumber];
 }
 
+bool TBuffer::silenceLine(const int lineNumber)
+{
+    if (lineNumber < 0 || lineNumber >= static_cast<int>(buffer.size())) {
+        return false;
+    }
+
+    const int lineLength = static_cast<int>(lineBuffer.at(lineNumber).size());
+    if (lineLength <= 0) {
+        return false;
+    }
+
+    return applyAttribute(QPoint(0, lineNumber), QPoint(lineLength, lineNumber), TChar::Silenced, true);
+}
+
+bool TBuffer::silenceCurrentTriggerLine()
+{
+    if (!triggerPassUnderWay() || mTriggerPassLineTaken) {
+        return false;
+    }
+
+    const int first = triggerPassSpanFirst(mPreTriggerPassLineNumber, mTriggerPassLineTailFrom);
+    if (first < 0) {
+        return false;
+    }
+
+    bool silenced = false;
+    for (int line = first, last = std::max(first, mTriggerPassLineLastSegment); line <= last; ++line) {
+        silenced = silenceLine(line) || silenced;
+    }
+    return silenced;
+}
+
+void TBuffer::silenceText(const int lineNumber, const QString& text)
+{
+    if (text.isEmpty() || lineNumber < 0 || lineNumber >= static_cast<int>(buffer.size())) {
+        return;
+    }
+
+    const QString& lineText = lineBuffer.at(lineNumber);
+    qsizetype from = 0;
+    while ((from = lineText.indexOf(text, from, Qt::CaseSensitive)) >= 0) {
+        applyAttribute(QPoint(static_cast<int>(from), lineNumber), QPoint(static_cast<int>(from + text.size()), lineNumber), TChar::Silenced, true);
+        ++from;
+    }
+}
+
+void TBuffer::silenceTextInCurrentTriggerLine(const QString& text)
+{
+    if (!triggerPassUnderWay() || mTriggerPassLineTaken || text.isEmpty()) {
+        return;
+    }
+
+    const int first = triggerPassSpanFirst(mPreTriggerPassLineNumber, mTriggerPassLineTailFrom);
+    if (first < 0) {
+        return;
+    }
+
+    for (int line = first, last = std::max(first, mTriggerPassLineLastSegment); line <= last; ++line) {
+        silenceText(line, text);
+    }
+}
+
+bool TBuffer::isCharacterSilenced(const int lineNumber, const int column) const
+{
+    if (lineNumber < 0 || lineNumber >= static_cast<int>(buffer.size()) || column < 0 || column >= static_cast<int>(buffer.at(lineNumber).size())) {
+        return false;
+    }
+    return buffer.at(lineNumber).at(column).isSilenced();
+}
+
 int TBuffer::find(int line, const QString& what, int pos = 0)
 {
     if (lineBuffer[line].size() >= pos) {
@@ -8017,6 +8098,7 @@ TChar TBuffer::currentFormat() const
 
 void TBuffer::clear()
 {
+    mSilenceIncomingLines = false;
     // Clearing the display is not gagging: flush any deferred log text before
     // the deleteLines() calls below would discard it, so a received line that
     // was still pending for logging is not lost from the log file.
@@ -8223,6 +8305,9 @@ QSet<int> TBuffer::liveLinkIdsOutsideTheLines()
     // A table's rows wait in the parser until it is complete, on no line yet
     if (mpMarkdown) {
         ids |= mpMarkdown->mParser.heldLinkIds();
+    }
+    for (auto link = mMarkdownLinksToCommit.cbegin(); link != mMarkdownLinksToCommit.cend(); ++link) {
+        ids.insert(link.key());
     }
     return ids;
 }
@@ -11583,7 +11668,27 @@ bool TBuffer::commitMarkdownLine(QString& line, TLineFormat& chars, const char c
 
 void TBuffer::commitMarkdownLines(QList<TMarkdownLine>&& lines)
 {
+    const auto linksOn = [](const std::vector<TChar>& format) {
+        QSet<int> ids;
+        for (const TChar& character : format) {
+            if (const int id = character.linkIndex()) {
+                ids.insert(id);
+            }
+        }
+        return ids;
+    };
+    // Rows the parser let go of are on no line until committed, and a trigger on an earlier one can sweep the link store
+    for (const TMarkdownLine& line : std::as_const(lines)) {
+        for (const int id : linksOn(line.format)) {
+            ++mMarkdownLinksToCommit[id];
+        }
+    }
     for (TMarkdownLine& line : lines) {
+        for (const int id : linksOn(line.format)) {
+            if (--mMarkdownLinksToCommit[id] <= 0) {
+                mMarkdownLinksToCommit.remove(id);
+            }
+        }
         // commitLineData() drops it, so it takes no block with it
         if (line.text.isEmpty() && mpHost->mBlankLineBehaviour == Host::BlankLineBehaviour::Hide) {
             continue;
@@ -11812,8 +11917,11 @@ void TBuffer::linkMarkdownLine(TMarkdownLine& line)
             applyMarkdownLinkLooks(line.text, line.format, id, run.start, run.length, styling, onOneLine && runsOfLink.value(id) == 1);
         }
     }
+    // A link that runs on to a row still to be committed keeps its looks for that row
     for (auto link = runsOfLink.cbegin(); link != runsOfLink.cend(); ++link) {
-        mMarkdownLinkLooks.remove(link.key());
+        if (!mMarkdownLinksToCommit.contains(link.key())) {
+            mMarkdownLinkLooks.remove(link.key());
+        }
     }
 }
 
@@ -12082,12 +12190,34 @@ void TBuffer::editMarkdownRanges(TMarkdownBlock& block, const int cutFrom, const
 }
 
 // A line as a screen reader announces it: a table row with its columns named, as "Item: sword, Qty: 1", and a table's
-// header and delimiter rows not at all
+// header and delimiter rows not at all; characters a script silenced are left out
 QString TBuffer::spokenLine(const int lineNumber) const
 {
     const TMarkdownBlock* pBlock = markdownBlock(lineNumber);
     if (!pBlock || (pBlock->kind != TMarkdownBlock::Kind::TableRow && pBlock->kind != TMarkdownBlock::Kind::TableHeader && pBlock->kind != TMarkdownBlock::Kind::TableDelimiter)) {
-        return lineBuffer.value(lineNumber);
+        const QString lineText = lineBuffer.value(lineNumber);
+        if (lineNumber < 0 || lineNumber >= static_cast<int>(buffer.size())) {
+            return lineText;
+        }
+        const TLineFormat& format = buffer.at(lineNumber);
+        if (format.uniform() && format.size() >= static_cast<size_t>(lineText.size())) {
+            return format.front().isSilenced() ? QString() : lineText;
+        }
+        QString spoken;
+        const QStringView text(lineText);
+        const auto formattedLength = std::min(lineText.size(), static_cast<qsizetype>(format.size()));
+        auto attribute = format.cbegin();
+        qsizetype audibleStart = 0;
+        for (qsizetype column = 0; column < formattedLength; ++column, ++attribute) {
+            if (attribute->isSilenced()) {
+                if (column > audibleStart) {
+                    spoken.append(text.sliced(audibleStart, column - audibleStart));
+                }
+                audibleStart = column + 1;
+            }
+        }
+        spoken.append(text.sliced(audibleStart));
+        return spoken;
     }
     // A wrapped row is heard once, at its first row
     if (pBlock->kind != TMarkdownBlock::Kind::TableRow || (markdownBuffer.at(lineNumber) == 0 && wrapsFromPreviousLine(lineNumber))) {
@@ -12111,9 +12241,31 @@ QString TBuffer::spokenLine(const int lineNumber) const
         }
     }
     const QString rowText = markdownParagraphText(lineNumber);
+    // Which characters of rowText are silenced, laid out as markdownParagraphText() joins the wrapped rows
+    std::vector<bool> silenced;
+    silenced.reserve(rowText.size());
+    for (int column = markdownHeadIndent(lineNumber); column < lineBuffer.at(lineNumber).size(); ++column) {
+        silenced.push_back(isCharacterSilenced(lineNumber, column));
+    }
+    for (int row = lineNumber + 1; row < lineBuffer.size() && markdownBuffer.at(row) == 0 && wrapsFromPreviousLine(row); ++row) {
+        silenced.insert(silenced.end(), wrapGapBefore(row), false);
+        for (int column = wrapIndentWidth(row); column < lineBuffer.at(row).size(); ++column) {
+            silenced.push_back(isCharacterSilenced(row, column));
+        }
+    }
     QStringList cells;
     for (int column = 0; column < pBlock->cells.size(); ++column) {
-        const QString value = rowText.mid(pBlock->cells.at(column).start, pBlock->cells.at(column).length);
+        const TMarkdownCell& cell = pBlock->cells.at(column);
+        QString value;
+        for (int position = cell.start; position < cell.start + cell.length && position < rowText.size(); ++position) {
+            if (position >= static_cast<int>(silenced.size()) || !silenced[position]) {
+                value.append(rowText.at(position));
+            }
+        }
+        // A cell a script silenced whole is left out, column name and all
+        if (value.isEmpty() && cell.length > 0) {
+            continue;
+        }
         if (pHeader && column < pHeader->cells.size()) {
             const TMarkdownCell& name = pHeader->cells.at(column);
             //: How a screen reader hears one cell of a table row from the game: the column's name, then the cell's text
