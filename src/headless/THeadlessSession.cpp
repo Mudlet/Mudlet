@@ -153,7 +153,7 @@ void deletePoolOnceIdle(std::shared_ptr<HostManager> pPool, const std::optional<
 // profile with it, unsaved too.
 void deleteProfileOnceIdle(const std::weak_ptr<HostManager>& wpPool, const QPointer<Host>& pHost)
 {
-    const std::shared_ptr<HostManager> pPool = wpPool.lock();
+    std::shared_ptr<HostManager> pPool = wpPool.lock();
     // A close already begun, as from a script or the session's shutdown(), saves as it was asked to
     if (!pPool || !pHost || pHost->closeStarted() || pPool->getHost(pHost->getName()) != pHost.data()) {
         return;
@@ -165,6 +165,10 @@ void deleteProfileOnceIdle(const std::weak_ptr<HostManager>& wpPool, const QPoin
         return;
     }
     pPool->deleteHost(pHost->getName());
+    // Every session let go while its exit handlers ran
+    if (pPool.use_count() == 1) {
+        deletePoolOnceIdle(std::move(pPool));
+    }
 }
 
 // The connection dialog's TLS box
@@ -460,7 +464,7 @@ THeadlessSession::~THeadlessSession()
     detachFromHost();
     // The exit handlers of a pool deleted at once may run the event loop, where the frontend may call it
     mShuttingDown = true;
-    if (mpPool.use_count() > 1) {
+    if (poolShared()) {
         if (mpHost) {
             mpHost->markDeletionPending();
             deleteProfileOnceIdle(mpPool, mpHost);
@@ -485,6 +489,11 @@ void THeadlessSession::askSavesAgain(const QList<SaveJoiner>& joiners)
             });
         }
     }
+}
+
+bool THeadlessSession::poolShared()
+{
+    return sessionsSharingPool().size() > 1;
 }
 
 QList<THeadlessSession*> THeadlessSession::sessionsSharingPool()
@@ -2417,7 +2426,7 @@ void THeadlessSession::beginShutdown(const bool save, const std::shared_ptr<bool
         return;
     }
     mShuttingDown = true;
-    if (mpPool.use_count() > 1) {
+    if (poolShared()) {
         shutdownOwnProfile(save, saved, std::move(done));
         return;
     }
@@ -2485,7 +2494,7 @@ void THeadlessSession::shutdownOnceOwnProfileGone(const bool save, const std::sh
         });
         return;
     }
-    if (mpPool.use_count() == 1) {
+    if (!poolShared()) {
         // The others let go meanwhile, one maybe deleted from inside a script, which deleting its profile would cut off
         if (poolBusy(*mpPool, true)) {
             QTimer::singleShot(10ms, this, [this, save, saved, done]() {

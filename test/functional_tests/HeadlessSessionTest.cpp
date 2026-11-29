@@ -1976,6 +1976,43 @@ setRoomArea(%2, area)
         QVERIFY(keptSession.shutdown(false));
     }
 
+    // The other session is deleted, and its profile's exit handler runs the event loop, where this one's shutdown()
+    // goes on: that deletion holds the pool while it runs, but this is the last session, so it closes the pool
+    void test_theLastSessionClosesThePoolWhileADeletedSessionsExitHandlerRuns()
+    {
+        const auto restore = inTestMode();
+        const QString closing = qsl("Headless Shared Exit Loop Closing");
+        const QString deleted = qsl("Headless Shared Exit Loop Deleted");
+        const QString opened = qsl("Headless Shared Exit Loop Opened");
+        QVERIFY(writeProfile(closing, QString()));
+        QVERIFY(writeProfile(deleted, qsl(R"lua(registerAnonymousEventHandler("sysExitEvent", function() waitForEvent("headlessNever", 1000) end))lua")));
+        QVERIFY(writeProfile(opened, QString()));
+        THeadlessSession closingSession;
+        QCOMPARE(closingSession.start({.profile = closing, .connect = false}), THeadlessSession::StartResult::started);
+        auto pDeleted = std::make_unique<THeadlessSession>();
+        QCOMPARE(pDeleted->start({.profile = deleted, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(pDeleted->runLua(qsl("loadProfile([[%1]], true)").arg(opened)));
+        const QPointer<Host> pOpenedHost(HostManager::self()->getHost(opened));
+        QVERIFY(pOpenedHost);
+        closingSession.host()->waitForProfileSave();
+        pOpenedHost->waitForProfileSave();
+        QSignalSpy openedWrites(pOpenedHost.data(), &Host::profileSaveStarted);
+        QSignalSpy finished(&closingSession, &THeadlessSession::shutdownFinished);
+
+        {
+            // Its own profile's close goes on writing into the handler's wait
+            const PoolHold hold(std::chrono::milliseconds(300));
+            QVERIFY(hold.heldAll());
+            closingSession.shutdownAsync(true);
+            pDeleted.reset();
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 10000);
+        QVERIFY(finished.at(0).at(0).toBool());
+        QVERIFY(!HostManager::self());
+        QVERIFY(!pOpenedHost);
+        QCOMPARE(openedWrites.count(), 1);
+    }
+
     void test_thePoolLeftToTheLastSessionClosesOnceItsScriptsReturn_data()
     {
         QTest::addColumn<bool>("save");

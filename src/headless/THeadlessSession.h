@@ -1498,6 +1498,8 @@ private:
     bool letGoOfPool();
     // This session and every other that holds the same pool
     QList<THeadlessSession*> sessionsSharingPool();
+    // Counted by session, as a profile's deletion under way holds the pool too
+    bool poolShared();
     // askedAfter: smSavesBegun when the save was first asked for, for one asked again
     void beginSave(std::function<void(bool)> done, std::optional<unsigned int> askedAfter = std::nullopt);
     void saveEach(QList<QPointer<Host>> profiles, qsizetype closesUnsavedBefore, QStringList unsaved, std::function<void(bool)> done);
