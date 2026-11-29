@@ -24,25 +24,17 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 
-#include "TCaretPane.h"
-
 #include <QAccessibleInterface>
 #include <QAccessibleTextInterface>
 #include <QAccessibleWidget>
 
 class Host;
-class TTextEdit;
+class TCaretPane;
 
 class TAccessibleTextEdit : public QAccessibleWidget, public QAccessibleTextInterface
 {
 public:
-    explicit TAccessibleTextEdit(TTextEdit* edit);
-    TAccessibleTextEdit(QWidget* widget, TCaretPane* pane)
-    : QAccessibleWidget(widget, QAccessible::EditableText)
-    , mpPane(pane)
-    {
-        Q_ASSERT(isValid());
-    }
+    explicit TAccessibleTextEdit(TCaretPane* pane);
 
     static QAccessibleInterface* textEditFactory(const QString& classname, QObject* object);
 

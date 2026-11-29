@@ -28,17 +28,20 @@ class QFocusEvent;
 class QKeyEvent;
 class TCaretPane;
 
-// The caret of caret mode, in buffer lines and columns, and the keys that move it
+// The caret of caret mode, in buffer lines and columns, and the keys that move it. The pane's keyPressEvent(),
+// event() for ShortcutOverride, focusNextPrevChild(), focusInEvent() and focusOutEvent() each hand over to it.
 class TCaretNavigation
 {
 public:
+    // Made after the pane's links: it holds the keyboard grab back while one of their menu picks runs
     TCaretNavigation(TCaretPane& pane, Host* pHost);
+    Q_DISABLE_COPY(TCaretNavigation)
 
     void initialize();
     void setPosition(int line, int column);
     // Onto the first or the last link, where Tab leaving the script buttons lands; nowhere new with no links
     void moveToLink(bool first);
-    // False when the key is not the caret's, and the view hands it to QWidget::keyPressEvent()
+    // False when the key is not the caret's, and the view hands it to its base class's keyPressEvent()
     bool keyPress(QKeyEvent* event);
     // The caret mode key arriving as a ShortcutOverride; true when it was claimed
     bool shortcutOverride(QKeyEvent* event);
@@ -48,6 +51,7 @@ public:
     void focusOut(QFocusEvent* event);
     void showKeyboardContextMenu();
 
+    // Moved by setPosition(), which also moves the link focus with it
     int mCaretLine = 0;
     int mCaretColumn = 0;
     // If the current line is shorter than the previous one, hold here the
@@ -56,6 +60,9 @@ public:
     int mOldCaretColumn = 0;
 
 private:
+    // The central debug console and the error console share their Host's caret mode without driving it
+    bool borrowsCaretMode() const;
+
     TCaretPane& mPane;
     QPointer<Host> mpHost;
     // skip over the following characters when searching for a word

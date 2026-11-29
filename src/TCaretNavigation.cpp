@@ -40,6 +40,23 @@ TCaretNavigation::TCaretNavigation(TCaretPane& pane, Host* pHost)
 : mPane(pane)
 , mpHost(pHost)
 {
+#if defined(Q_OS_WINDOWS) || defined(Q_OS_LINUX)
+    // A menu item may open a dialog, whose keys caret mode's keyboard grab would keep for this pane
+    QObject::connect(&mPane.links(), &TLinkInteraction::aboutToRunMenuPick, mPane.widget(), [this]() {
+        mPane.widget()->releaseKeyboard();
+    });
+    QObject::connect(&mPane.links(), &TLinkInteraction::menuPickRan, mPane.widget(), [this]() {
+        if (!borrowsCaretMode() && mpHost && mpHost->caretEnabled() && mPane.widget()->hasFocus()) {
+            mPane.widget()->grabKeyboard();
+        }
+    });
+#endif
+}
+
+bool TCaretNavigation::borrowsCaretMode() const
+{
+    const TConsole* pConsole = mPane.console();
+    return pConsole && (pConsole->getType() & (TConsole::CentralDebugConsole | TConsole::ErrorConsole));
 }
 
 void TCaretNavigation::moveToLink(bool first)
@@ -63,6 +80,7 @@ void TCaretNavigation::moveToLink(bool first)
 
 void TCaretNavigation::setPosition(int line, int column)
 {
+    // Set first: the announcement and updateCaret() below can have a screen reader read the caret back
     mCaretLine = line;
     mCaretColumn = column;
 
@@ -94,6 +112,7 @@ void TCaretNavigation::initialize()
     setPosition(line, 0);
 }
 
+// Its strings stay in the "TTextEdit" translation context, where their existing translations live
 bool TCaretNavigation::keyPress(QKeyEvent* event)
 {
     if (!mpHost || !mpHost->caretEnabled()) {
@@ -492,8 +511,6 @@ bool TCaretNavigation::shortcutOverride(QKeyEvent* event)
 
 bool TCaretNavigation::keepsTabKeys() const
 {
-    // In caret mode, prevent Qt from intercepting Tab/Backtab for focus
-    // traversal so they reach keyPress() for link navigation
     return mpHost && mpHost->caretEnabled();
 }
 
@@ -501,9 +518,7 @@ void TCaretNavigation::focusIn(QFocusEvent* event)
 {
 #if defined(Q_OS_WINDOWS) || defined(Q_OS_LINUX)
     // The central debug console's and the error console's menus never took the grab from the profile's own console
-    TConsole* pConsole = mPane.console();
-    const bool borrowsCaretMode = pConsole && (pConsole->getType() & (TConsole::CentralDebugConsole | TConsole::ErrorConsole));
-    if (!borrowsCaretMode && mpHost && mpHost->caretEnabled() && event->reason() == Qt::PopupFocusReason) {
+    if (!borrowsCaretMode() && mpHost && mpHost->caretEnabled() && event->reason() == Qt::PopupFocusReason) {
         mPane.widget()->grabKeyboard();
     }
 #else
@@ -519,15 +534,12 @@ void TCaretNavigation::focusOut(QFocusEvent* event)
     // rather than forcing focus to the command line. This pane's own menus only
     // borrow the focus and hand it back on closing, so caret mode stays on; a menu bar's may open a dialog.
     const QWidget* popup = QApplication::activePopupWidget();
-    // The central debug console and the error console share their Host's caret mode without driving it.
-    TConsole* pConsole = mPane.console();
-    const bool borrowsCaretMode = pConsole && (pConsole->getType() & (TConsole::CentralDebugConsole | TConsole::ErrorConsole));
     if (event->reason() == Qt::PopupFocusReason && popup && popup->parentWidget() == mPane.widget()) {
 #if defined(Q_OS_WINDOWS) || defined(Q_OS_LINUX)
         // Caret mode's keyboard grab would otherwise beat the popup to every key
         mPane.widget()->releaseKeyboard();
 #endif
-    } else if (!borrowsCaretMode && mpHost && mpHost->caretEnabled() && event->reason() != Qt::ActiveWindowFocusReason) {
+    } else if (!borrowsCaretMode() && mpHost && mpHost->caretEnabled() && event->reason() != Qt::ActiveWindowFocusReason) {
         mpHost->setCaretEnabled(false);
     }
 }
@@ -536,7 +548,7 @@ void TCaretNavigation::showKeyboardContextMenu()
 {
     switch (mPane.links().menuKeyOnFocused()) {
     case TLinkInteraction::Activate::none: {
-        // The central debug console builds its own menu in contextMenuEvent()
+        // The central debug console builds its own menu in TTextEdit::contextMenuEvent()
         TConsole* pConsole = mPane.console();
         if (!(pConsole && pConsole->getType() == TConsole::CentralDebugConsole)) {
             mPane.showContextMenu(mPane.caretGlobalPosition());

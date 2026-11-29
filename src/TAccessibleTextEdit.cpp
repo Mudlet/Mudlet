@@ -25,15 +25,18 @@
 #include "TAccessibleTextEdit.h"
 #include "TBuffer.h"
 #include "TCaretNavigation.h"
+#include "TCaretPane.h"
 #include "TConsole.h"
 #include "TTextEdit.h"
 #include "TTextSelection.h"
 #include "Host.h"
 #include "mudlet.h"
 
-TAccessibleTextEdit::TAccessibleTextEdit(TTextEdit* edit)
-: TAccessibleTextEdit(edit, edit)
+TAccessibleTextEdit::TAccessibleTextEdit(TCaretPane* pane)
+: QAccessibleWidget(pane->widget(), QAccessible::EditableText)
+, mpPane(pane)
 {
+    Q_ASSERT(isValid());
 }
 
 QAccessibleInterface* TAccessibleTextEdit::textEditFactory(const QString& classname, QObject* object)
@@ -424,7 +427,7 @@ QString TAccessibleTextEdit::attributes(int offset, int* startOffset, int* endOf
 
     const int line = lineForOffset(offset);
     const int column = columnForOffset(offset);
-    const QFont font = mpPane->fontAt(line);
+    const QFont font = mpPane->fontAt(line, column);
 
     QString family = font.family();
     if (!family.isEmpty()) {

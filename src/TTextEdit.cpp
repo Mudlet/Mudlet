@@ -145,18 +145,6 @@ TTextEdit::TTextEdit(TConsole* pC, QWidget* pW, TBuffer* pB, Host* pH, bool isLo
 
     mpLinks = new TLinkInteraction(*mpBuffer, mpConsole->model(), this);
     mpCaret = std::make_unique<TCaretNavigation>(*this, mpHost.data());
-#if defined(Q_OS_WINDOWS) || defined(Q_OS_LINUX)
-    // A menu item may open a dialog, whose keys caret mode's keyboard grab would keep for this pane
-    connect(mpLinks, &TLinkInteraction::aboutToRunMenuPick, this, [this]() {
-        releaseKeyboard();
-    });
-    connect(mpLinks, &TLinkInteraction::menuPickRan, this, [this]() {
-        const bool borrowsCaretMode = mpConsole && (mpConsole->getType() & (TConsole::CentralDebugConsole | TConsole::ErrorConsole));
-        if (!borrowsCaretMode && mpHost->caretEnabled() && hasFocus()) {
-            grabKeyboard();
-        }
-    });
-#endif
 
     showNewLines();
     setMouseTracking(true); // test fix for MAC
@@ -2568,7 +2556,7 @@ void TTextEdit::mouseReleaseEvent(QMouseEvent* event)
                         mIsCommandPopup = false;
                         return;
                     case TLinkInteraction::RightClick::menu:
-                        showLinkMenuAt(linkIndex, eventGlobalPos);
+                        showLinkMenuAt(linkIndex, eventGlobalPos, false);
                         mIsCommandPopup = true;
                         return;
                     }

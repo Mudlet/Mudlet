@@ -129,7 +129,7 @@ public:
     QString linkAnnouncement(int linkIndex) const;
     void updateCaret() override;
     void showKeyboardContextMenu();
-    void showLinkMenuAt(int linkIndex, const QPoint& globalPosition, bool alreadyActivated = false) override;
+    void showLinkMenuAt(int linkIndex, const QPoint& globalPosition, bool alreadyActivated) override;
     QPoint caretGlobalPosition() override;
 
     QWidget* widget() override { return this; }
@@ -144,7 +144,7 @@ public:
     QPoint cellAtScreenPoint(const QPoint& globalPoint) override;
     bool lineVisible(int line) override;
     void scrollToLine(int line) override { scrollTo(line); }
-    QFont fontAt(int) const override { return font(); }
+    QFont fontAt(int, int) override { return font(); }
 
     QColor mBgColor;
     // position of cursor, in characters, across the entire buffer. The upper
@@ -152,7 +152,6 @@ public:
     int& mCursorY;
     int mCursorX = 0;
 
-    // The caret of caret mode, the cursor used for accessibility purposes
     std::unique_ptr<TCaretNavigation> mpCaret;
 
     friend class AnalyseCharactersTest;

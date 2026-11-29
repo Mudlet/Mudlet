@@ -22,6 +22,7 @@
 #include <QtTest/QtTest>
 
 #include "Host.h"
+#include "TAccessibleTextEdit.h"
 #include "MudletApp.h"
 #include "MudletInstanceCoordinator.h"
 #include "PortableModeTestHelper.h"
@@ -67,22 +68,41 @@ public:
     void showContextMenu(const QPoint& globalPosition) override { mCalls << qsl("contextMenu %1,%2").arg(globalPosition.x()).arg(globalPosition.y()); }
     void showLinkMenuAt(const int linkIndex, const QPoint&, const bool) override { mCalls << qsl("linkMenu %1").arg(linkIndex); }
     QPoint caretGlobalPosition() override { return QPoint(7, 9); }
-    QRect cellRectOnScreen(int, int) override { return QRect(); }
-    QPoint cellAtScreenPoint(const QPoint&) override { return QPoint(); }
-    bool lineVisible(int) override { return true; }
+    // A grid of 10 by 20 pixel cells, so a test can tell a line from a column
+    QRect cellRectOnScreen(const int line, const int column) override { return QRect(column * 10, line * 20, 10, 20); }
+    QPoint cellAtScreenPoint(const QPoint& globalPoint) override { return QPoint(globalPoint.x() / 10, globalPoint.y() / 20); }
+    bool lineVisible(const int line) override { return line >= mFirstVisibleLine; }
     void scrollToLine(const int line) override { mCalls << qsl("scroll %1").arg(line); }
-    QFont fontAt(int) const override { return font(); }
+    QFont fontAt(const int line, const int column) override
+    {
+        QFont font = this->font();
+        font.setPointSize(line == 1 && column == 2 ? 31 : 11);
+        return font;
+    }
 
     QStringList mCalls;
     int mHandedBack = 0;
+    int mFirstVisibleLine = 0;
 
 protected:
+    bool event(QEvent* event) override
+    {
+        if (event->type() == QEvent::ShortcutOverride && mpCaret->shortcutOverride(static_cast<QKeyEvent*>(event))) {
+            return true;
+        }
+        return QWidget::event(event);
+    }
     void keyPressEvent(QKeyEvent* event) override
     {
         if (!mpCaret->keyPress(event)) {
             ++mHandedBack;
             QWidget::keyPressEvent(event);
         }
+    }
+    void focusOutEvent(QFocusEvent* event) override
+    {
+        mpCaret->focusOut(event);
+        QWidget::focusOutEvent(event);
     }
 
 private:
@@ -109,6 +129,16 @@ private:
 
     bool lua(const QString& script) { return mpHost->getLuaInterpreter()->compileAndExecuteScript(script); }
     TBuffer& buffer() const { return mpConsole->buffer; }
+
+    // The accessible text's offset of a line and column: every line ends with a newline
+    int offsetOf(const int line, const int column) const
+    {
+        int offset = column;
+        for (int index = 0; index < line; ++index) {
+            offset += static_cast<int>(buffer().lineBuffer.at(index).size()) + 1;
+        }
+        return offset;
+    }
 
 private slots:
     void initTestCase()
@@ -165,6 +195,7 @@ private slots:
         buffer().setFocusedLink(0);
         mpPane->mCalls.clear();
         mpPane->mHandedBack = 0;
+        mpPane->mFirstVisibleLine = 0;
     }
 
     void cleanup()
@@ -284,6 +315,99 @@ private slots:
         mpPane->mCalls.clear();
         QTest::keyClick(mpPane.get(), Qt::Key_Menu);
         QCOMPARE(mpPane->mCalls, QStringList({qsl("contextMenu 7,9")}));
+    }
+
+    void test_shiftF10OpensTheMenuAndF10IsHandedBack()
+    {
+        mpPane->caret().setPosition(1, 0);
+        mpPane->mCalls.clear();
+        QTest::keyClick(mpPane.get(), Qt::Key_F10, Qt::ShiftModifier);
+        QCOMPARE(mpPane->mCalls, QStringList({qsl("contextMenu 7,9")}));
+        // QTest presses Shift on its own first, which the caret hands back too
+        mpPane->mHandedBack = 0;
+        QTest::keyClick(mpPane.get(), Qt::Key_F10);
+        QCOMPARE(mpPane->mHandedBack, 1);
+        QCOMPARE(mpPane->mCalls.size(), 1);
+    }
+
+    void test_ctrlArrowsJumpByWord()
+    {
+        const int alpha = static_cast<int>(buffer().lineBuffer.indexOf(qsl("alpha bravo charlie")));
+        mpPane->caret().setPosition(alpha, 0);
+        QTest::keyClick(mpPane.get(), Qt::Key_Right, Qt::ControlModifier);
+        QCOMPARE(mpPane->caret().mCaretColumn, 6);
+        QTest::keyClick(mpPane.get(), Qt::Key_Right, Qt::ControlModifier);
+        QCOMPARE(mpPane->caret().mCaretColumn, 12);
+        QTest::keyClick(mpPane.get(), Qt::Key_Left, Qt::ControlModifier);
+        QCOMPARE(mpPane->caret().mCaretColumn, 6);
+        QTest::keyClick(mpPane.get(), Qt::Key_Left, Qt::ControlModifier);
+        QCOMPARE(mpPane->caret().mCaretColumn, 0);
+    }
+
+    void test_focusLeavingThePaneEndsCaretMode()
+    {
+        QFocusEvent focusOut(QEvent::FocusOut, Qt::MouseFocusReason);
+        QApplication::sendEvent(mpPane.get(), &focusOut);
+        QVERIFY(!mpHost->caretEnabled());
+    }
+
+    void test_deactivatingTheWindowKeepsCaretMode()
+    {
+        QFocusEvent focusOut(QEvent::FocusOut, Qt::ActiveWindowFocusReason);
+        QApplication::sendEvent(mpPane.get(), &focusOut);
+        QVERIFY(mpHost->caretEnabled());
+    }
+
+    void test_theCaretKeyIsClaimedAsAShortcut()
+    {
+        const Host::CaretShortcut saved = mpHost->mCaretShortcut;
+        auto restore = qScopeGuard([&]() {
+            mpHost->mCaretShortcut = saved;
+        });
+        mpHost->mCaretShortcut = Host::CaretShortcut::F6;
+        QKeyEvent caretKey(QEvent::ShortcutOverride, Qt::Key_F6, Qt::NoModifier);
+        caretKey.ignore();
+        QApplication::sendEvent(mpPane.get(), &caretKey);
+        QVERIFY(caretKey.isAccepted());
+        QKeyEvent otherKey(QEvent::ShortcutOverride, Qt::Key_F5, Qt::NoModifier);
+        otherKey.ignore();
+        QApplication::sendEvent(mpPane.get(), &otherKey);
+        QVERIFY(!otherKey.isAccepted());
+        mpHost->setCaretEnabled(false);
+        QKeyEvent caretKeyWithCaretModeOff(QEvent::ShortcutOverride, Qt::Key_F6, Qt::NoModifier);
+        caretKeyWithCaretModeOff.ignore();
+        QApplication::sendEvent(mpPane.get(), &caretKeyWithCaretModeOff);
+        QVERIFY(!caretKeyWithCaretModeOff.isAccepted());
+    }
+
+    void test_theScreenReaderReadsAnyPane()
+    {
+        TAccessibleTextEdit accessible(mpPane.get());
+        QCOMPARE(accessible.characterRect(offsetOf(1, 2)), QRect(20, 20, 10, 20));
+        QCOMPARE(accessible.offsetAtPoint(QPoint(25, 25)), offsetOf(1, 2));
+        int runStart = 0;
+        int runEnd = 0;
+        QVERIFY2(accessible.attributes(offsetOf(1, 2), &runStart, &runEnd).contains(qsl("font-size:31pt")), "the font was not the pane's for that line and column");
+
+        mpPane->mFirstVisibleLine = 1;
+        accessible.scrollToSubstring(offsetOf(0, 1), offsetOf(1, 1));
+        QCOMPARE(mpPane->mCalls, QStringList({qsl("scroll 0")}));
+
+        mpPane->mCalls.clear();
+        accessible.addSelection(offsetOf(1, 0), offsetOf(1, 3));
+        QCOMPARE(mpPane->mCalls, QStringList({qsl("highlight")}));
+        QCOMPARE(mpPane->selection().mPA, QPoint(0, 1));
+        QCOMPARE(mpPane->selection().mPB, QPoint(2, 1));
+
+        mpPane->mCalls.clear();
+        accessible.removeSelection(0);
+        QCOMPARE(mpPane->mCalls, QStringList({qsl("unHighlight"), qsl("forceUpdate")}));
+
+        mpPane->mCalls.clear();
+        accessible.setCursorPosition(offsetOf(1, 2));
+        QCOMPARE(mpPane->caret().mCaretLine, 1);
+        QCOMPARE(mpPane->caret().mCaretColumn, 2);
+        QCOMPARE(mpPane->mCalls, QStringList({qsl("updateCaret")}));
     }
 };
 

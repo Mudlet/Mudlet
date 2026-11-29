@@ -31,7 +31,8 @@ class TConsole;
 class TLinkInteraction;
 class TTextSelection;
 
-// What the caret keys and the accessible text ask of the view they work on
+// What the caret keys and the accessible text ask of the view they work on. Lines and columns are buffer lines and
+// QChar indices into them, whatever the view draws them as.
 class TCaretPane
 {
 public:
@@ -42,14 +43,19 @@ public:
     virtual TTextSelection& selection() const = 0;
     virtual TLinkInteraction& links() const = 0;
     virtual TCaretNavigation& caret() const = 0;
-    // Rows a page key moves the caret by
+    // Buffer lines a page key moves the caret by
     virtual int pageRows() const = 0;
-    // The caret moved: brings it into view, repaints, and tells a screen reader
+    // The caret moved: brings it into view, repaints, and tells a screen reader. A screen reader may read the caret
+    // straight back from inside it.
     virtual void updateCaret() = 0;
+    // Marks the selection's characters on the buffer, repaints, and tells a screen reader; called before the caret
+    // moves to the selection's new end
     virtual void highlightSelection() = 0;
+    // Unmarks them and tells a screen reader, without repainting or forgetting where the selection was drawn
     virtual void unHighlight() = 0;
     virtual void forceUpdate() = 0;
     virtual void paneCopySelection(bool asHtml) = 0;
+    // Both menus are parented on widget(): losing the focus to any other popup ends caret mode
     virtual void showContextMenu(const QPoint& globalPosition) = 0;
     virtual void showLinkMenuAt(int linkIndex, const QPoint& globalPosition, bool alreadyActivated) = 0;
     // Where a menu opened from the keyboard goes
@@ -59,9 +65,10 @@ public:
     // The line (y) and column (x) at a point of the screen
     virtual QPoint cellAtScreenPoint(const QPoint& globalPoint) = 0;
     virtual bool lineVisible(int line) = 0;
+    // Brings the line into view
     virtual void scrollToLine(int line) = 0;
-    // The font the line's text is drawn in
-    virtual QFont fontAt(int line) const = 0;
+    // The font the character is drawn in
+    virtual QFont fontAt(int line, int column) = 0;
 };
 
 #endif // MUDLET_TCARETPANE_H
