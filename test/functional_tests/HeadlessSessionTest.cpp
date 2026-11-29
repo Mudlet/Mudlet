@@ -1943,31 +1943,42 @@ setRoomArea(%2, area)
         QVERIFY(keptSession.shutdown(false));
     }
 
-    void test_theWholePoolClosesOnceADeletedSessionsScriptReturns_data()
+    void test_thePoolLeftToTheLastSessionClosesOnceItsScriptsReturn_data()
     {
         QTest::addColumn<bool>("save");
-        QTest::newRow("save") << true;
-        QTest::newRow("no save") << false;
+        QTest::addColumn<bool>("inOpened");
+        QTest::newRow("deleted session's profile, save") << true << false;
+        QTest::newRow("deleted session's profile, no save") << false << false;
+        QTest::newRow("profile its script opened, save") << true << true;
+        QTest::newRow("profile its script opened, no save") << false << true;
     }
 
-    // The other session is deleted from inside its profile's script while this one's shutdown() waits for its own
-    // profile, so this one is left the last, to close a pool whose profile is still running that script
-    void test_theWholePoolClosesOnceADeletedSessionsScriptReturns()
+    // The other session is deleted from inside a script of its profile, or of one its script opened, while this one's
+    // shutdown() waits for its own profile, so this one is left the last, to close a pool still running that script
+    void test_thePoolLeftToTheLastSessionClosesOnceItsScriptsReturn()
     {
         QFETCH(bool, save);
+        QFETCH(bool, inOpened);
         const auto restore = inTestMode();
-        const QString suffix = save ? qsl(" Saved") : qsl(" Unsaved");
+        const QString suffix = qsl(" %1 %2").arg(save ? qsl("Saved") : qsl("Unsaved"), inOpened ? qsl("Opened") : qsl("Own"));
         const QString closing = qsl("Headless Shared Busy Closing") + suffix;
         const QString deleted = qsl("Headless Shared Busy Deleted") + suffix;
-        QVERIFY(writeProfile(closing, QString()));
-        QVERIFY(writeProfile(deleted, QString()));
+        const QString opened = qsl("Headless Shared Busy Opened") + suffix;
+        for (const QString& name : {closing, deleted, opened}) {
+            QVERIFY(writeProfile(name, QString()));
+        }
         THeadlessSession closingSession;
         QCOMPARE(closingSession.start({.profile = closing, .connect = false}), THeadlessSession::StartResult::started);
         auto pDeleted = std::make_unique<THeadlessSession>();
         QCOMPARE(pDeleted->start({.profile = deleted, .connect = false}), THeadlessSession::StartResult::started);
-        pDeleted->host()->waitForProfileSave();
+        QVERIFY(pDeleted->runLua(qsl("loadProfile([[%1]], true)").arg(opened)));
         const QPointer<Host> pDeletedHost(pDeleted->host());
+        const QPointer<Host> pOpenedHost(HostManager::self()->getHost(opened));
+        QVERIFY(pOpenedHost);
+        pDeletedHost->waitForProfileSave();
+        pOpenedHost->waitForProfileSave();
         QSignalSpy deletedWrites(pDeletedHost.data(), &Host::profileSaveStarted);
+        QSignalSpy openedWrites(pOpenedHost.data(), &Host::profileSaveStarted);
         QSignalSpy finished(&closingSession, &THeadlessSession::shutdownFinished);
 
         // Its close waits for the reset, from the event loop the script below runs
@@ -1976,14 +1987,21 @@ setRoomArea(%2, area)
         QTimer::singleShot(0, this, [&pDeleted]() {
             pDeleted.reset();
         });
-        THeadlessSession* pRunning = pDeleted.get();
-        pRunning->runLua(qsl(R"lua(waitForEvent("headlessNever", 1000))lua"));
+        const QString wait = qsl(R"lua(waitForEvent("headlessNever", 1000))lua");
+        if (inOpened) {
+            pOpenedHost->getLuaInterpreter()->compileAndExecuteScript(wait);
+        } else {
+            THeadlessSession* pRunning = pDeleted.get();
+            pRunning->runLua(wait);
+        }
         QVERIFY(!pDeleted);
         QTRY_COMPARE_WITH_TIMEOUT(finished.count(), 1, 10000);
         QVERIFY(finished.at(0).at(0).toBool());
         QVERIFY(!pDeletedHost);
+        QVERIFY(!pOpenedHost);
         QVERIFY(!HostManager::self());
         QCOMPARE(deletedWrites.count(), 0);
+        QCOMPARE(openedWrites.count(), save ? 1 : 0);
     }
 
     void test_unreadableSaveIsLoadFailed()
