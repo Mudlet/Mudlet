@@ -374,16 +374,25 @@ bool AliasUnit::processDataStream(const QString& data)
 
 static void hashPreviewState(const TAlias* pAlias, size_t& seed)
 {
-    seed = qHashMulti(seed, pAlias, pAlias->isActive(), pAlias->shouldBeActive(), pAlias->mpRegex.data(), pAlias->mName);
     if (!pAlias->mpMyChildrenList) {
         return;
     }
+    // Contents rather than addresses, which the allocator reuses; the child count pins down the tree's shape
+    seed = qHashMulti(seed,
+                      pAlias->isActive(),
+                      pAlias->shouldBeActive(),
+                      pAlias->isFolder(),
+                      pAlias->mpRegex.isNull(),
+                      pAlias->mRegexJitCompiled,
+                      pAlias->mRegexCode,
+                      pAlias->mName,
+                      pAlias->mpMyChildrenList->size());
     for (const auto* child : *pAlias->mpMyChildrenList) {
         hashPreviewState(static_cast<const TAlias*>(child), seed);
     }
 }
 
-// Everything previewMatches() depends on besides the command; a recompiled pattern gets a new pcre2_code
+// Everything previewMatches() depends on besides the command
 size_t AliasUnit::previewStateHash() const
 {
     size_t seed = 0;

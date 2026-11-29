@@ -182,8 +182,9 @@ private:
     // Per command, offsets relative to it; valid while the alias tree hashes to mAliasPreviewState
     QHash<QString, QList<AliasHighlight>> mAliasPreviewCache;
     size_t mAliasPreviewState = 0;
+    qsizetype mAliasPreviewCacheLength = 0;
     inline static constexpr int scmMaxAliasPreviewCommands = 64;
-    inline static constexpr int scmMaxAliasPreviewCache = 256;
+    inline static constexpr qsizetype scmMaxAliasPreviewCacheLength = 65536;
 
     class UserEditScope
     {

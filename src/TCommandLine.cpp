@@ -214,8 +214,9 @@ void TCommandLine::refreshAliasHighlight()
         if (segments.size() <= scmMaxAliasPreviewCommands) {
             AliasUnit* pAliasUnit = mpHost->getAliasUnit();
             const size_t aliasState = pAliasUnit->previewStateHash();
-            if (aliasState != mAliasPreviewState || mAliasPreviewCache.size() > scmMaxAliasPreviewCache) {
+            if (aliasState != mAliasPreviewState || mAliasPreviewCacheLength > scmMaxAliasPreviewCacheLength) {
                 mAliasPreviewCache.clear();
+                mAliasPreviewCacheLength = 0;
                 mAliasPreviewState = aliasState;
             }
             for (const auto& [segmentStart, segmentEnd] : std::as_const(segments)) {
@@ -232,6 +233,7 @@ void TCommandLine::refreshAliasHighlight()
                         }
                     }
                     cached = mAliasPreviewCache.insert(command, found);
+                    mAliasPreviewCacheLength += command.length();
                 }
                 for (const auto& highlight : *cached) {
                     highlights.append({segmentStart + highlight.start, segmentStart + highlight.end, highlight.aliasName});
