@@ -253,6 +253,19 @@ private slots:
         QCOMPARE(zone()->mUserData, (QMap<QString, QString>{{qsl("population"), qsl(" 1200 ")}, {qsl("noMagic"), qsl("yes")}}));
     }
 
+    // An entered value is kept in the form setAreaFieldValue() gives it, so a script reads the same text either way
+    void anEnteredValueIsKeptAsTheLuaApiKeepsIt()
+    {
+        buildMap();
+        openDialog();
+        lineFor(qsl("population"))->setText(qsl("1e3"));
+        lineFor(qsl("levelRange"))->setText(qsl("10 - 20"));
+        listFor(qsl("noMagic"))->setCurrentIndex(listFor(qsl("noMagic"))->findData(qsl("true")));
+        mpDialog->accept();
+
+        QCOMPARE(zone()->mUserData, (QMap<QString, QString>{{qsl("population"), qsl("1000")}, {qsl("levelRange"), qsl("10-20")}, {qsl("noMagic"), qsl("true")}}));
+    }
+
     void aTextValueKeepsItsSpaces()
     {
         buildMap();

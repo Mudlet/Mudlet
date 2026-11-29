@@ -189,7 +189,8 @@ std::optional<QString> dlgAreaProperties::rowText(const Row& row, QString& error
     if (row.original && text == *row.original) {
         return text;
     }
-    if (!TAreaFields::parseValue(row.field, text)) {
+    const std::optional<QVariant> value = TAreaFields::parseValue(row.field, text);
+    if (!value) {
         switch (row.field.type) {
         case TAreaFields::Type::Number:
             //: Why an area property could not be kept; %1 is the property's name
@@ -203,8 +204,10 @@ std::optional<QString> dlgAreaProperties::rowText(const Row& row, QString& error
             //: Why an area property could not be kept; %1 is the property's name
             error = tr("%1 does not have a valid value.").arg(row.field.name);
         }
+        return text;
     }
-    return text;
+    // Kept as setAreaFieldValue() keeps it, so "1e3" is "1000" and "10 - 20" is "10-20" whichever of the two wrote it
+    return TAreaFields::formatValue(row.field, *value);
 }
 
 void dlgAreaProperties::accept()
