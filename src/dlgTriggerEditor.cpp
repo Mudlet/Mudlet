@@ -12163,8 +12163,9 @@ void dlgTriggerEditor::markFieldError(QWidget* pField, const QString& error)
     if (!pField->property("editorRestingToolTip").isValid()) {
         pField->setProperty("editorRestingToolTip", pField->toolTip());
     }
-    pField->setToolTip(error.isEmpty() ? pField->property("editorRestingToolTip").toString() : error);
-    const QVariant state = error.isEmpty() ? QVariant() : QVariant(qsl("error"));
+    const bool hasError = !error.isEmpty();
+    pField->setToolTip(hasError ? error : pField->property("editorRestingToolTip").toString());
+    const QVariant state = hasError ? QVariant(qsl("error")) : QVariant();
     if (pField->property("editorFieldState") != state) {
         pField->setProperty("editorFieldState", state);
         uiDesign::repolish(pField);
@@ -17536,6 +17537,7 @@ void dlgTriggerEditor::applyEditorShellStyle()
         idChipHeight = styleEditorIdChip(pFrameId, pIdLabel, pIdNumber);
     }
 
+    const QColor errorInk = uiDesign::errorInk(tokens);
     const QString formRules = inputRules + choiceRules + buttonRules + chromeInkRules
                               + qsl("QLabel:disabled, QCheckBox:disabled, QRadioButton:disabled, QGroupBox:disabled, QPushButton:disabled, QToolButton:disabled { color: %1; }"
                                     "QLabel[editorRowLabel=\"true\"] { color: %2; background: transparent; }"
@@ -17544,9 +17546,7 @@ void dlgTriggerEditor::applyEditorShellStyle()
                                         .arg(disabledText.name(), mutedText.name(), borderColor.name(), QString::number(idChipHeight / 2))
                               // After inputRules, so it wins the specificity tie with their :focus frame
                               + qsl("QLineEdit[editorFieldState=\"error\"], QPlainTextEdit[editorFieldState=\"error\"] { border: %1px solid %2; background-color: %3; }")
-                                        .arg(QString::number(uiDesign::scmInputBorderWidth),
-                                             uiDesign::errorInk(tokens).name(),
-                                             uiDesign::blend(tokens.field, uiDesign::errorInk(tokens), uiDesign::scmSoftWashStrength).name());
+                                        .arg(QString::number(uiDesign::scmInputBorderWidth), errorInk.name(), uiDesign::blend(tokens.field, errorInk, uiDesign::scmSoftWashStrength).name());
 
     restyleEditorIcons();
 

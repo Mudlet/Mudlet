@@ -840,8 +840,9 @@ bool TTrigger::setRegexCodeList(QStringList patterns, QList<int> patternKinds, b
                 std::stringstream func;
                 func << "trigger" << mID << "condition" << i;
                 funcName = func.str();
+                const QString conditionName = QString::fromStdString(funcName);
                 QString error;
-                if (!mpLua->compileFunctionBody(QString::fromStdString(funcName), patterns[i], error, QString::fromStdString(funcName))) {
+                if (!mpLua->compileFunctionBody(conditionName, patterns[i], error, conditionName)) {
                     mPatternErrors.insert(
                             patternIndex,
                             qsl("<b>%1</b>")
@@ -891,7 +892,7 @@ bool TTrigger::setRegexCodeList(QStringList patterns, QList<int> patternKinds, b
 
     if (!state) {
         // Collected, as setError() replaces the previous error
-        mPatternError = QStringList(mPatternErrors.cbegin(), mPatternErrors.cend()).join(qsl("<br>"));
+        mPatternError = mPatternErrors.values().join(qsl("<br>"));
         setError(mPatternError);
     }
     mOK_init = state;
