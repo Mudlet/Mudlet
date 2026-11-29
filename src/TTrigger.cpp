@@ -2456,6 +2456,7 @@ bool TTrigger::setScript(const QString& script)
     if (script.isEmpty()) {
         mNeedsToBeCompiled = false;
         mOK_code = true;
+        mScriptError.clear();
     } else {
         mNeedsToBeCompiled = true;
         mOK_code = compileScript();

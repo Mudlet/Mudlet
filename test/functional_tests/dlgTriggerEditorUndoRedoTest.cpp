@@ -836,16 +836,22 @@ private slots:
     itemType.treeWidget()->clearSelection();
     itemType.treeWidget()->setCurrentItem(folder, 0,
                                           QItemSelectionModel::NoUpdate);
-    itemType.baseItem()->setSelected(true);
+    // The base item, not the toolbar standing in for it, so that for buttons
+    // the toolbar goes as well
+    const bool buttons = itemType.viewType == EditorViewType::cmActionView;
+    QTreeWidgetItem *pRoot =
+        buttons ? mpEditor->mpActionBaseItem : itemType.baseItem();
+    pRoot->setSelected(true);
     folder->setSelected(true);
     folder->child(0)->setSelected(true);
 
     mpEditor->slot_deleteItemOrGroup();
-    QVERIFY2(itemType.baseItem()->childCount() == 0,
+    QVERIFY2(pRoot->childCount() == 0,
              qPrintable(itemTypeName + ": the folder should be deleted"));
 
     mpEditor->mpUndoStack->undo();
-    QTreeWidgetItem *restored = itemType.baseItem()->child(0);
+    QTreeWidgetItem *restored =
+        buttons && buttonHolder() ? buttonHolder()->child(0) : pRoot->child(0);
     QVERIFY2(restored != nullptr && restored->childCount() == 1,
              qPrintable(itemTypeName +
                         ": undo should bring back the folder and its child"));
