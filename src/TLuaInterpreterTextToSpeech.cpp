@@ -606,7 +606,8 @@ int TLuaInterpreter::ttsSpeak(lua_State* L)
         return 0;
     }
 
-    if (speechUnit->state() == TEXT_TO_SPEECH_ERROR_STATE && speechUnit->errorReason() == QTextToSpeech::ErrorReason::Initialization) {
+    // Only Android's: speech-dispatcher's say() retries a connection that failed when it was built
+    if (speechUnit->state() == TEXT_TO_SPEECH_ERROR_STATE && speechUnit->errorReason() == QTextToSpeech::ErrorReason::Initialization && speechUnit->engine() == QLatin1String("android")) {
         speechAwaitingEngine = textToSay;
         return 0;
     }
