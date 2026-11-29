@@ -282,6 +282,37 @@ private slots:
         QVERIFY(mpView->atTail());
     }
 
+    // In a paragraph taller than the view, the row asked for is what comes into view, not the paragraph's tail
+    void test_scrollToRowShowsTheRowOfATallParagraph()
+    {
+        feed(numbered(50));
+        QStringList words;
+        for (int index = 1; index <= 800; ++index) {
+            words << qsl("word%1").arg(index);
+        }
+        feed({words.join(QChar::Space)});
+        feed(numbered(50, qsl("After")));
+        paint();
+        const TBuffer& buffer = mpConsole->buffer;
+        int head = -1;
+        for (int row = 0; row < static_cast<int>(buffer.lineBuffer.size()); ++row) {
+            if (buffer.lineBuffer.at(row).contains(qsl("word1 "))) {
+                head = row;
+                break;
+            }
+        }
+        QVERIFY(head >= 0);
+        QVERIFY2(buffer.paragraphLast(head) > head + 2, "the long line did not wrap");
+        mpView->scrollToRow(head);
+        paint();
+        QVERIFY2(mpView->mIndex.height(head) > mpView->height(), "the paragraph fits the view, so this proves nothing");
+        const TParagraphLayout* layout = mpView->cachedLayout(head);
+        QVERIFY(layout);
+        const qreal rowTop = mpView->mIndex.top(head) + layout->cellRect(0, 0).top();
+        QVERIFY2(rowTop >= mpView->scrollOffset() && rowTop < mpView->scrollOffset() + mpView->height(),
+                 qPrintable(qsl("the row's top %1 is not in the view from %2").arg(rowTop).arg(mpView->scrollOffset())));
+    }
+
     void test_theNominalGridIsTheSizeInCells()
     {
         const TDocumentStyle& style = mpView->style();

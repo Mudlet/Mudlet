@@ -34,6 +34,7 @@
 #include <QWheelEvent>
 
 #include <algorithm>
+#include <cmath>
 
 TDocumentView::TDocumentView(TConsole* pConsole, QWidget* parent, const bool isLowerPane)
 : QWidget(parent)
@@ -333,18 +334,24 @@ void TDocumentView::scrollToRow(const int row)
     if (mIndex.rowCount() == 0) {
         return;
     }
-    const int head = rows.paragraphHead(std::clamp(row, 0, mIndex.rowCount() - 1));
-    if (rows.paragraphLast(head) >= mIndex.rowCount() - 1) {
-        scrollToTail();
-        return;
-    }
+    const int target = std::clamp(row, 0, mIndex.rowCount() - 1);
+    const int head = rows.paragraphHead(target);
     // Laid out from there up a view's height, the paragraphs that will be on screen keep their heights when painted
     qint64 covered = 0;
     for (int above = head; above >= 0 && covered < height(); above = above > 0 ? rows.paragraphHead(above - 1) : -1) {
         layOut(above);
         covered += mIndex.height(above);
     }
-    scrollToOffset(mIndex.top(head) + mIndex.height(head) - height());
+    qint64 bottom = mIndex.top(head) + mIndex.height(head);
+    // A paragraph taller than the view puts the row asked for at the bottom, as its own last line would leave it off screen
+    if (const TParagraphLayout* layout = cachedLayout(head); layout && mIndex.height(head) > height()) {
+        const int length = static_cast<int>(rows.lineBuffer.at(target).size());
+        bottom = mIndex.top(head) + static_cast<qint64>(std::ceil(layout->cellRect(target - head, std::max(0, length - 1)).bottom()));
+    } else if (rows.paragraphLast(head) >= mIndex.rowCount() - 1) {
+        scrollToTail();
+        return;
+    }
+    scrollToOffset(bottom - height());
 }
 
 int TDocumentView::firstVisibleRow() const
