@@ -141,6 +141,8 @@ Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial makes a panel's
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial says so when the tutorial could not be removed
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial shows the player's windows again when the lesson ends
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial still answers inventory during the story before the map
+Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial still explains the main window and input line when the player skipped the UI tour
+Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial stops listening for window resizes once the lesson is uninstalled
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial uninstalls itself when the player asks not to see it again
 Failure ServerWrap_spec.lua: Tests undoing the game's own line wrapping flushes a lone full-width line once the game goes quiet
 Failure ServerWrap_spec.lua: Tests undoing the game's own line wrapping runs the flushed line's triggers in trigger context, and only them

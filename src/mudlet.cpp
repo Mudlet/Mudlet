@@ -6231,13 +6231,15 @@ void mudlet::showUiTour(const bool skipIntroStep)
 }
 
 // Covers every way the tour can go away: Finish, Skip and Esc all close it
-void mudlet::slot_uiTourClosed()
+void mudlet::slot_uiTourClosed(const bool completed)
 {
     for (auto pHost : mHostManager) {
         pHost->getLuaInterpreter()->compileAndExecuteScript(qsl("if mudlet then mudlet.uiTourPending = false end"));
         TEvent event{};
         event.mArgumentList.append(qsl("sysUiTourFinished"));
         event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+        event.mArgumentList.append(completed ? qsl("1") : qsl("0"));
+        event.mArgumentTypeList.append(ARGUMENT_TYPE_BOOLEAN);
         pHost->raiseEvent(event);
     }
 }

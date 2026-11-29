@@ -443,6 +443,9 @@ function hq.hideAll()
     end
   end
   Geyser.hideAll()
+  if hq.forgetPanels then
+    hq.forgetPanels()
+  end
 end
 
 function hq.showPlayersWindows()
@@ -829,16 +832,28 @@ function hq.fitPanel(label)
   end
 
   hq.panels = hq.panels or {}
-  hq.panels[label] = true
+  hq.panels[label.name] = label
   if not hq.resizeHandler then
     hq.resizeHandler = registerAnonymousEventHandler("sysWindowResizeEvent", function()
-      -- after Geyser has given the panels their new size
-      hq.tempTimer(0, function()
-        for panel in pairs(hq.panels or {}) do
+      -- once, after Geyser has given the panels their new size, however many events a drag raises
+      if hq.refitTimer then
+        return
+      end
+      hq.refitTimer = hq.tempTimer(0, function()
+        hq.refitTimer = nil
+        for _, panel in pairs(hq.panels or {}) do
           hq.fitPanel(panel)
         end
       end)
     end)
+  end
+end
+
+function hq.forgetPanels()
+  hq.panels = nil
+  if hq.resizeHandler then
+    killAnonymousEventHandler(hq.resizeHandler)
+    hq.resizeHandler = nil
   end
 end
 
@@ -971,7 +986,7 @@ function hq.guiTutorialStart()
   }, hq.mainMenuContainer)
   hq.mainMenuLabel:setStyleSheet(hq.labelCSS)
   hq.fitPanel(hq.mainMenuLabel)
-  -- the UI tour that just ran has already pointed out the main window and input line
+  -- the UI tour the player just went through covered the main window and input line
   hq.addNextButton(hq.mainMenuLabel, hq.uiTourShown and hq.guiTutorialStep3 or hq.guiTutorialStep1)
   hq.addSkipButton(hq.mainMenuLabel)
   
@@ -1261,7 +1276,10 @@ function hq.drawMapHint()
     The mouse wheel is used to zoom in and out.&lt;/p&gt;&lt;/center&gt;]]
     
   }, hq.mapHintContainer)
-  local dismissMapHint = function() hq.mapHintContainer:hide() end
+  local dismissMapHint = function()
+    hq.mapHintContainer:hide()
+    hq.forgetPanels()
+  end
   hq.mapHintLabel:setStyleSheet(hq.labelCSS)
   hq.fitPanel(hq.mapHintLabel)
   hq.addNextButton(hq.mapHintLabel, dismissMapHint)
@@ -1432,7 +1450,8 @@ end
 -- a profile saved after Skip has the lesson aliases disabled
 enableAlias("Mini Quest")
 
-local function beginTutorial()
+local function beginTutorial(_, tourCompleted)
+  hq.uiTourShown = tourCompleted == true
   hq.initMapperWindow()
   hq.guiTutorialStart()
   hq.hideLayout()
@@ -1440,8 +1459,7 @@ local function beginTutorial()
 end
 
 -- when Mudlet's UI tour is about to run, hold the lesson until it finishes
-hq.uiTourShown = mudlet and mudlet.uiTourPending or false
-if hq.uiTourShown then
+if mudlet and mudlet.uiTourPending then
   if hq.tourHandler then
     killAnonymousEventHandler(hq.tourHandler)
   end
@@ -1463,11 +1481,8 @@ function hq.endLesson()
     killTimer(id)
   end
   hq.timers = {}
-  if hq.resizeHandler then
-    killAnonymousEventHandler(hq.resizeHandler)
-    hq.resizeHandler = nil
-  end
-  hq.panels = nil
+  hq.refitTimer = nil
+  hq.forgetPanels()
   deleteNamedEventHandler("mudlet-tutorial", "parser")
   -- a mapping script installed since has a doSpeedWalk of its own
   if doSpeedWalk == hq.doSpeedWalk then
