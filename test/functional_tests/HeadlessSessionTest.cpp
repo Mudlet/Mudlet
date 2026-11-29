@@ -48,6 +48,7 @@
 #include <memory>
 #include <optional>
 #include <utility>
+#include <vector>
 #if defined(INCLUDE_OWN_QT6_KEYCHAIN)
 #include <qtkeychain/keychain.h>
 #else
@@ -257,22 +258,28 @@ end))lua")
     }
 
     // Read into a profile of a pool of its own, so the pool under test is left as it was
+    static bool mapFileHoldsRooms(const QString& path, const QList<int>& roomIds, const QList<int>& absentRoomIds = {})
+    {
+        HostManager pool;
+        const QString readerName = qsl("Headless Map Reader");
+        if (!QFileInfo::exists(path) || !pool.addHost(readerName, QString(), QString(), QString())) {
+            return false;
+        }
+        TMap* map = pool.getHost(readerName)->mpMap.data();
+        if (!map->restore(path)) {
+            return false;
+        }
+        const auto held = [map](const int roomId) {
+            return map->mpRoomDB->getRoom(roomId) != nullptr;
+        };
+        return std::all_of(roomIds.cbegin(), roomIds.cend(), held) && std::none_of(absentRoomIds.cbegin(), absentRoomIds.cend(), held);
+    }
+
     static bool newestMapHoldsRooms(const QString& name, const QList<int>& roomIds)
     {
         const QDir folder(MudletApp::getMudletPath(enums::profileMapsPath, name));
         const QStringList saves = folder.entryList(QStringList{qsl("????-??-??#??-??-??map.dat")}, QDir::Files, QDir::Name | QDir::Reversed);
-        HostManager pool;
-        const QString readerName = qsl("Headless Map Reader");
-        if (saves.isEmpty() || !pool.addHost(readerName, QString(), QString(), QString())) {
-            return false;
-        }
-        TMap* map = pool.getHost(readerName)->mpMap.data();
-        if (!map->restore(folder.filePath(saves.first()))) {
-            return false;
-        }
-        return std::all_of(roomIds.cbegin(), roomIds.cend(), [map](const int roomId) {
-            return map->mpRoomDB->getRoom(roomId) != nullptr;
-        });
+        return !saves.isEmpty() && mapFileHoldsRooms(folder.filePath(saves.first()), roomIds);
     }
 
     static qsizetype saveCount(const QString& name) { return QDir(MudletApp::getMudletPath(enums::profileXmlFilesPath, name)).entryList(QStringList{qsl("*.xml")}, QDir::Files).size(); }
@@ -1656,6 +1663,80 @@ end)
         QCOMPARE(luaGlobalString(secondSession.host(), "headlessFocus"), qsl("true "));
         QVERIFY(secondSession.shutdown(false));
         QVERIFY(firstSession.shutdown(false));
+    }
+
+    // A close waits for its own profile's map autosave alone, and the rest of the pool runs on with its own
+    void test_theProfilesOfASharedPoolKeepTheirOwnState()
+    {
+        const QStringList names{qsl("Headless Shared Apart First"), qsl("Headless Shared Apart Second"), qsl("Headless Shared Apart Third")};
+        const QString script = qsl(R"lua(
+headlessTicks = 0
+headlessPinged = ""
+tempTimer(0.05, function() headlessTicks = headlessTicks + 1 end, true)
+)lua");
+        std::vector<std::unique_ptr<THeadlessSession>> sessions;
+        for (int i = 0; i < names.size(); ++i) {
+            QVERIFY(writeProfile(names.at(i), script));
+            sessions.push_back(std::make_unique<THeadlessSession>());
+            QCOMPARE(sessions.back()->start({.profile = names.at(i), .connect = false}), THeadlessSession::StartResult::started);
+            QVERIFY(sessions.back()->runLua(qsl(R"lua(
+headlessWho = [[%1]]
+tempTrigger("headless ping", function() headlessPinged = headlessWho end)
+local area = addAreaName([[%1]])
+addRoom(%2)
+setRoomArea(%2, area)
+)lua")
+                                                    .arg(names.at(i))
+                                                    .arg(9301 + i)));
+        }
+        QCOMPARE(HostManager::self()->getHostCount(), 3);
+        const auto ticks = [&sessions](const int i) {
+            return luaGlobalString(sessions.at(i)->host(), "headlessTicks").toInt();
+        };
+        QSignalSpy secondQuit(sessions.at(1).get(), &THeadlessSession::quitRequested);
+
+        QVERIFY(sessions.at(1)->runLua(qsl(R"lua(feedTriggers("headless ping\n"))lua")));
+        for (int i = 0; i < names.size(); ++i) {
+            QCOMPARE(luaGlobalString(sessions.at(i)->host(), "headlessWho"), names.at(i));
+            QCOMPARE(luaGlobalString(sessions.at(i)->host(), "headlessPinged"), i == 1 ? names.at(1) : QString());
+            for (int j = 0; j < names.size(); ++j) {
+                QCOMPARE(sessions.at(i)->host()->mpMap->mpRoomDB->getRoom(9301 + j) != nullptr, i == j);
+            }
+        }
+        QTRY_VERIFY(ticks(0) > 0 && ticks(1) > 0 && ticks(2) > 0);
+
+        const QPointer<Host> pSecondHost(sessions.at(1)->host());
+        {
+            const PoolHold hold(std::chrono::seconds(1));
+            QVERIFY(hold.heldAll());
+            sessions.at(0)->host()->autoSaveMap();
+            pSecondHost->autoSaveMap();
+            QVERIFY2(sessions.at(0)->shutdown(false), qPrintable(sessions.at(0)->errorString()));
+        }
+        QVERIFY(!sessions.at(0)->host());
+        QVERIFY(!HostManager::self()->getHost(names.at(0)));
+        QCOMPARE(HostManager::self()->getHostCount(), 2);
+        QVERIFY(QFileInfo::exists(MudletApp::getMudletPath(enums::profileMapPathFileName, names.at(0), qsl("autosave.dat"))));
+        QVERIFY(pSecondHost);
+        QCOMPARE(sessions.at(1)->host(), pSecondHost.data());
+        pSecondHost->waitForMapAutosave();
+        const int secondTicks = ticks(1);
+        const int thirdTicks = ticks(2);
+        QTRY_VERIFY(ticks(1) > secondTicks && ticks(2) > thirdTicks);
+        QVERIFY(mapFileHoldsRooms(MudletApp::getMudletPath(enums::profileMapPathFileName, names.at(0), qsl("autosave.dat")), {9301}, {9302}));
+        QVERIFY(mapFileHoldsRooms(MudletApp::getMudletPath(enums::profileMapPathFileName, names.at(1), qsl("autosave.dat")), {9302}, {9301}));
+
+        const QPointer<Host> pThirdHost(sessions.at(2)->host());
+        sessions.at(2).reset();
+        QTRY_VERIFY_WITH_TIMEOUT(!pThirdHost, 10000);
+        QCOMPARE(HostManager::self()->getHostCount(), 1);
+        const int ticksAlone = ticks(1);
+        QTRY_VERIFY(ticks(1) > ticksAlone);
+        QVERIFY2(sessions.at(1)->runLua(qsl("headlessStillRunning = 'yes'")), qPrintable(sessions.at(1)->errorString()));
+        QCOMPARE(secondQuit.count(), 0);
+
+        QVERIFY(sessions.at(1)->shutdown(false));
+        QVERIFY(!HostManager::self());
     }
 
     void test_unreadableSaveIsLoadFailed()
