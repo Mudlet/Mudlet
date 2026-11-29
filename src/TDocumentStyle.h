@@ -41,6 +41,9 @@ struct TDocumentStyle
     QColor timeStamp;
     QColor foundForeground;
     QColor foundBackground;
+    // Under a table's header, and the fainter one under each of its rows
+    QColor tableHeaderLine;
+    QColor tableLine;
     int bodyLineHeight = 0;
     // One cell of the display font, as the grid measures it: what the console reports to the game and to scripts
     int monoCellWidth = 0;
@@ -54,6 +57,11 @@ struct TDocumentStyle
     // Left and right of the text
     int sideMargin = 0;
     int timeStampWidth = 0;
+    // Either side of a table cell's text, and above and below it
+    int tableCellPadding = 0;
+    int tableRowPadding = 0;
+    // The narrowest a table column that has to share room is made
+    int tableMinimumColumn = 0;
     // Line spacing and average character width of the display font and of the headings (levels 1, 2, then 3 to 6),
     // so a paragraph's height can be estimated without measuring its font each time
     int monoLineSpacing = 0;

@@ -300,6 +300,7 @@ set(mudlet_app_SRCS
     TParagraphIndex.cpp
     TParagraphLayout.cpp
     TTableColumns.cpp
+    TTableRowLayout.cpp
     TPasswordEntry.cpp
     TConsole.cpp
     TConsoleAnnouncements.cpp
@@ -662,6 +663,7 @@ set(mudlet_app_HDRS
     TParagraphIndex.h
     TParagraphLayout.h
     TTableColumns.h
+    TTableRowLayout.h
     TPasswordEntry.h
     TConsole.h
     TConsoleAnnouncements.h

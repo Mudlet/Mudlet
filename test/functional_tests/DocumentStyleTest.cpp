@@ -97,6 +97,29 @@ private slots:
         QCOMPARE(small.blankHeight, small.bodyLineHeight / 2);
         QCOMPARE(small.listIndent, small.quoteIndent);
     }
+    void test_theTableTintsLieBetweenTheProfilesColours()
+    {
+        const TDocumentStyle style = TDocumentStyle::make(mono(12), prose(12), QColorConstants::LightGray, QColorConstants::Black);
+        for (const QColor& tint : {style.tableHeaderLine, style.tableLine}) {
+            QVERIFY2(tint != style.background && tint != style.foreground, qPrintable(tint.name()));
+        }
+        QVERIFY(uiDesign::contrastRatio(style.background, style.tableLine) < uiDesign::contrastRatio(style.background, style.tableHeaderLine));
+        const TDocumentStyle other = TDocumentStyle::make(mono(12), prose(12), QColorConstants::Black, QColorConstants::White);
+        QVERIFY(other.tableHeaderLine != style.tableHeaderLine);
+        QVERIFY(other.tableLine != style.tableLine);
+    }
+
+    void test_theTableMeasuresFollowTheProseFont()
+    {
+        const TDocumentStyle small = TDocumentStyle::make(mono(12), prose(10), QColorConstants::White, QColorConstants::Black);
+        const TDocumentStyle large = TDocumentStyle::make(mono(12), prose(24), QColorConstants::White, QColorConstants::Black);
+        QVERIFY(small.tableCellPadding > 0);
+        QVERIFY(small.tableRowPadding >= 2);
+        QVERIFY(small.tableMinimumColumn > 0);
+        QVERIFY(large.tableCellPadding > small.tableCellPadding);
+        QVERIFY(large.tableRowPadding > small.tableRowPadding);
+        QVERIFY(large.tableMinimumColumn > small.tableMinimumColumn);
+    }
 };
 
 #include "DocumentStyleTest.moc"
