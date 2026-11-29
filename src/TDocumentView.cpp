@@ -40,6 +40,7 @@
 #include <QDesktopServices>
 #include <QLineEdit>
 #include <QMenu>
+#include <QKeyEvent>
 #include <QMouseEvent>
 #include <QTimer>
 #include <QToolTip>
@@ -1094,4 +1095,40 @@ QFont TDocumentView::fontAt(const int line, const int column)
         font.setFamilies(mStyle.mono.families());
     }
     return font;
+}
+
+bool TDocumentView::event(QEvent* event)
+{
+    if (event->type() == QEvent::ShortcutOverride && mpCaret->shortcutOverride(static_cast<QKeyEvent*>(event))) {
+        return true;
+    }
+    return QWidget::event(event);
+}
+
+void TDocumentView::keyPressEvent(QKeyEvent* event)
+{
+    if (!mpCaret->keyPress(event)) {
+        QWidget::keyPressEvent(event);
+    }
+}
+
+bool TDocumentView::focusNextPrevChild(bool next)
+{
+    if (mpCaret->keepsTabKeys()) {
+        return false;
+    }
+    return QWidget::focusNextPrevChild(next);
+}
+
+void TDocumentView::focusInEvent(QFocusEvent* event)
+{
+    mpCaret->focusIn(event);
+    update();
+    QWidget::focusInEvent(event);
+}
+
+void TDocumentView::focusOutEvent(QFocusEvent* event)
+{
+    mpCaret->focusOut(event);
+    QWidget::focusOutEvent(event);
 }

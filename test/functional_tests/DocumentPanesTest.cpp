@@ -608,14 +608,6 @@ private slots:
         QCOMPARE(upper->cachedLayout(head)->cellRect(0, 0).left(), without + upper->style().timeStampWidth);
     }
 
-    // The document view has no caret yet, so caret mode must not be left on with nothing to show it
-    void test_caretModeIsRefused()
-    {
-        mpHost->setCaretEnabled(true);
-        settle();
-        QVERIFY(!mpHost->caretEnabled());
-    }
-
     void test_theSwitchReadsItsWords()
     {
         for (const char* on : {"1", "true", "ON", "yes"}) {

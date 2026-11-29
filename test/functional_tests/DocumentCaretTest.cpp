@@ -19,6 +19,8 @@
 
 #include <QApplication>
 #include <QClipboard>
+#include <QLineEdit>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -28,6 +30,7 @@
 #include "PortableModeTestHelper.h"
 #include "ProfileTestHelper.h"
 #include "TBuffer.h"
+#include "TCommandLine.h"
 #include "TCaretNavigation.h"
 #include "TDocumentPanes.h"
 #include "TDocumentView.h"
@@ -162,6 +165,45 @@ private:
 
     bool lua(const QString& script) { return mpHost->getLuaInterpreter()->compileAndExecuteScript(script); }
 
+    QString luaGlobal(const char* name) const
+    {
+        lua_State* L = mpHost->mLuaInterpreter.getLuaGlobalState();
+        lua_getglobal(L, name);
+        const QString value = lua_isstring(L, -1) ? QString::fromUtf8(lua_tostring(L, -1)) : QString();
+        lua_pop(L, 1);
+        return value;
+    }
+
+    // Handing the focus to the command line runs on single-shot timers up to 50 ms long
+    static void drainDeferredFocusChange() { QTest::qWait(80); }
+
+    static void press(TDocumentView* view, const Qt::Key key, const Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+    {
+        QTest::keyClick(view, key, modifiers);
+        settle();
+    }
+
+    static bool activateMainWindow()
+    {
+        mudlet::self()->activateWindow();
+        return QTest::qWaitForWindowActive(mudlet::self());
+    }
+
+    static QString typeInto(QWidget& window)
+    {
+        auto pEdit = new QLineEdit(&window);
+        window.show();
+        window.activateWindow();
+        if (!QTest::qWaitForWindowActive(&window)) {
+            return qsl("(the window never became active)");
+        }
+        pEdit->setFocus();
+        for (const char key : {'a', 'b', 'c'}) {
+            QTest::keyClick(window.windowHandle(), key);
+        }
+        return pEdit->text();
+    }
+
 private slots:
     void initTestCase()
     {
@@ -205,9 +247,15 @@ private slots:
 
     void cleanup()
     {
-        if (mpHost) {
-            mpHost->mCaretEnabled = false;
+        if (mpHost && mpHost->caretEnabled()) {
+            // Set on the host directly, caret mode never took the view's focus proxy, which turning it off asserts on
+            if (upper()->focusProxy()) {
+                mpHost->mCaretEnabled = false;
+            } else {
+                mpHost->setCaretEnabled(false);
+            }
         }
+        drainDeferredFocusChange();
         mpDocument = nullptr;
         mpHost = nullptr;
         mpConsole = nullptr;
@@ -296,6 +344,188 @@ private slots:
         upper()->mpCaret->setPosition(rowOf(qsl("Line 5 of some words")), 3);
         QVERIFY(lua(qsl("clearWindow()")));
         QVERIFY(grabWith(upper(), false) == grabWith(upper(), true));
+    }
+
+    void test_caretModeTurnsOn()
+    {
+        feed(numbered(5));
+        mpHost->setCaretEnabled(true);
+        settle();
+        QVERIFY(mpHost->caretEnabled());
+        QCOMPARE(mudlet::self()->focusWidget(), upper());
+        QCOMPARE(upper()->mpCaret->mCaretLine, static_cast<int>(mpConsole->buffer.lineBuffer.size()) - 2);
+        QCOMPARE(upper()->mpCaret->mCaretColumn, 0);
+    }
+
+    void test_theArrowKeysMoveTheCaret()
+    {
+        feed({qsl("alpha bravo charlie"), qsl("delta echo foxtrot golf")});
+        mpHost->setCaretEnabled(true);
+        const int alpha = rowOf(qsl("alpha bravo charlie"));
+        upper()->mpCaret->setPosition(alpha, 0);
+        press(upper(), Qt::Key_Right);
+        QCOMPARE(upper()->mpCaret->mCaretColumn, 1);
+        press(upper(), Qt::Key_Down);
+        QCOMPARE(upper()->mpCaret->mCaretLine, alpha + 1);
+        QCOMPARE(upper()->mpCaret->mCaretColumn, 1);
+        press(upper(), Qt::Key_End);
+        QCOMPARE(upper()->mpCaret->mCaretColumn, static_cast<int>(qsl("delta echo foxtrot golf").size()) - 1);
+        press(upper(), Qt::Key_Left, Qt::ControlModifier);
+        QCOMPARE(upper()->mpCaret->mCaretColumn, static_cast<int>(qsl("delta echo foxtrot ").size()));
+    }
+
+    void test_ctrlHomeAndCtrlEndScrollTheViewAndTheSplit()
+    {
+        feed(numbered(200));
+        mpHost->setCaretEnabled(true);
+        paintSettled();
+        press(upper(), Qt::Key_Home, Qt::ControlModifier);
+        paintSettled();
+        QCOMPARE(upper()->mpCaret->mCaretLine, 0);
+        QCOMPARE(upper()->firstVisibleRow(), 0);
+        QVERIFY(!lower()->isHidden());
+        press(upper(), Qt::Key_End, Qt::ControlModifier);
+        paintSettled();
+        QVERIFY(upper()->atTail());
+        QVERIFY(lower()->isHidden());
+    }
+
+    void test_pageUpMovesByAViewful()
+    {
+        feed(numbered(200));
+        mpHost->setCaretEnabled(true);
+        paintSettled();
+        const int start = upper()->mpCaret->mCaretLine;
+        const int rows = upper()->pageRows();
+        QVERIFY(rows > 1);
+        press(upper(), Qt::Key_PageUp);
+        QCOMPARE(upper()->mpCaret->mCaretLine, start - rows);
+    }
+
+    void test_tabStepsToALinkAndReturnRunsIt()
+    {
+        feed({qsl("before the link")});
+        QVERIFY(lua(qsl("documentCaretLink = ''\n"
+                        "echoLink('DOCLINK', [[documentCaretLink = 'ran']], 'the link')\n"
+                        "echo('\\n')")));
+        feed({qsl("after the link")});
+        const int linkRow = rowOf(qsl("DOCLINK"));
+        QVERIFY(linkRow >= 0);
+        mpHost->setCaretEnabled(true);
+        upper()->mpCaret->setPosition(rowOf(qsl("before the link")), 0);
+        press(upper(), Qt::Key_Tab);
+        QCOMPARE(upper()->mpCaret->mCaretLine, linkRow);
+        press(upper(), Qt::Key_Return);
+        QCOMPARE(luaGlobal("documentCaretLink"), qsl("ran"));
+    }
+
+    void test_shiftRightSelectsAndCtrlCCopies()
+    {
+        feed({qsl("alpha bravo charlie")});
+        mpHost->setCaretEnabled(true);
+        upper()->mpCaret->setPosition(rowOf(qsl("alpha bravo charlie")), 0);
+        QApplication::clipboard()->setText(qsl("nothing was copied"));
+        press(upper(), Qt::Key_Right, Qt::ShiftModifier);
+        press(upper(), Qt::Key_Right, Qt::ShiftModifier);
+        press(upper(), Qt::Key_C, Qt::ControlModifier);
+        const QString copied = QApplication::clipboard()->text();
+        // Ends the shift selection before an assertion can return early
+        press(upper(), Qt::Key_Right);
+        QCOMPARE(copied, qsl("alp"));
+    }
+
+    void test_aPrintableKeyGoesToTheCommandLine()
+    {
+        feed(numbered(3));
+        mpHost->setCaretEnabled(true);
+        mpConsole->mpCommandLine->clear();
+        QTest::keyClick(upper(), Qt::Key_X, Qt::NoModifier);
+        drainDeferredFocusChange();
+        QVERIFY(!mpHost->caretEnabled());
+        QVERIFY2(mpConsole->mpCommandLine->toPlainText().contains(qsl("x")), qPrintable(mpConsole->mpCommandLine->toPlainText()));
+        QCOMPARE(mudlet::self()->focusWidget(), mpConsole->mpCommandLine);
+    }
+
+    void test_theCaretKeyReturnsTheKeyboardToTheCommandLine()
+    {
+        const Host::CaretShortcut saved = mpHost->mCaretShortcut;
+        auto restore = qScopeGuard([&]() {
+            mpHost->mCaretShortcut = saved;
+        });
+        mpHost->mCaretShortcut = Host::CaretShortcut::F6;
+        feed(numbered(3));
+        mpHost->setCaretEnabled(true);
+        QTest::keyClick(upper(), Qt::Key_F6);
+        drainDeferredFocusChange();
+        QVERIFY(!mpHost->caretEnabled());
+        QCOMPARE(mudlet::self()->focusWidget(), mpConsole->mpCommandLine);
+    }
+
+    void test_anotherWindowGetsTheKeysWhileCaretModeIsOn()
+    {
+#if !defined(Q_OS_WINDOWS) && !defined(Q_OS_LINUX)
+        QSKIP("only Linux and Windows hold the keyboard in caret mode");
+#endif
+        feed(numbered(3));
+        QVERIFY(activateMainWindow());
+        mpHost->setCaretEnabled(true);
+        QCOMPARE(QWidget::keyboardGrabber(), upper());
+        QWidget other;
+        QCOMPARE(typeInto(other), qsl("abc"));
+        QVERIFY(QWidget::keyboardGrabber() != upper());
+        QVERIFY(mpHost->caretEnabled());
+        QVERIFY(activateMainWindow());
+        QCOMPARE(QWidget::keyboardGrabber(), upper());
+    }
+
+    void test_caretKeysOnADocumentViewEmptiedByDeleteLine()
+    {
+        feed(numbered(3));
+        mpHost->setCaretEnabled(true);
+        upper()->mpCaret->setPosition(rowOf(qsl("Line 3 of some words")), 4);
+        QVERIFY(lua(qsl("clearWindow()")));
+        settle();
+        for (const Qt::Key key : {Qt::Key_Up, Qt::Key_Down, Qt::Key_Left, Qt::Key_Right, Qt::Key_Home, Qt::Key_End, Qt::Key_PageUp, Qt::Key_PageDown}) {
+            press(upper(), key);
+            QVERIFY2(upper()->mpCaret->mCaretLine < std::max(1, static_cast<int>(mpConsole->buffer.lineBuffer.size())),
+                     qPrintable(qsl("key %1 left the caret on line %2").arg(key).arg(upper()->mpCaret->mCaretLine)));
+        }
+        paintSettled();
+    }
+
+    void test_aSearchHitTakesTheCaret()
+    {
+        feed({qsl("find the needle here"), qsl("and more after it")});
+        const int row = rowOf(qsl("find the needle here"));
+        QVERIFY(QMetaObject::invokeMethod(mpConsole, "focusOnSearchResultAndAnnounce", Q_ARG(int, 9), Q_ARG(int, row)));
+        settle();
+        QVERIFY(mpHost->caretEnabled());
+        QCOMPARE(upper()->mpCaret->mCaretLine, row);
+        QCOMPARE(upper()->mpCaret->mCaretColumn, 9);
+        QCOMPARE(mudlet::self()->focusWidget(), upper());
+    }
+
+    void test_focusLeavingTheViewEndsCaretMode()
+    {
+        feed(numbered(3));
+        mpHost->setCaretEnabled(true);
+        settle();
+        QFocusEvent focusOut(QEvent::FocusOut, Qt::MouseFocusReason);
+        QApplication::sendEvent(upper(), &focusOut);
+        drainDeferredFocusChange();
+        QVERIFY(!mpHost->caretEnabled());
+    }
+
+    void test_leavingCaretModeGivesTheFocusBackToTheCommandLine()
+    {
+        feed(numbered(3));
+        mpHost->setCaretEnabled(true);
+        settle();
+        QCOMPARE(upper()->focusProxy(), nullptr);
+        mpHost->setCaretEnabled(false);
+        drainDeferredFocusChange();
+        QVERIFY(!mpHost->caretEnabled());
+        QCOMPARE(upper()->focusProxy(), mpConsole->mpCommandLine);
     }
 };
 

@@ -32,6 +32,7 @@
 #include "Host.h"
 #include "HostManager.h"
 #include "TCommandLine.h"
+#include "TCaretNavigation.h"
 #include "TDocumentPanes.h"
 #include "TDocumentView.h"
 #include "TDebug.h"
@@ -2215,19 +2216,15 @@ void TConsole::hideSearchBar()
 
 void TConsole::focusOnSearchResultAndAnnounce(int searchX, int searchY)
 {
-    // The document view has no caret yet, but the line is still read out
-    if (documentShown()) {
-        mudlet::self()->announce(buffer.lineBuffer[searchY]);
-        return;
-    }
     mpHost->setCaretEnabled(true);
-    mUpperPane->initializeCaret();
+    TCaretPane* pPane = caretPane();
+    pPane->caret().initialize();
     moveCursor(searchX, searchY);
-    mUpperPane->setCaretPosition(searchY, searchX);
-    mUpperPane->updateCaret();
-    mUpperPane->setFocusPolicy(Qt::StrongFocus);
-    mUpperPane->setFocusProxy(nullptr);
-    mUpperPane->setFocus();
+    pPane->caret().setPosition(searchY, searchX);
+    pPane->updateCaret();
+    pPane->widget()->setFocusPolicy(Qt::StrongFocus);
+    pPane->widget()->setFocusProxy(nullptr);
+    pPane->widget()->setFocus();
     mudlet::self()->announce(buffer.lineBuffer[searchY]);
 }
 
@@ -2766,6 +2763,10 @@ void TConsole::setProxyForFocus(TCommandLine* pCommandLine)
         setFocusProxy(pCommandLine);
         mUpperPane->setFocusProxy(pCommandLine);
         mLowerPane->setFocusProxy(pCommandLine);
+        if (mpDocument) {
+            mpDocument->upper()->setFocusProxy(pCommandLine);
+            mpDocument->lower()->setFocusProxy(pCommandLine);
+        }
         // The hidden-input box when it stands in, or a screen reader may speak typed characters
         QWidget* pFocusTarget = (pCommandLine && pCommandLine->focusProxy()) ? pCommandLine->focusProxy() : pCommandLine;
         // Not when the focus has gone on to a script button, which Qt announces itself
@@ -2822,47 +2823,52 @@ void TConsole::setProxyForFocus(TCommandLine* pCommandLine)
 }
 
 // At present this only supports/works on the main console
+TCaretPane* TConsole::caretPane() const
+{
+    if (documentShown()) {
+        return mpDocument->upper();
+    }
+    return mUpperPane;
+}
+
 void TConsole::setCaretMode(bool enabled)
 {
-    // The document view has no caret yet; Host has already taken caret mode as on, so it is put back
-    if (documentShown()) {
-        if (enabled && mpHost) {
-            mpHost->setCaretEnabled(false);
-            //: Shown in the main console when the caret mode key is pressed while the console shows formatted text (the document view), which does not have caret mode yet
-            mpHost->postMessage(tr("[ INFO ]  - Caret mode is not available in the document view yet."));
-        }
-        return;
+    TCaretPane* pPane = caretPane();
+    QWidget* pWidget = pPane->widget();
+    if (!documentShown()) {
+        mUpperPane->updateCaret();
+        mLowerPane->updateCaret();
     }
-    mUpperPane->updateCaret();
-    mLowerPane->updateCaret();
 
     if (enabled) {
-        mUpperPane->initializeCaret();
+        pPane->caret().initialize();
         // Remove the focusProxy before setting the focusPolicy otherwise
         // the Policy gets sent to the Proxy!
-        mUpperPane->setFocusProxy(nullptr);
+        pWidget->setFocusProxy(nullptr);
         // This adds TabFocus to the otherwise used ClickFocus:
-        mUpperPane->setFocusPolicy(Qt::StrongFocus);
+        pWidget->setFocusPolicy(Qt::StrongFocus);
 #if defined(Q_OS_WINDOWS) || defined(Q_OS_LINUX)
         // windows & linux don't move keyboard focus to the main window without this
-        mUpperPane->setFocus(Qt::MouseFocusReason);
-        mUpperPane->grabKeyboard();
+        pWidget->setFocus(Qt::MouseFocusReason);
+        pWidget->grabKeyboard();
 
-        QAccessibleEvent event(mUpperPane, QAccessible::Focus);
+        QAccessibleEvent event(pWidget, QAccessible::Focus);
         QAccessible::updateAccessibility(&event);
 #endif
         // The overload without an argument uses Qt::OtherFocusReason according
         // to the Qt source code:
-        mUpperPane->setFocus();
+        pWidget->setFocus();
     } else {
 #if defined(Q_OS_WINDOWS) || defined(Q_OS_LINUX)
         // NVDA breaks focus reset, so do it on a timer
-        QTimer::singleShot(0ms, this, [this]() {
-            mUpperPane->releaseKeyboard();
+        QTimer::singleShot(0ms, this, [pGrabber = QPointer<QWidget>(pWidget)]() {
+            if (pGrabber) {
+                pGrabber->releaseKeyboard();
+            }
         });
 #endif
-        Q_ASSERT_X(!mUpperPane->focusProxy(), "TConsole:setCaretMode(false) FAIL", "About to set a focusPolicy but there is a focusProxy in place that will get it instead!");
-        mUpperPane->setFocusPolicy(Qt::ClickFocus);
+        Q_ASSERT_X(!pWidget->focusProxy(), "TConsole:setCaretMode(false) FAIL", "About to set a focusPolicy but there is a focusProxy in place that will get it instead!");
+        pWidget->setFocusPolicy(Qt::ClickFocus);
         setProxyForFocus(mpCommandLine);
         // Only the caret gives a link focus, so the link it was on stops showing it
         buffer.setFocusedLink(0);
