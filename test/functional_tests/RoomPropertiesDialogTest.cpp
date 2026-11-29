@@ -32,10 +32,13 @@
  * Run with: ctest -R RoomPropertiesDialogTest -V
  */
 
+#include <QAccessible>
 #include <QCheckBox>
+#include <QColorDialog>
 #include <QComboBox>
 #include <QContextMenuEvent>
 #include <QDialog>
+#include <QDialogButtonBox>
 #include <QElapsedTimer>
 #include <QFileInfo>
 #include <QFontMetrics>
@@ -48,10 +51,14 @@
 #include <QPushButton>
 #include <QScopeGuard>
 #include <QSpinBox>
+#include <QTabBar>
+#include <QTableWidget>
 #include <QTemporaryDir>
+#include <QTextCursor>
 #include <QTimer>
 #include <QtTest/QtTest>
 
+#include "ColourValue.h"
 #include "Host.h"
 #include "HostManager.h"
 #include "MudletInstanceCoordinator.h"
@@ -62,6 +69,7 @@
 #include "TRoomDB.h"
 #include "dlgRoomProperties.h"
 #include "mudlet.h"
+#include "uiDesign.h"
 
 #include "GroupedTest.h"
 
@@ -97,6 +105,18 @@ struct EmittedProperties
     bool changeBorderThickness = false;
     int newBorderThickness = 0;
     QList<int> roomIds;
+    // signal_save_userData, which is only emitted when a key changed
+    int userDataEmitCount = 0;
+    QMap<QString, std::optional<QString>> userDataChanges;
+    QList<int> userDataRoomIds;
+    // signal_save_hash, only emitted for one room whose game ID changed
+    int hashEmitCount = 0;
+    int hashRoomId = 0;
+    QString newHash;
+    // signal_save_area, only emitted when another area was picked
+    int areaEmitCount = 0;
+    int newAreaId = 0;
+    QList<int> areaRoomIds;
 };
 
 class RoomPropertiesDialogTest : public QObject
@@ -226,9 +246,64 @@ private:
                     mEmitted.changeBorderThickness = changeBorderThickness;
                     mEmitted.newBorderThickness = newBorderThickness;
                 });
+        connect(pDlg, &dlgRoomProperties::signal_save_area, this, [this](int areaId, QSet<int> roomIds) {
+            ++mEmitted.areaEmitCount;
+            mEmitted.newAreaId = areaId;
+            mEmitted.areaRoomIds = QList<int>(roomIds.cbegin(), roomIds.cend());
+            std::sort(mEmitted.areaRoomIds.begin(), mEmitted.areaRoomIds.end());
+        });
+        connect(pDlg, &dlgRoomProperties::signal_save_hash, this, [this](int roomId, QString hash) {
+            ++mEmitted.hashEmitCount;
+            mEmitted.hashRoomId = roomId;
+            mEmitted.newHash = hash;
+        });
+        connect(pDlg, &dlgRoomProperties::signal_save_userData, this, [this](QMap<QString, std::optional<QString>> changes, QSet<int> roomIds) {
+            ++mEmitted.userDataEmitCount;
+            mEmitted.userDataChanges = changes;
+            mEmitted.userDataRoomIds = QList<int>(roomIds.cbegin(), roomIds.cend());
+            std::sort(mEmitted.userDataRoomIds.begin(), mEmitted.userDataRoomIds.end());
+        });
         pDlg->init(usedNames, usedColors, usedSymbols, usedWeights, usedLockStatus, hiddenRoomCount, rooms);
         mpDialog = pDlg;
         return pDlg;
+    }
+
+    // The keys the user data table lists, top to bottom
+    static QStringList userDataKeys(dlgRoomProperties* pDlg)
+    {
+        QStringList keys;
+        for (int row = 0; row < pDlg->tableWidget_userData->rowCount(); ++row) {
+            keys << pDlg->tableWidget_userData->item(row, 0)->text();
+        }
+        return keys;
+    }
+
+    static QTableWidgetItem* userDataValue(dlgRoomProperties* pDlg, const QString& key)
+    {
+        for (int row = 0; row < pDlg->tableWidget_userData->rowCount(); ++row) {
+            if (pDlg->tableWidget_userData->item(row, 0)->text() == key) {
+                return pDlg->tableWidget_userData->item(row, 1);
+            }
+        }
+        return nullptr;
+    }
+
+    // Opens the cell's real editor, the way a double-click does, so the delegate decides what is written back
+    static QLineEdit* openUserDataValueEditor(dlgRoomProperties* pDlg, const QString& key)
+    {
+        QTableWidgetItem* pItem = userDataValue(pDlg, key);
+        if (!pItem) {
+            return nullptr;
+        }
+        pDlg->tableWidget_userData->editItem(pItem);
+        return pDlg->tableWidget_userData->viewport()->findChild<QLineEdit*>();
+    }
+
+    // Return commits through a queued call, so the event loop has to run before the cell holds what was typed
+    static void commitUserDataValueEditor(QLineEdit* pEditor)
+    {
+        QTest::keyClick(pEditor, Qt::Key_Return);
+        QCoreApplication::processEvents();
     }
 
     struct ColorSelectorOutcome
@@ -301,6 +376,46 @@ private:
         delete menuAnswerer;
     }
 
+    // Left-clicks a colour in the selector, from a timer inside its event
+    // loop, then closes the selector with OK or Cancel; false if the click missed that row
+    bool clickAColorInTheRoomColorSelector(dlgRoomProperties* pDlg, const int row, const bool pressOk)
+    {
+        using namespace std::chrono_literals;
+        bool clickedTheRow = false;
+        auto* selectorDriver = new QTimer(this);
+        selectorDriver->setInterval(20ms);
+        QElapsedTimer waited;
+        waited.start();
+        connect(selectorDriver, &QTimer::timeout, this, [selectorDriver, row, pressOk, &waited, &clickedTheRow]() {
+            auto* selector = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            auto* list = selector ? selector->findChild<QListWidget*>() : nullptr;
+            if (!list) {
+                if (waited.hasExpired(10000)) {
+                    selectorDriver->stop();
+                    if (selector) {
+                        selector->reject();
+                    }
+                }
+                return;
+            }
+            selectorDriver->stop();
+            QListWidgetItem* pItem = list->item(row);
+            const QPoint pos = pItem ? list->visualItemRect(pItem).center() : QPoint();
+            clickedTheRow = pItem && list->itemAt(pos) == pItem;
+            QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, pos);
+            if (pressOk) {
+                selector->accept();
+            } else {
+                selector->reject();
+            }
+        });
+        selectorDriver->start();
+        pDlg->pushButton_setRoomColor->click();
+        selectorDriver->stop();
+        delete selectorDriver;
+        return clickedTheRow;
+    }
+
     // In the grabbed image's pixels, which outnumber the label's on a high-DPI screen
     struct PreviewInk
     {
@@ -333,6 +448,106 @@ private:
             }
         }
         return result;
+    }
+
+    static uiDesign::ColourValue* symbolColour(const dlgRoomProperties* pDlg) { return pDlg->findChild<uiDesign::ColourValue*>(qsl("roomPropertiesSymbolColour")); }
+    static uiDesign::ColourValue* borderColour(const dlgRoomProperties* pDlg) { return pDlg->findChild<uiDesign::ColourValue*>(qsl("roomPropertiesBorderColour")); }
+    static QSpinBox* borderOpacity(const dlgRoomProperties* pDlg) { return pDlg->findChild<QSpinBox*>(qsl("roomPropertiesBorderOpacity")); }
+
+    // The swatch is the square at the field's leading edge, inset alike from the top and the leading edge, so at the
+    // field's own height its middle is half that height in from both
+    static QList<QColor> swatchRow(QWidget* pField)
+    {
+        const QImage image = pField->grab().toImage();
+        const qreal ratio = image.devicePixelRatio();
+        const int middle = pField->height() / 2;
+        // Inside the swatch's hairline, which spans the field's height less 2 * (hairline + inset) pixels
+        const int reach = middle - 5;
+        QList<QColor> row;
+        for (int x = middle - reach; x <= middle + reach; ++x) {
+            row.append(image.pixelColor(QPointF(x * ratio, (pField->height() / 2) * ratio).toPoint()));
+        }
+        return row;
+    }
+    static QColor swatchOf(QWidget* pField)
+    {
+        const QList<QColor> row = swatchRow(pField);
+        return row.at(row.size() / 2);
+    }
+    // A see-through colour shows the checkerboard's squares through it, which no opaque one does
+    static bool showsTheBoardThrough(QWidget* pField)
+    {
+        const QList<QColor> row = swatchRow(pField);
+        return std::any_of(row.cbegin(), row.cend(), [&row](const QColor& pixel) {
+            return std::abs(pixel.lightness() - row.constFirst().lightness()) > 24;
+        });
+    }
+
+    // Types into the field, ending with key: the field takes the code at Return and gives it up at Escape
+    static void typeInto(QWidget* pField, const QString& typed, const Qt::Key key)
+    {
+        pField->setFocus();
+        if (auto* pLineEdit = qobject_cast<QLineEdit*>(pField)) {
+            pLineEdit->selectAll();
+        } else if (auto* pSpinBox = qobject_cast<QSpinBox*>(pField)) {
+            pSpinBox->selectAll();
+        }
+        if (typed.isEmpty()) {
+            QTest::keyClick(pField, Qt::Key_Backspace);
+        } else {
+            QTest::keyClicks(pField, typed);
+        }
+        QTest::keyClick(pField, key);
+    }
+
+    // A field only loses the focus, and takes the code typed in it, if it had the focus in the active window first
+    static bool focusInTheActiveDialog(dlgRoomProperties* pDlg, QWidget* pField)
+    {
+        pDlg->show();
+        pDlg->activateWindow();
+        if (!QTest::qWaitForWindowActive(pDlg)) {
+            return false;
+        }
+        pField->setFocus();
+        return QTest::qWaitFor([pField]() {
+            return pField->hasFocus();
+        });
+    }
+
+    static QColor atAlpha(QColor colour, const int alpha)
+    {
+        colour.setAlpha(alpha);
+        return colour;
+    }
+    static QColor firstOwnBorder() { return {200, 40, 80}; }
+    static QColor secondOwnBorder() { return {10, 20, 200}; }
+
+    // Two rooms with border colours of their own that differ, and a third with none, drawn in the map's; OK lands on
+    // the map
+    dlgRoomProperties* openDialogOnRoomsThatDifferInBorderColour()
+    {
+        buildMap();
+        mp2dMap->mAreaID = mAreaId;
+        room(scmFirstRoom)->mBorderColor = firstOwnBorder();
+        room(scmSecondRoom)->mBorderColor = secondOwnBorder();
+        auto* pDlg = openDialogOn({scmFirstRoom, scmSecondRoom, scmThirdRoom});
+        connect(pDlg, &dlgRoomProperties::signal_save_symbol, mp2dMap, &T2DMap::slot_setRoomProperties);
+        pDlg->show();
+        return pDlg;
+    }
+
+    // The colours window is opened rather than run, so it is among the dialog's children as soon as Choose is clicked
+    static bool chooseInTheColoursWindow(dlgRoomProperties* pDlg, QPushButton* pChoose, const QColor& colour)
+    {
+        QTest::mouseClick(pChoose, Qt::LeftButton);
+        auto* pWindow = pDlg->findChild<QColorDialog*>();
+        if (!pWindow || !pWindow->isVisible()) {
+            return false;
+        }
+        pWindow->setCurrentColor(colour);
+        pWindow->accept();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        return true;
     }
 
 private slots:
@@ -435,6 +650,104 @@ private slots:
         QCOMPARE(pDlg->checkBox_locked->checkState(), Qt::PartiallyChecked);
         QVERIFY(pDlg->checkBox_hidden->isTristate());
         QCOMPARE(pDlg->checkBox_hidden->checkState(), Qt::PartiallyChecked);
+    }
+
+    // Without a buddy label or an accessible name a screen reader announces a field by its type alone
+    void everyRoomFieldHasAScreenReaderName()
+    {
+        buildMap();
+        auto* pDlg = openDialogOn({scmFirstRoom, scmSecondRoom});
+
+        const QList<QWidget*> fields{pDlg->lineEdit_name, pDlg->lineEdit_hash, pDlg->plainTextEdit_description, pDlg->lineEdit_roomSymbol, pDlg->spinBox_weight, pDlg->spinBox_borderThickness};
+        for (QWidget* pField : fields) {
+            QAccessibleInterface* pInterface = QAccessible::queryAccessibleInterface(pField);
+            QVERIFY(pInterface);
+            QVERIFY2(!pInterface->text(QAccessible::Name).trimmed().isEmpty(), qPrintable(qsl("%1 has no name for a screen reader to announce").arg(pField->objectName())));
+        }
+        // Everywhere but Windows, Qt reports a combo box's current text as its
+        // name, so only the property itself can be checked here
+        for (QWidget* pCombo : {static_cast<QWidget*>(pDlg->comboBox_area), static_cast<QWidget*>(pDlg->comboBox_roomSymbol), static_cast<QWidget*>(pDlg->comboBox_weight)}) {
+            QVERIFY2(!pCombo->accessibleName().trimmed().isEmpty(), qPrintable(qsl("%1 has no accessible name").arg(pCombo->objectName())));
+        }
+    }
+
+    // Tab goes down each tab of the dialog as its controls stand, along each row from the colour field to its Reset,
+    // reaches OK and Cancel after them and the tab bar last, from where it starts over; the colour fields and the
+    // opacity box are made after the form's own tab order was set
+    void tabGoesThroughTheControlsInTheOrderTheyStand()
+    {
+        // As nextInFocusChain() reaches them with that tab in front; the line edit inside a spin or combo box hands
+        // its focus to the box
+        const auto tabStops = [](dlgRoomProperties* pDlg, QWidget* pTab) {
+            pDlg->tabWidget_room->setCurrentWidget(pTab);
+            QCoreApplication::processEvents();
+            QPushButton* pOk = pDlg->dialogButtonBox->button(QDialogButtonBox::Ok);
+            QPushButton* pCancel = pDlg->dialogButtonBox->button(QDialogButtonBox::Cancel);
+            QStringList stops;
+            QWidget* pWidget = pDlg->lineEdit_name;
+            do {
+                if ((pWidget->focusPolicy() & Qt::TabFocus) == Qt::TabFocus && !pWidget->focusProxy() && pWidget->isVisibleTo(pDlg) && pWidget->isEnabled()) {
+                    stops.append(pWidget == pOk ? qsl("OK") : pWidget == pCancel ? qsl("Cancel") : pWidget == pDlg->tabWidget_room->tabBar() ? qsl("tabs") : pWidget->objectName());
+                }
+                pWidget = pWidget->nextInFocusChain();
+            } while (pWidget && pWidget != pDlg->lineEdit_name);
+            return stops;
+        };
+        // OK and Cancel where the platform puts them, which is where Tab has to find them, then the tab bar
+        const auto buttonsAsTheyStandAndTabs = [](dlgRoomProperties* pDlg) {
+            const bool okFirst = pDlg->dialogButtonBox->button(QDialogButtonBox::Ok)->x() < pDlg->dialogButtonBox->button(QDialogButtonBox::Cancel)->x();
+            return okFirst ? QStringList{qsl("OK"), qsl("Cancel"), qsl("tabs")} : QStringList{qsl("Cancel"), qsl("OK"), qsl("tabs")};
+        };
+
+        // Rooms that agree on symbol and weight show the plain fields; two of them offer both Resets and no game ID
+        buildMap();
+        auto* pDlg = openDialogOn({scmFirstRoom, scmSecondRoom});
+        pDlg->show();
+        QVERIFY(QTest::qWaitForWindowExposed(pDlg));
+        QVERIFY(pDlg->pushButton_resetSymbolColor->isEnabled() && pDlg->pushButton_resetBorderColor->isEnabled());
+        QVERIFY(borderOpacity(pDlg)->isEnabled());
+        QCOMPARE(tabStops(pDlg, pDlg->tab_general), QStringList({qsl("lineEdit_name"), qsl("comboBox_area"), qsl("plainTextEdit_description")}) + buttonsAsTheyStandAndTabs(pDlg));
+        QCOMPARE(tabStops(pDlg, pDlg->tab_appearance),
+                 QStringList({qsl("pushButton_setRoomColor"),
+                              qsl("lineEdit_roomSymbol"),
+                              qsl("roomPropertiesSymbolColour"),
+                              qsl("pushButton_setSymbolColor"),
+                              qsl("pushButton_resetSymbolColor"),
+                              qsl("roomPropertiesBorderColour"),
+                              qsl("roomPropertiesBorderOpacity"),
+                              qsl("pushButton_setBorderColor"),
+                              qsl("pushButton_resetBorderColor"),
+                              qsl("spinBox_borderThickness"),
+                              qsl("checkBox_hidden")})
+                         + buttonsAsTheyStandAndTabs(pDlg));
+        QCOMPARE(tabStops(pDlg, pDlg->tab_pathfinding), QStringList({qsl("spinBox_weight"), qsl("checkBox_locked")}) + buttonsAsTheyStandAndTabs(pDlg));
+        QCOMPARE(tabStops(pDlg, pDlg->tab_userData), QStringList({qsl("tableWidget_userData"), qsl("pushButton_addUserData"), qsl("pushButton_removeUserData")}) + buttonsAsTheyStandAndTabs(pDlg));
+        pDlg->reject();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+        // ...and rooms that differ show the dropdowns in their place
+        buildMap();
+        room(scmFirstRoom)->mSymbol = qsl("!");
+        room(scmSecondRoom)->mSymbol = qsl("?");
+        room(scmFirstRoom)->setWeight(3);
+        room(scmSecondRoom)->setWeight(9);
+        pDlg = openDialogOn({scmFirstRoom, scmSecondRoom});
+        pDlg->show();
+        QVERIFY(QTest::qWaitForWindowExposed(pDlg));
+        QCOMPARE(tabStops(pDlg, pDlg->tab_appearance),
+                 QStringList({qsl("pushButton_setRoomColor"),
+                              qsl("comboBox_roomSymbol"),
+                              qsl("roomPropertiesSymbolColour"),
+                              qsl("pushButton_setSymbolColor"),
+                              qsl("pushButton_resetSymbolColor"),
+                              qsl("roomPropertiesBorderColour"),
+                              qsl("roomPropertiesBorderOpacity"),
+                              qsl("pushButton_setBorderColor"),
+                              qsl("pushButton_resetBorderColor"),
+                              qsl("spinBox_borderThickness"),
+                              qsl("checkBox_hidden")})
+                         + buttonsAsTheyStandAndTabs(pDlg));
+        QCOMPARE(tabStops(pDlg, pDlg->tab_pathfinding), QStringList({qsl("comboBox_weight"), qsl("checkBox_locked")}) + buttonsAsTheyStandAndTabs(pDlg));
     }
 
     // The whole point of the placeholders: a field left showing one has to come
@@ -562,6 +875,470 @@ private slots:
         QVERIFY2(!mEmitted.changeWeight, "text that names no number was still applied as a room weight");
     }
 
+    // Each colour is a field showing the room's own colour as a code over a swatch of it, beside glyph buttons that
+    // choose it in the colours window and reset it
+    void theColourFieldsShowTheRoomsOwnColours()
+    {
+        buildMap();
+        TRoom* pRoom = room(scmFirstRoom);
+        pRoom->mSymbol = qsl("=");
+        pRoom->mSymbolColor = QColor(Qt::magenta);
+        pRoom->mBorderColor = QColor(Qt::darkGreen);
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        pDlg->show();
+        QVERIFY(QTest::qWaitForWindowExposed(pDlg));
+        uiDesign::ColourValue* pSymbol = symbolColour(pDlg);
+        uiDesign::ColourValue* pBorder = borderColour(pDlg);
+        QVERIFY2(pSymbol && pBorder && borderOpacity(pDlg), "the dialog has no colour fields, or no opacity for the border");
+        QCOMPARE(pSymbol->text(), qsl("#FF00FF"));
+        QCOMPARE(pBorder->text(), qsl("#008000"));
+        QCOMPARE(swatchOf(pSymbol), QColor(Qt::magenta));
+        QCOMPARE(swatchOf(pBorder), QColor(Qt::darkGreen));
+        QCOMPARE(borderOpacity(pDlg)->value(), 100);
+        QVERIFY2(!pDlg->findChild<QSpinBox*>(qsl("roomPropertiesSymbolOpacity")), "the symbol, which is never see-through, was given an opacity");
+        for (QPushButton* pButton : {pDlg->pushButton_setSymbolColor, pDlg->pushButton_setBorderColor, pDlg->pushButton_resetSymbolColor, pDlg->pushButton_resetBorderColor}) {
+            QVERIFY2(pButton->text().isEmpty() && !pButton->icon().isNull(), qPrintable(qsl("%1 is not a glyph button: '%2'").arg(pButton->objectName(), pButton->text())));
+            QCOMPARE(pButton->size(), QSize(uiDesign::scmColourWellHeight, uiDesign::scmColourWellHeight));
+        }
+        // The same compact row as the settings' colour cards, its buttons drawn with the design's button face
+        QCOMPARE(pSymbol->height(), uiDesign::scmColourWellHeight);
+        QCOMPARE(pBorder->height(), uiDesign::scmColourWellHeight);
+        QCOMPARE(borderOpacity(pDlg)->height(), uiDesign::scmColourWellHeight);
+        QPushButton reference;
+        reference.setStyleSheet(uiDesign::buttonStyleSheet(uiDesign::themeTokens()));
+        reference.setFixedSize(pDlg->pushButton_setSymbolColor->size());
+        const QImage referenceImage = reference.grab().toImage();
+        const QPoint onTheFace(2, uiDesign::scmColourWellHeight / 2);
+        for (QPushButton* pButton : {pDlg->pushButton_setSymbolColor, pDlg->pushButton_setBorderColor}) {
+            const QImage image = pButton->grab().toImage();
+            const QColor face = image.pixelColor(onTheFace * image.devicePixelRatio());
+            const QColor designFace = referenceImage.pixelColor(onTheFace * referenceImage.devicePixelRatio());
+            QVERIFY2(face == designFace, qPrintable(qsl("%1 is drawn in %2, not the design's button face %3").arg(pButton->objectName(), face.name(), designFace.name())));
+        }
+        QVERIFY(pDlg->pushButton_resetSymbolColor->isEnabled());
+        QVERIFY(pDlg->pushButton_resetBorderColor->isEnabled());
+    }
+
+    // With no colour of its own the field is empty, says why, and its swatch shows what the room is drawn with
+    void withNoColourOfItsOwnTheFieldShowsWhatTheRoomIsDrawnWith()
+    {
+        buildMap();
+        room(scmFirstRoom)->mSymbol = qsl("=");
+        // A light room, so its symbol is drawn in black rather than in the white of the field round the swatch
+        const int lightEnvironment = 300;
+        map()->mCustomEnvColors[lightEnvironment] = QColor(240, 240, 200);
+        const auto forgetEnvironment = qScopeGuard([this, lightEnvironment]() {
+            map()->mCustomEnvColors.remove(lightEnvironment);
+        });
+        room(scmFirstRoom)->environment = lightEnvironment;
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        pDlg->tabWidget_room->setCurrentWidget(pDlg->tab_appearance);
+        pDlg->show();
+        QVERIFY(QTest::qWaitForWindowExposed(pDlg));
+        uiDesign::ColourValue* pSymbol = symbolColour(pDlg);
+        uiDesign::ColourValue* pBorder = borderColour(pDlg);
+        QVERIFY(pSymbol && pBorder);
+        QVERIFY2(pSymbol->text().isEmpty() && pBorder->text().isEmpty(), qPrintable(qsl("'%1' and '%2'").arg(pSymbol->text(), pBorder->text())));
+        QCOMPARE(pSymbol->placeholderText(), qsl("Automatic"));
+        QCOMPARE(pBorder->placeholderText(), mpHost->mRoomBorderColor.name(QColor::HexRgb).toUpper());
+        // ...so it is no wider than a field showing a code, as every other colour field is
+        const uiDesign::ColourValue codeOnly(pDlg->widget_borderColor, uiDesign::ColourRowSize::Compact);
+        QCOMPARE(pBorder->width(), codeOnly.sizeHint().width());
+        // The symbol is black or white, whichever stands out against the room
+        QCOMPARE(swatchOf(pSymbol), QColor(Qt::black));
+        QCOMPARE(pBorder->colour(), mpHost->mRoomBorderColor);
+        QCOMPARE(swatchOf(pBorder), QColor(mpHost->mRoomBorderColor.rgb()));
+        QCOMPARE(borderOpacity(pDlg)->value(), qRound(mpHost->mRoomBorderColor.alphaF() * 100));
+        QVERIFY2(!pDlg->pushButton_resetSymbolColor->isEnabled(), "Reset is offered for a symbol colour the room does not have");
+        QVERIFY2(!pDlg->pushButton_resetBorderColor->isEnabled(), "Reset is offered for a border colour the room does not have");
+    }
+
+    // Reset is there while the room has a colour to reset, and always for several rooms, as the others may have one
+    void resetIsOfferedOnlyWhileThereIsAColourToReset()
+    {
+        buildMap();
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        pDlg->show();
+        QVERIFY(QTest::qWaitForWindowExposed(pDlg));
+        QVERIFY(!pDlg->pushButton_resetSymbolColor->isEnabled());
+        QVERIFY(!pDlg->pushButton_resetBorderColor->isEnabled());
+
+        QVERIFY2(chooseInTheColoursWindow(pDlg, pDlg->pushButton_setSymbolColor, QColor(Qt::cyan)), "Choose opened no colours window for the symbol");
+        QCOMPARE(symbolColour(pDlg)->text(), qsl("#00FFFF"));
+        QVERIFY2(pDlg->pushButton_resetSymbolColor->isEnabled(), "a chosen symbol colour cannot be reset");
+        // The opacity follows a colour the colours window chose
+        QVERIFY2(chooseInTheColoursWindow(pDlg, pDlg->pushButton_setBorderColor, QColor(10, 20, 30, 153)), "Choose opened no colours window for the border");
+        QCOMPARE(borderColour(pDlg)->text(), qsl("#0A141E"));
+        QCOMPARE(borderOpacity(pDlg)->value(), 60);
+        QVERIFY2(pDlg->pushButton_resetBorderColor->isEnabled(), "a chosen border colour cannot be reset");
+
+        pDlg->pushButton_resetSymbolColor->click();
+        pDlg->pushButton_resetBorderColor->click();
+        QVERIFY(!pDlg->pushButton_resetSymbolColor->isEnabled());
+        QVERIFY(!pDlg->pushButton_resetBorderColor->isEnabled());
+        pDlg->reject();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+
+        pDlg = openDialogOn({scmFirstRoom, scmSecondRoom});
+        QVERIFY2(pDlg->pushButton_resetSymbolColor->isEnabled() && pDlg->pushButton_resetBorderColor->isEnabled(), "Reset is held back for rooms other than the first, which may carry colours");
+    }
+
+    // A click on the code edits it; the colours window is Choose's, and its swatch's (below)
+    void onlyChooseOpensTheColoursWindow()
+    {
+        buildMap();
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        pDlg->show();
+        QVERIFY(QTest::qWaitForWindowExposed(pDlg));
+        QTest::mouseClick(symbolColour(pDlg), Qt::LeftButton);
+        QTest::mouseClick(borderColour(pDlg), Qt::LeftButton);
+        QCoreApplication::processEvents();
+        QVERIFY2(!pDlg->findChild<QColorDialog*>(), "clicking a colour field opened the colours window");
+
+        QTest::mouseClick(pDlg->pushButton_setSymbolColor, Qt::LeftButton);
+        auto* pWindow = pDlg->findChild<QColorDialog*>();
+        QVERIFY2(pWindow && pWindow->isVisible(), "Choose opened no colours window");
+        pWindow->reject();
+    }
+
+    // The swatch stands for Choose: the pointer over it is a hand and rings it in the accent, and a click on it opens
+    // the colours window for that row's colour
+    void aClickOnTheSwatchOpensTheColoursWindow()
+    {
+        buildMap();
+        room(scmFirstRoom)->mBorderColor = QColor(Qt::darkGreen);
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        pDlg->tabWidget_room->setCurrentWidget(pDlg->tab_appearance);
+        pDlg->show();
+        QVERIFY(QTest::qWaitForWindowExposed(pDlg));
+        uiDesign::ColourValue* pBorder = borderColour(pDlg);
+        QVERIFY(pBorder);
+        QCOMPARE(pBorder->chooseButton(), pDlg->pushButton_setBorderColor);
+        QCOMPARE(symbolColour(pDlg)->chooseButton(), pDlg->pushButton_setSymbolColor);
+        const int middle = pBorder->height() / 2;
+        const QPoint onTheSwatch(middle, middle);
+        const QPoint onTheCode(pBorder->width() - middle, middle);
+        // In the inset between the swatch and the field's frame
+        const QPoint onTheRing(uiDesign::scmInputBorderWidth + 1, middle);
+        const auto ringInk = [pBorder, onTheRing]() {
+            const QImage image = pBorder->grab().toImage();
+            return image.pixelColor(onTheRing * image.devicePixelRatio());
+        };
+        const QColor accent = uiDesign::themeTokens().accent;
+
+        QTest::mouseMove(pBorder, onTheCode);
+        QTRY_COMPARE(pBorder->cursor().shape(), Qt::IBeamCursor);
+        QVERIFY2(ringInk() != accent, "the swatch is ringed with the pointer away from it");
+        QTest::mouseMove(pBorder, onTheSwatch);
+        QTRY_COMPARE(pBorder->cursor().shape(), Qt::PointingHandCursor);
+        QVERIFY2(ringInk() == accent, qPrintable(qsl("under the pointer the swatch is ringed in %1, not the accent %2").arg(ringInk().name(), accent.name())));
+
+        QTest::mouseClick(pBorder, Qt::LeftButton, Qt::NoModifier, onTheSwatch);
+        auto* pWindow = pDlg->findChild<QColorDialog*>();
+        QVERIFY2(pWindow && pWindow->isVisible(), "a click on the swatch opened no colours window");
+        QCOMPARE(pWindow->currentColor().rgb(), QColor(Qt::darkGreen).rgb());
+        pWindow->reject();
+    }
+
+    // A code typed and taken with Return is a chosen colour, the border's previewed on the room as the colours
+    // window's is, and the short form and a missing # are both understood
+    void aTypedCodeIsTakenAsAChosenColour()
+    {
+        buildMap();
+        TRoom* pRoom = room(scmFirstRoom);
+        pRoom->mSymbol = qsl("=");
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        pDlg->show();
+        QVERIFY(QTest::qWaitForWindowExposed(pDlg));
+        typeInto(symbolColour(pDlg), qsl("#00ff00"), Qt::Key_Return);
+        QVERIFY2(pDlg->isVisible(), "Return in the colour field closed the dialog");
+        QCOMPARE(symbolColour(pDlg)->text(), qsl("#00FF00"));
+        QVERIFY2(pDlg->pushButton_resetSymbolColor->isEnabled(), "a typed symbol colour cannot be reset");
+        typeInto(borderColour(pDlg), qsl("0f0"), Qt::Key_Return);
+        QCOMPARE(borderColour(pDlg)->text(), qsl("#00FF00"));
+        QCOMPARE(pRoom->mBorderColor, QColor(0, 255, 0));
+        QVERIFY2(pDlg->pushButton_resetBorderColor->isEnabled(), "a typed border colour cannot be reset");
+
+        pDlg->accept();
+        QVERIFY(mEmitted.changeSymbolColor);
+        QCOMPARE(mEmitted.newSymbolColor, QColor(0, 255, 0));
+        QVERIFY(mEmitted.changeBorderColor);
+        QCOMPARE(mEmitted.newBorderColor, QColor(0, 255, 0));
+    }
+
+    // A code that is not a whole colour when it is taken, and anything left at Escape, puts the colour back
+    void anUnfinishedCodeOrEscapePutsTheColourBack()
+    {
+        buildMap();
+        TRoom* pRoom = room(scmFirstRoom);
+        pRoom->mSymbol = qsl("=");
+        pRoom->mSymbolColor = QColor(Qt::magenta);
+        pRoom->mBorderColor = QColor(Qt::darkGreen);
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        pDlg->show();
+        QVERIFY(QTest::qWaitForWindowExposed(pDlg));
+        typeInto(symbolColour(pDlg), qsl("#12"), Qt::Key_Return);
+        QCOMPARE(symbolColour(pDlg)->text(), qsl("#FF00FF"));
+        typeInto(borderColour(pDlg), qsl("#1234"), Qt::Key_Return);
+        QCOMPARE(borderColour(pDlg)->text(), qsl("#008000"));
+        typeInto(symbolColour(pDlg), qsl("#123456"), Qt::Key_Escape);
+        QVERIFY2(pDlg->isVisible(), "Escape in a field holding a typed code closed the dialog");
+        QCOMPARE(symbolColour(pDlg)->text(), qsl("#FF00FF"));
+        typeInto(borderColour(pDlg), qsl("#123456"), Qt::Key_Escape);
+        QCOMPARE(borderColour(pDlg)->text(), qsl("#008000"));
+        QCOMPARE(pRoom->mBorderColor, QColor(Qt::darkGreen));
+
+        pDlg->accept();
+        QVERIFY2(!mEmitted.changeSymbolColor, "a code put back was reported as a change of symbol colour");
+        QVERIFY2(!mEmitted.changeBorderColor, "a code put back was reported as a change of border colour");
+    }
+
+    // Leaving the field takes the code as Return does, so a code typed and clicked away from is not lost
+    void leavingTheFieldTakesTheCode()
+    {
+        buildMap();
+        TRoom* pRoom = room(scmFirstRoom);
+        pRoom->mBorderColor = QColor(Qt::darkGreen);
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        uiDesign::ColourValue* pBorder = borderColour(pDlg);
+        QVERIFY2(focusInTheActiveDialog(pDlg, pBorder), "the border field never had the focus, so it had none to lose");
+        pBorder->selectAll();
+        QTest::keyClicks(pBorder, qsl("#ff0000"));
+        QCOMPARE(pRoom->mBorderColor, QColor(Qt::darkGreen));
+
+        QTest::mouseClick(pDlg->lineEdit_name, Qt::LeftButton);
+        QVERIFY2(pDlg->lineEdit_name->hasFocus(), "the click left the focus in the border field");
+        QCOMPARE(pBorder->text(), qsl("#FF0000"));
+        QCOMPARE(pRoom->mBorderColor, QColor(Qt::red));
+
+        pDlg->accept();
+        QVERIFY(mEmitted.changeBorderColor);
+        QCOMPARE(mEmitted.newBorderColor, QColor(Qt::red));
+    }
+
+    // Emptying a field and taking it is what Reset does
+    void anEmptiedFieldPutsTheRoomBackToTheDefault()
+    {
+        buildMap();
+        TRoom* pRoom = room(scmFirstRoom);
+        pRoom->mSymbol = qsl("=");
+        pRoom->mSymbolColor = QColor(Qt::magenta);
+        pRoom->mBorderColor = QColor(Qt::darkGreen);
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        pDlg->show();
+        QVERIFY(QTest::qWaitForWindowExposed(pDlg));
+        typeInto(symbolColour(pDlg), QString(), Qt::Key_Return);
+        QVERIFY2(symbolColour(pDlg)->showsDefault(), qPrintable(qsl("the emptied symbol field shows '%1' rather than its default").arg(symbolColour(pDlg)->text())));
+        QVERIFY2(!pDlg->pushButton_resetSymbolColor->isEnabled(), "Reset is still offered once the field has reset the colour");
+        typeInto(borderColour(pDlg), QString(), Qt::Key_Return);
+        QVERIFY(borderColour(pDlg)->showsDefault());
+        QVERIFY2(!pRoom->mBorderColor.isValid(), "emptying the border field did not reach the room");
+        QVERIFY(!pDlg->pushButton_resetBorderColor->isEnabled());
+
+        pDlg->accept();
+        QVERIFY(mEmitted.changeSymbolColor);
+        QVERIFY2(!mEmitted.newSymbolColor.isValid(), "an emptied symbol field has to report an invalid QColor so the default is used");
+    }
+
+    // Only the colour is typed: how see-through the border is stays as it was
+    void aTypedCodeKeepsTheOpacity()
+    {
+        buildMap();
+        TRoom* pRoom = room(scmFirstRoom);
+        pRoom->mBorderColor = QColor(200, 40, 80, 153);
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        pDlg->show();
+        QVERIFY(QTest::qWaitForWindowExposed(pDlg));
+        QCOMPARE(borderOpacity(pDlg)->value(), 60);
+        typeInto(borderColour(pDlg), qsl("#00ff00"), Qt::Key_Return);
+        QCOMPARE(pRoom->mBorderColor, QColor(0, 255, 0, 153));
+        QCOMPARE(borderOpacity(pDlg)->value(), 60);
+    }
+
+    // The opacity box sets how see-through the border is, keeping its colour, and the swatch shows the board through it
+    void theOpacityBoxSetsHowSeeThroughTheBorderIs()
+    {
+        buildMap();
+        TRoom* pRoom = room(scmFirstRoom);
+        pRoom->mBorderColor = QColor(Qt::darkGreen);
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        pDlg->show();
+        QVERIFY(QTest::qWaitForWindowExposed(pDlg));
+        QVERIFY2(!showsTheBoardThrough(borderColour(pDlg)), "an opaque border's swatch shows the board through it");
+        typeInto(borderOpacity(pDlg), qsl("60"), Qt::Key_Return);
+        QVERIFY2(pDlg->isVisible(), "Return in the opacity box closed the dialog");
+        QCOMPARE(pRoom->mBorderColor, QColor(0, 128, 0, 153));
+        QCOMPARE(borderColour(pDlg)->text(), qsl("#008000"));
+        QVERIFY2(showsTheBoardThrough(borderColour(pDlg)), "a see-through border's swatch does not show the board through it");
+        QVERIFY(pDlg->pushButton_resetBorderColor->isEnabled());
+    }
+
+    // A border that is only nearly clear or nearly opaque is held at 1% or 99%, so the box shows 0% and 100% only for
+    // a border that is wholly clear or wholly opaque
+    void onlyAClearOrOpaqueBorderShowsAsZeroOrAHundredPercent()
+    {
+        const QList<std::pair<int, int>> percentForAlpha{{0, 0}, {1, 1}, {254, 99}, {255, 100}};
+        for (const auto& [alpha, percent] : percentForAlpha) {
+            buildMap();
+            room(scmFirstRoom)->mBorderColor = QColor(0, 128, 0, alpha);
+            auto* pDlg = openDialogOn({scmFirstRoom});
+            const int shown = borderOpacity(pDlg)->value();
+            QVERIFY2(shown == percent, qPrintable(qsl("a border of alpha %1 shows as %2%, not %3%").arg(alpha).arg(shown).arg(percent)));
+            pDlg->reject();
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        }
+    }
+
+    // The field shows one room's colour, so an opacity set for rooms that differ in colour goes to each with its own,
+    // in the preview and on OK, and a room with none of its own keeps following the map's
+    void anOpacitySetForRoomsThatDifferInColourKeepsEachRoomsOwn()
+    {
+        auto* pDlg = openDialogOnRoomsThatDifferInBorderColour();
+        QVERIFY(QTest::qWaitForWindowExposed(pDlg));
+
+        typeInto(borderOpacity(pDlg), qsl("60"), Qt::Key_Return);
+        QCOMPARE(room(scmFirstRoom)->mBorderColor, atAlpha(firstOwnBorder(), 153));
+        QCOMPARE(room(scmSecondRoom)->mBorderColor, atAlpha(secondOwnBorder(), 153));
+        QVERIFY2(!room(scmThirdRoom)->mBorderColor.isValid(), qPrintable(qsl("the room drawn in the map's border colour was given %1").arg(room(scmThirdRoom)->mBorderColor.name(QColor::HexArgb))));
+        // A second step sets the opacity anew rather than on top of the first
+        typeInto(borderOpacity(pDlg), qsl("30"), Qt::Key_Return);
+        QCOMPARE(room(scmFirstRoom)->mBorderColor, atAlpha(firstOwnBorder(), 77));
+        QCOMPARE(room(scmSecondRoom)->mBorderColor, atAlpha(secondOwnBorder(), 77));
+        QVERIFY(!room(scmThirdRoom)->mBorderColor.isValid());
+
+        pDlg->accept();
+        QCOMPARE(mEmitted.emitCount, 1);
+        QCOMPARE(room(scmFirstRoom)->mBorderColor, atAlpha(firstOwnBorder(), 77));
+        QCOMPARE(room(scmSecondRoom)->mBorderColor, atAlpha(secondOwnBorder(), 77));
+        QVERIFY2(!room(scmThirdRoom)->mBorderColor.isValid(), qPrintable(qsl("OK gave the room drawn in the map's border colour %1").arg(room(scmThirdRoom)->mBorderColor.name(QColor::HexArgb))));
+    }
+
+    void cancelAfterAnOpacitySetForRoomsThatDifferPutsEveryRoomBack()
+    {
+        auto* pDlg = openDialogOnRoomsThatDifferInBorderColour();
+        QVERIFY(QTest::qWaitForWindowExposed(pDlg));
+        typeInto(borderOpacity(pDlg), qsl("60"), Qt::Key_Return);
+        QCOMPARE(room(scmFirstRoom)->mBorderColor, atAlpha(firstOwnBorder(), 153));
+
+        pDlg->reject();
+        QCOMPARE(mEmitted.emitCount, 0);
+        QCOMPARE(room(scmFirstRoom)->mBorderColor, firstOwnBorder());
+        QCOMPARE(room(scmSecondRoom)->mBorderColor, secondOwnBorder());
+        QVERIFY(!room(scmThirdRoom)->mBorderColor.isValid());
+    }
+
+    // Once a colour is chosen for them all, typed or in the colours window, the opacity goes with that colour to every
+    // room, a room that had none of its own too
+    void anOpacitySetAfterAColourIsChosenGoesWithItToEveryRoom()
+    {
+        for (const bool inTheColoursWindow : {false, true}) {
+            const QString way = inTheColoursWindow ? qsl("chosen in the colours window") : qsl("typed");
+            auto* pDlg = openDialogOnRoomsThatDifferInBorderColour();
+            QVERIFY(QTest::qWaitForWindowExposed(pDlg));
+            if (inTheColoursWindow) {
+                QVERIFY2(chooseInTheColoursWindow(pDlg, pDlg->pushButton_setBorderColor, QColor(0, 255, 0)), "Choose opened no colours window for the border");
+            } else {
+                typeInto(borderColour(pDlg), qsl("#00ff00"), Qt::Key_Return);
+            }
+            QCOMPARE(borderColour(pDlg)->text(), qsl("#00FF00"));
+            for (const int roomId : {scmFirstRoom, scmSecondRoom, scmThirdRoom}) {
+                QVERIFY2(room(roomId)->mBorderColor == borderColour(pDlg)->colour(), qPrintable(qsl("a colour %1 did not reach room %2").arg(way).arg(roomId)));
+            }
+
+            typeInto(borderOpacity(pDlg), qsl("60"), Qt::Key_Return);
+            for (const int roomId : {scmFirstRoom, scmSecondRoom, scmThirdRoom}) {
+                QVERIFY2(room(roomId)->mBorderColor == QColor(0, 255, 0, 153),
+                         qPrintable(qsl("with a colour %1, an opacity left room %2 at %3").arg(way).arg(roomId).arg(room(roomId)->mBorderColor.name(QColor::HexArgb))));
+            }
+
+            pDlg->accept();
+            QVERIFY(mEmitted.changeBorderColor);
+            QCOMPARE(mEmitted.newBorderColor, QColor(0, 255, 0, 153));
+            for (const int roomId : {scmFirstRoom, scmSecondRoom, scmThirdRoom}) {
+                QCOMPARE(room(roomId)->mBorderColor, QColor(0, 255, 0, 153));
+            }
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        }
+    }
+
+    // Reset decides for every room, whatever opacity was set before it
+    void aResetAfterAnOpacitySetClearsEveryRoom()
+    {
+        auto* pDlg = openDialogOnRoomsThatDifferInBorderColour();
+        QVERIFY(QTest::qWaitForWindowExposed(pDlg));
+        typeInto(borderOpacity(pDlg), qsl("60"), Qt::Key_Return);
+        pDlg->pushButton_resetBorderColor->click();
+        for (const int roomId : {scmFirstRoom, scmSecondRoom, scmThirdRoom}) {
+            QVERIFY2(!room(roomId)->mBorderColor.isValid(), qPrintable(qsl("Reset left room %1 at %2").arg(roomId).arg(room(roomId)->mBorderColor.name(QColor::HexArgb))));
+        }
+
+        pDlg->accept();
+        QVERIFY(mEmitted.changeBorderColor);
+        QVERIFY(!mEmitted.newBorderColor.isValid());
+        for (const int roomId : {scmFirstRoom, scmSecondRoom, scmThirdRoom}) {
+            QVERIFY(!room(roomId)->mBorderColor.isValid());
+        }
+    }
+
+    // One room's colour is the one the field shows, so an opacity set for it gives it that colour, the map's included
+    void anOpacitySetForOneRoomGivesItTheColourShown()
+    {
+        for (const bool ownColour : {true, false}) {
+            buildMap();
+            mp2dMap->mAreaID = mAreaId;
+            if (ownColour) {
+                room(scmFirstRoom)->mBorderColor = firstOwnBorder();
+            }
+            auto* pDlg = openDialogOn({scmFirstRoom});
+            connect(pDlg, &dlgRoomProperties::signal_save_symbol, mp2dMap, &T2DMap::slot_setRoomProperties);
+            pDlg->show();
+            QVERIFY(QTest::qWaitForWindowExposed(pDlg));
+            const QColor shown = ownColour ? firstOwnBorder() : mpHost->mRoomBorderColor;
+            QCOMPARE(borderColour(pDlg)->colour(), shown);
+
+            typeInto(borderOpacity(pDlg), qsl("60"), Qt::Key_Return);
+            QCOMPARE(room(scmFirstRoom)->mBorderColor, atAlpha(shown, 153));
+            pDlg->accept();
+            QVERIFY2(mEmitted.changeBorderColor, "an opacity set for one room was not reported as its border colour");
+            QCOMPARE(mEmitted.newBorderColor, atAlpha(shown, 153));
+            QCOMPARE(room(scmFirstRoom)->mBorderColor, atAlpha(shown, 153));
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        }
+    }
+
+    // Rooms with different symbols show no one colour, and a code typed for them goes to every one
+    void aCodeTypedForRoomsWithDifferentSymbolsReachesThemAll()
+    {
+        buildMap();
+        mp2dMap->mAreaID = mAreaId;
+        room(scmFirstRoom)->mSymbol = qsl("!");
+        room(scmSecondRoom)->mSymbol = qsl("?");
+        room(scmFirstRoom)->mSymbolColor = QColor(Qt::red);
+
+        auto* pDlg = openDialogOn({scmFirstRoom, scmSecondRoom});
+        connect(pDlg, &dlgRoomProperties::signal_save_symbol, mp2dMap, &T2DMap::slot_setRoomProperties);
+        pDlg->show();
+        QVERIFY(QTest::qWaitForWindowExposed(pDlg));
+        uiDesign::ColourValue* pSymbol = symbolColour(pDlg);
+        QVERIFY2(pSymbol->text().isEmpty() && pSymbol->placeholderText().isEmpty() && !pSymbol->colour().isValid(), "rooms that differ were shown a colour");
+        typeInto(pSymbol, qsl("#0000ff"), Qt::Key_Return);
+        QCOMPARE(pSymbol->text(), qsl("#0000FF"));
+        pDlg->accept();
+
+        QCOMPARE(room(scmFirstRoom)->mSymbolColor, QColor(Qt::blue));
+        QCOMPARE(room(scmSecondRoom)->mSymbolColor, QColor(Qt::blue));
+        QCOMPARE(room(scmFirstRoom)->mSymbol, qsl("!"));
+        QCOMPARE(room(scmSecondRoom)->mSymbol, qsl("?"));
+    }
+
     // The border controls preview onto the rooms themselves as they are moved,
     // so that the map behind the dialog shows the result; Cancel has to put the
     // rooms back the way it found them.
@@ -584,6 +1361,65 @@ private slots:
 
         QCOMPARE(pRoom->mBorderThickness, 2);
         QCOMPARE(pRoom->mBorderColor, QColor(Qt::darkGreen));
+    }
+
+    // Cancel and closing the window both hide the dialog, and the field takes a code still being typed as the focus
+    // leaves it; the rooms must still end up as they were
+    void cancelOrClosingWithACodeStillTypedLeavesTheBorderAsItWas()
+    {
+        for (const bool closeTheWindow : {false, true}) {
+            const QString way = closeTheWindow ? qsl("closing the window") : qsl("Cancel");
+            buildMap();
+            TRoom* pRoom = room(scmFirstRoom);
+            pRoom->mBorderColor = QColor(Qt::darkGreen);
+
+            auto* pDlg = openDialogOn({scmFirstRoom});
+            uiDesign::ColourValue* pBorder = borderColour(pDlg);
+            QVERIFY2(focusInTheActiveDialog(pDlg, pBorder), "the border field never had the focus, so it had none to lose");
+            pBorder->selectAll();
+            QTest::keyClicks(pBorder, qsl("#ff0000"));
+            QCOMPARE(pRoom->mBorderColor, QColor(Qt::darkGreen));
+
+            // Called, not clicked: where a click gives the button the focus, the field takes the code before Cancel runs
+            if (closeTheWindow) {
+                QVERIFY(pDlg->close());
+            } else {
+                pDlg->reject();
+            }
+            QVERIFY2(pRoom->mBorderColor == QColor(Qt::darkGreen),
+                     qPrintable(qsl("%1 left the room's border %2, the code typed but not taken").arg(way, pRoom->mBorderColor.name(QColor::HexArgb).toUpper())));
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        }
+    }
+
+    // Destroying the dialog, as its map going does, takes the focus from a field still holding an edit, which the
+    // field then takes after the dialog's own part is gone; neither the dialog nor the room may see it
+    void destroyingTheDialogWithAnEditStillTypedLeavesTheRoomAsItWas()
+    {
+        const QList<std::pair<QString, QString>> edits{
+                {qsl("roomPropertiesBorderColour"), qsl("#ff0000")}, {qsl("roomPropertiesBorderOpacity"), qsl("60")}, {qsl("roomPropertiesSymbolColour"), qsl("#ff0000")}};
+        for (const auto& [field, typed] : edits) {
+            buildMap();
+            TRoom* pRoom = room(scmFirstRoom);
+            pRoom->mSymbol = qsl("=");
+            pRoom->mSymbolColor = QColor(Qt::magenta);
+            pRoom->mBorderColor = QColor(Qt::darkGreen);
+
+            auto* pDlg = openDialogOn({scmFirstRoom});
+            auto* pField = pDlg->findChild<QWidget*>(field);
+            QVERIFY2(pField && focusInTheActiveDialog(pDlg, pField), qPrintable(qsl("%1 never had the focus, so it had none to lose").arg(field)));
+            if (auto* pLineEdit = qobject_cast<QLineEdit*>(pField)) {
+                pLineEdit->selectAll();
+            } else if (auto* pSpinBox = qobject_cast<QSpinBox*>(pField)) {
+                pSpinBox->selectAll();
+            }
+            QTest::keyClicks(pField, typed);
+
+            delete pDlg;
+            QVERIFY2(pRoom->mBorderColor == QColor(Qt::darkGreen),
+                     qPrintable(qsl("destroying the dialog with %1 typed in %2 left the room's border %3").arg(typed, field, pRoom->mBorderColor.name(QColor::HexArgb).toUpper())));
+            QCOMPARE(pRoom->mSymbolColor, QColor(Qt::magenta));
+        }
     }
 
     void okKeepsThePreviewedBorderAndReportsIt()
@@ -821,6 +1657,21 @@ private slots:
         QVERIFY2(!map()->mCustomEnvColors.contains(258), "the right-clicked color was not deleted");
     }
 
+    void cancellingTheColorSelectorKeepsTheColorPickedBefore()
+    {
+        buildMap();
+        map()->mCustomEnvColors = {{257, QColor(Qt::red)}, {258, QColor(Qt::blue)}};
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        QVERIFY2(clickAColorInTheRoomColorSelector(pDlg, 0, true), "the first click did not pick colour 257");
+        QVERIFY2(clickAColorInTheRoomColorSelector(pDlg, 1, false), "the cancelled click did not pick colour 258, so Cancel went untested");
+        pDlg->accept();
+
+        QCOMPARE(mEmitted.emitCount, 1);
+        QVERIFY(mEmitted.changeRoomColor);
+        QCOMPARE(mEmitted.roomColorNumber, 257);
+    }
+
     // The preview is a sample of the room as the map draws it, where a symbol
     // of several characters is shrunk to fit the room rather than cut off
     void aSymbolOfSeveralCharactersFitsInsideThePreview()
@@ -932,6 +1783,552 @@ private slots:
 
         QVERIFY2(symbolInk(pDlg->label_preview).ink.isValid(), "nothing was drawn for the missing character");
         QVERIFY2(missing == replacement, "the missing character was not previewed as the replacement character");
+    }
+
+    void userDataOfOneRoomIsListedSortedByKeyWithoutMudletsOwnKeys()
+    {
+        buildMap();
+        room(scmFirstRoom)->userData = {{qsl("zone"), qsl("Orcland")}, {qsl("area"), qsl("Omelos")}, {qsl("room.ui_showName"), qsl("false")}};
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+
+        QCOMPARE(userDataKeys(pDlg), QStringList({qsl("area"), qsl("zone")}));
+        QCOMPARE(userDataValue(pDlg, qsl("zone"))->text(), qsl("Orcland"));
+    }
+
+    void okWithoutEditsSendsNoUserData()
+    {
+        buildMap();
+        room(scmFirstRoom)->userData = {{qsl("zone"), qsl("Orcland")}};
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        pDlg->accept();
+
+        QCOMPARE(mEmitted.userDataEmitCount, 0);
+    }
+
+    void anEditedValueIsSentAlone()
+    {
+        buildMap();
+        room(scmFirstRoom)->userData = {{qsl("zone"), qsl("Orcland")}, {qsl("notes"), qsl("old")}};
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        userDataValue(pDlg, qsl("notes"))->setText(qsl("new"));
+        pDlg->accept();
+
+        QCOMPARE(mEmitted.userDataEmitCount, 1);
+        QCOMPARE(mEmitted.userDataChanges, (QMap<QString, std::optional<QString>>{{qsl("notes"), qsl("new")}}));
+        QCOMPARE(mEmitted.userDataRoomIds, QList<int>({scmFirstRoom}));
+    }
+
+    void aRemovedRowRemovesItsKey()
+    {
+        buildMap();
+        room(scmFirstRoom)->userData = {{qsl("zone"), qsl("Orcland")}};
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        pDlg->tableWidget_userData->selectRow(0);
+        pDlg->pushButton_removeUserData->click();
+        pDlg->accept();
+
+        QCOMPARE(mEmitted.userDataChanges, (QMap<QString, std::optional<QString>>{{qsl("zone"), std::nullopt}}));
+    }
+
+    // An added row with no key, or with a key of Mudlet's own, is left out rather than written
+    void anAddedRowIsSentUnlessItsKeyIsEmptyOrMudletsOwn()
+    {
+        buildMap();
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        for (const auto& [key, value] : {std::pair{qsl("shop"), qsl("yes")}, std::pair{QString(), qsl("lost")}, std::pair{qsl("room.ui_nameColor"), qsl("red")}}) {
+            pDlg->pushButton_addUserData->click();
+            const int row = pDlg->tableWidget_userData->rowCount() - 1;
+            pDlg->tableWidget_userData->item(row, 0)->setText(key);
+            pDlg->tableWidget_userData->item(row, 1)->setText(value);
+        }
+        pDlg->accept();
+
+        QCOMPARE(mEmitted.userDataChanges, (QMap<QString, std::optional<QString>>{{qsl("shop"), qsl("yes")}}));
+    }
+
+    // Such a row is not saved, so typing its key says so, rather than the row going without a word on OK
+    void anAddedRowWithAKeyKeptElsewhereSaysItWillNotBeSaved()
+    {
+        buildMap();
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        QVERIFY(pDlg->label_userDataWarning->isHidden());
+        pDlg->pushButton_addUserData->click();
+        QTableWidgetItem* pKey = pDlg->tableWidget_userData->item(pDlg->tableWidget_userData->rowCount() - 1, 0);
+
+        pKey->setText(qsl("description"));
+        QVERIFY(!pDlg->label_userDataWarning->isHidden());
+        QVERIFY2(pDlg->label_userDataWarning->text().contains(qsl("\"description\"")), qPrintable(pDlg->label_userDataWarning->text()));
+
+        pKey->setText(qsl("room.ui_nameColor"));
+        QVERIFY(!pDlg->label_userDataWarning->isHidden());
+        QVERIFY2(pDlg->label_userDataWarning->text().contains(qsl("room.ui_")), qPrintable(pDlg->label_userDataWarning->text()));
+
+        pKey->setText(qsl("shop"));
+        QVERIFY(pDlg->label_userDataWarning->isHidden());
+
+        pKey->setText(qsl("description"));
+        pDlg->tableWidget_userData->selectRow(pKey->row());
+        pDlg->pushButton_removeUserData->click();
+        QVERIFY2(pDlg->label_userDataWarning->isHidden(), "the warning outlived the row it was about");
+    }
+
+    void aKeyTypedWithSpacesAroundItIsSavedWithout()
+    {
+        buildMap();
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        for (const auto& [key, value] : {std::pair{qsl(" shop "), qsl("yes")}, std::pair{qsl("description "), qsl("lost")}}) {
+            pDlg->pushButton_addUserData->click();
+            const int row = pDlg->tableWidget_userData->rowCount() - 1;
+            pDlg->tableWidget_userData->item(row, 0)->setText(key);
+            pDlg->tableWidget_userData->item(row, 1)->setText(value);
+        }
+        QVERIFY2(pDlg->label_userDataWarning->text().contains(qsl("\"description\"")), qPrintable(pDlg->label_userDataWarning->text()));
+        pDlg->accept();
+
+        QCOMPARE(mEmitted.userDataChanges, (QMap<QString, std::optional<QString>>{{qsl("shop"), qsl("yes")}}));
+    }
+
+    // Only the first row of a key is saved, and one added after it says it will not be
+    void anAddedRowRepeatingAKeyIsLeftOutAndSaysSo()
+    {
+        buildMap();
+        room(scmFirstRoom)->userData = {{qsl("zone"), qsl("Orcland")}};
+        room(scmSecondRoom)->userData = {{qsl("zone"), qsl("Moonglow")}};
+
+        auto* pDlg = openDialogOn({scmFirstRoom, scmSecondRoom});
+        for (const auto& [key, value] : {std::pair{qsl("zone"), qsl("a")}, std::pair{qsl("shop"), qsl("yes")}, std::pair{qsl("shop"), qsl("no")}}) {
+            pDlg->pushButton_addUserData->click();
+            const int row = pDlg->tableWidget_userData->rowCount() - 1;
+            pDlg->tableWidget_userData->item(row, 0)->setText(key);
+            pDlg->tableWidget_userData->item(row, 1)->setText(value);
+        }
+        const QString warning = pDlg->label_userDataWarning->text();
+        QVERIFY2(!pDlg->label_userDataWarning->isHidden() && warning.contains(qsl("\"zone\"")) && warning.contains(qsl("\"shop\"")), qPrintable(warning));
+        pDlg->accept();
+
+        QCOMPARE(mEmitted.userDataChanges, (QMap<QString, std::optional<QString>>{{qsl("shop"), qsl("yes")}}));
+    }
+
+    void aKeyTheRoomsDisagreeOnShowsThePlaceholder()
+    {
+        buildMap();
+        room(scmFirstRoom)->userData = {{qsl("zone"), qsl("Orcland")}, {qsl("shop"), qsl("yes")}};
+        room(scmSecondRoom)->userData = {{qsl("zone"), qsl("Moonglow")}, {qsl("area"), qsl("Omelos")}};
+        room(scmThirdRoom)->userData = {{qsl("area"), qsl("Omelos")}};
+
+        auto* pDlg = openDialogOn({scmFirstRoom, scmSecondRoom});
+
+        // A key only some rooms have is as undecided as one they hold different values for
+        QCOMPARE(userDataKeys(pDlg), QStringList({qsl("area"), qsl("shop"), qsl("zone")}));
+        for (const QString& key : {qsl("area"), qsl("shop"), qsl("zone")}) {
+            QCOMPARE(userDataValue(pDlg, key)->text(), scmMultipleValues);
+        }
+    }
+
+    void okLeavesAnUntouchedMixedKeyAloneAndWritesAnEditedOneToEveryRoom()
+    {
+        buildMap();
+        room(scmFirstRoom)->userData = {{qsl("zone"), qsl("Orcland")}, {qsl("notes"), qsl("a")}};
+        room(scmSecondRoom)->userData = {{qsl("zone"), qsl("Moonglow")}, {qsl("notes"), qsl("b")}};
+
+        auto* pDlg = openDialogOn({scmFirstRoom, scmSecondRoom});
+        userDataValue(pDlg, qsl("notes"))->setText(qsl("same"));
+        pDlg->accept();
+
+        QCOMPARE(mEmitted.userDataChanges, (QMap<QString, std::optional<QString>>{{qsl("notes"), qsl("same")}}));
+        QCOMPARE(mEmitted.userDataRoomIds, QList<int>({scmFirstRoom, scmSecondRoom}));
+    }
+
+    void theMapperAppliesUserDataChangesToEveryRoom()
+    {
+        buildMap();
+        room(scmFirstRoom)->userData = {{qsl("zone"), qsl("Orcland")}, {qsl("old"), qsl("x")}};
+        room(scmSecondRoom)->userData = {{qsl("zone"), qsl("Moonglow")}};
+
+        mp2dMap->slot_setRoomUserData({{qsl("zone"), qsl("Omelos")}, {qsl("old"), std::nullopt}}, {scmFirstRoom, scmSecondRoom});
+
+        QCOMPARE(room(scmFirstRoom)->userData, (QMap<QString, QString>{{qsl("zone"), qsl("Omelos")}}));
+        QCOMPARE(room(scmSecondRoom)->userData, (QMap<QString, QString>{{qsl("zone"), qsl("Omelos")}}));
+    }
+
+    void oneRoomShowsItsIdGameIdAndDescription()
+    {
+        buildMap();
+        QVERIFY(roomDB()->setRoomHash(scmFirstRoom, qsl("17146")));
+        room(scmFirstRoom)->userData = {{qsl("description"), qsl("A dim hall.\nCandles line the walls.")}, {qsl("zone"), qsl("Orcland")}};
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+
+        QCOMPARE(pDlg->label_roomIdValue->text(), QString::number(scmFirstRoom));
+        QCOMPARE(pDlg->lineEdit_hash->text(), qsl("17146"));
+        QVERIFY(pDlg->lineEdit_hash->isEnabled());
+        QCOMPARE(pDlg->plainTextEdit_description->toPlainText(), qsl("A dim hall.\nCandles line the walls."));
+        // The description has its own field, so the table leaves it out
+        QCOMPARE(userDataKeys(pDlg), QStringList({qsl("zone")}));
+    }
+
+    void aSelectionCannotShareAGameIdAndShowsTheirDescriptionsAsMixed()
+    {
+        buildMap();
+        room(scmFirstRoom)->userData = {{qsl("description"), qsl("A dim hall.")}};
+
+        auto* pDlg = openDialogOn({scmFirstRoom, scmSecondRoom});
+
+        QCOMPARE(pDlg->label_roomIdValue->text(), qsl("2 room(s) selected"));
+        QVERIFY(!pDlg->lineEdit_hash->isEnabled());
+        QVERIFY(pDlg->plainTextEdit_description->toPlainText().isEmpty());
+        QCOMPARE(pDlg->plainTextEdit_description->placeholderText(), scmMultipleValues);
+        pDlg->accept();
+        QCOMPARE(mEmitted.userDataEmitCount, 0);
+        QCOMPARE(mEmitted.hashEmitCount, 0);
+    }
+
+    // Typed in and backspaced away again, the mixed field is back to its placeholder: the rooms keep their own
+    // descriptions, and a description typed in does reach them all
+    void aMixedDescriptionTypedInAndEmptiedAgainLeavesTheRoomsAlone()
+    {
+        buildMap();
+        room(scmFirstRoom)->userData = {{qsl("description"), qsl("A dim hall.")}};
+        room(scmSecondRoom)->userData = {{qsl("description"), qsl("A bright yard.")}};
+
+        auto* pDlg = openDialogOn({scmFirstRoom, scmSecondRoom});
+        pDlg->plainTextEdit_description->setPlainText(qsl("x"));
+        pDlg->plainTextEdit_description->clear();
+        pDlg->accept();
+        QCOMPARE(mEmitted.userDataEmitCount, 0);
+
+        cleanup();
+        mEmitted = EmittedProperties();
+        pDlg = openDialogOn({scmFirstRoom, scmSecondRoom});
+        pDlg->plainTextEdit_description->setPlainText(qsl("A room."));
+        pDlg->accept();
+        QCOMPARE(mEmitted.userDataChanges, (QMap<QString, std::optional<QString>>{{qsl("description"), qsl("A room.")}}));
+    }
+
+    void anEditedDescriptionIsSavedAndAClearedOneRemoved()
+    {
+        buildMap();
+        room(scmFirstRoom)->userData = {{qsl("description"), qsl("old")}};
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        pDlg->plainTextEdit_description->setPlainText(qsl("new"));
+        pDlg->accept();
+        QCOMPARE(mEmitted.userDataChanges, (QMap<QString, std::optional<QString>>{{qsl("description"), qsl("new")}}));
+
+        cleanup();
+        mEmitted = EmittedProperties();
+        pDlg = openDialogOn({scmFirstRoom});
+        pDlg->plainTextEdit_description->clear();
+        pDlg->accept();
+        QCOMPARE(mEmitted.userDataChanges, (QMap<QString, std::optional<QString>>{{qsl("description"), std::nullopt}}));
+    }
+
+    void aChangedGameIdIsSentAndWarnsWhenAnotherRoomHasIt()
+    {
+        buildMap();
+        QVERIFY(roomDB()->setRoomHash(scmSecondRoom, qsl("500")));
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        pDlg->lineEdit_hash->setText(qsl("500"));
+        QVERIFY(!pDlg->label_hashWarning->isHidden());
+        QVERIFY(pDlg->label_hashWarning->text().contains(QString::number(scmSecondRoom)));
+        pDlg->lineEdit_hash->setText(qsl("501"));
+        QVERIFY(pDlg->label_hashWarning->isHidden());
+        pDlg->accept();
+
+        QCOMPARE(mEmitted.hashEmitCount, 1);
+        QCOMPARE(mEmitted.hashRoomId, scmFirstRoom);
+        QCOMPARE(mEmitted.newHash, qsl("501"));
+    }
+
+    // Handed a room that is already gone, the dialog edits the one left, and that room's own game ID is no conflict
+    void theGameIdOfTheOneRoomLeftIsNotTakenForAnotherRoomsId()
+    {
+        buildMap();
+        QVERIFY(roomDB()->setRoomHash(scmFirstRoom, qsl("17146")));
+        auto* pDlg = new dlgRoomProperties(mpHost);
+        mpDialog = pDlg;
+        QHash<QString, int> usedNames;
+        QHash<int, int> usedColors;
+        QHash<QString, int> usedSymbols;
+        QHash<int, int> usedWeights;
+        QHash<bool, int> usedLockStatus;
+        pDlg->init(usedNames, usedColors, usedSymbols, usedWeights, usedLockStatus, 0, {scmFirstRoom, 9999});
+        QVERIFY(pDlg->lineEdit_hash->isEnabled());
+
+        pDlg->lineEdit_hash->setText(qsl("1"));
+        pDlg->lineEdit_hash->setText(qsl("17146"));
+        QVERIFY2(pDlg->label_hashWarning->isHidden(), qPrintable(pDlg->label_hashWarning->text()));
+    }
+
+    void theMapperMovesAGameIdToTheRoomItIsGivenTo()
+    {
+        buildMap();
+        QVERIFY(roomDB()->setRoomHash(scmSecondRoom, qsl("500")));
+
+        mp2dMap->slot_setRoomHash(scmFirstRoom, qsl("500"));
+
+        QCOMPARE(roomDB()->hashToRoomID.value(qsl("500")), scmFirstRoom);
+        QCOMPARE(roomDB()->roomIDToHash.value(scmFirstRoom), qsl("500"));
+        QVERIFY(!roomDB()->roomIDToHash.contains(scmSecondRoom));
+    }
+
+    void theRoomsAreaIsPickedAndOkWithoutAChangeMovesNothing()
+    {
+        buildMap();
+        const int otherArea = roomDB()->addArea(qsl("Other area"));
+        QVERIFY(otherArea > 0);
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+
+        QCOMPARE(pDlg->comboBox_area->currentData().toInt(), mAreaId);
+        QVERIFY(pDlg->comboBox_area->findData(otherArea) >= 0);
+        pDlg->accept();
+        QCOMPARE(mEmitted.areaEmitCount, 0);
+    }
+
+    void aSelectionInDifferentAreasStartsOnThePlaceholder()
+    {
+        buildMap();
+        const int otherArea = roomDB()->addArea(qsl("Other area"));
+        QVERIFY(map()->setRoomArea(scmSecondRoom, otherArea));
+
+        auto* pDlg = openDialogOn({scmFirstRoom, scmSecondRoom});
+
+        QCOMPARE(pDlg->comboBox_area->currentText(), scmMultipleValues);
+        pDlg->accept();
+        QCOMPARE(mEmitted.areaEmitCount, 0);
+    }
+
+    void pickingAnotherAreaSendsItForEveryRoom()
+    {
+        buildMap();
+        const int otherArea = roomDB()->addArea(qsl("Other area"));
+
+        auto* pDlg = openDialogOn({scmFirstRoom, scmSecondRoom});
+        pDlg->comboBox_area->setCurrentIndex(pDlg->comboBox_area->findData(otherArea));
+        pDlg->accept();
+
+        QCOMPARE(mEmitted.areaEmitCount, 1);
+        QCOMPARE(mEmitted.newAreaId, otherArea);
+        QCOMPARE(mEmitted.areaRoomIds, QList<int>({scmFirstRoom, scmSecondRoom}));
+    }
+
+    void theMapperMovesTheRoomsIntoTheArea()
+    {
+        buildMap();
+        const int otherArea = roomDB()->addArea(qsl("Other area"));
+
+        mp2dMap->slot_setRoomsArea(otherArea, {scmFirstRoom, scmSecondRoom});
+
+        QCOMPARE(room(scmFirstRoom)->getArea(), otherArea);
+        QCOMPARE(room(scmSecondRoom)->getArea(), otherArea);
+        QCOMPARE(room(scmThirdRoom)->getArea(), mAreaId);
+    }
+
+    // Configure room is not modal, so by its OK the map may have another room selected, or none
+    void theMapLandsOnTheMovedRoomsWhateverIsSelectedNow()
+    {
+        buildMap();
+        const int otherArea = roomDB()->addArea(qsl("Other area"));
+        QVERIFY(map()->setRoomCoordinates(scmFirstRoom, 20, 5, 0));
+        QVERIFY(map()->setRoomCoordinates(scmThirdRoom, -30, 7, 2));
+        mp2dMap->mMultiSelectionSet = {scmThirdRoom};
+
+        mp2dMap->slot_setRoomsArea(otherArea, {scmFirstRoom});
+        mp2dMap->mMultiSelectionSet.clear();
+
+        QCOMPARE(mp2dMap->mMapCenterX, 20.0);
+        QCOMPARE(mp2dMap->mMapCenterY, -5.0);
+        QCOMPARE(mp2dMap->mMapCenterZ, 0);
+    }
+
+    void theMapperMovesTheRoomsIntoAnAreaThatSoFarHasOnlyAName()
+    {
+        buildMap();
+        // setAreaName() names an area without making it; the first room moved there does
+        const int namedArea = 4242;
+        QVERIFY(roomDB()->setAreaName(namedArea, qsl("Named only")));
+        QVERIFY(!roomDB()->getArea(namedArea));
+
+        mp2dMap->slot_setRoomsArea(namedArea, {scmFirstRoom});
+
+        QCOMPARE(room(scmFirstRoom)->getArea(), namedArea);
+    }
+
+    void okKeepsKeysThatAreBlankButAlreadyThere()
+    {
+        buildMap();
+        // setRoomUserData() accepts an empty key, so a room can hold one
+        room(scmFirstRoom)->userData = {{QString(), qsl("a")}, {qsl("  "), qsl("b")}, {qsl("zone"), qsl("Orcland")}};
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        QCOMPARE(userDataKeys(pDlg).size(), 3);
+        // nor does a row added and left without a key take the place of the blank one
+        pDlg->pushButton_addUserData->click();
+        pDlg->accept();
+
+        QCOMPARE(mEmitted.userDataEmitCount, 0);
+    }
+
+    // As on the description field: emptied again, the mixed cell is back to its placeholder and the rooms keep theirs
+    void aMixedValueTypedInAndEmptiedAgainChangesNothing()
+    {
+        buildMap();
+        room(scmFirstRoom)->userData = {{qsl("notes"), qsl("a")}};
+        room(scmSecondRoom)->userData = {{qsl("notes"), qsl("b")}};
+
+        auto* pDlg = openDialogOn({scmFirstRoom, scmSecondRoom});
+        auto* pEditor = openUserDataValueEditor(pDlg, qsl("notes"));
+        QVERIFY(pEditor);
+        QTest::keyClicks(pEditor, qsl("x"));
+        QTest::keyClick(pEditor, Qt::Key_Backspace);
+        commitUserDataValueEditor(pEditor);
+        pDlg->accept();
+
+        QCOMPARE(mEmitted.userDataEmitCount, 0);
+        QCOMPARE(userDataValue(pDlg, qsl("notes"))->text(), scmMultipleValues);
+    }
+
+    // Once typed over the cell holds a value, but emptied in a later edit it is still the rooms' differing ones it held
+    void aMixedValueTypedInAndEmptiedInALaterEditChangesNothing()
+    {
+        buildMap();
+        room(scmFirstRoom)->userData = {{qsl("notes"), qsl("a")}};
+        room(scmSecondRoom)->userData = {{qsl("notes"), qsl("b")}};
+
+        auto* pDlg = openDialogOn({scmFirstRoom, scmSecondRoom});
+        auto* pEditor = openUserDataValueEditor(pDlg, qsl("notes"));
+        QVERIFY(pEditor);
+        QTest::keyClicks(pEditor, qsl("x"));
+        commitUserDataValueEditor(pEditor);
+        QCOMPARE(userDataValue(pDlg, qsl("notes"))->text(), qsl("x"));
+
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        pEditor = openUserDataValueEditor(pDlg, qsl("notes"));
+        QVERIFY(pEditor);
+        QTest::keyClick(pEditor, Qt::Key_Backspace);
+        commitUserDataValueEditor(pEditor);
+        pDlg->accept();
+
+        QCOMPARE(mEmitted.userDataEmitCount, 0);
+        QCOMPARE(userDataValue(pDlg, qsl("notes"))->text(), scmMultipleValues);
+    }
+
+    // OK, clicked with the cell still being edited, saves what was typed: a macOS button takes no focus from the editor
+    void aValueStillBeingEditedIsSavedByOk()
+    {
+        buildMap();
+        room(scmFirstRoom)->userData = {{qsl("notes"), qsl("old")}};
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        // Double-clicking a cell makes it the current one, as here
+        pDlg->tableWidget_userData->setCurrentItem(userDataValue(pDlg, qsl("notes")));
+        auto* pEditor = openUserDataValueEditor(pDlg, qsl("notes"));
+        QVERIFY(pEditor);
+        pEditor->selectAll();
+        QTest::keyClicks(pEditor, qsl("new"));
+        pDlg->accept();
+
+        QCOMPARE(mEmitted.userDataChanges, (QMap<QString, std::optional<QString>>{{qsl("notes"), qsl("new")}}));
+    }
+
+    // A line edit holds 32767 characters unless told otherwise, and would cut a longer value it is opened on
+    void aLongValueOpenedInItsEditorIsKeptWhole()
+    {
+        buildMap();
+        const QString longValue(40000, QLatin1Char('a'));
+        room(scmFirstRoom)->userData = {{qsl("notes"), longValue}};
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        auto* pEditor = openUserDataValueEditor(pDlg, qsl("notes"));
+        QVERIFY(pEditor);
+        QCOMPARE(pEditor->text().size(), longValue.size());
+        commitUserDataValueEditor(pEditor);
+        QCOMPARE(userDataValue(pDlg, qsl("notes"))->text().size(), longValue.size());
+
+        // The closed editor is only deleted later, and would otherwise be found again
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        pEditor = openUserDataValueEditor(pDlg, qsl("notes"));
+        QVERIFY(pEditor);
+        pEditor->end(false);
+        QTest::keyClicks(pEditor, qsl("b"));
+        commitUserDataValueEditor(pEditor);
+        pDlg->accept();
+        // Sizes rather than the values, which a failure would print in full
+        QVERIFY(mEmitted.userDataChanges.contains(qsl("notes")));
+        const QString saved = mEmitted.userDataChanges.value(qsl("notes")).value_or(QString());
+        QCOMPARE(saved.size(), longValue.size() + 1);
+        QVERIFY(saved.endsWith(qsl("ab")));
+    }
+
+    // Games use them to lay out a description, and mapper scripts match it as the game sent it
+    void anEditedDescriptionKeepsItsNonBreakingSpaces()
+    {
+        buildMap();
+        const QString nbsp(QChar::Nbsp);
+        room(scmFirstRoom)->userData = {{qsl("description"), qsl("A%1dim hall.\nCandles.").arg(nbsp)}};
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        QTextCursor cursor = pDlg->plainTextEdit_description->textCursor();
+        cursor.movePosition(QTextCursor::End);
+        pDlg->plainTextEdit_description->setTextCursor(cursor);
+        QTest::keyClicks(pDlg->plainTextEdit_description, qsl(" Lit."));
+        pDlg->accept();
+        QCOMPARE(mEmitted.userDataChanges, (QMap<QString, std::optional<QString>>{{qsl("description"), qsl("A%1dim hall.\nCandles. Lit.").arg(nbsp)}}));
+    }
+
+    void anEditedDescriptionKeepsItsLineEndings()
+    {
+        buildMap();
+        room(scmFirstRoom)->userData = {{qsl("description"), qsl("A dim hall.\r\nCandles.")}};
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        QTextCursor cursor = pDlg->plainTextEdit_description->textCursor();
+        cursor.movePosition(QTextCursor::End);
+        pDlg->plainTextEdit_description->setTextCursor(cursor);
+        QTest::keyClicks(pDlg->plainTextEdit_description, qsl(" Lit."));
+        pDlg->accept();
+        QCOMPARE(mEmitted.userDataChanges, (QMap<QString, std::optional<QString>>{{qsl("description"), qsl("A dim hall.\r\nCandles. Lit.")}}));
+    }
+
+    // The dialog opens on the name, so a name typed straight away and Enter rename the room
+    void typingANameAndPressingEnterRenamesTheRoom()
+    {
+        buildMap();
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        pDlg->show();
+        QVERIFY(QTest::qWaitForWindowActive(pDlg));
+        QCOMPARE(QApplication::focusWidget(), pDlg->lineEdit_name);
+
+        QTest::keyClicks(QApplication::focusWidget(), qsl("Armoury"));
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_Return);
+        QCOMPARE(mEmitted.emitCount, 1);
+        QVERIFY(mEmitted.changeName);
+        QCOMPARE(mEmitted.newName, qsl("Armoury"));
+    }
+
+    void aMixedValueOpenedAndLeftAloneInItsEditorChangesNothing()
+    {
+        buildMap();
+        room(scmFirstRoom)->userData = {{qsl("notes"), qsl("a")}};
+        room(scmSecondRoom)->userData = {{qsl("notes"), qsl("b")}};
+
+        auto* pDlg = openDialogOn({scmFirstRoom, scmSecondRoom});
+        auto* pEditor = openUserDataValueEditor(pDlg, qsl("notes"));
+        QVERIFY(pEditor);
+        commitUserDataValueEditor(pEditor);
+        pDlg->accept();
+
+        QCOMPARE(mEmitted.userDataEmitCount, 0);
+        QCOMPARE(userDataValue(pDlg, qsl("notes"))->text(), scmMultipleValues);
     }
 };
 

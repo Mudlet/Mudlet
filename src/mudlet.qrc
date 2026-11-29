@@ -65,7 +65,9 @@
         <file>icons/clessidra.jpg</file>
         <file>icons/cleftofdimensions.png</file>
         <file>icons/control-check.svg</file>
+        <file>icons/control-choose-colour.svg</file>
         <file>icons/control-minus.svg</file>
+        <file>icons/control-reset.svg</file>
         <file>icons/dash-dot-dot-line.png</file>
         <file>icons/dash-dot-line.png</file>
         <file>icons/dash-line.png</file>
@@ -248,7 +250,7 @@
         <file>icons/Slothmud.png</file>
         <file>icons/starmourn.png</file>
         <file>icons/solid-line.png</file>
-        <file>icons/stickmud_icon.jpg</file>
+        <file>icons/stickmud_480x120.png</file>
         <file>icons/system-users.png</file>
         <file>icons/toolbar-about.svg</file>
         <file>icons/toolbar-about-update.svg</file>

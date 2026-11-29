@@ -614,6 +614,196 @@ does, that raises `sysProfileFocusChangeEvent` with `false` in the profile it le
 one it brings forward, and shows that profile's Discord presence. A profile whose close has started is
 refused with `false` and a message, and the front stays where it was.
 
+## Embedding it: the game connection
+
+Where there are no sockets, as in a browser, the app makes the connection to the game and Mudlet does
+the rest over it, as over a socket: telnet negotiation, MCCP, GMCP, MSDP, MXP, character sets,
+triggers, logging, reconnecting and the connection events. The app opts in with
+`options.supplyTransport = true` before `start()`; without it the profile uses its own sockets, as
+the GUI always does.
+
+```cpp
+QObject::connect(session.get(), &THeadlessSession::transportDialRequested,
+                 [](const QString& profile, quint64 connection, const QString& host, int port, bool tlsRequested) {
+    // Dial, then report how it went, naming connection
+});
+QObject::connect(session.get(), &THeadlessSession::transportWriteRequested, [](const QString& profile, const QByteArray& data) {
+    // Bytes for the game, telnet negotiation included, to send in order on the connection last dialled
+});
+QObject::connect(session.get(), &THeadlessSession::transportCloseRequested, [](const QString& profile) {
+    // The profile ended the connection last dialled, or its dial; no report is due
+});
+
+// What the app's connection reports, from anywhere, each naming the connection its dial was given
+session->transportConnected(connection);
+session->transportReceived(connection, bytes); // each chunk as it came, which may end anywhere, even mid-negotiation
+session->transportClosed(connection, reason);  // the game hung up, it was lost, or the dial failed; reason may be empty
+```
+
+`start()`, a reconnect or a script's `connectToServer()` sends `transportDialRequested`, with an id
+for the connection. Once the app answers `transportConnected()`, the profile announces the connection
+(`connected`, `sysConnectionEvent`, the login) and writes to the game through
+`transportWriteRequested`, and the app hands each chunk the game sends to `transportReceived()`. The
+game ending it is the app's `transportClosed()`; the profile ending it (`disconnect()`, a reconnect,
+closing the profile) is `transportCloseRequested`, after which no report about it is due. A dial
+answered with `transportClosed()` fails as an unreachable game does, with the reason in Mudlet's
+message, and a connection that ends with a reason gives it in the disconnection message.
+
+A report is dropped unless it names the profile's current connection: the one last dialled, and not
+closed since. A reconnect closes one connection and dials the next in the same breath, so an app whose
+old socket reports its end late, after `transportCloseRequested`, cannot have that taken for news of
+the new one. Ids are unique within the process, so a late report about a closed profile's connection
+cannot be taken for the next profile's either.
+
+The reports are taken up from the event loop, so they may be made from a handler of the three
+signals, which are sent mid-write and may call nothing else of the session. Only the profile
+`start()` opens uses the app's connection; one a script opens uses its own sockets. The profile's
+proxy is not used, and a session deleted while connected sends no `transportCloseRequested`.
+
+A secure connection is the app's to make, not Mudlet's, and Mudlet cannot tell whether the app's
+connection is encrypted, so it never calls it secure: `currentlySecure()` is false, GMCP sign-in keeps
+back what it sends only over an encrypted connection, and a game's offer of a secure port is not
+passed on. A profile set to connect securely still connects: `tlsRequested` tells the app, which may
+honour it, such as through a `wss://` proxy that dials the game with TLS, and Mudlet says in the
+console that it treats the connection as not secure.
+
+In a browser, `mudlet-headless` makes the page's connection the profile's when the object given to
+`qtLoad()` has a `mudletTransport`:
+
+```js
+mudletTransport: {
+  // connection: { connected(), received(bytes), closed(reason) }, to call as the connection goes
+  dial(host, port, tlsRequested, connection) {},
+  write(bytes) {},   // a Uint8Array
+  close() {},        // after which connection's calls do nothing
+}
+```
+
+Each dial gets a connection of its own, so a late event of an old socket cannot reach a new one, and
+the page's `close()` is called at most once for it, never after its `closed()`. `received()` takes an
+`ArrayBuffer` or any view of one, such as a `Uint8Array` or a `DataView`. It refuses anything else,
+strings included: telnet is a byte stream, and a string has no one way back to bytes (as UTF-8, the
+byte 255 that starts every telnet command would become two), so the page converts as it knows its
+source sends. A `Blob`, which a WebSocket delivers unless its `binaryType` is `"arraybuffer"`, is
+refused too. When `received()` refuses, or `dial()` or `write()` throws, Mudlet logs the error to the
+console, calls the page's `close()`, since the profile asks for none of a connection it is told has
+ended, and ends the connection with the error as the reason. A `dial()` or `write()` that returns a
+promise which rejects is treated as one that throws. `CI/wasm-headless-smoke.js --game-connection`
+connects through a WebSocket relay this way.
+
+## Embedding it: keeping the profiles
+
+An app that keeps `options.configDir` somewhere Mudlet does not write to itself, such as a browser
+page whose files are in memory until it copies them into IndexedDB, copies the folder each time
+`configSaved` comes:
+
+```cpp
+QObject::connect(session.get(), &THeadlessSession::configSaved, []() {
+    // What Mudlet wrote into configDir since the last one is complete on disk
+});
+```
+
+It comes once the files are written:
+
+- a profile save: a script's `saveProfile()`, `save()`, the save that follows installing or removing a
+  package or module, or a profile's close, with the profile, its synced modules, its packages' files,
+  `profile.ini` and the command line histories;
+- a map save, by `saveMap()` or a profile save, and the map's autosave, which is written on Qt's
+  thread pool; in a single-threaded browser build that write runs in the call, and its end, and so the
+  signal, still comes from the event loop;
+- a `Mudlet.ini` save, a script's `saveWindowLayout()`, the connection details a profile stores or
+  forgets (its game, port, login and the like) and a password stored or removed under `credentials/`;
+- a package's details set by `setPackageInfo()`, the profile's icon, and whether its next load shows
+  the main console's timestamps or logs it.
+
+Not followed by it: files a script writes itself (`io`, `lfs`, `table.save()`), logs, replays, the
+media cache, map exports to JSON or an image, downloads, maps included, the spell-check dictionary, a
+profile deleted, and anything written by a session deleted with its profiles open instead of shut down.
+
+Writes in one turn of the event loop send one, and so do writes while a profile save or `save()` is
+still running: the signal comes from the event loop once none is, so a save that writes the profile, its
+modules, `Mudlet.ini` and the map over several turns sends one, after the last. Writes in separate turns
+with no save running send one each. A shutdown that wrote sends just one, once its profiles have closed
+and their saves are written, before `shutdown()` returns or `shutdownFinished` comes, so an app that
+copies the folder then has all the run wrote.
+
+In a browser, `mudlet-headless` calls `mudletConfigSaved()` on the object given to `qtLoad()` for each
+`configSaved`, and a page keeps the folder in IndexedDB with Emscripten's IDBFS, which the build links:
+
+```js
+const dir = "/mudlet";
+let program;
+let syncing = false;
+let syncAgain = false;
+let retry;
+let settle;
+let synced = Promise.resolve();  // settles once all Mudlet wrote is in IndexedDB
+function sync() {
+  clearTimeout(retry);
+  if (syncing) {
+    syncAgain = true;
+    return;
+  }
+  syncing = true;
+  syncAgain = false;
+  if (!settle) {
+    synced = new Promise((resolve) => (settle = resolve));
+  }
+  program.FS.syncfs(false, (error) => {
+    syncing = false;
+    if (error) {
+      console.error("Could not keep the profiles, trying again:", error);
+      retry = setTimeout(sync, 2000);
+    } else if (syncAgain) {
+      sync();
+    } else {
+      settle();
+      settle = undefined;
+    }
+  });
+}
+addEventListener("beforeunload", (event) => {
+  if (settle) {
+    event.preventDefault();  // the browser asks the player to stay
+  }
+});
+await qtLoad({
+  arguments: ["-p", "My MUD", "--config-dir", dir],
+  mudletConfigSaved: sync,
+  preRun: [(m) => {
+    program = m;
+    m.FS.mkdirTree(dir);
+    m.FS.mount(m.FS.filesystems.IDBFS, {}, dir);
+    m.addRunDependency("config folder");  // main() waits for this
+    m.FS.syncfs(true, (error) => {
+      if (error) {
+        document.body.textContent = `The saved profiles could not be read: ${error}`;
+        return;
+      }
+      m.removeRunDependency("config folder");
+    });
+  }],
+  qt: { /* entryFunction, containerElements and the rest, as for any Qt program */ },
+});
+```
+
+1. Mount IDBFS on the folder in `preRun` and fill it from IndexedDB with `FS.syncfs(true)`. That
+   answers later, so a run dependency holds `main()` back until it has; one that fails here leaves
+   Mudlet unstarted, and says so, rather than starting it on an empty folder whose first save writes
+   over the player's.
+2. Name the folder with `--config-dir`. The GUI's own config folder is refused, as everywhere.
+3. On each `mudletConfigSaved()`, copy the folder back with `FS.syncfs(false)`, one at a time: IDBFS
+   runs overlapping syncs side by side, so one asked for while another runs waits for it. One that
+   fails is tried again after a while, as the run's last write may have no signal after it.
+4. When the run ends, as by `closeMudlet()`, the last `mudletConfigSaved()` comes before Qt's
+   `onExit`, and its sync ends after it: wait for `synced` before closing or leaving the page. Until
+   it settles, `beforeunload` has the browser ask the player to stay.
+
+A reload or a closed tab loses what was written since the last sync ended, as a page cannot wait for
+IndexedDB as it unloads. WasmFS's OPFS backend is not an option: it needs threads or JSPI, which this
+build has neither of, and cannot be linked beside IDBFS. `CI/wasm-headless-smoke.js --persistence`
+keeps profiles across reloads this way, and checks a reload without the sync loses them.
+
 ## Embedding it: when the signals come and what a handler may do
 
 Each signal's own rules are with the signal, above and below; this is all of them in one place. Mudlet
@@ -622,23 +812,26 @@ decides what its handler may do.
 
 **Sent mid-write.** `outputLine`, `lineShown`, `mainConsoleCleared`, `localText`, `localTextStyled`,
 `errorConsoleText`, `debugText`, `hiddenInputWanted`, `typedLineMoveRequested`,
-`commandLineTextRequested`, `notificationRequested`, `attentionRequested` and `announcementRequested`
-are sent from inside whatever wrote the text or asked: the read of the game's data, a script, or the
-session call that ran it. That is what keeps them in order with one another. One of them is queued
-all the same: the `attentionRequested` for game text that arrives while the app is minimized is sent
-once the event loop runs, yet its handler is held to these same rules. Their handlers must not
-run the event loop, as a modal dialog does, and must not call the session back: every call that is
-refused where `submit()` is fails there with its documented refusal result, with `errorString()` saying to
-queue the call instead.
-The calls described as getters still answer. A handler may delete the session.
+`commandLineTextRequested`, `notificationRequested`, `attentionRequested`, `announcementRequested` and
+the three `transport…Requested` are sent from inside whatever wrote the text or asked: the read of the
+game's data, a script, or the session call that ran it. That is what keeps them in order with one
+another. One of them is queued all the same: the `attentionRequested` for game text that arrives while
+the app is minimized is sent once the event loop runs, yet its handler is held to these same rules.
+Their handlers must not run the event loop, as a modal dialog does, and must not call the session
+back: every call that is refused where `submit()` is fails there with its documented refusal result,
+with `errorString()` saying to queue the call instead.
+The calls described as getters still answer, and the `transport…()` reports may be made. A handler may
+delete the session.
 
 **Sent from the event loop.** Every other signal but the two below is queued, and sent once the event
 loop runs, after the script or call that caused it has returned: `connecting`, `connected`,
 `disconnected`, `quitRequested`, `loggingChanged`, `latencyChanged`, `secureConnectionOffered`,
-`soundsMutedChanged`, `mappingScriptMissing`, `mainWindowResizeRequested`, the package download's,
-map progress's and replay's signals, and the ones that follow a state. Their handlers may call the
-session. Of those that follow a state, some are sent once a turn however many changes it held, naming
-what changed, for the app to read again: `scriptWindowsChanged`, `windowTextChanged`,
+`soundsMutedChanged`, `mappingScriptMissing`, `mainWindowResizeRequested`, `configSaved`, the package
+download's, map progress's and replay's signals, and the ones that follow a state. Their handlers may
+call the session, except while `shutdown()` sends them from inside itself, as the order below has it:
+the session refuses their calls then as it does any made during the shutdown, a `start()` with
+`poolClosing`. Of those that follow a state, some are sent once a turn however many changes it held,
+naming what changed, for the app to read again: `scriptWindowsChanged`, `windowTextChanged`,
 `windowCommandLineTextChanged`, `linksChanged`, `addonCommandsChanged`, `buttonsChanged` and
 `mapRepaintRequested`. The others carry the value as it is when they are sent, and only when it differs
 from the one last sent or the one read at `profileLoaded`: `consoleFontChanged`, `consoleWrapChanged`,
@@ -670,7 +863,8 @@ The order that holds between signals:
   `mappingScriptMissing` and a replay's: those still waiting, `replayStarted` among them, are sent from
   inside `shutdown()` ahead of its `replayFinished`. What was open (hidden input, logging, a download, a map
   operation, a replay) has its end from inside `shutdown()`. A session that is deleted instead sends none
-  of those ends.
+  of those ends. A `configSaved` still waiting, or due for what the shutdown wrote, comes once from
+  inside `shutdown()`, at its end, before it returns or `shutdownFinished` comes.
 
 ## Embedding it: drawing the main console as the GUI does
 
@@ -726,8 +920,8 @@ it out:
 - What they leave is where the main console's text goes, `mainConsoleTextRect()`, in pixels from the
   area's top left corner.
 - The main console's grid, `mainConsoleGrid()`, is as many characters of its font as fit there, never
-  fewer than 40 columns. The game is told it, if the profile has NAWS on and the game asks, and a
-  script's `getColumnCount()` and `getRowCount()` read it. With no border set, the grid fills the area.
+  fewer than 40 columns. The game is told it, if the profile has NAWS on and the game asks, unless the
+  app gave `setGameScreenSize()` (below), and a script's `getColumnCount()` and `getRowCount()` read it. With no border set, the grid fills the area.
 - Borders wider than the area leave the text no room, as in the GUI: `mainConsoleTextRect()` and
   `sysWindowResizeEvent` give a width or height of 0, never a negative one, and the grid stays at its
   40 columns, or 1 row.
@@ -744,6 +938,13 @@ Either raises `sysWindowResizeEvent` with the text's width and height in pixels,
 window does in the GUI, and nothing when the size is the one already given; a border change raises it
 too. Both are refused where `submit()` is, and for a size of no character, or more than 65535, either
 way.
+
+An app that draws the main console in a font of its own counts its columns and rows itself:
+`setGameScreenSize(columns, rows)` tells the game (NAWS) that size from then on, in place of the grid,
+with the same 40-column floor, wrap-width cap and 0.3 s settling as `setScreenSize()`. It changes
+neither the area nor the grid, so a main window given with `setMainWindowSize()` keeps its size and
+scripts read it; a later `setScreenSize()` still resizes the area. It is refused where `setScreenSize()`
+is, and holds until the profile closes.
 
 `mainConsoleAreaChanged` carries the grid and where the text goes when either changes: from a border, a
 font change, either call, or a script's own `setMainWindowSize()`. Read both at `profileLoaded`; the
@@ -786,7 +987,8 @@ has let go, so an app that keeps older lines than the console does should not re
 `link(id)` says what a link offers, as the GUI shows it: its `tooltip`, as plain text; its `items`,
 one for each thing it can run, each with the label the GUI gives it, and marked as greyed out where it
 has nothing to run or as a separator where it has no label either; and `menu`, where the GUI's right
-click lists the items, under `menuTitle` if that is set. A click follows the first item. It also gives
+click lists the items, under `menuTitle` if that is set. A click follows the first item, or on a `local:`
+link with a `menu` opens the menu. It also gives
 the link's state (a `spoiler` and whether it is `revealed`, `disabled`, `concealed` by the game's OSC 8
 visibility settings, which leave blanks in its place in the GUI, `visited`, and `selected` in its group),
 and how the GUI paints the link in that state, which may differ from its runs as they were sent: a
@@ -800,10 +1002,14 @@ and `followLink(id, item)` what picking that item from its `menu` does; `item` i
 not yet revealed is only revealed (`revealedSpoiler`), and the next follow runs it; the revealed text is
 not sent, so an app's copy of the line keeps the blanks it was sent with. A `disabled` link, or a menu's
 greyed-out item, runs nothing (`disabled`), nor does a `concealed` one (`concealed`), which the GUI leaves
-no way to click. Otherwise the link is chosen in its selection group, deselecting the rest of an exclusive
-group, and its command or function runs before `followLink()` returns (`ran`); a `send:` link sends, and a
-web link opens through `QDesktopServices::openUrl()`, which an app can route with
-`QDesktopServices::setUrlHandler()`. Where that raises a Lua error the result is `failed`, and
+no way to click. A game's OSC 8 `local:` note is `disabled` too, as the GUI takes no click on it. A
+`gmcp:` link or item while GMCP is off for the connection, or with no connection, sends nothing and
+leaves the link as it was (`gmcpOff`). Otherwise the link is chosen in its selection group, deselecting the rest of an exclusive
+group, and its command or function runs before `followLink()` returns (`ran`); a `send:` link sends, a
+`gmcp:` link sends its GMCP message, and a web link opens through `QDesktopServices::openUrl()`, which an
+app can route with `QDesktopServices::setUrlHandler()`. A `local:` link with a `menu` runs nothing without
+an item, as the GUI's click only opens the menu, so the app shows `items`; an item picked straight after
+leaves the selection that follow changed. Where a command raises a Lua error the result is `failed`, and
 `errorString()` gives Lua's message. The link is `visited` after either. `noSuchItem` is for an item the
 link does not have, `unknown` for an id the main console does not hold, as once a game's OSC 8 visibility
 settings have deleted its line, and `refused` for where `submit()` is, a handler included.
@@ -1007,6 +1213,10 @@ trimmed under the row it is scrolled back to.
 - `clickThrough`, as `enableClickthrough()` sets it;
 - `accessibleName` and `accessibleButton`, what a screen reader says for it and whether it is told it is
   a button;
+- `liveRegion`, as `setLabelLiveRegion()` gave it: `off`, or `polite` or `assertive` for a label whose
+  new text a screen reader is to announce as ARIA's `aria-live` does. The GUI announces it itself, and only
+  while the profile's `accessibleLabels` setting (`getConfig()`) is on; with no widget, announcing is the
+  app's to do;
 - `styleSheet`, as `setLabelStyleSheet()` gave it. Mudlet does not interpret it for the app: drawing what
   it says is the app's to do, or not.
 
@@ -1030,6 +1240,27 @@ script sets another, as on the desktop.
 
 A change to any of these names the label in `scriptWindowsChanged`. It is empty for a name that is not a
 label's.
+
+`textBoxContent(name)` is what a text box from `createTextEdit()` holds, beside the place and font its
+`ScriptWindow` has, for the app to draw as an editable box of its own:
+
+- `text`, what `getTextEditText()` reads: as `setTextEditText()` or `clearTextEdit()` left it, or as the
+  player typed it;
+- `readOnly`, as `setTextEditReadOnly()` gave it;
+- `placeholder`, as `setTextEditPlaceholder()` gave it, shown while the box is empty;
+- `styleSheet`, as `setTextEditStyleSheet()` gave it, which Mudlet does not interpret for the app, as a
+  label's;
+- `tabMovesFocus`, as `setTextEditTabMovesFocus()` gave it: Tab moves on to the next control rather than
+  typing a tab.
+
+A script's change to any of these names the box in `scriptWindowsChanged`. It is empty for a name that is
+not a text box's.
+
+`setTextBoxText(name, text)` is what the player has typed in it so far, the whole of the box's text, which
+a script's `getTextEditText()` then reads. The GUI's box gives Mudlet its text as it changes and raises no
+event for that, so neither does this; nor is it told back in `scriptWindowsChanged`. It is false for a name
+that is not a text box's, for a box that is read-only or not `shown` in `scriptWindows()`, which a player
+could not type in, though a script still sets its text, and where `runLua()` is refused.
 
 ### Reading a console's text
 

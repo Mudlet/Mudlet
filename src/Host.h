@@ -634,6 +634,8 @@ public:
     // cannot tell them apart while a stand-in is up.
     enum class DisplayFontChange { Adjustment, UserChoice };
     std::pair<bool, QString> setDisplayFont(const QFont&, DisplayFontChange = DisplayFontChange::Adjustment);
+    // How the editor starts out when it stops following the display font
+    enum class EditorFontStart { EarlierChoice, FontOnShow };
     void setDisplayFontFromString(const QString&);
     void setDisplayFontSize(int size);
     QFont createFontWithSettings(const QString& fontName, int pointSize) const;
@@ -693,7 +695,7 @@ public:
     // letters have no width stood in for by the bundled default
     QFont getEditorFont();
     bool editorFontFollowsDisplay() const { return mEditorFontFollowsDisplay; }
-    void setEditorFontFollowsDisplay(const bool);
+    void setEditorFontFollowsDisplay(const bool, const EditorFontStart = EditorFontStart::EarlierChoice);
     // Only the family and the point size are kept
     void setEditorFont(const QFont&);
     void setEditorFontFromString(const QString&);
@@ -704,12 +706,27 @@ public:
     QFont editorFontBase();
     // The display font moved, which moves the editor's too while it follows
     void reportDisplayFontChangeToEditor();
+    // Holds the editor font change back until release(), or the end of its scope, then raises it at most
+    // once, with the font as it ends up. A hold taken while another is held leaves the raising to that one.
+    class EditorFontReportHold
+    {
+    public:
+        explicit EditorFontReportHold(Host*);
+        ~EditorFontReportHold();
+        EditorFontReportHold(const EditorFontReportHold&) = delete;
+        EditorFontReportHold& operator=(const EditorFontReportHold&) = delete;
+        void release();
+
+    private:
+        Host* mpHost = nullptr;
+    };
     int getConsoleBufferSize() const { return mConsoleBufferSize; }
     void setConsoleBufferSize(int size) { mConsoleBufferSize = size; }
     bool getUseMaxConsoleBufferSize() const { return mUseMaxConsoleBufferSize; }
     void setUseMaxConsoleBufferSize(bool useMax) { mUseMaxConsoleBufferSize = useMax; }
     void updateProxySettings(QNetworkAccessManager* manager);
     std::unique_ptr<QNetworkProxy>& getConnectionProxy();
+    void setProxyPassword(const QString&);
     void updateAnsi16ColorsInTable();
     void updateExtendedAnsiColorsInTable();
     // Store/retrieve all the settings in one call:
@@ -965,7 +982,7 @@ public:
     }
     void sendCmdLine(const QString& cmd);
     bool fontsAntiAlias() const { return !mNoAntiAlias; }
-    void setFontsAntiAlias(const bool antiAlias) { mNoAntiAlias = !antiAlias; }
+    void setFontsAntiAlias(const bool);
 
 private:
     // A main console's close, for a profile that never had one; it saves, as the GUI's "Yes" does, unless the
@@ -992,11 +1009,14 @@ private:
     // registered yet, so another profile's uninstall must not judge its display font missing
     bool mDisplayFontCheckReached = false;
     bool mEditorFontFollowsDisplay = true;
-    // Taken from the display font the first time the editor leaves it, so it starts from what is on show
+    // Taken from the display font when the editor leaves it with nothing of its own, or when a player or
+    // script asks to start from what is on show
     std::optional<QFont> mEditorFont;
     // What the editor's listeners were last given: getEditorFont() resolves the family on every read,
     // so a package bringing or taking it away changes the font without anything being set
     std::optional<TFontAttributes> mEditorFontReported;
+    bool mEditorFontReportHeld = false;
+    bool mEditorFontReportPending = false;
     // The main console view aliases it by reference, which is safe as every frontend destroys the view before
     // the Host (mudlet::profileClosing()).
     std::unique_ptr<TConsoleModel> mpMainConsoleModel;
@@ -1194,6 +1214,9 @@ public:
     bool mResetProfile = false;
     int mScreenHeight = 25;
     int mScreenWidth = 90;
+    // With no view, what the game is told (NAWS) in place of mScreenWidth and mScreenHeight, from a frontend that
+    // counts the main console's columns and rows in a font of its own: THeadlessSession::setGameScreenSize()
+    std::optional<QSize> mGameScreenSize;
 
     // has the profile save data been loaded without issues?
     // if there were issues during loading, we should not save anything on close
@@ -1309,6 +1332,9 @@ public:
     QColor mUpperLevelColor{scmDefaultUpperLevelColor};
     static constexpr QColor scmDefaultRoomBorderColor{QColorConstants::LightGray};
     QColor mRoomBorderColor{scmDefaultRoomBorderColor};
+    // For rooms whose environment has no colour of its own; unset, it is mRed_2, as those rooms were before it existed
+    QColor mMapperDefaultRoomColor;
+    QColor mapperDefaultRoomColor() const { return mMapperDefaultRoomColor.isValid() ? mMapperDefaultRoomColor : mRed_2; }
     QColor mRoomCollisionBorderColor{QColorConstants::Yellow};
     QColor mMapGridColor{QColor(211, 211, 211, 64)};
 
@@ -1356,9 +1382,14 @@ public:
     QColor mCommandLineBgColor{Qt::black};
     bool mMapperUseAntiAlias = true;
     bool mMapperShowRoomBorders = true;
+    // A dot in the corner of every room with special exits
+    bool mMapperShowSpecialExitMarkers = true;
     bool mMapperShowGrid = false;
     // The modern 3D view draws the areas next to the one shown past its edges, and previews of those it cannot place
     bool mMapperStitchAreas = true;
+    // Deleting a room leaves the exits that led to it as stubs rather than removing them (mapDeletedRoomExitsAsStubs);
+    // deleting a whole area still removes them
+    bool mMapperDeletedRoomExitsAsStubs = false;
     // What the built-in map buttons (main toolbar, Show Map menu entry and its
     // shortcut, detached window toolbar) do for this profile; scripts set it
     // through setConfig("mapperButton", ...). Deliberately not saved with the
@@ -1418,6 +1449,10 @@ public:
     // shortcuts options visually impaired players have to switch between the input line and the main window
     enum class CaretShortcut { None, Tab, CtrlTab, F6 };
     Q_ENUM(CaretShortcut)
+    // The combination a Mudlet shortcut would hold to clash with this choice (Meta+Tab for Ctrl+Tab on macOS); empty for None
+    static QKeyCombination caretShortcutCombination(CaretShortcut);
+    // Whether a key with these modifiers is the one the given choice toggles caret mode with
+    static bool caretShortcutMatches(CaretShortcut, QKeyCombination);
     // shortcut to switch between the input line and the main window
     CaretShortcut mCaretShortcut = CaretShortcut::None;
     // Bumped each time TMainConsole::focusActiveCommandLine() or caret mode takes the keyboard, so that function's
