@@ -69,6 +69,17 @@
 
 using namespace std::chrono_literals;
 
+// Before Qt 6.10, QAccessible::setActive() left the platform inactive, so with no screen
+// reader isActive() stays false and the handler rightly announces nothing
+#if QT_VERSION < QT_VERSION_CHECK(6, 10, 0)
+#define SKIP_UNLESS_ACCESSIBILITY_ACTIVE()                                                                                                                                                             \
+    if (!QAccessible::isActive()) {                                                                                                                                                                    \
+        QSKIP("before Qt 6.10, QAccessible::setActive(true) does not make isActive() true without a screen reader");                                                                                   \
+    }
+#else
+#define SKIP_UNLESS_ACCESSIBILITY_ACTIVE()
+#endif
+
 class EditorAutoCompleteFocusTest : public QObject
 {
     Q_OBJECT
@@ -412,6 +423,7 @@ private slots:
     void test_acceptingASuggestionGivesTheScreenReaderTheEditorBack()
     {
         FocusEventRecorder recorder;
+        SKIP_UNLESS_ACCESSIBILITY_ACTIVE();
         QVERIFY2(openPopupFor(manyWordPrefix(), 3), "the autocomplete popup never came up with the three planted suggestions");
         QVERIFY2(recorder.last() == mpList, "the suggestion list did not announce its current row, so there is nothing for the editor to take back");
         QVERIFY(mpList->currentItem());
@@ -426,6 +438,7 @@ private slots:
     void test_typingPastThePopupGivesTheScreenReaderTheEditorBack()
     {
         FocusEventRecorder recorder;
+        SKIP_UNLESS_ACCESSIBILITY_ACTIVE();
         QVERIFY2(openPopupFor(manyWordPrefix(), 3), "the autocomplete popup never came up with the three planted suggestions");
         QVERIFY2(recorder.last() == mpList, "the suggestion list did not announce its current row, so there is nothing for the editor to take back");
 
