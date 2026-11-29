@@ -282,6 +282,15 @@ they have been removed.</numerusform>
         </translation>
     </message>
     <message numerus="yes">
+        <location filename="../../src/dlgProfilePreferences.cpp" line="10481"/>
+        <source>Your window fits %n character(s) across.</source>
+        <extracomment>Under the &quot;Wrap lines to fit the window&quot; check box in the Word wrapping settings; %n is how many characters of game text fit across the main window now</extracomment>
+        <translation>
+            <numerusform>Your window fits %n character across.</numerusform>
+            <numerusform>Your window fits %n characters across.</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
         <location filename="../../src/dlgProfilePreferences.cpp" line="3388"/>
         <source>%n selected - change destinations...</source>
         <extracomment>text on button to select other profiles to receive the map from this profile, %n is the number of other profiles that have already been selected to receive it and will always be 1 or more</extracomment>
