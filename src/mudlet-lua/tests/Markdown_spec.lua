@@ -395,6 +395,30 @@ describe("Markdown from the game", function()
     assert.are.equal("   ", row.cells[2].text)
   end)
 
+  it("hides an OSC 8 spoiler on every table row it runs across", function()
+    feed(ON .. "| SpecSpoilRows | B |\n|---|---|\n| " .. ESC .. ']8;;local:?config={"spoiler":true}' .. ESC .. "\\Bob | x |\n| Al" .. ESC .. "]8;;" .. ESC .. "\\ | y |\n" .. OFF)
+    assert.are.equal("   ", getMarkdownBlock("main", lastLine(2)).cells[1].text)
+    assert.are.equal("  ", getMarkdownBlock("main", lastLine()).cells[1].text)
+  end)
+
+  -- The parser lets go of a table's rows before they are committed, so a trigger on the header runs while the rest
+  -- are on no line
+  it("keeps the links and spoilers of a table's later rows when a trigger on its header clears the window", function()
+    local trigger = tempTrigger("SpecClearOnHead", function() clearWindow() end)
+    feed(ON .. "| SpecClearOnHead | B |\n|---|---|\n| " .. osc8("send:later", "go") .. " | " .. osc8('local:?config={"spoiler":true}', "Bob") .. " |\n" .. OFF)
+    killTrigger(trigger)
+    local row
+    for line = 0, getLastLineNumber("main") do
+      local block = getMarkdownBlock("main", line)
+      if block and block.kind == "tableRow" then
+        row = block
+      end
+    end
+    assert.is_not_nil(row, "the table's row was not shown after the clear")
+    assert.are.equal("send:later", row.links[1].destination)
+    assert.are.equal("   ", row.cells[2].text)
+  end)
+
   it("pads a table by the columns its characters take on screen", function()
     feed(ON .. "| 名前 | SpecWide |\n|---|---|\n| abcd | x |\n" .. OFF)
     assert.are.equal("名前 │ SpecWide", lineText(lastLine(3)))
