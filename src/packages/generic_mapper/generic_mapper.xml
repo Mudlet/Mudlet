@@ -4172,7 +4172,8 @@ local function name_search()
             end
             if string.find(cur_line,prompt_pattern) then
                 cur_line = string.trim(string.gsub(cur_line,prompt_pattern,""))
-                if cur_line ~= "" then
+                -- a leftover ending like a prompt is the rest of one, not a room name
+                if cur_line ~= "" and not cur_line:find("&gt;$") then
                     room_name = cur_line
                     room_name_line = line_count
                 else

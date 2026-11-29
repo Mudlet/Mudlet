@@ -22,7 +22,7 @@ describe("Tests that the generic mapper finds a game's prompt", function()
 
   local grabLine = upvalue(map.eventHandler, "grab_line")
   local mapperState = {"mapping", "currentRoom", "currentArea", "currentName", "currentExits", "prevRoom", "prevName", "prevExits"}
-  local saved, savedPrompt, savedPatterns, dockWasShowing, savedCreateMapper
+  local saved, savedPrompt, savedPatterns, savedDefaultPatterns, dockWasShowing, savedCreateMapper
 
   local function forgetPartialPromptWarning()
     local _, index = upvalue(grabLine, "partial_prompt_warned")
@@ -63,7 +63,11 @@ describe("Tests that the generic mapper finds a game's prompt", function()
       saved[key] = map[key]
     end
     savedPrompt = map.save.prompt_pattern[map.character]
-    savedPatterns = {unpack(map.configs.prompt_test_patterns)}
+    -- without a saved config the mapper's list is the defaults table itself
+    savedPatterns = map.configs.prompt_test_patterns
+    savedDefaultPatterns = map.defaults.prompt_test_patterns
+    map.defaults.prompt_test_patterns = {unpack(savedDefaultPatterns)}
+    map.configs.prompt_test_patterns = {unpack(savedPatterns)}
     -- the mapper saves its configs to the profile, which would outlive the spec
     stub(table, "save")
     map.set("mapping", false)
@@ -80,6 +84,7 @@ describe("Tests that the generic mapper finds a game's prompt", function()
     end
     map.save.prompt_pattern[map.character] = savedPrompt
     map.configs.prompt_test_patterns = savedPatterns
+    map.defaults.prompt_test_patterns = savedDefaultPatterns
     table.save:revert()
     forgetPartialPromptWarning()
   end)
@@ -141,7 +146,17 @@ describe("Tests that the generic mapper finds a game's prompt", function()
     it("does not take the rest of the prompt for the room name", function()
       feedTriggers("\n100hp 50mp >\n" .. room)
       assert.are.equal("The Town Square", map.currentName)
-      assert.are.same({"north", "south"}, map.currentExits)
+      local exits = {unpack(map.currentExits)}
+      table.sort(exits)
+      assert.are.same({"north", "south"}, exits)
+    end)
+
+    it("does not take the rest of a prompt seen before the pattern was set for the room name", function()
+      map.save.prompt_pattern[map.character] = "^%d+hp %d+mp >"
+      feedTriggers("\n100hp 50mp >\n")
+      map.make_prompt_pattern("%d+hp")
+      feedTriggers(room)
+      assert.are.equal("The Town Square", map.currentName)
     end)
 
     it("warns once that the pattern needs to cover the whole prompt", function()
@@ -178,11 +193,11 @@ describe("Tests that the generic mapper finds a game's prompt", function()
     end)
 
     it("removes a pattern that is already in the list", function()
+      map.setConfigs("prompt_test_patterns", "^HP%d+")
       local count = #map.configs.prompt_test_patterns
-      local first = map.configs.prompt_test_patterns[1]
-      map.setConfigs("prompt_test_patterns", first)
+      map.setConfigs("prompt_test_patterns", "^HP%d+")
       assert.are.equal(count - 1, #map.configs.prompt_test_patterns)
-      assert.is_nil(table.index_of(map.configs.prompt_test_patterns, first))
+      assert.is_nil(table.index_of(map.configs.prompt_test_patterns, "^HP%d+"))
     end)
   end)
 end)

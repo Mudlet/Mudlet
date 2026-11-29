@@ -102,8 +102,8 @@ describe("Tests starting the generic mapper", function()
 
     it("replaces the blank room with the first mapped one", function()
       map.start_mapping("genericMapperStartMappingSpec")
-      assert.is_false(roomExists(blankRoom))
       assert.are.equal(1, table.size(getRooms()))
+      assert.are.equal(roomName, getRoomName(map.currentRoom))
       assert.are.equal(getAreaTable().genericMapperStartMappingSpec, getRoomArea(map.currentRoom))
     end)
 
