@@ -4177,7 +4177,9 @@ QString TLuaInterpreter::formatLuaCode(const QString& code)
 // only the closing "end" is not the player's
 bool TLuaInterpreter::compileFunctionBody(const QString& functionName, const QString& script, QString& errorMsg, const QString& name)
 {
-    return compile(qsl("function %1() %2\nend").arg(functionName, script), errorMsg, name, script.count(QChar::LineFeed) + 1);
+    // Counted as Lua's lexer counts them: \n, \r, \r\n and \n\r each end one line
+    static const QRegularExpression lineBreak(qsl("\r\n|\n\r|\n|\r"));
+    return compile(qsl("function %1() %2\nend").arg(functionName, script), errorMsg, name, static_cast<int>(script.count(lineBreak)) + 1);
 }
 
 // Lua blames the wrapper's "end" for anything left open when the script runs out, and names the wrapper's

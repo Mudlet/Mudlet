@@ -334,6 +334,24 @@ private slots:
         QCOMPARE(fieldState(patternField(0)), qsl("error"));
         QVERIFY2(mpEditor->mpSystemMessageArea->isVisibleTo(mpEditor) && mpEditor->systemMessage().contains(qsl("failed to compile")),
                  "with the script mended, nothing over the form says what is wrong with the pattern");
+
+        // Recompiled from scratch, as undo does, each error still goes to its own place
+        mpEditor->mpSourceEditorEdbee->textDocument()->setText(qsl("send(\"a\""));
+        mpEditor->slot_saveEdits();
+        QTreeWidgetItem* pItem = mpEditor->treeWidget_triggers->currentItem();
+        mpHost->getTriggerUnit()->getTrigger(pItem->data(0, Qt::UserRole).toInt())->compileAll();
+        mpEditor->treeWidget_triggers->setCurrentItem(mpEditor->mpTriggerBaseItem);
+        mpEditor->treeWidget_triggers->setCurrentItem(pItem);
+        QVERIFY2(mpEditor->mEditorCompileMessage.contains(qsl("before the end of the script")), qPrintable(mpEditor->mEditorCompileMessage));
+        QVERIFY(mpEditor->systemMessage().contains(qsl("failed to compile")));
+
+        // Mending the pattern while breaking the script takes the pattern's message down
+        setPattern(0, qsl("mended"), REGEX_PERL);
+        mpEditor->slot_saveEdits();
+        QVERIFY2(mpEditor->mEditorCompileMessage.contains(qsl("before the end of the script")), qPrintable(mpEditor->mEditorCompileMessage));
+        QVERIFY2(!mpEditor->mpSystemMessageArea->isVisibleTo(mpEditor) || !mpEditor->systemMessage().contains(qsl("failed to compile")), "the mended pattern's error stayed up beside the script's");
+        mpEditor->mpSourceEditorEdbee->textDocument()->setText(QString());
+        mpEditor->slot_saveEdits();
     }
 
     void test_aScriptErrorStillGoesOverTheScript()
@@ -362,6 +380,15 @@ private slots:
 
         QCOMPARE(fieldState(pPattern), qsl("error"));
         QVERIFY2(pPattern->toolTip().contains(qsl("faulty regular expression")), qPrintable(pPattern->toolTip()));
+        QVERIFY2(mpEditor->mEditorCompileMessage.isEmpty(), qPrintable(qsl("a pattern error was put over the Lua script: %1").arg(mpEditor->mEditorCompileMessage)));
+
+        // Saved on its own, as leaving the field does, it is marked the same way
+        pPattern->setText(qsl("^fine$"));
+        mpEditor->slot_saveProperty_AliasPattern();
+        QCOMPARE(fieldState(pPattern), QString());
+        pPattern->setText(qsl("^broken again($"));
+        mpEditor->slot_saveProperty_AliasPattern();
+        QCOMPARE(fieldState(pPattern), qsl("error"));
         QVERIFY2(mpEditor->mEditorCompileMessage.isEmpty(), qPrintable(qsl("a pattern error was put over the Lua script: %1").arg(mpEditor->mEditorCompileMessage)));
 
         // A healthy alias opened after it is not marked

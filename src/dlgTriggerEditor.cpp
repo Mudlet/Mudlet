@@ -7345,7 +7345,7 @@ void dlgTriggerEditor::saveTrigger()
             if (!mSavingForReset) {
                 pT->setIsActive(false);
             }
-            reportItemError(pT->getError(), pT->scriptCompiled());
+            reportItemError(pT->scriptError(), pT->patternError());
         }
         pItem->setData(0, Qt::AccessibleDescriptionRole, spokenRunState(itemDescription));
 
@@ -7562,7 +7562,7 @@ bool dlgTriggerEditor::saveAlias()
         } else {
             itemDescription = descError;
             pItem->setText(0, name);
-            reportItemError(pT->getError(), pT->scriptCompiled());
+            reportItemError(pT->scriptError(), pT->regexError());
         }
         pItem->setData(0, Qt::AccessibleDescriptionRole, spokenRunState(itemDescription));
 
@@ -7681,6 +7681,13 @@ void dlgTriggerEditor::showAliasError(QTreeWidgetItem* pItem, const QString& nam
 
 void dlgTriggerEditor::showAliasLoopWarning(QTreeWidgetItem* pItem, const QString& name)
 {
+    // The pattern in the field was never compiled, so an earlier verdict on it no longer holds
+    if (pItem == mpCurrentAliasItem) {
+        markFieldError(mpAliasMainArea->lineEdit_alias_pattern, QString());
+        if (mBannerShowsItemError) {
+            clearEditorNotification();
+        }
+    }
     showAliasError(pItem,
                    name,
                    tr("Alias <em>%1</em> has an infinite loop - substitution matches its own pattern. Please fix it - this alias isn't good as it'll call itself forever.").arg(name.toHtmlEscaped()));
@@ -7688,8 +7695,14 @@ void dlgTriggerEditor::showAliasLoopWarning(QTreeWidgetItem* pItem, const QStrin
 
 void dlgTriggerEditor::applyAliasState(QTreeWidgetItem* pItem, TAlias* pT, bool touchNotification, bool respectNewState)
 {
+    if (pItem == mpCurrentAliasItem) {
+        markFieldError(mpAliasMainArea->lineEdit_alias_pattern, pT->regexError());
+    }
     if (pT->state()) {
         setAliasNormalState(pItem, pT, touchNotification, respectNewState);
+    } else if (touchNotification && pItem == mpCurrentAliasItem) {
+        showAliasError(pItem, pT->getName(), QString(), false);
+        reportItemError(pT->scriptError(), pT->regexError());
     } else {
         showAliasError(pItem, pT->getName(), pT->getError(), touchNotification);
     }
@@ -9197,7 +9210,7 @@ void dlgTriggerEditor::slot_triggerSelected(QTreeWidgetItem* pItem)
 
         markPatternErrors(pT, QList<const dlgTriggerPatternEdit*>(mTriggerPatternEdit.cbegin(), mTriggerPatternEdit.cend()));
         if (!pT->state()) {
-            reportItemError(pT->getError(), pT->scriptCompiled());
+            reportItemError(pT->scriptError(), pT->patternError());
         }
         showPackageWarning(pT->packageName(pT), pItem);
     } else {
@@ -9261,7 +9274,7 @@ void dlgTriggerEditor::slot_aliasSelected(QTreeWidgetItem* pItem)
 
         markFieldError(mpAliasMainArea->lineEdit_alias_pattern, pT->regexError());
         if (!pT->state()) {
-            reportItemError(pT->getError(), pT->scriptCompiled());
+            reportItemError(pT->scriptError(), pT->regexError());
         }
         showPackageWarning(pT->packageName(pT), pItem);
 
@@ -10708,7 +10721,7 @@ void dlgTriggerEditor::paintTriggerItem(QTreeWidgetItem* pItem, TTrigger* pT, bo
         itemDescription = descError;
         // The heading describes the open item's own code; a child painted along with its folder keeps its error to its row
         if (touchNotification && pItem == mpCurrentTriggerItem) {
-            reportItemError(pT->getError(), pT->scriptCompiled());
+            reportItemError(pT->scriptError(), pT->patternError());
         }
     }
     setRowDescription(pItem, itemDescription);
@@ -12131,13 +12144,16 @@ void dlgTriggerEditor::reportCompileError(const QString& error)
     }
 }
 
-void dlgTriggerEditor::reportItemError(const QString& error, const bool scriptCompiled)
+void dlgTriggerEditor::reportItemError(const QString& scriptError, const QString& patternError)
 {
-    if (scriptCompiled) {
-        showError(error);
+    if (!scriptError.isEmpty()) {
+        reportCompileError(scriptError);
+    }
+    if (!patternError.isEmpty()) {
+        showError(patternError);
         mBannerShowsItemError = true;
-    } else {
-        reportCompileError(error);
+    } else if (mBannerShowsItemError) {
+        clearEditorNotification();
     }
 }
 

@@ -287,8 +287,8 @@ public:
     void clearCompileState();
     // Shown on the heading, never the banner: a banner repeated on each tree rebuild named whichever broken item came last
     void reportCompileError(const QString& error);
-    // A script error goes to the code heading; any other item error, such as a bad pattern, to the banner
-    void reportItemError(const QString& error, bool scriptCompiled);
+    // The script's error goes to the code heading and the pattern's to the banner, each where the player looks for it
+    void reportItemError(const QString& scriptError, const QString& patternError);
     void markFieldError(QWidget* pField, const QString& error);
     // patternRows holds the row each of the trigger's patterns came from, in getPatternsList() order
     void markPatternErrors(const TTrigger* pT, const QList<const dlgTriggerPatternEdit*>& patternRows);

@@ -741,6 +741,7 @@ bool TTrigger::setRegexCodeList(QStringList patterns, QList<int> patternKinds, b
     mLuaConditionMap.clear();
     mColorPatternList.clear();
     mPatternErrors.clear();
+    mPatternError.clear();
     mTriggerContainsPerlRegex = false;
 
     if (Q_UNLIKELY(patternKinds.size() != patterns.size())) {
@@ -765,7 +766,8 @@ bool TTrigger::setRegexCodeList(QStringList patterns, QList<int> patternKinds, b
     }
 
     if (existingTrigger && (patternKinds.empty()) && (!isFolder()) && (!mColorTrigger)) {
-        setError(tr("error: this trigger has no patterns defined"));
+        mPatternError = tr("error: this trigger has no patterns defined");
+        setError(mPatternError);
         mOK_init = false;
         // The old patterns' literals must go from the indexes too
         patternLiteralsChanged();
@@ -889,7 +891,8 @@ bool TTrigger::setRegexCodeList(QStringList patterns, QList<int> patternKinds, b
 
     if (!state) {
         // Collected, as setError() replaces the previous error
-        setError(QStringList(mPatternErrors.cbegin(), mPatternErrors.cend()).join(qsl("<br>")));
+        mPatternError = QStringList(mPatternErrors.cbegin(), mPatternErrors.cend()).join(qsl("<br>"));
+        setError(mPatternError);
     }
     mOK_init = state;
     patternLiteralsChanged();
@@ -2467,9 +2470,11 @@ bool TTrigger::compileScript()
     if (mpLua->compileFunctionBody(mFuncName, mScript, error, qsl("Trigger: %1").arg(getName()))) {
         mNeedsToBeCompiled = false;
         mOK_code = true;
+        mScriptError.clear();
         return true;
     }
     mOK_code = false;
+    mScriptError = error;
     setError(error);
     return false;
 }

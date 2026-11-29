@@ -374,9 +374,11 @@ bool TAlias::compileScript()
     if (mpHost->mLuaInterpreter.compileFunctionBody(mFuncName, mScript, error, qsl("Alias: %1").arg(getName()))) {
         mNeedsToBeCompiled = false;
         mOK_code = true;
+        mScriptError.clear();
         return true;
     }
     mOK_code = false;
+    mScriptError = error;
     setError(error);
     return false;
 }

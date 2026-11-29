@@ -132,6 +132,7 @@ private slots:
         QTest::newRow("unclosed call") << qsl("send(\"a\")\nsend(\"b\"") << qsl(":2: ')' expected (to close '(' at line 2) before the end of the script") << qsl("near 'end'");
         QTest::newRow("unclosed block") << qsl("if true then\n  send(\"a\")") << qsl(":2: 'end' expected before the end of the script") << qsl("'function'");
         QTest::newRow("unfinished comment") << qsl("send(\"a\") --[[ note") << qsl(":1: unfinished long comment before the end of the script") << qsl("<eof>");
+        QTest::newRow("lines ended by CR") << qsl("send(\"a\")\rsend(\"b\"") << qsl(":2: ')' expected (to close '(' at line 2) before the end of the script") << qsl("near 'end'");
         QTest::newRow("extra end") << qsl("x = 1\nend") << qsl(":2: '<eof>' expected near 'end'") << qsl("before the end of the script");
     }
 

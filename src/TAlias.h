@@ -63,6 +63,7 @@ public:
     QString getRegexCode() const { return mRegexCode; }
     void setRegexCode(const QString&);
     const QString& regexError() const { return mRegexError; }
+    const QString& scriptError() const { return mScriptError; }
     void setCommand(const QString& command) { mCommand = command; }
     QString getCommand() const { return mCommand; }
     QString packageName(TAlias* pAlias);
@@ -79,6 +80,7 @@ public:
     QString mCommand;
     QString mRegexCode;
     QString mRegexError;
+    QString mScriptError;
     QSharedPointer<pcre2_code> mpRegex;
     QSharedPointer<pcre2_match_data> mpMatchData;
     bool mRegexJitCompiled = false;
