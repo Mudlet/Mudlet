@@ -839,7 +839,8 @@ function hq.fitPanel(label)
       if hq.refitTimer then
         return
       end
-      hq.refitTimer = hq.tempTimer(0, function()
+      -- not hq.tempTimer: forgetPanels kills it, which every way out of the lesson runs
+      hq.refitTimer = tempTimer(0, function()
         hq.refitTimer = nil
         for _, panel in pairs(hq.panels or {}) do
           hq.fitPanel(panel)
@@ -851,6 +852,10 @@ end
 
 function hq.forgetPanels()
   hq.panels = nil
+  if hq.refitTimer then
+    killTimer(hq.refitTimer)
+    hq.refitTimer = nil
+  end
   if hq.resizeHandler then
     killAnonymousEventHandler(hq.resizeHandler)
     hq.resizeHandler = nil
@@ -1481,7 +1486,6 @@ function hq.endLesson()
     killTimer(id)
   end
   hq.timers = {}
-  hq.refitTimer = nil
   hq.forgetPanels()
   deleteNamedEventHandler("mudlet-tutorial", "parser")
   -- a mapping script installed since has a doSpeedWalk of its own
