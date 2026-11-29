@@ -115,6 +115,8 @@ Mudlet is single-threaded - all profiles, triggers, and the Lua engine run on th
 
 When the starter UI (`src/packages/mudlet-base-ui`) misses a game's data, teach it to recognise that game's format; never add a function or event for players' scripts to feed it (see "Starter UI" in `docs/CONTRIBUTING.md`).
 
+When a change adds a prominent user-facing feature that existing players would not otherwise notice, point it out once with `TFeatureCallout::maybeShow()` (`src/TFeatureCallout.h`) anchored to where the feature lives, and call `TFeatureCallout::dismiss()` wherever the player reaches it another way.
+
 ## Comments
 
 Comments drift from the code they describe, and a stale one misleads worse than none; every comment also costs the reader's time and an agent's context window. Write one only when the code cannot say it, and keep it to a line or two.
