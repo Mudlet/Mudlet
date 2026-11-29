@@ -204,6 +204,50 @@ private:
                 5s);
     }
 
+    QString lineContaining(const QString& text) const
+    {
+        TBuffer& buffer = mpHost->mainConsoleView()->buffer;
+        for (int i = 0; i <= buffer.getLastLineNumber(); ++i) {
+            if (buffer.line(i).contains(text)) {
+                return buffer.line(i);
+            }
+        }
+        return QString();
+    }
+
+    bool bufferContains(const QString& text) const { return !lineContaining(text).isEmpty(); }
+
+    int countLines(const QString& text) const
+    {
+        int found = 0;
+        TBuffer& buffer = mpHost->mainConsoleView()->buffer;
+        for (int i = 0; i <= buffer.getLastLineNumber(); ++i) {
+            if (buffer.line(i).contains(text)) {
+                ++found;
+            }
+        }
+        return found;
+    }
+
+    // signal_disconnected comes ahead of the messages that report the disconnection, which end with the connection time
+    bool disconnectAndWait()
+    {
+        const int endingsBefore = countLines(qsl("Connection time:"));
+        mpHost->mTelnet.disconnectIt();
+        return QTest::qWaitFor(
+                [&]() {
+                    return countLines(qsl("Connection time:")) > endingsBefore;
+                },
+                10s);
+    }
+
+    bool connectAgain()
+    {
+        QSignalSpy connected(&mpHost->mTelnet, &cTelnet::signal_connected);
+        mpHost->mTelnet.connectIt(mLocalhost, mpServer->serverPort());
+        return !connected.isEmpty() || connected.wait(15s);
+    }
+
 private slots:
     void initTestCase()
     {
@@ -1987,6 +2031,45 @@ private slots:
         QVERIFY(mpHost->caretEnabled());
         QCOMPARE(mpHost->mKeyboardHandOffs, handOffsBefore + 1);
 #endif
+    }
+
+    // With no connection a typed command is only echoed, which reads as the game ignoring it
+    void test_aCommandTypedWhileDisconnectedSaysItWasNotSent()
+    {
+        TCommandLine* pCommandLine = freshCommandLine();
+        QVERIFY(pCommandLine);
+        const QString notice = qsl("your command wasn't sent");
+        auto reconnectAfterwards = qScopeGuard([this]() {
+            if (mpHost->mTelnet.getConnectionState() != QAbstractSocket::ConnectedState) {
+                QVERIFY(connectAgain());
+            }
+        });
+
+        sendCommand(pCommandLine, qsl("look"));
+        QVERIFY2(waitForServerToReceive("look"), "the control command never reached the game");
+        const int noticesBefore = countLines(notice);
+        QCOMPARE(noticesBefore, 0);
+
+        QVERIFY(disconnectAndWait());
+        QVERIFY2(bufferContains(qsl("Disconnected, as requested")), "the disconnect the player asked for was not reported as such");
+        QVERIFY2(bufferContains(qsl("Reconnect")), "the disconnect message did not say how to connect again");
+
+        sendCommand(pCommandLine, qsl("help"));
+        QCOMPARE(countLines(notice), 1);
+        QVERIFY2(lineContaining(notice).contains(qsl("Reconnect")), qPrintable(lineContaining(notice)));
+        sendCommand(pCommandLine, qsl("look"));
+        QCOMPARE(countLines(notice), 1);
+        // A script's send() is left as it always was
+        QVERIFY(runLua(qsl("send('score')")));
+        QCOMPARE(countLines(notice), 1);
+
+        // Each new attempt to connect earns the player one more notice
+        QVERIFY(connectAgain());
+        QVERIFY(disconnectAndWait());
+        QVERIFY(runLua(qsl("send('score')")));
+        QCOMPARE(countLines(notice), 1);
+        sendCommand(pCommandLine, qsl("help"));
+        QCOMPARE(countLines(notice), 2);
     }
 };
 

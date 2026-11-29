@@ -102,6 +102,8 @@ public:
     // Once something written into the folder holding the profiles and Mudlet.ini is there; see "Keeping the profiles"
     // in docs/headless.md
     virtual void configWritten() {}
+    // A sentence telling the player how to connect the active profile again; empty with no window to do it from
+    virtual QString reconnectHint() const { return {}; }
     virtual bool quitting() const = 0;
     // Loads and starts the profile and, if connect, connects it; false if it could not be loaded.
     virtual bool openProfile(const QString& profileName, bool connect) = 0;

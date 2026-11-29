@@ -268,6 +268,7 @@ public:
     QAbstractSocket::SocketState getConnectionState() const;
     // Game commands sendData() could not write, as with no connection, over the profile's life
     int gameCommandsNotWritten() const { return mGameCommandsNotWritten; }
+    void reportTypedCommandNotSent();
     std::tuple<QString, int, bool> getConnectionInfo() const;
     void setPostingTimeout(const int);
     int getPostingTimeout() const { return mTimeOut; }
@@ -539,6 +540,8 @@ private:
     void transportReceived(const QByteArray& data);
     void transportClosed(const QString& reason);
     void drainBeforeDisconnection();
+    enum class DisconnectionCause { Requested, GameClosed, Unknown };
+    void postDisconnectionMessage(DisconnectionCause);
     void finishDisconnection();
     QString parseGUIVersionFromJSON(const QJsonObject& json);
     QString parseGUIUrlFromJSON(const QJsonObject& json);
@@ -810,6 +813,8 @@ private:
     // Same sort of thing if an encoder fails to be found/loaded:
     bool mEncoderFailureNoticeIssued = false;
     int mGameCommandsNotWritten = 0;
+    // Until the next connection attempt or disconnection, so a player typing on is told once
+    bool mTypedCommandNotSentReported = false;
 
     // Set if the current connection is via a proxy
     bool mConnectViaProxy = false;

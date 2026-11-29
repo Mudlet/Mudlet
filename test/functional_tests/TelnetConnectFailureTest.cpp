@@ -567,11 +567,33 @@ private slots:
         QVERIFY(recordEvents(host));
 
         mpServer->dropClient();
-        QVERIFY2(waitForTextInBuffer(host, qsl("Socket got disconnected")), "the profile never noticed the game dropping the connection");
+        QVERIFY2(waitForTextInBuffer(host, qsl("- Disconnected")), "the profile never noticed the game dropping the connection");
 
         QTest::qWait(1s);
         QVERIFY2(!bufferContains(host, qsl("Unable to connect")), "a connection the game dropped was reported as a failure to connect as well");
         QCOMPARE(recordedEventCount(host, qsl("sysDisconnectionEvent")), 1);
+    }
+
+    // After the first five seconds, which blame a close on the login being rejected
+    void test_aGameClosingAnEstablishedConnectionSaysSoAndHowToReconnect()
+    {
+        Host* host = startProfile();
+        QVERIFY(host);
+        QTest::qWait(5500ms);
+
+        const int closedBefore = countLines(host, qsl("Disconnected - the game closed the connection."));
+        const int hintsBefore = countLines(host, qsl("Games ▸ Reconnect"));
+        const int endingsBefore = countLines(host, qsl("Connection time:"));
+        mpServer->dropClient();
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             return countLines(host, qsl("Connection time:")) > endingsBefore;
+                         },
+                         20s),
+                 "the profile never noticed the game dropping the connection");
+        QVERIFY2(countLines(host, qsl("Disconnected - the game closed the connection.")) == closedBefore + 1, qPrintable(lineContaining(host, qsl("- Disconnected"))));
+        QVERIFY2(!bufferContains(host, qsl("remote host closed")), "the socket's own wording was shown as well");
+        QVERIFY2(countLines(host, qsl("Games ▸ Reconnect")) == hintsBefore + 1, "the player was not told how to connect again");
     }
 
     // The failure path must stay out of the way of a disconnect the player asked for, which
@@ -583,7 +605,7 @@ private slots:
         QVERIFY(recordEvents(host));
 
         QVERIFY2(disconnectAndWait(host), "the profile never noticed its own disconnect");
-        QVERIFY2(waitForTextInBuffer(host, qsl("User Disconnected")), "the disconnect the user asked for was not reported as such");
+        QVERIFY2(waitForTextInBuffer(host, qsl("Disconnected, as requested")), "the disconnect the user asked for was not reported as such");
 
         QTest::qWait(1s);
         QVERIFY2(!bufferContains(host, qsl("Unable to connect")), "a disconnect the user asked for was reported as a failure to connect as well");
@@ -633,7 +655,7 @@ private slots:
         QVERIFY2(disconnectAndWait(host), "the profile never noticed its own disconnect");
 
         // Counted, not looked for: the disconnect above has already put that text on screen once.
-        const int disconnectsBefore = countLines(host, qsl("Socket got disconnected"));
+        const int disconnectsBefore = countLines(host, qsl("- Disconnected"));
 
         // Plain telnet where the client is expecting TLS, which is what fails the handshake.
         mpServer->setGreeting(QByteArray("Welcome to the game.\r\n"));
@@ -643,7 +665,7 @@ private slots:
 
         QVERIFY2(QTest::qWaitFor(
                          [&]() {
-                             return countLines(host, qsl("Socket got disconnected")) > disconnectsBefore;
+                             return countLines(host, qsl("- Disconnected")) > disconnectsBefore;
                          },
                          20s),
                  "the failed handshake was not reported by the disconnection path");
@@ -659,7 +681,7 @@ private slots:
         Host* host = startProfile();
         QVERIFY(host);
         QVERIFY2(disconnectAndWait(host), "the profile never noticed its own disconnect");
-        const int disconnectsBefore = countLines(host, qsl("Socket got disconnected"));
+        const int disconnectsBefore = countLines(host, qsl("- Disconnected"));
 
         mpServer->setGreeting(QByteArray("Welcome to the game.\r\n"));
         host->mSslTsl = true;
@@ -667,7 +689,7 @@ private slots:
 
         QVERIFY2(QTest::qWaitFor(
                          [&]() {
-                             return countLines(host, qsl("Socket got disconnected")) > disconnectsBefore;
+                             return countLines(host, qsl("- Disconnected")) > disconnectsBefore;
                          },
                          20s),
                  "the failed handshake was not reported by the disconnection path");
@@ -691,7 +713,7 @@ private slots:
         // Past the 5s a connection has to last before its loss sets off an automatic reconnect
         QTest::qWait(5500ms);
         QVERIFY2(disconnectAndWait(host), "the profile never noticed its own disconnect");
-        const int disconnectsBefore = countLines(host, qsl("Socket got disconnected"));
+        const int disconnectsBefore = countLines(host, qsl("- Disconnected"));
 
         mpServer->setGreeting(QByteArray("Welcome to the game.\r\n"));
         host->mSslTsl = true;
@@ -699,7 +721,7 @@ private slots:
 
         QVERIFY2(QTest::qWaitFor(
                          [&]() {
-                             return countLines(host, qsl("Socket got disconnected")) > disconnectsBefore;
+                             return countLines(host, qsl("- Disconnected")) > disconnectsBefore;
                          },
                          20s),
                  "the failed handshake was not reported by the disconnection path");
@@ -723,14 +745,14 @@ private slots:
         mpServer->sendToClient(QByteArray("Welcome to the game.\r\n"));
         QVERIFY2(QTest::qWaitFor(
                          [&]() {
-                             return countLines(host, qsl("Socket got disconnected")) > disconnectsBefore;
+                             return countLines(host, qsl("- Disconnected")) > disconnectsBefore;
                          },
                          8s),
                  "the failed handshake was not reported while the other address family was still trying");
         QVERIFY2(bufferContains(host, qsl("Secure handshake failed")), "the failed handshake was not explained");
         QCOMPARE(host->mTelnet.mSocket_ipV6.state(), QAbstractSocket::UnconnectedState);
         QTest::qWait(500ms);
-        QCOMPARE(countLines(host, qsl("Socket got disconnected")), disconnectsBefore + 1);
+        QCOMPARE(countLines(host, qsl("- Disconnected")), disconnectsBefore + 1);
         QCOMPARE(recordedEventCount(host, qsl("sysDisconnectionEvent")), 1);
     }
 
@@ -750,7 +772,7 @@ private slots:
         mpServer->dropClient();
         QVERIFY2(QTest::qWaitFor(
                          [&]() {
-                             return countLines(host, qsl("Socket got disconnected")) > disconnectsBefore;
+                             return countLines(host, qsl("- Disconnected")) > disconnectsBefore;
                          },
                          8s),
                  "the dropped attempt was never reported");
@@ -776,7 +798,7 @@ private slots:
         mpServer->dropClient();
         QVERIFY2(QTest::qWaitFor(
                          [&]() {
-                             return countLines(host, qsl("Socket got disconnected")) > disconnectsBefore;
+                             return countLines(host, qsl("- Disconnected")) > disconnectsBefore;
                          },
                          8s),
                  "the dropped attempt was never reported");
@@ -837,7 +859,7 @@ private slots:
         QVERIFY(host);
         QVERIFY2(disconnectAndWait(host), "the profile never noticed its own disconnect");
         const QString savedTls = MudletApp::readProfileData(mHostname, qsl("ssl_tsl"));
-        const int disconnectsBefore = countLines(host, qsl("Socket got disconnected"));
+        const int disconnectsBefore = countLines(host, qsl("- Disconnected"));
         mpServer->setGreeting(QByteArray("Welcome to the game.\r\n"));
 
         QString asked;
@@ -852,19 +874,19 @@ private slots:
         QCOMPARE(asked, qsl("Connect to %1:%2 with your profile %3? It will log in with your saved details.").arg(mLocalhost).arg(mPort).arg(mHostname));
         QVERIFY2(QTest::qWaitFor(
                          [&]() {
-                             return countLines(host, qsl("Socket got disconnected")) > disconnectsBefore;
+                             return countLines(host, qsl("- Disconnected")) > disconnectsBefore;
                          },
                          20s),
                  "the telnets:// link did not connect with TLS");
         QVERIFY(!host->mSslTsl);
         QCOMPARE(MudletApp::readProfileData(mHostname, qsl("ssl_tsl")), savedTls);
 
-        const int disconnectsAfterTls = countLines(host, qsl("Socket got disconnected"));
+        const int disconnectsAfterTls = countLines(host, qsl("- Disconnected"));
         QSignalSpy connected(&host->mTelnet, &cTelnet::signal_connected);
         mudlet::self()->connectFromGameLink(qsl("telnet://%1:%2").arg(mLocalhost).arg(mPort));
         QVERIFY2(connected.wait(3s), "the telnet:// link did not connect");
         QTest::qWait(1s);
-        QCOMPARE(countLines(host, qsl("Socket got disconnected")), disconnectsAfterTls);
+        QCOMPARE(countLines(host, qsl("- Disconnected")), disconnectsAfterTls);
         QVERIFY(!host->mUseTlsThisSession);
     }
 
@@ -874,7 +896,7 @@ private slots:
         Host* host = startProfile();
         QVERIFY(host);
         QVERIFY2(disconnectAndWait(host), "the profile never noticed its own disconnect");
-        const int disconnectsBefore = countLines(host, qsl("Socket got disconnected"));
+        const int disconnectsBefore = countLines(host, qsl("- Disconnected"));
         mpServer->setGreeting(QByteArray("Welcome to the game.\r\n"));
 
         mudlet::self()->mConfirmGameLink = [](const QString&) {
@@ -887,7 +909,7 @@ private slots:
         QVERIFY(host->mUseTlsThisSession);
         QVERIFY2(QTest::qWaitFor(
                          [&]() {
-                             return countLines(host, qsl("Socket got disconnected")) > disconnectsBefore;
+                             return countLines(host, qsl("- Disconnected")) > disconnectsBefore;
                          },
                          20s),
                  "the telnets:// link did not connect with TLS");
@@ -906,7 +928,7 @@ private:
     {
         QVERIFY(recordEvents(host));
         QVERIFY2(disconnectAndWait(host), "the profile never noticed its own disconnect");
-        disconnectsBefore = countLines(host, qsl("Socket got disconnected"));
+        disconnectsBefore = countLines(host, qsl("- Disconnected"));
         const int connectionsBefore = mpServer->connectionCount();
 
         host->mSslTsl = true;
