@@ -483,6 +483,78 @@ private slots:
         QVERIFY2(image.pixelColor(westCentre + QPoint(quarterCell + 2, 0)) == QColor(Qt::black), qPrintable(saved(image, qsl("rooms"))));
     }
 
+    // A pixel reads back as the map coordinates a room there is drawn at, and nothing before rooms are laid out
+    void aPixelReadsBackAsTheMapCoordinatesDrawnThere()
+    {
+        const TMapPainter::View laidOut = view();
+        for (const QPointF& mapPoint : {QPointF(0, 0), QPointF(2, 0), QPointF(-1.5, 2.25)}) {
+            const std::optional<QPointF> read = laidOut.mapPointAt(onImage(mapPoint));
+            QVERIFY(read);
+            QCOMPARE(*read, mapPoint);
+        }
+        TMapPainter::View notLaidOut;
+        QVERIFY(!notLaidOut.mapPointAt(QPointF(10, 10)));
+    }
+
+    // Once the map is deleted the widget reads no coordinates, though its last frame's scale is still there
+    void aDeletedMapReadsNoCoordinates()
+    {
+        setUpPlayerView();
+        T2DMap mapperMap;
+        mapperMap.mpMap = map();
+        mapperMap.mpHost = mpHost;
+        mapperMap.init();
+        mapperMap.resize(scmImageWidth, scmImageHeight);
+        mapperMap.grab();
+        const QPoint westCentre = onImage(QPointF(0, 0)).toPoint();
+        QVERIFY(mapperMap.mapPointAt(westCentre));
+
+        map()->mapClear();
+        mapperMap.grab();
+        QVERIFY(!mapperMap.mapPointAt(westCentre));
+    }
+
+    // Before the next repaint the frame drawn is still the one under the mouse: its level is the one read, not one a
+    // level change has gone to, and an area deleted since reads nothing
+    void theCoordinatesAreOfTheFrameDrawn()
+    {
+        setUpPlayerView();
+        T2DMap mapperMap;
+        mapperMap.mpMap = map();
+        mapperMap.mpHost = mpHost;
+        mapperMap.init();
+        mapperMap.resize(scmImageWidth, scmImageHeight);
+        mapperMap.grab();
+        QCOMPARE(mapperMap.lastFrameZLevel(), 0);
+        mapperMap.slot_shiftZup();
+        QCOMPARE(mapperMap.getZLevel(), 1);
+        QCOMPARE(mapperMap.lastFrameZLevel(), 0);
+
+        const QPoint westCentre = onImage(QPointF(0, 0)).toPoint();
+        QVERIFY(mapperMap.mapPointAt(westCentre));
+        QVERIFY(roomDB()->removeArea(mAreaId));
+        QVERIFY(!mapperMap.mapPointAt(westCentre));
+    }
+
+    // An area with no rooms yet is drawn like any other, so the mouse reads coordinates there too, as it does in the
+    // frontend with no window: a script may place the area's first room or a label by them
+    void anAreaWithNoRoomsReadsCoordinates()
+    {
+        setUpPlayerView();
+        const int emptyAreaId = roomDB()->addArea(qsl("Empty area"));
+        QVERIFY(emptyAreaId > 0);
+        T2DMap mapperMap;
+        mapperMap.mpMap = map();
+        mapperMap.mpHost = mpHost;
+        mapperMap.init();
+        mapperMap.resize(scmImageWidth, scmImageHeight);
+        mapperMap.grab();
+        mapperMap.switchArea(emptyAreaId);
+        mapperMap.grab();
+        QCOMPARE(mapperMap.getAreaId(), emptyAreaId);
+        QVERIFY2(mapperMap.mapPointAt(QPoint(scmImageWidth / 2, scmImageHeight / 2)), "no coordinates in an area without rooms");
+    }
+
     // A room whose environment has no colour of its own takes the default room colour, which unset is the map's red
     void aRoomWithNoEnvironmentColourTakesTheDefaultRoomColour()
     {
