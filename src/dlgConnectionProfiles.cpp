@@ -343,7 +343,6 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     // happens to be Remove, silently deleting the profile being created:
     remove_profile_button->setAutoDefault(false);
     new_profile_button->setAutoDefault(false);
-    mpSkipToGamesButton->setAutoDefault(false);
     connect_button->setDefault(true);
 
     // Test and set if needed mudlet::mIsIconShownOnDialogButtonBoxes - if there
@@ -358,13 +357,16 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
                                     "<p><center><big><b>Welcome to Mudlet!</b></big></center></p>"
                                     "<p><center>Play a short guided adventure to learn<br>"
                                     "how to navigate in games, use triggers, aliases, and scripting.</center></p>"
+                                    "<p><center><a href=\"mudlet-tutorial\">Start Tutorial</a></center></p>"
                                     "<p align=\"right\"><span style=\" font-family:'Sans';\">The Mudlet Team </span>"
                                     "<img src=\":/icons/mudlet_main_16px.png\"/></p>");
 
-    auto pWelcome_document = new QTextDocument(this);
     QPixmap tutorialIcon(qsl(":/icons/mudlet-tutorial.png"));
     tutorialIcon = tutorialIcon.scaled(160, 40, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    pWelcome_document->addResource(QTextDocument::ImageResource, QUrl(qsl("tutorialIcon")), tutorialIcon);
+    mpWelcomeDocument = new QTextDocument(this);
+    mpWelcomeDocument->addResource(QTextDocument::ImageResource, QUrl(qsl("tutorialIcon")), tutorialIcon);
+    mpInvitationDocument = new QTextDocument(this);
+    mpInvitationDocument->addResource(QTextDocument::ImageResource, QUrl(qsl("tutorialIcon")), tutorialIcon);
 
     mpCopyProfile = new QAction(tr("Copy"), this);
     mpCopyProfile->setObjectName(qsl("copyProfile"));
@@ -426,10 +428,20 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
         mpCopyProfile->setIcon(QIcon::fromTheme(qsl("edit-copy"), QIcon(qsl(":/icons/edit-copy.png"))));
     }
 
-    pWelcome_document->setHtml(qsl("<html><head/><body>%1</body></html>").arg(Welcome_text_template));
-    welcome_message->setDocument(pWelcome_document);
+    const QString welcomeHtml = qsl("<html><head/><body>%1</body></html>").arg(Welcome_text_template);
+    mpWelcomeDocument->setHtml(welcomeHtml);
+    // Matched on the markup, which translations keep, so their wording of the link does not matter
+    static const QRegularExpression tutorialLinkParagraph(qsl(R"(<p><center><a href="mudlet-tutorial">.*?</a></center></p>)"));
+    mpInvitationDocument->setHtml(QString(welcomeHtml).remove(tutorialLinkParagraph));
+    welcome_message->setDocument(mpWelcomeDocument);
     welcome_message->setOpenLinks(false);
     welcome_message->setOpenExternalLinks(false);
+
+    connect(welcome_message, &QTextBrowser::anchorClicked, this, [this](const QUrl& link) {
+        if (link.toString() == qsl("mudlet-tutorial")) {
+            slot_startTutorial();
+        }
+    });
 
     mpAction_revealPassword = new QAction(this);
     mpAction_revealPassword->setCheckable(true);
@@ -708,8 +720,12 @@ void dlgConnectionProfiles::dismissTutorialInvitation()
     mpStartTutorialButton->hide();
     connect_button->show();
     offline_button->show();
+    // Start Tutorial took the default from Connect while the invitation was up
     connect_button->setDefault(true);
     setWindowTitle(mProfilesWindowTitle);
+    // The text can come back beside an empty "My games" list, where its link is the way to the tutorial
+    welcome_message->setDocument(mpWelcomeDocument);
+    welcome_message->setMaximumHeight(QWIDGETSIZE_MAX);
     // The invitation shrank the dialog to fit its short message; size the
     // restored full interface from its own layout instead:
     resize(sizeHint().expandedTo(minimumSize()));
@@ -2185,6 +2201,7 @@ void dlgConnectionProfiles::fillout_form()
         connect_button->hide();
         offline_button->hide();
         mpSkipToGamesButton->show();
+        welcome_message->setDocument(mpInvitationDocument);
         mpStartTutorialButton->show();
         mpStartTutorialButton->setDefault(true);
         mpStartTutorialButton->setFocus();
@@ -2234,7 +2251,8 @@ void dlgConnectionProfiles::fitGamesListToItsColumns()
 
 // A QTextBrowser reports the same size hint whatever it holds, so shrinking the
 // dialog around the invitation with adjustSize() alone cuts off its last line
-// and leaves a scrollbar, or leaves a blank band below text shorter than that hint. Hold it to its text's height.
+// and leaves a scrollbar, or leaves a blank band under shorter text. Fix its
+// height to the text's.
 void dlgConnectionProfiles::fitWelcomeMessageToContents()
 {
     auto* pDocument = welcome_message->document();

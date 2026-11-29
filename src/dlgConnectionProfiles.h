@@ -37,6 +37,7 @@
 class QDir;
 class QListView;
 class QTabBar;
+class QTextDocument;
 
 namespace pugi {
 class xml_document;
@@ -279,6 +280,9 @@ private:
     QTimer* mPasswordSaveTimer = nullptr;
     QPushButton* mpSkipToGamesButton = nullptr;
     QPushButton* mpStartTutorialButton = nullptr;
+    // The welcome text with its Start Tutorial link, and without it for the invitation, which has the button instead
+    QTextDocument* mpWelcomeDocument = nullptr;
+    QTextDocument* mpInvitationDocument = nullptr;
     // The .ui file's title, put back once the first-launch invitation gives way to the games list
     QString mProfilesWindowTitle;
     bool mTutorialDismissed = false;

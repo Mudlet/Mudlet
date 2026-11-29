@@ -27,6 +27,10 @@
  * a process of its own - mudlet::experiencedMudletPlayer() memoises for the
  * life of the process, and TutorialInvitationGateTest owns the opposite case.
  *
+ * It also covers the invitation's Start Tutorial button: the default, so that
+ * Enter starts the tutorial, while Skip and the window title give way to the
+ * games list.
+ *
  * Run with: ctest -R TutorialInvitationLayoutTest -V
  */
 
@@ -126,7 +130,10 @@ private slots:
         auto* skipButton = dlg->findChild<QPushButton*>(qsl("skipToGamesButton"));
         QVERIFY(skipButton);
         QVERIFY2(skipButton->isVisibleTo(dlg), "the refresh must not end the invitation");
-        QVERIFY2(dlg->welcome_message->isVisibleTo(dlg), "the refresh swapped the invitation, and its Start Tutorial link, for connection details with no Connect button");
+        QVERIFY2(dlg->welcome_message->isVisibleTo(dlg), "the refresh swapped the invitation for connection details with no Connect button");
+        auto* startButton = dlg->findChild<QPushButton*>(qsl("startTutorialButton"));
+        QVERIFY(startButton);
+        QVERIFY2(startButton->isVisibleTo(dlg) && startButton->isDefault(), "the refresh took Start Tutorial, or Enter, away from the invitation");
         QVERIFY2(!dlg->tabWidget_connectionInfo->isVisibleTo(dlg), "the connection details must stay hidden behind the invitation");
         QVERIFY2(!dlg->informationArea->isVisibleTo(dlg), "the game's information must stay hidden behind the invitation");
 
@@ -147,11 +154,24 @@ private slots:
         QVERIFY(skipButton);
         QVERIFY2(startButton->isVisibleTo(dlg), "the invitation has no Start Tutorial button to press");
         QVERIFY2(startButton->isDefault(), "Enter on the invitation has to start the tutorial");
-        QVERIFY2(!skipButton->isDefault() && !skipButton->autoDefault(), "Skip must not take Enter from Start Tutorial");
+        QVERIFY2(!skipButton->isDefault(), "Skip must not take Enter from Start Tutorial while it is not focused");
         QVERIFY2(startButton->property(uiDesign::scmProp_primaryButton).toBool(), "Start Tutorial has to be drawn as the window's primary button");
         QVERIFY2(!startButton->accessibleDescription().isEmpty(), "a screen reader has to be told what Start Tutorial does");
         QVERIFY2(QApplication::focusWidget() == startButton || dlg->focusWidget() == startButton, "the invitation has to open with Start Tutorial focused");
         QVERIFY2(dlg->windowTitle() != profilesTitle, "the invitation still carries the games list's title");
+        QVERIFY2(!dlg->welcome_message->toHtml().contains(qsl("mudlet-tutorial")), "the invitation offers the tutorial twice, as a link beside its button");
+
+        // Qt hands the default back to the dialog's main one when an auto-default button loses the focus
+        dlg->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(dlg));
+        dlg->welcome_message->setFocus();
+        QVERIFY2(QTest::qWaitFor(
+                         [dlg]() {
+                             return QApplication::focusWidget() == dlg->welcome_message;
+                         },
+                         5s),
+                 "the focus never left Start Tutorial, so this case proves nothing");
+        QVERIFY2(startButton->isDefault(), "Enter stops starting the tutorial once the focus moves into the welcome text");
 
         skipButton->click();
         QVERIFY2(!startButton->isVisibleTo(dlg), "Start Tutorial stays up beside the games list");
@@ -159,14 +179,41 @@ private slots:
         auto* connectButton = dlg->findChild<QPushButton*>(qsl("connectButton"));
         QVERIFY(connectButton);
         QVERIFY2(connectButton->isDefault(), "Enter in the games list has to mean Connect again once the invitation is gone");
+        QVERIFY2(dlg->welcome_message->toHtml().contains(qsl("mudlet-tutorial")), "beside an empty games list the welcome text has no way to the tutorial");
+        QCOMPARE(dlg->welcome_message->maximumHeight(), QWIDGETSIZE_MAX);
 
         dlg->deleteLater();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     }
 
-    // Last: it opens the tutorial's profile, after which this is no longer a fresh install
+    // Skip takes no Enter of its own in the games list, so it hands the key on to the dialog's default button
+    void test_enterOnSkipShowsTheGamesList()
+    {
+        auto* dlg = new dlgConnectionProfiles();
+        dlg->fillout_form();
+        dlg->show();
+        QVERIFY(QTest::qWaitForWindowExposed(dlg));
+        auto* startButton = dlg->findChild<QPushButton*>(qsl("startTutorialButton"));
+        auto* skipButton = dlg->findChild<QPushButton*>(qsl("skipToGamesButton"));
+        QVERIFY(startButton);
+        QVERIFY(skipButton);
+        QSignalSpy starts(startButton, &QPushButton::clicked);
+
+        skipButton->setFocus();
+        QTest::keyClick(skipButton, Qt::Key_Return);
+
+        QCOMPARE(starts.count(), 0);
+        QVERIFY2(dlg->listWidget_profiles->isVisibleTo(dlg), "Enter on Skip did not show the games list");
+
+        dlg->deleteLater();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
+
+    // Last: it opens the tutorial's profile, after which this is no longer a fresh install and no later
+    // case here would be shown the invitation
     void test_enterOnTheInvitationStartsTheTutorial()
     {
+        QVERIFY2(!HostManager::self()->getHost(qsl("Mudlet Tutorial")), "the tutorial's profile is already open, so opening it proves nothing");
         auto* dlg = new dlgConnectionProfiles();
         dlg->fillout_form();
         dlg->show();
@@ -174,9 +221,10 @@ private slots:
         auto* startButton = dlg->findChild<QPushButton*>(qsl("startTutorialButton"));
         QVERIFY(startButton);
         QVERIFY2(startButton->isVisible(), "this is not a first-launch dialog - Start Tutorial is not shown");
+        QCOMPARE(dlg->focusWidget(), startButton);
         QSignalSpy clicks(startButton, &QPushButton::clicked);
 
-        QTest::keyClick(dlg, Qt::Key_Return);
+        QTest::keyClick(dlg->focusWidget(), Qt::Key_Return);
 
         QCOMPARE(clicks.count(), 1);
         QVERIFY2(QTest::qWaitFor(
@@ -191,8 +239,8 @@ private slots:
     }
 
 private:
-    // Being unable to scroll it is the behavioural question; the floor under it
-    // is what the offscreen platform can still answer, as it never shrinks the
+    // Being unable to scroll it is the behavioural question; the floor and ceiling
+    // on its height are what the offscreen platform can still answer, as it never shrinks the
     // dialog around the invitation the way a real window manager does
     void verifyInvitationFits(dlgConnectionProfiles* dlg) const
     {
