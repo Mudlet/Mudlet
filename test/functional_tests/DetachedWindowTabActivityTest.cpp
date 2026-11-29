@@ -34,6 +34,7 @@
  */
 
 #include <QFileInfo>
+#include <QLayout>
 #include <QMessageBox>
 #include <QPointer>
 #include <QSignalSpy>
@@ -264,6 +265,69 @@ private slots:
         mudlet::self()->slot_multiView(false);
 
         QVERIFY2(marked, "with multiview on, text for a profile hidden in a detached window went unmarked");
+    }
+
+    // Multiview puts every main window profile on show, so a tab marked before it
+    // was switched on must not go on claiming text the player has not seen
+    void test_multiviewClearsTheMainWindowsMarks()
+    {
+        TTabBar* pTabBar = mudlet::self()->mpTabBar;
+        QCOMPARE(pTabBar->count(), 3);
+        mudlet::self()->activateProfile(mpFirstHost);
+        sendGameText(mpSecondHost);
+        QVERIFY2(pTabBar->tabBold(mSecondHostname), "the tab was never marked, so finding it unmarked afterwards would prove nothing");
+
+        mudlet::self()->slot_multiView(true);
+        const bool stillMarked = pTabBar->tabBold(mSecondHostname);
+        // Put back ahead of the assertion, which returns on failure
+        mudlet::self()->slot_multiView(false);
+
+        QVERIFY2(!stillMarked, "multiview put the profile on show and its tab still claims text the player has not seen");
+    }
+
+    // The hairline the tabs stand on runs across the whole window, so the bar
+    // has to: the first name's inset is the tab's own
+    void test_theProfileStripsSpanTheirWindows()
+    {
+        spansItsParent(mudlet::self()->mpTabBar, qsl("the main window"));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        TDetachedWindow* pWindow = gatherSecondAndThirdIntoOneWindow();
+        QVERIFY(pWindow);
+        TTabBar* pTabBar = tabBarOf(pWindow);
+        QVERIFY(pTabBar);
+        spansItsParent(pTabBar, qsl("a detached window"));
+    }
+
+    // A detached window holding one profile names its connection state in its
+    // title, which is what the taskbar shows; it has to follow a disconnect, not
+    // keep claiming the game is connected until the player next switches tabs.
+    void test_aDetachedWindowsTitleFollowsItsConnection()
+    {
+        deleteProfileDirectory(mClosingHostname);
+        Host* pHost = startProfile(mClosingHostname);
+        QVERIFY(pHost);
+        mudlet::self()->slot_tabDetachRequested(mudlet::self()->mpTabBar->tabIndex(mClosingHostname), QPoint(300, 300));
+        TDetachedWindow* pWindow = mudlet::self()->getDetachedWindows().value(mClosingHostname);
+        QVERIFY(pWindow);
+        QVERIFY2(pWindow->windowTitle().endsWith(QCoreApplication::translate("TDetachedWindow", "Connected to %1").arg(pHost->getUrl())), qPrintable(pWindow->windowTitle()));
+
+        QSignalSpy disconnectionSpy(&pHost->mTelnet, &cTelnet::signal_disconnected);
+        pHost->mTelnet.disconnectIt();
+        QVERIFY(!disconnectionSpy.isEmpty() || disconnectionSpy.wait(2000));
+
+        QVERIFY2(pWindow->windowTitle().endsWith(QCoreApplication::translate("TDetachedWindow", "Disconnected")), qPrintable(pWindow->windowTitle()));
+
+        QSignalSpy connectingSpy(&pHost->mTelnet, &cTelnet::signal_connecting);
+        pHost->mTelnet.connectIt(mLocalhost, mPort.toInt());
+        QVERIFY(!connectingSpy.isEmpty() || connectingSpy.wait(2000));
+        QVERIFY2(pWindow->windowTitle().endsWith(QCoreApplication::translate("TDetachedWindow", "Connecting...")), qPrintable(pWindow->windowTitle()));
+
+        QSignalSpy calledOffSpy(&pHost->mTelnet, &cTelnet::signal_connectingCalledOff);
+        pHost->mTelnet.disconnectIt();
+        QVERIFY2(!calledOffSpy.isEmpty(), "disconnecting during the host lookup did not call the connection off");
+        QVERIFY2(pWindow->windowTitle().endsWith(QCoreApplication::translate("TDetachedWindow", "Disconnected")), qPrintable(pWindow->windowTitle()));
     }
 
     // The main window's marks now come from the same two functions as a detached
@@ -641,6 +705,22 @@ private:
             return nullptr;
         }
         return tabBars.first();
+    }
+
+    void spansItsParent(TTabBar* pTabBar, const QString& where)
+    {
+        QWidget* pParent = pTabBar->parentWidget();
+        QVERIFY2(pParent, qPrintable(qsl("the tab bar of %1 has no parent to span").arg(where)));
+        // A window that is not on show lays itself out only when asked
+        if (QLayout* pLayout = pParent->layout()) {
+            pLayout->activate();
+        }
+        const QRect bar = pTabBar->geometry();
+        qInfo().noquote() << qsl("  %1: the tab bar stands at %2,%3 %4x%5 in a %6px wide parent")
+                                     .arg(where, QString::number(bar.x()), QString::number(bar.y()), QString::number(bar.width()), QString::number(bar.height()), QString::number(pParent->width()));
+        QVERIFY2(bar.left() == 0 && bar.width() == pParent->width(),
+                 qPrintable(qsl("the tab bar of %1 runs from %2 to %3 across a %4px wide parent, so the hairline the tabs stand on stops short of the window's edges")
+                                    .arg(where, QString::number(bar.left()), QString::number(bar.right()), QString::number(pParent->width()))));
     }
 
     // The call cTelnet::postData() makes with each batch of text from the game
