@@ -142,6 +142,7 @@ private:
     SilentGameServer* mpServer = nullptr;
     const QString mHostname = qsl("Test-TelnetConnectFailure");
     const QString mLocalhost = qsl("localhost");
+    const QString mUnknownServer = qsl("no-such-game.invalid");
     quint16 mPort = 0;
 
 private slots:
@@ -248,15 +249,14 @@ private slots:
 
     void test_anUnknownServerNameSaysNoSuchServerCouldBeFound()
     {
-        const QString unknownServer = qsl("no-such-game.invalid");
-        if (QHostInfo::fromName(unknownServer).error() != QHostInfo::HostNotFound) {
+        if (!resolverReportsUnknownServerAsNotFound()) {
             QSKIP("this machine's resolver does not report a .invalid name as not found");
         }
         Host* host = startProfile();
         QVERIFY(host);
         QVERIFY2(disconnectAndWait(host), "the profile never noticed its own disconnect");
 
-        host->mTelnet.connectIt(unknownServer, mPort);
+        host->mTelnet.connectIt(mUnknownServer, mPort);
 
         QVERIFY2(waitForTextInBuffer(host, qsl("Unable to connect")), "the failed name lookup was never reported to the player");
         QVERIFY2(lineContaining(host, qsl("Unable to connect")).contains(qsl("no server by that name could be found")), "the main console did not say the server name could not be found");
@@ -289,8 +289,7 @@ private slots:
     // internet connection to check. Both failures come from one socket here, so loopback can play it.
     void test_aRefusalIsNotHiddenByTheOtherAddressFamilyFailingLater()
     {
-        const QString unknownServer = qsl("no-such-game.invalid");
-        if (QHostInfo::fromName(unknownServer).error() != QHostInfo::HostNotFound) {
+        if (!resolverReportsUnknownServerAsNotFound()) {
             QSKIP("this machine's resolver does not report a .invalid name as not found");
         }
         Host* host = startProfile();
@@ -311,7 +310,7 @@ private slots:
                          },
                          8s),
                  "the first address family's refusal was never counted");
-        telnet.mSocket_ipV4.connectToHost(unknownServer, deadPort);
+        telnet.mSocket_ipV4.connectToHost(mUnknownServer, deadPort);
 
         QVERIFY2(QTest::qWaitFor(
                          [&]() {
@@ -367,8 +366,7 @@ private slots:
     // Behind a proxy the local lookup says nothing about the spelling: the proxy may know the name.
     void test_anUnknownServerNameViaAProxyIsNotBlamedOnTheSpelling()
     {
-        const QString unknownServer = qsl("no-such-game.invalid");
-        if (QHostInfo::fromName(unknownServer).error() != QHostInfo::HostNotFound) {
+        if (!resolverReportsUnknownServerAsNotFound()) {
             QSKIP("this machine's resolver does not report a .invalid name as not found");
         }
         Host* host = startProfile();
@@ -378,7 +376,7 @@ private slots:
         host->mProxyAddress = qsl("127.0.0.1");
         host->mProxyPort = mPort;
 
-        host->mTelnet.connectIt(unknownServer, mPort);
+        host->mTelnet.connectIt(mUnknownServer, mPort);
 
         QVERIFY2(waitForTextInBuffer(host, qsl("Unable to connect")), "the failed name lookup was never reported to the player");
         QVERIFY2(host->mTelnet.mConnectViaProxy, "the profile did not dial through the proxy, so this proves nothing");
@@ -956,6 +954,8 @@ private:
                 },
                 8s);
     }
+
+    bool resolverReportsUnknownServerAsNotFound() const { return QHostInfo::fromName(mUnknownServer).error() == QHostInfo::HostNotFound; }
 
     // Case-insensitively, because the message for a connection that was made reads "Open
     // connection made" or "Connection made" depending on whether the build can do TLS.
