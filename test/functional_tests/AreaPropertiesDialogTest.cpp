@@ -298,6 +298,21 @@ private slots:
         QVERIFY(zone()->mUserData.isEmpty());
     }
 
+    // The area deleted while the dialog is open: the edits have nowhere to go, and the player is told so
+    void okSaysSoOnceTheAreaIsDeleted()
+    {
+        buildMap();
+        openDialog();
+        mpDialog->show();
+        lineFor(qsl("population"))->setText(qsl("1200"));
+        QVERIFY(roomDB()->removeArea(mZoneId));
+
+        const QString told = textOfTheMessageOnOk();
+
+        QVERIFY2(told.contains(qsl("deleted")), qPrintable(told));
+        QVERIFY(!mpDialog || !mpDialog->isVisible());
+    }
+
     // The fields defined anew while the dialog is open: its rows were checked against the old ones
     void okWritesNothingOnceTheFieldsAreRedefined()
     {

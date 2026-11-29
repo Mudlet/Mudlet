@@ -219,6 +219,10 @@ void dlgAreaProperties::accept()
     }
     TArea* pArea = mpMap->mpRoomDB->getArea(mAreaId);
     if (!pArea) {
+        //: Title of the message listing area properties that could not be kept
+        QMessageBox::warning(this, tr("Area properties"),
+                             //: Shown on OK when a script deleted the area while the area properties dialog was open
+                             tr("The area was deleted while this was open, so nothing was kept."));
         QDialog::reject();
         return;
     }
