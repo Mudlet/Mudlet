@@ -165,6 +165,7 @@ void TDocumentPanes::setShown(const bool shown)
     mpUpper->hide();
     disconnect(mScrollBarConnection);
     mpSplitter->refresh();
+    emit splitChanged();
 }
 
 int TDocumentPanes::lineHeight() const

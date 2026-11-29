@@ -1,0 +1,386 @@
+/***************************************************************************
+ *   Copyright (C) 2026 by Mike Conley - mike.conley@stickmud.com          *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *                                                                         *
+ *   This program is distributed in the hope that it will be useful,       *
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
+ *   GNU General Public License for more details.                          *
+ *                                                                         *
+ *   You should have received a copy of the GNU General Public License     *
+ *   along with this program; if not, write to the                         *
+ *   Free Software Foundation, Inc.,                                       *
+ *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
+ ***************************************************************************/
+
+#include <QAccessible>
+#include <QApplication>
+#include <QTemporaryDir>
+#include <QtTest/QtTest>
+
+#include "Host.h"
+#include "MudletApp.h"
+#include "MudletInstanceCoordinator.h"
+#include "PortableModeTestHelper.h"
+#include "ProfileTestHelper.h"
+#include "TAccessibleTextEdit.h"
+#include "TBuffer.h"
+#include "TCommandLine.h"
+#include "TCaretNavigation.h"
+#include "TDocumentPanes.h"
+#include "TDocumentView.h"
+#include "TTextEdit.h"
+#include "TTextSelection.h"
+#include "TLuaInterpreter.h"
+#include "TMainConsole.h"
+#include "TParagraphLayout.h"
+#include "TelnetServerStub.h"
+#include "ctelnet.h"
+#include "mudlet.h"
+
+#include "GroupedTest.h"
+
+class MainWindowViewTest : public QObject
+{
+    Q_OBJECT
+
+private:
+    QTemporaryDir mConfigDir;
+    QByteArray mSavedXdg;
+    TelnetServerStub* mpServer = nullptr;
+    const QString mpHostname = qsl("Test-MainWindowView");
+    const QString mpLocalhost = qsl("localhost");
+    Host* mpHost = nullptr;
+    TMainConsole* mpConsole = nullptr;
+    TDocumentPanes* mpDocument = nullptr;
+
+    // Returns the row the first line went on
+    int feed(const QStringList& lines)
+    {
+        TBuffer& buffer = mpConsole->buffer;
+        const int first = static_cast<int>(buffer.lineBuffer.size()) - 1;
+        const int before = static_cast<int>(buffer.lineBuffer.size());
+        QByteArray data = (qsl("\x1b]67;1\x1b\\") + lines.join(QChar::LineFeed) + qsl("\n\x1b]67;0\x1b\\")).toUtf8();
+        mpHost->mTelnet.loopbackTest(data);
+        QTest::qWaitFor(
+                [&]() {
+                    return buffer.lineBuffer.size() >= before + lines.size();
+                },
+                5000);
+        settle();
+        return first;
+    }
+
+    static QStringList numbered(const int count, const QString& stem = qsl("Line"))
+    {
+        QStringList lines;
+        for (int index = 1; index <= count; ++index) {
+            lines << qsl("%1 %2 of some words").arg(stem).arg(index);
+        }
+        return lines;
+    }
+
+    static void settle()
+    {
+        for (int pass = 0; pass < 3; ++pass) {
+            QCoreApplication::processEvents();
+        }
+    }
+
+    TDocumentView* upper() const { return mpDocument->upper(); }
+    TDocumentView* lower() const { return mpDocument->lower(); }
+
+    void paintSettled() const
+    {
+        for (TDocumentView* pView : {upper(), lower()}) {
+            settle();
+            pView->repaint();
+            settle();
+            pView->repaint();
+        }
+    }
+
+    bool connected() const
+    {
+        return QTest::qWaitFor(
+                [&]() {
+                    return mpConsole->buffer.lineBuffer.join(QChar::LineFeed).contains(qsl("Open connection made"));
+                },
+                5000);
+    }
+
+    int rowOf(const QString& text) const
+    {
+        const QStringList& lines = mpConsole->buffer.lineBuffer;
+        for (int row = static_cast<int>(lines.size()) - 1; row >= 0; --row) {
+            if (lines.at(row).contains(text)) {
+                return row;
+            }
+        }
+        return -1;
+    }
+
+    bool lua(const QString& script) { return mpHost->getLuaInterpreter()->compileAndExecuteScript(script); }
+
+    // Handing the focus to the command line runs on single-shot timers up to 50 ms long
+    static void drainDeferredFocusChange() { QTest::qWait(80); }
+
+    static void press(TDocumentView* view, const Qt::Key key, const Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+    {
+        QTest::keyClick(view, key, modifiers);
+        settle();
+    }
+
+    inline static QStringList smAnnouncements;
+    inline static QList<QObject*> smRemovedFrom;
+
+    static void record(QAccessibleEvent* event)
+    {
+        if (event->type() == QAccessible::Announcement) {
+            smAnnouncements.append(static_cast<QAccessibleAnnouncementEvent*>(event)->message());
+        } else if (event->type() == QAccessible::TextRemoved) {
+            smRemovedFrom.append(event->object());
+        }
+    }
+
+    // Qt only hands events to the handler while accessibility is active, and with no screen reader here only
+    // setActive() makes it so, from Qt 6.10
+    static bool startRecording()
+    {
+        smAnnouncements.clear();
+        smRemovedFrom.clear();
+        QAccessible::installUpdateHandler(record);
+        QAccessible::setActive(true);
+        return QAccessible::isActive();
+    }
+
+    static void stopRecording()
+    {
+        QAccessible::setActive(false);
+        QAccessible::installUpdateHandler(nullptr);
+    }
+
+    TTextEdit* gridPane() const { return mpConsole->mUpperPane; }
+
+    // The upper pane of whichever view shows
+    QWidget* shownPane() const { return mpConsole->documentShown() ? static_cast<QWidget*>(upper()) : static_cast<QWidget*>(gridPane()); }
+
+    bool selectionLeft() const
+    {
+        for (const auto& line : mpConsole->buffer.buffer) {
+            for (int column = 0; column < static_cast<int>(line.size()); ++column) {
+                if (line.at(column).isSelected()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+private slots:
+    void initTestCase()
+    {
+        if (portableMarkerPresent()) {
+            QSKIP("portable.txt present - it takes precedence over XDG_CONFIG_HOME, so the config dir cannot be redirected");
+        }
+        QVERIFY(mConfigDir.isValid());
+        QVERIFY(QDir().mkpath(qsl("%1/mudlet/profiles").arg(mConfigDir.path())));
+        mSavedXdg = qgetenv("XDG_CONFIG_HOME");
+        qputenv("XDG_CONFIG_HOME", mConfigDir.path().toUtf8());
+        // The developer switch forces the document view, which is what these tests must do without
+        qunsetenv("MUDLET_DOCUMENT_VIEW");
+        // main() installs it in the app
+        QAccessible::installFactory(TAccessibleTextEdit::textEditFactory);
+    }
+
+    void cleanupTestCase()
+    {
+        QAccessible::removeFactory(TAccessibleTextEdit::textEditFactory);
+        mSavedXdg.isNull() ? qunsetenv("XDG_CONFIG_HOME") : qputenv("XDG_CONFIG_HOME", mSavedXdg);
+    }
+
+    void init()
+    {
+        mpServer = new TelnetServerStub(qApp);
+        mpServer->setSendsWelcome(false);
+        mpServer->start(mpLocalhost, 0);
+        mudlet::start();
+        mudlet::self()->setupConfig();
+        QCOMPARE(MudletApp::getMudletPath(enums::mainPath), qsl("%1/mudlet").arg(mConfigDir.path()));
+        mudlet::self()->takeOwnershipOfInstanceCoordinator(std::make_unique<MudletInstanceCoordinator>("MudletInstanceCoordinator"));
+        mudlet::self()->init();
+        mudlet::self()->setStorePasswordsSecurely(false);
+        TestProfile::removeProfileDirectory(mpHostname);
+        mpHost = TestProfile::create(mpHostname, mpLocalhost, QString::number(mpServer->serverPort()));
+        QVERIFY(mpHost);
+        mpConsole = mpHost->mainConsoleView();
+        mudlet::self()->resize(1200, 800);
+        QCoreApplication::processEvents();
+        mpDocument = mpConsole->mpDocument;
+        QVERIFY(mpDocument);
+        QVERIFY(connected());
+        settle();
+    }
+
+    void cleanup()
+    {
+        stopRecording();
+        if (mpHost && mpHost->caretEnabled()) {
+            mpHost->setCaretEnabled(false);
+        }
+        drainDeferredFocusChange();
+        mpDocument = nullptr;
+        mpHost = nullptr;
+        mpConsole = nullptr;
+        delete mudlet::self();
+        delete mpServer;
+        mpServer = nullptr;
+        TestProfile::removeProfileDirectory(mpHostname);
+    }
+
+    void test_everyMainConsoleHasItsDocumentViewsHidden()
+    {
+        QVERIFY(mpConsole->mpDocument);
+        QVERIFY(!mpConsole->documentShown());
+        QVERIFY(gridPane()->isVisible());
+        QVERIFY(!upper()->isVisible());
+    }
+
+    void test_showingAndHidingTheDocumentView()
+    {
+        feed(numbered(5));
+        mpConsole->setDocumentShown(true);
+        settle();
+        QVERIFY(mpConsole->documentShown());
+        QVERIFY(!gridPane()->isVisible());
+        QVERIFY(upper()->isVisible());
+        mpConsole->setDocumentShown(false);
+        settle();
+        QVERIFY(!mpConsole->documentShown());
+        QVERIFY(gridPane()->isVisible());
+        QVERIFY(!upper()->isVisible());
+        QVERIFY(!lower()->isVisible());
+    }
+
+    void test_aSwitchKeepsTheTextAndReportsTheSize()
+    {
+        feed(numbered(20));
+        const QStringList before = mpConsole->buffer.lineBuffer;
+        mpConsole->setDocumentShown(true);
+        paintSettled();
+        QCOMPARE(mpConsole->buffer.lineBuffer, before);
+        QCOMPARE(mpHost->windowGridSize(qsl("main")).value_or(QSize()), mpDocument->nominalGridSize());
+        mpConsole->setDocumentShown(false);
+        paintSettled();
+        QCOMPARE(mpConsole->buffer.lineBuffer, before);
+        QCOMPARE(mpHost->windowGridSize(qsl("main")).value_or(QSize()), QSize(gridPane()->getColumnCount(), gridPane()->getRowCount()));
+    }
+
+    void test_aSwitchWhileFollowingKeepsFollowing()
+    {
+        feed(numbered(200));
+        mpConsole->setDocumentShown(true);
+        paintSettled();
+        QVERIFY(mpDocument->followsNewLines());
+        QVERIFY(lower()->isHidden());
+        mpConsole->setDocumentShown(false);
+        paintSettled();
+        QVERIFY(gridPane()->mIsTailMode);
+        QVERIFY(mpConsole->mLowerPane->isHidden());
+    }
+
+    void test_aSwitchKeepsThePlaceInTheScrollback()
+    {
+        feed(numbered(200));
+        const int row = rowOf(qsl("Line 50 of some words"));
+        mpConsole->scrollTo(row + 1);
+        paintSettled();
+        QVERIFY(!gridPane()->mIsTailMode);
+        mpConsole->setDocumentShown(true);
+        paintSettled();
+        QCOMPARE(upper()->lastVisibleRow(), row);
+        QVERIFY(!lower()->isHidden());
+        QVERIFY(!mpDocument->followsNewLines());
+
+        const int other = rowOf(qsl("Line 80 of some words"));
+        mpConsole->scrollTo(other + 1);
+        paintSettled();
+        mpConsole->setDocumentShown(false);
+        paintSettled();
+        QVERIFY(!gridPane()->mIsTailMode);
+        QVERIFY(!mpConsole->mLowerPane->isHidden());
+        QCOMPARE(mpConsole->buffer.mCursorY, other + 1);
+    }
+
+    void test_aSwitchKeepsCaretModeAndTheCaret()
+    {
+        feed(numbered(10));
+        const int row = rowOf(qsl("Line 6 of some words"));
+        mpHost->setCaretEnabled(true);
+        mpConsole->caretPane()->caret().setPosition(row, 3);
+        for (const bool toDocument : {true, false}) {
+            mpConsole->setDocumentShown(toDocument);
+            drainDeferredFocusChange();
+            QVERIFY2(mpHost->caretEnabled(), toDocument ? "lost going to the document view" : "lost going to the grid");
+            QCOMPARE(mpConsole->caretPane()->caret().mCaretLine, row);
+            QCOMPARE(mpConsole->caretPane()->caret().mCaretColumn, 3);
+            QCOMPARE(mudlet::self()->focusWidget(), shownPane());
+            QWidget* hidden = toDocument ? static_cast<QWidget*>(gridPane()) : static_cast<QWidget*>(upper());
+            QCOMPARE(hidden->focusProxy(), mpConsole->mpCommandLine);
+#if defined(Q_OS_WINDOWS) || defined(Q_OS_LINUX)
+            QCOMPARE(QWidget::keyboardGrabber(), shownPane());
+#endif
+        }
+    }
+
+    void test_aSwitchDropsTheSelection()
+    {
+        feed(numbered(10));
+        const int row = rowOf(qsl("Line 6 of some words"));
+        gridPane()->mpSelection->mPA = QPoint(0, row);
+        gridPane()->mpSelection->mPB = QPoint(4, row);
+        gridPane()->highlightSelection();
+        QVERIFY(selectionLeft());
+        mpConsole->setDocumentShown(true);
+        settle();
+        QVERIFY(!selectionLeft());
+    }
+
+    void test_switchingBackToTheGridReadsOutNothingOld()
+    {
+        mpHost->mAnnounceIncomingText = true;
+        mpConsole->setDocumentShown(true);
+        settle();
+        feed(numbered(5));
+        mpConsole->setDocumentShown(false);
+        settle();
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        feed({qsl("only this line")});
+        QCOMPARE(smAnnouncements, QStringList({qsl("only this line")}));
+    }
+
+    void test_thePanesAreNamedAfterASwitch()
+    {
+        feed(numbered(200));
+        mpConsole->setDocumentShown(true);
+        paintSettled();
+        QCOMPARE(upper()->accessibleName(), qsl("Profile main window."));
+        mpConsole->setDocumentShown(false);
+        paintSettled();
+        QCOMPARE(gridPane()->accessibleName(), qsl("Profile main window."));
+        mpConsole->scrollTo(rowOf(qsl("Line 50 of some words")) + 1);
+        paintSettled();
+        mpConsole->setDocumentShown(true);
+        paintSettled();
+        QCOMPARE(upper()->accessibleName(), qsl("Profile main window past content."));
+    }
+};
+
+#include "MainWindowViewTest.moc"
+MUDLET_GROUPED_TEST_MAIN(MainWindowViewTest)

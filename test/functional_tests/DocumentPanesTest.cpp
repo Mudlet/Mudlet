@@ -212,7 +212,7 @@ private slots:
         Host* pGrid = TestProfile::create(mpGridHostname, mpLocalhost, mpPort);
         qputenv("MUDLET_DOCUMENT_VIEW", "1");
         QVERIFY(pGrid);
-        QVERIFY(!pGrid->mainConsoleView()->mpDocument);
+        QVERIFY(pGrid->mainConsoleView()->mpDocument);
         QVERIFY(!pGrid->mainConsoleView()->documentShown());
     }
 
@@ -301,7 +301,7 @@ private slots:
         QVERIFY(!mWheelAccepted);
     }
 
-    void test_switchingViewsClosesTheSplit()
+    void test_switchingViewsKeepsTheSplit()
     {
         TBuffer& buffer = mpConsole->buffer;
         feed(numbered(300));
@@ -314,8 +314,8 @@ private slots:
         QVERIFY(mpDocument->upper()->isHidden());
         QVERIFY(mpDocument->lower()->isHidden());
         QVERIFY(mpConsole->mUpperPane->isVisible());
-        QVERIFY(mpConsole->mUpperPane->mIsTailMode);
-        QVERIFY(mpConsole->mLowerPane->isHidden());
+        QVERIFY(!mpConsole->mUpperPane->mIsTailMode);
+        QVERIFY(mpConsole->mLowerPane->isVisible());
         QCOMPARE(mpConsole->mpScrollBar->maximum(), buffer.getLastLineNumber() + 1);
         // The bar drives the grid again
         mpConsole->mpScrollBar->setValue(mpConsole->mpScrollBar->maximum() / 2);
@@ -331,8 +331,8 @@ private slots:
         settle();
         QVERIFY(mpConsole->mUpperPane->isHidden());
         QVERIFY(mpConsole->mLowerPane->isHidden());
-        QVERIFY(mpDocument->upper()->atTail());
-        QVERIFY(!split());
+        QVERIFY(!mpDocument->upper()->atTail());
+        QVERIFY(split());
     }
 
     void test_theGameIsToldTheNominalSize()
