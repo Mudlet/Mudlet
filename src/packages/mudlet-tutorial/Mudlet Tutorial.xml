@@ -295,7 +295,9 @@ end</script>
 			</Alias>
 			<Alias isActive="yes" isFolder="no">
 				<name>Inventory</name>
-				<script>if hq.char.inv and #hq.char.inv &gt; 0 then
+				<script>if not hq.char then return end
+
+if hq.char.inv and #hq.char.inv &gt; 0 then
   echo("You are carrying;\n")
   for k, v in pairs(hq.char.inv) do
     echo(f" - {v}\n")
@@ -801,6 +803,81 @@ function hq.addNextButton(panel, callback)
 
 end
 
+-- deferred: ending the lesson deletes the label whose click is running
+local function skipTutorial()
+  tempTimer(0, function()
+    hq.endLesson()
+    clearWindow()
+    echo("Tutorial skipped - it starts again the next time you open this profile.\n")
+  end)
+end
+
+local function removeTutorial()
+  tempTimer(0, function()
+    local removed, reason
+    if table.contains(getPackages(), "Mudlet Tutorial") then
+      removed, reason = uninstallPackage("Mudlet Tutorial")
+    elseif table.contains(getModules(), "Mudlet Tutorial") then
+      removed = uninstallModule("Mudlet Tutorial")
+    else
+      return
+    end
+    if removed then
+      clearWindow()
+      echo("Tutorial removed from this profile.\n")
+    else
+      echo(f"Could not remove the tutorial ({reason or 'unknown reason'}) - click Don't show again to try again.\n")
+    end
+  end)
+end
+
+-- a split button: Skip ends the lesson for now, its arrow offers removing it for good
+function hq.addSkipButton(panel)
+
+  local button = Geyser.Label:new({
+    name = f"{panel.name}.skipButton",
+    x = "30px", y = "-50px",
+    width = "85px", height = "34px",
+    fgColor = hq.fgColor,
+    fontSize = hq.fontSize,
+    message = "Skip",
+  }, panel)
+  button:setStyleSheet(hq.buttonCSS .. "border-top-right-radius: 0; border-bottom-right-radius: 0;")
+  button:setClickCallback(skipTutorial)
+
+  local menu = Geyser.Label:new({
+    name = f"{panel.name}.skipMenu",
+    x = "30px", y = "-90px",
+    width = "200px", height = "34px",
+    fgColor = hq.fgColor,
+    fontSize = hq.fontSize,
+    message = "Don't show again",
+  }, panel)
+  menu:setStyleSheet("QLabel { " .. hq.buttonCSS .. " } QLabel:hover { background-color: #404040; }")
+  menu:setClickCallback(removeTutorial)
+  menu:hide()
+
+  -- overlaps the Skip button by its border width, so the two share one divider
+  local arrow = Geyser.Label:new({
+    name = f"{panel.name}.skipArrow",
+    x = "113px", y = "-50px",
+    width = "32px", height = "34px",
+    fgColor = hq.fgColor,
+    fontSize = hq.fontSize,
+    message = "▾",
+  }, panel)
+  arrow:setStyleSheet(hq.buttonCSS .. "border-top-left-radius: 0; border-bottom-left-radius: 0;")
+  arrow:setToolTip("More options")
+  arrow:setClickCallback(function()
+    if menu.hidden then
+      menu:show()
+    else
+      menu:hide()
+    end
+  end)
+
+end
+
 function hq.guiTutorialStart()
 
   hq.hideAll()  
@@ -827,6 +904,7 @@ function hq.guiTutorialStart()
   }, hq.mainMenuContainer)
   hq.mainMenuLabel:setStyleSheet(hq.labelCSS)
   hq.addNextButton(hq.mainMenuLabel, hq.guiTutorialStep1)
+  hq.addSkipButton(hq.mainMenuLabel)
   
   hq.tempTimer(0.2, function() clearWindow() end)
 
@@ -1276,6 +1354,9 @@ function hq.showLayout()
   hq.mapperWindow:show()
 end 
 
+-- a profile saved after Skip has the lesson aliases disabled
+enableAlias("Mini Quest")
+
 local function beginTutorial()
   hq.initMapperWindow()
   hq.guiTutorialStart()
@@ -1293,19 +1374,19 @@ else
   hq.tempTimer(0, beginTutorial)
 end
 
-local function uninstall(_, packageName)
-  if packageName ~= "Mudlet Tutorial" then
-    return
-  end
-  for _, id in ipairs(hq.uninstallHandlers) do
-    killAnonymousEventHandler(id)
-  end
+-- gives back everything the lesson took; skipping runs it too, so it can run twice
+function hq.endLesson()
+  hq.state = "ENDED"
+  -- an alias that matches swallows the command even when its script returns early
+  disableAlias("Mini Quest")
   if hq.tourHandler then
     killAnonymousEventHandler(hq.tourHandler)
+    hq.tourHandler = nil
   end
   for _, id in ipairs(hq.timers) do
     killTimer(id)
   end
+  hq.timers = {}
   deleteNamedEventHandler("mudlet-tutorial", "parser")
   -- a mapping script installed since has a doSpeedWalk of its own
   if doSpeedWalk == hq.doSpeedWalk then
@@ -1313,6 +1394,7 @@ local function uninstall(_, packageName)
   end
   if hq.cmdLineStyleSheet then
     setCmdLineStyleSheet("main", hq.cmdLineStyleSheet)
+    hq.cmdLineStyleSheet = nil
   end
   for name, enabled in pairs(hq.mapInfoBefore or {}) do
     if enabled then
@@ -1321,10 +1403,12 @@ local function uninstall(_, packageName)
       disableMapInfo(name)
     end
   end
+  hq.mapInfoBefore = nil
   if hq.playersMap then
     loadMap(hq.playersMap)
     os.remove(hq.playersMap)
   end
+  hq.playersMap = nil
   -- deleted, not hidden: Geyser.showAll() would bring a hidden panel back, Next button and all
   local lessonWindows = {}
   for name, window in pairs(Geyser.windowList) do
@@ -1342,6 +1426,17 @@ local function uninstall(_, packageName)
   if hq.removedGenericMapper and not table.contains(getPackages(), "generic_mapper") then
     installPackage(":/packages/generic_mapper/generic_mapper.mpackage")
   end
+  hq.removedGenericMapper = nil
+end
+
+local function uninstall(_, packageName)
+  if packageName ~= "Mudlet Tutorial" then
+    return
+  end
+  for _, id in ipairs(hq.uninstallHandlers) do
+    killAnonymousEventHandler(id)
+  end
+  hq.endLesson()
   local before = hq.before
   if before then
     for key in pairs(hq) do
