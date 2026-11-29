@@ -265,10 +265,8 @@ private slots:
 
     void test_aNewAliasOffersToSaveRatherThanToSwitchOff()
     {
-        const int activeBefore = [this] {
-            mpEditor->slot_showAliases();
-            return activeCount();
-        }();
+        mpEditor->slot_showAliases();
+        const int activeBefore = activeCount();
         TAlias* pT = addAlias(qsl("qaUnsavedAlias"), qsl("^qaunsaved$"));
         QVERIFY(pT);
         mpEditor->updateEditorActivateAction();

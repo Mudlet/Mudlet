@@ -17376,9 +17376,12 @@ void dlgTriggerEditor::updateEditorItemActionToolTips()
 // A new item is marked to switch on, but only its first save does that
 bool dlgTriggerEditor::savingSwitchesChosenItemOn(QTreeWidget* pTree) const
 {
-    const QTreeWidgetItem* pItem = pTree ? pTree->currentItem() : nullptr;
-    const auto* pDelegate = pTree ? qobject_cast<uiDesign::EditorTreeDelegate*>(pTree->itemDelegate()) : nullptr;
-    if (!pItem || !pDelegate || !mFolderGroupKey.isEmpty()) {
+    if (!pTree || !mFolderGroupKey.isEmpty()) {
+        return false;
+    }
+    const QTreeWidgetItem* pItem = pTree->currentItem();
+    const auto* pDelegate = qobject_cast<uiDesign::EditorTreeDelegate*>(pTree->itemDelegate());
+    if (!pItem || !pDelegate) {
         return false;
     }
     const QString description = pItem->data(0, Qt::AccessibleDescriptionRole).toString();
@@ -17411,15 +17414,17 @@ void dlgTriggerEditor::updateEditorActivateAction()
     //: Script editor toolbar button and tree right-click menu, in place of Activate/Deactivate while the chosen item has never been saved: a click saves it, which switches it on
     const QString saveToSwitchOn = tr("Save to switch on");
     mpAction_toggleActive->setProperty(scmProp_editorToolBarWordings, QStringList{activate, deactivate, saveToSwitchOn});
-    mpAction_toggleActive->setText(savingSwitchesOn ? saveToSwitchOn : (switchedOn ? deactivate : activate));
     QString tip;
     if (savingSwitchesOn) {
+        mpAction_toggleActive->setText(saveToSwitchOn);
         //: Status tip and tooltip of the script editor's Save to switch on button
         tip = tr("The chosen item has not been saved yet, so it is not running. Save it to switch it on.");
     } else if (switchedOn) {
+        mpAction_toggleActive->setText(deactivate);
         //: Status tip and tooltip of the script editor's Deactivate button
         tip = tr("Switch the chosen item off. Nothing inside a group runs while the group is off.");
     } else {
+        mpAction_toggleActive->setText(activate);
         //: Status tip and tooltip of the script editor's Activate button
         tip = tr("Switch the chosen item on.");
     }
