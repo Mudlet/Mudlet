@@ -527,8 +527,8 @@ When a chunk from the game carries 16 lines or more, `TIngestPipeline` (`src/TIn
 
 ## Developer switch: the document view
 
-The main console's document view, which draws Markdown from the game as proportional prose with headings, lists, quotes, code panels and rules, is unfinished and off unless switched on. It takes the grid's place for every profile opened while the switch is on; mini consoles and user windows stay on the grid. It does not take the mouse yet (no selection, copy, link clicks or context menu), and has no caret mode, screen reader text interface or copy as image, so a screen reader user should leave it off.
+A profile's main console lays formatted text from its game out as a page, in the document view, once the game sends some; "Lay formatted text out as a page" in Settings, Main display, Display options turns that off. This switch shows the document view in every main console from the start instead, to test it with text that is not formatted. Mini consoles and user windows stay on the grid.
 
 | `Mudlet.ini` key | Environment variable | Default | Meaning |
 | --- | --- | --- | --- |
-| `documentView` | `MUDLET_DOCUMENT_VIEW` | `false` | For testing: `1`, `true`, `on` or `yes` shows the document view in place of the main console's grid from the start, whatever the profile's settings, and saves nothing; `0`, `false`, `off` or `no` leaves the view to the profile, which lays formatted text out as a page once its game sends some. Any other value keeps the grid and logs a warning. The environment, when set, wins over `Mudlet.ini`. |
+| `documentView` | `MUDLET_DOCUMENT_VIEW` | `false` | For testing: `1`, `true`, `on` or `yes` shows the document view in place of every main console's grid from the start, whatever the profile's settings, and does not change them, though a profile still notes, without saying so, that its game has sent formatted text. `0`, `false`, `off` or `no` leaves the view to the profile; any other value does too, and logs a warning. The environment, when set, wins over `Mudlet.ini`. |

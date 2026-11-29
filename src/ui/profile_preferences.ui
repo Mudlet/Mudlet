@@ -398,10 +398,10 @@
           <item row="4" column="0" colspan="2">
            <widget class="QCheckBox" name="checkBox_pageLayout">
             <property name="toolTip">
-             <string>&lt;p&gt;When the game sends formatted text, the main window lays it out as a page: larger headings, tables drawn as tables, and text wrapped to the window's width. The main window changes the first time the game sends some. Triggers, scripts and logs see the same text either way.&lt;/p&gt;</string>
+             <string>&lt;p&gt;When the game sends formatted text, the main window lays it out as a page: larger headings, tables drawn as tables, and text wrapped to the window's width. The main window changes the first time the game sends some, and stays that way for this profile. It needs &quot;Show formatted text (Markdown) from the game&quot; on. Triggers, scripts and logs see the same text either way.&lt;/p&gt;</string>
             </property>
             <property name="accessibleDescription">
-             <string>When checked, the main window lays formatted text from the game out as a page, with larger headings, tables drawn as tables and text wrapped to the window's width, from the first time the game sends some. Triggers, scripts and logs see the same text either way.</string>
+             <string>When checked, the main window lays formatted text from the game out as a page, with larger headings, tables drawn as tables and text wrapped to the window's width, from the first time the game sends some, and keeps doing so for this profile. It needs Show formatted text (Markdown) from the game on. Triggers, scripts and logs see the same text either way.</string>
             </property>
             <property name="text">
              <string>Lay formatted text out as a page</string>

@@ -1500,6 +1500,7 @@ void TConsole::setDocumentShown(const bool shown)
     }
     // Both views count lines and columns in the buffer, so the place in the scrollback and the caret carry across
     const bool following = documentShown() ? mpDocument->followsNewLines() : mUpperPane->mIsTailMode;
+    // Read now: closing either view's split puts it back at the newest line
     const int place = buffer.mCursorY;
     const bool caretMode = mpHost && mpHost->caretEnabled();
     const int caretLine = caretPane()->caret().mCaretLine;
@@ -1531,12 +1532,14 @@ void TConsole::setDocumentShown(const bool shown)
             mpHost->updateDisplayDimensions();
         }
     }
+    // Only once the view shows, as one that is hidden has no height to scroll in
     if (!following) {
         scrollTo(place);
     }
     slot_adjustAccessibleNames();
     if (caretMode) {
         mpHost->setCaretEnabled(true);
+        // Turning caret mode on starts the caret at the newest line
         caretPane()->caret().setPosition(caretLine, caretColumn);
     }
 }

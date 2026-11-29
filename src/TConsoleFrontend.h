@@ -349,7 +349,7 @@ public:
     // Caret navigation of the text: on moves keyboard focus to it, grabbing the keyboard on Windows and Linux;
     // off releases that and makes the command line its focus proxy again.
     virtual void setCaretMode(bool enabled) = 0;
-    // Whether the main window lays formatted text out as a page; the developer switch can show it whatever is asked
+    // Shows the page layout in the main window, or the grid; the developer switch keeps the page layout shown either way
     virtual void showPageLayout(bool wanted) = 0;
     virtual bool pageLayoutShown() const = 0;
     // The mouse pointer's position relative to the frame labels are placed in, below and right of any button

@@ -819,7 +819,7 @@ void XMLimport::readHost(Host* pHost)
     if (attributes().hasAttribute(qsl("enableMarkdown"))) {
         enableMarkdown = attributes().value(qsl("enableMarkdown")) == YES;
     }
-    // Applied with it, so the main window's view is chosen once, from all three
+    // Set before it, so the main window's view is chosen once, from all three
     std::optional<bool> pageLayout;
     if (attributes().hasAttribute(qsl("pageLayout"))) {
         pageLayout = attributes().value(qsl("pageLayout")) == YES;
@@ -1350,14 +1350,16 @@ void XMLimport::readHost(Host* pHost)
         model.setIndentCount(pHost->mWrapIndentCount);
         model.setHangingIndentCount(pHost->mWrapHangingIndentCount);
     }
-    if (enableMarkdown) {
-        pHost->setEnableMarkdown(*enableMarkdown);
-    }
     if (formattedTextSeen) {
         pHost->mFormattedTextSeen = *formattedTextSeen;
     }
-    if (pageLayout || formattedTextSeen) {
-        pHost->setPageLayoutEnabled(pageLayout.value_or(pHost->pageLayoutEnabled()));
+    if (pageLayout) {
+        pHost->mPageLayoutEnabled = *pageLayout;
+    }
+    if (enableMarkdown && *enableMarkdown != pHost->mEnableMarkdown) {
+        pHost->setEnableMarkdown(*enableMarkdown);
+    } else if (pageLayout || formattedTextSeen) {
+        pHost->updateMainWindowView();
     }
 }
 

@@ -746,10 +746,9 @@ public:
     void setEnableClosedCaption(const bool state);
     // Tells the game, and ends any Markdown under way when turned off
     void setEnableMarkdown(const bool state);
-    // Whether formatted text may be laid out as a page: the checkbox in Preferences
+    // Whether formatted text may be laid out as a page: the checkbox in Settings, Main display
     bool pageLayoutEnabled() const { return mPageLayoutEnabled; }
     void setPageLayoutEnabled(bool enabled);
-    // Whether the profile's settings ask for the page layout now: Markdown on, the page layout allowed, formatted text seen
     bool pageLayoutWanted() const { return mEnableMarkdown && mPageLayoutEnabled && mFormattedTextSeen; }
     // Shows the view the settings ask for in the profile's main console
     void updateMainWindowView();
@@ -1432,7 +1431,8 @@ public:
     // decoded, so links already drawn in the buffer stay clickable.
     bool mEnableOSC8Hyperlinks = true;
     bool mEnableMarkdown = true;
-    // Whether the game has sent formatted text to this profile, which is when the page layout takes the main window's place
+    // Whether the game has ever sent this profile formatted text; saved, and set even with the page layout off, so that
+    // turning it on later lays the text out at once
     bool mFormattedTextSeen = false;
 
     enum class BlankLineBehaviour { Show, Hide, ReplaceWithSpace };

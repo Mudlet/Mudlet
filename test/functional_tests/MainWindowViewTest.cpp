@@ -34,6 +34,7 @@
 #include "TCaretNavigation.h"
 #include "TDocumentPanes.h"
 #include "TDocumentView.h"
+#include "TTabBar.h"
 #include "TTextEdit.h"
 #include "TTextSelection.h"
 #include "TLuaInterpreter.h"
@@ -228,6 +229,38 @@ private:
         }
         XMLimport importer(mpHost);
         return importer.importPackage(&in).first;
+    }
+
+    // A profile opened from a save whose Host element is this, as starting Mudlet with it does
+    static Host* openSavedProfile(const QString& name, const QString& hostElement)
+    {
+        TestProfile::removeProfileDirectory(name);
+        const QString folder = MudletApp::getMudletPath(enums::profileXmlFilesPath, name);
+        QFile save(qsl("%1/2020-01-01#00-00-00.xml").arg(folder));
+        if (!QDir().mkpath(folder) || !save.open(QIODevice::WriteOnly | QIODevice::Text)) {
+            return nullptr;
+        }
+        save.write(qsl("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE MudletPackage>\n<MudletPackage version=\"1.001\">\n"
+                       "<HostPackage>%1</HostPackage>\n</MudletPackage>\n")
+                           .arg(hostElement)
+                           .toUtf8());
+        save.close();
+        Host* pHost = mudlet::self()->loadProfile(name, false);
+        if (!pHost) {
+            return nullptr;
+        }
+        mudlet::self()->slot_connectionDialogueFinished(name, false);
+        settle();
+        return pHost->mainConsoleView() ? pHost : nullptr;
+    }
+
+    static int linesContaining(const Host* pHost, const QString& text)
+    {
+        int count = 0;
+        for (const QString& line : pHost->mainConsoleView()->buffer.lineBuffer) {
+            count += line.contains(text) ? 1 : 0;
+        }
+        return count;
     }
 
     // The profile's preferences, open, as mudlet::showOptionsDialog() shows them
@@ -455,6 +488,18 @@ private slots:
         QCOMPARE(upper()->accessibleName(), qsl("Profile main window past content."));
     }
 
+    void test_aNewMainWindowFontRestylesThePage()
+    {
+        mpConsole->setDocumentShown(true);
+        settle();
+        QFont display = mpHost->getDisplayFont();
+        display.setPointSize(display.pointSize() + 3);
+        QVERIFY(mpHost->setDisplayFont(display, Host::DisplayFontChange::UserChoice).first);
+        settle();
+        QCOMPARE(upper()->style().prose.family(), mpConsole->font().family());
+        QCOMPARE(upper()->style().prose.pointSizeF(), mpConsole->font().pointSizeF());
+    }
+
     void test_aNewProfileIsOnTheGridWithThePageLayoutAllowed()
     {
         QVERIFY(mpHost->pageLayoutEnabled());
@@ -484,6 +529,45 @@ private slots:
         QVERIFY(rowOf(qsl("A heading here")) < rowOf(qsl("a plain line after")));
         QCOMPARE(linesContaining(qsl("This game sends formatted text")), 1);
         QVERIFY(rowOf(qsl("This game sends formatted text")) > rowOf(qsl("a plain line after")));
+    }
+
+    void test_theNoticeNamesTheCheckboxAndWhereItIs()
+    {
+        sendPacket(markdown(qsl("formatted words\n")));
+        settle();
+        const auto pDialog = openPreferences();
+        QVERIFY(pDialog);
+        const QString checkbox = pDialog->checkBox_pageLayout->text();
+        QCOMPARE(linesContaining(qsl("\"%1\" in Settings, Main display, Display options").arg(checkbox)), 1);
+    }
+
+    void test_aSwitchInABackgroundTabKeepsTheSizeItComesBackTo()
+    {
+        const QString otherName = qsl("Test-MainWindowView-Front");
+        TestProfile::removeProfileDirectory(otherName);
+        auto removeOther = qScopeGuard([&]() {
+            TestProfile::removeProfileDirectory(otherName);
+        });
+        QVERIFY(TestProfile::create(otherName, mpLocalhost, QString::number(mpServer->serverPort())));
+        settle();
+        QVERIFY2(mpConsole->isHidden(), "this profile should be in a background tab by now");
+        // What a hidden view last measured is stale once the window has changed size
+        mudlet::self()->resize(800, 600);
+        QTest::qWait(400);
+        settle();
+        const QSize told(mpHost->mScreenWidth, mpHost->mScreenHeight);
+        QVERIFY2(told.width() > 40, "the background profile was never told a usable size to start with");
+        sendPacket(markdown(qsl("formatted words\n")));
+        settle();
+        QVERIFY(mpConsole->documentShown());
+        QTest::qWait(50);
+        settle();
+        QCOMPARE(QSize(mpHost->mScreenWidth, mpHost->mScreenHeight), told);
+        mudlet::self()->mpTabBar->setCurrentIndex(mudlet::self()->mpTabBar->tabIndex(mpHostname));
+        QTest::qWait(50);
+        settle();
+        QVERIFY(!mpConsole->isHidden());
+        QCOMPARE(QSize(mpHost->mScreenWidth, mpHost->mScreenHeight), mpDocument->nominalGridSize());
     }
 
     void test_moreFormattedTextSaysNothingMore()
@@ -591,15 +675,38 @@ private slots:
 
     void test_aProfileSavedBeforeThisStartsOnTheGrid()
     {
-        auto [xml, error] = savedProfileXml();
-        QVERIFY2(!xml.isEmpty(), qPrintable(error));
-        xml.remove(QRegularExpression(qsl(" (pageLayout|formattedTextSeen)=\"[a-z]*\"")));
-        QVERIFY(!xml.contains(qsl("pageLayout=")));
-        QVERIFY(importProfileXml(xml));
-        settle();
-        QVERIFY(mpHost->pageLayoutEnabled());
-        QVERIFY(!mpHost->mFormattedTextSeen);
-        QVERIFY(!mpConsole->documentShown());
+        const QString name = qsl("Test-MainWindowView-Older");
+        auto removeIt = qScopeGuard([&]() {
+            TestProfile::removeProfileDirectory(name);
+        });
+        Host* pHost = openSavedProfile(name, qsl("<Host enableMarkdown=\"yes\"></Host>"));
+        QVERIFY(pHost);
+        QVERIFY(pHost->pageLayoutEnabled());
+        QVERIFY(!pHost->mFormattedTextSeen);
+        QVERIFY(!pHost->mainConsoleView()->documentShown());
+    }
+
+    void test_aProfileThatHasSeenFormattedTextReopensOnThePage()
+    {
+        const QString name = qsl("Test-MainWindowView-Reopened");
+        auto removeIt = qScopeGuard([&]() {
+            TestProfile::removeProfileDirectory(name);
+        });
+        Host* pHost = openSavedProfile(name, qsl("<Host enableMarkdown=\"yes\" pageLayout=\"yes\" formattedTextSeen=\"yes\"></Host>"));
+        QVERIFY(pHost);
+        QVERIFY(pHost->mainConsoleView()->documentShown());
+        QCOMPARE(linesContaining(pHost, qsl("This game sends formatted text")), 0);
+    }
+
+    void test_aProfileWithThePageLayoutOffReopensOnTheGrid()
+    {
+        const QString name = qsl("Test-MainWindowView-ReopenedOff");
+        auto removeIt = qScopeGuard([&]() {
+            TestProfile::removeProfileDirectory(name);
+        });
+        Host* pHost = openSavedProfile(name, qsl("<Host enableMarkdown=\"yes\" pageLayout=\"no\" formattedTextSeen=\"yes\"></Host>"));
+        QVERIFY(pHost);
+        QVERIFY(!pHost->mainConsoleView()->documentShown());
     }
 
     void test_theCheckboxShowsTheProfilesSetting()
@@ -660,6 +767,7 @@ private slots:
         auto removeOther = qScopeGuard([&]() {
             TestProfile::removeProfileDirectory(otherName);
         });
+        pOther->setPageLayoutEnabled(true);
         sendPacket(markdown(qsl("formatted words\n")));
         settle();
         QVERIFY(mpConsole->documentShown());

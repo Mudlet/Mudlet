@@ -178,8 +178,8 @@ inline Host* create(const QString& profileName,
     }
 
     Host* pHost = mudlet::self()->getActiveHost();
-    // Formatted text a test feeds would otherwise switch the main window and post a line about it; tests of that
-    // switch turn the page layout back on
+    // Formatted text a C++ test feeds would otherwise switch the main window and post a line about it, so this hides
+    // the setting's default, which is on; the tests of that switch turn it back on
     if (pHost) {
         pHost->setPageLayoutEnabled(false);
     }

@@ -1577,7 +1577,7 @@ void dlgProfilePreferences::setSearchKeywords()
     synonyms.append({checkBox_enableOSC8Hyperlinks, tr("hyperlink, link, clickable URL, OSC8")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for showing the game's Markdown as formatted text.
     synonyms.append({checkBox_enableMarkdown, tr("Markdown, formatted text, headings, tables, rich text")});
-    //: Search keywords for the setting that lays formatted text from the game out as a page; separated by commas
+    //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for laying the game's formatted text out as a page in the main window.
     synonyms.append({checkBox_pageLayout, tr("page layout, headings, tables, wrap, formatted text, Markdown")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for showing the time each line arrived in the main window.
     synonyms.append({checkBox_showTimeStamps, tr("timestamps, time stamps, clock, when lines arrived")});
@@ -4570,7 +4570,7 @@ void dlgProfilePreferences::initWithHost(Host* pHost)
     checkBox_enableMarkdown->setChecked(pHost->mEnableMarkdown);
     connect(checkBox_enableMarkdown, &QCheckBox::toggled, this, &dlgProfilePreferences::slot_toggleEnableMarkdown, Qt::UniqueConnection);
     checkBox_pageLayout->setChecked(pHost->pageLayoutEnabled());
-    // Laying formatted text out needs it shown
+    // Only formatted text that is shown can be laid out as a page
     checkBox_pageLayout->setEnabled(pHost->mEnableMarkdown);
     connect(checkBox_pageLayout, &QCheckBox::toggled, this, &dlgProfilePreferences::slot_togglePageLayout, Qt::UniqueConnection);
 
