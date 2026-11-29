@@ -38,6 +38,7 @@
 #include <QPointer>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QTextEdit>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QtTest/QtTest>
@@ -62,6 +63,7 @@
 #include "dlgAboutDialog.h"
 #include "dlgAreaProperties.h"
 #include "dlgConnectionProfiles.h"
+#include "dlgModuleManager.h"
 #include "dlgNotepad.h"
 #include "dlgPackageExporter.h"
 #include "dlgPackageManager.h"
@@ -90,6 +92,7 @@ private:
     dlgNotepad* mpNotepad = nullptr;
     dlgPackageManager* mpPackages = nullptr;
     dlgPackageExporter* mpExporter = nullptr;
+    dlgModuleManager* mpModules = nullptr;
     // Deletes itself on close, so held where a close cannot leave it dangling
     QPointer<dlgAreaProperties> mpAreaProperties;
     Host* mpHost = nullptr;
@@ -146,6 +149,8 @@ private:
     static constexpr int scmLeastAuditedOnTheExporterSelection = 3;
     static constexpr int scmLeastAuditedOnTheExporterDetails = 18;
     static constexpr int scmLeastAuditedOnTheExporterFoot = 3;
+    // Measured at 6, the explanation and an import failure among them; Module Help is disabled with no module chosen
+    static constexpr int scmLeastAuditedInTheModuleManager = 5;
     // A field of each kind - a line and a list - with their labels, and OK and Cancel
     static constexpr int scmLeastAuditedInTheAreaProperties = 6;
 
@@ -316,6 +321,23 @@ private:
         QCoreApplication::processEvents();
     }
 
+    void openModuleManager()
+    {
+        mpModules = new dlgModuleManager(nullptr, mpHost);
+        QVERIFY2(mpModules, "the module manager did not open at all");
+        mpModules->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mpModules));
+        QCoreApplication::processEvents();
+        QVERIFY2(mpModules->findChild<QWidget*>(qsl("modulesShell")), "the module manager built no shell, so there is nothing to walk");
+        // A failed import is the notice's only words, and it stays up until dismissed
+        QWidget* pNotice = mpModules->findChild<QWidget*>(qsl("modulesNotice"));
+        auto* pNoticeWords = pNotice ? pNotice->findChild<QLabel*>(qsl("notificationAreaMessageBox")) : nullptr;
+        QVERIFY2(pNoticeWords, "the module manager has no notice to show an import failure in");
+        pNoticeWords->setText(qsl("Failed to import: ReadabilityAuditTest.mpackage"));
+        pNotice->show();
+        QCoreApplication::processEvents();
+    }
+
     // Through the settings dialog's control, the path a player takes; each window
     // restyles off the mudlet::signal_appearanceChanged it sets off. Painting
     // settles a widget's palette, and offscreen nothing paints unless grabbed.
@@ -339,6 +361,9 @@ private:
         }
         if (mpExporter) {
             mpExporter->grab();
+        }
+        if (mpModules) {
+            mpModules->grab();
         }
         if (mpAreaProperties) {
             mpAreaProperties->grab();
@@ -405,6 +430,9 @@ private:
         if (const auto* pField = qobject_cast<const QLineEdit*>(pWidget)) {
             return pField->text();
         }
+        if (const auto* pDocument = qobject_cast<const QTextEdit*>(pWidget)) {
+            return pDocument->toPlainText();
+        }
         return QString();
     }
 
@@ -438,6 +466,11 @@ private:
             return readings;
         }
 
+        if (const auto* pDocument = qobject_cast<const QTextEdit*>(pWidget)) {
+            const QWidget* pViewport = pDocument->viewport();
+            return pDocument->toPlainText().isEmpty() ? QList<Reading>{} : QList<Reading>{{qsl("its words"), pDocument->palette().color(group, QPalette::Text), floor, pViewport, pViewport->rect()}};
+        }
+
         if (const auto* pField = qobject_cast<const QLineEdit*>(pWidget); pField && pField->text().isEmpty()) {
             // A placeholder is not text yet, so it is held to the quiet floor
             return pField->placeholderText().isEmpty() ? QList<Reading>{} : QList<Reading>{{qsl("its placeholder"), pField->palette().color(group, QPalette::PlaceholderText), scmQuietFloor}};
@@ -457,7 +490,7 @@ private:
             return true;
         }
         return qobject_cast<const QLabel*>(pWidget) || qobject_cast<const QAbstractButton*>(pWidget) || qobject_cast<const QComboBox*>(pWidget) || qobject_cast<const QLineEdit*>(pWidget)
-               || qobject_cast<const QGroupBox*>(pWidget);
+               || qobject_cast<const QGroupBox*>(pWidget) || qobject_cast<const QTextEdit*>(pWidget);
     }
 
     // A push button keeps the platform's bevel, whose disabled grey is within
@@ -675,6 +708,12 @@ private:
             auditWithinFor(qsl("exporter"), mpExporter, pFoot, qsl("the package exporter's foot"), appearance, scmLeastAuditedOnTheExporterFoot);
         }
 
+        if (QWidget* pModulesShell = mpModules->findChild<QWidget*>(qsl("modulesShell"))) {
+            auditWithinFor(qsl("modules"), mpModules, pModulesShell, qsl("the module manager"), appearance, scmLeastAuditedInTheModuleManager);
+        } else {
+            mCases[qsl("modules")].setupFailure = qsl("the module manager's shell is not there to walk");
+        }
+
         // Walked whole: the design draws all of the area properties dialog
         if (!mpAreaProperties) {
             mCases[qsl("areaProperties")].setupFailure = qsl("the area properties dialog closed before it was walked");
@@ -815,6 +854,7 @@ private slots:
         openNotepad();
         openPackageManager();
         openPackageExporter();
+        openModuleManager();
 
         // A failed compile puts up the code pane's note: the editor's one word in
         // a state colour rather than the shell's ink
@@ -830,6 +870,8 @@ private slots:
     void cleanupTestCase()
     {
         mpNotepad = nullptr;
+        delete mpModules;
+        mpModules = nullptr;
         delete mpAreaProperties.data();
         delete mpExporter;
         mpExporter = nullptr;
@@ -889,6 +931,8 @@ private slots:
     void test_thePackageManagerIsReadableInBothAppearances() { report(qsl("packages")); }
 
     void test_thePackageExporterIsReadableInBothAppearances() { report(qsl("exporter")); }
+
+    void test_theModuleManagerIsReadableInBothAppearances() { report(qsl("modules")); }
 
     void test_theAreaPropertiesDialogIsReadableInBothAppearances() { report(qsl("areaProperties")); }
 

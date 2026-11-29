@@ -52,6 +52,8 @@
 #include "T2DMap.h"
 #include "TMainConsole.h"
 #include "TMap.h"
+#include "TMapView.h"
+#include "TMapViewManager.h"
 #include "TRoomDB.h"
 #include "TelnetServerStub.h"
 #include "dlgMapper.h"
@@ -85,6 +87,55 @@ private:
         mpPreferences->resize(1060, 760);
         mpPreferences->show();
         return QTest::qWaitForWindowExposed(mpPreferences);
+    }
+
+    // An extra map window draws with settings of its own, so the controls must reach it
+    // as well as the main mapper, when there is one
+    void checkTheMapControlsReachAnExtraMapWindow(T2DMap* pMainMap)
+    {
+        TMapViewManager* pManager = mpHost->mpMap->getViewManager();
+        QVERIFY2(pManager, "the profile has no manager for extra map windows");
+        const auto [viewId, message] = pManager->createView(0);
+        const auto closeViews = qScopeGuard([pManager]() {
+            pManager->closeAllViews();
+        });
+        QVERIFY2(viewId, qPrintable(message));
+        TMapView* pView = pManager->getView(viewId);
+        QVERIFY(pView);
+        QPointer<T2DMap> pViewMap = pView->get2DMap();
+        QVERIFY(pViewMap);
+
+        QVERIFY2(openPreferences(), "the settings dialog never appeared");
+        const int priorRoom = mpPreferences->spinBox_roomSize->value();
+        const int priorExit = mpPreferences->spinBox_exitSize->value();
+        const int priorBorder = mpPreferences->spinBox_borderSize->value();
+        const bool priorAntiAlias = mpPreferences->mMapperUseAntiAlias->isChecked();
+        const bool priorLargeArrows = mpPreferences->checkBox_largeAreaExitArrows->isChecked();
+        const auto restore = qScopeGuard([=, this]() {
+            mpPreferences->spinBox_roomSize->setValue(priorRoom);
+            mpPreferences->spinBox_exitSize->setValue(priorExit);
+            mpPreferences->spinBox_borderSize->setValue(priorBorder);
+            mpPreferences->mMapperUseAntiAlias->setChecked(priorAntiAlias);
+            mpPreferences->checkBox_largeAreaExitArrows->setChecked(priorLargeArrows);
+        });
+
+        const int room = priorRoom == 7 ? 8 : 7;
+        const int exit = priorExit == 3 ? 4 : 3;
+        const int border = priorBorder == 9 ? 10 : 9;
+        // Each is checked on its own: any later change makes the window re-read every size
+        mpPreferences->spinBox_roomSize->setValue(room);
+        QCOMPARE(pViewMap->rSize, room / 10.0);
+        mpPreferences->spinBox_exitSize->setValue(exit);
+        QCOMPARE(pViewMap->eSize, 50.0 / exit);
+        if (pMainMap) {
+            QCOMPARE(pMainMap->eSize, 50.0 / exit);
+        }
+        mpPreferences->spinBox_borderSize->setValue(border);
+        QCOMPARE(pViewMap->mBSize, 50.0 / border);
+        mpPreferences->mMapperUseAntiAlias->setChecked(!priorAntiAlias);
+        QCOMPARE(pViewMap->mMapperUseAntiAlias, !priorAntiAlias);
+        mpPreferences->checkBox_largeAreaExitArrows->setChecked(!priorLargeArrows);
+        QCOMPARE(pViewMap->mLargeAreaExitArrows, !priorLargeArrows);
     }
 
 private slots:
@@ -144,10 +195,10 @@ private slots:
         }
     }
 
-    // Resetting the map colours has to reach the buttons that stand for them,
-    // not only the profile: the buttons are the only thing in the dialog that
-    // says which colour the map will be drawn in (#1049).
-    void test_resettingTheMapColoursShowsThemOnTheButtons()
+    // Resetting the map colours has to reach the fields that show them, not
+    // only the profile: the fields are the only thing in the dialog that says
+    // which colour the map will be drawn in (#1049).
+    void test_resettingTheMapColoursShowsThemInTheFields()
     {
         const QColor priorBlack = mpHost->mBlack_2;
         const QColor priorWhite = mpHost->mLightWhite_2;
@@ -156,26 +207,27 @@ private slots:
             mpHost->mLightWhite_2 = priorWhite;
         });
 
-        // The dialog draws the buttons from the profile as it opens, so colours
+        // The dialog fills the fields from the profile as it opens, so colours
         // picked before it opens are the ones they come up showing. Two
-        // different ones, so a button drawn from the wrong field still shows.
+        // different ones, so a field filled from the wrong colour still shows.
         const QColor pickedBlack(17, 34, 51);
         const QColor pickedWhite(204, 187, 170);
         mpHost->mBlack_2 = pickedBlack;
         mpHost->mLightWhite_2 = pickedWhite;
         QVERIFY2(openPreferences(), "the settings dialog never appeared");
 
-        QPushButton* pBlack = mpPreferences->pushButton_black_2;
-        QPushButton* pWhite = mpPreferences->pushButton_Lwhite_2;
-        QVERIFY2(pBlack->styleSheet().contains(pickedBlack.name()), qPrintable(qsl("the map colour button does not show the colour the profile holds: '%1'").arg(pBlack->styleSheet())));
-        QVERIFY2(pWhite->styleSheet().contains(pickedWhite.name()), qPrintable(qsl("the map colour button does not show the colour the profile holds: '%1'").arg(pWhite->styleSheet())));
+        auto* pBlack = mpPreferences->findChild<QLineEdit*>(qsl("settingsColour_black_2"));
+        auto* pWhite = mpPreferences->findChild<QLineEdit*>(qsl("settingsColour_Lwhite_2"));
+        QVERIFY2(pBlack && pWhite, "the map's black and light white have no fields");
+        QCOMPARE(pBlack->text(), qsl("#112233"));
+        QCOMPARE(pWhite->text(), qsl("#CCBBAA"));
 
         mpPreferences->reset_colors_button_2->click();
 
         QCOMPARE(mpHost->mBlack_2, QColor(QColorConstants::Black));
         QCOMPARE(mpHost->mLightWhite_2, QColor(QColorConstants::White));
-        QVERIFY2(pBlack->styleSheet().contains(QColor(QColorConstants::Black).name()), qPrintable(qsl("the reset left the map colour button showing the old colour: '%1'").arg(pBlack->styleSheet())));
-        QVERIFY2(pWhite->styleSheet().contains(QColor(QColorConstants::White).name()), qPrintable(qsl("the reset left the map colour button showing the old colour: '%1'").arg(pWhite->styleSheet())));
+        QCOMPARE(pBlack->text(), qsl("#000000"));
+        QCOMPARE(pWhite->text(), qsl("#FFFFFF"));
     }
 
     // The map draws environments 257 to 272 from its own copy of the sixteen
@@ -199,6 +251,14 @@ private slots:
 
         QCOMPARE(mpHost->mRed_2, QColor(QColorConstants::DarkRed));
         QCOMPARE(mpHost->mpMap->mCustomEnvColors.value(257), QColor(QColorConstants::DarkRed));
+    }
+
+    // Must run before any case that opens the mapper: the windows must hear of a change with no mapper to pass it on
+    void test_theMapControlsReachAnExtraMapWindowWithNoMapper()
+    {
+        QVERIFY2(!mpHost->mpMap->mapper(), "the profile already has a mapper, so this cannot change the controls without one");
+        checkTheMapControlsReachAnExtraMapWindow(nullptr);
+        QVERIFY2(!mpHost->mpMap->mapper(), "something opened the mapper, so this did not run without one");
     }
 
     // Must run before any case that opens the mapper: it needs a profile whose mapper was never created
@@ -290,6 +350,15 @@ private slots:
         QVERIFY2(qAbs(p2dMap->rSize - wanted) < 1.0e-6, qPrintable(qsl("the map was given a room size of %1 rather than %2").arg(p2dMap->rSize).arg(wanted)));
     }
 
+    void test_theMapControlsReachAnExtraMapWindow()
+    {
+        if (!mpHost->mpMap->mapper()) {
+            mpHost->showHideOrCreateMapper(true);
+        }
+        QVERIFY2(mpHost->mpMap->mapper() && mpHost->mpMap->mapper()->mp2dMap, "the mapper could not be opened");
+        checkTheMapControlsReachAnExtraMapWindow(mpHost->mpMap->mapper()->mp2dMap);
+    }
+
     // saveJsonMap() hands a script the reason, so the dialog's own export should not keep it from the player
     void test_aJsonExportThatFailsSaysWhy()
     {
@@ -336,6 +405,27 @@ private slots:
         QVERIFY2(QTest::qWaitFor(saysWhy, 5s), qPrintable(qsl("the console does not say why: '%1'").arg(shown())));
         // Spaces dropped, since a wrap can fall inside the path
         QVERIFY2(shown().remove(QChar::Space).contains(qsl("/%1\"").arg(name)), qPrintable(qsl("the console does not show the path as typed: '%1'").arg(shown())));
+    }
+
+    // Host::loadMapFile() audits what it loads, so the dialog must not audit it again
+    void test_loadingAMapAuditsItOnce()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(qsl("audited.dat"));
+        TMap* pMap = mpHost->mpMap.data();
+        QVERIFY(pMap->mpRoomDB->addRoom(pMap->createNewRoomID()));
+        QVERIFY(mpHost->saveMapFile(path));
+        QVERIFY2(openPreferences(), "the settings dialog never appeared");
+        // Every audit ends by calling the Lua condenseMapLoad(), so counting those calls counts audits
+        TLuaInterpreter* pLua = mpHost->getLuaInterpreter();
+        QVERIFY(pLua->compileAndExecuteScript(qsl("specAudits = 0 specCondense = condenseMapLoad "
+                                                  "condenseMapLoad = function() specAudits = specAudits + 1 return specCondense() end")));
+        const auto restoreCondense = qScopeGuard([pLua]() {
+            pLua->compileAndExecuteScript(qsl("condenseMapLoad = specCondense specCondense = nil specAudits = nil"));
+        });
+        mpPreferences->loadMap(path);
+        QCOMPARE(pLua->getLuaString(qsl("tostring(specAudits)")), qsl("1"));
     }
 };
 

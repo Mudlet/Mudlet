@@ -8,9 +8,11 @@ Error Package_spec.lua: Tests opening a profile whose script fails as it loads n
 Error Package_spec.lua: Tests opening a profile whose script fails as it loads names the scripts that failed on that profile's console, once
 Error Package_spec.lua: Tests opening a profile whose script fails as it loads names them again after a reset, leaving out those fixed or disabled since
 Error Package_spec.lua: Tests opening a profile whose script fails as it loads runs a failing body of a module loaded before the profile's scripts only once
+Failure LuaErrorObjects_spec.lua: Tests reporting errors raised with something other than a string should report each one with the type of what was raised
 Failure Mapper_spec.lua: Tests closing another profile that opened a map widget survives the main window being activated again after the close
 Failure Miscallaneous_spec.lua: Tests C++ functions in the Miscallaneous category Tests a profile torn down while its script spins the event loop closes after resetProfile() then closeProfile()
 Failure Miscallaneous_spec.lua: Tests C++ functions in the Miscallaneous category Tests a profile torn down while its script spins the event loop closes another profile after closeProfile(), then closes
+Failure Miscallaneous_spec.lua: Tests C++ functions in the Miscallaneous category Tests a profile torn down while its script spins the event loop does not reuse an http request id after resetProfile()
 Failure Miscallaneous_spec.lua: Tests C++ functions in the Miscallaneous category Tests a profile torn down while its script spins the event loop loads another profile after closeProfile(), then closes
 Failure Miscallaneous_spec.lua: Tests C++ functions in the Miscallaneous category Tests a profile torn down while its script spins the event loop loads another profile after resetProfile(), then resets
 Failure Miscallaneous_spec.lua: Tests C++ functions in the Miscallaneous category Tests a profile torn down while its script spins the event loop never runs another function for a timer made while its state closed
@@ -37,6 +39,7 @@ Failure Telnet_spec.lua: Tests the Client.GUI package offer records the Client.G
 # thread back, and busted runs every spec in one call, so pumpEvents() and waitForEvent() never run one. Replays,
 # speedwalks, deferred saves and installs, the text-to-speech mock and the file watcher's polling all run on one.
 Failure Alias_spec.lua: Alias processing state across a nested expandAlias command around expandAlias() leaves command holding what a timer expanded
+Failure BlinkTextTeardown_spec.lua: Deleting the last console showing blinking text leaves the console's freed buffer alone while its panes are destroyed
 Failure IDManager_spec.lua: Tests the functionality of IDMgr Tests the functionality of a private manager from getNewIDManager Tests the functionality of IDMgr:registerTimer Should hand the fourth argument to tempTimer as its repeating flag
 Failure IDManager_spec.lua: Tests the functionality of IDMgr Tests the functionality of a private manager from getNewIDManager Tests the functionality of IDMgr:registerTimer Should run the function it was given exactly once
 Failure Media_spec.lua: Tests the text-to-speech Lua API Tests the text-to-speech family a queued line starts speaking when the current one ends
@@ -72,6 +75,10 @@ Failure Other_spec.lua: Tests Other.lua functions Tests the events a speedwalk r
 Failure Other_spec.lua: Tests Other.lua functions Tests the events a speedwalk raises over its whole life refuses to pause a delayed walk while its last step is being sent
 Failure Other_spec.lua: Tests Other.lua functions Tests the events a speedwalk raises over its whole life starts no walk of its own once a sysSpeedwalkStopped handler has started one
 Failure Other_spec.lua: Tests Other.lua functions Tests the events a speedwalk raises over its whole life stops a running delayed walk before starting another
+Failure Other_spec.lua: Tests Other.lua functions Tests timeframe Should call a function with each value in time order
+Failure Other_spec.lua: Tests Other.lua functions Tests timeframe Should clear the variable now, set it at true_time and clear it again at nil_time
+Failure Other_spec.lua: Tests Other.lua functions Tests timeframe Should drop the earlier schedule when called again for the same variable
+Failure Other_spec.lua: Tests Other.lua functions Tests timeframe Should not set the variable once killtimeframe has cancelled it
 Failure Other_spec.lua: Tests the timer API Tests the functionality of killTimer kills a repeating timer from inside its own callback
 Failure Other_spec.lua: Tests the timer API Tests the functionality of killTimer returns false for a one-shot timer that has already fired
 Failure Other_spec.lua: Tests the timer API Tests the functionality of killTimer stops a pending timer from ever firing and deactivates it

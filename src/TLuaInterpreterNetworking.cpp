@@ -155,6 +155,7 @@ int TLuaInterpreter::downloadFile(lua_State* L)
             event.mArgumentList << QString();
             event.mArgumentTypeList << ARGUMENT_TYPE_NIL;
         }
+        appendHttpRequestId(event, reply);
         pHost->raiseEvent(event);
         if (TDebug::wants(TDebug::Category::Network)) {
             TDebug(Qt::white, Qt::blue, TDebug::Category::Network) << "downloadFile: " << bytesDownloaded << "/" << totalBytes << " bytes ready for " << reply->url().toString() << "\n" >> pHost;
@@ -165,9 +166,7 @@ int TLuaInterpreter::downloadFile(lua_State* L)
         TDebug(Qt::white, Qt::blue, TDebug::Category::Network) << "downloadFile: start download from " << reply->url().toString() << "\n" >> &host;
     }
 
-    lua_pushboolean(L, true);
-    lua_pushstring(L, reply->url().toString().toUtf8().constData()); // Returns the Url that was ACTUALLY used
-    return 2;
+    return host.mLuaInterpreter.pushHttpRequestResult(L, reply);
 }
 
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getConnectionInfo
@@ -309,7 +308,7 @@ int TLuaInterpreter::sendATCP(lua_State* L)
         lua_pushfstring(L, "sendATCP: bad argument #1 type (message as string expected, got %s!)", luaL_typename(L, 1));
         return lua_error(L);
     }
-    const bool hasWhat = lua_gettop(L) > 1;
+    const bool hasWhat = !lua_isnoneornil(L, 2);
     if (hasWhat && !lua_isstring(L, 2)) {
         lua_pushfstring(L, "sendATCP: bad argument #2 type (what as string is optional, got %s!)", luaL_typename(L, 2));
         return lua_error(L);
@@ -359,17 +358,24 @@ int TLuaInterpreter::sendGMCP(lua_State* L)
         lua_pushfstring(L, "sendGMCP: bad argument #1 type (message as string expected, got %s!)", luaL_typename(L, 1));
         return lua_error(L);
     }
-    const bool hasWhat = lua_gettop(L) > 1;
+    const bool hasWhat = !lua_isnoneornil(L, 2);
     if (hasWhat && !lua_isstring(L, 2)) {
         lua_pushfstring(L, "sendGMCP: bad argument #2 type (what as string is optional, got %s!)", luaL_typename(L, 2));
         return lua_error(L);
     }
 
-    const std::string msg = host.mTelnet.encodeAndCookBytes(lua_tostring(L, 1));
+    // GMCP is UTF-8 whatever the game's encoding, so this is encodeAndCookBytes() with UTF-8 as the target:
+    // ASCII profiles pass a script's bytes through, the rest turn invalid UTF-8 into U+FFFD
+    const QByteArray& encoding = host.mTelnet.getEncoding();
+    const bool passBytesThrough = encoding.isEmpty() || encoding == "ASCII";
+    const auto toGmcp = [passBytesThrough](const char* text) {
+        return cTelnet::escapeIac(passBytesThrough ? std::string(text) : QString::fromUtf8(text).toStdString());
+    };
+    const std::string msg = toGmcp(lua_tostring(L, 1));
 
     std::string what;
     if (hasWhat) {
-        what = host.mTelnet.encodeAndCookBytes(lua_tostring(L, 2));
+        what = toGmcp(lua_tostring(L, 2));
     }
 
     std::string output;
@@ -392,7 +398,6 @@ int TLuaInterpreter::sendGMCP(lua_State* L)
         return warnArgumentValue(L, __func__, qsl("GMCP is not currently enabled"));
     }
 
-    // output is in Mud Server Encoding form here:
     if (!host.mTelnet.socketOutRaw(output)) {
         return warnArgumentValue(L, __func__, qsl("failed to send GMCP message - connection may have been lost or a socket write error occurred"));
     }
@@ -750,9 +755,7 @@ int TLuaInterpreter::getHTTP(lua_State* L)
         TDebug(Qt::white, Qt::blue, TDebug::Category::Network) << qsl("getHTTP: script is getting data from %1\n").arg(reply->url().toString()) >> &host;
     }
 
-    lua_pushboolean(L, true);
-    lua_pushstring(L, reply->url().toString().toUtf8().constData()); // Returns the Url that was ACTUALLY used
-    return 2;
+    return host.mLuaInterpreter.pushHttpRequestResult(L, reply);
 }
 
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#postHTTP
@@ -795,9 +798,7 @@ int TLuaInterpreter::deleteHTTP(lua_State* L)
         TDebug(Qt::white, Qt::blue, TDebug::Category::Network) << qsl("deleteHTTP: script is sending delete request for %1\n").arg(reply->url().toString()) >> &host;
     }
 
-    lua_pushboolean(L, true);
-    lua_pushstring(L, reply->url().toString().toUtf8().constData()); // Returns the Url that was ACTUALLY used
-    return 2;
+    return host.mLuaInterpreter.pushHttpRequestResult(L, reply);
 }
 
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#customHTTP
