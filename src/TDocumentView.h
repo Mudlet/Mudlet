@@ -153,6 +153,7 @@ private:
     friend class DocumentCaretTest;
     friend class DocumentPanesTest;
     friend class DocumentLinksTest;
+    friend class DocumentMarksTest;
     friend class DocumentSelectionTest;
     friend class DocumentTableViewTest;
     friend class DocumentViewTest;
@@ -211,6 +212,9 @@ private:
     int estimateFor(int head) const;
     int layoutWidth() const;
     void setBlinkRegistered(bool registered);
+    // Gives every paragraph the room a mark is drawn in, once the view holds a mark, and lays the view out again
+    void openMarkGutter();
+    void markChanged(quint32 message);
 
     QPointer<TConsole> mpConsole;
     const bool mIsLowerPane;
@@ -233,6 +237,10 @@ private:
     TLinkInteraction* mpLinks = nullptr;
     bool mMouseTracking = false;
     bool mBlinkRegistered = false;
+    // The view has held a mark since it was last cleared, so its paragraphs leave room for one
+    bool mMarksSeen = false;
+    // Rows just taken in hold the view's first mark
+    bool mMarksFound = false;
     // For tests: layouts made, and of those the ones remade because the buffer changed under them; whole rebuilds;
     // paragraphs given an estimated height
     int mLaidOutCount = 0;

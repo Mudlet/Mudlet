@@ -20,21 +20,26 @@
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
+#include <cmath>
+
 #include "Host.h"
 #include "MudletApp.h"
 #include "MudletInstanceCoordinator.h"
 #include "PortableModeTestHelper.h"
 #include "ProfileTestHelper.h"
 #include "TBuffer.h"
+#include "TConsoleModel.h"
 #include "TDocumentMarks.h"
 #include "TDocumentPanes.h"
 #include "TDocumentView.h"
 #include "TLuaInterpreter.h"
 #include "TMainConsole.h"
 #include "TMarkdown.h"
+#include "TParagraphLayout.h"
 #include "TelnetServerStub.h"
 #include "ctelnet.h"
 #include "mudlet.h"
+#include "uiDesign.h"
 
 #include "GroupedTest.h"
 
@@ -107,6 +112,55 @@ private:
     }
 
     bool runLua(const QString& code) const { return mpHost->getLuaInterpreter()->compileAndExecuteScript(code); }
+
+    TDocumentView* upper() const { return mpDocument->upper(); }
+    TDocumentView* lower() const { return mpDocument->lower(); }
+
+    void paintSettled(TDocumentView* view) const
+    {
+        settle();
+        view->repaint();
+        settle();
+        view->repaint();
+    }
+
+    qreal rowTop(TDocumentView* view, const int head) const { return view->mIndex.top(head) - view->mOffset; }
+
+    // The pixel column in the middle of the gutter, which the dot is centred on and the joining line drawn in
+    qreal gutterX(TDocumentView* view) const
+    {
+        const TDocumentStyle& style = view->style();
+        return std::floor(style.sideMargin + (mpConsole->showTimeStamps() ? style.timeStampWidth : 0) + style.markGutter / 2.0);
+    }
+
+    qreal firstLineMiddle(TDocumentView* view, const QString& text) const
+    {
+        const int head = buffer().paragraphHead(rowOf(text));
+        view->repaint();
+        const TParagraphLayout* layout = view->cachedLayout(head);
+        return layout ? rowTop(view, head) + layout->cellRect(0, 0).center().y() : -1;
+    }
+
+    qreal textLeft(TDocumentView* view, const QString& text) const
+    {
+        const int head = buffer().paragraphHead(rowOf(text));
+        view->repaint();
+        const TParagraphLayout* layout = view->cachedLayout(head);
+        return layout ? layout->cellRect(0, 0).left() : -1;
+    }
+
+    static QRgb pixelAt(const QImage& image, const qreal x, const qreal y)
+    {
+        const qreal ratio = image.devicePixelRatio();
+        return QColor(image.pixel(qRound(x * ratio), qRound(y * ratio))).rgb();
+    }
+
+    static QColor colourOf(const TDocumentStyle& style, const TMarkdownMark::Kind kind)
+    {
+        TMarkdownMark mark;
+        mark.kind = kind;
+        return style.markColor(mark);
+    }
 
 private slots:
     void initTestCase()
@@ -271,6 +325,180 @@ private slots:
             words.insert(word);
         }
         QCOMPARE(words.size(), 7);
+    }
+
+    void test_withNoMarkNothingMoves()
+    {
+        send(qsl("plain words\n") + marked(QString(), qsl("quiet words\n")));
+        paintSettled(upper());
+        const int rebuilds = upper()->mRebuildCount;
+        send(qsl("more plain\n") + marked(qsl("mark=none"), qsl("still quiet\n")));
+        paintSettled(upper());
+        QCOMPARE(upper()->style().markGutter, 0);
+        QCOMPARE(upper()->mRebuildCount, rebuilds);
+        QCOMPARE(textLeft(upper(), qsl("still quiet")), qreal(upper()->style().sideMargin));
+    }
+
+    void test_theFirstMarkOpensTheGutter()
+    {
+        send(qsl("before\n"));
+        paintSettled(upper());
+        const qreal left = textLeft(upper(), qsl("before"));
+        const int rebuilds = upper()->mRebuildCount;
+        send(marked(qsl("mark=ok"), qsl("hello\n")));
+        paintSettled(upper());
+        QCOMPARE(upper()->style().markGutter, upper()->style().markGutterWidth);
+        QCOMPARE(upper()->mRebuildCount, rebuilds + 1);
+        QCOMPARE(textLeft(upper(), qsl("before")), left + upper()->style().markGutterWidth);
+        send(marked(qsl("mark=warn"), qsl("again\n")));
+        paintSettled(upper());
+        QCOMPARE(upper()->mRebuildCount, rebuilds + 1);
+    }
+
+    void test_theDotIsDrawnInTheMarksColour()
+    {
+        send(marked(qsl("mark=ok"), qsl("first of two\nsecond of two\n")));
+        paintSettled(upper());
+        const QImage image = upper()->grab().toImage();
+        const TDocumentStyle& style = upper()->style();
+        QCOMPARE(pixelAt(image, gutterX(upper()), firstLineMiddle(upper(), qsl("first of two"))), colourOf(style, TMarkdownMark::Kind::Ok).rgb());
+        QCOMPARE(pixelAt(image, gutterX(upper()), firstLineMiddle(upper(), qsl("second of two"))), style.background.rgb());
+    }
+
+    void test_busyIsARing()
+    {
+        send(marked(qsl("mark=busy"), qsl("forging\n")));
+        paintSettled(upper());
+        const QImage image = upper()->grab().toImage();
+        const TDocumentStyle& style = upper()->style();
+        const qreal y = firstLineMiddle(upper(), qsl("forging"));
+        // Antialiasing may tint it a shade, but the middle of a ring is not inked as a dot's is
+        const QColor middle = QColor::fromRgb(pixelAt(image, gutterX(upper()), y));
+        QVERIFY2(uiDesign::contrastRatio(middle, style.background) < 1.5, qPrintable(middle.name()));
+        bool inked = false;
+        for (qreal dx = 1; dx <= style.markDotSize / 2.0 + 1; dx += 0.5) {
+            inked = inked || pixelAt(image, gutterX(upper()) + dx, y) == style.foreground.rgb();
+        }
+        QVERIFY2(inked, "no pixel of the ring was drawn in the text colour");
+    }
+
+    void test_joinedMessagesHaveALineBetween()
+    {
+        send(marked(qsl("mark=ok"), qsl("joined one\n")) + marked(qsl("mark=warn"), qsl("joined two\n")));
+        send(marked(qsl("mark=ok"), qsl("apart one\n")) + qsl("between them\n") + marked(qsl("mark=warn"), qsl("apart two\n")));
+        paintSettled(upper());
+        const QImage image = upper()->grab().toImage();
+        const TDocumentStyle& style = upper()->style();
+        const qreal joined = (firstLineMiddle(upper(), qsl("joined one")) + firstLineMiddle(upper(), qsl("joined two"))) / 2;
+        QCOMPARE(pixelAt(image, gutterX(upper()), joined), style.markLine.rgb());
+        const qreal apart = firstLineMiddle(upper(), qsl("between them"));
+        QCOMPARE(pixelAt(image, gutterX(upper()), apart), style.background.rgb());
+    }
+
+    void test_aChangeRepaintsTheDot()
+    {
+        send(marked(qsl("id=job:mark=busy"), qsl("the job\n")));
+        paintSettled(upper());
+        const int rebuilds = upper()->mRebuildCount;
+        const int remade = upper()->mRemadeCount;
+        send(change(qsl("job"), qsl("ok")));
+        paintSettled(upper());
+        const QImage image = upper()->grab().toImage();
+        QCOMPARE(pixelAt(image, gutterX(upper()), firstLineMiddle(upper(), qsl("the job"))), colourOf(upper()->style(), TMarkdownMark::Kind::Ok).rgb());
+        QCOMPARE(upper()->mRebuildCount, rebuilds);
+        QCOMPARE(upper()->mRemadeCount, remade);
+    }
+
+    // A change arrives with no line, so nothing else may ask the view to paint
+    void test_aChangeAloneAsksForAPaint()
+    {
+        send(marked(qsl("id=job:mark=busy"), qsl("waiting job\n")));
+        paintSettled(upper());
+        TMarkdownMark ok;
+        ok.kind = TMarkdownMark::Kind::Ok;
+        const quint32 message = const_cast<TMarkdown*>(buffer().markdown())->mMessages.change(qsl("job"), ok);
+        QVERIFY(message);
+        QSignalSpy painted(upper(), &TDocumentView::scrolled);
+        emit mpConsole->model().mNotifier.markdownMarkChanged(message);
+        settle();
+        QVERIFY2(!painted.isEmpty(), "the view was not repainted for a changed mark");
+    }
+
+    void test_aChangeCanBeTheFirstMark()
+    {
+        send(marked(qsl("id=job"), qsl("quiet job\n")));
+        paintSettled(upper());
+        QCOMPARE(upper()->style().markGutter, 0);
+        send(change(qsl("job"), qsl("warn")));
+        paintSettled(upper());
+        QCOMPARE(upper()->style().markGutter, upper()->style().markGutterWidth);
+        const QImage image = upper()->grab().toImage();
+        QCOMPARE(pixelAt(image, gutterX(upper()), firstLineMiddle(upper(), qsl("quiet job"))), colourOf(upper()->style(), TMarkdownMark::Kind::Warn).rgb());
+    }
+
+    void test_aChangeForAMessageThatIsGoneDoesNothing()
+    {
+        send(marked(qsl("id=job"), qsl("soon gone\n")));
+        QVERIFY(runLua(qsl("clearWindow()")));
+        send(change(qsl("job"), qsl("ok")));
+        paintSettled(upper());
+        QCOMPARE(upper()->style().markGutter, 0);
+    }
+
+    void test_clearingTheWindowClosesTheGutter()
+    {
+        send(marked(qsl("mark=ok"), qsl("marked\n")));
+        paintSettled(upper());
+        QCOMPARE(upper()->style().markGutter, upper()->style().markGutterWidth);
+        QVERIFY(runLua(qsl("clearWindow()")));
+        paintSettled(upper());
+        QCOMPARE(upper()->style().markGutter, 0);
+    }
+
+    void test_theGutterIsRightOfTheTimestamps()
+    {
+        mpConsole->slot_toggleTimeStamps(true);
+        send(marked(qsl("mark=error"), qsl("stamped\n")));
+        paintSettled(upper());
+        const TDocumentStyle& style = upper()->style();
+        const qreal x = std::floor(style.sideMargin + style.timeStampWidth + style.markGutter / 2.0);
+        const QImage image = upper()->grab().toImage();
+        QCOMPARE(pixelAt(image, x, firstLineMiddle(upper(), qsl("stamped"))), colourOf(style, TMarkdownMark::Kind::Error).rgb());
+        mpConsole->slot_toggleTimeStamps(false);
+    }
+
+    void test_aTableInAMarkedMessageStillFits()
+    {
+        send(marked(qsl("mark=info"), qsl("| Item | Qty |\n|---|---|\n| sword | 1 |\n| a shield with a long name | 2 |\n")));
+        paintSettled(upper());
+        const int row = buffer().paragraphHead(rowOf(qsl("a shield with a long name")));
+        const TParagraphLayout* layout = upper()->cachedLayout(row);
+        QVERIFY(layout);
+        const QString& text = buffer().lineBuffer.at(row);
+        const QRectF last = layout->cellRect(0, static_cast<int>(text.lastIndexOf(QChar('2'))));
+        QVERIFY2(last.right() <= upper()->width(), qPrintable(qsl("%1 past %2").arg(last.right()).arg(upper()->width())));
+    }
+
+    void test_bothPanesShowTheMark()
+    {
+        QStringList lines;
+        for (int index = 1; index <= 120; ++index) {
+            lines << qsl("filler %1").arg(index);
+        }
+        send(marked(qsl("mark=ok"), qsl("seen twice\n")) + lines.join(QChar::LineFeed) + QChar::LineFeed + marked(qsl("mark=ok"), qsl("newest\n")));
+        QVERIFY(mpConsole->scrollUp(100));
+        paintSettled(upper());
+        paintSettled(lower());
+        QVERIFY(lower()->isVisible());
+        const QColor ok = colourOf(upper()->style(), TMarkdownMark::Kind::Ok);
+        const QImage top = upper()->grab().toImage();
+        const qreal y = firstLineMiddle(upper(), qsl("seen twice"));
+        QVERIFY2(y >= 0 && y < upper()->height(), "the first marked message is not in the upper pane");
+        QCOMPARE(pixelAt(top, gutterX(upper()), y), ok.rgb());
+        const QImage bottom = lower()->grab().toImage();
+        const qreal newest = firstLineMiddle(lower(), qsl("newest"));
+        QVERIFY2(newest >= 0 && newest < lower()->height(), "the newest message is not in the lower pane");
+        QCOMPARE(pixelAt(bottom, gutterX(lower()), newest), ok.rgb());
     }
 };
 

@@ -65,7 +65,7 @@ QFont kindFont(const Kind kind, const TMarkdownBlock* block, const TDocumentStyl
 
 qreal leftEdgeFor(const Kind kind, const TMarkdownBlock* block, const TDocumentStyle& style, const bool showTimeStamps)
 {
-    qreal left = style.sideMargin + (showTimeStamps ? style.timeStampWidth : 0);
+    qreal left = style.sideMargin + (showTimeStamps ? style.timeStampWidth : 0) + style.markGutter;
     if (block && !drawnAsSent(kind)) {
         left += block->quote * style.quoteIndent + block->list * style.listIndent;
     }
@@ -378,11 +378,58 @@ void TParagraphLayout::addCaretRun(QList<QTextLayout::FormatRange>& overlays, co
     overlays.append({position - from, length, format});
 }
 
-void TParagraphLayout::draw(QPainter& painter, const QPointF& origin, const TBuffer& buffer, const int head, const qreal blinkOpacity, const qreal fastBlinkOpacity, const QPoint caret) const
+void TParagraphLayout::drawMark(QPainter& painter, const QPointF& origin, const TMarkGutter& gutter) const
+{
+    if (gutter.mark.kind == TMarkdownMark::Kind::None || mHeight <= 0) {
+        return;
+    }
+    // On a whole pixel, so the joining line runs through the dot's middle column
+    const qreal lineX = origin.x() + std::floor(mStyle.sideMargin + (mShowTimeStamps ? mStyle.timeStampWidth : 0) + mStyle.markGutter / 2.0);
+    const qreal middle = lineX + 0.5;
+    const qreal top = origin.y();
+    const qreal bottom = origin.y() + mHeight;
+    if (!gutter.dot) {
+        if (gutter.lineBelow) {
+            painter.fillRect(QRectF(lineX, top, 1, mHeight), mStyle.markLine);
+        }
+        return;
+    }
+    qreal dotMiddle = origin.y() + mHeight / 2.0;
+    if (!mpRow && mLayout.lineCount() > 0) {
+        const QTextLine first = mLayout.lineAt(0);
+        dotMiddle = origin.y() + first.y() + first.height() / 2.0;
+    }
+    const qreal radius = mStyle.markDotSize / 2.0;
+    if (gutter.lineAbove) {
+        painter.fillRect(QRectF(lineX, top, 1, std::max(0.0, dotMiddle - radius - top)), mStyle.markLine);
+    }
+    if (gutter.lineBelow) {
+        painter.fillRect(QRectF(lineX, dotMiddle + radius, 1, std::max(0.0, bottom - dotMiddle - radius)), mStyle.markLine);
+    }
+    const QColor colour = mStyle.markColor(gutter.mark);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    const QRectF dot(middle - radius, dotMiddle - radius, mStyle.markDotSize, mStyle.markDotSize);
+    if (gutter.mark.kind == TMarkdownMark::Kind::Busy) {
+        // A ring, so work still going on is told from a mark that is settled without its colour
+        const qreal width = std::max(2.0, mStyle.markDotSize / 3.5);
+        painter.setPen(QPen(colour, width));
+        painter.setBrush(Qt::NoBrush);
+        painter.drawEllipse(dot.adjusted(width / 2, width / 2, -width / 2, -width / 2));
+    } else {
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(colour);
+        painter.drawEllipse(dot);
+    }
+    painter.setRenderHint(QPainter::Antialiasing, false);
+}
+
+void TParagraphLayout::draw(
+        QPainter& painter, const QPointF& origin, const TBuffer& buffer, const int head, const qreal blinkOpacity, const qreal fastBlinkOpacity, const QPoint caret, const TParagraphDecor& decor) const
 {
     Q_ASSERT_X(matches(buffer, head), "TParagraphLayout::draw()", "drawn at a row the buffer no longer has it at");
     painter.save();
-    const qreal barLeft = mStyle.sideMargin + (mShowTimeStamps ? mStyle.timeStampWidth : 0);
+    drawMark(painter, origin, decor.mark);
+    const qreal barLeft = mStyle.sideMargin + (mShowTimeStamps ? mStyle.timeStampWidth : 0) + mStyle.markGutter;
     if (mKind == Kind::Code) {
         const qreal panelLeft = mLeft - mStyle.sideMargin;
         painter.fillRect(QRectF(origin.x() + panelLeft, origin.y(), mWidth - panelLeft, mHeight), mStyle.codePanel);
@@ -566,5 +613,5 @@ QList<int> TParagraphLayout::naturalCellWidths(const TBuffer& buffer, const int 
 
 int TParagraphLayout::tableTextWidth(const TDocumentStyle& style, const int width, const bool showTimeStamps)
 {
-    return std::max(0, width - 2 * style.sideMargin - (showTimeStamps ? style.timeStampWidth : 0));
+    return std::max(0, width - 2 * style.sideMargin - (showTimeStamps ? style.timeStampWidth : 0) - style.markGutter);
 }

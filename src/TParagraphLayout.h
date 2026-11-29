@@ -20,6 +20,7 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 
+#include "TDocumentMarks.h"
 #include "TDocumentStyle.h"
 #include "TMarkdown.h"
 
@@ -35,6 +36,12 @@ class TBuffer;
 class TChar;
 class TTableRowLayout;
 struct TTableColumns;
+
+// What a paragraph shows that is not part of its text and changes without it being laid out again
+struct TParagraphDecor
+{
+    TMarkGutter mark;
+};
 
 // One paragraph of a buffer laid out for a document view: a row and the rows word wrapping split off it, put back
 // together and drawn by its Markdown tag. Reads the buffer when made; matches() says whether it still fits.
@@ -62,7 +69,8 @@ public:
     // Draws with its top left at origin. Selection, search hits and blink are read from the buffer's characters now,
     // so a change of those needs a repaint and no new layout.
     // caret: the caret's row counted from head (y) and its column (x), or none
-    void draw(QPainter& painter, const QPointF& origin, const TBuffer& buffer, int head, qreal blinkOpacity, qreal fastBlinkOpacity, QPoint caret = QPoint(-1, -1)) const;
+    void
+    draw(QPainter& painter, const QPointF& origin, const TBuffer& buffer, int head, qreal blinkOpacity, qreal fastBlinkOpacity, QPoint caret = QPoint(-1, -1), const TParagraphDecor& decor = {}) const;
 
     struct Cell
     {
@@ -115,6 +123,7 @@ private:
     // The same for what the characters say now and did not when laid out: selected, found, blinking
     QList<QTextLayout::FormatRange> overlayRuns(const TBuffer& buffer, int head, int from, int length, qreal blinkOpacity, qreal fastBlinkOpacity) const;
     QTextLine lineAtY(qreal y) const;
+    void drawMark(QPainter& painter, const QPointF& origin, const TMarkGutter& gutter) const;
     // Adds the caret's overlay on the character at position of the rejoined text; overlay starts count from `from`
     void addCaretRun(QList<QTextLayout::FormatRange>& overlays, const TBuffer& buffer, int head, int from, int position) const;
 
