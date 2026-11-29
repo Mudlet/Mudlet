@@ -935,6 +935,53 @@ public:
     // The environments the map gives a colour of its own, by number, as the GUI's room colour dialog lists them; none with no profile
     // open. A getter, so it may be called from any handler.
     QList<MapEnv> mapEnvs() const;
+    // The profile's triggers, aliases and scripts, as the GUI's script editor shows and edits them. Temporary items,
+    // which scripts make and the editor does not show, are left out of each, ids included.
+    enum class ScriptItemKind { trigger, alias, script };
+    Q_ENUM(ScriptItemKind)
+    struct ScriptItemNode
+    {
+        int id = 0;
+        // 0 for the top level
+        int parent = 0;
+        QString name;
+        bool folder = false;
+        // Switched on, as the editor's checkbox shows it, whether or not it can run
+        bool enabled = false;
+        // Runs: switched on, compiled, and in folders that run
+        bool active = false;
+        // The package or module it came with, its own or the nearest folder's above it; empty for the player's own
+        QString package;
+        // Why it cannot run, as plain text: a pattern or its Lua that did not compile
+        QString error;
+    };
+    // Each item of that kind, depth first, a folder before what is in it, in the editor's order; none with no profile
+    // open. A getter, so it may be called from any handler.
+    QList<ScriptItemNode> scriptItems(ScriptItemKind kind) const;
+    // All of an item's fields, by the names editScriptItem() takes, into item: those of ScriptItemNode, its Lua as
+    // "script", and those of its kind (see "Embedding it: triggers, aliases and scripts" in docs/headless.md). False,
+    // with errorString() saying why, for an id not of that kind or temporary.
+    bool scriptItem(ScriptItemKind kind, int id, QVariantMap& item);
+    // The writes below are each false, with errorString() saying why and nothing changed, where submit() is refused,
+    // while a trigger, alias or event handler runs (a script that waits on the event loop), for an id not of that kind
+    // or temporary, and for a parent that is not a folder.
+    // A new item or folder, as the editor's add makes one: named name, switched on but not running until its first
+    // editScriptItem(), at position among the folder parent's items shown (0 first; past the end appends), or at the
+    // top level for parent 0. Its id, or 0.
+    int addScriptItem(ScriptItemKind kind, int parent, int position, bool folder, const QString& name);
+    // Sets the fields given, keeping the rest, then saves the item as the editor's save does: the name trimmed, its
+    // patterns and Lua compiled, a new item set running if it compiled, and an item that did not compile stopped
+    // with its error kept. True for that too: scriptItem() then gives the error. False also for a field not of that
+    // kind, a value of the wrong type, and an alias whose replacement matches its own pattern, which would call itself
+    // forever.
+    bool editScriptItem(ScriptItemKind kind, int id, const QVariantMap& fields);
+    // Switched on or off, as the editor's checkbox does: an item that cannot compile is left off, false with its error.
+    bool setScriptItemEnabled(ScriptItemKind kind, int id, bool enabled);
+    // Moved into the folder parent, or to the top level for 0, at position among the items shown there, as a drag in
+    // the editor moves it. False also for a move into itself or a folder inside it.
+    bool moveScriptItem(ScriptItemKind kind, int id, int parent, int position);
+    // The item gone, and all in it for a folder, as the editor's delete does
+    bool deleteScriptItem(ScriptItemKind kind, int id);
     // A window the profile's scripts made, or the console of an MXP frame the game opened, as the GUI would show
     // it, for the app to draw: Mudlet draws none of them. A Geyser gauge, button or container is the labels and
     // windows it is made of. An MXP frame is a mini console in all but who made it: the same text, links, scroll
@@ -1583,6 +1630,8 @@ private:
     TNullMapView* drawnMap(MapTarget map);
     // The room an edit of the map acts on; null, with errorString() saying why, where the edits are refused for it
     TRoom* editableRoom(int roomId);
+    // Whether the script item writes may run now; false, with errorString() saying why, otherwise
+    bool scriptItemsWritable();
 
     QPointer<Host> mpHost;
     QString mProfileName;
