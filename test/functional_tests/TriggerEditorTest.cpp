@@ -1117,7 +1117,12 @@ private slots:
     QVERIFY2(named >= 0, "the error console does not name the alias");
     static const QRegularExpression withId(qsl("^\\[ERROR:\\] alias \"qaNamedFailure\" \\(ID \\d+\\)$"));
     QVERIFY2(withId.match(buffer.lineBuffer.at(named)).hasMatch(), qPrintable(buffer.lineBuffer.at(named)));
-    QVERIFY2(buffer.lineBuffer.value(named + 1).contains(qsl("qaNoSuchFunction")), qPrintable(buffer.lineBuffer.value(named + 1)));
+    // The message may wrap, at whatever width the console has been given
+    QString message;
+    for (int line = named + 1; line < buffer.lineBuffer.size() && !buffer.lineBuffer.at(line).startsWith(qsl("[ERROR:]")); ++line) {
+      message += buffer.lineBuffer.at(line);
+    }
+    QVERIFY2(message.contains(qsl("qaNoSuchFunction")), qPrintable(message));
     QVERIFY(pLua->compileAndExecuteScript(qsl("killAlias(qaNamedAliasId)")));
   }
 
@@ -1159,20 +1164,27 @@ private slots:
     QCOMPARE(mudlet::self()->dactionShowErrors->text(), showErrors);
 
     // Read as it arrives while the console is on screen
-    pEditor->activateWindow();
-    QVERIFY(QTest::qWaitForWindowActive(pEditor));
+    // Set directly: the offscreen platform does not always pass activateWindow() on
+    const auto activate = [](QWidget *pWindow) {
+      QT_WARNING_PUSH
+      QT_WARNING_DISABLE_DEPRECATED
+      QApplication::setActiveWindow(pWindow);
+      QT_WARNING_POP
+    };
+    activate(pEditor);
+    QTRY_VERIFY(pEditor->isActiveWindow());
     QVERIFY(!pLua->compileAndExecuteScript(qsl("error(\"qaSeenProbe\")")));
     QCOMPARE(mpHost->unreadErrorCount(), 0);
 
     // But not while the editor is behind the main window, until it comes back to the front
-    mudlet::self()->activateWindow();
-    QVERIFY(QTest::qWaitForWindowActive(mudlet::self()));
+    activate(mudlet::self());
+    QTRY_VERIFY(mudlet::self()->isActiveWindow());
     QVERIFY(pEditor->mpErrorConsole->isVisible());
     QVERIFY(!pLua->compileAndExecuteScript(qsl("error(\"qaBehindProbe\")")));
     QCOMPARE(mpHost->unreadErrorCount(), 1);
     QCOMPARE(pErrorsRow->data(uiDesign::scmRole_sidebarBadgeCount).toInt(), 1);
-    pEditor->activateWindow();
-    QVERIFY(QTest::qWaitForWindowActive(pEditor));
+    activate(pEditor);
+    QTRY_VERIFY(pEditor->isActiveWindow());
     QTRY_COMPARE(mpHost->unreadErrorCount(), 0);
   }
 
@@ -1203,10 +1215,11 @@ private slots:
     pConsole->setWrapAt(TBuffer::csmNoWrap);
     QVERIFY(!pLua->compileAndExecuteScript(qsl("error(\"qaEarlyWrapProbe \" .. string.rep(\"word \", 35))")));
     pConsole->show();
-    pEditor->resize(900, pEditor->height());
+    // Wide enough that the error pane beside the item tree is past the 40 columns the wrap is held to
+    pEditor->resize(1500, pEditor->height());
     QTest::qWait(200ms);
     const int columns = pConsole->mUpperPane->getColumnCount();
-    QVERIFY2(columns > 0 && columns < 100, qPrintable(QString::number(columns)));
+    QVERIFY2(columns > 60, qPrintable(QString::number(columns)));
     // The timestamp gutter is drawn outside the wrapped text
     QTRY_VERIFY(pConsole->getWrapAt() <= columns - TBuffer::smTimeStampFormat.size() - 1);
     checkWrapped(qsl("qaEarlyWrapProbe"));
@@ -1228,7 +1241,7 @@ private slots:
 
     // A later, narrower width wraps what comes next and leaves what was already wrapped as it was
     const int firstWrap = pConsole->getWrapAt();
-    pEditor->resize(700, pEditor->height());
+    pEditor->resize(1200, pEditor->height());
     QTRY_VERIFY(pConsole->getWrapAt() < firstWrap);
     QCOMPARE(linesFrom(qsl("qaEarlyWrapProbe"), early.size()), early);
     QVERIFY(!pLua->compileAndExecuteScript(qsl("error(\"qaWrapProbe \" .. string.rep(\"word \", 60))")));

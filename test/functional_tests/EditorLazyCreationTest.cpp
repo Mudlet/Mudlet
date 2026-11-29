@@ -339,6 +339,12 @@ private slots:
         QCOMPARE(lines.count(qsl("qaHandlerErrorBeforeOpen")), 1);
         QVERIFY2(buffer.timeBuffer.at(debugLine) < beforeOpen, "a line raised before the editor opened is stamped with a later time");
         QVERIFY2(buffer.timeBuffer.at(timerLine) < beforeOpen, "a line raised before the editor opened is stamped with a later time");
+        // Kept whole until the console had a width, then wrapped to it
+        const int wrapAt = pEditor->mpErrorConsole->getWrapAt();
+        QVERIFY2(wrapAt < TBuffer::csmNoWrap, "the error console was never given a width to wrap to");
+        for (int line = 0; line < buffer.lineBuffer.size(); ++line) {
+            QVERIFY2(buffer.lineBuffer.at(line).size() <= wrapAt, qPrintable(qsl("%1 columns: %2").arg(wrapAt).arg(buffer.lineBuffer.at(line))));
+        }
 
         // The red of the error lines' [ERROR:] label
         TTextEdit* pPane = pEditor->mpErrorConsole->mUpperPane;
