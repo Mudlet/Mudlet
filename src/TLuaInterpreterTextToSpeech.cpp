@@ -131,8 +131,8 @@ static bool handOverSpeech(const QString& text)
     speechHandedOver = true;
     speechCurrent = text;
     speechStartAnnounced = true;
-    // From the event loop, as an engine's are: a handler that speaks or queues the next line would otherwise
-    // run inside handOverQueue() with the line still queued, and a reader nest one call deeper per line
+    // From the event loop: a handler that speaks or queues the next line would otherwise run inside
+    // handOverQueue() with the line still queued, and a reader nest one call deeper per line
     QTimer::singleShot(0, QCoreApplication::instance(), [text]() {
         if (!HostManager::self()) {
             return;

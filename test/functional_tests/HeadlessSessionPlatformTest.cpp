@@ -263,8 +263,16 @@ private slots:
         QTest::qWait(50);
         QVERIFY(heard.isEmpty());
 
-        // A preload plays nothing
+        // A preload plays nothing. A file's stops before play(); a stream's, as playVideoFile() can ask for, reaches it
         QVERIFY(session.runLua(qsl("assert(playSoundFile({name = 'silence.wav', volume = 0}))")));
+        TMediaData streamPreload{};
+        streamPreload.setMediaProtocol(TMediaData::MediaProtocolAPI);
+        streamPreload.setMediaType(TMediaData::MediaTypeSound);
+        streamPreload.setMediaInput(TMediaData::MediaInputStream);
+        streamPreload.setMediaFileName(qsl("silence.wav"));
+        streamPreload.setMediaUrl(qsl("http://127.0.0.1:9/"));
+        streamPreload.setMediaVolume(TMediaData::MediaVolumePreload);
+        session.host()->mpMedia->playMedia(streamPreload);
         QTest::qWait(50);
         QVERIFY(heard.isEmpty());
 
@@ -378,7 +386,7 @@ end
         QVERIFY(session.runLua(qsl("ttsSpeak('hello there')")));
         QCOMPARE(said, QStringList{qsl("hello there")});
         QCOMPARE(state(), qsl("ttsSpeechReady"));
-        // From the event loop, as an engine's are
+        // From the event loop, not inside the script's call
         QCOMPARE(heard(), QString());
         QTRY_COMPARE(heard(), qsl("Started(hello there) Ready"));
         events();
@@ -443,6 +451,15 @@ ttsSpeak("line 300")
         QVERIFY(session.runLua(qsl("ttsSkip()")));
         QTRY_COMPARE(said.last(), qsl("and the app this one"));
         QVERIFY(session.runLua(qsl("assert(#ttsGetQueue() == 0)")));
+
+        // A queued line the app refuses goes to the idle engine
+        taking = false;
+        QVERIFY(session.runLua(qsl("ttsQueue('the engine says a queued one')")));
+        QTRY_COMPARE(state(), qsl("ttsSpeechStarted"));
+        QCOMPARE(said.last(), qsl("and the app this one"));
+        QVERIFY(session.runLua(qsl("ttsSkip()")));
+        QTRY_COMPARE(state(), qsl("ttsSpeechReady"));
+        taking = true;
 
         THeadlessSession::setScriptSpeech(nullptr);
         QVERIFY(session.runLua(qsl("ttsSpeak('engine again')")));
