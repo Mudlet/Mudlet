@@ -133,6 +133,7 @@ void TDocumentView::restyle()
         prose.setPointSizeF(display.pointSizeF());
     }
     mStyle = TDocumentStyle::make(display, prose, mpConsole->model().mFgColor, mpConsole->model().mBgColor);
+    mTables.clear();
     mRebuildPending = true;
     if (!deferredWhileHidden()) {
         catchUp();
@@ -173,11 +174,13 @@ void TDocumentView::catchUp()
         for (auto layout = mLayouts.begin(); layout != mLayouts.end();) {
             layout = layout->first < mTrimmedSeen ? mLayouts.erase(layout) : std::next(layout);
         }
+        mTables.trimmedTo(mTrimmedSeen);
         // The buffer hands a trimmed head's tag to the row after it, which then heads a paragraph of its own
         forgetParagraph(0);
     }
     // Rows that went some other way than off the top cannot be followed one by one
     if (mIndex.rowCount() > wantedRows()) {
+        mTables.clear();
         rebuild();
     }
 }
@@ -257,17 +260,21 @@ void TDocumentView::rowsChanged(const int firstRow, const int lastRow)
         catchUp();
     }
     if (mRebuildPending || rowsWentInAboveTheEnd(firstRow)) {
+        if (rowsWentInAboveTheEnd(firstRow)) {
+            mTables.clear();
+        }
         mRebuildPending = true;
         update();
         return;
     }
+    const TBuffer& rows = buffer();
+    const int last = std::min(lastRow, mIndex.rowCount() - 1);
+    mTables.rowsChanged(rows, firstRow, last, lineIdOf(firstRow), mStyle);
     // A hidden view draws nothing to restyle, and its heights follow the text, which a restyle leaves alone
     if (!isVisible()) {
         mLayouts.clear();
         return;
     }
-    const TBuffer& rows = buffer();
-    const int last = std::min(lastRow, mIndex.rowCount() - 1);
     for (int row = std::max(0, rows.paragraphHead(std::max(0, firstRow))); row <= last; row = rows.paragraphLast(row) + 1) {
         forgetParagraph(row);
     }
@@ -278,6 +285,7 @@ void TDocumentView::rowsChanged(const int firstRow, const int lastRow)
 // A gag trigger deletes a line in every packet, so the rebuild waits for the packet's end or the next paint
 void TDocumentView::contentEdited()
 {
+    mTables.clear();
     mRebuildPending = true;
     update();
 }
@@ -287,6 +295,7 @@ void TDocumentView::bufferCleared()
     // A drag held across the clear would carry on from whatever line later reuses its row
     mMouseTracking = false;
     mAnchor = Anchor();
+    mTables.clear();
     mRebuildPending = true;
     update();
 }
@@ -406,15 +415,18 @@ bool TDocumentView::layOut(const int head)
     }
     Q_ASSERT_X(buffer().paragraphHead(head) == head, "TDocumentView::layOut()", "a row that word wrapping split off was laid out as a paragraph of its own");
     const qint64 key = lineIdOf(head);
+    const bool showTimeStamps = mpConsole->showTimeStamps();
+    const TTableColumns* columns = mTables.columnsFor(buffer(), head, key, mStyle, TParagraphLayout::tableTextWidth(mStyle, layoutWidth(), showTimeStamps));
     int oldRows = 0;
     if (const auto cached = mLayouts.find(key); cached != mLayouts.end()) {
-        if (cached->second->matches(buffer(), head)) {
+        // A table's rows are laid out again when its columns change
+        if (cached->second->matches(buffer(), head) && cached->second->tableSerial() == (columns ? columns->serial : 0)) {
             return false;
         }
         oldRows = cached->second->rowCount();
         ++mRemadeCount;
     }
-    auto layout = std::make_unique<TParagraphLayout>(buffer(), head, mStyle, layoutWidth(), mpConsole->showTimeStamps());
+    auto layout = std::make_unique<TParagraphLayout>(buffer(), head, mStyle, layoutWidth(), showTimeStamps, columns);
     ++mLaidOutCount;
     bool changed = mIndex.height(head) != layout->height();
     mIndex.setHeight(head, layout->height());
