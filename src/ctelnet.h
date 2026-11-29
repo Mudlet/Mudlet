@@ -609,6 +609,10 @@ private:
     // How many of the connection attempts started for the current connect - one per address
     // family the lookup turned up - have yet to succeed or fail.
     int mPendingConnectionAttempts = 0;
+    // The failure the current connect is reported with: a refusal by either address family
+    // outranks the other's failing later, which is only how its route went
+    QAbstractSocket::SocketError mConnectError = QAbstractSocket::UnknownSocketError;
+    QString mConnectErrorString;
     // Connects that failed in a row, which is how long the wait before the next automatic retry
     // is. Reset by a connection being made and by the user connecting or disconnecting.
     int mFailedConnectionCount = 0;

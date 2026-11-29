@@ -1063,9 +1063,15 @@ void cTelnet::slot_socketError()
         return;
     }
 
-    if (mPendingConnectionAttempts <= 0 || --mPendingConnectionAttempts > 0) {
-        // Nothing outstanding to report on, or the other address family is still trying: with
-        // both an IPv4 and an IPv6 address to hand only the last one to fail ends the attempt
+    if (mPendingConnectionAttempts <= 0) {
+        return;
+    }
+    if (mConnectErrorString.isEmpty() || pSocket->error() == QAbstractSocket::ConnectionRefusedError) {
+        mConnectError = pSocket->error();
+        mConnectErrorString = pSocket->errorString();
+    }
+    if (--mPendingConnectionAttempts > 0) {
+        // With both an IPv4 and an IPv6 address to hand only the last one to fail ends the attempt
         return;
     }
 
@@ -1084,13 +1090,13 @@ void cTelnet::slot_socketError()
  failed was the one to the proxy rather than to the game itself.*/
         postMessage(tr("[ ERROR ] - Unable to connect to %1:%2 via proxy - %3.\n"
                        "Check the proxy details entered in the profile preferences.")
-                            .arg(displayAddress, QString::number(mHostPort), pSocket->errorString()));
+                            .arg(displayAddress, QString::number(mHostPort), mConnectErrorString));
     } else {
         /*: %1 is the URL or the IP address (suitably wrapped if it is an IPv6 one) of the Game
  Server, %2 is the port number, %3 is the reason the connection could not be made,
  as reported by the operating system, e.g. "Connection refused", and %4 is a sentence
  suggesting what the player can do about it.*/
-        postMessage(tr("[ ERROR ] - Unable to connect to %1:%2 - %3.\n%4").arg(displayAddress, QString::number(mHostPort), pSocket->errorString(), connectionFailureAdvice(pSocket->error())));
+        postMessage(tr("[ ERROR ] - Unable to connect to %1:%2 - %3.\n%4").arg(displayAddress, QString::number(mHostPort), mConnectErrorString, connectionFailureAdvice(mConnectError)));
     }
 
     handleFailedConnection();
@@ -1906,7 +1912,7 @@ void cTelnet::slot_socketHostFound(QHostInfo hostInfo)
         if (hostInfo.error() == QHostInfo::HostNotFound && !mConnectViaProxy) {
             //: %1 is the URL of the Game Server, for which the name lookup found nothing
             postMessage(tr("[ ERROR ] - Unable to connect to \"%1\" - no server by that name could be found.\n"
-                           "Check the spelling of the server address.")
+                           "Check the spelling of the server address, and that you are connected to the internet.")
                                 .arg(mHostUrl));
         } else {
             //: %1 is the URL of the Game Server
@@ -1921,6 +1927,8 @@ void cTelnet::slot_socketHostFound(QHostInfo hostInfo)
     // One connection attempt is started below per address family found, and only the failure of
     // the last of them to fail is a failure to connect - see slot_socketError():
     mPendingConnectionAttempts = (hasIPv4_address ? 1 : 0) + (hasIPv6_address ? 1 : 0);
+    mConnectError = QAbstractSocket::UnknownSocketError;
+    mConnectErrorString.clear();
 
     // Report found IP addresses:
     QStringList addressesToReport;
@@ -7611,12 +7619,13 @@ QString cTelnet::connectionFailureAdvice(const QAbstractSocket::SocketError erro
         return tr("%1 isn't accepting connections on port %2. The game may be down, or the port may be wrong.").arg(displayHostAddress(), QString::number(mHostPort));
     case QAbstractSocket::HostNotFoundError:
         //: Shown after a connection to a game failed because %1, the server address the player entered, does not exist.
-        return tr("No server called %1 could be found. Check the spelling of the server address.").arg(mHostUrl);
+        return tr("No server called %1 could be found. Check the spelling of the server address, and that you are connected to the internet.").arg(mHostUrl);
     case QAbstractSocket::SocketTimeoutError:
     case QAbstractSocket::NetworkError:
         //: Shown after a connection to a game timed out, or the network to it could not be reached.
         return tr("Check your internet connection. If it is working, the game may be down or the server address may be wrong.");
     default:
+        //: Shown after a connection to a game failed for a reason with no more specific advice.
         return tr("Check your internet connection and the details entered for the game server.");
     }
 }
@@ -7625,6 +7634,15 @@ void cTelnet::reportConnectionStillUnanswered()
 {
     const bool stillDialling = mHostLookupId != -1 || mPendingConnectionAttempts > 0;
     if (!mpHost || mpHost->isClosingDown() || mpSocket || !stillDialling || mDontReconnect) {
+        return;
+    }
+    // The game is up and only the secure handshake is outstanding, which nothing times out
+    if (mSocket_ipV4.state() == QAbstractSocket::ConnectedState || mSocket_ipV6.state() == QAbstractSocket::ConnectedState) {
+        /*: Shown once while a secure connection to a game is taking a long time. %1 is the URL of
+ the Game Server and %2 is the port number.*/
+        postMessage(tr("[ INFO ]  - %1:%2 answered, but the secure connection has not been set up yet. "
+                       "Check that this port is the game's port for secure connections.")
+                            .arg(displayHostAddress(), QString::number(mHostPort)));
         return;
     }
     /*: Shown once while a connection to a game is taking a long time. %1 is the URL or the IP

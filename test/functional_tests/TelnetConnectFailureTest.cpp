@@ -264,8 +264,8 @@ private slots:
     }
 
 #if !defined(QT_NO_SSL)
-    // A secure handshake the game never answers stands in for a host that drops connection
-    // attempts, which loopback cannot play: either way nothing comes back until the OS gives up.
+    // A game that takes the connection but never answers the secure handshake: nothing times that
+    // out, so the player is pointed at the setting rather than told to wait.
     void test_aConnectionLeftUnansweredIsNoticedOnce()
     {
         Host* host = startProfile();
@@ -277,11 +277,113 @@ private slots:
         host->mSslTsl = true;
         host->mTelnet.connectIt(mLocalhost, mPort);
 
-        QVERIFY2(waitForTextInBuffer(host, qsl("Still waiting for")), "a connection left unanswered was never noticed");
+        QVERIFY2(waitForTextInBuffer(host, qsl("answered, but the secure connection has not been set up yet")), "a secure handshake left unanswered was never noticed");
+        QVERIFY2(!bufferContains(host, qsl("Still waiting for")), "a game that answered was said to be keeping the player waiting");
         QTest::qWait(1s);
-        QCOMPARE(countLines(host, qsl("Still waiting for")), 1);
+        QCOMPARE(countLines(host, qsl("answered, but")), 1);
     }
 #endif
+
+    // With both address families dialled, the one that fails last must not hide a refusal by the
+    // other: a game refusing on IPv4 behind a broken IPv6 route is a game that is down, not an
+    // internet connection to check. Both failures come from one socket here, so loopback can play it.
+    void test_aRefusalIsNotHiddenByTheOtherAddressFamilyFailingLater()
+    {
+        const QString unknownServer = qsl("no-such-game.invalid");
+        if (QHostInfo::fromName(unknownServer).error() != QHostInfo::HostNotFound) {
+            QSKIP("this machine's resolver does not report a .invalid name as not found");
+        }
+        Host* host = startProfile();
+        QVERIFY(host);
+        const quint16 deadPort = connectToADeadPort(host);
+        QVERIFY(deadPort);
+        QVERIFY2(waitForTextInBuffer(host, qsl("Unable to connect")), "the control refusal was never reported");
+        const int failuresBefore = countLines(host, qsl("Unable to connect"));
+
+        cTelnet& telnet = host->mTelnet;
+        telnet.mPendingConnectionAttempts = 2;
+        telnet.mConnectError = QAbstractSocket::UnknownSocketError;
+        telnet.mConnectErrorString.clear();
+        telnet.mSocket_ipV4.connectToHost(QHostAddress::LocalHost, deadPort);
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             return telnet.mPendingConnectionAttempts == 1;
+                         },
+                         8s),
+                 "the first address family's refusal was never counted");
+        telnet.mSocket_ipV4.connectToHost(unknownServer, deadPort);
+
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             return countLines(host, qsl("Unable to connect")) > failuresBefore;
+                         },
+                         20s),
+                 "the attempt's failure was never reported");
+        QCOMPARE(countLines(host, qsl("isn't accepting connections on port %1").arg(deadPort)), 2);
+        QVERIFY2(!bufferContains(host, qsl("No server called")), "the later failure hid the refusal");
+    }
+
+#if !defined(QT_NO_SSL)
+    // Disconnect cannot stop a dial Qt has already started, so the attempt runs on and only its
+    // cancelled notice keeps the player from being told Mudlet is still waiting on it.
+    void test_aDisconnectDuringAStuckAttemptCallsTheNoticeOff()
+    {
+        Host* host = startProfile();
+        QVERIFY(host);
+        QVERIFY2(disconnectAndWait(host), "the profile never noticed its own disconnect");
+        host->mTelnet.mConnectionUnansweredNoticeDelay = 300ms;
+        const int connectionsBefore = mpServer->connectionCount();
+
+        host->mSslTsl = true;
+        host->mTelnet.connectIt(mLocalhost, mPort);
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             return mpServer->connectionCount() > connectionsBefore;
+                         },
+                         8s),
+                 "the stub was never reached");
+        host->mTelnet.disconnectIt();
+        QVERIFY2(host->mTelnet.mPendingConnectionAttempts > 0, "the attempt ended with the disconnect, so this proves nothing about the notice");
+
+        QTest::qWait(1s);
+        QVERIFY2(!bufferContains(host, qsl("Still waiting for")), "an attempt the player disconnected from was noticed as still waiting");
+        QVERIFY2(!bufferContains(host, qsl("answered, but")), "an attempt the player disconnected from was noticed as still waiting");
+    }
+#endif
+
+    // Loopback can refuse but not time out or lose its route, so this advice is asked for directly.
+    void test_aTimeoutOrLostNetworkPointsAtTheInternetConnection()
+    {
+        Host* host = startProfile();
+        QVERIFY(host);
+        for (const auto error : {QAbstractSocket::SocketTimeoutError, QAbstractSocket::NetworkError}) {
+            const QString advice = host->mTelnet.connectionFailureAdvice(error);
+            QVERIFY2(advice.contains(qsl("Check your internet connection. If it is working")), qPrintable(advice));
+            QVERIFY2(!advice.contains(qsl("isn't accepting connections")), qPrintable(advice));
+        }
+        QVERIFY(host->mTelnet.connectionFailureAdvice(QAbstractSocket::ConnectionRefusedError).contains(qsl("isn't accepting connections")));
+    }
+
+    // Behind a proxy the local lookup says nothing about the spelling: the proxy may know the name.
+    void test_anUnknownServerNameViaAProxyIsNotBlamedOnTheSpelling()
+    {
+        const QString unknownServer = qsl("no-such-game.invalid");
+        if (QHostInfo::fromName(unknownServer).error() != QHostInfo::HostNotFound) {
+            QSKIP("this machine's resolver does not report a .invalid name as not found");
+        }
+        Host* host = startProfile();
+        QVERIFY(host);
+        QVERIFY2(disconnectAndWait(host), "the profile never noticed its own disconnect");
+        host->mUseProxy = true;
+        host->mProxyAddress = qsl("127.0.0.1");
+        host->mProxyPort = mPort;
+
+        host->mTelnet.connectIt(unknownServer, mPort);
+
+        QVERIFY2(waitForTextInBuffer(host, qsl("Unable to connect")), "the failed name lookup was never reported to the player");
+        QVERIFY2(host->mTelnet.mConnectViaProxy, "the profile did not dial through the proxy, so this proves nothing");
+        QVERIFY2(!bufferContains(host, qsl("no server by that name")), "a name looked up for a proxied connection was blamed on its spelling");
+    }
 
     // The notice is for an attempt still underway, so one that ended either way calls it off.
     void test_aConnectionThatEndsIsNotNoticedAsUnanswered()
