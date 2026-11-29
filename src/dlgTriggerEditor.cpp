@@ -214,8 +214,6 @@ static constexpr int scmEditorSearchResultIndent = 14;
 static constexpr int scmEditorCodeHeaderGlyphSize = 13;
 static constexpr int scmEditorCodeHeaderInset = 4;
 
-static constexpr int scmEditorColorWellHeight = 22;
-static constexpr int scmEditorColorWellWidth = 40;
 static constexpr int scmEditorRowControlGap = 8;
 static constexpr int scmEditorOptionRowGap = 24;
 // Wide enough for the toolbar's labels and the trigger options strip on one line; restoreWindowGeometry()
@@ -15628,7 +15626,7 @@ void dlgTriggerEditor::buildTriggerOptionsStrip()
                           tr("The colour behind the matched text. Choose Keep in the picker to leave the game's own."));
     for (QPushButton* pWell : {pForm->pushButtonFgColor, pForm->pushButtonBgColor}) {
         pWell->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-        pWell->setFixedSize(scmEditorColorWellWidth, scmEditorColorWellHeight);
+        pWell->setFixedSize(uiDesign::scmColourWellWidth, uiDesign::scmColourWellHeight);
         pHighlightLayout->addWidget(pWell);
     }
     pHighlightLayout->insertWidget(0, pForm->checkBox_triggerColorizer);
@@ -16551,7 +16549,7 @@ void dlgTriggerEditor::updateEditorSidebarToggle()
         return;
     }
     const bool namesShowing = mEditorSidebarLabelsShown && mEditorSidebarNamesFit;
-    mpToggle_editorSidebar->setPointingLeft(namesShowing);
+    mpToggle_editorSidebar->setPointingAtPane(namesShowing);
 
     //: Tooltip and accessible name of the chevron on the line down the right of the script editor's sidebar while the section names are showing. Pressing it leaves the sidebar in place as a rail of icons - it closes nothing - so the wording is about the labels rather than the sidebar.
     const QString minimise = tr("Minimise the sidebar to icons");
