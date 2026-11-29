@@ -134,7 +134,7 @@ private:
         return QApplication::clipboard()->text();
     }
 
-    // The stub server's connection notice comes in after a test's first lines unless waited for
+    // The profile's own connection notice ends Markdown, so a test that keeps a table open waits for it first
     bool connected() const
     {
         return QTest::qWaitFor(
@@ -529,7 +529,10 @@ private slots:
         const int sword = nextHead(nextHead(lastHeader()));
         QVERIFY(upper()->cachedLayout(sword) && upper()->cachedLayout(sword)->tableSerial() != 0);
         const int measured = upper()->mTables.measuredCount();
-        QVERIFY(lua(qsl("moveCursor(0, %1) deleteLine()").arg(mpConsole->buffer.lineBuffer.lastIndexOf(qsl("a line under the table")))));
+        const int under = static_cast<int>(mpConsole->buffer.lineBuffer.lastIndexOf(qsl("a line under the table")));
+        QVERIFY(under >= 0);
+        QVERIFY(lua(qsl("moveCursor(0, %1) deleteLine()").arg(under)));
+        QCOMPARE(mpConsole->buffer.lineBuffer.lastIndexOf(qsl("a line under the table")), -1);
         paintSettled();
         QVERIFY(upper()->cachedLayout(sword) && upper()->cachedLayout(sword)->tableSerial() != 0);
         QCOMPARE(upper()->mTables.measuredCount(), measured);

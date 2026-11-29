@@ -20,8 +20,6 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 
-#include "TMarkdown.h"
-
 #include <QList>
 #include <QRectF>
 #include <QString>
@@ -33,6 +31,7 @@ class QPainter;
 class QTextLayout;
 class TBuffer;
 class TParagraphLayout;
+struct TMarkdownCell;
 struct TTableColumns;
 
 // One row of a table laid out as cells in the table's columns, for the TParagraphLayout that owns it
@@ -51,7 +50,7 @@ public:
     // The position in the owner's rejoined text under a point, the nearest one when the point is off the text
     int positionAt(const QPointF& point, bool& onText) const;
     QRectF rectOf(int position) const;
-    // The baseline of the first cell's first line, for the timestamp
+    // The baseline of the first line any cell has, for the timestamp
     qreal firstBaseline() const;
 
     // The width each of the owner's cells wants unwrapped, in pixels

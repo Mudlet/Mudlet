@@ -29,7 +29,7 @@ namespace {
 
 using Kind = TMarkdownBlock::Kind;
 
-bool isTableLine(const TMarkdownBlock* block)
+bool tableLine(const TMarkdownBlock* block)
 {
     return block && (block->kind == Kind::TableHeader || block->kind == Kind::TableDelimiter || block->kind == Kind::TableRow);
 }
@@ -39,7 +39,7 @@ bool isTableLine(const TMarkdownBlock* block)
 const TTableColumns* TDocumentTables::columnsFor(const TBuffer& buffer, const int head, const qint64 lineId, const TDocumentStyle& style, const int textWidth)
 {
     const TMarkdownBlock* block = buffer.markdownBlock(head);
-    if (!isTableLine(block)) {
+    if (!tableLine(block)) {
         return nullptr;
     }
     auto [it, inserted] = mTables.try_emplace(block->table);
@@ -62,13 +62,13 @@ const TTableColumns* TDocumentTables::columnsFor(const TBuffer& buffer, const in
     return &table.columns;
 }
 
-void TDocumentTables::rowsChanged(const TBuffer& buffer, const int firstRow, const int lastRow, const qint64 firstLineId, const TDocumentStyle& style)
+void TDocumentTables::rowsChanged(const TBuffer& buffer, const int firstRow, const int lastRow, const TDocumentStyle& style)
 {
     const int rows = static_cast<int>(buffer.lineBuffer.size());
     for (int row = std::max(0, firstRow); row <= lastRow && row < rows; row = buffer.paragraphLast(row) + 1) {
         const int head = buffer.paragraphHead(row);
         const TMarkdownBlock* block = buffer.markdownBlock(head);
-        if (!isTableLine(block)) {
+        if (!tableLine(block)) {
             continue;
         }
         const auto it = mTables.find(block->table);
@@ -95,21 +95,22 @@ void TDocumentTables::linesRenumbered()
 bool TDocumentTables::takeIn(Table& table, const TBuffer& buffer, const int head, const TDocumentStyle& style)
 {
     const TMarkdownBlock* block = buffer.markdownBlock(head);
-    if (block->kind == Kind::TableHeader) {
+    bool changed = false;
+    if (block->kind == Kind::TableHeader && table.columns.align != block->align) {
         table.columns.align = block->align;
+        changed = true;
     }
-    bool grew = false;
     const QList<int> natural = TParagraphLayout::naturalCellWidths(buffer, head, style);
     for (int column = 0; column < natural.size(); ++column) {
         if (column >= table.natural.size()) {
             table.natural.append(natural.at(column));
-            grew = true;
+            changed = true;
         } else if (natural.at(column) > table.natural.at(column)) {
             table.natural[column] = natural.at(column);
-            grew = true;
+            changed = true;
         }
     }
-    return grew;
+    return changed;
 }
 
 void TDocumentTables::measure(Table& table, const TBuffer& buffer, const int head, const qint64 lineId, const TDocumentStyle& style)
@@ -125,7 +126,7 @@ void TDocumentTables::measure(Table& table, const TBuffer& buffer, const int hea
         if (!block) {
             return true;
         }
-        if (!isTableLine(block) || block->table != id) {
+        if (!tableLine(block) || block->table != id) {
             return false;
         }
         takeIn(table, buffer, other, style);
@@ -152,7 +153,7 @@ bool TDocumentTables::takeInUpTo(Table& table, const TBuffer& buffer, const int 
 {
     const quint32 id = buffer.markdownBlock(head)->table;
     const bool below = lineId > table.lastLineId;
-    bool grew = takeIn(table, buffer, head, style);
+    bool changed = takeIn(table, buffer, head, style);
     qint64 reached = lineId;
     bool joined = false;
     const int rows = static_cast<int>(buffer.lineBuffer.size());
@@ -167,15 +168,15 @@ bool TDocumentTables::takeInUpTo(Table& table, const TBuffer& buffer, const int 
             break;
         }
         const TMarkdownBlock* block = buffer.markdownBlock(row);
-        if (block && (!isTableLine(block) || block->table != id)) {
+        if (block && (!tableLine(block) || block->table != id)) {
             break;
         }
         if (block) {
-            grew = takeIn(table, buffer, row, style) || grew;
+            changed = takeIn(table, buffer, row, style) || changed;
         }
         reached = rowId;
     }
-    // Lines too far from those taken in to reach start a run of their own, and the old run is taken in again as drawn
+    // A walk that cannot reach the run taken in starts a run of its own; what the old run took in stays in natural
     if (below) {
         table.firstLineId = joined ? table.firstLineId : reached;
         table.lastLineId = lineId;
@@ -183,7 +184,7 @@ bool TDocumentTables::takeInUpTo(Table& table, const TBuffer& buffer, const int 
         table.lastLineId = joined ? table.lastLineId : reached;
         table.firstLineId = lineId;
     }
-    return grew;
+    return changed;
 }
 
 void TDocumentTables::fit(Table& table, const TDocumentStyle& style, const int textWidth)

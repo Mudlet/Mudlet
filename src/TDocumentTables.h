@@ -32,44 +32,47 @@ class TDocumentTables
 {
 public:
     // The columns for the table line at head, whose line id is lineId; nullptr for any other line. The table is
-    // measured the first time one of its lines is asked for, and fitted to textWidth, the pixels the view has for
-    // text. The pointer is good until the next call.
+    // measured the first time one of its lines is asked for, a line beyond those taken in is taken in when asked
+    // for, and the columns are fitted to textWidth, the pixels the view has for text. The pointer is good until the
+    // table is forgotten, and a later call can refit the columns it points to.
     const TTableColumns* columnsFor(const TBuffer& buffer, int head, qint64 lineId, const TDocumentStyle& style, int textWidth);
     // These rows' characters changed: a table row among them may now want a wider column
-    void rowsChanged(const TBuffer& buffer, int firstRow, int lastRow, qint64 firstLineId, const TDocumentStyle& style);
-    // Lines before this id are gone
+    void rowsChanged(const TBuffer& buffer, int firstRow, int lastRow, const TDocumentStyle& style);
+    // Lines before this id are gone: tables wholly above it are forgotten
     void trimmedTo(qint64 lineId);
-    // Rows were added or removed: each table keeps its widths, and takes its lines in again as they are drawn
+    // Rows went in or out above the end: each table keeps its widths and takes its lines in again as they are drawn,
+    // rather than measuring again, which a gag would make happen on every packet
     void linesRenumbered();
     void clear() { mTables.clear(); }
     // For tests: how many times a table was measured from its rows
     int measuredCount() const { return mMeasuredCount; }
 
-    // As far as TBuffer::spokenLine() looks for the rest of a table
+    // Paragraphs looked at each way; as far as TBuffer::spokenLine() looks up for a table's header
     static constexpr int csmRowsEachWay = TMarkdownParser::csmMaxHeldRows * 4;
 
 private:
     struct Table
     {
         TTableColumns columns;
-        // The widest each column's cells want, over the lines taken in
+        // The widest each column's cells have wanted since the table was measured; it never narrows
         QList<int> natural;
-        // The lines taken in, none missed between; unknown once rows are renumbered
+        // The run around the last line drawn, none missed between; unknown once rows are renumbered
         qint64 firstLineId = 0;
         qint64 lastLineId = 0;
         bool linesKnown = true;
-        // The text width the columns were fitted to, -1 before they are
+        // The text width the columns were fitted to, -1 when they need fitting again
         int fittedTo = -1;
     };
 
-    // Takes the line's cells in; true when a column grew
+    // Takes the line's cells in, and a header's alignments; true when a column grew or the alignments changed
     static bool takeIn(Table& table, const TBuffer& buffer, int head, const TDocumentStyle& style);
-    // Takes in a line outside the lines taken in, and those between it and them; true when a column grew
+    // Takes in a line outside the run taken in, and those between as far as csmRowsEachWay reaches; true as takeIn()
     static bool takeInUpTo(Table& table, const TBuffer& buffer, int head, qint64 lineId, const TDocumentStyle& style);
     void measure(Table& table, const TBuffer& buffer, int head, qint64 lineId, const TDocumentStyle& style);
     void fit(Table& table, const TDocumentStyle& style, int textWidth);
 
     std::unordered_map<quint32, Table> mTables;
+    // Not reset by clear(), so a layout made in columns since forgotten never matches new ones
     quint32 mLastSerial = 0;
     int mMeasuredCount = 0;
 };

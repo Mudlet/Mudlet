@@ -269,7 +269,8 @@ void TDocumentView::rowsChanged(const int firstRow, const int lastRow)
     }
     const TBuffer& rows = buffer();
     const int last = std::min(lastRow, mIndex.rowCount() - 1);
-    mTables.rowsChanged(rows, firstRow, last, lineIdOf(firstRow), mStyle);
+    // Even while hidden: a row already taken in is not taken in again when it is drawn
+    mTables.rowsChanged(rows, firstRow, last, mStyle);
     // A hidden view draws nothing to restyle, and its heights follow the text, which a restyle leaves alone
     if (!isVisible()) {
         mLayouts.clear();

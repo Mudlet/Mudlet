@@ -27,14 +27,15 @@
 // The columns of one table as a document view draws it, shared by the layouts of its rows
 struct TTableColumns
 {
-    // Changes whenever the widths do, so a row laid out in the old ones can tell; never 0
+    // Changes whenever the widths or alignments do, so a row laid out in the old ones can tell; 0 until fitted
     quint32 serial = 0;
-    // Empty for a table whose header is gone
+    // Empty until the table's header is taken in
     QList<TMarkdownBlock::Align> align;
     // Of each column's text in pixels, without padding; empty when the table does not fit and is drawn as sent
     QList<int> widths;
 
-    // Fits columns that want these widths into the pixels available. Empty when they cannot be fitted.
+    // Fits columns that want these widths into the pixels available. Empty when sharing would leave a column
+    // narrower than minimum.
     static QList<int> fit(const QList<int>& natural, int available, int minimum);
 };
 

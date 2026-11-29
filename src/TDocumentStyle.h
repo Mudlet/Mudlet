@@ -60,7 +60,7 @@ struct TDocumentStyle
     // Either side of a table cell's text, and above and below it
     int tableCellPadding = 0;
     int tableRowPadding = 0;
-    // The narrowest a table column that has to share room is made
+    // Below this share of the room, a table is drawn as sent instead
     int tableMinimumColumn = 0;
     // Line spacing and average character width of the display font and of the headings (levels 1, 2, then 3 to 6),
     // so a paragraph's height can be estimated without measuring its font each time

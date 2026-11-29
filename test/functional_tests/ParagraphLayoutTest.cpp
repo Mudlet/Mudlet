@@ -123,7 +123,7 @@ private:
         return columns;
     }
 
-    // Where column c's text starts, for columns of these widths
+    // Where a column's text starts, for columns of these widths
     qreal columnLeft(const QList<int>& widths, const int column) const
     {
         qreal left = mStyle.sideMargin + mStyle.tableCellPadding;
@@ -593,7 +593,7 @@ private slots:
         const int shield = nextHead(sword);
         QVERIFY(TParagraphLayout::naturalCellWidths(buffer, shield, mStyle).at(2) >= qFloor(metrics.horizontalAdvance(qsl("dented"))));
         const int last = nextHead(shield);
-        QVERIFY(TParagraphLayout::naturalCellWidths(buffer, header, mStyle).at(0) >= TParagraphLayout::naturalCellWidths(buffer, last, mStyle).at(0));
+        QVERIFY(TParagraphLayout::naturalCellWidths(buffer, header, mStyle).at(0) > TParagraphLayout::naturalCellWidths(buffer, last, mStyle).at(0));
         QVERIFY(TParagraphLayout::naturalCellWidths(buffer, nextHead(header), mStyle).isEmpty());
         const int paragraph = feed(qsl("plain words\n"));
         QVERIFY(TParagraphLayout::naturalCellWidths(buffer, paragraph, mStyle).isEmpty());

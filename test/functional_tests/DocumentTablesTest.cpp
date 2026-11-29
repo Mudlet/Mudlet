@@ -117,7 +117,16 @@ private:
         mpHost->mTelnet.loopbackTest(data);
     }
 
-    // The last row holding this text, waited for up to 3 seconds; -1 if none came
+    int headerAbove(int row) const
+    {
+        const TBuffer& buffer = mpConsole->buffer;
+        while (row > 0 && !(buffer.markdownBlock(row) && buffer.markdownBlock(row)->kind == TMarkdownBlock::Kind::TableHeader)) {
+            --row;
+        }
+        return row;
+    }
+
+    // The head of the last row holding this text, waited for up to 3 seconds; -1 if none came
     int rowContaining(const QString& text) const
     {
         const TBuffer& buffer = mpConsole->buffer;
@@ -333,7 +342,7 @@ private slots:
         QCOMPARE(width, TParagraphLayout::naturalCellWidths(mpConsole->buffer, sword, mStyle).at(0));
         QVERIFY(lua(qsl("moveCursor(0, %1) selectString('sword', 1) setBold(true) resetFormat()").arg(sword)));
         QVERIFY(mpConsole->buffer.markdownBlock(sword));
-        tables.rowsChanged(mpConsole->buffer, sword, sword, lineIdOf(sword), mStyle);
+        tables.rowsChanged(mpConsole->buffer, sword, sword, mStyle);
         const TTableColumns* columns = columnsAt(tables, header);
         QVERIFY2(columns->widths.at(0) > width, qPrintable(qsl("%1 wide, %2 before").arg(columns->widths.at(0)).arg(width)));
         QCOMPARE(columns->widths.at(0), TParagraphLayout::naturalCellWidths(mpConsole->buffer, sword, mStyle).at(0));
@@ -400,10 +409,7 @@ private slots:
         feed(text);
         const int last = rowContaining(qsl("a very much wider"));
         QVERIFY(last > TDocumentTables::csmRowsEachWay);
-        int header = last;
-        while (header > 0 && !(mpConsole->buffer.markdownBlock(header) && mpConsole->buffer.markdownBlock(header)->kind == TMarkdownBlock::Kind::TableHeader)) {
-            --header;
-        }
+        const int header = headerAbove(last);
         QVERIFY(last - header > TDocumentTables::csmRowsEachWay);
         const int wide = TParagraphLayout::naturalCellWidths(mpConsole->buffer, last, mStyle).at(0);
         TDocumentTables tables;
@@ -452,6 +458,54 @@ private slots:
         const TTableColumns* columns = columnsAt(tables, nextHead(sword));
         QVERIFY(columns);
         QCOMPARE(columns->widths, widths);
+        QCOMPARE(tables.measuredCount(), 1);
+    }
+
+    void test_aHeaderTakenInLateRealignsTheRows()
+    {
+        QString text = qsl("| N |\n|--:|\n");
+        const int count = TDocumentTables::csmRowsEachWay + 100;
+        for (int row = 0; row < count; ++row) {
+            text.append(qsl("| r%1 |\n").arg(row));
+        }
+        feed(text);
+        const int last = rowContaining(qsl("r%1").arg(count - 1));
+        const int header = headerAbove(last);
+        QVERIFY(last - header > TDocumentTables::csmRowsEachWay);
+        TDocumentTables tables;
+        const TTableColumns* columns = columnsAt(tables, last);
+        QVERIFY(columns->align.isEmpty());
+        const quint32 before = columns->serial;
+        columns = columnsAt(tables, header);
+        QCOMPARE(columns->align, QList<Align>({Align::Right}));
+        QVERIFY(columns->serial != before);
+        QCOMPARE(tables.measuredCount(), 1);
+    }
+
+    void test_aRenumberedTableTakesInRowsItHadNotSeen()
+    {
+        feed(qsl("a line above the table\n"), false);
+        QString text = qsl("| Name |\n|---|\n");
+        // The delimiter and these rows are as far as measuring from the header reaches
+        for (int row = 1; row < TDocumentTables::csmRowsEachWay; ++row) {
+            text.append(qsl("| r%1 |\n").arg(row));
+        }
+        text.append(qsl("| a very much wider first cell than the rest |\n| s |\n"));
+        feed(text);
+        TBuffer& buffer = mpConsole->buffer;
+        const int wide = rowContaining(qsl("a very much wider"));
+        const int header = headerAbove(wide);
+        QCOMPARE(wide - header, TDocumentTables::csmRowsEachWay + 1);
+        const int wideWidth = TParagraphLayout::naturalCellWidths(buffer, wide, mStyle).at(0);
+        TDocumentTables tables;
+        QVERIFY(columnsAt(tables, header)->widths.at(0) < wideWidth);
+        const int above = static_cast<int>(buffer.lineBuffer.lastIndexOf(qsl("a line above the table")));
+        QVERIFY(above >= 0);
+        QVERIFY(lua(qsl("moveCursor(0, %1) deleteLine()").arg(above)));
+        QCOMPARE(buffer.lineBuffer.lastIndexOf(qsl("a line above the table")), -1);
+        tables.linesRenumbered();
+        QVERIFY(buffer.lineBuffer.at(wide - 1).contains(qsl("a very much wider")));
+        QCOMPARE(columnsAt(tables, wide - 1)->widths.at(0), wideWidth);
         QCOMPARE(tables.measuredCount(), 1);
     }
 };
