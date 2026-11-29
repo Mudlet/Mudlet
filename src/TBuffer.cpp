@@ -11210,6 +11210,17 @@ TChar TBuffer::undrawn(const TChar& character, const TChar& printed, const LinkD
 }
 
 // Redraws the link's characters in its current state, but for those on a line still in a trigger pass
+TChar::AttributeFlags TBuffer::linkFontFlags(const int linkIndex) const
+{
+    using Styling = Mudlet::HyperlinkStyling;
+    TChar::AttributeFlags flags;
+    for (const Styling::LinkState state :
+         {Styling::StateDefault, Styling::StateVisited, Styling::StateHover, Styling::StateActive, Styling::StateFocus, Styling::StateFocusVisible, Styling::StateSelected, Styling::StateDisabled}) {
+        flags |= drawingFor(linkIndex, state).setFlags;
+    }
+    return flags & (TChar::Bold | TChar::Italic);
+}
+
 void TBuffer::updateLinkCharacters(int linkIndex, int fromLine)
 {
     if (linkIndex <= 0) {

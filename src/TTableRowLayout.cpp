@@ -24,6 +24,7 @@
 #include "TTableColumns.h"
 
 #include <QFontMetricsF>
+#include <QHash>
 #include <QPainter>
 #include <QTextLayout>
 
@@ -102,9 +103,28 @@ QList<int> TTableRowLayout::naturalWidths(TParagraphLayout& owner, const TBuffer
     // Wider than any cell will be, and well inside what QTextLayout's fixed point can hold
     constexpr qreal unbounded = 1 << 20;
     QList<int> widths;
+    QHash<int, TChar::AttributeFlags> linkFlags;
     for (const TMarkdownCell& cell : std::as_const(owner.mCells)) {
         QTextLayout layout;
         setUp(layout, owner, buffer, head, cell, header, Qt::AlignLeft);
+        // A link is measured in the widest of its states' looks, so a hover that turns it bold does not wrap its cell
+        QList<QTextLayout::FormatRange> formats = layout.formats();
+        for (QTextLayout::FormatRange& range : formats) {
+            const TChar* character = owner.charAt(buffer, head, cell.start + range.start);
+            const int link = character ? character->linkIndex() : 0;
+            if (link <= 0) {
+                continue;
+            }
+            const auto known = linkFlags.constFind(link);
+            const TChar::AttributeFlags flags = known != linkFlags.cend() ? *known : *linkFlags.insert(link, buffer.linkFontFlags(link));
+            if (flags & TChar::Bold) {
+                range.format.setFontWeight(QFont::Bold);
+            }
+            if (flags & TChar::Italic) {
+                range.format.setFontItalic(true);
+            }
+        }
+        layout.setFormats(formats);
         qreal width = 0;
         layout.beginLayout();
         for (QTextLine line = layout.createLine(); line.isValid(); line = layout.createLine()) {

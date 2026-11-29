@@ -537,6 +537,24 @@ private slots:
         QVERIFY(upper()->cachedLayout(sword) && upper()->cachedLayout(sword)->tableSerial() != 0);
         QCOMPARE(upper()->mTables.measuredCount(), measured);
     }
+
+    void test_hoveringALinkThatTurnsBoldKeepsItsRow()
+    {
+        QVERIFY(connected());
+        feed({qsl("| ID | Name |"), qsl("|---|---|"), qsl("| \x1b]8;;send:look?config={\"style\":{\"hover\":{\"bold\":true}}}\x1b\\Wolves\x1b]8;;\x1b\\ | Solo Boss |"), qsl("| 3 | x |")});
+        paintSettled();
+        TBuffer& buffer = mpConsole->buffer;
+        const int row = static_cast<int>(buffer.lineBuffer.lastIndexOf(QRegularExpression(qsl(".*Wolves.*Solo.*"))));
+        QVERIFY(row >= 0);
+        const int column = static_cast<int>(buffer.lineBuffer.at(row).indexOf(qsl("Wolves")));
+        QVERIFY(upper()->cachedLayout(row));
+        const int height = upper()->cachedLayout(row)->height();
+        QTest::mouseMove(upper(), pointOf(upper(), row, column + 2));
+        paintSettled();
+        QVERIFY2(buffer.buffer.at(row).at(column).isBold(), "the hover never took");
+        QVERIFY(upper()->cachedLayout(row));
+        QCOMPARE(upper()->cachedLayout(row)->height(), height);
+    }
 };
 
 #include "DocumentTableViewTest.moc"

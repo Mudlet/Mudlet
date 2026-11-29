@@ -599,6 +599,27 @@ private slots:
         QVERIFY(TParagraphLayout::naturalCellWidths(buffer, paragraph, mStyle).isEmpty());
     }
 
+    void test_aLinkIsMeasuredAsWideAsItsHoverDrawsIt()
+    {
+        TBuffer& buffer = mpConsole->buffer;
+        feed(qsl("| ID | Name |\n|---|---|\n| \x1b]8;;send:look?config={\"style\":{\"hover\":{\"bold\":true}}}\x1b\\Wolves\x1b]8;;\x1b\\ | Solo |\n"));
+        int row = -1;
+        QTest::qWaitFor(
+                [&]() {
+                    row = static_cast<int>(buffer.lineBuffer.lastIndexOf(QRegularExpression(qsl(".*Wolves.*Solo.*"))));
+                    return row >= 0;
+                },
+                3000);
+        QVERIFY(row >= 0);
+        QVERIFY(!buffer.buffer.at(row).at(buffer.lineBuffer.at(row).indexOf(qsl("Wolves"))).isBold());
+        QFont bold = mStyle.prose;
+        bold.setBold(true);
+        const qreal boldWidth = QFontMetricsF(bold).horizontalAdvance(qsl("Wolves"));
+        QVERIFY(boldWidth > QFontMetricsF(mStyle.prose).horizontalAdvance(qsl("Wolves")));
+        const int width = TParagraphLayout::naturalCellWidths(buffer, buffer.paragraphHead(row), mStyle).at(0);
+        QVERIFY2(qAbs(width - boldWidth) <= 1, qPrintable(qsl("%1 against %2").arg(width).arg(boldWidth)));
+    }
+
     void test_theEstimateOfATableRowIsOneLine()
     {
         const int header = feedTable();
