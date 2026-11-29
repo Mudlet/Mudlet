@@ -185,7 +185,7 @@ void dlgTriggerPatternEdit::applyThemePalette(const QPalette& editorPalette)
         }
     };
 
-    // Not the two labels: the editor's stylesheet inks them, and a palette set on them outlasts it until the next polish
+    // The labels are left out: patternRowStyleSheet() sets their colour, and a palette set here would override it until the next polish
     applyToWidget(comboBox_patternType);
     applyToWidget(spinBox_lineSpacer);
     applyToWidget(pushButton_fgColor);

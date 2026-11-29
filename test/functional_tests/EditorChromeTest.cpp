@@ -371,8 +371,7 @@ private:
     // application's, and under the offscreen platform nothing paints unasked.
     void setAppearance(const enums::Appearance appearance)
     {
-        // The switch also swaps the editor theme, which the preferences apply on a timer that restyles the pattern
-        // rows, so the walk reads the window as it stays rather than as it is before the timer fires
+        // The switch lands when the preferences' 400ms apply timer fires and restyles the pattern rows, so wait for it before reading colours
         QSignalSpy applied(mpPreferences, &dlgProfilePreferences::signal_preferencesSaved);
         if (mpPreferences->comboBox_appearance->currentIndex() == appearance) {
             mpPreferences->comboBox_appearance->setCurrentIndex(appearance == enums::Appearance::dark ? enums::Appearance::light : enums::Appearance::dark);
