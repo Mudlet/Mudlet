@@ -179,6 +179,9 @@ dlgRoomProperties::dlgRoomProperties(Host* pHost, QWidget* pParentWidget)
     }
     restyleColourRows();
     connect(mudlet::self(), &mudlet::signal_appearanceChanged, this, &dlgRoomProperties::restyleColourRows);
+    uiDesign::restyleOnInputHeightChange({widget_symbolColor, widget_borderColor}, this, [this]() {
+        restyleColourRows();
+    });
     // A typed colour goes the way one chosen in the colours window does
     connect(mpSymbolColour, &uiDesign::ColourValue::colourEntered, this, &dlgRoomProperties::slot_symbolColorSelected);
     connect(mpSymbolColour, &uiDesign::ColourValue::defaultEntered, this, &dlgRoomProperties::slot_resetSymbolColor);
@@ -762,7 +765,8 @@ void dlgRoomProperties::restyleColourRows()
     const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
     for (QWidget* pRow : {widget_symbolColor, widget_borderColor}) {
         const QString row = qsl("#%1").arg(pRow->objectName());
-        pRow->setStyleSheet(uiDesign::inputStyleSheet(tokens, row) + uiDesign::buttonStyleSheet(tokens, row));
+        const int contentHeight = uiDesign::inputContentHeight(pRow);
+        pRow->setStyleSheet(uiDesign::inputStyleSheet(tokens, contentHeight, row) + uiDesign::buttonStyleSheet(tokens, contentHeight, row));
         uiDesign::lineUpNumberBoxesWithFields(pRow);
     }
     for (QPushButton* pChoose : {pushButton_setSymbolColor, pushButton_setBorderColor}) {

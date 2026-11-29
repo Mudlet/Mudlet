@@ -135,6 +135,9 @@ dlgPackageManager::dlgPackageManager(QWidget* parent, Host* pHost)
 
     applyPackageManagerShellStyle();
     connect(mudlet::self(), &mudlet::signal_appearanceChanged, this, &dlgPackageManager::slot_applyAppearance);
+    uiDesign::restyleOnInputHeightChange({leftPanel, rightPanel}, this, [this]() {
+        applyPackageManagerShellStyle();
+    });
 
     // Connected last: resetPackageList() dereferences mpNavigationGroup, made by setupNavigationButtons()
     connect(mpHost, &Host::signal_packageListChanged, this, &dlgPackageManager::resetPackageList);
@@ -1395,9 +1398,11 @@ void dlgPackageManager::applyPackageManagerShellStyle()
 {
     const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
 
+    const int leftHeight = uiDesign::inputContentHeight(leftPanel);
     const QString leftRules = qsl("#leftPanel { background-color: %1; }").arg(tokens.pane.name())
                               // Only its QTabBar rules apply; ::pane and ::tab-bar miss on a plain widget
-                              + uiDesign::tabBarStyleSheet(qsl("#leftPanel"), tokens) + uiDesign::inputStyleSheet(tokens, qsl("#leftPanel")) + uiDesign::buttonStyleSheet(tokens, qsl("#leftPanel"));
+                              + uiDesign::tabBarStyleSheet(qsl("#leftPanel"), tokens) + uiDesign::inputStyleSheet(tokens, leftHeight, qsl("#leftPanel"))
+                              + uiDesign::buttonStyleSheet(tokens, leftHeight, qsl("#leftPanel"));
     leftPanel->setStyleSheet(leftRules);
 
     packageList->setStyleSheet(uiDesign::itemRowStyleSheet(qsl("QListWidget#packageList"), tokens, tokens.pane, PackageItemDelegate::cRowGutter)
@@ -1415,8 +1420,10 @@ void dlgPackageManager::applyPackageManagerShellStyle()
     const int baselineLift = std::max(0, QFontMetrics(label_packageName->font()).descent() - QFontMetrics(label_version->font()).descent());
     label_version->setContentsMargins(0, 0, 0, baselineLift);
 
-    const QString rightRules = qsl("#rightPanel { background-color: %1; }").arg(tokens.page.name()) + uiDesign::inputStyleSheet(tokens, qsl("#rightPanel"))
-                               + uiDesign::buttonStyleSheet(tokens, qsl("#rightPanel")) + qsl("#label_packageName, #label_title { color: %1; background: transparent; }").arg(tokens.text.name())
+    const int rightHeight = uiDesign::inputContentHeight(rightPanel);
+    const QString rightRules = qsl("#rightPanel { background-color: %1; }").arg(tokens.page.name()) + uiDesign::inputStyleSheet(tokens, rightHeight, qsl("#rightPanel"))
+                               + uiDesign::buttonStyleSheet(tokens, rightHeight, qsl("#rightPanel"))
+                               + qsl("#label_packageName, #label_title { color: %1; background: transparent; }").arg(tokens.text.name())
                                + qsl("#label_author { color: %1; background: transparent; font-size: %2pt; font-weight: normal; }")
                                          .arg(tokens.mutedText.name(), QString::number(uiDesign::typeSize(uiDesign::TypeStep::Caption)))
                                + qsl("#label_version { color: %1; background: transparent; font-weight: normal; }").arg(versionInk.name())

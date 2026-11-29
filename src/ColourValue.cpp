@@ -46,10 +46,14 @@ namespace {
 
 // The field left showing round the swatch, as in a colour well, so the two read as one kind of thing
 constexpr int scmSwatchInset = 3;
-constexpr int scmSwatchSide = scmInputHeight - 2 * (scmInputBorderWidth + scmSwatchInset);
 // ...and the swatch's corner, an input's corner taken in by that inset so the smaller square keeps the same curve
 constexpr int scmSwatchRadius = std::max(2, scmRadiusInput - scmSwatchInset);
 constexpr int scmColourButtonGlyphSize = 16;
+
+constexpr int swatchSideIn(const int fieldHeight)
+{
+    return fieldHeight - 2 * (scmInputBorderWidth + scmSwatchInset);
+}
 
 // What QLineEdit leaves for its cursor at either end of the text
 constexpr int scmCursorRoom = 2;
@@ -64,6 +68,7 @@ int percentOf(const int alpha)
 
 ColourValue::ColourValue(QWidget* pParent)
 : QLineEdit(pParent)
+, mSwatchSide(swatchSideIn(inputHeight(this)))
 {
     // Every prefix of a code is let through, so a code can be typed a character at a time; commit() decides
     setValidator(new QRegularExpressionValidator(QRegularExpression(qsl("#?[0-9A-Fa-f]{0,6}")), this));
@@ -219,7 +224,7 @@ void ColourValue::takeOpacity(const int percent)
 void ColourValue::keepTextClearOfSwatch()
 {
     // The text starts where the input recipe's padding would put it beside the swatch
-    const int swatchRoom = scmSwatchInset + scmSwatchSide;
+    const int swatchRoom = scmSwatchInset + mSwatchSide;
     if (layoutDirection() == Qt::RightToLeft) {
         setTextMargins(0, 0, swatchRoom, 0);
     } else {
@@ -311,6 +316,16 @@ void ColourValue::changeEvent(QEvent* pEvent)
     }
 }
 
+// A larger font makes the field taller, and the swatch keeps the same inset round it
+void ColourValue::resizeEvent(QResizeEvent* pEvent)
+{
+    QLineEdit::resizeEvent(pEvent);
+    if (const int side = swatchSideIn(height()); side != mSwatchSide) {
+        mSwatchSide = side;
+        keepTextClearOfSwatch();
+    }
+}
+
 QSize ColourValue::sizeHint() const
 {
     ensurePolished();
@@ -378,7 +393,7 @@ void ColourValue::setChooseButton(QAbstractButton* pChoose)
 QRect ColourValue::swatchRect() const
 {
     const int inset = scmInputBorderWidth + scmSwatchInset;
-    return QStyle::visualRect(layoutDirection(), rect(), QRect(inset, (height() - scmSwatchSide) / 2, scmSwatchSide, scmSwatchSide));
+    return QStyle::visualRect(layoutDirection(), rect(), QRect(inset, (height() - mSwatchSide) / 2, mSwatchSide, mSwatchSide));
 }
 
 QRect ColourValue::swatchTarget() const
@@ -461,7 +476,8 @@ void ColourValue::leaveEvent(QEvent* pEvent)
 void setColourButtonGlyph(QAbstractButton* pButton, const ColourButton kind, const ThemeTokens& tokens)
 {
     pButton->setText(QString());
-    pButton->setFixedSize(scmInputHeight, scmInputHeight);
+    const int side = inputHeight(pButton);
+    pButton->setFixedSize(side, side);
     pButton->setIcon(tintedIcon(kind == ColourButton::Choose ? qsl(":/icons/control-choose-colour.svg") : qsl(":/icons/control-reset.svg"), tokens));
     pButton->setIconSize(QSize(scmColourButtonGlyphSize, scmColourButtonGlyphSize));
 }

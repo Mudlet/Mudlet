@@ -643,6 +643,9 @@ dlgProfilePreferences::dlgProfilePreferences(QWidget* pParentWidget, Host* pHost
     guardScrollWheel();
 
     applyShellStyle();
+    uiDesign::restyleOnInputHeightChange({mpWidget_shell}, this, [this]() {
+        applyShellStyle();
+    });
 
     // After the stylesheet, which brings the card padding and text weight the wrapping must measure. It is
     // also the first point every control is on its final card, which the wrapping waits for.
@@ -3999,6 +4002,8 @@ void dlgProfilePreferences::applyShellStyle()
     // A style or a font moves what two pairs to a row need
     arrangeColourCards();
 
+    const int contentHeight = uiDesign::inputContentHeight(mpWidget_shell);
+
     // The check indicator a checkable card's title begins with, drawn the one
     // way the editor's cards draw theirs
     const QString cardIndicatorRules = cardIndicatorStyleSheet(scmProp_settingsCard, tokens);
@@ -4096,12 +4101,12 @@ void dlgProfilePreferences::applyShellStyle()
             // one way the editor draws its own, and under the stack alone:
             // named on the shell instead, the same rules would take the search
             // box above it and the category list beside it as well.
-            + inputStyleSheet(tokens, qsl("#settingsStack"))
+            + inputStyleSheet(tokens, contentHeight, qsl("#settingsStack"))
             // ...and every choice made on a page, and every button pressed
             // on one, under that same stack. The check boxes in the search
             // header and the sidebar stay outside on purpose: they are
             // pieces of the shell rather than settings.
-            + choiceStyleSheet(tokens, qsl("#settingsStack")) + buttonStyleSheet(tokens, qsl("#settingsStack")));
+            + choiceStyleSheet(tokens, qsl("#settingsStack")) + buttonStyleSheet(tokens, contentHeight, qsl("#settingsStack")));
 
     // Mixed over the field rather than the card - what a placeholder is read
     // against is the inside of the control it stands in - and then moved as far

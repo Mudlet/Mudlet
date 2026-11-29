@@ -81,6 +81,7 @@ protected:
     void keyPressEvent(QKeyEvent* pEvent) override;
     void focusOutEvent(QFocusEvent* pEvent) override;
     void changeEvent(QEvent* pEvent) override;
+    void resizeEvent(QResizeEvent* pEvent) override;
     void paintEvent(QPaintEvent* pEvent) override;
     void mousePressEvent(QMouseEvent* pEvent) override;
     void mouseReleaseEvent(QMouseEvent* pEvent) override;
@@ -106,6 +107,8 @@ private:
     [[nodiscard]] bool onSwatch(const QPoint& position) const;
     void hoverSwatch(const bool over);
 
+    // Taken from the field's height once it is laid out; until then from the height its font asks for
+    int mSwatchSide;
     QColor mColour;
     Shows mShows = Shows::Nothing;
     QString mDefaultWord;
@@ -118,8 +121,8 @@ private:
 enum class ColourButton { Choose, Reset };
 
 // The icon-only button beside a ColourValue, square at the height of the row it stands in; its words belong in its
-// tooltip and accessible name. The glyph's ink does not follow an appearance change by itself, so call this again on
-// every one.
+// tooltip and accessible name. Neither the glyph's ink nor the square follows an appearance or font change by
+// itself, so call this again on every restyle.
 void setColourButtonGlyph(QAbstractButton* pButton, const ColourButton kind, const ThemeTokens& tokens);
 
 } // namespace uiDesign

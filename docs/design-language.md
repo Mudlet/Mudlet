@@ -241,7 +241,7 @@ reading as part of the window.
 
 ### One treatment for every input
 
-`inputStyleSheet(tokens, selectorPrefix)` draws everything a value is typed into
+`inputStyleSheet(tokens, contentHeight, selectorPrefix)` draws everything a value is typed into
 or picked in - line edits, combo boxes, spin boxes - as one control: the `field`
 surface, a 1px border, `scmRadiusInput`, an accent frame on focus. Framing a
 `QComboBox` or a `QAbstractSpinBox` from a stylesheet removes the arrows the
@@ -250,8 +250,13 @@ arrow PNGs cached to point at, and otherwise leaves them the platform's frame.
 
 Every single-line control the sheet draws - a line edit, a combo box, a spin
 box, a colour row and its opacity box - is one height, `scmInputHeight` (28px:
-22px of content, 2px of padding and the 1px hairline above and below), so
-controls standing on one row meet at the top and the bottom. The rule lives in
+22px of content, 2px of padding and the 1px hairline above and below), or the
+font's line plus that frame where the font is taller, so controls standing on
+one row meet at the top and the bottom and a larger font is not clipped. A
+window passes `inputContentHeight()` of the widget it sets the sheet on, gives
+`buttonStyleSheet()` the same, and calls `restyleOnInputHeightChange()`, so the
+window is styled again when a font change moves that height - a stylesheet's
+font among them, which a widget only takes when it is polished. The rule lives in
 `inputStyleSheet()` alone: the single-line kinds take `max-height` as well as
 `min-height`, which Qt sets as the widget's maximum and minimum at every polish
 and which also caps its size hint; uncapped, a spin box's hint is 31px under
@@ -384,7 +389,7 @@ naming its accent was set.
 
 ### Buttons
 
-`buttonStyleSheet(tokens, selectorPrefix)` draws the ordinary push button: the
+`buttonStyleSheet(tokens, contentHeight, selectorPrefix)` draws the ordinary push button: the
 field's corner and content height on a face lifted off the card rather than sunk
 into it, since a button is pressed where a field is typed into. Accent hairline
 on hover and focus, `hoverSoft` then `accentSoft` behind it, and an unavailable
@@ -503,8 +508,8 @@ edge by half of what that widest value leaves, so "100%" is centred and "60%"
 ends where it does, the percent signs one over the other. Centring each value
 on its own puts every sign somewhere else.
 
-Every colour row stands at a field's height, `scmInputHeight`: field,
-opacity box and buttons, the buttons square, so a colour row looks the same in
+Every colour row stands at a field's height, `inputHeight()` of its window: field,
+opacity box and buttons, the buttons square and the swatch keeping its 3px inset, so a colour row looks the same in
 the room properties dialog, the Player room marker card and the colour cards,
 and meets the fields and lists beside it. The room properties dialog gives its
 rows the button recipe as well as the input recipe, scoped to the row, so
@@ -1374,7 +1379,7 @@ never moves the Name field. Under it, each row leads with one word.
   said in, and the whole of it is what `setAccessibleName()` gives a screen
   reader instead: "Any pattern", "All patterns", "Every occurrence in a line",
   "Only pass matches to children", "Play a sound", "Highlight matches". Every
-  item on the strip is held to `uiDesign::scmInputHeight`, because a
+  item on the strip is held to a field's height, `uiDesign::inputHeight()` of the editor, because a
   `FlowLayout` puts each item at the top of the line it lands on: at one height
   each group's own `QHBoxLayout` centres what is inside it, and a check box
   beside a spin box is read level with it rather than a few pixels above. The

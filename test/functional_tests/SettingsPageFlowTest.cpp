@@ -59,6 +59,7 @@
 #include "FlowLayout.h"
 #include "MudletApp.h"
 #include "PairGridLayout.h"
+#include "PixelTestHelper.h"
 #include "PortableModeTestHelper.h"
 #include "ProfileTestHelper.h"
 #include "SettingsTestHelper.h"
@@ -426,6 +427,108 @@ private:
         }
         QCOMPARE(pChoose->width(), pChoose->height());
         QVERIFY2(pChoose->text().isEmpty() && !pChoose->icon().isNull(), qPrintable(qsl("'%1' is not a glyph button").arg(pChoose->objectName())));
+    }
+
+    // A line a few pixels past a field's content, which a control held to a field's height would clip
+    static constexpr int scmLargerFontLine = uiDesign::scmInputContentHeight + 4;
+
+    // Every single-line control on every settings page, handed to visit while
+    // its page is the one shown: a line field, a list, a number box or a
+    // colour row. A row scrolled out of the window is still laid out, so it
+    // counts. A void helper, so the caller checks QTest::currentTestFailed()
+    // after it.
+    void walkSingleLineControls(const std::function<void(const QString& page, QWidget* pControl)>& visit)
+    {
+        QStringList pages;
+        for (const auto& category : mpPreferences->categoryDefinitions()) {
+            pages << category.key;
+        }
+        pages << mpPreferences->mSubpageIndexes.keys();
+        const auto singleLine = [](const QWidget* pWidget) {
+            if (qobject_cast<const QComboBox*>(pWidget) || qobject_cast<const QAbstractSpinBox*>(pWidget)) {
+                return true;
+            }
+            // A list's or a number box's own editor is the inside of that control, not a field beside it
+            const QWidget* pParent = pWidget->parentWidget();
+            return qobject_cast<const QLineEdit*>(pWidget) && !qobject_cast<const QComboBox*>(pParent) && !qobject_cast<const QAbstractSpinBox*>(pParent);
+        };
+        QSet<QWidget*> walkedPages;
+        int walked = 0;
+        for (const QString& page : std::as_const(pages)) {
+            mpPreferences->setTab(page);
+            qApp->processEvents();
+            QWidget* pPage = mpPreferences->mpStackedWidget_categories->currentWidget();
+            QVERIFY2(pPage, qPrintable(qsl("the '%1' page is not in the stack").arg(page)));
+            walkedPages.insert(pPage);
+            for (QWidget* pControl : pPage->findChildren<QWidget*>()) {
+                if (!singleLine(pControl) || !pControl->isVisibleTo(pPage)) {
+                    continue;
+                }
+                ++walked;
+                visit(page, pControl);
+            }
+        }
+        // All but the search results, which hold only cards borrowed from the pages walked here
+        QVERIFY(!walkedPages.contains(mpPreferences->mpScrollArea_searchResults));
+        QCOMPARE(walkedPages.size() + 1, mpPreferences->mpStackedWidget_categories->count());
+        // A walk that stopped finding controls cannot pass as a clean one
+        QVERIFY2(walked >= 100, qPrintable(qsl("only %1 single-line controls were found on %2 pages").arg(walked).arg(pages.size())));
+    }
+
+    // For a stylesheet, which names its size in pixels
+    static int pixelSizeTallerThanAField()
+    {
+        QFont font = QApplication::font();
+        int pixels = uiDesign::scmInputContentHeight;
+        for (; pixels < 96; ++pixels) {
+            font.setPixelSize(pixels);
+            if (QFontMetrics(font).height() >= scmLargerFontLine) {
+                break;
+            }
+        }
+        return pixels;
+    }
+
+    // Each single-line control's text fits inside its frame, and every one of
+    // them is the one height the settings' font asks for, but the map style
+    // list held taller for its pictures
+    void verifySingleLineControlsFitTheirText()
+    {
+        const int frame = uiDesign::scmInputHeight - uiDesign::scmInputContentHeight;
+        const int expected = uiDesign::inputHeight(mpPreferences->mpWidget_shell);
+        QVERIFY2(expected > uiDesign::scmInputHeight,
+                 qPrintable(qsl("the settings' font asks for %1px, no more than a field's %2px, so nothing here is measured").arg(expected).arg(uiDesign::scmInputHeight)));
+        QStringList misfits;
+        walkSingleLineControls([this, frame, expected, &misfits](const QString& page, QWidget* pControl) {
+            const QString name = qsl("%1: %2 '%3'").arg(page, QString::fromLatin1(pControl->metaObject()->className()), pControl->objectName());
+            if (pControl->height() - frame < pControl->fontMetrics().height()) {
+                misfits << qsl("%1 clips its %2px line at %3px").arg(name).arg(pControl->fontMetrics().height()).arg(pControl->height());
+            }
+            if (pControl != mpPreferences->comboBox_mapStyle && pControl->height() != expected) {
+                misfits << qsl("%1 is %2px, not %3px").arg(name).arg(pControl->height()).arg(expected);
+            }
+        });
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        // The buttons on the log folder's row, beside its field
+        for (const QPushButton* pButton : {mpPreferences->pushButton_whereToLog, mpPreferences->pushButton_resetLogDir}) {
+            if (pButton->height() != expected) {
+                misfits << qsl("general: the button '%1' is %2px, not %3px").arg(pButton->objectName()).arg(pButton->height()).arg(expected);
+            }
+        }
+        for (const QString& misfit : std::as_const(misfits)) {
+            qWarning().noquote() << misfit;
+        }
+        QVERIFY2(misfits.isEmpty(), qPrintable(qsl("%1 single-line controls clip their text or stand at another height - listed above").arg(misfits.size())));
+    }
+
+    // From the control's own leading edge to where its first character is
+    // drawn: the cursor's place before it
+    static int textStart(QLineEdit* pEdit, const QWidget* pControl)
+    {
+        pEdit->setCursorPosition(0);
+        return pEdit->mapTo(pControl, pEdit->inputMethodQuery(Qt::ImCursorRectangle).toRect().topLeft()).x();
     }
 
 private slots:
@@ -1267,54 +1370,121 @@ private slots:
     void test_everySingleLineControlIsAFieldsHeight()
     {
         QVERIFY2(openPreferences(), "the settings dialog never appeared");
-        QStringList pages;
-        for (const auto& category : mpPreferences->categoryDefinitions()) {
-            pages << category.key;
-        }
-        pages << mpPreferences->mSubpageIndexes.keys();
-        const auto singleLine = [](const QWidget* pWidget) {
-            if (qobject_cast<const QComboBox*>(pWidget) || qobject_cast<const QAbstractSpinBox*>(pWidget)) {
-                return true;
-            }
-            // A list's or a number box's own editor is the inside of that control, not a field beside it
-            const QWidget* pParent = pWidget->parentWidget();
-            return qobject_cast<const QLineEdit*>(pWidget) && !qobject_cast<const QComboBox*>(pParent) && !qobject_cast<const QAbstractSpinBox*>(pParent);
-        };
-        QSet<QWidget*> walkedPages;
         QStringList offHeight;
-        int walked = 0;
-        for (const QString& page : std::as_const(pages)) {
-            mpPreferences->setTab(page);
-            qApp->processEvents();
-            QWidget* pPage = mpPreferences->mpStackedWidget_categories->currentWidget();
-            QVERIFY2(pPage, qPrintable(qsl("the '%1' page is not in the stack").arg(page)));
-            walkedPages.insert(pPage);
-            for (const QWidget* pControl : pPage->findChildren<QWidget*>()) {
-                if (!singleLine(pControl) || !pControl->isVisibleTo(pPage)) {
-                    continue;
+        walkSingleLineControls([this, &offHeight](const QString& page, const QWidget* pControl) {
+            // The one held taller on purpose: it shows each map style as a picture taller than a field
+            if (pControl == mpPreferences->comboBox_mapStyle) {
+                if (pControl->height() <= uiDesign::scmInputHeight + mpPreferences->comboBox_mapStyle->iconSize().height() / 2) {
+                    offHeight << qsl("the map style list is %1px tall, too short for its %2px pictures").arg(pControl->height()).arg(mpPreferences->comboBox_mapStyle->iconSize().height());
                 }
-                ++walked;
-                // The one held taller on purpose: it shows each map style as a picture taller than a field
-                if (pControl == mpPreferences->comboBox_mapStyle) {
-                    QVERIFY2(pControl->height() > uiDesign::scmInputHeight + mpPreferences->comboBox_mapStyle->iconSize().height() / 2,
-                             qPrintable(qsl("the map style list is %1px tall, too short for its %2px pictures").arg(pControl->height()).arg(mpPreferences->comboBox_mapStyle->iconSize().height())));
-                    continue;
-                }
-                if (pControl->height() != uiDesign::scmInputHeight) {
-                    offHeight << qsl("%1: %2 '%3' is %4px").arg(page, QString::fromLatin1(pControl->metaObject()->className()), pControl->objectName()).arg(pControl->height());
-                }
+                return;
             }
+            if (pControl->height() != uiDesign::scmInputHeight) {
+                offHeight << qsl("%1: %2 '%3' is %4px").arg(page, QString::fromLatin1(pControl->metaObject()->className()), pControl->objectName()).arg(pControl->height());
+            }
+        });
+        if (QTest::currentTestFailed()) {
+            return;
         }
-        // All but the search results, which hold only cards borrowed from the pages walked here
-        QVERIFY(!walkedPages.contains(mpPreferences->mpScrollArea_searchResults));
-        QCOMPARE(walkedPages.size() + 1, mpPreferences->mpStackedWidget_categories->count());
-        // A walk that stopped finding controls cannot pass as a clean one
-        QVERIFY2(walked >= 100, qPrintable(qsl("only %1 single-line controls were found on %2 pages").arg(walked).arg(pages.size())));
         // One line each: a failure message is cut short long before a list this long ends
         for (const QString& control : std::as_const(offHeight)) {
             qWarning().noquote() << control;
         }
-        QVERIFY2(offHeight.isEmpty(), qPrintable(qsl("%1 of %2 single-line controls are not a field's %3px - listed above").arg(offHeight.size()).arg(walked).arg(uiDesign::scmInputHeight)));
+        QVERIFY2(offHeight.isEmpty(), qPrintable(qsl("%1 single-line controls are not a field's %2px - listed above").arg(offHeight.size()).arg(uiDesign::scmInputHeight)));
+    }
+
+    // A font whose line is taller than a field's takes every single-line
+    // control up with it, so none clips its text and they still meet on a row
+    void test_aLargerApplicationFontGrowsEverySingleLineControl()
+    {
+        const QFont priorFont = QApplication::font();
+        QApplication::setFont(TestPixels::fontWithLineOfAtLeast(priorFont, scmLargerFontLine));
+        auto restore = qScopeGuard([priorFont]() {
+            QApplication::setFont(priorFont);
+        });
+        QVERIFY2(openPreferences(), "the settings dialog never appeared");
+        verifySingleLineControlsFitTheirText();
+    }
+
+    // The same through a script's application stylesheet, whose font reaches a
+    // widget only once it is polished, after the window first wrote its sheets
+    void test_aStyleSheetFontGrowsEverySingleLineControl()
+    {
+        const QString priorSheet = qApp->styleSheet();
+        mudlet::self()->setAppStyleSheet(qsl("QWidget { font-size: %1px; }").arg(pixelSizeTallerThanAField()));
+        auto restore = qScopeGuard([priorSheet]() {
+            mudlet::self()->setAppStyleSheet(priorSheet);
+        });
+        QVERIFY2(openPreferences(), "the settings dialog never appeared");
+        verifySingleLineControlsFitTheirText();
+    }
+
+    // A profile's stylesheet is set on the dialog each time it is shown, so
+    // its font arrives with the window already styled
+    void test_aProfileStyleSheetFontGrowsEverySingleLineControlOfAnOpenWindow()
+    {
+        QVERIFY2(openPreferences(), "the settings dialog never appeared");
+        mpPreferences->setStyleSheet(qsl("QWidget { font-size: %1px; }").arg(pixelSizeTallerThanAField()));
+        QTRY_VERIFY2(uiDesign::inputHeight(mpPreferences->mpWidget_shell) > uiDesign::scmInputHeight && mpPreferences->lineEdit_logFileFolder->height() > uiDesign::scmInputHeight,
+                     "the fields did not grow with the stylesheet's font");
+        verifySingleLineControlsFitTheirText();
+    }
+
+    // A spin box's value starts as far into the box as a field's text does
+    // into the field, where Qt's stylesheet style lays the box's editor over
+    // the frame and the padding on the leading side. A box fitNumberBoxes()
+    // looks after places its value itself and gets no leading inset.
+    void test_aNumberBoxValueStartsWhereAFieldsTextDoes()
+    {
+        QVERIFY2(openPreferences(), "the settings dialog never appeared");
+        QList<int> fieldStarts;
+        QList<std::tuple<QString, QString, int>> boxStarts;
+        QStringList misplaced;
+        int fittedBoxes = 0;
+        walkSingleLineControls([&fieldStarts, &boxStarts, &misplaced, &fittedBoxes](const QString& page, QWidget* pControl) {
+            auto* pField = qobject_cast<QLineEdit*>(pControl);
+            if (auto* pBox = qobject_cast<QSpinBox*>(pControl)) {
+                QLineEdit* pEdit = pBox->findChild<QLineEdit*>(QString(), Qt::FindDirectChildrenOnly);
+                if (!pEdit) {
+                    return;
+                }
+                if (pBox->property("uiFittedNumberBox").toBool()) {
+                    ++fittedBoxes;
+                    if (pEdit->textMargins().left() != 0 || pEdit->textMargins().right() <= 0) {
+                        misplaced << qsl("%1: the fitted '%2' has text margins of %3px and %4px, not its own trailing inset alone")
+                                             .arg(page, pBox->objectName())
+                                             .arg(pEdit->textMargins().left())
+                                             .arg(pEdit->textMargins().right());
+                    }
+                } else if ((pBox->alignment() & Qt::AlignHorizontal_Mask) == Qt::AlignLeft) {
+                    boxStarts.append({page, pBox->objectName(), textStart(pEdit, pBox)});
+                }
+            } else if (pField && !qobject_cast<uiDesign::ColourValue*>(pField) && pField->textMargins().isNull() && pField->actions().isEmpty()
+                       && (pField->alignment() & Qt::AlignHorizontal_Mask) == Qt::AlignLeft) {
+                fieldStarts << textStart(pField, pField);
+            }
+        });
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QVERIFY2(!fieldStarts.isEmpty()
+                         && std::all_of(fieldStarts.cbegin(),
+                                        fieldStarts.cend(),
+                                        [&fieldStarts](const int start) {
+                                            return start == fieldStarts.constFirst();
+                                        }),
+                 "the plain fields do not all start their text at one place");
+        QVERIFY2(boxStarts.size() >= 5, qPrintable(qsl("only %1 number boxes with a leading value were found").arg(boxStarts.size())));
+        QVERIFY2(fittedBoxes >= 2, qPrintable(qsl("only %1 fitted number boxes were found").arg(fittedBoxes)));
+        for (const auto& [page, box, start] : std::as_const(boxStarts)) {
+            if (start != fieldStarts.constFirst()) {
+                misplaced << qsl("%1: '%2' starts its value %3px in, where a field starts its text %4px in").arg(page, box).arg(start).arg(fieldStarts.constFirst());
+            }
+        }
+        for (const QString& box : std::as_const(misplaced)) {
+            qWarning().noquote() << box;
+        }
+        QVERIFY2(misplaced.isEmpty(), qPrintable(qsl("%1 number boxes do not place their value as a field places its text - listed above").arg(misplaced.size())));
     }
 
     // However far the window is narrowed, the page fits beside the sidebar or

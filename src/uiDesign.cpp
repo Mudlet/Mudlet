@@ -1045,7 +1045,7 @@ QColor disabledBorderColour(const ThemeTokens& tokens)
     return blend(tokens.page, tokens.text, scmDisabledBorderWeight);
 }
 
-QString inputStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix)
+QString inputStyleSheet(const ThemeTokens& tokens, const int contentHeight, const QString& selectorPrefix)
 {
     const QColor disabledField = disabledFieldColour(tokens);
     const QColor disabledBorder = disabledBorderColour(tokens);
@@ -1087,7 +1087,7 @@ QString inputStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix
             // Qt makes a rule's max-height the widget's maximum at every polish, as it does min-height, and caps the
             // size hint with it, which for a spin box is a few pixels taller than a field's. A multi-line field grows.
             + scoped(singleLineTypes)
-            + qsl(" { max-height: %1px; }").arg(QString::number(scmInputContentHeight))
+            + qsl(" { min-height: %1px; max-height: %1px; }").arg(QString::number(contentHeight))
             // A frame rather than an outer ring: where the platform draws a ring of its own, two read as a fault
             + scoped(focusedTypes) + qsl(" { border: %2px solid %1; }").arg(tokens.accent.name(), QString::number(scmInputBorderWidth)) + scoped(disabledTypes)
             + qsl(" { color: %1; background-color: %2; border: %4px solid %3; }").arg(tokens.disabledText.name(), disabledField.name(), disabledBorder.name(), QString::number(scmInputBorderWidth))
@@ -1219,7 +1219,7 @@ private:
             if (!pBox) {
                 continue;
             }
-            pBox->setFixedSize(width, scmInputHeight);
+            pBox->setFixedSize(width, inputHeight(pBox));
             if (QLineEdit* pEdit = editFieldOf(pBox)) {
                 insetFromTrailingEdge(pEdit);
             }
@@ -1375,6 +1375,87 @@ void holdHeight(QWidget* pWidget, const int height)
     pHeld->hold(pWidget, height);
 }
 
+int inputContentHeight(const QWidget* pWidget)
+{
+    // A button lays its words out on a line rounded up from the font's height, which can be a pixel more than the
+    // rounded height a field's text takes
+    return std::max({scmInputContentHeight, pWidget->fontMetrics().height(), qCeil(QFontMetricsF(pWidget->font()).height())});
+}
+
+int inputHeight(const QWidget* pWidget)
+{
+    return inputContentHeight(pWidget) + scmInputHeight - scmInputContentHeight;
+}
+
+namespace {
+
+class InputHeightWatch : public QObject
+{
+public:
+    InputHeightWatch(const QList<QWidget*>& sheetTargets, QObject* pOwner, const std::function<void()>& restyle)
+    : QObject(pOwner)
+    , mRestyle(restyle)
+    {
+        for (QWidget* pTarget : sheetTargets) {
+            mTargets.append({pTarget, 0});
+            pTarget->installEventFilter(this);
+        }
+        measure();
+    }
+
+protected:
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override
+    {
+        if (pEvent->type() == QEvent::FontChange && !mQueued && moved()) {
+            mQueued = true;
+            // Queued: a sheet's font lands while the widget is polished, and a sheet set from in there polishes it again
+            QMetaObject::invokeMethod(
+                    this,
+                    [this]() {
+                        mQueued = false;
+                        if (moved()) {
+                            mRestyle();
+                            measure();
+                        }
+                    },
+                    Qt::QueuedConnection);
+        }
+        return QObject::eventFilter(pWatched, pEvent);
+    }
+
+private:
+    struct Target
+    {
+        QPointer<QWidget> pWidget;
+        int measured = 0;
+    };
+
+    void measure()
+    {
+        for (Target& target : mTargets) {
+            target.measured = target.pWidget ? inputContentHeight(target.pWidget) : 0;
+        }
+    }
+
+    [[nodiscard]] bool moved() const
+    {
+        return std::any_of(mTargets.cbegin(), mTargets.cend(), [](const Target& target) {
+            return target.pWidget && inputContentHeight(target.pWidget) != target.measured;
+        });
+    }
+
+    QList<Target> mTargets;
+    std::function<void()> mRestyle;
+    bool mQueued = false;
+};
+
+} // namespace
+
+void restyleOnInputHeightChange(const QList<QWidget*>& sheetTargets, QObject* pOwner, const std::function<void()>& restyle)
+{
+    new InputHeightWatch(sheetTargets, pOwner, restyle);
+}
+
 namespace {
 struct ChoiceMarkInks
 {
@@ -1475,7 +1556,7 @@ static QColor buttonFaceColour(const ThemeTokens& tokens)
     return blend(tokens.card, tokens.text, tokens.darkPage ? scmButtonFaceLiftOnDark : scmButtonFaceLiftOnLight);
 }
 
-QString buttonStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix)
+QString buttonStyleSheet(const ThemeTokens& tokens, const int contentHeight, const QString& selectorPrefix)
 {
     const QColor face = buttonFaceColour(tokens);
     const auto scoped = [&selectorPrefix](const QStringList& selectors) {
@@ -1492,7 +1573,7 @@ QString buttonStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefi
             scoped({qsl("QPushButton"), menuButton})
             + qsl(" { background-color: %1; color: %2; border: %3px solid %4; border-radius: %5px; padding: %6px %7px; min-height: %8px; }")
                       .arg(face.name(), tokens.text.name(), QString::number(scmInputBorderWidth), tokens.border.name(), QString::number(scmRadiusInput))
-                      .arg(QString::number(scmInputPaddingVertical), QString::number(scmButtonPaddingHorizontal), QString::number(scmInputContentHeight))
+                      .arg(QString::number(scmInputPaddingVertical), QString::number(scmButtonPaddingHorizontal), QString::number(contentHeight))
             + scoped({qsl("QPushButton:hover"), menuButton + qsl(":hover")})
             + qsl(" { border: %2px solid %1; background-color: %3; }").arg(tokens.accent.name(), QString::number(scmInputBorderWidth), tokens.hoverSoft)
             + scoped({qsl("QPushButton:pressed"), menuButton + qsl(":pressed")}) + qsl(" { background-color: %1; }").arg(rgba(layered(tokens.accentWash, pressedSink)))

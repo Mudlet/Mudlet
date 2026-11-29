@@ -41,6 +41,7 @@
 #include <QDialogButtonBox>
 #include <QElapsedTimer>
 #include <QFileInfo>
+#include <QFontInfo>
 #include <QFontMetrics>
 #include <QImage>
 #include <QLabel>
@@ -63,6 +64,7 @@
 #include "HostManager.h"
 #include "MudletInstanceCoordinator.h"
 #include "MudletApp.h"
+#include "PixelTestHelper.h"
 #include "T2DMap.h"
 #include "TMap.h"
 #include "TRoom.h"
@@ -448,6 +450,44 @@ private:
             }
         }
         return result;
+    }
+
+    // A line a few pixels past a field's content, which a control held to a field's height would clip
+    static constexpr int scmLargerFontLine = uiDesign::scmInputContentHeight + 4;
+
+    // Both rows at the height their font asks for, past a field's: every part one height and level with the field,
+    // no text clipped inside its frame, the buttons square and the swatch across all but its inset
+    void verifyColourRowsFitTheirText(const dlgRoomProperties* pDlg)
+    {
+        const int frame = uiDesign::scmInputHeight - uiDesign::scmInputContentHeight;
+        uiDesign::ColourValue* pSymbol = symbolColour(pDlg);
+        uiDesign::ColourValue* pBorder = borderColour(pDlg);
+        QSpinBox* pOpacity = borderOpacity(pDlg);
+        QVERIFY2(pSymbol && pBorder && pOpacity, "the dialog has no colour fields, or no opacity for the border");
+        const int expected = uiDesign::inputHeight(pDlg->widget_borderColor);
+        QVERIFY2(expected > uiDesign::scmInputHeight,
+                 qPrintable(qsl("the rows' font asks for %1px, no more than a field's %2px, so nothing here is measured").arg(expected).arg(uiDesign::scmInputHeight)));
+        const QList<std::pair<uiDesign::ColourValue*, QList<QWidget*>>> rows{{pSymbol, {pSymbol, pDlg->pushButton_setSymbolColor, pDlg->pushButton_resetSymbolColor}},
+                                                                             {pBorder, {pBorder, pOpacity, pDlg->pushButton_setBorderColor, pDlg->pushButton_resetBorderColor}}};
+        for (const auto& [pField, parts] : rows) {
+            for (QWidget* pPart : parts) {
+                QVERIFY2(pPart->height() == expected, qPrintable(qsl("%1 is %2px tall, not the %3px its font asks for").arg(pPart->objectName()).arg(pPart->height()).arg(expected)));
+                QVERIFY2(qAbs(pPart->geometry().center().y() - pField->geometry().center().y()) <= 1, qPrintable(qsl("%1 is not level with %2").arg(pPart->objectName(), pField->objectName())));
+                if (qobject_cast<QPushButton*>(pPart)) {
+                    QCOMPARE(pPart->width(), pPart->height());
+                } else {
+                    QVERIFY2(pPart->height() - frame >= pPart->fontMetrics().height(),
+                             qPrintable(qsl("%1 clips its %2px line at %3px").arg(pPart->objectName()).arg(pPart->fontMetrics().height()).arg(pPart->height())));
+                }
+            }
+        }
+        const QList<QColor> swatch = swatchRow(pBorder);
+        QVERIFY2(std::all_of(swatch.cbegin(),
+                             swatch.cend(),
+                             [](const QColor& pixel) {
+                                 return pixel == QColor(Qt::darkGreen);
+                             }),
+                 "the border's swatch does not reach across the taller field to its inset");
     }
 
     static uiDesign::ColourValue* symbolColour(const dlgRoomProperties* pDlg) { return pDlg->findChild<uiDesign::ColourValue*>(qsl("roomPropertiesSymbolColour")); }
@@ -906,7 +946,7 @@ private slots:
         QCOMPARE(pBorder->height(), uiDesign::scmInputHeight);
         QCOMPARE(borderOpacity(pDlg)->height(), uiDesign::scmInputHeight);
         QPushButton reference;
-        reference.setStyleSheet(uiDesign::buttonStyleSheet(uiDesign::themeTokens()));
+        reference.setStyleSheet(uiDesign::buttonStyleSheet(uiDesign::themeTokens(), uiDesign::scmInputContentHeight));
         reference.setFixedSize(pDlg->pushButton_setSymbolColor->size());
         const QImage referenceImage = reference.grab().toImage();
         const QPoint onTheFace(2, uiDesign::scmInputHeight / 2);
@@ -918,6 +958,42 @@ private slots:
         }
         QVERIFY(pDlg->pushButton_resetSymbolColor->isEnabled());
         QVERIFY(pDlg->pushButton_resetBorderColor->isEnabled());
+    }
+
+    // A font whose line is taller than a field's takes both colour rows up with it: field, opacity box and the
+    // square buttons one height, no text clipped inside its frame, and the swatch keeping its inset
+    void theColourRowsGrowTogetherWithALargerFont()
+    {
+        const QFont priorFont = QApplication::font();
+        QApplication::setFont(TestPixels::fontWithLineOfAtLeast(priorFont, scmLargerFontLine));
+        auto restore = qScopeGuard([priorFont]() {
+            QApplication::setFont(priorFont);
+        });
+        buildMap();
+        room(scmFirstRoom)->mSymbol = qsl("=");
+        room(scmFirstRoom)->mBorderColor = QColor(Qt::darkGreen);
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        pDlg->tabWidget_room->setCurrentWidget(pDlg->tab_appearance);
+        pDlg->show();
+        QVERIFY(QTest::qWaitForWindowExposed(pDlg));
+        verifyColourRowsFitTheirText(pDlg);
+    }
+
+    // The same for a font a stylesheet brings once the dialog is open, as a profile's does through the map it opens on
+    void theColourRowsFollowAStyleSheetFontSetWhileOpen()
+    {
+        buildMap();
+        room(scmFirstRoom)->mSymbol = qsl("=");
+        room(scmFirstRoom)->mBorderColor = QColor(Qt::darkGreen);
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        pDlg->tabWidget_room->setCurrentWidget(pDlg->tab_appearance);
+        pDlg->show();
+        QVERIFY(QTest::qWaitForWindowExposed(pDlg));
+        QCOMPARE(symbolColour(pDlg)->height(), uiDesign::scmInputHeight);
+        const QFont larger = TestPixels::fontWithLineOfAtLeast(QApplication::font(), scmLargerFontLine);
+        pDlg->setStyleSheet(qsl("QWidget { font-size: %1px; }").arg(QFontInfo(larger).pixelSize()));
+        QTRY_VERIFY2(symbolColour(pDlg)->height() > uiDesign::scmInputHeight, "the symbol's colour row did not grow with the font");
+        verifyColourRowsFitTheirText(pDlg);
     }
 
     // With no colour of its own the field is empty, says why, and its swatch shows what the room is drawn with
