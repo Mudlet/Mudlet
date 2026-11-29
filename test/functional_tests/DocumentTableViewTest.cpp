@@ -384,6 +384,36 @@ private slots:
         QVERIFY(upper()->mIndex.height(line) > 0);
     }
 
+    // At the top of a cleared window an empty header and the delimiter are estimated at no height, and drawn as sent they
+    // have one: they are laid out, not passed over
+    void test_aTableAsSentAtTheTopKeepsItsEmptyHeader()
+    {
+        QVERIFY(connected());
+        QVERIFY(lua(qsl("clearWindow()")));
+        QStringList header;
+        QStringList delimiter;
+        QStringList cells;
+        for (int column = 1; column <= 30; ++column) {
+            header << QString();
+            delimiter << qsl("---");
+            cells << qsl("cell %1 x").arg(column);
+        }
+        feed({qsl("| %1 |").arg(header.join(qsl(" | "))), qsl("| %1 |").arg(delimiter.join(qsl(" | "))), qsl("| %1 |").arg(cells.join(qsl(" | ")))});
+        const int row = rowContaining(qsl("cell 1 x"));
+        QVERIFY(row > 1);
+        const TBuffer& buffer = mpConsole->buffer;
+        const int line = buffer.paragraphHead(row - 1);
+        const int top = buffer.paragraphHead(line - 1);
+        QVERIFY2(buffer.markdownBlock(top) && buffer.markdownBlock(top)->emptyTableHeader(), "the header is not an empty one");
+        upper()->scrollToOffset(0);
+        paintSettled();
+        QVERIFY(upper()->cachedLayout(row));
+        QVERIFY2(!upper()->cachedLayout(row)->laidOutAsCells(), "the table fits, so it cannot test this");
+        QVERIFY2(upper()->cachedLayout(top), "the empty header was passed over");
+        QVERIFY(upper()->mIndex.height(top) > 0);
+        QVERIFY(upper()->mIndex.height(line) > 0);
+    }
+
     void test_rowsThatArriveLaterJoinTheTable()
     {
         QVERIFY(connected());

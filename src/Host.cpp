@@ -407,15 +407,7 @@ Host::Host(int port, const QString& hostname, const QString& login, const QStrin
         }
     }
 
-    if (MudletApp::storingPasswordsSecurely()) {
-        loadSecuredPassword();
-    } else {
-        QString password{readProfileData(qsl("password"))};
-        if (!password.isEmpty()) {
-            setPass(password);
-            password.clear();
-        }
-    }
+    loadStoredPassword();
 
     if (MudletApp::publicTest()) {
         thankForUsingPTB();
@@ -910,7 +902,7 @@ void Host::startProfileScripts()
 {
     // enable script compilation (which is off by default)
     mBlockScriptCompile = false;
-    if (!hasConsoleView() && !mBorders.isNull()) {
+    if (!hasConsoleView() && (!mBorders.isNull() || mMainAreaCells || mMainAreaPixels)) {
         layOutMainAreaWithNoView(MainAreaChange::load);
     }
     // This uses the external LuaGlobal.lua file to load all the other external
@@ -1832,6 +1824,7 @@ void Host::resetProfile_phase2()
     mEventMap.clear();
     mLuaInterpreter.abortAllDownloads();
     mLuaInterpreter.initLuaGlobals();
+    mainConsoleModel().buffer.setSilenceIncomingLines(false);
     // initLuaGlobals() closed the old lua_State, so the LuaInterface (and its
     // VarUnit tree of registry references) must be rebuilt against the new one.
     // The VarUnit's name-keyed saved/hidden bookkeeping does not depend on the
@@ -2226,6 +2219,11 @@ void Host::setMmpMapLocation(const QString& data)
     if (!url.isValid()) {
         return;
     }
+    if (TMap::mmpMapUrl(urlValue.toString()).isEmpty()) {
+        //: Shown in the main console when a game offers its map at an address that is not a web one, such as a file on the player's computer
+        postMessage(tr("[ WARN ]  - The game offered a map that is not at a web (http or https) address, so it is not offered for download."));
+        return;
+    }
 
     mpMap->setMmpMapLocation(urlValue.toString());
 }
@@ -2270,6 +2268,11 @@ void Host::reportDisplayFontChangeToEditor()
 // Shaped as the "main window font" one above
 void Host::raiseEditorFontChange()
 {
+    if (mEditorFontReportHeld) {
+        mEditorFontReportPending = true;
+        return;
+    }
+
     // As in raiseSettingChangedEvent(): a value read from the profile's own file is not a change
     if (!TAppFrontend::hasView() || hasConsoleView()) {
         const QFont font = getEditorFont();
@@ -2289,6 +2292,31 @@ void Host::raiseEditorFontChange()
     const QFont reported = getEditorFont();
     mEditorFontReported = TFontAttributes(reported);
     emit signal_editorFontChanged(reported);
+}
+
+Host::EditorFontReportHold::EditorFontReportHold(Host* pHost)
+{
+    if (pHost && !pHost->mEditorFontReportHeld) {
+        mpHost = pHost;
+        mpHost->mEditorFontReportHeld = true;
+    }
+}
+
+Host::EditorFontReportHold::~EditorFontReportHold()
+{
+    release();
+}
+
+void Host::EditorFontReportHold::release()
+{
+    if (!mpHost) {
+        return;
+    }
+    Host* pHost = std::exchange(mpHost, nullptr);
+    pHost->mEditorFontReportHeld = false;
+    if (std::exchange(pHost->mEditorFontReportPending, false)) {
+        pHost->raiseEditorFontChange();
+    }
 }
 
 // a little message to make the player feel special for helping us find bugs
@@ -3117,7 +3145,7 @@ bool Host::hasConsoleView() const
 
 bool Host::mapOpen() const
 {
-    return mpMap && mapViewFrontend();
+    return mpMap && (mapViewFrontend() || (!hasConsoleView() && mpNullConsoleFrontend->mAppMapOpened));
 }
 
 TMapViewFrontend* Host::mapViewFrontend() const
@@ -3354,6 +3382,13 @@ void Host::setMainConsoleBufferSize(int linesLimit, int batchDeleteSize, bool us
     }
     buffer.setBufferSize(linesLimit, batchDeleteSize);
     mConsoleBufferSize = linesLimit;
+}
+
+void Host::applyConsoleBufferSize()
+{
+    TBuffer& buffer = mpMainConsoleModel->buffer;
+    const int linesLimit = mUseMaxConsoleBufferSize ? buffer.getMaxBufferSize() : mConsoleBufferSize;
+    buffer.setBufferSize(linesLimit, std::max(100, linesLimit / 5));
 }
 
 // Hot: the trigger engine reads the model for every character of a colour
@@ -3894,6 +3929,12 @@ void Host::reportScriptsThatFailedToLoad()
     }
     //: %1 is the names of the scripts, separated by ", " and each already in its own pair of quotes
     postMessage(tr("[ WARN ]  - These scripts failed to run when the profile loaded: \"%1\". Open them in the editor to see why.").arg(names.join(qsl("\", \""))));
+}
+
+void Host::reportScriptsThatFailedToRun(const QStringList& names)
+{
+    //: %1 is the names of the scripts, separated by ", " and each already in its own pair of quotes
+    postMessage(tr("[ WARN ]  - These scripts failed to run when switched on or moved into a switched on group: \"%1\". Open them in the editor to see why.").arg(names.join(qsl("\", \""))));
 }
 
 // sanitizePackageName() strips folders and extensions wherever they appear, so a name of nothing else
@@ -6624,6 +6665,67 @@ void Host::setProxyPassword(const QString& password)
     mProxyPassword = password;
 }
 
+void Host::loadStoredPassword()
+{
+    if (MudletApp::storingPasswordsSecurely()) {
+        loadSecuredPassword();
+        return;
+    }
+    QString password{readProfileData(qsl("password"))};
+    if (!password.isEmpty()) {
+        setPass(password);
+        password.clear();
+    }
+}
+
+void Host::changeAddress(const QString& url, const int port, const bool tls)
+{
+    mUrl = url;
+    mPort = port;
+    mSslTsl = tls;
+    // Even when it is the profile's address: connectToServer() and a telnets:// link dial elsewhere without changing it
+    mUseTlsThisSession = false;
+    mTelnet.mHostAddressChanged = true;
+}
+
+void Host::changeLogin(const QString& login)
+{
+    if (login == mLogin) {
+        return;
+    }
+    mLogin = login;
+    mTelnet.setAutoLoginPending(hasAutoLoginCredentials() && mTelnet.autoLoginTimersRunning());
+}
+
+void Host::changeGivenPass(const QString& password)
+{
+    if (password.isEmpty() && !mPassGiven) {
+        return;
+    }
+    SecureStringUtils::secureStringClear(mPass);
+    mPassGiven = false;
+    if (password.isEmpty()) {
+        loadStoredPassword();
+    } else {
+        givePass(password);
+    }
+    mTelnet.setAutoLoginPending(hasAutoLoginCredentials() && mTelnet.autoLoginTimersRunning());
+}
+
+void Host::changeGivenProxyPass(const QString& password)
+{
+    if (password.isEmpty() && !mProxyPassGiven) {
+        return;
+    }
+    SecureStringUtils::secureStringClear(mProxyPassword);
+    mProxyPassGiven = false;
+    if (password.isEmpty()) {
+        mProxyPassword = CredentialManager::retrieveCredential(getName(), "proxy");
+    } else {
+        giveProxyPass(password);
+    }
+}
+
 void Host::loadSecuredPassword()
 {
     // Use async API for QtKeychain integration with file fallback
@@ -7488,6 +7590,16 @@ bool Host::setLabelLiveRegion(const QString& name, TLabelLiveRegion liveRegion)
     return false;
 }
 
+bool Host::setLabelAccessibleValue(const QString& name, std::optional<TLabelAccessibleValue> value)
+{
+    auto* pModel = mWindowRegistry.labelModel(name);
+    if (pModel) {
+        pModel->setAccessibleValue(value);
+        return true;
+    }
+    return false;
+}
+
 bool Host::setLabelAccessibleName(const QString& name, const QString& accessibleName)
 {
     auto* pModel = mWindowRegistry.labelModel(name);
@@ -8000,6 +8112,14 @@ std::optional<TLabelLiveRegion> Host::labelLiveRegion(const QString& name) const
     return {};
 }
 
+std::optional<std::optional<TLabelAccessibleValue>> Host::labelAccessibleValue(const QString& name) const
+{
+    if (const TLabelModel* pLabel = mWindowRegistry.labelModel(name)) {
+        return pLabel->mAccessibleValue;
+    }
+    return {};
+}
+
 std::optional<QString> Host::labelAccessibleRole(const QString& name) const
 {
     const TLabelModel* pLabel = mWindowRegistry.labelModel(name);
@@ -8008,6 +8128,9 @@ std::optional<QString> Host::labelAccessibleRole(const QString& name) const
     }
     if (pLabel->actsAsButton()) {
         return qsl("button");
+    }
+    if (pLabel->mAccessibleValue) {
+        return qsl("progressbar");
     }
     switch (pLabel->mShownContent) {
     case TLabelModel::ShownContent::Graphic:
@@ -8731,17 +8854,30 @@ void Host::setEditorFontFromString(const QString& fontData)
     setEditorFont(font);
 }
 
-void Host::setEditorFontFollowsDisplay(const bool follows)
+void Host::setEditorFontFollowsDisplay(const bool follows, const EditorFontStart start)
 {
     if (mEditorFontFollowsDisplay == follows) {
         return;
     }
-    if (!follows && !mEditorFont.has_value()) {
-        setEditorFont(getDisplayFont());
+    if (!follows && (start == EditorFontStart::FontOnShow || !mEditorFont.has_value())) {
+        setEditorFont(getDisplayFontForSaving());
     }
     mEditorFontFollowsDisplay = follows;
     raiseSettingChangedEvent(qsl("editorFontFollowsDisplay"), follows);
     raiseEditorFontChange();
+}
+
+void Host::setFontsAntiAlias(const bool antiAlias)
+{
+    if (fontsAntiAlias() == antiAlias) {
+        return;
+    }
+    mNoAntiAlias = !antiAlias;
+    // The display font carries the strategy to a following editor. Not refreshEditorFont(): straight
+    // after a load that only records the font, so the first toggle would never reach the editor
+    if (!mEditorFontFollowsDisplay && mEditorFont.has_value()) {
+        raiseEditorFontChange();
+    }
 }
 
 QFont Host::getAndClearTempDisplayFont()

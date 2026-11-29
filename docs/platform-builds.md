@@ -527,7 +527,7 @@ When a chunk from the game carries 16 lines or more, `TIngestPipeline` (`src/TIn
 
 ## Developer switch: the document view
 
-A profile's main console lays formatted text from its game out as a page, in the document view, once the game sends some; "Lay formatted text out as a page" in Settings, Main display, Display options turns that off. This switch shows the document view in every main console from the start instead, to test it with text that is not formatted. Mini consoles and user windows stay on the grid.
+A profile's main console lays formatted text from its game out as a page, in the document view, once the game sends some; "Lay formatted text out as a page" in Settings, Main display, Display options turns that off. This switch shows the document view in every main console from the start instead, to test it with text that is not formatted. Mini consoles and user windows stay on the grid. The document view has no copy as image yet.
 
 | `Mudlet.ini` key | Environment variable | Default | Meaning |
 | --- | --- | --- | --- |

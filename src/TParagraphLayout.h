@@ -58,6 +58,8 @@ public:
     bool hasBlinkingText() const { return mBlinking; }
     // The serial of the columns given for a table line, 0 for anything else
     quint32 tableSerial() const { return mTableSerial; }
+    // Whether a table's header or row was laid out in its columns, not drawn as sent
+    bool laidOutAsCells() const { return mpRow != nullptr; }
 
     // Draws with its top left at origin. Selection, search hits and blink are read from the buffer's characters now,
     // so a change of those needs a repaint and no new layout.
@@ -79,7 +81,7 @@ public:
     QRectF cellRect(int row, int column) const;
 
     // The font the paragraph's text is drawn in, without the formats of its characters
-    static QFont fontFor(const TBuffer& buffer, int head, const TDocumentStyle& style);
+    static QFont fontFor(const TBuffer& buffer, int head, const TDocumentStyle& style, bool tableAsCells);
     // A height to stand in until the paragraph is laid out
     static int estimatedHeight(const TBuffer& buffer, int head, const TDocumentStyle& style, int width);
     // The width each cell of a table's header or row wants unwrapped, in pixels; empty for any other line

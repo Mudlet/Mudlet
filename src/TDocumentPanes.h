@@ -53,7 +53,7 @@ public:
     bool scrollDown(int lines);
     void scrollTo(int line);
     // Scrolls the least that shows the row in the upper view, opening or closing the split as scrolling does
-    void showRow(int row);
+    void showRow(int row, int column);
     void clearSplit();
     bool followsNewLines() const;
     // Lines a page key moves by

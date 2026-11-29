@@ -24,6 +24,7 @@
 #include "TCaretNavigation.h"
 #include "TConsole.h"
 #include "TConsoleModel.h"
+#include "TEvent.h"
 #include "TPaintPacer.h"
 #include "TLinkInteraction.h"
 #include "TMainConsole.h"
@@ -51,6 +52,7 @@
 #include <QWheelEvent>
 
 #include <algorithm>
+#include <cmath>
 
 TDocumentView::TDocumentView(TConsole* pConsole, QWidget* parent, const bool isLowerPane)
 : QWidget(parent)
@@ -368,18 +370,24 @@ void TDocumentView::scrollToRow(const int row)
     if (mIndex.rowCount() == 0) {
         return;
     }
-    const int head = rows.paragraphHead(std::clamp(row, 0, mIndex.rowCount() - 1));
-    if (rows.paragraphLast(head) >= mIndex.rowCount() - 1) {
-        scrollToTail();
-        return;
-    }
+    const int target = std::clamp(row, 0, mIndex.rowCount() - 1);
+    const int head = rows.paragraphHead(target);
     // Laid out from there up a view's height, the paragraphs that will be on screen keep their heights when painted
     qint64 covered = 0;
     for (int above = head; above >= 0 && covered < height(); above = above > 0 ? rows.paragraphHead(above - 1) : -1) {
         layOut(above);
         covered += mIndex.height(above);
     }
-    scrollToOffset(mIndex.top(head) + mIndex.height(head) - height());
+    qint64 bottom = mIndex.top(head) + mIndex.height(head);
+    // A paragraph taller than the view puts the row asked for at the bottom, as its own last line would leave it off screen
+    if (const TParagraphLayout* layout = cachedLayout(head); layout && mIndex.height(head) > height()) {
+        const int length = static_cast<int>(rows.lineBuffer.at(target).size());
+        bottom = mIndex.top(head) + static_cast<qint64>(std::ceil(layout->cellRect(target - head, std::max(0, length - 1)).bottom()));
+    } else if (rows.paragraphLast(head) >= mIndex.rowCount() - 1) {
+        scrollToTail();
+        return;
+    }
+    scrollToOffset(bottom - height());
 }
 
 int TDocumentView::firstVisibleRow() const
@@ -468,11 +476,24 @@ void TDocumentView::paintEvent(QPaintEvent* event)
     catchUp();
     const TBuffer& rows = buffer();
     const int drawable = std::min(mIndex.rowCount(), wantedRows());
+    // rowAt() passes over rows of no height at the top edge, as a table's delimiter and empty header are estimated, but
+    // a table drawn as sent gives them a height once they are laid out
+    const auto firstToDraw = [this, &rows]() {
+        int row = mIndex.rowAt(mOffset);
+        while (row > 0 && mIndex.top(row) >= mOffset) {
+            const int above = rows.paragraphHead(row - 1);
+            if (mIndex.height(above) != 0) {
+                break;
+            }
+            row = above;
+        }
+        return row;
+    };
 
     // A paragraph laid out for the first time may not be the height it was estimated at, which moves the ones below
     for (int pass = 0; pass < 4; ++pass) {
         bool changed = false;
-        for (int row = mIndex.rowAt(mOffset); row >= 0 && row < drawable && mIndex.top(row) < mOffset + height(); row = rows.paragraphLast(row) + 1) {
+        for (int row = firstToDraw(); row >= 0 && row < drawable && mIndex.top(row) < mOffset + height(); row = rows.paragraphLast(row) + 1) {
             changed = layOut(row) || changed;
         }
         if (!changed) {
@@ -491,7 +512,7 @@ void TDocumentView::paintEvent(QPaintEvent* event)
     bool movedAfterLayout = false;
     int lastDrawn = -1;
     const int caretLine = !mIsLowerPane && mpConsole->mpHost && mpConsole->mpHost->caretEnabled() ? mpCaret->mCaretLine : -1;
-    for (int row = mIndex.rowAt(mOffset); row >= 0 && row < drawable && mIndex.top(row) < mOffset + height(); row = rows.paragraphLast(row) + 1) {
+    for (int row = firstToDraw(); row >= 0 && row < drawable && mIndex.top(row) < mOffset + height(); row = rows.paragraphLast(row) + 1) {
         // Heights still settling after the passes above: draw what the buffer has now, and paint again
         movedAfterLayout = layOut(row) || movedAfterLayout;
         if (const TParagraphLayout* layout = cachedLayout(row)) {
@@ -643,6 +664,9 @@ void TDocumentView::clearSelection()
 
 void TDocumentView::highlightSelection()
 {
+    // A caret or screen reader selection is the newest too, so copy takes it: before the marks, as the other view's clear
+    // unmarks whole rows
+    emit selectionStarted();
     mpSelection->markLines();
     // Only ever read as whether there is a selection: the view draws it from the marks on the buffer
     mpSelection->mSelectedRegion = QRegion(rect());
@@ -964,6 +988,17 @@ void TDocumentView::showContextMenu(const QPoint& globalPosition)
     popup->addAction(selectAllAction);
     popup->addSeparator();
     popup->addAction(search);
+    if (Host* pHost = mpConsole->mpHost) {
+        for (auto entry = pHost->mConsoleActions.cbegin(); entry != pHost->mConsoleActions.cend(); ++entry) {
+            const QString uniqueName = entry.key();
+            auto* mouseAction = new QAction(entry.value().at(1), popup);
+            mouseAction->setToolTip(entry.value().at(2));
+            popup->addAction(mouseAction);
+            connect(mouseAction, &QAction::triggered, this, [this, uniqueName]() {
+                raiseMouseAction(uniqueName);
+            });
+        }
+    }
     popup->popup(globalPosition);
 }
 
@@ -977,7 +1012,7 @@ int TDocumentView::pageRows() const
     return std::max(1, height() / std::max(1, mStyle.bodyLineHeight));
 }
 
-std::pair<qint64, qint64> TDocumentView::rowSpan(const int row)
+std::pair<qint64, qint64> TDocumentView::rowSpan(const int row, const int column)
 {
     catchUp();
     if (mIndex.rowCount() == 0) {
@@ -992,6 +1027,10 @@ std::pair<qint64, qint64> TDocumentView::rowSpan(const int row)
     if (!layout || mIndex.height(head) == 0) {
         return {top, top};
     }
+    if (column >= 0) {
+        const QRectF cell = layout->cellRect(clamped - head, column);
+        return {top + qFloor(cell.top()), top + qCeil(cell.bottom())};
+    }
     const int length = static_cast<int>(rows.lineBuffer.at(clamped).size());
     const QRectF first = layout->cellRect(clamped - head, 0);
     const QRectF last = layout->cellRect(clamped - head, std::max(0, length - 1));
@@ -1001,7 +1040,7 @@ std::pair<qint64, qint64> TDocumentView::rowSpan(const int row)
 void TDocumentView::updateCaret()
 {
     if (!mIsLowerPane) {
-        emit rowWanted(mpCaret->mCaretLine);
+        emit rowWanted(mpCaret->mCaretLine, mpCaret->mCaretColumn);
     }
     update();
     if (QAccessible::isActive()) {
@@ -1045,6 +1084,8 @@ QRect TDocumentView::cellRectInView(const int line, const int column)
         return QRect();
     }
     const int head = buffer().paragraphHead(line);
+    // The layouts can all have been dropped since the last paint, as a link's new look drops them
+    layOut(head);
     const TParagraphLayout* layout = cachedLayout(head);
     const qint64 top = mIndex.top(head) - mOffset;
     if (!layout || mIndex.height(head) == 0 || top + mIndex.height(head) <= 0 || top >= height()) {
@@ -1095,7 +1136,11 @@ QFont TDocumentView::fontAt(const int line, const int column)
     if (line < 0 || line >= static_cast<int>(rows.buffer.size())) {
         return mStyle.prose;
     }
-    QFont font = TParagraphLayout::fontFor(rows, rows.paragraphHead(line), mStyle);
+    const int head = rows.paragraphHead(line);
+    // A table too wide for its columns is drawn as sent, in the display font
+    layOut(head);
+    const TParagraphLayout* layout = cachedLayout(head);
+    QFont font = TParagraphLayout::fontFor(rows, head, mStyle, !layout || layout->laidOutAsCells());
     const TLineFormat& characters = rows.buffer.at(line);
     if (column >= 0 && column < static_cast<int>(characters.size()) && characters.at(column).isCode()) {
         font.setFamilies(mStyle.mono.families());
@@ -1137,4 +1182,28 @@ void TDocumentView::focusOutEvent(QFocusEvent* event)
 {
     mpCaret->focusOut(event);
     QWidget::focusOutEvent(event);
+}
+
+void TDocumentView::raiseMouseAction(const QString& uniqueName)
+{
+    Host* pHost = mpConsole->mpHost;
+    // The menu is non-modal, so a script can removeMouseEvent() while it is still open
+    const QStringList mouseEvent = pHost ? pHost->mConsoleActions.value(uniqueName) : QStringList();
+    if (mouseEvent.isEmpty()) {
+        return;
+    }
+    TEvent event{};
+    event.mArgumentList.append(mouseEvent.at(0));
+    event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    event.mArgumentList.append(uniqueName);
+    event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    event.mArgumentList.append(mpConsole->mConsoleName);
+    event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    // mPA and mPB outlive a dropped selection, so without one the handler gets nils rather than old coordinates
+    const bool selected = hasSelectedText();
+    for (const int coordinate : {mpSelection->mPA.x(), mpSelection->mPA.y(), mpSelection->mPB.x(), mpSelection->mPB.y()}) {
+        event.mArgumentList.append(selected ? QString::number(coordinate) : QString());
+        event.mArgumentTypeList.append(selected ? ARGUMENT_TYPE_NUMBER : ARGUMENT_TYPE_NIL);
+    }
+    pHost->raiseEvent(event);
 }

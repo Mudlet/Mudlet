@@ -408,6 +408,30 @@ private slots:
         }
     }
 
+    // A row taller than the pane cannot have both ends on screen, so the caret's own line is what comes into view
+    void test_aCaretInARowTallerThanThePaneStaysInView()
+    {
+        mudlet::self()->resize(1200, 360);
+        settle();
+        QVERIFY(lua(qsl("setWindowWrap('main', 100000)")));
+        feed({QString(qsl("one row of words ")).repeated(400)});
+        paintSettled();
+        const int row = rowOf(qsl("one row of words"));
+        QCOMPARE(mpConsole->buffer.paragraphLast(row), row);
+        mpHost->setCaretEnabled(true);
+        upper()->mpCaret->setPosition(row, 0);
+        paintSettled();
+        const auto [top, bottom] = upper()->rowSpan(row);
+        QVERIFY2(bottom - top > upper()->height(), "the row fits, so it cannot test this");
+        for (const Qt::Key key : {Qt::Key_End, Qt::Key_Home}) {
+            press(upper(), key);
+            paintSettled();
+            const int column = upper()->mpCaret->mCaretColumn;
+            const QRect cell = upper()->cellRectInView(row, column);
+            QVERIFY2(!cell.isNull() && upper()->rect().contains(cell), qPrintable(qsl("the caret at column %1 is not in view").arg(column)));
+        }
+    }
+
     void test_aMenuOnARowOfNoHeightOpensAtTheRow()
     {
         feed({qsl("| Item | Qty |"), qsl("|------|----:|"), qsl("| sword | 1 |")});
