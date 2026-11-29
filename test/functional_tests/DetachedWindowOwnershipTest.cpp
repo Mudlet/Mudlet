@@ -51,6 +51,8 @@
 #include <QWindow>
 #include <QtTest/QtTest>
 #include <chrono>
+#include <functional>
+#include <utility>
 
 #include "MudletApp.h"
 #include "ProfileTestHelper.h"
@@ -66,10 +68,35 @@
 #include "dlgTriggerEditor.h"
 #include "ctelnet.h"
 #include "mudlet.h"
+#include "uiDesign.h"
 
 #include "GroupedTest.h"
 
 using namespace std::chrono_literals;
+
+// Calls back once, inside the first event of the given type the watched object receives
+class FirstEventProbe : public QObject
+{
+public:
+    FirstEventProbe(const QEvent::Type type, std::function<void()> callback)
+    : mType(type)
+    , mCallback(std::move(callback))
+    {
+    }
+
+protected:
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override
+    {
+        if (pEvent->type() == mType && mCallback) {
+            std::exchange(mCallback, nullptr)();
+        }
+        return QObject::eventFilter(pWatched, pEvent);
+    }
+
+private:
+    QEvent::Type mType;
+    std::function<void()> mCallback;
+};
 
 class DetachedWindowOwnershipTest : public QObject
 {
@@ -670,7 +697,23 @@ private slots:
     {
         QPointer<QDockWidget> pDock = showSecondProfilesMapDock();
         QVERIFY(pDock);
-        auto hide = qScopeGuard([&pDock]() {
+        Host* pHost = HostManager::self()->getHost(mSecondHostname);
+        QVERIFY(pHost);
+        QPointer<TMainConsole> pConsole = pHost->mainConsoleView();
+        QVERIFY(pConsole);
+        // As a slow runner does: the event loop runs while both profiles' consoles share the splitter, after its
+        // layouts have caught up with that
+        bool squeezed = false;
+        FirstEventProbe squeeze(QEvent::Show, [&pDock, &pConsole, &squeezed]() {
+            uiDesign::invalidateLayoutsUpTo(pConsole->parentWidget(), mudlet::self());
+            mudlet::self()->layout()->activate();
+            squeezed = pDock && pDock->width() == pDock->minimumSizeHint().width();
+            QCoreApplication::processEvents();
+        });
+        auto hide = qScopeGuard([&pDock, &pConsole, &squeeze]() {
+            if (pConsole) {
+                pConsole->removeEventFilter(&squeeze);
+            }
             if (pDock) {
                 pDock->hide();
             }
@@ -678,7 +721,12 @@ private slots:
         mpDetachedWindow = detachSecondProfile();
         QVERIFY(mpDetachedWindow);
         useAndLeaveTheRightDockArea();
+        // Narrower than both consoles side by side, so the window grows just enough to fit them and the map's side
+        // keeps no more than its minimum
+        mudlet::self()->resize(1280, 900);
+        pConsole->installEventFilter(&squeeze);
         reattachAndWait(mSecondHostname);
+        QVERIFY2(squeezed, "the map's side was not down to its minimum while both consoles shared the splitter");
         QVERIFY(pDock);
         QVERIFY(pDock->isVisible());
         QTRY_VERIFY2(pDock->width() > pDock->minimumSizeHint().width(), qPrintable(qsl("the map is only %1 pixels wide, its minimum").arg(pDock->width())));
