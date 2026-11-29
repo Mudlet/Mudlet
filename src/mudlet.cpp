@@ -266,13 +266,13 @@ public:
     }
 };
 
-// Closing takes a dialog with a parent down with its window while its exec() is still running,
-// which on macOS crashes once the native file panel returns. A parentless one, such as the
-// update dialog asking for the restart, outlives the close.
-QWidget* modalDialogBlockingClose()
+// Closing takes a dialog with a parent down with its window, which crashes on macOS if it is a
+// native file panel in exec(). A parentless one (the update dialog's Restart) outlives the close,
+// and exec() clears WA_DeleteOnClose while it runs, so a self-deleting one is not in exec().
+bool modalDialogBlocksClose()
 {
-    QWidget* pModal = QApplication::activeModalWidget();
-    return pModal && pModal->parentWidget() ? pModal : nullptr;
+    const QWidget* pModal = QApplication::activeModalWidget();
+    return pModal && pModal->parentWidget() && !pModal->testAttribute(Qt::WA_DeleteOnClose);
 }
 
 // Qt answers an application quit (macOS Dock, logout) by closing the modal dialog before the
@@ -284,7 +284,7 @@ public:
 
     bool eventFilter(QObject* watched, QEvent* event) override
     {
-        if (event->type() != QEvent::Quit || watched != qApp || !modalDialogBlockingClose()) {
+        if (event->type() != QEvent::Quit || watched != qApp || !modalDialogBlocksClose()) {
             return false;
         }
         qWarning() << "mudlet: not quitting while a modal dialog is open.";
@@ -4718,7 +4718,7 @@ void mudlet::closeEvent(QCloseEvent* event)
         }
     }
 
-    if (modalDialogBlockingClose()) {
+    if (modalDialogBlocksClose()) {
         qWarning() << "mudlet::closeEvent(...) WARNING - not closing while a modal dialog is open.";
         event->ignore();
         return;
@@ -8794,7 +8794,7 @@ void mudlet::armForceClose()
             });
         };
         // Unlogged, as the player can leave a dialog open for a long time
-        if (modalDialogBlockingClose()) {
+        if (modalDialogBlocksClose()) {
             retryLater();
             return;
         }

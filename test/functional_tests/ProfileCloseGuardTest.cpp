@@ -443,17 +443,20 @@ private slots:
     // A close (the tray's Quit) or an application quit (the macOS Dock, a logout) while a dialog
     // opened from one of Mudlet's windows is in exec() took the dialog down with its window, which
     // on macOS crashed as the native file panel returned. A parentless dialog, as the update
-    // dialog asking for the restart is, still lets the close through to the profiles.
+    // dialog asking for the restart is, still lets the close through to the profiles, and so
+    // does one opened with open() that deletes itself on close.
     void test_aQuitWhileADialogIsOpenWaitsForTheDialog_data()
     {
         QTest::addColumn<bool>("quitTheApplication");
         QTest::addColumn<QString>("parent");
+        QTest::addColumn<bool>("inExec");
         QTest::addColumn<bool>("closeGoesThrough");
         for (const bool quit : {false, true}) {
             const char* how = quit ? "quit" : "close";
-            QTest::addRow("%s, dialog on the main window", how) << quit << qsl("main window") << false;
-            QTest::addRow("%s, dialog on the editor", how) << quit << qsl("editor") << false;
-            QTest::addRow("%s, parentless dialog", how) << quit << QString() << true;
+            QTest::addRow("%s, dialog on the main window", how) << quit << qsl("main window") << true << false;
+            QTest::addRow("%s, dialog on the editor", how) << quit << qsl("editor") << true << false;
+            QTest::addRow("%s, parentless dialog", how) << quit << QString() << true << true;
+            QTest::addRow("%s, self-deleting dialog opened on the main window", how) << quit << qsl("main window") << false << true;
         }
     }
 
@@ -461,6 +464,7 @@ private slots:
     {
         QFETCH(bool, quitTheApplication);
         QFETCH(QString, parent);
+        QFETCH(bool, inExec);
         QFETCH(bool, closeGoesThrough);
         // The save question then shows whether the close reached the profile, and cancelling it
         // keeps the profile for the test after this one
@@ -513,16 +517,22 @@ private slots:
                 dialog->reject();
             }
         });
-        dialog->exec();
+        if (inExec) {
+            dialog->exec();
+        } else {
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            dialog->open();
+            QTRY_VERIFY_WITH_TIMEOUT(asked, 10s);
+        }
         driver.stop();
 
         QVERIFY2(asked, "the dialog closed before the quit was asked for");
         QVERIFY2(!accepted, "the quit was accepted");
         QVERIFY2(mudlet::self(), "the main window was deleted");
-        QVERIFY2(dialog, "the dialog was deleted inside its own exec()");
+        QVERIFY2(!inExec || dialog, "the dialog was deleted inside its own exec()");
         QVERIFY2(profileIsStillOpen(), "the profile closed although its save question was cancelled");
         if (closeGoesThrough) {
-            QVERIFY2(questionSeen, "a parentless dialog held the close back from the profile");
+            QVERIFY2(questionSeen, "the dialog held the close back from the profile");
         } else {
             QVERIFY2(!questionSeen, "the close went on to the profile while the dialog was still open");
             QVERIFY2(openAfterTheRequest, "the quit closed the dialog");
