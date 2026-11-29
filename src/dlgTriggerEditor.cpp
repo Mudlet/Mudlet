@@ -8054,6 +8054,7 @@ void dlgTriggerEditor::clearEditorNotification()
 {
     mpSystemMessageArea->hide();
     mCurrentBannerKey.clear();
+    mBannerShowsItemError = false;
 }
 
 void dlgTriggerEditor::updatePackageItemAccessibility(QTreeWidgetItem* pItem, const QString& currentDescription)

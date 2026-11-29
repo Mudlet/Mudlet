@@ -87,23 +87,6 @@ private:
     QTreeWidgetItem* addTrigger()
     {
         mpEditor->slot_showTriggers();
-        QVERIFY2(mpEditor->systemMessage().contains(qsl("failed to compile")), "coming back to the trigger did not show its pattern error again");
-
-        // A healthy trigger opened after it is not marked
-        QTreeWidgetItem* pBadItem = mpEditor->treeWidget_triggers->currentItem();
-        addTrigger();
-        mpEditor->mpTriggersMainArea->lineEdit_trigger_name->setText(qsl("qaGoodPattern"));
-        setPattern(0, qsl("fine"), REGEX_SUBSTRING);
-        mpEditor->slot_saveEdits();
-        QTreeWidgetItem* pGoodItem = mpEditor->treeWidget_triggers->currentItem();
-        mpEditor->treeWidget_triggers->setCurrentItem(pBadItem);
-        mpEditor->treeWidget_triggers->setCurrentItem(pGoodItem);
-        for (int row = 0; row < mpEditor->mTriggerPatternEdit.size(); ++row) {
-            QCOMPARE(fieldState(patternField(row)), QString());
-            QVERIFY(!patternField(row)->toolTip().contains(qsl("failed to compile")));
-        }
-        QVERIFY(!mpEditor->mpSystemMessageArea->isVisibleTo(mpEditor) || !mpEditor->systemMessage().contains(qsl("failed to compile")));
-        mpEditor->treeWidget_triggers->setCurrentItem(pBadItem);
         mpEditor->treeWidget_triggers->setCurrentItem(mpEditor->mpTriggerBaseItem);
         mpEditor->slot_addNewItem();
         mpEditor->showPatternItems(3);
@@ -300,6 +283,23 @@ private slots:
         QVERIFY2(!mpEditor->mpSystemMessageArea->isVisibleTo(mpEditor) || !mpEditor->systemMessage().contains(qsl("failed to compile")),
                  "the trigger's pattern error followed the player to the Buttons view");
         mpEditor->slot_showTriggers();
+        QVERIFY2(mpEditor->systemMessage().contains(qsl("failed to compile")), "coming back to the trigger did not show its pattern error again");
+
+        // A healthy trigger opened after it is not marked
+        QTreeWidgetItem* pBadItem = mpEditor->treeWidget_triggers->currentItem();
+        addTrigger();
+        mpEditor->mpTriggersMainArea->lineEdit_trigger_name->setText(qsl("qaGoodPattern"));
+        setPattern(0, qsl("fine"), REGEX_SUBSTRING);
+        mpEditor->slot_saveEdits();
+        QTreeWidgetItem* pGoodItem = mpEditor->treeWidget_triggers->currentItem();
+        mpEditor->treeWidget_triggers->setCurrentItem(pBadItem);
+        mpEditor->treeWidget_triggers->setCurrentItem(pGoodItem);
+        for (int row = 0; row < mpEditor->mTriggerPatternEdit.size(); ++row) {
+            QCOMPARE(fieldState(patternField(row)), QString());
+            QVERIFY(!patternField(row)->toolTip().contains(qsl("failed to compile")));
+        }
+        QVERIFY(!mpEditor->mpSystemMessageArea->isVisibleTo(mpEditor) || !mpEditor->systemMessage().contains(qsl("failed to compile")));
+        mpEditor->treeWidget_triggers->setCurrentItem(pBadItem);
 
         // Opened again, the row is marked again
         QTreeWidgetItem* pItem = mpEditor->treeWidget_triggers->currentItem();
