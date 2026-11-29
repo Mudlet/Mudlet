@@ -611,12 +611,15 @@ private slots:
         auto collect = connect(mpHost, &Host::signal_errorConsolePrint, this, [&errorsConsole](const QString& text) {
             errorsConsole << text;
         });
+        mpHost->markErrorsRead();
         QSignalSpy activated(label(), &QLabel::linkActivated);
         QTest::mouseClick(label(), Qt::LeftButton, Qt::NoModifier, linkCentre());
         disconnect(collect);
 
         QCOMPARE(activated.count(), 1);
         QVERIFY2(luaHolds(qsl("anchorSchemeRan == false")), "the link was run as Lua");
+        // Nothing happened on screen, so the note is counted for the editor to point at
+        QCOMPARE(mpHost->unreadErrorCount(), 1);
         const QString printed = errorsConsole.join(QString());
         QVERIFY2(!printed.contains(qsl("[ERROR:]")), qPrintable(qsl("the link was reported as a Lua error: %1").arg(printed)));
         QVERIFY2(printed.contains(link), qPrintable(qsl("nothing in the Errors console names the ignored link: \"%1\"").arg(printed)));

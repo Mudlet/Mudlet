@@ -6458,27 +6458,29 @@ void TLuaInterpreter::printToErrorConsole(Host& host, const QString& source, con
 // An item's script is compiled into a function named for its type and id, which the player never sees
 QString TLuaInterpreter::errorSource(const QString& name, const QString& function)
 {
-    static const QRegularExpression itemFunction(qsl("^(Trigger|Alias|Timer|Key|Action)\\d+$"));
+    static const QRegularExpression itemFunction(qsl("^(Trigger|Alias|Timer|Key|Action)(\\d+)$"));
     if (const auto match = itemFunction.match(function); match.hasMatch() && !name.isEmpty()) {
         const QString type = match.captured(1);
+        // Names need not be unique, so the id tells same-named items apart
+        const QString id = match.captured(2);
         if (type == QLatin1String("Trigger")) {
-            //: Where a Lua error happened, in the editor's error console; %1 is the name the player gave the trigger
-            return tr("trigger \"%1\"").arg(name);
+            //: Where a Lua error happened, in the editor's error console; %1 is the name the player gave the trigger, %2 its ID number
+            return tr("trigger \"%1\" (ID %2)").arg(name, id);
         }
         if (type == QLatin1String("Alias")) {
-            //: Where a Lua error happened, in the editor's error console; %1 is the name the player gave the alias
-            return tr("alias \"%1\"").arg(name);
+            //: Where a Lua error happened, in the editor's error console; %1 is the name the player gave the alias, %2 its ID number
+            return tr("alias \"%1\" (ID %2)").arg(name, id);
         }
         if (type == QLatin1String("Timer")) {
-            //: Where a Lua error happened, in the editor's error console; %1 is the name the player gave the timer
-            return tr("timer \"%1\"").arg(name);
+            //: Where a Lua error happened, in the editor's error console; %1 is the name the player gave the timer, %2 its ID number
+            return tr("timer \"%1\" (ID %2)").arg(name, id);
         }
         if (type == QLatin1String("Key")) {
-            //: Where a Lua error happened, in the editor's error console; %1 is the name the player gave the key binding
-            return tr("key \"%1\"").arg(name);
+            //: Where a Lua error happened, in the editor's error console; %1 is the name the player gave the key binding, %2 its ID number
+            return tr("key \"%1\" (ID %2)").arg(name, id);
         }
-        //: Where a Lua error happened, in the editor's error console; %1 is the name the player gave the button
-        return tr("button \"%1\"").arg(name);
+        //: Where a Lua error happened, in the editor's error console; %1 is the name the player gave the button, %2 its ID number
+        return tr("button \"%1\" (ID %2)").arg(name, id);
     }
     return qsl("%1:<%2> %3:<%4>")
             .arg(

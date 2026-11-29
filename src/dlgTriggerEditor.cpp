@@ -796,7 +796,7 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     mpErrorConsole->setMinimumHeight(100);
     mpErrorConsole->setFont(mpHost->getEditorFont());
     mpErrorConsole->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
-    // Shown is read: by the sidebar row, the Toolbox menu or the window coming back with the pane open
+    // Shown is read: by the sidebar row, the Toolbox menu or the editor being reopened with the pane open
     mpErrorConsole->installEventFilter(this);
     splitter_right->addWidget(mpErrorConsole);
 
@@ -2043,7 +2043,8 @@ std::unique_ptr<TConsoleModel> dlgTriggerEditor::newErrorConsoleModel(Host* pHos
 {
     auto model = std::make_unique<TConsoleModel>(pHost);
     model->mConsoleName = qsl("errors_%1").arg(pHost->getName());
-    model->setWrapAt(100);
+    // Whole until the console has a width to wrap them to
+    model->setWrapAt(TBuffer::csmNoWrap);
     model->mShowTimeStamps = true;
     model->print(qsl("%1\n").arg(tr("*** starting new session ***")));
     return model;
@@ -2956,7 +2957,8 @@ void dlgTriggerEditor::slot_viewErrorsAction()
 
 void dlgTriggerEditor::showUnreadErrors(const int count)
 {
-    if (count > 0 && mpErrorConsole->isVisible() && !isMinimized()) {
+    // Visible is not seen: an open editor is often left behind the main window
+    if (count > 0 && mpErrorConsole->isVisible() && isActiveWindow()) {
         mpHost->markErrorsRead();
         return;
     }
@@ -14498,6 +14500,9 @@ bool dlgTriggerEditor::eventFilter(QObject* watched, QEvent* event)
 
 bool dlgTriggerEditor::event(QEvent* event)
 {
+    if (event->type() == QEvent::WindowActivate && mpErrorConsole && mpErrorConsole->isVisible()) {
+        mpHost->markErrorsRead();
+    }
     if (mIsGrabKey) {
         if (event->type() == QEvent::KeyPress) {
             auto* ke = static_cast<QKeyEvent*>(event);

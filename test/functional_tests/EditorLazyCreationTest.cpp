@@ -314,10 +314,15 @@ private slots:
 
         mudlet::self()->activateProfile(pHost);
         QTest::qWait(50ms);
+        // The two errors, not the debug lines
+        QCOMPARE(pHost->unreadErrorCount(), 2);
+        QVERIFY2(mudlet::self()->dactionShowErrors->text().endsWith(qsl("(2 new)")), qPrintable(mudlet::self()->dactionShowErrors->text()));
         mudlet::self()->dactionShowErrors->trigger();
         QTest::qWait(200ms);
         dlgTriggerEditor* pEditor = HostDialogs::of(pHost).mpEditorDialog.data();
         QVERIFY2(pEditor && pEditor->mpErrorConsole && pEditor->mpErrorConsole->isVisible(), "the Errors menu item did not open the error console");
+        QTRY_COMPARE(pHost->unreadErrorCount(), 0);
+        QVERIFY2(!mudlet::self()->dactionShowErrors->text().contains(QLatin1Char('(')), qPrintable(mudlet::self()->dactionShowErrors->text()));
 
         QVERIFY2(pEditor->mpErrorConsole->showTimeStamps(), "the error console does not show its time stamps");
         QCOMPARE(pEditor->mpErrorConsole->model().mConsoleName, qsl("errors_%1").arg(profileName));
@@ -545,6 +550,25 @@ private slots:
         QVERIFY(!pEditor->treeWidget_triggers->findItems(qsl("qaDetachedTrigger"), matchFlags, 0).isEmpty());
         const QString text = bannerText(pEditor);
         QVERIFY2(text.contains(qsl("Toggle Time Stamps")), qPrintable(qsl("the binding warning raised before the editor opened is not shown: \"%1\"").arg(text)));
+
+        // Its own count, in its own menu, and none in the main window's, which shows the other profile
+        pEditor->mpErrorConsole->hide();
+        pDetached->markErrorsRead();
+        QVERIFY(!pDetached->getLuaInterpreter()->compileAndExecuteScript(qsl("error('qaDetachedError')")));
+        QCOMPARE(pDetached->unreadErrorCount(), 1);
+        QAction* pShowErrors = nullptr;
+        for (QAction* pAction : pWindow->findChildren<QAction*>()) {
+            if (pAction->text().startsWith(TDetachedWindow::tr("Show &errors"))) {
+                pShowErrors = pAction;
+            }
+        }
+        QVERIFY2(pShowErrors, "the detached window has no Show errors menu item");
+        QVERIFY2(pShowErrors->text().endsWith(qsl("(1 new)")), qPrintable(pShowErrors->text()));
+        QVERIFY2(!mudlet::self()->dactionShowErrors->text().contains(QLatin1Char('(')), qPrintable(mudlet::self()->dactionShowErrors->text()));
+        pShowErrors->trigger();
+        QTRY_VERIFY2(pEditor->mpErrorConsole->isVisible(), "the detached window's Show errors did not show the error console");
+        QTRY_COMPARE(pDetached->unreadErrorCount(), 0);
+        QVERIFY2(!pShowErrors->text().contains(QLatin1Char('(')), qPrintable(pShowErrors->text()));
 
         mudlet::self()->slot_tabReattachRequested(detachedName);
         QTest::qWait(50ms);
