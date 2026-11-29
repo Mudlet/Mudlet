@@ -2138,6 +2138,16 @@ int TLuaInterpreter::getMarkdownBlock(lua_State* L)
         if (const QString id = pMarkdown->mMessages.id(block.message); !id.isEmpty()) {
             setString("id", id);
         }
+        const TMarkdownTableHints hints = pMarkdown->mMessages.tableHints(block.message);
+        if (const QString grid = hints.gridName(); !grid.isEmpty()) {
+            setString("grid", grid);
+        }
+        if (const QString stripes = hints.stripesName(); !stripes.isEmpty()) {
+            setString("stripes", stripes);
+        }
+        if (hints.rowHeaders) {
+            setNumber("rowheaders", 1);
+        }
     }
     if (!block.align.isEmpty()) {
         lua_pushstring(L, "align");

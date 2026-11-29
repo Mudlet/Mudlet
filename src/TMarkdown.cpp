@@ -83,6 +83,58 @@ QString TMarkdownMark::name() const
     return {};
 }
 
+bool TMarkdownTableHints::set(QStringView name, QStringView value)
+{
+    if (name == u"grid") {
+        static const QList<std::pair<QString, Grid>> grids{{qsl("none"), Grid::None}, {qsl("rows"), Grid::Rows}, {qsl("cols"), Grid::Cols}, {qsl("all"), Grid::All}};
+        for (const auto& [text, which] : grids) {
+            if (value == text) {
+                grid = which;
+                return true;
+            }
+        }
+    } else if (name == u"stripes") {
+        if (value == u"none" || value == u"rows") {
+            stripes = value == u"none" ? Stripes::None : Stripes::Rows;
+            return true;
+        }
+    } else if (name == u"rowheaders" && value == u"1") {
+        rowHeaders = true;
+        return true;
+    }
+    return false;
+}
+
+QString TMarkdownTableHints::gridName() const
+{
+    switch (grid) {
+    case Grid::Unset:
+        return {};
+    case Grid::None:
+        return qsl("none");
+    case Grid::Rows:
+        return qsl("rows");
+    case Grid::Cols:
+        return qsl("cols");
+    case Grid::All:
+        return qsl("all");
+    }
+    return {};
+}
+
+QString TMarkdownTableHints::stripesName() const
+{
+    switch (stripes) {
+    case Stripes::Unset:
+        return {};
+    case Stripes::None:
+        return qsl("none");
+    case Stripes::Rows:
+        return qsl("rows");
+    }
+    return {};
+}
+
 QString TMarkdownBlock::kindName(const Kind kind)
 {
     switch (kind) {
@@ -114,7 +166,7 @@ QString TMarkdownBlock::kindName(const Kind kind)
     return {};
 }
 
-quint32 TMarkdownMessages::begin(const QString& id, const TMarkdownMark mark, const quint32 stillInUse, const quint32 alsoStillInUse)
+quint32 TMarkdownMessages::begin(const QString& id, const TMarkdownMark mark, const TMarkdownTableHints hints, const quint32 stillInUse, const quint32 alsoStillInUse)
 {
     const auto retireUnlessInUse = [this, stillInUse, alsoStillInUse](const quint32 message) {
         if (message != stillInUse && message != alsoStillInUse) {
@@ -124,10 +176,10 @@ quint32 TMarkdownMessages::begin(const QString& id, const TMarkdownMark mark, co
     const quint32 previous = mLastMessage;
     const quint32 message = ++mLastMessage;
     retireUnlessInUse(previous);
-    if (id.isEmpty() && mark.kind == TMarkdownMark::Kind::None) {
+    if (id.isEmpty() && mark.kind == TMarkdownMark::Kind::None && !hints.any()) {
         return message;
     }
-    mRecords.insert(message, {id, mark});
+    mRecords.insert(message, {id, mark, hints});
     if (!id.isEmpty()) {
         // The id names this message now, and a change reaches only it; the one it named before still shows the id
         // it was sent with, while it has lines to show it on

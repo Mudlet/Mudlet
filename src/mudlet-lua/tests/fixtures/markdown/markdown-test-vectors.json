@@ -3898,6 +3898,463 @@
    ]
   },
   {
+   "id": "table-empty-header",
+   "group": "tables",
+   "rule": "A header row of empty cells still starts a table, which then has no header",
+   "stock": "same",
+   "input": [
+    "\u001b]67;1\u001b\\| | |\n|:--|--:|\n| Strength | 18 |\n\u001b]67;0\u001b\\"
+   ],
+   "messages": [
+    {}
+   ],
+   "lines": [
+    {
+     "kind": "tableHeader",
+     "align": [
+      "left",
+      "right"
+     ],
+     "cells": [
+      {
+       "text": ""
+      },
+      {
+       "text": ""
+      }
+     ],
+     "message": 0
+    },
+    {
+     "kind": "tableRow",
+     "cells": [
+      {
+       "text": "Strength"
+      },
+      {
+       "text": "18"
+      }
+     ],
+     "message": 0
+    }
+   ]
+  },
+  {
+   "id": "table-empty-header-color",
+   "group": "tables",
+   "rule": "A header cell that holds only a color sequence is empty",
+   "stock": "n/a",
+   "input": [
+    "\u001b]67;1\u001b\\| \u001b[31m\u001b[0m | |\n|:--|--:|\n| Strength | 18 |\n\u001b]67;0\u001b\\"
+   ],
+   "messages": [
+    {}
+   ],
+   "lines": [
+    {
+     "kind": "tableHeader",
+     "align": [
+      "left",
+      "right"
+     ],
+     "cells": [
+      {
+       "text": ""
+      },
+      {
+       "text": ""
+      }
+     ],
+     "message": 0
+    },
+    {
+     "kind": "tableRow",
+     "cells": [
+      {
+       "text": "Strength"
+      },
+      {
+       "text": "18"
+      }
+     ],
+     "message": 0
+    }
+   ]
+  },
+  {
+   "id": "hints-all-three",
+   "group": "tables",
+   "rule": "grid, stripes and rowheaders on the on sequence are hints for the message's tables",
+   "stock": "n/a",
+   "input": [
+    "\u001b]67;1;grid=cols:stripes=rows:rowheaders=1\u001b\\| a | b |\n|---|---|\n| 1 | 2 |\n\u001b]67;0\u001b\\"
+   ],
+   "messages": [
+    {
+     "grid": "cols",
+     "stripes": "rows",
+     "rowheaders": 1
+    }
+   ],
+   "lines": [
+    {
+     "kind": "tableHeader",
+     "align": [
+      "none",
+      "none"
+     ],
+     "cells": [
+      {
+       "text": "a"
+      },
+      {
+       "text": "b"
+      }
+     ],
+     "message": 0
+    },
+    {
+     "kind": "tableRow",
+     "cells": [
+      {
+       "text": "1"
+      },
+      {
+       "text": "2"
+      }
+     ],
+     "message": 0
+    }
+   ]
+  },
+  {
+   "id": "hints-grid-values",
+   "group": "tables",
+   "rule": "grid is none, rows, cols or all, and belongs to the message whether or not it holds a table",
+   "stock": "n/a",
+   "input": [
+    "\u001b]67;1;grid=none\u001b\\none\n\u001b]67;1;grid=rows\u001b\\rows\n\u001b]67;1;grid=cols\u001b\\cols\n\u001b]67;1;grid=all\u001b\\all\n\u001b]67;0\u001b\\"
+   ],
+   "messages": [
+    {
+     "grid": "none"
+    },
+    {
+     "grid": "rows"
+    },
+    {
+     "grid": "cols"
+    },
+    {
+     "grid": "all"
+    }
+   ],
+   "lines": [
+    {
+     "kind": "paragraph",
+     "text": "none",
+     "message": 0
+    },
+    {
+     "kind": "paragraph",
+     "text": "rows",
+     "message": 1
+    },
+    {
+     "kind": "paragraph",
+     "text": "cols",
+     "message": 2
+    },
+    {
+     "kind": "paragraph",
+     "text": "all",
+     "message": 3
+    }
+   ]
+  },
+  {
+   "id": "hints-stripes-values",
+   "group": "tables",
+   "rule": "stripes is none or rows, and none is kept: it asks for no shading",
+   "stock": "n/a",
+   "input": [
+    "\u001b]67;1;stripes=none\u001b\\| a | b |\n|---|---|\n| 1 | 2 |\n\u001b]67;1;stripes=rows\u001b\\| a | b |\n|---|---|\n| 1 | 2 |\n\u001b]67;0\u001b\\"
+   ],
+   "messages": [
+    {
+     "stripes": "none"
+    },
+    {
+     "stripes": "rows"
+    }
+   ],
+   "lines": [
+    {
+     "kind": "tableHeader",
+     "align": [
+      "none",
+      "none"
+     ],
+     "cells": [
+      {
+       "text": "a"
+      },
+      {
+       "text": "b"
+      }
+     ],
+     "message": 0
+    },
+    {
+     "kind": "tableRow",
+     "cells": [
+      {
+       "text": "1"
+      },
+      {
+       "text": "2"
+      }
+     ],
+     "message": 0
+    },
+    {
+     "kind": "tableHeader",
+     "align": [
+      "none",
+      "none"
+     ],
+     "cells": [
+      {
+       "text": "a"
+      },
+      {
+       "text": "b"
+      }
+     ],
+     "message": 1
+    },
+    {
+     "kind": "tableRow",
+     "cells": [
+      {
+       "text": "1"
+      },
+      {
+       "text": "2"
+      }
+     ],
+     "message": 1
+    }
+   ]
+  },
+  {
+   "id": "hints-unknown-value-ignored",
+   "group": "tables",
+   "rule": "A hint with a value the standard does not define is ignored, and the other parameters still count",
+   "stock": "n/a",
+   "input": [
+    "\u001b]67;1;id=h1:mark=ok:grid=dotted:stripes=even:rowheaders=2\u001b\\| a | b |\n|---|---|\n| 1 | 2 |\n\u001b]67;0\u001b\\"
+   ],
+   "messages": [
+    {
+     "id": "h1",
+     "mark": "ok"
+    }
+   ],
+   "lines": [
+    {
+     "kind": "tableHeader",
+     "align": [
+      "none",
+      "none"
+     ],
+     "cells": [
+      {
+       "text": "a"
+      },
+      {
+       "text": "b"
+      }
+     ],
+     "message": 0
+    },
+    {
+     "kind": "tableRow",
+     "cells": [
+      {
+       "text": "1"
+      },
+      {
+       "text": "2"
+      }
+     ],
+     "message": 0
+    }
+   ]
+  },
+  {
+   "id": "hints-last-valid-wins",
+   "group": "tables",
+   "rule": "When a hint appears more than once, the last one with a defined value counts",
+   "stock": "n/a",
+   "input": [
+    "\u001b]67;1;grid=rows:grid=cols:grid=bogus\u001b\\| a | b |\n|---|---|\n| 1 | 2 |\n\u001b]67;0\u001b\\"
+   ],
+   "messages": [
+    {
+     "grid": "cols"
+    }
+   ],
+   "lines": [
+    {
+     "kind": "tableHeader",
+     "align": [
+      "none",
+      "none"
+     ],
+     "cells": [
+      {
+       "text": "a"
+      },
+      {
+       "text": "b"
+      }
+     ],
+     "message": 0
+    },
+    {
+     "kind": "tableRow",
+     "cells": [
+      {
+       "text": "1"
+      },
+      {
+       "text": "2"
+      }
+     ],
+     "message": 0
+    }
+   ]
+  },
+  {
+   "id": "hints-new-message-resets",
+   "group": "tables",
+   "rule": "Hints belong to one message, and the next message starts with none",
+   "stock": "n/a",
+   "input": [
+    "\u001b]67;1;stripes=rows\u001b\\| a | b |\n|---|---|\n| 1 | 2 |\n\u001b]67;1\u001b\\| a | b |\n|---|---|\n| 1 | 2 |\n\u001b]67;0\u001b\\"
+   ],
+   "messages": [
+    {
+     "stripes": "rows"
+    },
+    {}
+   ],
+   "lines": [
+    {
+     "kind": "tableHeader",
+     "align": [
+      "none",
+      "none"
+     ],
+     "cells": [
+      {
+       "text": "a"
+      },
+      {
+       "text": "b"
+      }
+     ],
+     "message": 0
+    },
+    {
+     "kind": "tableRow",
+     "cells": [
+      {
+       "text": "1"
+      },
+      {
+       "text": "2"
+      }
+     ],
+     "message": 0
+    },
+    {
+     "kind": "tableHeader",
+     "align": [
+      "none",
+      "none"
+     ],
+     "cells": [
+      {
+       "text": "a"
+      },
+      {
+       "text": "b"
+      }
+     ],
+     "message": 1
+    },
+    {
+     "kind": "tableRow",
+     "cells": [
+      {
+       "text": "1"
+      },
+      {
+       "text": "2"
+      }
+     ],
+     "message": 1
+    }
+   ]
+  },
+  {
+   "id": "hints-not-on-a-mark-change",
+   "group": "tables",
+   "rule": "A change sequence sets no hint",
+   "stock": "n/a",
+   "input": [
+    "\u001b]67;1;id=h2\u001b\\| a | b |\n|---|---|\n| 1 | 2 |\n\u001b]67;0\u001b\\\u001b]67;2;id=h2:mark=ok:grid=all\u001b\\"
+   ],
+   "messages": [
+    {
+     "id": "h2",
+     "mark": "ok"
+    }
+   ],
+   "lines": [
+    {
+     "kind": "tableHeader",
+     "align": [
+      "none",
+      "none"
+     ],
+     "cells": [
+      {
+       "text": "a"
+      },
+      {
+       "text": "b"
+      }
+     ],
+     "message": 0
+    },
+    {
+     "kind": "tableRow",
+     "cells": [
+      {
+       "text": "1"
+      },
+      {
+       "text": "2"
+      }
+     ],
+     "message": 0
+    }
+   ]
+  },
+  {
    "id": "review-midline-pipe",
    "group": "tables",
    "rule": "A | in the middle of a line makes no table",

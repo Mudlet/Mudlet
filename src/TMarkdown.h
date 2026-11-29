@@ -62,6 +62,24 @@ struct TMarkdownMark
     QString name() const;
 };
 
+// How a game would like the tables of one message drawn
+struct TMarkdownTableHints
+{
+    enum class Grid : quint8 { Unset, None, Rows, Cols, All };
+    enum class Stripes : quint8 { Unset, None, Rows };
+    Grid grid = Grid::Unset;
+    Stripes stripes = Stripes::Unset;
+    bool rowHeaders = false;
+
+    // A value the standard does not define for a hint changes nothing, and returns false
+    bool set(QStringView name, QStringView value);
+    bool any() const { return grid != Grid::Unset || stripes != Stripes::Unset || rowHeaders; }
+    // Empty when unset, else the value as sent
+    QString gridName() const;
+    QString stripesName() const;
+    bool operator==(const TMarkdownTableHints&) const = default;
+};
+
 struct TMarkdownBlock
 {
     enum class Kind : quint8 { None, Blank, Paragraph, Heading, Item, Continuation, Code, TableHeader, TableDelimiter, TableRow, Rule, Summary };
@@ -96,12 +114,13 @@ class TMarkdownMessages
 public:
     // A new message, numbered from 1. The two named, which a line under way or held lines may still be committed in,
     // keep their records; any other message nothing can reach any more does not.
-    quint32 begin(const QString& id, TMarkdownMark mark, quint32 stillInUse, quint32 alsoStillInUse);
+    quint32 begin(const QString& id, TMarkdownMark mark, TMarkdownTableHints hints, quint32 stillInUse, quint32 alsoStillInUse);
     // The message whose mark changed, or 0 when no message has that id
     quint32 change(const QString& id, TMarkdownMark mark);
     quint32 current() const { return mLastMessage; }
     TMarkdownMark mark(quint32 message) const { return mRecords.value(message).mark; }
     QString id(quint32 message) const { return mRecords.value(message).id; }
+    TMarkdownTableHints tableHints(quint32 message) const { return mRecords.value(message).hints; }
     // A new connection: no id it sends names an earlier message
     void forgetIds();
     void lineStored(quint32 message) { ++mLines[message]; }
@@ -123,9 +142,10 @@ private:
     {
         QString id;
         TMarkdownMark mark;
+        TMarkdownTableHints hints;
     };
     quint32 mLastMessage = 0;
-    // Only messages with an id or a mark have a record
+    // Only messages with an id, a mark or table hints have a record
     QHash<quint32, Record> mRecords;
     QHash<QString, quint32> mMessageById;
     QQueue<QString> mIdsInOrder;

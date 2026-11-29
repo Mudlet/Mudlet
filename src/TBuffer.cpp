@@ -11484,6 +11484,7 @@ void TBuffer::decodeMarkdownOSC(QStringView sequence)
     QString id;
     TMarkdownMark mark;
     bool haveMark = false;
+    TMarkdownTableHints hints;
     for (const QStringView parameter : parameters.tokenize(u':')) {
         const qsizetype equals = parameter.indexOf(u'=');
         if (equals <= 0) {
@@ -11503,6 +11504,8 @@ void TBuffer::decodeMarkdownOSC(QStringView sequence)
                 mark = parsed;
                 haveMark = true;
             }
+        } else {
+            hints.set(name, value);
         }
     }
 
@@ -11510,7 +11513,7 @@ void TBuffer::decodeMarkdownOSC(QStringView sequence)
     const bool lineUnderWay = !mMudLine.isEmpty();
     if (command == u"1") {
         // The line under way stays in the message it began in, and held lines are still to be committed in theirs
-        markdown.mMessages.begin(id, mark, (lineUnderWay && markdown.mLineInMarkdown) ? markdown.mLineMessage : 0, markdown.mOpenMessage);
+        markdown.mMessages.begin(id, mark, hints, (lineUnderWay && markdown.mLineInMarkdown) ? markdown.mLineMessage : 0, markdown.mOpenMessage);
         markdown.mOn = true;
         if (!lineUnderWay) {
             endOpenMarkdownMessage();
