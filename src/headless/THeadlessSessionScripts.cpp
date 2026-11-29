@@ -1100,14 +1100,16 @@ std::optional<THeadlessSession::LuaProblem> THeadlessSession::checkLua(const Scr
 {
     lua_State* L = luaL_newstate();
     if (!L) {
-        return LuaProblem{0, qsl("not enough memory")};
+        //: Error from a frontend with no window that asked for Lua to be checked as it is typed, when there was not enough memory to do so
+        return LuaProblem{0, tr("There is not enough memory to check this Lua.")};
     }
     std::optional<LuaProblem> problem;
     // As TTrigger::compileScript() and its siblings wrap it, where a function body takes no ...
     const QByteArray utf8 = (kind == ScriptItemKind::script ? code : qsl("function f() %1\nend").arg(code)).toUtf8();
     // "=code" names the chunk as is, so a message starts "code:<line>: "
     if (luaL_loadbuffer(L, utf8.constData(), utf8.size(), "=code") != 0) {
-        const QString message = lua_isstring(L, -1) ? QString::fromUtf8(lua_tostring(L, -1)) : qsl("it does not compile");
+        //: Error from a frontend with no window that asked for Lua to be checked as it is typed, when Lua said it does not compile but not why
+        const QString message = lua_isstring(L, -1) ? QString::fromUtf8(lua_tostring(L, -1)) : tr("This Lua does not compile.");
         static const QRegularExpression where(qsl("^code:(\\d+): "));
         const QRegularExpressionMatch match = where.match(message);
         problem = match.hasMatch() ? LuaProblem{match.captured(1).toInt(), message.mid(match.capturedLength())} : LuaProblem{0, message};
@@ -1123,7 +1125,7 @@ bool THeadlessSession::scriptItemsWritable()
     }
     if (mpHost->getTriggerUnit()->processingDepth() || mpHost->getAliasUnit()->processingDepth() || mpHost->getScriptUnit()->processingDepth() || mpHost->getTimerUnit()->processingDepth()
         || mpHost->getKeyUnit()->processingDepth() || mpHost->getActionUnit()->processingDepth()) {
-        //: Error from a frontend with no window that was asked to change a trigger, alias, script, timer, key or button while one of them was running and waiting on the event loop
+        //: Error from a frontend with no window that was asked to change a trigger, alias, script, timer, key or button while one of them was running
         mErrorString = tr("A trigger, alias, timer, key, button or event handler is running; the profile's items cannot be changed until it returns.");
         return false;
     }
@@ -1160,15 +1162,15 @@ bool THeadlessSession::editScriptItem(const ScriptItemKind kind, const int id, c
         return false;
     }
     const QMap<QString, FieldType>& editable = editableFields(kind);
-    for (auto field = fields.cbegin(); field != fields.cend(); ++field) {
-        if (!editable.contains(field.key())) {
+    for (const auto& [name, value] : fields.asKeyValueRange()) {
+        if (!editable.contains(name)) {
             //: Error from a frontend with no window that was asked to change a field of a trigger, alias, script, timer, key or button that it does not have or that cannot be changed; %1 is the field's name, which is not translated
-            mErrorString = tr("\"%1\" is not a field of that kind that can be changed.").arg(field.key());
+            mErrorString = tr("\"%1\" is not a field of that kind that can be changed.").arg(name);
             return false;
         }
-        if (!fitsField(editable.value(field.key()), field.value())) {
+        if (!fitsField(editable.value(name), value)) {
             //: Error from a frontend with no window that was given a value of the wrong type for a field of a trigger, alias, script, timer, key or button; %1 is the field's name, which is not translated
-            mErrorString = tr("The value given for \"%1\" is not one it takes.").arg(field.key());
+            mErrorString = tr("The value given for \"%1\" is not one it takes.").arg(name);
             return false;
         }
     }
@@ -1180,8 +1182,8 @@ bool THeadlessSession::editScriptItem(const ScriptItemKind kind, const int id, c
             return false;
         }
         QVariantMap merged = itemFields(pItem);
-        for (auto field = fields.cbegin(); field != fields.cend(); ++field) {
-            merged.insert(field.key(), field.value());
+        for (const auto& [name, value] : fields.asKeyValueRange()) {
+            merged.insert(name, value);
         }
         if constexpr (std::is_same_v<T, TAlias>) {
             if (TAlias::substitutionLoops(merged.value(qsl("pattern")).toString(), merged.value(qsl("command")).toString())) {
@@ -1221,7 +1223,7 @@ bool THeadlessSession::setScriptItemEnabled(const ScriptItemKind kind, const int
             return false;
         }
         // The editor's checkbox only flips an item, so one already as asked is left as it is: a running timer keeps
-        // its count, and one switched on that does not compile stays switched on
+        // its count, and one switched on that cannot run stays switched on
         if (pItem->shouldBeActive() == enabled) {
             if (enabled && !pItem->state()) {
                 mErrorString = errorOf(pItem);
@@ -1315,11 +1317,16 @@ bool THeadlessSession::deleteScriptItem(const ScriptItemKind kind, const int id)
 
 namespace {
 
-// Lua names a chunk by the first line of its name, cut to fit LUA_IDSIZE with "..." after it
+// Lua names a chunk by the first line of its name, cut to fit LUA_IDSIZE with "..." after it; it cuts bytes, so it
+// can split a character, which comes back as U+FFFD
 bool chunkNames(const QString& chunk, const QString& name)
 {
     if (chunk.endsWith(QLatin1String("..."))) {
-        return name.startsWith(chunk.chopped(3));
+        QString start = chunk.chopped(3);
+        while (start.endsWith(QChar::ReplacementCharacter)) {
+            start.chop(1);
+        }
+        return name.startsWith(start);
     }
     return chunk == name.section(QLatin1Char('\n'), 0, 0);
 }
@@ -1349,15 +1356,15 @@ THeadlessSession::ErrorConsoleEntry THeadlessSession::errorConsoleEntryOf(const 
     }
     // A trigger's, alias's, timer's, key's or button's Lua function is named for its id, unlike its chunk, whose name
     // two items may share
-    static const QRegularExpression functionOfItem(QStringLiteral(R"(^(Trigger|Alias|Timer|Key|Action)(\d+)$)"));
-    static const QRegularExpression chunkLine(QStringLiteral(R"re(\[string "(Trigger|Alias|Script|Timer|Key|Button): ([^"]*)"\]:(\d+):)re"));
-    static const QMap<QString, Kind> kindOfWord{{QStringLiteral("Trigger"), Kind::trigger},
-                                                {QStringLiteral("Alias"), Kind::alias},
-                                                {QStringLiteral("Script"), Kind::script},
-                                                {QStringLiteral("Timer"), Kind::timer},
-                                                {QStringLiteral("Key"), Kind::key},
-                                                {QStringLiteral("Action"), Kind::button},
-                                                {QStringLiteral("Button"), Kind::button}};
+    static const QRegularExpression functionOfItem(qsl(R"(^(Trigger|Alias|Timer|Key|Action)(\d+)$)"));
+    static const QRegularExpression chunkLine(qsl(R"re(\[string "(Trigger|Alias|Script|Timer|Key|Button): ([^"]*)"\]:(\d+):)re"));
+    static const QMap<QString, Kind> kindOfWord{{qsl("Trigger"), Kind::trigger},
+                                                {qsl("Alias"), Kind::alias},
+                                                {qsl("Script"), Kind::script},
+                                                {qsl("Timer"), Kind::timer},
+                                                {qsl("Key"), Kind::key},
+                                                {qsl("Action"), Kind::button},
+                                                {qsl("Button"), Kind::button}};
     const QRegularExpressionMatch chunk = chunkLine.match(message);
     const std::optional<Kind> chunkKind = chunk.hasMatch() ? std::optional(kindOfWord.value(chunk.captured(1))) : std::nullopt;
     if (const QRegularExpressionMatch match = functionOfItem.match(function); match.hasMatch()) {

@@ -992,8 +992,8 @@ public:
     // Each item of that kind, depth first, a folder before what is in it, in the editor's order; none with no profile
     // open. A getter, so it may be called from any handler.
     QList<ScriptItemNode> scriptItems(ScriptItemKind kind) const;
-    // All of an item's fields, by the names editScriptItem() takes, into item: those of ScriptItemNode, its Lua as
-    // "script", and those of its kind (see "Embedding it: triggers, aliases and scripts" in docs/headless.md). False,
+    // All of an item's fields, by the names editScriptItem() takes, into item: those of ScriptItemNode, of which it
+    // changes only name, its Lua as "script", and those of its kind (see "Embedding it: triggers, aliases and scripts" in docs/headless.md). False,
     // with errorString() saying why, for an id not of that kind or temporary.
     bool scriptItem(ScriptItemKind kind, int id, QVariantMap& item);
     // The writes below are each false, with errorString() saying why and nothing changed, where submit() is refused,

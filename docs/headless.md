@@ -1835,8 +1835,8 @@ run), the package or module it came with, `error`, why it cannot run, as plain t
 what a list shows under the name: a trigger's patterns and a script's event handlers, one a line, an
 alias's pattern, a timer's time as `hh:mm:ss.zzz`, a key's name as the editor writes it and the
 command a button sends. It is a getter, so it may be called from any handler. `scriptItem()` gives
-all of one item's fields in a `QVariantMap`, by the names `editScriptItem()` takes: those, its Lua as
-`script`, and those of its kind:
+all of one item's fields in a `QVariantMap`, by the names `editScriptItem()` takes: those above,
+of which it changes only `name`, its Lua as `script`, and those of its kind:
 
 - a trigger's `patterns`, each a map of `text` and `type`, one of `substring`, `regex`, `startOfLine`,
   `exact`, `lua`, `spacer` (its text the number of lines), `color` (its text as the profile keeps it,
@@ -1873,7 +1873,8 @@ module's buttons came in is refused, as the GUI's editor leaves it as the packag
 `setScriptItemEnabled()` switches an item on or off as the editor's checkbox does, leaving off one
 that does not compile and running the Lua of a script that was switched off as the profile loaded,
 and, as the checkbox only flips one, leaves one already as asked as it is, so a running timer keeps
-its count, though asking for one switched on that does not compile is false with its error;
+its count, though asking for one switched on that cannot run, as one that does not compile, is
+false with its error;
 `moveScriptItem()` moves one into a folder or to the top level, as a drag in the editor does, and
 refuses a folder into itself; `deleteScriptItem()` deletes one, and all in it. Neither takes the
 folder a module's items came in, which the editor keeps where the module put it until the module is

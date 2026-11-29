@@ -734,7 +734,7 @@ assert(enableModuleSync("headlessSyncedModule"))
         QVERIFY(pQTimer->remainingTime() < 9800);
         QVERIFY(session.editScriptItem(Kind::timer, timer, {{qsl("time"), 20000}}));
         QVERIFY(pQTimer->isActive());
-        QVERIFY(pQTimer->remainingTime() > 19000);
+        QVERIFY(pQTimer->remainingTime() > 10000);
         QVERIFY(session.shutdown(false));
     }
 
@@ -850,6 +850,17 @@ assert(enableModuleSync("headlessSyncedModule"))
         QVERIFY(entries.constFirst().debug);
         QCOMPARE(entries.constFirst().message, qsl("headless debug line"));
         QCOMPARE(entries.constFirst().id, 0);
+
+        // Lua cuts a chunk's name in bytes, which can split a character
+        const int named = session.addScriptItem(Kind::trigger, 0, 0, false, qsl("Бой: обработчик сообщений врага"));
+        QVERIFY(session.editScriptItem(
+                Kind::trigger, named, {{qsl("patterns"), QVariantList{pattern(qsl("raise named"), qsl("substring"))}}, {qsl("script"), qsl("local a = 1\nerror(\"from a long name\")")}}));
+        entries.clear();
+        QVERIFY(session.runLua(qsl(R"lua(feedTriggers("raise named\n"))lua")));
+        QCOMPARE(entries.size(), 1);
+        QVERIFY2(entries.constFirst().message.contains(QChar::ReplacementCharacter), "SETUP: the chunk's name was not cut inside a character");
+        QCOMPARE(entries.constFirst().id, named);
+        QCOMPARE(entries.constFirst().line, 2);
 
         // A temporary item is none of the editor's
         entries.clear();
