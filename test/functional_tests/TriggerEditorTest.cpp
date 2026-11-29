@@ -1200,8 +1200,9 @@ private slots:
     const auto checkWrapped = [&](const QString &probe) {
       int first = -1;
       for (int line = 0; line < buffer.lineBuffer.size(); ++line) {
-        if (first < 0 && buffer.lineBuffer.at(line).contains(probe)) {
+        if (buffer.lineBuffer.at(line).contains(probe)) {
           first = line;
+          break;
         }
       }
       QVERIFY(first >= 0);

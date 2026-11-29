@@ -342,8 +342,8 @@ private slots:
         // Kept whole until the console had a width, then wrapped to it
         const int wrapAt = pEditor->mpErrorConsole->getWrapAt();
         QVERIFY2(wrapAt < TBuffer::csmNoWrap, "the error console was never given a width to wrap to");
-        for (int line = 0; line < buffer.lineBuffer.size(); ++line) {
-            QVERIFY2(buffer.lineBuffer.at(line).size() <= wrapAt, qPrintable(qsl("%1 columns: %2").arg(wrapAt).arg(buffer.lineBuffer.at(line))));
+        for (const QString& text : buffer.lineBuffer) {
+            QVERIFY2(text.size() <= wrapAt, qPrintable(qsl("%1 columns: %2").arg(wrapAt).arg(text)));
         }
 
         // The red of the error lines' [ERROR:] label
