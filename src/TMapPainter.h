@@ -92,11 +92,23 @@ struct TMapPainterView
     qreal mMapCenterY = 0.0;
     // A secondary view does not follow the player
     bool mIsSecondaryView = false;
+    // This view's own mode, as each map window keeps one: viewing keeps the map's rooms in view
+    bool mMapViewOnly = false;
     // The area sysMapAreaChanged was last raised for
     int mLastViewedAreaID = -2;
     qreal xyzoom = 0.0;
     float xspan = 0.0f;
     float yspan = 0.0f;
+
+    // The map coordinates at a pixel of mSize, x eastward and y northward, as the rooms are drawn: none until a frame
+    // has laid out rooms
+    std::optional<QPointF> mapPointAt(const QPointF& pixel) const
+    {
+        if (!(mRoomWidth > 0.0f) || !(mRoomHeight > 0.0f)) {
+            return std::nullopt;
+        }
+        return QPointF((pixel.x() - mRX) / mRoomWidth, (mRY - pixel.y()) / mRoomHeight);
+    }
     // The room size the symbol and label pixmaps were cached at
     float mPrevRoomWidth = 0.0f;
     float mPrevRoomHeight = 0.0f;
@@ -173,6 +185,8 @@ public:
         // Rooms outside the area now shown left the selection, so its room list is stale
         bool selectionPruned = false;
         int lodExitIndexRoomsHandedOver = -1;
+        // The frame laid the area out, so the view's scale and origin are this frame's: not when it had no area to show
+        bool laidOut = false;
         // The map info box of a view that does not paint it (View::mPaintMapInfo)
         QList<MapInfoLine> mapInfo;
     };
@@ -359,6 +373,9 @@ public:
     // From the room's center to the destination's: straight, or, with mDirectionalExitLines, leaving each end in its
     // exit's direction when the other room does not lie that way
     QVector<QPointF> exitLinePath(const TRoom& room, const ExitToPaint& exit, const QPointF& from, const QPointF& to, bool* leavesByStub = nullptr) const;
+    // An exit back into its own room has no line to draw, so it is a hollow ring just outside the room in its direction -
+    // hollow, unlike a stub's dot. Returns the line from the room's centre to the ring's, for a door to sit on.
+    QLineF drawLoopExit(QPainter&, const QPointF& centre, int direction, qreal cellWidth, qreal cellHeight, qreal borderWidth) const;
 
     // Draws an area at a size of its own into an image file, written on a pool thread; how that goes is reported to
     // the profile. The returned pair says whether the export started, or why not.

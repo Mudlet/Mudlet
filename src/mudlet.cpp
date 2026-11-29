@@ -2806,7 +2806,11 @@ void mudlet::loadTranslators(const QString& languageCode)
 
 void mudlet::slot_moduleManager()
 {
-    Host* pH = getActiveHost();
+    showModuleManager(getActiveHost());
+}
+
+void mudlet::showModuleManager(Host* pH, QWidget* pOpener)
+{
     if (!pH) {
         return;
     }
@@ -2814,20 +2818,17 @@ void mudlet::slot_moduleManager()
     if (!moduleManager) {
         moduleManager = new dlgModuleManager(this, pH);
         HostDialogs::of(pH).mpModuleManager = moduleManager;
-
-        // Set up focus restoration for when this module manager is closed
-        setupModuleManagerFocusRestoration(moduleManager);
     }
+    // Where focus goes when it is closed, from wherever it was opened last
+    setupModuleManagerFocusRestoration(moduleManager, pOpener);
 
     moduleManager->raise();
     moduleManager->show();
 
     // Force reposition after showing, since module manager is a singleton per profile
     // that may restore its position after being shown
-    Host* activeHost = getActiveHost();
-    QWidget* activeConsole = activeHost ? activeHost->mainConsoleView() : nullptr;
-    QWidget* referenceWidget = activeConsole ? activeConsole : this;
-    widgetutils::forceRepositionDialogOnParentScreen(moduleManager, referenceWidget);
+    QWidget* console = pH->mainConsoleView();
+    widgetutils::forceRepositionDialogOnParentScreen(moduleManager, console ? console : this);
 }
 
 bool mudlet::openWebPage(const QString& path)
@@ -2844,7 +2845,11 @@ bool mudlet::openWebPage(const QString& path)
 
 void mudlet::slot_packageManager()
 {
-    Host* pH = getActiveHost();
+    showPackageManager(getActiveHost());
+}
+
+void mudlet::showPackageManager(Host* pH, QWidget* pOpener)
+{
     if (!pH) {
         return;
     }
@@ -2853,10 +2858,9 @@ void mudlet::slot_packageManager()
     if (!packageManager) {
         packageManager = new dlgPackageManager(this, pH);
         HostDialogs::of(pH).mpPackageManager = packageManager;
-
-        // Set up focus restoration for when this package manager is closed
-        setupPackageManagerFocusRestoration(packageManager);
     }
+    // Where focus goes when it is closed, from wherever it was opened last
+    setupPackageManagerFocusRestoration(packageManager, pOpener);
 
     packageManager->raise();
     packageManager->showNormal();
@@ -2864,10 +2868,8 @@ void mudlet::slot_packageManager()
 
     // Force reposition after showing, since package manager is a singleton per profile
     // that may restore its position after being shown
-    Host* activeHost = getActiveHost();
-    QWidget* activeConsole = activeHost ? activeHost->mainConsoleView() : nullptr;
-    QWidget* referenceWidget = activeConsole ? activeConsole : this;
-    widgetutils::forceRepositionDialogOnParentScreen(packageManager, referenceWidget);
+    QWidget* console = pH->mainConsoleView();
+    widgetutils::forceRepositionDialogOnParentScreen(packageManager, console ? console : this);
 }
 
 void mudlet::slot_exportToMudletWeb()
@@ -2965,23 +2967,26 @@ void mudlet::exportToMudletWeb(Host* pHost, QWidget* dialogParent)
 
 void mudlet::slot_packageExporter()
 {
-    Host* pH = getActiveHost();
+    showPackageExporter(getActiveHost());
+}
+
+dlgPackageExporter* mudlet::showPackageExporter(Host* pH, QWidget* pOpener)
+{
     if (!pH) {
-        return;
+        return nullptr;
     }
     auto d = new dlgPackageExporter(this, pH);
     d->setAttribute(Qt::WA_DeleteOnClose);
 
     // Set up focus restoration for when this package exporter is closed
-    setupPackageExporterFocusRestoration(d);
+    setupPackageExporterFocusRestoration(d, pOpener);
 
     d->show();
 
     // Force reposition after showing to ensure correct screen placement
-    Host* activeHost = getActiveHost();
-    QWidget* activeConsole = activeHost ? activeHost->mainConsoleView() : nullptr;
-    QWidget* referenceWidget = activeConsole ? activeConsole : this;
-    widgetutils::forceRepositionDialogOnParentScreen(d, referenceWidget);
+    QWidget* console = pH->mainConsoleView();
+    widgetutils::forceRepositionDialogOnParentScreen(d, console ? console : this);
+    return d;
 }
 
 // Qt reports several inactive states - suspended, hidden, and plain inactive -
@@ -5784,6 +5789,25 @@ void mudlet::restoreProfileFocus(const QString& profileName)
     });
 }
 
+void mudlet::restoreFocusAfterTool(const QString& profileName, const QPointer<QWidget>& pOpener)
+{
+    // Closing the editor mostly hides it: a hidden one is as gone as a deleted one, and the profile takes focus back
+    if (!pOpener || !pOpener->isVisible()) {
+        restoreProfileFocus(profileName);
+        return;
+    }
+    // The same small delay, for the closing window to be out of the way
+    QTimer::singleShot(50ms, pOpener.data(), [pOpener, profileName]() {
+        if (!pOpener->isVisible()) {
+            restoreProfileFocus(profileName);
+            return;
+        }
+        QWidget* window = pOpener->window();
+        window->raise();
+        window->activateWindow();
+    });
+}
+
 void mudlet::setupEditorFocusRestoration(dlgTriggerEditor* pEditor, const QString& profileName, QWidget* targetWindow)
 {
     if (!pEditor) {
@@ -5835,7 +5859,7 @@ void mudlet::setupNotepadFocusRestoration(dlgNotepad* pNotepad)
     });
 }
 
-void mudlet::setupPackageManagerFocusRestoration(dlgPackageManager* pPackageManager)
+void mudlet::setupPackageManagerFocusRestoration(dlgPackageManager* pPackageManager, QWidget* pOpener)
 {
     if (!pPackageManager) {
         return;
@@ -5845,13 +5869,12 @@ void mudlet::setupPackageManagerFocusRestoration(dlgPackageManager* pPackageMana
     disconnect(pPackageManager, &dlgPackageManager::packageManagerClosing, nullptr, nullptr);
 
     // Connect to our custom packageManagerClosing signal which is emitted from closeEvent
-    connect(pPackageManager, &dlgPackageManager::packageManagerClosing, [](const QString& profileName) {
-        // Use the common focus restoration logic
-        restoreProfileFocus(profileName);
+    connect(pPackageManager, &dlgPackageManager::packageManagerClosing, pPackageManager, [opener = QPointer<QWidget>(pOpener)](const QString& profileName) {
+        restoreFocusAfterTool(profileName, opener);
     });
 }
 
-void mudlet::setupModuleManagerFocusRestoration(dlgModuleManager* pModuleManager)
+void mudlet::setupModuleManagerFocusRestoration(dlgModuleManager* pModuleManager, QWidget* pOpener)
 {
     if (!pModuleManager) {
         return;
@@ -5861,13 +5884,12 @@ void mudlet::setupModuleManagerFocusRestoration(dlgModuleManager* pModuleManager
     disconnect(pModuleManager, &dlgModuleManager::moduleManagerClosing, nullptr, nullptr);
 
     // Connect to our custom moduleManagerClosing signal which is emitted from closeEvent
-    connect(pModuleManager, &dlgModuleManager::moduleManagerClosing, [](const QString& profileName) {
-        // Use the common focus restoration logic
-        restoreProfileFocus(profileName);
+    connect(pModuleManager, &dlgModuleManager::moduleManagerClosing, pModuleManager, [opener = QPointer<QWidget>(pOpener)](const QString& profileName) {
+        restoreFocusAfterTool(profileName, opener);
     });
 }
 
-void mudlet::setupPackageExporterFocusRestoration(dlgPackageExporter* pPackageExporter)
+void mudlet::setupPackageExporterFocusRestoration(dlgPackageExporter* pPackageExporter, QWidget* pOpener)
 {
     if (!pPackageExporter) {
         return;
@@ -5877,9 +5899,8 @@ void mudlet::setupPackageExporterFocusRestoration(dlgPackageExporter* pPackageEx
     disconnect(pPackageExporter, &dlgPackageExporter::packageExporterClosing, nullptr, nullptr);
 
     // Connect to our custom packageExporterClosing signal which is emitted from closeEvent
-    connect(pPackageExporter, &dlgPackageExporter::packageExporterClosing, [](const QString& profileName) {
-        // Use the common focus restoration logic
-        restoreProfileFocus(profileName);
+    connect(pPackageExporter, &dlgPackageExporter::packageExporterClosing, pPackageExporter, [opener = QPointer<QWidget>(pOpener)](const QString& profileName) {
+        restoreFocusAfterTool(profileName, opener);
     });
 }
 
@@ -6326,13 +6347,15 @@ void mudlet::showUiTour(const bool skipIntroStep)
 }
 
 // Covers every way the tour can go away: Finish, Skip and Esc all close it
-void mudlet::slot_uiTourClosed()
+void mudlet::slot_uiTourClosed(const bool completed)
 {
     for (auto pHost : mHostManager) {
         pHost->getLuaInterpreter()->compileAndExecuteScript(qsl("if mudlet then mudlet.uiTourPending = false end"));
         TEvent event{};
         event.mArgumentList.append(qsl("sysUiTourFinished"));
         event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+        event.mArgumentList.append(completed ? qsl("1") : qsl("0"));
+        event.mArgumentTypeList.append(ARGUMENT_TYPE_BOOLEAN);
         pHost->raiseEvent(event);
     }
 }
