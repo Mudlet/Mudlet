@@ -24,34 +24,27 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 
-#include "TTextEdit.h"
+#include "TCaretPane.h"
 
 #include <QAccessibleInterface>
 #include <QAccessibleTextInterface>
 #include <QAccessibleWidget>
 
+class Host;
+class TTextEdit;
+
 class TAccessibleTextEdit : public QAccessibleWidget, public QAccessibleTextInterface
 {
 public:
-    explicit TAccessibleTextEdit(QWidget* widget)
+    explicit TAccessibleTextEdit(TTextEdit* edit);
+    TAccessibleTextEdit(QWidget* widget, TCaretPane* pane)
     : QAccessibleWidget(widget, QAccessible::EditableText)
+    , mpPane(pane)
     {
         Q_ASSERT(isValid());
     }
 
-    static QAccessibleInterface* textEditFactory(const QString &classname, QObject *object)
-    {
-        // The original identifier "interface" was no good as it is an existing
-        // macro (on MSYS2/Mingw-w64) and breaks compilation on that platform in
-        // an obsecure way:
-        QAccessibleInterface* pInterface = nullptr;
-
-        if (classname == QLatin1String("TTextEdit") && object && object->isWidgetType()) {
-            pInterface = new TAccessibleTextEdit(static_cast<QWidget *>(object));
-        }
-
-        return pInterface;
-    }
+    static QAccessibleInterface* textEditFactory(const QString& classname, QObject* object);
 
     void* interface_cast(QAccessible::InterfaceType type) override
     {
@@ -88,15 +81,16 @@ private:
         AfterOffset,
     };
 
-    TTextEdit* textEdit() const;
+    Host* host() const;
     bool offsetIsInvalid(int offset) const;
     int lineForOffset(int offset, int *lengthSoFar) const;
     int columnForOffset(int offset) const;
     int offsetForPosition(int line, int column) const;
-    bool lineIsVisible(int line) const;
     bool thaiRunReaches(int firstLine, int lastLine) const;
     QString textAroundOffset(TextOp operation, int offset, QAccessible::TextBoundaryType boundaryType,
                              int* startOffset, int* endOffset) const;
+
+    TCaretPane* mpPane;
 };
 
 #endif // MUDLET_TACCESSIBLETEXTEDIT_H

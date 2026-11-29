@@ -26,13 +26,30 @@
 #include "TBuffer.h"
 #include "TCaretNavigation.h"
 #include "TConsole.h"
+#include "TTextEdit.h"
 #include "TTextSelection.h"
 #include "Host.h"
 #include "mudlet.h"
 
-TTextEdit* TAccessibleTextEdit::textEdit() const
+TAccessibleTextEdit::TAccessibleTextEdit(TTextEdit* edit)
+: TAccessibleTextEdit(edit, edit)
 {
-    return static_cast<TTextEdit*>(object());
+}
+
+QAccessibleInterface* TAccessibleTextEdit::textEditFactory(const QString& classname, QObject* object)
+{
+    if (classname == QLatin1String("TTextEdit")) {
+        if (auto* pEdit = qobject_cast<TTextEdit*>(object)) {
+            return new TAccessibleTextEdit(pEdit);
+        }
+    }
+    return nullptr;
+}
+
+Host* TAccessibleTextEdit::host() const
+{
+    TConsole* pConsole = mpPane->console();
+    return pConsole ? pConsole->mpHost.data() : nullptr;
 }
 
 QAccessible::State TAccessibleTextEdit::state() const
@@ -56,7 +73,7 @@ bool TAccessibleTextEdit::offsetIsInvalid(int offset) const
 // performance note - this is called extremely frequently on the same line
 int TAccessibleTextEdit::lineForOffset(int offset, int* lengthSoFar = nullptr) const
 {
-    const QStringList& lineBuffer = textEdit()->mpBuffer->lineBuffer;
+    const QStringList& lineBuffer = mpPane->textBuffer().lineBuffer;
     int lengthSoFar_ = 0;
 
     // If the offset is at or past the end of the contents, consider it to be on
@@ -116,7 +133,7 @@ void TAccessibleTextEdit::selection(int selectionIndex, int* startOffset, int* e
         return;
     }
 
-    const auto [start, end] = textEdit()->accessibleSelection();
+    const auto [start, end] = mpPane->selection().accessibleRange();
     *startOffset = start;
     *endOffset = end;
 }
@@ -126,7 +143,7 @@ void TAccessibleTextEdit::selection(int selectionIndex, int* startOffset, int* e
  */
 int TAccessibleTextEdit::selectionCount() const
 {
-    return textEdit()->accessibleSelectionLength() > 0;
+    return mpPane->selection().accessibleLength() > 0;
 }
 
 /*
@@ -155,18 +172,18 @@ void TAccessibleTextEdit::addSelection(int startOffset, int endOffset)
         return;
     }
 
-    TTextEdit* edit = textEdit();
-    edit->mpSelection->mPA.setX(columnForOffset(startOffset));
-    edit->mpSelection->mPA.setY(lineForOffset(startOffset));
-    edit->mpSelection->mDragStart = edit->mpSelection->mPA;
-    edit->mpSelection->mPB.setX(columnForOffset(endOffset - 1));
-    edit->mpSelection->mPB.setY(lineForOffset(endOffset - 1));
-    edit->mpSelection->mDragSelectionEnd = edit->mpSelection->mPB;
-    const QStringList& lineBuffer = edit->mpBuffer->lineBuffer;
-    const bool takesNewline = edit->mpSelection->mPB.y() < lineBuffer.size() && edit->mpSelection->mPB.x() == lineBuffer.at(edit->mpSelection->mPB.y()).size();
-    edit->mpSelection->mPBTakingNewline = takesNewline ? edit->mpSelection->mPB : QPoint(-1, -1);
+    TTextSelection& selection = mpPane->selection();
+    selection.mPA.setX(columnForOffset(startOffset));
+    selection.mPA.setY(lineForOffset(startOffset));
+    selection.mDragStart = selection.mPA;
+    selection.mPB.setX(columnForOffset(endOffset - 1));
+    selection.mPB.setY(lineForOffset(endOffset - 1));
+    selection.mDragSelectionEnd = selection.mPB;
+    const QStringList& lineBuffer = mpPane->textBuffer().lineBuffer;
+    const bool takesNewline = selection.mPB.y() < lineBuffer.size() && selection.mPB.x() == lineBuffer.at(selection.mPB.y()).size();
+    selection.mPBTakingNewline = takesNewline ? selection.mPB : QPoint(-1, -1);
 
-    textEdit()->highlightSelection();
+    mpPane->highlightSelection();
 }
 
 /*
@@ -178,10 +195,10 @@ void TAccessibleTextEdit::removeSelection(int selectionIndex)
         return;
     }
 
-    textEdit()->unHighlight();
-    textEdit()->mpSelection->mSelectedRegion = QRegion(0, 0, 0, 0);
+    mpPane->unHighlight();
+    mpPane->selection().mSelectedRegion = QRegion(0, 0, 0, 0);
     // unHighlight() only deselects the characters, and the screen keeps showing them selected until a repaint
-    textEdit()->forceUpdate();
+    mpPane->forceUpdate();
 }
 
 /*
@@ -208,7 +225,7 @@ int TAccessibleTextEdit::offsetForPosition(int line, int column) const
     for (int i = 0; i < line; i++) {
         // The text() method adds a '\n' to the end of every line, so account
         // for it with the '+ 1' below.
-        ret += textEdit()->mpBuffer->line(i).length() + 1;
+        ret += mpPane->textBuffer().line(i).length() + 1;
     }
 
     ret += column;
@@ -223,7 +240,7 @@ int TAccessibleTextEdit::offsetForPosition(int line, int column) const
  */
 int TAccessibleTextEdit::cursorPosition() const
 {
-    auto position = offsetForPosition(textEdit()->mpCaret->mCaretLine, textEdit()->mpCaret->mCaretColumn);
+    auto position = offsetForPosition(mpPane->caret().mCaretLine, mpPane->caret().mCaretColumn);
     return position;
 }
 
@@ -241,21 +258,22 @@ void TAccessibleTextEdit::setCursorPosition(int position)
     int line = lineForOffset(position);
     int column = columnForOffset(position);
 
-    textEdit()->setCaretPosition(line, column);
+    mpPane->caret().setPosition(line, column);
 }
 
 // performance note - this is called extremely frequently on the same line, should be cached
 QString TAccessibleTextEdit::text(QAccessible::Text text) const
 {
     if (text == QAccessible::Description) {
-        TTextEdit* edit = textEdit();
-        if (!edit || !edit->mpHost || !edit->mpBuffer) {
+        Host* pHost = host();
+        if (!pHost) {
             return QString();
         }
-        if (edit->mpHost->caretEnabled()) {
-            int linkIndex = edit->mpBuffer->getLinkIndexAt(edit->mpCaret->mCaretLine, edit->mpCaret->mCaretColumn);
+        if (pHost->caretEnabled()) {
+            TBuffer& buffer = mpPane->textBuffer();
+            int linkIndex = buffer.getLinkIndexAt(mpPane->caret().mCaretLine, mpPane->caret().mCaretColumn);
             if (linkIndex > 0) {
-                return edit->mpBuffer->getLinkTooltip(linkIndex);
+                return buffer.getLinkTooltip(linkIndex);
             }
         }
         return QAccessibleWidget::text(text);
@@ -265,7 +283,7 @@ QString TAccessibleTextEdit::text(QAccessible::Text text) const
         return QAccessibleWidget::text(text);
     }
 
-    return textEdit()->mpBuffer->lineBuffer.join('\n');
+    return mpPane->textBuffer().lineBuffer.join('\n');
 }
 
 /*
@@ -288,7 +306,7 @@ QString TAccessibleTextEdit::text(int startOffset, int endOffset) const
     QString ret;
     ret.reserve(endOffset - startOffset);
     int lineStart = 0;
-    for (const QString& line : std::as_const(textEdit()->mpBuffer->lineBuffer)) {
+    for (const QString& line : std::as_const(mpPane->textBuffer().lineBuffer)) {
         if (lineStart >= endOffset) {
             break;
         }
@@ -313,7 +331,7 @@ QString TAccessibleTextEdit::text(int startOffset, int endOffset) const
  */
 int TAccessibleTextEdit::characterCount() const
 {
-    const QStringList& lineBuffer = textEdit()->mpBuffer->lineBuffer;
+    const QStringList& lineBuffer = mpPane->textBuffer().lineBuffer;
     if (lineBuffer.isEmpty()) {
         return 0;
     }
@@ -326,14 +344,6 @@ int TAccessibleTextEdit::characterCount() const
     return static_cast<int>(count);
 }
 
-bool TAccessibleTextEdit::lineIsVisible(int line) const
-{
-    TTextEdit* edit = textEdit();
-    int topLine = edit->imageTopLine();
-
-    return line >= topLine && line < topLine + edit->mScreenHeight;
-}
-
 /*
  * Returns the position and size of the character at position offset in
  * screen coordinates.
@@ -344,21 +354,7 @@ QRect TAccessibleTextEdit::characterRect(int offset) const
         return QRect();
     }
 
-    int row = lineForOffset(offset);
-    int col = columnForOffset(offset);
-    TTextEdit* edit = textEdit();
-    int topLine = edit->imageTopLine();
-
-    // Check whether the character is visible.
-    if (!lineIsVisible(row)) {
-        return QRect();
-    }
-
-    int fontWidth = edit->mFontWidth;
-    int fontHeight = edit->mFontHeight;
-    QPoint position = edit->mapToGlobal(QPoint(col * fontWidth, (row - topLine) * fontHeight));
-
-    return QRect(position, QSize(fontWidth, fontHeight));
+    return mpPane->cellRectOnScreen(lineForOffset(offset), columnForOffset(offset));
 }
 
 /*
@@ -366,12 +362,8 @@ QRect TAccessibleTextEdit::characterRect(int offset) const
  */
 int TAccessibleTextEdit::offsetAtPoint(const QPoint& point) const
 {
-    TTextEdit* edit = textEdit();
-    QPoint local = edit->mapFromGlobal(point);
-    int line = edit->imageTopLine() + local.y() / edit->mFontHeight;
-    int column = local.x() / edit->mFontWidth;
-
-    return offsetForPosition(line, column);
+    const QPoint cell = mpPane->cellAtScreenPoint(point);
+    return offsetForPosition(cell.y(), cell.x());
 }
 
 /*
@@ -385,14 +377,13 @@ void TAccessibleTextEdit::scrollToSubstring(int startIndex, int endIndex)
 
     int startLine = lineForOffset(startIndex);
     int endLine = lineForOffset(endIndex);
-    TTextEdit* edit = textEdit();
 
-    if (!lineIsVisible(startLine)) {
-        edit->scrollTo(startLine);
+    if (!mpPane->lineVisible(startLine)) {
+        mpPane->scrollToLine(startLine);
     }
 
-    if (!lineIsVisible(endLine)) {
-        edit->scrollTo(endLine);
+    if (!mpPane->lineVisible(endLine)) {
+        mpPane->scrollToLine(endLine);
     }
 }
 
@@ -422,8 +413,8 @@ QString TAccessibleTextEdit::attributes(int offset, int* startOffset, int* endOf
         return QString();
     }
 
-    TTextEdit* edit = textEdit();
-    if (!edit || !edit->mpHost || !edit->mpBuffer) {
+    Host* pHost = host();
+    if (!pHost) {
         *startOffset = offset;
         *endOffset = offset + 1;
         return QString();
@@ -431,7 +422,9 @@ QString TAccessibleTextEdit::attributes(int offset, int* startOffset, int* endOf
 
     QString ret = QString();
 
-    const QFont font = edit->font();
+    const int line = lineForOffset(offset);
+    const int column = columnForOffset(offset);
+    const QFont font = mpPane->fontAt(line);
 
     QString family = font.family();
     if (!family.isEmpty()) {
@@ -449,10 +442,8 @@ QString TAccessibleTextEdit::attributes(int offset, int* startOffset, int* endOf
         ret += "font-size:" + QString::fromLatin1("%1pt").arg(fontSize) + ";";
     }
 
-    const int line = lineForOffset(offset);
-    const int column = columnForOffset(offset);
     const QFont::Style style = font.style();
-    const auto& buffer = edit->mpBuffer->buffer;
+    const auto& buffer = mpPane->textBuffer().buffer;
     if (line < 0 || line >= static_cast<int>(buffer.size())) {
         *startOffset = offset;
         *endOffset = offset + 1;
@@ -472,7 +463,7 @@ QString TAccessibleTextEdit::attributes(int offset, int* startOffset, int* endOf
     const bool isStrikeOut = attributes & TChar::StrikeOut;
     const bool isUnderline = attributes & TChar::Underline;
     const bool isReverse = attributes & TChar::Reverse;
-    const bool caretIsHere = edit->mpHost->caretEnabled() && edit->mpCaret->mCaretLine == line && edit->mpCaret->mCaretColumn == column;
+    const bool caretIsHere = pHost->caretEnabled() && mpPane->caret().mCaretLine == line && mpPane->caret().mCaretColumn == column;
 
     // Different weight values are not handled.
     if (isBold) {
@@ -507,10 +498,10 @@ QString TAccessibleTextEdit::attributes(int offset, int* startOffset, int* endOf
         }
 
         // Hoist the link-related lookups so the block below works against
-        // local copies rather than dereferencing through edit->mpBuffer for
+        // local copies rather than dereferencing through the pane's buffer for
         // every attribute we emit; the run-expansion below extends the
         // returned [startOffset, endOffset) span over the whole link run.
-        TBuffer* buf = edit->mpBuffer;
+        TBuffer* buf = &mpPane->textBuffer();
         const QStringList commands = buf->mLinkStore.getLinksConst(linkIndex);
         const bool linkVisited = buf->isLinkVisited(linkIndex);
         const auto linkState = buf->getLinkState(linkIndex);
@@ -555,8 +546,8 @@ QString TAccessibleTextEdit::attributes(int offset, int* startOffset, int* endOf
     const QRgb sigFg = charStyle.foregroundRgba();
     const QRgb sigBg = charStyle.backgroundRgba();
     const bool sigSelected = charStyle.isSelected();
-    const int caretCol = edit->mpCaret->mCaretColumn;
-    const bool caretOnThisLine = edit->mpHost->caretEnabled() && edit->mpCaret->mCaretLine == line;
+    const int caretCol = mpPane->caret().mCaretColumn;
+    const bool caretOnThisLine = pHost->caretEnabled() && mpPane->caret().mCaretLine == line;
     const int lineSize = static_cast<int>(bufferLine.size());
 
     auto sameSignature = [&](int col) {
@@ -595,7 +586,7 @@ QString TAccessibleTextEdit::attributes(int offset, int* startOffset, int* endOf
 // a window of lines only finds the same word boundaries if no Thai run reaches it.
 bool TAccessibleTextEdit::thaiRunReaches(int firstLine, int lastLine) const
 {
-    const QStringList& lineBuffer = textEdit()->mpBuffer->lineBuffer;
+    const QStringList& lineBuffer = mpPane->textBuffer().lineBuffer;
     bool windowHasScript = false;
     for (int i = firstLine; i <= lastLine; ++i) {
         for (const QChar c : lineBuffer.at(i)) {
@@ -642,7 +633,7 @@ QString TAccessibleTextEdit::textAroundOffset(TAccessibleTextEdit::TextOp operat
         return QString();
     }
 
-    TBuffer* buffer = textEdit()->mpBuffer;
+    TBuffer* buffer = &mpPane->textBuffer();
 
     if (boundaryType == QAccessible::TextBoundaryType::WordBoundary || boundaryType == QAccessible::TextBoundaryType::SentenceBoundary) {
         // Word and sentence boundaries always fall after a '\n' (UAX #29 WB3a,
