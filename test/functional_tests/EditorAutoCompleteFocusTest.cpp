@@ -124,6 +124,8 @@ private:
             QAccessible::setActive(mWasActive);
         }
         QObject* last() const { return smObjects.isEmpty() ? nullptr : smObjects.constLast(); }
+        QList<QObject*> since(qsizetype index) const { return smObjects.mid(index); }
+        qsizetype count() const { return smObjects.size(); }
 
     private:
         static void record(QAccessibleEvent* pEvent)
@@ -170,6 +172,8 @@ private:
         provider->add(qsl("qazautoone"), 3, qsl("qazautoone()"));
         provider->add(qsl("qazautotwo"), 3, qsl("qazautotwo()"));
         provider->add(qsl("qazautothree"), 3, qsl("qazautothree()"));
+        provider->add(qsl("wsxbase"), 3, qsl("wsxbase()"));
+        provider->add(qsl("wsxbaseextra"), 3, qsl("wsxbaseextra()"));
         edbee::Edbee::instance()->autoCompleteProviderList()->giveProvider(provider);
     }
 
@@ -435,6 +439,26 @@ private slots:
         QVERIFY2(recorder.last() == mpEditorComponent, "accepting a suggestion left the screen reader on the closed suggestion list");
     }
 
+    // Accepting a word that is itself a prefix of others reopens the popup at once;
+    // announcing the editor in between would be cut off by the next suggestion
+    void test_acceptingIntoAReopenedPopupDoesNotAnnounceTheEditor()
+    {
+        FocusEventRecorder recorder;
+        SKIP_UNLESS_ACCESSIBILITY_ACTIVE();
+        QVERIFY2(openPopupFor(qsl("wsx"), 2), "the autocomplete popup never came up with the two planted wsx suggestions");
+        while (mpList->currentItem() && mpList->currentItem()->text() != qsl("wsxbase") && mpList->currentRow() < mpList->count() - 1) {
+            QVERIFY(pressInPopup(Qt::Key_Down));
+        }
+        QCOMPARE(mpList->currentItem()->text(), qsl("wsxbase"));
+        const qsizetype before = recorder.count();
+
+        QVERIFY2(pressInPopup(Qt::Key_Tab), "the popup was not there to take the Tab key");
+        QCOMPARE(mpEditor->textDocument()->text(), qsl("wsxbase"));
+        QVERIFY2(popupIsOpen(), "accepting a word with longer completions did not reopen the popup");
+        QVERIFY2(!recorder.since(before).contains(mpEditorComponent), "the editor was announced although the popup reopened straight away");
+        QVERIFY2(recorder.last() == mpList, "the reopened popup did not announce its current suggestion");
+    }
+
     void test_typingPastThePopupGivesTheScreenReaderTheEditorBack()
     {
         FocusEventRecorder recorder;
@@ -452,9 +476,8 @@ private slots:
         QVERIFY2(recorder.last() == mpEditorComponent, "typing past the popup left the screen reader on the closed suggestion list");
     }
 
-    // The popup is a QObject child of the editor, so a shortcut on the editor's
-    // surroundings - the script editor closes its find bar on Escape - still
-    // matches while the popup is open, and would take Escape from it.
+    // Keyboard focus stays on the editor, so a shortcut scoped around it - the
+    // script editor closes its find bar on Escape - would take Escape from the popup
     void test_escapeClosesThePopupDespiteAnEscapeShortcutAroundTheEditor()
     {
         auto* closeFindBar = new QAction(mpArea);
@@ -482,8 +505,8 @@ private slots:
         QCOMPARE(triggered, 1);
     }
 
-    // The editor's own shortcuts on completion keys (Ctrl+Tab switches
-    // sections, Alt+Up moves items) must still work while the popup is open
+    // Shortcuts scoped around the editor on modified completion keys must still
+    // fire while the popup is open, rather than being taken as plain Tab or Up
     void test_modifiedCompletionKeysStillReachTheEditorShortcuts()
     {
         int triggered = 0;

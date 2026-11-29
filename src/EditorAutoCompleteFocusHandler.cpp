@@ -73,6 +73,15 @@ EditorAutoCompleteFocusHandler::EditorAutoCompleteFocusHandler(edbee::TextEditor
     mpEditorComponent->installEventFilter(this);
 }
 
+void EditorAutoCompleteFocusHandler::announceEditorFocus()
+{
+    // Switching to another application also closes the popup, and must announce nothing
+    if (!isPopupOpen() && QGuiApplication::applicationState() == Qt::ApplicationActive && QApplication::focusWidget() == mpEditorComponent) {
+        QAccessibleEvent focusEvent(mpEditorComponent, QAccessible::Focus);
+        QAccessible::updateAccessibility(&focusEvent);
+    }
+}
+
 bool EditorAutoCompleteFocusHandler::isPopupOpen() const
 {
     return mpMenu && mpMenu->isVisible();
@@ -80,7 +89,7 @@ bool EditorAutoCompleteFocusHandler::isPopupOpen() const
 
 namespace {
 // Keys the suggestion list acts on: navigate the suggestions, accept or cancel
-bool isCompletionKey(const QKeyEvent* pKeyEvent)
+bool completionKey(const QKeyEvent* pKeyEvent)
 {
     switch (pKeyEvent->key()) {
     case Qt::Key_Up:
@@ -104,7 +113,7 @@ bool isCompletionKey(const QKeyEvent* pKeyEvent)
 // key handling would close the popup or eat the key.
 void EditorAutoCompleteFocusHandler::routeKeyPress(QKeyEvent* pKeyEvent)
 {
-    if (isCompletionKey(pKeyEvent)) {
+    if (completionKey(pKeyEvent)) {
         // handled by edbee's event filter on the list
         QApplication::sendEvent(mpList, pKeyEvent);
         return;
@@ -156,11 +165,11 @@ bool EditorAutoCompleteFocusHandler::eventFilter(QObject* pWatched, QEvent* pEve
             break;
 
         case QEvent::ShortcutOverride:
-            // The popup is a QObject child of the editor, so window shortcuts
-            // such as Escape-closes-find-bar would otherwise take these keys
+            // Keyboard focus stays on the editor, so shortcuts scoped around it
+            // (Escape closes the find bar) would otherwise take these keys
             if (isPopupOpen()) {
                 auto* keyEvent = static_cast<QKeyEvent*>(pEvent);
-                if (isCompletionKey(keyEvent) && !(keyEvent->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {
+                if (completionKey(keyEvent) && !(keyEvent->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {
                     pEvent->accept();
                     return true;
                 }
@@ -178,10 +187,9 @@ bool EditorAutoCompleteFocusHandler::eventFilter(QObject* pWatched, QEvent* pEve
 
         case QEvent::Hide:
             // Qt returns focus to the editor without telling screen readers, which stay
-            // on a suggestion in the closed popup (QTBUG-152429); not on app switches
-            if (QAccessible::isActive() && QGuiApplication::applicationState() == Qt::ApplicationActive && QApplication::focusWidget() == mpEditorComponent) {
-                QAccessibleEvent focusEvent(mpEditorComponent, QAccessible::Focus);
-                QAccessible::updateAccessibility(&focusEvent);
+            // on a suggestion in the closed popup (QTBUG-152429). Queued: edbee may reopen it
+            if (QAccessible::isActive()) {
+                QMetaObject::invokeMethod(this, &EditorAutoCompleteFocusHandler::announceEditorFocus, Qt::QueuedConnection);
             }
             break;
 
