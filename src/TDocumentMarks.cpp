@@ -20,6 +20,7 @@
 #include "TDocumentMarks.h"
 
 #include "TBuffer.h"
+#include "TParagraphIndex.h"
 
 #include <QCoreApplication>
 
@@ -41,9 +42,13 @@ bool marked(const TBuffer& buffer, const quint32 message)
     return markOf(buffer, message).kind != TMarkdownMark::Kind::None;
 }
 
-// An empty table header and a delimiter row are drawn with no height, so a dot there would not show
-bool takesNoRoom(const TBuffer& buffer, const int row)
+// A dot on a row of no height would not show. The view knows the heights; without it, a fitted table's empty header and
+// delimiter are the rows drawn with none
+bool takesNoRoom(const TBuffer& buffer, const int row, const TParagraphIndex* index)
 {
+    if (index && row < index->rowCount()) {
+        return index->height(row) == 0;
+    }
     const TMarkdownBlock* block = buffer.markdownBlock(row);
     return block && (block->kind == TMarkdownBlock::Kind::TableDelimiter || (block->kind == TMarkdownBlock::Kind::TableHeader && block->emptyTableHeader()));
 }
@@ -72,7 +77,7 @@ int rowAfter(const TBuffer& buffer, const int row, const quint32 message)
 
 namespace documentMarks {
 
-TMarkGutter gutterFor(const TBuffer& buffer, const int head, const int last)
+TMarkGutter gutterFor(const TBuffer& buffer, const int head, const int last, const TParagraphIndex* index)
 {
     TMarkGutter gutter;
     const quint32 message = messageOf(buffer, head);
@@ -81,15 +86,16 @@ TMarkGutter gutterFor(const TBuffer& buffer, const int head, const int last)
         return gutter;
     }
     int above = head - 1;
-    while (above >= 0 && messageOf(buffer, above) == message && takesNoRoom(buffer, above)) {
+    while (above >= 0 && messageOf(buffer, above) == message && takesNoRoom(buffer, above, index)) {
         --above;
     }
     const quint32 before = above >= 0 ? messageOf(buffer, above) : 0;
-    gutter.dot = before != message;
-    const bool joinedBefore = gutter.dot && marked(buffer, before) && rowAfter(buffer, above, before) >= 0;
-
+    gutter.dot = before != message && !takesNoRoom(buffer, head, index);
     const int after = rowAfter(buffer, last, message);
-    const bool joinedNext = after >= 0 && after < static_cast<int>(buffer.lineBuffer.size()) && marked(buffer, messageOf(buffer, after));
+    // A message too long to walk is joined to neither neighbour, and both of them see the same
+    const bool walkable = after >= 0;
+    const bool joinedBefore = gutter.dot && walkable && marked(buffer, before) && rowAfter(buffer, above, before) >= 0;
+    const bool joinedNext = walkable && after < static_cast<int>(buffer.lineBuffer.size()) && marked(buffer, messageOf(buffer, after)) && rowAfter(buffer, after, messageOf(buffer, after)) >= 0;
 
     gutter.lineAbove = gutter.dot ? joinedBefore : joinedNext;
     gutter.lineBelow = joinedNext;
@@ -99,6 +105,12 @@ TMarkGutter gutterFor(const TBuffer& buffer, const int head, const int last)
 bool rowMarked(const TBuffer& buffer, const int row)
 {
     return marked(buffer, messageOf(buffer, row));
+}
+
+QString spokenRemoval()
+{
+    //: Said by a screen reader when the game takes away the mark of the message the caret is on
+    return QCoreApplication::translate("TDocumentMarks", "Mark removed");
 }
 
 QString spokenName(const TMarkdownMark& mark)

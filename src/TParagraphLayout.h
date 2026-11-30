@@ -37,7 +37,8 @@ class TChar;
 class TTableRowLayout;
 struct TTableColumns;
 
-// What a paragraph shows that is not part of its text and changes without it being laid out again
+// What a paragraph draws beside its text that changes without it being laid out again: the mark's shape and line, not
+// the room for them, which the layout keeps
 struct TParagraphDecor
 {
     TMarkGutter mark;
@@ -71,8 +72,7 @@ public:
     // Draws with its top left at origin. Selection, search hits and blink are read from the buffer's characters now,
     // so a change of those needs a repaint and no new layout.
     // caret: the caret's row counted from head (y) and its column (x), or none
-    void
-    draw(QPainter& painter, const QPointF& origin, const TBuffer& buffer, int head, qreal blinkOpacity, qreal fastBlinkOpacity, QPoint caret = QPoint(-1, -1), const TParagraphDecor& decor = {}) const;
+    void draw(QPainter& painter, const QPointF& origin, const TBuffer& buffer, int head, qreal blinkOpacity, qreal fastBlinkOpacity, QPoint caret, const TParagraphDecor& decor) const;
 
     struct Cell
     {
@@ -147,7 +147,7 @@ private:
     QTextLayout mLayout;
     int mWidth = 0;
     int mHeight = 0;
-    // Where the text starts, past the margin, the timestamp gutter and the list and quote indents
+    // Where the text starts, past the margin, the timestamp gutter, a marked message's room and the list and quote indents
     qreal mLeft = 0;
     bool mShowTimeStamps = false;
     // The paragraph's message has a mark, so its text leaves room for the dot

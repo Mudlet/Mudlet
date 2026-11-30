@@ -205,8 +205,7 @@ void TDocumentView::rebuild()
 void TDocumentView::appendRows()
 {
     const TBuffer& rows = buffer();
-    const int first = mIndex.rowCount();
-    for (int row = first, wanted = wantedRows(); row < wanted; ++row) {
+    for (int row = mIndex.rowCount(), wanted = wantedRows(); row < wanted; ++row) {
         mIndex.append(1, rows.paragraphHead(row) == row ? estimateFor(row) : 0);
     }
     mLastIndexedText = mIndex.rowCount() > 0 ? rows.lineBuffer.at(mIndex.rowCount() - 1) : QString();
@@ -291,8 +290,6 @@ void TDocumentView::rowsChanged(const int firstRow, const int lastRow)
 void TDocumentView::contentEdited()
 {
     mTables.linesRenumbered();
-    // Rows were renumbered under the line id it holds
-    mCaretAnnouncedLine = -1;
     mRebuildPending = true;
     update();
 }
@@ -309,18 +306,15 @@ void TDocumentView::announceChangedMarkAtCaret(const quint32 message)
 {
     const TBuffer& rows = buffer();
     const int line = mpCaret->mCaretLine;
-    if (mIsLowerPane || !QAccessible::isActive() || !mpConsole->mpHost || !mpConsole->mpHost->caretEnabled() || line < 0 || line >= rows.lineBuffer.size()) {
+    if (mIsLowerPane || !isVisible() || !QAccessible::isActive() || !mpConsole->mpHost || !mpConsole->mpHost->caretEnabled() || line < 0 || line >= rows.lineBuffer.size()) {
         return;
     }
-    const int head = rows.paragraphHead(line);
-    const TMarkdownBlock* block = rows.markdownBlock(head);
-    if (!block || block->message != message) {
+    const TMarkdownBlock* block = rows.markdownBlock(rows.paragraphHead(line));
+    if (!block || block->message != message || !rows.markdown()) {
         return;
     }
-    const TMarkGutter gutter = documentMarks::gutterFor(rows, head, rows.paragraphLast(head));
-    if (gutter.dot) {
-        mudlet::self()->announce(documentMarks::spokenName(gutter.mark), QString(), true);
-    }
+    const TMarkdownMark mark = rows.markdown()->mMessages.mark(message);
+    mudlet::self()->announce(mark.kind == TMarkdownMark::Kind::None ? documentMarks::spokenRemoval() : documentMarks::spokenName(mark), QString(), true);
 }
 
 void TDocumentView::bufferCleared()
@@ -329,8 +323,7 @@ void TDocumentView::bufferCleared()
     mMouseTracking = false;
     mAnchor = Anchor();
     mTables.clear();
-    // A clear does not move the line ids on, so the next text can reuse the one it holds
-    mCaretAnnouncedLine = -1;
+    mCaretAnnouncedBlock = 0;
     mRebuildPending = true;
     update();
 }
@@ -551,7 +544,7 @@ void TDocumentView::paintEvent(QPaintEvent* event)
         if (const TParagraphLayout* layout = cachedLayout(row)) {
             const bool caretHere = caretLine >= row && caretLine <= rows.paragraphLast(row) && caretLine < drawable;
             const QPoint caret = caretHere ? QPoint(mpCaret->mCaretColumn, caretLine - row) : QPoint(-1, -1);
-            const TParagraphDecor decor{documentMarks::gutterFor(rows, row, rows.paragraphLast(row))};
+            const TParagraphDecor decor{documentMarks::gutterFor(rows, row, rows.paragraphLast(row), &mIndex)};
             layout->draw(painter, QPointF(0, mIndex.top(row) - mOffset), rows, row, slow, fast, caret, decor);
             // A busy ring pulses with blinking text, the one setting that lets anything on the page move
             blinking = blinking || layout->hasBlinkingText() || (decor.mark.dot && decor.mark.mark.kind == TMarkdownMark::Kind::Busy);
@@ -1097,13 +1090,14 @@ void TDocumentView::announceCaretParagraph()
         return;
     }
     const int head = rows.paragraphHead(line);
-    const qint64 headId = lineIdOf(head);
-    if (headId == mCaretAnnouncedLine) {
+    // Its Markdown tag's id, which edits and trims leave alone, so a gag above the caret does not say it again
+    const quint32 headId = rows.markdownBuffer.value(head);
+    if (headId == mCaretAnnouncedBlock) {
         return;
     }
-    mCaretAnnouncedLine = headId;
+    mCaretAnnouncedBlock = headId;
     // Said when the caret arrives rather than with arriving text, which would put a word in front of every marked line
-    const TMarkGutter gutter = documentMarks::gutterFor(rows, head, rows.paragraphLast(head));
+    const TMarkGutter gutter = documentMarks::gutterFor(rows, head, rows.paragraphLast(head), &mIndex);
     if (gutter.dot) {
         mudlet::self()->announce(documentMarks::spokenName(gutter.mark), QString(), true);
     }

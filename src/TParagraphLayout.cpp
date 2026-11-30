@@ -390,7 +390,6 @@ void TParagraphLayout::drawMark(QPainter& painter, const QPointF& origin, const 
     if (gutter.mark.kind == TMarkdownMark::Kind::None || mHeight <= 0 || !mMarked) {
         return;
     }
-    // On a pixel boundary, which the even dot and the joining line are both centred on
     const qreal middle = origin.x() + mStyle.sideMargin + (mShowTimeStamps ? mStyle.timeStampWidth : 0) + mStyle.markColumn;
     const qreal lineLeft = middle - mStyle.markLineWidth / 2.0;
     const qreal top = origin.y();
@@ -417,7 +416,8 @@ void TParagraphLayout::drawMark(QPainter& painter, const QPointF& origin, const 
     const QColor colour = mStyle.markColor(gutter.mark);
     painter.setRenderHint(QPainter::Antialiasing, true);
     const QRectF dot(middle - radius, dotMiddle - radius, mStyle.markDotSize, mStyle.markDotSize);
-    // A shape for each meaning as well as a colour, so a player who cannot tell red from green can still tell them apart
+    // Error, warn, busy and neutral each have a shape of their own, so a player who cannot tell red from green can tell
+    // error from ok
     switch (gutter.mark.kind) {
     case TMarkdownMark::Kind::Busy: {
         const qreal width = mStyle.markRingWidth;
@@ -473,7 +473,6 @@ void TParagraphLayout::draw(
     if (mKind == Kind::Rule) {
         painter.fillRect(QRectF(origin.x() + mLeft, origin.y() + mHeight / 2, mWidth - mLeft - mStyle.sideMargin, 1), mStyle.rule);
     }
-    // Over the code panel, which reaches into the gutter
     drawMark(painter, origin, decor.mark, blinkOpacity);
     // With the caret in this paragraph: its position in the text when on a drawn character, else -1 and a block is
     // drawn in its cell

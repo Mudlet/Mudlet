@@ -216,7 +216,7 @@ private:
     int layoutWidth() const;
     void setBlinkRegistered(bool registered);
     void markChanged(quint32 message);
-    // A screen reader user whose caret is on a message that changes its mark is told the new one
+    // A screen reader user whose caret is anywhere in a message that changes its mark is told the new one, or that it went
     void announceChangedMarkAtCaret(quint32 message);
     // Says a mark's name when the caret has just come to the paragraph its message starts at
     void announceCaretParagraph();
@@ -242,8 +242,8 @@ private:
     TLinkInteraction* mpLinks = nullptr;
     bool mMouseTracking = false;
     bool mBlinkRegistered = false;
-    // The line id of the paragraph the caret was last in, so a mark's name is said once on arriving at it
-    qint64 mCaretAnnouncedLine = -1;
+    // The Markdown tag of the paragraph the caret was last in, so a mark's name is said once on arriving at it
+    quint32 mCaretAnnouncedBlock = 0;
     // For tests: layouts made, and of those the ones remade because the buffer changed under them; whole rebuilds;
     // paragraphs given an estimated height
     int mLaidOutCount = 0;

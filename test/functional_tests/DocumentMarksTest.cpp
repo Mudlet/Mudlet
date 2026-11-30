@@ -129,7 +129,7 @@ private:
 
     qreal rowTop(TDocumentView* view, const int head) const { return view->mIndex.top(head) - view->mOffset; }
 
-    // The pixel column in the middle of the gutter, which the dot is centred on and the joining line drawn in
+    // The pixel column the dot is centred on and the joining line drawn in
     qreal gutterX(TDocumentView* view) const
     {
         const TDocumentStyle& style = view->style();
@@ -446,7 +446,7 @@ private slots:
         QCOMPARE(pixelAt(image, gutterX(upper()), firstLineMiddle(upper(), qsl("second of two"))), style.background.rgb());
     }
 
-    // So that colour is never the only difference between two marks
+    // So that error, warn and neutral do not rest on colour alone
     void test_eachMarkHasItsOwnShape()
     {
         send(marked(qsl("mark=ok"), qsl("shape ok\n")) + qsl("break\n") + marked(qsl("mark=warn"), qsl("shape warn\n")) + qsl("break\n") + marked(qsl("mark=error"), qsl("shape error\n"))
@@ -454,19 +454,19 @@ private slots:
         paintSettled(upper());
         const QImage image = upper()->grab().toImage();
         const TDocumentStyle& style = upper()->style();
-        // Inked or not at three pixels round the dot's middle: up and left, down and left, and straight above
+        // Inked or not at four pixels: up and left of the dot's middle, down and left, straight above, and the middle
         auto signature = [&](const QString& text) {
             const qreal x = gutterX(upper());
             const qreal y = std::round(firstLineMiddle(upper(), text));
             auto inked = [&](const qreal px, const qreal py) {
                 return uiDesign::contrastRatio(QColor::fromRgb(pixelAt(image, px, py)), style.background) > 1.5 ? qsl("1") : qsl("0");
             };
-            return inked(x - 3, y - 3) + inked(x - 3, y + 2) + inked(x, y - 3);
+            return inked(x - 3, y - 3) + inked(x - 3, y + 2) + inked(x, y - 3) + inked(x, y);
         };
-        QCOMPARE(signature(qsl("shape ok")), qsl("111"));
-        QCOMPARE(signature(qsl("shape warn")), qsl("011"));
-        QCOMPARE(signature(qsl("shape error")), qsl("001"));
-        QCOMPARE(signature(qsl("shape neutral")), qsl("000"));
+        QCOMPARE(signature(qsl("shape ok")), qsl("1111"));
+        QCOMPARE(signature(qsl("shape warn")), qsl("0111"));
+        QCOMPARE(signature(qsl("shape error")), qsl("0011"));
+        QCOMPARE(signature(qsl("shape neutral")), qsl("0001"));
     }
 
     void test_busyIsARing()
@@ -492,9 +492,15 @@ private slots:
         mpHost->setEnableBlinkText(true);
         paintSettled(upper());
         QVERIFY2(!upper()->mBlinkRegistered, "a settled mark asked for the blink timer");
-        send(marked(qsl("mark=busy"), qsl("a job under way\n")));
+        send(marked(qsl("id=job:mark=busy"), qsl("a job under way\n")));
         paintSettled(upper());
         QVERIFY2(upper()->mBlinkRegistered, "a busy mark did not ask for the blink timer with blinking text on");
+        send(change(qsl("job"), qsl("ok")));
+        paintSettled(upper());
+        QVERIFY2(!upper()->mBlinkRegistered, "a busy mark that turned ok kept the blink timer");
+        send(change(qsl("job"), qsl("busy")));
+        paintSettled(upper());
+        QVERIFY(upper()->mBlinkRegistered);
         mpHost->setEnableBlinkText(false);
         paintSettled(upper());
         QVERIFY2(!upper()->mBlinkRegistered, "a busy mark kept the blink timer with blinking text off");
@@ -541,6 +547,8 @@ private slots:
         // Two pixels wide, either side of the dot's middle
         QCOMPARE(pixelAt(image, gutterX(upper()), joined), style.markLine.rgb());
         QCOMPARE(pixelAt(image, gutterX(upper()) - 1, joined), style.markLine.rgb());
+        // From the first dot down, which its own paragraph draws
+        QCOMPARE(pixelAt(image, gutterX(upper()), std::round(firstLineMiddle(upper(), qsl("joined one"))) + style.markDotSize / 2 + 2), style.markLine.rgb());
         const qreal apart = firstLineMiddle(upper(), qsl("between them"));
         QCOMPARE(pixelAt(image, gutterX(upper()), apart), style.background.rgb());
     }
@@ -610,9 +618,10 @@ private slots:
     {
         send(marked(qsl("id=job"), qsl("soon gone\n")));
         QVERIFY(runLua(qsl("clearWindow()")));
-        send(change(qsl("job"), qsl("ok")) + qsl("after the clear\n"));
+        send(marked(QString(), qsl("after the clear\n")) + change(qsl("job"), qsl("ok")));
         paintSettled(upper());
         QCOMPARE(rowOf(qsl("soon gone")), -1);
+        QCOMPARE(gutterOf(qsl("after the clear")).mark.kind, TMarkdownMark::Kind::None);
         QCOMPARE(textLeft(upper(), qsl("after the clear")), qreal(upper()->style().sideMargin));
     }
 
@@ -731,7 +740,7 @@ private slots:
 
     void test_aChangedMarkUnderTheCaretIsSaid()
     {
-        send(marked(qsl("id=job:mark=busy"), qsl("compiling\n")));
+        send(marked(qsl("id=job:mark=busy"), qsl("compiling\n")) + marked(qsl("id=other:mark=info"), qsl("another job\n")));
         paintSettled(upper());
         if (!startRecording()) {
             QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
@@ -749,13 +758,146 @@ private slots:
         QCOMPARE(announced(documentMarks::spokenName(error)), 0);
     }
 
+    void test_aChangedMarkIsSaidWithTheCaretOnALaterLine()
+    {
+        send(marked(qsl("id=job:mark=busy"), qsl("line one of the job\nline two of the job\n")));
+        paintSettled(upper());
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        mpHost->setCaretEnabled(true);
+        settle();
+        moveCaretTo(qsl("line two of the job"));
+        send(change(qsl("job"), qsl("ok")));
+        TMarkdownMark ok;
+        ok.kind = TMarkdownMark::Kind::Ok;
+        QCOMPARE(announced(documentMarks::spokenName(ok)), 1);
+        // Taken away, the player hears that it went
+        send(change(qsl("job"), qsl("none")));
+        QCOMPARE(announced(documentMarks::spokenRemoval()), 1);
+    }
+
+    void test_aHiddenViewSaysNothingOfAChange()
+    {
+        send(marked(qsl("id=job:mark=busy"), qsl("a job behind the grid\n")));
+        paintSettled(upper());
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        mpHost->setCaretEnabled(true);
+        settle();
+        moveCaretTo(qsl("a job behind the grid"));
+        mpHost->setCaretEnabled(false);
+        mpConsole->setDocumentShown(false);
+        mpHost->setCaretEnabled(true);
+        settle();
+        upper()->mpCaret->setPosition(rowOf(qsl("a job behind the grid")), 0);
+        smAnnouncements.clear();
+        send(change(qsl("job"), qsl("ok")));
+        TMarkdownMark ok;
+        ok.kind = TMarkdownMark::Kind::Ok;
+        QCOMPARE(announced(documentMarks::spokenName(ok)), 0);
+    }
+
+    void test_aHeaderlessTableSaysItsMarkOnce()
+    {
+        // A plain line after it, so caret mode starts there rather than on the table
+        send(marked(qsl("mark=ok"), qsl("| | |\n|---|---|\n| sword | 1 |\n")) + qsl("after the table\n"));
+        paintSettled(upper());
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        TMarkdownMark ok;
+        ok.kind = TMarkdownMark::Kind::Ok;
+        const int sword = rowOf(qsl("sword"));
+        mpHost->setCaretEnabled(true);
+        settle();
+        for (const int row : {sword - 2, sword - 1, sword}) {
+            upper()->mpCaret->setPosition(row, 0);
+            upper()->updateCaret();
+            settle();
+        }
+        QCOMPARE(announced(documentMarks::spokenName(ok)), 1);
+    }
+
+    // A table too wide to fit is drawn as sent, which gives its header and delimiter rows a height of their own
+    void test_aWideHeaderlessTableHasOneDot()
+    {
+        const QString empty = QString(qsl("| ")).repeated(40) + qsl("|");
+        const QString delimiter = QString(qsl("|---")).repeated(40) + qsl("|");
+        QStringList cells;
+        for (int index = 1; index <= 40; ++index) {
+            cells << qsl("cell%1").arg(index);
+        }
+        const QString row = qsl("| ") + cells.join(qsl(" | ")) + qsl(" |");
+        send(marked(qsl("mark=ok"), empty + QChar::LineFeed + delimiter + QChar::LineFeed + row + QChar::LineFeed));
+        paintSettled(upper());
+        // The buffer holds the delimiter as the grid draws it, so the rows are found from the first body row up
+        const int first = buffer().paragraphHead(rowOf(qsl("cell40")));
+        const int delimiterRow = buffer().paragraphHead(first - 1);
+        const int header = buffer().paragraphHead(delimiterRow - 1);
+        QVERIFY2(upper()->mIndex.height(header) > 0, "the table fitted, so nothing here was tested");
+        int dots = 0;
+        for (int head = header; head <= first; head = buffer().paragraphLast(head) + 1) {
+            dots += documentMarks::gutterFor(buffer(), head, buffer().paragraphLast(head), &upper()->mIndex).dot ? 1 : 0;
+        }
+        QCOMPARE(dots, 1);
+    }
+
+    void test_aGagAboveTheCaretDoesNotRepeatTheName()
+    {
+        send(qsl("a line to gag\n") + marked(qsl("mark=warn"), qsl("careful now\n")));
+        paintSettled(upper());
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        TMarkdownMark warn;
+        warn.kind = TMarkdownMark::Kind::Warn;
+        mpHost->setCaretEnabled(true);
+        settle();
+        moveCaretTo(qsl("careful now"));
+        QCOMPARE(announced(documentMarks::spokenName(warn)), 1);
+        QVERIFY(runLua(qsl("moveCursor(0, %1) deleteLine()").arg(rowOf(qsl("a line to gag")))));
+        paintSettled(upper());
+        upper()->mpCaret->setPosition(rowOf(qsl("careful now")), 3);
+        upper()->updateCaret();
+        settle();
+        QCOMPARE(announced(documentMarks::spokenName(warn)), 1);
+    }
+
+    void test_aWrappedMessageHasItsDotOnItsFirstLine()
+    {
+        const QString words = QString(qsl("a long marked message that wraps ")).repeated(12);
+        send(marked(qsl("mark=ok"), words + QChar::LineFeed));
+        paintSettled(upper());
+        const int head = buffer().paragraphHead(rowOf(qsl("a long marked message")));
+        const TParagraphLayout* layout = upper()->cachedLayout(head);
+        QVERIFY(layout);
+        QVERIFY2(layout->height() > 3 * layout->cellRect(0, 0).height(), "the message did not wrap, so nothing here was tested");
+        const QImage image = upper()->grab().toImage();
+        const TDocumentStyle& style = upper()->style();
+        QCOMPARE(pixelAt(image, gutterX(upper()), std::round(firstLineMiddle(upper(), qsl("a long marked message")))), colourOf(style, TMarkdownMark::Kind::Ok).rgb());
+        QCOMPARE(pixelAt(image, gutterX(upper()), rowTop(upper(), head) + layout->height() / 2.0), style.background.rgb());
+    }
+
+    void test_aQuoteBarInAMarkedMessageIsRightOfTheMark()
+    {
+        send(marked(qsl("mark=ok"), qsl("> quoted words\n")));
+        paintSettled(upper());
+        const TDocumentStyle& style = upper()->style();
+        const QImage image = upper()->grab().toImage();
+        const qreal y = std::round(firstLineMiddle(upper(), qsl("quoted words")));
+        QCOMPARE(pixelAt(image, style.sideMargin + style.markGutterWidth + 1, y), style.quoteBar.rgb());
+        QVERIFY(pixelAt(image, style.sideMargin + 1, y) != style.quoteBar.rgb());
+    }
+
     void test_aCodeBlockDoesNotCoverTheDot()
     {
         send(marked(qsl("mark=ok"), qsl("```\ncode line one\ncode line two\n```\n")) + marked(qsl("mark=ok"), qsl("after the code\n")));
         paintSettled(upper());
         const QImage image = upper()->grab().toImage();
         const TDocumentStyle& style = upper()->style();
-        // The dot's right side, which the panel reaches at any cell width
+        // The dot's right side, the part nearest the code panel
         const qreal right = gutterX(upper()) + style.markDotSize / 2 - 2;
         QCOMPARE(pixelAt(image, right, std::round(firstLineMiddle(upper(), qsl("code line one")))), colourOf(style, TMarkdownMark::Kind::Ok).rgb());
         const int second = buffer().paragraphHead(rowOf(qsl("code line two")));
@@ -782,12 +924,16 @@ private slots:
             lines << qsl("long line #%1#").arg(index);
         }
         mpConsole->buffer.setBufferSize(documentMarks::scmJoinWalkLimit * 4, 100);
-        send(marked(qsl("mark=info"), lines.join(QChar::LineFeed) + QChar::LineFeed) + marked(qsl("mark=ok"), qsl("the next one\n")));
+        send(marked(qsl("mark=warn"), qsl("the one before\n")) + marked(qsl("mark=info"), lines.join(QChar::LineFeed) + QChar::LineFeed) + marked(qsl("mark=ok"), qsl("the next one\n")));
         const TMarkGutter first = gutterOf(qsl("long line #1#"));
         const TMarkGutter last = gutterOf(qsl("long line #%1#").arg(documentMarks::scmJoinWalkLimit + 50));
         QVERIFY(first.dot);
-        QCOMPARE(first.lineBelow, last.lineBelow);
-        QCOMPARE(gutterOf(qsl("the next one")).lineAbove, first.lineBelow);
+        // Too long to walk, so joined to neither neighbour, from either end
+        QVERIFY(!first.lineAbove);
+        QVERIFY(!first.lineBelow);
+        QVERIFY(!last.lineBelow);
+        QVERIFY(!gutterOf(qsl("the one before")).lineBelow);
+        QVERIFY(!gutterOf(qsl("the next one")).lineAbove);
     }
 
     void test_theGutterStaysOpenThroughARestyle()

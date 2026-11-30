@@ -25,28 +25,32 @@
 #include <QString>
 
 class TBuffer;
+class TParagraphIndex;
 
 struct TMarkGutter
 {
     // Kind::None for a paragraph of no marked message, which shows nothing
     TMarkdownMark mark;
-    // The paragraph is the first of its message that the buffer still has and that takes room
+    // No paragraph of its message that takes room comes before it, after any line not of the message
     bool dot = false;
-    // The joining line reaches the paragraph's top edge and its bottom edge: from the dot up to the marked message
-    // before and down to the one after; through a later paragraph of the message, both carry it on to the one after
+    // For the dot's paragraph: a line from the top edge to the dot when the message before is marked, and from the dot to
+    // the bottom edge when the one after is. A later paragraph sets both alike and draws the line from edge to edge.
     bool lineAbove = false;
     bool lineBelow = false;
 };
 
 namespace documentMarks {
-// For the paragraph whose rows run from head to last
-TMarkGutter gutterFor(const TBuffer& buffer, int head, int last);
+// What the paragraph whose rows run from head to last draws beside it.
+// index: the drawing view's heights, which say which rows take no room; without it, the rows a fitted table gives none
+TMarkGutter gutterFor(const TBuffer& buffer, int head, int last, const TParagraphIndex* index = nullptr);
 // Whether the row belongs to a marked message, which leaves markGutterWidth for the mark
 bool rowMarked(const TBuffer& buffer, int row);
 // The words a screen reader says for a mark; empty for none
 QString spokenName(const TMarkdownMark& mark);
+// Said when the mark of the message under the caret is taken away
+QString spokenRemoval();
 // The most rows of a message walked, for each paragraph drawn, to find where it ends; a longer message is joined to
-// neither of its neighbours
+// neither of its neighbours, from either side
 inline constexpr int scmJoinWalkLimit = 1024;
 } // namespace documentMarks
 

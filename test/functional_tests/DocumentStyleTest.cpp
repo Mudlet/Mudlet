@@ -168,6 +168,8 @@ private slots:
         QVERIFY2(hueOf(info) > 0.5 && hueOf(info) < 0.7, qPrintable(info.name()));
         QVERIFY2(hueOf(warn) > 0.04 && hueOf(warn) < 0.16, qPrintable(warn.name()));
         QVERIFY2(hueOf(error) < 0.04 || hueOf(error) > 0.96, qPrintable(error.name()));
+        // A red walked into grey has no hue at all, which the line above would let pass
+        QVERIFY2(error.hslSaturationF() > 0.3, qPrintable(error.name()));
         QVERIFY2(neutral.hslSaturationF() < 0.1, qPrintable(neutral.name()));
         QCOMPARE(colourOf(Kind::Busy), foreground);
         // As readable as text, so a dot stands out on the page rather than sitting quietly in it
@@ -189,7 +191,8 @@ private slots:
         QVERIFY2(uiDesign::contrastRatio(style.markLine, background) >= uiDesign::scmQuietMinimumRatio, qPrintable(style.markLine.name()));
     }
 
-    // Busy shares the text colour with info, so its ring needs a hole that reads as one even at a small font
+    // A ring is told from the filled circle of ok, info and a game's colour by its hole, which must read as one even at a
+    // small font
     void test_theBusyRingHasAHole()
     {
         for (const qreal points : {7.0, 10.0, 12.0, 20.0}) {

@@ -58,7 +58,6 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
     style.quoteIndent = style.listIndent;
     style.sideMargin = style.monoCellWidth / 2;
     style.timeStampWidth = monoMetrics.horizontalAdvance(TBuffer::smTimeStampFormat);
-    // The dot in the first cell and a clear cell after it, so the text never crowds it
     style.markGutterWidth = 2 * style.monoCellWidth;
     style.markColumn = style.monoCellWidth / 2;
     style.markDotSize = std::max(8, static_cast<int>(style.monoCellWidth * 0.75));
@@ -84,8 +83,8 @@ QColor TDocumentStyle::markColor(const TMarkdownMark& mark) const
     auto walked = [&](const QColor& wanted) {
         return uiDesign::readableOn(background, wanted, foreground, uiDesign::scmTextMinimumRatio);
     };
-    // The hues players know from elsewhere: green for done, blue for information. A dot is never the only sign, as the
-    // screen reader says its name and busy is a ring, so ok and error may stand red against green
+    // The hues players know from elsewhere: green for done, blue for information. Error and warn have shapes of their own,
+    // so ok may be green beside a red error
     switch (mark.kind) {
     case TMarkdownMark::Kind::Ok:
         return walked(uiDesign::stateColor(uiDesign::scmStateHue_update, darkPage));
