@@ -233,7 +233,6 @@ static constexpr int scmEditorBannerCloseSize = 12;
 
 // Must stay the sum of trigger_pattern_edit.ui's top and bottom margins
 static constexpr int scmEditorPatternRowMargins = 8;
-static constexpr int scmEditorPatternRowMinimumHeight = uiDesign::scmInputHeight + scmEditorPatternRowMargins;
 static constexpr int scmEditorPatternRowPadding = scmEditorPatternRowMargins + 2 * (uiDesign::scmInputBorderWidth + uiDesign::scmInputPaddingVertical + SingleLineTextEdit::scmDocumentMargin);
 static constexpr qreal scmEditorPatternHoverStrength = 0.07;
 static constexpr int scmEditorPatternTypeChrome = 60;
@@ -1433,6 +1432,9 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
 
     setupEditorPanel();
     applyEditorShellStyle();
+    uiDesign::restyleOnInputHeightChange({this}, this, [this]() {
+        applyEditorShellStyle();
+    });
 
     // Adding, deleting and activating all reach the tree through its model, the one place to track the counts from
     for (QTreeWidget* pTreeWidget : {treeWidget_triggers, treeWidget_aliases, treeWidget_timers, treeWidget_scripts, treeWidget_actions, treeWidget_keys}) {
@@ -2296,17 +2298,19 @@ void dlgTriggerEditor::applyPatternWidgetStyle(dlgTriggerPatternEdit* patternWid
     const QFontMetrics patternMetrics(patternFont);
     patternWidget->label_patternNumber->setFixedWidth(patternMetrics.horizontalAdvance(QString(scmEditorPatternNumberDigits, QLatin1Char('0'))));
     // The .ui's heights are for interface text; the row holds a line of the profile's display font
-    const int rowHeight = std::max(scmEditorPatternRowMinimumHeight, patternMetrics.height() + scmEditorPatternRowPadding);
+    const int rowHeight = std::max(uiDesign::inputHeight(this) + scmEditorPatternRowMargins, patternMetrics.height() + scmEditorPatternRowPadding);
     patternWidget->setFixedHeight(rowHeight);
     const QMargins rowMargins = patternWidget->layout()->contentsMargins();
     const int contentHeight = rowHeight - rowMargins.top() - rowMargins.bottom();
     for (QWidget* pControl : {static_cast<QWidget*>(patternWidget->singleLineTextEdit_pattern),
-                              static_cast<QWidget*>(patternWidget->comboBox_patternType),
-                              static_cast<QWidget*>(patternWidget->spinBox_lineSpacer),
                               static_cast<QWidget*>(patternWidget->pushButton_fgColor),
                               static_cast<QWidget*>(patternWidget->pushButton_bgColor),
                               static_cast<QWidget*>(patternWidget->label_prompt)}) {
         pControl->setMaximumHeight(contentHeight);
+    }
+    // The row's height, which the display font can take past a field's, where the input recipe holds these two to one
+    for (QWidget* pControl : {static_cast<QWidget*>(patternWidget->comboBox_patternType), static_cast<QWidget*>(patternWidget->spinBox_lineSpacer)}) {
+        uiDesign::holdHeight(pControl, contentHeight);
     }
 
     patternWidget->comboBox_patternType->setFixedWidth(patternTypeColumnWidth(patternWidget->comboBox_patternType->font()));
@@ -2456,6 +2460,7 @@ void dlgTriggerEditor::createPatternItem(int index)
     // What a drag from the grip means depends on where the other rows are, which only the editor knows
     pItem->label_dragHandle->installEventFilter(this);
     applyPatternWidgetStyle(pItem);
+    uiDesign::lineUpNumberBoxesWithFields(pItem);
     pItem->spinBox_lineSpacer->installEventFilter(this);
 }
 
@@ -15525,11 +15530,15 @@ static QWidget* makeEditorOptionGroup(QWidget* pRow)
     return pGroup;
 }
 
-// FlowLayout tops each item on its line, so a 20px check box beside a 30px spin box would sit above its middle;
-// at one height each group's own layout centres its contents
-static void holdToOneControlHeight(QWidget* pItem)
+// Run again by applyEditorShellStyle() whenever the font moves a field's height
+void dlgTriggerEditor::holdTriggerOptionsToOneControlHeight()
 {
-    pItem->setFixedHeight(uiDesign::scmInputHeight);
+    const int height = uiDesign::inputHeight(this);
+    for (QWidget* pItem : std::as_const(mTriggerOptionsHeldToOneControlHeight)) {
+        if (pItem) {
+            pItem->setFixedHeight(height);
+        }
+    }
 }
 
 // A screen reader falls back to the tooltip only where there is no description, and would read its rich-text tags out
@@ -15565,7 +15574,7 @@ void dlgTriggerEditor::buildTriggerOptionsStrip()
     pToggle->setIconSize(QSize(toggleGlyphSize, toggleGlyphSize));
     // Auto-raise would take away the frame the stylesheet draws the checked state with
     pToggle->setAutoRaise(false);
-    pToggle->setFixedHeight(uiDesign::scmInputHeight);
+    mTriggerOptionsHeldToOneControlHeight.append(pToggle);
     pToggle->setCheckable(true);
     connect(pToggle, &QAbstractButton::clicked, this, &dlgTriggerEditor::setTriggerOptionsShown);
 
@@ -15578,7 +15587,7 @@ void dlgTriggerEditor::buildTriggerOptionsStrip()
     mpLabel_optionsRow = new QLabel(tr("Options"), pForm);
     // One control tall, so it sits level with the first line of a wrapped strip rather than half way down it
     mpLabel_optionsRow->setWordWrap(false);
-    mpLabel_optionsRow->setFixedHeight(uiDesign::scmInputHeight);
+    mTriggerOptionsHeldToOneControlHeight.append(mpLabel_optionsRow);
 
     QGroupBox* pOptionsRow = makeEditorOptionRow(pForm, qsl("editorOptionsRow"), mpLabel_optionsRow->text());
     mpWidget_triggerOptionsRow = pOptionsRow;
@@ -15623,7 +15632,7 @@ void dlgTriggerEditor::buildTriggerOptionsStrip()
     mpRadioButton_matchAll->setProperty("editorSegmentSide", qsl("last"));
     for (QRadioButton* pSegment : {mpRadioButton_matchAny, mpRadioButton_matchAll}) {
         // A QSS min-height sizes the contents and the style adds its margins on top, so the height is set outright
-        pSegment->setFixedHeight(uiDesign::scmInputHeight);
+        mTriggerOptionsHeldToOneControlHeight.append(pSegment);
         pSegments->addWidget(pSegment);
     }
     pMatchLayout->addWidget(mpWidget_matchModeRows);
@@ -15636,7 +15645,7 @@ void dlgTriggerEditor::buildTriggerOptionsStrip()
     mpSpinBox_matchWithinLines->setRange(0, scmEditorMatchWithinLinesMax);
     mpSpinBox_matchWithinLines->setAlignment(Qt::AlignCenter);
     // The .ui file gives spinBox_stayOpen a policy that fills its line; this one would stop at its hint, a size smaller
-    mpSpinBox_matchWithinLines->setFixedHeight(uiDesign::scmInputHeight);
+    mTriggerOptionsHeldToOneControlHeight.append(mpSpinBox_matchWithinLines);
     describeEditorControl(mpSpinBox_matchWithinLines,
                           //: Accessible name of the box holding how many lines a trigger's patterns must all match within
                           tr("Lines all the patterns must match within"),
@@ -15756,6 +15765,8 @@ void dlgTriggerEditor::buildTriggerOptionsStrip()
         }
     }
 
+    // FlowLayout tops each item on its line, so a 20px check box beside a 30px spin box would sit above its middle;
+    // at one height each group's own layout centres its contents
     for (QWidget* pItem : {pMatchGroup,
                            static_cast<QWidget*>(pForm->checkBox_perlSlashGOption),
                            pStayOpenGroup,
@@ -15763,8 +15774,9 @@ void dlgTriggerEditor::buildTriggerOptionsStrip()
                            pSoundGroup,
                            pHighlightGroup,
                            static_cast<QWidget*>(mpLabel_matchModeHint)}) {
-        holdToOneControlHeight(pItem);
+        mTriggerOptionsHeldToOneControlHeight.append(pItem);
     }
+    holdTriggerOptionsToOneControlHeight();
 
     // The .ui grid has the head row at 0 and the pattern list at 1; the strip goes between them
     pGrid->removeWidget(pForm->widget_left);
@@ -17467,12 +17479,15 @@ void dlgTriggerEditor::applyEditorShellStyle()
     const QColor textColor = tokens.text;
     const QColor accentColor = tokens.accent;
 
-    // Everything below is mixed from these four, so an unchanged set has nothing to redo. One setProfileStyleSheet()
-    // from Lua sends a StyleChange and a PaletteChange, which would otherwise restyle the editor twice.
-    const EditorShellStyleInputs styleInputs{tokens.page.rgb(), fieldColor.rgb(), textColor.rgb(), accentColor.rgb()};
+    // Everything below is mixed from these four and sized from the one height, so an unchanged set has nothing to
+    // redo. One setProfileStyleSheet() from Lua sends a StyleChange and a PaletteChange, which would otherwise restyle
+    // the editor twice.
+    const int contentHeight = uiDesign::inputContentHeight(this);
+    const EditorShellStyleInputs styleInputs{tokens.page.rgb(), fieldColor.rgb(), textColor.rgb(), accentColor.rgb(), contentHeight};
     if (mEditorShellStyleApplied && styleInputs == mEditorShellStyleInputs) {
         return;
     }
+    const bool heightMoved = mEditorShellStyleApplied && contentHeight != mEditorShellStyleInputs.inputContentHeight;
     mEditorShellStyleInputs = styleInputs;
     mEditorShellStyleApplied = true;
 
@@ -17486,10 +17501,10 @@ void dlgTriggerEditor::applyEditorShellStyle()
     const QString accentSoft = tokens.accentSoft;
     const QColor accentText = tokens.accentText;
     // Set per form: a QLineEdit rule on the window would also reach the find bar and the trees' editors
-    const QString inputRules = uiDesign::inputStyleSheet(tokens);
+    const QString inputRules = uiDesign::inputStyleSheet(tokens, contentHeight);
     // Per form for the same reason: a QPushButton rule on the window would reach the trees' toolbars
     const QString choiceRules = uiDesign::choiceStyleSheet(tokens);
-    const QString buttonRules = uiDesign::buttonStyleSheet(tokens);
+    const QString buttonRules = uiDesign::buttonStyleSheet(tokens, contentHeight);
     // Class by class: a stylesheet colour does not pass from a widget to its children the way CSS's does
     const QString chromeInkRules = qsl("QLabel, QAbstractButton, QGroupBox { color: %1; }").arg(mutedText.name());
     // The window has one font, so the last pill's height answers for all six.
@@ -17689,13 +17704,20 @@ void dlgTriggerEditor::applyEditorShellStyle()
                                static_cast<QWidget*>(mpActionsMainArea),
                                static_cast<QWidget*>(mpVarsMainArea)}) {
         uiDesign::keepClickFocusOffControls(pMainArea);
-        // Pattern rows are made later, so createPatternItem() does the same for its box
+        // Pattern rows are made later, so createPatternItem() does the same for its boxes
         uiDesign::letPopupsTakeTheFieldsCorner(pMainArea);
+        uiDesign::lineUpNumberBoxesWithFields(pMainArea);
     }
 
     // After the sheets: the Events label is held to the chips' line height, known only once the field rule has landed
     alignEditorFormLeadLabels();
     fitEditorOptionsSpinBoxes();
+    if (heightMoved) {
+        holdTriggerOptionsToOneControlHeight();
+        for (auto* patternEdit : std::as_const(mTriggerPatternEdit)) {
+            applyPatternWidgetStyle(patternEdit);
+        }
+    }
 
     // The notice styles itself in dlgSystemMessageArea::slot_applyAppearance(); a second sheet on its frame covers its
     // accent hairline
