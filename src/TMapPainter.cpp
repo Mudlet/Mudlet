@@ -103,12 +103,21 @@ int xyExitFor(const TRoom& room, const QString& key)
     return 0;
 }
 
-// A special exit with a custom line is drawn by that line; one with no points draws nothing, so it does not count
+// A special exit with a custom line is drawn by that line; one with no points draws nothing, so it does not count.
+// Named like a normal exit the room also has ("n", "up"...), the line is that exit's, as in customLineDestination()
 bool hasSpecialExitWithoutCustomLine(const TRoom& room)
 {
+    const auto lineIsANormalExit = [&room](const QString& name) {
+        for (int direction = DIR_NORTH; direction <= DIR_OUT; ++direction) {
+            if (TRoom::dirCodeToShortString(direction) == name) {
+                return room.getExit(direction) > 0;
+            }
+        }
+        return false;
+    };
     const QMap<QString, int>& specialExits = room.getSpecialExits();
-    return std::any_of(specialExits.keyBegin(), specialExits.keyEnd(), [&room](const QString& name) {
-        return room.customLines.value(name).isEmpty();
+    return std::any_of(specialExits.keyBegin(), specialExits.keyEnd(), [&room, &lineIsANormalExit](const QString& name) {
+        return room.customLines.value(name).isEmpty() || lineIsANormalExit(name);
     });
 }
 
