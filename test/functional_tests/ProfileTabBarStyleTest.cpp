@@ -49,6 +49,8 @@
 #include "TTabBar.h"
 #include "uiDesign.h"
 
+#include <limits>
+
 #include "GroupedTest.h"
 
 // initStyleOption() is protected, and the option it fills is the only source of the text's rectangle
@@ -192,30 +194,29 @@ private:
         return strongest;
     }
 
-    // A word's pixels at least halfway from the surface to its ink, counted from its first such column, so the same
+    // A word's pixels at least halfway from the surface to its ink, from the corner of the box they fill, so the same
     // word drawn at two places lines up
     static QSet<QPoint> inkShape(const QImage& image, const QRect& scanned, const QColor& behind, const QColor& ink)
     {
         const int reach = TestPixels::distance(behind, ink);
         QList<QPoint> inked;
-        int first = scanned.right() + 1;
+        QPoint corner = scanned.bottomRight();
         for (int y = scanned.top(); y <= scanned.bottom(); ++y) {
             for (int x = scanned.left(); x <= scanned.right(); ++x) {
                 if (2 * TestPixels::distance(QColor(image.pixel(x, y)), behind) >= reach) {
-                    inked.append(QPoint(x, y - scanned.top()));
-                    first = std::min(first, x);
+                    inked.append(QPoint(x, y));
+                    corner = QPoint(std::min(corner.x(), x), std::min(corner.y(), y));
                 }
             }
         }
         QSet<QPoint> shape;
         for (const QPoint& point : inked) {
-            shape.insert(point - QPoint(first, 0));
+            shape.insert(point - corner);
         }
         return shape;
     }
 
-    // The word drawn here, on the same surface in the same ink, for the grab's shape to be held against
-    static QSet<QPoint> drawnShape(const QFont& font, const QString& text, const QColor& ink, const QColor& behind, const qreal ratio)
+    static QSet<QPoint> drawnShape(const QFont& font, const QString& text, const QColor& ink, const QColor& behind, const qreal ratio, const qreal shift)
     {
         const QFontMetrics metrics(font);
         QImage drawn(QSize(metrics.horizontalAdvance(text) + 8, metrics.height() + 4) * ratio, QImage::Format_ARGB32);
@@ -224,13 +225,22 @@ private:
         QPainter painter(&drawn);
         painter.setFont(font);
         painter.setPen(ink);
-        painter.drawText(QPoint(4, 2 + metrics.ascent()), text);
+        painter.drawText(QPointF(4 + shift, 2 + metrics.ascent()), text);
         painter.end();
         return inkShape(drawn, drawn.rect(), behind, ink);
     }
 
-    // The pixels inked in one shape and not in the other
-    static qsizetype shapeDifference(const QSet<QPoint>& one, const QSet<QPoint>& other) { return (one - other).size() + (other - one).size(); }
+    // How many pixels the word is off the same word drawn in the font, starting it at each quarter of a device pixel
+    // since the tab can start it anywhere within one
+    static qsizetype offTheDrawing(const QSet<QPoint>& word, const QFont& font, const QString& text, const QColor& ink, const QColor& behind, const qreal ratio)
+    {
+        qsizetype nearest = std::numeric_limits<qsizetype>::max();
+        for (int quarter = 0; quarter < 4; ++quarter) {
+            const QSet<QPoint> drawn = drawnShape(font, text, ink, behind, ratio, quarter / (4 * ratio));
+            nearest = std::min(nearest, (word - drawn).size() + (drawn - word).size());
+        }
+        return nearest;
+    }
 
     static QRect wordBoxOf(ExposedTabBar& bar, const int index)
     {
@@ -697,18 +707,15 @@ private slots:
 
         QFont italic = bar.font();
         italic.setItalic(true);
-        // The twin is the same word in the same font, so whatever its shape differs by is the mark's doing. Only a share of
-        // what the italic changes in a drawing is asked for: a tab and a drawing can start the word a fraction of a pixel
-        // apart, and some fonts' italic shifts more pixels in one than the other
-        const qsizetype italicChange = shapeDifference(drawnShape(bar.font(), bar.tabText(1), markedInk, behind, ratio), drawnShape(italic, bar.tabText(1), markedInk, behind, ratio));
-        const qsizetype markChange = shapeDifference(inkShape(strip, marked, behind, markedInk), inkShape(strip, twin, behind, twinInk));
-        qInfo().noquote() << qsl("  the marked word differs from its unmarked twin in %1 pixels, where the word drawn in italic differs from it drawn upright in %2")
-                                     .arg(QString::number(markChange), QString::number(italicChange));
-        QVERIFY2(italicChange > 0, "SETUP: this machine's font draws the word in italic exactly as it draws it upright, so the italic mark cannot be read off the grab");
-        QVERIFY2(4 * markChange >= italicChange,
-                 qPrintable(qsl("the tab marked for a local change differs from its unmarked twin in %1 pixels, under a quarter of the %2 italic changes of the word, so the mark never "
-                                "reached the painting")
-                                    .arg(QString::number(markChange), QString::number(italicChange))));
+        // Held against both drawings, since a bold or underlined word differs from the upright one as much as an italic does
+        const QSet<QPoint> markedWord = inkShape(strip, marked, behind, markedInk);
+        const qsizetype offItalic = offTheDrawing(markedWord, italic, bar.tabText(1), markedInk, behind, ratio);
+        const qsizetype offUpright = offTheDrawing(markedWord, bar.font(), bar.tabText(1), markedInk, behind, ratio);
+        qInfo().noquote() << qsl("  the marked word is %1 pixels off the word drawn in italic and %2 off it drawn upright").arg(QString::number(offItalic), QString::number(offUpright));
+        QVERIFY2(offItalic != offUpright, "SETUP: this machine's font draws the word in italic exactly as it draws it upright, so the italic mark cannot be read off the grab");
+        QVERIFY2(2 * offItalic < offUpright,
+                 qPrintable(qsl("the tab marked for a local change is %1 pixels off the word drawn in italic and %2 off it drawn upright, so it was not painted in italic")
+                                    .arg(QString::number(offItalic), QString::number(offUpright))));
 
         bar.clearActivity(1);
         bar.setTabUnderline(1, true);
