@@ -170,7 +170,6 @@ private slots:
         forced.kind = Kind::Color;
         forced.color = qRgb(0xff, 0x88, 0x00);
         QCOMPARE(style.markColor(forced), QColor(0xff, 0x88, 0x00)); // theme-fixed: the colour a game sends, as sent
-        QCOMPARE(style.markGutter, 0);
         // The dot in the first cell, and the second a gap before the text
         QCOMPARE(style.markGutterWidth, 2 * style.monoCellWidth);
         QCOMPARE(style.markColumn, style.monoCellWidth / 2);

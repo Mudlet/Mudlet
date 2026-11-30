@@ -342,14 +342,12 @@ private slots:
         QCOMPARE(orange.mark.color, qRgb(0xff, 0x88, 0x00));
     }
 
-    void test_anyMarkFindsOne()
+    void test_aRowKnowsWhetherItsMessageIsMarked()
     {
-        send(qsl("plain one\n") + marked(QString(), qsl("quiet\n")));
-        const int plain = rowOf(qsl("plain one"));
-        QVERIFY(!documentMarks::anyMark(buffer(), plain, rowOf(qsl("quiet"))));
-        send(marked(qsl("mark=info"), qsl("noted\n")));
-        QVERIFY(documentMarks::anyMark(buffer(), plain, rowOf(qsl("noted"))));
-        QVERIFY(!documentMarks::anyMark(buffer(), plain, rowOf(qsl("quiet"))));
+        send(qsl("plain one\n") + marked(QString(), qsl("quiet\n")) + marked(qsl("mark=info"), qsl("noted\n")));
+        QVERIFY(!documentMarks::rowMarked(buffer(), rowOf(qsl("plain one"))));
+        QVERIFY(!documentMarks::rowMarked(buffer(), rowOf(qsl("quiet"))));
+        QVERIFY(documentMarks::rowMarked(buffer(), rowOf(qsl("noted"))));
     }
 
     void test_eachMarkHasWords()
@@ -374,25 +372,32 @@ private slots:
         const int rebuilds = upper()->mRebuildCount;
         send(qsl("more plain\n") + marked(qsl("mark=none"), qsl("still quiet\n")));
         paintSettled(upper());
-        QCOMPARE(upper()->style().markGutter, 0);
         QCOMPARE(upper()->mRebuildCount, rebuilds);
         QCOMPARE(textLeft(upper(), qsl("still quiet")), qreal(upper()->style().sideMargin));
     }
 
-    void test_theFirstMarkOpensTheGutter()
+    void test_onlyAMarkedMessageMovesOver()
     {
         send(qsl("before\n"));
         paintSettled(upper());
         const qreal left = textLeft(upper(), qsl("before"));
         const int rebuilds = upper()->mRebuildCount;
-        send(marked(qsl("mark=ok"), qsl("hello\n")));
+        send(marked(qsl("mark=ok"), qsl("hello\n")) + qsl("after\n"));
         paintSettled(upper());
-        QCOMPARE(upper()->style().markGutter, upper()->style().markGutterWidth);
-        QCOMPARE(upper()->mRebuildCount, rebuilds + 1);
-        QCOMPARE(textLeft(upper(), qsl("before")), left + upper()->style().markGutterWidth);
-        send(marked(qsl("mark=warn"), qsl("again\n")));
+        QCOMPARE(textLeft(upper(), qsl("before")), left);
+        QCOMPARE(textLeft(upper(), qsl("after")), left);
+        QCOMPARE(textLeft(upper(), qsl("hello")), left + upper()->style().markGutterWidth);
+        QCOMPARE(upper()->mRebuildCount, rebuilds);
+    }
+
+    void test_plainTextBetweenMarksStaysAtTheEdge()
+    {
+        send(marked(qsl("mark=ok"), qsl("marked first\n")) + qsl("plain between\n") + marked(qsl("mark=warn"), qsl("marked second\n")));
         paintSettled(upper());
-        QCOMPARE(upper()->mRebuildCount, rebuilds + 1);
+        const TDocumentStyle& style = upper()->style();
+        QCOMPARE(textLeft(upper(), qsl("plain between")), qreal(style.sideMargin));
+        QCOMPARE(textLeft(upper(), qsl("marked first")), qreal(style.sideMargin + style.markGutterWidth));
+        QCOMPARE(textLeft(upper(), qsl("marked second")), qreal(style.sideMargin + style.markGutterWidth));
     }
 
     void test_aClearGapSeparatesTheMarkFromTheText()
@@ -474,35 +479,46 @@ private slots:
         QVERIFY2(!painted.isEmpty(), "the view was not repainted for a changed mark");
     }
 
-    void test_aChangeCanBeTheFirstMark()
+    void test_aChangeFromNoMarkMovesTheMessageOver()
     {
         send(marked(qsl("id=job"), qsl("quiet job\n")));
         paintSettled(upper());
-        QCOMPARE(upper()->style().markGutter, 0);
+        const TDocumentStyle& style = upper()->style();
+        QCOMPARE(textLeft(upper(), qsl("quiet job")), qreal(style.sideMargin));
         send(change(qsl("job"), qsl("warn")));
         paintSettled(upper());
-        QCOMPARE(upper()->style().markGutter, upper()->style().markGutterWidth);
+        QCOMPARE(textLeft(upper(), qsl("quiet job")), qreal(style.sideMargin + style.markGutterWidth));
         const QImage image = upper()->grab().toImage();
-        QCOMPARE(pixelAt(image, gutterX(upper()), firstLineMiddle(upper(), qsl("quiet job"))), colourOf(upper()->style(), TMarkdownMark::Kind::Warn).rgb());
+        QCOMPARE(pixelAt(image, gutterX(upper()), firstLineMiddle(upper(), qsl("quiet job"))), colourOf(style, TMarkdownMark::Kind::Warn).rgb());
+        send(change(qsl("job"), qsl("none")));
+        paintSettled(upper());
+        QCOMPARE(textLeft(upper(), qsl("quiet job")), qreal(style.sideMargin));
+    }
+
+    // With no packet, nothing else throws the message's layout away
+    void test_aChangeAloneLaysTheMessageOutAgain()
+    {
+        send(marked(qsl("id=job"), qsl("laid out once\n")));
+        paintSettled(upper());
+        const TDocumentStyle& style = upper()->style();
+        QCOMPARE(textLeft(upper(), qsl("laid out once")), qreal(style.sideMargin));
+        TMarkdownMark ok;
+        ok.kind = TMarkdownMark::Kind::Ok;
+        const quint32 message = const_cast<TMarkdown*>(buffer().markdown())->mMessages.change(qsl("job"), ok);
+        QVERIFY(message);
+        emit mpConsole->model().mNotifier.markdownMarkChanged(message);
+        paintSettled(upper());
+        QCOMPARE(textLeft(upper(), qsl("laid out once")), qreal(style.sideMargin + style.markGutterWidth));
     }
 
     void test_aChangeForAMessageThatIsGoneDoesNothing()
     {
         send(marked(qsl("id=job"), qsl("soon gone\n")));
         QVERIFY(runLua(qsl("clearWindow()")));
-        send(change(qsl("job"), qsl("ok")));
+        send(change(qsl("job"), qsl("ok")) + qsl("after the clear\n"));
         paintSettled(upper());
-        QCOMPARE(upper()->style().markGutter, 0);
-    }
-
-    void test_clearingTheWindowClosesTheGutter()
-    {
-        send(marked(qsl("mark=ok"), qsl("marked\n")));
-        paintSettled(upper());
-        QCOMPARE(upper()->style().markGutter, upper()->style().markGutterWidth);
-        QVERIFY(runLua(qsl("clearWindow()")));
-        paintSettled(upper());
-        QCOMPARE(upper()->style().markGutter, 0);
+        QCOMPARE(rowOf(qsl("soon gone")), -1);
+        QCOMPARE(textLeft(upper(), qsl("after the clear")), qreal(upper()->style().sideMargin));
     }
 
     void test_theGutterIsRightOfTheTimestamps()
@@ -691,7 +707,6 @@ private slots:
         QVERIFY(mpHost->setDisplayFont(display, Host::DisplayFontChange::UserChoice).first);
         paintSettled(upper());
         const TDocumentStyle& style = upper()->style();
-        QCOMPARE(style.markGutter, style.markGutterWidth);
         QCOMPARE(textLeft(upper(), qsl("restyled")), qreal(style.sideMargin + style.markGutterWidth));
         const QImage image = upper()->grab().toImage();
         QCOMPARE(pixelAt(image, gutterX(upper()), firstLineMiddle(upper(), qsl("restyled"))), colourOf(style, TMarkdownMark::Kind::Ok).rgb());
@@ -706,7 +721,6 @@ private slots:
         mpConsole->show();
         paintSettled(upper());
         const TDocumentStyle& style = upper()->style();
-        QCOMPARE(style.markGutter, style.markGutterWidth);
         const QImage image = upper()->grab().toImage();
         const qreal x = style.sideMargin + style.timeStampWidth + style.markColumn;
         QCOMPARE(pixelAt(image, x, firstLineMiddle(upper(), qsl("while hidden"))), colourOf(style, TMarkdownMark::Kind::Warn).rgb());
@@ -741,7 +755,6 @@ private slots:
         QCOMPARE(left.mark.kind, TMarkdownMark::Kind::Ok);
         QVERIFY(left.dot);
         paintSettled(upper());
-        QCOMPARE(upper()->style().markGutter, upper()->style().markGutterWidth);
         QCOMPARE(upper()->mRebuildCount, rebuilds);
     }
 
@@ -759,8 +772,6 @@ private slots:
         send(marked(qsl("mark=ok"), qsl("the first mark\n")));
         paintSettled(upper());
         paintSettled(lower());
-        QCOMPARE(upper()->style().markGutter, upper()->style().markGutterWidth);
-        QCOMPARE(lower()->style().markGutter, lower()->style().markGutterWidth);
         QCOMPARE(upper()->firstVisibleRow(), firstVisible);
         send(change(qsl("early"), qsl("warn")));
         paintSettled(upper());
