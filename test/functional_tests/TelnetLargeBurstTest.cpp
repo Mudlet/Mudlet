@@ -214,6 +214,23 @@ private:
         return -1;
     }
 
+    // The burst goes in a read per event-loop turn ahead of the disconnect, so a runner stalled part-way
+    // through it finds any fixed deadline passed with the rest still to come: only polls that bring in no line fail
+    bool disconnectFollowsTheBurst(QSignalSpy& disconnected)
+    {
+        TBuffer& buffer = mpHost->mainConsoleView()->buffer;
+        int lastLine = buffer.getLastLineNumber();
+        for (int idlePolls = 0; disconnected.isEmpty() && idlePolls < 15;) {
+            if (disconnected.wait(1s)) {
+                break;
+            }
+            const int nowLastLine = buffer.getLastLineNumber();
+            idlePolls = nowLastLine == lastLine ? idlePolls + 1 : 0;
+            lastLine = nowLastLine;
+        }
+        return !disconnected.isEmpty();
+    }
+
     // For the tests that start after one has ended the connection
     bool connectAgain()
     {
@@ -599,7 +616,7 @@ private slots:
 
         // Not the socket's state: that changes as the close is noticed, ahead
         // of what is still to be shown
-        QVERIFY2(disconnected.wait(15s), "the game closing the connection was never noticed");
+        QVERIFY2(disconnectFollowsTheBurst(disconnected), "the game closing the connection was never noticed");
         QCOMPARE(mpHost->mTelnet.getConnectionState(), QAbstractSocket::UnconnectedState);
         QVERIFY2(bufferContains(qsl("BURST BEFORE CLOSE END")),
                  qPrintable(qsl("the burst stopped part-way through when the game closed, at burst line %1 of %2.").arg(firstBurstLineOutOfPlace(lineCount)).arg(lineCount)));
@@ -618,7 +635,7 @@ private slots:
         QSignalSpy disconnected(&(mpHost->mTelnet), &cTelnet::signal_disconnected);
 
         QVERIFY2(sendLastWordsAndClose(), "the client never answered the negotiation");
-        QVERIFY2(disconnected.wait(15s), "the game closing the connection was never noticed");
+        QVERIFY2(disconnectFollowsTheBurst(disconnected), "the game closing the connection was never noticed");
         QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
 
         QVERIFY2(tailContains(qsl("GOODBYE FROM THE GAME"), 20),
@@ -640,7 +657,7 @@ private slots:
 
         mpHost->mTelnet.setDontReconnect(true);
         QVERIFY2(sendLastWordsAndClose(), "the client never answered the negotiation");
-        QVERIFY2(disconnected.wait(15s), "the game closing the connection was never noticed");
+        QVERIFY2(disconnectFollowsTheBurst(disconnected), "the game closing the connection was never noticed");
         QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
 
         QVERIFY2(bufferContains(qsl("GOODBYE FROM THE GAME")),
@@ -671,7 +688,7 @@ private slots:
         )")));
 
         QVERIFY2(sendPlainLastWordsUnreadUntilTheClose(), "the client never answered the negotiation, or its reads could not be held off");
-        QVERIFY2(disconnected.wait(15s), "the game closing the connection was never noticed");
+        QVERIFY2(disconnectFollowsTheBurst(disconnected), "the game closing the connection was never noticed");
         QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
         QVERIFY(lua->compileAndExecuteScript(qsl("killTrigger(lastWordsTrigger)")));
 
@@ -948,7 +965,7 @@ private slots:
         QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl(R"(tempRegexTrigger("^BURSTLINE 026000", function() disconnect() end, 1))")));
 
         QVERIFY2(sendLastWordsAndClose(), "the client never answered the negotiation");
-        QVERIFY2(disconnected.wait(15s), "the connection ending was never noticed");
+        QVERIFY2(disconnectFollowsTheBurst(disconnected), "the connection ending was never noticed");
         QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
 
         QVERIFY2(bufferContains(qsl("BURSTLINE 026000")), "the line the trigger disconnects on was never shown");
@@ -1002,7 +1019,7 @@ private slots:
 
         mpServer->sendRaw(burstOf(lineCount) + "GOODBYE FROM THE GAME\r\n");
         mpServer->closeClient();
-        QVERIFY2(disconnected.wait(15s), "the game closing the connection was never noticed");
+        QVERIFY2(disconnectFollowsTheBurst(disconnected), "the game closing the connection was never noticed");
         QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
 
         QVERIFY2(bufferContains(qsl("GOODBYE FROM THE GAME")),
