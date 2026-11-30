@@ -441,7 +441,10 @@ void XMLimport::readEnvColors()
     while (!atEnd()) {
         readNext();
 
-        if (name() == qsl("environment")) {
+        if (isEndElement() && name() == qsl("environments")) {
+            break;
+        }
+        if (isStartElement() && name() == qsl("environment")) {
             readEnvColor();
         }
     }
@@ -871,6 +874,7 @@ void XMLimport::readHost(Host* pHost)
     setBoolAttribute(qsl("mMapperUseAntiAlias"), pHost->mMapperUseAntiAlias);
     setBoolAttribute(qsl("mMapperShowGrid"), pHost->mMapperShowGrid);
     setBoolAttributeWithDefault(qsl("mMapperStitchAreas"), pHost->mMapperStitchAreas, true);
+    setBoolAttributeWithDefault(qsl("mMapperDeletedRoomExitsAsStubs"), pHost->mMapperDeletedRoomExitsAsStubs, false);
     setBoolAttribute(qsl("mEditorAutoComplete"), pHost->mEditorAutoComplete);
     setBoolAttribute(qsl("mVersionInTTYPE"), pHost->mVersionInTTYPE);
     setBoolAttribute(qsl("mPromptedForVersionInTTYPE"), pHost->mPromptedForVersionInTTYPE);
@@ -911,17 +915,21 @@ void XMLimport::readHost(Host* pHost)
     const QVersionNumber secureStorageVersion = QVersionNumber(4, 20, 0);
     const bool useSecureStorage = appVersion >= secureStorageVersion;
 
+    // One given for this run is the one used, whatever is stored
+    const bool proxyPassGiven = pHost->proxyPassGiven();
     if (!storedProxyPassword.isEmpty()) {
         if (useSecureStorage) {
             // Modern application: migrate plaintext password to secure storage and clear from XML
             CredentialManager::storeCredential(pHost->getName(), "proxy", storedProxyPassword);
-            pHost->mProxyPassword = storedProxyPassword;
+            if (!proxyPassGiven) {
+                pHost->mProxyPassword = storedProxyPassword;
+            }
             SecureStringUtils::secureStringClear(storedProxyPassword); // Clear after migration
-        } else {
+        } else if (!proxyPassGiven) {
             // Legacy application: keep plaintext password for backward compatibility
             pHost->mProxyPassword = storedProxyPassword;
         }
-    } else if (useSecureStorage) {
+    } else if (useSecureStorage && !proxyPassGiven) {
         // Modern application: load from secure storage if available
         CredentialManager::ReadOutcome outcome = CredentialManager::ReadOutcome::NothingStored;
         pHost->mProxyPassword = CredentialManager::retrieveCredential(pHost->getName(), "proxy", &outcome);
@@ -938,6 +946,7 @@ void XMLimport::readHost(Host* pHost)
     const bool useSharedDictionary = attributes().value(qsl("mUseSharedDictionary")) == YES;
     pHost->setUserDictionaryOptions(enableUserDictionary, useSharedDictionary);
     pHost->mMapperShowRoomBorders = readDefaultTrueBool(qsl("mMapperShowRoomBorders"));
+    pHost->mMapperShowSpecialExitMarkers = readDefaultTrueBool(qsl("mMapperShowSpecialExitMarkers"));
     pHost->mEditorTheme = attributes().value(QLatin1String("mEditorTheme")).toString();
     pHost->mEditorThemeFile = attributes().value(QLatin1String("mEditorThemeFile")).toString();
     if (pHost->mEditorTheme.isEmpty() || pHost->mEditorThemeFile.isEmpty()) {
@@ -1362,6 +1371,7 @@ bool XMLimport::readHostColorElement(Host* pHost, QAnyStringView elementName)
             {qsl("mLightWhite"), &Host::mLightWhite},
             {qsl("mFgColor2"), &Host::mFgColor_2},
             {qsl("mRoomBorderColor"), &Host::mRoomBorderColor},
+            {qsl("mMapperDefaultRoomColor"), &Host::mMapperDefaultRoomColor},
             {qsl("mRoomCollisionBorderColor"), &Host::mRoomCollisionBorderColor},
             {qsl("mBlack2"), &Host::mBlack_2},
             {qsl("mLightBlack2"), &Host::mLightBlack_2},

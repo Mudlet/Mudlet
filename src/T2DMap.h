@@ -110,6 +110,7 @@ public:
     friend class MiddleMousePanHandler;
 
     friend class MapMouseInteractionTest;
+    friend class MapViewCueTest;
 
     struct MapInteractionContext
     {
@@ -212,6 +213,8 @@ public:
     void setPlayerRoomStyle(const int style);
     void switchArea(const QString& newAreaName);
     void switchArea(int areaId);
+    // Moves the rooms into the area, then shows that area centred on the selection
+    void moveRoomsToArea(const QSet<int>& roomIds, const int areaId);
     void clearSelection();
     void forgetDeletedRoom(int roomId);
     void pruneRoomSelectionToArea(int areaId);
@@ -236,10 +239,18 @@ public:
     int getCenterRoomId() const { return mRoomID; }
     qreal getZoom() const { return xyzoom; }
     int getZLevel() const { return mMapCenterZ; }
+    // The map coordinates at a pixel of this widget, as its last frame drew them
+    std::optional<QPointF> mapPointAt(const QPoint& pixel) const;
+    int lastFrameZLevel() const { return mLastFrameZLevel; }
 
     // Center view on a room. For secondary views, skips raising sysMapAreaChanged events. The main view is panned
     // there, leaving the player's room alone, and follows the player again once they move.
     std::pair<bool, QString> centerview(int roomId);
+    // The nearest levels above and below the one shown that hold rooms of the area shown
+    std::pair<std::optional<int>, std::optional<int>> roomLevelsBeside() const;
+    // Set by the mapper while its 3D view shows, which its level buttons step a level at a time: this map then steps
+    // with it, viewing or not, so both show the same level when the 2D map comes back
+    bool mStepsWith3DView = false;
     std::pair<bool, QString> exportAreaToImage(int areaId, const QString& filePath, std::optional<int> zLevel = std::nullopt, qreal zoom = 2.0, bool exportAllZLevels = false);
 
 
@@ -309,6 +320,10 @@ public:
     // Rooms the exit index handed paintRoomExits() last frame, -1 if unused. For tests, which would
     // otherwise pass just as well on the every-room fallback.
     int mLodExitIndexRoomsHandedOver = -1;
+    // Whether the last frame laid an area out, so that mapPointAt() reads this frame's scale and origin
+    bool mLastFrameLaidOut = false;
+    // The level that frame drew, which mMapCenterZ may have left already, as a level change does before its repaint
+    int mLastFrameZLevel = 0;
     // Test-only: forces the every-room loop so a test can check the index path draws the same frame,
     // i.e. never hands over too few rooms.
     bool mLodExitIndexDisabled = false;
@@ -352,6 +367,10 @@ public:
     bool mLargeAreaExitArrows = false;
     bool mDirectionalExitLines = false;
 
+signals:
+    // After each frame: whether the level buttons have a level to go to, which viewing is only one with rooms
+    void signal_levelButtonsEnabled(bool up, bool down);
+
 public slots:
     void slot_roomSelectionChanged();
     void slot_deleteCustomExitLine();
@@ -370,6 +389,9 @@ public slots:
     void slot_shiftLeft();
     void slot_shiftRight();
     void slot_showPropertiesDialog();
+    void slot_setRoomUserData(QMap<QString, std::optional<QString>> changes, QSet<int> roomIds);
+    void slot_setRoomHash(int roomId, QString hash);
+    void slot_setRoomsArea(int areaId, QSet<int> roomIds);
     void slot_setRoomProperties(bool changeName,
                                 QString newName,
                                 bool changeRoomColor,

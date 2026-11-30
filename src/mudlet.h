@@ -148,13 +148,18 @@ public:
     void activateProfile(Host*);
     void switchToProfileTab(int index);
     bool profileSwitchShortcutMatches(const QKeyEvent*) const;
+    static QString keySequenceForProse(const QKeySequence&);
+    // What the balloon says when a second game opens: the keys that switch games for this profile
+    QString profileSwitchingTip(const Host*) const;
     bool profileSwitchShortcutMatches(const Qt::Key, const Qt::KeyboardModifiers) const;
     void takeOwnershipOfInstanceCoordinator(std::unique_ptr<MudletInstanceCoordinator>);
     MudletInstanceCoordinator* getInstanceCoordinator();
     void addConsoleForNewHost(Host*);
     void adjustMenuBarVisibility();
     void adjustToolBarVisibility();
-    void alertUser(int milliseconds) override;
+    void alertUser(Host& host, int milliseconds) override;
+    // The top-level window showing the profile: a detached window once its tab has been torn off
+    QWidget* profileWindow(Host* pHost);
     void announce(const QString& text, const QString& processing = QString(), bool isPlain = false) override;
     void attachDebugArea(const QString&);
     void checkUpdatesOnStart();
@@ -193,6 +198,12 @@ public:
     // Out of line so mudlet.h needs no more than a forward declaration -
     // converting the QPointer this returns wants the complete type
     QDockWidget* getMainWindowDockWidget(const QString& mapKey) const;
+    // The profile container's size once profileName is in front, from its size now
+    QSize profileContainerSizeFor(const QString& profileName, QSize containerSize) const;
+    // Profiles hidden by a tab switch get no resize events of their own
+    void syncHiddenProfilesSoon();
+    // After a resizeDocks() on the main window, from which Qt keeps each dock side's depth
+    void noteDockSidesKeepTheirDepth() { mDockSidesKeepTheirDepth = true; }
     std::optional<QSize> getImageSize(const QString&) override;
     const QLocale& getUserLocale() const { return mUserLocale; }
     // Used to enable "emergency" control recovery action - if Mudlet is
@@ -263,6 +274,7 @@ public:
     void setupPreInstallPackages(const QString&, const QString&, const bool);
     void setToolBarIconSize(int);
     void restyleToolBarIcons();
+    QMenu* replaceAboutWithUpdateButton(const QString& toolTip);
     void restyleMainToolBar();
     static QString toolBarShellStyleSheet(const QString& barSelector);
     static bool sheetStylesToolBars(const QString& sheet);
@@ -276,6 +288,11 @@ public:
     bool showTabConnectionIndicators() const override { return mShowTabConnectionIndicators; }
     bool showNotification(const QString& title, const QString& text, std::optional<int> msecs) override;
     bool drawUpperLowerLevels() const override { return mDrawUpperLowerLevels; }
+    // For pHost rather than the active profile, as the script editor of a profile in the background needs; closing
+    // one hands focus back to pOpener while it is there, rather than bringing pHost's profile to the front
+    void showModuleManager(Host* pHost, QWidget* pOpener = nullptr);
+    void showPackageManager(Host* pHost, QWidget* pOpener = nullptr);
+    dlgPackageExporter* showPackageExporter(Host* pHost, QWidget* pOpener = nullptr);
     void setDrawUpperLowerLevels(bool draw) override;
     // Addon toolbar button management
     int addAddonCommand(const CommandRequest& request, Host* pHost, const QString& package, QString& error) override;
@@ -513,14 +530,17 @@ public slots:
     void slot_showPreferencesDialog();
     void slot_showScriptDialog();
     void slot_showUiTour();
-    void slot_uiTourClosed();
+    void slot_uiTourClosed(bool completed);
     static void restoreProfileFocus(const QString& profileName);
+    // Back to pOpener if it is still there, else to the profile
+    static void restoreFocusAfterTool(const QString& profileName, const QPointer<QWidget>& pOpener);
     static void bringWindowToFront(QWidget* window);
+    static void setWindowStaysOnTop(QWidget* window, const bool onTop);
     static void setupEditorFocusRestoration(dlgTriggerEditor* pEditor, const QString& profileName, QWidget* targetWindow = nullptr);
     void setupNotepadFocusRestoration(dlgNotepad* pNotepad);
-    void setupPackageManagerFocusRestoration(dlgPackageManager* pPackageManager);
-    void setupModuleManagerFocusRestoration(dlgModuleManager* pModuleManager);
-    void setupPackageExporterFocusRestoration(dlgPackageExporter* pPackageExporter);
+    void setupPackageManagerFocusRestoration(dlgPackageManager* pPackageManager, QWidget* pOpener = nullptr);
+    void setupModuleManagerFocusRestoration(dlgModuleManager* pModuleManager, QWidget* pOpener = nullptr);
+    void setupPackageExporterFocusRestoration(dlgPackageExporter* pPackageExporter, QWidget* pOpener = nullptr);
     void setupPreferencesFocusRestoration(dlgProfilePreferences* pPreferences);
     void slot_showTimerDialog();
     void slot_showTabContextMenu(const QPoint& position);
@@ -529,6 +549,8 @@ public slots:
     void slot_showVariableDialog();
 
 protected:
+    void childEvent(QChildEvent*) override;
+    bool eventFilter(QObject*, QEvent*) override;
     void closeEvent(QCloseEvent*) override;
     void changeEvent(QEvent*) override;
     void dragEnterEvent(QDragEnterEvent* event) override;
@@ -582,6 +604,10 @@ private slots:
     void slot_updateAvailable(const int);
     void slot_updateInstalled();
 #endif
+#if defined(Q_OS_LINUX) && !defined(INCLUDE_UPDATER)
+    void slot_newVersionInstalled(const QString& version);
+    void slot_restartIntoInstalledVersion();
+#endif
     void slot_updateShortcuts();
     void slot_windowStateChanged(const Qt::WindowStates);
     void slot_applicationStateChanged(const Qt::ApplicationState);
@@ -591,6 +617,7 @@ private slots:
 
 private:
     void assignKeySequences();
+    void noticeDockSidesKeepingTheirDepth();
     void keepFloatingDocksOnScreen();
 #ifdef INCLUDE_MCPSERVER
     // Everything setMCPEnabled() does bar the discovery file, which has to be squared
@@ -771,7 +798,7 @@ private:
     // read-only value to see if the interface is light or dark. To set the value,
     // use setAppearance instead
     bool mInvertMapZoom = false; // true = old behavior (inverted), false = modern behavior (non-inverted)
-    bool mColouredIcons = false;
+    bool mColouredIcons = true;
     QSplitter* mpSplitter_profileContainer = nullptr;
     // Argument to QDateTime::toString(...) to format the elapsed time display
     // on the mpToolBarReplay:
@@ -907,6 +934,7 @@ private:
 
     // Detached windows for profiles
     QMap<QString, QPointer<TDetachedWindow>> mDetachedWindows;
+    QPointer<Host> mpProfileBeingActivated;
     // Every profile in main tab bar order, with each detached one kept behind
     // the tab it followed, so that a reattach can put it back there
     QStringList mMainTabOrder;
@@ -919,6 +947,9 @@ private:
     // Dock widget management for main window per-profile widgets
     QMap<QString, QPointer<QDockWidget>> mMainWindowDockWidgetMap;
     QMap<QString, bool> mMainWindowDockWidgetUserPreference; // User's show/hide preference for dock widgets
+    // Whether Qt has stopped sizing dock sides from their hints, as it does for good once a side's edge or a dock is
+    // dragged, or resizeDocks() or restoreState() runs
+    bool mDockSidesKeepTheirDepth = false;
     QPointer<QDockWidget> mpCurrentMapDockWidget;
 
     // Helper methods for detached windows

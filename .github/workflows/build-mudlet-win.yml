@@ -35,6 +35,11 @@ jobs:
     name: ${{matrix.buildname}}
     runs-on: ${{matrix.os}}
     if: ${{ github.repository_owner == 'Mudlet' }}
+    # GitHub keeps one pending job per group, so in a burst of merges the commits queued behind the running build
+    # are skipped for the newest; skipped ones show as cancelled
+    concurrency:
+      group: ${{ github.workflow }}-${{ matrix.buildname }}-${{ (github.event_name == 'push' && github.ref == 'refs/heads/development') && 'development-push' || github.run_id }}
+      cancel-in-progress: false
     env:
       SIGNPATH_SIGNING_ENABLED: ${{ secrets.SIGNPATH_API_TOKEN != '' }}
       SIGNPATH_POLICY_SLUG: ${{ startsWith(github.ref, 'refs/tags/') && 'release-signing' || 'test-signing' }}
@@ -49,6 +54,11 @@ jobs:
             ccache_id: windows64
 
     steps:
+    # upload-artifact and cache refuse a path with '..' in it, so the folder above the checkout gets a name
+    - name: Note the folder above the checkout
+      shell: bash
+      run: echo "WORK_ROOT=${RUNNER_WORKSPACE}" >> "$GITHUB_ENV"
+
     - name: Checkout Mudlet source code
       uses: actions/checkout@v7
       with:
@@ -75,14 +85,14 @@ jobs:
     - name: Restore ccache
       uses: actions/cache/restore@v6
       with:
-        path: ${{runner.workspace}}/ccache
+        path: ${{env.WORK_ROOT}}/ccache
         key: ccache-${{matrix.ccache_id}}-sha-
         restore-keys: ccache-${{matrix.ccache_id}}-sha-
 
     - name: check ccache stats prior to build
       shell: msys2 {0}
       env:
-        CCACHE_DIR: ${{runner.workspace}}/ccache
+        CCACHE_DIR: ${{env.WORK_ROOT}}/ccache
       run: |
         ccache --zero-stats --show-stats -v
         ccache --show-compression
@@ -93,7 +103,7 @@ jobs:
         && github.event_name != 'schedule' && github.event.inputs.scheduled != 'true'
       shell: msys2 {0}
       env:
-        CCACHE_DIR: ${{runner.workspace}}/ccache
+        CCACHE_DIR: ${{env.WORK_ROOT}}/ccache
       run: |
         ccache --recompress 19
         ccache --show-compression
@@ -125,13 +135,13 @@ jobs:
       if: success() && env.CCACHE_BUILD_START
       shell: msys2 {0}
       env:
-        CCACHE_DIR: ${{runner.workspace}}/ccache
+        CCACHE_DIR: ${{env.WORK_ROOT}}/ccache
       run: ccache --evict-older-than "$(( $(date +%s) - CCACHE_BUILD_START + 60 ))s"
 
     - name: check ccache stats post build
       shell: msys2 {0}
       env:
-        CCACHE_DIR: ${{runner.workspace}}/ccache
+        CCACHE_DIR: ${{env.WORK_ROOT}}/ccache
       run: |
         ccache --show-stats -v
         ccache --show-compression
@@ -203,7 +213,16 @@ jobs:
         fi
         echo "fixture HTTP server ready on 127.0.0.1:${MUDLET_TEST_HTTP_PORT}"
 
-        $GITHUB_WORKSPACE/build-$MSYSTEM/release/mudlet.exe --profile "Mudlet self-test" --offline
+        # A Mudlet process per spec file, three at a time, one fewer than the runner's
+        # four cores. They all share the runner's one desktop, where on Linux each job
+        # slot has an X server of its own. The short work directory keeps profile paths
+        # as short as they were, and --budget ends inside timeout-minutes, so a hung
+        # process is still stopped and reported.
+        "${python_bin}" -I "$(cygpath -m "$GITHUB_WORKSPACE")/CI/run-lua-specs.py" \
+          --jobs 3 --budget 1080 \
+          --work-dir "${temp_dir}/ls" \
+          --failure-marker "$(cygpath -m "$TEMP")/busted-tests-failed" \
+          -- "$(cygpath -m "$GITHUB_WORKSPACE")/build-$MSYSTEM/release/mudlet.exe" --profile "Mudlet self-test" --offline
 
     - name: Passed Lua tests
       shell: msys2 {0}
@@ -221,7 +240,7 @@ jobs:
         && github.event.inputs.pgo != 'true'
       uses: actions/cache/save@v6
       with:
-        path: ${{runner.workspace}}/ccache
+        path: ${{env.WORK_ROOT}}/ccache
         key: ccache-${{matrix.ccache_id}}-sha-${{ github.sha }}
 
     - name: (Windows) Package
@@ -503,8 +522,8 @@ jobs:
           --arg version "${VERSION}" \
           --arg build_suffix "${MUDLET_VERSION_BUILD}" \
           --arg commit "${BUILD_COMMIT}" \
-          --arg ref "${{ github.ref }}" \
-          --arg event "${{ github.event_name }}" \
+          --arg ref "${GITHUB_REF}" \
+          --arg event "${GITHUB_EVENT_NAME}" \
           '{version: $version, build_suffix: $build_suffix, commit: $commit, ref: $ref, event: $event}' \
           > release-metadata.json
 

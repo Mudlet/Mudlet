@@ -102,6 +102,8 @@ public:
     // disk, in every Lua state made afterwards. The last one given for a name is the one found; one with
     // no name or no function is refused.
     static void preloadModule(const QByteArray& name, lua_CFunction open);
+    // See THeadlessSession::prepareBuiltinLua()
+    static void prepareBuiltinLua();
     void abortAllDownloads();
     void initIndenterGlobals();
     lua_State* getLuaGlobalState();
@@ -220,7 +222,7 @@ public:
 
     QPair<int, QString> startTempTimer(double timeout, const QString& function, const bool repeating = false);
     int startTempAlias(const QString&, const QString&);
-    int startTempKey(int&, int&, const QString&);
+    std::pair<int, QString> startTempKey(int&, int&, const QString&);
     int startTempTrigger(const QString& regex, const QString& function, int expiryCount = -1);
     int startTempBeginOfLineTrigger(const QString&, const QString&, int expiryCount = -1);
     int startTempExactMatchTrigger(const QString&, const QString&, int expiryCount = -1);
@@ -248,6 +250,8 @@ public:
     static int auditAreas(lua_State*);
     static int getAreaExits(lua_State*);
     static int getAreaGraph(lua_State*);
+    static int getAreaExploration(lua_State*);
+    static int getAreaConnections(lua_State*);
     static int setMergeTables(lua_State*);
     static int addSupportedTelnetOption(lua_State*);
     static int setDoor(lua_State*);
@@ -499,6 +503,9 @@ public:
     static int killTrigger(lua_State*);
     static int getLineCount(lua_State*);
     static int getLineNumber(lua_State*);
+    static int silenceLine(lua_State*);
+    static int getLineSilencing(lua_State*);
+    static int silenceText(lua_State*);
     static int getColumnNumber(lua_State*);
     static int selectCaptureGroup(lua_State*);
     static int tempLineTrigger(lua_State*);
@@ -580,6 +587,9 @@ public:
     static int getLabelAccessibleRole(lua_State*);
     static int setLabelLiveRegion(lua_State*);
     static int getLabelLiveRegion(lua_State*);
+    static int setLabelAccessibleValue(lua_State*);
+    static int getLabelAccessibleValue(lua_State*);
+    static int clearLabelAccessibleValue(lua_State*);
     static int setLabelCursor(lua_State*);
     static int setLabelCustomCursor(lua_State*);
     static int moveWindow(lua_State*);
@@ -848,6 +858,7 @@ public:
     static int resetDiscordData(lua_State*);
     static int getPlayerRoom(lua_State*);
     static int getMapSelection(lua_State*);
+    static int getMapMousePosition(lua_State*);
     static int addWordToDictionary(lua_State*);
     static int removeWordFromDictionary(lua_State*);
     static int spellCheckWord(lua_State*);
@@ -1080,6 +1091,8 @@ private:
     void setupLanguageData();
     QString readScriptFile(const QString& path) const;
     void handleHttpOK(QNetworkReply*);
+    int pushHttpRequestResult(lua_State*, QNetworkReply*);
+    static void appendHttpRequestId(TEvent&, const QNetworkReply*);
     void stopSpawnedProcesses();
 #if defined(Q_OS_WINDOWS)
     void loadUtf8Filenames();
@@ -1235,6 +1248,9 @@ private:
     // dropped whenever it is replaced.
     QHash<QString, int> mEventHandlerLookupRefs;
     QMap<QNetworkReply*, QString> downloadMap;
+    static constexpr const char* csmHttpRequestIdProperty = "mudletHttpRequestId";
+    // Lives as long as the Host, so an id from before a resetProfile() is never reused
+    qint64 mLastHttpRequestId = 0;
 
     // A waitForEvent() call in progress. mArgsRef is a Lua registry reference,
     // so it has to be unref'd once the waiter has read it.

@@ -54,6 +54,9 @@ class TTimer;
 class TTrigger;
 
 namespace uiDesign {
+class ColourValue;
+class ConsoleColourPreview;
+class MapColourPreview;
 class SidebarToggle;
 struct ThemeTokens;
 }
@@ -124,6 +127,7 @@ public slots:
     void slot_setMapInfoBgColor();
     void slot_setMapRoomCollisionBorderColor();
     void slot_setMapGridColor();
+    void slot_setMapDefaultRoomColor();
     void slot_setLowerLevelColor();
     void slot_setUpperLevelColor();
     void slot_resetMapColors();
@@ -220,6 +224,7 @@ private slots:
     void slot_borderSizeChanged(int size);
     void slot_gridSizeChanged(double size);
     void slot_displayFontChanged();
+    void slot_editorFontFamilyChanged();
     void slot_dictionaryPicked(const int index);
     void slot_displayFontSizeChanged();
     void slot_displayFontAliasingChanged();
@@ -230,6 +235,7 @@ private slots:
     // Named rather than lambdas so initWithHost() can connect them with Qt::UniqueConnection
     void slot_mapSymbolFontFudgeChanged(const double factor);
     void slot_changeMapperShowRoomBorders(const bool state);
+    void slot_changeMapperShowSpecialExitMarkers(const bool state);
     void slot_changeDrawUpperLowerLevels(const bool state);
     void slot_changeMapperUseAntiAlias(const bool state);
     void slot_caretModeKeyChanged(const int index);
@@ -251,12 +257,19 @@ protected:
 private:
     void setColors();
     void setColors2();
-    void setButtonAndProfileColor(QPushButton*, QColor&, bool allowAlpha = false);
+    // Whether a color was accepted, even the one it started from
+    bool setButtonAndProfileColor(QPushButton*, QColor&, bool allowAlpha = false);
+    void takeColour(QPushButton* pChoose, QColor& held, const QColor& colour);
     void setPlayerRoomColor(QPushButton*, QColor&);
+    void passOnPlayerRoomColour(const bool outer);
+    void showPlayerRoomColours();
+    void offerPlayerRoomControls(const int style);
     // After a colour dialog, however it was closed: macOS's native colour panel hands the activation to the
     // application's main window as it closes, which leaves the settings behind it with nothing focused
     void returnFromColourDialog(QWidget* pClicked);
-    void setButtonColor(QPushButton*, const QColor&, const bool hasAlpha = false);
+    // On the field beside the button that chooses it; an invalid colour leaves the field blank
+    void showColour(QPushButton* pChoose, const QColor& colour);
+    void takeAsShown(QWidget* pControl);
     void loadEditorTab();
     void populateThemesList();
     void populateScriptsList();
@@ -293,16 +306,20 @@ private:
     bool updateDisplayFont(Host::DisplayFontChange change);
     void rememberDisplayFontFamilyShown();
     void showDisplayFont(const QFont&);
-    void showEditorFont(const QFont&);
+    void rememberEditorFontFamilyShown();
+    void showEditorFont(const QFont&, bool showFamily = true, bool showSize = true);
     void reflectEditorFontControls();
     void cancelShortcutCaptures();
     void updateShortcutConflictWarning();
+    void updateCaretKeyClashNote();
     void switchEditorTheme(const QString& themeName);
     static QString dictionaryDisplayName(const QString&);
     static QString findThemeCounterpart(const QString& themeName, const QComboBox* themeComboBox, bool toDark);
 
     // The sidebar-and-cards shell that replaces the .ui file's tab widget
     void buildShell();
+    // A layout's margins are not mirrored right to left, where Qt moves a page's scroll bar to the left
+    void placeScrollBarRoom();
     QWidget* buildSidebar();
     void addCategory(const QString& key, const QString& iconFile);
     // The single declaration of the categories: sidebar order, icon, name and separators.
@@ -368,6 +385,10 @@ private:
     void reflowWideCards();
     void reflowMapperCards();
     void reflowColourCards();
+    void nameColourControls();
+    // Reset all also takes away a picture a script put behind the main display; while there is one, its words name it
+    void updateResetColorsButton();
+    void arrangeColourCards();
     void reflowGeneralCards();
     void reflowPrivacyCards();
     void reflowDisplayOptionsCard();
@@ -388,8 +409,11 @@ private:
         int collapseBelow = 0;
         int fullyExpanded = 0;
         int narrowest = 0;
+        // What a window with no remembered size opens at, before the cap
+        int opening = 0;
     };
     SidebarWidths sidebarWidths() const;
+    static int openingWidth(int wanted, int screenWidth);
     // What the sidebar is drawn at with its names showing, measured off the
     // widest of them the way the editor's is
     [[nodiscard]] int measuredSidebarWidth() const;
@@ -436,9 +460,10 @@ private:
     void maybeDownloadEditorThemes();
 
     QPointer<Host> mpHost;
-    // The family the display font list was last set to while the font database had it, so that
-    // the list moving off it as it leaves the database is not taken for the user's choice
+    // The family each font list was last set to while the font database had it, so that the
+    // list moving off it as it leaves the database is not taken for the user's choice
     QString mDisplayFontFamilyShown;
+    QString mEditorFontFamilyShown;
     QPointer<QTemporaryFile> tempThemesArchive;
     QMap<QString, QString> mSearchEngineMap;
     QPointer<QMenu> mpMenu;
@@ -484,6 +509,8 @@ private:
     QPalette mShellPalette;
     QWidget* mpWidget_sidebar = nullptr;
     QWidget* mpWidget_titleRow = nullptr;
+    QVBoxLayout* mpLayout_content = nullptr;
+    QVBoxLayout* mpLayout_head = nullptr;
     QLabel* mpLabel_wordmark = nullptr;
     QCheckBox* mpCheckBox_triggerMatchPool = nullptr;
     QLabel* mpLabel_triggerMatchThreads = nullptr;
@@ -530,6 +557,8 @@ private:
     QLabel* mpLabel_pageTitleIcon = nullptr;
     QFrame* mpFrame_migrationBanner = nullptr;
     QLabel* mpLabel_noProfileNotice = nullptr;
+    // Under the caret mode key, while that key is also one of Mudlet's shortcuts
+    QLabel* mpLabel_caretKeyClash = nullptr;
     QScrollArea* mpScrollArea_searchResults = nullptr;
     QVBoxLayout* mpLayout_searchResults = nullptr;
     QLabel* mpLabel_searchEmpty = nullptr;
@@ -559,7 +588,7 @@ private:
     // Keyed by experiment, e.g. "experiment.3dmap.modernmapper"
     QMap<QString, QPointer<QCheckBox>> mExperimentCheckBoxes;
     // App-wide, unlike the profile's experiments beside it on the card
-    QPointer<QCheckBox> mpCheckBox_colouredIcons;
+    QPointer<QCheckBox> mpCheckBox_greyscaleIcons;
     QPointer<QGroupBox> mpCard_discord;
     QPointer<QPushButton> mpButton_discordSubpage;
     QPointer<QGroupBox> mpCard_securityStatus;
@@ -570,6 +599,38 @@ private:
     QPointer<QLabel> mpLabel_securityHeadline;
     QPointer<QLabel> mpLabel_securityDetail;
     QPointer<QLabel> mpLabel_securityLink;
+    QLabel* mpLabel_playerRoomOuterRing = nullptr;
+    uiDesign::ColourValue* mpColourValue_playerRoomOuter = nullptr;
+    QLabel* mpLabel_playerRoomOuterDiameter = nullptr;
+    QLabel* mpLabel_playerRoomInnerRing = nullptr;
+    uiDesign::ColourValue* mpColourValue_playerRoomInner = nullptr;
+    QLabel* mpLabel_playerRoomInnerDiameter = nullptr;
+    // One colour of the two colour cards: the words naming it, the button opening the colours window on it, where
+    // the profile keeps it, and the field showing it
+    struct ProfileColour
+    {
+        QLabel* pName = nullptr;
+        QPushButton* pChoose = nullptr;
+        QColor Host::* pHeld = nullptr;
+        bool seeThrough = false;
+        uiDesign::ColourValue* pValue = nullptr;
+    };
+    // The card's own colours first, then the sixteen console colours, each one's light twin after it
+    QList<ProfileColour> mDisplayColours;
+    QList<ProfileColour> mMapColours;
+    QLabel* mpLabel_displayColoursNormal = nullptr;
+    QLabel* mpLabel_displayColoursLight = nullptr;
+    QLabel* mpLabel_mapColoursNormal = nullptr;
+    QLabel* mpLabel_mapColoursLight = nullptr;
+    // Each colour card's grid, and its console colours' table with the preview beside it
+    QWidget* mpWidget_displayColours = nullptr;
+    QWidget* mpWidget_mapColours = nullptr;
+    QWidget* mpWidget_displayConsoleColours = nullptr;
+    QWidget* mpWidget_mapConsoleColours = nullptr;
+    uiDesign::ConsoleColourPreview* mpConsoleColourPreview = nullptr;
+    uiDesign::MapColourPreview* mpMapColourPreview = nullptr;
+    // How far past the width an arrangement of a colour card needs the page has to be before the card takes it up
+    static constexpr int scmColourArrangementHysteresis = 4;
     // What every anchor on this dialog currently carries, since the colour is
     // written into the text rather than answered by a palette
     QColor mInkedLinkColour;

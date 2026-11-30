@@ -215,19 +215,7 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
 {
     setupUi(this);
 
-    mDateTimeFormat = mudlet::self()->getUserLocale().dateTimeFormat();
-    if (mDateTimeFormat.contains(QLatin1Char('t'))) {
-        // There is a timezone identifier in there - which (apart from perhaps
-        // the period around DST changes) we don't really need and which takes
-        // up space:
-        if (mDateTimeFormat.contains(QLatin1String(" t"))) {
-            // Deal with the space if the time zone is appended to the end of
-            // the string:
-            mDateTimeFormat.remove(QLatin1String(" t"), Qt::CaseSensitive);
-        } else {
-            mDateTimeFormat.remove(QLatin1Char('t'), Qt::CaseSensitive);
-        }
-    }
+    mDateTimeFormat = utils::dateTimeFormatWithoutZone(mudlet::self()->getUserLocale().dateTimeFormat());
     // Undoes the sizing the .ui pins for 64px bitmaps; done here rather than in the file so
     // its object names and connections stay where the rest of this window expects them
     if (QLayout* pNoticeLayout = notificationArea->layout()) {
@@ -269,10 +257,15 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     mpTabBar->insertTab(scmMyGamesTab, tr("My games"));
     //: Tab showing every game Mudlet has a built-in profile for
     mpTabBar->insertTab(scmAllGamesTab, tr("All games"));
-    mpTabBar->setExpanding(false);
     mpTabBar->setAccessibleName(tr("games shown"));
     mpTabBar->setAccessibleDescription(tr("Switch between showing only your own games and all of the games Mudlet knows about."));
+    // Before prepareTabStrip(), so a script's sheet that takes the tabs finds them packed as they were before the design
+    mpTabBar->setExpanding(false);
+    uiDesign::prepareTabStrip(mpTabBar);
+    uiDesign::prepareTabStrip(tabWidget_connectionInfo->tabBar());
     verticalLayout_gamesList->insertWidget(0, mpTabBar);
+    // Or the list's own frame lies against the hairline and the two read as one thick line
+    verticalLayout_gamesList->insertSpacing(1, uiDesign::scmTabPaneInset);
     setTabOrder(mpTabBar, listWidget_profiles);
     // setTabOrder() drops the games list from the head of the focus chain; without this the name
     // field opens focused, where typing a game's name renames a profile instead of picking that game
@@ -308,7 +301,6 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     QAbstractButton* abort = dialog_buttonbox->button(QDialogButtonBox::Cancel);
     connect_button = dialog_buttonbox->addButton(tr("Connect"), QDialogButtonBox::AcceptRole);
     connect_button->setObjectName(qsl("connectButton"));
-    connect_button->setProperty(uiDesign::scmProp_primaryButton, true);
     connect_button->setAccessibleDescription(btn_connOrLoad_disabled_accessDesc);
     offline_button = dialog_buttonbox->addButton(tr("Offline"), QDialogButtonBox::AcceptRole);
     offline_button->setObjectName(qsl("offlineButton"));
@@ -322,6 +314,16 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
 
     connect(mpSkipToGamesButton, &QPushButton::clicked, this, &dlgConnectionProfiles::slot_skipToGamesList);
 
+    //: Main button on the first-launch welcome screen, which connects to the built-in tutorial game
+    mpStartTutorialButton = dialog_buttonbox->addButton(tr("Start Tutorial"), QDialogButtonBox::AcceptRole);
+    mpStartTutorialButton->setObjectName(qsl("startTutorialButton"));
+    //: Screen reader description of the Start Tutorial button on the first-launch welcome screen
+    mpStartTutorialButton->setAccessibleDescription(tr("Play a short guided adventure that teaches you how to use Mudlet"));
+    mpStartTutorialButton->setProperty(uiDesign::scmProp_primaryButton, true);
+    mpStartTutorialButton->hide();
+    connect(mpStartTutorialButton, &QPushButton::clicked, this, &dlgConnectionProfiles::slot_startTutorial);
+    mProfilesWindowTitle = windowTitle();
+
     // Pressing Enter in the connection form must always mean "Connect". The
     // tutorial invitation hides the Connect button on first show, which stops
     // Qt's automatic default-button tracking from ever settling on it - Enter
@@ -329,7 +331,6 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     // happens to be Remove, silently deleting the profile being created:
     remove_profile_button->setAutoDefault(false);
     new_profile_button->setAutoDefault(false);
-    mpSkipToGamesButton->setAutoDefault(false);
     connect_button->setDefault(true);
 
     // Test and set if needed mudlet::mIsIconShownOnDialogButtonBoxes - if there
@@ -348,10 +349,12 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
                                     "<p align=\"right\"><span style=\" font-family:'Sans';\">The Mudlet Team </span>"
                                     "<img src=\":/icons/mudlet_main_16px.png\"/></p>");
 
-    auto pWelcome_document = new QTextDocument(this);
     QPixmap tutorialIcon(qsl(":/icons/mudlet-tutorial.png"));
     tutorialIcon = tutorialIcon.scaled(160, 40, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    pWelcome_document->addResource(QTextDocument::ImageResource, QUrl(qsl("tutorialIcon")), tutorialIcon);
+    mpWelcomeDocument = new QTextDocument(this);
+    mpWelcomeDocument->addResource(QTextDocument::ImageResource, QUrl(qsl("tutorialIcon")), tutorialIcon);
+    mpInvitationDocument = new QTextDocument(this);
+    mpInvitationDocument->addResource(QTextDocument::ImageResource, QUrl(qsl("tutorialIcon")), tutorialIcon);
 
     mpCopyProfile = new QAction(tr("Copy"), this);
     mpCopyProfile->setObjectName(qsl("copyProfile"));
@@ -404,7 +407,6 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
         const QIcon icon_new(QIcon::fromTheme(qsl("document-new"), QIcon(qsl(":/icons/document-new.png"))));
         const QIcon icon_connect(QIcon::fromTheme(qsl("dialog-ok-apply"), QIcon(qsl(":/icons/preferences-web-browser-cache.png"))));
 
-        offline_button->setIcon(QIcon(qsl(":/icons/mudlet_editor.png")));
         connect_button->setIcon(icon_connect);
         new_profile_button->setIcon(icon_new);
         remove_profile_button->setIcon(QIcon::fromTheme(qsl("edit-delete"), QIcon(qsl(":/icons/edit-delete.png"))));
@@ -414,21 +416,18 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
         mpCopyProfile->setIcon(QIcon::fromTheme(qsl("edit-copy"), QIcon(qsl(":/icons/edit-copy.png"))));
     }
 
-    pWelcome_document->setHtml(qsl("<html><head/><body>%1</body></html>").arg(Welcome_text_template));
-    welcome_message->setDocument(pWelcome_document);
+    const QString welcomeHtml = qsl("<html><head/><body>%1</body></html>").arg(Welcome_text_template);
+    mpWelcomeDocument->setHtml(welcomeHtml);
+    // Matched on the markup, which translations keep, so their wording of the link does not matter
+    static const QRegularExpression tutorialLinkParagraph(qsl(R"(<p><center><a href="mudlet-tutorial">.*?</a></center></p>)"));
+    mpInvitationDocument->setHtml(QString(welcomeHtml).remove(tutorialLinkParagraph));
+    welcome_message->setDocument(mpWelcomeDocument);
     welcome_message->setOpenLinks(false);
     welcome_message->setOpenExternalLinks(false);
 
     connect(welcome_message, &QTextBrowser::anchorClicked, this, [this](const QUrl& link) {
         if (link.toString() == qsl("mudlet-tutorial")) {
-            mTutorialDismissed = true;
-            profile_name_entry->setText(qsl("Mudlet Tutorial"));
-            host_name_entry->setText(qsl("localhost"));
-            port_entry->setText(qsl("0"));
-            validName = true;
-            validUrl = true;
-            validPort = true;
-            loadProfile(true);
+            slot_startTutorial();
         }
     });
 
@@ -546,12 +545,33 @@ void dlgConnectionProfiles::slot_applyAppearance()
     applyConnectionShellStyle();
 }
 
-// Sheets go on the pages and button containers, not the tab widget, which would take the tab bar
-// with it, nor the dialog, whose stylesheet a profile's Lua one is assigned to on every show
+// Sheets go on the pages, the button containers and the two tab strips, never the dialog, whose stylesheet
+// a profile's Lua one is assigned to on every show
 void dlgConnectionProfiles::applyConnectionShellStyle()
 {
     const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
     const QColor errorColour = uiDesign::errorInk(tokens);
+
+    const bool designedTabs = uiDesign::prepareTabStrip(mpTabBar);
+    uiDesign::prepareTabStrip(tabWidget_connectionInfo->tabBar());
+    // On the bar itself: a sheet on widget_topLeft would reach the games list, which draws its own selection
+    mpTabBar->setStyleSheet(designedTabs ? uiDesign::tabBarStyleSheet(qsl("QWidget#widget_topLeft"), tokens, uiDesign::scmTabPaneInset, mpTabBar->layoutDirection()) : QString());
+    // No inset: the strip's first word and the form under it start on the tab widget's own edge, the line the
+    // information box below them stands on
+    tabWidget_connectionInfo->setStyleSheet(designedTabs ? uiDesign::tabBarStyleSheet(qsl("QTabWidget#tabWidget_connectionInfo"), tokens, 0, tabWidget_connectionInfo->layoutDirection()) : QString());
+    for (QWidget* pPage : {tab_connection_info, tab_options}) {
+        QLayout* pForm = pPage->layout();
+        if (!pForm) {
+            continue;
+        }
+        if (designedTabs) {
+            QStyle* pStyle = pPage->style();
+            pForm->setContentsMargins(0, pStyle->pixelMetric(QStyle::PM_LayoutTopMargin, nullptr, pPage), 0, pStyle->pixelMetric(QStyle::PM_LayoutBottomMargin, nullptr, pPage));
+        } else {
+            // The pane a script's sheet leaves is Qt's framed one, which the labels stand clear of
+            pForm->unsetContentsMargins();
+        }
+    }
 
     // Unscoped: the page the sheet is set on is the scope
     const QString sheet = uiDesign::inputStyleSheet(tokens)
@@ -578,7 +598,8 @@ void dlgConnectionProfiles::applyConnectionShellStyle()
     const QString buttonSheet = uiDesign::buttonStyleSheet(tokens);
     // The Copy menu is parented under this row, so the row's sheet reaches it
     profileAdminArea->setStyleSheet(buttonSheet + uiDesign::menuStyleSheet(tokens));
-    widget_bottom->setStyleSheet(buttonSheet);
+    // Marked by weight alone: an accent fill beside two plain buttons reads as a button held down
+    widget_bottom->setStyleSheet(buttonSheet + qsl("QPushButton#connectButton { font-weight: 600; }"));
     uiDesign::letPopupsTakeTheFieldsCorner(profileAdminArea);
 
     uiDesign::keepClickFocusOffControls(tabWidget_connectionInfo);
@@ -612,8 +633,8 @@ void dlgConnectionProfiles::applyConnectionShellStyle()
 void dlgConnectionProfiles::resolveTabFonts()
 {
     tabWidget_connectionInfo->ensurePolished();
-    uiDesign::resolveFontsUnderStyleSheets(tab_connection_info);
-    uiDesign::resolveFontsUnderStyleSheets(tab_options);
+    // From the tab widget rather than the pages: it carries the strip's sheet, which no font crosses otherwise
+    uiDesign::resolveFontsUnderStyleSheets(tabWidget_connectionInfo);
 }
 
 // A widget under a sheet takes the application's face from its own font change event, so the tabs
@@ -622,8 +643,16 @@ bool dlgConnectionProfiles::event(QEvent* event)
 {
     if (event->type() == QEvent::ApplicationFontChange || event->type() == QEvent::FontChange) {
         QMetaObject::invokeMethod(this, &dlgConnectionProfiles::resolveTabFonts, Qt::QueuedConnection);
+        // The invitation's text is held to the height it measured at the old font
+        if (widget_topLeft->isHidden() && !welcome_message->isHidden()) {
+            QMetaObject::invokeMethod(this, &dlgConnectionProfiles::fitWelcomeMessageToContents, Qt::QueuedConnection);
+        }
     }
     if (event->type() == QEvent::StyleChange) {
+        // A script's sheet comes or goes with one, on the application or on this dialog
+        if (uiDesign::tabStripOutOfDate(mpTabBar)) {
+            applyConnectionShellStyle();
+        }
         QMetaObject::invokeMethod(this, &dlgConnectionProfiles::fitGamesListToItsColumns, Qt::QueuedConnection);
     }
     return QDialog::event(event);
@@ -680,8 +709,15 @@ void dlgConnectionProfiles::dismissTutorialInvitation()
     tabWidget_connectionInfo->show();
     informationArea->show();
     mpSkipToGamesButton->hide();
+    mpStartTutorialButton->hide();
     connect_button->show();
     offline_button->show();
+    // Start Tutorial took the default from Connect while the invitation was up
+    connect_button->setDefault(true);
+    setWindowTitle(mProfilesWindowTitle);
+    // The text can come back beside an empty "My games" list, where its link is the way to the tutorial
+    welcome_message->setDocument(mpWelcomeDocument);
+    welcome_message->setMaximumHeight(QWIDGETSIZE_MAX);
     // The invitation shrank the dialog to fit its short message; size the
     // restored full interface from its own layout instead:
     resize(sizeHint().expandedTo(minimumSize()));
@@ -696,6 +732,18 @@ void dlgConnectionProfiles::slot_skipToGamesList()
     }
     // Hiding the invitation passed the focus down the chain to the name field
     listWidget_profiles->setFocus();
+}
+
+void dlgConnectionProfiles::slot_startTutorial()
+{
+    mTutorialDismissed = true;
+    profile_name_entry->setText(qsl("Mudlet Tutorial"));
+    host_name_entry->setText(qsl("localhost"));
+    port_entry->setText(qsl("0"));
+    validName = true;
+    validUrl = true;
+    validPort = true;
+    loadProfile(true);
 }
 
 // the dialog can be accepted by pressing Enter on an qlineedit; this is a safeguard against it
@@ -752,6 +800,8 @@ void dlgConnectionProfiles::showKeychainWait()
     // behind.
     // A disabled list gets no key events either, so the type-to-search stops with it.
     listWidget_profiles->setEnabled(false);
+    // so is switching the games tab, which picks a profile of its own when the new tab lacks this one
+    mpTabBar->setEnabled(false);
     // An edit would run validateProfile(), which hands Connect and Offline back and clears the
     // notice below, and what the queued load reads from these fields is what they held at Connect
     tabWidget_connectionInfo->setEnabled(false);
@@ -773,6 +823,7 @@ void dlgConnectionProfiles::clearKeychainWait()
     connect_button->setEnabled(profileIsUsable);
     offline_button->setEnabled(profileIsUsable);
     listWidget_profiles->setEnabled(true);
+    mpTabBar->setEnabled(true);
     tabWidget_connectionInfo->setEnabled(true);
     profileAdminArea->setEnabled(true);
 }
@@ -805,13 +856,50 @@ bool dlgConnectionProfiles::completePendingProfileLoad(const QString& profileNam
 }
 
 // Nothing is queued for the profile whose read answered: drop whatever is, rather than let a
-// later read connect out of nowhere, and hand the dialog its buttons back so Connect can be
-// pressed again
+// later read connect out of nowhere, and, unless a copy is still queued, hand the dialog its
+// buttons back so Connect can be pressed again
 void dlgConnectionProfiles::abandonPendingProfileLoad()
 {
     mPendingProfileLoad.clear();
     mPendingConnect = false;
+    // a queued copy keeps the form locked until runPendingCopy() or dropPendingCopy() lets it go
+    if (!mPendingCopy) {
+        clearKeychainWait();
+    }
+}
+
+bool dlgConnectionProfiles::queueCopyBehindPasswordRead(void (dlgConnectionProfiles::*copy)())
+{
+    const QString source = profile_name_entry->text().trimmed();
+    if (!hasPendingKeychainOperation(source)) {
+        return false;
+    }
+
+    mPendingCopy = copy;
+    mPendingCopyProfile = source;
+    showKeychainWait();
+    return true;
+}
+
+void dlgConnectionProfiles::runPendingCopy(const QString& profileName)
+{
+    const auto copy = mPendingCopy;
+    if (!dropPendingCopy(profileName)) {
+        return;
+    }
+
     clearKeychainWait();
+    (this->*copy)();
+}
+
+bool dlgConnectionProfiles::dropPendingCopy(const QString& profileName)
+{
+    if (!mPendingCopy || mPendingCopyProfile != profileName) {
+        return false;
+    }
+    mPendingCopy = nullptr;
+    mPendingCopyProfile.clear();
+    return true;
 }
 
 bool dlgConnectionProfiles::hasPendingKeychainOperation(const QString& profile_name) const
@@ -957,8 +1045,14 @@ void dlgConnectionProfiles::deleteSecurePassword(const QString& profile)
 void dlgConnectionProfiles::slot_updateLogin(const QString& login)
 {
     QListWidgetItem* pItem = listWidget_profiles->currentItem();
-    if (pItem) {
-        saveProfileDetail(pItem->data(csmNameRole).toString(), qsl("login"), login);
+    if (!pItem) {
+        return;
+    }
+    const QString profile = pItem->data(csmNameRole).toString();
+    saveProfileDetail(profile, qsl("login"), login);
+    // An open profile read this when it loaded, and would otherwise sign in with the old name until reopened
+    if (Host* pHost = HostManager::self()->getHost(profile)) {
+        pHost->setLogin(login.trimmed());
     }
 }
 
@@ -996,7 +1090,12 @@ void dlgConnectionProfiles::slot_updateAutoReconnect(int state)
     if (!pItem) {
         return;
     }
-    writeProfileData(pItem->data(csmNameRole).toString(), qsl("autoreconnect"), QString::number(state));
+    const QString profile = pItem->data(csmNameRole).toString();
+    writeProfileData(profile, qsl("autoreconnect"), QString::number(state));
+    // An open profile read this when it loaded, and the dialog is the only place to change it
+    if (Host* pHost = HostManager::self()->getHost(profile)) {
+        pHost->setAutoReconnect(state == Qt::Checked);
+    }
 }
 
 void dlgConnectionProfiles::slot_updatePort(const QString& ignoreBlank)
@@ -1781,9 +1880,8 @@ void dlgConnectionProfiles::slot_itemClicked(QListWidgetItem* pItem)
 
     port_entry->setText(host_port);
 
-    // if we're currently copying a profile, don't blank and re-load the password,
-    // because there isn't one in storage yet. It'll be copied over into the widget
-    // by the copy method
+    // While a copy fills in the new profile its password is not in storage yet, so the field keeps
+    // the one being copied
     if (!mCopyingProfile) {
         // Cancel any pending password save from the previous profile to prevent
         // cross-profile password corruption when rapidly switching profiles
@@ -2090,11 +2188,17 @@ void dlgConnectionProfiles::fillout_form()
         // Hide the profile list and show only the tutorial-focused welcome
         widget_topLeft->hide();
         welcome_message->show();
+        welcome_message->setDocument(mpInvitationDocument);
         tabWidget_connectionInfo->hide();
         informationArea->hide();
         connect_button->hide();
         offline_button->hide();
         mpSkipToGamesButton->show();
+        mpStartTutorialButton->show();
+        mpStartTutorialButton->setDefault(true);
+        mpStartTutorialButton->setFocus();
+        //: Window title of the connection dialog while it shows only the first-launch welcome screen
+        setWindowTitle(tr("Welcome to Mudlet"));
         if (isVisible()) {
             fitWelcomeMessageToContents();
         } else {
@@ -2139,12 +2243,13 @@ void dlgConnectionProfiles::fitGamesListToItsColumns()
 
 // A QTextBrowser reports the same size hint whatever it holds, so shrinking the
 // dialog around the invitation with adjustSize() alone cuts off its last line
-// and leaves a scrollbar. Give it a floor its own text fits into first.
+// and leaves a scrollbar, or leaves a blank band under shorter text. Fix its
+// height to the text's.
 void dlgConnectionProfiles::fitWelcomeMessageToContents()
 {
     auto* pDocument = welcome_message->document();
     pDocument->setTextWidth(welcome_message->viewport()->width());
-    welcome_message->setMinimumHeight(qCeil(pDocument->size().height()) + 2 * welcome_message->frameWidth());
+    welcome_message->setFixedHeight(qCeil(pDocument->size().height()) + 2 * welcome_message->frameWidth());
     adjustSize();
 }
 
@@ -2414,6 +2519,10 @@ static void narrowCopiedSecrets(const QString& profile)
 
 void dlgConnectionProfiles::slot_copyProfile()
 {
+    if (queueCopyBehindPasswordRead(&dlgConnectionProfiles::slot_copyProfile)) {
+        return;
+    }
+
     mCopyingProfile = true;
 
     QString profile_name;
@@ -2609,23 +2718,43 @@ void dlgConnectionProfiles::saveDefaultProfileCopy(const QString& profileName, c
 
 void dlgConnectionProfiles::slot_copyOnlySettingsOfProfile()
 {
+    if (queueCopyBehindPasswordRead(&dlgConnectionProfiles::slot_copyOnlySettingsOfProfile)) {
+        return;
+    }
+
     QString profile_name;
     QString oldname;
     QListWidgetItem* pItem;
     const auto oldPassword = character_password_entry->text();
     const CopiedProfileData data = captureProfileData();
+    // A full copy may still be running and owns the flag until it finishes
+    const bool fullCopyRunning = mCopyingProfile;
+    const bool securePasswords = MudletApp::storingPasswordsSecurely();
+    // With secure storage the copy's password slot is still empty, so selecting the copy must not blank the field and read it;
+    // without, the "password" file the copy takes is what should be read back
+    if (securePasswords) {
+        mCopyingProfile = true;
+    }
     if (!copyProfileWidget(profile_name, oldname, pItem)) {
+        mCopyingProfile = fullCopyRunning;
         return;
     }
     const QDir oldProfileDir(MudletApp::getMudletPath(enums::profileHomePath, oldname));
     if (!oldProfileDir.exists()) {
         saveDefaultProfileCopy(profile_name, data, oldPassword);
+        mCopyingProfile = fullCopyRunning;
         return;
     }
 
     const QDir newProfileDir(MudletApp::getMudletPath(enums::profileHomePath, profile_name));
     newProfileDir.mkpath(newProfileDir.path());
     if (!newProfileDir.exists()) {
+        qWarning().nospace().noquote() << "dlgConnectionProfiles::slot_copyOnlySettingsOfProfile() ERROR - could not create \"" << newProfileDir.path() << "\".";
+        mCopyingProfile = fullCopyRunning;
+        // selects another profile, which shows its own details in place of the source's still in the form
+        delete pItem;
+        //: Shown in the connection dialog when "Copy settings only" could not create the folder for the new profile
+        showNotification(tr("Could not create the new profile folder on your computer."), notificationAreaIconLabelError);
         return;
     }
 
@@ -2642,6 +2771,39 @@ void dlgConnectionProfiles::slot_copyOnlySettingsOfProfile()
 
     mProfileList << profile_name;
     slot_itemClicked(pItem);
+
+    mCopyingProfile = fullCopyRunning;
+    // before the password is saved, as it clears the notification a failed save shows
+    validateProfile();
+    // the "password" file copied above only holds it when passwords are not stored securely
+    if (securePasswords && !oldPassword.trimmed().isEmpty()) {
+        writeSecurePassword(profile_name, oldPassword);
+    }
+}
+
+/*static*/ QString dlgConnectionProfiles::nameForCopy(const QString& name, const QStringList& takenNames)
+{
+    qsizetype digitsStart = name.size();
+    while (digitsStart > 0 && name.at(digitsStart - 1) >= u'0' && name.at(digitsStart - 1) <= u'9') {
+        --digitsStart;
+    }
+
+    QString stem = name;
+    qulonglong number = 0;
+    qsizetype width = 0;
+    const qsizetype digitCount = name.size() - digitsStart;
+    // Counting on past every taken name cannot overflow from 18 digits; a longer number stays in the stem
+    if (digitCount > 0 && digitCount <= 18) {
+        stem = name.first(digitsStart);
+        number = name.sliced(digitsStart).toULongLong();
+        width = digitCount;
+    }
+
+    QString candidate;
+    do {
+        candidate = stem + QString::number(++number).rightJustified(width, u'0');
+    } while (takenNames.contains(candidate, Qt::CaseInsensitive) || signInRemovalPending(candidate));
+    return candidate;
 }
 
 bool dlgConnectionProfiles::copyProfileWidget(QString& profile_name, QString& oldname, QListWidgetItem*& pItem) const
@@ -2652,20 +2814,7 @@ bool dlgConnectionProfiles::copyProfileWidget(QString& profile_name, QString& ol
         return false;
     }
 
-    // prepend n+1 to end of the profile name
-    if (profile_name.at(profile_name.size() - 1).isDigit()) {
-        int i = 1;
-        do {
-            profile_name = profile_name.left(profile_name.size() - 1) + QString::number(profile_name.at(profile_name.size() - 1).digitValue() + i++);
-        } while (mProfileList.contains(profile_name) || signInRemovalPending(profile_name));
-    } else {
-        int i = 1;
-        QString profile_name2;
-        do {
-            profile_name2 = profile_name + QString::number(i++);
-        } while (mProfileList.contains(profile_name2) || signInRemovalPending(profile_name2));
-        profile_name = profile_name2;
-    }
+    profile_name = nameForCopy(profile_name, mProfileList);
 
     pItem = new (std::nothrow) QListWidgetItem();
     if (!pItem) {
@@ -3428,8 +3577,9 @@ void dlgConnectionProfiles::slot_loadPasswordAsync()
     const QString currentProfileName = listWidget_profiles->currentItem() ? listWidget_profiles->currentItem()->data(csmNameRole).toString() : QString();
     if (currentProfileName != profile_name) {
         qDebug() << "dlgConnectionProfiles: Dropping the password load for" << profile_name << "as the selection has changed";
-        // A Connect waiting on this load would otherwise wait for good
-        if (mPendingProfileLoad == profile_name) {
+        // A Connect or a copy waiting on this load would otherwise wait for good
+        const bool copyWaiting = dropPendingCopy(profile_name);
+        if (mPendingProfileLoad == profile_name || copyWaiting) {
             abandonPendingProfileLoad();
         }
         return;
@@ -3442,8 +3592,14 @@ void dlgConnectionProfiles::slot_loadPasswordAsync()
         credManager->retrievePassword(
                 profile_name,
                 "character",
-                [this, credManager, profile_name](bool success, const QString& retrievedPassword, const QString& errorMessage, CredentialManager::ReadOutcome) {
-                    passwordRetrieved(profile_name, success, retrievedPassword, errorMessage);
+                [this, credManager, profile_name](bool success, const QString& retrievedPassword, const QString& errorMessage, CredentialManager::ReadOutcome outcome) {
+                    bool readFailed = outcome == CredentialManager::ReadOutcome::TimedOut || outcome == CredentialManager::ReadOutcome::Unreadable;
+#if defined(Q_OS_ANDROID)
+                    // as in Host::lookUpSecuredPassword(): on Android Unavailable is a KeyStore error, on a desktop
+                    // only the missing keychain service it reports on every read
+                    readFailed = readFailed || outcome == CredentialManager::ReadOutcome::Unavailable;
+#endif
+                    passwordRetrieved(profile_name, success, retrievedPassword, errorMessage, readFailed);
 
                     credManager->deleteLater();
                 },
@@ -3459,10 +3615,11 @@ void dlgConnectionProfiles::slot_loadPasswordAsync()
         if (!completePendingProfileLoad(profile_name)) {
             abandonPendingProfileLoad();
         }
+        runPendingCopy(profile_name);
     }
 }
 
-void dlgConnectionProfiles::passwordRetrieved(const QString& profileName, bool success, const QString& password, const QString& errorMessage)
+void dlgConnectionProfiles::passwordRetrieved(const QString& profileName, bool success, const QString& password, const QString& errorMessage, bool readFailed)
 {
     const bool profileStillSelected = listWidget_profiles->currentItem() && listWidget_profiles->currentItem()->data(csmNameRole).toString() == profileName;
     bool passwordUnreadable = false;
@@ -3513,6 +3670,15 @@ void dlgConnectionProfiles::passwordRetrieved(const QString& profileName, bool s
     // A Connect waiting on this read stops here, so the warning stays up and the password can be typed.
     // Offline sends no password, so its load goes ahead.
     const bool offlineLoadQueued = mPendingProfileLoad == profileName && !mPendingConnect;
+    // A copy waits only to take the password, so one whose read gave none it should have is not made
+    const bool noPasswordToCopy = passwordUnreadable || (readFailed && character_password_entry->text().isEmpty());
+    if (noPasswordToCopy && dropPendingCopy(profileName)) {
+        abandonPendingProfileLoad();
+        //: Shown in the connection dialog when a profile was to be copied but its saved password could not be read from the keychain or its file
+        showNotification(tr("The saved password for this profile could not be read, so the profile was not copied. Enter the password, then copy the profile again."),
+                         notificationAreaIconLabelWarning);
+        return;
+    }
     if (passwordUnreadable && !offlineLoadQueued) {
         abandonPendingProfileLoad();
         //: Shown in the connection dialog when a password was saved for the profile but its file could not be opened or decrypted, for example because it is damaged
@@ -3526,6 +3692,7 @@ void dlgConnectionProfiles::passwordRetrieved(const QString& profileName, bool s
     if (!completePendingProfileLoad(profileName) && (deferred.isEmpty() || mPendingProfileLoad != deferred)) {
         abandonPendingProfileLoad();
     }
+    runPendingCopy(profileName);
 }
 
 void dlgConnectionProfiles::passwordArrivedLate(const QString& profileName, bool success, const QString& password, const QString& errorMessage)

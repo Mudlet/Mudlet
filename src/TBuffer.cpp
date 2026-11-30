@@ -24,6 +24,7 @@
 #include "TBuffer.h"
 
 #include "Host.h"
+#include "GmcpLinkUri.h"
 #include "LuaLiteral.h"
 #include "MailtoUri.h"
 #include "MudletApp.h"
@@ -929,6 +930,7 @@ TBuffer::TBuffer(const TBuffer& other)
 , timeBuffer(other.timeBuffer)
 , promptBuffer(other.promptBuffer)
 , wrapGapBuffer(other.wrapGapBuffer)
+, lineIdBuffer(other.lineIdBuffer)
 , mLinkStore(other.mLinkStore)
 , mLinesLimit(other.mLinesLimit)
 , mBatchDeleteSize(other.mBatchDeleteSize)
@@ -1024,6 +1026,8 @@ TBuffer::TBuffer(const TBuffer& other)
 , mLastFoundLine(other.mLastFoundLine)
 , mSelectionStylingFromLine(other.mSelectionStylingFromLine)
 {
+    mNextLineId = other.mNextLineId;
+    mLineIdsKept = other.mLineIdsKept;
     mTagWatchdog->setSingleShot(true);
     QObject::connect(mTagWatchdog.get(), &QTimer::timeout, [this]() {
         processMxpWatchdogCallback();
@@ -1040,6 +1044,9 @@ TBuffer& TBuffer::operator=(const TBuffer& other)
         timeBuffer = other.timeBuffer;
         promptBuffer = other.promptBuffer;
         wrapGapBuffer = other.wrapGapBuffer;
+        lineIdBuffer = other.lineIdBuffer;
+        mNextLineId = other.mNextLineId;
+        mLineIdsKept = other.mLineIdsKept;
         mLinkStore = other.mLinkStore;
         mLinesLimit = other.mLinesLimit;
         mBatchDeleteSize = other.mBatchDeleteSize;
@@ -1191,9 +1198,17 @@ void TBuffer::setBufferSize(int requestedLinesLimit, int batch)
     return lastText;
 }
 
+/* static */ void TBuffer::setPlatformMaxBufferSize(const int lines)
+{
+    smPlatformMaxBufferSize = lines > 0 ? std::max(lines, 100) : 0;
+}
+
 // naive calculation to get a reasonable limit for a maximum buffer size
 int TBuffer::getMaxBufferSize()
 {
+    if (smPlatformMaxBufferSize) {
+        return smPlatformMaxBufferSize;
+    }
     const int64_t memoryTotal = physicalMemoryTotal();
     // Mudlet is 32bit mainly on Windows, see where the practical limit for a process 2GB:
     // https://docs.microsoft.com/en-us/windows/win32/memory/memory-limits-for-windows-releases#memory-and-address-space-limits
@@ -3008,6 +3023,9 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch)
             promptBuffer.append(false);
         }
         wrapGapBuffer.append(0);
+        if (mLineIdsKept) {
+            lineIdBuffer.append(mNextLineId++);
+        }
     } else {
         if (!line.isEmpty()) {
             // The last line is empty, so this is the whole of it
@@ -3105,6 +3123,9 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch)
         const quint64 committedColors = colorFingerprint(buffer.back());
 #endif
         mpHost->runTriggers(lineIndex);
+        if (mSilenceIncomingLines) {
+            silenceCurrentTriggerLine();
+        }
 #ifndef QT_NO_DEBUG
         // A write bypassing materialisePreTriggerPassLine() fails silently (color triggers match the
         // recolored text), so catch it here, wherever earlier triggers moved the line to:
@@ -3190,6 +3211,9 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch)
         timeBuffer.push_back(csmNoTimeStamp);
         promptBuffer << false;
         wrapGapBuffer.append(0);
+        if (mLineIdsKept) {
+            lineIdBuffer.append(mNextLineId++);
+        }
     }
 
     if (static_cast<int>(buffer.size()) > mLinesLimit) {
@@ -4529,6 +4553,7 @@ void TBuffer::decodeSGR(const QStringView sequence)
                 case 0:
                     mIsDefaultColor = true;
                     mForeGroundColor = hostForeground();
+                    mForeGroundColorLight = mForeGroundColor;
                     mBackGroundColor = hostBackground();
                     mBold = false;
                     mBoldAsked = false;
@@ -5309,7 +5334,7 @@ void TBuffer::decodeOSC(const QString& sequence)
                     }
                 }
             } else {
-                // For send: and prompt: commands, remove all query parameters
+                // On a scheme the system does not open the whole query is Mudlet's, so a '?' in a gmcp: message has to be percent-encoded
                 int queryStart = baseUrl.indexOf('?');
                 if (queryStart != -1) {
                     baseUrl = baseUrl.left(queryStart);
@@ -5331,6 +5356,27 @@ void TBuffer::decodeOSC(const QString& sequence)
                 mCurrentHyperlinkStyling.baseCommand = innerCommand;
                 command = {qsl("sendCmdLine(%1)").arg(LuaLiteral::quote(innerCommand))};
                 hint = {qsl("%1: %2").arg(QObject::tr("Prompt"), UntrustedText::forTarget(innerCommand))};
+            } else if (baseUrl.startsWith(qsl("gmcp:"))) {
+                QString whyNot;
+                const auto gmcpLink = parseGmcpLinkUri(baseUrl, &whyNot);
+                // A selection reports its state in the link's JSON object, so other data leaves it nowhere to go
+                if (gmcpLink && mCurrentHyperlinkStyling.selection.hasSelectionSettings && !gmcpLink->dataAllowsSelection()) {
+                    whyNot = qsl("a selection link's data has to be a JSON object");
+                }
+                if (!whyNot.isEmpty()) {
+                    qWarning().noquote().nospace() << "TBuffer::decodeOSC(...) - Ignored a gmcp: link, as " << whyNot << ": \"" << baseUrl << "\"";
+                    return;
+                }
+                const QString message = gmcpLink->message();
+                mCurrentHyperlinkStyling.actionScheme = Mudlet::HyperlinkStyling::ActionGmcp;
+                mCurrentHyperlinkStyling.baseCommand = message;
+                command = {qsl("sendGMCP(%1)").arg(LuaLiteral::quote(message))};
+                //: Start of the tooltip on a game's link that sends a GMCP message, followed by a colon and the message
+                hint = {qsl("%1: %2").arg(QObject::tr("Send GMCP"), UntrustedText::forTarget(message))};
+            } else if (baseUrl.startsWith(qsl("local:"))) {
+                mCurrentHyperlinkStyling.actionScheme = Mudlet::HyperlinkStyling::ActionLocal;
+                command = {QString()};
+                hint = {QString()};
             } else {
                 QUrl qurl(baseUrl);
                 QString scheme = qurl.scheme().toLower();
@@ -5378,8 +5424,8 @@ void TBuffer::decodeOSC(const QString& sequence)
                 QStringList menuHints;
 
                 // Add menu items in pairs (label, command)
-                // The first menu item becomes the primary left-click action (index 0)
-                // All items (including first) appear in the right-click menu (index 1+)
+                // The first menu item becomes the link's own action (index 0), except on a local: link, where activating it opens the menu
+                // All items (including first) appear in the menu (index 1+)
                 for (int i = 0; i < mCurrentHyperlinkMenu.size() - 1; i += 2) {
                     QString menuLabel = mCurrentHyperlinkMenu[i];
                     QString menuCommand = mCurrentHyperlinkMenu[i + 1];
@@ -5393,6 +5439,19 @@ void TBuffer::decodeOSC(const QString& sequence)
                         QString innerCommand = QUrl::fromPercentEncoding(menuCommand.mid(7).toUtf8());
                         menuCommands.append(qsl("sendCmdLine(%1)").arg(LuaLiteral::quote(innerCommand)));
                         menuHints.append(UntrustedText::forAuthoredText(menuLabel));
+                    } else if (menuCommand.startsWith(qsl("gmcp:"), Qt::CaseInsensitive)) {
+                        // One that is not valid stays in the menu with nothing to run, so it shows greyed out, and is never typed at the game
+                        // An item has no parameters of its own, so a '?' here is the game's data, as it would be in a send: item
+                        QString whyNot;
+                        const auto gmcpItem = parseGmcpLinkUri(QString(menuCommand).replace(QLatin1Char('?'), qsl("%3F")), &whyNot);
+                        if (!gmcpItem) {
+                            qWarning().noquote().nospace() << "TBuffer::decodeOSC(...) - Greyed out a gmcp: menu item, as " << whyNot << ": \"" << menuCommand << "\"";
+                        }
+                        menuCommands.append(gmcpItem ? qsl("sendGMCP(%1)").arg(LuaLiteral::quote(gmcpItem->message())) : QString());
+                        menuHints.append(UntrustedText::forAuthoredText(menuLabel));
+                    } else if (menuCommand.startsWith(qsl("local:"), Qt::CaseInsensitive)) {
+                        // An item is an action, and this has none: it is left out rather than typed at the game
+                        continue;
                     } else if (menuCommand == qsl("-")) {
                         // Special case: "-" creates a menu separator
                         menuCommands.append(QString());
@@ -5412,7 +5471,7 @@ void TBuffer::decodeOSC(const QString& sequence)
                 }
 
                 // Set the tooltip for the link (what shows on hover)
-                // Use custom tooltip if provided, otherwise show "Right-click for menu" message
+                // Use custom tooltip if provided, otherwise say how to open the menu
                 QString linkTooltip;
                 if (!customTooltip.isEmpty()) {
                     // Custom tooltip explicitly provided
@@ -5420,17 +5479,29 @@ void TBuffer::decodeOSC(const QString& sequence)
                 } else {
                     // Default tooltip for menu links
                     linkTooltip = QObject::tr("Right-click for menu");
+                    if (mCurrentHyperlinkStyling.actionScheme == Mudlet::HyperlinkStyling::ActionLocal) {
+                        //: Default tooltip on a game's link that opens its menu when clicked, rather than running the menu's first item
+                        linkTooltip = QObject::tr("Click for menu");
+                    }
                 }
 
                 // For menus, we need tooltip as first hint, then menu labels
                 // This ensures tooltip.size() > commands.size() so only first hint shows in tooltip
-                // But menu labels are available for right-click menu display
                 QStringList finalHints;
                 finalHints.append(linkTooltip); // First: tooltip for hover
-                finalHints.append(menuHints);   // Rest: menu labels for right-click menu
+                finalHints.append(menuHints);   // Rest: the menu's item labels
 
-                command = menuCommands;
-                hint = finalHints;
+                // Every item may have been left out or be a separator; then the link has no menu and keeps its own action and tooltip
+                bool hasMenuItem = false;
+                for (int i = 0; i < menuCommands.size(); ++i) {
+                    hasMenuItem = hasMenuItem || !menuCommands.at(i).isEmpty() || !menuHints.at(i).isEmpty();
+                }
+                if (hasMenuItem) {
+                    command = menuCommands;
+                    hint = finalHints;
+                } else if (!customTooltip.isEmpty()) {
+                    hint = {customTooltip};
+                }
 #if defined(DEBUG_OSC_PROCESSING)
                 qDebug() << "[OSC] Final menu commands:" << command;
                 qDebug() << "[OSC] Final menu hints:" << hint;
@@ -6720,6 +6791,24 @@ void TBuffer::appendLine(
     }
 }
 
+void TBuffer::keepLineIds()
+{
+    if (mLineIdsKept) {
+        return;
+    }
+    mLineIdsKept = true;
+    lineIdBuffer.reserve(lineBuffer.size());
+    for (qsizetype i = 0; i < lineBuffer.size(); ++i) {
+        lineIdBuffer.append(mNextLineId++);
+    }
+}
+
+void TBuffer::dropLineIds()
+{
+    mLineIdsKept = false;
+    lineIdBuffer = QList<qint64>();
+}
+
 void TBuffer::appendEmptyLine()
 {
     buffer.emplace_back();
@@ -6727,6 +6816,9 @@ void TBuffer::appendEmptyLine()
     timeBuffer << lineArrivalTime();
     promptBuffer << false;
     wrapGapBuffer.append(0);
+    if (mLineIdsKept) {
+        lineIdBuffer.append(mNextLineId++);
+    }
 }
 
 // This was called "insert" but that is commonly used for built in methods and
@@ -7311,6 +7403,8 @@ int TBuffer::wrapLine(int startLine, int maxWidth, int indentSize, int hangingIn
         qint64 time;
         quint16 wrapGap;
         bool prompt;
+        // 0 for a line split off the source line, which is given an id of its own
+        qint64 id;
     };
     // Most calls rewrap a single incoming line into a few, which fit in this array's own inline storage
     QVarLengthArray<RewrappedLine, 8> rewrapped;
@@ -7336,7 +7430,7 @@ int TBuffer::wrapLine(int startLine, int maxWidth, int indentSize, int hangingIn
         // trivial case
         if (buffer[i].empty()) {
             keepWholeForHeld(i);
-            rewrapped.append({std::move(newBufferLine), newLineText, time, wrapGapBuffer.at(i), false});
+            rewrapped.append({std::move(newBufferLine), newLineText, time, wrapGapBuffer.at(i), false, mLineIdsKept ? lineIdBuffer.at(i) : 0});
             continue;
         }
 
@@ -7357,7 +7451,7 @@ int TBuffer::wrapLine(int startLine, int maxWidth, int indentSize, int hangingIn
         }
         if (lineBreaks.isEmpty()) {
             keepWholeForHeld(i);
-            rewrapped.append({std::move(buffer[i]), lineText, time, wrapGapBuffer.at(i), isPrompt});
+            rewrapped.append({std::move(buffer[i]), lineText, time, wrapGapBuffer.at(i), isPrompt, mLineIdsKept ? lineIdBuffer.at(i) : 0});
             continue;
         }
         if (i == mPreTriggerPassLineNumber) {
@@ -7417,7 +7511,12 @@ int TBuffer::wrapLine(int startLine, int maxWidth, int indentSize, int hangingIn
             if (movesHeld) {
                 heldSpans.append({i, w.firstChar, w.lastChar, firstRewrappedLine + static_cast<int>(rewrapped.size()), addsIndent ? (w.isNewline ? indent : hangingIndent) : 0});
             }
-            rewrapped.append({std::move(newBufferLine), std::move(newLineText), segmentTime, static_cast<quint16>(std::min<int>(wrapGap, std::numeric_limits<quint16>::max())), isPrompt});
+            rewrapped.append({std::move(newBufferLine),
+                              std::move(newLineText),
+                              segmentTime,
+                              static_cast<quint16>(std::min<int>(wrapGap, std::numeric_limits<quint16>::max())),
+                              isPrompt,
+                              previousSegmentEnd < 0 && mLineIdsKept ? lineIdBuffer.at(i) : 0});
             previousSegmentEnd = w.lastChar;
             newBufferLine.clear();
             newLineText = QString();
@@ -7430,6 +7529,9 @@ int TBuffer::wrapLine(int startLine, int maxWidth, int indentSize, int hangingIn
         timeBuffer.pop_back();
         promptBuffer.pop_back();
         wrapGapBuffer.pop_back();
+        if (mLineIdsKept) {
+            lineIdBuffer.pop_back();
+        }
     }
 
     const int rewrappedLines = static_cast<int>(rewrapped.size());
@@ -7442,12 +7544,18 @@ int TBuffer::wrapLine(int startLine, int maxWidth, int indentSize, int hangingIn
                 timeBuffer.back() = TBuffer::csmWrappedLineTimeStamp;
                 wrapGapBuffer.back() = line.wrapGap;
             }
+            if (line.id) {
+                lineIdBuffer.back() = line.id;
+            }
         } else {
             buffer.push_back(std::move(line.chars));
             lineBuffer.append(std::move(line.text));
             timeBuffer.append(line.time);
             promptBuffer.push_back(line.prompt);
             wrapGapBuffer.append(line.wrapGap);
+            if (mLineIdsKept) {
+                lineIdBuffer.append(line.id ? line.id : mNextLineId++);
+            }
         }
     }
 
@@ -7532,6 +7640,76 @@ QString& TBuffer::line(int lineNumber)
         return badLineError;
     }
     return lineBuffer[lineNumber];
+}
+
+bool TBuffer::silenceLine(const int lineNumber)
+{
+    if (lineNumber < 0 || lineNumber >= static_cast<int>(buffer.size())) {
+        return false;
+    }
+
+    const int lineLength = static_cast<int>(lineBuffer.at(lineNumber).size());
+    if (lineLength <= 0) {
+        return false;
+    }
+
+    return applyAttribute(QPoint(0, lineNumber), QPoint(lineLength, lineNumber), TChar::Silenced, true);
+}
+
+bool TBuffer::silenceCurrentTriggerLine()
+{
+    if (!triggerPassUnderWay() || mTriggerPassLineTaken) {
+        return false;
+    }
+
+    const int first = triggerPassSpanFirst(mPreTriggerPassLineNumber, mTriggerPassLineTailFrom);
+    if (first < 0) {
+        return false;
+    }
+
+    bool silenced = false;
+    for (int line = first, last = std::max(first, mTriggerPassLineLastSegment); line <= last; ++line) {
+        silenced = silenceLine(line) || silenced;
+    }
+    return silenced;
+}
+
+void TBuffer::silenceText(const int lineNumber, const QString& text)
+{
+    if (text.isEmpty() || lineNumber < 0 || lineNumber >= static_cast<int>(buffer.size())) {
+        return;
+    }
+
+    const QString& lineText = lineBuffer.at(lineNumber);
+    qsizetype from = 0;
+    while ((from = lineText.indexOf(text, from, Qt::CaseSensitive)) >= 0) {
+        applyAttribute(QPoint(static_cast<int>(from), lineNumber), QPoint(static_cast<int>(from + text.size()), lineNumber), TChar::Silenced, true);
+        ++from;
+    }
+}
+
+void TBuffer::silenceTextInCurrentTriggerLine(const QString& text)
+{
+    if (!triggerPassUnderWay() || mTriggerPassLineTaken || text.isEmpty()) {
+        return;
+    }
+
+    const int first = triggerPassSpanFirst(mPreTriggerPassLineNumber, mTriggerPassLineTailFrom);
+    if (first < 0) {
+        return;
+    }
+
+    for (int line = first, last = std::max(first, mTriggerPassLineLastSegment); line <= last; ++line) {
+        silenceText(line, text);
+    }
+}
+
+bool TBuffer::isCharacterSilenced(const int lineNumber, const int column) const
+{
+    if (lineNumber < 0 || lineNumber >= static_cast<int>(buffer.size()) || column < 0 || column >= static_cast<int>(buffer.at(lineNumber).size())) {
+        return false;
+    }
+    return buffer.at(lineNumber).at(column).isSilenced();
 }
 
 int TBuffer::find(int line, const QString& what, int pos = 0)
@@ -7824,6 +8002,7 @@ TChar TBuffer::currentFormat() const
 
 void TBuffer::clear()
 {
+    mSilenceIncomingLines = false;
     // Clearing the display is not gagging: flush any deferred log text before
     // the deleteLines() calls below would discard it, so a received line that
     // was still pending for logging is not lost from the log file.
@@ -7897,6 +8076,9 @@ void TBuffer::clear()
     timeBuffer << csmNoTimeStamp;
     promptBuffer.push_back(false);
     wrapGapBuffer.append(0);
+    if (mLineIdsKept) {
+        lineIdBuffer.append(mNextLineId++);
+    }
 }
 
 void TBuffer::clearLinkState(const QSet<int>& stillLiveLinkIds)
@@ -8080,6 +8262,9 @@ void TBuffer::shrinkBuffer()
     }
 
     triggerPassLinesRemoved(0, mBatchDeleteSize - 1);
+    if (mpModel && mpModel->mNotifier.linesRemovedConnected()) {
+        emit mpModel->mNotifier.linesRemoved(0, mBatchDeleteSize - 1, true);
+    }
     for (int i = 0; i < mBatchDeleteSize; ++i) {
         // The lines going away were written a whole buffer ago, so freeing each
         // one stalls on a cache miss for its allocator header. Asking for the
@@ -8098,6 +8283,9 @@ void TBuffer::shrinkBuffer()
         wrapGapBuffer.pop_front();
         buffer.pop_front();
         mCursorY--;
+    }
+    if (mLineIdsKept) {
+        lineIdBuffer.remove(0, mBatchDeleteSize);
     }
     // We need to adjust the search result line as some lines have now gone
     // away:
@@ -8207,16 +8395,25 @@ bool TBuffer::deleteLines(int from, int to)
             for (int i = to; i >= from; --i) {
                 if (!wrapsFromPreviousLine(i)) {
                     timeBuffer[to + 1] = timeBuffer.at(i);
+                    if (mLineIdsKept) {
+                        lineIdBuffer[to + 1] = lineIdBuffer.at(i);
+                    }
                     break;
                 }
             }
         }
 
         triggerPassLinesRemoved(from, to);
+        if (mpModel && mpModel->mNotifier.linesRemovedConnected()) {
+            emit mpModel->mNotifier.linesRemoved(from, to, false);
+        }
         lineBuffer.remove(from, delta);
         timeBuffer.remove(from, delta);
         promptBuffer.remove(from, delta);
         wrapGapBuffer.remove(from, delta);
+        if (mLineIdsKept) {
+            lineIdBuffer.remove(from, delta);
+        }
 
         buffer.erase(buffer.begin() + from, buffer.begin() + to + 1);
         if (mpModel) {
@@ -10020,6 +10217,20 @@ void TBuffer::injectOSC8DocumentationExamples()
     output += "\x1b]8;;send:p3?preset=danger\x1b\\Danger\x1b]8;;\x1b\\ ";
     output += "\x1b]8;;send:p4?preset=btn&config={\"s\":{\"c\":\"yellow\"}}\x1b\\Override\x1b]8;;\x1b\\\n\n";
 
+    output += "── GMCP AND LOCAL (a click types no command) ──────────────────────────\n";
+    output += "GMCP:  ";
+    output += "\x1b]8;;gmcp:IRE.Target.Set%20%22rat%22\x1b\\Target the rat\x1b]8;;\x1b\\ ";
+    output += "\x1b]8;;gmcp:Game.Preference.Set%20%7B%22preference%22%3A%22hints%22%7D?config={\"selection\":{\"group\":\"docPrefs\",\"value\":\"hints\",\"exclusive\":false},\"style\":{\"selected\":{"
+              "\"bold\":true}}}\x1b\\Hints\x1b]8;;\x1b\\\n";
+    output += "       one GMCP message per click, nothing when GMCP is off\n";
+    output += "Local: ";
+    output += "\x1b]8;;local:?config={\"tooltip\":\"It needs a silver key\",\"style\":{\"u\":\"dotted\"}}\x1b\\Note\x1b]8;;\x1b\\ ";
+    output += "\x1b]8;;local:?config={\"spoiler\":true}\x1b\\The butler\x1b]8;;\x1b\\ ";
+    output += "\x1b]8;;local:?config={\"tooltip\":\"Click to dismiss\",\"visibility\":{\"action\":\"conceal\"}}\x1b\\Dismiss\x1b]8;;\x1b\\ ";
+    output += "\x1b]8;;local:?config={\"selection\":{\"group\":\"docRecipe\",\"value\":\"flour\",\"exclusive\":false},\"style\":{\"selected\":{\"strikethrough\":true}}}\x1b\\Flour\x1b]8;;\x1b\\ ";
+    output += "\x1b]8;;local:?config={\"menu\":[{\"Look\":\"send:look sword\"},{\"Wield\":\"send:wield sword\"}]}\x1b\\Sword\x1b]8;;\x1b\\\n";
+    output += "       a note, a spoiler, a dismiss, a checklist item, and a menu on click\n\n";
+
     // ═══════════════════════════════════════════════════════════════════
     // REAL-WORLD SHOWCASE
     // ═══════════════════════════════════════════════════════════════════
@@ -10034,7 +10245,8 @@ void TBuffer::injectOSC8DocumentationExamples()
               ",\"-\",{\"Drop\":\"send:drop\"}],\"tooltip\":\"+5 Fire Damage\"}\x1b\\🗡️ Flaming Sword\x1b]8;;\x1b\\\n\n";
 
     output += "───────────────────────────────────────────────────────────────────────\n";
-    output += "Docs: https://wiki.mudlet.org/w/Area_51#OSC_8:_Hyperlink_Protocol\n";
+    output += "Docs: https://wiki.mudlet.org/w/Manual:Supported_Protocols#OSC_8:_Hyperlink_Protocol\n";
+    output += "Standard: https://wiki.mudlet.org/w/Standards:OSC_8_Hyperlinks\n";
 
     // Process the output through the normal text processing pipeline
     // Skip trigger processing to avoid re-entrancy issues during injection
@@ -10572,7 +10784,16 @@ void TBuffer::revealSpoilerLink(int linkIndex)
     if (styling.isSpoiler) {
         QStringList hints = mLinkStore.getHintsConst(linkIndex);
         if (!hints.isEmpty() && hints.first() == QObject::tr("Click to reveal")) {
-            mLinkStore.getHints(linkIndex).clear();
+            // A menu's labels follow the tooltip in the same list, so with a menu only the tooltip is replaced
+            if (hints.size() > mLinkStore.getLinksConst(linkIndex).size()) {
+                mLinkStore.getHints(linkIndex).first() = styling.actionScheme == Mudlet::HyperlinkStyling::ActionLocal
+                                                                 //: Default tooltip on a game's link that opens its menu when clicked, rather than running the menu's first item
+                                                                 ? QObject::tr("Click for menu")
+                                                                 //: Default tooltip on a game's link whose menu opens on a right-click
+                                                                 : QObject::tr("Right-click for menu");
+            } else {
+                mLinkStore.getHints(linkIndex).clear();
+            }
 
 #if defined(DEBUG_OSC_PROCESSING)
             qDebug() << "[OSC] Cleared auto-generated 'Click to reveal' tooltip for spoiler link" << linkIndex;
@@ -10698,6 +10919,23 @@ int TBuffer::getLinkIndexAt(int line, int column) const
     return bufferLine.at(column).linkIndex();
 }
 
+bool TBuffer::linkOpensItsMenu(const int linkIndex) const
+{
+    return mLinkStore.hasStyling(linkIndex) && mLinkStore.getStyling(linkIndex).actionScheme == Mudlet::HyperlinkStyling::ActionLocal
+           && (mLinkStore.getLinksConst(linkIndex).size() > 1 || mLinkStore.getHintsConst(linkIndex).size() > mLinkStore.getLinksConst(linkIndex).size());
+}
+
+bool TBuffer::linkIsNote(const int linkIndex) const
+{
+    if (!mLinkStore.hasStyling(linkIndex)) {
+        return false;
+    }
+    const Mudlet::HyperlinkStyling styling = mLinkStore.getStyling(linkIndex);
+    using Action = Mudlet::HyperlinkStyling::VisibilitySettings::Action;
+    const bool clickHides = styling.visibility.hasVisibilitySettings && (styling.visibility.action == Action::Conceal || styling.visibility.action == Action::RevealThenConceal);
+    return styling.actionScheme == Mudlet::HyperlinkStyling::ActionLocal && !isSpoilerUnrevealed(linkIndex) && !styling.selection.hasSelectionSettings && !clickHides && !linkOpensItsMenu(linkIndex);
+}
+
 bool TBuffer::findNextLink(int fromLine, int fromColumn, int& outLine, int& outColumn, bool* wrapped) const
 {
     if (buffer.empty()) {
@@ -10715,6 +10953,18 @@ bool TBuffer::findNextLink(int fromLine, int fromColumn, int& outLine, int& outC
     }
 
     int currentLinkAtStart = getLinkIndexAt(fromLine, fromColumn);
+    // A link's cells run on together, so a note's verdict is asked once for the run rather than for each cell
+    int lastNote = 0;
+    const auto stopsAt = [this, currentLinkAtStart, &lastNote](const int linkIdx) {
+        if (linkIdx <= 0 || linkIdx == currentLinkAtStart || linkIdx == lastNote) {
+            return false;
+        }
+        if (linkIsNote(linkIdx)) {
+            lastNote = linkIdx;
+            return false;
+        }
+        return true;
+    };
 
     for (int line = fromLine; line < lineCount; ++line) {
         const auto& bufferLine = buffer.at(line);
@@ -10722,7 +10972,7 @@ bool TBuffer::findNextLink(int fromLine, int fromColumn, int& outLine, int& outC
 
         for (int col = startCol; col < static_cast<int>(bufferLine.size()); ++col) {
             int linkIdx = bufferLine.at(col).linkIndex();
-            if (linkIdx > 0 && linkIdx != currentLinkAtStart) {
+            if (stopsAt(linkIdx)) {
                 outLine = line;
                 outColumn = col;
                 return true;
@@ -10737,7 +10987,7 @@ bool TBuffer::findNextLink(int fromLine, int fromColumn, int& outLine, int& outC
 
         for (int col = 0; col < endCol; ++col) {
             int linkIdx = bufferLine.at(col).linkIndex();
-            if (linkIdx > 0 && linkIdx != currentLinkAtStart) {
+            if (stopsAt(linkIdx)) {
                 outLine = line;
                 outColumn = col;
                 if (wrapped) {
@@ -10772,6 +11022,18 @@ bool TBuffer::findPreviousLink(int fromLine, int fromColumn, int& outLine, int& 
     }
 
     int currentLinkAtStart = getLinkIndexAt(fromLine, fromColumn);
+    // A link's cells run on together, so a note's verdict is asked once for the run rather than for each cell
+    int lastNote = 0;
+    const auto stopsAt = [this, currentLinkAtStart, &lastNote](const int linkIdx) {
+        if (linkIdx <= 0 || linkIdx == currentLinkAtStart || linkIdx == lastNote) {
+            return false;
+        }
+        if (linkIsNote(linkIdx)) {
+            lastNote = linkIdx;
+            return false;
+        }
+        return true;
+    };
 
     for (int line = fromLine; line >= 0; --line) {
         const auto& bufferLine = buffer.at(line);
@@ -10779,7 +11041,7 @@ bool TBuffer::findPreviousLink(int fromLine, int fromColumn, int& outLine, int& 
 
         for (int col = startCol; col >= 0; --col) {
             int linkIdx = bufferLine.at(col).linkIndex();
-            if (linkIdx > 0 && linkIdx != currentLinkAtStart) {
+            if (stopsAt(linkIdx)) {
                 // Found a different link — now find its start (first column with this linkIdx on this line)
                 int linkStart = col;
                 while (linkStart > 0 && bufferLine.at(linkStart - 1).linkIndex() == linkIdx) {
@@ -10799,7 +11061,7 @@ bool TBuffer::findPreviousLink(int fromLine, int fromColumn, int& outLine, int& 
 
         for (int col = startCol; col >= 0; --col) {
             int linkIdx = bufferLine.at(col).linkIndex();
-            if (linkIdx > 0 && linkIdx != currentLinkAtStart) {
+            if (stopsAt(linkIdx)) {
                 int linkStart = col;
                 while (linkStart > 0 && bufferLine.at(linkStart - 1).linkIndex() == linkIdx) {
                     --linkStart;

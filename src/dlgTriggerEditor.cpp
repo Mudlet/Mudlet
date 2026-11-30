@@ -29,6 +29,7 @@
 
 #include "EventNames.h"
 #include "Host.h"
+#include "HostDialogs.h"
 #include "LuaInterface.h"
 #include "MudletApp.h"
 #include "TConsole.h"
@@ -42,7 +43,9 @@
 #include "dlgAliasMainArea.h"
 #include "dlgColorTrigger.h"
 #include "dlgKeysMainArea.h"
+#include "dlgModuleManager.h"
 #include "dlgPackageExporter.h"
+#include "dlgPackageManager.h"
 #include "dlgProfilePreferences.h"
 #include "dlgScriptsMainArea.h"
 #include "dlgTriggerPatternEdit.h"
@@ -100,6 +103,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScreen>
+#include <QScopedValueRollback>
 #include <QScrollBar>
 #include <QSettings>
 #include <QShortcut>
@@ -213,8 +217,6 @@ static constexpr int scmEditorSearchResultIndent = 14;
 static constexpr int scmEditorCodeHeaderGlyphSize = 13;
 static constexpr int scmEditorCodeHeaderInset = 4;
 
-static constexpr int scmEditorColorWellHeight = 22;
-static constexpr int scmEditorColorWellWidth = 40;
 static constexpr int scmEditorRowControlGap = 8;
 static constexpr int scmEditorOptionRowGap = 24;
 // Wide enough for the toolbar's labels and the trigger options strip on one line; restoreWindowGeometry()
@@ -610,6 +612,9 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
 
     // main areas
     mpTriggersMainArea = new dlgTriggersMainArea(this);
+    // Named before applyEditorShellStyle() first runs: its rules reach the pattern list and its scroll bar by this
+    // name, and a later pass with the colours unchanged does nothing
+    mpTriggersMainArea->scrollArea->setObjectName(qsl("editorPatternScroll"));
     layoutColumn->addWidget(mpTriggersMainArea, 1);
     connect(mpTriggersMainArea->pushButtonFgColor, &QAbstractButton::clicked, this, &dlgTriggerEditor::slot_colorizeTriggerSetFgColor);
     connect(mpTriggersMainArea->pushButtonBgColor, &QAbstractButton::clicked, this, &dlgTriggerEditor::slot_colorizeTriggerSetBgColor);
@@ -1190,17 +1195,51 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
 
     QAction* importAction = new QAction(QIcon(qsl(":/icons/import.png")), tr("Import"), this);
     importAction->setEnabled(true);
+    //: Tooltip of the script editor toolbar's Import button
+    importAction->setToolTip(qsl("<p>%1</p>%2").arg(importAction->text(), tr("<p>Install a package from a .mpackage, .zip or .xml file into this profile</p>")));
     connect(importAction, &QAction::triggered, this, &dlgTriggerEditor::slot_import);
 
     mpExportAction = new QAction(QIcon(qsl(":/icons/export.png")), tr("Export"), this);
     mpExportAction->setEnabled(true);
+    //: Tooltip of the script editor toolbar's Export button
+    mpExportAction->setToolTip(qsl("<p>%1</p>%2").arg(mpExportAction->text(), tr("<p>Save the selected item, with everything in it if it is a group, as an .xml file</p>")));
     connect(mpExportAction, &QAction::triggered, this, &dlgTriggerEditor::slot_export);
 
     mpCreateModuleAction = new QAction(QIcon(qsl(":/icons/package-exporter.png")), tr("Create Module"), this);
     mpCreateModuleAction->setEnabled(true);
     // Led by the button's text, which the tooltip stands in for once the bar drops its labels
-    mpCreateModuleAction->setToolTip(qsl("<p>%1</p>%2").arg(mpCreateModuleAction->text(), tr("<p>Create a module from selected items</p>")));
+    mpCreateModuleAction->setToolTip(
+            qsl("<p>%1</p>%2")
+                    .arg(mpCreateModuleAction->text(),
+                         //: Tooltip of the script editor toolbar's Create Module button, whose arrow opens a menu with the Package Exporter, Package Manager and Module Manager
+                         tr("<p>Bundle the selected items into a module (.mpackage) in this profile's folder and install it here as a module</p>"
+                            "<p>Its arrow opens the Package Exporter, to make a package to share, and the Package and Module Managers</p>")));
     connect(mpCreateModuleAction, &QAction::triggered, this, &dlgTriggerEditor::slot_createModule);
+
+    //: Item in the menu of the script editor's Create Module button, opening the tool that makes a package to share
+    mpPackageExporterAction = new QAction(tr("Package Exporter"), this);
+    connect(mpPackageExporterAction, &QAction::triggered, this, [this]() {
+        if (auto* pDialog = mudlet::self()->showPackageExporter(mpHost, this)) {
+            widgetutils::positionDialogOnParentScreen(pDialog, this);
+        }
+    });
+
+    //: Item in the menu of the script editor's Create Module button, opening the manager of the profile's packages
+    mpPackageManagerAction = new QAction(tr("Package Manager"), this);
+    connect(mpPackageManagerAction, &QAction::triggered, this, [this]() {
+        mudlet::self()->showPackageManager(mpHost, this);
+        if (auto* pDialog = HostDialogs::of(mpHost).mpPackageManager.data()) {
+            widgetutils::positionDialogOnParentScreen(pDialog, this);
+        }
+    });
+    //: Item in the menu of the script editor's Create Module button, opening the manager of the profile's modules
+    mpModuleManagerAction = new QAction(tr("Module Manager"), this);
+    connect(mpModuleManagerAction, &QAction::triggered, this, [this]() {
+        mudlet::self()->showModuleManager(mpHost, this);
+        if (auto* pDialog = HostDialogs::of(mpHost).mpModuleManager.data()) {
+            widgetutils::positionDialogOnParentScreen(pDialog, this);
+        }
+    });
 
     mProfileSaveAction = new QAction(QIcon(qsl(":/icons/document-save-all.png")), tr("Save Profile"), this);
     mProfileSaveAction->setToolTip(qsl("<p>%1 (%2)</p>%3")
@@ -1301,6 +1340,22 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
         pButton_saveProfile->setPopupMode(QToolButton::MenuButtonPopup);
         // Named so the stylesheet's split-button padding reaches this button and no other
         pButton_saveProfile->setObjectName(qsl("editorSaveProfileButton"));
+    }
+    if (auto* pButton_packages = qobject_cast<QToolButton*>(toolBar->widgetForAction(mpCreateModuleAction))) {
+        auto* pMenu_packages = new QMenu(pButton_packages);
+        pMenu_packages->addAction(mpPackageExporterAction);
+        pMenu_packages->addAction(mpPackageManagerAction);
+        pMenu_packages->addAction(mpModuleManagerAction);
+        pButton_packages->setMenu(pMenu_packages);
+        pButton_packages->setPopupMode(QToolButton::MenuButtonPopup);
+        // Named so the stylesheet's split-button padding reaches it, as it does Save Profile
+        pButton_packages->setObjectName(qsl("editorCreateModuleButton"));
+        // A button follows its action's enabled state, arrow and all: Create Module being off, as on a merged folder,
+        // must not cut off the other tools. The button has taken the action's state by the time changed() is emitted,
+        // and a disabled action is not triggered by a click on the button.
+        connect(mpCreateModuleAction, &QAction::changed, pButton_packages, [pButton_packages]() {
+            pButton_packages->setEnabled(true);
+        });
     }
 
     // In the order the groups give up their labels: profile actions first, item actions last
@@ -1444,6 +1499,11 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     connect(treeWidget_variables, &QTreeWidget::itemChanged, this, &dlgTriggerEditor::slot_variableChanged);
     connect(treeWidget_variables, &QTreeWidget::itemSelectionChanged, this, &dlgTriggerEditor::slot_treeSelectionChanged);
     connect(treeWidget_searchResults, &QTreeWidget::itemClicked, this, &dlgTriggerEditor::slot_itemSelectedInSearchResults);
+    connect(treeWidget_searchResults, &QTreeWidget::itemActivated, this, [this](QTreeWidgetItem* pItem) {
+        if (pItem && pItem->data(0, uiDesign::SearchResultDelegate::RowKindRole).toInt() == uiDesign::SearchResultDelegate::ActionRow) {
+            slot_itemSelectedInSearchResults(pItem);
+        }
+    });
 
     // triggers
     connect(mpTriggersMainArea->lineEdit_trigger_name, &QLineEdit::textEdited, this, &dlgTriggerEditor::slot_itemEdited);
@@ -1533,7 +1593,8 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
 
     mpAction_searchIncludeVariables = new QAction(tr("Include variables"), this);
     mpAction_searchIncludeVariables->setObjectName(qsl("mpAction_searchIncludeVariables"));
-    mpAction_searchIncludeVariables->setToolTip(utils::richText(tr("Search variables (slower)")));
+    //: Tooltip on "Include variables" in the menu behind the magnifier of the editor's search field, also shown on the "Search variables too" row of the search results
+    mpAction_searchIncludeVariables->setToolTip(utils::richText(tr("Search variables from every view (slower). The Variables view always searches them.")));
     mpAction_searchIncludeVariables->setCheckable(true);
     pMenu_searchOptions->insertAction(nullptr, mpAction_searchIncludeVariables);
 
@@ -1654,7 +1715,32 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     mpLabel_hiddenVariablesCount->hide();
     pHiddenVariablesRow->addStretch(1);
     pHiddenVariablesRow->addWidget(mpLabel_hiddenVariablesCount);
-    verticalLayout_frame_left->insertLayout(1, pHiddenVariablesRow);
+    // As far apart as the wrapped lines of a form's option row, so the two boxes do not read as one control
+    mpLayout_variableSwitches = new QVBoxLayout();
+    mpLayout_variableSwitches->setSpacing(scmEditorRowControlGap);
+    mpLayout_variableSwitches->addLayout(pHiddenVariablesRow);
+    verticalLayout_frame_left->insertLayout(1, mpLayout_variableSwitches);
+
+    // A row of its own: the pane is narrow, and both switches' words and the count on one line would be cut short in
+    // a longer language
+    mpCheckBox_showFunctionVariables = new QCheckBox(this);
+    mpCheckBox_showFunctionVariables->setObjectName(qsl("editorShowFunctions"));
+    //: Switch over the editor's Variables tree that lists the variables holding a Lua function, or leaves them out
+    mpCheckBox_showFunctionVariables->setText(tr("Show functions"));
+    //: Tooltip on the "Show functions" switch over the editor's Variables tree
+    mpCheckBox_showFunctionVariables->setToolTip(utils::richText(tr("Lists the variables that hold a Lua function. A function cannot be edited here or kept with the profile.")));
+    mpCheckBox_showFunctionVariables->setChecked(mShowFunctionVariables);
+    mpCheckBox_showFunctionVariables->hide();
+    // applyEditorShellStyle() first ran before this switch existed, and runs again only on a change of appearance
+    mpCheckBox_showFunctionVariables->setStyleSheet(checkBox_displayAllVariables->styleSheet());
+    uiDesign::keepClickFocusOffControls(mpCheckBox_showFunctionVariables);
+    connect(mpCheckBox_showFunctionVariables, &QAbstractButton::toggled, this, &dlgTriggerEditor::slot_toggleFunctionVariables);
+    auto* pFunctionVariablesRow = new QHBoxLayout();
+    pFunctionVariablesRow->setContentsMargins(pHiddenVariablesRow->contentsMargins());
+    pFunctionVariablesRow->addWidget(mpCheckBox_showFunctionVariables);
+    pFunctionVariablesRow->addStretch(1);
+    mpLayout_variableSwitches->addLayout(pFunctionVariablesRow);
+    QWidget::setTabOrder(checkBox_displayAllVariables, mpCheckBox_showFunctionVariables);
 
     searchSplitter = new QSplitter(Qt::Vertical);
 
@@ -1677,6 +1763,7 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
 
     verticalLayout_frame_left->addWidget(searchSplitter);
     verticalLayout_frame_left->setStretchFactor(searchSplitter, 1);
+    fitVariableSwitchGaps();
     // Under a stylesheet setParent() hands a widget back the palette it had before one was set, and
     // applyEditorShellStyle() skips a repeat while the colours stand, so the trees adopted above are inked again
     inkEditorTrees();
@@ -1697,7 +1784,6 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
 
     mpScrollArea = mpTriggersMainArea->scrollArea;
     // QAbstractScrollArea fills its viewport with QPalette::Base, which drew the pattern rows as a field-coloured box
-    mpScrollArea->setObjectName(qsl("editorPatternScroll"));
     mpScrollArea->setFrameShape(QFrame::NoFrame);
     mpScrollArea->viewport()->setAutoFillBackground(false);
     mpWidget_triggerItems = new QWidget;
@@ -2874,8 +2960,36 @@ void dlgTriggerEditor::slot_toggleHiddenVariables(bool state)
 {
     if (showHiddenVars != state) {
         showHiddenVars = state;
+        // As leaving the view does: the rebuild drops the row the form's edit belongs to
+        saveVar();
         repopulateVars();
+        searchAgainForVariables();
     }
+}
+
+void dlgTriggerEditor::slot_toggleFunctionVariables(bool state)
+{
+    if (mShowFunctionVariables != state) {
+        mShowFunctionVariables = state;
+        saveVar();
+        repopulateVars();
+        searchAgainForVariables();
+    }
+}
+
+// In the Variables view the variables are already read, and are what is being looked for
+bool dlgTriggerEditor::searchCoversVariables() const
+{
+    return mCurrentView == EditorViewType::cmVarsView || mSearchOptions.testFlag(enums::EditorSearchOptionIncludeVariables);
+}
+
+// A result opens through its variable's row, so one found before the rows changed could open nothing
+void dlgTriggerEditor::searchAgainForVariables()
+{
+    if (mSearchTerm.isEmpty() || !searchCoversVariables()) {
+        return;
+    }
+    slot_searchMudletItems(comboBox_searchTerms->findText(mSearchTerm, Qt::MatchFixedString | Qt::MatchCaseSensitive));
 }
 
 void dlgTriggerEditor::slot_viewStatsAction()
@@ -3087,7 +3201,20 @@ void dlgTriggerEditor::writeSettings()
 
 void dlgTriggerEditor::slot_itemSelectedInSearchResults(QTreeWidgetItem* pItem)
 {
-    if (!pItem) {
+    if (!pItem || (mSearchVariablesOfferTaken.isValid() && mSearchVariablesOfferTaken.elapsed() < QApplication::doubleClickInterval())) {
+        return;
+    }
+
+    if (pItem->data(0, uiDesign::SearchResultDelegate::RowKindRole).toInt() == uiDesign::SearchResultDelegate::ActionRow) {
+        mSearchVariablesOfferTaken.start();
+        mpAction_searchIncludeVariables->setChecked(true);
+        slot_toggleSearchIncludeVariables(true);
+        // Deferred: searching again clears the tree, and with it the row whose click is still being handled
+        QTimer::singleShot(0ms, this, [this]() {
+            slot_searchMudletItems(comboBox_searchTerms->findText(mSearchTerm, Qt::MatchFixedString | Qt::MatchCaseSensitive));
+            // Restarted: the second click waits behind a slow search, which must not use up the window
+            mSearchVariablesOfferTaken.start();
+        });
         return;
     }
 
@@ -3608,7 +3735,8 @@ void dlgTriggerEditor::slot_searchMudletItems(const int index)
     searchTimers(s);
     searchKeys(s);
 
-    if (mSearchOptions & enums::EditorSearchOptionIncludeVariables) {
+    const bool variablesSearched = searchCoversVariables();
+    if (variablesSearched) {
         searchVariables(s);
     }
 
@@ -3626,7 +3754,8 @@ void dlgTriggerEditor::slot_searchMudletItems(const int index)
         }
     }
 
-    if (!treeWidget_searchResults->topLevelItemCount()) {
+    const bool noMatches = !treeWidget_searchResults->topLevelItemCount();
+    if (noMatches) {
         //: Shown in place of search results when a search found nothing: %1 is what was typed into the search field, in the quotation marks the locale uses
         auto* pNotice = new QTreeWidgetItem(QStringList{tr("No matches for %1").arg(QLocale().quoteString(s))});
         pNotice->setData(0, uiDesign::SearchResultDelegate::RowKindRole, static_cast<int>(uiDesign::SearchResultDelegate::NoticeRow));
@@ -3634,6 +3763,18 @@ void dlgTriggerEditor::slot_searchMudletItems(const int index)
         pNotice->setData(0, Qt::AccessibleTextRole, pNotice->text(0));
         pNotice->setFlags(Qt::ItemIsEnabled);
         treeWidget_searchResults->addTopLevelItem(pNotice);
+    }
+
+    // Variables left out of the search read as "not found" to someone looking for one
+    if (!variablesSearched && noMatches) {
+        //: Clickable last row of the editor's search results when variables were left out of the search; clicking it turns on "Include variables" and searches again
+        auto* pOffer = new QTreeWidgetItem(QStringList{tr("Search variables too")});
+        pOffer->setData(0, uiDesign::SearchResultDelegate::RowKindRole, static_cast<int>(uiDesign::SearchResultDelegate::ActionRow));
+        pOffer->setData(0, uiDesign::SearchResultDelegate::TitleRole, pOffer->text(0));
+        pOffer->setData(0, Qt::AccessibleTextRole, pOffer->text(0));
+        pOffer->setToolTip(0, mpAction_searchIncludeVariables->toolTip());
+        pOffer->setFlags(Qt::ItemIsEnabled);
+        treeWidget_searchResults->addTopLevelItem(pOffer);
     }
 
     mpSourceEditorEdbee->controller()->textSearcher()->setSearchTerm(s);
@@ -3706,6 +3847,10 @@ void dlgTriggerEditor::searchVariables(const QString& text)
         while (itVarDecendent.hasNext()) {
             TVar* varDecendent = itVarDecendent.next();
             if (!showHiddenVars && vu->isHidden(varDecendent)) {
+                continue;
+            }
+            // The walk starts at the global itself, and a function has no members, so this one test covers both
+            if (!mShowFunctionVariables && varDecendent->getValueType() == LUA_TFUNCTION) {
                 continue;
             }
 
@@ -5946,6 +6091,9 @@ void dlgTriggerEditor::activeToggle_script()
     // Capture old state for undo
     bool oldState = pT->shouldBeActive();
     pT->setIsActive(!pT->shouldBeActive());
+    if (pT->isActive()) {
+        mpHost->getScriptUnit()->compileSwitchedOn(pT);
+    }
     // Capture new state after toggle
     bool newState = pT->isActive();
 
@@ -7226,7 +7374,9 @@ void dlgTriggerEditor::saveTrigger()
         } else {
             pItem->setText(0, name);
             itemDescription = descError;
-            pT->setIsActive(false);
+            if (!mSavingForReset) {
+                pT->setIsActive(false);
+            }
             reportCompileError(pT->getError());
         }
         pItem->setData(0, Qt::AccessibleDescriptionRole, spokenRunState(itemDescription));
@@ -7481,11 +7631,11 @@ QString dlgTriggerEditor::aliasNameForPattern(const TAlias* pT, const QString& t
 }
 
 // Returns true when the substitution would match its own pattern, which makes
-// the alias call itself forever. An invalid pattern can't loop - the faulty-regex
-// check surfaces that instead.
+// the alias call itself forever. Neither an invalid pattern (the faulty-regex check
+// surfaces that instead) nor an empty substitution (it sends nothing) can loop.
 bool dlgTriggerEditor::aliasSubstitutionLoops(const QString& regex, const QString& substitution) const
 {
-    if (regex.isEmpty()) {
+    if (regex.isEmpty() || substitution.isEmpty()) {
         return false;
     }
     const QRegularExpression rx(regex);
@@ -9320,16 +9470,19 @@ void dlgTriggerEditor::slot_variableChanged(QTreeWidgetItem* pItem)
     }
 }
 
-// VariableTreeDelegate makes the clicked row current before calling this. Qt's
-// tristate cascade also ticks members VarUnit refuses to save (functions,
-// references, oversized tables), so those are unticked again afterwards.
-void dlgTriggerEditor::slot_toggleVariableKept()
+// VariableTreeDelegate makes the clicked row current before calling this, and
+// slot_variableSelected() redraws a kept table's box as ticked, members and all,
+// without enrolling them - so the toggle goes by the box as it was pressed, and
+// enrols each member itself. Qt's tristate cascade also ticks members VarUnit
+// refuses to save (functions, references, oversized tables), so those are
+// unticked again afterwards.
+void dlgTriggerEditor::slot_toggleVariableKept(const Qt::CheckState keptWhenPressed)
 {
     QTreeWidgetItem* pItem = treeWidget_variables->currentItem();
     if (!pItem || !(pItem->flags() & Qt::ItemIsUserCheckable)) {
         return;
     }
-    if (pItem->checkState(0) == Qt::Checked) {
+    if (keptWhenPressed == Qt::Checked) {
         pItem->setCheckState(0, Qt::Unchecked);
         return;
     }
@@ -9341,6 +9494,8 @@ void dlgTriggerEditor::slot_toggleVariableKept()
     for (QTreeWidgetItem* pMember : members) {
         if (!treeWidget_variables->rowCanBeSaved(vu, pMember)) {
             pMember->setCheckState(0, Qt::Unchecked);
+        } else if (TVar* pVariable = treeWidget_variables->variableForRow(vu, pMember)) {
+            vu->addSavedVar(pVariable);
         }
     }
 }
@@ -10609,7 +10764,7 @@ void dlgTriggerEditor::repopulateVars()
     LuaInterface* lI = mpHost->getLuaInterface();
     lI->getVars(false);
     VarUnit* vu = lI->getVarUnit();
-    treeWidget_variables->buildVariableRows(vu, mpVarBaseItem, vu->getBase(), showHiddenVars);
+    treeWidget_variables->buildVariableRows(vu, mpVarBaseItem, vu->getBase(), {.showHidden = showHiddenVars, .showFunctions = mShowFunctionVariables});
     mpVarBaseItem->setExpanded(true);
     treeWidget_variables->setUpdatesEnabled(true);
     treeWidget_variables->setCurrentItem(mpVarBaseItem);
@@ -10663,6 +10818,24 @@ void dlgTriggerEditor::updateHiddenVariablesCount()
     }
     mpLabel_hiddenVariablesCount->clear();
     checkBox_displayAllVariables->setAccessibleName(checkBox_displayAllVariables->text());
+}
+
+// The switches are a block of the pane's column, so they stand off the search field and the tree as far as a column's
+// blocks stand apart. Part of each gap is already there, and the margin over the trees is the style's.
+void dlgTriggerEditor::fitVariableSwitchGaps()
+{
+    if (!mpLayout_variableSwitches || !mpWidget_itemTreesPane || !mpWidget_itemTreesPane->layout()) {
+        return;
+    }
+    // A layout whose rows are all hidden still takes the height of its margins
+    if (checkBox_displayAllVariables->isHidden()) {
+        mpLayout_variableSwitches->setContentsMargins(0, 0, 0, 0);
+        return;
+    }
+    const int paneSpacing = std::max(verticalLayout_frame_left->spacing(), 0);
+    const int searchRowBottom = widget_searchTerm->layout() ? widget_searchTerm->layout()->contentsMargins().bottom() : 0;
+    const int treesTop = mpWidget_itemTreesPane->layout()->contentsMargins().top();
+    mpLayout_variableSwitches->setContentsMargins(0, std::max(scmEditorColumnSpacing - paneSpacing - searchRowBottom, 0), 0, std::max(scmEditorColumnSpacing - paneSpacing - treesTop, 0));
 }
 
 void dlgTriggerEditor::expand_child_triggers(TTrigger* pTriggerParent, QTreeWidgetItem* pWidgetItemParent)
@@ -11321,6 +11494,10 @@ void dlgTriggerEditor::changeView(EditorViewType view)
     mpVarsMainArea->setVisible(view == EditorViewType::cmVarsView);
     treeWidget_variables->setVisible(view == EditorViewType::cmVarsView);
     checkBox_displayAllVariables->setVisible(view == EditorViewType::cmVarsView);
+    if (mpCheckBox_showFunctionVariables) {
+        mpCheckBox_showFunctionVariables->setVisible(view == EditorViewType::cmVarsView);
+    }
+    fitVariableSwitchGaps();
     // Only hidden here: inside the Variables view updateHiddenVariablesCount() decides
     if (mpLabel_hiddenVariablesCount && view != EditorViewType::cmVarsView) {
         mpLabel_hiddenVariablesCount->hide();
@@ -11757,6 +11934,8 @@ void dlgTriggerEditor::slot_showVariables()
     mpCurrentVarItem = nullptr;
     checkBox_displayAllVariables->show();
     checkBox_displayAllVariables->setChecked(showHiddenVars);
+    mpCheckBox_showFunctionVariables->show();
+    mpCheckBox_showFunctionVariables->setChecked(mShowFunctionVariables);
     if (!hasItemToShow(treeWidget_variables)) {
         clearVarForm();
     } else {
@@ -11776,6 +11955,8 @@ void dlgTriggerEditor::show_vars()
     mpSourceEditorArea->show();
     checkBox_displayAllVariables->show();
     checkBox_displayAllVariables->setChecked(showHiddenVars);
+    mpCheckBox_showFunctionVariables->show();
+    mpCheckBox_showFunctionVariables->setChecked(mShowFunctionVariables);
     updateHiddenVariablesCount();
     QTreeWidgetItem* pI = treeWidget_variables->topLevelItem(0);
     if (pI) {
@@ -14102,7 +14283,26 @@ void dlgTriggerEditor::runScheduledCleanReset()
 
 void dlgTriggerEditor::resetTrees()
 {
-    // Clear all current item pointers BEFORE attempting to save or clear tree widgets
+    // A package or module change or a recompile of every script resets the editor without warning, so keep what was being typed;
+    // an item it removed is looked up by id and skipped. Saving a script runs its body, so only when it was edited.
+    const TScript* pOpenScript = mCurrentView == EditorViewType::cmScriptView ? getScriptFromTreeItem(mpCurrentScriptItem) : nullptr;
+    bool openScriptUnchanged = false;
+    if (pOpenScript) {
+        // The chip row shows a handler a profile file names twice only once
+        QStringList storedHandlers = pOpenScript->getEventHandlerList();
+        storedHandlers.removeDuplicates();
+        openScriptUnchanged = pOpenScript->getScript() == mpSourceEditorEdbeeDocument->text() && pOpenScript->getName() == mpScriptsMainArea->lineEdit_script_name->text()
+                              && storedHandlers == mpChipRow_scriptEvents->items();
+    }
+    QString saveError;
+    if (!openScriptUnchanged) {
+        mEditorSaveErrorCaptured.clear();
+        const QScopedValueRollback savingForReset(mSavingForReset, true);
+        saveOpenChanges();
+        saveError = mEditorSaveErrorCaptured;
+    }
+
+    // Clear all current item pointers before clearing the tree widgets
     // to prevent heap-use-after-free when the tree widgets are cleared
     mpCurrentTriggerItem = nullptr;
     mpCurrentTimerItem = nullptr;
@@ -14111,37 +14311,14 @@ void dlgTriggerEditor::resetTrees()
     mpCurrentActionItem = nullptr;
     mpCurrentKeyItem = nullptr;
 
-    switch (mCurrentView) {
-    case EditorViewType::cmTriggerView:
-        saveTrigger();
-        break;
-    case EditorViewType::cmTimerView:
-        saveTimer();
-        break;
-    case EditorViewType::cmAliasView:
-        saveAlias();
-        break;
-    case EditorViewType::cmScriptView:
-        saveScript();
-        break;
-    case EditorViewType::cmActionView:
-        saveAction();
-        break;
-    case EditorViewType::cmKeysView:
-        saveKey();
-        break;
-    case EditorViewType::cmVarsView:
-        // FIXME: The switch in here need to handle (or at least treat correctly) the
-        // EditorViewType:cmVarsView case but how is not clear:
-        qWarning().nospace().noquote() << "dlgTriggerEditor::runScheduledCleanReset() WARNING - switch(EditorViewType) not expected to be called for \"EditorViewType::cmVarsView!\"";
-        break;
-    case EditorViewType::cmUnknownView:
-        qWarning().nospace().noquote() << "dlgTriggerEditor::runScheduledCleanReset() WARNING - switch(EditorViewType) not expected to be called for \"EditorViewType::cmUnknownView!\"";
-    }
-
     clearTypeTrees();
     fillout_form();
     slot_showTriggers();
+    // The rebuild clears the heading the save put its error in
+    if (!saveError.isEmpty()) {
+        //: Editor banner after the editor reloaded (for a package or module change, or all scripts being recompiled) and saved the open, unsaved edit, which has an error. %1 is the error.
+        showError(tr("<p>Your unsaved edit was kept when the editor reloaded, but it has an error: %1</p>").arg(saveError));
+    }
 }
 
 // A notice posted since the build was put off has to outlive it, as populating a tree clears the message
@@ -15044,13 +15221,24 @@ int dlgTriggerEditor::findSearchMatch(const QString& haystack, const QString& ne
     }
 
     if (mSearchOptions & enums::EditorSearchOptionWholeWord) {
-        QRegularExpression::PatternOptions options = QRegularExpression::NoPatternOption;
+        QRegularExpression::PatternOptions options = QRegularExpression::UseUnicodePropertiesOption;
         if (!(mSearchOptions & enums::EditorSearchOptionCaseSensitive)) {
             options |= QRegularExpression::CaseInsensitiveOption;
         }
         if (needle != mWholeWordSearchNeedle || options != mWholeWordSearchRegex.patternOptions()) {
-            mWholeWordSearchRegex = QRegularExpression(qsl("\\b%1\\b").arg(QRegularExpression::escape(needle)), options);
+            // Not \b: beside punctuation it demands a word character, so "^You" could not match at a line start,
+            // and \w leaves out some combining marks, such as the spacing vowel signs of Indic scripts
+            static const QString wordChar = qsl("[\\w\\p{M}]");
+            static const QRegularExpression startsWithWordChar(qsl("^%1").arg(wordChar), QRegularExpression::UseUnicodePropertiesOption);
+            static const QRegularExpression endsWithWordChar(qsl("%1$").arg(wordChar), QRegularExpression::UseUnicodePropertiesOption);
+            const QString leading = startsWithWordChar.match(needle).hasMatch() ? qsl("(?<!%1)").arg(wordChar) : QString();
+            const QString trailing = endsWithWordChar.match(needle).hasMatch() ? qsl("(?!%1)").arg(wordChar) : QString();
+            mWholeWordSearchRegex = QRegularExpression(leading + QRegularExpression::escape(needle) + trailing, options);
             mWholeWordSearchNeedle = needle;
+        }
+        // Callers resume one code unit on, which can land inside a surrogate pair where PCRE2 finds nothing
+        if (from > 0 && from < haystack.size() && haystack.at(from).isLowSurrogate()) {
+            ++from;
         }
         const QRegularExpressionMatch match = mWholeWordSearchRegex.match(haystack, from);
         if (match.hasMatch()) {
@@ -15585,7 +15773,7 @@ void dlgTriggerEditor::buildTriggerOptionsStrip()
                           tr("The colour behind the matched text. Choose Keep in the picker to leave the game's own."));
     for (QPushButton* pWell : {pForm->pushButtonFgColor, pForm->pushButtonBgColor}) {
         pWell->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
-        pWell->setFixedSize(scmEditorColorWellWidth, scmEditorColorWellHeight);
+        pWell->setFixedSize(uiDesign::scmColourWellWidth, uiDesign::scmColourWellHeight);
         pHighlightLayout->addWidget(pWell);
     }
     pHighlightLayout->insertWidget(0, pForm->checkBox_triggerColorizer);
@@ -16508,7 +16696,7 @@ void dlgTriggerEditor::updateEditorSidebarToggle()
         return;
     }
     const bool namesShowing = mEditorSidebarLabelsShown && mEditorSidebarNamesFit;
-    mpToggle_editorSidebar->setPointingLeft(namesShowing);
+    mpToggle_editorSidebar->setPointingAtPane(namesShowing);
 
     //: Tooltip and accessible name of the chevron on the line down the right of the script editor's sidebar while the section names are showing. Pressing it leaves the sidebar in place as a rail of icons - it closes nothing - so the wording is about the labels rather than the sidebar.
     const QString minimise = tr("Minimise the sidebar to icons");
@@ -16772,10 +16960,6 @@ void dlgTriggerEditor::restyleEditorIcons()
 
     restyleEditorTreeHeadingIcons();
 
-    if (mpVariableTreeDelegate) {
-        mpVariableTreeDelegate->restyle();
-    }
-
     if (mpTriggersMainArea) {
         QToolButton* pClearSoundFile = mpTriggersMainArea->toolButton_clearSoundFile;
         pClearSoundFile->setIcon(uiDesign::tintedIcon(qsl(":/icons/editor-clear.svg"), tokens));
@@ -16868,10 +17052,12 @@ void dlgTriggerEditor::setupEditorPanel()
     // With allColumnsShowFocus, QTreeView::drawRow() asks the style for the focus rect with no widget, so the trees'
     // "outline: none" cannot reach it and a square hairline is drawn round the rounded pill; per item, the delegate
     // asks with the widget in hand. The .ui sets it on all but the results tree, listed so all nine are settled here.
-    const QList<QTreeWidget*> focusMarkedTrees{
+    const QList<QTreeWidget*> everyTree{
             treeWidget_triggers, treeWidget_aliases, treeWidget_timers, treeWidget_scripts, treeWidget_actions, treeWidget_keys, treeWidget_variables, mpFolderTree, treeWidget_searchResults};
-    for (QTreeWidget* pTreeWidget : focusMarkedTrees) {
+    for (QTreeWidget* pTreeWidget : everyTree) {
         pTreeWidget->setAllColumnsShowFocus(false);
+        // Or a bar coming in narrows every row: the trailing counts move left and names are cut sooner
+        uiDesign::keepRoomForVerticalScrollBar(pTreeWidget);
     }
 
     treeWidget_searchResults->setObjectName(qsl("editorSearchResults"));
@@ -16888,6 +17074,15 @@ void dlgTriggerEditor::setupEditorPanel()
     treeWidget_searchResults->setSortingEnabled(false);
     mpSearchResultDelegate = new uiDesign::SearchResultDelegate(treeWidget_searchResults);
     treeWidget_searchResults->setItemDelegate(mpSearchResultDelegate);
+
+    // QHeaderView stretches the last column no narrower than its size on becoming the last, the style's 100 pixel
+    // default, and at the item pane's narrowest the viewport less the bar's room is narrower than that. After every
+    // setColumnCount() and hideColumn() above, as each picks that size again; column 0 is the one every tree shows.
+    for (QTreeWidget* pTreeWidget : everyTree) {
+        QHeaderView* pHeader = pTreeWidget->header();
+        pHeader->setMinimumSectionSize(0);
+        pHeader->resizeSection(0, 0);
+    }
 
     // The shell stylesheet selects on this name
     widget_searchTerm->setObjectName(qsl("editorSearchRow"));
@@ -17283,7 +17478,8 @@ static void inkAsChrome(QWidget* pWidget, const QColor& chrome, const QColor& ch
 void dlgTriggerEditor::inkEditorTrees()
 {
     const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
-    const QList<QTreeWidget*> trees{treeWidget_triggers, treeWidget_aliases, treeWidget_timers, treeWidget_scripts, treeWidget_actions, treeWidget_keys, treeWidget_variables, mpFolderTree, treeWidget_searchResults};
+    const QList<QTreeWidget*> trees{
+            treeWidget_triggers, treeWidget_aliases, treeWidget_timers, treeWidget_scripts, treeWidget_actions, treeWidget_keys, treeWidget_variables, mpFolderTree, treeWidget_searchResults};
     for (QTreeWidget* pTreeWidget : trees) {
         inkAsChrome(pTreeWidget, tokens.mutedText, tokens.accentText);
     }
@@ -17358,9 +17554,12 @@ void dlgTriggerEditor::applyEditorShellStyle()
     const QString toolBarRules = uiDesign::toolBarStyleSheet(toolBarSelector, uiDesign::ToolBarSeam::Bottom, tokens);
 
     // The split button recipe, rounded to the bar's corner since the face under it is the flat one toolBarStyleSheet() drew
-    const QString saveProfileSelector = toolBarSelector + qsl(" QToolButton#editorSaveProfileButton");
-    const QString splitButtonRules = saveProfileSelector + qsl(" { padding-right: %1px; }").arg(QString::number(uiDesign::scmToolBarButtonPaddingHorizontal + uiDesign::scmInputDropDownWidth))
-                                     + uiDesign::splitButtonMenuHalfStyleSheet(saveProfileSelector, uiDesign::scmToolBarButtonRadius, tokens);
+    const auto splitButtonRulesFor = [&](const QString& objectName) {
+        const QString selector = toolBarSelector + qsl(" QToolButton#") + objectName;
+        return selector + qsl(" { padding-right: %1px; }").arg(QString::number(uiDesign::scmToolBarButtonPaddingHorizontal + uiDesign::scmInputDropDownWidth))
+               + uiDesign::splitButtonMenuHalfStyleSheet(selector, uiDesign::scmToolBarButtonRadius, tokens);
+    };
+    const QString splitButtonRules = splitButtonRulesFor(qsl("editorSaveProfileButton")) + splitButtonRulesFor(qsl("editorCreateModuleButton"));
 
     const QString statusBarRules = qsl("QStatusBar#editorStatusBar { background-color: %1; border-top: 1px solid %2; }"
                                        // Or the platform style draws a sunken frame around
@@ -17370,7 +17569,7 @@ void dlgTriggerEditor::applyEditorShellStyle()
                                            .arg(pageColor.name(), borderColor.name(), mutedText.name());
 
     const QString shellStyleSheet = toolBarRules + splitButtonRules + statusBarRules;
-    // Save Profile's menu hangs off its button, so the bar's sheet is what reaches it
+    // The split buttons' menus hang off their buttons, so the bar's sheet is what reaches them
     toolBar->setStyleSheet(shellStyleSheet + uiDesign::menuStyleSheet(tokens));
     uiDesign::letPopupsTakeTheFieldsCorner(toolBar);
     if (QStatusBar* pStatusBar = QMainWindow::statusBar()) {
@@ -17395,6 +17594,14 @@ void dlgTriggerEditor::applyEditorShellStyle()
         // The row's font, not the label's: a rule naming the label stops it inheriting from what it sits on
         mpLabel_hiddenVariablesCount->setFont(uiDesign::chipFont(frame_left));
     }
+    // On each switch itself, as they sit in none of the forms the choice rules are set on; the pane's sheet inks
+    // their words
+    for (QCheckBox* pSwitch : {checkBox_displayAllVariables, mpCheckBox_showFunctionVariables.data()}) {
+        if (pSwitch) {
+            pSwitch->setStyleSheet(choiceRules);
+            uiDesign::keepClickFocusOffControls(pSwitch);
+        }
+    }
 
     // A handle with no heading carries each neighbour's tone up to its hairline, and a sheet's fill is invisible to it
     frame_left->setProperty(uiDesign::scmProp_paneTone, paneColor);
@@ -17408,10 +17615,12 @@ void dlgTriggerEditor::applyEditorShellStyle()
     // manager through itemRowStyleSheet(), so the two lists cannot disagree about a chosen row.
     const QString treeRules = uiDesign::itemRowStyleSheet(qsl("QTreeWidget"), tokens, paneColor, scmEditorTreeRowGutter) + uiDesign::scrollBarStyleSheet(qsl("QTreeWidget"), tokens, paneColor);
 
-    const QList<QTreeWidget*> panelTrees{treeWidget_triggers, treeWidget_aliases, treeWidget_timers, treeWidget_scripts, treeWidget_actions, treeWidget_keys, treeWidget_variables, mpFolderTree};
+    const QList<QTreeWidget*> panelTrees{treeWidget_triggers, treeWidget_aliases, treeWidget_timers, treeWidget_scripts, treeWidget_actions, treeWidget_keys, mpFolderTree};
     for (QTreeWidget* pTreeWidget : panelTrees) {
         pTreeWidget->setStyleSheet(treeRules);
     }
+    // VariableTreeDelegate draws its kept box from this rule, so it is the check box the forms carry
+    treeWidget_variables->setStyleSheet(treeRules + uiDesign::itemCheckMarkStyleSheet(qsl("QTreeWidget"), tokens));
 
     // The branch column is left to the style here: its arrow is what says a heading can be folded away
     treeWidget_searchResults->setStyleSheet(treeRules + qsl("QTreeWidget#editorSearchResults::item { padding: 0px 2px; }"));
@@ -17420,6 +17629,10 @@ void dlgTriggerEditor::applyEditorShellStyle()
     for (uiDesign::EditorTreeDelegate* pDelegate : std::as_const(mEditorTreeDelegates)) {
         pDelegate->setColouredMarks(mudlet::self() && mudlet::self()->colouredIcons());
         pDelegate->restyle();
+    }
+    // After the tree's sheet, or the kept boxes are cached from the rule it replaced
+    if (mpVariableTreeDelegate) {
+        mpVariableTreeDelegate->restyle();
     }
     if (mpSearchResultDelegate) {
         mpSearchResultDelegate->restyle();
@@ -17691,6 +17904,8 @@ void dlgTriggerEditor::changeEvent(QEvent* e)
         mPatternTypeColumnWidth = 0;
         alignEditorFormLeadLabels();
         fitEditorOptionsSpinBoxes();
+        // ...and the margin a style leaves over the trees, which the switches above them are stood off by
+        fitVariableSwitchGaps();
     }
 
     // Result rows are measured off the font, and the restyle below runs only on a colour change

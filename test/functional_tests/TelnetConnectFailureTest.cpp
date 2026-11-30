@@ -25,6 +25,7 @@
 #include <QFileInfo>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
+#include <QtNetwork/QHostInfo>
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
 #include <chrono>
@@ -90,6 +91,15 @@ public:
     // secure handshake outright, rather than leaving it waiting.
     void setGreeting(const QByteArray& greeting) { mGreeting = greeting; }
 
+    // Plain text sent after the client has already started its handshake, so a test can act before it fails.
+    void sendToClient(const QByteArray& bytes)
+    {
+        if (mClient) {
+            mClient->write(bytes);
+            mClient->flush();
+        }
+    }
+
     // The game dropping the player, which is how most disconnections actually happen.
     void dropClient()
     {
@@ -132,6 +142,7 @@ private:
     SilentGameServer* mpServer = nullptr;
     const QString mHostname = qsl("Test-TelnetConnectFailure");
     const QString mLocalhost = qsl("localhost");
+    const QString mUnknownServer = qsl("no-such-game.invalid");
     quint16 mPort = 0;
 
 private slots:
@@ -221,6 +232,187 @@ private slots:
         QVERIFY2(lineContaining(host, qsl("Unable to connect")).contains(QString::number(deadPort)), "the failure message does not say which server could not be reached");
     }
 
+    // A refusal means the game is down or the port is wrong, and blaming the internet connection
+    // sends a new player looking in the wrong place.
+    void test_aRefusedConnectionSaysTheGameIsNotAcceptingConnections()
+    {
+        Host* host = startProfile();
+        QVERIFY(host);
+
+        const quint16 deadPort = connectToADeadPort(host);
+        QVERIFY(deadPort);
+
+        QVERIFY2(waitForTextInBuffer(host, qsl("Unable to connect")), "the failed connection attempt was never reported to the player");
+        QVERIFY2(bufferContains(host, qsl("isn't accepting connections on port %1").arg(deadPort)), "a refused connection did not say the game is not accepting connections on that port");
+        QVERIFY2(!bufferContains(host, qsl("Check your internet connection")), "a refused connection was blamed on the internet connection");
+    }
+
+    void test_anUnknownServerNameSaysNoSuchServerCouldBeFound()
+    {
+        if (!resolverReportsUnknownServerAsNotFound()) {
+            QSKIP("this machine's resolver does not report a .invalid name as not found");
+        }
+        Host* host = startProfile();
+        QVERIFY(host);
+        QVERIFY2(disconnectAndWait(host), "the profile never noticed its own disconnect");
+
+        host->mTelnet.connectIt(mUnknownServer, mPort);
+
+        QVERIFY2(waitForTextInBuffer(host, qsl("Unable to connect")), "the failed name lookup was never reported to the player");
+        QVERIFY2(lineContaining(host, qsl("Unable to connect")).contains(qsl("no server by that name could be found")), "the main console did not say the server name could not be found");
+        QVERIFY2(bufferContains(host, qsl("Check the spelling of the server address")), "the player was not pointed at the spelling of the server address");
+    }
+
+#if !defined(QT_NO_SSL)
+    // A game that takes the connection but never answers the secure handshake: nothing times that
+    // out, so the player is pointed at the setting rather than told to wait.
+    void test_aConnectionLeftUnansweredIsNoticedOnce()
+    {
+        Host* host = startProfile();
+        QVERIFY(host);
+        QVERIFY2(disconnectAndWait(host), "the profile never noticed its own disconnect");
+        QVERIFY2(host->mTelnet.mConnectionUnansweredNoticeDelay == 15s, "an unanswered connection is no longer noticed after 15s");
+        host->mTelnet.mConnectionUnansweredNoticeDelay = 300ms;
+
+        host->mSslTsl = true;
+        host->mTelnet.connectIt(mLocalhost, mPort);
+
+        QVERIFY2(waitForTextInBuffer(host, qsl("answered, but the secure connection has not been set up yet")), "a secure handshake left unanswered was never noticed");
+        QVERIFY2(!bufferContains(host, qsl("Still waiting for")), "a game that answered was said to be keeping the player waiting");
+        QTest::qWait(1s);
+        QCOMPARE(countLines(host, qsl("answered, but")), 1);
+    }
+#endif
+
+    // With both address families dialled, the one that fails last must not hide a refusal by the
+    // other: a game refusing on IPv4 behind a broken IPv6 route is a game that is down, not an
+    // internet connection to check. Both failures come from one socket here, so loopback can play it.
+    void test_aRefusalIsNotHiddenByTheOtherAddressFamilyFailingLater()
+    {
+        if (!resolverReportsUnknownServerAsNotFound()) {
+            QSKIP("this machine's resolver does not report a .invalid name as not found");
+        }
+        Host* host = startProfile();
+        QVERIFY(host);
+        const quint16 deadPort = connectToADeadPort(host);
+        QVERIFY(deadPort);
+        QVERIFY2(waitForTextInBuffer(host, qsl("Unable to connect")), "the control refusal was never reported");
+        const int failuresBefore = countLines(host, qsl("Unable to connect"));
+
+        cTelnet& telnet = host->mTelnet;
+        telnet.mPendingConnectionAttempts = 2;
+        telnet.mConnectError = QAbstractSocket::UnknownSocketError;
+        telnet.mConnectErrorString.clear();
+        telnet.mSocket_ipV4.connectToHost(QHostAddress::LocalHost, deadPort);
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             return telnet.mPendingConnectionAttempts == 1;
+                         },
+                         8s),
+                 "the first address family's refusal was never counted");
+        telnet.mSocket_ipV4.connectToHost(mUnknownServer, deadPort);
+
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             return countLines(host, qsl("Unable to connect")) > failuresBefore;
+                         },
+                         20s),
+                 "the attempt's failure was never reported");
+        QCOMPARE(countLines(host, qsl("isn't accepting connections on port %1").arg(deadPort)), 2);
+        QVERIFY2(!bufferContains(host, qsl("No server called")), "the later failure hid the refusal");
+    }
+
+#if !defined(QT_NO_SSL)
+    // Disconnect cannot stop a dial Qt has already started, so the attempt runs on and only its
+    // cancelled notice keeps the player from being told Mudlet is still waiting on it.
+    void test_aDisconnectDuringAStuckAttemptCallsTheNoticeOff()
+    {
+        Host* host = startProfile();
+        QVERIFY(host);
+        QVERIFY2(disconnectAndWait(host), "the profile never noticed its own disconnect");
+        host->mTelnet.mConnectionUnansweredNoticeDelay = 300ms;
+        const int connectionsBefore = mpServer->connectionCount();
+
+        host->mSslTsl = true;
+        host->mTelnet.connectIt(mLocalhost, mPort);
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             return mpServer->connectionCount() > connectionsBefore;
+                         },
+                         8s),
+                 "the stub was never reached");
+        host->mTelnet.disconnectIt();
+        QVERIFY2(host->mTelnet.mPendingConnectionAttempts > 0, "the attempt ended with the disconnect, so this proves nothing about the notice");
+
+        QTest::qWait(1s);
+        QVERIFY2(!bufferContains(host, qsl("Still waiting for")), "an attempt the player disconnected from was noticed as still waiting");
+        QVERIFY2(!bufferContains(host, qsl("answered, but")), "an attempt the player disconnected from was noticed as still waiting");
+    }
+#endif
+
+    // Loopback can refuse but not time out or lose its route, so this advice is asked for directly.
+    void test_aTimeoutOrLostNetworkPointsAtTheInternetConnection()
+    {
+        Host* host = startProfile();
+        QVERIFY(host);
+        for (const auto error : {QAbstractSocket::SocketTimeoutError, QAbstractSocket::NetworkError}) {
+            const QString advice = host->mTelnet.connectionFailureAdvice(error);
+            QVERIFY2(advice.contains(qsl("Check your internet connection. If it is working")), qPrintable(advice));
+            QVERIFY2(!advice.contains(qsl("isn't accepting connections")), qPrintable(advice));
+        }
+        QVERIFY(host->mTelnet.connectionFailureAdvice(QAbstractSocket::ConnectionRefusedError).contains(qsl("isn't accepting connections")));
+    }
+
+    // Behind a proxy the local lookup says nothing about the spelling: the proxy may know the name.
+    void test_anUnknownServerNameViaAProxyIsNotBlamedOnTheSpelling()
+    {
+        if (!resolverReportsUnknownServerAsNotFound()) {
+            QSKIP("this machine's resolver does not report a .invalid name as not found");
+        }
+        Host* host = startProfile();
+        QVERIFY(host);
+        QVERIFY2(disconnectAndWait(host), "the profile never noticed its own disconnect");
+        host->mUseProxy = true;
+        host->mProxyAddress = qsl("127.0.0.1");
+        host->mProxyPort = mPort;
+
+        host->mTelnet.connectIt(mUnknownServer, mPort);
+
+        QVERIFY2(waitForTextInBuffer(host, qsl("Unable to connect")), "the failed name lookup was never reported to the player");
+        QVERIFY2(host->mTelnet.mConnectViaProxy, "the profile did not dial through the proxy, so this proves nothing");
+        QVERIFY2(!bufferContains(host, qsl("no server by that name")), "a name looked up for a proxied connection was blamed on its spelling");
+    }
+
+    // The notice is for an attempt still underway, so one that ended either way calls it off.
+    void test_aConnectionThatEndsIsNotNoticedAsUnanswered()
+    {
+        Host* host = startProfile();
+        QVERIFY(host);
+        // Counted from where each attempt ends, as Windows takes a second or two to refuse a loopback port
+        host->mTelnet.mConnectionUnansweredNoticeDelay = 300ms;
+
+        QVERIFY(connectToADeadPort(host));
+        QVERIFY2(waitForTextInBuffer(host, qsl("Unable to connect")), "the connection attempt did not fail");
+        QVERIFY2(!host->mTelnet.mTimerConnectionUnanswered->isActive(), "a connection attempt that failed left its notice to come");
+        const int noticesAfterTheFailure = countLines(host, qsl("Still waiting for"));
+        QTest::qWait(1s);
+        QCOMPARE(countLines(host, qsl("Still waiting for")), noticesAfterTheFailure);
+
+        QVERIFY2(disconnectAndWait(host), "the profile never noticed its own disconnect");
+        const int connectionsBefore = countLines(host, qsl("connection made"));
+        host->mTelnet.connectIt(mLocalhost, mPort);
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             return countLines(host, qsl("connection made")) > connectionsBefore;
+                         },
+                         8s),
+                 "the profile never reconnected to the stub");
+        QVERIFY2(!host->mTelnet.mTimerConnectionUnanswered->isActive(), "a connection that was made left its notice to come");
+        const int noticesAfterTheConnection = countLines(host, qsl("Still waiting for"));
+        QTest::qWait(1s);
+        QCOMPARE(countLines(host, qsl("Still waiting for")), noticesAfterTheConnection);
+    }
+
     // Scripts learn that the profile is offline from sysDisconnectionEvent, and a connection that
     // was never made leaves them just as offline as one that was lost.
     void test_aRefusedConnectionRaisesTheDisconnectionEvent()
@@ -297,6 +489,72 @@ private slots:
         QVERIFY2(sinceScheduled < retryDueIn, "the game came back after the retry was due, so a retry left running would have missed it");
         QTest::qWait(retryDueIn - sinceScheduled + host->mTelnet.mFailedConnectionRetryDelay);
         QCOMPARE(mpServer->connectionCount(), connectionsBefore);
+    }
+
+    // A script that reconnects from sysDisconnectionEvent starts its attempt before the failure it
+    // was told of decides whether to retry, and that decision is still the player's to make.
+    void test_aCalledOffAttemptIsNotRetriedWhenAScriptReconnectsFromItsEvent()
+    {
+        Host* host = startProfile();
+        QVERIFY(host);
+        host->mTelnet.setAutoReconnect(true);
+        host->mTelnet.mFailedConnectionRetryDelay = 200ms;
+
+        QVERIFY(disconnectAndWait(host));
+        QVERIFY(host->getLuaInterpreter()->compileAndExecuteScript(qsl("local handler\n"
+                                                                       "handler = registerAnonymousEventHandler(\"sysDisconnectionEvent\", function()\n"
+                                                                       "  killAnonymousEventHandler(handler)\n"
+                                                                       "  connectToServer(\"127.0.0.1\", %1)\n"
+                                                                       "end)")
+                                                                           .arg(mpServer->serverPort())));
+        const int connectionsBefore = mpServer->connectionCount();
+        // A refused local dial fails inside connectToHost(), too fast to call off, so this sets up
+        // what a Disconnect during a slower dial leaves behind and then ends that dial
+        host->mTelnet.mDontReconnect = true;
+        host->mTelnet.handleFailedConnection();
+
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             return mpServer->connectionCount() > connectionsBefore;
+                         },
+                         10s),
+                 "the script's own connection never reached the game");
+        QTest::qWait(2s);
+        QVERIFY2(!bufferContains(host, qsl("Trying again")), "the attempt the player called off was scheduled to be tried again");
+        QCOMPARE(mpServer->connectionCount(), connectionsBefore + 1);
+        QCOMPARE(host->mTelnet.getConnectionState(), QAbstractSocket::ConnectedState);
+    }
+
+    // A script that answers a failure by calling disconnect() and then connecting again leaves no
+    // flag for the failure to read, so it has to see the new attempt itself before arming a retry
+    void test_aFailureIsNotRetriedWhenAScriptHasAlreadyDialledAgain()
+    {
+        Host* host = startProfile();
+        QVERIFY(host);
+        host->mTelnet.setAutoReconnect(true);
+        host->mTelnet.mFailedConnectionRetryDelay = 200ms;
+
+        const quint16 deadPort = connectToADeadPort(host);
+        QVERIFY(deadPort);
+        QVERIFY(host->getLuaInterpreter()->compileAndExecuteScript(qsl("local handler\n"
+                                                                       "handler = registerAnonymousEventHandler(\"sysDisconnectionEvent\", function()\n"
+                                                                       "  killAnonymousEventHandler(handler)\n"
+                                                                       "  disconnect()\n"
+                                                                       "  connectToServer(\"127.0.0.1\", %1)\n"
+                                                                       "end)")
+                                                                           .arg(mpServer->serverPort())));
+        const int connectionsBefore = mpServer->connectionCount();
+        QVERIFY2(waitForTextInBuffer(host, qsl("Unable to connect")), "the connection attempt did not fail");
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             return mpServer->connectionCount() > connectionsBefore;
+                         },
+                         10s),
+                 "the script's own connection never reached the game");
+        QTest::qWait(2s);
+        QVERIFY2(!bufferContains(host, qsl("Trying again")), "a retry was scheduled on top of the script's own attempt");
+        QCOMPARE(mpServer->connectionCount(), connectionsBefore + 1);
+        QCOMPARE(host->mTelnet.getConnectionState(), QAbstractSocket::ConnectedState);
     }
 
     // Every ordinary disconnection reaches the new error handling as well, because Qt reports the
@@ -448,7 +706,107 @@ private slots:
         QTest::qWait(3s);
         QCOMPARE(countLines(host, qsl("Attempting a secure connection")), 1);
     }
+
+    // A handshake one address family fails, the other, to the same game and certificate, would
+    // fail too, so it is called off and the failure is reported once, straight away
+    void test_aFailedSecureHandshakeCallsOffTheOtherAddressFamily()
+    {
+        Host* host = startProfile();
+        QVERIFY(host);
+        QTcpServer otherAddress;
+        int disconnectsBefore = 0;
+        startSecureAttemptBesideTheOtherAddressFamily(host, otherAddress, disconnectsBefore);
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
+        mpServer->sendToClient(QByteArray("Welcome to the game.\r\n"));
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             return countLines(host, qsl("Socket got disconnected")) > disconnectsBefore;
+                         },
+                         8s),
+                 "the failed handshake was not reported while the other address family was still trying");
+        QVERIFY2(bufferContains(host, qsl("Secure handshake failed")), "the failed handshake was not explained");
+        QCOMPARE(host->mTelnet.mSocket_ipV6.state(), QAbstractSocket::UnconnectedState);
+        QTest::qWait(500ms);
+        QCOMPARE(countLines(host, qsl("Socket got disconnected")), disconnectsBefore + 1);
+        QCOMPARE(recordedEventCount(host, qsl("sysDisconnectionEvent")), 1);
+    }
+
+    // A connection dropped mid-handshake can be particular to one network path, so the other
+    // address family's attempt is left to run
+    void test_aSecureAttemptDroppedMidHandshakeLeavesTheOtherAddressFamilyTrying()
+    {
+        Host* host = startProfile();
+        QVERIFY(host);
+        QTcpServer otherAddress;
+        int disconnectsBefore = 0;
+        startSecureAttemptBesideTheOtherAddressFamily(host, otherAddress, disconnectsBefore);
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
+        mpServer->dropClient();
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             return countLines(host, qsl("Socket got disconnected")) > disconnectsBefore;
+                         },
+                         8s),
+                 "the dropped attempt was never reported");
+        QCOMPARE(host->mTelnet.mSocket_ipV6.state(), QAbstractSocket::ConnectedState);
+        host->mTelnet.mSocket_ipV6.abort();
+    }
 #endif
+
+#if !defined(QT_NO_SSL)
+    // The family still in its handshake is what the player is waiting on, so its notice must survive the other's drop
+    void test_theAddressFamilyLeftTryingIsStillNoticed()
+    {
+        Host* host = startProfile();
+        QVERIFY(host);
+        host->mTelnet.mConnectionUnansweredNoticeDelay = 2s;
+        QTcpServer otherAddress;
+        int disconnectsBefore = 0;
+        startSecureAttemptBesideTheOtherAddressFamily(host, otherAddress, disconnectsBefore);
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
+        mpServer->dropClient();
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             return countLines(host, qsl("Socket got disconnected")) > disconnectsBefore;
+                         },
+                         8s),
+                 "the dropped attempt was never reported");
+        QVERIFY2(!bufferContains(host, qsl("answered, but")), "the notice came before the drop, so this proves nothing about the drop calling it off");
+        QCOMPARE(host->mTelnet.mSocket_ipV6.state(), QAbstractSocket::ConnectedState);
+
+        QVERIFY2(waitForTextInBuffer(host, qsl("answered, but the secure connection has not been set up yet")), "the attempt left trying was never noticed");
+        host->mTelnet.mSocket_ipV6.abort();
+    }
+#endif
+
+    // Loopback cannot play a host that drops connection attempts, so the attempt is left pending by hand
+    void test_aConnectionStillDiallingIsNoticedOnce()
+    {
+        Host* host = startProfile();
+        QVERIFY(host);
+        QVERIFY2(disconnectAndWait(host), "the profile never noticed its own disconnect");
+        cTelnet& telnet = host->mTelnet;
+        telnet.mHostUrl = qsl("127.0.0.1");
+        telnet.mHostPort = mPort;
+        telnet.mDontReconnect = false;
+        telnet.mPendingConnectionAttempts = 1;
+        telnet.mConnectionUnansweredNoticeDelay = 200ms;
+        telnet.mTimerConnectionUnanswered->start(telnet.mConnectionUnansweredNoticeDelay);
+
+        QVERIFY2(waitForTextInBuffer(host, qsl("Still waiting for 127.0.0.1:%1 to answer").arg(mPort)), "a connection still dialling was never noticed");
+        QTest::qWait(1s);
+        QCOMPARE(countLines(host, qsl("Still waiting for")), 1);
+        telnet.mPendingConnectionAttempts = 0;
+    }
 
     // connectToServer() can save an address the open profile is not using, which is the one a game's
     // link is matched to and asked about, so that is the one dialled
@@ -542,6 +900,38 @@ private slots:
 #endif
 
 private:
+    // Starts a secure attempt on the stub, then has the profile's IPv6 socket wait on a game that
+    // says nothing, standing in for the other address family's attempt as this machine may lack IPv6
+    void startSecureAttemptBesideTheOtherAddressFamily(Host* host, QTcpServer& otherAddress, int& disconnectsBefore)
+    {
+        QVERIFY(recordEvents(host));
+        QVERIFY2(disconnectAndWait(host), "the profile never noticed its own disconnect");
+        disconnectsBefore = countLines(host, qsl("Socket got disconnected"));
+        const int connectionsBefore = mpServer->connectionCount();
+
+        host->mSslTsl = true;
+        host->getLuaInterpreter()->compileAndExecuteScript(qsl("recordedEvents = {}"));
+        host->mTelnet.connectIt(mLocalhost, mPort);
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             return mpServer->connectionCount() > connectionsBefore;
+                         },
+                         8s),
+                 "the secure attempt never reached the stub");
+        QCOMPARE(host->mTelnet.mPendingConnectionAttempts, 1);
+
+        QVERIFY(otherAddress.listen(QHostAddress::LocalHost, 0));
+        host->mTelnet.mSocket_ipV6.connectToHost(QHostAddress::LocalHost, otherAddress.serverPort());
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             return host->mTelnet.mSocket_ipV6.state() == QAbstractSocket::ConnectedState;
+                         },
+                         8s),
+                 "the stand-in for the other address family's attempt never got under way");
+        // As slot_socketHostFound() would have counted them for a game with both address families
+        host->mTelnet.mPendingConnectionAttempts = 2;
+    }
+
     // Takes a port that nothing is listening on - by binding one and letting it go - and points
     // the profile at it. Answers the port, or 0 if one could not be had.
     quint16 connectToADeadPort(Host* host, const quint16 knownDeadPort = 0)
@@ -620,6 +1010,8 @@ private:
                 },
                 8s);
     }
+
+    bool resolverReportsUnknownServerAsNotFound() const { return QHostInfo::fromName(mUnknownServer).error() == QHostInfo::HostNotFound; }
 
     // Case-insensitively, because the message for a connection that was made reads "Open
     // connection made" or "Connection made" depending on whether the build can do TLS.

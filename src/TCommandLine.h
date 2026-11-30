@@ -67,6 +67,9 @@ public:
     void clearBlacklist();
     void adjustHeight();
     TConsole* console() const;
+    // Copies the last game window, miniconsole or user window selection while that window is visible, else the
+    // one in this line's own console; false when there was nothing to copy
+    bool copyConsoleSelection();
     // Whether everything on the line was typed or pasted by the player, starting
     // from an empty or wholly selected line. A recalled, left-selected or
     // script-written command is not.
@@ -113,14 +116,19 @@ private:
     void mousePressEvent(QMouseEvent*) override;
     void mouseReleaseEvent(QMouseEvent*) override;
     void handleAutoCompletion(bool forward);
+    bool completionTailSelected() const;
+    bool walkingHistoryCompletion() const;
     void insertFromMimeData(const QMimeData*) override;
     void slot_contentsChange();
     void spellCheck();
+    void keepMarkOffNextCharacter();
     void fillSpellCheckList(QMouseEvent*, QMenu*);
     void handleTabCompletion(bool);
     void historyMove(MoveDirection);
     void enterCommand(QKeyEvent*);
-    void processNormalKey(QEvent*);
+    void processNormalKey(QKeyEvent*);
+    enum class KeyEdit { Other, Typing, Backspace, Delete };
+    void editAndSpellCheck(QKeyEvent*, KeyEdit);
     bool keybindingMatched(QKeyEvent*);
     bool keybindingWouldMatchProfileSwitchShortcut(const QKeyEvent*) const;
     void spellCheckWord(QTextCursor& c);
@@ -151,6 +159,9 @@ private:
     bool mEditStartedOnBlankLine = false;
     bool mPlayerTypedLine = false;
     QString mLastPlainText;
+    KeyEdit mLastKeyEdit = KeyEdit::Other;
+    int mLastKeyEditRevision = -1;
+    int mLastKeyEditPosition = -1;
 
     class UserEditScope
     {
@@ -161,6 +172,8 @@ private:
 
     private:
         TCommandLine& mLine;
+        // A paste runs one inside the scope of the key that pasted
+        const bool mOuterEditInProgress;
     };
 };
 

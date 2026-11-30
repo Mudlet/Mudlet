@@ -39,6 +39,7 @@
 #include "TNullAppFrontend.h"
 #include "TNullConsoleFrontend.h"
 #include "TPrintSink.h"
+#include "TRoom.h"
 #include "TRoomDB.h"
 
 #include "GroupedTest.h"
@@ -288,6 +289,7 @@ public:
     bool mSelecting = false;
     int mShownAreaId = 0;
     bool mShowing3D = false;
+    std::optional<MapPoint> mMousePosition;
     bool mOnScreen = true;
     bool mProgressShown = false;
     int mProgressMaximum = 0;
@@ -358,6 +360,12 @@ public:
         mCalls << call("setMapZoom", {number(zoom), QString::number(areaId)});
         return zoom < 1.0 ? std::pair{false, qsl("routed zoom refusal")} : std::pair{true, QString()};
     }
+    std::optional<MapPoint> mousePositionOnMap() const override
+    {
+        mCalls << call("mousePositionOnMap");
+        return mMousePosition;
+    }
+
     std::pair<bool, QString> centerViewOn(int roomId) override
     {
         mCalls << call("centerViewOn", {QString::number(roomId)});
@@ -847,6 +855,21 @@ assert(event == nil and waitError:find("shutting down", 1, true), tostring(waitE
         QVERIFY(!TAppFrontend::viewGone());
     }
 
+    // A map file can hold a stub twice, or one beside the exit it was for: neither is a way out still to map
+    void test_anAreasOpenExitsCountEachUnmappedWayOutOnce()
+    {
+        QCOMPARE(runLua(qsl("routingOpenArea = addAreaName('RoutingOpenExits') routingOpenRoom = createRoomID() addRoom(routingOpenRoom) "
+                            "setRoomArea(routingOpenRoom, routingOpenArea) routingOpenOther = createRoomID() addRoom(routingOpenOther) "
+                            "setRoomArea(routingOpenOther, routingOpenArea) setExit(routingOpenRoom, routingOpenOther, 'e')")),
+                 qsl("ok"));
+        TRoom* pRoom = mpHost->mpMap->mpRoomDB->getRoom(luaGlobalInt("routingOpenRoom"));
+        QVERIFY(pRoom);
+        pRoom->exitStubs = {DIR_NORTH, DIR_NORTH, DIR_EAST};
+
+        QCOMPARE(runLua(qsl("local found = getAreaExploration(routingOpenArea) assert(found.openExits == 1, tostring(found.openExits))")), qsl("ok"));
+        QCOMPARE(runLua(qsl("deleteArea('RoutingOpenExits')")), qsl("ok"));
+    }
+
     void test_mapZoomReachesTheMapView()
     {
         const QString result = runMapLua(qsl(R"lua(
@@ -863,6 +886,26 @@ assert(getMapZoom() == 4.25, "getMapZoom did not read the zoom of the area the v
                 call("shownAreaId"),
         };
         QCOMPARE(mMapView.mCalls.join(qsl("; ")), expected.join(qsl("; ")));
+    }
+
+    void test_mapMousePositionComesFromTheMapView()
+    {
+        mMapView.mMousePosition = TMapViewFrontend::MapPoint{2.5, -1.25, 3};
+        auto clear = qScopeGuard([this]() {
+            mMapView.mMousePosition.reset();
+        });
+        QCOMPARE(runLua(qsl(R"lua(
+local x, y, z = getMapMousePosition()
+assert(x == 2.5 and y == -1.25 and z == 3, "getMapMousePosition did not pass on where the view has the mouse")
+)lua")),
+                 qsl("ok"));
+        mMapView.mMousePosition.reset();
+        QCOMPARE(runLua(qsl(R"lua(
+local x, why = getMapMousePosition()
+assert(x == nil and why == "the mouse is not over the 2D map", "getMapMousePosition answered " .. tostring(x) .. ", " .. tostring(why))
+)lua")),
+                 qsl("ok"));
+        QCOMPARE(mMapView.mCalls.join(qsl("; ")), QStringList({call("mousePositionOnMap"), call("mousePositionOnMap")}).join(qsl("; ")));
     }
 
     // centerview(roomID, false) pans the view to the room and leaves the player's room alone

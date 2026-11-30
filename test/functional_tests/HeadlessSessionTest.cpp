@@ -160,6 +160,17 @@ private:
                                     .toUtf8());
     }
 
+    // Reads the main window as it loads, and counts what it is told of a resize
+    static QString scriptReadingTheMainWindow()
+    {
+        return qsl(R"lua(local w, h = getMainWindowSize()
+headlessAtStart = w .. "x" .. h .. " " .. getColumnCount() .. "x" .. getRowCount()
+headlessResizes = 0
+registerAnonymousEventHandler("sysWindowResizeEvent", function()
+  headlessResizes = headlessResizes + 1
+end))lua");
+    }
+
     // Opened binary so Windows writes no \r
     static QString recordingScript(const QString& recordPath)
     {
@@ -1871,6 +1882,63 @@ end))lua");
         QCOMPARE(speed.size(), 1);
     }
 
+    // As the GUI's replay button plays a file: as the player's replay, said in the main console as it loads and ends
+    void test_aReplayFileIsPlayedAsTheReplayButtonPlaysIt()
+    {
+        const QString name = qsl("Headless Replay Played");
+        QVERIFY(writeProfile(name, QString()));
+        QTemporaryDir elsewhere;
+        QVERIFY(elsewhere.isValid());
+        QVERIFY(writeReplay(elsewhere.filePath(qsl("played.dat")), {{0, QByteArrayLiteral("First played line.\r\n")}, {1000, QByteArrayLiteral("Second played line.\r\n")}}));
+        const QString corrupt = elsewhere.filePath(qsl("corrupt.dat"));
+        QVERIFY(writeFile(corrupt, QByteArrayLiteral("\0\0\0")));
+
+        THeadlessSession session;
+        QVERIFY(!session.playReplay(elsewhere.filePath(qsl("played.dat"))));
+        QVERIFY(!session.errorString().isEmpty());
+        QSignalSpy output(&session, &THeadlessSession::outputLine);
+        QSignalSpy local(&session, &THeadlessSession::localText);
+        QSignalSpy started(&session, &THeadlessSession::replayStarted);
+        QSignalSpy finished(&session, &THeadlessSession::replayFinished);
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        const auto said = [&local]() {
+            QString text;
+            for (const QVariantList& arguments : std::as_const(local)) {
+                text += arguments.at(1).toString();
+            }
+            return text;
+        };
+
+        QVERIFY(!session.playReplay(elsewhere.filePath(qsl("missing.dat"))));
+        QVERIFY2(session.errorString().contains(qsl("cannot be read")), qPrintable(session.errorString()));
+        QVERIFY(!session.playReplay(corrupt));
+        QVERIFY2(session.errorString().contains(qsl("is not a replay")), qPrintable(session.errorString()));
+        QTRY_VERIFY(!MudletReplay::self()->running());
+        QTest::qWait(50);
+        QVERIFY(started.isEmpty());
+        local.clear();
+
+        // A path short of a whole one is the working directory's, as the check that it can be read takes it
+        const QString savedCurrent = QDir::currentPath();
+        auto restoreCurrent = qScopeGuard([&savedCurrent]() {
+            QDir::setCurrent(savedCurrent);
+        });
+        QVERIFY(QDir::setCurrent(elsewhere.path()));
+        QVERIFY2(session.playReplay(qsl("played.dat")), qPrintable(session.errorString()));
+        QTRY_VERIFY2(said().contains(qsl("Loading replay file")), qPrintable(said()));
+        QTRY_COMPARE(started.size(), 1);
+        // One at a time, as the GUI's button allows
+        QVERIFY(!session.playReplay(qsl("played.dat")));
+        QVERIFY2(session.errorString().contains(qsl("is playing already")), qPrintable(session.errorString()));
+        MudletReplay::self()->speedUp();
+        QTRY_VERIFY_WITH_TIMEOUT(outputTexts(output).contains(qsl("Second played line.")), 10000);
+        QTRY_COMPARE(finished.size(), 1);
+        QVERIFY(outputTexts(output).contains(qsl("First played line.")));
+        // Unlike a script's, the player's replay says when it is over
+        QTRY_VERIFY2(said().contains(qsl("The replay has ended.")), qPrintable(said()));
+        QVERIFY(session.shutdown(false));
+    }
+
     // The corrupt one played nothing, so only the one after it has a start and an end, and that end is its own
     void test_aReplayLoadedInPlaceOfACorruptOneIsTheOnlyOneFollowed()
     {
@@ -1994,6 +2062,163 @@ end))lua");
         QVERIFY(linesAtTheEnd.has_value());
         QCOMPARE(output.size(), *linesAtTheEnd);
         QVERIFY(!outputTexts(output).contains(qsl("Replayed line 1999.")));
+    }
+
+    void test_settingsAreReadAndChangedAsGetConfigAndSetConfigDo()
+    {
+        const QString name = qsl("Headless Settings");
+        QVERIFY(writeProfile(name, QString()));
+        THeadlessSession unstarted;
+        QVariantMap values;
+        QMap<QString, QString> refused;
+        QVERIFY(!unstarted.settings({qsl("blankLinesBehaviour")}, values));
+        QCOMPARE(unstarted.errorString(), qsl("No profile is open."));
+        QVERIFY(!unstarted.setSettings({{qsl("blankLinesBehaviour"), qsl("hide")}}, refused));
+        QVERIFY(values.isEmpty());
+        QVERIFY(refused.isEmpty());
+
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(qsl("getConfig = function() return 'a script' end setConfig = getConfig")));
+        QVERIFY(session.settings({qsl("blankLinesBehaviour"), qsl("announceIncomingText"), qsl("showSentText"), qsl("noSuchSetting")}, values));
+        QCOMPARE(values.value(qsl("blankLinesBehaviour")), QVariant(qsl("show")));
+        QCOMPARE(values.value(qsl("announceIncomingText")).typeId(), QMetaType::Bool);
+        QVERIFY(values.value(qsl("showSentText")).toString() == qsl("always") || values.value(qsl("showSentText")).toString() == qsl("never")
+                || values.value(qsl("showSentText")).toString() == qsl("script"));
+        QVERIFY(!values.contains(qsl("noSuchSetting")));
+
+        QVERIFY(session.setSettings(
+                {{qsl("blankLinesBehaviour"), qsl("hide")}, {qsl("announceIncomingText"), qsl("yes")}, {qsl("noSuchSetting"), true}, {qsl("advertiseScreenReader"), QVariant(QPoint(1, 2))}}, refused));
+        QCOMPARE(refused.keys(), QList<QString>({qsl("advertiseScreenReader"), qsl("announceIncomingText"), qsl("noSuchSetting")}));
+        QVERIFY2(refused.value(qsl("noSuchSetting")).contains(qsl("noSuchSetting")), qPrintable(refused.value(qsl("noSuchSetting"))));
+        QVERIFY(!refused.value(qsl("announceIncomingText")).isEmpty());
+        QCOMPARE(session.host()->mBlankLineBehaviour, Host::BlankLineBehaviour::Hide);
+        values.clear();
+        QVERIFY(session.settings({qsl("blankLinesBehaviour")}, values));
+        QCOMPARE(values, QVariantMap({{qsl("blankLinesBehaviour"), qsl("hide")}}));
+
+        QVERIFY(session.shutdown(false));
+        QVERIFY(!session.settings({qsl("blankLinesBehaviour")}, values));
+    }
+
+    void test_theServerEncodingIsASettingKeptWithTheProfile()
+    {
+        const QString name = qsl("Headless Encoding");
+        QVERIFY(writeProfile(name, QString()));
+        QVariantMap values;
+        QMap<QString, QString> refused;
+        {
+            THeadlessSession session;
+            QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+            QVERIFY(session.settings({qsl("serverEncoding")}, values));
+            QCOMPARE(values, QVariantMap({{qsl("serverEncoding"), qsl("UTF-8")}}));
+
+            QVERIFY(session.setSettings({{qsl("serverEncoding"), qsl("No Such Encoding")}}, refused));
+            QVERIFY2(refused.value(qsl("serverEncoding")).contains(qsl("does not exist")), qPrintable(refused.value(qsl("serverEncoding"))));
+            QCOMPARE(session.host()->mTelnet.getEncoding(), QByteArray("UTF-8"));
+
+            refused.clear();
+            QVERIFY(session.setSettings({{qsl("serverEncoding"), qsl("ASCII")}}, refused));
+            QVERIFY(refused.isEmpty());
+            QVERIFY(session.host()->mTelnet.getEncoding().isEmpty());
+            QVERIFY(session.settings({qsl("serverEncoding")}, values));
+            QCOMPARE(values.value(qsl("serverEncoding")), QVariant(qsl("ASCII")));
+
+            QVERIFY(session.setSettings({{qsl("serverEncoding"), qsl("CP437")}}, refused));
+            QVERIFY(refused.isEmpty());
+            QCOMPARE(session.host()->mTelnet.getEncoding(), QByteArray("CP437"));
+            QVERIFY(session.settings({qsl("serverEncoding")}, values));
+            QCOMPARE(values.value(qsl("serverEncoding")), QVariant(qsl("CP437")));
+
+            QVERIFY(session.setSettings({{qsl("serverEncoding"), qsl("ISO 8859-2")}}, refused));
+            QVERIFY(refused.isEmpty());
+            QCOMPARE(session.host()->mTelnet.getEncoding(), QByteArray("ISO 8859-2"));
+            QVERIFY(session.shutdown(false));
+        }
+
+        THeadlessSession reopened;
+        QCOMPARE(reopened.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        values.clear();
+        QVERIFY(reopened.settings({qsl("serverEncoding")}, values));
+        QCOMPARE(values, QVariantMap({{qsl("serverEncoding"), qsl("ISO 8859-2")}}));
+        QVERIFY(reopened.shutdown(false));
+    }
+
+    void test_theInputLineSettingsAreKeptWithTheProfile()
+    {
+        const QString name = qsl("Headless Input Line");
+        QVERIFY(writeProfile(name, QString()));
+        const QStringList keys{qsl("commandSeparator"), qsl("highlightHistory"), qsl("disablePasswordMasking"), qsl("runAllKeyMatches")};
+        const QVariantMap changed{{qsl("commandSeparator"), qsl("|")}, {qsl("highlightHistory"), false}, {qsl("disablePasswordMasking"), true}, {qsl("runAllKeyMatches"), true}};
+        QVariantMap values;
+        QMap<QString, QString> refused;
+        {
+            THeadlessSession session;
+            QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+            QVERIFY(session.settings(keys, values));
+            QCOMPARE(values, QVariantMap({{qsl("commandSeparator"), qsl(";;")}, {qsl("highlightHistory"), true}, {qsl("disablePasswordMasking"), false}, {qsl("runAllKeyMatches"), false}}));
+
+            QVERIFY(session.setSettings(changed, refused));
+            QVERIFY2(refused.isEmpty(), qPrintable(refused.keys().join(qsl(", "))));
+            QCOMPARE(session.host()->getCommandSeparator(), qsl("|"));
+            QVERIFY(!session.host()->mHighlightHistory);
+            QVERIFY(session.host()->disablePasswordMasking());
+            QVERIFY(session.host()->getKeyUnit()->mRunAllKeyMatches);
+            QVERIFY(session.shutdown(true));
+        }
+
+        THeadlessSession reopened;
+        QCOMPARE(reopened.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        values.clear();
+        QVERIFY(reopened.settings(keys, values));
+        QCOMPARE(values, changed);
+        QVERIFY(reopened.shutdown(false));
+    }
+
+    void test_theColourAndDisplaySettingsAreKeptWithTheProfile()
+    {
+        const QString name = qsl("Headless Colours And Display");
+        QVERIFY(writeProfile(name, QString()));
+        const QStringList keys{qsl("ansiRed"), qsl("backgroundColor"), qsl("serverMayRedefineColors"), qsl("enableOSC8Hyperlinks"), qsl("alertOnNewData")};
+        const QVariantMap changed{{qsl("ansiRed"), qsl("#123456")},
+                                  {qsl("backgroundColor"), qsl("#0a141e")},
+                                  {qsl("serverMayRedefineColors"), true},
+                                  {qsl("enableOSC8Hyperlinks"), false},
+                                  {qsl("alertOnNewData"), true}};
+        QVariantMap values;
+        QMap<QString, QString> refused;
+        {
+            THeadlessSession session;
+            QSignalSpy colors(&session, &THeadlessSession::consoleColorsChanged);
+            QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+            QVERIFY(session.settings(keys, values));
+            QCOMPARE(values,
+                     QVariantMap({{qsl("ansiRed"), qsl("#800000")},
+                                  {qsl("backgroundColor"), qsl("#000000")},
+                                  {qsl("serverMayRedefineColors"), false},
+                                  {qsl("enableOSC8Hyperlinks"), true},
+                                  {qsl("alertOnNewData"), false}}));
+
+            QVERIFY(session.setSettings({{qsl("ansiRed"), qsl("crimson")}}, refused));
+            QVERIFY(refused.value(qsl("ansiRed")).contains(qsl("#rrggbb")));
+            refused.clear();
+
+            QVERIFY(session.setSettings(changed, refused));
+            QVERIFY2(refused.isEmpty(), qPrintable(refused.keys().join(qsl(", "))));
+            QCOMPARE(session.host()->mRed, QColor(0x12, 0x34, 0x56));
+            QTRY_COMPARE_WITH_TIMEOUT(colors.count(), 1, 10000);
+            QCOMPARE(colors.constFirst().at(2).value<QColor>(), QColor(10, 20, 30));
+            QCOMPARE(session.consoleBackground(), QColor(10, 20, 30));
+            QVERIFY(session.shutdown(true));
+        }
+
+        THeadlessSession reopened;
+        QCOMPARE(reopened.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        values.clear();
+        QVERIFY(reopened.settings(keys, values));
+        QCOMPARE(values, changed);
+        QCOMPARE(reopened.consoleBackground(), QColor(10, 20, 30));
+        QVERIFY(reopened.shutdown(false));
     }
 
     // As the GUI's command line hands the profile's key bindings its key events
@@ -2146,6 +2371,35 @@ tempKey(mudlet.keymodifier.Control + mudlet.keymodifier.Alt, mudlet.key.S, [[hea
         QCOMPARE(luaGlobalString(session.host(), "headlessKeys"), qsl("Ctrl+F1 Ctrl+Alt+S Ctrl+Alt+S "));
         QTest::qWait(100);
         QVERIFY(!game->readAll().contains("north"));
+        QVERIFY(session.shutdown(false));
+    }
+
+    // connectToServer() dials elsewhere without changing the profile's address, so naming that address is still a change
+    void test_settingTheProfilesOwnAddressTakesReconnectBackToIt()
+    {
+        const QString name = qsl("Headless Own Address");
+        QVERIFY(writeProfile(name, QString()));
+        QTcpServer profileServer;
+        QTcpServer otherServer;
+        QVERIFY(profileServer.listen(QHostAddress::LocalHost));
+        QVERIFY(otherServer.listen(QHostAddress::LocalHost));
+        QVERIFY(MudletApp::writeProfileData(name, qsl("url"), qsl("127.0.0.1")).first);
+        QVERIFY(MudletApp::writeProfileData(name, qsl("port"), QString::number(profileServer.serverPort())).first);
+
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = true}), THeadlessSession::StartResult::started);
+        QTRY_VERIFY_WITH_TIMEOUT(profileServer.hasPendingConnections(), 10000);
+        std::unique_ptr<QTcpSocket> first(profileServer.nextPendingConnection());
+
+        QVERIFY(session.runLua(qsl("connectToServer('127.0.0.1', %1)").arg(otherServer.serverPort())));
+        QTRY_VERIFY_WITH_TIMEOUT(otherServer.hasPendingConnections(), 10000);
+        std::unique_ptr<QTcpSocket> elsewhere(otherServer.nextPendingConnection());
+        QVERIFY(!profileServer.hasPendingConnections());
+
+        QVERIFY(session.setAddress(qsl("127.0.0.1"), profileServer.serverPort(), false));
+        QVERIFY(session.runLua(qsl("reconnect()")));
+        QTRY_VERIFY_WITH_TIMEOUT(profileServer.hasPendingConnections() || otherServer.hasPendingConnections(), 10000);
+        QVERIFY2(profileServer.hasPendingConnections(), "reconnect() went back to the server connectToServer() named");
         QVERIFY(session.shutdown(false));
     }
 
@@ -4184,7 +4438,8 @@ registerAnonymousEventHandler("sysDataSendRequest", function(_, command) hiddenS
         QVERIFY(session.shutdown(false));
     }
 
-    // As the GUI's command line holds what it sends while its aliases run, then empties if the profile says so
+    // As the GUI's command line holds what it sends while its aliases run, then empties if the profile says so,
+    // unless an alias wrote to it
     void test_aSubmittedLineIsClearedAsTheProfileSays_data()
     {
         QTest::addColumn<bool>("autoClear");
@@ -4215,12 +4470,14 @@ registerAnonymousEventHandler("sysDataSendRequest", function(_, command) hiddenS
         QCOMPARE(luaGlobalString(session.host(), "headlessHeld"), qsl("headless alias"));
         QVERIFY(session.runLua(qsl("headlessAfter = '[' .. getCmdLine() .. ']'")));
         if (autoClear) {
-            QCOMPARE(texts(), (QStringList{qsl("a"), QString(), qsl("b"), qsl("set by the alias"), QString()}));
-            QCOMPARE(luaGlobalString(session.host(), "headlessAfter"), qsl("[]"));
+            QCOMPARE(texts(), (QStringList{qsl("a"), QString(), qsl("b"), qsl("set by the alias")}));
         } else {
             QCOMPARE(texts(), (QStringList{qsl("a"), qsl("xb"), qsl("set by the alias")}));
-            QCOMPARE(luaGlobalString(session.host(), "headlessAfter"), qsl("[set by the alias]"));
+            // Not selected, so the up arrow completes it as typed rather than recalling whole lines
+            session.host()->mHighlightHistory = true;
+            QCOMPARE(session.completeCommandLineFromHistory(), std::optional<QString>(qsl("set by the alias")));
         }
+        QCOMPARE(luaGlobalString(session.host(), "headlessAfter"), qsl("[set by the alias]"));
         QVERIFY(session.shutdown(false));
     }
 
@@ -4336,6 +4593,86 @@ registerAnonymousEventHandler("sysDataSendRequest", function(_, command) hiddenS
         QTRY_VERIFY_WITH_TIMEOUT(heardNow.contains(qsl("hidden off")), 10000);
         QTest::qWait(100);
         QCOMPARE(heardNow, (QStringList{qsl("hidden on"), qsl("hidden off"), qsl("text ")}));
+        QVERIFY(session.shutdown(false));
+    }
+
+    // A line an inner send's alias wrote stays for the outer send to leave too, as TCommandLine::enterCommand() does
+    void test_anOuterSendLeavesTheLineAnInnerSendsAliasWrote()
+    {
+        const QString name = qsl("Headless Command Line Written By A Nested Send");
+        QVERIFY(writeProfile(name, QString()));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        session.host()->mAutoClearCommandLineAfterSend = true;
+        static bool innerSent;
+        innerSent = false;
+        lua_register(session.host()->getLuaInterpreter()->getLuaGlobalState(), "headlessAwaitInnerSend", [](lua_State*) -> int {
+            QDeadlineTimer deadline(10000);
+            while (!innerSent && !deadline.hasExpired()) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+            }
+            return 0;
+        });
+        QVERIFY(session.runLua(qsl(R"lua(tempAlias("^outer$", [[headlessAwaitInnerSend()]]) tempAlias("^inner$", [[printCmdLine("tell bob ")]]))lua")));
+        QTimer::singleShot(0, &session, [&session]() {
+            QVERIFY(session.submit(qsl("inner")));
+            innerSent = true;
+        });
+        QVERIFY(session.submit(qsl("outer")));
+        QVERIFY(innerSent);
+        QVERIFY(session.runLua(qsl("headlessAfter = '[' .. getCmdLine() .. ']'")));
+        QCOMPARE(luaGlobalString(session.host(), "headlessAfter"), qsl("[tell bob ]"));
+        QVERIFY(session.shutdown(false));
+    }
+
+    // A send the game hides, made while an alias that wrote to the line runs the event loop, leaves that line too
+    void test_anOuterSendLeavesItsAliasLinePastAHiddenSend()
+    {
+        const QString name = qsl("Headless Command Line Written Past A Hidden Send");
+        QVERIFY(writeProfile(name, QString()));
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QVERIFY(MudletApp::writeProfileData(name, qsl("url"), qsl("127.0.0.1")).first);
+        QVERIFY(MudletApp::writeProfileData(name, qsl("port"), QString::number(server.serverPort())).first);
+        THeadlessSession session;
+        QStringList heardNow;
+        connect(&session, &THeadlessSession::commandLineTextRequested, this, [&heardNow](const QString&, const QString& text) {
+            heardNow << qsl("text %1").arg(text);
+        });
+        connect(&session, &THeadlessSession::hiddenInputWanted, this, [&heardNow](const QString&, bool wanted) {
+            heardNow << qsl("hidden %1").arg(wanted ? qsl("on") : qsl("off"));
+        });
+        QCOMPARE(session.start({.profile = name, .connect = true}), THeadlessSession::StartResult::started);
+        session.host()->mAutoClearCommandLineAfterSend = true;
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 10000);
+        std::unique_ptr<QTcpSocket> game(server.nextPendingConnection());
+        static bool innerSent;
+        innerSent = false;
+        lua_register(session.host()->getLuaInterpreter()->getLuaGlobalState(), "headlessAwaitInnerSend", [](lua_State*) -> int {
+            QDeadlineTimer deadline(10000);
+            while (!innerSent && !deadline.hasExpired()) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+            }
+            return 0;
+        });
+        QVERIFY(session.runLua(qsl(R"lua(tempAlias("^outer$", [[printCmdLine("tell bob ") headlessAwaitInnerSend()]]))lua")));
+        QTimer::singleShot(0, &session, [&session, &game]() {
+            game->write("\xff\xfb\x01Password:\r\n");
+            QDeadlineTimer deadline(10000);
+            while (!session.host()->passwordEntryWanted() && !deadline.hasExpired()) {
+                QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
+            }
+            QVERIFY(session.submit(qsl("secret")));
+            innerSent = true;
+        });
+        QVERIFY(session.submit(qsl("outer")));
+        QVERIFY(innerSent);
+        game->write("\xff\xfc\x01Welcome.\r\n");
+        QTRY_VERIFY_WITH_TIMEOUT(heardNow.contains(qsl("hidden off")), 10000);
+        QTest::qWait(100);
+        QCOMPARE(heardNow, (QStringList{qsl("text tell bob "), qsl("hidden on"), qsl("hidden off")}));
+        QVERIFY(session.runLua(qsl("headlessAfter = '[' .. getCmdLine() .. ']'")));
+        QCOMPARE(luaGlobalString(session.host(), "headlessAfter"), qsl("[tell bob ]"));
         QVERIFY(session.shutdown(false));
     }
 
@@ -5106,6 +5443,45 @@ headlessGrid = getColumnCount() .. "x" .. getRowCount())lua")));
         const int cellWidth = luaGlobalString(session.host(), "cellWidth").toInt();
         QVERIFY(cellWidth > 0);
         QCOMPARE(luaGlobalString(session.host(), "headlessGridAtStart"), qsl("%1x%2").arg(std::max(40, (unlaid.width() * cellWidth - 300) / cellWidth)).arg(unlaid.height()));
+        QVERIFY(session.shutdown(false));
+    }
+
+    // A frontend that knows its main window before the profile opens gives it to start(), so a script that fits a
+    // window to it as it loads reads that size from its first line, laid out with the save's font and borders
+    void test_aMainWindowGivenAtStartIsWhatTheFirstScriptReads()
+    {
+        const QString name = qsl("Headless Main Window At Start");
+        QVERIFY(writeProfile(name, scriptReadingTheMainWindow(), qsl("<borderLeftWidth>100</borderLeftWidth>")));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false, .mainWindowSize = QSize(800, 600)}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(qsl("cellWidth, cellHeight = calcFontSize()")));
+        const int cellWidth = luaGlobalString(session.host(), "cellWidth").toInt();
+        const int cellHeight = luaGlobalString(session.host(), "cellHeight").toInt();
+        QVERIFY(cellWidth > 0 && cellHeight > 0);
+        QCOMPARE(luaGlobalString(session.host(), "headlessAtStart"), qsl("800x600 %1x%2").arg(std::max(40, 700 / cellWidth)).arg(600 / cellHeight));
+        // As a frontend gives it again once the profile has loaded, which tells scripts nothing for the size they have
+        QVERIFY(session.setMainWindowSize(QSize(800, 600)));
+        QCOMPARE(luaGlobalString(session.host(), "headlessResizes"), qsl("0"));
+        QVERIFY(session.shutdown(false));
+    }
+
+    void test_aScreenSizeGivenAtStartIsWhatTheFirstScriptReads()
+    {
+        const QString name = qsl("Headless Screen Size At Start");
+        QVERIFY(writeProfile(name, scriptReadingTheMainWindow(), qsl("<borderLeftWidth>100</borderLeftWidth>")));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false, .screenSize = QSize(65536, 20)}), THeadlessSession::StartResult::notOpened);
+        QVERIFY2(session.errorString().contains(qsl("from 1 to 65535")), qPrintable(session.errorString()));
+        QVERIFY(!session.host());
+
+        QCOMPARE(session.start({.profile = name, .connect = false, .screenSize = QSize(70, 20)}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(qsl("cellWidth, cellHeight = calcFontSize()")));
+        const int cellWidth = luaGlobalString(session.host(), "cellWidth").toInt();
+        const int cellHeight = luaGlobalString(session.host(), "cellHeight").toInt();
+        QVERIFY(cellWidth > 0 && cellHeight > 0);
+        QCOMPARE(luaGlobalString(session.host(), "headlessAtStart"), qsl("%1x%2 %3x20").arg(70 * cellWidth).arg(20 * cellHeight).arg(std::max(40, (70 * cellWidth - 100) / cellWidth)));
+        QVERIFY(session.setScreenSize(70, 20));
+        QCOMPARE(luaGlobalString(session.host(), "headlessResizes"), qsl("0"));
         QVERIFY(session.shutdown(false));
     }
 
@@ -6390,7 +6766,7 @@ registerAnonymousEventHandler("sysLoadEvent", function() feedTriggers("fed by sy
         QVERIFY(!session.runLua(qsl("error('headless failure')")));
         QCOMPARE(session.errorString(), qsl(R"lua([string "error('headless failure')"]:1: headless failure)lua"));
         QVERIFY(!session.runLua(qsl("error({})")));
-        QCOMPARE(session.errorString(), qsl("no error message available from Lua"));
+        QCOMPARE(session.errorString(), qsl("error object is a table value"));
         QVERIFY(!session.runLua(QString()));
         QVERIFY(!session.errorString().contains(qsl("headless failure")));
     }
@@ -7425,7 +7801,7 @@ registerAnonymousEventHandler("sysLoadEvent", function() feedTriggers("fed by sy
         QCOMPARE(session.start({.profile = qsl("Headless No Pass"), .connect = false}), THeadlessSession::StartResult::started);
         QSignalSpy output(&session, &THeadlessSession::outputLine);
         QVERIFY(session.runLua(qsl(R"lua(echo("!osc8-" .. "docs"))lua")));
-        QVERIFY2(outputTexts(output).contains(qsl("Docs: https://wiki.mudlet.org/w/Area_51#OSC_8:_Hyperlink_Protocol")), qPrintable(outputTexts(output).join(QLatin1Char('\n'))));
+        QVERIFY2(outputTexts(output).contains(qsl("Docs: https://wiki.mudlet.org/w/Manual:Supported_Protocols#OSC_8:_Hyperlink_Protocol")), qPrintable(outputTexts(output).join(QLatin1Char('\n'))));
     }
 
     // A load that runs the event loop, as a script of its own can, lets a frontend's timer run a script before the

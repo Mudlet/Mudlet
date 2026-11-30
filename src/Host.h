@@ -76,6 +76,7 @@ class QSettings;
 class TEvent;
 class TArea;
 enum class TLabelLiveRegion : int;
+struct TLabelAccessibleValue;
 class LuaInterface;
 class XMLexport;
 class TMedia;
@@ -223,8 +224,14 @@ public:
     int getPort() { return mPort; }
     void setPort(const int port) { mPort = port; }
     void setAutoReconnect(const bool reconnect) { mTelnet.setAutoReconnect(reconnect); }
+    // The server and whether it is reached securely, changed while the profile runs: the next connect, reconnect
+    // or automatic reconnect goes there, and a connection that is open stays where it is
+    void changeAddress(const QString& url, int port, bool tls);
     QString& getLogin() { return mLogin; }
     void setLogin(const QString& login) { mLogin = login; }
+    // The login name, changed while the profile runs: the automatic login reads it at its login step, so it is for
+    // the next connection unless this one's login is still to come
+    void changeLogin(const QString& login);
     QString& getPass() { return mPass; }
     void setPass(const QString& password) { mPass = password; }
     // One given for this run, as a headless frontend's option is, which the stored one does not replace; an
@@ -238,6 +245,23 @@ public:
         mPass = QString(password.constData(), password.size());
         mPassGiven = true;
     }
+    // The one given for this run, changed while the profile runs: an empty one withdraws it, and the stored one,
+    // if any, is read again as at the load. The automatic login reads it at its password step, so it is for the
+    // next connection unless this one's password step is still to come.
+    void changeGivenPass(const QString& password);
+    // The proxy's password given for this run, as givePass() gives the game's: the load does not replace it
+    // with the stored one and a save does not store it. An empty one is none.
+    void giveProxyPass(const QString& password)
+    {
+        if (password.isEmpty()) {
+            return;
+        }
+        mProxyPassword = QString(password.constData(), password.size());
+        mProxyPassGiven = true;
+    }
+    bool proxyPassGiven() const { return mProxyPassGiven; }
+    // As changeGivenPass(), for the proxy's: it is used from the next connection.
+    void changeGivenProxyPass(const QString& password);
     // A password still being fetched from the keychain counts: the auto-login is timer based, so
     // the password step has to be armed before the read that answers it comes back, or there is
     // no prompt left for a late answer to be typed at.
@@ -399,7 +423,8 @@ public:
     // through it and has no other windows.
     TConsoleFrontend* consoleFrontend() const;
     bool hasConsoleView() const;
-    // Whether scripts see the map as open: once there is a mapper, a closed one included
+    // Whether scripts see the map as open: once there is a mapper, a closed one included, or once an app showed its
+    // own map, as the GUI's main window's mapper is once the player opens it
     bool mapOpen() const;
     // The mapper whose 2D map scripts ask about; with no console view, the one the null view has recorded
     TMapViewFrontend* mapViewFrontend() const;
@@ -427,6 +452,9 @@ public:
     // The main console's scrollback limit is also the profile's setting. With
     // useMaximum the most this machine can hold stands in for the limit given.
     void setMainConsoleBufferSize(int linesLimit, int batchDeleteSize, bool useMaximum);
+    // The main console's limit from the profile's buffer size and its use of the maximum, as the preferences apply
+    // them, with a batch of a fifth of it (at least 100)
+    void applyConsoleBufferSize();
     // Paint the named console's selection, and write what follows in the same
     // format. Each answers whether it found the console.
     bool setWindowFgColor(const QString& name, const QColor& color);
@@ -543,6 +571,7 @@ public:
     // installPackage()'s reason for refusing a package under a name a package already has
     static QString packageAlreadyInstalledReason(const QString& packageName) { return qsl("package %1 is already installed").arg(packageName); }
     void reportScriptsThatFailedToLoad();
+    void reportScriptsThatFailedToRun(const QStringList& names);
     // With waitOutASave a running profile save is waited out, as a script's installPackage() does, rather than refused
     bool uninstallPackage(const QString&, enums::PackageModuleType thing, bool waitOutASave = false);
     // The name a package file is installed under, unless its manifest renames it
@@ -634,6 +663,8 @@ public:
     // cannot tell them apart while a stand-in is up.
     enum class DisplayFontChange { Adjustment, UserChoice };
     std::pair<bool, QString> setDisplayFont(const QFont&, DisplayFontChange = DisplayFontChange::Adjustment);
+    // How the editor starts out when it stops following the display font
+    enum class EditorFontStart { EarlierChoice, FontOnShow };
     void setDisplayFontFromString(const QString&);
     void setDisplayFontSize(int size);
     QFont createFontWithSettings(const QString& fontName, int pointSize) const;
@@ -693,7 +724,7 @@ public:
     // letters have no width stood in for by the bundled default
     QFont getEditorFont();
     bool editorFontFollowsDisplay() const { return mEditorFontFollowsDisplay; }
-    void setEditorFontFollowsDisplay(const bool);
+    void setEditorFontFollowsDisplay(const bool, const EditorFontStart = EditorFontStart::EarlierChoice);
     // Only the family and the point size are kept
     void setEditorFont(const QFont&);
     void setEditorFontFromString(const QString&);
@@ -704,12 +735,27 @@ public:
     QFont editorFontBase();
     // The display font moved, which moves the editor's too while it follows
     void reportDisplayFontChangeToEditor();
+    // Holds the editor font change back until release(), or the end of its scope, then raises it at most
+    // once, with the font as it ends up. A hold taken while another is held leaves the raising to that one.
+    class EditorFontReportHold
+    {
+    public:
+        explicit EditorFontReportHold(Host*);
+        ~EditorFontReportHold();
+        EditorFontReportHold(const EditorFontReportHold&) = delete;
+        EditorFontReportHold& operator=(const EditorFontReportHold&) = delete;
+        void release();
+
+    private:
+        Host* mpHost = nullptr;
+    };
     int getConsoleBufferSize() const { return mConsoleBufferSize; }
     void setConsoleBufferSize(int size) { mConsoleBufferSize = size; }
     bool getUseMaxConsoleBufferSize() const { return mUseMaxConsoleBufferSize; }
     void setUseMaxConsoleBufferSize(bool useMax) { mUseMaxConsoleBufferSize = useMax; }
     void updateProxySettings(QNetworkAccessManager* manager);
     std::unique_ptr<QNetworkProxy>& getConnectionProxy();
+    void setProxyPassword(const QString&);
     void updateAnsi16ColorsInTable();
     void updateExtendedAnsiColorsInTable();
     // Store/retrieve all the settings in one call:
@@ -812,6 +858,8 @@ public:
     // std::nullopt goes back to deciding by the label's callbacks
     bool setLabelAccessibleButton(const QString& name, std::optional<bool> button);
     bool setLabelLiveRegion(const QString& name, TLabelLiveRegion liveRegion);
+    // std::nullopt clears it
+    bool setLabelAccessibleValue(const QString& name, std::optional<TLabelAccessibleValue> value);
     bool setLabelAccessibleName(const QString& name, const QString& accessibleName);
     std::pair<bool, QString> setMovie(const QString& labelName, const QString& moviePath);
     bool setBackgroundColor(const QString& name, int r, int g, int b, int alpha);
@@ -854,9 +902,11 @@ public:
     std::optional<QString> labelStyleSheet(const QString& name) const;
     std::optional<QString> labelToolTip(const QString& name) const;
     std::optional<QString> labelAccessibleName(const QString& name) const;
-    // "button", "graphic", "animation" or "text": what a screen reader is told the label is
+    // "button", "progressbar", "graphic", "animation" or "text": what a screen reader is told the label is
     std::optional<QString> labelAccessibleRole(const QString& name) const;
     std::optional<TLabelLiveRegion> labelLiveRegion(const QString& name) const;
+    // The outer one empty for no such label, the inner one for a label with no accessible value
+    std::optional<std::optional<TLabelAccessibleValue>> labelAccessibleValue(const QString& name) const;
     std::optional<QFont> labelFont(const QString& name) const;
     std::optional<QString> labelText(const QString& name) const;
     // The title in .second when .first is true, otherwise why there is none, in setUserWindowTitle()'s words.
@@ -965,7 +1015,7 @@ public:
     }
     void sendCmdLine(const QString& cmd);
     bool fontsAntiAlias() const { return !mNoAntiAlias; }
-    void setFontsAntiAlias(const bool antiAlias) { mNoAntiAlias = !antiAlias; }
+    void setFontsAntiAlias(const bool);
 
 private:
     // A main console's close, for a profile that never had one; it saves, as the GUI's "Yes" does, unless the
@@ -992,11 +1042,14 @@ private:
     // registered yet, so another profile's uninstall must not judge its display font missing
     bool mDisplayFontCheckReached = false;
     bool mEditorFontFollowsDisplay = true;
-    // Taken from the display font the first time the editor leaves it, so it starts from what is on show
+    // Taken from the display font when the editor leaves it with nothing of its own, or when a player or
+    // script asks to start from what is on show
     std::optional<QFont> mEditorFont;
     // What the editor's listeners were last given: getEditorFont() resolves the family on every read,
     // so a package bringing or taking it away changes the font without anything being set
     std::optional<TFontAttributes> mEditorFontReported;
+    bool mEditorFontReportHeld = false;
+    bool mEditorFontReportPending = false;
     // The main console view aliases it by reference, which is safe as every frontend destroys the view before
     // the Host (mudlet::profileClosing()).
     std::unique_ptr<TConsoleModel> mpMainConsoleModel;
@@ -1312,6 +1365,9 @@ public:
     QColor mUpperLevelColor{scmDefaultUpperLevelColor};
     static constexpr QColor scmDefaultRoomBorderColor{QColorConstants::LightGray};
     QColor mRoomBorderColor{scmDefaultRoomBorderColor};
+    // For rooms whose environment has no colour of its own; unset, it is mRed_2, as those rooms were before it existed
+    QColor mMapperDefaultRoomColor;
+    QColor mapperDefaultRoomColor() const { return mMapperDefaultRoomColor.isValid() ? mMapperDefaultRoomColor : mRed_2; }
     QColor mRoomCollisionBorderColor{QColorConstants::Yellow};
     QColor mMapGridColor{QColor(211, 211, 211, 64)};
 
@@ -1359,9 +1415,14 @@ public:
     QColor mCommandLineBgColor{Qt::black};
     bool mMapperUseAntiAlias = true;
     bool mMapperShowRoomBorders = true;
+    // A dot in the corner of every room with special exits
+    bool mMapperShowSpecialExitMarkers = true;
     bool mMapperShowGrid = false;
     // The modern 3D view draws the areas next to the one shown past its edges, and previews of those it cannot place
     bool mMapperStitchAreas = true;
+    // Deleting a room leaves the exits that led to it as stubs rather than removing them (mapDeletedRoomExitsAsStubs);
+    // deleting a whole area still removes them
+    bool mMapperDeletedRoomExitsAsStubs = false;
     // What the built-in map buttons (main toolbar, Show Map menu entry and its
     // shortcut, detached window toolbar) do for this profile; scripts set it
     // through setConfig("mapperButton", ...). Deliberately not saved with the
@@ -1421,6 +1482,10 @@ public:
     // shortcuts options visually impaired players have to switch between the input line and the main window
     enum class CaretShortcut { None, Tab, CtrlTab, F6 };
     Q_ENUM(CaretShortcut)
+    // The combination a Mudlet shortcut would hold to clash with this choice (Meta+Tab for Ctrl+Tab on macOS); empty for None
+    static QKeyCombination caretShortcutCombination(CaretShortcut);
+    // Whether a key with these modifiers is the one the given choice toggles caret mode with
+    static bool caretShortcutMatches(CaretShortcut, QKeyCombination);
     // shortcut to switch between the input line and the main window
     CaretShortcut mCaretShortcut = CaretShortcut::None;
     // Bumped each time TMainConsole::focusActiveCommandLine() or caret mode takes the keyboard, so that function's
@@ -1480,6 +1545,8 @@ signals:
     void signal_consoleFontChanged(const QFont& font);
     // With no view: the main console's grid, or where its text goes, may have changed
     void signal_mainAreaLaidOut();
+    // With no view: setBorderColor() gave the border around the main console another colour
+    void signal_borderColorChanged();
     // request counts the requests made, so an answer to one a newer one has replaced is known
     void signal_mainWindowResizeRequested(const QSize& pixels, quint64 request);
     void signal_editorSearchOptionsChanged(const enums::EditorSearchOptions);
@@ -1546,6 +1613,8 @@ private:
     bool installPackageFonts(const QString& packageName);
     void processGMCPDiscordStatus(const QJsonObject& discordInfo);
     void processGMCPDiscordInfo(const QJsonObject& discordInfo);
+    // The password stored for the profile, from the keychain or the profile's own file
+    void loadStoredPassword();
     void loadSecuredPassword();
     // The lookup loadSecuredPassword() starts, on a manager of its own that this deletes once the
     // lookup has answered. Apart so that a test can hand in a manager that stands in for the keychain.
@@ -1693,6 +1762,7 @@ private:
     QString mLogin;
     QString mPass;
     bool mPassGiven = false;
+    bool mProxyPassGiven = false;
     bool mSecuredPasswordPending = false;
     // The store refused the saved password, as against having none or not being there at all
     bool mSecuredPasswordUnreadable = false;

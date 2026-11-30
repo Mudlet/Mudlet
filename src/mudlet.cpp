@@ -35,6 +35,9 @@
 #include "DarkTheme.h"
 #include "FontManager.h"
 #include "HostDialogs.h"
+#if defined(Q_OS_LINUX) && !defined(INCLUDE_UPDATER)
+#include "ReplacedBinaryWatcher.h"
+#endif
 #include "TBuffer.h"
 #include "TCommandLine.h"
 #include "TConsole.h"
@@ -103,7 +106,9 @@
 #include <QMediaPlayer>
 #include <QMessageBox>
 #include <QPoint>
+#include <QProcess>
 #include <QScopeGuard>
+#include <QScopedValueRollback>
 #include <QScreen>
 #include <QScrollBar>
 #include <QSettings>
@@ -1495,12 +1500,8 @@ void mudlet::init()
     auto layoutTopLevel = new QVBoxLayout(frame);
     layoutTopLevel->setContentsMargins(0, 0, 0, 0);
     layoutTopLevel->setSpacing(0);
-    // QTabBar lays its first tab out at x = 0 and ignores its own contents margins
-    auto pTabStrip = new QHBoxLayout;
-    pTabStrip->setContentsMargins(uiDesign::scmTabStripInset, 0, 0, 0);
-    pTabStrip->setSpacing(0);
-    pTabStrip->addWidget(mpTabBar);
-    layoutTopLevel->addLayout(pTabStrip);
+    // Across the whole window, so the hairline the tabs stand on does; the first name's inset is the tab's own
+    layoutTopLevel->addWidget(mpTabBar);
     mpWidget_profileContainer = new QWidget(frame);
     const QPalette mainPalette;
     mpWidget_profileContainer->setPalette(mainPalette);
@@ -2020,6 +2021,10 @@ void mudlet::init()
     connect(pUpdater, &Updater::signal_updateInstalled, this, &mudlet::slot_updateInstalled);
 #endif // !Q_OS_MACOS
 #endif // INCLUDE_UPDATER
+#if defined(Q_OS_LINUX) && !defined(INCLUDE_UPDATER)
+    auto pReplacedBinaryWatcher = new ReplacedBinaryWatcher(QCoreApplication::applicationFilePath(), qsl("/proc/self/exe"), QString(APP_VERSION) + MudletApp::buildSuffix(), this);
+    connect(pReplacedBinaryWatcher, &ReplacedBinaryWatcher::signal_newVersionInstalled, this, &mudlet::slot_newVersionInstalled);
+#endif
 
     if (!mToolbarIconSize) {
         // If the button size has not been previously set - on the first run
@@ -2806,7 +2811,11 @@ void mudlet::loadTranslators(const QString& languageCode)
 
 void mudlet::slot_moduleManager()
 {
-    Host* pH = getActiveHost();
+    showModuleManager(getActiveHost());
+}
+
+void mudlet::showModuleManager(Host* pH, QWidget* pOpener)
+{
     if (!pH) {
         return;
     }
@@ -2814,20 +2823,17 @@ void mudlet::slot_moduleManager()
     if (!moduleManager) {
         moduleManager = new dlgModuleManager(this, pH);
         HostDialogs::of(pH).mpModuleManager = moduleManager;
-
-        // Set up focus restoration for when this module manager is closed
-        setupModuleManagerFocusRestoration(moduleManager);
     }
+    // Where focus goes when it is closed, from wherever it was opened last
+    setupModuleManagerFocusRestoration(moduleManager, pOpener);
 
     moduleManager->raise();
     moduleManager->show();
 
     // Force reposition after showing, since module manager is a singleton per profile
     // that may restore its position after being shown
-    Host* activeHost = getActiveHost();
-    QWidget* activeConsole = activeHost ? activeHost->mainConsoleView() : nullptr;
-    QWidget* referenceWidget = activeConsole ? activeConsole : this;
-    widgetutils::forceRepositionDialogOnParentScreen(moduleManager, referenceWidget);
+    QWidget* console = pH->mainConsoleView();
+    widgetutils::forceRepositionDialogOnParentScreen(moduleManager, console ? console : this);
 }
 
 bool mudlet::openWebPage(const QString& path)
@@ -2844,7 +2850,11 @@ bool mudlet::openWebPage(const QString& path)
 
 void mudlet::slot_packageManager()
 {
-    Host* pH = getActiveHost();
+    showPackageManager(getActiveHost());
+}
+
+void mudlet::showPackageManager(Host* pH, QWidget* pOpener)
+{
     if (!pH) {
         return;
     }
@@ -2853,10 +2863,9 @@ void mudlet::slot_packageManager()
     if (!packageManager) {
         packageManager = new dlgPackageManager(this, pH);
         HostDialogs::of(pH).mpPackageManager = packageManager;
-
-        // Set up focus restoration for when this package manager is closed
-        setupPackageManagerFocusRestoration(packageManager);
     }
+    // Where focus goes when it is closed, from wherever it was opened last
+    setupPackageManagerFocusRestoration(packageManager, pOpener);
 
     packageManager->raise();
     packageManager->showNormal();
@@ -2864,31 +2873,32 @@ void mudlet::slot_packageManager()
 
     // Force reposition after showing, since package manager is a singleton per profile
     // that may restore its position after being shown
-    Host* activeHost = getActiveHost();
-    QWidget* activeConsole = activeHost ? activeHost->mainConsoleView() : nullptr;
-    QWidget* referenceWidget = activeConsole ? activeConsole : this;
-    widgetutils::forceRepositionDialogOnParentScreen(packageManager, referenceWidget);
+    QWidget* console = pH->mainConsoleView();
+    widgetutils::forceRepositionDialogOnParentScreen(packageManager, console ? console : this);
 }
 
 void mudlet::slot_packageExporter()
 {
-    Host* pH = getActiveHost();
+    showPackageExporter(getActiveHost());
+}
+
+dlgPackageExporter* mudlet::showPackageExporter(Host* pH, QWidget* pOpener)
+{
     if (!pH) {
-        return;
+        return nullptr;
     }
     auto d = new dlgPackageExporter(this, pH);
     d->setAttribute(Qt::WA_DeleteOnClose);
 
     // Set up focus restoration for when this package exporter is closed
-    setupPackageExporterFocusRestoration(d);
+    setupPackageExporterFocusRestoration(d, pOpener);
 
     d->show();
 
     // Force reposition after showing to ensure correct screen placement
-    Host* activeHost = getActiveHost();
-    QWidget* activeConsole = activeHost ? activeHost->mainConsoleView() : nullptr;
-    QWidget* referenceWidget = activeConsole ? activeConsole : this;
-    widgetutils::forceRepositionDialogOnParentScreen(d, referenceWidget);
+    QWidget* console = pH->mainConsoleView();
+    widgetutils::forceRepositionDialogOnParentScreen(d, console ? console : this);
+    return d;
 }
 
 // Qt reports several inactive states - suspended, hidden, and plain inactive -
@@ -3066,17 +3076,19 @@ void mudlet::slot_reattachAllDetachedWindows()
 
 void mudlet::slot_toggleAlwaysOnTop()
 {
-    Qt::WindowFlags flags = windowFlags();
-    if (flags & Qt::WindowStaysOnTopHint) {
-        // Remove always on top flag
-        setWindowFlags(flags & ~Qt::WindowStaysOnTopHint);
-        dactionToggleAlwaysOnTop->setChecked(false);
-    } else {
-        // Add always on top flag
-        setWindowFlags(flags | Qt::WindowStaysOnTopHint);
-        dactionToggleAlwaysOnTop->setChecked(true);
+    const bool onTop = !(windowFlags() & Qt::WindowStaysOnTopHint);
+    setWindowStaysOnTop(this, onTop);
+    dactionToggleAlwaysOnTop->setChecked(onTop);
+}
+
+// setWindowFlags() would destroy and recreate the native window, leaving floating docks no longer tied to it, so they
+// drop behind it; the platform window can change this flag in place
+void mudlet::setWindowStaysOnTop(QWidget* window, const bool onTop)
+{
+    window->overrideWindowFlags(window->windowFlags().setFlag(Qt::WindowStaysOnTopHint, onTop));
+    if (QWindow* pWindow = window->windowHandle()) {
+        pWindow->setFlags(window->windowFlags());
     }
-    show(); // Required after changing window flags
 }
 
 void mudlet::slot_minimize()
@@ -3581,7 +3593,7 @@ void mudlet::slot_telnetConnectionStateChanged()
 // macOS shortcut glyphs (like the tab glyph in "⌃⇥") which many users cannot
 // read, so on macOS spell the keys out the way Apple's docs do instead
 // ("Control-Tab", "Command-1"):
-static QString keySequenceForProse(const QKeySequence& sequence)
+QString mudlet::keySequenceForProse(const QKeySequence& sequence)
 {
 #if defined(Q_OS_MACOS)
     QStringList keys = sequence.toString(QKeySequence::PortableText).split(QLatin1Char('+'));
@@ -3598,6 +3610,19 @@ static QString keySequenceForProse(const QKeySequence& sequence)
 #else
     return sequence.toString(QKeySequence::NativeText);
 #endif
+}
+
+QString mudlet::profileSwitchingTip(const Host* pHost) const
+{
+    // The caret mode key wins over a shortcut whose press it takes while the input line or main window has the keyboard
+    if (pHost && !mKeySequenceNextProfile.isEmpty() && Host::caretShortcutMatches(pHost->mCaretShortcut, mKeySequenceNextProfile[0])) {
+        //: Shown in a balloon when a second game opens and the profile's caret mode key is also the key for the next game. %1 and %2 are keyboard shortcuts, e.g. Ctrl+1 and Ctrl+9 (Command-1 and Command-9 on macOS)
+        return tr("Press %1 through %2 to jump straight to one of your open games. You can change these keys in the preferences.")
+                .arg(keySequenceForProse(mKeySequencesSwitchToProfile.front()), keySequenceForProse(mKeySequencesSwitchToProfile.back()));
+    }
+    //: Shown in a balloon when a second game opens. %1, %2 and %3 are keyboard shortcuts, e.g. Ctrl+Tab, Ctrl+1 and Ctrl+9 (Control-Tab, Command-1 and Command-9 on macOS)
+    return tr("Press %1 to cycle through your open games, or %2 to %3 to jump straight to one. You can change these keys in the preferences.")
+            .arg(keySequenceForProse(mKeySequenceNextProfile), keySequenceForProse(mKeySequencesSwitchToProfile.front()), keySequenceForProse(mKeySequencesSwitchToProfile.back()));
 }
 
 void mudlet::addConsoleForNewHost(Host* pH)
@@ -3622,8 +3647,8 @@ void mudlet::addConsoleForNewHost(Host* pH)
     // Qt::UniqueConnection cannot dedupe the functor connections below (a documented
     // no-op that also prints a warning); duplicate wiring is instead prevented by
     // the `if (pH->mainConsoleView()) return;` early-return at the top of this function.
-    connect(&pH->mTelnet, &cTelnet::signal_bell, this, [this]() {
-        QApplication::alert(this, 3000);
+    connect(&pH->mTelnet, &cTelnet::signal_bell, this, [this, pH]() {
+        alertUser(*pH, 3000);
         if (!mHostManager.media().gameMuted()) {
             QApplication::beep();
         }
@@ -3700,6 +3725,8 @@ void mudlet::addConsoleForNewHost(Host* pH)
                 if (!pH->mpDlgIRC) {
                     pH->mpDlgIRC = new dlgIRC(pH);
                 }
+                // show() leaves a minimized window minimized
+                pH->mpDlgIRC->setWindowState(pH->mpDlgIRC->windowState() & ~Qt::WindowMinimized);
                 pH->mpDlgIRC->raise();
                 pH->mpDlgIRC->show();
             },
@@ -3802,22 +3829,18 @@ void mudlet::addConsoleForNewHost(Host* pH)
     // about the feature:
     if (mpTabBar->count() == 2 && !mKeySequenceNextProfile.isEmpty()) {
         //: Title of a balloon pointing out the newly added profile tab switching shortcuts
-        TFeatureCallout::maybeShow(
-                qsl("profileTabShortcuts"),
-                mpTabBar,
-                tr("Switch games with the keyboard"),
-                //: %1, %2 and %3 are keyboard shortcuts, e.g. Ctrl+Tab, Ctrl+1 and Ctrl+9 (Control-Tab, Command-1 and Command-9 on macOS)
-                tr("Press %1 to cycle through your open games, or %2 to %3 to jump straight to one. You can change these keys in the preferences.")
-                        .arg(keySequenceForProse(mKeySequenceNextProfile), keySequenceForProse(mKeySequencesSwitchToProfile.front()), keySequenceForProse(mKeySequencesSwitchToProfile.back())));
+        TFeatureCallout::maybeShow(qsl("profileTabShortcuts"), mpTabBar, tr("Switch games with the keyboard"), profileSwitchingTip(pH));
     }
 
     // update the window title for the currently selected profile
     updateMainWindowTitle();
 
-    mpSplitter_profileContainer->addWidget(pConsole);
+    // Hidden before the new console joins the splitter: sharing it even briefly lays the profile in front out
+    // narrower, and its scripts keep that layout while hidden
     if (mpCurrentActiveHost && !mMultiView) {
         mpCurrentActiveHost->mainConsoleView()->hide();
     }
+    mpSplitter_profileContainer->addWidget(pConsole);
 
     pConsole->show();
 
@@ -4227,6 +4250,7 @@ bool mudlet::loadWindowLayout()
             const bool rv = restoreState(layoutData);
 
             if (rv) {
+                mDockSidesKeepTheirDepth = true;
                 restoreFloatingDockGeometries();
                 keepFloatingDocksOnScreen();
                 commitLayoutUpdates(true);
@@ -4290,8 +4314,8 @@ bool mudlet::saveFloatingDockGeometries()
     return true;
 }
 
-// Qt gives a dock shown in an area that was used before, or that a restored layout left empty, the depth the area
-// had rather than its size hint, down to its minimum
+// Once Qt stops sizing sides from their hints, it gives a dock shown in an area that was used before, or that a restored
+// layout left empty, the depth the area had rather than its size hint, no less than its minimum
 void mudlet::growDockToSizeHint(QDockWidget* dock, bool onlyFromMinimum)
 {
     using namespace std::chrono_literals;
@@ -4327,6 +4351,7 @@ void mudlet::growDockToSizeHint(QDockWidget* dock, bool onlyFromMinimum)
             return;
         }
         resizeDocks({dock}, {wanted}, orientation);
+        mDockSidesKeepTheirDepth = true;
     });
 }
 
@@ -4491,7 +4516,48 @@ int mudlet::profileTabIndex(const QString& profileName) const
 
 bool mudlet::setActiveProfileTab(const QString& profileName)
 {
-    mpTabBar->setCurrentIndex(mpTabBar->tabIndex(profileName));
+    Host* pHost = mHostManager.getHost(profileName);
+    // A focus-change handler asking for this same switch would otherwise raise its event again, without end
+    if (pHost && pHost == mpProfileBeingActivated) {
+        return true;
+    }
+    const QScopedValueRollback<QPointer<Host>> activating(mpProfileBeingActivated, pHost);
+
+    // A detached profile's tab is in its own window, not the main tab bar
+    if (TDetachedWindow* pDetachedWindow = mDetachedWindows.value(profileName)) {
+        // show() leaves a minimised window minimised
+        pDetachedWindow->setWindowState(pDetachedWindow->windowState() & ~Qt::WindowMinimized);
+        pDetachedWindow->show();
+        pDetachedWindow->raise();
+        pDetachedWindow->activateWindow();
+        pDetachedWindow->switchToProfile(profileName);
+        // The main tab bar's change of tab is what does this for a profile in the main window
+        activateProfile(pHost);
+        // The profile left behind may have sent the window to another of its tabs from a focus handler before this one took over
+        if (pHost && pHost == mpCurrentActiveHost) {
+            pDetachedWindow->switchToProfile(profileName);
+        }
+        // Queued after activateProfile()'s own hand-off, which could give the keyboard to a user window left in the main window
+        QTimer::singleShot(0ms, pDetachedWindow, [this, pDetachedWindow, pDetachedHost = QPointer<Host>(pHost)]() {
+            // A focus-change handler may have moved on to another profile since
+            if (!pDetachedHost || pDetachedHost != mpCurrentActiveHost) {
+                return;
+            }
+            pDetachedWindow->raise();
+            pDetachedWindow->activateWindow();
+            if (TMainConsole* pConsole = pDetachedHost->mainConsoleView()) {
+                pConsole->focusActiveCommandLine(pDetachedWindow);
+            }
+        });
+        return true;
+    }
+    const int index = mpTabBar->tabIndex(profileName);
+    // While a detached profile is active the main tab bar keeps its tab current, so selecting that tab again changes nothing
+    if (index >= 0 && index == mpTabBar->currentIndex() && mpCurrentActiveHost && mpTabBar->tabIndex(mpCurrentActiveHost->getName()) < 0) {
+        activateProfile(pHost);
+        return true;
+    }
+    mpTabBar->setCurrentIndex(index);
     return true;
 }
 
@@ -4884,9 +4950,10 @@ void mudlet::readLateSettings(const QSettings& settings)
 
     mHostManager.readSettings(settings);
     mInvertMapZoom = settings.value("invertMapZoom", QVariant(false)).toBool(); // Default to false for modern (non-inverted) behavior
-    // The toolbar was inked before the settings were read
-    if (settings.value(qsl("colouredIcons"), false).toBool()) {
-        mColouredIcons = true;
+    // The toolbar was inked before the settings were read. A key of its own rather than "colouredIcons", which builds
+    // with the experiment wrote as false for everyone who never ticked it.
+    if (const bool coloured = !settings.value(qsl("greyscaleIcons"), false).toBool(); coloured != mColouredIcons) {
+        mColouredIcons = coloured;
         restyleToolBarIcons();
     }
     mShowTabConnectionIndicators = settings.value("showTabConnectionIndicators", QVariant(false)).toBool();
@@ -5330,7 +5397,7 @@ void mudlet::writeSettings()
     settings.setValue("fullScreen", static_cast<bool>(windowState() & Qt::WindowFullScreen));
     settings.setValue("editorTextOptions", static_cast<int>(mEditorTextOptions));
     settings.setValue("invertMapZoom", mInvertMapZoom);
-    settings.setValue(qsl("colouredIcons"), mColouredIcons);
+    settings.setValue(qsl("greyscaleIcons"), !mColouredIcons);
     settings.setValue("showTabConnectionIndicators", mShowTabConnectionIndicators);
     settings.setValue("showIconsInMenus", mShowIconsOnMenuCheckedState);
     settings.setValue("copyAsImageTimeout", mCopyAsImageTimeout);
@@ -5631,6 +5698,25 @@ void mudlet::restoreProfileFocus(const QString& profileName)
     });
 }
 
+void mudlet::restoreFocusAfterTool(const QString& profileName, const QPointer<QWidget>& pOpener)
+{
+    // Closing the editor mostly hides it: a hidden one is as gone as a deleted one, and the profile takes focus back
+    if (!pOpener || !pOpener->isVisible()) {
+        restoreProfileFocus(profileName);
+        return;
+    }
+    // The same small delay, for the closing window to be out of the way
+    QTimer::singleShot(50ms, pOpener.data(), [pOpener, profileName]() {
+        if (!pOpener->isVisible()) {
+            restoreProfileFocus(profileName);
+            return;
+        }
+        QWidget* window = pOpener->window();
+        window->raise();
+        window->activateWindow();
+    });
+}
+
 void mudlet::setupEditorFocusRestoration(dlgTriggerEditor* pEditor, const QString& profileName, QWidget* targetWindow)
 {
     if (!pEditor) {
@@ -5682,7 +5768,7 @@ void mudlet::setupNotepadFocusRestoration(dlgNotepad* pNotepad)
     });
 }
 
-void mudlet::setupPackageManagerFocusRestoration(dlgPackageManager* pPackageManager)
+void mudlet::setupPackageManagerFocusRestoration(dlgPackageManager* pPackageManager, QWidget* pOpener)
 {
     if (!pPackageManager) {
         return;
@@ -5692,13 +5778,12 @@ void mudlet::setupPackageManagerFocusRestoration(dlgPackageManager* pPackageMana
     disconnect(pPackageManager, &dlgPackageManager::packageManagerClosing, nullptr, nullptr);
 
     // Connect to our custom packageManagerClosing signal which is emitted from closeEvent
-    connect(pPackageManager, &dlgPackageManager::packageManagerClosing, [](const QString& profileName) {
-        // Use the common focus restoration logic
-        restoreProfileFocus(profileName);
+    connect(pPackageManager, &dlgPackageManager::packageManagerClosing, pPackageManager, [opener = QPointer<QWidget>(pOpener)](const QString& profileName) {
+        restoreFocusAfterTool(profileName, opener);
     });
 }
 
-void mudlet::setupModuleManagerFocusRestoration(dlgModuleManager* pModuleManager)
+void mudlet::setupModuleManagerFocusRestoration(dlgModuleManager* pModuleManager, QWidget* pOpener)
 {
     if (!pModuleManager) {
         return;
@@ -5708,13 +5793,12 @@ void mudlet::setupModuleManagerFocusRestoration(dlgModuleManager* pModuleManager
     disconnect(pModuleManager, &dlgModuleManager::moduleManagerClosing, nullptr, nullptr);
 
     // Connect to our custom moduleManagerClosing signal which is emitted from closeEvent
-    connect(pModuleManager, &dlgModuleManager::moduleManagerClosing, [](const QString& profileName) {
-        // Use the common focus restoration logic
-        restoreProfileFocus(profileName);
+    connect(pModuleManager, &dlgModuleManager::moduleManagerClosing, pModuleManager, [opener = QPointer<QWidget>(pOpener)](const QString& profileName) {
+        restoreFocusAfterTool(profileName, opener);
     });
 }
 
-void mudlet::setupPackageExporterFocusRestoration(dlgPackageExporter* pPackageExporter)
+void mudlet::setupPackageExporterFocusRestoration(dlgPackageExporter* pPackageExporter, QWidget* pOpener)
 {
     if (!pPackageExporter) {
         return;
@@ -5724,9 +5808,8 @@ void mudlet::setupPackageExporterFocusRestoration(dlgPackageExporter* pPackageEx
     disconnect(pPackageExporter, &dlgPackageExporter::packageExporterClosing, nullptr, nullptr);
 
     // Connect to our custom packageExporterClosing signal which is emitted from closeEvent
-    connect(pPackageExporter, &dlgPackageExporter::packageExporterClosing, [](const QString& profileName) {
-        // Use the common focus restoration logic
-        restoreProfileFocus(profileName);
+    connect(pPackageExporter, &dlgPackageExporter::packageExporterClosing, pPackageExporter, [opener = QPointer<QWidget>(pOpener)](const QString& profileName) {
+        restoreFocusAfterTool(profileName, opener);
     });
 }
 
@@ -6173,13 +6256,15 @@ void mudlet::showUiTour(const bool skipIntroStep)
 }
 
 // Covers every way the tour can go away: Finish, Skip and Esc all close it
-void mudlet::slot_uiTourClosed()
+void mudlet::slot_uiTourClosed(const bool completed)
 {
     for (auto pHost : mHostManager) {
         pHost->getLuaInterpreter()->compileAndExecuteScript(qsl("if mudlet then mudlet.uiTourPending = false end"));
         TEvent event{};
         event.mArgumentList.append(qsl("sysUiTourFinished"));
         event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+        event.mArgumentList.append(completed ? qsl("1") : qsl("0"));
+        event.mArgumentTypeList.append(ARGUMENT_TYPE_BOOLEAN);
         pHost->raiseEvent(event);
     }
 }
@@ -6615,17 +6700,16 @@ void mudlet::slot_replay()
         return;
     }
 
-    QSettings& settings = *MudletApp::getQSettings();
-    QString lastDir = settings.value("lastFileDialogLocation", MudletApp::getMudletPath(enums::profileHomePath, pHost->getName())).toString();
+    // Recordings always go to the profile's default log folder, never a custom log folder
+    const QString startDir = MudletApp::getMudletPath(enums::profileReplayAndLogFilesPath, pHost->getName());
 
-
-    const QString fileName = QFileDialog::getOpenFileName(this, tr("Select Replay"), lastDir, tr("*.dat"));
+    //: File type filter in the dialog for choosing a replay to play back; keep "(*.dat)" untranslated
+    const QString replayFilter = tr("Mudlet replays (*.dat)");
+    const QString fileName = QFileDialog::getOpenFileName(this, tr("Select Replay"), startDir, replayFilter);
     if (fileName.isEmpty()) {
         // Cancel was hit in QFileDialog::getOpenFileName(...)
         return;
     }
-    lastDir = QFileInfo(fileName).absolutePath();
-    settings.setValue("lastFileDialogLocation", lastDir);
 
     // No third argument causes error messages to be sent to pHost's main console:
     mHostManager.replay().load(pHost, fileName);
@@ -7104,6 +7188,12 @@ void mudlet::slot_multiView(const bool state)
         // If there IS at least one profile still active, but none of them WAS
         // the active one then make one (the first) the active one:
         slot_tabChanged(0);
+    }
+    // Every profile in the main window is now on show, so no tab there has text waiting unseen
+    if (mMultiView) {
+        for (int i = 0, total = mpTabBar->count(); i < total; ++i) {
+            mpTabBar->clearActivity(i);
+        }
     }
 }
 
@@ -7697,6 +7787,92 @@ bool mudlet::ensureEdbeeTheme(const QString& themeName, const QString& themeFile
     return edbee::Edbee::instance()->themeManager()->theme(themeName) || loadEdbeeTheme(themeName, themeFile);
 }
 
+// Removes the normal click to activate "About Mudlet" action and moves it to a new menu, which is returned for the
+// caller to add its own item to. Means to turn-off the hard coded popup delay in QActions provided by:
+// https://stackoverflow.com/a/30126063/4805858
+QMenu* mudlet::replaceAboutWithUpdateButton(const QString& toolTip)
+{
+    if (mpActionAboutWithUpdates) {
+        // Back on the bar first: the new button goes before this action, and without it goes to the far end
+        mpMainToolBar->insertAction(mpActionAboutWithUpdates, mpActionAbout);
+        mpMainToolBar->removeAction(mpActionAboutWithUpdates);
+    }
+
+    // First change the existing button:
+    if (!qApp->testAttribute(Qt::AA_DontShowIconsInMenus)) {
+        restyleToolBarIcons();
+    } else {
+        mpActionAbout->setIcon(QIcon());
+    }
+    /*:
+    Tooltip for About Mudlet sub-menu item and main toolbar button (or menu item if an update has changed that control to have a popup menu instead) (Used in multiple places -
+    please ensure all have the same translation).
+    */
+    mpActionAbout->setToolTip(utils::richText(tr("About Mudlet version, creators, and license.")));
+
+    // Create a new button (QActions actually turn into QToolButtons when they
+    // are placed on a QToolBar - but we need to generate one ourselves so we
+    // can modify the popupMode away from the delayed one that is hardwared into
+    // the transmuted QAction-to-QToolButton ones):
+    mpButtonAbout = new QToolButton();
+    mpButtonAbout->setObjectName(qsl("aboutUpdateButton"));
+    mpButtonAbout->setIcon(aboutUpdateIcon(uiDesign::themeTokens()));
+    // Made with no parent, so it does not follow the bar's iconSizeChanged
+    mpButtonAbout->setIconSize(mpMainToolBar->iconSize());
+    mpButtonAbout->setToolTip(toolTip);
+    //: Word on the main toolbar's About button while an update is waiting, in place of "About"; the button's menu still holds About
+    mpButtonAbout->setText(tr("Update"));
+    mpButtonAbout->setPopupMode(QToolButton::InstantPopup);
+    // Now insert our new button after the current QAction/QToolButton
+    mpActionAboutWithUpdates = mpMainToolBar->insertWidget(mpActionAbout, mpButtonAbout);
+    // And quickly pull out the old QAction/QToolButton:
+    mpMainToolBar->removeAction(mpActionAbout);
+
+    // Create the new menu
+    QMenu* pUpdateMenu = new QMenu();
+    // Stuff the QAction/QToolButton we just pulled into the new menu
+    pUpdateMenu->insertAction(nullptr, mpActionAbout);
+    // Override the default hide tooltips state:
+    pUpdateMenu->setToolTipsVisible(true);
+    // Screw the menu onto the button
+    mpButtonAbout->setMenu(pUpdateMenu);
+    // And force the button to adopt the current style of the existing buttons
+    // - it doesn't by default:
+    mpButtonAbout->setToolButtonStyle(mpMainToolBar->toolButtonStyle());
+    return pUpdateMenu;
+}
+
+#if defined(Q_OS_LINUX) && !defined(INCLUDE_UPDATER)
+void mudlet::slot_newVersionInstalled(const QString& version)
+{
+    /*:
+    Tooltip of the main toolbar's About button once the system's package manager has installed a newer Mudlet while this one runs.
+    %1 is the installed version, %2 the running one, e.g. 5.1.0 and 5.0.2
+    */
+    QMenu* pUpdateMenu = replaceAboutWithUpdateButton(tr("<p>About Mudlet</p>"
+                                                         "<p><i>Mudlet %1 has been installed; this is still %2.</i></p>")
+                                                              .arg(version, QString(APP_VERSION) + MudletApp::buildSuffix()));
+    //: Menu item shown once the system's package manager has installed a newer Mudlet while this one runs; choosing it closes Mudlet and starts the new one
+    const QString restartText = tr("Update installed - restart to apply");
+    pUpdateMenu->addAction(restartText, this, &mudlet::slot_restartIntoInstalledVersion);
+    dactionUpdate->setText(restartText);
+    dactionUpdate->setVisible(true);
+    connect(dactionUpdate, &QAction::triggered, this, &mudlet::slot_restartIntoInstalledVersion, Qt::UniqueConnection);
+}
+
+void mudlet::slot_restartIntoInstalledVersion()
+{
+    forceClose();
+    if (!QProcess::startDetached(QCoreApplication::applicationFilePath(), QCoreApplication::arguments().mid(1))) {
+        //: Title of the error shown when Mudlet could not start the newer version the system's package manager installed
+        QMessageBox::critical(nullptr,
+                              tr("Update Error"),
+                              //: Error shown when Mudlet could not start the newer version the system's package manager installed
+                              tr("Could not restart Mudlet after the update. Please start it manually."));
+    }
+}
+#endif
+
 #if defined(INCLUDE_UPDATER)
 void mudlet::checkUpdatesOnStart()
 {
@@ -7742,73 +7918,22 @@ void mudlet::slot_reportIssue()
     QDesktopServices::openUrl(QUrl(qsl("https://github.com/Mudlet/Mudlet/issues/new")));
 }
 
-// Means to turn-off the hard coded popup delay in QActions provided by:
-// https://stackoverflow.com/a/30126063/4805858
 void mudlet::slot_updateAvailable(const int updateCount)
 {
-    // Removes the normal click to activate "About Mudlet" action and move it
-    // to a new menu which also contains a "goto updater" option
-
-    if (mpActionAboutWithUpdates) {
-        // Back on the bar first: the new button goes before this action, and without it goes to the far end
-        mpMainToolBar->insertAction(mpActionAboutWithUpdates, mpActionAbout);
-        mpMainToolBar->removeAction(mpActionAboutWithUpdates);
-    }
-
-    // First change the existing button:
-    if (!qApp->testAttribute(Qt::AA_DontShowIconsInMenus)) {
-        restyleToolBarIcons();
-    } else {
-        mpActionAbout->setIcon(QIcon());
-    }
-    /*:
-    Tooltip for About Mudlet sub-menu item and main toolbar button (or menu item if an update has changed that control to have a popup menu instead) (Used in multiple places -
-    please ensure all have the same translation).
-    */
-    mpActionAbout->setToolTip(utils::richText(tr("About Mudlet version, creators, and license.")));
-
-    // Create a new button (QActions actually turn into QToolButtons when they
-    // are placed on a QToolBar - but we need to generate one ourselves so we
-    // can modify the popupMode away from the delayed one that is hardwared into
-    // the transmuted QAction-to-QToolButton ones):
-    mpButtonAbout = new QToolButton();
-    mpButtonAbout->setObjectName(qsl("aboutUpdateButton"));
-    mpButtonAbout->setIcon(aboutUpdateIcon(uiDesign::themeTokens()));
-    // Made with no parent, so it does not follow the bar's iconSizeChanged
-    mpButtonAbout->setIconSize(mpMainToolBar->iconSize());
     /*:
     This is the tooltip text for the 'About' Mudlet main toolbar button when it has been changed by adding a menu which now contains the original 'About Mudlet' action
     and a new one to access the manual update process
     */
-    mpButtonAbout->setToolTip(tr("<p>About Mudlet</p>"
-                                 "<p><i>%n update(s) is/are now available!</i><p>",
-                                 // Intentional comment
-                                 nullptr,
-                                 updateCount));
-    //: Word on the main toolbar's About button while an update is waiting, in place of "About"; the button's menu still holds About
-    mpButtonAbout->setText(tr("Update"));
-    mpButtonAbout->setPopupMode(QToolButton::InstantPopup);
-    // Now insert our new button after the current QAction/QToolButton
-    mpActionAboutWithUpdates = mpMainToolBar->insertWidget(mpActionAbout, mpButtonAbout);
-    // And quickly pull out the old QAction/QToolButton:
-    mpMainToolBar->removeAction(mpActionAbout);
-
-    // Create the new menu
-    QMenu* pUpdateMenu = new QMenu();
-    // Stuff the QAction/QToolButton we just pulled into the new menu
-    pUpdateMenu->insertAction(nullptr, mpActionAbout);
+    QMenu* pUpdateMenu = replaceAboutWithUpdateButton(tr("<p>About Mudlet</p>"
+                                                         "<p><i>%n update(s) is/are now available!</i><p>",
+                                                         // Intentional comment
+                                                         nullptr,
+                                                         updateCount));
     // We can then add in the new item to give access the update(s)
     //: Review update(s) menu item, %n is the count of how many updates are available
     auto pActionReview = pUpdateMenu->addAction(tr("Review %n update(s)...", nullptr, updateCount), this, &mudlet::slot_manualUpdateCheck);
     //: Tool-tip for review update(s) menu item, given that the count of how many updates are available is already shown in the menu, the %n parameter that is that number need not be used here
     pActionReview->setToolTip(utils::richText(tr("Review the update(s) available...", nullptr, updateCount)));
-    // Override the default hide tooltips state:
-    pUpdateMenu->setToolTipsVisible(true);
-    // Screw the menu onto the button
-    mpButtonAbout->setMenu(pUpdateMenu);
-    // And force the button to adopt the current style of the existing buttons
-    // - it doesn't by default:
-    mpButtonAbout->setToolButtonStyle(mpMainToolBar->toolButtonStyle());
 
     // The feed still lists an update that has been installed but not yet
     // restarted into, so later checks must not hide the restart prompt:
@@ -8385,6 +8510,12 @@ void mudlet::activateProfile(Host* pHost)
     const QString currentProfileName = mpCurrentActiveHost->getName();
     const bool currentInMainWindow = !mDetachedWindows.contains(currentProfileName);
 
+    if (currentInMainWindow && !mMultiView) {
+        // Laid out before the console is shown, or it is shown first at the size the other profile's docks left it
+        updateMainWindowDockWidgetVisibilityForProfile(currentProfileName);
+        layout()->activate();
+    }
+
     if (currentInMainWindow) {
         // Show the current console
         mpCurrentActiveHost->mainConsoleView()->show();
@@ -8589,9 +8720,15 @@ void mudlet::setupPreInstallPackages(const QString& gameUrl, const QString& prof
 }
 
 
-void mudlet::alertUser(int milliseconds)
+void mudlet::alertUser(Host& host, int milliseconds)
 {
-    QApplication::alert(this, milliseconds);
+    QApplication::alert(profileWindow(&host), milliseconds);
+}
+
+QWidget* mudlet::profileWindow(Host* pHost)
+{
+    TMainConsole* pConsole = pHost ? pHost->mainConsoleView() : nullptr;
+    return pConsole ? pConsole->window() : this;
 }
 
 void mudlet::announce(const QString& text, const QString& processing, bool isPlain)
@@ -9950,6 +10087,170 @@ void mudlet::moveProfileFromDetachedToMainWindow(const QString& profileName, TDe
 QDockWidget* mudlet::getMainWindowDockWidget(const QString& mapKey) const
 {
     return mMainWindowDockWidgetMap.value(mapKey);
+}
+
+namespace {
+// Left, right, top, bottom; none for a floating dock
+std::optional<size_t> dockSideOf(const QMainWindow* window, const QDockWidget* dock)
+{
+    if (dock->isFloating()) {
+        return std::nullopt;
+    }
+    switch (window->dockWidgetArea(const_cast<QDockWidget*>(dock))) {
+    case Qt::LeftDockWidgetArea:
+        return 0;
+    case Qt::RightDockWidgetArea:
+        return 1;
+    case Qt::TopDockWidgetArea:
+        return 2;
+    case Qt::BottomDockWidgetArea:
+        return 3;
+    default:
+        return std::nullopt;
+    }
+}
+
+int depthAcross(const size_t side, const QSize size)
+{
+    return side < 2 ? size.width() : size.height();
+}
+
+// How deep Qt makes a side for these docks while it still sizes sides from their hints, as QDockAreaLayoutInfo::sizeHint() does
+int hintedDepth(const size_t side, const QList<QDockWidget*>& docks)
+{
+    int hinted = 0;
+    int least = 0;
+    int most = QWIDGETSIZE_MAX;
+    for (const QDockWidget* dock : docks) {
+        const QSize minimum = dock->minimumSize().expandedTo(dock->minimumSizeHint());
+        hinted = std::max(hinted, depthAcross(side, dock->sizeHint().expandedTo(minimum).boundedTo(dock->maximumSize())));
+        least = std::max(least, depthAcross(side, minimum));
+        most = std::min(most, depthAcross(side, dock->maximumSize()));
+    }
+    return std::clamp(hinted, least, std::max(most, least));
+}
+} // namespace
+
+// User windows and toolbars stay docked whichever profile is in front, but each profile shows only its own map dock
+QSize mudlet::profileContainerSizeFor(const QString& profileName, const QSize containerSize) const
+{
+    std::array<QList<QDockWidget*>, 4> shownNow;
+    std::array<QList<QDockWidget*>, 4> shownThen;
+    for (QDockWidget* dock : findChildren<QDockWidget*>(Qt::FindDirectChildrenOnly)) {
+        const std::optional<size_t> side = dockSideOf(this, dock);
+        if (!side) {
+            continue;
+        }
+        const QString key = mMainWindowDockWidgetMap.key(dock);
+        if (!dock->isHidden()) {
+            shownNow[*side] << dock;
+        }
+        if (key.isEmpty() ? !dock->isHidden() : key == qsl("map_%1").arg(profileName) && mMainWindowDockWidgetUserPreference.value(key, false)) {
+            shownThen[*side] << dock;
+        }
+    }
+    const int separator = style()->pixelMetric(QStyle::PM_DockWidgetSeparatorExtent, nullptr, this);
+    QSize comingBackTo = containerSize;
+    for (size_t side = 0; side < shownNow.size(); ++side) {
+        int depthNow = 0;
+        for (const QDockWidget* dock : std::as_const(shownNow[side])) {
+            depthNow = std::max(depthNow, depthAcross(side, dock->size()));
+        }
+        int depthThen = 0;
+        if (!mDockSidesKeepTheirDepth) {
+            depthThen = hintedDepth(side, shownThen[side]);
+        } else if (!shownNow[side].isEmpty()) {
+            // Qt keeps the side as deep as it is, no shallower than the docks shown then need
+            depthThen = depthNow;
+            for (const QDockWidget* dock : std::as_const(shownThen[side])) {
+                depthThen = std::max(depthThen, depthAcross(side, dock->minimumSize().expandedTo(dock->minimumSizeHint())));
+            }
+        } else {
+            // An empty side comes back as deep as it was last, taken here as where these docks were left
+            for (const QDockWidget* dock : std::as_const(shownThen[side])) {
+                depthThen = std::max(depthThen, depthAcross(side, dock->size()));
+            }
+        }
+        const int change = (shownNow[side].isEmpty() ? 0 : depthNow + separator) - (shownThen[side].isEmpty() ? 0 : depthThen + separator);
+        if (side < 2) {
+            comingBackTo.rwidth() += change;
+        } else {
+            comingBackTo.rheight() += change;
+        }
+    }
+    // A window too narrow for its docks squeezes them, never the profile below the least room it needs
+    const QSize overhead = centralWidget()->size() - containerSize;
+    return comingBackTo.expandedTo(centralWidget()->minimumSizeHint() - overhead);
+}
+
+// Qt sizes each dock side from its docks' hints until a side's edge is dragged, a dock is dragged into place, or
+// resizeDocks() or restoreState() runs, and keeps each side's depth from then on. Qt doesn't expose which
+// (QDockAreaLayout::fallbackToSizeHints), so a side seen at a depth its hints don't give settles it.
+void mudlet::noticeDockSidesKeepingTheirDepth()
+{
+    if (mDockSidesKeepTheirDepth) {
+        return;
+    }
+    std::array<QList<QDockWidget*>, 4> shown;
+    for (QDockWidget* dock : findChildren<QDockWidget*>(Qt::FindDirectChildrenOnly)) {
+        if (const std::optional<size_t> side = dockSideOf(this, dock); side && !dock->isHidden()) {
+            shown[*side] << dock;
+        }
+    }
+    const QSize central = centralWidget()->size();
+    const QSize centralLeast = centralWidget()->minimumSizeHint();
+    for (size_t side = 0; side < shown.size(); ++side) {
+        // A window too small for the hints squeezes the sides instead
+        if (shown[side].isEmpty() || depthAcross(side, central) <= depthAcross(side, centralLeast)) {
+            continue;
+        }
+        if (depthAcross(side, shown[side].constFirst()->size()) != hintedDepth(side, shown[side])) {
+            mDockSidesKeepTheirDepth = true;
+            return;
+        }
+    }
+}
+
+void mudlet::syncHiddenProfilesSoon()
+{
+    for (const auto& pHost : mHostManager.hostList()) {
+        if (TConsole* const console = pHost ? pHost->mainConsoleView() : nullptr) {
+            console->syncHiddenScreenDimensionsSoon();
+        }
+    }
+}
+
+void mudlet::childEvent(QChildEvent* event)
+{
+    QMainWindow::childEvent(event);
+    // Added before it is fully built, so looked at again once polished
+    if (event->added() || event->polished()) {
+        if (auto* const dock = qobject_cast<QDockWidget*>(event->child())) {
+            dock->installEventFilter(this);
+        }
+    }
+}
+
+bool mudlet::eventFilter(QObject* watched, QEvent* event)
+{
+    auto* const dock = qobject_cast<QDockWidget*>(watched);
+    if (!dock) {
+        return QMainWindow::eventFilter(watched, event);
+    }
+    // Qt stops sizing sides from their hints as soon as a dock is dragged by its title, which floats it first. Moved with
+    // no button held, as keepFloatingDocksOnScreen() does, it is not being dragged.
+    if (event->type() == QEvent::Move && dock->isFloating() && QApplication::mouseButtons() & Qt::LeftButton) {
+        mDockSidesKeepTheirDepth = true;
+    }
+    // A dock can join or leave a side, or change its depth, without resizing the profile in front
+    if (event->type() == QEvent::Resize || event->type() == QEvent::Show || event->type() == QEvent::Hide) {
+        if (event->type() == QEvent::Resize && !mDockSidesKeepTheirDepth) {
+            // Once laid out: Qt resizes the docks before the central widget, whose size tells a squeeze from a drag
+            QTimer::singleShot(0, this, &mudlet::noticeDockSidesKeepingTheirDepth);
+        }
+        syncHiddenProfilesSoon();
+    }
+    return QMainWindow::eventFilter(watched, event);
 }
 
 void mudlet::updateMainWindowDockWidgetVisibilityForProfile(const QString& profileName)

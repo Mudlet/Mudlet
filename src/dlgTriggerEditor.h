@@ -55,6 +55,7 @@
 
 #include <QDialog>
 #include <QDockWidget>
+#include <QElapsedTimer>
 #include <QFlag>
 #include <QHash>
 #include <QIcon>
@@ -311,6 +312,7 @@ public:
     [[nodiscard]] QList<QLabel*> editorFormLeadLabels() const;
     void alignEditorFormLeadLabels();
     void fitEditorOptionsSpinBoxes();
+    void fitVariableSwitchGaps();
     void reflectTriggerMatchMode();
     // The one way the options strip is opened or closed on purpose
     void setTriggerOptionsShown(const bool shown);
@@ -424,10 +426,11 @@ signals:
 
 public slots:
     void slot_toggleHiddenVariables(bool);
+    void slot_toggleFunctionVariables(bool);
     void slot_hideVariable(bool);
     void slot_variableSelected(QTreeWidgetItem*);
     void slot_variableChanged(QTreeWidgetItem*);
-    void slot_toggleVariableKept();
+    void slot_toggleVariableKept(Qt::CheckState keptWhenPressed);
     void slot_showVariables();
     void slot_viewErrorsAction();
     void slot_setupPatternControls(const int);
@@ -780,6 +783,8 @@ private:
     void searchTimers(const QString& text);
     void searchKeys(const QString& text);
     void searchVariables(const QString& text);
+    bool searchCoversVariables() const;
+    void searchAgainForVariables();
     void recursiveSearchTriggers(TTrigger*, const QString&);
     void recursiveSearchAlias(TAlias*, const QString& text);
     void recursiveSearchScripts(TScript*, const QString& text);
@@ -900,6 +905,9 @@ private:
     QList<uiDesign::EditorTreeDelegate*> mEditorTreeDelegates;
     uiDesign::VariableTreeDelegate* mpVariableTreeDelegate = nullptr;
     QPointer<QLabel> mpLabel_hiddenVariablesCount;
+    QPointer<QCheckBox> mpCheckBox_showFunctionVariables;
+    // Both switches' rows, whose gaps are set again on a change of view or of style
+    QPointer<QVBoxLayout> mpLayout_variableSwitches;
 
     // QPointer: the splitter handle owns the strip and can take it down on teardown while this window is still
     // asked about the heading
@@ -990,6 +998,7 @@ private:
     // Counting walks the whole tree, which a fillout would otherwise do per item added
     QTimer* mpTimer_statusCounts = nullptr;
     bool showHiddenVars = false;
+    bool mShowFunctionVariables = true;
 
     QTreeWidgetItem* mpActionBaseItem = nullptr;
     QTreeWidgetItem* mpAliasBaseItem = nullptr;
@@ -1077,6 +1086,8 @@ private:
     uiDesign::SearchResultDelegate* mpSearchResultDelegate = nullptr;
     // Its length is how much of each snippet the marker covers
     QString mSearchTerm;
+    // The second click of a double-click on "Search variables too" lands on whichever result its search put there
+    QElapsedTimer mSearchVariablesOfferTaken;
 
     // This has a menu which the following QActions are inserted into:
     QAction* mpAction_searchOptions = nullptr;
@@ -1111,6 +1122,9 @@ private:
     bool mFolderViewActive = false;
     bool mFolderTreeStale = true;
     QAction* mpCreateModuleAction = nullptr;
+    QAction* mpPackageExporterAction = nullptr;
+    QAction* mpPackageManagerAction = nullptr;
+    QAction* mpModuleManagerAction = nullptr;
 
     // Smart undo/redo actions (route based on focus):
     QAction* mpUndoAction = nullptr;
@@ -1133,6 +1147,8 @@ private:
     bool mCleanResetQueued = false;
     // A reset that arrived before the editor was ever shown, run on first show unless a view switch populated the trees first
     bool mCleanResetDeferred = false;
+    // A reset saves an edit nobody asked to commit, so a trigger it does not compile for stays switched on
+    bool mSavingForReset = false;
     // Trigger IDs whose tree row is stale; refreshed in one tree walk on the
     // next event-loop turn, or when the editor is next shown, rather than one
     // O(tree) lookup per Lua toggle.

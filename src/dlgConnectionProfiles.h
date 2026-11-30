@@ -37,6 +37,7 @@
 class QDir;
 class QListView;
 class QTabBar;
+class QTextDocument;
 
 namespace pugi {
 class xml_document;
@@ -102,6 +103,9 @@ public:
     // namesWithSignInBeingRemoved(). For anything that creates a profile outside this dialog, such as a telnet:// link.
     static bool signInRemovalPending(const QString& name);
     static QString profileFolderPath(const QString& profilesPath, const QString& profile);
+    // "Name" gives "Name1", "Name19" gives "Name20" and "Name01" gives "Name02", or the next number on
+    // from that which is not in takenNames (ignoring case) and has no sign-in still being removed
+    static QString nameForCopy(const QString& name, const QStringList& takenNames);
     // files whose presence alone does not warrant confirming a profile's removal
     static const QStringList scmConnectionDetailFiles;
     // a testing aid rather than a game, and the one list entry that is offered
@@ -225,9 +229,15 @@ private:
     // whether there was one - the dialog is on its way out when there was
     bool completePendingProfileLoad(const QString& profileName);
     // Drops a queued load that nothing is going to complete, and gives the dialog its buttons back
+    // unless a copy is still waiting on a read
     void abandonPendingProfileLoad();
-    // What a keychain read answers with
-    void passwordRetrieved(const QString& profileName, bool success, const QString& password, const QString& errorMessage);
+    // A copy takes the password from the field, so one chosen while the source's password is still
+    // being read is held back until that read answers
+    bool queueCopyBehindPasswordRead(void (dlgConnectionProfiles::*copy)());
+    void runPendingCopy(const QString& profileName);
+    bool dropPendingCopy(const QString& profileName);
+    // What a keychain read answers with; readFailed when it timed out or was refused, not when nothing is stored
+    void passwordRetrieved(const QString& profileName, bool success, const QString& password, const QString& errorMessage, bool readFailed = false);
     void schedulePasswordLoad(const QString& profile_name);
     // What a read that had timed out answers with afterwards, while the dialog is still open - a
     // load that ran closed it - so all it may do is fill a password field the user has not typed in.
@@ -255,7 +265,8 @@ private:
     QString mDiscordApplicationId;
     QString mDiscordInviteURL;
     QAction* mpAction_revealPassword;
-    // true for the duration of the 'Copy profile' action
+    // Up while a copy fills in the new profile: stops selecting it from blanking and re-reading the
+    // password, and stops validateProfile() flagging the half-filled form
     bool mCopyingProfile = false;
     // true while a profile is selected or refreshed programmatically, so that
     // it is not mistaken for the user picking a game from the list
@@ -271,6 +282,12 @@ private:
     QString mSearchText;
     QTimer* mPasswordSaveTimer = nullptr;
     QPushButton* mpSkipToGamesButton = nullptr;
+    QPushButton* mpStartTutorialButton = nullptr;
+    // The welcome text with its Start Tutorial link, and without it for the invitation, which has the button instead
+    QTextDocument* mpWelcomeDocument = nullptr;
+    QTextDocument* mpInvitationDocument = nullptr;
+    // The .ui file's title, restored when the invitation is dismissed
+    QString mProfilesWindowTitle;
     bool mTutorialDismissed = false;
     bool mFitWelcomeMessagePending = false;
 
@@ -282,6 +299,9 @@ private:
     bool mKeychainWaitShown = false;   // Whether the dialog is showing the keychain wait
     // Whose password load arrived while that read was in flight, to run once it answers
     QString mDeferredPasswordLoadProfile;
+    // The copy action waiting for the read of mPendingCopyProfile's password, if any
+    void (dlgConnectionProfiles::*mPendingCopy)() = nullptr;
+    QString mPendingCopyProfile;
     // The profile and item a shown notice says could not be saved, so saving that one later clears it
     QPair<QString, QString> mUnsavedChange;
 
@@ -290,6 +310,7 @@ private slots:
     void slot_applyAppearance();
     void slot_activeTabChanged(const int index);
     void slot_skipToGamesList();
+    void slot_startTutorial();
     void slot_profileContextMenu(QPoint pos);
     void slot_setCustomIcon();
     void slot_setCustomColor();

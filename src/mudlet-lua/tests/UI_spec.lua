@@ -2256,6 +2256,7 @@ describe("Tests UI functions", function()
         "You shout, 'hello'",
         "Bob chats, 'hello everyone'",
         'You chat, "test."',
+        "Bob gossips 'anyone around?'",
         "[newbie] Ann: how do I get out of here?",
         "(gossip) Ann: anyone around?",
         "< chat | Ann: anyone around?",
@@ -2267,6 +2268,7 @@ describe("Tests UI functions", function()
         "You are standing in a dark forest.",
         "The orc hits you for 14 damage!",
         "You chat with the innkeeper.",
+        "Martha gossips about the mayor's wife.",
         "[combat] 100/120 hp",
         "(12) something that is not a channel",
       }
@@ -2772,6 +2774,40 @@ describe("Tests UI functions", function()
       assert.are.same({ current = 50, max = 100 }, applied[1].hp)
       assert.are.same({ current = 20, max = 40 }, applied[1].mp)
       assert.are.same({ current = 30, max = 60 }, applied[1].mv)
+    end)
+
+    -- DuneMUD documents Char.Vitals as a delta: after the first message only the
+    -- fields that changed are sent, and Mudlet replaces gmcp.Char.Vitals each time
+    it("should keep what a vitals message sent as a delta leaves out", function()
+      local renderVitals, lock, vitalsData = BaseUI.renderVitals, BaseUI.vitalsLock, BaseUI.vitalsData
+      finally(function()
+        BaseUI.renderVitals, BaseUI.vitalsLock, BaseUI.vitalsData = renderVitals, lock, vitalsData
+      end)
+      BaseUI.applyVitals = saved.applyVitals
+      BaseUI.renderVitals = function() end
+      BaseUI.vitalsLock, BaseUI.vitalsData = 3, {}
+      local function send(vitals)
+        _G.gmcp = { Char = { Vitals = vitals } }
+        raiseEvent("gmcp.Char.Vitals")
+      end
+
+      send({ hp = 200, maxhp = 200, sp = 150, maxsp = 150 })
+      send({ hp = 50 })
+      assert.are.same({ current = 50, max = 200 }, BaseUI.vitalsData.hp)
+      assert.are.same({ current = 150, max = 150 }, BaseUI.vitalsData.mp)
+      send({ maxhp = 250 })
+      assert.are.same({ current = 50, max = 250 }, BaseUI.vitalsData.hp)
+
+      -- a full reading is newer than a percentage kept from an earlier message
+      send({ nl = 40 })
+      send({ xp = 10, maxxp = 20 })
+      assert.are.same({ current = 10, max = 20 }, BaseUI.vitalsData.xp)
+
+      -- an enemy that GMCP stops mentioning is gone, unlike the other stats
+      send({ enemypct = 40 })
+      assert.are.same({ percent = 40 }, BaseUI.vitalsData.enemy)
+      send({ hp = 60 })
+      assert.is_nil(BaseUI.vitalsData.enemy)
     end)
 
     -- fed rather than raised: an unknown spelling is picked up from the namespace event
@@ -7356,6 +7392,77 @@ describe("Widget state getters", function()
     end)
   end)
 
+  describe("setLabelAccessibleValue/getLabelAccessibleValue/clearLabelAccessibleValue", function()
+    after_each(function()
+      clearLabelAccessibleValue(label)
+    end)
+
+    it("is none until it is set, and holds what it is set to until it is cleared", function()
+      assert.is_nil(getLabelAccessibleValue(label))
+      assert.is_true(setLabelAccessibleValue(label, 25, 0, 200))
+      assert.are.same({25, 0, 200}, {getLabelAccessibleValue(label)})
+      assert.is_true(setLabelAccessibleValue(label, 40))
+      assert.are.same({40, 0, 100}, {getLabelAccessibleValue(label)})
+      assert.is_true(clearLabelAccessibleValue(label))
+      assert.is_nil(getLabelAccessibleValue(label))
+    end)
+
+    it("takes a value past either end as that end", function()
+      assert.is_true(setLabelAccessibleValue(label, -5, 0, 10))
+      assert.are.same({0, 0, 10}, {getLabelAccessibleValue(label)})
+      assert.is_true(setLabelAccessibleValue(label, 15, 0, 10))
+      assert.are.same({10, 0, 10}, {getLabelAccessibleValue(label)})
+    end)
+
+    it("makes a label a progress bar until it is cleared, but a button stays a button", function()
+      assert.are.equal("text", getLabelAccessibleRole(label))
+      setLabelAccessibleValue(label, 1)
+      assert.are.equal("progressbar", getLabelAccessibleRole(label))
+      setLabelAccessibleRole(label, "button")
+      assert.are.equal("button", getLabelAccessibleRole(label))
+      setLabelAccessibleRole(label, "")
+      clearLabelAccessibleValue(label)
+      assert.are.equal("text", getLabelAccessibleRole(label))
+    end)
+
+    it("returns nil and a message for an empty label name", function()
+      for _, call in ipairs({function() return setLabelAccessibleValue("", 1) end, function() return getLabelAccessibleValue("") end,
+                             function() return clearLabelAccessibleValue("") end}) do
+        local ok, err = call()
+        assert.is_nil(ok)
+        assert.are.equal("a label cannot have an empty string as its name", err)
+      end
+    end)
+
+    it("returns nil and a message for a range that is empty or a number that is not finite, leaving the value as it was", function()
+      setLabelAccessibleValue(label, 5, 0, 10)
+      local ok, err = setLabelAccessibleValue(label, 5, 10, 10)
+      assert.is_nil(ok)
+      assert.is_truthy(err:find("must be less than the maximum", 1, true))
+      for _, bad in ipairs({{0 / 0}, {1, -math.huge}, {1, 0, math.huge}}) do
+        ok, err = setLabelAccessibleValue(label, unpack(bad))
+        assert.is_nil(ok)
+        assert.are.equal("the value, minimum and maximum must be finite numbers", err)
+      end
+      assert.are.same({5, 0, 10}, {getLabelAccessibleValue(label)})
+    end)
+
+    it("raises for an argument that is not a number", function()
+      assert.has_error(function() setLabelAccessibleValue(label, "five") end)
+      assert.has_error(function() setLabelAccessibleValue(label, 5, "zero") end)
+      assert.has_error(function() setLabelAccessibleValue(label, 5, 0, {}) end)
+    end)
+
+    it("returns nil and a message naming an unknown label", function()
+      local unknown = name("wdgNoSuchLabel")
+      for _, call in ipairs({setLabelAccessibleValue, getLabelAccessibleValue, clearLabelAccessibleValue}) do
+        local ok, err = call(unknown, 1)
+        assert.is_nil(ok)
+        assert.are.equal(("label name '%s' not found"):format(unknown), err)
+      end
+    end)
+  end)
+
   describe("setLabelLiveRegion/getLabelLiveRegion", function()
     after_each(function()
       setLabelLiveRegion(label, "off")
@@ -8926,6 +9033,15 @@ describe("Toolbar buttons", function()
       setButtonState(pushDownButton, false)
     end)
 
+    local function assertBothRefuse(id, message)
+      local getOk, getErr = getButtonState(id)
+      assert.is_nil(getOk, tostring(id))
+      assert.are.equal(message, getErr)
+      local setOk, setErr = setButtonState(id, true)
+      assert.is_nil(setOk, tostring(id))
+      assert.are.equal(message, setErr)
+    end
+
     it("round-trips a button state by name", function()
       assert.is_false(getButtonState(pushDownButton))
       assert.is_true(setButtonState(pushDownButton, true))
@@ -8948,6 +9064,24 @@ describe("Toolbar buttons", function()
       local setOk, setErr = setButtonState(999999, true)
       assert.is_nil(setOk)
       assert.are.equal("no button item with ID 999999 found", setErr)
+    end)
+
+    it("both refuse an item ID that is NaN or rounds outside int's range", function()
+      -- Exact messages, as an unchecked cast gives INT_MIN on x86 and saturates (NaN to 0) on arm64
+      assertBothRefuse(math.huge, "no button item with ID inf found")
+      assertBothRefuse(-math.huge, "no button item with ID -inf found")
+      assertBothRefuse(0 / 0, "no button item with ID nan found")
+      assertBothRefuse(2147483648, "no button item with ID 2147483648 found")
+      assertBothRefuse(-2147483649, "no button item with ID -2147483649 found")
+      assertBothRefuse(2147483647.5, "no button item with ID 2147483647.5 found")
+      assertBothRefuse(-2147483648.5, "no button item with ID -2147483648.5 found")
+    end)
+
+    it("both take an item ID that rounds to an end of int's range as that int", function()
+      assertBothRefuse(2147483647, "no button item with ID 2147483647 found")
+      assertBothRefuse(2147483647.4, "no button item with ID 2147483647 found")
+      assertBothRefuse(-2147483648, "item ID (-2147483648) invalid, it must be equal or greater than zero")
+      assertBothRefuse(-2147483648.4, "item ID (-2147483648) invalid, it must be equal or greater than zero")
     end)
 
     it("getButtonState with no arguments answers the console's own button state", function()
@@ -8976,6 +9110,15 @@ describe("Toolbar buttons", function()
       assert.is_true(setButtonState(id, true))
       assert.is_true(getButtonState(id))
       assert.is_true(getButtonState(pushDownButton), "the ID and the name should be the same button")
+    end)
+
+    it("both round a fractional item ID to the nearest button ID", function()
+      local id = findItems(pushDownButton, "button")[1]
+      assert.is_number(id, "the package did not install " .. pushDownButton)
+      assert.is_false(getButtonState(id))
+      assert.is_true(setButtonState(id - 0.5, true))
+      assert.is_true(getButtonState(id + 0.4))
+      assert.is_true(getButtonState(pushDownButton), "the rounded ID and the name should be the same button")
     end)
 
     it("both refuse a button that is not a push-down one when it is given by ID", function()

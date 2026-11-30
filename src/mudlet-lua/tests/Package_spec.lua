@@ -1111,6 +1111,68 @@ describe("Tests the functionality of uninstallPackage", function()
     assert.equals("Minimal fixture package for Package_spec.lua", titleSeen)
     assert.same({}, getPackageInfo(minimalPackage), "the details outlived the uninstall")
   end)
+
+  -- Each item's script is compiled into a global named after its ID, and IDs are
+  -- never reused, so one left behind stays in memory for the rest of the session
+  -- and every reinstall of the package adds another set. No timer: the specs run
+  -- inside a timer, so an uninstalled one is only freed once the whole run returns.
+  it("frees the compiled scripts of the package's trigger, alias, key and button", function()
+    local name = "mudlet-spec-compiled-scripts"
+    local xml = getMudletHomeDir() .. "/" .. name .. ".xml"
+    writePackageXml(xml, table.concat({
+      '<TriggerPackage>',
+      '<Trigger isActive="yes" isFolder="no" isTempTrigger="no" isMultiline="no" isPerlSlashGOption="no"',
+      '         isColorizerTrigger="no" isFilterTrigger="no" isSoundTrigger="no" isColorTrigger="no">',
+      '<name>' .. name .. ' trigger</name><script>local _ = 1</script>',
+      '<triggerType>0</triggerType><conditonLineDelta>0</conditonLineDelta><mStayOpen>0</mStayOpen>',
+      '<mCommand></mCommand><packageName></packageName>',
+      '<regexCodeList><string>mudlet spec compiled scripts</string></regexCodeList>',
+      '<regexCodePropertyList><integer>0</integer></regexCodePropertyList>',
+      '</Trigger>',
+      '</TriggerPackage>',
+      '<AliasPackage>',
+      '<Alias isActive="yes" isFolder="no">',
+      '<name>' .. name .. ' alias</name><packageName></packageName><script>local _ = 1</script>',
+      '<command></command><regex>^' .. name .. '$</regex>',
+      '</Alias>',
+      '</AliasPackage>',
+      '<ActionPackage>',
+      '<Action isActive="no" isFolder="no" isPushButton="no" isFlatButton="no" useCustomLayout="no">',
+      '<name>' .. name .. ' button</name><packageName></packageName><script>local _ = 1</script><css></css>',
+      '<commandButtonUp></commandButtonUp><commandButtonDown></commandButtonDown><icon></icon>',
+      '<orientation>0</orientation><location>0</location><posX>0</posX><posY>0</posY>',
+      '<mButtonState>1</mButtonState><sizeX>0</sizeX><sizeY>0</sizeY><buttonColumn>1</buttonColumn>',
+      '<buttonFillerOffset>0</buttonFillerOffset><buttonRotation>0</buttonRotation>',
+      '</Action>',
+      '</ActionPackage>',
+      '<KeyPackage>',
+      '<Key isActive="yes" isFolder="no">',
+      '<name>' .. name .. ' keybind</name><packageName></packageName><script>local _ = 1</script>',
+      '<command></command><keyCode>16777268</keyCode><keyModifier>67108864</keyModifier>',
+      '</Key>',
+      '</KeyPackage>',
+    }, "\n"))
+    defer(function()
+      removeFixturePackage(name)
+      os.remove(xml)
+    end)
+    installAndConfirm(installPackage, xml, function() return packageInstalled(name) end, "the package " .. name)
+
+    local functionNames = {}
+    for itemType, prefix in pairs({trigger = "Trigger", alias = "Alias", keybind = "Key", button = "Action"}) do
+      local ids = findItems(name .. " " .. itemType, itemType)
+      assert.equals(1, #ids, "the package's " .. itemType .. " was not installed")
+      local functionName = prefix .. ids[1]
+      assert.equals("function", type(_G[functionName]), "the " .. itemType .. "'s script is not compiled under " .. functionName)
+      functionNames[#functionNames + 1] = functionName
+    end
+
+    removeFixturePackage(name)
+
+    for _, functionName in ipairs(functionNames) do
+      assert.is_nil(_G[functionName], functionName .. " outlived the item it was compiled for")
+    end
+  end)
 end)
 
 describe("Tests the functionality of getPackages", function()
@@ -6444,6 +6506,107 @@ describe("Tests uninstalling the Mudlet Tutorial", function()
     end
   end)
 
+  it("ends the lesson but stays installed when the player skips it", function()
+    local playersSpeedWalk = function() end
+    override("doSpeedWalk", playersSpeedWalk)
+    local profile = keepTheProfile()
+    local shownLabel = playersLabel("packageSpecTutorialSkipLabel")
+
+    install()
+    assert.is_true(lessonStarted(), "the lesson never started")
+    _G.hq.mainMenuLabel.windowList["hq.mainMenuLabel.skipButton"].clickCallback()
+    assert.is_true(waitUntil(function() return #getNamedEventHandlers("mudlet-tutorial") == 0 end, 2000),
+                   "skipping left the lesson answering commands")
+
+    assert.is_true(packageInstalled(name), "skipping uninstalled the tutorial")
+    assert.are.equal(playersSpeedWalk, _G.doSpeedWalk)
+    assert.is_falsy(shownLabel.hidden)
+    assert.is_true(profile.hasMapper, "skipping did not give the generic mapper back")
+    assert.are.same({}, lessonWindowsLeft())
+
+    -- uninstalling after a skip has nothing left to give back
+    removeFixturePackage(name)
+    assert.are.equal(1, profile.mapperReinstalls)
+    assert.are.equal(playersSpeedWalk, _G.doSpeedWalk)
+    assert.is_nil(_G.hq)
+  end)
+
+  it("lets the player's commands through to the game once they have skipped it", function()
+    keepTheProfile()
+    install()
+    assert.is_true(lessonStarted(), "the lesson never started")
+    _G.hq.mainMenuLabel.windowList["hq.mainMenuLabel.skipButton"].clickCallback()
+    assert.is_true(waitUntil(function() return #getNamedEventHandlers("mudlet-tutorial") == 0 end, 2000),
+                   "skipping left the lesson answering commands")
+    local sent = {}
+    local handler = registerAnonymousEventHandler("sysDataSendRequest", function(_, command) sent[#sent + 1] = command end)
+    defer(function() killAnonymousEventHandler(handler) end)
+
+    local commands = { "north", "look", "i", "say hello", "buy apple", "quit" }
+    for _, command in ipairs(commands) do
+      expandAlias(command, false)
+    end
+
+    assert.are.same(commands, sent)
+  end)
+
+  it("still answers inventory during the story before the map", function()
+    keepTheProfile()
+    install()
+    assert.is_true(lessonStarted(), "the lesson never started")
+    _G.hq.state = "INTRODUCTION"
+    _G.hq.char = {}
+    local echoed = {}
+    local realEcho = _G.echo
+    override("echo", function(text, ...) echoed[#echoed + 1] = tostring(text) return realEcho(text, ...) end)
+
+    expandAlias("i", false)
+
+    assert.truthy(table.concat(echoed):find("You aren't carrying anything", 1, true), table.concat(echoed))
+  end)
+
+  it("says so when the tutorial could not be removed", function()
+    keepTheProfile()
+    install()
+    assert.is_true(lessonStarted(), "the lesson never started")
+    local realUninstall = _G.uninstallPackage
+    override("uninstallPackage", function(packageName)
+      if packageName == name then
+        return nil, "a profile save is in progress, try again once it has finished"
+      end
+      return realUninstall(packageName)
+    end)
+    local echoed = {}
+    local realEcho = _G.echo
+    override("echo", function(text, ...) echoed[#echoed + 1] = tostring(text) return realEcho(text, ...) end)
+
+    _G.hq.mainMenuLabel.windowList["hq.mainMenuLabel.skipArrow"].clickCallback()
+    _G.hq.mainMenuLabel.windowList["hq.mainMenuLabel.skipMenu"].clickCallback()
+
+    assert.is_true(waitUntil(function() return #echoed > 0 end, 2000), "the player was told nothing")
+    assert.is_true(packageInstalled(name))
+    assert.truthy(table.concat(echoed):find("Could not remove the tutorial", 1, true), table.concat(echoed))
+  end)
+
+  it("uninstalls itself when the player asks not to see it again", function()
+    keepTheProfile()
+    local shownLabel = playersLabel("packageSpecTutorialRemoveLabel")
+
+    install()
+    assert.is_true(lessonStarted(), "the lesson never started")
+    local menu = _G.hq.mainMenuLabel.windowList["hq.mainMenuLabel.skipMenu"]
+    assert.is_true(menu.hidden, "the Skip menu was open before its arrow was clicked")
+    _G.hq.mainMenuLabel.windowList["hq.mainMenuLabel.skipArrow"].clickCallback()
+    assert.is_falsy(menu.hidden, "the Skip arrow did not open its menu")
+    assert.is_true(waitForProfileSaveToPass(), "a profile save never finished, so the uninstall would be refused")
+    menu.clickCallback()
+
+    assert.is_true(waitUntil(function() return not packageInstalled(name) end, 2000), "the tutorial is still installed")
+    runTheQueuedProfileSave()
+    assert.is_falsy(shownLabel.hidden)
+    assert.are.same({}, lessonWindowsLeft())
+  end)
+
   it("does not install a generic mapper the profile did not have", function()
     local profile = keepTheProfile()
     profile.hasMapper = false
@@ -6597,6 +6760,85 @@ describe("Tests uninstalling the Mudlet Tutorial", function()
     pumpEvents(100)
 
     assert.are.equal(3, profile.mapInfoChanges)
+  end)
+
+  it("explains the main window and input line when no UI tour ran first", function()
+    keepTheProfile()
+
+    install()
+    assert.is_true(lessonStarted(), "the lesson never started")
+    _G.hq.mainMenuLabel.windowList["hq.mainMenuLabel.nextButton"].clickCallback()
+
+    assert.is_not_nil(_G.hq.guiStep1Container, "the main window panel was not shown")
+    assert.is_nil(_G.hq.guiStep3Container)
+  end)
+
+  it("does not explain the main window and input line again right after the UI tour", function()
+    keepTheProfile()
+    mudlet.uiTourPending = true
+
+    install()
+    pumpEvents(100)
+    raiseEvent("sysUiTourFinished", true)
+    assert.is_true(lessonStarted(), "the lesson never started after the UI tour")
+    _G.hq.mainMenuLabel.windowList["hq.mainMenuLabel.nextButton"].clickCallback()
+
+    assert.is_nil(_G.hq.guiStep1Container, "the main window panel repeated the UI tour")
+    assert.is_nil(_G.hq.guiStep2Container, "the input line panel repeated the UI tour")
+    assert.is_not_nil(_G.hq.guiStep3Container, "the lesson did not go on to the input line's buttons")
+  end)
+
+  it("still explains the main window and input line when the player skipped the UI tour", function()
+    keepTheProfile()
+    mudlet.uiTourPending = true
+
+    install()
+    pumpEvents(100)
+    raiseEvent("sysUiTourFinished", false)
+    assert.is_true(lessonStarted(), "the lesson never started after the UI tour")
+    _G.hq.mainMenuLabel.windowList["hq.mainMenuLabel.nextButton"].clickCallback()
+
+    assert.is_not_nil(_G.hq.guiStep1Container, "the main window panel was left out after a skipped tour")
+  end)
+
+  it("makes a panel's text smaller when the window shrinks, and larger again when it grows", function()
+    keepTheProfile()
+
+    install()
+    assert.is_true(lessonStarted(), "the lesson never started")
+    local hq = _G.hq
+    local panel = hq.mainMenuLabel
+    hq.mainMenuContainer:resize("800px", "600px")
+    raiseEvent("sysWindowResizeEvent")
+    assert.is_true(waitUntil(function() return panel.fontSize == hq.fontSize end, 2000),
+                   "a large panel did not keep the full text size")
+
+    hq.mainMenuContainer:resize("250px", "200px")
+    raiseEvent("sysWindowResizeEvent")
+    assert.is_true(waitUntil(function() return panel.fontSize < hq.fontSize end, 2000),
+                   "the text was not made smaller to fit the smaller panel")
+
+    hq.mainMenuContainer:resize("50px", "50px")
+    raiseEvent("sysWindowResizeEvent")
+    assert.is_true(waitUntil(function() return panel.fontSize == hq.minFontSize end, 2000),
+                   "the text did not stop at the smallest size")
+
+    hq.mainMenuContainer:resize("800px", "600px")
+    raiseEvent("sysWindowResizeEvent")
+    assert.is_true(waitUntil(function() return panel.fontSize == hq.fontSize end, 2000),
+                   "the text did not grow back once the panel had room")
+  end)
+
+  it("stops listening for window resizes once the lesson is uninstalled", function()
+    keepTheProfile()
+
+    install()
+    assert.is_true(lessonStarted(), "the lesson never started")
+    local handler = _G.hq.resizeHandler
+    assert.is_not_nil(handler, "SETUP: the welcome panel did not listen for window resizes")
+    removeFixturePackage(name)
+
+    assert.is_nil(killAnonymousEventHandler(handler), "the resize handler outlived the lesson")
   end)
 
   it("leaves no doSpeedWalk behind in a profile that had none, even after its map script was run again", function()
