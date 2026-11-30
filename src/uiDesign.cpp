@@ -1390,11 +1390,37 @@ void holdHeight(QWidget* pWidget, const int height)
     pHeld->hold(pWidget, height);
 }
 
-int inputContentHeight(const QWidget* pWidget)
+namespace {
+
+int fontLine(const QWidget* pWidget)
 {
     // A button lays its words out on a line rounded up from the font's height, which can be a pixel more than the
     // rounded height a field's text takes
-    return std::max({scmInputContentHeight, pWidget->fontMetrics().height(), qCeil(QFontMetricsF(pWidget->font()).height())});
+    return std::max(pWidget->fontMetrics().height(), qCeil(QFontMetricsF(pWidget->font()).height()));
+}
+
+bool heldToItsOwnHeight(const QWidget* pWidget)
+{
+    // Not findChild(), for the reason holdHeight() gives
+    return pWidget && std::any_of(pWidget->children().cbegin(), pWidget->children().cend(), [](const QObject* pChild) {
+               return dynamic_cast<const HeldHeight*>(pChild) != nullptr;
+           });
+}
+
+} // namespace
+
+int inputContentHeight(const QWidget* pWidget)
+{
+    int line = fontLine(pWidget);
+    // A sheet can give the controls a font of their own, larger than the window's, and the input recipe holds them all
+    // to one height
+    for (const QWidget* pControl : pWidget->findChildren<QWidget*>()) {
+        if ((qobject_cast<const QLineEdit*>(pControl) || qobject_cast<const QComboBox*>(pControl) || qobject_cast<const QAbstractSpinBox*>(pControl)) && !heldToItsOwnHeight(pControl)
+            && !heldToItsOwnHeight(pControl->parentWidget())) {
+            line = std::max(line, fontLine(pControl));
+        }
+    }
+    return std::max(scmInputContentHeight, line);
 }
 
 int inputHeight(const QWidget* pWidget)
@@ -1421,7 +1447,10 @@ public:
 protected:
     bool eventFilter(QObject* pWatched, QEvent* pEvent) override
     {
-        if (pEvent->type() == QEvent::FontChange && !mQueued && moved()) {
+        const QEvent::Type type = pEvent->type();
+        // A sheet that sets a font on the controls alone reaches the target as a polish or a style change, before
+        // the controls under it are polished with that font
+        if ((type == QEvent::FontChange || type == QEvent::StyleChange || type == QEvent::Polish) && !mQueued) {
             mQueued = true;
             // Queued: a sheet's font lands while the widget is polished, and a sheet set from in there polishes it again
             QMetaObject::invokeMethod(

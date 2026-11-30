@@ -321,13 +321,14 @@ inline constexpr int scmInputPaddingVertical = 2;
 inline constexpr int scmInputPaddingHorizontal = 6;
 inline constexpr int scmInputBorderWidth = 1;
 inline constexpr int scmInputHeight = scmInputContentHeight + 2 * (scmInputPaddingVertical + scmInputBorderWidth);
-// scmInputContentHeight, or a line of pWidget's font where that is taller, so a larger font is not clipped
+// scmInputContentHeight, or the tallest line of pWidget's font and the fonts of the single-line controls under it
+// that are not held to a height of their own, so a larger font is not clipped
 int inputContentHeight(const QWidget* pWidget);
 // ...with the frame round it: what a single-line control under pWidget's input sheet measures top to bottom
 int inputHeight(const QWidget* pWidget);
-// Runs restyle again, queued, after a font change on one of sheetTargets moves its inputContentHeight() from the
-// one measured at the last run: a stylesheet's font reaches a widget only when it is polished, after the window
-// first wrote its sheets. Call once, after that first restyle.
+// Runs restyle again, queued, after a polish, font change or style change on one of sheetTargets moves its
+// inputContentHeight() from the one measured at the last run: a stylesheet's font reaches a widget only when it is
+// polished, after the window first wrote its sheets. Call once, after that first restyle.
 void restyleOnInputHeightChange(const QList<QWidget*>& sheetTargets, QObject* pOwner, const std::function<void()>& restyle);
 inline constexpr int scmInputStepperWidth = 16;
 // A window drawing its own split button pads its words clear of this itself: no selector can ask whether a button

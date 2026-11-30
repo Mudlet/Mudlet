@@ -523,6 +523,42 @@ private:
         QVERIFY2(misfits.isEmpty(), qPrintable(qsl("%1 single-line controls clip their text or stand at another height - listed above").arg(misfits.size())));
     }
 
+    // For a sheet that sets a font on the single-line controls and not on the
+    // window around them
+    void verifyControlsFitAFontOfTheirOwn()
+    {
+        const int frame = uiDesign::scmInputHeight - uiDesign::scmInputContentHeight;
+        QLineEdit* pField = mpPreferences->lineEdit_logFileFolder;
+        QTRY_VERIFY2(pField->fontMetrics().height() >= scmLargerFontLine, "SETUP: the stylesheet's font never reached the fields");
+        QVERIFY2(mpPreferences->mpWidget_shell->fontMetrics().height() < scmLargerFontLine, "SETUP: the stylesheet's font reached the window as well");
+        // The window is styled again queued, once the controls have their font; the walk below says what is left clipped
+        QTest::qWaitFor(
+                [pField, frame]() {
+                    return pField->height() - frame >= pField->fontMetrics().height();
+                },
+                2000);
+        int reached = 0;
+        QStringList clipped;
+        walkSingleLineControls([frame, &reached, &clipped](const QString& page, QWidget* pControl) {
+            const int line = pControl->fontMetrics().height();
+            reached += line >= scmLargerFontLine ? 1 : 0;
+            if (pControl->height() - frame < line) {
+                clipped << qsl("%1: %2 '%3' clips its %4px line at %5px").arg(page, QString::fromLatin1(pControl->metaObject()->className()), pControl->objectName()).arg(line).arg(pControl->height());
+            }
+        });
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QVERIFY2(reached >= 100, qPrintable(qsl("SETUP: the stylesheet's font reached only %1 controls").arg(reached)));
+        for (const QString& control : std::as_const(clipped)) {
+            qWarning().noquote() << control;
+        }
+        QVERIFY2(clipped.isEmpty(), qPrintable(qsl("%1 single-line controls clip their text - listed above").arg(clipped.size())));
+        // The walk ends on a subpage of the first page, which asking for that page again would not leave
+        mpPreferences->setTab(qsl("mapper"));
+        verifySingleLineControlsFitTheirText();
+    }
+
     // From the control's own leading edge to where its first character is
     // drawn: the cursor's place before it
     static int textStart(QLineEdit* pEdit, const QWidget* pControl)
@@ -1428,6 +1464,26 @@ private slots:
         QTRY_VERIFY2(uiDesign::inputHeight(mpPreferences->mpWidget_shell) > uiDesign::scmInputHeight && mpPreferences->lineEdit_logFileFolder->height() > uiDesign::scmInputHeight,
                      "the fields did not grow with the stylesheet's font");
         verifySingleLineControlsFitTheirText();
+    }
+
+    // A sheet aimed at the controls themselves leaves the window's font as it
+    // was, so only the controls' own font can tell how tall they must be
+    void test_aStyleSheetFontOnTheControlsAloneGrowsThemAll()
+    {
+        const QString priorSheet = qApp->styleSheet();
+        mudlet::self()->setAppStyleSheet(qsl("QLineEdit, QComboBox, QAbstractSpinBox { font-size: %1px; }").arg(pixelSizeTallerThanAField()));
+        auto restore = qScopeGuard([priorSheet]() {
+            mudlet::self()->setAppStyleSheet(priorSheet);
+        });
+        QVERIFY2(openPreferences(), "the settings dialog never appeared");
+        verifyControlsFitAFontOfTheirOwn();
+    }
+
+    void test_aProfileStyleSheetFontOnTheControlsAloneGrowsThemAllInAnOpenWindow()
+    {
+        QVERIFY2(openPreferences(), "the settings dialog never appeared");
+        mpPreferences->setStyleSheet(qsl("QLineEdit, QComboBox, QAbstractSpinBox { font-size: %1px; }").arg(pixelSizeTallerThanAField()));
+        verifyControlsFitAFontOfTheirOwn();
     }
 
     // A spin box's value starts as far into the box as a field's text does

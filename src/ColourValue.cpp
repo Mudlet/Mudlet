@@ -149,7 +149,8 @@ QString ColourValue::shownCode() const
 
 bool ColourValue::edited() const
 {
-    return text() != shownCode();
+    // Modified as well: the code shown typed again exactly is still a choice, for items that differ only the first's
+    return isModified() || text() != shownCode();
 }
 
 bool ColourValue::opacityEdited() const

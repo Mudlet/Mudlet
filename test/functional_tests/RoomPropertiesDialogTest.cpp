@@ -1419,8 +1419,9 @@ private slots:
     // is a colour decided for them all
     void theColourShownTypedForRoomsThatDifferReachesThemAll()
     {
-        for (const bool shortForm : {true, false}) {
-            const QString spelling = shortForm ? qsl("in its short form") : qsl("in lower case");
+        enum class Form { Short, LowerCase, AsShown };
+        for (const Form form : {Form::Short, Form::LowerCase, Form::AsShown}) {
+            const QString spelling = form == Form::Short ? qsl("in its short form") : form == Form::LowerCase ? qsl("in lower case") : qsl("as it is shown");
             buildMap();
             mp2dMap->mAreaID = mAreaId;
             const QList<int> roomIds{scmFirstRoom, scmSecondRoom};
@@ -1440,9 +1441,12 @@ private slots:
             const QColor shownSymbol = symbolColour(pDlg)->colour();
             QVERIFY2(borders.contains(shownBorder) && symbols.contains(shownSymbol), "SETUP: the fields do not show a room's own colours");
 
-            const auto spelt = [shortForm](const QColor& colour) {
+            const auto spelt = [form](const QColor& colour) {
                 const QString code = colour.name();
-                return shortForm ? qsl("#%1%2%3").arg(code.at(1)).arg(code.at(3)).arg(code.at(5)) : code;
+                if (form == Form::Short) {
+                    return qsl("#%1%2%3").arg(code.at(1)).arg(code.at(3)).arg(code.at(5));
+                }
+                return form == Form::AsShown ? code.toUpper() : code;
             };
             typeInto(borderColour(pDlg), spelt(shownBorder), Qt::Key_Return);
             QCOMPARE(borderColour(pDlg)->text(), shownBorder.name().toUpper());
