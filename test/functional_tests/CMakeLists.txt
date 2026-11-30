@@ -868,8 +868,9 @@ set_tests_properties(TelnetReconnectStateTest PROPERTIES TIMEOUT 300)
 set_tests_properties(MsdpMalformedDiagnosticTest PROPERTIES TIMEOUT 300)
 
 # TelnetLargeBurstTest boots a full profile and then waits out a 780 KB burst,
-# both of which sanitiser builds stretch well past the default budget.
-set_tests_properties(TelnetLargeBurstTest PROPERTIES TIMEOUT 300)
+# both of which sanitiser builds stretch well past the default budget, and a
+# loaded macOS runner took it to 282s
+set_tests_properties(TelnetLargeBurstTest PROPERTIES TIMEOUT 600)
 
 # TelnetLatePasswordTest boots a Mudlet and a profile for each of its cases and waits out the
 # auto-login timers in real time, which takes half the default budget without sanitisers and
@@ -958,8 +959,7 @@ set_tests_properties(MapAreaReassignmentTest PROPERTIES TIMEOUT 300)
 
 # The settings tests build the whole preferences dialog once per test method,
 # and several of them wait out a quiet window to prove no apply happened
-set_tests_properties(SettingsAppearanceTest
-                     SettingsBannerTest
+set_tests_properties(SettingsBannerTest
                      SettingsDeepLinkTest
                      SettingsDirtyApplyTest
                      SettingsHostLifecycleTest
@@ -971,6 +971,8 @@ set_tests_properties(SettingsAppearanceTest
                      SettingsSearchTest
                      SettingsShellNavigationTest
                      PROPERTIES TIMEOUT 300)
+# SettingsAppearanceTest's 21 methods take 200s on the macOS runner and over 300s on a loaded one
+set_tests_properties(SettingsAppearanceTest PROPERTIES TIMEOUT 600)
 
 # PackageRepositoryDownloadTest passes in seconds, so this timeout is only ever
 # reached by a run that is already failing - and each of its QTRY assertions has
@@ -988,6 +990,13 @@ set_tests_properties(HostWidgetDecouplingTest PROPERTIES TIMEOUT 300)
 
 # ConsoleModelExtractionTest creates a fresh profile per test method, so it needs a longer timeout
 set_tests_properties(ConsoleModelExtractionTest PROPERTIES TIMEOUT 600)
+
+# The macOS runner runs ctest at twice its 3 cores beside the Lua suite, which takes
+# these to the 60s default although their median run there is 35s
+set_tests_properties(ReadabilityAuditTest PROPERTIES TIMEOUT 300)
+if(USE_3DMAPPER)
+    set_tests_properties(ModernMapperSceneTest Map3DViewEditingTest Map3DViewInteractionTest PROPERTIES TIMEOUT 300)
+endif()
 
 # ConnectionDialogOpenProfileTest waits out a real reconnect (15s budget) on top
 # of two profile loads and a full mudlet start under ASan, so the 60s default is
@@ -1028,7 +1037,9 @@ set_tests_properties(ScrollLostOnPartialRepaintTest PROPERTIES TIMEOUT 300)
 set_tests_properties(TelnetStringSequenceRecoveryTest PROPERTIES TIMEOUT 300)
 
 # CopyAsImageTest, MainConsoleSelectionTest and OpaqueConsolePaintTest create a fresh profile per test method, so they need a longer timeout
-set_tests_properties(CopyAsImageTest MainConsoleSelectionTest OpaqueConsolePaintTest PROPERTIES TIMEOUT 300)
+set_tests_properties(CopyAsImageTest OpaqueConsolePaintTest PROPERTIES TIMEOUT 300)
+# A loaded macOS runner took MainConsoleSelectionTest to 287s
+set_tests_properties(MainConsoleSelectionTest PROPERTIES TIMEOUT 600)
 
 # TDiscordModeTest drives the real discord-rpc library end-to-end. The library's
 # reconnect backoff is a process-global (60s ceiling) that the suite's
