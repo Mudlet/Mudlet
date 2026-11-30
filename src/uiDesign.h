@@ -33,6 +33,8 @@
 #include <QStringList>
 #include <QVariant>
 
+#include <functional>
+
 class QAbstractButton;
 class QAbstractScrollArea;
 class QAction;
@@ -210,8 +212,9 @@ inline constexpr int scmRadiusProminentInput = scmRadiusPanel;
 
 // Set on a form rather than a window, so a code pane keeps the field it paints itself; a window with no form
 // passes the container's selector as selectorPrefix. Every single-line field, combo box and spin box is held to
-// scmInputHeight; one that has to be taller keeps its own height with holdHeight().
-QString inputStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix = QString());
+// contentHeight inside its frame, which is inputContentHeight() of the widget the sheet is set on; one that has to
+// be taller keeps its own height with holdHeight().
+QString inputStyleSheet(const ThemeTokens& tokens, const int contentHeight, const QString& selectorPrefix = QString());
 
 // Exported for a read-only field, which is let down the same way without being disabled
 QColor disabledFieldColour(const ThemeTokens& tokens);
@@ -226,7 +229,8 @@ inline constexpr int scmChoiceIndicatorSize = 13;
 inline constexpr int scmChoiceGlyphSize = scmChoiceIndicatorSize - 4;
 inline constexpr int scmChoiceDotDiameter = 6;
 
-QString buttonStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix = QString());
+// contentHeight is the input sheet's, so a button stands as tall as the fields beside it
+QString buttonStyleSheet(const ThemeTokens& tokens, const int contentHeight, const QString& selectorPrefix = QString());
 
 // cornerRadius must be the button's own, or a lit half pokes square corners out of it. Empty when the chevron
 // could not be cached.
@@ -322,6 +326,15 @@ inline constexpr int scmInputPaddingVertical = 2;
 inline constexpr int scmInputPaddingHorizontal = 6;
 inline constexpr int scmInputBorderWidth = 1;
 inline constexpr int scmInputHeight = scmInputContentHeight + 2 * (scmInputPaddingVertical + scmInputBorderWidth);
+// scmInputContentHeight, or the tallest line of pWidget's font and the fonts of the single-line controls under it
+// that are not held to a height of their own, so a larger font is not clipped
+int inputContentHeight(const QWidget* pWidget);
+// ...with the frame round it: what a single-line control under pWidget's input sheet measures top to bottom
+int inputHeight(const QWidget* pWidget);
+// Runs restyle again, queued, after a polish, font change or style change on one of sheetTargets moves its
+// inputContentHeight() from the one measured at the last run: a stylesheet's font reaches a widget only when it is
+// polished, after the window first wrote its sheets. Call once, after that first restyle.
+void restyleOnInputHeightChange(const QList<QWidget*>& sheetTargets, QObject* pOwner, const std::function<void()>& restyle);
 inline constexpr int scmInputStepperWidth = 16;
 // A window drawing its own split button pads its words clear of this itself: no selector can ask whether a button
 // carries a menu.

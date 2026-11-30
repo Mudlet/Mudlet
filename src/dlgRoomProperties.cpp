@@ -585,6 +585,9 @@ dlgRoomProperties::dlgRoomProperties(Host* pHost, QWidget* pParentWidget)
     }
     applyRoomPropertiesShellStyle();
     connect(mudlet::self(), &mudlet::signal_appearanceChanged, this, &dlgRoomProperties::applyRoomPropertiesShellStyle);
+    uiDesign::restyleOnInputHeightChange({roomPropertiesShell}, this, [this]() {
+        applyRoomPropertiesShellStyle();
+    });
     // A typed colour goes the way one chosen in the colours window does
     connect(mpSymbolColour, &uiDesign::ColourValue::colourEntered, this, &dlgRoomProperties::slot_symbolColorSelected);
     connect(mpSymbolColour, &uiDesign::ColourValue::defaultEntered, this, &dlgRoomProperties::slot_resetSymbolColor);
@@ -1119,14 +1122,15 @@ void dlgRoomProperties::applyRoomPropertiesShellStyle()
     const QStringList captions{qsl("#roomPropertiesHashCaption"), qsl("#roomPropertiesWeightCaption"), qsl("#label_userDataInstructions")};
     const QStringList warnings{qsl("#label_hashWarning"), qsl("#roomPropertiesJsonWarning"), qsl("#label_userDataWarning")};
 
+    const int contentHeight = uiDesign::inputContentHeight(roomPropertiesShell);
     const bool designedTabs = uiDesign::prepareTabStrip(tabWidget_room->tabBar());
     // The input recipe stops at the value box on the Script data tab: further down, it would draw the key typed into
     // an added row as a field taller than the row it is typed in
     const QString rules =
             qsl("#roomPropertiesShell { background-color: %1; }").arg(tokens.page.name()) + qsl("QWidget[settingsSurface=\"true\"] { background-color: transparent; border: none; }")
             + (designedTabs ? uiDesign::tabBarStyleSheet(qsl("#tabWidget_room"), tokens, scmPagesInset, tabWidget_room->layoutDirection()) : QString())
-            + uiDesign::inputStyleSheet(tokens, qsl("#tab_general")) + uiDesign::inputStyleSheet(tokens, qsl("#roomPropertiesScriptData >")) + uiDesign::choiceStyleSheet(tokens, qsl("#tab_general"))
-            + uiDesign::buttonStyleSheet(tokens, qsl("#roomPropertiesShell")) + headings.join(qsl(", "))
+            + uiDesign::inputStyleSheet(tokens, contentHeight, qsl("#tab_general")) + uiDesign::inputStyleSheet(tokens, contentHeight, qsl("#roomPropertiesScriptData >"))
+            + uiDesign::choiceStyleSheet(tokens, qsl("#tab_general")) + uiDesign::buttonStyleSheet(tokens, contentHeight, qsl("#roomPropertiesShell")) + headings.join(qsl(", "))
             + qsl(" { color: %1; background: transparent; font-size: %2pt; font-weight: bold; }").arg(uiDesign::sectionHeadingInk(tokens, tokens.page).name(), captionSize)
             + qsl("#roomPropertiesPreviewRule { background-color: %1; }").arg(tokens.border.name()) + labels.join(qsl(", "))
             + qsl(" { color: %1; background: transparent; }").arg(tokens.mutedText.name()) + captions.join(qsl(", "))

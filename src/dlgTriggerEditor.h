@@ -291,6 +291,7 @@ public:
     void beginSaveErrorCapture();
     void endSaveErrorCapture();
     void buildTriggerOptionsStrip();
+    void holdTriggerOptionsToOneControlHeight();
     void buildEditorFormHeadRows();
     void buildScriptEventRow();
     void buildTimerIntervalRow();
@@ -934,6 +935,9 @@ private:
     static constexpr int scmEditorSourcePaneFloor = 120;
 
     QLabel* mpLabel_optionsRow = nullptr;
+    // Each held to a field's height so they stand level on a line: the strip's groups, its lead word, the segments,
+    // the number box and the head row's toggle
+    QList<QPointer<QWidget>> mTriggerOptionsHeldToOneControlHeight;
     // As deep as a change inside the form goes: the column's measurement is invalidated from here
     QWidget* mpWidget_triggerOptionsRow = nullptr;
     // Never stored: the strip opens closed every time, so this only outlives an item or view switch
@@ -989,6 +993,7 @@ private:
         QRgb field = 0;
         QRgb text = 0;
         QRgb accent = 0;
+        int inputContentHeight = 0;
         bool operator==(const EditorShellStyleInputs&) const = default;
     };
     EditorShellStyleInputs mEditorShellStyleInputs;
