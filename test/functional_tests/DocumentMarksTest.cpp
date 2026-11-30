@@ -401,6 +401,31 @@ private slots:
         QCOMPARE(textLeft(upper(), qsl("marked second")), qreal(style.sideMargin + style.markGutterWidth));
     }
 
+    // Ordinary play beside marks: whatever completes a prompt, every line not of a marked message starts in one column
+    void test_promptsStatusLinesAndYourInputStayAtTheEdge()
+    {
+        send(marked(qsl("mark=ok"), qsl("a marked message\n")) + qsl("[ HP 235/235 | SP 90/90 ]\n"));
+        QString first = qsl("first command");
+        mpConsole->printCommand(first);
+        send(qsl("Your score report.\n"));
+        // A prompt as a game ends it, with telnet's Go Ahead, which the next command completes
+        QByteArray prompt = QByteArray("prompt> ") + QByteArray("\xff\xf9", 2);
+        mpHost->mTelnet.loopbackTest(prompt);
+        QTest::qWait(600);
+        settle();
+        QString second = qsl("second command");
+        mpConsole->printCommand(second);
+        paintSettled(upper());
+        const TDocumentStyle& style = upper()->style();
+        const qreal edge = style.sideMargin;
+        QCOMPARE(textLeft(upper(), qsl("a marked message")), edge + style.markGutterWidth);
+        QCOMPARE(textLeft(upper(), qsl("[ HP 235/235")), edge);
+        QCOMPARE(textLeft(upper(), qsl("first command")), edge);
+        QCOMPARE(textLeft(upper(), qsl("Your score report.")), edge);
+        QVERIFY2(buffer().lineBuffer.at(rowOf(qsl("second command"))).startsWith(qsl("prompt> ")), "the command did not complete the prompt, so that case was not tested");
+        QCOMPARE(textLeft(upper(), qsl("second command")), edge);
+    }
+
     void test_aClearGapSeparatesTheMarkFromTheText()
     {
         send(marked(qsl("mark=ok"), qsl("given room\n")));
