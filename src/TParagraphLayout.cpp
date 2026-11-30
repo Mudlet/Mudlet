@@ -70,28 +70,30 @@ qreal leftEdgeFor(const Kind kind, const TMarkdownBlock* block, const TDocumentS
     if (!block || drawnAsSent(kind)) {
         return left;
     }
-    // At the column the grid starts its text, after the quote bars and the marker as the grid has them, so a marker of
-    // any width fits before it and a nested list is where the grid puts it
+    // In the grid's columns, so in a fixed-pitch font the room before the text is the marker's own width and a nested list
+    // is where the grid puts it
     if (kind == Kind::Item || kind == Kind::Continuation) {
-        return left + block->contentStart * style.columnWidth;
+        return left + block->textColumn * style.columnWidth;
     }
-    return left + block->quote * style.quoteIndent + block->list * style.listIndent;
+    return left + block->quote * style.quoteIndent;
 }
 
+// As the grid writes it before the item's text; none for an item whose first row the buffer no longer has
 QString markerFor(const TMarkdownBlock& block)
 {
-    if (block.kind != Kind::Item) {
+    if (block.kind != Kind::Item || block.contentStart < block.textColumn) {
         return {};
     }
+    const QString number = block.marker == TMarkdownBlock::Marker::Ordered ? qsl("%1.").arg(block.number) : QString();
     switch (block.task) {
     case TMarkdownBlock::Task::Open:
-        return qsl("☐");
+        return number.isEmpty() ? qsl("☐") : number + qsl(" ☐");
     case TMarkdownBlock::Task::Done:
-        return qsl("☑");
+        return number.isEmpty() ? qsl("☑") : number + qsl(" ☑");
     case TMarkdownBlock::Task::None:
         break;
     }
-    return block.marker == TMarkdownBlock::Marker::Ordered ? qsl("%1.").arg(block.number) : qsl("•");
+    return number.isEmpty() ? qsl("•") : number;
 }
 
 } // namespace

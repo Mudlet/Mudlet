@@ -98,6 +98,9 @@ struct TMarkdownBlock
     int number = 0;
     // Where the line's own text starts, after the prefix the grid shows
     int contentStart = 0;
+    // Where an item's text starts in the grid's columns, as the parser wrote it. The buffer moves contentStart when it
+    // drops a wrapped item's first row, and leaves this, so the page can still place what is left of the item
+    int textColumn = 0;
     quint32 message = 0;
     quint32 sectionId = 0;
     quint32 table = 0;

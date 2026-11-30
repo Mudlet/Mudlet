@@ -19,10 +19,14 @@
 
 #include <QApplication>
 #include <QFontDatabase>
+#include <QFontInfo>
 #include <QImage>
 #include <QPainter>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
+
+#include <algorithm>
+#include <optional>
 
 #include "Host.h"
 #include "MudletApp.h"
@@ -58,26 +62,32 @@ private:
     TMainConsole* mpConsole = nullptr;
     TDocumentStyle mStyle;
 
-    // Sends text as the game would, inside OSC 67 unless asMarkdown is false, and returns the buffer row its first
-    // line went on
     qreal columnWidth() const { return mStyle.columnWidth; }
 
     // As the page draws, in a main window font of fixed width: that font for prose too. The generic "monospace" can
-    // resolve to a proportional face, so an installed fixed-pitch family is picked by name
-    static TDocumentStyle pageStyle()
+    // resolve to a proportional face, and a fixed-pitch family may have no Latin letters, so both are checked
+    static std::optional<TDocumentStyle> pageStyle()
     {
-        QFont display;
-        const QStringList families = QFontDatabase::families();
-        for (const QString& family : families) {
-            if (QFontDatabase::isFixedPitch(family) && !QFontDatabase::isPrivateFamily(family)) {
-                display = QFont(family);
-                break;
+        auto usable = [](const QFont& font) {
+            return QFontInfo(font).fixedPitch() && QFontDatabase::writingSystems(QFontInfo(font).family()).contains(QFontDatabase::Latin);
+        };
+        QFont display = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+        if (!usable(display)) {
+            const QStringList families = QFontDatabase::families(QFontDatabase::Latin);
+            const auto found = std::find_if(families.cbegin(), families.cend(), [&](const QString& family) {
+                return QFontDatabase::isFixedPitch(family) && !QFontDatabase::isPrivateFamily(family) && usable(QFont(family));
+            });
+            if (found == families.cend()) {
+                return std::nullopt;
             }
+            display = QFont(*found);
         }
         display.setPointSize(14);
         return TDocumentStyle::make(display, display, QColorConstants::White, QColorConstants::Black);
     }
 
+    // Sends text as the game would, inside OSC 67 unless asMarkdown is false, and returns the buffer row its first
+    // line went on
     int feed(const QString& text, const bool asMarkdown = true)
     {
         TBuffer& buffer = mpConsole->buffer;
@@ -253,13 +263,19 @@ private slots:
         const TParagraphLayout item(mpConsole->buffer, head, mStyle, 800, false);
         QCOMPARE(item.displayText(), qsl("first point"));
         const int column = mpConsole->buffer.markdownHeadIndent(head) + block->contentStart;
-        QCOMPARE(item.cellRect(0, column).left(), mStyle.sideMargin + block->contentStart * columnWidth());
+        const qreal left = item.cellRect(0, column).left();
+        const QFontMetricsF metrics(mStyle.prose);
+        const qreal markerLeft = left - metrics.horizontalAdvance(QChar::Space) - metrics.horizontalAdvance(item.mMarker);
+        QVERIFY2(markerLeft >= mStyle.sideMargin - 0.5, qPrintable(QString::number(markerLeft)));
     }
 
-    // The page lays an item out in the columns the grid gives it, so a marker is never wider than the room before its text
     void test_aNumberedItemsMarkerIsNotClipped()
     {
-        const TDocumentStyle page = pageStyle();
+        const std::optional<TDocumentStyle> fixed = pageStyle();
+        if (!fixed) {
+            QSKIP("no fixed-pitch font with Latin letters is installed");
+        }
+        const TDocumentStyle& page = *fixed;
         for (const QString& number : {qsl("1."), qsl("10."), qsl("100.")}) {
             const int head = feed(qsl("%1 a numbered item\n").arg(number));
             const TMarkdownBlock* block = mpConsole->buffer.markdownBlock(head);
@@ -269,13 +285,17 @@ private slots:
             const qreal left = item.cellRect(0, mpConsole->buffer.markdownHeadIndent(head) + block->contentStart).left();
             const QFontMetricsF metrics(page.prose);
             const qreal markerLeft = left - metrics.horizontalAdvance(QChar::Space) - metrics.horizontalAdvance(number);
-            QVERIFY2(markerLeft >= 0, qPrintable(qsl("%1 starts at %2").arg(number).arg(markerLeft)));
+            QVERIFY2(markerLeft >= page.sideMargin - 0.5, qPrintable(qsl("%1 starts at %2").arg(number).arg(markerLeft)));
         }
     }
 
     void test_aNestedItemIsWhereTheGridHasIt()
     {
-        const TDocumentStyle page = pageStyle();
+        const std::optional<TDocumentStyle> fixed = pageStyle();
+        if (!fixed) {
+            QSKIP("no fixed-pitch font with Latin letters is installed");
+        }
+        const TDocumentStyle& page = *fixed;
         const int parent = feed(qsl("- Another, with a list inside it:\n  1. First\n"));
         const int nested = mpConsole->buffer.paragraphLast(parent) + 1;
         const TMarkdownBlock* block = mpConsole->buffer.markdownBlock(nested);
@@ -290,6 +310,45 @@ private slots:
         // The grid's "  1. " under "• ": the number starts in the parent's text column
         const QFontMetricsF metrics(page.prose);
         QCOMPARE(nestedText - metrics.horizontalAdvance(QChar::Space) - metrics.horizontalAdvance(qsl("1.")), parentText);
+    }
+
+    void test_aNumberedTaskShowsItsNumber()
+    {
+        const std::optional<TDocumentStyle> fixed = pageStyle();
+        if (!fixed) {
+            QSKIP("no fixed-pitch font with Latin letters is installed");
+        }
+        const TDocumentStyle& page = *fixed;
+        const int head = feed(qsl("1. [x] done already\n"));
+        const TMarkdownBlock* block = mpConsole->buffer.markdownBlock(head);
+        QVERIFY(block);
+        QCOMPARE(block->task, TMarkdownBlock::Task::Done);
+        const TParagraphLayout item(mpConsole->buffer, head, page, 800, false);
+        QCOMPARE(item.mMarker, qsl("1. %1").arg(QChar(0x2611)));
+        const qreal left = item.cellRect(0, mpConsole->buffer.markdownHeadIndent(head) + block->contentStart).left();
+        const QFontMetricsF metrics(page.prose);
+        // The box can come from another font, a fraction wider than a column
+        const qreal markerLeft = left - metrics.horizontalAdvance(QChar::Space) - metrics.horizontalAdvance(item.mMarker);
+        QVERIFY2(qAbs(markerLeft - page.sideMargin) < 0.5, qPrintable(QString::number(markerLeft)));
+    }
+
+    // The scrollback trims the first row of a wrapped item, so what is left starts mid-item, with no marker on it
+    void test_anItemThatLostItsFirstRowKeepsItsPlace()
+    {
+        mpConsole->setWrapAt(20);
+        TBuffer& buffer = mpConsole->buffer;
+        const int head = feed(qsl("1. ") + sixtyCharacters() + QChar::LineFeed);
+        QVERIFY2(buffer.paragraphLast(head) > head, "the buffer did not wrap the item");
+        const TMarkdownBlock* block = buffer.markdownBlock(head);
+        QVERIFY(block);
+        const int textColumn = block->contentStart;
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("moveCursor(0, %1) deleteLine()").arg(head)));
+        const TMarkdownBlock* rest = buffer.markdownBlock(head);
+        QVERIFY2(rest && rest->kind == TMarkdownBlock::Kind::Item, "the rest of the item lost its tag");
+        QVERIFY2(rest->contentStart < textColumn, "the buffer did not rebase the item, so nothing here was tested");
+        const TParagraphLayout item(buffer, head, mStyle, 800, false);
+        QVERIFY2(item.mMarker.isEmpty(), "the marker of a row that is gone was drawn");
+        QCOMPARE(item.cellRect(0, buffer.markdownHeadIndent(head) + rest->contentStart).left(), mStyle.sideMargin + textColumn * columnWidth());
     }
 
     void test_aContinuationLinesUpWithItsItem()

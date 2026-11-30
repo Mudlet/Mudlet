@@ -100,6 +100,7 @@ public:
 
 private:
     friend class TTableRowLayout;
+    friend class ParagraphLayoutTest;
 
     // The paragraph's rows put back together, and nothing laid out
     TParagraphLayout(const TBuffer& buffer, int head, const TDocumentStyle& style);
