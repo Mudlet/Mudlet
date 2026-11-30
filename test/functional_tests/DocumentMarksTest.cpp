@@ -446,6 +446,29 @@ private slots:
         QCOMPARE(pixelAt(image, gutterX(upper()), firstLineMiddle(upper(), qsl("second of two"))), style.background.rgb());
     }
 
+    // So that colour is never the only difference between two marks
+    void test_eachMarkHasItsOwnShape()
+    {
+        send(marked(qsl("mark=ok"), qsl("shape ok\n")) + qsl("break\n") + marked(qsl("mark=warn"), qsl("shape warn\n")) + qsl("break\n") + marked(qsl("mark=error"), qsl("shape error\n"))
+             + qsl("break\n") + marked(qsl("mark=neutral"), qsl("shape neutral\n")));
+        paintSettled(upper());
+        const QImage image = upper()->grab().toImage();
+        const TDocumentStyle& style = upper()->style();
+        // Inked or not at three pixels round the dot's middle: up and left, down and left, and straight above
+        auto signature = [&](const QString& text) {
+            const qreal x = gutterX(upper());
+            const qreal y = std::round(firstLineMiddle(upper(), text));
+            auto inked = [&](const qreal px, const qreal py) {
+                return uiDesign::contrastRatio(QColor::fromRgb(pixelAt(image, px, py)), style.background) > 1.5 ? qsl("1") : qsl("0");
+            };
+            return inked(x - 3, y - 3) + inked(x - 3, y + 2) + inked(x, y - 3);
+        };
+        QCOMPARE(signature(qsl("shape ok")), qsl("111"));
+        QCOMPARE(signature(qsl("shape warn")), qsl("011"));
+        QCOMPARE(signature(qsl("shape error")), qsl("001"));
+        QCOMPARE(signature(qsl("shape neutral")), qsl("000"));
+    }
+
     void test_busyIsARing()
     {
         send(marked(qsl("mark=busy"), qsl("forging\n")));
@@ -515,7 +538,9 @@ private slots:
         const QImage image = upper()->grab().toImage();
         const TDocumentStyle& style = upper()->style();
         const qreal joined = (firstLineMiddle(upper(), qsl("joined one")) + firstLineMiddle(upper(), qsl("joined two"))) / 2;
+        // Two pixels wide, either side of the dot's middle
         QCOMPARE(pixelAt(image, gutterX(upper()), joined), style.markLine.rgb());
+        QCOMPARE(pixelAt(image, gutterX(upper()) - 1, joined), style.markLine.rgb());
         const qreal apart = firstLineMiddle(upper(), qsl("between them"));
         QCOMPARE(pixelAt(image, gutterX(upper()), apart), style.background.rgb());
     }
@@ -726,13 +751,13 @@ private slots:
 
     void test_aCodeBlockDoesNotCoverTheDot()
     {
-        send(marked(qsl("mark=error"), qsl("```\ncode line one\ncode line two\n```\n")) + marked(qsl("mark=ok"), qsl("after the code\n")));
+        send(marked(qsl("mark=ok"), qsl("```\ncode line one\ncode line two\n```\n")) + marked(qsl("mark=ok"), qsl("after the code\n")));
         paintSettled(upper());
         const QImage image = upper()->grab().toImage();
         const TDocumentStyle& style = upper()->style();
         // The dot's right side, which the panel reaches at any cell width
-        const qreal right = gutterX(upper()) + style.markDotSize / 2 - 1;
-        QCOMPARE(pixelAt(image, right, firstLineMiddle(upper(), qsl("code line one"))), colourOf(style, TMarkdownMark::Kind::Error).rgb());
+        const qreal right = gutterX(upper()) + style.markDotSize / 2 - 2;
+        QCOMPARE(pixelAt(image, right, std::round(firstLineMiddle(upper(), qsl("code line one")))), colourOf(style, TMarkdownMark::Kind::Ok).rgb());
         const int second = buffer().paragraphHead(rowOf(qsl("code line two")));
         QCOMPARE(pixelAt(image, gutterX(upper()), rowTop(upper(), second) + 1), style.markLine.rgb());
     }

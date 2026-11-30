@@ -25,6 +25,7 @@
 
 #include <QFontMetrics>
 #include <QPainter>
+#include <QPolygonF>
 
 #include <algorithm>
 #include <cmath>
@@ -389,14 +390,14 @@ void TParagraphLayout::drawMark(QPainter& painter, const QPointF& origin, const 
     if (gutter.mark.kind == TMarkdownMark::Kind::None || mHeight <= 0 || !mMarked) {
         return;
     }
-    // On a whole pixel, so the joining line runs through the dot's middle column
-    const qreal lineX = origin.x() + mStyle.sideMargin + (mShowTimeStamps ? mStyle.timeStampWidth : 0) + mStyle.markColumn;
-    const qreal middle = lineX + 0.5;
+    // On a pixel boundary, which the even dot and the joining line are both centred on
+    const qreal middle = origin.x() + mStyle.sideMargin + (mShowTimeStamps ? mStyle.timeStampWidth : 0) + mStyle.markColumn;
+    const qreal lineLeft = middle - mStyle.markLineWidth / 2.0;
     const qreal top = origin.y();
     const qreal bottom = origin.y() + mHeight;
     if (!gutter.dot) {
         if (gutter.lineBelow) {
-            painter.fillRect(QRectF(lineX, top, 1, mHeight), mStyle.markLine);
+            painter.fillRect(QRectF(lineLeft, top, mStyle.markLineWidth, mHeight), mStyle.markLine);
         }
         return;
     }
@@ -405,28 +406,53 @@ void TParagraphLayout::drawMark(QPainter& painter, const QPointF& origin, const 
         const QTextLine first = mLayout.lineAt(0);
         dotMiddle = origin.y() + first.y() + first.height() / 2.0;
     }
+    dotMiddle = std::round(dotMiddle);
     const qreal radius = mStyle.markDotSize / 2.0;
     if (gutter.lineAbove) {
-        painter.fillRect(QRectF(lineX, top, 1, std::max(0.0, dotMiddle - radius - top)), mStyle.markLine);
+        painter.fillRect(QRectF(lineLeft, top, mStyle.markLineWidth, std::max(0.0, dotMiddle - radius - top)), mStyle.markLine);
     }
     if (gutter.lineBelow) {
-        painter.fillRect(QRectF(lineX, dotMiddle + radius, 1, std::max(0.0, bottom - dotMiddle - radius)), mStyle.markLine);
+        painter.fillRect(QRectF(lineLeft, dotMiddle + radius, mStyle.markLineWidth, std::max(0.0, bottom - dotMiddle - radius)), mStyle.markLine);
     }
     const QColor colour = mStyle.markColor(gutter.mark);
     painter.setRenderHint(QPainter::Antialiasing, true);
     const QRectF dot(middle - radius, dotMiddle - radius, mStyle.markDotSize, mStyle.markDotSize);
-    if (gutter.mark.kind == TMarkdownMark::Kind::Busy) {
-        // A ring: busy shares the text colour with info, so its shape tells it from a settled mark
+    // A shape for each meaning as well as a colour, so a player who cannot tell red from green can still tell them apart
+    switch (gutter.mark.kind) {
+    case TMarkdownMark::Kind::Busy: {
         const qreal width = mStyle.markRingWidth;
         painter.setPen(QPen(colour, width));
         painter.setBrush(Qt::NoBrush);
         painter.setOpacity(busyOpacity);
         painter.drawEllipse(dot.adjusted(width / 2, width / 2, -width / 2, -width / 2));
         painter.setOpacity(1.0);
-    } else {
+        break;
+    }
+    case TMarkdownMark::Kind::Error:
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(colour);
+        painter.drawPolygon(QPolygonF({QPointF(middle, dot.top()), QPointF(dot.right(), dotMiddle), QPointF(middle, dot.bottom()), QPointF(dot.left(), dotMiddle)}));
+        break;
+    case TMarkdownMark::Kind::Warn:
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(colour);
+        painter.drawPolygon(QPolygonF({QPointF(middle, dot.top()), QPointF(dot.right(), dotMiddle + radius * 0.8), QPointF(dot.left(), dotMiddle + radius * 0.8)}));
+        break;
+    case TMarkdownMark::Kind::Neutral: {
+        const qreal small = radius * 0.5;
+        painter.setPen(Qt::NoPen);
+        painter.setBrush(colour);
+        painter.drawEllipse(QPointF(middle, dotMiddle), small, small);
+        break;
+    }
+    case TMarkdownMark::Kind::Ok:
+    case TMarkdownMark::Kind::Info:
+    case TMarkdownMark::Kind::Color:
+    case TMarkdownMark::Kind::None:
         painter.setPen(Qt::NoPen);
         painter.setBrush(colour);
         painter.drawEllipse(dot);
+        break;
     }
     painter.setRenderHint(QPainter::Antialiasing, false);
 }

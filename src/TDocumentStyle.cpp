@@ -41,7 +41,7 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
     style.tableLine = uiDesign::blend(background, foreground, 0.15);
     style.tableBand = uiDesign::blend(background, foreground, 0.07);
     style.caret = uiDesign::blend(background, foreground, 0.5);
-    style.markLine = style.quoteBar;
+    style.markLine = uiDesign::readableOn(background, style.quoteBar, foreground, uiDesign::scmQuietMinimumRatio);
     // theme-fixed: the grid's timestamp ink and search highlight, so the two views of a console agree
     style.timeStamp = QColor(200, 150, 0);
     style.foundForeground = QColorConstants::Black;
@@ -61,7 +61,8 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
     // The dot in the first cell and a clear cell after it, so the text never crowds it
     style.markGutterWidth = 2 * style.monoCellWidth;
     style.markColumn = style.monoCellWidth / 2;
-    style.markDotSize = std::max(7, static_cast<int>(style.monoCellWidth * 0.7) | 1);
+    style.markDotSize = std::max(8, static_cast<int>(style.monoCellWidth * 0.75));
+    style.markDotSize += style.markDotSize % 2;
     style.markRingWidth = std::max(2, style.markDotSize / 5);
     style.monoLineSpacing = monoMetrics.lineSpacing();
     style.proseAverageWidth = proseMetrics.averageCharWidth();

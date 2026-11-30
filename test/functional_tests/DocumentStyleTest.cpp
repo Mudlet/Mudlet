@@ -181,9 +181,12 @@ private slots:
         // The dot in the first cell, and the second a gap before the text
         QCOMPARE(style.markGutterWidth, 2 * style.monoCellWidth);
         QCOMPARE(style.markColumn, style.monoCellWidth / 2);
-        QVERIFY(style.markDotSize >= 5);
-        QCOMPARE(style.markDotSize % 2, 1);
-        QVERIFY(style.markLine.isValid() && style.markLine != background);
+        // Even, so the dot and the joining line, two pixels wide, share a middle on a pixel boundary
+        QVERIFY(style.markDotSize >= 8);
+        QCOMPARE(style.markDotSize % 2, 0);
+        QCOMPARE(style.markLineWidth, 2);
+        // A mark that is not text still has to be seen: WCAG's 3:1 for graphics
+        QVERIFY2(uiDesign::contrastRatio(style.markLine, background) >= uiDesign::scmQuietMinimumRatio, qPrintable(style.markLine.name()));
     }
 
     // Busy shares the text colour with info, so its ring needs a hole that reads as one even at a small font
@@ -191,7 +194,7 @@ private slots:
     {
         for (const qreal points : {7.0, 10.0, 12.0, 20.0}) {
             const TDocumentStyle style = TDocumentStyle::make(mono(points), prose(points), QColorConstants::White, QColorConstants::Black);
-            QVERIFY2(style.markDotSize >= 7, qPrintable(QString::number(points)));
+            QVERIFY2(style.markDotSize >= 8, qPrintable(QString::number(points)));
             QVERIFY2(style.markDotSize - 2 * style.markRingWidth >= 3, qPrintable(QString::number(points)));
         }
     }
