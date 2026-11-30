@@ -655,10 +655,11 @@ void dlgRoomProperties::accept()
     }
 
     const QSet<int> rooms = liveRoomIds();
-    // Pasted with a space around it, a game ID would be stored with it, and getRoomIDbyHash() would not find the room
-    const QString hash = lineEdit_hash->text().trimmed();
-    if (rooms.size() == 1 && hash != mOriginalHash) {
-        emit signal_save_hash(*rooms.cbegin(), hash);
+    // Pasted with a space around it, a game ID would be stored with it, and getRoomIDbyHash() would not find the room.
+    // Only an edited one is trimmed: one a script stored with spaces is what its lookups match
+    const QString hash = lineEdit_hash->text();
+    if (rooms.size() == 1 && hash != mOriginalHash && hash.trimmed() != mOriginalHash) {
+        emit signal_save_hash(*rooms.cbegin(), hash.trimmed());
     }
 
     // Last, as the map then shows the area the rooms went to

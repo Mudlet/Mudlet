@@ -2152,6 +2152,20 @@ private slots:
         QCOMPARE(mEmitted.newHash, qsl("500"));
     }
 
+    // A script may store a game ID with spaces around it, and getRoomIDbyHash() then matches it with them: OK with the
+    // field untouched leaves it as it is
+    void anUntouchedGameIdWithSpacesAroundItIsKept()
+    {
+        buildMap();
+        QVERIFY(roomDB()->setRoomHash(scmFirstRoom, qsl(" 500 ")));
+
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        QCOMPARE(pDlg->lineEdit_hash->text(), qsl(" 500 "));
+        pDlg->accept();
+
+        QCOMPARE(mEmitted.hashEmitCount, 0);
+    }
+
     void theMapperMovesAGameIdToTheRoomItIsGivenTo()
     {
         buildMap();
