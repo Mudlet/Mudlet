@@ -57,20 +57,28 @@ bool takesNoRoom(const TBuffer& buffer, const int row, const TParagraphIndex* in
 // paragraph of a message comes to the same answer
 int rowAfter(const TBuffer& buffer, const int row, const quint32 message)
 {
-    int walked = 0;
-    for (int up = row; up > 0 && messageOf(buffer, up - 1) == message; --up) {
-        if (++walked >= documentMarks::scmJoinWalkLimit) {
+    // A paragraph at a time: messageOf() walks back to its row's paragraph head, so asking it of every row of a long
+    // wrapped paragraph walks that paragraph again for each one
+    int first = buffer.paragraphHead(row);
+    while (first > 0) {
+        const int previous = buffer.paragraphHead(first - 1);
+        if (messageOf(buffer, previous) != message) {
+            break;
+        }
+        first = previous;
+        if (row - first >= documentMarks::scmJoinWalkLimit) {
             return -1;
         }
     }
     const int rows = static_cast<int>(buffer.lineBuffer.size());
-    int down = row + 1;
-    for (; down < rows && messageOf(buffer, down) == message; ++down) {
-        if (++walked >= documentMarks::scmJoinWalkLimit) {
+    int down = buffer.paragraphLast(row) + 1;
+    while (down < rows && messageOf(buffer, down) == message) {
+        down = buffer.paragraphLast(down) + 1;
+        if (down - first - 1 >= documentMarks::scmJoinWalkLimit) {
             return -1;
         }
     }
-    return down;
+    return down - first - 1 >= documentMarks::scmJoinWalkLimit ? -1 : down;
 }
 
 } // namespace

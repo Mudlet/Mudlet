@@ -323,7 +323,7 @@ void TDocumentView::bufferCleared()
     mMouseTracking = false;
     mAnchor = Anchor();
     mTables.clear();
-    mCaretAnnouncedBlock = 0;
+    mCaretAnnouncedMessage = 0;
     mRebuildPending = true;
     update();
 }
@@ -503,9 +503,9 @@ void TDocumentView::paintEvent(QPaintEvent* event)
     const TBuffer& rows = buffer();
     const int drawable = std::min(mIndex.rowCount(), wantedRows());
     // rowAt() passes over rows of no height at the top edge, as a table's delimiter and empty header are estimated, but
-    // a table drawn as sent gives them a height once they are laid out
+    // a table drawn as sent gives them a height once they are laid out; with only those rows, none has any height yet
     const auto firstToDraw = [this, &rows]() {
-        int row = mIndex.rowAt(mOffset);
+        int row = mIndex.totalHeight() > 0 ? mIndex.rowAt(mOffset) : 0;
         while (row > 0 && mIndex.top(row) >= mOffset) {
             const int above = rows.paragraphHead(row - 1);
             if (mIndex.height(above) != 0) {
@@ -1016,6 +1016,24 @@ void TDocumentView::showContextMenu(const QPoint& globalPosition)
     popup->addAction(selectAllAction);
     popup->addSeparator();
     popup->addAction(search);
+    // With both hidden, this menu is the only way back to them
+    if (!mudlet::self()->isControlsVisible()) {
+        //: Console context menu entry, shown only while the main menu and the main toolbar are both hidden, that shows the main menu again
+        auto* restoreMenu = new QAction(QCoreApplication::translate("TTextEdit", "restore Main menu"), popup);
+        restoreMenu->setObjectName(qsl("consoleRestoreMainMenu"));
+        //: Tooltip for the console context menu's "restore Main menu" entry
+        restoreMenu->setToolTip(utils::richText(QCoreApplication::translate("TTextEdit", "Use this to restore the Main menu to get access to controls.")));
+        connect(restoreMenu, &QAction::triggered, mudlet::self(), &mudlet::slot_restoreMainMenu);
+        //: Console context menu entry, shown only while the main menu and the main toolbar are both hidden, that shows the main toolbar again
+        auto* restoreToolBar = new QAction(QCoreApplication::translate("TTextEdit", "restore Main Toolbar"), popup);
+        restoreToolBar->setObjectName(qsl("consoleRestoreMainToolBar"));
+        //: Tooltip for the console context menu's "restore Main Toolbar" entry
+        restoreToolBar->setToolTip(utils::richText(QCoreApplication::translate("TTextEdit", "Use this to restore the Main Toolbar to get access to controls.")));
+        connect(restoreToolBar, &QAction::triggered, mudlet::self(), &mudlet::slot_restoreMainToolBar);
+        popup->addSeparator();
+        popup->addAction(restoreMenu);
+        popup->addAction(restoreToolBar);
+    }
     if (Host* pHost = mpConsole->mpHost) {
         for (auto entry = pHost->mConsoleActions.cbegin(); entry != pHost->mConsoleActions.cend(); ++entry) {
             const QString uniqueName = entry.key();
@@ -1090,15 +1108,17 @@ void TDocumentView::announceCaretParagraph()
         return;
     }
     const int head = rows.paragraphHead(line);
-    // Its Markdown tag's id, which edits and trims leave alone, so a gag above the caret does not say it again
-    const quint32 headId = rows.markdownBuffer.value(head);
-    if (headId == mCaretAnnouncedBlock) {
+    // Its message's id, which edits and trims leave alone, so a gag above the caret does not say it again
+    const TMarkdownBlock* block = rows.markdownBlock(head);
+    const quint32 message = block ? block->message : 0;
+    if (message == mCaretAnnouncedMessage) {
         return;
     }
-    mCaretAnnouncedBlock = headId;
-    // Said when the caret arrives rather than with arriving text, which would put a word in front of every marked line
+    mCaretAnnouncedMessage = message;
+    // Said when the caret comes into the message, by whichever of its lines, rather than with arriving text, which would
+    // put a word in front of every marked line
     const TMarkGutter gutter = documentMarks::gutterFor(rows, head, rows.paragraphLast(head), &mIndex);
-    if (gutter.dot) {
+    if (gutter.mark.kind != TMarkdownMark::Kind::None) {
         mudlet::self()->announce(documentMarks::spokenName(gutter.mark), QString(), true);
     }
 }

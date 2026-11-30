@@ -242,8 +242,8 @@ private:
     TLinkInteraction* mpLinks = nullptr;
     bool mMouseTracking = false;
     bool mBlinkRegistered = false;
-    // The Markdown tag of the paragraph the caret was last in, so a mark's name is said once on arriving at it
-    quint32 mCaretAnnouncedBlock = 0;
+    // The message the caret was last in, so a mark's name is said once on arriving in it
+    quint32 mCaretAnnouncedMessage = 0;
     // For tests: layouts made, and of those the ones remade because the buffer changed under them; whole rebuilds;
     // paragraphs given an estimated height
     int mLaidOutCount = 0;
