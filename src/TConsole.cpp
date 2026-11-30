@@ -282,6 +282,7 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
     } else if (mType == MainConsole) {
         mBorders = mpHost->borders();
         mpHiddenSyncTimer = new QTimer(this);
+        mpHiddenSyncTimer->setObjectName(qsl("hiddenSyncTimer"));
         mpHiddenSyncTimer->setSingleShot(true);
         mpHiddenSyncTimer->setInterval(100ms);
         connect(mpHiddenSyncTimer, &QTimer::timeout, this, &TConsole::syncHiddenScreenDimensions);
