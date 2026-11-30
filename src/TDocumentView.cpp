@@ -1265,8 +1265,15 @@ void TDocumentView::announceCaretParagraph()
     mCaretAnnouncedBlock = headId;
     // Said when the caret arrives rather than with arriving text, which would put a word in front of every marked line
     const TMarkGutter gutter = documentMarks::gutterFor(rows, head, rows.paragraphLast(head), &mIndex);
-    if (gutter.dot) {
-        mudlet::self()->announce(documentMarks::spokenName(gutter.mark), QString(), true);
+    QString said = gutter.dot ? documentMarks::spokenName(gutter.mark) : QString();
+    if (sections().summary(rows, head)) {
+        const QString control = TDocumentSections::spokenControl(sections().folded(rows, head));
+        // One announcement for both: a second would cut the first off
+        //: Said by a screen reader when the caret reaches a line of the game's text that has a mark and is also the summary of a collapsible section. %1 is the mark's name, such as "Warning"; %2 says the line is a button and whether its section is collapsed, such as "button, collapsed".
+        said = said.isEmpty() ? control : tr("%1, %2").arg(said, control);
+    }
+    if (!said.isEmpty()) {
+        mudlet::self()->announce(said, QString(), true);
     }
 }
 

@@ -226,6 +226,32 @@ void TDocumentSections::setFolded(const TBuffer& buffer, const int summaryRow, c
     emit foldChanged(summaryRow + buffer.linesTrimmedTotal());
 }
 
+QString TDocumentSections::spokenState(const bool folded)
+{
+    if (folded) {
+        //: Said on its own by a screen reader when the player hides the lines of a collapsible section of the game's text
+        return tr("collapsed");
+    }
+    //: Said by a screen reader when the player shows the hidden lines of a collapsible section of the game's text, before it reads them
+    return tr("expanded");
+}
+
+QString TDocumentSections::spokenFoldedSummary(const QString& line)
+{
+    //: Read out by a screen reader when a collapsible section of the game's text arrives with its lines hidden. %1 is the section's summary line as the game sent it.
+    return tr("%1, collapsed").arg(line);
+}
+
+QString TDocumentSections::spokenControl(const bool folded)
+{
+    if (folded) {
+        //: Said by a screen reader when the caret reaches the summary line of a collapsible section of the game's text whose lines are hidden; Enter or Space shows them
+        return tr("button, collapsed");
+    }
+    //: Said by a screen reader when the caret reaches the summary line of a collapsible section of the game's text whose lines are showing; Enter or Space hides them
+    return tr("button, expanded");
+}
+
 bool TDocumentSections::reveal(const TBuffer& buffer, const int row)
 {
     bool unfolded = false;

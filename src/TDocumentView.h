@@ -233,7 +233,8 @@ private:
     void showRowsATrimUnfolded();
     // A screen reader user whose caret is anywhere in a message that changes its mark is told the new one, or that it went
     void announceChangedMarkAtCaret(quint32 message);
-    // Says a mark's name when the caret has just come to the paragraph its message starts at
+    // Says a mark's name when the caret has just come to the paragraph its message starts at, and of a section's
+    // summary that it is a button and which way it stands
     void announceCaretParagraph();
 
     QPointer<TConsole> mpConsole;

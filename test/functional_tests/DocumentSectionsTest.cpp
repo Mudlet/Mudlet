@@ -52,6 +52,8 @@
 #include "mudlet.h"
 #include "uiDesign.h"
 
+#include "TAccessibleTextEdit.h"
+
 #include "GroupedTest.h"
 
 class DocumentSectionsTest : public QObject
@@ -1337,6 +1339,150 @@ private slots:
         mpHost->setCaretEnabled(false);
         mpConsole->setDocumentShown(true);
         QCOMPARE(line, rowOf(qsl("a sword")));
+    }
+
+    void test_aFoldedSectionIsReadAsItsSummaryCollapsed()
+    {
+        mpHost->mAnnounceIncomingText = true;
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        send(section(qsl("Loot"), qsl("a sword\na shield\n")) + qsl("after it\n"));
+        QCOMPARE(smAnnouncements.size(), 1);
+        const QString said = smAnnouncements.constFirst();
+        QVERIFY2(said.contains(qsl("Loot, %1").arg(TDocumentSections::spokenState(true))), qPrintable(said));
+        QVERIFY2(said.contains(qsl("after it")), qPrintable(said));
+        QVERIFY2(!said.contains(qsl("a sword")) && !said.contains(qsl("a shield")), qPrintable(said));
+    }
+
+    void test_anOpenSectionIsReadWhole()
+    {
+        mpHost->mAnnounceIncomingText = true;
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        send(section(qsl("Loot"), qsl("a sword\na shield\n"), true) + qsl("after it\n"));
+        QCOMPARE(smAnnouncements.size(), 1);
+        const QString said = smAnnouncements.constFirst();
+        QVERIFY2(said.contains(qsl("Loot")) && said.contains(qsl("a sword")) && said.contains(qsl("a shield")) && said.contains(qsl("after it")), qPrintable(said));
+        QVERIFY2(!said.contains(TDocumentSections::spokenState(true)), qPrintable(said));
+    }
+
+    void test_unfoldingReadsTheSection()
+    {
+        mpHost->mAnnounceIncomingText = true;
+        feedLoot();
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        caretOn(qsl("Loot"), 2);
+        smAnnouncements.clear();
+        press(Qt::Key_Return);
+        QCOMPARE(smAnnouncements.size(), 1);
+        const QString said = smAnnouncements.constFirst();
+        QVERIFY2(said.startsWith(TDocumentSections::spokenState(false)), qPrintable(said));
+        QVERIFY2(said.contains(qsl("a sword")) && said.contains(qsl("look here")), qPrintable(said));
+        QVERIFY2(!said.contains(qsl("after it")), qPrintable(said));
+        smAnnouncements.clear();
+        press(Qt::Key_Space);
+        QCOMPARE(smAnnouncements, QStringList({TDocumentSections::spokenState(true)}));
+    }
+
+    // The state is the answer to the key just pressed; the lines are arriving text, read only when that is
+    void test_unfoldingSaysOnlyItsStateWhenArrivingTextIsNotRead()
+    {
+        mpHost->mAnnounceIncomingText = false;
+        feedLoot();
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        caretOn(qsl("Loot"), 2);
+        smAnnouncements.clear();
+        press(Qt::Key_Return);
+        const QStringList said = smAnnouncements;
+        mpHost->mAnnounceIncomingText = true;
+        QCOMPARE(said, QStringList({TDocumentSections::spokenState(false)}));
+    }
+
+    void test_aNestedFoldedSectionIsNotReadWhenItsParentOpens()
+    {
+        mpHost->mAnnounceIncomingText = true;
+        send(marked(QString(), qsl("<details>\n<summary>Outer</summary>\nouter line\n<details>\n<summary>Inner</summary>\ninner line\n</details>\nouter tail\n</details>\n")));
+        paintSettled(upper());
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        setFolded(qsl("Outer"), false);
+        QCOMPARE(smAnnouncements.size(), 1);
+        const QString said = smAnnouncements.constFirst();
+        QVERIFY2(said.contains(qsl("outer line")) && said.contains(qsl("outer tail")), qPrintable(said));
+        QVERIFY2(said.contains(qsl("Inner, %1").arg(TDocumentSections::spokenState(true))), qPrintable(said));
+        QVERIFY2(!said.contains(qsl("inner line")), qPrintable(said));
+    }
+
+    void test_reachingASummarySaysItIsAButton()
+    {
+        feedLoot();
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        caretOn(qsl("before it"));
+        smAnnouncements.clear();
+        press(Qt::Key_Tab);
+        QCOMPARE(caretLine(), rowOf(qsl("Loot")));
+        QCOMPARE(announced(TDocumentSections::spokenControl(true)), 1);
+        press(Qt::Key_Return);
+        QVERIFY(!folded(qsl("Loot")));
+        // The key's own answer, not the line said again
+        QCOMPARE(announced(TDocumentSections::spokenControl(false)), 0);
+        press(Qt::Key_Up);
+        press(Qt::Key_Down);
+        QCOMPARE(caretLine(), rowOf(qsl("Loot")));
+        QCOMPARE(announced(TDocumentSections::spokenControl(false)), 1);
+        QCOMPARE(announced(TDocumentSections::spokenControl(true)), 1);
+    }
+
+    void test_aMarkedSummaryIsSaidInOneAnnouncement()
+    {
+        send(marked(qsl("mark=warn"), details(qsl("Loot"), qsl("a sword\n"))) + qsl("after it\n"));
+        paintSettled(upper());
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        TMarkdownMark warn;
+        warn.kind = TMarkdownMark::Kind::Warn;
+        const QString name = documentMarks::spokenName(warn);
+        caretOn(qsl("after it"));
+        smAnnouncements.clear();
+        moveCaretTo(qsl("Loot"));
+        QCOMPARE(smAnnouncements, QStringList({qsl("%1, %2").arg(name, TDocumentSections::spokenControl(true))}));
+    }
+
+    // Its offsets must not move when a section folds, so it keeps what the buffer has
+    void test_theTextInterfaceKeepsEveryLine()
+    {
+        feedLoot();
+        QAccessible::installFactory(TAccessibleTextEdit::textEditFactory);
+        QAccessibleInterface* pInterface = QAccessible::queryAccessibleInterface(upper());
+        QVERIFY(pInterface);
+        QAccessibleTextInterface* pText = pInterface->textInterface();
+        QVERIFY(pText);
+        const int folded = pText->characterCount();
+        QVERIFY(pText->text(0, folded).contains(qsl("a sword")));
+        setFolded(qsl("Loot"), false);
+        paintSettled(upper());
+        QCOMPARE(pText->characterCount(), folded);
+    }
+
+    void test_withoutSectionsAnnouncementsAreAsBefore()
+    {
+        mpHost->mAnnounceIncomingText = true;
+        send(section(qsl("Loot"), qsl("a sword\n")));
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        send(qsl("first new\nsecond new\nthird new\n"));
+        QCOMPARE(smAnnouncements, QStringList({qsl("first new\nsecond new\nthird new")}));
     }
 };
 

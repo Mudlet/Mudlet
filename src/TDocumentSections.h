@@ -23,6 +23,7 @@
 #include <QHash>
 #include <QList>
 #include <QObject>
+#include <QString>
 
 class TBuffer;
 
@@ -61,6 +62,13 @@ public:
     void setFolded(const TBuffer& buffer, int summaryRow, bool folded);
     // Unfolds every section that hides the row; true when it unfolded one
     bool reveal(const TBuffer& buffer, int row);
+
+    // What a screen reader says of a section that has just folded or unfolded
+    static QString spokenState(bool folded);
+    // A folded section's summary as it is read out with arriving text: the line, then that it is collapsed
+    static QString spokenFoldedSummary(const QString& line);
+    // What it says when the caret reaches a summary: that it can be worked, and which way it stands
+    static QString spokenControl(bool folded);
 
 signals:
     // The section whose summary is on this line (its row plus the lines trimmed) folded or unfolded

@@ -96,6 +96,8 @@ private:
     void updateScrollBar();
     // Reads out the lines that came since it last did, when a screen reader wants them
     void announceNewLines();
+    // A screen reader is told which way a section now stands, and hears the lines an unfolding shows
+    void announceFold(qint64 summaryLineId);
     void scrollBarMoved(int value);
     void reportSize();
 
