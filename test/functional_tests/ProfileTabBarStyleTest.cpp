@@ -681,7 +681,7 @@ private slots:
     }
 
     // The italic of a local change and the underline mark change the word's shape, not only its ink, so the grab is
-    // read for the shape: the same word on a twin tab with no mark is the reading to hold it against
+    // read for the shape: the italic against the word drawn both ways, the underline against an unmarked twin tab
     void test_theItalicAndUnderlineMarksArePainted()
     {
         ExposedTabBar bar(nullptr);
@@ -716,6 +716,12 @@ private slots:
         QVERIFY2(2 * offItalic < offUpright,
                  qPrintable(qsl("the tab marked for a local change is %1 pixels off the word drawn in italic and %2 off it drawn upright, so it was not painted in italic")
                                     .arg(QString::number(offItalic), QString::number(offUpright))));
+        const QSet<QPoint> twinWord = inkShape(strip, twin, behind, twinInk);
+        const qsizetype twinOffItalic = offTheDrawing(twinWord, italic, bar.tabText(2), twinInk, behind, ratio);
+        const qsizetype twinOffUpright = offTheDrawing(twinWord, bar.font(), bar.tabText(2), twinInk, behind, ratio);
+        QVERIFY2(twinOffUpright < twinOffItalic,
+                 qPrintable(qsl("the unmarked twin is %1 pixels off the word drawn upright and %2 off it drawn in italic, so the italic reached a tab with no local change")
+                                    .arg(QString::number(twinOffUpright), QString::number(twinOffItalic))));
 
         bar.clearActivity(1);
         bar.setTabUnderline(1, true);
