@@ -1573,6 +1573,8 @@ THeadlessSession::setMobileLayout(true);
 Every profile's scripts then read `getConfig("mobileLayout")` as `true`, `false` unless the app set it,
 and `setConfig()` refuses it. The starter UI reads it so that it does not stand aside for a game's own
 interface the app leaves out, which would leave the player with none.
+A new profile for a game that brings its own interface, which the desktop does not give the starter
+UI, gets it too.
 
 ## Embedding it: calls that do not wait
 

@@ -7510,6 +7510,11 @@ void TLuaInterpreter::setMobileLayout(const bool mobile)
     appDrawsMobileLayout = mobile;
 }
 
+bool TLuaInterpreter::mobileLayout()
+{
+    return appDrawsMobileLayout;
+}
+
 // No documentation available in wiki - internal function
 void TLuaInterpreter::insertNativeSeparatorsFunction(lua_State* L)
 {
