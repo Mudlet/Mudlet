@@ -18,6 +18,7 @@
  ***************************************************************************/
 
 #include <QAccessible>
+#include <QPainter>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -442,6 +443,50 @@ private slots:
             inked = inked || pixelAt(image, gutterX(upper()) + dx, y) == style.foreground.rgb();
         }
         QVERIFY2(inked, "no pixel of the ring was drawn in the text colour");
+    }
+
+    void test_aBusyMarkPulsesOnlyWithBlinkingTextOn()
+    {
+        send(marked(qsl("mark=ok"), qsl("a settled job\n")));
+        mpHost->setEnableBlinkText(true);
+        paintSettled(upper());
+        QVERIFY2(!upper()->mBlinkRegistered, "a settled mark asked for the blink timer");
+        send(marked(qsl("mark=busy"), qsl("a job under way\n")));
+        paintSettled(upper());
+        QVERIFY2(upper()->mBlinkRegistered, "a busy mark did not ask for the blink timer with blinking text on");
+        mpHost->setEnableBlinkText(false);
+        paintSettled(upper());
+        QVERIFY2(!upper()->mBlinkRegistered, "a busy mark kept the blink timer with blinking text off");
+    }
+
+    void test_aBusyRingFadesWithThePulse()
+    {
+        send(marked(qsl("mark=busy"), qsl("pulsing\n")));
+        paintSettled(upper());
+        const int head = buffer().paragraphHead(rowOf(qsl("pulsing")));
+        const TParagraphLayout* layout = upper()->cachedLayout(head);
+        QVERIFY(layout);
+        const TDocumentStyle& style = upper()->style();
+        const TParagraphDecor decor{documentMarks::gutterFor(buffer(), head, buffer().paragraphLast(head))};
+        auto drawnAt = [&](const qreal opacity) {
+            QImage image(upper()->width(), layout->height(), QImage::Format_ARGB32);
+            image.fill(style.background);
+            QPainter painter(&image);
+            layout->draw(painter, QPointF(0, 0), buffer(), head, opacity, opacity, QPoint(-1, -1), decor);
+            painter.end();
+            return image;
+        };
+        const QImage full = drawnAt(1.0);
+        const QImage faded = drawnAt(0.25);
+        // The ring's left edge, on the dot's row
+        const int y = qRound(layout->cellRect(0, 0).center().y());
+        int x = static_cast<int>(gutterX(upper())) - style.markDotSize / 2;
+        for (; x < gutterX(upper()) && QColor(full.pixel(x, y)) == style.background; ++x) {
+        }
+        QVERIFY2(x < gutterX(upper()), "no ring was drawn at full strength");
+        const qreal strong = uiDesign::contrastRatio(QColor(full.pixel(x, y)), style.background);
+        const qreal weak = uiDesign::contrastRatio(QColor(faded.pixel(x, y)), style.background);
+        QVERIFY2(weak < strong, qPrintable(qsl("faded ring %1 against full %2").arg(weak).arg(strong)));
     }
 
     void test_joinedMessagesHaveALineBetween()

@@ -584,7 +584,8 @@ void TDocumentView::paintEvent(QPaintEvent* event)
             const QPoint caret = caretHere ? QPoint(mpCaret->mCaretColumn, caretLine - row) : QPoint(-1, -1);
             const TParagraphDecor decor{mMarksSeen ? documentMarks::gutterFor(rows, row, rows.paragraphLast(row)) : TMarkGutter()};
             layout->draw(painter, QPointF(0, mIndex.top(row) - mOffset), rows, row, slow, fast, caret, decor);
-            blinking = blinking || layout->hasBlinkingText();
+            // A busy ring pulses with blinking text, the one setting that lets anything on the page move
+            blinking = blinking || layout->hasBlinkingText() || (decor.mark.dot && decor.mark.mark.kind == TMarkdownMark::Kind::Busy);
         }
         lastDrawn = row;
     }

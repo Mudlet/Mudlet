@@ -391,7 +391,7 @@ void TParagraphLayout::addCaretRun(QList<QTextLayout::FormatRange>& overlays, co
     overlays.append({position - from, length, format});
 }
 
-void TParagraphLayout::drawMark(QPainter& painter, const QPointF& origin, const TMarkGutter& gutter) const
+void TParagraphLayout::drawMark(QPainter& painter, const QPointF& origin, const TMarkGutter& gutter, const qreal busyOpacity) const
 {
     if (gutter.mark.kind == TMarkdownMark::Kind::None || mHeight <= 0 || mStyle.markGutter <= 0) {
         return;
@@ -427,7 +427,9 @@ void TParagraphLayout::drawMark(QPainter& painter, const QPointF& origin, const 
         const qreal width = mStyle.markRingWidth;
         painter.setPen(QPen(colour, width));
         painter.setBrush(Qt::NoBrush);
+        painter.setOpacity(busyOpacity);
         painter.drawEllipse(dot.adjusted(width / 2, width / 2, -width / 2, -width / 2));
+        painter.setOpacity(1.0);
     } else {
         painter.setPen(Qt::NoPen);
         painter.setBrush(colour);
@@ -453,7 +455,7 @@ void TParagraphLayout::draw(
         painter.fillRect(QRectF(origin.x() + mLeft, origin.y() + mHeight / 2, mWidth - mLeft - mStyle.sideMargin, 1), mStyle.rule);
     }
     // Over the code panel, which reaches into the gutter
-    drawMark(painter, origin, decor.mark);
+    drawMark(painter, origin, decor.mark, blinkOpacity);
     // With the caret in this paragraph: its position in the text when on a drawn character, else -1 and a block is
     // drawn in its cell
     int caretPosition = -1;
