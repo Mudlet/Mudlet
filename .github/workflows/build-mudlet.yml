@@ -33,10 +33,15 @@ jobs:
     name: ${{matrix.buildname}}
     runs-on: ${{matrix.os}}
     if: ${{ github.repository_owner == 'Mudlet' }}
-    env:
+    # GitHub keeps one pending job per group, so in a burst of merges the commits queued behind the running build
+    # are skipped for the newest, rather than each waiting for the few macOS runners; skipped ones show as cancelled
+    concurrency:
+      group: ${{ github.workflow }}-${{ matrix.buildname }}-${{ (github.event_name == 'push' && github.ref == 'refs/heads/development') && 'development-push' || github.run_id }}
+      cancel-in-progress: false
+    env: &compile-env
       LUA_VERSION: '5.1.5'
       CCACHE_MAXSIZE: ${{ matrix.ccache_maxsize || '500M' }}
-      CCACHE_COMPRESSLEVEL: ${{ (github.ref_name == 'development' && github.event_name != 'schedule' && github.event.inputs.scheduled != 'true') && '19' || '1' }}
+      CCACHE_COMPRESSLEVEL: ${{ (github.ref_name == 'development' && ((github.event_name != 'schedule' && github.event.inputs.scheduled != 'true') || (github.job == 'compile-mudlet-nightly' && matrix.pgo != 'true'))) && '19' || '1' }}
       # macOS and Linux releases are built profile-guided - see cmake/ProfileGuidedOptimization.cmake -
       # and so are macOS PTBs, at their own build type, so a broken profile-guided build shows up the
       # next morning rather than on release day. Linux PTBs are AddressSanitizer builds instead, so
@@ -66,32 +71,14 @@ jobs:
             # builds (tagged Mudlet-*) or a manual pgo run - ASAN adds significant runtime overhead
             enable_asan: 'true'
             pgo: 'true'
-          - os: ubuntu-22.04
-            # Another try to use GCC12
-            buildname: 'ubuntu (x86_64)'
-            compiler: gcc_64
-            gcc_compiler_version: 12
-            qt: '6.11.3'
-            ccache_id: ubuntu-gcc
-            ccache_maxsize: 2G
           - os: ubuntu-26.04
             buildname: 'ubuntu / clang'
             compiler: clang_64
             gcc_compiler_version: 14
             qt: '6.11.3'
             ccache_id: ubuntu-clang
-          # Homebrew no longer bottles for Intel: this job pours the Sonoma bottles the image's frozen Homebrew still
-          # names (HOMEBREW_NO_AUTO_UPDATE), and uses the pcre2, sqlite, libzip and oniguruma the image preinstalls.
-          # No tests: only the getOS processor spec branches on host architecture, and the Linux and Windows jobs run
-          # it on x86_64, so the arm64 job covers the rest on a faster pool.
-          - os: macos-15-intel
-            buildname: 'macos (x86_64)'
-            compiler: clang_64
-            qt: '6.11.3'
-            ccache_id: macos-x64
-            deploy: 'deploy'
-            build_tests: 'false'
-            pgo: 'true'
+            # The shared steps read it, and actionlint wants every matrix property defined
+            build_tests: 'true'
           # macOS 15, not 26: bundled Homebrew libraries carry the minos of the macOS they were bottled for
           # (15.0 here, 26.0 on macos-26), whatever CMAKE_OSX_DEPLOYMENT_TARGET says.
           - os: macos-15
@@ -103,7 +90,7 @@ jobs:
             run_tests: 'true'
             pgo: 'true'
 
-    steps:
+    steps: &compile-steps
     # upload-artifact and cache refuse a path with '..' in it, so the folder above the checkout gets a name
     - name: Note the folder above the checkout
       shell: bash
@@ -473,7 +460,7 @@ jobs:
     - name: recompress the restored ccache
       if: >-
         github.ref_name == 'development'
-        && github.event_name != 'schedule' && github.event.inputs.scheduled != 'true'
+        && ((github.event_name != 'schedule' && github.event.inputs.scheduled != 'true') || github.job == 'compile-mudlet-nightly')
       run: |
         ccache --recompress 19
         ccache --show-compression
@@ -517,9 +504,10 @@ jobs:
       run: ccache --evict-older-than "$(( $(date +%s) - CCACHE_BUILD_START + 60 ))s"
 
     - name: Save ccache
+      # 'ubuntu (x86_64)' never builds a push to development, so it saves its cache from its PTB run
       if: >-
         always() && github.ref_name == 'development'
-        && github.event_name != 'schedule' && github.event.inputs.scheduled != 'true'
+        && ((github.event_name != 'schedule' && github.event.inputs.scheduled != 'true') || github.job == 'compile-mudlet-nightly')
         && env.MUDLET_PGO_BUILD != 'true'
       uses: actions/cache/save@v6
       with:
@@ -917,6 +905,86 @@ jobs:
           exit 1
         fi
 
+  # Skipped on pushes to development, where the Intel job would take one of the few macOS runners
+  # for a build that runs no tests, and 'ubuntu (x86_64)' deploys nothing
+  compile-mudlet-nightly:
+    name: ${{matrix.buildname}}
+    runs-on: ${{matrix.os}}
+    if: ${{ github.repository_owner == 'Mudlet' && !(github.event_name == 'push' && github.ref == 'refs/heads/development') }}
+    env: *compile-env
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            # Another try to use GCC12
+            buildname: 'ubuntu (x86_64)'
+            compiler: gcc_64
+            gcc_compiler_version: 12
+            qt: '6.11.3'
+            ccache_id: ubuntu-gcc
+            ccache_maxsize: 2G
+            # The shared steps read these, and actionlint wants every matrix property defined
+            run_tests: 'false'
+            enable_asan: 'false'
+          # Homebrew no longer bottles for Intel: this job pours the Sonoma bottles the image's frozen Homebrew still
+          # names (HOMEBREW_NO_AUTO_UPDATE), and uses the pcre2, sqlite, libzip and oniguruma the image preinstalls.
+          # No tests: only the getOS processor spec branches on host architecture, and the Linux and Windows jobs run
+          # it on x86_64, so the arm64 job covers the rest on a faster pool.
+          - os: macos-15-intel
+            buildname: 'macos (x86_64)'
+            compiler: clang_64
+            qt: '6.11.3'
+            ccache_id: macos-x64
+            deploy: 'deploy'
+            build_tests: 'false'
+            pgo: 'true'
+
+    steps: *compile-steps
+
+  # No push build shows a broken x86_64 build, so the nightly files it. One open issue is reused, so a week of red
+  # is one thread rather than seven issues
+  report-nightly-failure:
+    name: Report a failed nightly build
+    needs: compile-mudlet-nightly
+    if: >-
+      failure() && github.ref == 'refs/heads/development'
+      && (github.event_name == 'schedule' || github.event.inputs.scheduled == 'true')
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      issues: write
+    steps:
+    - name: Open or update the nightly failure issue
+      shell: bash
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        GH_REPO: ${{ github.repository }}
+        RUN_ID: ${{ github.run_id }}
+        SHA: ${{ github.sha }}
+      run: |
+        repo_url="${GITHUB_SERVER_URL}/${GH_REPO}"
+        failed="$(gh api --paginate "repos/${GH_REPO}/actions/runs/${RUN_ID}/jobs?per_page=100" \
+          --jq '.jobs[] | select(.conclusion == "failure") | "- [\(.name)](\(.html_url))"')"
+        last_good="$(gh run list --workflow build-mudlet.yml --branch development --event schedule \
+          --status success --limit 1 --json headSha --jq '.[0].headSha // ""')"
+        {
+          printf 'The nightly build of %s failed:\n\n%s\n\n' "${SHA}" "${failed}"
+          if [ -n "${last_good}" ]; then
+            printf 'Merged since the last green nightly: %s/compare/%s...%s\n\n' "${repo_url}" "${last_good}" "${SHA}"
+          fi
+          printf '[Run log](%s/actions/runs/%s)\n\n' "${repo_url}" "${RUN_ID}"
+          printf '<sub>Opened by build-mudlet.yml. Close it once the nightly is green again.</sub>\n'
+        } > issue.md
+        title='Nightly build failed'
+        existing="$(gh issue list --state open --search "\"${title}\" in:title" --json number,title \
+          | jq -r --arg t "${title}" '[.[] | select(.title == $t)][0].number // ""')"
+        if [ -n "${existing}" ]; then
+          gh issue comment "${existing}" --body-file issue.md
+        else
+          gh issue create --title "${title}" --label regression --body-file issue.md
+        fi
+
   # Every development build saves its ccache under a new per-commit key and only
   # the newest is ever restored, so the older ones would sit in the 10GB quota
   # until GitHub's least-recently-used eviction, which is as likely to drop a
@@ -927,7 +995,7 @@ jobs:
   # alongside the builds, it keeps the previous push's entries, which they restore.
   prune-superseded-ccache:
     name: Delete superseded ccache entries
-    # Skipped on PTBs, which save no ccache. A failed sweep must not fail the run:
+    # Skipped on PTBs: the next push's sweep covers the one entry they save. A failed sweep must not fail the run:
     # releases from development are built from whichever platforms' runs succeeded.
     if: >-
       github.repository_owner == 'Mudlet' && github.ref == 'refs/heads/development'
