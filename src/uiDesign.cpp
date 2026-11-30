@@ -2416,8 +2416,9 @@ QPalette menuPaletteOf(const QAction* pAction)
     return QApplication::palette("QMenu");
 }
 
-// A base style draws a switched-on entry's icon in place of its tick with only a sunken box behind it, near 1.3:1 on a
-// light Fusion menu. Same size as the glyph, as a style scales whatever it is given down to its icon size, glyph and all
+// A base style draws a switched-on entry's icon in place of its tick, so the picture carries the mark; MudletProxyStyle
+// keeps the sunken box Fusion and the Windows styles draw from behind it (scmProp_outlinedMenuGlyph). Same size as the
+// glyph, as a style scales whatever it is given down to its icon size, glyph and all
 QPixmap outlinedGlyph(const QPixmap& glyph, const QColor& outline, const QColor& wash, const QAction* pAction)
 {
     const QMenu* pMenu = menuHolding(pAction);
@@ -2482,11 +2483,13 @@ void restyleMenuGlyphs(const QList<ActionGlyph>& glyphs, const ThemeTokens& toke
             chosenOn = glyph.glyphOn.isEmpty() ? chosenOff : tintedGlyph(glyphPixmap(glyph.glyphOn), chosenRowInk);
         }
         // Each replaces the recipe's own pixmap of that mode, state and size
-        if (drawnBy == MenuDrawnBy::BaseStyle && glyph.pAction->isCheckable()) {
+        const bool outlined = drawnBy == MenuDrawnBy::BaseStyle && glyph.pAction->isCheckable();
+        if (outlined) {
             icon.addPixmap(outlinedGlyph(icon.pixmap(raster, 1.0, QIcon::Normal, QIcon::On), tokens.accent, tokens.accentWash, glyph.pAction), QIcon::Normal, QIcon::On);
             icon.addPixmap(outlinedGlyph(icon.pixmap(raster, 1.0, QIcon::Disabled, QIcon::On), tokens.disabledText, QColor(), glyph.pAction), QIcon::Disabled, QIcon::On);
             chosenOn = outlinedGlyph(chosenOn, chosenRowInk, QColor(), glyph.pAction);
         }
+        glyph.pAction->setProperty(scmProp_outlinedMenuGlyph, outlined);
         for (const QIcon::Mode mode : {QIcon::Active, QIcon::Selected}) {
             icon.addPixmap(chosenOff, mode, QIcon::Off);
             icon.addPixmap(chosenOn, mode, QIcon::On);

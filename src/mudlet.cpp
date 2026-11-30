@@ -5173,6 +5173,8 @@ void mudlet::restyleToolBarIcons()
 {
     const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
     uiDesign::restyleToolBarGlyphs(mToolBarGlyphs, tokens, mColouredIcons);
+    // Before the menus' glyphs, which are inked for the palette and style the bar's sheet gives its menus
+    restyleMenuBar();
     // A native bar ignores every sheet
     uiDesign::MenuDrawnBy menusDrawnBy = uiDesign::MenuDrawnBy::BaseStyle;
     if (menuBar()->isNativeMenuBar()) {
@@ -5188,7 +5190,6 @@ void mudlet::restyleToolBarIcons()
     uiDesign::ToolBarOverflow::restyle(mpMainToolBar, tokens);
     uiDesign::ToolBarOverflow::restyle(mpToolBarReplay, tokens);
     restyleMainToolBar();
-    restyleMenuBar();
 }
 
 // A script's sheet naming these styles the bars as before the design, whose rules set on a bar itself would outrank an
@@ -8488,7 +8489,9 @@ void mudlet::setAppearance(const enums::Appearance state, const bool& loading)
 void mudlet::setAppStyleSheet(const QString& styleSheet)
 {
     qApp->setStyleSheet(styleSheet);
-    restyleMainToolBar();
+    // Not only on this window's StyleChange: for a sheet replacing another, Qt sends that before it repolishes the menus
+    // whose palette the glyphs under the pointer are inked for
+    restyleToolBarIcons();
     refreshTabBarsAfterStyleChange();
 }
 

@@ -72,6 +72,9 @@ inline constexpr char scmProp_aboutCardPlain[] = "aboutCardPlain";
 inline constexpr char scmProp_menuButton[] = "uiMenuButton";
 // Opt-in, and never on two buttons of one window: two lit buttons tell the reader nothing
 inline constexpr char scmProp_primaryButton[] = "uiPrimaryButton";
+// On a menu entry whose switched-on pictures carry the outline that marks it, which MudletProxyStyle then has Fusion and
+// the Windows styles draw with no sunken panel behind it
+inline constexpr char scmProp_outlinedMenuGlyph[] = "uiOutlinedMenuGlyph";
 
 // Every surface is mixed from the palette, so a theme change moves them all together; the depth model is
 // "Three tones of depth" in docs/design-language.md.

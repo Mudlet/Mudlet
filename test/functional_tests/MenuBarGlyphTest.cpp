@@ -38,7 +38,9 @@
 #include <QImage>
 #include <QMenu>
 #include <QMenuBar>
+#include <QPainter>
 #include <QPalette>
+#include <QProxyStyle>
 #include <QScopeGuard>
 #include <QSet>
 #include <QSignalBlocker>
@@ -346,10 +348,114 @@ private:
         return strongest;
     }
 
+    // Under DarkTheme and MudletProxyStyle, the style that draws the rows
+    static QString drawingStyleName()
+    {
+        const QStyle* pStyle = QApplication::style();
+        while (const auto* pProxy = qobject_cast<const QProxyStyle*>(pStyle)) {
+            pStyle = pProxy->baseStyle();
+        }
+        return pStyle->name();
+    }
+
+    static QRect devicePixelsOf(const QImage& shot, const QRect& logical)
+    {
+        const qreal ratio = shot.devicePixelRatio();
+        return QRect(qRound(logical.left() * ratio), qRound(logical.top() * ratio), qRound(logical.width() * ratio), qRound(logical.height() * ratio)) & shot.rect();
+    }
+
+    // As a style draws it: the icon at the menu's icon size and the grab's pixel ratio, laid over the row's surface alone
+    static QImage pictureOnTheSurface(const QAction* pEntry, const QMenu* pMenu, const QImage& shot, const QIcon::Mode mode, const QIcon::State state, const QColor& surface)
+    {
+        const int size = menuIconSizeOf(pMenu);
+        QImage picture = pEntry->icon().pixmap(QSize(size, size), shot.devicePixelRatio(), mode, state).toImage().convertToFormat(QImage::Format_ARGB32);
+        picture.setDevicePixelRatio(1.0);
+        QImage onTheSurface(picture.size(), QImage::Format_ARGB32);
+        onTheSurface.fill(surface);
+        QPainter painter(&onTheSurface);
+        painter.drawImage(0, 0, picture);
+        painter.end();
+        return onTheSurface;
+    }
+
+    // In device pixels: anything a style draws under or over the picture is a pixel that differs
+    static int pixelsApartFrom(const QImage& shot, const QPoint& at, const QImage& expected)
+    {
+        int apart = 0;
+        for (int y = 0; y < expected.height(); ++y) {
+            for (int x = 0; x < expected.width(); ++x) {
+                const QPoint here = at + QPoint(x, y);
+                apart += shot.rect().contains(here) && TestPixels::readsAs(shot.pixelColor(here), expected.pixelColor(x, y), scmInkTolerance) ? 0 : 1;
+            }
+        }
+        return apart;
+    }
+
+    struct Placed
+    {
+        QRect at;
+        int apart = -1;
+    };
+    static Placed placedIn(const QImage& shot, const QRect& within, const QImage& expected)
+    {
+        Placed best;
+        for (int top = within.top(); top + expected.height() <= within.bottom() + 1; ++top) {
+            for (int left = within.left(); left + expected.width() <= within.right() + 1; ++left) {
+                if (const int apart = pixelsApartFrom(shot, QPoint(left, top), expected); best.apart < 0 || apart < best.apart) {
+                    best = {QRect(QPoint(left, top), expected.size()), apart};
+                }
+            }
+        }
+        return best;
+    }
+
+    // One device pixel outside the picture, clear of the line Fusion draws round a hovered row's edge
+    static QList<QColor> justOutside(const QImage& shot, const QRect& picture, const QRect& row)
+    {
+        const QRect clear = row.adjusted(1, 1, -1, -1);
+        const QRect ring = picture.adjusted(-1, -1, 1, 1);
+        QList<QColor> outside;
+        for (int y = ring.top(); y <= ring.bottom(); ++y) {
+            for (int x = ring.left(); x <= ring.right(); ++x) {
+                if (!picture.contains(x, y) && clear.contains(x, y)) {
+                    outside << shot.pixelColor(x, y);
+                }
+            }
+        }
+        return outside;
+    }
+
+    // Each pixel of the picture's edge that is the outline's own ink, against the pixel beside it outside the picture
+    static Outline outlineAgainstWhatSurroundsIt(const QImage& shot, const QRect& picture, const QColor& ink)
+    {
+        Outline outline;
+        const auto read = [&shot, &ink, &outline](const QPoint& at, const QPoint& outward) {
+            const QColor line = shot.pixelColor(at);
+            if (!shot.rect().contains(at + outward) || !TestPixels::readsAs(line, ink, scmInkTolerance)) {
+                return;
+            }
+            const qreal ratio = uiDesign::contrastRatio(line, shot.pixelColor(at + outward));
+            outline.weakestRatio = outline.pixels == 0 ? ratio : qMin(outline.weakestRatio, ratio);
+            ++outline.pixels;
+        };
+        for (int x = picture.left(); x <= picture.right(); ++x) {
+            read(QPoint(x, picture.top()), QPoint(0, -1));
+            read(QPoint(x, picture.bottom()), QPoint(0, 1));
+        }
+        for (int y = picture.top(); y <= picture.bottom(); ++y) {
+            read(QPoint(picture.left(), y), QPoint(-1, 0));
+            read(QPoint(picture.right(), y), QPoint(1, 0));
+        }
+        return outline;
+    }
+
     // On its own, a sheet that colours only the row under the pointer leaves the rows to the base style; one giving the rows a box
     // has every row drawn by Qt's stylesheet style (QStyleSheetStyle::drawControl(), CE_MenuItem)
     static QString hoveredRowSheet() { return qsl("QMenu::item:selected { background-color: #444444; }"); }
     static QString paddedRowsSheet() { return qsl("QMenu { background: #222; color: #ddd; } QMenu::item { padding: 4px 24px; } QMenu::item:selected { background: #444; }"); }
+    // Names no QMenu, so the base style draws the rows, in the selection colours the sheet gives the menus' palette
+    static QString selectionColoursSheet() { return qsl("QWidget { selection-background-color: #fae278; selection-color: #301800; }"); }
+    static QColor selectionColoursSheetsHighlight() { return QColor(0xfa, 0xe2, 0x78); }
 
     static QColor scriptsWash() { return QColor(200, 40, 40); }
 
@@ -892,6 +998,143 @@ private slots:
         QVERIFY2(touching.isEmpty(), qPrintable(qsl("switched on, these glyphs reach into the menu pixel inside their outline: %1").arg(touching.join(qsl(", ")))));
     }
 
+    // Fusion sinks a panel behind a switched-on entry's icon, against which the outline in the picture reads 2.66:1 on the
+    // light appearance and 2.00:1 on the dark, so the design's own switches stand on the menu itself. A switch without a
+    // picture keeps its tick, and one whose picture is not the design's, which carries no outline, keeps the panel
+    void test_fusionDrawsNothingBehindASwitchedOnEntrysPicture()
+    {
+        mudlet* pMudlet = mudlet::self();
+        QAction* pEntry = pMudlet->dactionInputLine;
+        QMenu* pMenu = pMudlet->menuEditor;
+        QVERIFY2(pEntry->isCheckable() && pEntry->isEnabled(), "Compact input line is not a switch that can be used, so there is no switched-on entry to read");
+        const bool iconsHidden = qApp->testAttribute(Qt::AA_DontShowIconsInMenus);
+        const bool wasChecked = pEntry->isChecked();
+        qApp->setAttribute(Qt::AA_DontShowIconsInMenus, false);
+        QAction* pBare = pMenu->addAction(qsl("Without a picture"));
+        pBare->setCheckable(true);
+        // A picture for each state, as the design's switches carry
+        QIcon ownPicture;
+        const QPixmap ownGlyph = uiDesign::tintedGlyph(uiDesign::glyphPixmap(qsl(":/icons/settings-input.svg")), QApplication::palette().color(QPalette::Text));
+        ownPicture.addPixmap(ownGlyph, QIcon::Normal, QIcon::Off);
+        ownPicture.addPixmap(ownGlyph, QIcon::Normal, QIcon::On);
+        QAction* pForeign = pMenu->addAction(ownPicture, qsl("With a picture of its own"));
+        pForeign->setCheckable(true);
+        auto restore = qScopeGuard([pMenu, pEntry, pBare, pForeign, wasChecked, iconsHidden]() {
+            pMenu->removeAction(pBare);
+            pMenu->removeAction(pForeign);
+            delete pBare;
+            delete pForeign;
+            const QSignalBlocker quiet(pEntry);
+            pEntry->setChecked(wasChecked);
+            qApp->setAttribute(Qt::AA_DontShowIconsInMenus, iconsHidden);
+            TestPixels::setAppearanceAndWait(enums::Appearance::systemSetting);
+        });
+        const auto switchAll = [pEntry, pBare, pForeign](const bool on) {
+            for (QAction* pSwitch : {pEntry, pBare, pForeign}) {
+                const QSignalBlocker quiet(pSwitch);
+                pSwitch->setChecked(on);
+            }
+        };
+
+        QStringList findings;
+        QStringList notFusion;
+        for (const enums::Appearance appearance : {enums::Appearance::dark, enums::Appearance::light}) {
+            TestPixels::setAppearanceAndWait(appearance);
+            if (drawingStyleName().compare(qsl("fusion"), Qt::CaseInsensitive)) {
+                notFusion << qsl("%1 (%2)").arg(appearanceSaidAs(appearance), drawingStyleName());
+                continue;
+            }
+            const QColor accent = uiDesign::themeTokens().accent;
+            const QColor chosenInk = chosenRowInk(QApplication::palette(pMenu));
+            for (const bool hovered : {false, true}) {
+                const QString said = qsl("%1, %2").arg(appearanceSaidAs(appearance), hovered ? qsl("under the pointer") : qsl("at rest"));
+                switchAll(false);
+                const QImage off = shotOf(pMenu, hovered ? pEntry : nullptr);
+                switchAll(true);
+                const QImage on = shotOf(pMenu, hovered ? pEntry : nullptr);
+                QVERIFY2(!off.isNull() && !on.isNull(), "the Toolbox menu never came up to be grabbed");
+                const QIcon::Mode mode = hovered ? QIcon::Active : QIcon::Normal;
+                const QRect row = pMenu->actionGeometry(pEntry);
+                const QRect rowPixels = devicePixelsOf(on, row);
+                const QColor surface = mostCommonColour(off, row);
+
+                // Switched off nothing is drawn behind the picture, so that is where the style puts it switched on as well
+                const Placed placed = placedIn(off, devicePixelsOf(off, leadingColumnOf(row)), pictureOnTheSurface(pEntry, pMenu, off, mode, QIcon::Off, surface));
+                QVERIFY2(placed.apart == 0,
+                         qPrintable(qsl("%1: Compact input line's switched-off picture is nowhere in its row as it would be on the menu's %2 (%3 pixels apart at best), so nothing below is read in "
+                                        "the right place")
+                                            .arg(said, surface.name(), QString::number(placed.apart))));
+
+                const int apart = pixelsApartFrom(on, placed.at.topLeft(), pictureOnTheSurface(pEntry, pMenu, on, mode, QIcon::On, surface));
+                int notTheSurface = 0;
+                QColor firstNotTheSurface;
+                for (const QColor& pixel : justOutside(on, placed.at, rowPixels)) {
+                    if (!TestPixels::readsAs(pixel, surface, scmInkTolerance) && notTheSurface++ == 0) {
+                        firstNotTheSurface = pixel;
+                    }
+                }
+                const QColor ink = hovered ? chosenInk : accent;
+                const Outline outline = outlineAgainstWhatSurroundsIt(on, placed.at, ink);
+                qInfo().noquote()
+                        << qsl("  %1: on the menu's %2, %3 pixels of the switched-on picture differ from it laid on the menu alone, %4 pixels just outside it are not the menu (the first %5), "
+                               "and the outline in %6 reads at %7:1 against what is beside it")
+                                   .arg(said,
+                                        surface.name(),
+                                        QString::number(apart),
+                                        QString::number(notTheSurface),
+                                        firstNotTheSurface.isValid() ? firstNotTheSurface.name() : qsl("none"),
+                                        ink.name(),
+                                        QString::number(outline.weakestRatio, 'f', 2));
+                if (apart > 0) {
+                    findings << qsl("%1: %2 pixels of the switched-on picture are not the picture on the menu's %3, so something is drawn behind or over it")
+                                        .arg(said, QString::number(apart), surface.name());
+                }
+                if (notTheSurface > 0) {
+                    findings << qsl("%1: %2 pixels just outside the outline read %3 rather than the menu's %4").arg(said, QString::number(notTheSurface), firstNotTheSurface.name(), surface.name());
+                }
+                if (outline.pixels <= placed.at.height() || outline.weakestRatio < uiDesign::scmQuietMinimumRatio) {
+                    findings << qsl("%1: the outline in %2 (%3 pixels of it at the picture's edge) reads at %4:1 against what is beside it")
+                                        .arg(said, ink.name(), QString::number(outline.pixels), QString::number(outline.weakestRatio, 'f', 2));
+                }
+
+                if (hovered) {
+                    continue;
+                }
+                // Fusion draws the box switched off too, and the tick in it in the menu's Text darker(120)
+                const QColor tickInk = QApplication::palette(pMenu).color(QPalette::Text).darker(120);
+                const QRect bareColumn = leadingColumnOf(pMenu->actionGeometry(pBare));
+                int ticked = 0;
+                for (int y = bareColumn.top(); y <= bareColumn.bottom(); ++y) {
+                    for (int x = bareColumn.left(); x <= bareColumn.right(); ++x) {
+                        const QColor was = TestPixels::sampled(off, QPoint(x, y));
+                        const QColor is = TestPixels::sampled(on, QPoint(x, y));
+                        ticked += is.isValid() && TestPixels::distance(is, tickInk) <= scmDrawnInkTolerance && TestPixels::distance(was, tickInk) > scmDrawnInkTolerance ? 1 : 0;
+                    }
+                }
+                if (ticked == 0) {
+                    findings << qsl("%1: switched on, a switch without a picture shows no tick in %2").arg(said, tickInk.name());
+                }
+                // The same place in its own row, as every row of the menu lays out its leading column alike
+                const QRect foreignPicture = placed.at.translated(devicePixelsOf(on, pMenu->actionGeometry(pForeign)).topLeft() - rowPixels.topLeft());
+                int sunken = 0;
+                for (const QColor& pixel : justOutside(on, foreignPicture, devicePixelsOf(on, pMenu->actionGeometry(pForeign)))) {
+                    sunken += TestPixels::readsAs(pixel, surface, scmInkTolerance) ? 0 : 1;
+                }
+                if (sunken == 0) {
+                    findings << qsl("%1: a switch whose picture is not the design's lost the panel Fusion marks it with").arg(said);
+                }
+            }
+        }
+        if (!notFusion.isEmpty()) {
+            qInfo().noquote() << qsl("  not drawn by Fusion here, so not read: %1").arg(notFusion.join(qsl(", ")));
+        }
+
+        if (notFusion.size() == 2) {
+            QSKIP("neither appearance draws its menus with Fusion here");
+        }
+        QVERIFY2(findings.isEmpty(), qPrintable(findings.join(qsl("; "))));
+    }
+
     // A native menu - the macOS menu bar, a desktop's global menu - draws its own tick beside the picture it copies, and a
     // script's sheet draws the outline round it, so an outline in the picture as well would be a second one
     void test_aMenuDrawingItsOwnMarkGetsNoOutlineInThePicture()
@@ -1130,6 +1373,71 @@ private slots:
         QVERIFY2(afterTheSheet.isEmpty(), qPrintable(qsl("with the sheet gone, these glyphs are not back in the chosen-row ink: %1").arg(afterTheSheet.join(qsl(", ")))));
         QVERIFY2(stylesMenus || !menuBarSheet.contains(qsl("QMenu::icon")),
                  qPrintable(qsl("a sheet naming only the bar put an icon rule on the menu bar, which hands the menus' glyphs to the stylesheet style: %1").arg(menuBarSheet)));
+    }
+
+    void test_theRowUnderThePointerFollowsAScriptsSelectionColours_data()
+    {
+        QTest::addColumn<bool>("application");
+        QTest::addColumn<QString>("sheetBefore");
+        QTest::addColumn<QString>("sheet");
+        for (const bool application : {true, false}) {
+            const char* road = application ? "setAppStyleSheet" : "setProfileStyleSheet";
+            QTest::addRow("%s, selection colours", road) << application << QString() << selectionColoursSheet();
+            // Qt repolishes for a sheet that replaces another, rather than putting a new style in place
+            QTest::addRow("%s, selection colours replacing another sheet", road) << application << qsl("QMenuBar { background-color: #102030; }") << selectionColoursSheet();
+        }
+    }
+
+    // A script's sheet reaches the menus' palette through the menu bar or the application, so the glyphs under the
+    // pointer are inked for it only once the sheet has reached the menus
+    void test_theRowUnderThePointerFollowsAScriptsSelectionColours()
+    {
+        QFETCH(bool, application);
+        QFETCH(QString, sheetBefore);
+        QFETCH(QString, sheet);
+        mudlet* pMudlet = mudlet::self();
+        const bool iconsHidden = qApp->testAttribute(Qt::AA_DontShowIconsInMenus);
+        qApp->setAttribute(Qt::AA_DontShowIconsInMenus, false);
+        auto restore = qScopeGuard([iconsHidden]() {
+            qApp->setAttribute(Qt::AA_DontShowIconsInMenus, iconsHidden);
+            dropScriptSheets();
+        });
+        if (!sheetBefore.isEmpty()) {
+            useScriptSheet(application, sheetBefore);
+        }
+        useScriptSheet(application, sheet);
+
+        QMenu* pMenu = pMudlet->menuGames;
+        QAction* pEntry = pMudlet->dactionConnect;
+        const QImage shot = shotOf(pMenu, pEntry);
+        QVERIFY2(!shot.isNull(), "the Games menu never came up to be grabbed");
+        const QRect row = pMenu->actionGeometry(pEntry);
+        const QColor fill = mostCommonColour(shot, row);
+        // Inside the fill's outline, so neither it nor the menu's own surface round the row is read
+        const QRect glyphColumn = QRect(row.left(), row.top(), row.height(), row.height()).adjusted(2, 2, -2, -2);
+        qreal strongest = 1.0;
+        QColor strongestPixel;
+        for (int y = glyphColumn.top(); y <= glyphColumn.bottom(); ++y) {
+            for (int x = glyphColumn.left(); x <= glyphColumn.right(); ++x) {
+                const QColor pixel = TestPixels::sampled(shot, QPoint(x, y));
+                if (const qreal ratio = pixel.isValid() ? uiDesign::contrastRatio(pixel, fill) : 1.0; ratio > strongest) {
+                    strongest = ratio;
+                    strongestPixel = pixel;
+                }
+            }
+        }
+        const QColor wanted = chosenRowInk(pMenu->palette());
+        const QColor inked = strongestInk(drawnAt(pEntry->icon(), QIcon::Active, QIcon::Off));
+        qInfo().noquote() << qsl("  the hovered Play row is filled %1; its glyph is inked %2 against the %3 its menu's palette asks for, and its strongest pixel %4 reads at %5:1 on the fill")
+                                     .arg(fill.name(), inked.name(), wanted.name(), strongestPixel.isValid() ? strongestPixel.name() : qsl("none"), QString::number(strongest, 'f', 2));
+
+        QVERIFY2(TestPixels::readsAs(fill, selectionColoursSheetsHighlight(), scmInkTolerance),
+                 qPrintable(qsl("the hovered Play row is filled %1 rather than the sheet's selection colour %2, so the sheet never reached the menu")
+                                    .arg(fill.name(), selectionColoursSheetsHighlight().name())));
+        QVERIFY2(TestPixels::readsAs(inked, wanted, scmInkTolerance),
+                 qPrintable(qsl("under the pointer the glyph is inked %1 rather than %2, the ink of the palette the sheet gives its menu").arg(inked.name(), wanted.name())));
+        QVERIFY2(strongest >= uiDesign::scmQuietMinimumRatio,
+                 qPrintable(qsl("the hovered Play row's glyph reads at %1:1 at its strongest on the row's %2").arg(QString::number(strongest, 'f', 2), fill.name())));
     }
 
     // The Windows platform theme gives QMenu a palette of its own, apart from the application's

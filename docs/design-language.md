@@ -629,6 +629,14 @@ centre, which leaves a whole menu pixel clear inside the outline at 16px. At tha
 size the smaller glyphs are softer than the ones switched off: the speaker's cross
 closes up into a dot and the underscore of the input line's prompt spreads over
 two rows of pixels.
+Fusion and the Windows styles sink a panel behind a switched-on entry's picture
+as well, and against Fusion's the outline reads 2.66:1 on the light appearance
+and 2.00:1 on the dark, so each such entry carries `scmProp_outlinedMenuGlyph`
+and `MudletProxyStyle` hands those styles its row as one that is not checkable,
+holding the switched-on pictures as its only ones: no panel and no tick, and the
+outline on the menu itself at 3.69:1 and 4.35:1. The other styles draw a tick of
+their own beside the picture, which that would take away, so their rows are left
+as they are.
 Who draws the menus is `MenuDrawnBy`, which `mudlet::restyleToolBarIcons()` passes:
 `NativeMenuBar` while `QMenuBar::isNativeMenuBar()`, as a native menu draws its own
 tick beside the picture it copies, `ScriptSheet` while a script's sheet names
