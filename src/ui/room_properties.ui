@@ -133,6 +133,9 @@
          <property name="text">
           <string>Notes:</string>
          </property>
+         <property name="buddy">
+          <cstring>plainTextEdit_notes</cstring>
+         </property>
         </widget>
        </item>
        <item row="6" column="1">
