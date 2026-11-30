@@ -19,6 +19,7 @@
 
 #include <QAccessible>
 #include <QApplication>
+#include <QFontInfo>
 #include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
@@ -357,7 +358,10 @@ private slots:
             QCOMPARE(text()->characterRect(offsetOf(cell.y(), cell.x())), expected);
         }
         QVERIFY2(screenRectOf(tail, lastColumn).top() > screenRectOf(paragraph, 0).top(), "the paragraph did not wrap, so its second drawn line was not tried");
-        QVERIFY(text()->characterRect(offsetOf(paragraph, 0)).width() < text()->characterRect(offsetOf(paragraph, 5)).width());
+        // Prose is in the main window's font, so only a proportional one draws an i narrower than a W
+        if (!QFontInfo(upper()->style().prose).fixedPitch()) {
+            QVERIFY(text()->characterRect(offsetOf(paragraph, 0)).width() < text()->characterRect(offsetOf(paragraph, 5)).width());
+        }
     }
 
     void test_characterRectIsEmptyOffScreen()
