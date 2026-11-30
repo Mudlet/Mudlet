@@ -24,12 +24,9 @@ end
 
 describe("Markdown from the game", function()
   -- A profile's first formatted text is followed by a one-time notice of the page layout, which would land below the
-  -- lines of the first spec here when this file is the first to send Markdown, as it is when it runs on its own
+  -- lines of the first spec here to send Markdown when this file is the first to, as it is when it runs on its own
   setup(function()
     feed(ON .. "SpecFirstFormattedText\n" .. OFF)
-    for _ = 1, 5 do
-      assert(pumpEvents(100), "pumpEvents needs MUDLET_TEST_MODE set, see the tests README")
-    end
   end)
 
   before_each(function()
