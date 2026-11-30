@@ -36,9 +36,9 @@ jobs:
           # spurious steps in the build and broke things! - SlySven
           # Smaller than build-mudlet.yml's on purpose - only builds that produce
           # an artifact, plus a compile-only 'ubuntu / clang'. 'ubuntu (x86_64)'
-          # and 'macos (x86_64)' still run there on every push to development,
-          # nightly and for releases: GitHub runs only a few macOS jobs at once for
-          # the whole repository, and the Intel job runs no tests to begin with.
+          # and 'macos (x86_64)' run there on everything but pushes to development:
+          # GitHub runs only a few macOS jobs at once for the whole repository, and
+          # the Intel job runs no tests to begin with.
           # oldest OS supported for maximum compatibility of built AppImage
           - os: ubuntu-22.04
             buildname: 'ubuntu / gcc / lua tests + leak detection'
