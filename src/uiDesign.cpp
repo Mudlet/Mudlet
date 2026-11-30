@@ -1581,7 +1581,7 @@ QString menuStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix)
 namespace {
 QColor menuIconOutlineInk(const ThemeTokens& tokens, const QColor& fill)
 {
-    return readableOn(fill, tokens.accent, fill.lightness() < 128 ? QColor(Qt::white) : QColor(Qt::black), scmQuietMinimumRatio);
+    return readableOn(fill, tokens.accent, lightnessLimit(fill.lightness() < 128), scmQuietMinimumRatio);
 }
 
 QString menuIconOutlineDeclarations(const ThemeTokens& tokens, const QColor& rowFill)

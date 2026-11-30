@@ -348,7 +348,9 @@ private:
         return strongest;
     }
 
-    // Bare surface switched off, and switched on a colour reading at the quiet minimum or more against it
+    // Switched off nothing that reads on the row, and switched on a colour reading at the quiet minimum or more against the
+    // row and against what was there. Not the bare surface alone: a row as short as the outline is tall (macOS) has the
+    // outline's top and bottom edges on the pixel the row's fill fades out over
     static int pixelsMarking(const QImage& off, const QImage& on, const QRect& within, const QColor& surface)
     {
         int marking = 0;
@@ -356,7 +358,10 @@ private:
             for (int x = within.left(); x <= within.right(); ++x) {
                 const QColor was = TestPixels::sampled(off, QPoint(x, y));
                 const QColor is = TestPixels::sampled(on, QPoint(x, y));
-                marking += is.isValid() && TestPixels::readsAs(was, surface, scmInkTolerance) && uiDesign::contrastRatio(is, surface) >= uiDesign::scmQuietMinimumRatio ? 1 : 0;
+                if (!is.isValid() || !was.isValid() || uiDesign::contrastRatio(was, surface) >= uiDesign::scmQuietMinimumRatio) {
+                    continue;
+                }
+                marking += uiDesign::contrastRatio(is, surface) >= uiDesign::scmQuietMinimumRatio && uiDesign::contrastRatio(is, was) >= uiDesign::scmQuietMinimumRatio ? 1 : 0;
             }
         }
         return marking;
