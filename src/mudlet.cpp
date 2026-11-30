@@ -35,6 +35,9 @@
 #include "DarkTheme.h"
 #include "FontManager.h"
 #include "HostDialogs.h"
+#if defined(Q_OS_LINUX) && !defined(INCLUDE_UPDATER)
+#include "ReplacedBinaryWatcher.h"
+#endif
 #include "TBuffer.h"
 #include "TCommandLine.h"
 #include "TConsole.h"
@@ -103,6 +106,7 @@
 #include <QMediaPlayer>
 #include <QMessageBox>
 #include <QPoint>
+#include <QProcess>
 #include <QScopeGuard>
 #include <QScopedValueRollback>
 #include <QScreen>
@@ -2017,6 +2021,10 @@ void mudlet::init()
     connect(pUpdater, &Updater::signal_updateInstalled, this, &mudlet::slot_updateInstalled);
 #endif // !Q_OS_MACOS
 #endif // INCLUDE_UPDATER
+#if defined(Q_OS_LINUX) && !defined(INCLUDE_UPDATER)
+    auto pReplacedBinaryWatcher = new ReplacedBinaryWatcher(QCoreApplication::applicationFilePath(), qsl("/proc/self/exe"), QString(APP_VERSION) + MudletApp::buildSuffix(), this);
+    connect(pReplacedBinaryWatcher, &ReplacedBinaryWatcher::signal_newVersionInstalled, this, &mudlet::slot_newVersionInstalled);
+#endif
 
     if (!mToolbarIconSize) {
         // If the button size has not been previously set - on the first run
@@ -6248,13 +6256,15 @@ void mudlet::showUiTour(const bool skipIntroStep)
 }
 
 // Covers every way the tour can go away: Finish, Skip and Esc all close it
-void mudlet::slot_uiTourClosed()
+void mudlet::slot_uiTourClosed(const bool completed)
 {
     for (auto pHost : mHostManager) {
         pHost->getLuaInterpreter()->compileAndExecuteScript(qsl("if mudlet then mudlet.uiTourPending = false end"));
         TEvent event{};
         event.mArgumentList.append(qsl("sysUiTourFinished"));
         event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+        event.mArgumentList.append(completed ? qsl("1") : qsl("0"));
+        event.mArgumentTypeList.append(ARGUMENT_TYPE_BOOLEAN);
         pHost->raiseEvent(event);
     }
 }
@@ -7777,6 +7787,92 @@ bool mudlet::ensureEdbeeTheme(const QString& themeName, const QString& themeFile
     return edbee::Edbee::instance()->themeManager()->theme(themeName) || loadEdbeeTheme(themeName, themeFile);
 }
 
+// Removes the normal click to activate "About Mudlet" action and moves it to a new menu, which is returned for the
+// caller to add its own item to. Means to turn-off the hard coded popup delay in QActions provided by:
+// https://stackoverflow.com/a/30126063/4805858
+QMenu* mudlet::replaceAboutWithUpdateButton(const QString& toolTip)
+{
+    if (mpActionAboutWithUpdates) {
+        // Back on the bar first: the new button goes before this action, and without it goes to the far end
+        mpMainToolBar->insertAction(mpActionAboutWithUpdates, mpActionAbout);
+        mpMainToolBar->removeAction(mpActionAboutWithUpdates);
+    }
+
+    // First change the existing button:
+    if (!qApp->testAttribute(Qt::AA_DontShowIconsInMenus)) {
+        restyleToolBarIcons();
+    } else {
+        mpActionAbout->setIcon(QIcon());
+    }
+    /*:
+    Tooltip for About Mudlet sub-menu item and main toolbar button (or menu item if an update has changed that control to have a popup menu instead) (Used in multiple places -
+    please ensure all have the same translation).
+    */
+    mpActionAbout->setToolTip(utils::richText(tr("About Mudlet version, creators, and license.")));
+
+    // Create a new button (QActions actually turn into QToolButtons when they
+    // are placed on a QToolBar - but we need to generate one ourselves so we
+    // can modify the popupMode away from the delayed one that is hardwared into
+    // the transmuted QAction-to-QToolButton ones):
+    mpButtonAbout = new QToolButton();
+    mpButtonAbout->setObjectName(qsl("aboutUpdateButton"));
+    mpButtonAbout->setIcon(aboutUpdateIcon(uiDesign::themeTokens()));
+    // Made with no parent, so it does not follow the bar's iconSizeChanged
+    mpButtonAbout->setIconSize(mpMainToolBar->iconSize());
+    mpButtonAbout->setToolTip(toolTip);
+    //: Word on the main toolbar's About button while an update is waiting, in place of "About"; the button's menu still holds About
+    mpButtonAbout->setText(tr("Update"));
+    mpButtonAbout->setPopupMode(QToolButton::InstantPopup);
+    // Now insert our new button after the current QAction/QToolButton
+    mpActionAboutWithUpdates = mpMainToolBar->insertWidget(mpActionAbout, mpButtonAbout);
+    // And quickly pull out the old QAction/QToolButton:
+    mpMainToolBar->removeAction(mpActionAbout);
+
+    // Create the new menu
+    QMenu* pUpdateMenu = new QMenu();
+    // Stuff the QAction/QToolButton we just pulled into the new menu
+    pUpdateMenu->insertAction(nullptr, mpActionAbout);
+    // Override the default hide tooltips state:
+    pUpdateMenu->setToolTipsVisible(true);
+    // Screw the menu onto the button
+    mpButtonAbout->setMenu(pUpdateMenu);
+    // And force the button to adopt the current style of the existing buttons
+    // - it doesn't by default:
+    mpButtonAbout->setToolButtonStyle(mpMainToolBar->toolButtonStyle());
+    return pUpdateMenu;
+}
+
+#if defined(Q_OS_LINUX) && !defined(INCLUDE_UPDATER)
+void mudlet::slot_newVersionInstalled(const QString& version)
+{
+    /*:
+    Tooltip of the main toolbar's About button once the system's package manager has installed a newer Mudlet while this one runs.
+    %1 is the installed version, %2 the running one, e.g. 5.1.0 and 5.0.2
+    */
+    QMenu* pUpdateMenu = replaceAboutWithUpdateButton(tr("<p>About Mudlet</p>"
+                                                         "<p><i>Mudlet %1 has been installed; this is still %2.</i></p>")
+                                                              .arg(version, QString(APP_VERSION) + MudletApp::buildSuffix()));
+    //: Menu item shown once the system's package manager has installed a newer Mudlet while this one runs; choosing it closes Mudlet and starts the new one
+    const QString restartText = tr("Update installed - restart to apply");
+    pUpdateMenu->addAction(restartText, this, &mudlet::slot_restartIntoInstalledVersion);
+    dactionUpdate->setText(restartText);
+    dactionUpdate->setVisible(true);
+    connect(dactionUpdate, &QAction::triggered, this, &mudlet::slot_restartIntoInstalledVersion, Qt::UniqueConnection);
+}
+
+void mudlet::slot_restartIntoInstalledVersion()
+{
+    forceClose();
+    if (!QProcess::startDetached(QCoreApplication::applicationFilePath(), QCoreApplication::arguments().mid(1))) {
+        //: Title of the error shown when Mudlet could not start the newer version the system's package manager installed
+        QMessageBox::critical(nullptr,
+                              tr("Update Error"),
+                              //: Error shown when Mudlet could not start the newer version the system's package manager installed
+                              tr("Could not restart Mudlet after the update. Please start it manually."));
+    }
+}
+#endif
+
 #if defined(INCLUDE_UPDATER)
 void mudlet::checkUpdatesOnStart()
 {
@@ -7822,73 +7918,22 @@ void mudlet::slot_reportIssue()
     QDesktopServices::openUrl(QUrl(qsl("https://github.com/Mudlet/Mudlet/issues/new")));
 }
 
-// Means to turn-off the hard coded popup delay in QActions provided by:
-// https://stackoverflow.com/a/30126063/4805858
 void mudlet::slot_updateAvailable(const int updateCount)
 {
-    // Removes the normal click to activate "About Mudlet" action and move it
-    // to a new menu which also contains a "goto updater" option
-
-    if (mpActionAboutWithUpdates) {
-        // Back on the bar first: the new button goes before this action, and without it goes to the far end
-        mpMainToolBar->insertAction(mpActionAboutWithUpdates, mpActionAbout);
-        mpMainToolBar->removeAction(mpActionAboutWithUpdates);
-    }
-
-    // First change the existing button:
-    if (!qApp->testAttribute(Qt::AA_DontShowIconsInMenus)) {
-        restyleToolBarIcons();
-    } else {
-        mpActionAbout->setIcon(QIcon());
-    }
-    /*:
-    Tooltip for About Mudlet sub-menu item and main toolbar button (or menu item if an update has changed that control to have a popup menu instead) (Used in multiple places -
-    please ensure all have the same translation).
-    */
-    mpActionAbout->setToolTip(utils::richText(tr("About Mudlet version, creators, and license.")));
-
-    // Create a new button (QActions actually turn into QToolButtons when they
-    // are placed on a QToolBar - but we need to generate one ourselves so we
-    // can modify the popupMode away from the delayed one that is hardwared into
-    // the transmuted QAction-to-QToolButton ones):
-    mpButtonAbout = new QToolButton();
-    mpButtonAbout->setObjectName(qsl("aboutUpdateButton"));
-    mpButtonAbout->setIcon(aboutUpdateIcon(uiDesign::themeTokens()));
-    // Made with no parent, so it does not follow the bar's iconSizeChanged
-    mpButtonAbout->setIconSize(mpMainToolBar->iconSize());
     /*:
     This is the tooltip text for the 'About' Mudlet main toolbar button when it has been changed by adding a menu which now contains the original 'About Mudlet' action
     and a new one to access the manual update process
     */
-    mpButtonAbout->setToolTip(tr("<p>About Mudlet</p>"
-                                 "<p><i>%n update(s) is/are now available!</i><p>",
-                                 // Intentional comment
-                                 nullptr,
-                                 updateCount));
-    //: Word on the main toolbar's About button while an update is waiting, in place of "About"; the button's menu still holds About
-    mpButtonAbout->setText(tr("Update"));
-    mpButtonAbout->setPopupMode(QToolButton::InstantPopup);
-    // Now insert our new button after the current QAction/QToolButton
-    mpActionAboutWithUpdates = mpMainToolBar->insertWidget(mpActionAbout, mpButtonAbout);
-    // And quickly pull out the old QAction/QToolButton:
-    mpMainToolBar->removeAction(mpActionAbout);
-
-    // Create the new menu
-    QMenu* pUpdateMenu = new QMenu();
-    // Stuff the QAction/QToolButton we just pulled into the new menu
-    pUpdateMenu->insertAction(nullptr, mpActionAbout);
+    QMenu* pUpdateMenu = replaceAboutWithUpdateButton(tr("<p>About Mudlet</p>"
+                                                         "<p><i>%n update(s) is/are now available!</i><p>",
+                                                         // Intentional comment
+                                                         nullptr,
+                                                         updateCount));
     // We can then add in the new item to give access the update(s)
     //: Review update(s) menu item, %n is the count of how many updates are available
     auto pActionReview = pUpdateMenu->addAction(tr("Review %n update(s)...", nullptr, updateCount), this, &mudlet::slot_manualUpdateCheck);
     //: Tool-tip for review update(s) menu item, given that the count of how many updates are available is already shown in the menu, the %n parameter that is that number need not be used here
     pActionReview->setToolTip(utils::richText(tr("Review the update(s) available...", nullptr, updateCount)));
-    // Override the default hide tooltips state:
-    pUpdateMenu->setToolTipsVisible(true);
-    // Screw the menu onto the button
-    mpButtonAbout->setMenu(pUpdateMenu);
-    // And force the button to adopt the current style of the existing buttons
-    // - it doesn't by default:
-    mpButtonAbout->setToolButtonStyle(mpMainToolBar->toolButtonStyle());
 
     // The feed still lists an update that has been installed but not yet
     // restarted into, so later checks must not hide the restart prompt:
