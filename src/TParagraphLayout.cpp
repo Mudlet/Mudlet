@@ -70,9 +70,18 @@ int columnEdge(const TDocumentStyle& style, const bool showTimeStamps, const boo
     return style.sideMargin + (showTimeStamps ? style.timeStampWidth : 0) + (marked ? style.markGutterWidth : 0);
 }
 
+// A step for each section a line is inside; a summary is on the level of the section around its own
+qreal sectionInsetOf(const TMarkdownBlock* block, const TDocumentStyle& style)
+{
+    if (!block) {
+        return 0;
+    }
+    return std::max(0, block->section - (block->kind == Kind::Summary ? 1 : 0)) * style.sectionIndent;
+}
+
 qreal leftEdgeFor(const Kind kind, const TMarkdownBlock* block, const TDocumentStyle& style, const bool showTimeStamps, const bool marked)
 {
-    const qreal left = columnEdge(style, showTimeStamps, marked);
+    const qreal left = columnEdge(style, showTimeStamps, marked) + sectionInsetOf(block, style);
     if (!block || drawnAsSent(kind)) {
         return left;
     }
@@ -81,7 +90,7 @@ qreal leftEdgeFor(const Kind kind, const TMarkdownBlock* block, const TDocumentS
     if (kind == Kind::Item || kind == Kind::Continuation) {
         return left + block->textColumn * style.columnWidth;
     }
-    // Where the grid writes its marker, the page draws the chevron
+    // Where the grid writes its marker, the page draws the triangle
     if (kind == Kind::Summary) {
         return left + style.disclosureWidth;
     }
@@ -120,6 +129,7 @@ TParagraphLayout::TParagraphLayout(const TBuffer& buffer, const int head, const 
     const TMarkdownBlock* block = buffer.markdownBlock(head);
     mKind = block ? block->kind : Kind::None;
     mQuote = block ? block->quote : 0;
+    mSectionInset = sectionInsetOf(block, style);
     if (block) {
         mMarker = markerFor(*block);
     }
@@ -482,7 +492,7 @@ void TParagraphLayout::drawMark(QPainter& painter, const QPointF& origin, const 
     painter.setRenderHint(QPainter::Antialiasing, false);
 }
 
-void TParagraphLayout::drawDisclosure(QPainter& painter, const QPointF& origin, const TParagraphDecor::Disclosure disclosure) const
+void TParagraphLayout::drawDisclosure(QPainter& painter, const QPointF& origin, const TParagraphDecor::Disclosure disclosure, const QColor& colour) const
 {
     if (mKind != Kind::Summary || disclosure == TParagraphDecor::Disclosure::None || mHeight <= 0) {
         return;
@@ -490,17 +500,17 @@ void TParagraphLayout::drawDisclosure(QPainter& painter, const QPointF& origin, 
     const qreal size = mStyle.disclosureSize;
     // On whole pixels, as the mark beside it is
     const QPointF middle(std::round(origin.x() + mLeft - mStyle.disclosureWidth) + size / 2.0, std::round(origin.y() + firstLineMiddle()));
-    const qreal reach = (size - mStyle.markLineWidth) / 2.0;
-    const qreal depth = size / 4.0;
-    // Two strokes and nothing filled: the warn mark is a filled triangle, and a player who cannot tell colours apart
-    // has only the shapes to go by
-    QPolygonF chevron = disclosure == TParagraphDecor::Disclosure::Folded ? QPolygonF({QPointF(-depth, -reach), QPointF(depth, 0), QPointF(-depth, reach)})
-                                                                          : QPolygonF({QPointF(-reach, -depth), QPointF(0, depth), QPointF(reach, -depth)});
-    chevron.translate(middle);
+    const qreal reach = size / 2.0;
+    const qreal depth = size * 0.4;
+    // Filled: two open strokes are the ">" many games end a prompt with. It points right or down, where the warn mark
+    // points up
+    QPolygonF triangle = disclosure == TParagraphDecor::Disclosure::Folded ? QPolygonF({QPointF(-depth, -reach), QPointF(depth, 0), QPointF(-depth, reach)})
+                                                                           : QPolygonF({QPointF(-reach, -depth), QPointF(reach, -depth), QPointF(0, depth)});
+    triangle.translate(middle);
     painter.setRenderHint(QPainter::Antialiasing, true);
-    painter.setPen(QPen(mStyle.foreground, mStyle.markLineWidth, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
-    painter.setBrush(Qt::NoBrush);
-    painter.drawPolyline(chevron);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(colour);
+    painter.drawPolygon(triangle);
     painter.setRenderHint(QPainter::Antialiasing, false);
 }
 
@@ -509,7 +519,7 @@ void TParagraphLayout::draw(
 {
     Q_ASSERT_X(matches(buffer, head), "TParagraphLayout::draw()", "drawn at a row the buffer no longer has it at");
     painter.save();
-    const qreal barLeft = columnEdge(mStyle, mShowTimeStamps, mMarked);
+    const qreal barLeft = columnEdge(mStyle, mShowTimeStamps, mMarked) + mSectionInset;
     if (mKind == Kind::Code) {
         const qreal panelLeft = mLeft - mStyle.sideMargin;
         painter.fillRect(QRectF(origin.x() + panelLeft, origin.y(), mWidth - panelLeft, mHeight), mStyle.codePanel);
@@ -545,11 +555,13 @@ void TParagraphLayout::draw(
             painter.fillRect(QRectF(origin + cell.topLeft(), QSizeF(std::max<qreal>(mStyle.proseAverageWidth, cell.width()), cell.height())), mStyle.caret);
         }
     };
-    // The caret on a summary's chevron is drawn behind it, as it is behind a character
+    // The caret on a summary's triangle is drawn behind it, as it is behind a character
     if (mKind == Kind::Summary) {
         drawCaretBlock();
         caretBlock = false;
-        drawDisclosure(painter, origin, decor.disclosure);
+        // In the colour the game gave the summary's first letter, as a list's marker is
+        const TChar* first = charAt(buffer, head, mDrawStart);
+        drawDisclosure(painter, origin, decor.disclosure, first ? first->foreground() : mStyle.foreground);
     }
     if (mpRow) {
         if (!mTimeStamp.isEmpty()) {
@@ -642,7 +654,7 @@ QRectF TParagraphLayout::cellRect(const int row, const int column) const
     if (mLayout.lineCount() == 0) {
         return QRectF(mLeft, 0, 1, mHeight);
     }
-    // The grid's marker on a summary is not drawn; its cells are where the chevron is
+    // The grid's marker on a summary is not drawn; its cells are where the triangle is
     if (mKind == Kind::Summary && textPositionOf(row, column) < mDrawStart) {
         const QTextLine first = mLayout.lineAt(0);
         return QRectF(std::round(mLeft - mStyle.disclosureWidth), first.y(), mStyle.disclosureSize, first.height());
@@ -703,7 +715,8 @@ QList<int> TParagraphLayout::naturalCellWidths(const TBuffer& buffer, const int 
     return TTableRowLayout::naturalWidths(rejoined, buffer, head, block->kind == Kind::TableHeader, rowHeaders);
 }
 
-int TParagraphLayout::tableTextWidth(const TDocumentStyle& style, const int width, const bool showTimeStamps, const bool marked)
+int TParagraphLayout::tableTextWidth(const TBuffer& buffer, const int head, const TDocumentStyle& style, const int width, const bool showTimeStamps)
 {
-    return std::max(0, width - columnEdge(style, showTimeStamps, marked) - style.sideMargin);
+    const qreal left = columnEdge(style, showTimeStamps, documentMarks::rowMarked(buffer, head)) + sectionInsetOf(buffer.markdownBlock(head), style);
+    return std::max(0, static_cast<int>(width - left - style.sideMargin));
 }

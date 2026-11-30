@@ -235,8 +235,8 @@ private:
         return text;
     }
 
-    // The box a summary's chevron is drawn in
-    QRectF chevronBox(TDocumentView* view, const QString& summary) const
+    // The box a summary's triangle is drawn in
+    QRectF triangleBox(TDocumentView* view, const QString& summary) const
     {
         const TDocumentStyle& style = view->style();
         const qreal middle = std::round(firstLineMiddle(view, summary));
@@ -566,7 +566,7 @@ private slots:
         QCOMPARE(topOf(upper(), qsl("after it")), before);
     }
 
-    void test_theSummaryShowsAChevronAndNoMarker()
+    void test_theSummaryShowsATriangleAndNoMarker()
     {
         send(section(qsl("Loot"), qsl("a sword\n")) + marked(QString(), qsl("<details>\na bare line\n</details>\n")));
         paintSettled(upper());
@@ -578,7 +578,7 @@ private slots:
         QCOMPARE(unnamed->displayText(), qsl("Details"));
 
         const TDocumentStyle& style = upper()->style();
-        const QRectF box = chevronBox(upper(), qsl("Loot"));
+        const QRectF box = triangleBox(upper(), qsl("Loot"));
         const auto inkedPixels = [&](const QImage& image) {
             QList<QPoint> pixels;
             for (int y = 0; y < box.height(); ++y) {
@@ -591,31 +591,115 @@ private slots:
             return pixels;
         };
         const QList<QPoint> folded = inkedPixels(upper()->grab().toImage());
-        QVERIFY2(!folded.isEmpty(), "nothing was drawn where the chevron goes");
+        QVERIFY2(!folded.isEmpty(), "nothing was drawn where the triangle goes");
         setFolded(qsl("Loot"), false);
         paintSettled(upper());
         const QList<QPoint> open = inkedPixels(upper()->grab().toImage());
-        QVERIFY2(!open.isEmpty(), "nothing was drawn where the chevron goes");
+        QVERIFY2(!open.isEmpty(), "nothing was drawn where the triangle goes");
         QVERIFY2(folded != open, "folded and open are drawn alike");
     }
 
-    // The warn mark is a filled triangle, so the fold control must not be one: its open side is left clear
-    void test_theChevronIsNotAFilledShape()
+    // Its slanted sides are what tell it from a block: the corners beside its point are left clear
+    void test_theFoldControlIsAFilledTriangle()
     {
         send(section(qsl("Loot"), qsl("a sword\n")));
         paintSettled(upper());
         const TDocumentStyle& style = upper()->style();
-        const QRectF box = chevronBox(upper(), qsl("Loot"));
+        const QRectF box = triangleBox(upper(), qsl("Loot"));
         const qreal quarter = style.disclosureSize / 4.0;
         const QPointF middle = box.center();
         QImage image = upper()->grab().toImage();
-        QVERIFY2(inked(image, style, middle.x() + quarter - 1, middle.y()), "a folded section's chevron has no point on its right");
-        QVERIFY2(!inked(image, style, middle.x() - quarter, middle.y()), "a folded section's chevron is filled");
+        QVERIFY2(inked(image, style, middle.x() - quarter, middle.y()), "a folded section's triangle is not filled");
+        QVERIFY2(inked(image, style, middle.x() + quarter - 1, middle.y()), "a folded section's triangle has no point on its right");
+        QVERIFY2(!inked(image, style, box.right() - 1, box.top() + 1), "a folded section's triangle fills the corner above its point");
+        QVERIFY2(!inked(image, style, box.right() - 1, box.bottom() - 1), "a folded section's triangle fills the corner below its point");
         setFolded(qsl("Loot"), false);
         paintSettled(upper());
         image = upper()->grab().toImage();
-        QVERIFY2(inked(image, style, middle.x(), middle.y() + quarter - 1), "an open section's chevron has no point at its foot");
-        QVERIFY2(!inked(image, style, middle.x(), middle.y() - quarter), "an open section's chevron is filled");
+        QVERIFY2(inked(image, style, middle.x(), middle.y() - quarter), "an open section's triangle is not filled");
+        QVERIFY2(inked(image, style, middle.x(), middle.y() + quarter - 1), "an open section's triangle has no point at its foot");
+        QVERIFY2(!inked(image, style, box.left() + 1, box.bottom() - 1), "an open section's triangle fills the corner left of its point");
+        QVERIFY2(!inked(image, style, box.right() - 1, box.bottom() - 1), "an open section's triangle fills the corner right of its point");
+    }
+
+    void test_theTriangleTakesTheColourOfTheSummarysFirstLetter()
+    {
+        send(section(qsl("\x1b[31mLoot\x1b[0m"), qsl("a sword\n")) + section(qsl("Plain"), qsl("a shield\n")));
+        paintSettled(upper());
+        const TDocumentStyle& style = upper()->style();
+        const int row = rowOf(qsl("Loot"));
+        const QColor sent = buffer().buffer.at(row).at(buffer().lineBuffer.at(row).indexOf(qsl("Loot"))).foreground();
+        QVERIFY2(sent.rgb() != style.foreground.rgb(), "the summary was not coloured, so nothing here was tested");
+        const QImage image = upper()->grab().toImage();
+        const QPointF coloured = triangleBox(upper(), qsl("Loot")).center();
+        QCOMPARE(pixelAt(image, coloured.x(), coloured.y()), sent.rgb());
+        const QPointF plain = triangleBox(upper(), qsl("Plain")).center();
+        QCOMPARE(pixelAt(image, plain.x(), plain.y()), style.foreground.rgb());
+    }
+
+    void test_aSectionsLinesStandInFromItsSummary()
+    {
+        send(marked(QString(), qsl("a plain paragraph\n") + details(qsl("Loot"), qsl("a sword\n"), true) + qsl("the line after\n")));
+        paintSettled(upper());
+        const TDocumentStyle& style = upper()->style();
+        const qreal edge = textLeft(upper(), qsl("a plain paragraph"));
+        QCOMPARE(textLeft(upper(), qsl("Loot")), edge + style.disclosureWidth);
+        // Under the summary's own first letter
+        QCOMPARE(textLeft(upper(), qsl("a sword")), textLeft(upper(), qsl("Loot")));
+        QCOMPARE(textLeft(upper(), qsl("a sword")), edge + style.sectionIndent);
+        QCOMPARE(textLeft(upper(), qsl("the line after")), edge);
+    }
+
+    void test_aSectionInsideAnotherStandsInAgain()
+    {
+        send(marked(QString(),
+                    qsl("a plain paragraph\n<details open>\n<summary>Outer</summary>\nouter line\n<details open>\n<summary>Inner</summary>\ninner line\n</details>\nouter tail\n</details>\n")));
+        paintSettled(upper());
+        const TDocumentStyle& style = upper()->style();
+        const qreal edge = textLeft(upper(), qsl("a plain paragraph"));
+        QCOMPARE(textLeft(upper(), qsl("Outer")), edge + style.disclosureWidth);
+        QCOMPARE(textLeft(upper(), qsl("outer line")), edge + style.sectionIndent);
+        QCOMPARE(textLeft(upper(), qsl("Inner")), edge + style.sectionIndent + style.disclosureWidth);
+        QCOMPARE(triangleBox(upper(), qsl("Inner")).left(), std::round(textLeft(upper(), qsl("outer line"))));
+        QCOMPARE(textLeft(upper(), qsl("inner line")), textLeft(upper(), qsl("Inner")));
+        QCOMPARE(textLeft(upper(), qsl("inner line")), edge + 2 * style.sectionIndent);
+        QCOMPARE(textLeft(upper(), qsl("outer tail")), edge + style.sectionIndent);
+    }
+
+    void test_whateverASectionHoldsStandsIn()
+    {
+        const QString body = qsl("- item %1\n\n> quote %1\n\n```\ncode %1\n```\n\n## Heading %1\n\n| Name %1 | Worth |\n|---|---|\n| sword %1 | 5 |\n\n");
+        send(marked(QString(), body.arg(qsl("one")) + details(qsl("Loot"), body.arg(qsl("two")), true)));
+        paintSettled(upper());
+        const TDocumentStyle& style = upper()->style();
+        for (const QString& text : {qsl("item %1"), qsl("quote %1"), qsl("code %1"), qsl("Heading %1"), qsl("Name %1"), qsl("sword %1")}) {
+            const qreal apart = textLeft(upper(), text.arg(qsl("two"))) - textLeft(upper(), text.arg(qsl("one")));
+            QVERIFY2(qAbs(apart - style.sectionIndent) < 0.01, qPrintable(qsl("%1: %2").arg(text.arg(qsl("two"))).arg(apart)));
+        }
+        const QImage image = upper()->grab().toImage();
+        const qreal y = std::round(firstLineMiddle(upper(), qsl("quote two")));
+        QVERIFY2(pixelAt(image, style.sideMargin + style.sectionIndent + 1, y) != style.background.rgb(), "the quote's bar did not move in with its text");
+        QCOMPARE(pixelAt(image, style.sideMargin + 1, y), style.background.rgb());
+    }
+
+    void test_aWideTableInASectionEndsAtTheMargin()
+    {
+        const QString wide = QString(60, QChar('x')).split(QString(), Qt::SkipEmptyParts).join(QChar::Space);
+        send(section(qsl("Loot"), qsl("| Name | Worth |\n|---|---|\n| %1 | %1 end |\n").arg(wide), true));
+        paintSettled(upper());
+        const int row = rowOf(qsl("end"));
+        const int head = buffer().paragraphHead(row);
+        const TParagraphLayout* layout = upper()->cachedLayout(head);
+        QVERIFY(layout);
+        qreal right = 0;
+        for (int at = head, last = buffer().paragraphLast(head); at <= last; ++at) {
+            for (int column = 0; column < buffer().lineBuffer.at(at).size(); ++column) {
+                right = std::max(right, layout->cellRect(at - head, column).right());
+            }
+        }
+        const qreal margin = upper()->layoutWidth() - upper()->style().sideMargin;
+        QVERIFY2(right > margin - 4 * upper()->style().sectionIndent, "the table was not wide enough to reach the margin, so nothing here was tested");
+        QVERIFY2(right <= margin, qPrintable(qsl("the table ends %1 pixels past the margin").arg(right - margin)));
     }
 
     void test_aSummaryStartsWhereTheGridStartsIt()
@@ -629,7 +713,7 @@ private slots:
         QVERIFY2(qAbs(apart - style.disclosureWidth) < 0.01, qPrintable(QString::number(apart)));
     }
 
-    void test_aMarkedSummaryShowsItsMarkAndItsChevron()
+    void test_aMarkedSummaryShowsItsMarkAndItsTriangle()
     {
         send(marked(qsl("mark=warn"), details(qsl("Loot"), qsl("a sword\n"))));
         paintSettled(upper());
@@ -637,10 +721,10 @@ private slots:
         const QImage image = upper()->grab().toImage();
         const qreal y = std::round(firstLineMiddle(upper(), qsl("Loot")));
         QCOMPARE(pixelAt(image, gutterX(upper()), y), colourOf(style, TMarkdownMark::Kind::Warn).rgb());
-        const QRectF box = chevronBox(upper(), qsl("Loot"));
-        QVERIFY2(box.left() >= gutterX(upper()) - style.markColumn + style.markGutterWidth, "the chevron is in the mark's room");
-        QVERIFY2(gutterX(upper()) + style.markDotSize / 2.0 < box.left(), "the mark and the chevron share a pixel column");
-        QVERIFY2(inked(image, style, box.center().x() + style.disclosureSize / 4.0 - 1, box.center().y()), "no chevron beside a marked summary");
+        const QRectF box = triangleBox(upper(), qsl("Loot"));
+        QVERIFY2(box.left() >= gutterX(upper()) - style.markColumn + style.markGutterWidth, "the triangle is in the mark's room");
+        QVERIFY2(gutterX(upper()) + style.markDotSize / 2.0 < box.left(), "the mark and the triangle share a pixel column");
+        QVERIFY2(inked(image, style, box.center().x() + style.disclosureSize / 4.0 - 1, box.center().y()), "no triangle beside a marked summary");
     }
 
     void test_aFoldedSectionShowsNothingOfItsMark()
@@ -936,11 +1020,11 @@ private slots:
         QVERIFY(folded(qsl("Loot")));
     }
 
-    void test_aClickOnTheChevronDoesTheSame()
+    void test_aClickOnTheTriangleDoesTheSame()
     {
         send(section(qsl("Loot"), qsl("a sword\n")));
         paintSettled(upper());
-        click(chevronBox(upper(), qsl("Loot")).center().toPoint());
+        click(triangleBox(upper(), qsl("Loot")).center().toPoint());
         QVERIFY(!folded(qsl("Loot")));
     }
 
@@ -996,11 +1080,11 @@ private slots:
     }
 
     // Left of the text too, the second click takes the nearest word, and a click that selects does not fold
-    void test_aDoubleClickOnTheChevronFoldsOnce()
+    void test_aDoubleClickOnTheTriangleFoldsOnce()
     {
         send(section(qsl("Loot"), qsl("a sword\n")));
         paintSettled(upper());
-        const QPoint point = chevronBox(upper(), qsl("Loot")).center().toPoint();
+        const QPoint point = triangleBox(upper(), qsl("Loot")).center().toPoint();
         QTest::mouseClick(upper(), Qt::LeftButton, Qt::NoModifier, point);
         QTest::mouseDClick(upper(), Qt::LeftButton, Qt::NoModifier, point);
         QTest::mouseRelease(upper(), Qt::LeftButton, Qt::NoModifier, point);
@@ -1808,7 +1892,7 @@ private slots:
         QVERIFY(upper()->sections().summary(buffer(), rowOf(qsl("Loot"))));
     }
 
-    void test_theCaretOnASummaryIsDrawnOnItsChevron()
+    void test_theCaretOnASummaryIsDrawnOnItsTriangle()
     {
         send(qsl("before it\n") + section(qsl("Loot"), qsl("a sword\n")));
         paintSettled(upper());
@@ -1817,11 +1901,11 @@ private slots:
         QCOMPARE(caretLine(), rowOf(qsl("Loot")));
         paintSettled(upper());
         const TDocumentStyle& style = upper()->style();
-        const QRectF box = chevronBox(upper(), qsl("Loot"));
+        const QRectF box = triangleBox(upper(), qsl("Loot"));
         const QImage image = upper()->grab().toImage();
-        // The box's lower right corner, which a folded section's chevron does not reach: its strokes end on the left
+        // The box's lower right corner, which a folded section's triangle does not reach: its strokes end on the left
         QCOMPARE(pixelAt(image, box.right() - 1, box.bottom() - 1), style.caret.rgb());
-        QVERIFY2(pixelAt(image, box.center().x() + style.disclosureSize / 4.0 - 1, box.center().y()) != style.caret.rgb(), "the caret's block covers the chevron");
+        QVERIFY2(pixelAt(image, box.center().x() + style.disclosureSize / 4.0 - 1, box.center().y()) != style.caret.rgb(), "the caret's block covers the triangle");
         QVERIFY2(pixelAt(image, textLeft(upper(), qsl("Loot")) + 1, box.bottom() - 1) != style.caret.rgb(), "the caret is drawn on the summary's first letter");
     }
 };

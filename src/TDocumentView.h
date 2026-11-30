@@ -226,7 +226,7 @@ private:
     void setBlinkRegistered(bool registered);
     void markChanged(quint32 message);
     void followSections();
-    // The column of the grid's marker on a summary row, which the page draws the chevron for: where the caret stops
+    // The column of the grid's marker on a summary row, which the page draws the triangle for: where the caret stops
     // on a summary, clear of any link its text starts with
     int summaryColumn(int row) const;
     void foldChanged(qint64 summaryLineId);

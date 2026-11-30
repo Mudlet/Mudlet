@@ -541,7 +541,7 @@ bool TDocumentView::layOut(const int head)
         return changed;
     }
     const bool showTimeStamps = mpConsole->showTimeStamps();
-    const TTableColumns* columns = mTables.columnsFor(buffer(), head, key, mStyle, TParagraphLayout::tableTextWidth(mStyle, layoutWidth(), showTimeStamps, documentMarks::rowMarked(buffer(), head)));
+    const TTableColumns* columns = mTables.columnsFor(buffer(), head, key, mStyle, TParagraphLayout::tableTextWidth(buffer(), head, mStyle, layoutWidth(), showTimeStamps));
     int oldRows = 0;
     if (const auto cached = mLayouts.find(key); cached != mLayouts.end()) {
         // A table's rows are laid out again when its columns change

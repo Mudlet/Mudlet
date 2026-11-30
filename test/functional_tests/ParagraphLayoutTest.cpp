@@ -351,7 +351,7 @@ private slots:
         QCOMPARE(item.cellRect(0, buffer.markdownHeadIndent(head) + rest->contentStart).left(), mStyle.sideMargin + textColumn * columnWidth());
     }
 
-    // The grid's marker is not drawn, and the chevron's room is where the grid has the marker
+    // The grid's marker is not drawn, and the triangle's room is where the grid has the marker
     void test_aSummaryIsDrawnWithoutTheGridsMarker()
     {
         const int head = feed(qsl("<details>\n<summary>Loot</summary>\na sword\n</details>\n"));
