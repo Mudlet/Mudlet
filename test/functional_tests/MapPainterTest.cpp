@@ -523,6 +523,8 @@ private slots:
         mapperMap.mpMap = map();
         mapperMap.mpHost = mpHost;
         mapperMap.init();
+        // Editing, so the level button steps onto level 1, which has no rooms
+        mapperMap.mMapViewOnly = false;
         mapperMap.resize(scmImageWidth, scmImageHeight);
         mapperMap.grab();
         QCOMPARE(mapperMap.lastFrameZLevel(), 0);
@@ -1701,7 +1703,8 @@ private slots:
         TMapPainter painter;
         TMapPainter::PaintResult result;
         const QImage image = paintedView(painter, panned, result);
-        QVERIFY2(qFuzzyCompare(result.view.mMapCenterX, 102.0), qPrintable(qsl("on an empty level the view was held at x %1. %2").arg(result.view.mMapCenterX).arg(saved(image, qsl("pan-empty-level")))));
+        QVERIFY2(qFuzzyCompare(result.view.mMapCenterX, 102.0),
+                 qPrintable(qsl("on an empty level the view was held at x %1. %2").arg(result.view.mMapCenterX).arg(saved(image, qsl("pan-empty-level")))));
     }
 
     // While the mapper's 3D view shows, its level buttons step it a level at a time, and the 2D map steps with it
