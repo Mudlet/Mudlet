@@ -21,14 +21,15 @@
  ***************************************************************************/
 
 #include <QHash>
-#include <QList>
 #include <QObject>
 #include <QString>
 
 class TBuffer;
 
 // Which collapsible sections of a buffer are folded, for the views that draw it. It knows a section from its
-// summary line, so a section whose summary is gone is never folded.
+// summary line, so a section whose summary is gone is never folded. Every question first takes in what the buffer
+// has gained at its end and lost off its top since the last one, so a caller only has to say when rows moved some
+// other way. One record serves one buffer, whose section ids never repeat while it lives.
 class TDocumentSections : public QObject
 {
     Q_OBJECT
@@ -36,32 +37,32 @@ class TDocumentSections : public QObject
 public:
     explicit TDocumentSections(QObject* parent = nullptr);
 
-    // Takes in rows the views have reached, in order; a row already taken in is passed over
-    void noteUpTo(const TBuffer& buffer, int lastRow);
-    // Rows were removed or renumbered: what is where is read again, what the player folded is kept
+    // Rows were removed or renumbered other than off the top: all of it is read again at the next question, and
+    // what the player folded is kept
     void rowsRenumbered();
     void clear();
-    // Drops what it knows of lines trimmed off the top
-    void trimmed(const TBuffer& buffer);
     // These rows' characters changed where they stand: a summary an edit took the tag from no longer folds its section
     void rowsChanged(const TBuffer& buffer, int firstRow, int lastRow);
-    // The line (a row plus the lines trimmed) down to which a trim has shown rows by taking their summary; -1 for none
-    qint64 shownByTrimTo() const { return mShownByTrimTo; }
 
-    // Whether it knows of any summary, so a view with none need not look for one
-    bool any() const { return !mSummaryAt.isEmpty(); }
-    // The row is the summary of a section it knows
-    bool summary(const TBuffer& buffer, int row) const;
-    // The row is a summary whose section is folded
-    bool folded(const TBuffer& buffer, int row) const;
+    // Whether the buffer holds any summary, so a view with none need not look for one
+    bool any(const TBuffer& buffer);
+    // The row is the first row of the summary of a section
+    bool summary(const TBuffer& buffer, int row);
+    // The row is the first row of a summary whose section is folded
+    bool folded(const TBuffer& buffer, int row);
     // The row is inside a folded section, and so not drawn; a summary is hidden only by a section around its own
-    bool hidden(const TBuffer& buffer, int row) const;
+    bool hidden(const TBuffer& buffer, int row);
     // The last row of the summary's section
     int lastRowOf(const TBuffer& buffer, int summaryRow) const;
 
     void setFolded(const TBuffer& buffer, int summaryRow, bool folded);
-    // Unfolds every section that hides the row; true when it unfolded one
+    // Unfolds every section that hides the row, outermost first; true when it unfolded one
     bool reveal(const TBuffer& buffer, int row);
+
+    // How many summaries the scrollback has trimmed, each of which may have shown lines its section hid, and the
+    // line (a row plus the lines trimmed) the furthest of those sections reached down to; -1 for none
+    int summariesTrimmed(const TBuffer& buffer);
+    qint64 shownByTrimTo() const { return mShownByTrimTo; }
 
     // What a screen reader says of a section that has just folded or unfolded
     static QString spokenState(bool folded);
@@ -89,19 +90,22 @@ private:
         quint8 depth = 0;
     };
 
+    void takeIn(const TBuffer& buffer);
+    void dropTrimmedSummaries(const TBuffer& buffer);
     // The section the row is the summary of, 0 for a row that is no known section's summary
     quint32 summarySectionAt(const TBuffer& buffer, int row) const;
     bool sectionFolded(const TBuffer& buffer, quint32 id) const;
+    bool hiddenAsRead(const TBuffer& buffer, int row) const;
 
     QHash<quint32, Section> mSections;
     // What the player last chose for a section: true for folded
     QHash<quint32, bool> mChoices;
-    // The section last read at each depth, outermost first
-    QList<quint32> mLatest;
     // The sections by the line their summary is on
     QHash<qint64, quint32> mSummaryAt;
-    // The line after the last one read
+    // The line after the last one read, and the lines the scrollback had trimmed when it was
     qint64 mReadTo = 0;
+    qint64 mTrimmedSeen = 0;
+    int mSummariesTrimmed = 0;
     qint64 mShownByTrimTo = -1;
 };
 

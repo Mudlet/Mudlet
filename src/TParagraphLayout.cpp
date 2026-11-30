@@ -64,7 +64,7 @@ QFont kindFont(const Kind kind, const TMarkdownBlock* block, const TDocumentStyl
     }
 }
 
-// Where a paragraph's own column starts: past the side margin, the timestamps and a marked message's room
+// Where a paragraph's own column starts
 int columnEdge(const TDocumentStyle& style, const bool showTimeStamps, const bool marked)
 {
     return style.sideMargin + (showTimeStamps ? style.timeStampWidth : 0) + (marked ? style.markGutterWidth : 0);
@@ -521,7 +521,6 @@ void TParagraphLayout::draw(
         painter.fillRect(QRectF(origin.x() + mLeft, origin.y() + mHeight / 2, mWidth - mLeft - mStyle.sideMargin, 1), mStyle.rule);
     }
     drawMark(painter, origin, decor.mark, blinkOpacity);
-    drawDisclosure(painter, origin, decor.disclosure);
     // With the caret in this paragraph: its position in the text when on a drawn character, else -1 and a block is
     // drawn in its cell
     int caretPosition = -1;
@@ -543,9 +542,15 @@ void TParagraphLayout::draw(
     const auto drawCaretBlock = [&]() {
         if (caretBlock) {
             const QRectF cell = cellRect(caret.y(), caret.x());
-            painter.fillRect(QRectF(origin + cell.topLeft(), QSizeF(mStyle.proseAverageWidth, cell.height())), mStyle.caret);
+            painter.fillRect(QRectF(origin + cell.topLeft(), QSizeF(std::max<qreal>(mStyle.proseAverageWidth, cell.width()), cell.height())), mStyle.caret);
         }
     };
+    // The caret on a summary's chevron is drawn behind it, as it is behind a character
+    if (mKind == Kind::Summary) {
+        drawCaretBlock();
+        caretBlock = false;
+        drawDisclosure(painter, origin, decor.disclosure);
+    }
     if (mpRow) {
         if (!mTimeStamp.isEmpty()) {
             painter.setFont(mStyle.mono);
@@ -636,6 +641,11 @@ QRectF TParagraphLayout::cellRect(const int row, const int column) const
     const int length = static_cast<int>(mLayout.text().size());
     if (mLayout.lineCount() == 0) {
         return QRectF(mLeft, 0, 1, mHeight);
+    }
+    // The grid's marker on a summary is not drawn; its cells are where the chevron is
+    if (mKind == Kind::Summary && textPositionOf(row, column) < mDrawStart) {
+        const QTextLine first = mLayout.lineAt(0);
+        return QRectF(std::round(mLeft - mStyle.disclosureWidth), first.y(), mStyle.disclosureSize, first.height());
     }
     const int position = std::clamp(textPositionOf(row, column) - mDrawStart, 0, length);
     QTextLine line = mLayout.lineForTextPosition(position);

@@ -338,6 +338,7 @@ TMarkdownParser::Output TMarkdownParser::make(const TMarkdownBlock::Kind kind, c
     line.block.message = mMessage;
     line.block.section = static_cast<quint8>(mSections.size());
     line.block.sectionId = mSections.isEmpty() ? 0 : mSections.constLast();
+    line.block.sectionParent = mSections.size() > 1 ? mSections.at(mSections.size() - 2) : 0;
     switch (kind) {
     case TMarkdownBlock::Kind::Paragraph:
     case TMarkdownBlock::Kind::Heading:

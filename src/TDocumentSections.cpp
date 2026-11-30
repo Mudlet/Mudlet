@@ -22,6 +22,8 @@
 #include "TBuffer.h"
 #include "TMarkdown.h"
 
+#include <QList>
+
 #include <algorithm>
 
 namespace {
@@ -32,7 +34,8 @@ const TMarkdownBlock* headBlock(const TBuffer& buffer, const int row)
     return buffer.markdownBuffer.value(row) != 0 ? buffer.markdownBlock(row) : nullptr;
 }
 
-// A summary whose first row the scrollback trimmed still carries the tag, on what is left of it
+// What is left of a summary whose first row is gone keeps the tag: the buffer has moved its contentStart back and
+// left textColumn
 bool wholeSummary(const TMarkdownBlock& block)
 {
     return block.kind == TMarkdownBlock::Kind::Summary && block.sectionId != 0 && block.contentStart >= block.textColumn;
@@ -45,22 +48,25 @@ TDocumentSections::TDocumentSections(QObject* parent)
 {
 }
 
-void TDocumentSections::noteUpTo(const TBuffer& buffer, const int lastRow)
+void TDocumentSections::takeIn(const TBuffer& buffer)
 {
     const qint64 trimmedLines = buffer.linesTrimmedTotal();
-    const int last = std::min(lastRow, static_cast<int>(buffer.lineBuffer.size()) - 1);
-    for (int row = static_cast<int>(std::max<qint64>(0, mReadTo - trimmedLines)); row <= last; ++row) {
+    if (trimmedLines > mTrimmedSeen) {
+        mTrimmedSeen = trimmedLines;
+        dropTrimmedSummaries(buffer);
+    }
+    // Not the empty last row, where the next line will go: it may yet be given a tag
+    int end = static_cast<int>(std::min(buffer.lineBuffer.size(), static_cast<qsizetype>(buffer.buffer.size())));
+    if (end > 0 && buffer.lineBuffer.at(end - 1).isEmpty()) {
+        --end;
+    }
+    for (int row = static_cast<int>(std::max<qint64>(0, mReadTo - trimmedLines)); row < end; ++row) {
         const TMarkdownBlock* block = headBlock(buffer, row);
-        if (!block || block->sectionId == 0 || block->section == 0) {
+        if (!block || block->sectionId == 0) {
             continue;
         }
-        const int depth = block->section;
-        if (mLatest.size() < depth) {
-            mLatest.resize(depth);
-        }
-        mLatest[depth - 1] = block->sectionId;
         Section& section = mSections[block->sectionId];
-        section.parent = depth > 1 ? mLatest.at(depth - 2) : 0;
+        section.parent = block->sectionParent;
         section.depth = block->section;
         if (wholeSummary(*block)) {
             section.summaryLine = row + trimmedLines;
@@ -68,34 +74,17 @@ void TDocumentSections::noteUpTo(const TBuffer& buffer, const int lastRow)
             mSummaryAt.insert(section.summaryLine, block->sectionId);
         }
     }
-    mReadTo = std::max(mReadTo, last + 1 + trimmedLines);
+    mReadTo = std::max(mReadTo, end + trimmedLines);
 }
 
-void TDocumentSections::rowsRenumbered()
-{
-    mSections.clear();
-    mSummaryAt.clear();
-    mLatest.clear();
-    mReadTo = 0;
-}
-
-void TDocumentSections::clear()
-{
-    rowsRenumbered();
-    mChoices.clear();
-    mShownByTrimTo = -1;
-}
-
-void TDocumentSections::trimmed(const TBuffer& buffer)
+void TDocumentSections::dropTrimmedSummaries(const TBuffer& buffer)
 {
     const qint64 trimmedLines = buffer.linesTrimmedTotal();
-    for (auto section = mSections.begin(); section != mSections.end(); ++section) {
+    for (auto section = mSections.begin(); section != mSections.end();) {
         if (section->summaryLine < 0 || section->summaryLine >= trimmedLines) {
+            ++section;
             continue;
         }
-        mSummaryAt.remove(section->summaryLine);
-        section->summaryLine = -1;
-        mChoices.remove(section.key());
         // What is left of it is at the top: every row down to the first tagged one that is outside it
         int last = -1;
         for (int row = 0, rows = static_cast<int>(buffer.lineBuffer.size()); row < rows; ++row) {
@@ -109,12 +98,36 @@ void TDocumentSections::trimmed(const TBuffer& buffer)
             last = row;
         }
         mShownByTrimTo = std::max(mShownByTrimTo, last + trimmedLines);
+        ++mSummariesTrimmed;
+        mSummaryAt.remove(section->summaryLine);
+        mChoices.remove(section.key());
+        section = mSections.erase(section);
     }
-    mReadTo = std::max(mReadTo, trimmedLines);
+}
+
+void TDocumentSections::rowsRenumbered()
+{
+    mSections.clear();
+    mSummaryAt.clear();
+    mReadTo = 0;
+}
+
+void TDocumentSections::clear()
+{
+    rowsRenumbered();
+    mChoices.clear();
+    mShownByTrimTo = -1;
+}
+
+int TDocumentSections::summariesTrimmed(const TBuffer& buffer)
+{
+    takeIn(buffer);
+    return mSummariesTrimmed;
 }
 
 void TDocumentSections::rowsChanged(const TBuffer& buffer, const int firstRow, const int lastRow)
 {
+    takeIn(buffer);
     if (mSummaryAt.isEmpty()) {
         return;
     }
@@ -159,18 +172,32 @@ bool TDocumentSections::sectionFolded(const TBuffer& buffer, const quint32 id) c
     return choice != mChoices.constEnd() ? *choice : !section->startsOpen;
 }
 
-bool TDocumentSections::summary(const TBuffer& buffer, const int row) const
+bool TDocumentSections::any(const TBuffer& buffer)
 {
+    takeIn(buffer);
+    return !mSummaryAt.isEmpty();
+}
+
+bool TDocumentSections::summary(const TBuffer& buffer, const int row)
+{
+    takeIn(buffer);
     return summarySectionAt(buffer, row) != 0;
 }
 
-bool TDocumentSections::folded(const TBuffer& buffer, const int row) const
+bool TDocumentSections::folded(const TBuffer& buffer, const int row)
 {
+    takeIn(buffer);
     const quint32 id = summarySectionAt(buffer, row);
     return id != 0 && sectionFolded(buffer, id);
 }
 
-bool TDocumentSections::hidden(const TBuffer& buffer, const int row) const
+bool TDocumentSections::hidden(const TBuffer& buffer, const int row)
+{
+    takeIn(buffer);
+    return hiddenAsRead(buffer, row);
+}
+
+bool TDocumentSections::hiddenAsRead(const TBuffer& buffer, const int row) const
 {
     const TMarkdownBlock* block = buffer.markdownBlock(row);
     if (!block || block->sectionId == 0) {
@@ -184,14 +211,10 @@ bool TDocumentSections::hidden(const TBuffer& buffer, const int row) const
     if (!ownSummary && sectionFolded(buffer, block->sectionId)) {
         return true;
     }
-    // Bounded by the depth a section can have, so a parent recorded wrongly cannot loop
-    quint32 around = own->parent;
-    for (int level = 0; around != 0 && level < TMarkdownParser::csmMaxSectionLevels; ++level) {
-        if (sectionFolded(buffer, around)) {
+    for (auto around = mSections.constFind(own->parent); around != mSections.constEnd(); around = mSections.constFind(around->parent)) {
+        if (sectionFolded(buffer, around.key())) {
             return true;
         }
-        const auto parent = mSections.constFind(around);
-        around = parent != mSections.constEnd() ? parent->parent : 0;
     }
     return false;
 }
@@ -218,6 +241,7 @@ int TDocumentSections::lastRowOf(const TBuffer& buffer, const int summaryRow) co
 
 void TDocumentSections::setFolded(const TBuffer& buffer, const int summaryRow, const bool folded)
 {
+    takeIn(buffer);
     const quint32 id = summarySectionAt(buffer, summaryRow);
     if (id == 0 || sectionFolded(buffer, id) == folded) {
         return;
@@ -238,7 +262,7 @@ QString TDocumentSections::spokenState(const bool folded)
 
 QString TDocumentSections::spokenFoldedSummary(const QString& line)
 {
-    //: Read out by a screen reader when a collapsible section of the game's text arrives with its lines hidden. %1 is the section's summary line as the game sent it.
+    //: Read out by a screen reader when a collapsible section of the game's text arrives with its lines hidden. %1 is the text of the section's summary line.
     return tr("%1, collapsed").arg(line);
 }
 
@@ -254,24 +278,32 @@ QString TDocumentSections::spokenControl(const bool folded)
 
 bool TDocumentSections::reveal(const TBuffer& buffer, const int row)
 {
+    takeIn(buffer);
+    const TMarkdownBlock* block = buffer.markdownBlock(row);
+    if (!block || block->sectionId == 0) {
+        return false;
+    }
+    // The row's own section, unless the row is its summary, and each one around it
+    QList<quint32> around;
+    const auto own = mSections.constFind(block->sectionId);
+    if (own == mSections.constEnd()) {
+        return false;
+    }
+    if (own->summaryLine != buffer.paragraphHead(row) + buffer.linesTrimmedTotal()) {
+        around.append(block->sectionId);
+    }
+    for (auto outer = mSections.constFind(own->parent); outer != mSections.constEnd(); outer = mSections.constFind(outer->parent)) {
+        around.append(outer.key());
+    }
     bool unfolded = false;
-    // One level at a time, outermost last: each pass unfolds the innermost section still hiding the row
-    for (int level = 0; level <= TMarkdownParser::csmMaxSectionLevels && hidden(buffer, row); ++level) {
-        const TMarkdownBlock* block = buffer.markdownBlock(row);
-        quint32 id = block->sectionId;
-        const bool ownSummary = mSections.value(id).summaryLine == buffer.paragraphHead(row) + buffer.linesTrimmedTotal();
-        if (ownSummary || !sectionFolded(buffer, id)) {
-            id = mSections.value(id).parent;
-            while (id != 0 && !sectionFolded(buffer, id)) {
-                id = mSections.value(id).parent;
-            }
+    // Outermost first, so each is told of with the ones inside it still as they were
+    for (auto id = around.crbegin(); id != around.crend(); ++id) {
+        if (!sectionFolded(buffer, *id)) {
+            continue;
         }
-        if (id == 0) {
-            break;
-        }
-        mChoices.insert(id, false);
+        mChoices.insert(*id, false);
         unfolded = true;
-        emit foldChanged(mSections.value(id).summaryLine);
+        emit foldChanged(mSections.value(*id).summaryLine);
     }
     return unfolded;
 }

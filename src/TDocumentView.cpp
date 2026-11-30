@@ -85,7 +85,7 @@ TDocumentView::TDocumentView(TConsole* pConsole, QWidget* parent, const bool isL
     connect(&notifier, &TConsoleModelNotifier::bufferCleared, this, &TDocumentView::bufferCleared);
     connect(&notifier, &TConsoleModelNotifier::colorsChanged, this, &TDocumentView::restyle);
     connect(&notifier, &TConsoleModelNotifier::markdownMarkChanged, this, &TDocumentView::markChanged);
-    mpSections = new TDocumentSections(this);
+    mpSections = std::make_shared<TDocumentSections>();
     followSections();
     if (auto* pMudlet = mudlet::self()) {
         connect(pMudlet, &mudlet::signal_blinkStateChanged, this, [this]() {
@@ -187,7 +187,6 @@ void TDocumentView::catchUp()
         mTables.trimmedTo(mTrimmedSeen);
         // The buffer hands a trimmed head's tag to the row after it, which then heads a paragraph of its own
         forgetParagraph(0);
-        sections().trimmed(buffer());
         showRowsATrimUnfolded();
     }
     // Rows that went some other way than off the top cannot be followed one by one
@@ -215,7 +214,6 @@ void TDocumentView::rebuild()
 void TDocumentView::appendRows()
 {
     const TBuffer& rows = buffer();
-    sections().noteUpTo(rows, wantedRows() - 1);
     for (int row = mIndex.rowCount(), wanted = wantedRows(); row < wanted; ++row) {
         mIndex.append(1, rows.paragraphHead(row) == row ? estimateFor(row) : 0);
     }
@@ -276,6 +274,7 @@ void TDocumentView::rowsChanged(const int firstRow, const int lastRow)
     if (mRebuildPending || rowsWentInAboveTheEnd(firstRow)) {
         if (rowsWentInAboveTheEnd(firstRow)) {
             mTables.linesRenumbered();
+            sections().rowsRenumbered();
         }
         mRebuildPending = true;
         update();
@@ -320,9 +319,7 @@ void TDocumentView::useSectionsOf(TDocumentView& other)
     if (mpSections == other.mpSections) {
         return;
     }
-    if (mpSections->parent() == this) {
-        delete mpSections;
-    }
+    mpSections->disconnect(this);
     mpSections = other.mpSections;
     followSections();
     mRebuildPending = true;
@@ -331,8 +328,8 @@ void TDocumentView::useSectionsOf(TDocumentView& other)
 
 void TDocumentView::followSections()
 {
-    connect(mpSections, &TDocumentSections::foldChanged, this, &TDocumentView::foldChanged);
-    connect(mpSections, &TDocumentSections::summaryLost, this, [this]() {
+    connect(mpSections.get(), &TDocumentSections::foldChanged, this, &TDocumentView::foldChanged);
+    connect(mpSections.get(), &TDocumentSections::summaryLost, this, [this]() {
         mRebuildPending = true;
         update();
     });
@@ -361,21 +358,24 @@ void TDocumentView::foldChanged(const qint64 summaryLineId)
     applyAnchor();
     update();
     emit scrolled();
-    // Left inside what was just folded, the caret's next move would unfold it again
-    if (!mIsLowerPane && mpConsole->mpHost && mpConsole->mpHost->caretEnabled() && mpCaret->mCaretLine > summary && mpCaret->mCaretLine <= last && lineHidden(mpCaret->mCaretLine)) {
+    // Left inside what was just folded, the caret's next move would unfold it again; an unfolding moves no caret,
+    // as one still hidden by a section further out is about to be shown by it
+    if (!mIsLowerPane && mpConsole->mpHost && mpConsole->mpHost->caretEnabled() && sections().folded(rows, summary) && mpCaret->mCaretLine > summary && mpCaret->mCaretLine <= last
+        && lineHidden(mpCaret->mCaretLine)) {
         mpCaret->setPosition(summary, summaryColumn(summary));
     }
 }
 
 void TDocumentView::showRowsATrimUnfolded()
 {
-    const qint64 shownTo = sections().shownByTrimTo();
-    if (shownTo <= mShownByTrimSeen) {
+    const TBuffer& rows = buffer();
+    // Counted, not compared by how far down they reach: a section inside one already trimmed reaches no further
+    const int trimmedSummaries = sections().summariesTrimmed(rows);
+    if (trimmedSummaries == mSummariesTrimmedSeen) {
         return;
     }
-    mShownByTrimSeen = shownTo;
-    const TBuffer& rows = buffer();
-    for (int row = 0, last = std::min(rowOfLineId(shownTo), mIndex.rowCount() - 1); row <= last; ++row) {
+    mSummariesTrimmedSeen = trimmedSummaries;
+    for (int row = 0, last = std::min(rowOfLineId(sections().shownByTrimTo()), mIndex.rowCount() - 1); row <= last; ++row) {
         if (mIndex.height(row) == 0 && rows.paragraphHead(row) == row) {
             mIndex.setHeight(row, estimateFor(row));
         }
@@ -404,7 +404,6 @@ void TDocumentView::bufferCleared()
     mAnchor = Anchor();
     mTables.clear();
     sections().clear();
-    mShownByTrimSeen = -1;
     mCaretAnnouncedMessage = 0;
     mCaretAnnouncedSummary = 0;
     mRebuildPending = true;
@@ -986,9 +985,9 @@ void TDocumentView::mousePressEvent(QMouseEvent* event)
     case TTextSelection::Press::armed:
         break;
     }
-    // A plain press on a summary, which the release folds or unfolds unless something is selected by then, as a drag
-    // and a double click's second press both do
-    if (event->modifiers() == Qt::NoModifier && !under.below) {
+    // A plain first press on a summary, which the release folds or unfolds unless a drag has selected something by
+    // then. A double click's second press is not one: on a space it selects nothing, and would fold a second time
+    if (mpSelection->mMouseTrackLevel == 1 && event->modifiers() == Qt::NoModifier && !under.below) {
         const int head = rows.paragraphHead(under.row);
         if (sections().summary(rows, head)) {
             mFoldPressLine = lineIdOf(head);
@@ -1227,16 +1226,14 @@ bool TDocumentView::lineHidden(const int line) const
 int TDocumentView::summaryColumn(const int row) const
 {
     const TBuffer& rows = buffer();
-    const TMarkdownBlock* block = rows.markdownBlock(row);
-    const int column = rows.markdownHeadIndent(row) + (block ? std::min(TMarkdownParser::csmSummaryMarkerLength, block->contentStart) : 0);
-    return std::clamp(column, 0, std::max(0, static_cast<int>(rows.lineBuffer.at(row).size()) - 1));
+    return std::clamp(rows.markdownHeadIndent(row), 0, std::max(0, static_cast<int>(rows.lineBuffer.at(row).size()) - 1));
 }
 
 bool TDocumentView::nextStop(const int fromLine, const int fromColumn, const bool forward, int& outLine, int& outColumn) const
 {
     const TBuffer& rows = buffer();
     const int count = static_cast<int>(rows.lineBuffer.size());
-    if (count == 0 || !sections().any()) {
+    if (count == 0 || !sections().any(rows)) {
         return false;
     }
     const std::pair from(fromLine, fromColumn);
@@ -1372,7 +1369,8 @@ QPoint TDocumentView::cellAtScreenPoint(const QPoint& globalPoint)
 bool TDocumentView::lineVisible(const int line)
 {
     catchUp();
-    if (line < 0 || line >= mIndex.rowCount()) {
+    // A folded line has a place and no height, which is not being in view
+    if (line < 0 || line >= mIndex.rowCount() || lineHidden(line)) {
         return false;
     }
     const auto [top, bottom] = rowSpan(line);

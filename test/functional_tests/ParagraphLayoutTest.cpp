@@ -351,7 +351,7 @@ private slots:
         QCOMPARE(item.cellRect(0, buffer.markdownHeadIndent(head) + rest->contentStart).left(), mStyle.sideMargin + textColumn * columnWidth());
     }
 
-    // The grid's marker is not drawn, and the chevron's room is where it was
+    // The grid's marker is not drawn, and the chevron's room is where the grid has the marker
     void test_aSummaryIsDrawnWithoutTheGridsMarker()
     {
         const int head = feed(qsl("<details>\n<summary>Loot</summary>\na sword\n</details>\n"));
@@ -367,6 +367,7 @@ private slots:
         const TParagraphLayout::Cell onIt = summary.cellAt(drawn.center());
         QCOMPARE(onIt.column, first);
         QVERIFY(onIt.onText);
+        QCOMPARE(summary.cellRect(0, buffer.markdownHeadIndent(head)).left(), static_cast<qreal>(mStyle.sideMargin));
         const TParagraphLayout::Cell leftOfIt = summary.cellAt(QPointF(mStyle.sideMargin + 1, drawn.center().y()));
         QCOMPARE(leftOfIt.column, first);
         QVERIFY(!leftOfIt.onText);

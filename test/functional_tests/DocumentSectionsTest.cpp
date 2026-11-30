@@ -77,8 +77,6 @@ private:
         return on + text + qsl("\x1b]67;0\x1b\\");
     }
 
-    static QString change(const QString& id, const QString& mark) { return qsl("\x1b]67;2;id=%1:mark=%2\x1b\\").arg(id, mark); }
-
     static QString details(const QString& summary, const QString& body, const bool open = false)
     {
         return (open ? qsl("<details open>\n") : qsl("<details>\n")) + qsl("<summary>%1</summary>\n").arg(summary) + body + qsl("</details>\n");
@@ -117,12 +115,6 @@ private:
         return -1;
     }
 
-    TMarkGutter gutterOf(const QString& text) const
-    {
-        const int row = rowOf(text);
-        return documentMarks::gutterFor(buffer(), buffer().paragraphHead(row), buffer().paragraphLast(row));
-    }
-
     bool connected() const
     {
         return QTest::qWaitFor(
@@ -134,10 +126,13 @@ private:
 
     bool runLua(const QString& code) const { return mpHost->getLuaInterpreter()->compileAndExecuteScript(code); }
 
-    // What the test's own record of the folds has read of the buffer
-    void note() { mSections.noteUpTo(buffer(), static_cast<int>(buffer().lineBuffer.size()) - 1); }
-
-    bool hidden(const QString& text) const { return mSections.hidden(buffer(), rowOf(text)); }
+    // By the test's own record of the folds
+    bool hidden(const QString& text)
+    {
+        const int row = rowOf(text);
+        Q_ASSERT_X(row >= 0, "DocumentSectionsTest::hidden()", "no row holds the text asked about");
+        return mSections.hidden(buffer(), row);
+    }
 
     TDocumentView* upper() const { return mpDocument->upper(); }
     TDocumentView* lower() const { return mpDocument->lower(); }
@@ -167,12 +162,14 @@ private:
         return layout ? rowTop(view, head) + layout->cellRect(0, 0).center().y() : -1;
     }
 
+    // Where the text itself starts, not the paragraph's first cell: on a summary that is the grid's marker
     qreal textLeft(TDocumentView* view, const QString& text) const
     {
-        const int head = buffer().paragraphHead(rowOf(text));
+        const int row = rowOf(text);
+        const int head = buffer().paragraphHead(row);
         view->repaint();
         const TParagraphLayout* layout = view->cachedLayout(head);
-        return layout ? layout->cellRect(0, 0).left() : -1;
+        return layout ? layout->cellRect(row - head, static_cast<int>(buffer().lineBuffer.at(row).indexOf(text))).left() : -1;
     }
 
     static QRgb pixelAt(const QImage& image, const qreal x, const qreal y)
@@ -356,7 +353,6 @@ private slots:
     void test_aSectionStartsFolded()
     {
         send(section(qsl("Loot"), qsl("a sword\na shield\n")) + qsl("after it\n"));
-        note();
         const int summary = rowOf(qsl("Loot"));
         QVERIFY(summary >= 0);
         QVERIFY(mSections.summary(buffer(), summary));
@@ -371,7 +367,6 @@ private slots:
     void test_anOpenSectionStartsUnfolded()
     {
         send(section(qsl("Loot"), qsl("a sword\na shield\n"), true) + qsl("after it\n"));
-        note();
         const int summary = rowOf(qsl("Loot"));
         QVERIFY(mSections.summary(buffer(), summary));
         QVERIFY(!mSections.folded(buffer(), summary));
@@ -382,7 +377,6 @@ private slots:
     void test_unfoldingShowsItsLines()
     {
         send(section(qsl("Loot"), qsl("a sword\na shield\n")));
-        note();
         const int summary = rowOf(qsl("Loot"));
         QSignalSpy changes(&mSections, &TDocumentSections::foldChanged);
         mSections.setFolded(buffer(), summary, false);
@@ -398,7 +392,6 @@ private slots:
     void test_aSectionInsideAFoldedOneIsHidden()
     {
         send(marked(QString(), qsl("<details>\n<summary>Outer</summary>\nouter line\n<details open>\n<summary>Inner</summary>\ninner line\n</details>\nouter tail\n</details>\n")));
-        note();
         QVERIFY(!hidden(qsl("Outer")));
         QVERIFY(hidden(qsl("outer line")));
         QVERIFY(hidden(qsl("Inner")));
@@ -427,7 +420,6 @@ private slots:
     void test_aSectionWithoutItsSummaryIsNotFolded()
     {
         send(section(qsl("Loot"), qsl("a sword\na shield\n")));
-        note();
         QVERIFY(hidden(qsl("a sword")));
         QVERIFY(runLua(qsl("moveCursor(0, %1) deleteLine()").arg(rowOf(qsl("Loot")))));
         settle();
@@ -435,7 +427,6 @@ private slots:
         // Even before it is told the rows moved: the line its summary was on is no summary now
         QVERIFY(!hidden(qsl("a shield")));
         mSections.rowsRenumbered();
-        note();
         QVERIFY(!hidden(qsl("a sword")));
         QVERIFY(!hidden(qsl("a shield")));
     }
@@ -443,27 +434,26 @@ private slots:
     void test_aSummaryATriggerRewroteIsNotASummary()
     {
         send(section(qsl("Loot"), qsl("a sword\na shield\n")));
-        note();
         QVERIFY(runLua(qsl("moveCursor(0, %1) selectCurrentLine() replace('changed')").arg(rowOf(qsl("Loot")))));
         settle();
         mSections.rowsRenumbered();
-        note();
         const int row = rowOf(qsl("changed"));
         QVERIFY(row >= 0);
         const TMarkdownBlock* block = buffer().markdownBlock(row);
-        const bool stillASummary = block && block->kind == TMarkdownBlock::Kind::Summary;
-        QCOMPARE(mSections.summary(buffer(), row), stillASummary);
-        QCOMPARE(hidden(qsl("a sword")), stillASummary);
+        QVERIFY2(!block || block->kind != TMarkdownBlock::Kind::Summary, "the line is still a summary, so nothing here was tested");
+        QVERIFY(!mSections.summary(buffer(), row));
+        QVERIFY(!hidden(qsl("a sword")));
     }
 
     void test_revealUnfoldsEveryLevel()
     {
         send(marked(QString(), qsl("<details>\n<summary>Outer</summary>\nouter line\n<details>\n<summary>Inner</summary>\ninner line\n</details>\nouter tail\n</details>\n")));
-        note();
         QVERIFY(hidden(qsl("inner line")));
         QSignalSpy changes(&mSections, &TDocumentSections::foldChanged);
         QVERIFY(mSections.reveal(buffer(), rowOf(qsl("inner line"))));
         QCOMPARE(changes.count(), 2);
+        // Outermost first
+        QCOMPARE(changes.constFirst().constFirst().toLongLong(), rowOf(qsl("Outer")) + buffer().linesTrimmedTotal());
         QVERIFY(!hidden(qsl("outer line")));
         QVERIFY(!hidden(qsl("Inner")));
         QVERIFY(!hidden(qsl("inner line")));
@@ -475,12 +465,10 @@ private slots:
     void test_aChoiceSurvivesRenumbering()
     {
         send(qsl("an early line\n") + section(qsl("Loot"), qsl("a sword\na shield\n")));
-        note();
         mSections.setFolded(buffer(), rowOf(qsl("Loot")), false);
         QVERIFY(runLua(qsl("moveCursor(0, %1) deleteLine()").arg(rowOf(qsl("an early line")))));
         settle();
         mSections.rowsRenumbered();
-        note();
         QVERIFY(mSections.summary(buffer(), rowOf(qsl("Loot"))));
         QVERIFY(!mSections.folded(buffer(), rowOf(qsl("Loot"))));
         QVERIFY(!hidden(qsl("a sword")));
@@ -494,8 +482,10 @@ private slots:
             body += qsl("loot line %1#\n").arg(line);
         }
         send(section(qsl("Loot"), body));
-        note();
         QVERIFY(hidden(qsl("loot line 119#")));
+        mSections.setFolded(buffer(), rowOf(qsl("Loot")), false);
+        mSections.setFolded(buffer(), rowOf(qsl("Loot")), true);
+        QVERIFY(!mSections.mChoices.isEmpty());
         const qint64 trimmed = buffer().linesTrimmedTotal();
         for (int batch = 0; batch < 40 && buffer().linesTrimmedTotal() == trimmed; ++batch) {
             send(qsl("plain one\nplain two\nplain three\nplain four\nplain five\nplain six\nplain seven\nplain eight\nplain nine\nplain ten\n"));
@@ -503,20 +493,18 @@ private slots:
         QVERIFY2(buffer().linesTrimmedTotal() > trimmed, "the buffer never trimmed, so nothing here was tested");
         QCOMPARE(rowOf(qsl("Loot")), -1);
         QVERIFY2(rowOf(qsl("loot line 119#")) >= 0, "the whole section was trimmed, so nothing here was tested");
-        // Even before it is told of the trim
         QVERIFY(!hidden(qsl("loot line 119#")));
-        mSections.trimmed(buffer());
-        note();
-        QVERIFY(!hidden(qsl("loot line 119#")));
+        QCOMPARE(mSections.summariesTrimmed(buffer()), 1);
+        QCOMPARE(mSections.shownByTrimTo(), rowOf(qsl("loot line 119#")) + buffer().linesTrimmedTotal());
+        QVERIFY(!mSections.any(buffer()));
+        QVERIFY2(mSections.mChoices.isEmpty(), "what the player chose for a section that is gone was kept");
         mSections.rowsRenumbered();
-        note();
         QVERIFY(!hidden(qsl("loot line 119#")));
     }
 
     void test_aTableInsideIsHidden()
     {
         send(section(qsl("Loot"), qsl("| item | worth |\n| - | - |\n| a sword | ten |\n")) + qsl("after it\n"));
-        note();
         const int summary = rowOf(qsl("Loot"));
         for (int row = summary + 1; row <= rowOf(qsl("a sword")); ++row) {
             QVERIFY2(mSections.hidden(buffer(), row), qPrintable(buffer().lineBuffer.at(row)));
@@ -528,7 +516,6 @@ private slots:
     void test_twoSectionsInARowKeepTheirOwnLines()
     {
         send(marked(QString(), details(qsl("Loot"), qsl("a sword\n")) + details(qsl("Roads"), qsl("a lane\n"))));
-        note();
         QCOMPARE(mSections.lastRowOf(buffer(), rowOf(qsl("Loot"))), rowOf(qsl("a sword")));
         QCOMPARE(mSections.lastRowOf(buffer(), rowOf(qsl("Roads"))), rowOf(qsl("a lane")));
         mSections.setFolded(buffer(), rowOf(qsl("Loot")), false);
@@ -543,7 +530,6 @@ private slots:
         send(qsl("\x1b]67;1\x1b\\<details>\n<summary>Loot</summary>\na sword\n"));
         QVERIFY(runLua(qsl("echo('a script line\\n')")));
         send(qsl("a shield\n</details>\n\x1b]67;0\x1b\\"));
-        note();
         QVERIFY(rowOf(qsl("a script line")) > rowOf(qsl("a sword")));
         QVERIFY(rowOf(qsl("a script line")) < rowOf(qsl("a shield")));
         QVERIFY(!hidden(qsl("plain before")));
@@ -963,6 +949,7 @@ private slots:
         send(section(qsl("Loot"), qsl("a sword\n"), true) + qsl("after it\n"));
         paintSettled(upper());
         click(pointOn(qsl("a sword")));
+        QTest::qWait(350);
         click(pointOn(qsl("after it")));
         QVERIFY(!folded(qsl("Loot")));
     }
@@ -1220,7 +1207,7 @@ private slots:
         caretOn(qsl("before it"));
         press(Qt::Key_Tab);
         QCOMPARE(caretLine(), rowOf(qsl("Loot")));
-        QCOMPARE(caretColumn(), 2);
+        QCOMPARE(caretColumn(), 0);
         QCOMPARE(buffer().getFocusedLink(), 0);
         // Past the link in the folded section
         press(Qt::Key_Tab);
@@ -1249,7 +1236,7 @@ private slots:
         caretOn(qsl("before it"));
         press(Qt::Key_Tab);
         QCOMPARE(caretLine(), summary);
-        QCOMPARE(caretColumn(), 2);
+        QCOMPARE(caretColumn(), 0);
         QCOMPARE(buffer().getFocusedLink(), 0);
         press(Qt::Key_Tab);
         QCOMPARE(caretLine(), summary);
@@ -1257,7 +1244,7 @@ private slots:
         QVERIFY(buffer().getFocusedLink() != 0);
         press(Qt::Key_Backtab, Qt::ShiftModifier);
         QCOMPARE(caretLine(), summary);
-        QCOMPARE(caretColumn(), 2);
+        QCOMPARE(caretColumn(), 0);
         QCOMPARE(buffer().getFocusedLink(), 0);
         QVERIFY(folded(qsl("Go and look")));
     }
@@ -1298,20 +1285,6 @@ private slots:
         QVERIFY(!folded(qsl("Roads")));
     }
 
-    void test_scrollingToAHiddenLineUnfoldsIt()
-    {
-        QString body;
-        for (int line = 1; line <= 20; ++line) {
-            body += qsl("body %1#\n").arg(line);
-        }
-        send(section(qsl("Loot"), body) + filler(200));
-        paintSettled(upper());
-        mpDocument->scrollTo(rowOf(qsl("body 10#")));
-        paintSettled(upper());
-        QVERIFY(!folded(qsl("Loot")));
-        QVERIFY(heightOf(upper(), qsl("body 10#")) > 0);
-    }
-
     // Left where it was, the caret's next report would have unfolded the section again
     void test_foldingOverTheCaretMovesItToTheSummary()
     {
@@ -1320,7 +1293,7 @@ private slots:
         setFolded(qsl("Loot"), true);
         paintSettled(upper());
         QCOMPARE(caretLine(), rowOf(qsl("Loot")));
-        QCOMPARE(caretColumn(), 2);
+        QCOMPARE(caretColumn(), 0);
         QVERIFY(folded(qsl("Loot")));
     }
 
@@ -1350,7 +1323,7 @@ private slots:
         send(section(qsl("Loot"), qsl("a sword\na shield\n")) + qsl("after it\n"));
         QCOMPARE(smAnnouncements.size(), 1);
         const QString said = smAnnouncements.constFirst();
-        QVERIFY2(said.contains(qsl("Loot, %1").arg(TDocumentSections::spokenState(true))), qPrintable(said));
+        QVERIFY2(said.contains(TDocumentSections::spokenFoldedSummary(qsl("Loot"))), qPrintable(said));
         QVERIFY2(said.contains(qsl("after it")), qPrintable(said));
         QVERIFY2(!said.contains(qsl("a sword")) && !said.contains(qsl("a shield")), qPrintable(said));
     }
@@ -1365,7 +1338,7 @@ private slots:
         QCOMPARE(smAnnouncements.size(), 1);
         const QString said = smAnnouncements.constFirst();
         QVERIFY2(said.contains(qsl("Loot")) && said.contains(qsl("a sword")) && said.contains(qsl("a shield")) && said.contains(qsl("after it")), qPrintable(said));
-        QVERIFY2(!said.contains(TDocumentSections::spokenState(true)), qPrintable(said));
+        QVERIFY2(!said.contains(TDocumentSections::spokenFoldedSummary(qsl("Loot"))), qPrintable(said));
     }
 
     void test_unfoldingReadsTheSection()
@@ -1416,7 +1389,7 @@ private slots:
         QCOMPARE(smAnnouncements.size(), 1);
         const QString said = smAnnouncements.constFirst();
         QVERIFY2(said.contains(qsl("outer line")) && said.contains(qsl("outer tail")), qPrintable(said));
-        QVERIFY2(said.contains(qsl("Inner, %1").arg(TDocumentSections::spokenState(true))), qPrintable(said));
+        QVERIFY2(said.contains(TDocumentSections::spokenFoldedSummary(qsl("Inner"))), qPrintable(said));
         QVERIFY2(!said.contains(qsl("inner line")), qPrintable(said));
     }
 
@@ -1483,6 +1456,373 @@ private slots:
         }
         send(qsl("first new\nsecond new\nthird new\n"));
         QCOMPARE(smAnnouncements, QStringList({qsl("first new\nsecond new\nthird new")}));
+    }
+
+    // The search scrolls to a line three below its hit, which must open nothing
+    void test_aSearchHitBesideAFoldedSectionLeavesItFolded()
+    {
+        feedLoot();
+        mpConsole->mpBufferSearchBox->setText(qsl("before it"));
+        mpConsole->slot_searchBufferUp();
+        paintSettled(upper());
+        QVERIFY(folded(qsl("Loot")));
+        QCOMPARE(heightOf(upper(), qsl("a sword")), 0);
+        mpConsole->mpBufferSearchBox->setText(qsl("Loot"));
+        mpConsole->slot_searchBufferUp();
+        paintSettled(upper());
+        QVERIFY(folded(qsl("Loot")));
+        QCOMPARE(heightOf(upper(), qsl("a sword")), 0);
+    }
+
+    // A script's scrollUp() and a switch of views scroll by line number, through what is folded
+    void test_scrollingToAHiddenLineLeavesItFolded()
+    {
+        QString body;
+        for (int line = 1; line <= 20; ++line) {
+            body += qsl("body %1#\n").arg(line);
+        }
+        send(section(qsl("Loot"), body) + filler(200));
+        paintSettled(upper());
+        mpDocument->scrollTo(rowOf(qsl("body 10#")));
+        paintSettled(upper());
+        QVERIFY(folded(qsl("Loot")));
+        QCOMPARE(heightOf(upper(), qsl("body 10#")), 0);
+    }
+
+    void test_rowsAScriptPutsInAboveLeaveSectionsFoldable()
+    {
+        send(qsl("an early line\n") + filler(5) + section(qsl("Loot"), qsl("a sword\n")) + qsl("after it\n"));
+        paintSettled(upper());
+        const int rows = static_cast<int>(buffer().lineBuffer.size());
+        QVERIFY(runLua(qsl("moveCursor(3, %1) insertText('one\\ntwo')").arg(rowOf(qsl("an early line")))));
+        paintSettled(upper());
+        QVERIFY2(buffer().lineBuffer.size() > rows, "the script added no row, so nothing here was tested");
+        QVERIFY(folded(qsl("Loot")));
+        QCOMPARE(heightOf(upper(), qsl("a sword")), 0);
+        click(pointOn(qsl("Loot")));
+        QVERIFY(!folded(qsl("Loot")));
+    }
+
+    // On a space the second click selects nothing, so only its being the second stops it folding again
+    void test_aDoubleClickOnASpaceFoldsOnce()
+    {
+        send(section(qsl("A longer summary"), qsl("a sword\n")));
+        paintSettled(upper());
+        const int row = rowOf(qsl("A longer summary"));
+        const int space = static_cast<int>(buffer().lineBuffer.at(row).indexOf(qsl(" longer")));
+        const QPoint point = upper()->cellRectInView(row, space).center();
+        QTest::mouseClick(upper(), Qt::LeftButton, Qt::NoModifier, point);
+        QTest::mouseDClick(upper(), Qt::LeftButton, Qt::NoModifier, point);
+        QTest::mouseRelease(upper(), Qt::LeftButton, Qt::NoModifier, point);
+        settle();
+        QVERIFY(!folded(qsl("A longer summary")));
+    }
+
+    void test_aSummaryThatStartsWithALinkIsItsOwnStop()
+    {
+        send(qsl("before it\n") + section(qsl("[Board](send:board): three new"), qsl("a sword\n")));
+        paintSettled(upper());
+        const int summary = rowOf(qsl("Board: three new"));
+        QVERIFY(summary >= 0);
+        const int linkColumn = static_cast<int>(buffer().lineBuffer.at(summary).indexOf(qsl("Board")));
+        const int link = buffer().getLinkIndexAt(summary, linkColumn);
+        QVERIFY(link != 0);
+        caretOn(qsl("before it"));
+        press(Qt::Key_Tab);
+        QCOMPARE(caretLine(), summary);
+        QCOMPARE(buffer().getFocusedLink(), 0);
+        press(Qt::Key_Return);
+        QVERIFY(!folded(qsl("Board: three new")));
+        QVERIFY2(!buffer().isLinkVisited(link), "Enter on the summary ran its link");
+        press(Qt::Key_Tab);
+        QCOMPARE(caretLine(), summary);
+        QCOMPARE(caretColumn(), linkColumn);
+        QCOMPARE(buffer().getFocusedLink(), link);
+    }
+
+    // The first Tab from where the arrow keys leave the caret goes on, as it does from a link
+    void test_tabFromASummaryGoesOn()
+    {
+        send(section(qsl("Loot"), qsl("a sword\n")) + marked(QString(), qsl("after it [go](send:go) on\n")));
+        paintSettled(upper());
+        caretOn(qsl("Loot"), 0);
+        press(Qt::Key_Tab);
+        QCOMPARE(caretLine(), rowOf(qsl("after it")));
+    }
+
+    void test_unfoldingALongSectionAtTheEndKeepsItsSummaryInView()
+    {
+        QString body;
+        for (int line = 1; line <= 200; ++line) {
+            body += qsl("body %1#\n").arg(line);
+        }
+        send(filler(100) + section(qsl("Loot"), body));
+        paintSettled(upper());
+        QVERIFY(upper()->atTail());
+        click(pointOn(qsl("Loot")));
+        paintSettled(upper());
+        QVERIFY(!folded(qsl("Loot")));
+        const int summary = rowOf(qsl("Loot"));
+        QVERIFY2(upper()->firstVisibleRow() <= summary && summary <= upper()->lastVisibleRow(),
+                 qPrintable(qsl("the summary is row %1, showing %2 to %3").arg(summary).arg(upper()->firstVisibleRow()).arg(upper()->lastVisibleRow())));
+    }
+
+    void test_unfoldingAShortSectionAtTheEndStaysAtTheEnd()
+    {
+        send(filler(100) + section(qsl("Loot"), qsl("a sword\na shield\n")));
+        paintSettled(upper());
+        click(pointOn(qsl("Loot")));
+        paintSettled(upper());
+        QVERIFY(!folded(qsl("Loot")));
+        QVERIFY(upper()->atTail());
+        QVERIFY(!lower()->isVisible());
+    }
+
+    // As Shift+Tab from the first script button does
+    void test_comingBackFromTheButtonsSkipsWhatIsFolded()
+    {
+        send(marked(QString(), qsl("before it [go](send:go) on\n")) + section(qsl("Loot"), qsl("a sword\na [look](send:look) here\n")));
+        paintSettled(upper());
+        mpHost->setCaretEnabled(true);
+        settle();
+        upper()->mpCaret->moveToLink(false);
+        settle();
+        QCOMPARE(caretLine(), rowOf(qsl("Loot")));
+        QVERIFY(folded(qsl("Loot")));
+        upper()->mpCaret->moveToLink(true);
+        settle();
+        QCOMPARE(caretLine(), rowOf(qsl("before it")));
+        QVERIFY(buffer().getFocusedLink() != 0);
+    }
+
+    void test_aCaretPutInsideTwoFoldedLevelsStaysOnItsLine()
+    {
+        send(marked(QString(), qsl("<details>\n<summary>Outer</summary>\nouter line\n<details>\n<summary>Inner</summary>\ninner line\n</details>\nouter tail\n</details>\n")));
+        paintSettled(upper());
+        mpHost->setCaretEnabled(true);
+        upper()->mpCaret->setPosition(rowOf(qsl("inner line")), 0);
+        paintSettled(upper());
+        QCOMPARE(caretLine(), rowOf(qsl("inner line")));
+        QVERIFY(!folded(qsl("Outer")));
+        QVERIFY(!folded(qsl("Inner")));
+        QVERIFY(heightOf(upper(), qsl("inner line")) > 0);
+    }
+
+    // The outer summary goes in one trim and the inner in a later one
+    void test_aNestedSectionsLinesShowOnceItsOwnSummaryIsTrimmed()
+    {
+        buffer().setBufferSize(300, 50);
+        QString text = qsl("<details>\n<summary>Outer</summary>\n");
+        for (int line = 1; line <= 60; ++line) {
+            text += qsl("outer %1#\n").arg(line);
+        }
+        text += qsl("<details>\n<summary>Inner</summary>\n");
+        for (int line = 1; line <= 120; ++line) {
+            text += qsl("inner %1#\n").arg(line);
+        }
+        text += qsl("</details>\n</details>\n");
+        send(marked(QString(), text));
+        paintSettled(upper());
+        QCOMPARE(heightOf(upper(), qsl("inner 120#")), 0);
+        const qint64 innerSummary = rowOf(qsl("Inner")) + buffer().linesTrimmedTotal();
+        qint64 trims = 0;
+        qint64 trimmed = buffer().linesTrimmedTotal();
+        for (int batch = 0; batch < 80 && buffer().linesTrimmedTotal() <= innerSummary; ++batch) {
+            send(filler(10));
+            paintSettled(upper());
+            if (buffer().linesTrimmedTotal() != trimmed) {
+                trimmed = buffer().linesTrimmedTotal();
+                ++trims;
+                if (trimmed <= innerSummary) {
+                    QVERIFY2(rowOf(qsl("Outer")) < 0 && rowOf(qsl("Inner")) >= 0, "the first trim did not part the two summaries, so nothing here was tested");
+                    QCOMPARE(heightOf(upper(), qsl("inner 120#")), 0);
+                }
+            }
+        }
+        QVERIFY2(trims >= 2, "one trim took both summaries, so nothing here was tested");
+        QVERIFY2(rowOf(qsl("Inner")) < 0 && rowOf(qsl("inner 120#")) >= 0, "the trims did not leave the inner section without its summary");
+        paintSettled(upper());
+        for (int row = 0; row <= rowOf(qsl("inner 120#")); ++row) {
+            if (buffer().paragraphHead(row) == row) {
+                QVERIFY2(upper()->mIndex.height(row) > 0, qPrintable(buffer().lineBuffer.at(row)));
+            }
+        }
+    }
+
+    // With its own summary gone, the section inside must not be taken for part of the one before
+    void test_aNestedSectionUnderAGaggedSummaryIsNotAdopted()
+    {
+        send(marked(QString(),
+                    details(qsl("First"), qsl("first line\n")) + qsl("<details>\n<summary>Outer</summary>\n<details>\n<summary>Inner</summary>\ninner line\n</details>\nouter tail\n</details>\n")));
+        paintSettled(upper());
+        QVERIFY(runLua(qsl("moveCursor(0, %1) deleteLine()").arg(rowOf(qsl("Outer")))));
+        paintSettled(upper());
+        QVERIFY(folded(qsl("First")));
+        QVERIFY2(heightOf(upper(), qsl("Inner")) > 0, "the inner summary is hidden under the section before it");
+        QVERIFY(folded(qsl("Inner")));
+        QCOMPARE(heightOf(upper(), qsl("inner line")), 0);
+        QVERIFY(heightOf(upper(), qsl("outer tail")) > 0);
+    }
+
+    // A screen reader asks before it scrolls to a line; a folded one must not answer that it is on screen
+    void test_aFoldedLineIsNotInView()
+    {
+        feedLoot();
+        QVERIFY(upper()->lineVisible(rowOf(qsl("Loot"))));
+        QVERIFY(!upper()->lineVisible(rowOf(qsl("a sword"))));
+    }
+
+    void test_tabWrapsAmongLinksAndSummaries()
+    {
+        send(marked(QString(), qsl("a [go](send:go) link\n")) + qsl("the middle\n") + section(qsl("Loot"), qsl("a sword\n")) + section(qsl("Roads"), qsl("a lane\n")) + qsl("the end\n"));
+        paintSettled(upper());
+        // A link above and a summary below: the summary is next, not the link the search went round to
+        caretOn(qsl("the middle"));
+        press(Qt::Key_Tab);
+        QCOMPARE(caretLine(), rowOf(qsl("Loot")));
+        press(Qt::Key_Tab);
+        QCOMPARE(caretLine(), rowOf(qsl("Roads")));
+        // Past the last of both, round to the first of both
+        press(Qt::Key_Tab);
+        QCOMPARE(caretLine(), rowOf(qsl("a go link")));
+        QVERIFY(buffer().getFocusedLink() != 0);
+        // And back round the other way, to the last
+        press(Qt::Key_Backtab, Qt::ShiftModifier);
+        QCOMPARE(caretLine(), rowOf(qsl("Roads")));
+        QCOMPARE(buffer().getFocusedLink(), 0);
+    }
+
+    void test_tabWithOnlyASummaryStaysOnIt()
+    {
+        send(qsl("before it\n") + section(qsl("Loot"), qsl("a sword\n")) + qsl("after it\n"));
+        paintSettled(upper());
+        caretOn(qsl("before it"));
+        press(Qt::Key_Tab);
+        QCOMPARE(caretLine(), rowOf(qsl("Loot")));
+        press(Qt::Key_Tab);
+        QCOMPARE(caretLine(), rowOf(qsl("Loot")));
+        press(Qt::Key_Backtab, Qt::ShiftModifier);
+        QCOMPARE(caretLine(), rowOf(qsl("Loot")));
+        QVERIFY(folded(qsl("Loot")));
+    }
+
+    void test_tabPassesASummaryThatIsFoldedAway()
+    {
+        send(qsl("before it\n") + marked(QString(), qsl("<details>\n<summary>Outer</summary>\nouter line\n<details>\n<summary>Inner</summary>\ninner line\n</details>\n</details>\n"))
+             + marked(QString(), qsl("after it [go](send:go) on\n")));
+        paintSettled(upper());
+        caretOn(qsl("before it"));
+        press(Qt::Key_Tab);
+        QCOMPARE(caretLine(), rowOf(qsl("Outer")));
+        press(Qt::Key_Tab);
+        QCOMPARE(caretLine(), rowOf(qsl("after it")));
+        QVERIFY(folded(qsl("Outer")));
+    }
+
+    void test_revealingAHiddenSummaryOpensOnlyWhatHidesIt()
+    {
+        send(marked(QString(), qsl("<details>\n<summary>Outer</summary>\nouter line\n<details>\n<summary>Inner</summary>\ninner line\n</details>\n</details>\n")));
+        paintSettled(upper());
+        QSignalSpy changes(&upper()->sections(), &TDocumentSections::foldChanged);
+        QVERIFY(upper()->sections().reveal(buffer(), rowOf(qsl("Inner"))));
+        paintSettled(upper());
+        QCOMPARE(changes.count(), 1);
+        QVERIFY(!folded(qsl("Outer")));
+        QVERIFY(folded(qsl("Inner")));
+        QVERIFY(heightOf(upper(), qsl("Inner")) > 0);
+        QCOMPARE(heightOf(upper(), qsl("inner line")), 0);
+    }
+
+    // A trigger that only colours a summary leaves it a summary, and what the player chose for it
+    void test_recolouringASummaryKeepsItsFold()
+    {
+        send(section(qsl("Loot"), qsl("a sword\n")) + section(qsl("Roads"), qsl("a lane\n")));
+        paintSettled(upper());
+        setFolded(qsl("Roads"), false);
+        QSignalSpy lost(&upper()->sections(), &TDocumentSections::summaryLost);
+        for (const QString& summary : {qsl("Loot"), qsl("Roads")}) {
+            QVERIFY(runLua(qsl("moveCursor(0, %1) selectString('%2', 1) setFgColor(255, 0, 0) deselect() resetFormat()").arg(rowOf(summary)).arg(summary)));
+        }
+        paintSettled(upper());
+        QCOMPARE(lost.count(), 0);
+        QVERIFY(folded(qsl("Loot")));
+        QCOMPARE(heightOf(upper(), qsl("a sword")), 0);
+        QVERIFY(!folded(qsl("Roads")));
+        QVERIFY(heightOf(upper(), qsl("a lane")) > 0);
+    }
+
+    void test_aNewSectionAfterAClearFoldsAndUnfolds()
+    {
+        send(section(qsl("Loot"), qsl("a sword\n")));
+        paintSettled(upper());
+        setFolded(qsl("Loot"), false);
+        QVERIFY(runLua(qsl("clearWindow()")));
+        paintSettled(upper());
+        send(section(qsl("Roads"), qsl("a lane\n")));
+        paintSettled(upper());
+        QVERIFY(folded(qsl("Roads")));
+        QCOMPARE(heightOf(upper(), qsl("a lane")), 0);
+        click(pointOn(qsl("Roads")));
+        paintSettled(upper());
+        QVERIFY(!folded(qsl("Roads")));
+        QVERIFY(heightOf(upper(), qsl("a lane")) > 0);
+    }
+
+    void test_gaggingALineInsideLeavesTheRestFolded()
+    {
+        send(section(qsl("Loot"), qsl("a sword\na dagger\na shield\n")) + qsl("after it\n"));
+        paintSettled(upper());
+        QVERIFY(runLua(qsl("moveCursor(0, %1) deleteLine()").arg(rowOf(qsl("a dagger")))));
+        paintSettled(upper());
+        QCOMPARE(rowOf(qsl("a dagger")), -1);
+        QVERIFY(folded(qsl("Loot")));
+        QCOMPARE(heightOf(upper(), qsl("a sword")), 0);
+        QCOMPARE(heightOf(upper(), qsl("a shield")), 0);
+        QVERIFY(heightOf(upper(), qsl("after it")) > 0);
+        QCOMPARE(upper()->sections().lastRowOf(buffer(), rowOf(qsl("Loot"))), rowOf(qsl("a shield")));
+    }
+
+    void test_aFoldedSectionArrivingInPiecesIsReadOnce()
+    {
+        mpHost->mAnnounceIncomingText = true;
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        send(qsl("\x1b]67;1\x1b\\<details>\n<summary>Loot</summary>\nline one#\n"));
+        send(qsl("line two#\nline three#\n"));
+        send(qsl("</details>\nafter it\n\x1b]67;0\x1b\\"));
+        QCOMPARE(smAnnouncements.size(), 2);
+        QVERIFY2(smAnnouncements.constFirst().contains(TDocumentSections::spokenFoldedSummary(qsl("Loot"))), qPrintable(smAnnouncements.constFirst()));
+        QVERIFY2(!smAnnouncements.constFirst().contains(qsl("line one#")), qPrintable(smAnnouncements.constFirst()));
+        QCOMPARE(smAnnouncements.constLast(), qsl("after it"));
+    }
+
+    // A gag has the record read again; a key that comes before the next paint must still find the section folded
+    void test_aGagLeavesNoMomentWhenNothingIsFolded()
+    {
+        send(qsl("an early line\n") + section(qsl("Loot"), qsl("a sword\n")));
+        paintSettled(upper());
+        QVERIFY(upper()->lineHidden(rowOf(qsl("a sword"))));
+        QVERIFY(runLua(qsl("moveCursor(0, %1) deleteLine()").arg(rowOf(qsl("an early line")))));
+        QVERIFY(upper()->lineHidden(rowOf(qsl("a sword"))));
+        QVERIFY(upper()->sections().summary(buffer(), rowOf(qsl("Loot"))));
+    }
+
+    void test_theCaretOnASummaryIsDrawnOnItsChevron()
+    {
+        send(qsl("before it\n") + section(qsl("Loot"), qsl("a sword\n")));
+        paintSettled(upper());
+        caretOn(qsl("before it"));
+        press(Qt::Key_Tab);
+        QCOMPARE(caretLine(), rowOf(qsl("Loot")));
+        paintSettled(upper());
+        const TDocumentStyle& style = upper()->style();
+        const QRectF box = chevronBox(upper(), qsl("Loot"));
+        const QImage image = upper()->grab().toImage();
+        // The box's lower right corner, which a folded section's chevron does not reach: its strokes end on the left
+        QCOMPARE(pixelAt(image, box.right() - 1, box.bottom() - 1), style.caret.rgb());
+        QVERIFY2(pixelAt(image, box.center().x() + style.disclosureSize / 4.0 - 1, box.center().y()) != style.caret.rgb(), "the caret's block covers the chevron");
+        QVERIFY2(pixelAt(image, textLeft(upper(), qsl("Loot")) + 1, box.bottom() - 1) != style.caret.rgb(), "the caret is drawn on the summary's first letter");
     }
 };
 

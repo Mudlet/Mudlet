@@ -85,8 +85,9 @@ TDocumentPanes::TDocumentPanes(TConsole* pConsole, QSplitter* pSplitter, QScroll
     mpUpper = new TDocumentView(pConsole, pSplitter, false);
     mpLower = new TDocumentView(pConsole, pSplitter, true);
     mpLower->useSectionsOf(*mpUpper);
-    // After the views' own connections, so the heights are right before anything is read out
-    connect(&mpUpper->sections(), &TDocumentSections::foldChanged, this, &TDocumentPanes::announceFold);
+    // After the views' own connections: their heights are right when the summary is brought into view, and a view
+    // that moves the caret off a folded line speaks before the state is said
+    connect(&mpUpper->sections(), &TDocumentSections::foldChanged, this, &TDocumentPanes::foldChanged);
     mpUpper->setObjectName(pConsole->mUpperPane->objectName().replace(qsl("upperPane"), qsl("upperDocument")));
     mpLower->setObjectName(pConsole->mLowerPane->objectName().replace(qsl("lowerPane"), qsl("lowerDocument")));
     for (TDocumentView* pView : {mpUpper, mpLower}) {
@@ -239,7 +240,6 @@ void TDocumentPanes::scrollTo(const int line)
         return;
     }
     openSplit();
-    mpUpper->sections().reveal(buffer, std::max(0, line - 1));
     mpUpper->scrollToRow(std::max(0, line - 1));
     if (mpUpper->atTail()) {
         clearSplit();
@@ -425,7 +425,7 @@ namespace {
 
 // Rows from first up to but not including end as they are read out: without those a folded section hides, and with
 // its state after a folded section's summary
-QString spokenRows(const TBuffer& buffer, const TDocumentSections& sections, const int first, const int end)
+QString spokenRows(const TBuffer& buffer, TDocumentSections& sections, const int first, const int end)
 {
     QString lines;
     for (int row = first; row < end; ++row) {
@@ -457,9 +457,8 @@ void TDocumentPanes::announceNewLines()
         return;
     }
     TDocumentSections& sections = mpUpper->sections();
-    sections.noteUpTo(buffer, lastLine - 1);
     bool sectioned = false;
-    for (int row = previous; sections.any() && row < lastLine && !sectioned; ++row) {
+    for (int row = previous; sections.any(buffer) && row < lastLine && !sectioned; ++row) {
         const TMarkdownBlock* block = buffer.markdownBlock(row);
         sectioned = block && block->sectionId != 0;
     }
@@ -473,19 +472,30 @@ void TDocumentPanes::announceNewLines()
     consoleAnnouncements::announceNewLines(mpLower->isVisible() ? mpLower.data() : mpUpper.data(), buffer, previous, lastLine);
 }
 
-void TDocumentPanes::announceFold(const qint64 summaryLineId)
+void TDocumentPanes::foldChanged(const qint64 summaryLineId)
+{
+    const TBuffer& buffer = mpConsole->buffer;
+    TDocumentSections& sections = mpUpper->sections();
+    const qint64 row = summaryLineId - buffer.linesTrimmedTotal();
+    if (!mShown || row < 0 || row >= buffer.lineBuffer.size() || !sections.summary(buffer, static_cast<int>(row))) {
+        return;
+    }
+    // At the newest text the view would stay there, and a section longer than the window would open with its summary
+    // and first lines already gone off the top
+    if (!sections.folded(buffer, static_cast<int>(row))) {
+        showRow(static_cast<int>(row), -1);
+    }
+    announceFold(static_cast<int>(row));
+}
+
+void TDocumentPanes::announceFold(const int summary)
 {
     Host* pHost = mpConsole->mpHost;
-    if (!mShown || !QAccessible::isActive() || !pHost || mudlet::self()->getActiveHost() != pHost) {
+    if (!QAccessible::isActive() || !pHost || mudlet::self()->getActiveHost() != pHost) {
         return;
     }
     const TBuffer& buffer = mpConsole->buffer;
-    const TDocumentSections& sections = mpUpper->sections();
-    const qint64 row = summaryLineId - buffer.linesTrimmedTotal();
-    if (row < 0 || row >= buffer.lineBuffer.size() || !sections.summary(buffer, static_cast<int>(row))) {
-        return;
-    }
-    const int summary = static_cast<int>(row);
+    TDocumentSections& sections = mpUpper->sections();
     const bool folded = sections.folded(buffer, summary);
     QString said = TDocumentSections::spokenState(folded);
     // The state answers the key or the click; the lines an unfolding shows are text not yet heard, read as arriving

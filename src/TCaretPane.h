@@ -75,7 +75,7 @@ public:
     // The nearest place after (or before) the cell that is a Tab stop of its own, as a section's summary is; false
     // when there is none that way
     virtual bool nextStop(int /*fromLine*/, int /*fromColumn*/, bool /*forward*/, int& /*outLine*/, int& /*outColumn*/) const { return false; }
-    // Enter or Space on a line with no link under the caret; false when the line has nothing to work
+    // Enter or Space that no focused link took; false when the line has nothing to work either
     virtual bool activateLine(int /*line*/) { return false; }
 };
 

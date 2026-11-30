@@ -226,7 +226,8 @@ private:
     void setBlinkRegistered(bool registered);
     void markChanged(quint32 message);
     void followSections();
-    // The column of a summary row's first drawn character, where the caret stops on it
+    // The column of the grid's marker on a summary row, which the page draws the chevron for: where the caret stops
+    // on a summary, clear of any link its text starts with
     int summaryColumn(int row) const;
     void foldChanged(qint64 summaryLineId);
     // After a trim: rows of a section whose summary went off the top are given a height again
@@ -244,9 +245,10 @@ private:
     // By the line id of the paragraph's head
     std::unordered_map<qint64, std::unique_ptr<TParagraphLayout>> mLayouts;
     TDocumentTables mTables;
-    TDocumentSections* mpSections = nullptr;
-    // How far down sections().shownByTrimTo() had reached when this view last gave such rows a height
-    qint64 mShownByTrimSeen = -1;
+    // Shared with the console's other pane, and so kept by both
+    std::shared_ptr<TDocumentSections> mpSections;
+    // sections().summariesTrimmed() when this view last gave a height back to rows a trimmed summary had hidden
+    int mSummariesTrimmedSeen = 0;
     qint64 mTrimmedSeen = 0;
     bool mRebuildPending = false;
     // The width the index's estimates and the cached layouts were made for

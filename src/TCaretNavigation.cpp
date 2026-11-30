@@ -66,18 +66,34 @@ bool TCaretNavigation::borrowsCaretMode() const
 void TCaretNavigation::moveToLink(bool first)
 {
     TBuffer& buffer = mPane.textBuffer();
-    int line = 0;
-    int column = 0;
-    if (!buffer.findNextLink(0, -1, line, column)) {
-        return;
-    }
-    // Walked forward rather than searched back from the end, which would skip a link the end sits on
-    int nextLine = line;
-    int nextColumn = column;
+    // The first, or last, of the links on lines the view shows
+    int line = -1;
+    int column = -1;
+    int nextLine = 0;
+    int nextColumn = -1;
     bool wrapped = false;
-    while (!first && buffer.findNextLink(line, column, nextLine, nextColumn, &wrapped) && !wrapped) {
+    // Walked forward rather than searched back from the end, which would skip a link the end sits on
+    while (buffer.findNextLink(nextLine, nextColumn, nextLine, nextColumn, &wrapped) && !wrapped) {
+        if (mPane.lineHidden(nextLine)) {
+            continue;
+        }
         line = nextLine;
         column = nextColumn;
+        if (first) {
+            break;
+        }
+    }
+    // Or a stop of the view's own, as a section's summary is, when that comes sooner
+    const int edge = first ? -1 : std::numeric_limits<int>::max();
+    int stopLine = 0;
+    int stopColumn = 0;
+    if (mPane.nextStop(edge, edge, first, stopLine, stopColumn)
+        && (line < 0 || (first ? std::pair(stopLine, stopColumn) < std::pair(line, column) : std::pair(stopLine, stopColumn) > std::pair(line, column)))) {
+        line = stopLine;
+        column = stopColumn;
+    }
+    if (line < 0) {
+        return;
     }
     setPosition(line, column);
 }
@@ -209,10 +225,10 @@ bool TCaretNavigation::keyPress(QKeyEvent* event)
     };
 
     // A line the view shows nothing of is stepped over, on in the direction of travel; with none that way, back to the
-    // nearest that shows, which at the furthest is the line the caret is on. True when the line chosen was hidden.
+    // nearest that shows, which at the furthest is the line the caret is on
     auto passHiddenLines = [&](const bool forward) {
         if (newCaretLine < 0 || !mPane.lineHidden(static_cast<int>(newCaretLine))) {
-            return false;
+            return;
         }
         const qsizetype lastLine = std::max<qsizetype>(0, buffer.lineBuffer.size() - 1 - (buffer.lineBuffer.last().isEmpty() ? 1 : 0));
         const qsizetype step = forward ? 1 : -1;
@@ -230,7 +246,6 @@ bool TCaretNavigation::keyPress(QKeyEvent* event)
             }
         }
         newCaretLine = line;
-        return true;
     };
 
     // The next link on a line the view shows; wrapped when the search went round the end to reach it

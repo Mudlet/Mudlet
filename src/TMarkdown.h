@@ -103,6 +103,8 @@ struct TMarkdownBlock
     int textColumn = 0;
     quint32 message = 0;
     quint32 sectionId = 0;
+    // The section around the line's own, 0 for none
+    quint32 sectionParent = 0;
     quint32 table = 0;
     // A table row's place below the header, from 1, as the game sent it, so a trim or a gag never moves a band
     quint32 row = 0;
