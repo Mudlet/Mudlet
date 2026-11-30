@@ -61,9 +61,11 @@ void TDocumentSections::noteUpTo(const TBuffer& buffer, const int lastRow)
         mLatest[depth - 1] = block->sectionId;
         Section& section = mSections[block->sectionId];
         section.parent = depth > 1 ? mLatest.at(depth - 2) : 0;
+        section.depth = block->section;
         if (wholeSummary(*block)) {
             section.summaryLine = row + trimmedLines;
             section.startsOpen = block->open;
+            mSummaryAt.insert(section.summaryLine, block->sectionId);
         }
     }
     mReadTo = std::max(mReadTo, last + 1 + trimmedLines);
@@ -72,6 +74,7 @@ void TDocumentSections::noteUpTo(const TBuffer& buffer, const int lastRow)
 void TDocumentSections::rowsRenumbered()
 {
     mSections.clear();
+    mSummaryAt.clear();
     mLatest.clear();
     mReadTo = 0;
 }
@@ -80,18 +83,56 @@ void TDocumentSections::clear()
 {
     rowsRenumbered();
     mChoices.clear();
+    mShownByTrimTo = -1;
 }
 
 void TDocumentSections::trimmed(const TBuffer& buffer)
 {
     const qint64 trimmedLines = buffer.linesTrimmedTotal();
     for (auto section = mSections.begin(); section != mSections.end(); ++section) {
-        if (section->summaryLine >= 0 && section->summaryLine < trimmedLines) {
-            section->summaryLine = -1;
-            mChoices.remove(section.key());
+        if (section->summaryLine < 0 || section->summaryLine >= trimmedLines) {
+            continue;
         }
+        mSummaryAt.remove(section->summaryLine);
+        section->summaryLine = -1;
+        mChoices.remove(section.key());
+        // What is left of it is at the top: every row down to the first tagged one that is outside it
+        int last = -1;
+        for (int row = 0, rows = static_cast<int>(buffer.lineBuffer.size()); row < rows; ++row) {
+            const TMarkdownBlock* block = buffer.markdownBlock(row);
+            if (!block) {
+                continue;
+            }
+            if (block->section < section->depth || (block->section == section->depth && block->sectionId != section.key())) {
+                break;
+            }
+            last = row;
+        }
+        mShownByTrimTo = std::max(mShownByTrimTo, last + trimmedLines);
     }
     mReadTo = std::max(mReadTo, trimmedLines);
+}
+
+void TDocumentSections::rowsChanged(const TBuffer& buffer, const int firstRow, const int lastRow)
+{
+    if (mSummaryAt.isEmpty()) {
+        return;
+    }
+    const qint64 trimmedLines = buffer.linesTrimmedTotal();
+    bool lost = false;
+    for (int row = std::max(0, firstRow), last = std::min(lastRow, static_cast<int>(buffer.lineBuffer.size()) - 1); row <= last; ++row) {
+        const auto recorded = mSummaryAt.constFind(row + trimmedLines);
+        if (recorded == mSummaryAt.constEnd() || summarySectionAt(buffer, row) == *recorded) {
+            continue;
+        }
+        mSections[*recorded].summaryLine = -1;
+        mChoices.remove(*recorded);
+        mSummaryAt.erase(recorded);
+        lost = true;
+    }
+    if (lost) {
+        emit summaryLost();
+    }
 }
 
 quint32 TDocumentSections::summarySectionAt(const TBuffer& buffer, const int row) const

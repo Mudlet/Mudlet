@@ -18,6 +18,8 @@
  ***************************************************************************/
 
 #include <QAccessible>
+#include <QClipboard>
+#include <QGuiApplication>
 #include <QPainter>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
@@ -170,6 +172,41 @@ private:
     {
         const qreal ratio = image.devicePixelRatio();
         return QColor(image.pixel(qRound(x * ratio), qRound(y * ratio))).rgb();
+    }
+
+    int heightOf(TDocumentView* view, const QString& text) const { return view->mIndex.height(buffer().paragraphHead(rowOf(text))); }
+    qint64 topOf(TDocumentView* view, const QString& text) const { return view->mIndex.top(buffer().paragraphHead(rowOf(text))); }
+
+    void setFolded(const QString& summary, const bool folded)
+    {
+        upper()->sections().setFolded(buffer(), rowOf(summary), folded);
+        settle();
+    }
+
+    static QString filler(const int lines)
+    {
+        QString text;
+        for (int line = 1; line <= lines; ++line) {
+            text += qsl("filler %1#\n").arg(line);
+        }
+        return text;
+    }
+
+    // The box a summary's chevron is drawn in
+    QRectF chevronBox(TDocumentView* view, const QString& summary) const
+    {
+        const TDocumentStyle& style = view->style();
+        const qreal middle = std::round(firstLineMiddle(view, summary));
+        return QRectF(std::round(textLeft(view, summary) - style.disclosureWidth), middle - style.disclosureSize / 2.0, style.disclosureSize, style.disclosureSize);
+    }
+
+    static bool inked(const QImage& image, const TDocumentStyle& style, const qreal x, const qreal y) { return uiDesign::contrastRatio(QColor::fromRgb(pixelAt(image, x, y)), style.background) > 1.5; }
+
+    // What the upper pane draws beside the paragraph, which knows the rows it gives no height
+    TMarkGutter drawnGutterOf(const QString& text) const
+    {
+        const int row = rowOf(text);
+        return documentMarks::gutterFor(buffer(), buffer().paragraphHead(row), buffer().paragraphLast(row), &upper()->mIndex);
     }
 
     inline static QStringList smAnnouncements;
@@ -468,6 +505,390 @@ private slots:
         QVERIFY(hidden(qsl("a sword")));
         QVERIFY(hidden(qsl("a shield")));
         QCOMPARE(mSections.lastRowOf(buffer(), rowOf(qsl("Loot"))), rowOf(qsl("a shield")));
+    }
+
+    void test_aFoldedSectionsLinesTakeNoHeight()
+    {
+        send(section(qsl("Loot"), qsl("a sword\na shield\n")) + qsl("after it\n"));
+        paintSettled(upper());
+        QCOMPARE(heightOf(upper(), qsl("a sword")), 0);
+        QCOMPARE(heightOf(upper(), qsl("a shield")), 0);
+        QVERIFY(heightOf(upper(), qsl("Loot")) > 0);
+        QVERIFY(heightOf(upper(), qsl("after it")) > 0);
+        QCOMPARE(topOf(upper(), qsl("after it")), topOf(upper(), qsl("Loot")) + heightOf(upper(), qsl("Loot")));
+    }
+
+    void test_unfoldingGivesThemTheirHeight()
+    {
+        send(section(qsl("Loot"), qsl("a sword\na shield\n")) + qsl("after it\n"));
+        paintSettled(upper());
+        const qint64 before = topOf(upper(), qsl("after it"));
+        setFolded(qsl("Loot"), false);
+        paintSettled(upper());
+        QVERIFY(heightOf(upper(), qsl("a sword")) > 0);
+        QVERIFY(heightOf(upper(), qsl("a shield")) > 0);
+        QCOMPARE(topOf(upper(), qsl("after it")), before + heightOf(upper(), qsl("a sword")) + heightOf(upper(), qsl("a shield")));
+        setFolded(qsl("Loot"), true);
+        paintSettled(upper());
+        QCOMPARE(heightOf(upper(), qsl("a sword")), 0);
+        QCOMPARE(topOf(upper(), qsl("after it")), before);
+    }
+
+    void test_theSummaryShowsAChevronAndNoMarker()
+    {
+        send(section(qsl("Loot"), qsl("a sword\n")) + marked(QString(), qsl("<details>\na bare line\n</details>\n")));
+        paintSettled(upper());
+        const TParagraphLayout* summary = upper()->cachedLayout(rowOf(qsl("Loot")));
+        QVERIFY(summary);
+        QCOMPARE(summary->displayText(), qsl("Loot"));
+        const TParagraphLayout* unnamed = upper()->cachedLayout(rowOf(qsl("Details")));
+        QVERIFY(unnamed);
+        QCOMPARE(unnamed->displayText(), qsl("Details"));
+
+        const TDocumentStyle& style = upper()->style();
+        const QRectF box = chevronBox(upper(), qsl("Loot"));
+        const auto inkedPixels = [&](const QImage& image) {
+            QList<QPoint> pixels;
+            for (int y = 0; y < box.height(); ++y) {
+                for (int x = 0; x < box.width(); ++x) {
+                    if (inked(image, style, box.left() + x, box.top() + y)) {
+                        pixels.append(QPoint(x, y));
+                    }
+                }
+            }
+            return pixels;
+        };
+        const QList<QPoint> folded = inkedPixels(upper()->grab().toImage());
+        QVERIFY2(!folded.isEmpty(), "nothing was drawn where the chevron goes");
+        setFolded(qsl("Loot"), false);
+        paintSettled(upper());
+        const QList<QPoint> open = inkedPixels(upper()->grab().toImage());
+        QVERIFY2(!open.isEmpty(), "nothing was drawn where the chevron goes");
+        QVERIFY2(folded != open, "folded and open are drawn alike");
+    }
+
+    // The warn mark is a filled triangle, so the fold control must not be one: its open side is left clear
+    void test_theChevronIsNotAFilledShape()
+    {
+        send(section(qsl("Loot"), qsl("a sword\n")));
+        paintSettled(upper());
+        const TDocumentStyle& style = upper()->style();
+        const QRectF box = chevronBox(upper(), qsl("Loot"));
+        const qreal quarter = style.disclosureSize / 4.0;
+        const QPointF middle = box.center();
+        QImage image = upper()->grab().toImage();
+        QVERIFY2(inked(image, style, middle.x() + quarter - 1, middle.y()), "a folded section's chevron has no point on its right");
+        QVERIFY2(!inked(image, style, middle.x() - quarter, middle.y()), "a folded section's chevron is filled");
+        setFolded(qsl("Loot"), false);
+        paintSettled(upper());
+        image = upper()->grab().toImage();
+        QVERIFY2(inked(image, style, middle.x(), middle.y() + quarter - 1), "an open section's chevron has no point at its foot");
+        QVERIFY2(!inked(image, style, middle.x(), middle.y() - quarter), "an open section's chevron is filled");
+    }
+
+    void test_aSummaryStartsWhereTheGridStartsIt()
+    {
+        send(marked(QString(), qsl("a plain paragraph\n")) + section(qsl("Loot"), qsl("a sword\n")));
+        paintSettled(upper());
+        const TDocumentStyle& style = upper()->style();
+        QCOMPARE(style.disclosureWidth, TMarkdownParser::csmSummaryMarkerLength * style.columnWidth);
+        QVERIFY(style.disclosureWidth > 0);
+        const qreal apart = textLeft(upper(), qsl("Loot")) - textLeft(upper(), qsl("a plain paragraph"));
+        QVERIFY2(qAbs(apart - style.disclosureWidth) < 0.01, qPrintable(QString::number(apart)));
+    }
+
+    void test_aMarkedSummaryShowsItsMarkAndItsChevron()
+    {
+        send(marked(qsl("mark=warn"), details(qsl("Loot"), qsl("a sword\n"))));
+        paintSettled(upper());
+        const TDocumentStyle& style = upper()->style();
+        const QImage image = upper()->grab().toImage();
+        const qreal y = std::round(firstLineMiddle(upper(), qsl("Loot")));
+        QCOMPARE(pixelAt(image, gutterX(upper()), y), colourOf(style, TMarkdownMark::Kind::Warn).rgb());
+        const QRectF box = chevronBox(upper(), qsl("Loot"));
+        QVERIFY2(box.left() >= gutterX(upper()) - style.markColumn + style.markGutterWidth, "the chevron is in the mark's room");
+        QVERIFY2(gutterX(upper()) + style.markDotSize / 2.0 < box.left(), "the mark and the chevron share a pixel column");
+        QVERIFY2(inked(image, style, box.center().x() + style.disclosureSize / 4.0 - 1, box.center().y()), "no chevron beside a marked summary");
+    }
+
+    void test_aFoldedSectionShowsNothingOfItsMark()
+    {
+        send(marked(qsl("mark=ok"), qsl("intro line\n") + details(qsl("Loot"), qsl("a sword\na shield\n")) + qsl("tail line\n")) + marked(qsl("mark=warn"), qsl("next message\n")));
+        paintSettled(upper());
+        const TDocumentStyle& style = upper()->style();
+        const auto checkOneDotAndAWholeLine = [&]() {
+            for (const QString& text : {qsl("Loot"), qsl("a sword"), qsl("a shield"), qsl("tail line")}) {
+                QVERIFY2(!drawnGutterOf(text).dot, qPrintable(text));
+            }
+            QVERIFY(drawnGutterOf(qsl("intro line")).dot);
+            const QImage image = upper()->grab().toImage();
+            const int from = static_cast<int>(std::round(firstLineMiddle(upper(), qsl("intro line")))) + style.markDotSize / 2 + 1;
+            const int to = static_cast<int>(std::round(firstLineMiddle(upper(), qsl("next message")))) - style.markDotSize / 2 - 1;
+            QVERIFY(to > from);
+            for (int y = from; y < to; ++y) {
+                QVERIFY2(pixelAt(image, gutterX(upper()), y) == style.markLine.rgb(), qPrintable(qsl("a gap in the joining line at %1").arg(y)));
+            }
+        };
+        QCOMPARE(heightOf(upper(), qsl("a sword")), 0);
+        QCOMPARE(heightOf(upper(), qsl("a shield")), 0);
+        checkOneDotAndAWholeLine();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        const qint64 folded = topOf(upper(), qsl("next message"));
+        setFolded(qsl("Loot"), false);
+        paintSettled(upper());
+        QVERIFY(topOf(upper(), qsl("next message")) > folded);
+        checkOneDotAndAWholeLine();
+    }
+
+    void test_aMessageThatIsAllOneSectionKeepsItsDot()
+    {
+        send(marked(qsl("mark=ok"), details(qsl("Loot"), qsl("a sword\n"))));
+        paintSettled(upper());
+        QVERIFY(drawnGutterOf(qsl("Loot")).dot);
+        setFolded(qsl("Loot"), false);
+        paintSettled(upper());
+        QVERIFY(drawnGutterOf(qsl("Loot")).dot);
+        QVERIFY(!drawnGutterOf(qsl("a sword")).dot);
+    }
+
+    void test_bothPanesFoldTogether()
+    {
+        QVERIFY(&upper()->sections() == &lower()->sections());
+        send(section(qsl("Loot"), qsl("a sword\na shield\n")) + filler(120));
+        QVERIFY(mpConsole->scrollUp(100));
+        paintSettled(upper());
+        paintSettled(lower());
+        QVERIFY(lower()->isVisible());
+        QCOMPARE(heightOf(upper(), qsl("a sword")), 0);
+        QCOMPARE(heightOf(lower(), qsl("a sword")), 0);
+        setFolded(qsl("Loot"), false);
+        paintSettled(upper());
+        paintSettled(lower());
+        QVERIFY(heightOf(upper(), qsl("a sword")) > 0);
+        QVERIFY(heightOf(lower(), qsl("a sword")) > 0);
+    }
+
+    void test_linesArrivingInAFoldedSectionStayHidden()
+    {
+        send(qsl("\x1b]67;1\x1b\\<details>\n<summary>Loot</summary>\nline one#\n"));
+        paintSettled(upper());
+        send(qsl("line two#\nline three#\n"));
+        paintSettled(upper());
+        send(qsl("</details>\nafter it\n\x1b]67;0\x1b\\"));
+        paintSettled(upper());
+        for (const QString& text : {qsl("line one#"), qsl("line two#"), qsl("line three#")}) {
+            QVERIFY2(heightOf(upper(), text) == 0, qPrintable(text));
+        }
+        QVERIFY(upper()->atTail());
+        QVERIFY(heightOf(upper(), qsl("after it")) > 0);
+        QCOMPARE(topOf(upper(), qsl("after it")), topOf(upper(), qsl("Loot")) + heightOf(upper(), qsl("Loot")));
+    }
+
+    // The game going quiet half way through the summary line has the half shown as it is; the section still folds,
+    // under the label a section with no summary gets
+    void test_aSummaryCutByAPauseStillFoldsWhatFollows()
+    {
+        send(qsl("\x1b]67;1\x1b\\<details>\n<summary>Lo"));
+        paintSettled(upper());
+        send(qsl("ot</summary>\na sword\n</details>\n\x1b]67;0\x1b\\after it\n"));
+        paintSettled(upper());
+        QVERIFY(upper()->sections().folded(buffer(), rowOf(qsl("Details"))));
+        QVERIFY(heightOf(upper(), qsl("<summary>Lo")) > 0);
+        QCOMPARE(heightOf(upper(), qsl("a sword")), 0);
+        QVERIFY(heightOf(upper(), qsl("after it")) > 0);
+    }
+
+    void test_linesArrivingInAFoldedSectionLeaveAScrolledBackViewAlone()
+    {
+        send(filler(160));
+        QVERIFY(mpConsole->scrollUp(100));
+        paintSettled(upper());
+        paintSettled(lower());
+        QVERIFY(lower()->isVisible());
+        const qint64 offset = upper()->scrollOffset();
+        send(qsl("\x1b]67;1\x1b\\<details>\n<summary>Loot</summary>\nline one#\n"));
+        send(qsl("line two#\nline three#\n"));
+        send(qsl("</details>\nafter it\n\x1b]67;0\x1b\\"));
+        paintSettled(upper());
+        paintSettled(lower());
+        QCOMPARE(upper()->scrollOffset(), offset);
+        for (const QString& text : {qsl("line one#"), qsl("line two#"), qsl("line three#")}) {
+            QVERIFY2(heightOf(lower(), text) == 0, qPrintable(text));
+        }
+        QVERIFY(lower()->atTail());
+        QVERIFY(heightOf(lower(), qsl("after it")) > 0);
+    }
+
+    void test_foldingAboveTheScreenKeepsTheTextInPlace()
+    {
+        QString body;
+        for (int line = 1; line <= 60; ++line) {
+            body += qsl("body %1#\n").arg(line);
+        }
+        send(section(qsl("Loot"), body, true) + filler(200));
+        QVERIFY(mpConsole->scrollUp(100));
+        paintSettled(upper());
+        const int first = upper()->firstVisibleRow();
+        QVERIFY2(first > rowOf(qsl("body 60#")), "the view starts inside the section, so nothing here was tested");
+        const QString text = buffer().lineBuffer.at(first);
+        const qreal top = rowTop(upper(), first);
+        setFolded(qsl("Loot"), true);
+        paintSettled(upper());
+        QCOMPARE(heightOf(upper(), qsl("body 30#")), 0);
+        QCOMPARE(buffer().lineBuffer.at(upper()->firstVisibleRow()), text);
+        QCOMPARE(rowTop(upper(), upper()->firstVisibleRow()), top);
+    }
+
+    void test_foldingWhatTheScreenStartsInShowsTheSummary()
+    {
+        QString body;
+        for (int line = 1; line <= 300; ++line) {
+            body += qsl("body %1#\n").arg(line);
+        }
+        send(filler(100) + section(qsl("Loot"), body, true) + filler(80));
+        QVERIFY(mpConsole->scrollUp(150));
+        paintSettled(upper());
+        const int first = upper()->firstVisibleRow();
+        QVERIFY2(first > rowOf(qsl("Loot")) && first <= rowOf(qsl("body 300#")), "the view does not start inside the section, so nothing here was tested");
+        setFolded(qsl("Loot"), true);
+        paintSettled(upper());
+        QCOMPARE(upper()->firstVisibleRow(), rowOf(qsl("Loot")));
+        QVERIFY(!upper()->atTail());
+    }
+
+    void test_gaggingASummaryShowsItsLines()
+    {
+        send(section(qsl("Loot"), qsl("a sword\na shield\n")) + qsl("after it\n"));
+        paintSettled(upper());
+        QCOMPARE(heightOf(upper(), qsl("a sword")), 0);
+        QVERIFY(runLua(qsl("moveCursor(0, %1) deleteLine()").arg(rowOf(qsl("Loot")))));
+        paintSettled(upper());
+        QVERIFY(heightOf(upper(), qsl("a sword")) > 0);
+        QVERIFY(heightOf(upper(), qsl("a shield")) > 0);
+    }
+
+    // An edit that takes in the grid's marker leaves the line no summary, where it stands and with no row moved
+    void test_rewritingASummaryShowsItsLines()
+    {
+        send(section(qsl("Loot"), qsl("a sword\na shield\n")) + filler(120));
+        paintSettled(upper());
+        QCOMPARE(heightOf(upper(), qsl("a sword")), 0);
+        QVERIFY(runLua(qsl("moveCursor(0, %1) selectCurrentLine() replace('changed')").arg(rowOf(qsl("Loot")))));
+        const TMarkdownBlock* block = buffer().markdownBlock(rowOf(qsl("changed")));
+        QVERIFY2(!block || block->kind != TMarkdownBlock::Kind::Summary, "the line is still a summary, so nothing here was tested");
+        paintSettled(upper());
+        QVERIFY(heightOf(upper(), qsl("a sword")) > 0);
+        QVERIFY(heightOf(upper(), qsl("a shield")) > 0);
+    }
+
+    void test_trimmingAFoldedSectionsSummaryShowsItsLines()
+    {
+        buffer().setBufferSize(300, 50);
+        QString body;
+        for (int line = 0; line < 120; ++line) {
+            body += qsl("loot line %1#\n").arg(line);
+        }
+        send(section(qsl("Loot"), body));
+        paintSettled(upper());
+        QCOMPARE(heightOf(upper(), qsl("loot line 119#")), 0);
+        const int rebuilds = upper()->mRebuildCount;
+        const qint64 trimmed = buffer().linesTrimmedTotal();
+        for (int batch = 0; batch < 40 && buffer().linesTrimmedTotal() == trimmed; ++batch) {
+            send(filler(10));
+            paintSettled(upper());
+        }
+        QVERIFY2(buffer().linesTrimmedTotal() > trimmed, "the buffer never trimmed, so nothing here was tested");
+        QCOMPARE(rowOf(qsl("Loot")), -1);
+        QVERIFY2(rowOf(qsl("loot line 119#")) >= 0, "the whole section was trimmed, so nothing here was tested");
+        paintSettled(upper());
+        for (int row = 0; row <= rowOf(qsl("loot line 119#")); ++row) {
+            if (buffer().paragraphHead(row) == row) {
+                QVERIFY2(upper()->mIndex.height(row) > 0, qPrintable(buffer().lineBuffer.at(row)));
+            }
+        }
+        QCOMPARE(upper()->mRebuildCount, rebuilds);
+    }
+
+    void test_trimsCostNoRebuild()
+    {
+        buffer().setBufferSize(300, 50);
+        send(filler(150) + section(qsl("Loot"), qsl("a sword\na shield\n")));
+        paintSettled(upper());
+        const int rebuilds = upper()->mRebuildCount;
+        const qint64 trimmed = buffer().linesTrimmedTotal();
+        for (int batch = 0; batch < 40 && buffer().linesTrimmedTotal() == trimmed; ++batch) {
+            send(filler(10));
+            paintSettled(upper());
+        }
+        QVERIFY2(buffer().linesTrimmedTotal() > trimmed, "the buffer never trimmed, so nothing here was tested");
+        QVERIFY2(rowOf(qsl("Loot")) >= 0, "the summary was trimmed, so nothing here was tested");
+        QCOMPARE(heightOf(upper(), qsl("a sword")), 0);
+        QCOMPARE(heightOf(upper(), qsl("a shield")), 0);
+        QVERIFY(upper()->sections().folded(buffer(), rowOf(qsl("Loot"))));
+        QCOMPARE(upper()->mRebuildCount, rebuilds);
+    }
+
+    void test_aTableAndCodeInsideTakeNoHeight()
+    {
+        send(section(qsl("Loot"), qsl("| item | worth |\n| - | - |\n| a sword | ten |\n\n```\ncode line\n```\n")) + qsl("after it\n"));
+        paintSettled(upper());
+        const int summary = rowOf(qsl("Loot"));
+        const int last = upper()->sections().lastRowOf(buffer(), summary);
+        QVERIFY(last >= rowOf(qsl("code line")));
+        for (int row = summary + 1; row <= last; ++row) {
+            QVERIFY2(upper()->mIndex.height(row) == 0, qPrintable(buffer().lineBuffer.at(row)));
+        }
+        QCOMPARE(topOf(upper(), qsl("after it")), topOf(upper(), qsl("Loot")) + heightOf(upper(), qsl("Loot")));
+        setFolded(qsl("Loot"), false);
+        paintSettled(upper());
+        QVERIFY(heightOf(upper(), qsl("a sword")) > 0);
+        QVERIFY(heightOf(upper(), qsl("code line")) > 0);
+    }
+
+    void test_nestedSectionsOpenOneLevelAtATime()
+    {
+        send(marked(QString(), qsl("<details>\n<summary>Outer</summary>\nouter line\n<details>\n<summary>Inner</summary>\ninner line\n</details>\nouter tail\n</details>\n")));
+        paintSettled(upper());
+        for (const QString& text : {qsl("outer line"), qsl("Inner"), qsl("inner line"), qsl("outer tail")}) {
+            QVERIFY2(heightOf(upper(), text) == 0, qPrintable(text));
+        }
+        setFolded(qsl("Outer"), false);
+        paintSettled(upper());
+        QVERIFY(heightOf(upper(), qsl("outer line")) > 0);
+        QVERIFY(heightOf(upper(), qsl("Inner")) > 0);
+        QCOMPARE(heightOf(upper(), qsl("inner line")), 0);
+        QVERIFY(heightOf(upper(), qsl("outer tail")) > 0);
+        setFolded(qsl("Inner"), false);
+        paintSettled(upper());
+        QVERIFY(heightOf(upper(), qsl("inner line")) > 0);
+    }
+
+    void test_clearingTheWindowForgetsTheFolds()
+    {
+        send(section(qsl("Loot"), qsl("a sword\n")));
+        paintSettled(upper());
+        setFolded(qsl("Loot"), false);
+        QVERIFY(!upper()->sections().mSections.isEmpty());
+        QVERIFY(!upper()->sections().mChoices.isEmpty());
+        QVERIFY(runLua(qsl("clearWindow()")));
+        paintSettled(upper());
+        QVERIFY(upper()->sections().mSections.isEmpty());
+        QVERIFY(upper()->sections().mChoices.isEmpty());
+    }
+
+    // As a log has them: what is folded is still the game's text
+    void test_copyTakesAFoldedSectionsLines()
+    {
+        send(section(qsl("Loot"), qsl("a sword\na shield\n")) + qsl("after it\n"));
+        paintSettled(upper());
+        QCOMPARE(heightOf(upper(), qsl("a sword")), 0);
+        QGuiApplication::clipboard()->clear();
+        upper()->selectAll();
+        QVERIFY(upper()->copySelection());
+        const QString copied = QGuiApplication::clipboard()->text();
+        QVERIFY2(copied.contains(qsl("a sword")) && copied.contains(qsl("a shield")) && copied.contains(qsl("after it")), qPrintable(copied));
     }
 };
 

@@ -25,6 +25,7 @@
 #include "TConsole.h"
 #include "TConsoleModel.h"
 #include "TDocumentMarks.h"
+#include "TDocumentSections.h"
 #include "TEvent.h"
 #include "TPaintPacer.h"
 #include "TLinkInteraction.h"
@@ -83,6 +84,8 @@ TDocumentView::TDocumentView(TConsole* pConsole, QWidget* parent, const bool isL
     connect(&notifier, &TConsoleModelNotifier::bufferCleared, this, &TDocumentView::bufferCleared);
     connect(&notifier, &TConsoleModelNotifier::colorsChanged, this, &TDocumentView::restyle);
     connect(&notifier, &TConsoleModelNotifier::markdownMarkChanged, this, &TDocumentView::markChanged);
+    mpSections = new TDocumentSections(this);
+    followSections();
     if (auto* pMudlet = mudlet::self()) {
         connect(pMudlet, &mudlet::signal_blinkStateChanged, this, [this]() {
             if (mBlinkRegistered && isVisible()) {
@@ -128,6 +131,9 @@ int TDocumentView::layoutWidth() const
 
 int TDocumentView::estimateFor(const int head) const
 {
+    if (sections().hidden(buffer(), head)) {
+        return 0;
+    }
     ++mEstimateCount;
     return TParagraphLayout::estimatedHeight(buffer(), head, mStyle, layoutWidth());
 }
@@ -180,10 +186,13 @@ void TDocumentView::catchUp()
         mTables.trimmedTo(mTrimmedSeen);
         // The buffer hands a trimmed head's tag to the row after it, which then heads a paragraph of its own
         forgetParagraph(0);
+        sections().trimmed(buffer());
+        showRowsATrimUnfolded();
     }
     // Rows that went some other way than off the top cannot be followed one by one
     if (mIndex.rowCount() > wantedRows()) {
         mTables.linesRenumbered();
+        sections().rowsRenumbered();
         rebuild();
     }
 }
@@ -205,6 +214,7 @@ void TDocumentView::rebuild()
 void TDocumentView::appendRows()
 {
     const TBuffer& rows = buffer();
+    sections().noteUpTo(rows, wantedRows() - 1);
     for (int row = mIndex.rowCount(), wanted = wantedRows(); row < wanted; ++row) {
         mIndex.append(1, rows.paragraphHead(row) == row ? estimateFor(row) : 0);
     }
@@ -274,6 +284,7 @@ void TDocumentView::rowsChanged(const int firstRow, const int lastRow)
     const int last = std::min(lastRow, mIndex.rowCount() - 1);
     // Even while hidden: a row already taken in is not taken in again when it is drawn
     mTables.rowsChanged(rows, firstRow, last, mStyle);
+    sections().rowsChanged(rows, firstRow, last);
     // A hidden view draws nothing to restyle, and its heights follow the text, which a restyle leaves alone
     if (!isVisible()) {
         mLayouts.clear();
@@ -290,6 +301,7 @@ void TDocumentView::rowsChanged(const int firstRow, const int lastRow)
 void TDocumentView::contentEdited()
 {
     mTables.linesRenumbered();
+    sections().rowsRenumbered();
     mRebuildPending = true;
     update();
 }
@@ -300,6 +312,69 @@ void TDocumentView::markChanged(const quint32 message)
     // longer matches, so a repaint lays out again whatever has moved
     update();
     announceChangedMarkAtCaret(message);
+}
+
+void TDocumentView::useSectionsOf(TDocumentView& other)
+{
+    if (mpSections == other.mpSections) {
+        return;
+    }
+    if (mpSections->parent() == this) {
+        delete mpSections;
+    }
+    mpSections = other.mpSections;
+    followSections();
+    mRebuildPending = true;
+    update();
+}
+
+void TDocumentView::followSections()
+{
+    connect(mpSections, &TDocumentSections::foldChanged, this, &TDocumentView::foldChanged);
+    connect(mpSections, &TDocumentSections::summaryLost, this, [this]() {
+        mRebuildPending = true;
+        update();
+    });
+}
+
+void TDocumentView::foldChanged(const qint64 summaryLineId)
+{
+    if (deferredWhileHidden()) {
+        return;
+    }
+    catchUp();
+    const TBuffer& rows = buffer();
+    const int summary = rowOfLineId(summaryLineId);
+    if (summary < 0 || summary >= mIndex.rowCount()) {
+        return;
+    }
+    const int last = std::min(sections().lastRowOf(rows, summary), mIndex.rowCount() - 1);
+    for (int row = rows.paragraphLast(summary) + 1; row <= last; row = rows.paragraphLast(row) + 1) {
+        forgetParagraph(row);
+    }
+    // A view that started in what is now folded starts at the summary, the nearest line above that still shows
+    if (const int anchored = rowOfLineId(mAnchor.lineId); !mAnchor.following && anchored > summary && anchored <= last && sections().hidden(rows, anchored)) {
+        mAnchor.lineId = summaryLineId;
+        mAnchor.pixelsAbove = 0;
+    }
+    applyAnchor();
+    update();
+    emit scrolled();
+}
+
+void TDocumentView::showRowsATrimUnfolded()
+{
+    const qint64 shownTo = sections().shownByTrimTo();
+    if (shownTo <= mShownByTrimSeen) {
+        return;
+    }
+    mShownByTrimSeen = shownTo;
+    const TBuffer& rows = buffer();
+    for (int row = 0, last = std::min(rowOfLineId(shownTo), mIndex.rowCount() - 1); row <= last; ++row) {
+        if (mIndex.height(row) == 0 && rows.paragraphHead(row) == row) {
+            mIndex.setHeight(row, estimateFor(row));
+        }
+    }
 }
 
 void TDocumentView::announceChangedMarkAtCaret(const quint32 message)
@@ -323,6 +398,8 @@ void TDocumentView::bufferCleared()
     mMouseTracking = false;
     mAnchor = Anchor();
     mTables.clear();
+    sections().clear();
+    mShownByTrimSeen = -1;
     mCaretAnnouncedBlock = 0;
     mRebuildPending = true;
     update();
@@ -449,6 +526,15 @@ bool TDocumentView::layOut(const int head)
     }
     Q_ASSERT_X(buffer().paragraphHead(head) == head, "TDocumentView::layOut()", "a row that word wrapping split off was laid out as a paragraph of its own");
     const qint64 key = lineIdOf(head);
+    if (sections().hidden(buffer(), head)) {
+        mLayouts.erase(key);
+        bool changed = false;
+        for (int row = head, last = std::min(buffer().paragraphLast(head), mIndex.rowCount() - 1); row <= last; ++row) {
+            changed = changed || mIndex.height(row) != 0;
+            mIndex.setHeight(row, 0);
+        }
+        return changed;
+    }
     const bool showTimeStamps = mpConsole->showTimeStamps();
     const TTableColumns* columns = mTables.columnsFor(buffer(), head, key, mStyle, TParagraphLayout::tableTextWidth(mStyle, layoutWidth(), showTimeStamps, documentMarks::rowMarked(buffer(), head)));
     int oldRows = 0;
@@ -544,7 +630,10 @@ void TDocumentView::paintEvent(QPaintEvent* event)
         if (const TParagraphLayout* layout = cachedLayout(row)) {
             const bool caretHere = caretLine >= row && caretLine <= rows.paragraphLast(row) && caretLine < drawable;
             const QPoint caret = caretHere ? QPoint(mpCaret->mCaretColumn, caretLine - row) : QPoint(-1, -1);
-            const TParagraphDecor decor{documentMarks::gutterFor(rows, row, rows.paragraphLast(row), &mIndex)};
+            TParagraphDecor decor{documentMarks::gutterFor(rows, row, rows.paragraphLast(row), &mIndex)};
+            if (sections().summary(rows, row)) {
+                decor.disclosure = sections().folded(rows, row) ? TParagraphDecor::Disclosure::Folded : TParagraphDecor::Disclosure::Open;
+            }
             layout->draw(painter, QPointF(0, mIndex.top(row) - mOffset), rows, row, slow, fast, caret, decor);
             // A busy ring pulses with blinking text, the one setting that lets anything on the page move
             blinking = blinking || layout->hasBlinkingText() || (decor.mark.dot && decor.mark.mark.kind == TMarkdownMark::Kind::Busy);

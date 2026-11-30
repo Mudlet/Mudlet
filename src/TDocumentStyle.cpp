@@ -65,6 +65,8 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
     style.markDotSize = std::max(8, static_cast<int>(style.monoCellWidth * 0.75));
     style.markDotSize += style.markDotSize % 2;
     style.markRingWidth = std::max(2, style.markDotSize / 5);
+    style.disclosureWidth = TMarkdownParser::csmSummaryMarkerLength * style.columnWidth;
+    style.disclosureSize = style.markDotSize;
     style.monoLineSpacing = monoMetrics.lineSpacing();
     style.proseAverageWidth = proseMetrics.averageCharWidth();
     style.tableCellPadding = proseMetrics.horizontalAdvance(QChar('0'));

@@ -35,6 +35,7 @@
 class TBuffer;
 class TCaretNavigation;
 class TConsole;
+class TDocumentSections;
 class TPaintPacer;
 class TParagraphLayout;
 class TLinkInteraction;
@@ -78,6 +79,10 @@ public:
     // The view's size in cells of the display font
     QSize nominalGridSize() const;
     const TDocumentStyle& style() const { return mStyle; }
+    // Which collapsible sections are folded: its own record, or the one it was told to share
+    TDocumentSections& sections() const { return *mpSections; }
+    // A console's two panes fold together
+    void useSectionsOf(TDocumentView& other);
 
     // The paragraph under a point of the view and the point measured from its top left; head is -1 outside the text
     struct Hit
@@ -217,6 +222,10 @@ private:
     int layoutWidth() const;
     void setBlinkRegistered(bool registered);
     void markChanged(quint32 message);
+    void followSections();
+    void foldChanged(qint64 summaryLineId);
+    // After a trim: rows of a section whose summary went off the top are given a height again
+    void showRowsATrimUnfolded();
     // A screen reader user whose caret is anywhere in a message that changes its mark is told the new one, or that it went
     void announceChangedMarkAtCaret(quint32 message);
     // Says a mark's name when the caret has just come to the paragraph its message starts at
@@ -229,6 +238,9 @@ private:
     // By the line id of the paragraph's head
     std::unordered_map<qint64, std::unique_ptr<TParagraphLayout>> mLayouts;
     TDocumentTables mTables;
+    TDocumentSections* mpSections = nullptr;
+    // How far down sections().shownByTrimTo() had reached when this view last gave such rows a height
+    qint64 mShownByTrimSeen = -1;
     qint64 mTrimmedSeen = 0;
     bool mRebuildPending = false;
     // The width the index's estimates and the cached layouts were made for

@@ -351,6 +351,44 @@ private slots:
         QCOMPARE(item.cellRect(0, buffer.markdownHeadIndent(head) + rest->contentStart).left(), mStyle.sideMargin + textColumn * columnWidth());
     }
 
+    // The grid's marker is not drawn, and the chevron's room is where it was
+    void test_aSummaryIsDrawnWithoutTheGridsMarker()
+    {
+        const int head = feed(qsl("<details>\n<summary>Loot</summary>\na sword\n</details>\n"));
+        TBuffer& buffer = mpConsole->buffer;
+        const TMarkdownBlock* block = buffer.markdownBlock(head);
+        QVERIFY(block);
+        QCOMPARE(block->kind, TMarkdownBlock::Kind::Summary);
+        const TParagraphLayout summary(buffer, head, mStyle, 800, false);
+        QCOMPARE(summary.displayText(), qsl("Loot"));
+        const int first = buffer.markdownHeadIndent(head) + TMarkdownParser::csmSummaryMarkerLength;
+        const QRectF drawn = summary.cellRect(0, first);
+        QCOMPARE(drawn.left(), mStyle.sideMargin + mStyle.disclosureWidth);
+        const TParagraphLayout::Cell onIt = summary.cellAt(drawn.center());
+        QCOMPARE(onIt.column, first);
+        QVERIFY(onIt.onText);
+        const TParagraphLayout::Cell leftOfIt = summary.cellAt(QPointF(mStyle.sideMargin + 1, drawn.center().y()));
+        QCOMPARE(leftOfIt.column, first);
+        QVERIFY(!leftOfIt.onText);
+    }
+
+    void test_aSummaryThatLostItsFirstRowKeepsItsPlace()
+    {
+        mpConsole->setWrapAt(20);
+        TBuffer& buffer = mpConsole->buffer;
+        const int head = feed(qsl("<details>\n<summary>") + sixtyCharacters() + qsl("</summary>\na sword\n</details>\n"));
+        QVERIFY2(buffer.paragraphLast(head) > head, "the buffer did not wrap the summary");
+        const QString rest = buffer.lineBuffer.at(head + 1);
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("moveCursor(0, %1) deleteLine()").arg(head)));
+        const TMarkdownBlock* block = buffer.markdownBlock(head);
+        QVERIFY2(block && block->kind == TMarkdownBlock::Kind::Summary, "the rest of the summary lost its tag");
+        QVERIFY2(block->contentStart < block->textColumn, "the buffer did not rebase the summary, so nothing here was tested");
+        const TParagraphLayout summary(buffer, head, mStyle, 800, false);
+        QVERIFY2(rest.endsWith(summary.displayText().left(8)) || summary.displayText().startsWith(rest.trimmed().left(8)), qPrintable(summary.displayText()));
+        QVERIFY2(summary.displayText().contains(rest.trimmed()), qPrintable(summary.displayText()));
+        QCOMPARE(summary.cellRect(0, buffer.markdownHeadIndent(head) + block->contentStart).left(), mStyle.sideMargin + mStyle.disclosureWidth);
+    }
+
     void test_aContinuationLinesUpWithItsItem()
     {
         const int head = feed(qsl("1. An item with two paragraphs.\n\n   This is its second.\n"));

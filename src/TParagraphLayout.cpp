@@ -34,10 +34,10 @@ namespace {
 
 using Kind = TMarkdownBlock::Kind;
 
-// Drawn from the text the buffer holds, prefix and all, with no list or quote indent; all but a summary in the display font
+// Drawn from the text the buffer holds, prefix and all, with no list or quote indent, in the display font
 bool drawnAsSent(const Kind kind)
 {
-    return kind == Kind::None || kind == Kind::TableHeader || kind == Kind::TableDelimiter || kind == Kind::TableRow || kind == Kind::Summary;
+    return kind == Kind::None || kind == Kind::TableHeader || kind == Kind::TableDelimiter || kind == Kind::TableRow;
 }
 
 bool hasNoText(const Kind kind)
@@ -80,6 +80,10 @@ qreal leftEdgeFor(const Kind kind, const TMarkdownBlock* block, const TDocumentS
     // is where the grid puts it
     if (kind == Kind::Item || kind == Kind::Continuation) {
         return left + block->textColumn * style.columnWidth;
+    }
+    // Where the grid writes its marker, the page draws the chevron
+    if (kind == Kind::Summary) {
+        return left + style.disclosureWidth;
     }
     return left + block->quote * style.quoteIndent;
 }
@@ -139,7 +143,11 @@ TParagraphLayout::TParagraphLayout(const TBuffer& buffer, const int head, const 
     // The tag counts from the paragraph's text as markdownParagraphText() gives it
     const int shift = (buffer.wrapsFromPreviousLine(head) ? 0 : buffer.markdownHeadIndent(head)) - headStart;
     const int size = static_cast<int>(mText.size());
-    if (!drawnAsSent(mKind)) {
+    if (mKind == Kind::Summary) {
+        // Past the grid's marker only, so the label of a section sent without a summary is drawn; what is left of a
+        // summary whose first row the buffer dropped has no marker to pass
+        mDrawStart = std::clamp(std::min(TMarkdownParser::csmSummaryMarkerLength, block->contentStart) + shift, 0, size);
+    } else if (!drawnAsSent(mKind)) {
         mDrawStart = std::clamp(block->contentStart + shift, 0, size);
     }
     if (mKind == Kind::TableHeader || mKind == Kind::TableRow) {
@@ -474,6 +482,28 @@ void TParagraphLayout::drawMark(QPainter& painter, const QPointF& origin, const 
     painter.setRenderHint(QPainter::Antialiasing, false);
 }
 
+void TParagraphLayout::drawDisclosure(QPainter& painter, const QPointF& origin, const TParagraphDecor::Disclosure disclosure) const
+{
+    if (mKind != Kind::Summary || disclosure == TParagraphDecor::Disclosure::None || mHeight <= 0) {
+        return;
+    }
+    const qreal size = mStyle.disclosureSize;
+    // On whole pixels, as the mark beside it is
+    const QPointF middle(std::round(origin.x() + mLeft - mStyle.disclosureWidth) + size / 2.0, std::round(origin.y() + firstLineMiddle()));
+    const qreal reach = (size - mStyle.markLineWidth) / 2.0;
+    const qreal depth = size / 4.0;
+    // Two strokes and nothing filled: the warn mark is a filled triangle, and a player who cannot tell colours apart
+    // has only the shapes to go by
+    QPolygonF chevron = disclosure == TParagraphDecor::Disclosure::Folded ? QPolygonF({QPointF(-depth, -reach), QPointF(depth, 0), QPointF(-depth, reach)})
+                                                                          : QPolygonF({QPointF(-reach, -depth), QPointF(0, depth), QPointF(reach, -depth)});
+    chevron.translate(middle);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setPen(QPen(mStyle.foreground, mStyle.markLineWidth, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawPolyline(chevron);
+    painter.setRenderHint(QPainter::Antialiasing, false);
+}
+
 void TParagraphLayout::draw(
         QPainter& painter, const QPointF& origin, const TBuffer& buffer, const int head, const qreal blinkOpacity, const qreal fastBlinkOpacity, const QPoint caret, const TParagraphDecor& decor) const
 {
@@ -491,6 +521,7 @@ void TParagraphLayout::draw(
         painter.fillRect(QRectF(origin.x() + mLeft, origin.y() + mHeight / 2, mWidth - mLeft - mStyle.sideMargin, 1), mStyle.rule);
     }
     drawMark(painter, origin, decor.mark, blinkOpacity);
+    drawDisclosure(painter, origin, decor.disclosure);
     // With the caret in this paragraph: its position in the text when on a drawn character, else -1 and a block is
     // drawn in its cell
     int caretPosition = -1;

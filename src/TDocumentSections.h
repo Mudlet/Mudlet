@@ -42,6 +42,10 @@ public:
     void clear();
     // Drops what it knows of lines trimmed off the top
     void trimmed(const TBuffer& buffer);
+    // These rows' characters changed where they stand: a summary an edit took the tag from no longer folds its section
+    void rowsChanged(const TBuffer& buffer, int firstRow, int lastRow);
+    // The line (a row plus the lines trimmed) down to which a trim has shown rows by taking their summary; -1 for none
+    qint64 shownByTrimTo() const { return mShownByTrimTo; }
 
     // The row is the summary of a section it knows
     bool summary(const TBuffer& buffer, int row) const;
@@ -59,8 +63,12 @@ public:
 signals:
     // The section whose summary is on this line (its row plus the lines trimmed) folded or unfolded
     void foldChanged(qint64 summaryLineId);
+    // An edit took a summary away where it stood, so its section's lines show
+    void summaryLost();
 
 private:
+    friend class DocumentSectionsTest;
+
     struct Section
     {
         // -1 until its summary is read, and for a section whose summary the buffer no longer has
@@ -68,6 +76,7 @@ private:
         bool startsOpen = false;
         // The section around it, 0 for none
         quint32 parent = 0;
+        quint8 depth = 0;
     };
 
     // The section the row is the summary of, 0 for a row that is no known section's summary
@@ -79,8 +88,11 @@ private:
     QHash<quint32, bool> mChoices;
     // The section last read at each depth, outermost first
     QList<quint32> mLatest;
+    // The sections by the line their summary is on
+    QHash<qint64, quint32> mSummaryAt;
     // The line after the last one read
     qint64 mReadTo = 0;
+    qint64 mShownByTrimTo = -1;
 };
 
 #endif // MUDLET_TDOCUMENTSECTIONS_H

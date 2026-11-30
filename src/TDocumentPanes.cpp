@@ -82,6 +82,7 @@ TDocumentPanes::TDocumentPanes(TConsole* pConsole, QSplitter* pSplitter, QScroll
 {
     mpUpper = new TDocumentView(pConsole, pSplitter, false);
     mpLower = new TDocumentView(pConsole, pSplitter, true);
+    mpLower->useSectionsOf(*mpUpper);
     mpUpper->setObjectName(pConsole->mUpperPane->objectName().replace(qsl("upperPane"), qsl("upperDocument")));
     mpLower->setObjectName(pConsole->mLowerPane->objectName().replace(qsl("lowerPane"), qsl("lowerDocument")));
     for (TDocumentView* pView : {mpUpper, mpLower}) {

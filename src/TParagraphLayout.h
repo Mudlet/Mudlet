@@ -41,7 +41,12 @@ struct TTableColumns;
 // the room for them, which the layout keeps
 struct TParagraphDecor
 {
+    // Of a section's summary: which way its chevron points; None for any other paragraph, and for a summary whose
+    // section the view does not fold
+    enum class Disclosure : quint8 { None, Folded, Open };
+
     TMarkGutter mark;
+    Disclosure disclosure = Disclosure::None;
 };
 
 // One paragraph of a buffer laid out for a document view: a row and the rows word wrapping split off it, put back
@@ -130,6 +135,8 @@ private:
     qreal firstLineMiddle() const;
     // busyOpacity: the blink pulse a busy ring is drawn at, 1 when blinking text is off
     void drawMark(QPainter& painter, const QPointF& origin, const TMarkGutter& gutter, qreal busyOpacity) const;
+    // A summary's chevron, in the room its text leaves
+    void drawDisclosure(QPainter& painter, const QPointF& origin, TParagraphDecor::Disclosure disclosure) const;
     // Adds the caret's overlay on the character at position of the rejoined text; overlay starts count from `from`
     void addCaretRun(QList<QTextLayout::FormatRange>& overlays, const TBuffer& buffer, int head, int from, int position) const;
 
@@ -150,7 +157,8 @@ private:
     QTextLayout mLayout;
     int mWidth = 0;
     int mHeight = 0;
-    // Where the text starts, past the margin, the timestamp gutter, a marked message's room and the list and quote indents
+    // Where the text starts, past the margin, the timestamp gutter, a marked message's room, the list and quote indents
+    // and a summary's chevron
     qreal mLeft = 0;
     bool mShowTimeStamps = false;
     // The paragraph's message has a mark, so its text leaves room for the dot

@@ -79,6 +79,10 @@ struct TDocumentStyle
     int markDotSize = 0;
     // The busy ring's stroke, which leaves a hole that reads as one at any size
     int markRingWidth = 0;
+    // The room a section's summary leaves before its text, where the grid writes its marker, and the box the chevron
+    // is drawn in at the left of it
+    qreal disclosureWidth = 0;
+    int disclosureSize = 0;
     // Either side of a table cell's text, and above and below it
     int tableCellPadding = 0;
     int tableRowPadding = 0;
