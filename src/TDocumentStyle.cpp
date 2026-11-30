@@ -79,11 +79,16 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
 QColor TDocumentStyle::markColor(const TMarkdownMark& mark) const
 {
     const bool darkPage = background.lightness() < 128;
+    // As readable as the text, so a dot stands out from the page rather than sitting quietly in it
     auto walked = [&](const QColor& wanted) {
-        return uiDesign::readableOn(background, wanted, foreground, uiDesign::scmQuietMinimumRatio);
+        return uiDesign::readableOn(background, wanted, foreground, uiDesign::scmTextMinimumRatio);
     };
+    // The hues players know from elsewhere: green for done, blue for information. A dot is never the only sign, as the
+    // screen reader says its name and busy is a ring, so ok and error may stand red against green
     switch (mark.kind) {
     case TMarkdownMark::Kind::Ok:
+        return walked(uiDesign::stateColor(uiDesign::scmStateHue_update, darkPage));
+    case TMarkdownMark::Kind::Info:
         return walked(uiDesign::stateColor(uiDesign::scmStateHue_ok, darkPage));
     case TMarkdownMark::Kind::Warn:
         return walked(uiDesign::stateColor(uiDesign::scmStateHue_warning, darkPage));
@@ -94,7 +99,6 @@ QColor TDocumentStyle::markColor(const TMarkdownMark& mark) const
     case TMarkdownMark::Kind::Color:
         // theme-fixed: a colour the game chose, shown as it was sent
         return QColor(mark.color);
-    case TMarkdownMark::Kind::Info:
     case TMarkdownMark::Kind::Busy:
     case TMarkdownMark::Kind::None:
         break;

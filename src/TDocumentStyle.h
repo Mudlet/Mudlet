@@ -32,8 +32,8 @@ struct TDocumentStyle
     static TDocumentStyle make(const QFont& displayFont, const QFont& proseFont, const QColor& foreground, const QColor& background);
     // Bold prose, scaled by the design language's type steps: level 1 Display, level 2 Title, 3 to 6 Body
     QFont heading(int level) const;
-    // A mark's dot, walked to quiet contrast on the background: the design's state colours for ok, warn and error, a
-    // grey for neutral, the text's for info, busy and none; a game's own colour as sent, unadjusted
+    // A mark's dot, walked to the text's contrast on the background: green for ok, blue for info, amber for warn, red
+    // for error, a grey for neutral, the text's own colour for busy and none; a game's own colour as sent, unadjusted
     QColor markColor(const TMarkdownMark& mark) const;
 
     QFont mono;

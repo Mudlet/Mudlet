@@ -158,13 +158,21 @@ private slots:
         const QColor ok = colourOf(Kind::Ok);
         const QColor warn = colourOf(Kind::Warn);
         const QColor error = colourOf(Kind::Error);
-        QVERIFY(ok != warn && warn != error && ok != error);
-        QCOMPARE(colourOf(Kind::Info), foreground);
-        QCOMPARE(colourOf(Kind::Busy), foreground);
+        const QColor info = colourOf(Kind::Info);
         const QColor neutral = colourOf(Kind::Neutral);
-        QVERIFY(neutral != foreground && neutral != ok && neutral != warn && neutral != error);
-        for (const QColor& colour : {ok, warn, error, neutral, colourOf(Kind::Info)}) {
-            QVERIFY2(uiDesign::contrastRatio(colour, background) >= uiDesign::scmQuietMinimumRatio, qPrintable(colour.name()));
+        // The hues a player expects: ok green, info blue, warn amber, error red, neutral grey
+        auto hueOf = [](const QColor& colour) {
+            return colour.hslHueF();
+        };
+        QVERIFY2(hueOf(ok) > 0.25 && hueOf(ok) < 0.45, qPrintable(ok.name()));
+        QVERIFY2(hueOf(info) > 0.5 && hueOf(info) < 0.7, qPrintable(info.name()));
+        QVERIFY2(hueOf(warn) > 0.04 && hueOf(warn) < 0.16, qPrintable(warn.name()));
+        QVERIFY2(hueOf(error) < 0.04 || hueOf(error) > 0.96, qPrintable(error.name()));
+        QVERIFY2(neutral.hslSaturationF() < 0.1, qPrintable(neutral.name()));
+        QCOMPARE(colourOf(Kind::Busy), foreground);
+        // As readable as text, so a dot stands out on the page rather than sitting quietly in it
+        for (const QColor& colour : {ok, warn, error, neutral, info}) {
+            QVERIFY2(uiDesign::contrastRatio(colour, background) >= uiDesign::scmTextMinimumRatio, qPrintable(colour.name()));
         }
         TMarkdownMark forced;
         forced.kind = Kind::Color;
