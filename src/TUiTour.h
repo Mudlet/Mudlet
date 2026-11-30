@@ -50,7 +50,8 @@ public:
 signals:
     // Emitted on user-driven dismissal only, not when the widget goes down
     // with the application - handlers touch state that no longer exists then
-    void signal_tourFinished();
+    // completed: the player went through to the last step rather than skipping out
+    void signal_tourFinished(bool completed);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -73,6 +74,7 @@ private:
     };
 
     void buildSteps();
+    void finish(bool completed);
     void createCard();
     bool handleKey(const QKeyEvent* event);
     void setStep(int index, int direction);

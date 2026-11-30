@@ -274,6 +274,7 @@ public:
     void setupPreInstallPackages(const QString&, const QString&, const bool);
     void setToolBarIconSize(int);
     void restyleToolBarIcons();
+    QMenu* replaceAboutWithUpdateButton(const QString& toolTip);
     void restyleMainToolBar();
     static QString toolBarShellStyleSheet(const QString& barSelector);
     static bool sheetStylesToolBars(const QString& sheet);
@@ -529,7 +530,7 @@ public slots:
     void slot_showPreferencesDialog();
     void slot_showScriptDialog();
     void slot_showUiTour();
-    void slot_uiTourClosed();
+    void slot_uiTourClosed(bool completed);
     static void restoreProfileFocus(const QString& profileName);
     // Back to pOpener if it is still there, else to the profile
     static void restoreFocusAfterTool(const QString& profileName, const QPointer<QWidget>& pOpener);
@@ -602,6 +603,10 @@ private slots:
 #if defined(INCLUDE_UPDATER)
     void slot_updateAvailable(const int);
     void slot_updateInstalled();
+#endif
+#if defined(Q_OS_LINUX) && !defined(INCLUDE_UPDATER)
+    void slot_newVersionInstalled(const QString& version);
+    void slot_restartIntoInstalledVersion();
 #endif
     void slot_updateShortcuts();
     void slot_windowStateChanged(const Qt::WindowStates);
