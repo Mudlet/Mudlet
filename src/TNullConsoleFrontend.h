@@ -43,6 +43,8 @@
 #include <functional>
 #include <map>
 #include <memory>
+#include <optional>
+#include <utility>
 #include <vector>
 
 class Host;
@@ -79,9 +81,9 @@ public:
     {
     }
 
-    void createInternalFrame(const QString& name, const QString& hostName, const QString&, const QRect& geometry, bool showHeader, bool scrolling) override;
+    void createInternalFrame(const QString& name, const QString& hostName, const QString& title, const QRect& geometry, bool showHeader, bool scrolling) override;
     std::optional<QSize> createExternalFrame(const QString& name, const QString&, const QSize& size, bool scrolling) override;
-    void createTabFrame(const QString& name, const QString&, const QString& parentName, const QSize& size, bool scrolling, bool select) override;
+    void createTabFrame(const QString& name, const QString& title, const QString& parentName, const QSize& size, bool scrolling, bool select) override;
     bool removeFromParentTabs(const QString& name, const QString& parentName) override;
     void destroyFrame(const QString& name) override;
     void showFrame(const QString& name) override;
@@ -99,6 +101,21 @@ public:
     QString host(const QString& name) const;
     // Where a frame's console is in that widget: under the header of the frame it is a page of, else at its frame's corner
     QPoint consolePlace(const QString& name) const;
+    // A frame's tab header, as TMxpFrameWidgets' QTabWidget shows it: each page's frame name and the title on its tab,
+    // the first being the frame's own console, the index of the page in front, and whether the header shows; none for
+    // a frame without a header, or whose own console a script moved out of it or deleted
+    struct Tabs
+    {
+        std::vector<std::pair<QString, QString>> pages;
+        size_t current = 0;
+        bool shown = false;
+    };
+    std::optional<Tabs> tabs(const QString& name) const;
+    // The frame whose header has name among its pages, its own included; none for a frame that is no page
+    std::optional<QString> headerOf(const QString& name) const;
+    // As a click on pageName's tab in headerName's tab header, which QTabWidget::setCurrentIndex() makes: the page
+    // comes to the front, at the size the header gives the page in front. Nothing when it is no page of that header.
+    void selectPage(const QString& headerName, const QString& pageName);
 
 private:
     // A QTabWidget's pages by frame name, the first being the header frame's own console
@@ -123,6 +140,8 @@ private:
     std::map<QString, QSize> mConsoleSizes;
     // Each internal frame's container's corner, in the widget it is built inside
     std::map<QString, QPoint> mPlaces;
+    // The title on the tab of each frame that is a page of a header, its own included
+    std::map<QString, QString> mTitles;
 };
 
 // The view a Host has while no real one is attached: before its console is made, after that has
@@ -182,6 +201,8 @@ public:
         bool timeStamps = false;
         // What its parent is, as a scroll box may share its name with a user window or console
         Kind parentKind = Kind::userWindow;
+        // A command line's own sheet, as setCmdLineStyleSheet() gave it
+        QString styleSheet;
     };
 
     explicit TNullConsoleFrontend(Host* pHost);
@@ -236,6 +257,9 @@ public:
     bool setLabelLinkStyle(const QString& name, const QString& linkColor, const QString& linkVisitedColor, bool underline) override;
     bool resetLabelLinkStyle(const QString& name) override;
     bool clearLabelVisitedLinks(const QString& name) override;
+    // TLabel::slot_linkActivated()'s marking of the link visited, and the restyle where a visited colour is set;
+    // nothing where no label has the name
+    void visitLabelLink(const QString& name, const QString& link);
     bool showLabel(const QString& name) override { return setLabelShown(name, true); }
     bool hideLabel(const QString& name) override { return setLabelShown(name, false); }
     bool resizeLabel(const QString& name, int width, int height) override;
@@ -394,6 +418,9 @@ public:
     TMapViewFrontend* mapView() const { return mpEmbeddedMapper ? mpEmbeddedMapper.data() : mMapWidget ? mMapWidget->pView.get() : nullptr; }
     // Called by the map view where the GUI asks T2DMap for an update(), for an app that draws the map
     std::function<void()> mMapRepaintRequested;
+    // Set once an app has its own map of the profile (THeadlessSession::renderAppMap()), which opens the map for
+    // scripts as the player opening the GUI's mapper does, so centerview() follows the player on it: Host::mapOpen()
+    bool mAppMapOpened = false;
     void restoreOwnMapper() override {}
     // TMainConsole shows the dlgMapper drawing the map after a load; a closed map widget's dock keeps it hidden
     void showLoadedMap() override { showEmbeddedMapper(); }
@@ -444,6 +471,9 @@ public:
     bool hasKeyboardFocus() const override { return false; }
     TMxpFrameFrontend& mxpFrames() override { return mMxpFrames; }
     const TMxpFrameFrontend& mxpFrames() const override { return mMxpFrames; }
+    // The same, for what only the null view's frames tell: their tab headers
+    TNullMxpFrameFrontend& nullMxpFrames() { return mMxpFrames; }
+    const TNullMxpFrameFrontend& nullMxpFrames() const { return mMxpFrames; }
     // Every window a script made and every MXP frame of the game, in no order; not buffers, which are never shown
     std::vector<WindowRecord> windowRecords() const;
     // The model of a console windowRecords() lists; null for any other name
@@ -606,9 +636,11 @@ private:
         // TDockWidget::hasLayoutAlready: whether opening this user window has asked for the saved layout,
         // which a load already running refuses
         bool layoutRequested = false;
-        // TConsole::mDimensions, the grid last reported, and whether the pane was resized while hidden, as its
-        // TTextEdit::resizeEvent() then waits for the pane to show
+        // TConsole::mDimensions and mReportedTimeStampWidth, what was last reported, and whether the pane was
+        // resized or had its timestamps toggled while hidden, as its TTextEdit::resizeEvent() and
+        // TConsole::showEvent() then wait for the pane to show
         QSize reportedGrid;
+        int reportedTimeStampWidth = 0;
         bool paneResizePending = true;
         qint64 stackOrder = 0;
         // QDockWidget::allowedAreas() being all of them, the area it was last docked in, and isFloating()
