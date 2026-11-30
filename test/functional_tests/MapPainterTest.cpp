@@ -404,6 +404,62 @@ private slots:
         QVERIFY2(off.pixelColor(squareCorner) != QColor(Qt::white), qPrintable(saved(off, qsl("special-exit-off"))));
     }
 
+    // A custom line already shows its special exit, so a room whose every special exit has one gets no dot; grid mode
+    // draws no exit lines, so there the dot stays
+    void aSpecialExitWithACustomLineNeedsNoDot()
+    {
+        TRoom* pRoom = roomDB()->getRoom(scmWestRoom);
+        QVERIFY(pRoom);
+        pRoom->setSpecialExit(scmEastRoom, qsl("climb tree"));
+        pRoom->setSpecialExit(scmEastRoom, qsl("swim"));
+        const bool savedMarkers = mpHost->mMapperShowSpecialExitMarkers;
+        auto restore = qScopeGuard([this, savedMarkers]() {
+            mpHost->mMapperShowSpecialExitMarkers = savedMarkers;
+        });
+        mpHost->mMapperShowSpecialExitMarkers = true;
+        const QPointF centre = onImage(QPointF(0, 0));
+        const auto drawn = [&](const bool gridMode) {
+            TMapPainter painter;
+            painter.setView(view());
+            QImage image = blankImage();
+            {
+                QPainter imagePainter(&image);
+                QFont roomIdFont;
+                QFont roomNameFont;
+                QPen pen;
+                painter.drawRoom(imagePainter, roomIdFont, roomNameFont, pen, pRoom, gridMode, false, false, -1, centre.x(), centre.y(), false);
+            }
+            return image;
+        };
+        // Where the dot sits differs between the modes, and nothing else drawn here is white
+        const auto hasDot = [](const QImage& image) {
+            for (int y = 0; y < image.height(); ++y) {
+                for (int x = 0; x < image.width(); ++x) {
+                    if (image.pixelColor(x, y) == QColor(Qt::white)) {
+                        return true;
+                    }
+                }
+            }
+            return false;
+        };
+        const QList<QPointF> line{QPointF(1, 1)};
+
+        pRoom->customLines[qsl("climb tree")] = line;
+        const QImage oneLined = drawn(false);
+        QVERIFY2(hasDot(oneLined), qPrintable(saved(oneLined, qsl("special-exit-one-lined"))));
+
+        pRoom->customLines[qsl("swim")] = line;
+        const QImage allLined = drawn(false);
+        QVERIFY2(!hasDot(allLined), qPrintable(saved(allLined, qsl("special-exit-all-lined"))));
+        const QImage allLinedGrid = drawn(true);
+        QVERIFY2(hasDot(allLinedGrid), qPrintable(saved(allLinedGrid, qsl("special-exit-all-lined-grid"))));
+
+        // A line with no points draws nothing
+        pRoom->customLines[qsl("swim")] = {};
+        const QImage emptyLine = drawn(false);
+        QVERIFY2(hasDot(emptyLine), qPrintable(saved(emptyLine, qsl("special-exit-empty-line"))));
+    }
+
     // A round room in grid mode is drawn rSize of its cell like any other, though its square fills the cell, so its
     // dot goes on the circle and not where the cell's corner would put it
     void aRoundGridRoomsSpecialExitDotIsOnItsEdge()

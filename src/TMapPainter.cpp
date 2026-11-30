@@ -103,6 +103,15 @@ int xyExitFor(const TRoom& room, const QString& key)
     return 0;
 }
 
+// A special exit with a custom line is drawn by that line; one with no points draws nothing, so it does not count
+bool hasSpecialExitWithoutCustomLine(const TRoom& room)
+{
+    const QMap<QString, int>& specialExits = room.getSpecialExits();
+    return std::any_of(specialExits.keyBegin(), specialExits.keyEnd(), [&room](const QString& name) {
+        return room.customLines.value(name).isEmpty();
+    });
+}
+
 // An unscaled label is drawn at its pixmap's size whatever the zoom, so its stored size does not say what it covers
 QSize drawnLabelSize(const TMapLabel& label, const qreal roomWidth, const qreal roomHeight)
 {
@@ -765,8 +774,10 @@ void TMapPainter::drawRoom(QPainter& painter,
     ExitAppearance::paintExitMarkers(painter, pen, *pRoom, rx, ry, mRoomWidth * rSize, mRoomHeight * rSize, roomColor, mMapperUseAntiAlias);
 
     // Not below the level of detail threshold, where the rooms drawn in bulk show none and only the player's room
-    // would still get one
-    if (mpHost->mMapperShowSpecialExitMarkers && !pRoom->getSpecialExits().isEmpty() && mRoomWidth >= cLodPixelThreshold) {
+    // would still get one. Grid mode draws no exit lines, so there every special exit counts; otherwise only one that
+    // no custom line shows
+    const bool specialExitUnseen = isGridMode ? !pRoom->getSpecialExits().isEmpty() : hasSpecialExitWithoutCustomLine(*pRoom);
+    if (mpHost->mMapperShowSpecialExitMarkers && specialExitUnseen && mRoomWidth >= cLodPixelThreshold) {
         // Rooms are drawn one by one, so a neighbour drawn later covers whatever of the dot reaches it
         // A round room is drawn rSize of the cell across in grid mode too, where the rectangle fills the cell, so
         // only a square grid room has no gap around it
