@@ -192,6 +192,8 @@ public:
     static constexpr int csmMaxListLevels = 8;
     static constexpr int csmMaxTableColumns = 64;
     static constexpr int csmMaxSectionLevels = 4;
+    // The length of what the grid writes before a summary's text
+    static constexpr int csmSummaryMarkerLength = 2;
     // A table wider than this, in columns, is not padded, so a game cannot make every row thousands of spaces long
     static constexpr int csmMaxPaddedTableWidth = 1000;
     // How long a row waits for a delimiter row once the game has gone quiet, before it is shown as it is

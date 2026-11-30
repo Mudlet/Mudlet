@@ -155,6 +155,7 @@ private:
     friend class DocumentPanesTest;
     friend class DocumentLinksTest;
     friend class DocumentMarksTest;
+    friend class DocumentSectionsTest;
     friend class DocumentSelectionTest;
     friend class DocumentTableViewTest;
     friend class DocumentViewTest;
