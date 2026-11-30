@@ -1694,13 +1694,22 @@ describe("Media playback effects with a generated sound file", function()
     local done, started = {}, {}
     collect("sysDownloadDone", done)
     collect("sysMediaStarted", started)
-    local function startedWithKey(key)
-      for _, start in ipairs(started) do
-        if start.key == key then
+    local function waitForStart(key)
+      local function seen()
+        for _, start in ipairs(started) do
+          if start.key == key then
+            return true
+          end
+        end
+        return false
+      end
+      for _ = 1, 20 do
+        if seen() then
           return true
         end
+        waitForEvent("sysMediaStarted", 500)
       end
-      return false
+      return seen()
     end
 
     for _, download in ipairs(downloads) do
@@ -1713,13 +1722,7 @@ describe("Media playback effects with a generated sound file", function()
     -- Asks for a start rather than a sound still playing: when the unprioritized download lands
     -- first, the priority 30 one landing after it stops it, as any play with a priority does
     for _, download in ipairs(downloads) do
-      for _ = 1, 20 do
-        if startedWithKey(download.key) then
-          break
-        end
-        waitForEvent("sysMediaStarted", 500)
-      end
-      assert.is_true(startedWithKey(download.key), "a play with a priority kept " .. download.name .. " from starting")
+      assert.is_true(waitForStart(download.key), "a play with a priority kept " .. download.name .. " from starting")
     end
   end)
 
