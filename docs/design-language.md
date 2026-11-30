@@ -1866,16 +1866,34 @@ hidden switch does the same for a table's member the user hid, when that member
 is itself kept: it gets one hidden row, with none below it. A hidden global gets
 no row, since the heading it sits under has no box. Neither does a hidden member
 the profile does not keep, nor one of Mudlet's or a package's own tables under a
-user's table (`VarUnit::hiddenOnlyByUser()`): selecting or ticking a table ticks
-every row under it, and that tick would write the member into the profile. Like
-that switch, this one is a member of the
-editor (`mShowFunctionVariables` beside
+user's table (`VarUnit::hiddenOnlyByUser()`): ticking a table ticks every row
+under it, and the toggle keeps every row under it that can be saved, so that
+tick would write the member into the profile. Like that switch, this one is a
+member of the editor (`mShowFunctionVariables` beside
 `showHiddenVars`), kept while the profile is open and saved nowhere, and the
 count beside "Show hidden variables" still counts hidden globals only. What is
 written into the profile comes from `VarUnit::savedVars`, which neither switch
 touches; a click on a box acts on what that box showed when it was pressed.
 Either switch saves the edit on show before it rebuilds the tree, as leaving
 the view does.
+
+A row is ticked when a profile save writes its variable, by the test the save
+itself makes (`VarUnit::saveWrites()`): a variable with an entry of its own in
+`savedVars`, or a member of a table the save writes, which goes with the table
+unless it is hidden or cannot be saved. A global holding a value no save can
+carry - a function anywhere inside it, say - is written with only the members
+that have entries of their own, and the view takes those globals from the same
+walk the save makes (`LuaInterface::getSavedVarsOf()`), so a member without an
+entry is unticked there. A kept table none of whose member rows is ticked, a
+table of functions for one, is still written, so its box carries a dash where Qt
+would work out an empty box from the member rows. Choosing a row changes nothing
+the profile keeps: it sets that row's own box to what the save writes and leaves
+the rows under it alone. A click on a box goes by the boxes as Qt works them out,
+without that dash (`TTreeWidget::computedCheckState()`), so unticking the last
+ticked member of a table drops the table. Unticking a member
+that goes with a table the profile still keeps cannot take it out of the save,
+which has no way to leave out such a member; its box stays clear until the row
+is chosen again or the tree is rebuilt.
 
 ## 3. Naming
 

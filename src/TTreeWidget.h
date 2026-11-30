@@ -25,11 +25,13 @@
 
 #include <QMap>
 #include <QPointer>
+#include <QSet>
 #include <QStyleOptionViewItem>
 #include <QTreeWidget>
 
 #include <map>
 #include <memory>
+#include <optional>
 
 class Host;
 class TVar;
@@ -91,6 +93,15 @@ public:
     // Gives up the row's unsaved variable without deleting it, for when the variable tree adopts it
     void forgetNewVariableForRow(QTreeWidgetItem* pItem);
     bool rowCanBeSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem) const;
+    // The state Qt works out for a row's box from its member rows, without the dash a kept table carries
+    // while none of them is ticked
+    Qt::CheckState computedCheckState(QTreeWidgetItem* pItem);
+    // Sets the row's own state to whether a profile save writes its variable, as a rebuild would, without
+    // handing it on to the rows under it
+    void setRowKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem, TVar* pVariable);
+    // For each row, after savedVars has changed under it: whether its variable has an entry of its own,
+    // which is what gives a kept table its dash
+    void refreshOwnEntries(VarUnit* pVarUnit, const QList<QTreeWidgetItem*>& rows);
 
 signals:
     void itemMoved(int itemID, int oldParentID, int newParentID, int oldPosition, int newPosition);
@@ -105,10 +116,13 @@ private:
         int oldPosition;
     };
 
+    class VariableRow;
     struct VariableRowLook;
-    void addVariableRows(VarUnit* pVarUnit, QTreeWidgetItem* pParent, TVar* pVariable, const VariableRowFilter& filter, VariableRowLook& look);
+    void addVariableRows(VarUnit* pVarUnit, QTreeWidgetItem* pParent, TVar* pVariable, const VariableRowFilter& filter, VariableRowLook& look, bool tableWritten, const QString& globalName);
     bool rowsStandForCurrentVariables(VarUnit* pVarUnit) const;
     void adoptVariableTree(VarUnit* pVarUnit);
+    bool rideAlongAllowed(VarUnit* pVarUnit, const QString& globalName);
+    bool keptBySave(VarUnit* pVarUnit, TVar* pVariable);
 
     bool mIsDropAction;
     QPointer<Host> mpHost;
@@ -121,6 +135,12 @@ private:
     // An unsaved new variable is in no table yet, so its row's entry is the only owner it has
     std::map<QTreeWidgetItem*, std::unique_ptr<TVar>> mNewVariableForRow;
     quint64 mVariablesGeneration = 0;
+    // Off only inside computedCheckState()
+    bool mKeptTablesDashed = true;
+    // The saved globals a profile save writes no member of without an entry of its own
+    // (LuaInterface::savedRootsHoldingUnsaveableValues()), and the savedVars they were found for
+    std::optional<QSet<QString>> mGlobalsWithoutRideAlong;
+    QSet<QString> mSavedVarsRideAlongWasFoundFor;
 };
 
 #endif // MUDLET_TTREEWIDGET_H

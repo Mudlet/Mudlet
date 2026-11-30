@@ -8454,10 +8454,9 @@ void dlgTriggerEditor::saveVar()
         pItem->setFlags(pItem->flags() & ~(Qt::ItemIsDropEnabled | Qt::ItemIsDragEnabled | Qt::ItemIsUserCheckable));
         const QString reason = varUnit->getUnsaveableReason(variable);
         pItem->setToolTip(0, reason.isEmpty() ? QString() : utils::richText(reason));
-        pItem->setCheckState(0, Qt::Unchecked);
-    } else if (varUnit->isSaved(variable)) {
-        pItem->setCheckState(0, Qt::Checked);
     }
+    // Every switch to another row comes through here, so the rows under a table must keep their boxes
+    treeWidget_variables->setRowKeptAsSaved(varUnit, pItem, variable);
     refreshVariableRow(pItem);
     moveVariableRowToSortedPlace(pItem, variable);
     mChangingVar = false;
@@ -9409,15 +9408,21 @@ void dlgTriggerEditor::slot_variableChanged(QTreeWidgetItem* pItem)
     if (!pItem || mChangingVar) {
         return;
     }
-    const int column = 0;
-    const int state = pItem->checkState(column);
     LuaInterface* lI = mpHost->getLuaInterface();
     VarUnit* vu = lI->getVarUnit();
     TVar* var = treeWidget_variables->variableForRow(vu, pItem);
     if (!var) {
         return;
     }
-    if (state == Qt::Checked || state == Qt::PartiallyChecked) {
+    // Each box as Qt works it out, without the dash of a kept table none of whose member rows is ticked, so
+    // unticking the last ticked member of a table drops the table
+    const auto ticked = [this](QTreeWidgetItem* pRow) {
+        const Qt::CheckState rowState = treeWidget_variables->computedCheckState(pRow);
+        return rowState == Qt::Checked || rowState == Qt::PartiallyChecked;
+    };
+    QList<QTreeWidgetItem*> ancestors;
+    QList<QTreeWidgetItem*> rowAndMembers;
+    if (ticked(pItem)) {
         if (vu->isSaved(var)) {
             return;
         }
@@ -9429,19 +9434,17 @@ void dlgTriggerEditor::slot_variableChanged(QTreeWidgetItem* pItem)
             return;
         }
         vu->addSavedVar(var);
-        QList<QTreeWidgetItem*> list;
-        recurseVariablesUp(pItem, list);
-        for (auto& treeWidgetItem : list) {
+        recurseVariablesUp(pItem, ancestors);
+        for (auto& treeWidgetItem : ancestors) {
             TVar* v = treeWidget_variables->variableForRow(vu, treeWidgetItem);
-            if (v && (treeWidgetItem->checkState(column) == Qt::Checked || treeWidgetItem->checkState(column) == Qt::PartiallyChecked) && vu->shouldSave(v)) {
+            if (v && ticked(treeWidgetItem) && vu->shouldSave(v)) {
                 vu->addSavedVar(v);
             }
         }
-        list.clear();
-        recurseVariablesDown(pItem, list);
-        for (auto& treeWidgetItem : list) {
+        recurseVariablesDown(pItem, rowAndMembers);
+        for (auto& treeWidgetItem : rowAndMembers) {
             TVar* v = treeWidget_variables->variableForRow(vu, treeWidgetItem);
-            if (v && (treeWidgetItem->checkState(column) == Qt::Checked || treeWidgetItem->checkState(column) == Qt::PartiallyChecked) && vu->shouldSave(v)) {
+            if (v && ticked(treeWidgetItem) && vu->shouldSave(v)) {
                 vu->addSavedVar(v);
             }
         }
@@ -9451,31 +9454,33 @@ void dlgTriggerEditor::slot_variableChanged(QTreeWidgetItem* pItem)
             return;
         }
         vu->removeSavedVar(var);
-        QList<QTreeWidgetItem*> list;
-        recurseVariablesUp(pItem, list);
-        for (auto& treeWidgetItem : list) {
+        recurseVariablesUp(pItem, ancestors);
+        for (auto& treeWidgetItem : ancestors) {
             TVar* v = treeWidget_variables->variableForRow(vu, treeWidgetItem);
-            if (v && (treeWidgetItem->checkState(column) == Qt::Checked || treeWidgetItem->checkState(column) == Qt::PartiallyChecked)) {
+            if (v && ticked(treeWidgetItem)) {
                 vu->removeSavedVar(v);
             }
         }
-        list.clear();
-        recurseVariablesDown(pItem, list);
-        for (auto& treeWidgetItem : list) {
+        recurseVariablesDown(pItem, rowAndMembers);
+        for (auto& treeWidgetItem : rowAndMembers) {
             TVar* v = treeWidget_variables->variableForRow(vu, treeWidgetItem);
-            if (v && (treeWidgetItem->checkState(column) == Qt::Checked || treeWidgetItem->checkState(column) == Qt::PartiallyChecked)) {
+            if (v && ticked(treeWidgetItem)) {
                 vu->removeSavedVar(v);
             }
         }
     }
+    treeWidget_variables->refreshOwnEntries(vu, ancestors + rowAndMembers);
 }
 
 // VariableTreeDelegate makes the clicked row current before calling this, and
-// slot_variableSelected() redraws a kept table's box as ticked, members and all,
-// without enrolling them - so the toggle goes by the box as it was pressed, and
-// enrols each member itself. Qt's tristate cascade also ticks members VarUnit
-// refuses to save (functions, references, oversized tables), so those are
-// unticked again afterwards.
+// slot_variableSelected() sets the row's own box to what a profile save writes,
+// which need not be what it showed: a member riding along with a kept table, its
+// box cleared by a click, is ticked again - so the toggle goes by the box as it
+// was pressed. Members that ride along are ticked with no entry of their own,
+// and Qt's cascade sends nothing for a row already ticked, so the toggle enrols
+// each member itself. The cascade also ticks members VarUnit refuses to save
+// (functions, references, oversized tables), so those are unticked again
+// afterwards.
 void dlgTriggerEditor::slot_toggleVariableKept(const Qt::CheckState keptWhenPressed)
 {
     QTreeWidgetItem* pItem = treeWidget_variables->currentItem();
@@ -9488,6 +9493,9 @@ void dlgTriggerEditor::slot_toggleVariableKept(const Qt::CheckState keptWhenPres
     }
     // A partly ticked table goes to ticked, as Qt does for a box that is not user-tristate
     pItem->setCheckState(0, Qt::Checked);
+    // A table the save writes holds a ticked state of its own while its box shows a dash or nothing, and Qt
+    // sends no itemChanged for a state that does not change
+    slot_variableChanged(pItem);
     QList<QTreeWidgetItem*> members;
     treeWidget_variables->getAllChildren(pItem, members);
     VarUnit* vu = mpHost->getLuaInterface()->getVarUnit();
@@ -9498,6 +9506,7 @@ void dlgTriggerEditor::slot_toggleVariableKept(const Qt::CheckState keptWhenPres
             vu->addSavedVar(pVariable);
         }
     }
+    treeWidget_variables->refreshOwnEntries(vu, members);
 }
 
 void dlgTriggerEditor::slot_variableSelected(QTreeWidgetItem* pItem)
@@ -9517,54 +9526,9 @@ void dlgTriggerEditor::slot_variableSelected(QTreeWidgetItem* pItem)
 
     mChangingVar = true;
     const int column = treeWidget_variables->currentColumn();
-    const int state = pItem->checkState(column);
     LuaInterface* lI = mpHost->getLuaInterface();
     VarUnit* vu = lI->getVarUnit();
     TVar* var = treeWidget_variables->variableForRow(vu, pItem); // This does NOT modify pItem or what it points at
-    QList<QTreeWidgetItem*> list;
-    if (state == Qt::Checked || state == Qt::PartiallyChecked) {
-        // What may be saved is asked again rather than read off the check state,
-        // for the same reason slot_variableChanged() asks: a row can be left
-        // ticked from before whatever now makes it unsaveable - a table grown
-        // past the size limit, say - and clicking it would enrol it again.
-        if (var && vu->shouldSave(var)) {
-            vu->addSavedVar(var);
-        }
-        recurseVariablesUp(pItem, list); // This does NOT modify pItem or what it points at
-        for (auto& treeWidgetItem : list) {
-            TVar* v = treeWidget_variables->variableForRow(vu, treeWidgetItem);
-            if (v && (treeWidgetItem->checkState(column) == Qt::Checked || treeWidgetItem->checkState(column) == Qt::PartiallyChecked) && vu->shouldSave(v)) {
-                vu->addSavedVar(v);
-            }
-        }
-        list.clear();
-        recurseVariablesDown(pItem, list); // This does NOT modify pItem or what it points at
-        for (auto& treeWidgetItem : list) {
-            TVar* v = treeWidget_variables->variableForRow(vu, treeWidgetItem);
-            if (v && (treeWidgetItem->checkState(column) == Qt::Checked || treeWidgetItem->checkState(column) == Qt::PartiallyChecked) && vu->shouldSave(v)) {
-                vu->addSavedVar(v);
-            }
-        }
-    } else {
-        if (var) {
-            vu->removeSavedVar(var);
-        }
-        recurseVariablesUp(pItem, list); // This does NOT modify pItem or what it points at
-        for (auto& treeWidgetItem : list) {
-            TVar* v = treeWidget_variables->variableForRow(vu, treeWidgetItem);
-            if (v && (treeWidgetItem->checkState(column) == Qt::Unchecked)) {
-                vu->removeSavedVar(v);
-            }
-        }
-        list.clear();
-        recurseVariablesDown(pItem, list); // This does NOT modify pItem or what it points at
-        for (auto& treeWidgetItem : list) {
-            TVar* v = treeWidget_variables->variableForRow(vu, treeWidgetItem);
-            if (v && (treeWidgetItem->checkState(column) == Qt::Unchecked)) {
-                vu->removeSavedVar(v);
-            }
-        }
-    }
     mpVarsMainArea->show();
     mpSourceEditorArea->show();
 
@@ -9690,14 +9654,13 @@ void dlgTriggerEditor::slot_variableSelected(QTreeWidgetItem* pItem)
     clearDocument(mpSourceEditorEdbee, lI->getValue(var));
     pItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDropEnabled | Qt::ItemIsDragEnabled | Qt::ItemIsAutoTristate | Qt::ItemIsUserCheckable);
     pItem->setToolTip(0, utils::richText(tr("Checked variables will be saved and loaded with your profile.")));
-    pItem->setCheckState(0, Qt::Unchecked);
     if (!vu->shouldSave(var)) {
         pItem->setFlags(pItem->flags() & ~(Qt::ItemIsDropEnabled | Qt::ItemIsDragEnabled | Qt::ItemIsUserCheckable));
         const QString reason = vu->getUnsaveableReason(var);
         pItem->setToolTip(0, reason.isEmpty() ? QString() : utils::richText(reason));
-    } else if (vu->isSaved(var)) {
-        pItem->setCheckState(0, Qt::Checked);
     }
+    // Choosing a row changes nothing the profile keeps, nor the boxes of the rows under it
+    treeWidget_variables->setRowKeptAsSaved(vu, pItem, var);
     refreshVariableRow(pItem);
     mChangingVar = false;
     // Said on selection rather than when the user tries to save: getValue() goes
