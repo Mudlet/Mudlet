@@ -203,6 +203,8 @@ private:
     bool hiddenProfileCaughtUp(Host* pHost) const
     {
         const auto* pTimer = pHost->mainConsoleView()->findChild<QTimer*>(qsl("hiddenSyncTimer"), Qt::FindDirectChildrenOnly);
+        // qWaitFor() tests before it spins, so an event still queued that would start the timer gets its turn first
+        QCoreApplication::processEvents();
         return pTimer
                && QTest::qWaitFor(
                        [pTimer] {
