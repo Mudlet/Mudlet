@@ -148,6 +148,7 @@ using uiDesign::inputStyleSheet;
 using uiDesign::insertGridRowAtTop;
 using uiDesign::invalidateLayoutsUpTo;
 using uiDesign::keepClickFocusOffControls;
+using uiDesign::keepRoomForVerticalScrollBar;
 using uiDesign::letPopupsTakeTheFieldsCorner;
 using uiDesign::makeChevronRow;
 using uiDesign::markAsShellSurface;
@@ -161,6 +162,7 @@ using uiDesign::scmProp_settingsCard;
 using uiDesign::scmProp_settingsCardPlain;
 using uiDesign::scmRadiusPanel;
 using uiDesign::scmRadiusProminentInput;
+using uiDesign::scrollBarGapStyleSheet;
 using uiDesign::scrollBarStyleSheet;
 using uiDesign::setSearchMatch;
 using uiDesign::SettingsSnapshot;
@@ -184,6 +186,9 @@ static constexpr char scmProp_settingsRichText[] = "settingsRichText";
 
 // A reading width: a wide window gains whitespace rather than stretching the controls
 static constexpr int scmContentColumnWidth = 640;
+static constexpr int scmContentMargin = 24;
+// A page keeps this room whether or not its bar shows, and it is taken out of the content's margin on the bar's side
+static constexpr int scmScrollBarRoom = uiDesign::scmScrollBarThickness + uiDesign::scmScrollBarGap;
 // The narrowest the window goes, however little its pages need
 static constexpr int scmMinimumWindowWidth = 780;
 
@@ -832,9 +837,15 @@ void dlgProfilePreferences::buildShell()
     auto* pContent = new QWidget(mpWidget_shell);
     pContent->setObjectName(qsl("settingsContent"));
     auto* pContentLayout = new QVBoxLayout(pContent);
-    pContentLayout->setContentsMargins(24, 24, 24, 24);
+    mpLayout_content = pContentLayout;
     pContentLayout->setSpacing(16);
     pShellLayout->addWidget(pContent, 1);
+    // The rows above the pages end where the pages' cards do, short of the scroll bar's room
+    auto* pHeadLayout = new QVBoxLayout();
+    mpLayout_head = pHeadLayout;
+    pHeadLayout->setSpacing(pContentLayout->spacing());
+    pContentLayout->addLayout(pHeadLayout);
+    placeScrollBarRoom();
 
     // The control that gives the sidebar's names up rides on the seam between
     // the sidebar and the settings beside it, so it is a child of the shell
@@ -852,7 +863,7 @@ void dlgProfilePreferences::buildShell()
     mpLineEdit_search->setMinimumHeight(36);
     mpLineEdit_search->setMaximumWidth(scmContentColumnWidth);
     mpAction_searchIcon = mpLineEdit_search->addAction(QIcon(), QLineEdit::LeadingPosition);
-    pContentLayout->addWidget(mpLineEdit_search);
+    pHeadLayout->addWidget(mpLineEdit_search);
 
     auto* pTitleRow = new QWidget(pContent);
     mpWidget_titleRow = pTitleRow;
@@ -894,7 +905,7 @@ void dlgProfilePreferences::buildShell()
     mpLabel_pageTitle->setObjectName(qsl("settingsPageTitle"));
     pTitleRowLayout->addWidget(mpLabel_pageTitle);
     pTitleRowLayout->addStretch(1);
-    pContentLayout->addWidget(pTitleRow);
+    pHeadLayout->addWidget(pTitleRow);
 
     // Tab skips disabled controls and screen readers only call them unavailable, so with no profile the
     // explanation has to be a Tab stop itself
@@ -904,7 +915,7 @@ void dlgProfilePreferences::buildShell()
     mpLabel_noProfileNotice->setMaximumWidth(scmContentColumnWidth);
     mpLabel_noProfileNotice->setFocusPolicy(Qt::TabFocus);
     mpLabel_noProfileNotice->hide();
-    pContentLayout->addWidget(mpLabel_noProfileNotice);
+    pHeadLayout->addWidget(mpLabel_noProfileNotice);
 
     mpStackedWidget_categories = new QStackedWidget(pContent);
     mpStackedWidget_categories->setObjectName(qsl("settingsStack"));
@@ -1031,6 +1042,21 @@ void dlgProfilePreferences::buildShell()
 
     // Otherwise the first page shows with nothing selected; setTab() overrides this for a deep link
     showCategory(scmCategory_general);
+}
+
+void dlgProfilePreferences::placeScrollBarRoom()
+{
+    if (!mpLayout_content || !mpLayout_head) {
+        return;
+    }
+    const int barSideMargin = scmContentMargin - scmScrollBarRoom;
+    if (isRightToLeft()) {
+        mpLayout_content->setContentsMargins(barSideMargin, scmContentMargin, scmContentMargin, scmContentMargin);
+        mpLayout_head->setContentsMargins(scmScrollBarRoom, 0, 0, 0);
+    } else {
+        mpLayout_content->setContentsMargins(scmContentMargin, scmContentMargin, barSideMargin, scmContentMargin);
+        mpLayout_head->setContentsMargins(0, 0, scmScrollBarRoom, 0);
+    }
 }
 
 // mpFrame_migrationBanner stays null once dismissed
@@ -1732,6 +1758,7 @@ QScrollArea* dlgProfilePreferences::createScrollPage(const QString& objectSuffix
     pScrollArea->setObjectName(qsl("settingsPage_%1").arg(objectSuffix));
     pScrollArea->setFrameShape(QFrame::NoFrame);
     pScrollArea->setWidgetResizable(true);
+    keepRoomForVerticalScrollBar(pScrollArea);
     markAsShellSurface(pScrollArea);
 
     auto* pColumn = new SettingsColumn(pScrollArea);
@@ -3142,7 +3169,8 @@ dlgProfilePreferences::SidebarWidths dlgProfilePreferences::sidebarWidths() cons
     const int sidebarAndMargins = measuredSidebarWidth() + contentMargins.left() + contentMargins.right();
     // The reading column, or the widest page where that is wider
     const int contentColumn = std::max(scmContentColumnWidth, widestPageMinimum);
-    widths.fullyExpanded = sidebarAndMargins + std::max(contentColumn + scrollBarWidth, titleRowChrome + widestTitle);
+    // A page keeps its bar's room whether or not the bar shows, and the title row stops as far short
+    widths.fullyExpanded = sidebarAndMargins + std::max(contentColumn + scrollBarWidth, titleRowChrome + widestTitle + scmScrollBarRoom);
     // One point for every page, so a click in the sidebar never folds or unfolds the names under the pointer, and
     // the least any page needs, so the names stay for as long as every page fits beside them: a colour card drops
     // to one pair a row first
@@ -3338,6 +3366,11 @@ void dlgProfilePreferences::changeEvent(QEvent* pEvent)
     if (pEvent->type() == QEvent::LanguageChange || pEvent->type() == QEvent::StyleChange || pEvent->type() == QEvent::FontChange) {
         invalidateSidebarWidth();
         updateSidebarMode();
+    }
+    // Restyled outright, as event() leaves the sheet alone while the palette stays the same
+    if (pEvent->type() == QEvent::LayoutDirectionChange) {
+        placeScrollBarRoom();
+        applyShellStyle();
     }
 }
 
@@ -4125,7 +4158,7 @@ void dlgProfilePreferences::applyShellStyle()
                            QString::number(uiDesign::scmNoticePaddingHorizontal - 1))
             + cardIndicatorRules
             // A scroll area's bars answer only to a descendant selector
-            + scrollBarStyleSheet(qsl("QScrollArea[settingsSurface=\"true\"]"), tokens)
+            + scrollBarStyleSheet(qsl("QScrollArea[settingsSurface=\"true\"]"), tokens) + scrollBarGapStyleSheet(qsl("QScrollArea[settingsSurface=\"true\"]"), layoutDirection())
             + scrollBarStyleSheet(qsl("#settingsCategoryList"), tokens)
             // Every control a setting is typed into or picked in is drawn the
             // one way the editor draws its own, and under the stack alone:
@@ -6899,19 +6932,7 @@ void dlgProfilePreferences::fillOutMapHistory()
     const QIcon icon_autoSave{QIcon::fromTheme(qsl("document-save"), QIcon(qsl(":/icons/document-save.png")))};
     const QIcon icon_xmlFile{QIcon::fromTheme(qsl("application-xml"), QIcon(qsl(":/icons/application-xml.png")))};
     const QIcon icon_jsonFile{QIcon::fromTheme(qsl("application-json"), QIcon(qsl(":/icons/application-json.png")))};
-    QString dateTimeFormat = mudlet::self()->getUserLocale().dateTimeFormat();
-    if (dateTimeFormat.contains(QLatin1Char('t'))) {
-        // There is a timezone identifier in there - which (apart from perhaps
-        // the period around DST changes) we don't really need and which takes
-        // up space:
-        if (dateTimeFormat.contains(QLatin1String(" t"))) {
-            // Deal with the space if the time zone is appended to the end of
-            // the string:
-            dateTimeFormat.remove(QLatin1String(" t"), Qt::CaseSensitive);
-        } else {
-            dateTimeFormat.remove(QLatin1Char('t'), Qt::CaseSensitive);
-        }
-    }
+    const QString dateTimeFormat = utils::dateTimeFormatWithoutZone(locale.dateTimeFormat());
     const QRegularExpression mapSaveRegularExpression{qsl("(\\d+)\\-(\\d+)\\-(\\d+)#(\\d+)\\-(\\d+)\\-(\\d+)(?:map)?\\.(dat|xml|json)"), QRegularExpression::CaseInsensitiveOption};
     QDir mapSaveDir(MudletApp::getMudletPath(enums::profileMapsPath, profile_name).append(QLatin1Char('/')));
     mapSaveDir.setSorting(QDir::Time);
