@@ -699,6 +699,29 @@ private slots:
         moveCaretTo(qsl("more of it"));
         QCOMPARE(announced(name), 1);
         moveCaretTo(qsl("careful now"));
+        QCOMPARE(announced(name), 1);
+    }
+
+    void test_theCaretComingIntoAMarkedMessageFromBelowSaysItsName()
+    {
+        send(marked(qsl("mark=warn"), qsl("careful now\nmore of it\n")) + qsl("plain after\n"));
+        paintSettled(upper());
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        TMarkdownMark warn;
+        warn.kind = TMarkdownMark::Kind::Warn;
+        const QString name = documentMarks::spokenName(warn);
+        mpHost->setCaretEnabled(true);
+        settle();
+        moveCaretTo(qsl("plain after"));
+        QCOMPARE(announced(name), 0);
+        moveCaretTo(qsl("more of it"));
+        QCOMPARE(announced(name), 1);
+        moveCaretTo(qsl("careful now"));
+        QCOMPARE(announced(name), 1);
+        moveCaretTo(qsl("plain after"));
+        moveCaretTo(qsl("careful now"));
         QCOMPARE(announced(name), 2);
     }
 
@@ -712,30 +735,28 @@ private slots:
         QCOMPARE(smAnnouncements, QStringList({qsl("ouch")}));
     }
 
-    void test_aClearForgetsWhichParagraphWasAnnounced()
+    // A clear part way through a message leaves the rest of it still to come, with the same message id
+    void test_aClearForgetsWhichMessageWasAnnounced()
     {
-        send(marked(qsl("mark=warn"), qsl("before the clear\n")));
+        send(qsl("\x1b]67;1;mark=warn\x1b\\before the clear\n"));
         paintSettled(upper());
         if (!startRecording()) {
             QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
         }
         mpHost->setCaretEnabled(true);
         settle();
-        const int row = rowOf(qsl("before the clear"));
         moveCaretTo(qsl("before the clear"));
         TMarkdownMark warn;
         warn.kind = TMarkdownMark::Kind::Warn;
-        QCOMPARE(announced(documentMarks::spokenName(warn)), 1);
+        const QString name = documentMarks::spokenName(warn);
+        QCOMPARE(announced(name), 1);
         QVERIFY(runLua(qsl("clearWindow()")));
         settle();
-        // Lands the next message on the row the last one was on, which a clear makes the same line id
-        send(qsl("\n").repeated(row) + marked(qsl("mark=error"), qsl("after the clear\n")));
+        send(qsl("after the clear\n\x1b]67;0\x1b\\"));
         paintSettled(upper());
-        QCOMPARE(rowOf(qsl("after the clear")), row);
+        QCOMPARE(gutterOf(qsl("after the clear")).mark.kind, TMarkdownMark::Kind::Warn);
         moveCaretTo(qsl("after the clear"));
-        TMarkdownMark error;
-        error.kind = TMarkdownMark::Kind::Error;
-        QCOMPARE(announced(documentMarks::spokenName(error)), 1);
+        QCOMPARE(announced(name), 2);
     }
 
     void test_aChangedMarkUnderTheCaretIsSaid()

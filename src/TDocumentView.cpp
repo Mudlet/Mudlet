@@ -323,7 +323,7 @@ void TDocumentView::bufferCleared()
     mMouseTracking = false;
     mAnchor = Anchor();
     mTables.clear();
-    mCaretAnnouncedBlock = 0;
+    mCaretAnnouncedMessage = 0;
     mRebuildPending = true;
     update();
 }
@@ -1108,15 +1108,17 @@ void TDocumentView::announceCaretParagraph()
         return;
     }
     const int head = rows.paragraphHead(line);
-    // Its Markdown tag's id, which edits and trims leave alone, so a gag above the caret does not say it again
-    const quint32 headId = rows.markdownBuffer.value(head);
-    if (headId == mCaretAnnouncedBlock) {
+    // Its message's id, which edits and trims leave alone, so a gag above the caret does not say it again
+    const TMarkdownBlock* block = rows.markdownBlock(head);
+    const quint32 message = block ? block->message : 0;
+    if (message == mCaretAnnouncedMessage) {
         return;
     }
-    mCaretAnnouncedBlock = headId;
-    // Said when the caret arrives rather than with arriving text, which would put a word in front of every marked line
+    mCaretAnnouncedMessage = message;
+    // Said when the caret comes into the message, by whichever of its lines, rather than with arriving text, which would
+    // put a word in front of every marked line
     const TMarkGutter gutter = documentMarks::gutterFor(rows, head, rows.paragraphLast(head), &mIndex);
-    if (gutter.dot) {
+    if (gutter.mark.kind != TMarkdownMark::Kind::None) {
         mudlet::self()->announce(documentMarks::spokenName(gutter.mark), QString(), true);
     }
 }
