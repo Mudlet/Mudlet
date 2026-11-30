@@ -949,6 +949,18 @@ end
         QVERIFY(session.shutdown(false));
     }
 
+    void test_deleteMapRaisesSysMapDeleted()
+    {
+        const QString name = qsl("Headless Delete Map Event");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(qsl("mapDeletedCount = 0; registerAnonymousEventHandler('sysMapDeleted', function() mapDeletedCount = mapDeletedCount + 1 end); addRoom(1)")));
+        QVERIFY(session.deleteMap());
+        QCOMPARE(luaGlobalString(session.host(), "mapDeletedCount"), qsl("1"));
+        QVERIFY(session.shutdown(false));
+    }
+
     // getMapMousePosition() gives the map coordinates where the app last had the mouse on the map, already in what a
     // press raises
     void test_getMapMousePositionIsWhereTheAppHadTheMouseOnTheMap()
