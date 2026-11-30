@@ -384,7 +384,7 @@ void TParagraphLayout::drawMark(QPainter& painter, const QPointF& origin, const 
         return;
     }
     // On a whole pixel, so the joining line runs through the dot's middle column
-    const qreal lineX = origin.x() + std::floor(mStyle.sideMargin + (mShowTimeStamps ? mStyle.timeStampWidth : 0) + mStyle.markGutter / 2.0);
+    const qreal lineX = origin.x() + mStyle.sideMargin + (mShowTimeStamps ? mStyle.timeStampWidth : 0) + mStyle.markColumn;
     const qreal middle = lineX + 0.5;
     const qreal top = origin.y();
     const qreal bottom = origin.y() + mHeight;

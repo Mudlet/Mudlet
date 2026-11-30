@@ -132,7 +132,7 @@ private:
     qreal gutterX(TDocumentView* view) const
     {
         const TDocumentStyle& style = view->style();
-        return std::floor(style.sideMargin + (mpConsole->showTimeStamps() ? style.timeStampWidth : 0) + style.markGutter / 2.0);
+        return style.sideMargin + (mpConsole->showTimeStamps() ? style.timeStampWidth : 0) + style.markColumn;
     }
 
     qreal firstLineMiddle(TDocumentView* view, const QString& text) const
@@ -395,6 +395,16 @@ private slots:
         QCOMPARE(upper()->mRebuildCount, rebuilds + 1);
     }
 
+    void test_aClearGapSeparatesTheMarkFromTheText()
+    {
+        send(marked(qsl("mark=ok"), qsl("given room\n")));
+        paintSettled(upper());
+        const TDocumentStyle& style = upper()->style();
+        const qreal dotRight = gutterX(upper()) + 0.5 + style.markDotSize / 2.0;
+        const qreal gap = textLeft(upper(), qsl("given room")) - dotRight;
+        QVERIFY2(gap >= style.monoCellWidth - 1, qPrintable(qsl("a gap of %1 after the dot, with cells %2 wide").arg(gap).arg(style.monoCellWidth)));
+    }
+
     void test_theDotIsDrawnInTheMarksColour()
     {
         send(marked(qsl("mark=ok"), qsl("first of two\nsecond of two\n")));
@@ -501,7 +511,7 @@ private slots:
         send(marked(qsl("mark=error"), qsl("stamped\n")));
         paintSettled(upper());
         const TDocumentStyle& style = upper()->style();
-        const qreal x = std::floor(style.sideMargin + style.timeStampWidth + style.markGutter / 2.0);
+        const qreal x = style.sideMargin + style.timeStampWidth + style.markColumn;
         const QImage image = upper()->grab().toImage();
         QCOMPARE(pixelAt(image, x, firstLineMiddle(upper(), qsl("stamped"))), colourOf(style, TMarkdownMark::Kind::Error).rgb());
         mpConsole->slot_toggleTimeStamps(false);
@@ -698,7 +708,7 @@ private slots:
         const TDocumentStyle& style = upper()->style();
         QCOMPARE(style.markGutter, style.markGutterWidth);
         const QImage image = upper()->grab().toImage();
-        const qreal x = std::floor(style.sideMargin + style.timeStampWidth + style.markGutter / 2.0);
+        const qreal x = style.sideMargin + style.timeStampWidth + style.markColumn;
         QCOMPARE(pixelAt(image, x, firstLineMiddle(upper(), qsl("while hidden"))), colourOf(style, TMarkdownMark::Kind::Warn).rgb());
         mpConsole->slot_toggleTimeStamps(false);
     }

@@ -72,6 +72,8 @@ struct TDocumentStyle
     // mark since it was last cleared
     int markGutter = 0;
     int markGutterWidth = 0;
+    // The dot's middle pixel column, counted from the gutter's left edge
+    int markColumn = 0;
     // Odd, so the joining line runs through the dot's middle pixel
     int markDotSize = 0;
     // The busy ring's stroke, which leaves a hole that reads as one at any size
