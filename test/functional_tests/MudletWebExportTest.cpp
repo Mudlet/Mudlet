@@ -214,6 +214,7 @@ private slots:
         QVERIFY(writeFile(qsl("%1/log/old-session.html").arg(profileHome()), QByteArrayLiteral("<html/>")));
         QVERIFY(writeFile(qsl("%1/media/cached.wav").arg(profileHome()), QByteArrayLiteral("RIFF")));
         QVERIFY(writeFile(qsl("%1/password").arg(profileHome()), QByteArrayLiteral("hunter2")));
+        QVERIFY(writeFile(qsl("%1/irc_password").arg(profileHome()), QByteArrayLiteral("nickserv secret")));
         QVERIFY(writeFile(qsl("%1/encryption_key").arg(profileHome()), QByteArrayLiteral("0123456789abcdef0123456789abcdef")));
         QVERIFY(writeFile(qsl("%1/passwords/character_password.dat").arg(profileHome()), QByteArrayLiteral("sealed")));
         QVERIFY(writeFile(qsl("%1/reconnect").arg(profileHome()), QByteArrayLiteral("account and provider")));
@@ -279,7 +280,7 @@ private slots:
         QVERIFY2(entries.contains(root + qsl("archived-module/archived-module.xml")), "The archived module's unpacked folder is missing");
 
         QCOMPARE(entries.value(root + qsl("notes/todo.txt")), QByteArrayLiteral("kill the dragon"));
-        for (const auto& secret : {qsl("password"), qsl("encryption_key"), qsl("reconnect")}) {
+        for (const auto& secret : {qsl("password"), qsl("irc_password"), qsl("encryption_key"), qsl("reconnect")}) {
             QVERIFY2(!entries.contains(root + secret), qPrintable(qsl("\"%1\" must never leave the machine in an export").arg(secret)));
         }
         for (const auto& name : entries.keys()) {

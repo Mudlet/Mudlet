@@ -50,7 +50,7 @@ bool leftBehind(const QString& relativePath)
 {
     const QString top = relativePath.section(QLatin1Char('/'), 0, 0);
     if (relativePath == top) {
-        return top == qsl("password") || top == qsl("encryption_key") || top == qsl("reconnect");
+        return MudletApp::profileDataItemHoldsSecret(top) || top == qsl("encryption_key") || top == qsl("reconnect");
     }
     return top == qsl("current") || top == qsl("map") || top == qsl("log") || top == qsl("media") || top == qsl("passwords");
 }
