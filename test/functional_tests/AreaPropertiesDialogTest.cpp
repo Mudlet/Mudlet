@@ -19,7 +19,8 @@
 
 /*
  * dlgAreaProperties edits one area's values for the fields its map defines (TAreaFields): what it shows for each, what
- * OK keeps, and that a value it cannot keep stops OK rather than being written or lost.
+ * OK keeps, and that a value it cannot keep stops OK rather than being written or lost; and what it shows of how much
+ * of the area is mapped.
  */
 
 #include <QComboBox>
@@ -114,6 +115,35 @@ private:
     QLineEdit* lineFor(const QString& key) const { return qobject_cast<QLineEdit*>(editorFor(key)); }
     QComboBox* listFor(const QString& key) const { return qobject_cast<QComboBox*>(editorFor(key)); }
     QComboBox* parentList() const { return mpDialog->findChild<QComboBox*>(qsl("areaPropertiesParent")); }
+    QString shown(const QString& objectName) const
+    {
+        const auto* pLabel = mpDialog->findChild<QLabel*>(objectName);
+        return pLabel ? pLabel->text() : qsl("(no %1)").arg(objectName);
+    }
+
+    // Two zone rooms, three exits in them not mapped yet, a way out to the continent and back, and a way in from an
+    // island that does not lead back
+    int buildMappedZone()
+    {
+        buildMap(false);
+        const int islandId = roomDB()->addArea(qsl("Island"));
+        const QList<std::pair<int, int>> rooms{{1, mZoneId}, {2, mZoneId}, {3, mContinentId}, {4, islandId}};
+        for (const auto& [roomId, areaId] : rooms) {
+            if (!map()->addRoom(roomId) || !map()->setRoomArea(roomId, areaId)) {
+                return 0;
+            }
+        }
+        map()->setExit(1, 2, DIR_EAST);
+        map()->setExit(2, 1, DIR_WEST);
+        map()->setExit(2, 3, DIR_EAST);
+        map()->setExit(3, 2, DIR_WEST);
+        roomDB()->getRoom(4)->setSpecialExit(1, qsl("swim ashore"));
+        map()->updateArea(islandId);
+        roomDB()->getRoom(1)->setExitStub(DIR_NORTH, true);
+        roomDB()->getRoom(1)->setExitStub(DIR_SOUTH, true);
+        roomDB()->getRoom(2)->setExitStub(DIR_UP, true);
+        return islandId;
+    }
 
 private slots:
     void initTestCase()
@@ -584,6 +614,62 @@ private slots:
 
         QVERIFY2(told.contains(qsl("replaced")), qPrintable(told));
         QCOMPARE(roomDB()->getAreaParent(mZoneId), std::nullopt);
+    }
+
+    void itShowsHowMuchOfTheAreaIsMapped()
+    {
+        QVERIFY(buildMappedZone() > 0);
+        openDialog();
+        QCOMPARE(shown(qsl("areaPropertiesRooms")), qsl("2"));
+        QCOMPARE(shown(qsl("areaPropertiesUnexplored")), qsl("3 in 2 room(s)"));
+    }
+
+    // Sorted by name; a one-way link counts only the way it goes. Without a translation loaded the plurals read "(s)"
+    void itShowsTheNeighbouringAreasAndTheWaysOutAndIn()
+    {
+        QVERIFY(buildMappedZone() > 0);
+        openDialog();
+        const QString neighbours = qsl("Continent (1 way(s) out, 1 way(s) in)\nIsland (1 way(s) in)");
+        QCOMPARE(shown(qsl("areaPropertiesNeighbours")), neighbours);
+        // The words beside it name it to a screen reader
+        auto* pValue = mpDialog->findChild<QLabel*>(qsl("areaPropertiesNeighbours"));
+        const QList<QLabel*> labels = mpDialog->findChildren<QLabel*>();
+        QVERIFY(std::any_of(labels.cbegin(), labels.cend(), [pValue](QLabel* pLabel) { return pLabel->buddy() == pValue && pLabel->text() == qsl("Neighbouring areas"); }));
+    }
+
+    // Only the ID tells two neighbours of the same name apart, and it orders them too
+    void neighboursSharingANameShowTheirIds()
+    {
+        const int islandId = buildMappedZone();
+        QVERIFY(islandId > 0);
+        // setAreaName() refuses a name in use; a map file read in can still hold two
+        QVERIFY(roomDB()->addArea(roomDB()->getArea(mContinentId), mContinentId, qsl("Island")));
+        openDialog();
+        QCOMPARE(shown(qsl("areaPropertiesNeighbours")),
+                 qsl("Island (ID %1) (1 way(s) out, 1 way(s) in)\nIsland (ID %2) (1 way(s) in)").arg(QString::number(mContinentId), QString::number(islandId)));
+    }
+
+    // An area that so far only has a name has no rooms to count
+    void anAreaWithOnlyANameShowsNothingMapped()
+    {
+        buildMap(false);
+        const int namedId = mZoneId + 10;
+        QVERIFY(roomDB()->setAreaName(namedId, qsl("Named only")));
+        QVERIFY(!roomDB()->getArea(namedId));
+        mpDialog = new dlgAreaProperties(map(), namedId);
+        QCOMPARE(shown(qsl("areaPropertiesRooms")), qsl("0"));
+        QCOMPARE(shown(qsl("areaPropertiesUnexplored")), qsl("none"));
+        QCOMPARE(shown(qsl("areaPropertiesNeighbours")), qsl("none"));
+    }
+
+    // The continent has no rooms, so nothing to count
+    void anAreaWithNoRoomsShowsNothingMapped()
+    {
+        buildMap(false);
+        mpDialog = new dlgAreaProperties(map(), mContinentId);
+        QCOMPARE(shown(qsl("areaPropertiesRooms")), qsl("0"));
+        QCOMPARE(shown(qsl("areaPropertiesUnexplored")), qsl("none"));
+        QCOMPARE(shown(qsl("areaPropertiesNeighbours")), qsl("none"));
     }
 };
 

@@ -33,11 +33,13 @@ class QFormLayout;
 class QLabel;
 class QLineEdit;
 class QPushButton;
+class QVBoxLayout;
 class TMap;
 
 // Edits one area: the area it is nested in, and its values for the fields its map defines (TAreaFields): a line for
 // text, a number or a range, a list for yes/no or a choice. What is kept is checked against the field's type on OK, and
-// nothing is written until all of it fits.
+// nothing is written until all of it fits. Under them, read only, how much of the area is mapped and which areas it
+// connects to.
 class dlgAreaProperties : public QDialog
 {
     Q_OBJECT
@@ -69,6 +71,7 @@ private:
 
     void buildParentRow(QFormLayout*);
     void buildRows(QFormLayout*);
+    void buildExploration(QVBoxLayout*);
     void applyAreaPropertiesStyle();
     // Words what a row's field takes from the parent area given while the area has no value of its own
     void showInherited(const Row&, std::optional<int> parentId) const;

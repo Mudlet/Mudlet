@@ -94,6 +94,7 @@ dlgAreaProperties::dlgAreaProperties(TMap* pMap, const int areaId, QWidget* pare
         pNone->setText(tr("This map has no area properties yet. A mapper script defines them with setMapAreaFields()."));
         pLayout->insertWidget(1, pNone);
     }
+    buildExploration(pLayout);
     if (mRows.isEmpty() && !mpParentList) {
         pForm->hide();
         pButtons->setStandardButtons(QDialogButtonBox::Close);
@@ -214,6 +215,79 @@ void dlgAreaProperties::buildRows(QFormLayout* pFormLayout)
         pFormLayout->addRow(pLabel, pEditor);
         mRows.append(row);
     }
+}
+
+// What is mapped of the area, as getAreaExploration() and getAreaConnections() count it, when the dialog opened
+void dlgAreaProperties::buildExploration(QVBoxLayout* pLayout)
+{
+    TRoomDB* pRoomDB = mpMap->mpRoomDB.get();
+    // An area that so far only has a name has no rooms, and so no neighbours
+    const TRoomDB::AreaExploration exploration = pRoomDB->areaExploration(mAreaId).value_or(TRoomDB::AreaExploration{});
+    const QMap<int, TRoomDB::AreaNeighbour> connections = pRoomDB->areaConnections(mAreaId).value_or(QMap<int, TRoomDB::AreaNeighbour>{});
+    const QMap<int, QString>& names = pRoomDB->getAreaNamesMap();
+
+    auto* pBox = new QWidget(mpShell);
+    pBox->setObjectName(qsl("areaPropertiesExploration"));
+    auto* pBoxLayout = new QFormLayout(pBox);
+    pBoxLayout->setContentsMargins(0, 0, 0, 0);
+    //: Heading over what the area properties dialog shows of how much of the area is mapped
+    auto* pHeading = new QLabel(tr("Mapped so far"), pBox);
+    pHeading->setObjectName(qsl("areaPropertiesExplorationHeading"));
+    pBoxLayout->addRow(pHeading);
+    const auto addRow = [pBox, pBoxLayout](const QString& label, const QString& value, const QString& objectName) {
+        auto* pValue = new QLabel(value, pBox);
+        pValue->setObjectName(objectName);
+        pValue->setWordWrap(true);
+        pValue->setTextFormat(Qt::PlainText);
+        pValue->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        auto* pLabel = new QLabel(label, pBox);
+        pLabel->setBuddy(pValue);
+        pBoxLayout->addRow(pLabel, pValue);
+    };
+
+    //: Label of the number of rooms mapped in an area, in the area properties dialog
+    addRow(tr("Rooms"), QLocale().toString(exploration.rooms), qsl("areaPropertiesRooms"));
+    addRow(
+            //: Label of the exits in an area known to exist but not mapped yet (exit stubs), in the area properties dialog
+            tr("Unexplored exits"),
+            exploration.openExits == 0
+                    //: There are no unexplored exits in the area
+                    ? tr("none", "no unexplored exits")
+                    //: Unexplored exits in an area; %1 is how many, %Ln the number of rooms they leave from
+                    : tr("%1 in %Ln room(s)", nullptr, exploration.roomsWithOpenExits.size()).arg(QLocale().toString(exploration.openExits)),
+            qsl("areaPropertiesUnexplored"));
+
+    QList<int> neighbourIds = connections.keys();
+    std::sort(neighbourIds.begin(), neighbourIds.end(), [&names](const int a, const int b) {
+        const int byName = QString::localeAwareCompare(names.value(a), names.value(b));
+        return byName < 0 || (byName == 0 && a < b);
+    });
+    QStringList lines;
+    for (const int id : std::as_const(neighbourIds)) {
+        const TRoomDB::AreaNeighbour& neighbour = connections[id];
+        QStringList counts;
+        if (!neighbour.exits.isEmpty()) {
+            //: How many exits lead from this area into a neighbouring one
+            counts << tr("%Ln way(s) out", nullptr, neighbour.exits.size());
+        }
+        if (!neighbour.entrances.isEmpty()) {
+            //: How many exits lead from a neighbouring area into this one
+            counts << tr("%Ln way(s) in", nullptr, neighbour.entrances.size());
+        }
+        const QString& name = names.value(id);
+        // Two areas can share a name, and only their IDs tell them apart then
+        const bool shared = std::count(names.cbegin(), names.cend(), name) > 1;
+        //: A neighbouring area whose name another area shares too; %1 is the name, %2 the area's ID
+        const QString shownName = shared ? tr("%1 (ID %2)").arg(name, QString::number(id)) : name;
+        //: A neighbouring area in the area properties dialog; %1 is its name, %2 how many ways lead out and in, such as "2 ways out, 1 way in"
+        lines << tr("%1 (%2)").arg(shownName, counts.join(tr(", ", "separates the counts of ways out and in")));
+    }
+    //: Label of the areas the area has exits to or entrances from, in the area properties dialog
+    addRow(tr("Neighbouring areas"),
+           //: The area has no exits to or entrances from another area
+           lines.isEmpty() ? tr("none", "no neighbouring areas") : lines.join(QChar::LineFeed),
+           qsl("areaPropertiesNeighbours"));
+    pLayout->addWidget(pBox);
 }
 
 // What the area would take from the parent area while it has no value of its own, as the field's editor words it:
@@ -427,7 +501,8 @@ void dlgAreaProperties::applyAreaPropertiesStyle()
 {
     const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
     const QString shell = qsl("#areaPropertiesShell");
-    mpShell->setStyleSheet(qsl("QWidget#areaPropertiesShell { background-color: %1; } %2 QLabel { color: %3; }").arg(tokens.page.name(), shell, tokens.mutedText.name())
+    mpShell->setStyleSheet(qsl("QWidget#areaPropertiesShell { background-color: %1; } %2 QLabel { color: %3; } %2 QLabel#areaPropertiesExplorationHeading { color: %4; font-weight: bold; }")
+                                   .arg(tokens.page.name(), shell, tokens.mutedText.name(), tokens.text.name())
                            + uiDesign::inputStyleSheet(tokens, shell) + uiDesign::buttonStyleSheet(tokens, shell));
     uiDesign::letPopupsTakeTheFieldsCorner(mpShell);
     uiDesign::keepClickFocusOffControls(mpShell);
