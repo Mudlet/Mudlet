@@ -25,6 +25,7 @@
 #include "TConsole.h"
 #include "TConsoleAnnouncements.h"
 #include "TConsoleModel.h"
+#include "TDocumentSections.h"
 #include "TDocumentView.h"
 #include "TTextEdit.h"
 #include "mudlet.h"
@@ -235,6 +236,7 @@ void TDocumentPanes::scrollTo(const int line)
         return;
     }
     openSplit();
+    mpUpper->sections().reveal(buffer, std::max(0, line - 1));
     mpUpper->scrollToRow(std::max(0, line - 1));
     if (mpUpper->atTail()) {
         clearSplit();
@@ -244,11 +246,17 @@ void TDocumentPanes::scrollTo(const int line)
     updateScrollBar();
 }
 
+void TDocumentPanes::revealRow(const int row)
+{
+    mpUpper->sections().reveal(mpConsole->buffer, row);
+}
+
 void TDocumentPanes::showRow(const int row, const int column)
 {
     if (!mShown || row < 0 || row >= static_cast<int>(mpConsole->buffer.lineBuffer.size())) {
         return;
     }
+    mpUpper->sections().reveal(mpConsole->buffer, row);
     auto span = mpUpper->rowSpan(row);
     // A row taller than the pane cannot have both its ends on screen, so the caret's own line is what is shown
     if (column >= 0 && span.second - span.first > mpUpper->height()) {

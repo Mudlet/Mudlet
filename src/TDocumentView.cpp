@@ -361,6 +361,10 @@ void TDocumentView::foldChanged(const qint64 summaryLineId)
     applyAnchor();
     update();
     emit scrolled();
+    // Left inside what was just folded, the caret's next move would unfold it again
+    if (!mIsLowerPane && mpConsole->mpHost && mpConsole->mpHost->caretEnabled() && mpCaret->mCaretLine > summary && mpCaret->mCaretLine <= last && lineHidden(mpCaret->mCaretLine)) {
+        mpCaret->setPosition(summary, summaryColumn(summary));
+    }
 }
 
 void TDocumentView::showRowsATrimUnfolded()
@@ -1178,6 +1182,10 @@ std::pair<qint64, qint64> TDocumentView::rowSpan(const int row, const int column
 void TDocumentView::updateCaret()
 {
     if (!mIsLowerPane) {
+        // The caret put on a line of a folded section, as a search hit or a screen reader puts it, unfolds what hides it
+        if (mpConsole->mpHost && mpConsole->mpHost->caretEnabled()) {
+            sections().reveal(buffer(), mpCaret->mCaretLine);
+        }
         emit rowWanted(mpCaret->mCaretLine, mpCaret->mCaretColumn);
     }
     update();
@@ -1190,6 +1198,55 @@ void TDocumentView::updateCaret()
         }
         announceCaretParagraph();
     }
+}
+
+bool TDocumentView::lineHidden(const int line) const
+{
+    return line >= 0 && line < buffer().lineBuffer.size() && sections().hidden(buffer(), line);
+}
+
+int TDocumentView::summaryColumn(const int row) const
+{
+    const TBuffer& rows = buffer();
+    const TMarkdownBlock* block = rows.markdownBlock(row);
+    const int column = rows.markdownHeadIndent(row) + (block ? std::min(TMarkdownParser::csmSummaryMarkerLength, block->contentStart) : 0);
+    return std::clamp(column, 0, std::max(0, static_cast<int>(rows.lineBuffer.at(row).size()) - 1));
+}
+
+bool TDocumentView::nextStop(const int fromLine, const int fromColumn, const bool forward, int& outLine, int& outColumn) const
+{
+    const TBuffer& rows = buffer();
+    const int count = static_cast<int>(rows.lineBuffer.size());
+    if (count == 0 || !sections().any()) {
+        return false;
+    }
+    const std::pair from(fromLine, fromColumn);
+    for (int row = std::clamp(fromLine, 0, count - 1); row >= 0 && row < count; row += forward ? 1 : -1) {
+        if (!sections().summary(rows, row) || sections().hidden(rows, row)) {
+            continue;
+        }
+        const std::pair stop(row, summaryColumn(row));
+        if (forward ? stop > from : stop < from) {
+            outLine = stop.first;
+            outColumn = stop.second;
+            return true;
+        }
+    }
+    return false;
+}
+
+bool TDocumentView::activateLine(const int line)
+{
+    const TBuffer& rows = buffer();
+    if (line < 0 || line >= rows.lineBuffer.size()) {
+        return false;
+    }
+    const int head = rows.paragraphHead(line);
+    if (!sections().summary(rows, head)) {
+        return false;
+    }
+    sections().setFolded(rows, head, !sections().folded(rows, head));
+    return true;
 }
 
 void TDocumentView::announceCaretParagraph()

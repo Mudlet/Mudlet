@@ -20,6 +20,7 @@
 #include <QAccessible>
 #include <QClipboard>
 #include <QGuiApplication>
+#include <QLineEdit>
 #include <QMenu>
 #include <QPainter>
 #include <QTemporaryDir>
@@ -34,6 +35,8 @@
 #include "ProfileTestHelper.h"
 #include "TBuffer.h"
 #include "TCaretNavigation.h"
+#include "TCaretPane.h"
+#include "TCommandLine.h"
 #include "TConsoleModel.h"
 #include "TDocumentMarks.h"
 #include "TDocumentPanes.h"
@@ -43,6 +46,7 @@
 #include "TMainConsole.h"
 #include "TMarkdown.h"
 #include "TParagraphLayout.h"
+#include "TTextSelection.h"
 #include "TelnetServerStub.h"
 #include "ctelnet.h"
 #include "mudlet.h"
@@ -199,6 +203,29 @@ private:
         QTest::mouseClick(upper(), Qt::LeftButton, modifiers, point);
         settle();
     }
+
+    // A line, a folded section of two lines with a link in the second, and a line
+    void feedLoot(const bool open = false)
+    {
+        send(qsl("before it\n") + section(qsl("Loot"), qsl("a sword\na [look](send:look) here\n"), open) + qsl("after it\n"));
+        paintSettled(upper());
+    }
+
+    void caretOn(const QString& text, const int column = 0)
+    {
+        mpHost->setCaretEnabled(true);
+        upper()->mpCaret->setPosition(rowOf(text), column);
+        settle();
+    }
+
+    void press(const Qt::Key key, const Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+    {
+        QTest::keyClick(upper(), key, modifiers);
+        settle();
+    }
+
+    int caretLine() const { return upper()->mpCaret->mCaretLine; }
+    int caretColumn() const { return upper()->mpCaret->mCaretColumn; }
 
     static QString filler(const int lines)
     {
@@ -1064,6 +1091,252 @@ private slots:
         mpConsole->slot_toggleTimeStamps(false);
         QVERIFY(selected);
         QVERIFY(stillFolded);
+    }
+
+    void test_downAndUpStepOverAFoldedSection()
+    {
+        feedLoot();
+        caretOn(qsl("Loot"), 2);
+        press(Qt::Key_Down);
+        QCOMPARE(caretLine(), rowOf(qsl("after it")));
+        press(Qt::Key_Up);
+        QCOMPARE(caretLine(), rowOf(qsl("Loot")));
+        QVERIFY(folded(qsl("Loot")));
+
+        setFolded(qsl("Loot"), false);
+        press(Qt::Key_Down);
+        QCOMPARE(caretLine(), rowOf(qsl("a sword")));
+        press(Qt::Key_Down);
+        QCOMPARE(caretLine(), rowOf(qsl("look here")));
+    }
+
+    void test_shiftDownSelectsAcrossIt()
+    {
+        feedLoot();
+        caretOn(qsl("Loot"), 2);
+        press(Qt::Key_Down, Qt::ShiftModifier);
+        const int line = caretLine();
+        const bool selected = upper()->hasSelectedText();
+        const QPoint from = upper()->mpSelection->mPA;
+        const QPoint to = upper()->mpSelection->mPB;
+        // Ends the shift selection before an assertion can return early
+        press(Qt::Key_Right);
+        QCOMPARE(line, rowOf(qsl("after it")));
+        QVERIFY(selected);
+        QCOMPARE(from.y(), rowOf(qsl("Loot")));
+        QCOMPARE(to.y(), rowOf(qsl("after it")));
+        QVERIFY(folded(qsl("Loot")));
+    }
+
+    void test_leftAndRightStepOverIt()
+    {
+        feedLoot();
+        const int summary = rowOf(qsl("Loot"));
+        const int last = static_cast<int>(buffer().lineBuffer.at(summary).size()) - 1;
+        caretOn(qsl("Loot"), last);
+        press(Qt::Key_Right);
+        QCOMPARE(caretLine(), rowOf(qsl("after it")));
+        QCOMPARE(caretColumn(), 0);
+        press(Qt::Key_Left);
+        QCOMPARE(caretLine(), summary);
+        QCOMPARE(caretColumn(), last);
+        QVERIFY(folded(qsl("Loot")));
+    }
+
+    void test_pageKeysNeverLandInside()
+    {
+        QString body;
+        for (int line = 1; line <= 200; ++line) {
+            body += qsl("body %1#\n").arg(line);
+        }
+        send(qsl("before it\n") + section(qsl("Loot"), body) + qsl("after it\n") + filler(100));
+        paintSettled(upper());
+        caretOn(qsl("before it"));
+        QVERIFY2(upper()->pageRows() < 150, "a page is longer than the section, so nothing here was tested");
+        press(Qt::Key_PageDown);
+        QCOMPARE(caretLine(), rowOf(qsl("after it")));
+        press(Qt::Key_PageUp);
+        QCOMPARE(caretLine(), rowOf(qsl("Loot")));
+        QVERIFY(folded(qsl("Loot")));
+    }
+
+    void test_aPageDownIntoAFoldedEndStopsOnItsSummary()
+    {
+        QString body;
+        for (int line = 1; line <= 200; ++line) {
+            body += qsl("body %1#\n").arg(line);
+        }
+        send(qsl("before it\n") + section(qsl("Loot"), body));
+        paintSettled(upper());
+        caretOn(qsl("before it"));
+        press(Qt::Key_PageDown);
+        QCOMPARE(caretLine(), rowOf(qsl("Loot")));
+        press(Qt::Key_Down);
+        QCOMPARE(caretLine(), rowOf(qsl("Loot")));
+        QVERIFY(folded(qsl("Loot")));
+    }
+
+    void test_ctrlEndStopsOnTheLastLineThatShows()
+    {
+        send(qsl("before it\n") + section(qsl("Loot"), qsl("a sword\na shield\n")));
+        paintSettled(upper());
+        caretOn(qsl("before it"));
+        press(Qt::Key_End, Qt::ControlModifier);
+        QCOMPARE(caretLine(), rowOf(qsl("Loot")));
+        QVERIFY(folded(qsl("Loot")));
+    }
+
+    void test_caretModeStartsOnTheLastLineThatShows()
+    {
+        send(qsl("before it\n") + section(qsl("Loot"), qsl("a sword\na shield\n")));
+        paintSettled(upper());
+        mpHost->setCaretEnabled(true);
+        settle();
+        QCOMPARE(caretLine(), rowOf(qsl("Loot")));
+        QVERIFY(folded(qsl("Loot")));
+    }
+
+    void test_enterAndSpaceToggleTheSummary()
+    {
+        feedLoot();
+        caretOn(qsl("Loot"), 2);
+        press(Qt::Key_Return);
+        QVERIFY(!folded(qsl("Loot")));
+        press(Qt::Key_Space);
+        QVERIFY(folded(qsl("Loot")));
+        press(Qt::Key_Enter);
+        QVERIFY(!folded(qsl("Loot")));
+        QCOMPARE(caretLine(), rowOf(qsl("Loot")));
+        QVERIFY2(mpHost->caretEnabled(), "the key was typed into the command line");
+        QVERIFY(mpConsole->mpCommandLine->toPlainText().isEmpty());
+    }
+
+    void test_tabStopsOnASummary()
+    {
+        send(qsl("before it\n") + section(qsl("Loot"), qsl("a sword\na [look](send:look) here\n")) + marked(QString(), qsl("after it [go](send:go) on\n")));
+        paintSettled(upper());
+        caretOn(qsl("before it"));
+        press(Qt::Key_Tab);
+        QCOMPARE(caretLine(), rowOf(qsl("Loot")));
+        QCOMPARE(caretColumn(), 2);
+        QCOMPARE(buffer().getFocusedLink(), 0);
+        // Past the link in the folded section
+        press(Qt::Key_Tab);
+        QCOMPARE(caretLine(), rowOf(qsl("after it")));
+        QVERIFY(buffer().getFocusedLink() != 0);
+        QVERIFY(folded(qsl("Loot")));
+        press(Qt::Key_Backtab, Qt::ShiftModifier);
+        QCOMPARE(caretLine(), rowOf(qsl("Loot")));
+        QCOMPARE(buffer().getFocusedLink(), 0);
+
+        press(Qt::Key_Return);
+        QVERIFY(!folded(qsl("Loot")));
+        press(Qt::Key_Tab);
+        QCOMPARE(caretLine(), rowOf(qsl("look here")));
+        QVERIFY(buffer().getFocusedLink() != 0);
+        press(Qt::Key_Backtab, Qt::ShiftModifier);
+        QCOMPARE(caretLine(), rowOf(qsl("Loot")));
+    }
+
+    void test_aLinkInTheSummaryComesAfterTheSummaryItself()
+    {
+        send(qsl("before it\n") + section(qsl("Go and [look](send:look) around"), qsl("a sword\n")));
+        paintSettled(upper());
+        const int summary = rowOf(qsl("Go and look"));
+        const int linkColumn = static_cast<int>(buffer().lineBuffer.at(summary).indexOf(qsl("look")));
+        caretOn(qsl("before it"));
+        press(Qt::Key_Tab);
+        QCOMPARE(caretLine(), summary);
+        QCOMPARE(caretColumn(), 2);
+        QCOMPARE(buffer().getFocusedLink(), 0);
+        press(Qt::Key_Tab);
+        QCOMPARE(caretLine(), summary);
+        QCOMPARE(caretColumn(), linkColumn);
+        QVERIFY(buffer().getFocusedLink() != 0);
+        press(Qt::Key_Backtab, Qt::ShiftModifier);
+        QCOMPARE(caretLine(), summary);
+        QCOMPARE(caretColumn(), 2);
+        QCOMPARE(buffer().getFocusedLink(), 0);
+        QVERIFY(folded(qsl("Go and look")));
+    }
+
+    void test_aCaretPutOnAHiddenLineUnfoldsIt()
+    {
+        feedLoot();
+        mpHost->setCaretEnabled(true);
+        upper()->mpCaret->setPosition(rowOf(qsl("a sword")), 0);
+        paintSettled(upper());
+        QVERIFY(!folded(qsl("Loot")));
+        QVERIFY(heightOf(upper(), qsl("a sword")) > 0);
+        QVERIFY(upper()->lineVisible(rowOf(qsl("a sword"))));
+    }
+
+    void test_aSearchHitInsideUnfoldsIt()
+    {
+        feedLoot();
+        mpConsole->mpBufferSearchBox->setText(qsl("sword"));
+        mpConsole->slot_searchBufferUp();
+        paintSettled(upper());
+        QVERIFY(!folded(qsl("Loot")));
+        QVERIFY(heightOf(upper(), qsl("a sword")) > 0);
+    }
+
+    void test_aSearchDownwardsUnfoldsItsHitToo()
+    {
+        send(section(qsl("Loot"), qsl("a sword\n")) + section(qsl("Roads"), qsl("a sword on a lane\n")) + qsl("after it\n"));
+        paintSettled(upper());
+        mpConsole->mpBufferSearchBox->setText(qsl("sword"));
+        mpConsole->slot_searchBufferUp();
+        mpConsole->slot_searchBufferUp();
+        paintSettled(upper());
+        QVERIFY(!folded(qsl("Loot")));
+        setFolded(qsl("Roads"), true);
+        mpConsole->slot_searchBufferDown();
+        paintSettled(upper());
+        QVERIFY(!folded(qsl("Roads")));
+    }
+
+    void test_scrollingToAHiddenLineUnfoldsIt()
+    {
+        QString body;
+        for (int line = 1; line <= 20; ++line) {
+            body += qsl("body %1#\n").arg(line);
+        }
+        send(section(qsl("Loot"), body) + filler(200));
+        paintSettled(upper());
+        mpDocument->scrollTo(rowOf(qsl("body 10#")));
+        paintSettled(upper());
+        QVERIFY(!folded(qsl("Loot")));
+        QVERIFY(heightOf(upper(), qsl("body 10#")) > 0);
+    }
+
+    // Left where it was, the caret's next report would have unfolded the section again
+    void test_foldingOverTheCaretMovesItToTheSummary()
+    {
+        feedLoot(true);
+        caretOn(qsl("a sword"));
+        setFolded(qsl("Loot"), true);
+        paintSettled(upper());
+        QCOMPARE(caretLine(), rowOf(qsl("Loot")));
+        QCOMPARE(caretColumn(), 2);
+        QVERIFY(folded(qsl("Loot")));
+    }
+
+    void test_theGridsCaretKeysAreUnchanged()
+    {
+        feedLoot();
+        mpConsole->setDocumentShown(false);
+        settle();
+        mpHost->setCaretEnabled(true);
+        TCaretPane* pane = mpConsole->caretPane();
+        QVERIFY(pane->widget() != upper());
+        pane->caret().setPosition(rowOf(qsl("Loot")), 0);
+        QTest::keyClick(pane->widget(), Qt::Key_Down);
+        settle();
+        const int line = pane->caret().mCaretLine;
+        mpHost->setCaretEnabled(false);
+        mpConsole->setDocumentShown(true);
+        QCOMPARE(line, rowOf(qsl("a sword")));
     }
 };
 

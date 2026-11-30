@@ -47,6 +47,8 @@ public:
     // The line (a row plus the lines trimmed) down to which a trim has shown rows by taking their summary; -1 for none
     qint64 shownByTrimTo() const { return mShownByTrimTo; }
 
+    // Whether it knows of any summary, so a view with none need not look for one
+    bool any() const { return !mSummaryAt.isEmpty(); }
     // The row is the summary of a section it knows
     bool summary(const TBuffer& buffer, int row) const;
     // The row is a summary whose section is folded

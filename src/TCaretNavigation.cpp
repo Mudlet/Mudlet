@@ -36,6 +36,10 @@
 #include <QKeyEvent>
 #include <QTextBoundaryFinder>
 
+#include <algorithm>
+#include <limits>
+#include <utility>
+
 TCaretNavigation::TCaretNavigation(TCaretPane& pane, Host* pHost)
 : mPane(pane)
 , mpHost(pHost)
@@ -108,7 +112,11 @@ void TCaretNavigation::setPosition(int line, int column)
 
 void TCaretNavigation::initialize()
 {
-    const int line = qMax(0, static_cast<int>(mPane.textBuffer().lineBuffer.length()) - 2);
+    int line = qMax(0, static_cast<int>(mPane.textBuffer().lineBuffer.length()) - 2);
+    // Not on a line the view does not show, which the caret arriving would have it show
+    while (line > 0 && mPane.lineHidden(line)) {
+        --line;
+    }
     setPosition(line, 0);
 }
 
@@ -141,6 +149,10 @@ bool TCaretNavigation::keyPress(QKeyEvent* event)
     const int focusedLinkIndex = buffer.getFocusedLink();
     const bool activatesFocusedLink = event->key() == Qt::Key_Space && focusedLinkIndex > 0 && !buffer.linkIsNote(focusedLinkIndex)
                                       && buffer.getLinkIndexAt(mCaretLine, mCaretColumn) == focusedLinkIndex && !buffer.mLinkStore.getLinksConst(focusedLinkIndex).isEmpty();
+    // Space on a line that is a control of its own, as a section's summary is, works it and is not typed
+    if (event->key() == Qt::Key_Space && !activatesFocusedLink && !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) && mPane.activateLine(mCaretLine)) {
+        return true;
+    }
     if (!activatesFocusedLink && !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) && !event->text().isEmpty() && event->text().front().isPrint()) {
         if (pConsole && pConsole->mpCommandLine) {
             mpHost->setCaretEnabled(false);
@@ -196,23 +208,89 @@ bool TCaretNavigation::keyPress(QKeyEvent* event)
         }
     };
 
+    // A line the view shows nothing of is stepped over, on in the direction of travel; with none that way, back to the
+    // nearest that shows, which at the furthest is the line the caret is on. True when the line chosen was hidden.
+    auto passHiddenLines = [&](const bool forward) {
+        if (newCaretLine < 0 || !mPane.lineHidden(static_cast<int>(newCaretLine))) {
+            return false;
+        }
+        const qsizetype lastLine = std::max<qsizetype>(0, buffer.lineBuffer.size() - 1 - (buffer.lineBuffer.last().isEmpty() ? 1 : 0));
+        const qsizetype step = forward ? 1 : -1;
+        qsizetype line = newCaretLine;
+        while (line >= 0 && line <= lastLine && mPane.lineHidden(static_cast<int>(line))) {
+            line += step;
+        }
+        if (line < 0 || line > lastLine) {
+            line = newCaretLine;
+            while (line != mCaretLine && line >= 0 && line <= lastLine && mPane.lineHidden(static_cast<int>(line))) {
+                line -= step;
+            }
+            if (line < 0 || line > lastLine) {
+                line = mCaretLine;
+            }
+        }
+        newCaretLine = line;
+        return true;
+    };
+
+    // The next link on a line the view shows; wrapped when the search went round the end to reach it
+    auto findShownLink = [&](const bool forward, int& outLine, int& outCol, bool& wrapped) {
+        int fromLine = mCaretLine;
+        int fromColumn = mCaretColumn;
+        wrapped = false;
+        while (true) {
+            bool wrappedNow = false;
+            const bool found = forward ? buffer.findNextLink(fromLine, fromColumn, outLine, outCol, &wrappedNow) : buffer.findPreviousLink(fromLine, fromColumn, outLine, outCol, &wrappedNow);
+            // Round the end a second time, every link is on a line that does not show
+            if (!found || (wrappedNow && wrapped)) {
+                return false;
+            }
+            wrapped = wrapped || wrappedNow;
+            if (!mPane.lineHidden(outLine)) {
+                return true;
+            }
+            fromLine = outLine;
+            fromColumn = outCol;
+        }
+    };
+
     // True when it handed the focus on to the script buttons, which the key press then belongs to
     auto navigateToLink = [&](bool forward) -> bool {
         int outLine = 0;
         int outCol = 0;
         bool wrapped = false;
-        const bool found = forward ? buffer.findNextLink(mCaretLine, mCaretColumn, outLine, outCol, &wrapped) : buffer.findPreviousLink(mCaretLine, mCaretColumn, outLine, outCol, &wrapped);
-        // Past either end of the links, or with none, the focus goes on to the script buttons instead of wrapping,
-        // as a web page's controls follow its links
-        if ((!found || wrapped) && mpHost->mainConsoleView() && mpHost->mainConsoleView()->focusKeyboardButton(forward)) {
-            return true;
-        }
-        if (!found) {
+        const bool found = findShownLink(forward, outLine, outCol, wrapped);
+        int stopLine = 0;
+        int stopColumn = 0;
+        const auto stopComesFirst = [&]() {
+            return !found || (forward ? std::pair(stopLine, stopColumn) < std::pair(outLine, outCol) : std::pair(stopLine, stopColumn) > std::pair(outLine, outCol));
+        };
+        // A stop of the view's own, as a section's summary is, is taken in its place among the links
+        if (mPane.nextStop(mCaretLine, mCaretColumn, forward, stopLine, stopColumn) && (wrapped || stopComesFirst())) {
+            newCaretLine = stopLine;
+            newCaretColumn = stopColumn;
             return false;
         }
-        newCaretLine = outLine;
-        newCaretColumn = outCol;
-        if (wrapped) {
+        if (found && !wrapped) {
+            newCaretLine = outLine;
+            newCaretColumn = outCol;
+            return false;
+        }
+        // Past either end of the links, or with none, the focus goes on to the script buttons instead of wrapping,
+        // as a web page's controls follow its links
+        if (mpHost->mainConsoleView() && mpHost->mainConsoleView()->focusKeyboardButton(forward)) {
+            return true;
+        }
+        // Round the end, to the first, or last, of the links and the view's own stops
+        const int edge = forward ? -1 : std::numeric_limits<int>::max();
+        const bool stopFound = mPane.nextStop(edge, edge, forward, stopLine, stopColumn);
+        if (!found && !stopFound) {
+            return false;
+        }
+        const bool toStop = stopFound && stopComesFirst();
+        newCaretLine = toStop ? stopLine : outLine;
+        newCaretColumn = toStop ? stopColumn : outCol;
+        {
             if (auto* pMudlet = mudlet::self()) {
                 QString message;
                 if (forward) {
@@ -275,6 +353,7 @@ bool TCaretNavigation::keyPress(QKeyEvent* event)
             newCaretColumn = mCaretColumn;
         }
 
+        passHiddenLines(false);
         adjustCaretColumn();
         updateSelection(true);
     } break;
@@ -288,6 +367,7 @@ bool TCaretNavigation::keyPress(QKeyEvent* event)
             newCaretColumn = mCaretColumn;
         }
 
+        passHiddenLines(true);
         adjustCaretColumn();
         updateSelection(true);
     } break;
@@ -314,7 +394,8 @@ bool TCaretNavigation::keyPress(QKeyEvent* event)
             }
         } else if (mCaretLine > 0) {
             newCaretLine = mCaretLine - 1;
-            newCaretColumn = buffer.lineBuffer.at(newCaretLine).length() - 1;
+            passHiddenLines(false);
+            newCaretColumn = newCaretLine == mCaretLine ? mCaretColumn : buffer.lineBuffer.at(newCaretLine).length() - 1;
             jumpedLines = true;
         }
 
@@ -348,7 +429,8 @@ bool TCaretNavigation::keyPress(QKeyEvent* event)
             // last line of the buffer is empty, so we need to check for that:
         } else if (mCaretLine < (buffer.lineBuffer.length() - 2)) {
             newCaretLine = mCaretLine + 1;
-            newCaretColumn = 0;
+            passHiddenLines(true);
+            newCaretColumn = newCaretLine == mCaretLine ? mCaretColumn : 0;
             jumpedLines = true;
         } else {
             // last line, last character in the buffer
@@ -379,6 +461,7 @@ bool TCaretNavigation::keyPress(QKeyEvent* event)
             const int emptyLastLine = buffer.lineBuffer.last().isEmpty() ? 1 : 0;
             // A cleared buffer holds a single empty line, which is both the first and the trailing one
             newCaretLine = std::max(0, static_cast<int>(buffer.lineBuffer.length()) - 1 - emptyLastLine);
+            passHiddenLines(true);
             newCaretColumn = std::max(0, static_cast<int>(buffer.lineBuffer[newCaretLine].length()) - 1);
             if (auto* app = mudlet::self()) {
                 //: Screen-reader announcement when the user presses Ctrl+End in caret mode to jump to the latest (most recent) content in the buffer
@@ -390,9 +473,11 @@ bool TCaretNavigation::keyPress(QKeyEvent* event)
         break;
     case Qt::Key_PageUp:
         newCaretLine = std::max(mCaretLine - mPane.pageRows(), 0);
+        passHiddenLines(false);
         break;
     case Qt::Key_PageDown:
         newCaretLine = std::min<qsizetype>(mCaretLine + mPane.pageRows(), buffer.lineBuffer.length() - 2);
+        passHiddenLines(true);
         break;
     case Qt::Key_Return:
     case Qt::Key_Enter:
@@ -403,6 +488,9 @@ bool TCaretNavigation::keyPress(QKeyEvent* event)
         const int focusedLink = buffer.getFocusedLink();
         switch (mPane.links().activateFocused()) {
         case TLinkInteraction::Activate::none:
+            if (mPane.activateLine(mCaretLine)) {
+                return true;
+            }
             break;
         case TLinkInteraction::Activate::ignored:
             return false;

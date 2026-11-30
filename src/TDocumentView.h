@@ -122,6 +122,9 @@ public:
     bool lineVisible(int line) override;
     void scrollToLine(int line) override { emit rowWanted(line, -1); }
     QFont fontAt(int line, int column) override;
+    bool lineHidden(int line) const override;
+    bool nextStop(int fromLine, int fromColumn, bool forward, int& outLine, int& outColumn) const override;
+    bool activateLine(int line) override;
 
 signals:
     // After anything that may move the offset or change either height, every paint included
@@ -223,6 +226,8 @@ private:
     void setBlinkRegistered(bool registered);
     void markChanged(quint32 message);
     void followSections();
+    // The column of a summary row's first drawn character, where the caret stops on it
+    int summaryColumn(int row) const;
     void foldChanged(qint64 summaryLineId);
     // After a trim: rows of a section whose summary went off the top are given a height again
     void showRowsATrimUnfolded();

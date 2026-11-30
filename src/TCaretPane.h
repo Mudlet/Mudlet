@@ -69,6 +69,14 @@ public:
     virtual void scrollToLine(int line) = 0;
     // The font the character is drawn in
     virtual QFont fontAt(int line, int column) = 0;
+    // A line the view shows nothing of, as in a folded section: the caret keys step over it and its links are no Tab
+    // stops
+    virtual bool lineHidden(int /*line*/) const { return false; }
+    // The nearest place after (or before) the cell that is a Tab stop of its own, as a section's summary is; false
+    // when there is none that way
+    virtual bool nextStop(int /*fromLine*/, int /*fromColumn*/, bool /*forward*/, int& /*outLine*/, int& /*outColumn*/) const { return false; }
+    // Enter or Space on a line with no link under the caret; false when the line has nothing to work
+    virtual bool activateLine(int /*line*/) { return false; }
 };
 
 #endif // MUDLET_TCARETPANE_H
