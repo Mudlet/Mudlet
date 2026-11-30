@@ -1862,12 +1862,13 @@ members' rows (`Qt::ItemIsAutoTristate`), so with the rows left out a table of
 functions could be ticked and saved, and would read unticked once they were
 listed. A table's box therefore reads the same whichever way the switch stands,
 and the delegate draws a chevron only for a row with a member on show. The
-hidden switch does the same for a table's member the user hid, which is kept
-with its table whichever way that switch stands. A hidden global gets no row,
-since the heading it sits under has no box, and neither does one of Mudlet's or
-a package's own tables under a user's table: a row is ticked along with its
-table, and that tick would write the whole of the table into the profile
-(`VarUnit::hiddenOnlyByUser()`). Like that switch, this one is a member of the
+hidden switch does the same for a table's member the user hid, when that member
+is itself kept: it gets one hidden row, with none below it. A hidden global gets
+no row, since the heading it sits under has no box. Neither does a hidden member
+the profile does not keep, nor one of Mudlet's or a package's own tables under a
+user's table (`VarUnit::hiddenOnlyByUser()`): selecting or ticking a table ticks
+every row under it, and that tick would write the member into the profile. Like
+that switch, this one is a member of the
 editor (`mShowFunctionVariables` beside
 `showHiddenVars`), kept while the profile is open and saved nowhere, and the
 count beside "Show hidden variables" still counts hidden globals only. What is

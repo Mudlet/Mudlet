@@ -1062,16 +1062,17 @@ private slots:
         QVERIFY2(varUnit()->savedVars == kept, "listing the functions again changed what the profile keeps");
     }
 
-    // A member the user hid is kept with its table, so its row has to be there, hidden, for the table's
-    // box and what the profile keeps to agree whichever way the switch stands
+    // A kept member the user hid has a row, hidden, so the table's box and what the profile keeps agree
+    // whichever way the switch stands
     void test_aTablesBoxReadsTheSameWithHiddenMembersLeftOut()
     {
-        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaAllHidden = { a = 1 }\nqaPartHidden = { a = 1, b = 2 }\n")), "the variables this case reads could not be made");
+        const QStringList names{qsl("qaAllHidden"), qsl("qaAllHidden.a"), qsl("qaPartHidden"), qsl("qaPartHidden.a"), qsl("qaPartHidden.b")};
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaAllHidden = { a = { x = 1, y = 2 } }\nqaPartHidden = { a = 1, b = 2 }\n")), "the variables this case reads could not be made");
         QCheckBox* pShowHidden = mpEditor->checkBox_displayAllVariables;
         QCheckBox* pHide = mpEditor->mpVarsMainArea->checkBox_variable_hidden;
-        const auto restore = qScopeGuard([this, pShowHidden]() {
+        const auto restore = qScopeGuard([this, pShowHidden, names]() {
             pShowHidden->setChecked(false);
-            for (const QString& name : {qsl("qaAllHidden"), qsl("qaAllHidden.a"), qsl("qaPartHidden"), qsl("qaPartHidden.a"), qsl("qaPartHidden.b")}) {
+            for (const QString& name : names + QStringList{qsl("qaAllHidden.a.x"), qsl("qaAllHidden.a.y")}) {
                 varUnit()->savedVars.remove(name);
                 varUnit()->removeHidden(name);
             }
@@ -1081,11 +1082,19 @@ private slots:
         openTheVariablesView();
         QVERIFY(!pShowHidden->isChecked());
         for (const QString& table : {qsl("qaAllHidden"), qsl("qaPartHidden")}) {
+            QTreeWidgetItem* pTable = variableRow(table);
+            QVERIFY(pTable);
+            QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pTable).center());
+            QCoreApplication::processEvents();
             QTreeWidgetItem* pMember = memberRow(variableRow(table), qsl("a"));
             QVERIFY(pMember);
             selectVariable(pMember);
             pHide->click();
             QCoreApplication::processEvents();
+        }
+        const QSet<QString> kept = varUnit()->savedVars;
+        for (const QString& name : names) {
+            QVERIFY2(kept.contains(name), qPrintable(qsl("ticking the table and hiding its member did not leave %1 kept").arg(name)));
         }
         openTheVariablesView();
 
@@ -1093,19 +1102,12 @@ private slots:
         QTreeWidgetItem* pPartHidden = variableRow(qsl("qaPartHidden"));
         QVERIFY(pAllHidden && pPartHidden);
         QTreeWidgetItem* pHiddenMember = memberRow(pAllHidden, qsl("a"));
-        QVERIFY2(pHiddenMember != nullptr, "with hidden variables left out the table has no row for its hidden member, so its box cannot follow it");
+        QVERIFY2(pHiddenMember != nullptr, "with hidden variables left out the table has no row for its kept hidden member, so its box cannot follow it");
         QVERIFY2(pHiddenMember->isHidden() && memberRow(pPartHidden, qsl("a"))->isHidden(), "a hidden member's row is on show with the switch off");
+        QCOMPARE(pHiddenMember->childCount(), 0);
         QVERIFY2(delegate()->chevronHitRect(delegate()->rowOption(indexOf(pAllHidden)), indexOf(pAllHidden)).isEmpty(), "a table whose members are all hidden still offers to unfold");
-
-        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pAllHidden).center());
-        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pPartHidden).center());
-        QCoreApplication::processEvents();
         QCOMPARE(pAllHidden->checkState(0), Qt::Checked);
         QCOMPARE(pPartHidden->checkState(0), Qt::Checked);
-        const QSet<QString> kept = varUnit()->savedVars;
-        for (const QString& name : {qsl("qaAllHidden"), qsl("qaAllHidden.a"), qsl("qaPartHidden"), qsl("qaPartHidden.a"), qsl("qaPartHidden.b")}) {
-            QVERIFY2(kept.contains(name), qPrintable(qsl("ticking the table with hidden variables left out did not keep %1").arg(name)));
-        }
 
         pShowHidden->setChecked(true);
         QCoreApplication::processEvents();
@@ -1115,6 +1117,51 @@ private slots:
         QCOMPARE(pAllHidden->checkState(0), Qt::Checked);
         QCOMPARE(pPartHidden->checkState(0), Qt::Checked);
         QVERIFY2(varUnit()->savedVars == kept, "listing the hidden variables again changed what the profile keeps");
+    }
+
+    // Selecting a table redraws its box from its member rows and ticks them all, so a row for a hidden
+    // member the profile does not keep would drop the table from the save, or write the member into it
+    void test_aHiddenMemberThatIsNotKeptGetsNoRow()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaOnlyHidden = { h = 1 }\nqaWithHidden = { h = 1, plain = 2 }\n")), "the variables this case reads could not be made");
+        QCheckBox* pHide = mpEditor->mpVarsMainArea->checkBox_variable_hidden;
+        const auto restore = qScopeGuard([this]() {
+            for (const QString& name : {qsl("qaOnlyHidden"), qsl("qaOnlyHidden.h"), qsl("qaWithHidden"), qsl("qaWithHidden.h"), qsl("qaWithHidden.plain")}) {
+                varUnit()->savedVars.remove(name);
+                varUnit()->removeHidden(name);
+            }
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaOnlyHidden = nil\nqaWithHidden = nil\n"));
+            openTheVariablesView();
+        });
+        openTheVariablesView();
+        QVERIFY(!mpEditor->checkBox_displayAllVariables->isChecked());
+        for (const QString& table : {qsl("qaOnlyHidden"), qsl("qaWithHidden")}) {
+            QTreeWidgetItem* pMember = memberRow(variableRow(table), qsl("h"));
+            QVERIFY(pMember);
+            selectVariable(pMember);
+            pHide->click();
+            QCoreApplication::processEvents();
+        }
+        // As a profile holds them that kept the tables while the hidden members had no row
+        varUnit()->savedVars.unite({qsl("qaOnlyHidden"), qsl("qaWithHidden"), qsl("qaWithHidden.plain")});
+        QVERIFY(!varUnit()->savedVars.contains(qsl("qaOnlyHidden.h")) && !varUnit()->savedVars.contains(qsl("qaWithHidden.h")));
+        openTheVariablesView();
+
+        QTreeWidgetItem* pOnlyHidden = variableRow(qsl("qaOnlyHidden"));
+        QTreeWidgetItem* pWithHidden = variableRow(qsl("qaWithHidden"));
+        QVERIFY(pOnlyHidden && pWithHidden);
+        QVERIFY2(memberRow(pOnlyHidden, qsl("h")) == nullptr && memberRow(pWithHidden, qsl("h")) == nullptr, "a hidden member the profile does not keep has a row with hidden variables left out");
+        QCOMPARE(pOnlyHidden->checkState(0), Qt::Checked);
+        QCOMPARE(pWithHidden->checkState(0), Qt::Checked);
+
+        selectVariable(pOnlyHidden);
+        QVERIFY2(varUnit()->savedVars.contains(qsl("qaOnlyHidden")), "selecting a kept table dropped it from what the profile keeps");
+
+        selectVariable(pWithHidden);
+        selectVariable(pOnlyHidden);
+        selectVariable(pWithHidden);
+        QVERIFY2(varUnit()->savedVars.contains(qsl("qaWithHidden")), "selecting a kept table twice dropped it from what the profile keeps");
+        QVERIFY2(!varUnit()->savedVars.contains(qsl("qaWithHidden.h")), "selecting a kept table twice wrote its hidden member into what the profile keeps");
     }
 
     // A row is ticked along with its table, and a tick on one of Mudlet's own tables writes all of it into the profile
