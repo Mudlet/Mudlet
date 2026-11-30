@@ -41,8 +41,8 @@ struct TMarkGutter
 namespace documentMarks {
 // For the paragraph whose rows run from head to last
 TMarkGutter gutterFor(const TBuffer& buffer, int head, int last);
-// Whether the row belongs to a marked message, which leaves markGutterWidth for the mark
-bool rowMarked(const TBuffer& buffer, int row);
+// Whether any of the rows, firstRow to lastRow clamped to the buffer, belongs to a marked message
+bool anyMark(const TBuffer& buffer, int firstRow, int lastRow);
 // The words a screen reader says for a mark; empty for none
 QString spokenName(const TMarkdownMark& mark);
 // The most rows of a message walked, for each paragraph drawn, to find where it ends; a longer message is joined to

@@ -202,7 +202,8 @@ private:
     qint64 lineIdOf(int row) const;
     int rowOfLineId(qint64 lineId) const;
     void rebuild();
-    void appendRows();
+    // True when the rows it took in hold the view's first mark, which the caller then makes room for
+    [[nodiscard]] bool appendRows();
     bool rowsWentInAboveTheEnd(int firstRow) const;
     // Puts the paragraph that holds the row back to an estimate, as its text or its rows changed
     void forgetParagraph(int row);
@@ -215,6 +216,9 @@ private:
     int estimateFor(int head) const;
     int layoutWidth() const;
     void setBlinkRegistered(bool registered);
+    void setMarkGutterOpen(bool open);
+    // Opens the mark gutter and lays the view out again, now or when it is next shown
+    void openMarkGutter();
     void markChanged(quint32 message);
     // A screen reader user whose caret is on a message that changes its mark is told the new one
     void announceChangedMarkAtCaret(quint32 message);
@@ -242,6 +246,8 @@ private:
     TLinkInteraction* mpLinks = nullptr;
     bool mMouseTracking = false;
     bool mBlinkRegistered = false;
+    // The view has held a mark since it was last cleared, so its paragraphs leave room for one
+    bool mMarksSeen = false;
     // The line id of the paragraph the caret was last in, so a mark's name is said once on arriving at it
     qint64 mCaretAnnouncedLine = -1;
     // For tests: layouts made, and of those the ones remade because the buffer changed under them; whole rebuilds;

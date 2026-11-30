@@ -136,6 +136,7 @@ void TDocumentView::restyle()
 {
     const QFont display = mpConsole->font();
     mStyle = TDocumentStyle::make(display, display, mpConsole->model().mFgColor, mpConsole->model().mBgColor);
+    setMarkGutterOpen(mMarksSeen);
     mTables.clear();
     mRebuildPending = true;
     if (!deferredWhileHidden()) {
@@ -196,13 +197,19 @@ void TDocumentView::rebuild()
     mIndex.clear();
     mLayouts.clear();
     mTrimmedSeen = buffer().linesTrimmedTotal();
-    appendRows();
+    if (appendRows()) {
+        // Every estimate just made was for text the gutter now narrows
+        setMarkGutterOpen(true);
+        mTables.clear();
+        rebuild();
+        return;
+    }
     applyAnchor();
     update();
     emit scrolled();
 }
 
-void TDocumentView::appendRows()
+bool TDocumentView::appendRows()
 {
     const TBuffer& rows = buffer();
     const int first = mIndex.rowCount();
@@ -210,6 +217,7 @@ void TDocumentView::appendRows()
         mIndex.append(1, rows.paragraphHead(row) == row ? estimateFor(row) : 0);
     }
     mLastIndexedText = mIndex.rowCount() > 0 ? rows.lineBuffer.at(mIndex.rowCount() - 1) : QString();
+    return !mMarksSeen && documentMarks::anyMark(rows, first, mIndex.rowCount() - 1);
 }
 
 bool TDocumentView::rowsWentInAboveTheEnd(const int firstRow) const
@@ -242,10 +250,13 @@ void TDocumentView::showNewLines()
     }
     catchUp();
     const int oldCount = mIndex.rowCount();
-    appendRows();
+    const bool firstMark = appendRows();
     // The last paragraph may have grown: text added to its row, or rows split off it
     if (oldCount > 0) {
         forgetParagraph(oldCount - 1);
+    }
+    if (firstMark) {
+        openMarkGutter();
     }
     // Hidden, the index keeps up with the buffer row for row, so showing it again costs no rebuild
     if (!isVisible()) {
@@ -297,11 +308,30 @@ void TDocumentView::contentEdited()
     update();
 }
 
+void TDocumentView::setMarkGutterOpen(const bool open)
+{
+    mMarksSeen = open;
+    mStyle.markGutter = open ? mStyle.markGutterWidth : 0;
+}
+
+void TDocumentView::openMarkGutter()
+{
+    setMarkGutterOpen(true);
+    mTables.clear();
+    mRebuildPending = true;
+    if (!deferredWhileHidden()) {
+        catchUp();
+    }
+}
+
 void TDocumentView::markChanged(const quint32 message)
 {
-    // Marks are read from the buffer as each paragraph is drawn, and a layout whose message gained or lost its mark no
-    // longer matches, so a repaint lays out again whatever has moved
-    update();
+    // Marks are read from the buffer as each paragraph is drawn, so a mark already given room only needs a repaint
+    if (mMarksSeen) {
+        update();
+    } else if (documentMarks::anyMark(buffer(), 0, wantedRows() - 1)) {
+        openMarkGutter();
+    }
     announceChangedMarkAtCaret(message);
 }
 
@@ -329,6 +359,7 @@ void TDocumentView::bufferCleared()
     mMouseTracking = false;
     mAnchor = Anchor();
     mTables.clear();
+    setMarkGutterOpen(false);
     // A clear does not move the line ids on, so the next text can reuse the one it holds
     mCaretAnnouncedLine = -1;
     mRebuildPending = true;
@@ -457,7 +488,7 @@ bool TDocumentView::layOut(const int head)
     Q_ASSERT_X(buffer().paragraphHead(head) == head, "TDocumentView::layOut()", "a row that word wrapping split off was laid out as a paragraph of its own");
     const qint64 key = lineIdOf(head);
     const bool showTimeStamps = mpConsole->showTimeStamps();
-    const TTableColumns* columns = mTables.columnsFor(buffer(), head, key, mStyle, TParagraphLayout::tableTextWidth(mStyle, layoutWidth(), showTimeStamps, documentMarks::rowMarked(buffer(), head)));
+    const TTableColumns* columns = mTables.columnsFor(buffer(), head, key, mStyle, TParagraphLayout::tableTextWidth(mStyle, layoutWidth(), showTimeStamps));
     int oldRows = 0;
     if (const auto cached = mLayouts.find(key); cached != mLayouts.end()) {
         // A table's rows are laid out again when its columns change
@@ -551,7 +582,7 @@ void TDocumentView::paintEvent(QPaintEvent* event)
         if (const TParagraphLayout* layout = cachedLayout(row)) {
             const bool caretHere = caretLine >= row && caretLine <= rows.paragraphLast(row) && caretLine < drawable;
             const QPoint caret = caretHere ? QPoint(mpCaret->mCaretColumn, caretLine - row) : QPoint(-1, -1);
-            const TParagraphDecor decor{documentMarks::gutterFor(rows, row, rows.paragraphLast(row))};
+            const TParagraphDecor decor{mMarksSeen ? documentMarks::gutterFor(rows, row, rows.paragraphLast(row)) : TMarkGutter()};
             layout->draw(painter, QPointF(0, mIndex.top(row) - mOffset), rows, row, slow, fast, caret, decor);
             blinking = blinking || layout->hasBlinkingText();
         }
@@ -586,7 +617,9 @@ void TDocumentView::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
     catchUp();
-    appendRows();
+    if (appendRows()) {
+        openMarkGutter();
+    }
     applyAnchor();
     update();
 }

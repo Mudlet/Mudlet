@@ -23,6 +23,8 @@
 
 #include <QCoreApplication>
 
+#include <algorithm>
+
 namespace {
 
 quint32 messageOf(const TBuffer& buffer, const int row)
@@ -96,9 +98,19 @@ TMarkGutter gutterFor(const TBuffer& buffer, const int head, const int last)
     return gutter;
 }
 
-bool rowMarked(const TBuffer& buffer, const int row)
+bool anyMark(const TBuffer& buffer, const int firstRow, const int lastRow)
 {
-    return marked(buffer, messageOf(buffer, row));
+    quint32 checked = 0;
+    for (int row = std::max(0, firstRow), last = std::min(lastRow, static_cast<int>(buffer.lineBuffer.size()) - 1); row <= last; ++row) {
+        const quint32 message = messageOf(buffer, row);
+        if (message && message != checked) {
+            if (marked(buffer, message)) {
+                return true;
+            }
+            checked = message;
+        }
+    }
+    return false;
 }
 
 QString spokenName(const TMarkdownMark& mark)
