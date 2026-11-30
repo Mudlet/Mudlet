@@ -37,6 +37,11 @@
 
 #include <algorithm>
 
+namespace {
+// On an entry of the parent area list, the area's TArea::serial() when the list was made
+constexpr int scmSerialRole = Qt::UserRole + 1;
+} // namespace
+
 dlgAreaProperties::dlgAreaProperties(TMap* pMap, const int areaId, QWidget* parent)
 : QDialog(parent)
 , mpMap(pMap)
@@ -60,7 +65,24 @@ dlgAreaProperties::dlgAreaProperties(TMap* pMap, const int areaId, QWidget* pare
     auto* pForm = new QWidget(mpShell);
     pForm->setObjectName(qsl("areaPropertiesForm"));
     pLayout->addWidget(pForm);
-    buildRows(pForm);
+    auto* pFormLayout = new QFormLayout(pForm);
+    pFormLayout->setContentsMargins(0, 0, 0, 0);
+    buildParentRow(pFormLayout);
+    buildRows(pFormLayout);
+    if (mpParentList) {
+        // What an inherited field would take follows the parent chosen, before OK keeps it
+        connect(mpParentList, qOverload<int>(&QComboBox::currentIndexChanged), this, [this]() {
+            // A map loaded while the dialog is open has other areas under these IDs; OK then keeps nothing anyway
+            if (!mpMap || mpMap->mpRoomDB->mapGeneration() != mMapGeneration) {
+                return;
+            }
+            const QVariant data = mpParentList->currentData();
+            const std::optional<int> parentId = data.isValid() ? std::optional<int>(data.toInt()) : std::nullopt;
+            for (const Row& row : std::as_const(mRows)) {
+                showInherited(row, parentId);
+            }
+        });
+    }
 
     auto* pButtons = new QDialogButtonBox(mpShell);
     pButtons->setObjectName(qsl("areaPropertiesButtons"));
@@ -68,9 +90,11 @@ dlgAreaProperties::dlgAreaProperties(TMap* pMap, const int areaId, QWidget* pare
         auto* pNone = new QLabel(mpShell);
         pNone->setObjectName(qsl("areaPropertiesNoFields"));
         pNone->setWordWrap(true);
-        //: Shown in place of the form when the map defines no area properties; setMapAreaFields is a Lua function name and stays as it is
+        //: Shown under the parent area when the map defines no area properties; setMapAreaFields is a Lua function name and stays as it is
         pNone->setText(tr("This map has no area properties yet. A mapper script defines them with setMapAreaFields()."));
-        pLayout->insertWidget(0, pNone);
+        pLayout->insertWidget(1, pNone);
+    }
+    if (mRows.isEmpty() && !mpParentList) {
         pForm->hide();
         pButtons->setStandardButtons(QDialogButtonBox::Close);
         connect(pButtons, &QDialogButtonBox::rejected, this, &QDialog::reject);
@@ -87,10 +111,59 @@ dlgAreaProperties::dlgAreaProperties(TMap* pMap, const int areaId, QWidget* pare
     connect(mudlet::self(), &mudlet::signal_appearanceChanged, this, &dlgAreaProperties::applyAreaPropertiesStyle);
 }
 
-void dlgAreaProperties::buildRows(QWidget* pForm)
+// The area it is nested in, or none for the top level: any area but itself, the ones inside it, which would make a loop,
+// and the default area, which holds the rooms of no area and nothing else
+void dlgAreaProperties::buildParentRow(QFormLayout* pFormLayout)
 {
-    auto* pFormLayout = new QFormLayout(pForm);
-    pFormLayout->setContentsMargins(0, 0, 0, 0);
+    if (mAreaId < 1) {
+        return;
+    }
+    QWidget* pForm = pFormLayout->parentWidget();
+    const QMap<int, QString>& names = mpMap->mpRoomDB->getAreaNamesMap();
+    const std::optional<int> currentParent = mpMap->mpRoomDB->getAreaParent(mAreaId);
+    QList<int> inside = mpMap->mpRoomDB->getAreaChildren(mAreaId, true);
+    QList<int> candidates;
+    for (auto it = names.cbegin(); it != names.cend(); ++it) {
+        // The current parent stays on offer whatever a hand-edited map file made of it, so OK untouched changes nothing
+        if (it.key() == currentParent || (it.key() > 0 && it.key() != mAreaId && !inside.contains(it.key()))) {
+            candidates << it.key();
+        }
+    }
+    std::sort(candidates.begin(), candidates.end(), [&names](const int a, const int b) {
+        return QString::localeAwareCompare(names.value(a), names.value(b)) < 0;
+    });
+
+    mpParentList = new QComboBox(pForm);
+    mpParentList->setObjectName(qsl("areaPropertiesParent"));
+    //: The entry of the parent area list that puts the area at the top level, nested in no other area
+    mpParentList->addItem(tr("(none, top level)"));
+    for (const int id : std::as_const(candidates)) {
+        const QString& name = names.value(id);
+        // Two areas can share a name, and only their IDs tell them apart then
+        const bool shared = std::count(names.cbegin(), names.cend(), name) > 1;
+        //: An area in the parent area list whose name another area shares too; %1 is the name, %2 the area's ID
+        mpParentList->addItem(shared ? tr("%1 (ID %2)").arg(name, QString::number(id)) : name, id);
+        // To tell it on OK from another area a script made under its ID meanwhile; 0 for one that only has a name
+        const TArea* pCandidate = mpMap->mpRoomDB->getArea(id);
+        mpParentList->setItemData(mpParentList->count() - 1, pCandidate ? pCandidate->serial() : 0, scmSerialRole);
+    }
+    if (currentParent) {
+        mpParentList->setCurrentIndex(mpParentList->findData(*currentParent));
+    }
+    mInitialParentIndex = mpParentList->currentIndex();
+    //: Tooltip of the parent area list in the area properties dialog
+    mpParentList->setToolTip(tr("<p>The area this one is grouped under, such as the continent a zone is on. Properties a map passes down to nested areas come from here.</p>"));
+    //: Name a screen reader announces for the parent area list in the area properties dialog
+    mpParentList->setAccessibleName(tr("Parent area"));
+    //: Label of the list choosing the area this one is nested in
+    auto* pLabel = new QLabel(tr("Parent area"), pForm);
+    pLabel->setBuddy(mpParentList);
+    pFormLayout->addRow(pLabel, mpParentList);
+}
+
+void dlgAreaProperties::buildRows(QFormLayout* pFormLayout)
+{
+    QWidget* pForm = pFormLayout->parentWidget();
     const TArea* pArea = mpMap->mpRoomDB->getArea(mAreaId);
     mAreaSerial = pArea ? pArea->serial() : 0;
     mFields = TAreaFields::fields(*mpMap);
@@ -100,31 +173,11 @@ void dlgAreaProperties::buildRows(QWidget* pForm)
         if (pArea && pArea->mUserData.contains(field.key)) {
             row.original = pArea->mUserData.value(field.key);
         }
-        // What the area would take from a parent area while it has no value of its own, as the field's editor words it
-        QString inheritedValue;
-        QString inheritedFrom;
-        if (field.inherit) {
-            if (const std::optional<int> parentId = mpMap->mpRoomDB->getAreaParent(mAreaId)) {
-                const TAreaFields::Lookup found = TAreaFields::valueFor(*mpMap, *parentId, field);
-                if (found.value) {
-                    //: An answer for a yes/no area property, here the one a parent area gives
-                    inheritedValue = field.type == TAreaFields::Type::YesNo ? (found.value->toBool() ? tr("Yes") : tr("No")) : TAreaFields::formatValue(field, *found.value);
-                    inheritedFrom = mpMap->mpRoomDB->getAreaNamesMap().value(found.areaId);
-                }
-            }
-        }
-
         QWidget* pEditor = nullptr;
         if (field.type == TAreaFields::Type::YesNo || field.type == TAreaFields::Type::Choice) {
             row.pList = new QComboBox(pForm);
-            // Without item data, which is how rowText() tells it apart from a value
-            if (inheritedFrom.isEmpty()) {
-                //: The entry of an area property's list that leaves it unset
-                row.pList->addItem(tr("(not set)"));
-            } else {
-                //: The entry of an area property's list that leaves it unset, so that it takes a parent area's value; %1 is that area's name, %2 the value
-                row.pList->addItem(tr("(from %1: %2)").arg(inheritedFrom, inheritedValue));
-            }
+            // Without item data, which is how rowText() tells it apart from a value; showInherited() words it
+            row.pList->addItem(QString());
             if (field.type == TAreaFields::Type::YesNo) {
                 //: An answer for a yes/no area property
                 row.pList->addItem(tr("Yes"), qsl("true"));
@@ -148,15 +201,9 @@ void dlgAreaProperties::buildRows(QWidget* pForm)
         } else {
             row.pLine = new QLineEdit(pForm);
             row.pLine->setText(row.original.value_or(QString()));
-            if (!inheritedFrom.isEmpty()) {
-                //: Shown in an empty area property that takes its value from a parent area; %1 is the value, %2 the parent area's name
-                row.pLine->setPlaceholderText(tr("%1 (from %2)").arg(inheritedValue, inheritedFrom));
-            } else if (field.type == TAreaFields::Type::Range) {
-                //: Placeholder of an area property holding a range of numbers, showing how to write one
-                row.pLine->setPlaceholderText(tr("e.g. 10-20"));
-            }
             pEditor = row.pLine;
         }
+        showInherited(row, mpMap->mpRoomDB->getAreaParent(mAreaId));
         row.initialText = row.pLine ? row.pLine->text() : QString();
         row.initialIndex = row.pList ? row.pList->currentIndex() : -1;
         pEditor->setObjectName(qsl("areaPropertiesField"));
@@ -166,6 +213,38 @@ void dlgAreaProperties::buildRows(QWidget* pForm)
         pLabel->setBuddy(pEditor);
         pFormLayout->addRow(pLabel, pEditor);
         mRows.append(row);
+    }
+}
+
+// What the area would take from the parent area while it has no value of its own, as the field's editor words it:
+// the first entry of a list, or what an empty line shows
+void dlgAreaProperties::showInherited(const Row& row, const std::optional<int> parentId) const
+{
+    QString inheritedValue;
+    QString inheritedFrom;
+    if (row.field.inherit && parentId) {
+        const TAreaFields::Lookup found = TAreaFields::valueFor(*mpMap, *parentId, row.field);
+        if (found.value) {
+            //: An answer for a yes/no area property, here the one a parent area gives
+            inheritedValue = row.field.type == TAreaFields::Type::YesNo ? (found.value->toBool() ? tr("Yes") : tr("No")) : TAreaFields::formatValue(row.field, *found.value);
+            inheritedFrom = mpMap->mpRoomDB->getAreaNamesMap().value(found.areaId);
+        }
+    }
+    if (row.pList) {
+        row.pList->setItemText(0,
+                               inheritedFrom.isEmpty()
+                                       //: The entry of an area property's list that leaves it unset
+                                       ? tr("(not set)")
+                                       //: The entry of an area property's list that leaves it unset, so that it takes a parent area's value; %1 is that area's name, %2 the value
+                                       : tr("(from %1: %2)").arg(inheritedFrom, inheritedValue));
+    } else if (!inheritedFrom.isEmpty()) {
+        //: Shown in an empty area property that takes its value from a parent area; %1 is the value, %2 the parent area's name
+        row.pLine->setPlaceholderText(tr("%1 (from %2)").arg(inheritedValue, inheritedFrom));
+    } else if (row.field.type == TAreaFields::Type::Range) {
+        //: Placeholder of an area property holding a range of numbers, showing how to write one
+        row.pLine->setPlaceholderText(tr("e.g. 10-20"));
+    } else {
+        row.pLine->setPlaceholderText(QString());
     }
 }
 
@@ -262,6 +341,15 @@ void dlgAreaProperties::accept()
             changes.append({row.field.key, text});
         }
     }
+    std::optional<int> parentId;
+    if (parentEdited()) {
+        if (const QVariant data = mpParentList->currentData(); data.isValid()) {
+            parentId = data.toInt();
+        }
+        if (const QString refusal = parentRefusal(parentId); !refusal.isEmpty()) {
+            errors << refusal;
+        }
+    }
     if (!errors.isEmpty()) {
         //: Title of the message listing area properties that could not be kept
         QMessageBox::warning(this, tr("Area properties"), errors.join(QLatin1Char('\n')));
@@ -279,7 +367,35 @@ void dlgAreaProperties::accept()
         // As setAreaFieldValue() does, so what shows the area reads its values again
         mpMap->updateArea(mAreaId);
     }
+    // Last, as its sysAreaParentChanged handlers may change the map, or delete the area, once all else is kept
+    if (parentEdited()) {
+        mpMap->mpRoomDB->setAreaParent(mAreaId, parentId);
+    }
     QDialog::accept();
+}
+
+QString dlgAreaProperties::parentRefusal(const std::optional<int> parentId) const
+{
+    if (!parentId) {
+        return {};
+    }
+    const QString name = mpParentList->currentText();
+    const quint64 serial = mpParentList->currentData(scmSerialRole).toULongLong();
+    const TArea* pParent = mpMap->mpRoomDB->getArea(*parentId);
+    if (!mpMap->mpRoomDB->getAreaNamesMap().contains(*parentId) || (serial && (!pParent || pParent->serial() != serial))) {
+        //: Why the parent area chosen could not be set; %1 is that area's name
+        return tr("%1 was deleted while this was open, so it cannot be the parent area.").arg(name);
+    }
+    if (*parentId == mAreaId || mpMap->mpRoomDB->getAreaChildren(mAreaId, true).contains(*parentId)) {
+        //: Why the parent area chosen could not be set; %1 is that area's name
+        return tr("%1 was moved inside this area while this was open, so it cannot be its parent.").arg(name);
+    }
+    return {};
+}
+
+bool dlgAreaProperties::parentEdited() const
+{
+    return mpParentList && mpParentList->currentIndex() != mInitialParentIndex;
 }
 
 bool dlgAreaProperties::rowEdited(const Row& row)
@@ -289,7 +405,7 @@ bool dlgAreaProperties::rowEdited(const Row& row)
 
 bool dlgAreaProperties::anyRowEdited() const
 {
-    return std::any_of(mRows.cbegin(), mRows.cend(), &dlgAreaProperties::rowEdited);
+    return parentEdited() || std::any_of(mRows.cbegin(), mRows.cend(), &dlgAreaProperties::rowEdited);
 }
 
 QString dlgAreaProperties::areaChangedText()

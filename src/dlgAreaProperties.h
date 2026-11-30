@@ -29,14 +29,15 @@
 #include <optional>
 
 class QComboBox;
+class QFormLayout;
 class QLabel;
 class QLineEdit;
 class QPushButton;
 class TMap;
 
-// Edits one area's values for the fields its map defines (TAreaFields): a line for text, a number or a range, a list
-// for yes/no or a choice. What is kept is checked against the field's type on OK, and nothing is written until all of
-// it fits.
+// Edits one area: the area it is nested in, and its values for the fields its map defines (TAreaFields): a line for
+// text, a number or a range, a list for yes/no or a choice. What is kept is checked against the field's type on OK, and
+// nothing is written until all of it fits.
 class dlgAreaProperties : public QDialog
 {
     Q_OBJECT
@@ -66,13 +67,19 @@ private:
         int initialIndex = -1;
     };
 
-    void buildRows(QWidget* pForm);
+    void buildParentRow(QFormLayout*);
+    void buildRows(QFormLayout*);
     void applyAreaPropertiesStyle();
+    // Words what a row's field takes from the parent area given while the area has no value of its own
+    void showInherited(const Row&, std::optional<int> parentId) const;
     // What a row asks to keep: none to remove the value, or the text to store; an error where it does not fit
     std::optional<QString> rowText(const Row&, QString& error) const;
-    // Whether a row's editor, or any row's, differs from how the dialog filled it in
+    // Whether a row's editor, or any row's or the parent's, differs from how the dialog filled it in
     [[nodiscard]] static bool rowEdited(const Row&);
+    [[nodiscard]] bool parentEdited() const;
     [[nodiscard]] bool anyRowEdited() const;
+    // Why the parent chosen cannot be set now, as the map changed while the dialog was open; empty where it can
+    [[nodiscard]] QString parentRefusal(std::optional<int> parentId) const;
     // A message on OK that nothing was kept, given only where there were edits to keep
     void tellNothingWasKept(const QString& why);
     [[nodiscard]] static QString areaChangedText();
@@ -86,6 +93,9 @@ private:
     QMap<QString, TAreaFields::Field> mFields;
     QWidget* mpShell = nullptr;
     QList<Row> mRows;
+    // None for the default area, which cannot be nested
+    QComboBox* mpParentList = nullptr;
+    int mInitialParentIndex = -1;
 };
 
 #endif // MUDLET_DLGAREAPROPERTIES_H
