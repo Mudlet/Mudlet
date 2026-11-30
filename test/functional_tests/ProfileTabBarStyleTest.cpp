@@ -39,6 +39,7 @@
 #include <QProxyStyle>
 #include <QResizeEvent>
 #include <QScopeGuard>
+#include <QSet>
 #include <QStyleFactory>
 #include <QStyleOptionTab>
 #include <QtTest/QtTest>
@@ -191,33 +192,30 @@ private:
         return strongest;
     }
 
-    // dx/dy of the least squares line through a word's ink pixels: an upright word's depends on its letters, and an
-    // italic one's differs from it, as its tops stand right of its feet
-    static double inkLean(const QImage& image, const QRect& scanned, const QColor& behind, const QColor& ink)
+    // A word's pixels at least halfway from the surface to its ink, counted from its first such column, so the same
+    // word drawn at two places lines up
+    static QSet<QPoint> inkShape(const QImage& image, const QRect& scanned, const QColor& behind, const QColor& ink)
     {
         const int reach = TestPixels::distance(behind, ink);
-        double count = 0.0;
-        double sumX = 0.0;
-        double sumY = 0.0;
-        double sumXY = 0.0;
-        double sumYY = 0.0;
+        QList<QPoint> inked;
+        int first = scanned.right() + 1;
         for (int y = scanned.top(); y <= scanned.bottom(); ++y) {
             for (int x = scanned.left(); x <= scanned.right(); ++x) {
                 if (2 * TestPixels::distance(QColor(image.pixel(x, y)), behind) >= reach) {
-                    count += 1.0;
-                    sumX += x;
-                    sumY += y;
-                    sumXY += static_cast<double>(x) * y;
-                    sumYY += static_cast<double>(y) * y;
+                    inked.append(QPoint(x, y - scanned.top()));
+                    first = std::min(first, x);
                 }
             }
         }
-        const double spread = count * sumYY - sumY * sumY;
-        return spread > 0.0 ? (count * sumXY - sumX * sumY) / spread : 0.0;
+        QSet<QPoint> shape;
+        for (const QPoint& point : inked) {
+            shape.insert(point - QPoint(first, 0));
+        }
+        return shape;
     }
 
-    // The word drawn here, on the same surface in the same ink, for the grab's lean to be held against
-    static double drawnLean(const QFont& font, const QString& text, const QColor& ink, const QColor& behind, const qreal ratio)
+    // The word drawn here, on the same surface in the same ink, for the grab's shape to be held against
+    static QSet<QPoint> drawnShape(const QFont& font, const QString& text, const QColor& ink, const QColor& behind, const qreal ratio)
     {
         const QFontMetrics metrics(font);
         QImage drawn(QSize(metrics.horizontalAdvance(text) + 8, metrics.height() + 4) * ratio, QImage::Format_ARGB32);
@@ -228,8 +226,11 @@ private:
         painter.setPen(ink);
         painter.drawText(QPoint(4, 2 + metrics.ascent()), text);
         painter.end();
-        return inkLean(drawn, drawn.rect(), behind, ink);
+        return inkShape(drawn, drawn.rect(), behind, ink);
     }
+
+    // The pixels inked in one shape and not in the other
+    static qsizetype shapeDifference(const QSet<QPoint>& one, const QSet<QPoint>& other) { return (one - other).size() + (other - one).size(); }
 
     static QRect wordBoxOf(ExposedTabBar& bar, const int index)
     {
@@ -696,22 +697,18 @@ private slots:
 
         QFont italic = bar.font();
         italic.setItalic(true);
-        const double uprightLean = drawnLean(bar.font(), bar.tabText(1), markedInk, behind, ratio);
-        const double italicLean = drawnLean(italic, bar.tabText(1), markedInk, behind, ratio);
-        const double markedLean = inkLean(strip, marked, behind, markedInk);
-        const double twinLean = inkLean(strip, twin, behind, twinInk);
-        qInfo().noquote() << qsl("  the marked word leans %1 and its unmarked twin %2, where the word drawn upright leans %3 and in italic %4")
-                                     .arg(QString::number(markedLean, 'f', 3), QString::number(twinLean, 'f', 3), QString::number(uprightLean, 'f', 3), QString::number(italicLean, 'f', 3));
-        if (std::abs(italicLean - uprightLean) > 0.05) {
-            QVERIFY2(std::abs(markedLean - italicLean) < std::abs(markedLean - uprightLean),
-                     qPrintable(qsl("the tab marked for a local change leans %1, nearer the upright word's %2 than the italic's %3, so the mark never reached the painting")
-                                        .arg(QString::number(markedLean, 'f', 3), QString::number(uprightLean, 'f', 3), QString::number(italicLean, 'f', 3))));
-            QVERIFY2(std::abs(twinLean - uprightLean) < std::abs(twinLean - italicLean),
-                     qPrintable(qsl("SETUP: the unmarked twin leans %1, nearer the italic word's %2 than the upright's %3, so the reading cannot tell the two apart")
-                                        .arg(QString::number(twinLean, 'f', 3), QString::number(italicLean, 'f', 3), QString::number(uprightLean, 'f', 3))));
-        } else {
-            qInfo("  this machine's font draws its italic no more slanted than its upright face, so the italic mark is not read off the grab");
-        }
+        // The twin is the same word in the same font, so whatever its shape differs by is the mark's doing. Only a share of
+        // what the italic changes in a drawing is asked for: a tab and a drawing can start the word a fraction of a pixel
+        // apart, and some fonts' italic shifts more pixels in one than the other
+        const qsizetype italicChange = shapeDifference(drawnShape(bar.font(), bar.tabText(1), markedInk, behind, ratio), drawnShape(italic, bar.tabText(1), markedInk, behind, ratio));
+        const qsizetype markChange = shapeDifference(inkShape(strip, marked, behind, markedInk), inkShape(strip, twin, behind, twinInk));
+        qInfo().noquote() << qsl("  the marked word differs from its unmarked twin in %1 pixels, where the word drawn in italic differs from it drawn upright in %2")
+                                     .arg(QString::number(markChange), QString::number(italicChange));
+        QVERIFY2(italicChange > 0, "SETUP: this machine's font draws the word in italic exactly as it draws it upright, so the italic mark cannot be read off the grab");
+        QVERIFY2(4 * markChange >= italicChange,
+                 qPrintable(qsl("the tab marked for a local change differs from its unmarked twin in %1 pixels, under a quarter of the %2 italic changes of the word, so the mark never "
+                                "reached the painting")
+                                    .arg(QString::number(markChange), QString::number(italicChange))));
 
         bar.clearActivity(1);
         bar.setTabUnderline(1, true);
