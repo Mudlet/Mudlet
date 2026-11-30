@@ -477,9 +477,9 @@ void TDocumentView::paintEvent(QPaintEvent* event)
     const TBuffer& rows = buffer();
     const int drawable = std::min(mIndex.rowCount(), wantedRows());
     // rowAt() passes over rows of no height at the top edge, as a table's delimiter and empty header are estimated, but
-    // a table drawn as sent gives them a height once they are laid out
+    // a table drawn as sent gives them a height once they are laid out; with only those rows, none has any height yet
     const auto firstToDraw = [this, &rows]() {
-        int row = mIndex.rowAt(mOffset);
+        int row = mIndex.totalHeight() > 0 ? mIndex.rowAt(mOffset) : 0;
         while (row > 0 && mIndex.top(row) >= mOffset) {
             const int above = rows.paragraphHead(row - 1);
             if (mIndex.height(above) != 0) {
