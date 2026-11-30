@@ -68,9 +68,8 @@ struct TDocumentStyle
     // Left and right of the text
     int sideMargin = 0;
     int timeStampWidth = 0;
-    // The mark gutter, right of the timestamps: 0 from make(); a view widens it to markGutterWidth once it has held a
-    // mark since it was last cleared
-    int markGutter = 0;
+    // The room a marked message leaves right of the timestamps, for the dot and a clear cell after it; other text
+    // keeps its place
     int markGutterWidth = 0;
     // The dot's middle pixel column, counted from the gutter's left edge
     int markColumn = 0;

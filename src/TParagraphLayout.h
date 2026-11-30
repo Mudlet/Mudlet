@@ -94,9 +94,9 @@ public:
     static int estimatedHeight(const TBuffer& buffer, int head, const TDocumentStyle& style, int width);
     // The width each cell of a table's header or row wants unwrapped, in pixels; empty for any other line
     static QList<int> naturalCellWidths(const TBuffer& buffer, int head, const TDocumentStyle& style);
-    // The pixels a view this wide has for a table: from the text's left edge, past the timestamp gutter when shown,
-    // to the side margin on the right. Each cell's padding comes out of it.
-    static int tableTextWidth(const TDocumentStyle& style, int width, bool showTimeStamps);
+    // The pixels a view this wide has for a table: from the text's left edge, past the timestamp gutter when shown and
+    // the mark's room in a marked message, to the side margin on the right. Each cell's padding comes out of it.
+    static int tableTextWidth(const TDocumentStyle& style, int width, bool showTimeStamps, bool marked);
 
 private:
     friend class TTableRowLayout;
@@ -150,6 +150,8 @@ private:
     // Where the text starts, past the margin, the timestamp gutter and the list and quote indents
     qreal mLeft = 0;
     bool mShowTimeStamps = false;
+    // The paragraph's message has a mark, so its text leaves room for the dot
+    bool mMarked = false;
     QString mTimeStamp;
     bool mBlinking = false;
 };
