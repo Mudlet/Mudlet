@@ -718,6 +718,90 @@ void TRoomDB::appendAreaSubtree(const int areaId, const QHash<int, QList<int>>& 
     }
 }
 
+std::optional<TRoomDB::AreaExploration> TRoomDB::areaExploration(const int areaId)
+{
+    const TArea* pA = getArea(areaId);
+    if (!pA) {
+        return std::nullopt;
+    }
+    AreaExploration result;
+    result.rooms = pA->getAreaRooms().size();
+    for (const int roomId : pA->getAreaRooms()) {
+        const TRoom* pR = getRoom(roomId);
+        if (!pR) {
+            continue;
+        }
+        // A map file can hold a stub twice, or one where the room has the exit by now: each way out counts once, and
+        // only while it is still unmapped
+        QSet<int> unmapped;
+        for (const int direction : pR->exitStubs) {
+            if (pR->getExit(direction) < 1) {
+                unmapped.insert(direction);
+            }
+        }
+        if (!unmapped.isEmpty()) {
+            result.openExits += unmapped.size();
+            result.roomsWithOpenExits << roomId;
+        }
+    }
+    std::sort(result.roomsWithOpenExits.begin(), result.roomsWithOpenExits.end());
+    return result;
+}
+
+std::optional<QMap<int, TRoomDB::AreaNeighbour>> TRoomDB::areaConnections(const int areaId)
+{
+    const TArea* pA = getArea(areaId);
+    if (!pA) {
+        return std::nullopt;
+    }
+    // Not -1 for a missing room: that is the default area's ID, and an exit into it is a connection like any other
+    const auto areaOfRoom = [this](const int roomId) -> std::optional<int> {
+        const TRoom* pR = getRoom(roomId);
+        return pR ? std::optional<int>(pR->getArea()) : std::nullopt;
+    };
+
+    QMap<int, AreaNeighbour> neighbours;
+    const auto outgoing = pA->getAreaExitRoomData();
+    for (auto it = outgoing.cbegin(); it != outgoing.cend(); ++it) {
+        const std::optional<int> toArea = areaOfRoom(it.value().second);
+        if (toArea.has_value() && *toArea != areaId) {
+            neighbours[*toArea].exits << AreaPassage{it.key(), it.value().second, it.value().first};
+        }
+    }
+    // The ways in, from the rooms the entrance map files under each of this area's rooms, rather than from every other
+    // area's exits: a script going through all the areas would otherwise scan them all once per area
+    for (const int toRoomId : pA->getAreaRooms()) {
+        for (auto it = entranceMap.constFind(toRoomId); it != entranceMap.cend() && it.key() == toRoomId; ++it) {
+            const TRoom* pFrom = getRoom(it.value());
+            if (!pFrom || pFrom->getArea() == areaId) {
+                continue;
+            }
+            // The entrance map may still file a room none of whose exits leads here any more, or one whose way here is
+            // a special exit with no name: such a room is no neighbour
+            QList<AreaPassage> passages;
+            for (int direction = DIR_NORTH; direction <= DIR_OUT; ++direction) {
+                if (pFrom->getExit(direction) == toRoomId) {
+                    passages << AreaPassage{pFrom->getId(), toRoomId, TRoom::dirCodeToString(direction)};
+                }
+            }
+            const QMap<QString, int>& specialExits = pFrom->getSpecialExits();
+            for (auto itSpecial = specialExits.cbegin(); itSpecial != specialExits.cend(); ++itSpecial) {
+                if (itSpecial.value() == toRoomId && !itSpecial.key().isEmpty()) {
+                    passages << AreaPassage{pFrom->getId(), toRoomId, itSpecial.key()};
+                }
+            }
+            if (!passages.isEmpty()) {
+                neighbours[pFrom->getArea()].entrances << passages;
+            }
+        }
+    }
+    for (AreaNeighbour& neighbour : neighbours) {
+        std::sort(neighbour.exits.begin(), neighbour.exits.end());
+        std::sort(neighbour.entrances.begin(), neighbour.entrances.end());
+    }
+    return neighbours;
+}
+
 QList<int> TRoomDB::reparentChildrenOf(const int areaId)
 {
     const std::optional<int> grandParentId = getAreaParent(areaId);

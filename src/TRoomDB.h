@@ -30,6 +30,7 @@
 #include <QString>
 
 #include <optional>
+#include <tuple>
 
 #include "utils.h"
 
@@ -78,6 +79,33 @@ public:
     std::optional<int> getAreaParent(int areaId) const;
     // Sorted by ID; with recursive, each child is followed by its own subtree. std::nullopt lists the top level
     QList<int> getAreaChildren(std::optional<int> areaId, bool recursive) const;
+
+    // How much of an area is mapped: its rooms, and the exits in it known to exist but not mapped yet (exit stubs)
+    struct AreaExploration
+    {
+        int rooms = 0;
+        int openExits = 0;
+        // Sorted by ID
+        QList<int> roomsWithOpenExits;
+    };
+    // std::nullopt for an area that does not exist or so far only has a name
+    std::optional<AreaExploration> areaExploration(int areaId);
+    struct AreaPassage
+    {
+        int from = 0;
+        int to = 0;
+        QString exit;
+        bool operator<(const AreaPassage& other) const { return std::tie(from, exit, to) < std::tie(other.from, other.exit, other.to); }
+    };
+    // A one-way link has only one of the two; both sorted
+    struct AreaNeighbour
+    {
+        QList<AreaPassage> exits;
+        QList<AreaPassage> entrances;
+    };
+    // Each area this one has an exit to or an entrance from, by its ID; std::nullopt as for areaExploration()
+    std::optional<QMap<int, AreaNeighbour>> areaConnections(int areaId);
+
     const QList<TRoom*> getRoomPtrList() const;
     const QList<TArea*> getAreaPtrList() const;
     const QHash<int, TRoom*>& getRoomMap() const { return rooms; }
