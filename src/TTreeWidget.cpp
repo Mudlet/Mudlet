@@ -306,23 +306,28 @@ bool TTreeWidget::dropMimeData(QTreeWidgetItem* parent, int index, const QMimeDa
 struct TTreeWidget::VariableRowLook
 {
     QString saveToolTip;
+    // A row can only be hidden once it is in the tree, and the walk attaches each table after its members
+    QList<QTreeWidgetItem*> rowsToHide;
 };
 
-void TTreeWidget::buildVariableRows(VarUnit* pVarUnit, QTreeWidgetItem* pParent, TVar* pVariable, bool showHidden)
+void TTreeWidget::buildVariableRows(VarUnit* pVarUnit, QTreeWidgetItem* pParent, TVar* pVariable, const VariableRowFilter& filter)
 {
     // Old rows stand for variables this walk replaces, so drop them rather than re-validate by stamp
     clearVariableRows();
     mVariablesGeneration = pVarUnit->treeGeneration();
     //: Tooltip on a row in the editor's Variables view, offering to keep that variable between sessions
-    const VariableRowLook look{.saveToolTip = utils::richText(tr("Checked variables will be saved and loaded with your profile."))};
-    addVariableRows(pVarUnit, pParent, pVariable, showHidden, look);
+    VariableRowLook look{.saveToolTip = utils::richText(tr("Checked variables will be saved and loaded with your profile.")), .rowsToHide = {}};
+    addVariableRows(pVarUnit, pParent, pVariable, filter, look);
+    for (QTreeWidgetItem* pRow : std::as_const(look.rowsToHide)) {
+        pRow->setHidden(true);
+    }
 }
 
-void TTreeWidget::addVariableRows(VarUnit* pVarUnit, QTreeWidgetItem* pParent, TVar* pVariable, bool showHidden, const VariableRowLook& look)
+void TTreeWidget::addVariableRows(VarUnit* pVarUnit, QTreeWidgetItem* pParent, TVar* pVariable, const VariableRowFilter& filter, VariableRowLook& look)
 {
     QList<QTreeWidgetItem*> cList;
     for (TVar* child : pVariable->getChildren(true)) {
-        if (!showHidden && pVarUnit->isHidden(child)) {
+        if (!filter.showHidden && pVarUnit->isHidden(child)) {
             continue;
         }
         auto pItem = new QTreeWidgetItem(QStringList() << child->getName());
@@ -342,8 +347,13 @@ void TTreeWidget::addVariableRows(VarUnit* pVarUnit, QTreeWidgetItem* pParent, T
         uiDesign::VariableTreeDelegate::setVariableRowData(pItem, child, pVarUnit->isHidden(child));
         mVariableForRow.insert(pItem, child);
         cList.append(pItem);
+        // Hidden, not left out: a table's box follows its member rows, so without them
+        // a table of functions could be ticked and saved, then read unticked once they are listed
+        if (!filter.showFunctions && child->getValueType() == LUA_TFUNCTION) {
+            look.rowsToHide.append(pItem);
+        }
         if (child->getValueType() == LUA_TTABLE) {
-            addVariableRows(pVarUnit, pItem, child, showHidden, look);
+            addVariableRows(pVarUnit, pItem, child, filter, look);
         }
     }
     pParent->addChildren(cList);
