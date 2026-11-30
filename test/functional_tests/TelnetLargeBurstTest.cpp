@@ -215,15 +215,14 @@ private:
     }
 
     // The burst goes in a read per event-loop turn ahead of the disconnect, so a runner stalled part-way
-    // through it finds any fixed deadline passed with the rest still to come: only polls that bring in no line fail
+    // through it finds any fixed deadline passed with the rest still to come: give up after 15 polls with no new line
     bool disconnectFollowsTheBurst(QSignalSpy& disconnected)
     {
         TBuffer& buffer = mpHost->mainConsoleView()->buffer;
         int lastLine = buffer.getLastLineNumber();
-        for (int idlePolls = 0; disconnected.isEmpty() && idlePolls < 15;) {
-            if (disconnected.wait(1s)) {
-                break;
-            }
+        int idlePolls = 0;
+        while (disconnected.isEmpty() && idlePolls < 15) {
+            disconnected.wait(1s);
             const int nowLastLine = buffer.getLastLineNumber();
             idlePolls = nowLastLine == lastLine ? idlePolls + 1 : 0;
             lastLine = nowLastLine;
