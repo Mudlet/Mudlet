@@ -1818,6 +1818,7 @@ void Host::resetProfile_phase2()
     mEventMap.clear();
     mLuaInterpreter.abortAllDownloads();
     mLuaInterpreter.initLuaGlobals();
+    mainConsoleModel().buffer.setSilenceIncomingLines(false);
     // initLuaGlobals() closed the old lua_State, so the LuaInterface (and its
     // VarUnit tree of registry references) must be rebuilt against the new one.
     // The VarUnit's name-keyed saved/hidden bookkeeping does not depend on the
@@ -7537,6 +7538,16 @@ bool Host::setLabelLiveRegion(const QString& name, TLabelLiveRegion liveRegion)
     return false;
 }
 
+bool Host::setLabelAccessibleValue(const QString& name, std::optional<TLabelAccessibleValue> value)
+{
+    auto* pModel = mWindowRegistry.labelModel(name);
+    if (pModel) {
+        pModel->setAccessibleValue(value);
+        return true;
+    }
+    return false;
+}
+
 bool Host::setLabelAccessibleName(const QString& name, const QString& accessibleName)
 {
     auto* pModel = mWindowRegistry.labelModel(name);
@@ -8049,6 +8060,14 @@ std::optional<TLabelLiveRegion> Host::labelLiveRegion(const QString& name) const
     return {};
 }
 
+std::optional<std::optional<TLabelAccessibleValue>> Host::labelAccessibleValue(const QString& name) const
+{
+    if (const TLabelModel* pLabel = mWindowRegistry.labelModel(name)) {
+        return pLabel->mAccessibleValue;
+    }
+    return {};
+}
+
 std::optional<QString> Host::labelAccessibleRole(const QString& name) const
 {
     const TLabelModel* pLabel = mWindowRegistry.labelModel(name);
@@ -8057,6 +8076,9 @@ std::optional<QString> Host::labelAccessibleRole(const QString& name) const
     }
     if (pLabel->actsAsButton()) {
         return qsl("button");
+    }
+    if (pLabel->mAccessibleValue) {
+        return qsl("progressbar");
     }
     switch (pLabel->mShownContent) {
     case TLabelModel::ShownContent::Graphic:
