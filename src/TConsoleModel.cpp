@@ -321,14 +321,14 @@ void TConsoleModel::print(const QString& msg)
     mirrorToStdOut(msg, format);
 }
 
-void TConsoleModel::print(const QString& msg, const QColor& fgColor, const QColor& bgColor, const qint64 timeStampOverride, const TChar::AttributeFlags flags)
+void TConsoleModel::print(const QString& msg, const QColor& fgColor, const QColor& bgColor, const qint64 timeStampOverride)
 {
     // A sysBufferShrinkEvent handler run by the append echoes after msg on screen, so it is held until msg is out
     if (Q_UNLIKELY(MudletApp::smMirrorToStdOut)) {
         flushHeldMirrorText();
     }
     const HeldPrintStart heldFrom = printHeldForLineShownFrom();
-    buffer.append(msg, 0, msg.size(), fgColor, bgColor, flags, 0, timeStampOverride);
+    buffer.append(msg, 0, msg.size(), fgColor, bgColor, TChar::None, 0, timeStampOverride);
     holdPrintForLineShown(heldFrom);
     notifyPrinted(msg, mTriggerEngineMode ? PrintedInto::committedLine : PrintedInto::end, TChar(fgColor, bgColor));
     writeMirrorFragments(msg);
@@ -405,7 +405,7 @@ TConsoleModel::CommandEcho TConsoleModel::printCommand(QString& msg)
             msg.prepend(QChar::LineFeed);
         }
         const MirrorMark mirrorMark = markTriggerAppendForMirror();
-        buffer.appendLine(msg, 0, msg.size() - 1, mCommandFgColor, mCommandBgColor, TChar::Input);
+        buffer.appendLine(msg, 0, msg.size() - 1, mCommandFgColor, mCommandBgColor);
         holdTriggerWriteForMirror(mirrorMark);
         return {};
     }
@@ -413,7 +413,7 @@ TConsoleModel::CommandEcho TConsoleModel::printCommand(QString& msg)
     const int lineBeforeNewContent = buffer.size() - 2;
     if (lineBeforeNewContent >= 0 && buffer.promptBuffer[lineBeforeNewContent]) {
         QPoint P(buffer.buffer.at(lineBeforeNewContent).size(), lineBeforeNewContent);
-        const TChar format(mCommandFgColor, mCommandBgColor, TChar::Input);
+        const TChar format(mCommandFgColor, mCommandBgColor);
         buffer.insertInLine(P, msg, format);
         // The prompt was mirrored when it arrived, so the command gets a line of its own. Script text
         // still open below the prompt stays open: on screen it is under the line the command went on.
@@ -430,7 +430,7 @@ TConsoleModel::CommandEcho TConsoleModel::printCommand(QString& msg)
         return {CommandEcho::Kind::PromptLine, lineBeforeNewContent, lineBeforeNewContent + 1 + down};
     }
     msg.append(QChar::LineFeed);
-    print(msg, mCommandFgColor, mCommandBgColor, TBuffer::csmNoTimeStamp, TChar::Input);
+    print(msg, mCommandFgColor, mCommandBgColor);
     return {CommandEcho::Kind::NewLines};
 }
 

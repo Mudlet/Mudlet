@@ -283,45 +283,6 @@ private slots:
         QVERIFY(!buffer().mEchoingText);
     }
 
-    // The page view keeps the player's own input at the window's edge, so it has to know which text that is
-    void test_aCommandEchoIsMarkedAsInput()
-    {
-        QString command = qsl("hcpt-command");
-        mpHost->mainConsoleView()->printCommand(command);
-        mpHost->printToMainConsole(qsl("hcpt-after\n"));
-        const int line = lineContaining(qsl("hcpt-command"));
-        QVERIFY(line >= 0);
-        const TLineFormat& chars = buffer().buffer.at(line);
-        for (int i = 0; i < static_cast<int>(buffer().line(line).size()); ++i) {
-            QVERIFY2(chars.at(i).mFlags & TChar::Input, qPrintable(qsl("character %1 of the command is not marked as input").arg(i)));
-        }
-        const int after = lineContaining(qsl("hcpt-after"));
-        QVERIFY(after > line);
-        QVERIFY2(!(buffer().buffer.at(after).front().mFlags & TChar::Input), "text printed after the command is marked as input");
-    }
-
-    void test_aCommandAnsweringAPromptMarksOnlyItself()
-    {
-        mpHost->printToMainConsole(qsl("hcpt-prompt> \n"));
-        const int prompt = lineContaining(qsl("hcpt-prompt> "));
-        QVERIFY(prompt >= 0);
-        QCOMPARE(prompt, buffer().size() - 2);
-        buffer().promptBuffer[prompt] = true;
-        QString command = qsl("hcpt-answer");
-        mpHost->mainConsoleView()->printCommand(command);
-        const int line = lineContaining(qsl("hcpt-prompt> hcpt-answer"));
-        QCOMPARE(line, prompt);
-        const QString text = buffer().line(line);
-        const TLineFormat& chars = buffer().buffer.at(line);
-        const int answerFrom = static_cast<int>(text.indexOf(qsl("hcpt-answer")));
-        for (int i = 0; i < answerFrom; ++i) {
-            QVERIFY2(!(chars.at(i).mFlags & TChar::Input), qPrintable(qsl("character %1 of the prompt is marked as input").arg(i)));
-        }
-        for (int i = answerFrom; i < static_cast<int>(text.size()); ++i) {
-            QVERIFY2(chars.at(i).mFlags & TChar::Input, qPrintable(qsl("character %1 of the answer is not marked as input").arg(i)));
-        }
-    }
-
     void test_systemMessageIsLabelledAndColoured()
     {
         mpHost->printSystemMessage(qsl("careful\n"));
