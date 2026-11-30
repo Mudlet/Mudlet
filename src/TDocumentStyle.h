@@ -32,8 +32,8 @@ struct TDocumentStyle
     static TDocumentStyle make(const QFont& displayFont, const QFont& proseFont, const QColor& foreground, const QColor& background);
     // Bold prose, scaled by the design language's type steps: level 1 Display, level 2 Title, 3 to 6 Body
     QFont heading(int level) const;
-    // A mark's dot: the theme's state colours for ok, warn and error, the text's for info and busy, a quiet one for
-    // neutral, and a game's own colour as sent
+    // A mark's dot, walked to quiet contrast on the background: the design's state colours for ok, warn and error, a
+    // grey for neutral, the text's for info, busy and none; a game's own colour as sent, unadjusted
     QColor markColor(const TMarkdownMark& mark) const;
 
     QFont mono;
@@ -68,11 +68,14 @@ struct TDocumentStyle
     // Left and right of the text
     int sideMargin = 0;
     int timeStampWidth = 0;
-    // The mark gutter, right of the timestamps: none until the view holds a mark, then markGutterWidth
+    // The mark gutter, right of the timestamps: 0 from make(); a view widens it to markGutterWidth once it has held a
+    // mark since it was last cleared
     int markGutter = 0;
     int markGutterWidth = 0;
     // Odd, so the joining line runs through the dot's middle pixel
     int markDotSize = 0;
+    // The busy ring's stroke, which leaves a hole that reads as one at any size
+    int markRingWidth = 0;
     // Either side of a table cell's text, and above and below it
     int tableCellPadding = 0;
     int tableRowPadding = 0;

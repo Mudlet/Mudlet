@@ -26,14 +26,14 @@
 
 class TBuffer;
 
-// What one paragraph shows in the mark gutter
 struct TMarkGutter
 {
     // Kind::None for a paragraph of no marked message, which shows nothing
     TMarkdownMark mark;
-    // The paragraph starts its message, as far as the buffer still has it
+    // The paragraph is the first of its message that the buffer still has and that takes room
     bool dot = false;
-    // A line to the top, joining the marked message before, and to the bottom, joining the one after
+    // The joining line reaches the paragraph's top edge and its bottom edge: from the dot up to the marked message
+    // before and down to the one after; through a later paragraph of the message, both carry it on to the one after
     bool lineAbove = false;
     bool lineBelow = false;
 };
@@ -41,12 +41,13 @@ struct TMarkGutter
 namespace documentMarks {
 // For the paragraph whose rows run from head to last
 TMarkGutter gutterFor(const TBuffer& buffer, int head, int last);
-// Whether any of the rows belongs to a marked message
+// Whether any of the rows, firstRow to lastRow clamped to the buffer, belongs to a marked message
 bool anyMark(const TBuffer& buffer, int firstRow, int lastRow);
 // The words a screen reader says for a mark; empty for none
 QString spokenName(const TMarkdownMark& mark);
-// How far down a long message is followed to find the one after it
-inline constexpr int scmJoinWalkLimit = 4096;
+// The most rows of a message walked, for each paragraph drawn, to find where it ends; a longer message is joined to
+// neither of its neighbours
+inline constexpr int scmJoinWalkLimit = 1024;
 } // namespace documentMarks
 
 #endif // MUDLET_TDOCUMENTMARKS_H

@@ -78,7 +78,7 @@ private:
     {
         QByteArray data = text.toUtf8();
         mpHost->mTelnet.loopbackTest(data);
-        // What follows the last line break waits for the game to go quiet, 300ms with no GA
+        // What follows the last line break waits for the game to go quiet: the posting timeout, 300ms by default, with no GA
         if (!text.endsWith(QChar::LineFeed)) {
             QTest::qWait(600);
         }
@@ -509,14 +509,21 @@ private slots:
 
     void test_aTableInAMarkedMessageStillFits()
     {
-        send(marked(qsl("mark=info"), qsl("| Item | Qty |\n|---|---|\n| sword | 1 |\n| a shield with a long name | 2 |\n")));
+        const QString wide = QString(qsl("a shield with a long name ")).repeated(12);
+        send(marked(qsl("mark=info"), qsl("| Item | Qty |\n|---|--:|\n| sword | 1 |\n| %1 | 2 |\n").arg(wide)));
         paintSettled(upper());
         const int row = buffer().paragraphHead(rowOf(qsl("a shield with a long name")));
         const TParagraphLayout* layout = upper()->cachedLayout(row);
         QVERIFY(layout);
-        const QString& text = buffer().lineBuffer.at(row);
-        const QRectF last = layout->cellRect(0, static_cast<int>(text.lastIndexOf(QChar('2'))));
-        QVERIFY2(last.right() <= upper()->width(), qPrintable(qsl("%1 past %2").arg(last.right()).arg(upper()->width())));
+        // The buffer wraps so long a row, so the right-aligned cell ends on the paragraph's last row
+        const int end = buffer().paragraphLast(row);
+        const int column = static_cast<int>(buffer().lineBuffer.at(end).lastIndexOf(QChar('2')));
+        QVERIFY(column >= 0);
+        const QRectF last = layout->cellRect(end - row, column);
+        // The cell's padding is inside the table, whose edge must stop at the side margin
+        const qreal edge = last.right() + upper()->style().tableCellPadding;
+        const qreal right = upper()->width() - upper()->style().sideMargin;
+        QVERIFY2(edge <= right + 0.5, qPrintable(qsl("%1 past %2").arg(edge).arg(right)));
     }
 
     void test_bothPanesShowTheMark()
@@ -573,6 +580,181 @@ private slots:
         }
         send(marked(qsl("mark=error"), qsl("ouch\n")));
         QCOMPARE(smAnnouncements, QStringList({qsl("ouch")}));
+    }
+
+    void test_aClearForgetsWhichParagraphWasAnnounced()
+    {
+        send(marked(qsl("mark=warn"), qsl("before the clear\n")));
+        paintSettled(upper());
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        mpHost->setCaretEnabled(true);
+        settle();
+        const int row = rowOf(qsl("before the clear"));
+        moveCaretTo(qsl("before the clear"));
+        TMarkdownMark warn;
+        warn.kind = TMarkdownMark::Kind::Warn;
+        QCOMPARE(announced(documentMarks::spokenName(warn)), 1);
+        QVERIFY(runLua(qsl("clearWindow()")));
+        settle();
+        // Lands the next message on the row the last one was on, which a clear makes the same line id
+        send(qsl("\n").repeated(row) + marked(qsl("mark=error"), qsl("after the clear\n")));
+        paintSettled(upper());
+        QCOMPARE(rowOf(qsl("after the clear")), row);
+        moveCaretTo(qsl("after the clear"));
+        TMarkdownMark error;
+        error.kind = TMarkdownMark::Kind::Error;
+        QCOMPARE(announced(documentMarks::spokenName(error)), 1);
+    }
+
+    void test_aChangedMarkUnderTheCaretIsSaid()
+    {
+        send(marked(qsl("id=job:mark=busy"), qsl("compiling\n")));
+        paintSettled(upper());
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        mpHost->setCaretEnabled(true);
+        settle();
+        moveCaretTo(qsl("compiling"));
+        send(change(qsl("job"), qsl("ok")));
+        TMarkdownMark ok;
+        ok.kind = TMarkdownMark::Kind::Ok;
+        QCOMPARE(announced(documentMarks::spokenName(ok)), 1);
+        send(change(qsl("other"), qsl("error")));
+        TMarkdownMark error;
+        error.kind = TMarkdownMark::Kind::Error;
+        QCOMPARE(announced(documentMarks::spokenName(error)), 0);
+    }
+
+    void test_aCodeBlockDoesNotCoverTheDot()
+    {
+        send(marked(qsl("mark=error"), qsl("```\ncode line one\ncode line two\n```\n")) + marked(qsl("mark=ok"), qsl("after the code\n")));
+        paintSettled(upper());
+        const QImage image = upper()->grab().toImage();
+        const TDocumentStyle& style = upper()->style();
+        // The dot's right side, which the panel reaches at any cell width
+        const qreal right = gutterX(upper()) + style.markDotSize / 2 - 1;
+        QCOMPARE(pixelAt(image, right, firstLineMiddle(upper(), qsl("code line one"))), colourOf(style, TMarkdownMark::Kind::Error).rgb());
+        const int second = buffer().paragraphHead(rowOf(qsl("code line two")));
+        QCOMPARE(pixelAt(image, gutterX(upper()), rowTop(upper(), second) + 1), style.markLine.rgb());
+    }
+
+    void test_aHeaderlessTableGetsItsDot()
+    {
+        send(marked(qsl("mark=ok"), qsl("| | |\n|---|---|\n| sword | 1 |\n| shield | 2 |\n")));
+        paintSettled(upper());
+        const TMarkGutter sword = gutterOf(qsl("sword"));
+        QCOMPARE(sword.mark.kind, TMarkdownMark::Kind::Ok);
+        QVERIFY(sword.dot);
+        QVERIFY(!gutterOf(qsl("shield")).dot);
+        const QImage image = upper()->grab().toImage();
+        const int row = buffer().paragraphHead(rowOf(qsl("sword")));
+        QCOMPARE(pixelAt(image, gutterX(upper()), rowTop(upper(), row) + upper()->mIndex.height(row) / 2.0), colourOf(upper()->style(), TMarkdownMark::Kind::Ok).rgb());
+    }
+
+    void test_aLongMarkedMessageIsJoinedAllAlongOrNotAtAll()
+    {
+        QStringList lines;
+        for (int index = 1; index <= documentMarks::scmJoinWalkLimit + 50; ++index) {
+            lines << qsl("long line #%1#").arg(index);
+        }
+        mpConsole->buffer.setBufferSize(documentMarks::scmJoinWalkLimit * 4, 100);
+        send(marked(qsl("mark=info"), lines.join(QChar::LineFeed) + QChar::LineFeed) + marked(qsl("mark=ok"), qsl("the next one\n")));
+        const TMarkGutter first = gutterOf(qsl("long line #1#"));
+        const TMarkGutter last = gutterOf(qsl("long line #%1#").arg(documentMarks::scmJoinWalkLimit + 50));
+        QVERIFY(first.dot);
+        QCOMPARE(first.lineBelow, last.lineBelow);
+        QCOMPARE(gutterOf(qsl("the next one")).lineAbove, first.lineBelow);
+    }
+
+    void test_theGutterStaysOpenThroughARestyle()
+    {
+        send(marked(qsl("mark=ok"), qsl("restyled\n")));
+        paintSettled(upper());
+        mpConsole->slot_toggleTimeStamps(true);
+        paintSettled(upper());
+        mpConsole->slot_toggleTimeStamps(false);
+        QFont display = mpHost->getDisplayFont();
+        display.setPointSize(display.pointSize() + 3);
+        QVERIFY(mpHost->setDisplayFont(display, Host::DisplayFontChange::UserChoice).first);
+        paintSettled(upper());
+        const TDocumentStyle& style = upper()->style();
+        QCOMPARE(style.markGutter, style.markGutterWidth);
+        QCOMPARE(textLeft(upper(), qsl("restyled")), qreal(style.sideMargin + style.markGutterWidth));
+        const QImage image = upper()->grab().toImage();
+        QCOMPARE(pixelAt(image, gutterX(upper()), firstLineMiddle(upper(), qsl("restyled"))), colourOf(style, TMarkdownMark::Kind::Ok).rgb());
+    }
+
+    void test_aHiddenConsoleShowsItsFirstMarkWhenShown()
+    {
+        mpConsole->hide();
+        // So the view has a rebuild waiting when the mark arrives
+        mpConsole->slot_toggleTimeStamps(true);
+        send(marked(qsl("mark=warn"), qsl("while hidden\n")));
+        mpConsole->show();
+        paintSettled(upper());
+        const TDocumentStyle& style = upper()->style();
+        QCOMPARE(style.markGutter, style.markGutterWidth);
+        const QImage image = upper()->grab().toImage();
+        const qreal x = std::floor(style.sideMargin + style.timeStampWidth + style.markGutter / 2.0);
+        QCOMPARE(pixelAt(image, x, firstLineMiddle(upper(), qsl("while hidden"))), colourOf(style, TMarkdownMark::Kind::Warn).rgb());
+        mpConsole->slot_toggleTimeStamps(false);
+    }
+
+    void test_aTrimKeepsTheMarkOnWhatIsLeft()
+    {
+        TBuffer& rows = buffer();
+        rows.setBufferSize(300, 50);
+        QStringList lines;
+        for (int index = 1; index <= 150; ++index) {
+            lines << qsl("marked line #%1#").arg(index);
+        }
+        send(marked(qsl("mark=ok"), lines.join(QChar::LineFeed) + QChar::LineFeed));
+        paintSettled(upper());
+        const int rebuilds = upper()->mRebuildCount;
+        const qint64 trimmed = rows.linesTrimmedTotal();
+        QStringList filler;
+        for (int index = 1; index <= 200; ++index) {
+            filler << qsl("filler %1").arg(index);
+        }
+        send(filler.join(QChar::LineFeed) + QChar::LineFeed);
+        QVERIFY2(rows.linesTrimmedTotal() > trimmed, "the buffer never trimmed, so nothing here was tested");
+        QCOMPARE(rowOf(qsl("marked line #1#")), -1);
+        int first = -1;
+        for (int index = 1; index <= 150 && first < 0; ++index) {
+            first = rowOf(qsl("marked line #%1#").arg(index)) >= 0 ? index : -1;
+        }
+        QVERIFY2(first > 0, "the trim took the whole message, so nothing here was tested");
+        const TMarkGutter left = gutterOf(qsl("marked line #%1#").arg(first));
+        QCOMPARE(left.mark.kind, TMarkdownMark::Kind::Ok);
+        QVERIFY(left.dot);
+        paintSettled(upper());
+        QCOMPARE(upper()->style().markGutter, upper()->style().markGutterWidth);
+        QCOMPARE(upper()->mRebuildCount, rebuilds);
+    }
+
+    void test_theFirstMarkKeepsTheSplitWhereItWas()
+    {
+        QStringList lines;
+        for (int index = 1; index <= 200; ++index) {
+            lines << qsl("plain line %1").arg(index);
+        }
+        send(marked(qsl("id=early"), qsl("an early message\n")) + lines.join(QChar::LineFeed) + QChar::LineFeed);
+        QVERIFY(mpConsole->scrollUp(50));
+        paintSettled(upper());
+        QVERIFY(lower()->isVisible());
+        const int firstVisible = upper()->firstVisibleRow();
+        send(marked(qsl("mark=ok"), qsl("the first mark\n")));
+        paintSettled(upper());
+        paintSettled(lower());
+        QCOMPARE(upper()->style().markGutter, upper()->style().markGutterWidth);
+        QCOMPARE(lower()->style().markGutter, lower()->style().markGutterWidth);
+        QCOMPARE(upper()->firstVisibleRow(), firstVisible);
+        send(change(qsl("early"), qsl("warn")));
+        paintSettled(upper());
+        QCOMPARE(upper()->firstVisibleRow(), firstVisible);
     }
 };
 

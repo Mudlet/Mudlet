@@ -380,7 +380,7 @@ void TParagraphLayout::addCaretRun(QList<QTextLayout::FormatRange>& overlays, co
 
 void TParagraphLayout::drawMark(QPainter& painter, const QPointF& origin, const TMarkGutter& gutter) const
 {
-    if (gutter.mark.kind == TMarkdownMark::Kind::None || mHeight <= 0) {
+    if (gutter.mark.kind == TMarkdownMark::Kind::None || mHeight <= 0 || mStyle.markGutter <= 0) {
         return;
     }
     // On a whole pixel, so the joining line runs through the dot's middle column
@@ -410,8 +410,8 @@ void TParagraphLayout::drawMark(QPainter& painter, const QPointF& origin, const 
     painter.setRenderHint(QPainter::Antialiasing, true);
     const QRectF dot(middle - radius, dotMiddle - radius, mStyle.markDotSize, mStyle.markDotSize);
     if (gutter.mark.kind == TMarkdownMark::Kind::Busy) {
-        // A ring, so work still going on is told from a mark that is settled without its colour
-        const qreal width = std::max(2.0, mStyle.markDotSize / 3.5);
+        // A ring: busy shares the text colour with info, so its shape tells it from a settled mark
+        const qreal width = mStyle.markRingWidth;
         painter.setPen(QPen(colour, width));
         painter.setBrush(Qt::NoBrush);
         painter.drawEllipse(dot.adjusted(width / 2, width / 2, -width / 2, -width / 2));
@@ -428,7 +428,6 @@ void TParagraphLayout::draw(
 {
     Q_ASSERT_X(matches(buffer, head), "TParagraphLayout::draw()", "drawn at a row the buffer no longer has it at");
     painter.save();
-    drawMark(painter, origin, decor.mark);
     const qreal barLeft = mStyle.sideMargin + (mShowTimeStamps ? mStyle.timeStampWidth : 0) + mStyle.markGutter;
     if (mKind == Kind::Code) {
         const qreal panelLeft = mLeft - mStyle.sideMargin;
@@ -440,6 +439,8 @@ void TParagraphLayout::draw(
     if (mKind == Kind::Rule) {
         painter.fillRect(QRectF(origin.x() + mLeft, origin.y() + mHeight / 2, mWidth - mLeft - mStyle.sideMargin, 1), mStyle.rule);
     }
+    // Over the code panel, which reaches into the gutter
+    drawMark(painter, origin, decor.mark);
     // With the caret in this paragraph: its position in the text when on a drawn character, else -1 and a block is
     // drawn in its cell
     int caretPosition = -1;

@@ -43,6 +43,33 @@ bool marked(const TBuffer& buffer, const quint32 message)
     return markOf(buffer, message).kind != TMarkdownMark::Kind::None;
 }
 
+// An empty table header and a delimiter row are drawn with no height, so a dot there would not show
+bool takesNoRoom(const TBuffer& buffer, const int row)
+{
+    const TMarkdownBlock* block = buffer.markdownBlock(row);
+    return block && (block->kind == TMarkdownBlock::Kind::TableDelimiter || (block->kind == TMarkdownBlock::Kind::TableHeader && block->emptyTableHeader()));
+}
+
+// The row after the end of the message that row is in, or -1 for a message longer than the walk allows, so every
+// paragraph of a message comes to the same answer
+int rowAfter(const TBuffer& buffer, const int row, const quint32 message)
+{
+    int walked = 0;
+    for (int up = row; up > 0 && messageOf(buffer, up - 1) == message; --up) {
+        if (++walked >= documentMarks::scmJoinWalkLimit) {
+            return -1;
+        }
+    }
+    const int rows = static_cast<int>(buffer.lineBuffer.size());
+    int down = row + 1;
+    for (; down < rows && messageOf(buffer, down) == message; ++down) {
+        if (++walked >= documentMarks::scmJoinWalkLimit) {
+            return -1;
+        }
+    }
+    return down;
+}
+
 } // namespace
 
 namespace documentMarks {
@@ -55,15 +82,16 @@ TMarkGutter gutterFor(const TBuffer& buffer, const int head, const int last)
     if (gutter.mark.kind == TMarkdownMark::Kind::None) {
         return gutter;
     }
-    const quint32 before = head > 0 ? messageOf(buffer, head - 1) : 0;
-    gutter.dot = before != message;
-    const bool joinedBefore = gutter.dot && marked(buffer, before);
-
-    const int rows = static_cast<int>(buffer.lineBuffer.size());
-    int row = last + 1;
-    for (int walked = 0; row < rows && walked < scmJoinWalkLimit && messageOf(buffer, row) == message; ++row, ++walked) {
+    int above = head - 1;
+    while (above >= 0 && messageOf(buffer, above) == message && takesNoRoom(buffer, above)) {
+        --above;
     }
-    const bool joinedNext = row < rows && messageOf(buffer, row) != message && marked(buffer, messageOf(buffer, row));
+    const quint32 before = above >= 0 ? messageOf(buffer, above) : 0;
+    gutter.dot = before != message;
+    const bool joinedBefore = gutter.dot && marked(buffer, before) && rowAfter(buffer, above, before) >= 0;
+
+    const int after = rowAfter(buffer, last, message);
+    const bool joinedNext = after >= 0 && after < static_cast<int>(buffer.lineBuffer.size()) && marked(buffer, messageOf(buffer, after));
 
     gutter.lineAbove = gutter.dot ? joinedBefore : joinedNext;
     gutter.lineBelow = joinedNext;
@@ -91,25 +119,25 @@ QString spokenName(const TMarkdownMark& mark)
     case TMarkdownMark::Kind::None:
         return {};
     case TMarkdownMark::Kind::Neutral:
-        //: Read out by a screen reader for a message the game marked as having nothing to report
+        //: Said on its own by a screen reader when the caret reaches a message the game marked as having nothing to report, either way
         return QCoreApplication::translate("TDocumentMarks", "Neutral");
     case TMarkdownMark::Kind::Ok:
-        //: Read out by a screen reader for a message the game marked as a success
+        //: Said on its own by a screen reader when the caret reaches a message the game marked as a success
         return QCoreApplication::translate("TDocumentMarks", "OK");
     case TMarkdownMark::Kind::Info:
-        //: Read out by a screen reader for a message the game marked as information
+        //: Said on its own by a screen reader when the caret reaches a message the game marked as information
         return QCoreApplication::translate("TDocumentMarks", "Information");
     case TMarkdownMark::Kind::Warn:
-        //: Read out by a screen reader for a message the game marked as a warning
+        //: Said on its own by a screen reader when the caret reaches a message the game marked as a warning
         return QCoreApplication::translate("TDocumentMarks", "Warning");
     case TMarkdownMark::Kind::Error:
-        //: Read out by a screen reader for a message the game marked as a failure or a danger
+        //: Said on its own by a screen reader when the caret reaches a message the game marked as a failure or a danger
         return QCoreApplication::translate("TDocumentMarks", "Error");
     case TMarkdownMark::Kind::Busy:
-        //: Read out by a screen reader for a message the game marked as work still going on
+        //: Said on its own by a screen reader when the caret reaches a message the game marked as work still going on
         return QCoreApplication::translate("TDocumentMarks", "In progress");
     case TMarkdownMark::Kind::Color:
-        //: Read out by a screen reader for a message the game marked with a colour of its own choosing, which has no name
+        //: Said on its own by a screen reader when the caret reaches a message the game marked with a colour of its own choosing, which has no name
         return QCoreApplication::translate("TDocumentMarks", "Marked");
     }
     return {};

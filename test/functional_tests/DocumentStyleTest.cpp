@@ -176,6 +176,16 @@ private slots:
         QCOMPARE(style.markDotSize % 2, 1);
         QVERIFY(style.markLine.isValid() && style.markLine != background);
     }
+
+    // Busy shares the text colour with info, so its ring needs a hole that reads as one even at a small font
+    void test_theBusyRingHasAHole()
+    {
+        for (const qreal points : {7.0, 10.0, 12.0, 20.0}) {
+            const TDocumentStyle style = TDocumentStyle::make(mono(points), prose(points), QColorConstants::White, QColorConstants::Black);
+            QVERIFY2(style.markDotSize >= 7, qPrintable(QString::number(points)));
+            QVERIFY2(style.markDotSize - 2 * style.markRingWidth >= 3, qPrintable(QString::number(points)));
+        }
+    }
 };
 
 #include "DocumentStyleTest.moc"

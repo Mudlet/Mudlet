@@ -59,7 +59,8 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
     style.sideMargin = style.monoCellWidth / 2;
     style.timeStampWidth = monoMetrics.horizontalAdvance(TBuffer::smTimeStampFormat);
     style.markGutterWidth = style.monoCellWidth;
-    style.markDotSize = std::max(5, static_cast<int>(style.monoCellWidth * 0.55) | 1);
+    style.markDotSize = std::max(7, static_cast<int>(style.monoCellWidth * 0.7) | 1);
+    style.markRingWidth = std::max(2, style.markDotSize / 5);
     style.monoLineSpacing = monoMetrics.lineSpacing();
     style.proseAverageWidth = proseMetrics.averageCharWidth();
     style.tableCellPadding = proseMetrics.horizontalAdvance(QChar('0'));

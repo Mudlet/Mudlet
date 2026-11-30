@@ -136,9 +136,7 @@ void TDocumentView::restyle()
 {
     const QFont display = mpConsole->font();
     mStyle = TDocumentStyle::make(display, display, mpConsole->model().mFgColor, mpConsole->model().mBgColor);
-    if (mMarksSeen) {
-        mStyle.markGutter = mStyle.markGutterWidth;
-    }
+    setMarkGutterOpen(mMarksSeen);
     mTables.clear();
     mRebuildPending = true;
     if (!deferredWhileHidden()) {
@@ -199,12 +197,9 @@ void TDocumentView::rebuild()
     mIndex.clear();
     mLayouts.clear();
     mTrimmedSeen = buffer().linesTrimmedTotal();
-    appendRows();
-    if (mMarksFound) {
+    if (appendRows()) {
         // Every estimate just made was for text the gutter now narrows
-        mMarksFound = false;
-        mMarksSeen = true;
-        mStyle.markGutter = mStyle.markGutterWidth;
+        setMarkGutterOpen(true);
         mTables.clear();
         rebuild();
         return;
@@ -214,17 +209,15 @@ void TDocumentView::rebuild()
     emit scrolled();
 }
 
-void TDocumentView::appendRows()
+bool TDocumentView::appendRows()
 {
     const TBuffer& rows = buffer();
     const int first = mIndex.rowCount();
     for (int row = first, wanted = wantedRows(); row < wanted; ++row) {
         mIndex.append(1, rows.paragraphHead(row) == row ? estimateFor(row) : 0);
     }
-    if (!mMarksSeen && documentMarks::anyMark(rows, first, mIndex.rowCount() - 1)) {
-        mMarksFound = true;
-    }
     mLastIndexedText = mIndex.rowCount() > 0 ? rows.lineBuffer.at(mIndex.rowCount() - 1) : QString();
+    return !mMarksSeen && documentMarks::anyMark(rows, first, mIndex.rowCount() - 1);
 }
 
 bool TDocumentView::rowsWentInAboveTheEnd(const int firstRow) const
@@ -257,12 +250,12 @@ void TDocumentView::showNewLines()
     }
     catchUp();
     const int oldCount = mIndex.rowCount();
-    appendRows();
+    const bool firstMark = appendRows();
     // The last paragraph may have grown: text added to its row, or rows split off it
     if (oldCount > 0) {
         forgetParagraph(oldCount - 1);
     }
-    if (mMarksFound) {
+    if (firstMark) {
         openMarkGutter();
     }
     // Hidden, the index keeps up with the buffer row for row, so showing it again costs no rebuild
@@ -309,15 +302,21 @@ void TDocumentView::rowsChanged(const int firstRow, const int lastRow)
 void TDocumentView::contentEdited()
 {
     mTables.linesRenumbered();
+    // Rows were renumbered under the line id it holds
+    mCaretAnnouncedLine = -1;
     mRebuildPending = true;
     update();
 }
 
+void TDocumentView::setMarkGutterOpen(const bool open)
+{
+    mMarksSeen = open;
+    mStyle.markGutter = open ? mStyle.markGutterWidth : 0;
+}
+
 void TDocumentView::openMarkGutter()
 {
-    mMarksFound = false;
-    mMarksSeen = true;
-    mStyle.markGutter = mStyle.markGutterWidth;
+    setMarkGutterOpen(true);
     mTables.clear();
     mRebuildPending = true;
     if (!deferredWhileHidden()) {
@@ -325,13 +324,32 @@ void TDocumentView::openMarkGutter()
     }
 }
 
-void TDocumentView::markChanged(const quint32 /*message*/)
+void TDocumentView::markChanged(const quint32 message)
 {
     // Marks are read from the buffer as each paragraph is drawn, so a mark already given room only needs a repaint
     if (mMarksSeen) {
         update();
     } else if (documentMarks::anyMark(buffer(), 0, wantedRows() - 1)) {
         openMarkGutter();
+    }
+    announceChangedMarkAtCaret(message);
+}
+
+void TDocumentView::announceChangedMarkAtCaret(const quint32 message)
+{
+    const TBuffer& rows = buffer();
+    const int line = mpCaret->mCaretLine;
+    if (mIsLowerPane || !QAccessible::isActive() || !mpConsole->mpHost || !mpConsole->mpHost->caretEnabled() || line < 0 || line >= rows.lineBuffer.size()) {
+        return;
+    }
+    const int head = rows.paragraphHead(line);
+    const TMarkdownBlock* block = rows.markdownBlock(head);
+    if (!block || block->message != message) {
+        return;
+    }
+    const TMarkGutter gutter = documentMarks::gutterFor(rows, head, rows.paragraphLast(head));
+    if (gutter.dot) {
+        mudlet::self()->announce(documentMarks::spokenName(gutter.mark), QString(), true);
     }
 }
 
@@ -341,9 +359,9 @@ void TDocumentView::bufferCleared()
     mMouseTracking = false;
     mAnchor = Anchor();
     mTables.clear();
-    mMarksSeen = false;
-    mMarksFound = false;
-    mStyle.markGutter = 0;
+    setMarkGutterOpen(false);
+    // A clear does not move the line ids on, so the next text can reuse the one it holds
+    mCaretAnnouncedLine = -1;
     mRebuildPending = true;
     update();
 }
@@ -599,7 +617,9 @@ void TDocumentView::showEvent(QShowEvent* event)
 {
     QWidget::showEvent(event);
     catchUp();
-    appendRows();
+    if (appendRows()) {
+        openMarkGutter();
+    }
     applyAnchor();
     update();
 }
