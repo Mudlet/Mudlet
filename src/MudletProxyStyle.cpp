@@ -27,7 +27,9 @@
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QComboBox>
+#include <QIconEngine>
 #include <QMenu>
+#include <QPainter>
 #include <QScopedValueRollback>
 #include <QStyleFactory>
 #include <QStyleOption>
@@ -145,17 +147,24 @@ bool outlinedSwitchedOn(const QStyleOptionMenuItem& item, const QWidget* widget)
     return pAction && pAction->property(uiDesign::scmProp_outlinedMenuGlyph).toBool() && pAction->icon().cacheKey() == item.icon.cacheKey();
 }
 
-// Held as the switched-off pictures, the ones a style asks for once the entry is not checkable
-QIcon switchedOnPictures(const QIcon& icon)
+// Gives the switched-on pictures as the switched-off ones, which a style asks for once the entry is not checkable. Passes
+// each request on, as the menu's icons are composed when asked for and say no sizes up front
+class SwitchedOnPictures : public QIconEngine
 {
-    QIcon pictures;
-    for (const QIcon::Mode mode : {QIcon::Normal, QIcon::Disabled, QIcon::Active, QIcon::Selected}) {
-        for (const QSize& size : icon.availableSizes(mode, QIcon::On)) {
-            pictures.addPixmap(icon.pixmap(size, 1.0, mode, QIcon::On), mode, QIcon::Off);
-        }
+public:
+    explicit SwitchedOnPictures(const QIcon& icon)
+    : mIcon(icon)
+    {
     }
-    return pictures;
-}
+
+    QIconEngine* clone() const override { return new SwitchedOnPictures(mIcon); }
+    QPixmap pixmap(const QSize& size, const QIcon::Mode mode, const QIcon::State) override { return mIcon.pixmap(size, 1.0, mode, QIcon::On); }
+    QSize actualSize(const QSize& size, const QIcon::Mode mode, const QIcon::State) override { return mIcon.actualSize(size, mode, QIcon::On); }
+    void paint(QPainter* painter, const QRect& rect, const QIcon::Mode mode, const QIcon::State) override { mIcon.paint(painter, rect, Qt::AlignCenter, mode, QIcon::On); }
+
+private:
+    QIcon mIcon;
+};
 } // namespace
 
 MudletProxyStyle::MudletProxyStyle()
@@ -287,11 +296,9 @@ void MudletProxyStyle::drawControl(ControlElement element, const QStyleOption* o
             QStyleOptionMenuItem item(*pItem);
             item.checkType = QStyleOptionMenuItem::NotCheckable;
             item.checked = false;
-            item.icon = switchedOnPictures(pItem->icon);
-            if (!item.icon.isNull()) {
-                QProxyStyle::drawControl(element, &item, painter, widget);
-                return;
-            }
+            item.icon = QIcon(new SwitchedOnPictures(pItem->icon));
+            QProxyStyle::drawControl(element, &item, painter, widget);
+            return;
         }
     }
     QProxyStyle::drawControl(element, option, painter, widget);

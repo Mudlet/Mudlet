@@ -418,6 +418,10 @@ public:
     QString mMainToolBarProfileStyleSheet;
     QList<uiDesign::ActionGlyph> mToolBarGlyphs;
     QList<uiDesign::ActionGlyph> mMenuGlyphs;
+    // As a script's sheet last filled the menus' rows, at rest and under the pointer: restyleMenuBar() walks the outline
+    // round a switched-on entry's icon to read on them
+    QColor mMenuRowFill;
+    QColor mMenuChosenRowFill;
     QPointer<ShortcutsManager> mpShortcutsManager;
     TTabBar* mpTabBar = nullptr;
     // More modern Desktop styles no longer include icons on the buttons in

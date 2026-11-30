@@ -5206,17 +5206,43 @@ bool mudlet::sheetStylesMenus(const QString& sheet)
     return sheet.contains(menuSelector);
 }
 
-// The profile's Lua sheet is the menu bar's own. The wash joins it only while a script's sheet styles the menus but not
-// their icons: an icon rule alone moves a base-style menu's glyphs and drops the box that marks a switched-on one
+// The profile's Lua sheet is the menu bar's own. A mark joins it only while a script's sheet styles the menus, as an icon
+// rule alone moves a base-style menu's glyphs; just the outline where the script styles every icon, none for a state of one
 void mudlet::restyleMenuBar()
 {
     const QString scriptSheets = qApp->styleSheet() + mMainToolBarProfileStyleSheet;
     // Within one selector, so an object name or a property between the two is still the script's icon rule
     static const QRegularExpression menuIconSelector(qsl("\\bQMenu\\b[^,{}]*::icon"), QRegularExpression::CaseInsensitiveOption);
-    const bool washSwitchedOnGlyphs = sheetStylesMenus(scriptSheets) && !scriptSheets.contains(menuIconSelector);
-    const QString sheet = washSwitchedOnGlyphs ? uiDesign::menuIconWashStyleSheet(uiDesign::themeTokens()) + mMainToolBarProfileStyleSheet : mMainToolBarProfileStyleSheet;
-    if (menuBar()->styleSheet() != sheet) {
-        menuBar()->setStyleSheet(sheet);
+    // Qt gives a switched-on entry both :checked and :on, and a switched-off one :unchecked and :off
+    static const QRegularExpression menuIconStateSelector(qsl("\\bQMenu\\b[^,{}]*::icon[^,{}]*:!?(checked|unchecked|on|off)\\b"), QRegularExpression::CaseInsensitiveOption);
+    enum class SwitchedOnMark { None, WashAndOutline, Outline };
+    SwitchedOnMark mark = SwitchedOnMark::None;
+    if (sheetStylesMenus(scriptSheets) && !scriptSheets.contains(menuIconStateSelector)) {
+        mark = scriptSheets.contains(menuIconSelector) ? SwitchedOnMark::Outline : SwitchedOnMark::WashAndOutline;
+    }
+    const auto useFills = [this, mark](const QColor& rowFill, const QColor& chosenRowFill) {
+        const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+        QString sheet = mMainToolBarProfileStyleSheet;
+        if (mark == SwitchedOnMark::WashAndOutline) {
+            sheet.prepend(uiDesign::menuIconWashStyleSheet(tokens, rowFill, chosenRowFill));
+        } else if (mark == SwitchedOnMark::Outline) {
+            sheet.prepend(uiDesign::menuIconOutlineStyleSheet(tokens, rowFill, chosenRowFill));
+        }
+        if (menuBar()->styleSheet() != sheet) {
+            menuBar()->setStyleSheet(sheet);
+        }
+    };
+    useFills(mMenuRowFill, mMenuChosenRowFill);
+    if (mark == SwitchedOnMark::None) {
+        return;
+    }
+    // Probed after the bar's sheet is set, as that is what carries a profile's sheet to the menus
+    const QColor rowFill = uiDesign::menuRowFill(menuEditor, false);
+    const QColor chosenRowFill = uiDesign::menuRowFill(menuEditor, true);
+    if (rowFill != mMenuRowFill || chosenRowFill != mMenuChosenRowFill) {
+        mMenuRowFill = rowFill;
+        mMenuChosenRowFill = chosenRowFill;
+        useFills(rowFill, chosenRowFill);
     }
 }
 

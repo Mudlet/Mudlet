@@ -42,6 +42,7 @@ class QLabel;
 class QLayout;
 class QLineEdit;
 class QListWidget;
+class QMenu;
 class QObject;
 class QPainter;
 class QPalette;
@@ -243,8 +244,14 @@ QString disclosureButtonStyleSheet(const QString& buttonSelector, const ThemeTok
 
 // Follow with letPopupsTakeTheFieldsCorner() on the same container; a menu built on demand gets both before exec().
 QString menuStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix = QString());
-// menuStyleSheet()'s wash behind a switched-on entry's glyph alone, for menus whose rows a script's sheet draws
-QString menuIconWashStyleSheet(const ThemeTokens& tokens);
+// menuStyleSheet()'s wash behind a switched-on entry's glyph alone, for menus whose rows a script's sheet draws. Its
+// outline is walked to read on the rows as menuRowFill() reads them, at rest and under the pointer
+QString menuIconWashStyleSheet(const ThemeTokens& tokens, const QColor& rowFill, const QColor& chosenRowFill);
+// That outline alone, for a script's sheet with an icon rule for every entry, which would wash none of them or all
+QString menuIconOutlineStyleSheet(const ThemeTokens& tokens, const QColor& rowFill, const QColor& chosenRowFill);
+// What the menu's style fills a row with, under the pointer when chosen. Qt has no way to read what a script's sheet
+// gives QMenu::item, so a blank row is drawn and read
+QColor menuRowFill(QMenu* pMenu, const bool chosen);
 
 inline constexpr int scmNoticeGlyphSize = 20;
 inline constexpr int scmNoticePaddingHorizontal = 10;
@@ -527,8 +534,8 @@ void restyleActionGlyphs(const QList<ActionGlyph>& glyphs, const ThemeTokens& to
 // For actions on a toolbar: unavailable, the glyph takes disabledBarText as the bar's words do. Coloured, a glyph with
 // an identity colour keeps it at rest, under the pointer and switched on.
 void restyleToolBarGlyphs(const QList<ActionGlyph>& glyphs, const ThemeTokens& tokens, const bool coloured = false);
-// A native menu bar draws its own tick beside an entry's picture and a script's sheet draws menuIconWashStyleSheet()'s
-// outline round it; a base style draws neither
+// A native menu bar draws its own tick beside an entry's picture and a script's sheet draws the outline
+// menuIconWashStyleSheet() or menuIconOutlineStyleSheet() gives it; a base style draws neither
 enum class MenuDrawnBy { NativeMenuBar, BaseStyle, ScriptSheet };
 // For actions in a menu: unavailable, disabledText; under the pointer, the menu palette's HighlightedText walked to read
 // on its Highlight, or as at rest under a script's sheet. On a base style's menu a switched-on entry's picture carries

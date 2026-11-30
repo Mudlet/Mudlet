@@ -348,6 +348,20 @@ private:
         return strongest;
     }
 
+    // Bare surface switched off, and switched on a colour reading at the quiet minimum or more against it
+    static int pixelsMarking(const QImage& off, const QImage& on, const QRect& within, const QColor& surface)
+    {
+        int marking = 0;
+        for (int y = within.top(); y <= within.bottom(); ++y) {
+            for (int x = within.left(); x <= within.right(); ++x) {
+                const QColor was = TestPixels::sampled(off, QPoint(x, y));
+                const QColor is = TestPixels::sampled(on, QPoint(x, y));
+                marking += is.isValid() && TestPixels::readsAs(was, surface, scmInkTolerance) && uiDesign::contrastRatio(is, surface) >= uiDesign::scmQuietMinimumRatio ? 1 : 0;
+            }
+        }
+        return marking;
+    }
+
     // Under DarkTheme and MudletProxyStyle, the style that draws the rows
     static QString drawingStyleName()
     {
@@ -1100,7 +1114,8 @@ private slots:
                 if (hovered) {
                     continue;
                 }
-                // Fusion draws the box switched off too, and the tick in it in the menu's Text darker(120)
+                // Fusion draws the box switched off too, and the tick in it in the menu's Text darker(120), 210 of 255
+                // opaque from Qt 6.12.1 and solid before, so a tick's pixel is one moved off the box toward that ink
                 const QColor tickInk = QApplication::palette(pMenu).color(QPalette::Text).darker(120);
                 const QRect bareColumn = leadingColumnOf(pMenu->actionGeometry(pBare));
                 int ticked = 0;
@@ -1108,7 +1123,10 @@ private slots:
                     for (int x = bareColumn.left(); x <= bareColumn.right(); ++x) {
                         const QColor was = TestPixels::sampled(off, QPoint(x, y));
                         const QColor is = TestPixels::sampled(on, QPoint(x, y));
-                        ticked += is.isValid() && TestPixels::distance(is, tickInk) <= scmDrawnInkTolerance && TestPixels::distance(was, tickInk) > scmDrawnInkTolerance ? 1 : 0;
+                        ticked += is.isValid() && was.isValid() && TestPixels::distance(is, tickInk) < TestPixels::distance(was, tickInk)
+                                                  && uiDesign::contrastRatio(is, was) >= uiDesign::scmQuietMinimumRatio
+                                          ? 1
+                                          : 0;
                     }
                 }
                 if (ticked == 0) {
@@ -1212,10 +1230,14 @@ private slots:
         QTest::addColumn<QString>("sheet");
         addBothRoads(qsl("hovered row coloured"), hoveredRowSheet());
         addBothRoads(qsl("rows padded"), paddedRowsSheet());
+        addBothRoads(qsl("light rows padded"), qsl("QMenu { background: #f4f4f4; color: #222; } QMenu::item { padding: 4px 24px; } QMenu::item:selected { background: #c8c8c8; }"));
+        // An icon rule for every entry, which would wash all of them or none
+        addBothRoads(qsl("rows and every icon padded"), paddedRowsSheet() + qsl(" QMenu::icon { padding: 2px; }"));
     }
 
     // Under a sheet giving the rows a box, Qt's stylesheet style draws an entry's icon in place of its tick
-    // (QStyleSheetStyle::renderMenuItemIcon()), so a glyph that is one picture either way needs something round it
+    // (QStyleSheetStyle::renderMenuItemIcon()), so a glyph that is one picture either way needs something round it that
+    // reads on the row as the sheet fills it, at rest and under the pointer
     void test_aSwitchedOnEntryIsToldFromOneThatIsOffUnderAScriptsSheet()
     {
         QFETCH(bool, application);
@@ -1234,39 +1256,44 @@ private slots:
             }
             qApp->setAttribute(Qt::AA_DontShowIconsInMenus, iconsHidden);
             dropScriptSheets();
+            TestPixels::setAppearanceAndWait(enums::Appearance::systemSetting);
         });
-        useScriptSheet(application, sheet);
-        // On a script's dark menu the wash alone reads near 1.2:1 against the row, so the outline is what has to show
-        const QColor outline = uiDesign::themeTokens().accent;
 
         QStringList alike;
-        QStringList unoutlined;
-        for (QAction* pSwitch : switches) {
-            QMenu* pMenu = menuHolding(pSwitch);
-            // Blocked, so switching Full Screen or Always on Top here changes nothing but the mark
-            const QSignalBlocker quiet(pSwitch);
-            for (const bool hovered : {false, true}) {
-                pSwitch->setChecked(false);
-                const QImage off = shotOf(pMenu, hovered ? pSwitch : nullptr);
-                pSwitch->setChecked(true);
-                const QImage on = shotOf(pMenu, hovered ? pSwitch : nullptr);
-                QVERIFY2(!off.isNull() && !on.isNull(), qPrintable(qsl("the menu holding %1 never came up to be grabbed").arg(saidAs(pSwitch))));
-                const QRect column = leadingColumnOf(pMenu->actionGeometry(pSwitch));
-                const QString said = qsl("%1 %2").arg(saidAs(pSwitch), hovered ? qsl("under the pointer") : qsl("at rest"));
-                if (const int differing = differingPixels(off, on, column); differing <= column.height()) {
-                    alike << qsl("%1 (%2 pixels differ)").arg(said, QString::number(differing));
-                }
-                if (const int outlined = pixelsTurning(off, on, column, outline); outlined <= column.height()) {
-                    unoutlined << qsl("%1 (%2 pixels)").arg(said, QString::number(outlined));
+        QStringList unmarked;
+        for (const enums::Appearance appearance : {enums::Appearance::dark, enums::Appearance::light}) {
+            TestPixels::setAppearanceAndWait(appearance);
+            useScriptSheet(application, sheet);
+            for (QAction* pSwitch : switches) {
+                QMenu* pMenu = menuHolding(pSwitch);
+                // Blocked, so switching Full Screen or Always on Top here changes nothing but the mark
+                const QSignalBlocker quiet(pSwitch);
+                for (const bool hovered : {false, true}) {
+                    pSwitch->setChecked(false);
+                    const QImage off = shotOf(pMenu, hovered ? pSwitch : nullptr);
+                    pSwitch->setChecked(true);
+                    const QImage on = shotOf(pMenu, hovered ? pSwitch : nullptr);
+                    QVERIFY2(!off.isNull() && !on.isNull(), qPrintable(qsl("the menu holding %1 never came up to be grabbed").arg(saidAs(pSwitch))));
+                    const QRect row = pMenu->actionGeometry(pSwitch);
+                    const QRect column = leadingColumnOf(row);
+                    const QString said = qsl("%1, %2 %3").arg(appearanceSaidAs(appearance), saidAs(pSwitch), hovered ? qsl("under the pointer") : qsl("at rest"));
+                    if (const int differing = differingPixels(off, on, column); differing <= column.height()) {
+                        alike << qsl("%1 (%2 pixels differ)").arg(said, QString::number(differing));
+                    }
+                    // On a script's dark menu the wash alone reads near 1.2:1 against the row, so the outline is what has to show
+                    const QColor surface = mostCommonColour(off, row);
+                    if (const int marked = pixelsMarking(off, on, column, surface); marked <= column.height()) {
+                        unmarked << qsl("%1 (%2 pixels at %3:1 or more on %4)").arg(said, QString::number(marked), QString::number(uiDesign::scmQuietMinimumRatio, 'f', 1), surface.name());
+                    }
                 }
             }
         }
-        qInfo().noquote() << qsl("  %1 switches; in one state or the other %2 of them look alike switched on and off, and %3 show no outline in %4 switched on")
-                                     .arg(QString::number(switches.size()), QString::number(alike.size()), QString::number(unoutlined.size()), outline.name());
+        qInfo().noquote() << qsl("  %1 switches in two appearances; in one state or the other %2 of them look alike switched on and off, and %3 show no mark reading on their row switched on")
+                                     .arg(QString::number(switches.size()), QString::number(alike.size()), QString::number(unmarked.size()));
 
         QVERIFY2(!switches.isEmpty(), "the six menus hold no entry that switches on and off, so nothing below was checked");
         QVERIFY2(alike.isEmpty(), qPrintable(qsl("these entries look the same switched on as off: %1").arg(alike.join(qsl(", ")))));
-        QVERIFY2(unoutlined.isEmpty(), qPrintable(qsl("switched on, these entries show no outline in the accent %1 beside their glyph: %2").arg(outline.name(), unoutlined.join(qsl(", ")))));
+        QVERIFY2(unmarked.isEmpty(), qPrintable(qsl("switched on, these entries show nothing round their glyph that reads on the row: %1").arg(unmarked.join(qsl(", ")))));
     }
 
     void test_aScriptsOwnIconRuleIsKept_data()
