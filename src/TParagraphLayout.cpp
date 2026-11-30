@@ -64,9 +64,15 @@ QFont kindFont(const Kind kind, const TMarkdownBlock* block, const TDocumentStyl
     }
 }
 
+// Where a paragraph's own column starts: past the side margin, the timestamps and a marked message's room
+int columnEdge(const TDocumentStyle& style, const bool showTimeStamps, const bool marked)
+{
+    return style.sideMargin + (showTimeStamps ? style.timeStampWidth : 0) + (marked ? style.markGutterWidth : 0);
+}
+
 qreal leftEdgeFor(const Kind kind, const TMarkdownBlock* block, const TDocumentStyle& style, const bool showTimeStamps, const bool marked)
 {
-    qreal left = style.sideMargin + (showTimeStamps ? style.timeStampWidth : 0) + (marked ? style.markGutterWidth : 0);
+    const qreal left = columnEdge(style, showTimeStamps, marked);
     if (!block || drawnAsSent(kind)) {
         return left;
     }
@@ -391,13 +397,22 @@ void TParagraphLayout::addCaretRun(QList<QTextLayout::FormatRange>& overlays, co
     overlays.append({position - from, length, format});
 }
 
+qreal TParagraphLayout::firstLineMiddle() const
+{
+    if (!mpRow && mLayout.lineCount() > 0) {
+        const QTextLine first = mLayout.lineAt(0);
+        return first.y() + first.height() / 2.0;
+    }
+    return mHeight / 2.0;
+}
+
 void TParagraphLayout::drawMark(QPainter& painter, const QPointF& origin, const TMarkGutter& gutter, const qreal busyOpacity) const
 {
     // A layout made before its message was marked has no room for the dot, and is about to be made again
     if (gutter.mark.kind == TMarkdownMark::Kind::None || mHeight <= 0 || !mMarked) {
         return;
     }
-    const qreal middle = origin.x() + mStyle.sideMargin + (mShowTimeStamps ? mStyle.timeStampWidth : 0) + mStyle.markColumn;
+    const qreal middle = origin.x() + columnEdge(mStyle, mShowTimeStamps, false) + mStyle.markColumn;
     const qreal lineLeft = middle - mStyle.markLineWidth / 2.0;
     const qreal top = origin.y();
     const qreal bottom = origin.y() + mHeight;
@@ -407,12 +422,7 @@ void TParagraphLayout::drawMark(QPainter& painter, const QPointF& origin, const 
         }
         return;
     }
-    qreal dotMiddle = origin.y() + mHeight / 2.0;
-    if (!mpRow && mLayout.lineCount() > 0) {
-        const QTextLine first = mLayout.lineAt(0);
-        dotMiddle = origin.y() + first.y() + first.height() / 2.0;
-    }
-    dotMiddle = std::round(dotMiddle);
+    const qreal dotMiddle = std::round(origin.y() + firstLineMiddle());
     const qreal radius = mStyle.markDotSize / 2.0;
     if (gutter.lineAbove) {
         painter.fillRect(QRectF(lineLeft, top, mStyle.markLineWidth, std::max(0.0, dotMiddle - radius - top)), mStyle.markLine);
@@ -469,7 +479,7 @@ void TParagraphLayout::draw(
 {
     Q_ASSERT_X(matches(buffer, head), "TParagraphLayout::draw()", "drawn at a row the buffer no longer has it at");
     painter.save();
-    const qreal barLeft = mStyle.sideMargin + (mShowTimeStamps ? mStyle.timeStampWidth : 0) + (mMarked ? mStyle.markGutterWidth : 0);
+    const qreal barLeft = columnEdge(mStyle, mShowTimeStamps, mMarked);
     if (mKind == Kind::Code) {
         const qreal panelLeft = mLeft - mStyle.sideMargin;
         painter.fillRect(QRectF(origin.x() + panelLeft, origin.y(), mWidth - panelLeft, mHeight), mStyle.codePanel);
@@ -654,5 +664,5 @@ QList<int> TParagraphLayout::naturalCellWidths(const TBuffer& buffer, const int 
 
 int TParagraphLayout::tableTextWidth(const TDocumentStyle& style, const int width, const bool showTimeStamps, const bool marked)
 {
-    return std::max(0, width - 2 * style.sideMargin - (showTimeStamps ? style.timeStampWidth : 0) - (marked ? style.markGutterWidth : 0));
+    return std::max(0, width - columnEdge(style, showTimeStamps, marked) - style.sideMargin);
 }
