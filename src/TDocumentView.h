@@ -233,8 +233,8 @@ private:
     void showRowsATrimUnfolded();
     // A screen reader user whose caret is anywhere in a message that changes its mark is told the new one, or that it went
     void announceChangedMarkAtCaret(quint32 message);
-    // Says a mark's name when the caret has just come to the paragraph its message starts at, and of a section's
-    // summary that it is a button and which way it stands
+    // Says a mark's name when the caret has just come into its message, and of a section's summary, each time the
+    // caret comes to it, that it is a button and which way it stands
     void announceCaretParagraph();
 
     QPointer<TConsole> mpConsole;
@@ -263,8 +263,10 @@ private:
     // The line of the summary a plain press landed on, which a release on it folds or unfolds; -1 for none
     qint64 mFoldPressLine = -1;
     bool mBlinkRegistered = false;
-    // The Markdown tag of the paragraph the caret was last in, so a mark's name is said once on arriving at it
-    quint32 mCaretAnnouncedBlock = 0;
+    // The message the caret was last in, so a mark's name is said once on arriving in it
+    quint32 mCaretAnnouncedMessage = 0;
+    // The tag of the summary the caret was last on, 0 when it was on none, so a summary is said on each arrival at it
+    quint32 mCaretAnnouncedSummary = 0;
     // For tests: layouts made, and of those the ones remade because the buffer changed under them; whole rebuilds;
     // paragraphs given an estimated height
     int mLaidOutCount = 0;
