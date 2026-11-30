@@ -254,6 +254,8 @@ private:
     std::unique_ptr<TCaretNavigation> mpCaret;
     TLinkInteraction* mpLinks = nullptr;
     bool mMouseTracking = false;
+    // The line of the summary a plain press landed on, which a release on it folds or unfolds; -1 for none
+    qint64 mFoldPressLine = -1;
     bool mBlinkRegistered = false;
     // The Markdown tag of the paragraph the caret was last in, so a mark's name is said once on arriving at it
     quint32 mCaretAnnouncedBlock = 0;

@@ -20,6 +20,7 @@
 #include <QAccessible>
 #include <QClipboard>
 #include <QGuiApplication>
+#include <QMenu>
 #include <QPainter>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
@@ -180,6 +181,22 @@ private:
     void setFolded(const QString& summary, const bool folded)
     {
         upper()->sections().setFolded(buffer(), rowOf(summary), folded);
+        settle();
+    }
+
+    bool folded(const QString& summary) const { return upper()->sections().folded(buffer(), rowOf(summary)); }
+
+    // The middle of the first cell of the text in its row, in the upper pane
+    QPoint pointOn(const QString& text)
+    {
+        const int row = rowOf(text);
+        upper()->repaint();
+        return upper()->cellRectInView(row, static_cast<int>(buffer().lineBuffer.at(row).indexOf(text))).center();
+    }
+
+    void click(const QPoint& point, const Qt::KeyboardModifiers modifiers = Qt::NoModifier)
+    {
+        QTest::mouseClick(upper(), Qt::LeftButton, modifiers, point);
         settle();
     }
 
@@ -889,6 +906,164 @@ private slots:
         QVERIFY(upper()->copySelection());
         const QString copied = QGuiApplication::clipboard()->text();
         QVERIFY2(copied.contains(qsl("a sword")) && copied.contains(qsl("a shield")) && copied.contains(qsl("after it")), qPrintable(copied));
+    }
+
+    void test_aClickOnTheSummaryUnfoldsAndFoldsIt()
+    {
+        send(section(qsl("Loot"), qsl("a sword\n")) + qsl("after it\n"));
+        paintSettled(upper());
+        click(pointOn(qsl("Loot")));
+        QVERIFY(!folded(qsl("Loot")));
+        QVERIFY(!upper()->hasSelectedText());
+        // Sooner, it would be the second click of a double click
+        QTest::qWait(350);
+        click(pointOn(qsl("Loot")));
+        QVERIFY(folded(qsl("Loot")));
+    }
+
+    void test_aClickOnTheChevronDoesTheSame()
+    {
+        send(section(qsl("Loot"), qsl("a sword\n")));
+        paintSettled(upper());
+        click(chevronBox(upper(), qsl("Loot")).center().toPoint());
+        QVERIFY(!folded(qsl("Loot")));
+    }
+
+    void test_aClickOnAnotherLineFoldsNothing()
+    {
+        send(section(qsl("Loot"), qsl("a sword\n"), true) + qsl("after it\n"));
+        paintSettled(upper());
+        click(pointOn(qsl("a sword")));
+        click(pointOn(qsl("after it")));
+        QVERIFY(!folded(qsl("Loot")));
+    }
+
+    void test_aDragAcrossTheSummarySelectsAndDoesNotFold()
+    {
+        send(section(qsl("A longer summary"), qsl("a sword\n")));
+        paintSettled(upper());
+        const int row = rowOf(qsl("A longer summary"));
+        const int column = static_cast<int>(buffer().lineBuffer.at(row).indexOf(qsl("A longer")));
+        const QPoint from = upper()->cellRectInView(row, column).center();
+        const QPoint to = upper()->cellRectInView(row, column + 8).center();
+        QTest::mousePress(upper(), Qt::LeftButton, Qt::NoModifier, from);
+        QTest::mouseMove(upper(), to);
+        QTest::mouseRelease(upper(), Qt::LeftButton, Qt::NoModifier, to);
+        settle();
+        QVERIFY(upper()->hasSelectedText());
+        QVERIFY(folded(qsl("A longer summary")));
+    }
+
+    void test_aPressThatEndsOnAnotherLineDoesNotFold()
+    {
+        send(qsl("before it\n") + section(qsl("Loot"), qsl("a sword\n")));
+        paintSettled(upper());
+        QTest::mousePress(upper(), Qt::LeftButton, Qt::NoModifier, pointOn(qsl("Loot")));
+        QTest::mouseRelease(upper(), Qt::LeftButton, Qt::NoModifier, pointOn(qsl("before it")));
+        settle();
+        QVERIFY(folded(qsl("Loot")));
+    }
+
+    void test_aDoubleClickSelectsAndLeavesTheFoldAsOneClickMadeIt()
+    {
+        send(section(qsl("Loot"), qsl("a sword\n")));
+        paintSettled(upper());
+        // As the window system sends one: a press, a release, the double click's press and its release. QTest's
+        // mouseDClick() on a widget is the third of those alone
+        const QPoint point = pointOn(qsl("Loot"));
+        QTest::mouseClick(upper(), Qt::LeftButton, Qt::NoModifier, point);
+        QTest::mouseDClick(upper(), Qt::LeftButton, Qt::NoModifier, point);
+        QTest::mouseRelease(upper(), Qt::LeftButton, Qt::NoModifier, point);
+        settle();
+        QVERIFY(!folded(qsl("Loot")));
+        QVERIFY(upper()->hasSelectedText());
+    }
+
+    // Left of the text too, the second click takes the nearest word, and a click that selects does not fold
+    void test_aDoubleClickOnTheChevronFoldsOnce()
+    {
+        send(section(qsl("Loot"), qsl("a sword\n")));
+        paintSettled(upper());
+        const QPoint point = chevronBox(upper(), qsl("Loot")).center().toPoint();
+        QTest::mouseClick(upper(), Qt::LeftButton, Qt::NoModifier, point);
+        QTest::mouseDClick(upper(), Qt::LeftButton, Qt::NoModifier, point);
+        QTest::mouseRelease(upper(), Qt::LeftButton, Qt::NoModifier, point);
+        settle();
+        QVERIFY(!folded(qsl("Loot")));
+    }
+
+    void test_aLinkInTheSummaryIsFollowedNotFolded()
+    {
+        send(section(qsl("Go and [look](send:look) around"), qsl("a sword\n")));
+        paintSettled(upper());
+        const int row = rowOf(qsl("Go and look"));
+        QVERIFY(row >= 0);
+        const int column = static_cast<int>(buffer().lineBuffer.at(row).indexOf(qsl("look"))) + 1;
+        const int link = buffer().getLinkIndexAt(row, column);
+        QVERIFY(link != 0);
+        click(upper()->cellRectInView(row, column).center());
+        QVERIFY(buffer().isLinkVisited(link));
+        QVERIFY(folded(qsl("Go and look")));
+        // Off the link, the same line folds
+        QTest::qWait(350);
+        click(pointOn(qsl("Go and")));
+        QVERIFY(!folded(qsl("Go and look")));
+    }
+
+    void test_thePointerIsAHandOverASummary()
+    {
+        send(section(qsl("Loot"), qsl("a sword\n"), true) + qsl("after it\n"));
+        paintSettled(upper());
+        QTest::mouseMove(upper(), pointOn(qsl("Loot")));
+        settle();
+        QCOMPARE(upper()->cursor().shape(), Qt::PointingHandCursor);
+        QTest::mouseMove(upper(), pointOn(qsl("a sword")));
+        settle();
+        QCOMPARE(upper()->cursor().shape(), Qt::IBeamCursor);
+    }
+
+    void test_aRightClickOpensTheMenuAndDoesNotFold()
+    {
+        send(section(qsl("Loot"), qsl("a sword\n")));
+        paintSettled(upper());
+        QTest::mouseClick(upper(), Qt::RightButton, Qt::NoModifier, pointOn(qsl("Loot")));
+        settle();
+        QMenu* menu = upper()->findChild<QMenu*>();
+        QVERIFY(menu);
+        menu->close();
+        delete menu;
+        QVERIFY(folded(qsl("Loot")));
+    }
+
+    void test_aCtrlClickTakesTheLineAndDoesNotFold()
+    {
+        send(section(qsl("Loot"), qsl("a sword\n")));
+        paintSettled(upper());
+        click(pointOn(qsl("Loot")), Qt::ControlModifier);
+        QVERIFY(upper()->hasSelectedText());
+        QVERIFY(folded(qsl("Loot")));
+    }
+
+    void test_aShiftClickDoesNotFold()
+    {
+        send(section(qsl("Loot"), qsl("a sword\n")));
+        paintSettled(upper());
+        click(pointOn(qsl("Loot")), Qt::ShiftModifier);
+        QVERIFY(folded(qsl("Loot")));
+    }
+
+    void test_aClickOnTheTimestampTakesTheLineAndDoesNotFold()
+    {
+        mpConsole->slot_toggleTimeStamps(true);
+        send(section(qsl("Loot"), qsl("a sword\n")));
+        paintSettled(upper());
+        const QPoint onTheTime(upper()->style().sideMargin + 2, pointOn(qsl("Loot")).y());
+        click(onTheTime);
+        const bool selected = upper()->hasSelectedText();
+        const bool stillFolded = folded(qsl("Loot"));
+        mpConsole->slot_toggleTimeStamps(false);
+        QVERIFY(selected);
+        QVERIFY(stillFolded);
     }
 };
 

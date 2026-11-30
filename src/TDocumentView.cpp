@@ -55,6 +55,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 TDocumentView::TDocumentView(TConsole* pConsole, QWidget* parent, const bool isLowerPane)
 : QWidget(parent)
@@ -896,6 +897,7 @@ void TDocumentView::raiseMouseEvent(const QMouseEvent* event, const bool press)
 
 void TDocumentView::mousePressEvent(QMouseEvent* event)
 {
+    mFoldPressLine = -1;
     raiseMouseEvent(event, true);
     if (event->button() == Qt::MiddleButton) {
         mpConsole->clearSplit();
@@ -979,17 +981,27 @@ void TDocumentView::mousePressEvent(QMouseEvent* event)
     case TTextSelection::Press::armed:
         break;
     }
+    // A plain press on a summary, which the release folds or unfolds unless something is selected by then, as a drag
+    // and a double click's second press both do
+    if (event->modifiers() == Qt::NoModifier && !under.below) {
+        const int head = rows.paragraphHead(under.row);
+        if (sections().summary(rows, head)) {
+            mFoldPressLine = lineIdOf(head);
+        }
+    }
     event->accept();
 }
 
 void TDocumentView::mouseMoveEvent(QMouseEvent* event)
 {
-    const int linkIndex = linkUnder(cellUnder(event->position()));
+    const Under hover = cellUnder(event->position());
+    const int linkIndex = linkUnder(hover);
     if (linkIndex) {
         setCursor(mpLinks->cursorFor(linkIndex));
         QToolTip::showText(event->globalPosition().toPoint(), mpLinks->tooltipMarkup(linkIndex), this);
     } else {
-        setCursor(Qt::IBeamCursor);
+        const bool onSummary = hover.row >= 0 && !hover.below && !hover.inTimeStamp && sections().summary(buffer(), buffer().paragraphHead(hover.row));
+        setCursor(onSummary ? Qt::PointingHandCursor : Qt::IBeamCursor);
         QToolTip::hideText();
     }
     if (mpLinks->hoverAt(linkIndex)) {
@@ -1043,6 +1055,15 @@ void TDocumentView::mouseReleaseEvent(QMouseEvent* event)
         if (buffer().getActiveLink() != 0) {
             buffer().setActiveLink(0);
             update();
+        }
+        // A click, not a drag: the press and the release on the one summary, with nothing selected between them
+        if (const qint64 pressed = std::exchange(mFoldPressLine, -1); pressed >= 0 && event->modifiers() == Qt::NoModifier && !mpSelection->hasSelection()) {
+            const Under under = cellUnder(event->position());
+            const TBuffer& rows = buffer();
+            const int head = under.row >= 0 && !under.below ? rows.paragraphHead(under.row) : -1;
+            if (head >= 0 && lineIdOf(head) == pressed && !linkUnder(under) && sections().summary(rows, head)) {
+                sections().setFolded(rows, head, !sections().folded(rows, head));
+            }
         }
     }
     // Scripts hear no right-button release, as from the grid's panes: here the press has already opened a menu
