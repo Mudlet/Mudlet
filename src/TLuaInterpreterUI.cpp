@@ -139,12 +139,14 @@ static bool namesAFileOrItem(const char* source)
 
 // Passes over code no package owns, such as Geyser's, so what Geyser makes for a package is the package's; and over a
 // library, to the package that lists it in its dependencies. Code compiled from a string counts as the profile's, as
-// that is how a "lua" alias runs what the player types.
+// that is how a "lua" alias runs what the player types. Stops at the C++ that ran the script, so a handler, trigger or
+// alias stays its own package's whoever raised the event, fed the line or expanded the alias.
 static QStringList packagesOfCaller(lua_State* L, Host& host)
 {
     QSet<QString> callers;
     lua_Debug frame;
-    for (int level = 1; lua_getstack(L, level, &frame); ++level) {
+    const int scriptLevels = host.getLuaInterpreter()->levelsOfRunningScript(L);
+    for (int level = 1; level < scriptLevels && lua_getstack(L, level, &frame); ++level) {
         if (!lua_getinfo(L, "S", &frame) || !frame.what || !frame.source || !std::strcmp(frame.what, "C") || !std::strcmp(frame.what, "tail")) {
             continue;
         }

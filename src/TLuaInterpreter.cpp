@@ -6630,6 +6630,22 @@ std::pair<bool, bool> TLuaInterpreter::callMultiReturnBool(const QString& functi
     return {!error, returnValue};
 }
 
+int TLuaInterpreter::stackLevels(lua_State* L)
+{
+    int levels = 0;
+    lua_Debug frame;
+    while (L && lua_getstack(L, levels, &frame)) {
+        ++levels;
+    }
+    return levels;
+}
+
+int TLuaInterpreter::levelsOfRunningScript(lua_State* L) const
+{
+    // A coroutine's stack holds only its own frames, none of the C++ that ran a script
+    return L == pGlobalLua ? stackLevels(L) - mLevelsBelowScript : std::numeric_limits<int>::max();
+}
+
 // No documentation available in wiki - internal function
 bool TLuaInterpreter::callReference(lua_State* L, QString name, int parameters)
 {

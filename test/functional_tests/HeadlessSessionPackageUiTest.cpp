@@ -229,6 +229,45 @@ registerAnonymousEventHandler("ignoresLibraryMake", function() libraryMake("forT
         QVERIFY(session.shutdown(false));
     }
 
+    // Raising an event, or expanding an alias, runs the library's own code rather than calling into it
+    void test_aLibrarysHandlerOrAliasIsTheLibrarysWhoeverRunsIt()
+    {
+        const QString name = qsl("Headless Package Ui Library Handler");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(install(session, qsl("phoneLibrary"), "phoneLibraryScript", R"(
+registerAnonymousEventHandler("phoneLibraryMake", function()
+  createLabel("byLibraryHandler", 0, 0, 10, 10, 1)
+  coroutine.wrap(function() createLabel("byLibraryCoroutine", 0, 60, 10, 10, 1) end)()
+end)
+tempAlias("^phoneLibraryAlias$", function() createLabel("byLibraryAlias", 0, 20, 10, 10, 1) end)
+function phoneLibraryMake(label) createLabel(label, 0, 40, 10, 10, 1) end
+)"));
+        QVERIFY(install(session, qsl("desktopUser"), "desktopUserScript", R"(
+function desktopUserRaise() raiseEvent("phoneLibraryMake") end
+function desktopUserExpand() expandAlias("phoneLibraryAlias", false) end
+function desktopUserCall() phoneLibraryMake("byLibraryCall") end
+)"));
+        QVERIFY(session.runLua(qsl(R"(
+setPackageInfo("phoneLibrary", "mobile", "yes")
+setPackageInfo("desktopUser", "dependencies", "phoneLibrary")
+desktopUserRaise()
+desktopUserExpand()
+desktopUserCall()
+)")));
+        QStringList wrong;
+        for (const QString& label : {qsl("byLibraryHandler"), qsl("byLibraryCoroutine"), qsl("byLibraryAlias")}) {
+            if (makersOf(session, label) != QStringList{qsl("phoneLibrary")} || !mobileOf(session, label)) {
+                wrong << qsl("%1 is made by %2").arg(label, makersOf(session, label).join(qsl(", ")));
+            }
+        }
+        QVERIFY2(wrong.isEmpty(), qPrintable(wrong.join(qsl("; "))));
+        QCOMPARE(makersOf(session, qsl("byLibraryCall")), QStringList{qsl("desktopUser")});
+        QVERIFY(!mobileOf(session, qsl("byLibraryCall")));
+        QVERIFY(session.shutdown(false));
+    }
+
     // Two packages each with a script of one name: the window is either's, and so suits a phone if either says so
     void test_aCollisionSuitsAPhoneOnlyOnceOneOfThemSaysSo()
     {
