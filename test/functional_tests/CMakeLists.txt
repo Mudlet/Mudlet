@@ -971,7 +971,7 @@ set_tests_properties(SettingsBannerTest
                      SettingsSearchTest
                      SettingsShellNavigationTest
                      PROPERTIES TIMEOUT 300)
-# SettingsAppearanceTest's 21 methods take 200s on the macOS runner and over 300s on a loaded one
+# SettingsAppearanceTest takes ~200s on the macOS runner and hit 300s on a loaded one
 set_tests_properties(SettingsAppearanceTest PROPERTIES TIMEOUT 600)
 
 # PackageRepositoryDownloadTest passes in seconds, so this timeout is only ever
@@ -992,7 +992,7 @@ set_tests_properties(HostWidgetDecouplingTest PROPERTIES TIMEOUT 300)
 set_tests_properties(ConsoleModelExtractionTest PROPERTIES TIMEOUT 600)
 
 # The macOS runner runs ctest at twice its 3 cores beside the Lua suite, which takes
-# these to the 60s default although their median run there is 35s
+# these from a ~35s median there to the 60s default or near it
 set_tests_properties(ReadabilityAuditTest PROPERTIES TIMEOUT 300)
 if(USE_3DMAPPER)
     set_tests_properties(ModernMapperSceneTest Map3DViewEditingTest Map3DViewInteractionTest PROPERTIES TIMEOUT 300)
