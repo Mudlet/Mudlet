@@ -26,8 +26,8 @@
  * sat side by side are columns that stay whole, side by side while both fit and
  * one under the other when they do not. The two colour cards, the Main
  * display's and the map's, are one grid of label-and-row pairs, two to a row
- * with every row one width, and one to a row where two do not fit; under them
- * the console colours are a table with a preview beside it.
+ * with the rows of a column one width, and one to a row where two do not fit;
+ * under them the console colours are a table with a preview beside it.
  *
  * Run with: ctest -R SettingsPageFlowTest -V
  */
@@ -39,7 +39,6 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QGroupBox>
-#include <QGuiApplication>
 #include <QLabel>
 #include <QLineEdit>
 #include <QPushButton>
@@ -48,6 +47,7 @@
 #include <QScrollBar>
 #include <QSettings>
 #include <QSpinBox>
+#include <QStackedWidget>
 #include <QTranslator>
 
 #include <algorithm>
@@ -59,6 +59,7 @@
 #include "FlowLayout.h"
 #include "MudletApp.h"
 #include "PairGridLayout.h"
+#include "PixelTestHelper.h"
 #include "PortableModeTestHelper.h"
 #include "ProfileTestHelper.h"
 #include "SettingsTestHelper.h"
@@ -282,17 +283,19 @@ private:
         return mpPreferences->findChild<uiDesign::ColourValue*>(qsl("settingsColour_%1").arg(pChoose->objectName().remove(qsl("pushButton_"))));
     }
 
-    // Both states of a colour grid: every row one width, the leading rows
-    // down one edge and the trailing down another, two pairs to a row; or one
-    // pair to a row, in order, every row down the one edge
+    // Both states of a colour grid: two pairs to a row, the leading rows one
+    // width down one edge and the trailing rows one width down another; or one
+    // pair to a row, in order, every row one width down the one edge
     void verifyColourGrid(const QList<std::pair<QLabel*, QWidget*>>& pairs, const bool twoPairs)
     {
-        const int width = pairs.first().second->width();
         for (int index = 0; index < pairs.size(); ++index) {
             const auto& [pLabel, pRow] = pairs.at(index);
-            QVERIFY2(pRow->width() == width, qPrintable(qsl("the row '%1' is %2px wide where the first is %3px").arg(pRow->objectName()).arg(pRow->width()).arg(width)));
-            QVERIFY2(levelWith(pRow, pLabel) && pRow->geometry().left() > pLabel->geometry().right(), qPrintable(qsl("'%1' is not level with the row after it").arg(pLabel->objectName())));
             QWidget* pAlignedRow = pairs.at(twoPairs ? index % 2 : 0).second;
+            QVERIFY2(pRow->width() == pAlignedRow->width(),
+                     qPrintable(qsl("the row '%1' is %2px wide where '%3' is %4px").arg(pRow->objectName()).arg(pRow->width()).arg(pAlignedRow->objectName()).arg(pAlignedRow->width())));
+            QVERIFY2(pRow->width() >= pRow->sizeHint().width(),
+                     qPrintable(qsl("the row '%1' is %2px wide, narrower than the %3px its contents need").arg(pRow->objectName()).arg(pRow->width()).arg(pRow->sizeHint().width())));
+            QVERIFY2(levelWith(pRow, pLabel) && pRow->geometry().left() > pLabel->geometry().right(), qPrintable(qsl("'%1' is not level with the row after it").arg(pLabel->objectName())));
             QVERIFY2(pRow->geometry().left() == pAlignedRow->geometry().left(),
                      qPrintable(qsl("the row '%1' starts at %2px, out of line with '%3' at %4px")
                                         .arg(pRow->objectName())
@@ -398,7 +401,7 @@ private:
 
     // A colour's row: its field, then its opacity box where it may be
     // see-through, then the button choosing it, level with one another and at a
-    // colour well's height, so the card is no taller than its wells made it
+    // field's height
     void verifyColourRow(QPushButton* pChoose, const bool seeThrough)
     {
         uiDesign::ColourValue* pField = fieldOf(pChoose);
@@ -415,8 +418,7 @@ private:
         inOrder.append(pChoose);
         for (int index = 0; index < inOrder.size(); ++index) {
             QWidget* pPart = inOrder.at(index);
-            QVERIFY2(pPart->height() == uiDesign::scmColourWellHeight,
-                     qPrintable(qsl("'%1' is %2px tall, not a colour well's %3px").arg(pPart->objectName()).arg(pPart->height()).arg(uiDesign::scmColourWellHeight)));
+            QVERIFY2(pPart->height() == uiDesign::scmInputHeight, qPrintable(qsl("'%1' is %2px tall, not a field's %3px").arg(pPart->objectName()).arg(pPart->height()).arg(uiDesign::scmInputHeight)));
             QVERIFY2(levelWith(pPart, pField), qPrintable(qsl("'%1' is not level with '%2'").arg(pPart->objectName(), pField->objectName())));
             if (index > 0) {
                 QVERIFY2(pPart->geometry().left() > inOrder.at(index - 1)->geometry().right(),
@@ -425,6 +427,144 @@ private:
         }
         QCOMPARE(pChoose->width(), pChoose->height());
         QVERIFY2(pChoose->text().isEmpty() && !pChoose->icon().isNull(), qPrintable(qsl("'%1' is not a glyph button").arg(pChoose->objectName())));
+    }
+
+    // A line a few pixels past a field's content, which a control held to a field's height would clip
+    static constexpr int scmLargerFontLine = uiDesign::scmInputContentHeight + 4;
+
+    // Every single-line control on every settings page, handed to visit while
+    // its page is the one shown: a line field, a list, a number box or a
+    // colour row. A row scrolled out of the window is still laid out, so it
+    // counts. A void helper, so the caller checks QTest::currentTestFailed()
+    // after it.
+    void walkSingleLineControls(const std::function<void(const QString& page, QWidget* pControl)>& visit)
+    {
+        QStringList pages;
+        for (const auto& category : mpPreferences->categoryDefinitions()) {
+            pages << category.key;
+        }
+        pages << mpPreferences->mSubpageIndexes.keys();
+        const auto singleLine = [](const QWidget* pWidget) {
+            if (qobject_cast<const QComboBox*>(pWidget) || qobject_cast<const QAbstractSpinBox*>(pWidget)) {
+                return true;
+            }
+            // A list's or a number box's own editor is the inside of that control, not a field beside it
+            const QWidget* pParent = pWidget->parentWidget();
+            return qobject_cast<const QLineEdit*>(pWidget) && !qobject_cast<const QComboBox*>(pParent) && !qobject_cast<const QAbstractSpinBox*>(pParent);
+        };
+        QSet<QWidget*> walkedPages;
+        int walked = 0;
+        for (const QString& page : std::as_const(pages)) {
+            mpPreferences->setTab(page);
+            qApp->processEvents();
+            QWidget* pPage = mpPreferences->mpStackedWidget_categories->currentWidget();
+            QVERIFY2(pPage, qPrintable(qsl("the '%1' page is not in the stack").arg(page)));
+            walkedPages.insert(pPage);
+            for (QWidget* pControl : pPage->findChildren<QWidget*>()) {
+                if (!singleLine(pControl) || !pControl->isVisibleTo(pPage)) {
+                    continue;
+                }
+                ++walked;
+                visit(page, pControl);
+            }
+        }
+        // All but the search results, which hold only cards borrowed from the pages walked here
+        QVERIFY(!walkedPages.contains(mpPreferences->mpScrollArea_searchResults));
+        QCOMPARE(walkedPages.size() + 1, mpPreferences->mpStackedWidget_categories->count());
+        // A walk that stopped finding controls cannot pass as a clean one
+        QVERIFY2(walked >= 100, qPrintable(qsl("only %1 single-line controls were found on %2 pages").arg(walked).arg(pages.size())));
+    }
+
+    // For a stylesheet, which names its size in pixels
+    static int pixelSizeTallerThanAField()
+    {
+        QFont font = QApplication::font();
+        int pixels = uiDesign::scmInputContentHeight;
+        for (; pixels < 96; ++pixels) {
+            font.setPixelSize(pixels);
+            if (QFontMetrics(font).height() >= scmLargerFontLine) {
+                break;
+            }
+        }
+        return pixels;
+    }
+
+    // Each single-line control's text fits inside its frame, and every one of
+    // them is the one height the settings' font asks for, but the map style
+    // list held taller for its pictures
+    void verifySingleLineControlsFitTheirText()
+    {
+        const int frame = uiDesign::scmInputHeight - uiDesign::scmInputContentHeight;
+        const int expected = uiDesign::inputHeight(mpPreferences->mpWidget_shell);
+        QVERIFY2(expected > uiDesign::scmInputHeight,
+                 qPrintable(qsl("the settings' font asks for %1px, no more than a field's %2px, so nothing here is measured").arg(expected).arg(uiDesign::scmInputHeight)));
+        QStringList misfits;
+        walkSingleLineControls([this, frame, expected, &misfits](const QString& page, QWidget* pControl) {
+            const QString name = qsl("%1: %2 '%3'").arg(page, QString::fromLatin1(pControl->metaObject()->className()), pControl->objectName());
+            if (pControl->height() - frame < pControl->fontMetrics().height()) {
+                misfits << qsl("%1 clips its %2px line at %3px").arg(name).arg(pControl->fontMetrics().height()).arg(pControl->height());
+            }
+            if (pControl != mpPreferences->comboBox_mapStyle && pControl->height() != expected) {
+                misfits << qsl("%1 is %2px, not %3px").arg(name).arg(pControl->height()).arg(expected);
+            }
+        });
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        // The buttons on the log folder's row, beside its field
+        for (const QPushButton* pButton : {mpPreferences->pushButton_whereToLog, mpPreferences->pushButton_resetLogDir}) {
+            if (pButton->height() != expected) {
+                misfits << qsl("general: the button '%1' is %2px, not %3px").arg(pButton->objectName()).arg(pButton->height()).arg(expected);
+            }
+        }
+        for (const QString& misfit : std::as_const(misfits)) {
+            qWarning().noquote() << misfit;
+        }
+        QVERIFY2(misfits.isEmpty(), qPrintable(qsl("%1 single-line controls clip their text or stand at another height - listed above").arg(misfits.size())));
+    }
+
+    // For a sheet that sets a font on the single-line controls and not on the
+    // window around them
+    void verifyControlsFitAFontOfTheirOwn()
+    {
+        const int frame = uiDesign::scmInputHeight - uiDesign::scmInputContentHeight;
+        QLineEdit* pField = mpPreferences->lineEdit_logFileFolder;
+        QTRY_VERIFY2(pField->fontMetrics().height() >= scmLargerFontLine, "SETUP: the stylesheet's font never reached the fields");
+        QVERIFY2(mpPreferences->mpWidget_shell->fontMetrics().height() < scmLargerFontLine, "SETUP: the stylesheet's font reached the window as well");
+        // The window is styled again queued, once the controls have their font; the walk below says what is left clipped
+        QTest::qWaitFor(
+                [pField, frame]() {
+                    return pField->height() - frame >= pField->fontMetrics().height();
+                },
+                2000);
+        int reached = 0;
+        QStringList clipped;
+        walkSingleLineControls([frame, &reached, &clipped](const QString& page, QWidget* pControl) {
+            const int line = pControl->fontMetrics().height();
+            reached += line >= scmLargerFontLine ? 1 : 0;
+            if (pControl->height() - frame < line) {
+                clipped << qsl("%1: %2 '%3' clips its %4px line at %5px").arg(page, QString::fromLatin1(pControl->metaObject()->className()), pControl->objectName()).arg(line).arg(pControl->height());
+            }
+        });
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QVERIFY2(reached >= 100, qPrintable(qsl("SETUP: the stylesheet's font reached only %1 controls").arg(reached)));
+        for (const QString& control : std::as_const(clipped)) {
+            qWarning().noquote() << control;
+        }
+        QVERIFY2(clipped.isEmpty(), qPrintable(qsl("%1 single-line controls clip their text - listed above").arg(clipped.size())));
+        // The walk ends on a subpage of the first page, which asking for that page again would not leave
+        mpPreferences->setTab(qsl("mapper"));
+        verifySingleLineControlsFitTheirText();
+    }
+
+    // From the control's own leading edge to where its first character is
+    // drawn: the cursor's place before it
+    static int textStart(QLineEdit* pEdit, const QWidget* pControl)
+    {
+        pEdit->setCursorPosition(0);
+        return pEdit->mapTo(pControl, pEdit->inputMethodQuery(Qt::ImCursorRectangle).toRect().topLeft()).x();
     }
 
 private slots:
@@ -715,6 +855,23 @@ private slots:
         }
         auto* pDisplayGrid = dynamic_cast<uiDesign::PairGridLayout*>(pDisplayColours->layout());
         const int displayTwoPairs = pDisplayGrid->sizeHint().width();
+        // Two pairs to a row take what each column's own pairs need: Background's opacity box is the trailing column's
+        // alone, and the leading column keeps no room for one
+        int leadingLabel = 0;
+        int leadingRow = 0;
+        int trailingLabel = 0;
+        int trailingRow = 0;
+        for (qsizetype index = 0; index < displayRows.size(); ++index) {
+            const auto& [pLabel, pRow] = displayRows.at(index);
+            int& label = index % 2 ? trailingLabel : leadingLabel;
+            int& row = index % 2 ? trailingRow : leadingRow;
+            label = std::max(label, pLabel->sizeHint().width());
+            row = std::max(row, pRow->sizeHint().width());
+        }
+        QVERIFY2(leadingRow < trailingRow, qPrintable(qsl("SETUP: the leading rows need %1px, no less than the trailing ones' %2px with the opacity box").arg(leadingRow).arg(trailingRow)));
+        const QMargins displayMargins = pDisplayGrid->contentsMargins();
+        const int gapAcross = pDisplayGrid->horizontalSpacing();
+        QCOMPARE(displayTwoPairs, displayMargins.left() + leadingLabel + gapAcross + leadingRow + pDisplayGrid->pairSpacing() + trailingLabel + gapAcross + trailingRow + displayMargins.right());
         // The cases open in a window of one width, and how much of it two pairs need follows the platform's font
         const int displayRoom = displayTwoPairs + dlgProfilePreferences::scmColourArrangementHysteresis + TestSettings::pageOf(p, qsl("mainDisplay"))->verticalScrollBar()->sizeHint().width();
         if (pDisplayColours->width() < displayRoom) {
@@ -1016,8 +1173,8 @@ private slots:
     }
 
     // Narrowed a few pixels at a time and widened again, the sidebar's names fold at the one width whichever page is
-    // on show, so a click in the sidebar never folds them, and not before the window is down to what the pages need:
-    // a colour card dropping to one pair a row is no reason to
+    // on show, so a click in the sidebar never folds them, and before a colour card drops to one pair a row: the other
+    // way round, the card would stack beside the names and spread out again as they went
     void test_theNamesFoldAtOneWidthOnEveryPage()
     {
         MudletApp::getQSettings()->setValue(qsl("settingsSidebarLabelsShown"), true);
@@ -1027,21 +1184,33 @@ private slots:
             const auto namesShown = [this]() {
                 return !TestSettings::sidebar(mpPreferences)->property(uiDesign::scmProp_rail).toBool();
             };
+            const bool mapper = page == qsl("mapper");
+            const bool colourCard = mapper || page == qsl("mainDisplay");
+            const auto twoPairs = [this, mapper]() {
+                return mapper ? mapSideBySide() : displayTwoPairsToARow();
+            };
             const int collapseBelow = mpPreferences->sidebarWidths().collapseBelow;
             if (!foldsBelow) {
                 foldsBelow = collapseBelow;
             }
             QVERIFY2(collapseBelow == foldsBelow, qPrintable(qsl("the names fold below %1px on the %2 page and below %3px on the general page").arg(collapseBelow).arg(page).arg(foldsBelow)));
 
+            // Down to the narrowest and back up, through the last width with the names and the first without
             QList<int> widths;
             for (int width = collapseBelow + 240; width >= mpPreferences->minimumWidth(); width -= 3) {
                 widths.append(width);
+                if (width == collapseBelow && width - 1 >= mpPreferences->minimumWidth()) {
+                    widths.append(width - 1);
+                }
             }
-            for (qsizetype index = widths.size() - 2; index >= 0; --index) {
+            const qsizetype narrowingSteps = widths.size();
+            for (qsizetype index = narrowingSteps - 2; index >= 0; --index) {
                 widths.append(widths.at(index));
             }
-            bool sawCardStackedBesideNames = false;
-            for (const int width : widths) {
+            bool hadTwo = true;
+            int changedAt = 0;
+            for (qsizetype index = 0; index < widths.size(); ++index) {
+                const int width = widths.at(index);
                 mpPreferences->resize(width, 760);
                 qApp->processEvents();
                 qApp->processEvents();
@@ -1049,12 +1218,28 @@ private slots:
                          qPrintable(qsl("at %1px the %2 page %3 the names, which fold below %4px").arg(width).arg(page, namesShown() ? qsl("shows") : qsl("folds")).arg(foldsBelow)));
                 const auto* pShown = qobject_cast<QScrollArea*>(mpPreferences->mpStackedWidget_categories->currentWidget());
                 QVERIFY2(pShown && pShown->horizontalScrollBar()->maximum() == 0, qPrintable(qsl("at %1px the %2 page scrolls sideways").arg(width).arg(page)));
-                if (page == qsl("mainDisplay") && namesShown() && !displayTwoPairsToARow()) {
-                    sawCardStackedBesideNames = true;
+                if (!colourCard) {
+                    continue;
                 }
-            }
-            if (page == qsl("mainDisplay")) {
-                QVERIFY2(sawCardStackedBesideNames, "the names were never shown beside the display colours one pair a row, so they folded to keep the card wide");
+                const bool two = twoPairs();
+                if (index == 0) {
+                    QVERIFY2(two, qPrintable(qsl("SETUP: at %1px the %2 page's colours are already one pair a row").arg(width).arg(page)));
+                }
+                QVERIFY2(!namesShown() || two, qPrintable(qsl("at %1px the %2 page shows the names beside its colours one pair a row").arg(width).arg(page)));
+                // Each way, the colours change their arrangement once at most
+                if (index == narrowingSteps) {
+                    changedAt = 0;
+                }
+                if (two != hadTwo) {
+                    QVERIFY2(!changedAt,
+                             qPrintable(qsl("%1 to %2px, the %3 page's colours went back to %4 a row, after changing at %5px")
+                                                .arg(index < narrowingSteps ? qsl("narrowed") : qsl("widened"))
+                                                .arg(width)
+                                                .arg(page, two ? qsl("two pairs") : qsl("one pair"))
+                                                .arg(changedAt)));
+                    changedAt = width;
+                }
+                hadTwo = two;
             }
             delete mpPreferences;
             mpPreferences = nullptr;
@@ -1149,7 +1334,7 @@ private slots:
                 for (QWidget* pPart : {static_cast<QWidget*>(pField), static_cast<QWidget*>(pChoose), static_cast<QWidget*>(pLightField), static_cast<QWidget*>(pLightChoose)}) {
                     QVERIFY2(pPart->isVisible() && qAbs(at(pPart).center().y() - at(pName).center().y()) <= 1,
                              qPrintable(qsl("%1: '%2' is not on the row of its name").arg(where, pPart->objectName())));
-                    QCOMPARE(pPart->height(), uiDesign::scmColourWellHeight);
+                    QCOMPARE(pPart->height(), uiDesign::scmInputHeight);
                 }
                 QVERIFY2(at(pName).top() > at(pRowAbove).bottom(), qPrintable(qsl("%1 is not under the row before it").arg(where)));
                 pRowAbove = pName;
@@ -1215,37 +1400,147 @@ private slots:
         }
     }
 
-    // The colour cards' rows were wells a line of words and 8px tall; they are
-    // now fields at the 22px such a well comes to under macOS's 13pt face, and
-    // the table adds its line of headings. The heights compared against were
-    // measured with the wells, in this 1060px dialog: offscreen the Main
-    // display's card was 434px and the map's 442px, under cocoa 448px and
-    // 456px. Each card is to stay within 12px of that: the headings add a line
-    // of words and a row gap (21px offscreen), and each of the 11 or 12 rows
-    // gives back what its well was taller than 22px (1px offscreen, 2px under
-    // cocoa) - about 10px taller offscreen and level under cocoa. The wells
-    // stood the map's eight four to a column, where its leading column holds
-    // five, so that card is allowed one row more on top of that.
-    void test_theColourCardsStayAsTallAsTheirWellsMadeThem()
+    // A line field, a list, a number box and a colour row standing on one row
+    // are one height, whichever page and card they are on. A row scrolled out of
+    // the window is still laid out, so it counts.
+    void test_everySingleLineControlIsAFieldsHeight()
     {
-#if !defined(Q_OS_MACOS)
-        QSKIP("the heights compared against were measured with macOS's interface face");
-#endif
-        const bool offscreen = QGuiApplication::platformName() == qsl("offscreen");
-        if (!offscreen && QGuiApplication::platformName() != qsl("cocoa")) {
-            QSKIP("the heights compared against were measured offscreen and under cocoa");
+        QVERIFY2(openPreferences(), "the settings dialog never appeared");
+        QStringList offHeight;
+        walkSingleLineControls([this, &offHeight](const QString& page, const QWidget* pControl) {
+            // The one held taller on purpose: it shows each map style as a picture taller than a field
+            if (pControl == mpPreferences->comboBox_mapStyle) {
+                if (pControl->height() <= uiDesign::scmInputHeight + mpPreferences->comboBox_mapStyle->iconSize().height() / 2) {
+                    offHeight << qsl("the map style list is %1px tall, too short for its %2px pictures").arg(pControl->height()).arg(mpPreferences->comboBox_mapStyle->iconSize().height());
+                }
+                return;
+            }
+            if (pControl->height() != uiDesign::scmInputHeight) {
+                offHeight << qsl("%1: %2 '%3' is %4px").arg(page, QString::fromLatin1(pControl->metaObject()->className()), pControl->objectName()).arg(pControl->height());
+            }
+        });
+        if (QTest::currentTestFailed()) {
+            return;
         }
-        QVERIFY2(openPreferences(qsl("mainDisplay")), "the settings dialog never appeared");
-        const QList<std::tuple<QString, QGroupBox*, int, int>> cards{{qsl("mainDisplay"), mpPreferences->groupBox_displayColors, offscreen ? 434 : 448, 0},
-                                                                     {qsl("mapper"), mpPreferences->groupBox_mapperColors, offscreen ? 442 : 456, 1}};
-        for (const auto& [page, pCard, before, rowsAdded] : cards) {
-            mpPreferences->setTab(page);
-            qApp->processEvents();
-            const int row = fieldOf(mpPreferences->pushButton_mapInfoBg)->parentWidget()->geometry().top() - fieldOf(mpPreferences->pushButton_background_color_2)->parentWidget()->geometry().top();
-            const int allowed = before + rowsAdded * row;
-            QVERIFY2(qAbs(pCard->height() - allowed) <= 12,
-                     qPrintable(qsl("the '%1' card is %2px tall, where its wells made it %3px and its rows add %4px").arg(pCard->title()).arg(pCard->height()).arg(before).arg(rowsAdded * row)));
+        // One line each: a failure message is cut short long before a list this long ends
+        for (const QString& control : std::as_const(offHeight)) {
+            qWarning().noquote() << control;
         }
+        QVERIFY2(offHeight.isEmpty(), qPrintable(qsl("%1 single-line controls are not a field's %2px - listed above").arg(offHeight.size()).arg(uiDesign::scmInputHeight)));
+    }
+
+    // A font whose line is taller than a field's takes every single-line
+    // control up with it, so none clips its text and they still meet on a row
+    void test_aLargerApplicationFontGrowsEverySingleLineControl()
+    {
+        const QFont priorFont = QApplication::font();
+        QApplication::setFont(TestPixels::fontWithLineOfAtLeast(priorFont, scmLargerFontLine));
+        auto restore = qScopeGuard([priorFont]() {
+            QApplication::setFont(priorFont);
+        });
+        QVERIFY2(openPreferences(), "the settings dialog never appeared");
+        verifySingleLineControlsFitTheirText();
+    }
+
+    // The same through a script's application stylesheet, whose font reaches a
+    // widget only once it is polished, after the window first wrote its sheets
+    void test_aStyleSheetFontGrowsEverySingleLineControl()
+    {
+        const QString priorSheet = qApp->styleSheet();
+        mudlet::self()->setAppStyleSheet(qsl("QWidget { font-size: %1px; }").arg(pixelSizeTallerThanAField()));
+        auto restore = qScopeGuard([priorSheet]() {
+            mudlet::self()->setAppStyleSheet(priorSheet);
+        });
+        QVERIFY2(openPreferences(), "the settings dialog never appeared");
+        verifySingleLineControlsFitTheirText();
+    }
+
+    // A profile's stylesheet is set on the dialog each time it is shown, so
+    // its font arrives with the window already styled
+    void test_aProfileStyleSheetFontGrowsEverySingleLineControlOfAnOpenWindow()
+    {
+        QVERIFY2(openPreferences(), "the settings dialog never appeared");
+        mpPreferences->setStyleSheet(qsl("QWidget { font-size: %1px; }").arg(pixelSizeTallerThanAField()));
+        QTRY_VERIFY2(uiDesign::inputHeight(mpPreferences->mpWidget_shell) > uiDesign::scmInputHeight && mpPreferences->lineEdit_logFileFolder->height() > uiDesign::scmInputHeight,
+                     "the fields did not grow with the stylesheet's font");
+        verifySingleLineControlsFitTheirText();
+    }
+
+    // A sheet aimed at the controls themselves leaves the window's font as it
+    // was, so only the controls' own font can tell how tall they must be
+    void test_aStyleSheetFontOnTheControlsAloneGrowsThemAll()
+    {
+        const QString priorSheet = qApp->styleSheet();
+        mudlet::self()->setAppStyleSheet(qsl("QLineEdit, QComboBox, QAbstractSpinBox { font-size: %1px; }").arg(pixelSizeTallerThanAField()));
+        auto restore = qScopeGuard([priorSheet]() {
+            mudlet::self()->setAppStyleSheet(priorSheet);
+        });
+        QVERIFY2(openPreferences(), "the settings dialog never appeared");
+        verifyControlsFitAFontOfTheirOwn();
+    }
+
+    void test_aProfileStyleSheetFontOnTheControlsAloneGrowsThemAllInAnOpenWindow()
+    {
+        QVERIFY2(openPreferences(), "the settings dialog never appeared");
+        mpPreferences->setStyleSheet(qsl("QLineEdit, QComboBox, QAbstractSpinBox { font-size: %1px; }").arg(pixelSizeTallerThanAField()));
+        verifyControlsFitAFontOfTheirOwn();
+    }
+
+    // A spin box's value starts as far into the box as a field's text does
+    // into the field, where Qt's stylesheet style lays the box's editor over
+    // the frame and the padding on the leading side. A box fitNumberBoxes()
+    // looks after places its value itself and gets no leading inset.
+    void test_aNumberBoxValueStartsWhereAFieldsTextDoes()
+    {
+        QVERIFY2(openPreferences(), "the settings dialog never appeared");
+        QList<int> fieldStarts;
+        QList<std::tuple<QString, QString, int>> boxStarts;
+        QStringList misplaced;
+        int fittedBoxes = 0;
+        walkSingleLineControls([&fieldStarts, &boxStarts, &misplaced, &fittedBoxes](const QString& page, QWidget* pControl) {
+            auto* pField = qobject_cast<QLineEdit*>(pControl);
+            if (auto* pBox = qobject_cast<QSpinBox*>(pControl)) {
+                QLineEdit* pEdit = pBox->findChild<QLineEdit*>(QString(), Qt::FindDirectChildrenOnly);
+                if (!pEdit) {
+                    return;
+                }
+                if (pBox->property("uiFittedNumberBox").toBool()) {
+                    ++fittedBoxes;
+                    if (pEdit->textMargins().left() != 0 || pEdit->textMargins().right() <= 0) {
+                        misplaced << qsl("%1: the fitted '%2' has text margins of %3px and %4px, not its own trailing inset alone")
+                                             .arg(page, pBox->objectName())
+                                             .arg(pEdit->textMargins().left())
+                                             .arg(pEdit->textMargins().right());
+                    }
+                } else if ((pBox->alignment() & Qt::AlignHorizontal_Mask) == Qt::AlignLeft) {
+                    boxStarts.append({page, pBox->objectName(), textStart(pEdit, pBox)});
+                }
+            } else if (pField && !qobject_cast<uiDesign::ColourValue*>(pField) && pField->textMargins().isNull() && pField->actions().isEmpty()
+                       && (pField->alignment() & Qt::AlignHorizontal_Mask) == Qt::AlignLeft) {
+                fieldStarts << textStart(pField, pField);
+            }
+        });
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QVERIFY2(!fieldStarts.isEmpty()
+                         && std::all_of(fieldStarts.cbegin(),
+                                        fieldStarts.cend(),
+                                        [&fieldStarts](const int start) {
+                                            return start == fieldStarts.constFirst();
+                                        }),
+                 "the plain fields do not all start their text at one place");
+        QVERIFY2(boxStarts.size() >= 5, qPrintable(qsl("only %1 number boxes with a leading value were found").arg(boxStarts.size())));
+        QVERIFY2(fittedBoxes >= 2, qPrintable(qsl("only %1 fitted number boxes were found").arg(fittedBoxes)));
+        for (const auto& [page, box, start] : std::as_const(boxStarts)) {
+            if (start != fieldStarts.constFirst()) {
+                misplaced << qsl("%1: '%2' starts its value %3px in, where a field starts its text %4px in").arg(page, box).arg(start).arg(fieldStarts.constFirst());
+            }
+        }
+        for (const QString& box : std::as_const(misplaced)) {
+            qWarning().noquote() << box;
+        }
+        QVERIFY2(misplaced.isEmpty(), qPrintable(qsl("%1 number boxes do not place their value as a field places its text - listed above").arg(misplaced.size())));
     }
 
     // However far the window is narrowed, the page fits beside the sidebar or
