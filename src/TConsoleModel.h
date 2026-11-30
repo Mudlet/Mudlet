@@ -241,7 +241,7 @@ struct TConsoleModel
     // model brings the new lines into view (TConsole::showNewLines()).
     void print(const QString& msg);
     // timeStampOverride keeps the arrival time for held-back content being replayed; csmNoTimeStamp stamps it now.
-    void print(const QString& msg, const QColor& fgColor, const QColor& bgColor, qint64 timeStampOverride = TBuffer::csmNoTimeStamp);
+    void print(const QString& msg, const QColor& fgColor, const QColor& bgColor, qint64 timeStampOverride = TBuffer::csmNoTimeStamp, TChar::AttributeFlags flags = TChar::None);
     void printSystemMessage(const QString& msg);
 
     // What printCommand() did to the buffer, which decides what the view repaints.

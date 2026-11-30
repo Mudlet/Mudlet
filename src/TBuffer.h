@@ -161,7 +161,9 @@ public:
         BoldAsked = 0x4000000,        // 0000 0100 0000 0000 0000 0000 0000 0000
         // Screen-reader-only attribute: silenced characters are omitted during verbalization.
         // Outside TestMask, so it does not affect painting or display attribute matching.
-        Silenced = 0x8000000
+        Silenced = 0x8000000,
+        // The player's own command as Mudlet echoed it. Outside TestMask: the page view keeps it at the window's edge
+        Input = 0x10000000
     };
     // clang-format on
     Q_DECLARE_FLAGS(AttributeFlags, AttributeFlag)
@@ -270,6 +272,7 @@ public:
     bool isBoldAsked() const { return mFlags & BoldAsked; }
     bool isFound() const { return mFlags & Found; }
     bool isSilenced() const { return mFlags & Silenced; }
+    bool playerInput() const { return mFlags & Input; }
     // Extended underline style accessors for enhanced OSC 8 hyperlink support
     bool isUnderlineWavy() const { return mFlags & UnderlineWavy; }
     bool isUnderlineDotted() const { return mFlags & UnderlineDotted; }

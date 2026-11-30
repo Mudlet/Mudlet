@@ -63,9 +63,21 @@ QFont kindFont(const Kind kind, const TMarkdownBlock* block, const TDocumentStyl
     }
 }
 
-qreal leftEdgeFor(const Kind kind, const TMarkdownBlock* block, const TDocumentStyle& style, const bool showTimeStamps)
+// The player's own command, which keeps to the window's edge beside the mark column, as a chat keeps the player's lines
+bool holdsInput(const TBuffer& buffer, const int row)
 {
-    qreal left = style.sideMargin + (showTimeStamps ? style.timeStampWidth : 0) + style.markGutter;
+    if (row < 0 || row >= static_cast<int>(buffer.buffer.size())) {
+        return false;
+    }
+    const auto& characters = buffer.buffer.at(row);
+    return std::any_of(characters.cbegin(), characters.cend(), [](const TChar& character) {
+        return character.playerInput();
+    });
+}
+
+qreal leftEdgeFor(const Kind kind, const TMarkdownBlock* block, const TDocumentStyle& style, const bool showTimeStamps, const bool input)
+{
+    qreal left = style.sideMargin + (showTimeStamps ? style.timeStampWidth : 0) + (input ? 0 : style.markGutter);
     if (block && !drawnAsSent(kind)) {
         left += block->quote * style.quoteIndent + block->list * style.listIndent;
     }
@@ -98,6 +110,7 @@ TParagraphLayout::TParagraphLayout(const TBuffer& buffer, const int head, const 
         mRowTexts.append(buffer.lineBuffer.at(row));
     }
     mMarkdownId = buffer.markdownBuffer.value(head);
+    mInput = holdsInput(buffer, head);
     const TMarkdownBlock* block = buffer.markdownBlock(head);
     mKind = block ? block->kind : Kind::None;
     mQuote = block ? block->quote : 0;
@@ -151,14 +164,14 @@ TParagraphLayout::TParagraphLayout(const TBuffer& buffer, const int head, const 
     }
     if (mKind == Kind::Rule) {
         mHeight = style.ruleHeight;
-        mLeft = leftEdgeFor(mKind, block, style, showTimeStamps);
+        mLeft = leftEdgeFor(mKind, block, style, showTimeStamps, mInput);
         return;
     }
 
     if (columns && (mKind == Kind::TableHeader || mKind == Kind::TableDelimiter || mKind == Kind::TableRow)) {
         mTableSerial = columns->serial;
         if (!columns->widths.isEmpty()) {
-            mLeft = leftEdgeFor(mKind, block, style, showTimeStamps);
+            mLeft = leftEdgeFor(mKind, block, style, showTimeStamps, mInput);
             if (mKind != Kind::TableDelimiter && !block->emptyTableHeader()) {
                 mpRow = std::make_unique<TTableRowLayout>(*this, buffer, head, mCells, *columns, TTableRowLook::of(*block, *columns), mLeft);
                 mHeight = mpRow->height();
@@ -170,7 +183,7 @@ TParagraphLayout::TParagraphLayout(const TBuffer& buffer, const int head, const 
     const QString display = mText.mid(mDrawStart);
     const QList<QTextLayout::FormatRange> formats = formatRuns(buffer, head, mDrawStart, static_cast<int>(display.size()));
 
-    mLeft = leftEdgeFor(mKind, block, style, showTimeStamps);
+    mLeft = leftEdgeFor(mKind, block, style, showTimeStamps, mInput);
     mLayout.setText(display);
     mLayout.setFont(kindFont(mKind, block, style));
     mLayout.setFormats(formats);
@@ -428,7 +441,7 @@ void TParagraphLayout::draw(
 {
     Q_ASSERT_X(matches(buffer, head), "TParagraphLayout::draw()", "drawn at a row the buffer no longer has it at");
     painter.save();
-    const qreal barLeft = mStyle.sideMargin + (mShowTimeStamps ? mStyle.timeStampWidth : 0) + mStyle.markGutter;
+    const qreal barLeft = mStyle.sideMargin + (mShowTimeStamps ? mStyle.timeStampWidth : 0) + (mInput ? 0 : mStyle.markGutter);
     if (mKind == Kind::Code) {
         const qreal panelLeft = mLeft - mStyle.sideMargin;
         painter.fillRect(QRectF(origin.x() + panelLeft, origin.y(), mWidth - panelLeft, mHeight), mStyle.codePanel);
@@ -592,7 +605,7 @@ int TParagraphLayout::estimatedHeight(const TBuffer& buffer, const int head, con
         averageWidth = style.proseAverageWidth;
         lineSpacing = style.bodyLineHeight;
     }
-    const qreal textWidth = std::max<qreal>(1, width - leftEdgeFor(kind, block, style, false) - style.sideMargin);
+    const qreal textWidth = std::max<qreal>(1, width - leftEdgeFor(kind, block, style, false, holdsInput(buffer, head)) - style.sideMargin);
     qsizetype characters = 0;
     for (int row = head, last = buffer.paragraphLast(head); row <= last; ++row) {
         characters += buffer.lineBuffer.at(row).size();

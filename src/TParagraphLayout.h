@@ -149,6 +149,8 @@ private:
     // Where the text starts, past the margin, the timestamp gutter and the list and quote indents
     qreal mLeft = 0;
     bool mShowTimeStamps = false;
+    // The paragraph holds the player's own command, which takes no room for marks
+    bool mInput = false;
     QString mTimeStamp;
     bool mBlinking = false;
 };

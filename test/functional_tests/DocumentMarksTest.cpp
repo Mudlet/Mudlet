@@ -395,6 +395,18 @@ private slots:
         QCOMPARE(upper()->mRebuildCount, rebuilds + 1);
     }
 
+    void test_yourInputStaysAtTheEdge()
+    {
+        send(marked(qsl("mark=ok"), qsl("a marked message\n")) + qsl("plain game text\n"));
+        QString command = qsl("look at the forge");
+        mpConsole->printCommand(command);
+        paintSettled(upper());
+        const TDocumentStyle& style = upper()->style();
+        QCOMPARE(textLeft(upper(), qsl("a marked message")), qreal(style.sideMargin + style.markGutterWidth));
+        QCOMPARE(textLeft(upper(), qsl("plain game text")), qreal(style.sideMargin + style.markGutterWidth));
+        QCOMPARE(textLeft(upper(), qsl("look at the forge")), qreal(style.sideMargin));
+    }
+
     void test_aClearGapSeparatesTheMarkFromTheText()
     {
         send(marked(qsl("mark=ok"), qsl("given room\n")));
