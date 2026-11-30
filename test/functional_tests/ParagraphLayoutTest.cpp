@@ -18,6 +18,7 @@
  ***************************************************************************/
 
 #include <QApplication>
+#include <QFontDatabase>
 #include <QImage>
 #include <QPainter>
 #include <QTemporaryDir>
@@ -59,6 +60,24 @@ private:
 
     // Sends text as the game would, inside OSC 67 unless asMarkdown is false, and returns the buffer row its first
     // line went on
+    qreal columnWidth() const { return mStyle.columnWidth; }
+
+    // As the page draws, in a main window font of fixed width: that font for prose too. The generic "monospace" can
+    // resolve to a proportional face, so an installed fixed-pitch family is picked by name
+    static TDocumentStyle pageStyle()
+    {
+        QFont display;
+        const QStringList families = QFontDatabase::families();
+        for (const QString& family : families) {
+            if (QFontDatabase::isFixedPitch(family) && !QFontDatabase::isPrivateFamily(family)) {
+                display = QFont(family);
+                break;
+            }
+        }
+        display.setPointSize(14);
+        return TDocumentStyle::make(display, display, QColorConstants::White, QColorConstants::Black);
+    }
+
     int feed(const QString& text, const bool asMarkdown = true)
     {
         TBuffer& buffer = mpConsole->buffer;
@@ -234,7 +253,61 @@ private slots:
         const TParagraphLayout item(mpConsole->buffer, head, mStyle, 800, false);
         QCOMPARE(item.displayText(), qsl("first point"));
         const int column = mpConsole->buffer.markdownHeadIndent(head) + block->contentStart;
-        QVERIFY2(item.cellRect(0, column).left() >= mStyle.sideMargin + mStyle.listIndent, qPrintable(QString::number(item.cellRect(0, column).left())));
+        QCOMPARE(item.cellRect(0, column).left(), mStyle.sideMargin + block->contentStart * columnWidth());
+    }
+
+    // The page lays an item out in the columns the grid gives it, so a marker is never wider than the room before its text
+    void test_aNumberedItemsMarkerIsNotClipped()
+    {
+        const TDocumentStyle page = pageStyle();
+        for (const QString& number : {qsl("1."), qsl("10."), qsl("100.")}) {
+            const int head = feed(qsl("%1 a numbered item\n").arg(number));
+            const TMarkdownBlock* block = mpConsole->buffer.markdownBlock(head);
+            QVERIFY(block);
+            QCOMPARE(block->kind, TMarkdownBlock::Kind::Item);
+            const TParagraphLayout item(mpConsole->buffer, head, page, 800, false);
+            const qreal left = item.cellRect(0, mpConsole->buffer.markdownHeadIndent(head) + block->contentStart).left();
+            const QFontMetricsF metrics(page.prose);
+            const qreal markerLeft = left - metrics.horizontalAdvance(QChar::Space) - metrics.horizontalAdvance(number);
+            QVERIFY2(markerLeft >= 0, qPrintable(qsl("%1 starts at %2").arg(number).arg(markerLeft)));
+        }
+    }
+
+    void test_aNestedItemIsWhereTheGridHasIt()
+    {
+        const TDocumentStyle page = pageStyle();
+        const int parent = feed(qsl("- Another, with a list inside it:\n  1. First\n"));
+        const int nested = mpConsole->buffer.paragraphLast(parent) + 1;
+        const TMarkdownBlock* block = mpConsole->buffer.markdownBlock(nested);
+        QVERIFY(block);
+        QCOMPARE(block->kind, TMarkdownBlock::Kind::Item);
+        QCOMPARE(block->list, quint8(2));
+        const TParagraphLayout parentItem(mpConsole->buffer, parent, page, 800, false);
+        const TParagraphLayout nestedItem(mpConsole->buffer, nested, page, 800, false);
+        const qreal parentText = parentItem.cellRect(0, mpConsole->buffer.markdownHeadIndent(parent) + mpConsole->buffer.markdownBlock(parent)->contentStart).left();
+        const qreal nestedText = nestedItem.cellRect(0, mpConsole->buffer.markdownHeadIndent(nested) + block->contentStart).left();
+        QCOMPARE(nestedText, page.sideMargin + block->contentStart * page.columnWidth);
+        // The grid's "  1. " under "• ": the number starts in the parent's text column
+        const QFontMetricsF metrics(page.prose);
+        QCOMPARE(nestedText - metrics.horizontalAdvance(QChar::Space) - metrics.horizontalAdvance(qsl("1.")), parentText);
+    }
+
+    void test_aContinuationLinesUpWithItsItem()
+    {
+        const int head = feed(qsl("1. An item with two paragraphs.\n\n   This is its second.\n"));
+        TBuffer& buffer = mpConsole->buffer;
+        int second = head;
+        while (second < buffer.size() && !buffer.lineBuffer.at(second).contains(qsl("This is its second."))) {
+            ++second;
+        }
+        QVERIFY(second < buffer.size());
+        const TMarkdownBlock* itemBlock = buffer.markdownBlock(head);
+        const TMarkdownBlock* block = buffer.markdownBlock(second);
+        QVERIFY(itemBlock && block);
+        QCOMPARE(block->kind, TMarkdownBlock::Kind::Continuation);
+        const TParagraphLayout item(buffer, head, mStyle, 800, false);
+        const TParagraphLayout continuation(buffer, second, mStyle, 800, false);
+        QCOMPARE(continuation.cellRect(0, buffer.markdownHeadIndent(second) + block->contentStart).left(), item.cellRect(0, buffer.markdownHeadIndent(head) + itemBlock->contentStart).left());
     }
 
     void test_aParagraphTheBufferWrappedIsOneParagraph()

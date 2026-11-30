@@ -61,6 +61,9 @@ struct TDocumentStyle
     int monoCellHeight = 0;
     int blankHeight = 0;
     int ruleHeight = 0;
+    // One column of the grid in the page's font, unrounded so many columns add up: an item's text starts at the column the
+    // grid starts it at
+    qreal columnWidth = 0;
     // Per level of list or of quote
     int listIndent = 0;
     int quoteIndent = 0;

@@ -67,10 +67,15 @@ QFont kindFont(const Kind kind, const TMarkdownBlock* block, const TDocumentStyl
 qreal leftEdgeFor(const Kind kind, const TMarkdownBlock* block, const TDocumentStyle& style, const bool showTimeStamps, const bool marked)
 {
     qreal left = style.sideMargin + (showTimeStamps ? style.timeStampWidth : 0) + (marked ? style.markGutterWidth : 0);
-    if (block && !drawnAsSent(kind)) {
-        left += block->quote * style.quoteIndent + block->list * style.listIndent;
+    if (!block || drawnAsSent(kind)) {
+        return left;
     }
-    return left;
+    // At the column the grid starts its text, after the quote bars and the marker as the grid has them, so a marker of
+    // any width fits before it and a nested list is where the grid puts it
+    if (kind == Kind::Item || kind == Kind::Continuation) {
+        return left + block->contentStart * style.columnWidth;
+    }
+    return left + block->quote * style.quoteIndent + block->list * style.listIndent;
 }
 
 QString markerFor(const TMarkdownBlock& block)

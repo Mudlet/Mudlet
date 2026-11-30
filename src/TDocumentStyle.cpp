@@ -24,6 +24,7 @@
 #include "uiDesign.h"
 
 #include <QFontMetrics>
+#include <QFontMetricsF>
 
 #include <algorithm>
 
@@ -54,6 +55,7 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
     style.monoCellHeight = monoMetrics.height();
     style.blankHeight = style.bodyLineHeight / 2;
     style.ruleHeight = style.bodyLineHeight / 2;
+    style.columnWidth = QFontMetricsF(proseFont).horizontalAdvance(QChar('0'));
     style.listIndent = 2 * proseMetrics.horizontalAdvance(QChar('0'));
     style.quoteIndent = style.listIndent;
     style.sideMargin = style.monoCellWidth / 2;
