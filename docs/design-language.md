@@ -1884,8 +1884,9 @@ unless it is hidden or cannot be saved. A global holding a value no save can
 carry - a function anywhere inside it, say - is written with only the members
 that have entries of their own, and the view takes those globals from the same
 walk the save makes (`LuaInterface::getSavedVarsOf()`), so a member without an
-entry is unticked there. A kept table none of whose member rows is ticked, a
-table of functions for one, is still written, so its box carries a dash where Qt
+entry is unticked there. A table the save writes, with an entry of its own or
+along with its table, none of whose member rows is ticked - a table of functions
+for one - is still written, so its box carries a dash where Qt
 would work out an empty box from the member rows. Choosing a row changes nothing
 the profile keeps: it sets that row's own box to what the save writes and leaves
 the rows under it alone. A click on a box goes by the boxes as Qt works them out,

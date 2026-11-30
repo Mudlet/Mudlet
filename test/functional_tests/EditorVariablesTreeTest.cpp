@@ -1329,6 +1329,43 @@ private slots:
         QCOMPARE(pTable->checkState(0), Qt::PartiallyChecked);
     }
 
+    // A table inside a kept table goes into the save with it, as an empty table when its only member is hidden
+    void test_aTableRidingAlongWithNothingTickedUnderItShowsADash()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaOuter = { sub = { h = 1 } }\n")), "the variables this case reads could not be made");
+        QCheckBox* pShowHidden = mpEditor->checkBox_displayAllVariables;
+        const QSet<QString> keptBefore = varUnit()->savedVars;
+        const auto restore = qScopeGuard([this, pShowHidden, keptBefore]() {
+            pShowHidden->setChecked(false);
+            varUnit()->savedVars = keptBefore;
+            varUnit()->removeHidden(qsl("qaOuter.sub.h"));
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaOuter = nil\n"));
+            openTheVariablesView();
+        });
+        openTheVariablesView();
+        varUnit()->addHidden(qsl("qaOuter.sub.h"));
+        varUnit()->savedVars.insert(qsl("qaOuter"));
+        pShowHidden->setChecked(true);
+        QCoreApplication::processEvents();
+        openTheVariablesView();
+
+        QTreeWidgetItem* pOuter = variableRow(qsl("qaOuter"));
+        QTreeWidgetItem* pSub = memberRow(pOuter, qsl("sub"));
+        QVERIFY(pOuter && pSub);
+        QTreeWidgetItem* pHidden = memberRow(pSub, qsl("h"));
+        QVERIFY2(pHidden && !pHidden->isHidden(), "with hidden variables shown the inner table's hidden member is not on show, so this case says nothing");
+        QCOMPARE(pHidden->checkState(0), Qt::Unchecked);
+        QCOMPARE(pSub->checkState(0), Qt::PartiallyChecked);
+        QCOMPARE(pOuter->checkState(0), Qt::PartiallyChecked);
+        const QSet<QString> kept = varUnit()->savedVars;
+
+        selectVariable(pSub);
+        selectVariable(pHidden);
+        selectVariable(pSub);
+        QVERIFY2(varUnit()->savedVars == kept, qPrintable(qsl("choosing rows changed what the profile keeps - %1").arg(keptChanges(kept, varUnit()->savedVars))));
+        QCOMPARE(pSub->checkState(0), Qt::PartiallyChecked);
+    }
+
     // A global holding a value no save can carry is written with only the members that have entries of
     // their own, so a member without one has a clear box
     void test_noMemberRidesAlongWithAGlobalHoldingAFunction()

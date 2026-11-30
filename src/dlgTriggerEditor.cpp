@@ -9469,7 +9469,7 @@ void dlgTriggerEditor::slot_variableChanged(QTreeWidgetItem* pItem)
             }
         }
     }
-    treeWidget_variables->refreshOwnEntries(vu, ancestors + rowAndMembers);
+    treeWidget_variables->refreshKeptTables(vu, ancestors + rowAndMembers);
 }
 
 // VariableTreeDelegate makes the clicked row current before calling this, and
@@ -9506,7 +9506,7 @@ void dlgTriggerEditor::slot_toggleVariableKept(const Qt::CheckState keptWhenPres
             vu->addSavedVar(pVariable);
         }
     }
-    treeWidget_variables->refreshOwnEntries(vu, members);
+    treeWidget_variables->refreshKeptTables(vu, members);
 }
 
 void dlgTriggerEditor::slot_variableSelected(QTreeWidgetItem* pItem)

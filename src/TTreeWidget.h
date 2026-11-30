@@ -99,9 +99,9 @@ public:
     // Sets the row's own state to whether a profile save writes its variable, as a rebuild would, without
     // handing it on to the rows under it
     void setRowKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem, TVar* pVariable);
-    // For each row, after savedVars has changed under it: whether its variable has an entry of its own,
-    // which is what gives a kept table its dash
-    void refreshOwnEntries(VarUnit* pVarUnit, const QList<QTreeWidgetItem*>& rows);
+    // For each row, after savedVars has changed under it: whether a profile save writes its variable,
+    // with an entry of its own or along with its table, which is what gives a kept table its dash
+    void refreshKeptTables(VarUnit* pVarUnit, const QList<QTreeWidgetItem*>& rows);
 
 signals:
     void itemMoved(int itemID, int oldParentID, int newParentID, int oldPosition, int newPosition);

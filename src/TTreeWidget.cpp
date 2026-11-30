@@ -47,7 +47,7 @@ public:
 
     QVariant data(const int column, const int role) const override
     {
-        if (role != Qt::CheckStateRole || column != 0 || !mOwnEntry || !childCount()) {
+        if (role != Qt::CheckStateRole || column != 0 || !mSaveWritesIt || !childCount()) {
             return QTreeWidgetItem::data(column, role);
         }
         const QVariant state = QTreeWidgetItem::data(column, role);
@@ -59,7 +59,7 @@ public:
     }
 
     // Not a data role: setting one emits itemChanged, and slot_variableChanged() handles that as a click on the box
-    bool mOwnEntry = false;
+    bool mSaveWritesIt = false;
 };
 
 TTreeWidget::TTreeWidget(QWidget* pW)
@@ -380,7 +380,7 @@ void TTreeWidget::addVariableRows(
         const bool rideAlong = !tableWritten || ownEntry || rideAlongAllowed(pVarUnit, globalName);
         const bool kept = pVarUnit->saveWrites(child, tableWritten, rideAlong);
         pItem->setCheckState(0, kept ? Qt::Checked : Qt::Unchecked);
-        pItem->mOwnEntry = ownEntry;
+        pItem->mSaveWritesIt = kept;
         if (!pVarUnit->shouldSave(child)) {
             // VariableTreeDelegate greys the row off this flag; a brush set here would keep the colour
             // of whichever theme the tree was built under
@@ -506,22 +506,22 @@ void TTreeWidget::setRowKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem, T
     if (handedOn) {
         pItem->setFlags(flags);
     }
-    refreshOwnEntries(pVarUnit, {pItem});
+    refreshKeptTables(pVarUnit, {pItem});
 }
 
-void TTreeWidget::refreshOwnEntries(VarUnit* pVarUnit, const QList<QTreeWidgetItem*>& rows)
+void TTreeWidget::refreshKeptTables(VarUnit* pVarUnit, const QList<QTreeWidgetItem*>& rows)
 {
     bool changed = false;
     for (QTreeWidgetItem* pItem : rows) {
-        // A row addVar() makes is a plain one
-        if (!pItem || pItem->type() != VariableRow::scmType) {
+        // A row addVar() makes is a plain one, and only a row with member rows can carry the dash
+        if (!pItem || pItem->type() != VariableRow::scmType || !pItem->childCount()) {
             continue;
         }
         auto* pRow = static_cast<VariableRow*>(pItem);
         TVar* pVariable = variableForRow(pVarUnit, pItem);
-        const bool ownEntry = pVariable && pVarUnit->isSaved(pVariable);
-        changed = changed || pRow->mOwnEntry != ownEntry;
-        pRow->mOwnEntry = ownEntry;
+        const bool written = pVariable && keptBySave(pVarUnit, pVariable);
+        changed = changed || pRow->mSaveWritesIt != written;
+        pRow->mSaveWritesIt = written;
     }
     if (changed) {
         // Qt is told of no change to the data, so nothing else repaints a dash this adds or takes away
