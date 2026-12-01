@@ -177,7 +177,14 @@ inline Host* create(const QString& profileName,
         return nullptr;
     }
 
-    return mudlet::self()->getActiveHost();
+    Host* pHost = mudlet::self()->getActiveHost();
+    // A new profile fits its wrap to the window, which splits the 100-column lines most cases write into a small
+    // offscreen one; a case about Fit to window turns it back on
+    if (pHost) {
+        pHost->setMainConsoleWrapAt(100);
+        pHost->mWordWrapAnnounceTimer.stop();
+    }
+    return pHost;
 }
 
 // A test that creates the same profile in every test function must have the

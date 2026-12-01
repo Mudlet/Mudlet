@@ -354,7 +354,9 @@ private slots:
 
         const auto updates = mpServer->nawsUpdates();
         QVERIFY2(updates.size() == 1, describe(updates).constData());
-        QCOMPARE(updates.constFirst().width(), withoutGutter - TBuffer::smTimeStampFormat.size());
+        // The gutter comes off the window's columns, not off a wrap the window is wider than
+        QCOMPARE(updates.constFirst().width(), reportableWidth(mpHost));
+        QVERIFY2(updates.constFirst().width() < withoutGutter, "showing the gutter took no columns from the game");
     }
 
     // The wrap counts game text alone and the gutter is drawn beside it, so a

@@ -311,8 +311,6 @@ private slots:
         if (connected.isEmpty()) {
             QVERIFY2(connected.wait(15s), "The test profile never connected to the recording server.");
         }
-        // A new profile fits its wrap to the window, and the window settling would announce it mid-test
-        mpHost->setMainConsoleWrapAt(100);
     }
 
     void cleanupTestCase()
