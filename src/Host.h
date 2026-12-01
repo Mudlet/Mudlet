@@ -533,6 +533,9 @@ public:
     void registerAnonymousEventHandler(const QString& name, const QString& fun);
     void unregisterEventHandler(const QString&, TScript*);
     void raiseEvent(const TEvent& event);
+    // For an event with a standard name and an older one that scripts already listen for: raises it under the
+    // older name first, then under the standard one
+    void raiseEventWithOldName(const TEvent& event);
     // sysWindowMousePressEvent or sysWindowMouseReleaseEvent, for a press or release at a point in that window
     void raiseWindowMouseEvent(const QString& window, const QMouseEvent& event, bool press);
     // This disables all the triggers/timers/keys in preparation to resetting
@@ -837,9 +840,11 @@ public:
     bool moveWindow(const QString& name, int, int);
     std::pair<bool, QString> setWindow(const QString& windowname, const QString& name, int x1, int y1, bool show);
     std::pair<bool, QString> openMapWidget(const QString& area, int x, int y, int width, int height);
-    // Loads and shows the profile's last saved map for a mapper being made, embedded or the map widget; false, doing
-    // nothing, when a map is loaded or the profile is closing with its view gone.
-    bool loadMapForNewMapper(bool embedded);
+    enum class NewMapperLoad { Skipped, Failed, Loaded };
+    // Loads and shows the profile's last saved map for a mapper being made, embedded or the map widget; Skipped, doing
+    // nothing, when a map is loaded or the profile is closing with its view gone. The caller raises sysMapLoaded for
+    // Loaded once its mapper is on screen.
+    NewMapperLoad loadMapForNewMapper(bool embedded);
     std::pair<bool, QString> closeMapWidget();
     std::optional<QRect> mapWidgetGeometry() const;
     void refreshColours();
@@ -1594,6 +1599,10 @@ signals:
     void signal_emergencyStopChanged(bool stopped);
     void signal_keyBoundByScript(int id);
     void signal_errorConsolePrint(const QString& text, const QColor& fgColor, const QColor& bgColor);
+    // Each Lua entry signal_errorConsolePrint prints, in its parts, for a frontend that lists them rather than
+    // prints them: a Lua error with the object and function that raised it, or the event whose handler did, a
+    // printError() with its function info as function, or a debugc() for debug true, with only message
+    void signal_errorConsoleEntry(const QString& object, const QString& function, const QString& event, const QString& message, bool debug);
     // For the profile's module manager, if it has one: a script installed or
     // uninstalled a module, or turned a module's sync on or off.
     void signal_moduleListChangedByScript();
