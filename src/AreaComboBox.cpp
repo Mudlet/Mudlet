@@ -216,7 +216,8 @@ void AreaComboBox::expandAncestorsOf(const int row)
         return;
     }
     int parentId = itemData(row, scmParentIdRole).toInt();
-    for (int steps = 0; parentId && steps < count() && !mExpandedAreaIds.contains(parentId); ++steps) {
+    // Not stopping at an open ancestor: a branch closed above it keeps its own state, but hides it all the same
+    for (int steps = 0; parentId && steps < count(); ++steps) {
         mExpandedAreaIds.insert(parentId);
         const int parentRow = rowOfArea(parentId);
         parentId = parentRow < 0 ? 0 : itemData(parentRow, scmParentIdRole).toInt();
@@ -367,7 +368,9 @@ bool AreaComboBox::handleKey(const QKeyEvent* event)
         return true;
     }
     const QString text = event->text();
-    if (!text.isEmpty() && text.at(0).isPrint() && !text.at(0).isSpace()) {
+    // A space belongs to a name only once a search is running; before that, it is the list's to pick the row
+    const bool searching = !mSearch.isEmpty() && mSearchTimer.isValid() && mSearchTimer.elapsed() <= QApplication::keyboardInputInterval();
+    if (!text.isEmpty() && text.at(0).isPrint() && (searching || !text.at(0).isSpace())) {
         searchFor(text);
         return true;
     }
