@@ -54,6 +54,7 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
     style.monoCellWidth = monoMetrics.averageCharWidth();
     style.monoCellHeight = monoMetrics.height();
     style.blankHeight = style.bodyLineHeight / 2;
+    style.taskBoxSize = std::max(6, qRound(QFontMetricsF(proseFont).capHeight()));
     style.ruleHeight = style.bodyLineHeight / 2;
     style.columnWidth = QFontMetricsF(proseFont).horizontalAdvance(QChar('0'));
     style.listIndent = 2 * proseMetrics.horizontalAdvance(QChar('0'));

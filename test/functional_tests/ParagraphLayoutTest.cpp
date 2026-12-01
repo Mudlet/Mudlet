@@ -26,6 +26,7 @@
 #include <QtTest/QtTest>
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 
 #include "Host.h"
@@ -324,12 +325,55 @@ private slots:
         QVERIFY(block);
         QCOMPARE(block->task, TMarkdownBlock::Task::Done);
         const TParagraphLayout item(mpConsole->buffer, head, page, 800, false);
-        QCOMPARE(item.mMarker, qsl("1. %1").arg(QChar(0x2611)));
+        QCOMPARE(item.mMarker, qsl("1."));
+        QCOMPARE(item.mTask, TMarkdownBlock::Task::Done);
         const qreal left = item.cellRect(0, mpConsole->buffer.markdownHeadIndent(head) + block->contentStart).left();
         const QFontMetricsF metrics(page.prose);
-        // The box can come from another font, a fraction wider than a column
-        const qreal markerLeft = left - metrics.horizontalAdvance(QChar::Space) - metrics.horizontalAdvance(item.mMarker);
+        // The number, a space, the box in a column of its own, a space, the text: as the grid has them
+        const qreal markerLeft = left - 2 * page.columnWidth - metrics.horizontalAdvance(QChar::Space) - metrics.horizontalAdvance(item.mMarker);
         QVERIFY2(qAbs(markerLeft - page.sideMargin) < 0.5, qPrintable(QString::number(markerLeft)));
+    }
+
+    // Drawn by the page, not taken from a font: where the display font has no box, the ones other fonts lend differ in
+    // size from each other and can be far wider than a column, starting left of the window's edge
+    void test_aTasksBoxIsDrawnInItsOwnColumn()
+    {
+        const std::optional<TDocumentStyle> fixed = pageStyle();
+        if (!fixed) {
+            QSKIP("no fixed-pitch font with Latin letters is installed");
+        }
+        QVERIFY(fixed->taskBoxSize >= 6);
+        TDocumentStyle page = *fixed;
+        // Wider than a column, as a capital letter can be, so where in its column the box starts shows
+        page.taskBoxSize = static_cast<int>(std::floor(page.columnWidth)) + 4;
+        TBuffer& buffer = mpConsole->buffer;
+        int inkOf[2] = {0, 0};
+        for (const bool done : {false, true}) {
+            const int head = feed(done ? qsl("- [x] done already\n") : qsl("- [ ] still to do\n"));
+            const TMarkdownBlock* block = buffer.markdownBlock(head);
+            QVERIFY(block);
+            const TParagraphLayout item(buffer, head, page, 800, false);
+            QVERIFY2(item.mMarker.isEmpty(), qPrintable(item.mMarker));
+            QCOMPARE(item.mTask, done ? TMarkdownBlock::Task::Done : TMarkdownBlock::Task::Open);
+            QImage image(800, item.height(), QImage::Format_RGB32);
+            image.fill(page.background);
+            {
+                QPainter painter(&image);
+                item.draw(painter, QPointF(0, 0), buffer, head, 1.0, 1.0, QPoint(-1, -1), {});
+            }
+            const qreal left = item.cellRect(0, buffer.markdownHeadIndent(head) + block->contentStart).left();
+            // Its left side where its column starts: for an item at the top level, where a paragraph's text starts
+            const int boxLeft = qRound(left - 2 * page.columnWidth);
+            QCOMPARE(boxLeft, page.sideMargin);
+            QCOMPARE(ink(image, QRect(0, 0, boxLeft, item.height()), page.background), 0);
+            QVERIFY2(ink(image, QRect(boxLeft, 0, 1, item.height()), page.background) > 0, "the box does not start where its column does");
+            inkOf[done ? 1 : 0] = ink(image, QRect(boxLeft, 0, page.taskBoxSize, item.height()), page.background);
+            QVERIFY2(inkOf[done ? 1 : 0] >= 2 * page.taskBoxSize, "no box where the grid has it");
+            const int gap = boxLeft + page.taskBoxSize + 1;
+            QVERIFY(static_cast<int>(std::floor(left)) - gap - 1 > 0);
+            QCOMPARE(ink(image, QRect(gap, 0, static_cast<int>(std::floor(left)) - gap - 1, item.height()), page.background), 0);
+        }
+        QVERIFY2(inkOf[1] > inkOf[0], "a done task's box has no tick in it");
     }
 
     // The scrollback trims the first row of a wrapped item, so what is left starts mid-item, with no marker on it
