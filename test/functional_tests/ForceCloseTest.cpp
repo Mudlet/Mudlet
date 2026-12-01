@@ -206,6 +206,31 @@ private slots:
         QVERIFY2(saved, "the close did not save the change made after the running save began");
     }
 
+    // Closing would take the dialog down inside its own exec(), so closeMudlet() waits for the player to close it
+    void test_aCloseMudletWhileADialogIsOpenWaitsForTheDialog()
+    {
+        const QString name = mProfileNames.first();
+        QVERIFY(provisionProfileOnDisk(name));
+        mWindow->startAutoLogin({name});
+        QPointer<Host> host = HostManager::self()->getHost(name);
+        QVERIFY2(host, "the profile did not load");
+
+        const QPointer<QDialog> dialog(new QDialog(mWindow));
+        bool openedAndKeptWaiting = false;
+        QTimer::singleShot(0, dialog.data(), [this, &host, &dialog, &openedAndKeptWaiting]() {
+            host->getLuaInterpreter()->compileAndExecuteScript(qsl("closeMudlet()"));
+            QTimer::singleShot(500ms, dialog.data(), [this, &host, &dialog, &openedAndKeptWaiting]() {
+                openedAndKeptWaiting = mWindow && host && !host->closeStarted();
+                dialog->reject();
+            });
+        });
+        dialog->exec();
+
+        QVERIFY2(openedAndKeptWaiting, "closeMudlet() closed the profile while the dialog was still open");
+        QTRY_VERIFY2_WITH_TIMEOUT(mWindow.isNull(), "closeMudlet() never closed the window once the dialog closed", 30s);
+        QVERIFY(host.isNull());
+    }
+
     // As GMCPAuthenticator reconnects after a rejected sign-in: from a timer, with no Lua running. The socket is
     // still connected, so connectIt() aborts it, and a handler of that disconnection asks to quit and runs the event
     // loop, where the close closeMudlet() posted runs.
