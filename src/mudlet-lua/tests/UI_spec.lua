@@ -2539,7 +2539,8 @@ describe("Tests UI functions", function()
       return
     end
 
-    local stubbed = { "container", "map", "mapPlaceholder", "mapHasData", "dormant", "roomsThisConnection" }
+    local stubbed = { "container", "map", "mapInWindow", "laidOutCompact", "dockAwayForCompact",
+      "mapPlaceholder", "mapHasData", "dormant", "roomsThisConnection" }
     local saved, savedGmcp, savedExpand, savedPackages, shown, expanded
 
     before_each(function()
@@ -2550,7 +2551,10 @@ describe("Tests UI functions", function()
       savedGmcp, savedExpand, savedPackages = _G.gmcp, _G.expandAlias, _G.getPackages
       BaseUI.roomsThisConnection = nil
       _G.getPackages = function() return { "generic_mapper" } end
-      BaseUI.container, BaseUI.map = {}, nil
+      -- earlier specs can leave the map in its own window or the compact layout up,
+      -- and checkMapData() does nothing in either
+      BaseUI.container, BaseUI.map, BaseUI.mapInWindow = {}, nil, nil
+      BaseUI.laidOutCompact, BaseUI.dockAwayForCompact = nil, nil
       BaseUI.mapPlaceholder = { echo = function(self, text)
         self.message = text
         shown[#shown + 1] = text
@@ -2624,7 +2628,7 @@ describe("Tests UI functions", function()
 
     -- restored by name: in a spec run of its own the dock is never built, and pairs()
     -- over a saved nil container would leave this spec's stub behind for later ones
-    local stubbed = { "settings", "container", "dormant", "saveSettings" }
+    local stubbed = { "settings", "container", "dormant", "saveSettings", "fitDock" }
     local globals = { "getWindowWrap", "setWindowWrap", "getColumnCount" }
     local savedBase, savedGlobals, wrap, columns, saves, dormant
 
@@ -2708,6 +2712,12 @@ describe("Tests UI functions", function()
       BaseUI.fitWrap()
       assert.are.equal(60, wrap)
       assert.are.equal(0, saves)
+    end)
+
+    it("should fit the wrap when the window changes size class without a resize", function()
+      BaseUI.fitDock = function() end
+      raiseEvent("sysMainWindowClassChanged")
+      assert.are.equal(70, wrap)
     end)
   end)
 

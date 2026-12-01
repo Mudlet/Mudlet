@@ -2504,7 +2504,8 @@ function BaseUI.fitDock()
   end
 end
 
--- one handler, since anonymous handlers for an event run in no set order
+-- one handler, since anonymous handlers for an event run in no set order; a size
+-- class change shows or hides the dock as surely as a resize does
 function BaseUI.windowResized()
   BaseUI.fitDock()
   BaseUI.fitWrap()
@@ -3972,7 +3973,7 @@ onEvent("sysDisconnectionEvent", "BaseUI.handleDisconnect")
 onEvent("sysDataSendRequest", "BaseUI.noteCommandSent")
 onEvent("AdjustableContainerRepositionFinish", "BaseUI.sectionDropped")
 onEvent("sysWindowResizeEvent", "BaseUI.windowResized")
-onEvent("sysMainWindowClassChanged", "BaseUI.fitDock")
+onEvent("sysMainWindowClassChanged", "BaseUI.windowResized")
 onEvent("sysServerGuiInstalled", "BaseUI.standAside")
 onEvent("sysUninstallPackage", "BaseUI.packageRemoved")
 onEvent("sysInstallPackage", "BaseUI.mapperInstalled")
