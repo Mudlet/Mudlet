@@ -54,7 +54,7 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
     // Strong enough to show on a black background
     style.codePanel = uiDesign::blend(background, foreground, 0.14);
     style.headingMuted = uiDesign::blend(background, foreground, shareReaching(background, foreground, uiDesign::scmTextMinimumRatio, 0.6));
-    style.quoteBar = uiDesign::blend(background, foreground, 0.35);
+    style.quoteBar = uiDesign::blend(background, foreground, shareReaching(background, foreground, uiDesign::scmQuietMinimumRatio, 0.35));
     style.rule = style.quoteBar;
     // The 3:1 a graphic needs to be seen
     const qreal lineShare = shareReaching(background, foreground, uiDesign::scmQuietMinimumRatio, 0.3);

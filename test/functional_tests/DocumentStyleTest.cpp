@@ -139,6 +139,25 @@ private slots:
         }
     }
 
+    void test_aQuotesBarAndARuleReachTheContrastAGraphicNeeds_data() { addProfiles(); }
+
+    void test_aQuotesBarAndARuleReachTheContrastAGraphicNeeds()
+    {
+        QFETCH(QColor, foreground);
+        QFETCH(QColor, background);
+        const TDocumentStyle style = TDocumentStyle::make(mono(12), prose(12), foreground, background);
+        const qreal text = uiDesign::contrastRatio(background, foreground);
+        for (const QColor& tint : {style.quoteBar, style.rule}) {
+            const qreal drawn = uiDesign::contrastRatio(background, tint);
+            const QString found = qsl("%1 is %2:1, the text %3:1").arg(tint.name()).arg(drawn).arg(text);
+            QVERIFY2(drawn >= std::min(uiDesign::scmQuietMinimumRatio, text) - 0.01, qPrintable(found));
+            QVERIFY2(drawn <= text + 0.01, qPrintable(found));
+            if (text >= 7) {
+                QVERIFY2(drawn < text - 1, qPrintable(found));
+            }
+        }
+    }
+
     void test_tintsSitBetweenTheProfilesColours_data()
     {
         QTest::addColumn<QColor>("foreground");
