@@ -1761,6 +1761,7 @@ echo("plain", "no links here")
         QVERIFY(session.runLua(qsl(R"lua(echo("lv", [[%1 <a href="headlessRan = headlessRan + 1000">k</a>]]))lua").arg(oddLinks)));
         QVERIFY(changes.wait(1000));
         changes.clear();
+        QVERIFY2(session.labelContent(qsl("lv"))->text.contains(qsl("#00ff00")), qPrintable(session.labelContent(qsl("lv"))->text));
         QVERIFY2(!session.labelContent(qsl("lv"))->text.contains(qsl("#ff00ff")), qPrintable(session.labelContent(qsl("lv"))->text));
         QVERIFY(session.runLua(qsl(R"(deleteLabel("lv"))")));
         QVERIFY(changes.wait(1000));

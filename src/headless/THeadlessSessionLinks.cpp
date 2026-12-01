@@ -189,7 +189,7 @@ THeadlessSession::LinkResult THeadlessSession::followLabelLink(const QString& la
         mErrorString = tr("The game is hiding input, so the link's text was not put on the input line.");
         return LinkResult::failed;
     }
-    // Its text is restyled only while containsAnchorTag() finds an anchor, so a link it misses stays unvisited
+    // Its text is restyled only while containsAnchorTag() finds an anchor in it, so no link is marked visited otherwise
     if (TLabelModel::containsAnchorTag(pModel->mText)) {
         pView->visitLabelLink(label, href);
     }
