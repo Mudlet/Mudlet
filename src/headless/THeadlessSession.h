@@ -23,6 +23,7 @@
 #include "TDebug.h"
 
 #include <QColor>
+#include <QDateTime>
 #include <QFlags>
 #include <QFont>
 #include <QHash>
@@ -52,6 +53,7 @@ class HostManager;
 class QPainter;
 class QSize;
 class QTimer;
+class QUrl;
 class TBuffer;
 class TConsoleModel;
 class TLineFormat;
@@ -187,6 +189,31 @@ public:
     // the estimate from the machine's memory, for a platform that stops a process long before that is used up
     // (Android). Below 100 it is 100; 0 or less goes back to the estimate.
     static void setMaxConsoleBufferSize(int lines);
+    // The device's clipboard as the app reaches it, for a platform where this process may not use the system's (on
+    // Android only the app in front may read it): getClipboardText() in every session answers what read returns, and
+    // setClipboardText() hands its text to write, each called during the script's call, so neither may call a
+    // session or run the event loop. Without both, the clipboard is the system's again, or with no QGuiApplication
+    // text the session keeps.
+    static void setClipboard(std::function<QString()> read, std::function<void(const QString&)> write);
+    // The app's own file picker, for invokeFileDialog() in every session: pick gets whether a folder is wanted, the
+    // script's title and the folder the picker would open at, and returns the chosen path, or an empty string for a
+    // cancel, as the desktop's dialog does. It is called during the script's call, which waits for it as for the
+    // desktop's modal dialog; it may run the event loop while the player chooses. Empty, invokeFileDialog() answers
+    // an empty string at once.
+    static void setFilePicker(std::function<QString(bool folder, const QString& title, const QString& location)> pick);
+    // How the app opens a web page, for a platform where this process cannot start a browser itself (on Android the
+    // engine's service may not): openUrl() and openWebPage() in every session return what open returns for a valid
+    // URL, false when it did not open it, as the desktop's QDesktopServices::openUrl() does, and the page a game's
+    // sign-in asks for. It is called during the script's call or the game's data, so it may not call a session.
+    // Empty, QDesktopServices opens it again.
+    static void setWebPageOpener(std::function<bool(const QUrl& url)> open);
+    // Who says what scripts give ttsSpeak() and ttsQueue() in every session, for a platform whose screen reader
+    // should say it in the player's own voice and order rather than over it (Android's TalkBack): speak returns true
+    // when it took the text, which then counts as said at once (ttsSpeechStarted and ttsSpeechReady follow from the
+    // event loop), or false to have the text to speech engine say it once those of the texts it took are raised. It is
+    // called during the script's call, or for a queued line once the engine has finished what it was saying, so it may
+    // not call a session. Empty, the engine says everything.
+    static void setScriptSpeech(std::function<bool(const QString& text)> speak);
 
     // Names mudlet_core's own Qt resources (":/" images, translations and fonts), so a program linking it statically
     // keeps them; Qt registers them before main() runs
@@ -439,6 +466,27 @@ public:
     // taken back its secure port, and where submit() is refused. It may run the event loop, where shutdown() and
     // save() are refused and a session deleted waits for it to return before its profiles close.
     bool answerSecureConnectionOffer(bool accept);
+    // A secure connection's certificate that was refused for errors the profile does not let past, as the GUI's
+    // preferences show it after the connection ended: the certificate's common names, its expiry and serial
+    // number, and the errors. Kept until the next connection is made.
+    struct RefusedCertificate
+    {
+        QString issuedTo;
+        QString issuer;
+        QDateTime expires;
+        QString serial;
+        // The errors the GUI's "Accept expired certificates" and "Accept self-signed certificates" let past
+        bool expired = false;
+        bool selfSigned = false;
+        // Any other error, which only "Accept all certificate errors" lets past
+        bool others = false;
+        // Every error refused, in Qt's words, as the GUI lists them, those two included
+        QStringList errors;
+    };
+    // The certificate the profile's last secure connection was refused for; none when it was not refused for its
+    // certificate, as when "Accept all certificate errors" is on, the connection was not secure or it was made.
+    // Read from a handler of disconnected, it says why that connection ended.
+    std::optional<RefusedCertificate> refusedCertificate() const;
     // As the Cancel of the GUI's progress dialog: packageDownloadFinished follows. False with no download
     // running, and where submit() is refused.
     bool cancelPackageDownload();
@@ -1484,6 +1532,10 @@ signals:
     // Not for a profile, as muting is for all of them, but no longer sent once the session's own profile has closed.
     // From the event loop.
     void soundsMutedChanged(THeadlessSession::SoundSource source, bool muted);
+    // The session's profile set a sound, music or video going, from a script or from the game, each time it does, as
+    // the GUI raises sysMediaStarted, so an app can show its mute button once there is something to mute. Not for
+    // a preload, which plays nothing, nor a paused one resumed, which was told as it began. From the event loop.
+    void soundStarted(THeadlessSession::SoundSource source);
     // A command of the profile was added, removed or changed in what addonCommands() gives, by a script, a click, a
     // package's removal or the profile's reset, for the app to read them again. One for all the changes made before the event
     // loop runs, from the event loop.

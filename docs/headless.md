@@ -409,6 +409,14 @@ the player to answer with `answerSecureConnectionOffer()`. The offer lapses when
 until then, or an answer, the profile offers nothing more. A yes stores the secure port with TLS on, as
 the GUI does, so an app that passes its own port to a later `start()` passes `tls` with it.
 
+`refusedCertificate()` says why a secure connection that `disconnected` reports ended, when it was the
+game's certificate: its common name and its issuer's, its expiry and serial number, whether it had
+expired or was self-signed or had any other error, and every error refused, as the GUI's preferences show them after the
+console's "[ ALERT ]" lines. Only errors the profile does not let past count, so it is empty with
+"Accept all certificate errors" on, and it is kept until the next connection is dialled. A frontend shows it so the player
+can choose, as in the GUI's preferences, to accept that kind of certificate for the profile; Mudlet
+never accepts one by itself.
+
 `packageDownloadStarted`, `packageDownloadProgress` and `packageDownloadFinished` follow a GUI package
 the game sends, as the GUI's progress dialog does, and `cancelPackageDownload()` is its Cancel.
 
@@ -888,7 +896,7 @@ delete the session.
 **Sent from the event loop.** Every other signal but the two below is queued, and sent once the event
 loop runs, after the script or call that caused it has returned: `connecting`, `connected`,
 `disconnected`, `quitRequested`, `loggingChanged`, `latencyChanged`, `secureConnectionOffered`,
-`soundsMutedChanged`, `mappingScriptMissing`, `mainWindowResizeRequested`, `configSaved`, the package
+`soundsMutedChanged`, `soundStarted`, `mappingScriptMissing`, `mainWindowResizeRequested`, `configSaved`, the package
 download's, map progress's and replay's signals, and the ones that follow a state. Their handlers may
 call the session, except while `shutdown()` sends them from inside itself, as the order below has it:
 the session refuses their calls then as it does any made during the shutdown, a `start()` with
@@ -1617,7 +1625,38 @@ beside the blocking file pickers. The answer is a `std::optional<QString>`: an e
 cancel, and none means no picker could be shown, or the clipboard could not be read, as when a
 browser refuses. Nothing in Mudlet calls them yet, and no Lua function changes: `invokeFileDialog()`
 and `getClipboardText()` still answer at once. With no window the pickers answer none, and the
-clipboard is the system's while there is a `QGuiApplication`, else text the frontend keeps.
+clipboard is the system's while there is a `QGuiApplication`, else text the frontend keeps, unless the
+app hands it its own, as below.
+
+`getClipboardText()` and `setClipboardText()` go through the frontend's `clipboardText()` and
+`setClipboardText()`. An app whose engine runs where it may not use the system's clipboard, as an
+Android service, which only the app in front may read from, hands the session its own with
+`THeadlessSession::setClipboard()`: a function that answers a read, during the script's call, and
+one that takes a script's write, for every session of the process.
+
+`invokeFileDialog()` asks the frontend's `getOpenFileName()` or `getExistingDirectory()`, which with
+no window answer an empty string, as a cancel. An app that shows its own picker hands the sessions a
+function with `THeadlessSession::setFilePicker()`: it is told whether a folder is wanted, the
+script's title and the folder the dialog would open at, and returns the path chosen, or an empty
+string for a cancel. The script waits in its call, as for the desktop's modal dialog; the function
+may run the event loop meanwhile, as that dialog does, so game text, timers and other scripts go on,
+and one of them may call `invokeFileDialog()` again before the first has its answer. The session
+refuses `shutdown()` meanwhile, as while any script runs.
+
+`openUrl()` and `openWebPage()` ask the frontend's `openWebPage()`, which opens a valid URL with
+`QDesktopServices::openUrl()`, as the desktop does. A process that may not start a browser itself, as
+an Android service, hands the sessions a function with `THeadlessSession::setWebPageOpener()`: it is
+given the URL, during the script's call or the game's data when a game's sign-in asks for a page, and
+returns whether it was opened, which the script gets.
+
+`ttsSpeak()` and `ttsQueue()` speak through Qt's text to speech engine, as on the desktop. An app on a
+platform whose screen reader should say what scripts say, in the player's own voice and after their
+own touches, as Android's TalkBack, hands the sessions a function with
+`THeadlessSession::setScriptSpeech()`: it is given each text a script speaks, during the script's call,
+and each queued line as the queue reaches it, and returns whether it took it. A text it took counts as
+said at once: `ttsGetState()` answers `ttsSpeechReady`, and `ttsSpeechStarted` and `ttsSpeechReady`
+follow from the event loop. A text it refused is spoken by the engine, once the events of the texts it
+took before have been raised, so a script hears of each line in the order it asked for them.
 
 ### Waits that remain
 
@@ -1633,6 +1672,8 @@ These still block the application's thread or run a nested event loop:
   the writes run inline they never wait at all;
 - the blocking `THeadlessSession` calls above, which run the event loop until their async form
   answers;
+- a `THeadlessSession::setFilePicker()` function that runs the event loop while the player chooses,
+  with the script that called `invokeFileDialog()` still waiting for it;
 - `waitForEvent()`, `pumpEvents()` and `EventLoopPump`, which only the test profile's Lua uses.
 
 As a profile with no window disconnects, `ctelnet.cpp` blocks for up to a second waiting for the game to
@@ -1856,6 +1897,12 @@ change from the event loop, whoever made it, a script's `setConfig()` in any of 
 and also a call that left it as it was, so an app's mute buttons can follow it as the GUI's do. It stops
 once the session's own profile has closed, as the session's other signals do, even while profiles its
 scripts opened live on. They are refused where `submit()` is.
+
+`soundStarted` is sent each time the session's own profile sets a sound, music or video going, from a
+script (`SoundSource::scripts`) or from the game over GMCP or MSP (`SoundSource::game`), where the GUI
+raises `sysMediaStarted`, but as `play()` starts it rather than once it is heard, not for a paused one
+resumed, which was sent as it began, and not for a preload, which plays nothing: an app can keep its
+mute button out of sight until there is something to mute.
 
 ## Embedding it: the profile's settings
 
