@@ -241,12 +241,44 @@ reading as part of the window.
 
 ### One treatment for every input
 
-`inputStyleSheet(tokens, selectorPrefix)` draws everything a value is typed into
+`inputStyleSheet(tokens, contentHeight, selectorPrefix)` draws everything a value is typed into
 or picked in - line edits, combo boxes, spin boxes - as one control: the `field`
 surface, a 1px border, `scmRadiusInput`, an accent frame on focus. Framing a
 `QComboBox` or a `QAbstractSpinBox` from a stylesheet removes the arrows the
 platform draws inside it, so the sheet claims those two only once it has tinted
 arrow PNGs cached to point at, and otherwise leaves them the platform's frame.
+
+Every single-line control the sheet draws - a line edit, a combo box, a spin
+box, a colour row and its opacity box - is one height, `scmInputHeight` (28px:
+22px of content, 2px of padding and the 1px hairline above and below), or the
+font's line plus that frame where the font is taller, so controls standing on
+one row meet at the top and the bottom and a larger font is not clipped. A
+window passes `inputContentHeight()` of the widget it sets the sheet on, gives
+`buttonStyleSheet()` the same, and calls `restyleOnInputHeightChange()`, so the
+window is styled again when a font change moves that height - a stylesheet's
+font among them, which a widget only takes when it is polished. The rule lives in
+`inputStyleSheet()` alone: the single-line kinds take `max-height` as well as
+`min-height`, which Qt sets as the widget's maximum and minimum at every polish
+and which also caps its size hint; uncapped, a spin box's hint is 31px under
+macOS and 33px offscreen. `QPlainTextEdit` and `QTextEdit` are not capped, and the editor
+inside a combo box or a spin box has the cap taken off again, so a box held
+taller does not hold its editor at a field's height. A control that has to be
+another height keeps it with `holdHeight()`, called where it is sized, which
+sets its height again after every polish: the Mapper page's 3D map style
+picker, whose pictures are 48px tall; the trigger editor's pattern rows, whose
+type list and line spacer stand at the row's height in the profile's display
+font; and a `ChipRow`'s field, which shares the chips' line.
+
+A spin box's value starts where a field's text does. Qt's stylesheet style
+places the box's editor against the frame on the left and inside the padding on
+the right, which leaves a left-to-right value starting 7px before the text of
+a field above it; a padding rule on the editor moves nothing.
+`lineUpNumberBoxesWithFields(container)` gives the editor a text margin making
+up the difference, mirrored right to left and taken again whenever the box lays
+its editor out. A box `fitNumberBoxes()` looks after and a value centred or
+set at the trailing edge are left alone. It runs from each styled window's
+style pass on the container the input sheet was set on, and again wherever a
+window builds a spin box after that pass.
 
 The list a combo box drops down is the field opened up: the same surface, the
 same hairline and the same `scmRadiusInput` corner as the box it came out of,
@@ -357,7 +389,7 @@ naming its accent was set.
 
 ### Buttons
 
-`buttonStyleSheet(tokens, selectorPrefix)` draws the ordinary push button: the
+`buttonStyleSheet(tokens, contentHeight, selectorPrefix)` draws the ordinary push button: the
 field's corner and content height on a face lifted off the card rather than sunk
 into it, since a button is pressed where a field is typed into. Accent hairline
 on hover and focus, `hoverSoft` then `accentSoft` behind it, and an unavailable
@@ -455,8 +487,7 @@ clicks the colour itself: a click on it presses the row's Choose
 while the button is unavailable. Unlike the old well it never stands alone,
 and under the pointer it says it can be clicked: a pointing hand where the
 code has the text cursor, a ring in `accent` in the inset round the swatch, and
-Choose's tooltip. The target is the swatch with that inset, 20px square in a
-compact row, under the usual 24px because Choose beside it does the same.
+Choose's tooltip. The target is the swatch with that inset, 26px square.
 Reset (rotate-ccw) is unavailable while the item has nothing
 to reset; the field is then empty, its placeholder says what the item is drawn
 with - "Automatic" for a room's symbol, the code of the map's border colour for
@@ -477,19 +508,16 @@ edge by half of what that widest value leaves, so "100%" is centred and "60%"
 ends where it does, the percent signs one over the other. Centring each value
 on its own puts every sign somewhere else.
 
-Every colour row is `ColourRowSize::Compact`: field, opacity box and buttons
-at a colour well's 22px (`scmColourWellHeight`), the swatch and its inset
-scaled down with them, so a colour row looks the same in the room properties
-dialog, the Player room marker card and the colour cards, and the cards
-holding 30 and 32 colours are no taller than their wells made them. The
-marker's Diameter boxes are held to the same height, so a ring's row is one
-height across. The room properties dialog gives its rows the button recipe
-as well as the input recipe, scoped to the row, so Choose and Reset have the
-design's face there too. `holdHeight()` and `fitNumberBoxes()` polish a
-widget before holding it: the first Polish reaches their event filter before
-the style, which then sets the recipe's min-height back, and a dialog that
-sizes itself before it is shown (`adjustSize()`) never gives them a later
-style change to correct it. In the colour cards there is no Reset per colour; the card's "Reset all colors to default" is the
+Every colour row stands at a field's height, `inputHeight()` of its window: field,
+opacity box and buttons, the buttons square and the swatch keeping its 3px inset, so a colour row looks the same in
+the room properties dialog, the Player room marker card and the colour cards,
+and meets the fields and lists beside it. The room properties dialog gives its
+rows the button recipe as well as the input recipe, scoped to the row, so
+Choose and Reset have the design's face there too. `holdHeight()` and
+`fitNumberBoxes()` polish a widget before holding it: the first Polish reaches
+their event filter before the style, which then sets the recipe's height
+limits back, and a dialog that sizes itself before it is shown (`adjustSize()`)
+never gives them a later style change to correct it. In the colour cards there is no Reset per colour; the card's "Reset all colors to default" is the
 way back. On the Main display's card that button also removes a picture a script put behind the main display, so while
 there is one the button shows "Reset all colors and remove the background image", with a tooltip about the picture. The words are set
 when the profile is read in, after a reset and each time the window becomes active again. The card's own colours (Foreground, Background and the command
@@ -506,17 +534,24 @@ trailing column is two rows shorter, and the space under it stays empty. Where
 the two columns do not fit side by side the trailing one goes under the leading
 one whole; read across, the see-through colours were shuffled in among the
 others. The Main display's Background may be see-through as well and has the
-card's one opacity box. Side by side each column is only as wide as its own labels
-and rows, with 24px between the two (`setPairSpacing(scmFieldPairGap)`, the gap
-between the console colours' Normal and Light columns). With the sidebar's names
-beside them that takes a 944px window under cocoa in English, where the names
-alone would fold only below 887px. On a page with a colour card the names
-therefore fold first: `sidebarWidths()` raises `collapseBelow` to what the card
-needs side by side, and the card stacks only once even the rail leaves it too
-little. The other way round, narrowing the window stacked the card, then spread
-it out again as the names went. A window with no remembered size opens at the
-width that keeps both colour cards side by side beside the names: past the
-usual 1060px where a wide font needs it, and no wider than the screen.
+card's one opacity box, in the trailing column. On both cards, side by side each
+column is only as wide as its own labels and rows - the Main display's leading
+column keeps no room for an opacity box none of its rows has, so the card drops
+to one pair a row no sooner than its rows need - with 24px between the two
+(`setPairSpacing(scmFieldPairGap)`, the gap between the console colours' Normal
+and Light columns). Both cards two pairs to a row beside the sidebar's names
+take a 998px window under cocoa in English (994px offscreen), where every page
+alone would fit beside the names down to 874px (868px offscreen). The names
+therefore fold first: `sidebarWidths()` sets `collapseBelow`, one width on every
+page so that a click in the sidebar never folds or unfolds them, to what both
+colour cards need two pairs to a row beside the names, and a card drops to one
+pair a row only once even the rail leaves it too little (the Main display's
+below 853px under cocoa, 844px offscreen). The other way round, narrowing the
+window would stack a card, then spread it out again as the names went. On a
+page without a colour card the names fold at that same width. A window with no
+remembered size opens at the width that keeps both colour cards side by side
+beside the names: past the usual 1060px where a wide font needs it, and no
+wider than the screen.
 
 Which arrangement a card shows is decided in `arrangeColourCards()` and handed
 to the grid with `setPairsPerRow()`, rather than left to the grid's own reading
@@ -598,6 +633,62 @@ instead, is the menu's own: a sub-control is placed from the row's leading edge,
 which is the very edge the row's highlight is drawn from, so both are moved into
 the middle of the room the row leaves them or they sit on the arc of that
 highlight rather than inside it.
+
+A row carrying a picture gets no mark at all: Qt's stylesheet style draws the
+icon in its place (`QStyleSheetStyle::renderMenuItemIcon()`), its `On` pixmap
+when the row is switched on. So `QMenu::icon:checked` washes the box behind the
+glyph in `accentSoft`, as a switched-on toolbar button is washed, `scmRadiusChip`
+round and `scmMenuIconWashPadding` clear of the glyph, moved back by the same
+amount so the glyph does not shift when the row is switched on. A row without a
+picture keeps its mark. The menu bar's own menus are drawn by the base style
+instead, which fills the row under the pointer with `Highlight`: there
+`restyleMenuGlyphs()` inks every glyph, coloured or grey, in the row's words'
+`HighlightedText`, walked with `readableOn()` to `scmQuietMinimumRatio` on `Highlight`, the floor a glyph line is held to,
+both read from the `QMenu` class palette, which a platform theme may set apart
+from the application's (Windows), or from one set on the menu itself, rather
+than from a menu's `palette()`, which takes an appearance change only once
+events run. A base style draws a switched-on entry's icon in the tick's place
+too, and Fusion puts only a sunken box behind it, its fill near 1.3:1 against a
+light menu and its edge 2.3:1, so on those menus `restyleMenuGlyphs()` draws the
+mark into every switch's `On` pictures: a 1px outline round the picture's edge,
+`scmRadiusChip` round, in `accent` over `accentWash` at rest, in the row's ink
+with no wash under the pointer, and in `disabledText` while it is unavailable.
+Each keeps the glyph's own raster, as a style scales whatever it is handed down to
+its icon size, glyph and all; the outline's width is the menu's pixel, measured
+from the style's `PM_SmallIconSize` asked with the menu's font, as Fusion sizes the
+icon it draws from that font's dpi, and rounded up to whole pixels of the picture.
+Lucide draws its outermost line at 2 units of 24, 0.83px in at a 16px icon, so the
+speaker and the pin would touch an outline at the edge: `glyphInsideOutline()`
+draws every outlined glyph at `scmOutlinedGlyphScale` (0.83) of its size, about its
+centre, which leaves a whole menu pixel clear inside the outline at 16px. At that
+size the smaller glyphs are softer than the ones switched off: the speaker's cross
+closes up into a dot and the underscore of the input line's prompt spreads over
+two rows of pixels.
+Fusion and the Windows styles sink a panel behind a switched-on entry's picture
+as well, and against Fusion's the outline reads 2.66:1 on the light appearance
+and 2.00:1 on the dark, so each such entry carries `scmProp_outlinedMenuGlyph`
+and `MudletProxyStyle` hands those styles its row as one that is not checkable,
+holding the switched-on pictures as its only ones: no panel and no tick, and the
+outline on the menu itself at 3.69:1 and 4.35:1. The other styles draw a tick of
+their own beside the picture, which that would take away, so their rows are left
+as they are.
+Who draws the menus is `MenuDrawnBy`, which `mudlet::restyleToolBarIcons()` passes:
+`NativeMenuBar` while `QMenuBar::isNativeMenuBar()`, as a native menu draws its own
+tick beside the picture it copies, `ScriptSheet` while a script's sheet names
+`QMenu`, and `BaseStyle` otherwise; only `BaseStyle` gets the outline in the
+picture. A script's sheet naming `QMenu` hands those rows to the stylesheet
+style, so `mudlet::restyleMenuBar()` puts `menuIconWashStyleSheet()` on the menu
+bar ahead of the profile's sheet - this wash, with every glyph given its room,
+as a script's row may start the icon at the edge the row is clipped to, and a
+1px `accent` outline taken out of that room, as on a script's dark menu the wash
+alone reads near 1.2:1 against the row and the outline 4:1 - unless
+the script styles `QMenu::icon` itself, and the glyph under the pointer stays as
+at rest, as Qt has no way to read the colours the sheet gives that row.
+On macOS the menu bar is the system's, and macOS 27 hides a menu item's picture
+unless the application asks to show it, which Qt 6.11 never does: with "Show
+icons on menus" set to "Always", `setMacMenuImagesAlwaysVisible()` asks for every
+entry of the main window's menus and the application menu, and at "Follow the
+system" it leaves the choice to macOS.
 
 The corner is the list's, cut by the same `letPopupsTakeTheFieldsCorner()` - see
 the paragraph on it above. A window's style pass gives both to whatever it owns;
@@ -1093,19 +1184,18 @@ is `sidebarWidths()` / `updateSidebarMode()` in
 
 - Widths are measured off font metrics, `sizeHint()`s and the actual scrollbar
   width, over every page rather than the one on show, so a page switch does
-  not move the collapse point - unless the page on show is wider than the
-  reading column, when the collapse point follows that page and the names fold
-  rather than the page scrolling sideways. The window's minimum is where even
-  the rail leaves the widest page too little room.
+  not move the collapse point: the names fold where the widest page, or both
+  colour cards two pairs to a row, no longer fit beside them. The window's
+  minimum is where even the rail leaves the widest page too little room.
 - The window has no maximum: a page's column grows with the window and its
-  cards use the room, so the reading column is the floor the names fold at and
-  never a ceiling. A window with no remembered size opens at `opening`, held to
+  cards use the room, so the reading column is never a ceiling. A window with
+  no remembered size opens at `opening`, held to
   the screen's width by `openingWidth()` and never to less than 1060px: `fullyExpanded`, the names beside the widest page's column, or wider
-  where the map's colours need it to stand in their two columns beside the
-  names, at the width `arrangeColourCards()` takes that up at (926px under
-  cocoa, 923px offscreen, against 887px and 892px for `fullyExpanded`).
-  `fullyExpanded` itself still counts each page's minimum, and the map card's
-  minimum is its columns one under the other.
+  where both colour cards need it to stand two pairs to a row beside the
+  names, at the width `arrangeColourCards()` takes that up at (998px under
+  cocoa, 994px offscreen, which is also the width the names fold below,
+  against 887px and 892px for `fullyExpanded`). `fullyExpanded` itself still
+  counts each page's minimum, and a colour card's minimum is one pair to a row.
 - The test is against the window's own width, not the space left over, so
   collapsing cannot flip the condition that caused it. A breakpoint inside a
   scrolling page is held to the same rule: the colour cards are measured with
@@ -1443,7 +1533,7 @@ never moves the Name field. Under it, each row leads with one word.
   said in, and the whole of it is what `setAccessibleName()` gives a screen
   reader instead: "Any pattern", "All patterns", "Every occurrence in a line",
   "Only pass matches to children", "Play a sound", "Highlight matches". Every
-  item on the strip is held to `uiDesign::scmInputHeight`, because a
+  item on the strip is held to a field's height, `uiDesign::inputHeight()` of the editor, because a
   `FlowLayout` puts each item at the top of the line it lands on: at one height
   each group's own `QHBoxLayout` centres what is inside it, and a check box
   beside a spin box is read level with it rather than a few pixels above. The
@@ -1679,6 +1769,17 @@ experiment saved it as `false` for every player who never ticked it.
 - The colour stays at rest, under the pointer, switched on and chosen; the wash
   under the button or row already shows those states. Unavailable, the glyph is
   `disabledBarText` with no wash. `identityIcon()` builds all of these.
+- The main window's menu bar carries its own ledger, `mudlet::mMenuGlyphs`, drawn
+  by `restyleMenuGlyphs()` from `restyleToolBarIcons()`. An entry that does what a
+  toolbar button does carries that button's files and colour; the rest reuse a
+  glyph the editor, Settings or About already show, with the colour it has there,
+  or a `menu-*.svg` of their own. Unavailable, the glyph is `disabledText`, which
+  is walked to read on the card and the field, rather than the bar's
+  `disabledBarText`, walked on the page alone. On the row under the pointer the
+  colour gives way to `HighlightedText`, and on a menu the base style draws, a
+  switched-on entry's picture carries its outline, so it is no longer the toolbar
+  button's picture in that state (see Menus). Whether a menu shows the glyphs at all is
+  `Qt::AA_DontShowIconsInMenus`, which the "Show icons on menus" setting sets.
 - The Connect button's menu takes Lucide glyphs too, so its four entries match:
   Disconnect (`unplug`) is grey, its picture being under 30% coloured, Close
   profile (`log-out`) takes Connect's orange and Close Mudlet (`circle-x`) the
@@ -1801,25 +1902,81 @@ tree in both appearances and holds that red to `scmQuietMinimumRatio` against
 the surface the rows sit on.
 
 The seventh tree reads the same two slots differently, on the same row.
-`VariableTreeDelegate` draws a kept square where the dot stands: filled in the
-blue a running dot is filled in when the variable is saved with the profile,
-hollow when it is not, half when only some of a table is, and absent for a row
-the profile cannot keep - a function, a reference, a table past the size limit -
-which is written in `disabledText` with the reason as its tooltip. Beside it
-stands a mark for the value's type: `editor-variables.png` for a table (a table
-is braces everywhere, the sidebar included), `editor-type-string.png` (quote),
-`editor-type-number.png` (hash), `editor-type-boolean.png` (toggle),
-`editor-type-function.png` and `editor-type-other.png` (box). After the name -
+`VariableTreeDelegate` draws a check box where the dot stands, for whether the
+variable is kept - saved with the profile: ticked when it is, the dash when only
+some of a table is, empty when it is not, and absent for a row the profile
+cannot keep - a function, a reference, a table past the size limit - which
+keeps the box's room and is written in `disabledText` with the reason as its
+tooltip. It is the forms' own check box rather than a drawing of one: the
+tree's sheet carries `itemCheckMarkStyleSheet()`, and the delegate has the
+tree's style paint that `::indicator` rule into the row's decoration
+(`PE_IndicatorItemViewItemCheck`), so its size, corner, fill, hairline, tick and
+dash are the ones `choiceStyleSheet()` gives a check box on a form, in both
+appearances. A chosen row carries the same box, as a ticked row in the package
+exporter's tree does, since the rule has no look of its own for a chosen row.
+It is a check box and not a dot because the dot in the other six trees means
+"on", and a variable is not on or off but kept with the profile or not; a box
+holding a tick, a dash or nothing is the three-way reading every reader already
+knows, and the Variables tree used a check box for this before the redesign. The
+box is 15px, `scmTreeKeptMarkSize`: the sheet's `scmChoiceIndicatorSize` is the
+13px inside the hairline, and a style adds the hairline round it, so a form's
+box measures 15px on screen too. Against the dot's 9px, the slot takes that size
+from `dotSlotSize()`, so a variable's name starts 6px further along than an
+item's name does in the other six trees. Beside the check box stands a mark for
+the value's type: `editor-variables.svg` for a table (a table
+is braces everywhere, the sidebar included), `editor-type-string.svg` (quote),
+`editor-type-number.svg` (hash), `editor-type-boolean.svg` (toggle),
+`editor-type-function.svg` and `editor-type-other.svg` (box). After the name -
 an index key is drawn as `[n]` - comes `editor-hidden.png` on a row that is
 hidden while hidden variables are shown, and at the trailing edge as much of the
 value as the panel leaves room for, in `chipFont()`: the string in quotes, the
 number, `true` or `false`, or for a table that holds anything the number of members as `(n)`. Everything a row is
 drawn from is written into the row's data roles when it is built or written back
 (`setVariableRowData()`, `refreshVariableRow()`), so painting never reaches into
-Lua or counts a table. A click on the square asks the editor for the toggle
+Lua or counts a table. A click on the check box asks the editor for the toggle
 (`slot_toggleVariableKept()`), which is where the rule about which members of a
-table may be kept lives. The switch under the tree says how many globals it
-holds back (`editorHiddenVariablesCount`).
+table may be kept lives; a click on the name only chooses the row. The switch
+over the tree, "Show hidden variables", carries the same check box -
+`choiceStyleSheet()` set on the switch alone, as it sits in none of the forms
+the editor sets those rules on - and says how many globals it holds back
+(`editorHiddenVariablesCount`).
+
+Under it, on a row of its own, stands "Show functions" (`editorShowFunctions`),
+with the same box from the same rule, the same leading edge and the same
+keyboard-only focus. Two rows rather than one because the pane is narrow: both
+switches' words and the count on one line would be cut short in a longer
+language. The two rows are the lines of one block, `scmEditorRowControlGap`
+(8px) apart as the wrapped lines of a form's option row are, and the block
+stands `scmEditorColumnSpacing` (12px) off the search field above it and the
+tree under it, as a column's blocks stand off each other, so the pair reads as
+one group rather than as the foot of the search field or the head of the tree.
+Part of each of those gaps is already there - the search row's own margin, the
+pane's spacing and the margin the style leaves over the trees - so
+`fitVariableSwitchGaps()` takes those again on a change of view or style, and
+sets no gap at all while the switches are hidden, since a layout whose rows
+are all hidden still takes the height of its margins. The switch starts on, so
+nothing changes for a player who never touches it.
+Off, a variable holding a Lua function is not shown at any depth - a table's
+member as well as a global - and the search does not find it. Its row is still
+built, and kept hidden with `setHidden()`: Qt works a table's box out from its
+members' rows (`Qt::ItemIsAutoTristate`), so with the rows left out a table of
+functions could be ticked and saved, and would read unticked once they were
+listed. A table's box therefore reads the same whichever way the switch stands,
+and the delegate draws a chevron only for a row with a member on show. The
+hidden switch does the same for a table's member the user hid, when that member
+is itself kept: it gets one hidden row, with none below it. A hidden global gets
+no row, since the heading it sits under has no box. Neither does a hidden member
+the profile does not keep, nor one of Mudlet's or a package's own tables under a
+user's table (`VarUnit::hiddenOnlyByUser()`): selecting or ticking a table ticks
+every row under it, and that tick would write the member into the profile. Like
+that switch, this one is a member of the
+editor (`mShowFunctionVariables` beside
+`showHiddenVars`), kept while the profile is open and saved nowhere, and the
+count beside "Show hidden variables" still counts hidden globals only. What is
+written into the profile comes from `VarUnit::savedVars`, which neither switch
+touches; a click on a box acts on what that box showed when it was pressed.
+Either switch saves the edit on show before it rebuilds the tree, as leaving
+the view does.
 
 ## 3. Naming
 
@@ -2148,6 +2305,7 @@ The editor's forms add these, which its tests reach it by:
 | `editorSoundFile` | The read-only field that names a trigger's sound file and opens the chooser |
 | `editorVariableTypes` | The row holding a variable's key and value pickers |
 | `editorHiddenVariablesCount` | The count beside the "Show hidden variables" switch |
+| `editorShowFunctions` | The "Show functions" switch, on the row under "Show hidden variables" |
 | `editorCodeHeaderTitle` | The word on the code pane's heading: "Lua script", or "Value" in the variables view |
 | `editorNotice*` glyph files | The banner's three pictures |
 
