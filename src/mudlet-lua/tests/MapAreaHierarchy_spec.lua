@@ -244,6 +244,25 @@ describe("Tests that nested areas survive saving and loading the map", function(
     assert.are.equal(parent, getAreaParent(child))
   end)
 
+  -- setAreaParent() refuses this, so only a hand-edited file can ask for it
+  it("does not nest the default area where a map file does", function()
+    local parent = addAreaName("HierarchySpecDefaultAreaParent")
+    assert.is_true(saveJsonMap(jsonPath))
+    local file = assert(io.open(jsonPath, "r"))
+    local text = file:read("*a")
+    file:close()
+    local edited, count = text:gsub('("id"%s*:%s*%-1)%s*,', '%1, "parentArea": ' .. parent .. ',', 1)
+    assert.are.equal(1, count, "the default area is not in the saved file")
+    file = assert(io.open(jsonPath, "w"))
+    file:write(edited)
+    file:close()
+
+    assert.is_true(loadJsonMap(jsonPath))
+
+    assert.is_nil(getAreaParent(-1))
+    assert.are.same({}, getAreaChildren(parent))
+  end)
+
   it("stops reporting children moved by a delete once a handler has deleted the map", function()
     local parent = addAreaName("HierarchySpecClearedParent")
     local first = addAreaName("HierarchySpecClearedFirst")

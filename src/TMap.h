@@ -78,6 +78,7 @@ class TMap : public QObject
 
     // Allows the functional test to put recording map views in place of the GUI's:
     friend class FrontendRoutingContractTest;
+    friend class MapMouseInteractionTest;
     // Allows it to press OK while a map operation is under way:
     friend class AreaPropertiesDialogTest;
 

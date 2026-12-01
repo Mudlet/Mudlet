@@ -4685,6 +4685,23 @@ private slots:
         QVERIFY(!map()->mpRoomDB->getArea(emptyAreaId));
     }
 
+    // As deleteArea() is: the area's children would move up while an export is between areas
+    void test_noAreaIsDeletedWhileTheMapIsLoadedOrSaved()
+    {
+        showMapWithAnotherArea();
+        const int emptyAreaId = map()->mpRoomDB->addArea(qsl("Empty"));
+        QVERIFY(emptyAreaId > 0);
+        QVERIFY(openConfigureAreas());
+        QVERIFY(selectConfiguredArea(qsl("Empty (%1)").arg(emptyAreaId)));
+        {
+            const TMap::MapOperationScope operation(map());
+            pressDeleteAndAnswer(QMessageBox::Cancel);
+        }
+
+        QVERIFY2(map()->mpRoomDB->getArea(emptyAreaId), "an area was deleted while the map was being saved");
+        QCOMPARE(mLastWarningText, qsl("The map is being loaded or saved. Try again once that is done."));
+    }
+
     // Regression test: slot_configureAreas() used to preselect by index into
     // the mapper's dropdown, which omits the default area when it's hidden,
     // against a list that always includes it - misaligning the two whenever

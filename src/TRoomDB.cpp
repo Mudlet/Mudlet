@@ -770,8 +770,10 @@ void TRoomDB::repairAreaParents()
 {
     // Left as they are, an area later given a missing parent's ID would adopt the children, and the areas in a loop
     // would be listed under no top level area
-    for (TArea* pA : std::as_const(areas)) {
-        if (pA && pA->zoneAreaRef > 0 && !areaNamesMap.contains(pA->zoneAreaRef)) {
+    // The default area holds the rooms of no area, and setAreaParent() nests it nowhere; a file can still give it a parent
+    for (auto it = areas.cbegin(); it != areas.cend(); ++it) {
+        TArea* pA = it.value();
+        if (pA && pA->zoneAreaRef > 0 && (it.key() < 1 || !areaNamesMap.contains(pA->zoneAreaRef))) {
             pA->zoneAreaRef = 0;
         }
     }
