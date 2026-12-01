@@ -65,7 +65,9 @@
         <file>icons/clessidra.jpg</file>
         <file>icons/cleftofdimensions.png</file>
         <file>icons/control-check.svg</file>
+        <file>icons/control-choose-colour.svg</file>
         <file>icons/control-minus.svg</file>
+        <file>icons/control-reset.svg</file>
         <file>icons/dash-dot-dot-line.png</file>
         <file>icons/dash-dot-line.png</file>
         <file>icons/dash-line.png</file>
@@ -176,6 +178,16 @@
         <file>icons/media-tape.png</file>
         <file>icons/media-tape-red-cross.png</file>
         <file>icons/medievia.png</file>
+        <file>icons/menu-always-on-top.svg</file>
+        <file>icons/menu-changelog.svg</file>
+        <file>icons/menu-discord-help.svg</file>
+        <file>icons/menu-emergency-stop.svg</file>
+        <file>icons/menu-reattach-windows.svg</file>
+        <file>icons/menu-record-log.svg</file>
+        <file>icons/menu-record-replay.svg</file>
+        <file>icons/menu-timestamps.svg</file>
+        <file>icons/menu-ui-tour.svg</file>
+        <file>icons/menu-video-tutorials.svg</file>
         <file>icons/midnightsun2.png</file>
         <file>icons/morgengrauen_480x120.png</file>
         <file>icons/mudlet.png</file>
@@ -220,6 +232,7 @@
         <file>icons/preferences-web-browser-cache.png</file>
         <file>icons/profile-close.png</file>
         <file>icons/rating.png</file>
+        <file>icons/realmofmagic_480x120.png</file>
         <file>icons/red-bomb.png</file>
         <file>icons/reinosdeleyenda_mud.png</file>
         <file>icons/run-build-clean.png</file>

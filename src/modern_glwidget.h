@@ -448,7 +448,7 @@ private:
     bool mRoomsMoved = false;
     // A click that did not pick its room on the press does so on the release, unless it became a drag
     bool mClickPending = false;
-    // The button of a press whose sysMapWindowMousePressEvent waits for its selection to settle, on the release or the drag
+    // The button of a press whose sysMapWindowMousePressed waits for its selection to settle, on the release or the drag
     Qt::MouseButton mPressEventButton = Qt::NoButton;
     // Only focus reached from the keyboard, not by a click, gives the view the keys it navigates with
     bool mKeysNavigate = false;
@@ -465,6 +465,8 @@ private:
     QPoint mPointerPosition;
     bool mPointerInView = false;
     Qt::MouseButtons mPointerButtons;
+    // Where the exit preview opened by pointing at its name was drawn; it stays open there while pointed at
+    QRectF mOpenPortalRect;
     // A see-through level's exit lines and arrowheads, drawn with its rooms
     struct LevelExits
     {
@@ -507,6 +509,7 @@ private:
         bool drawUpperLowerLevels = false;
         bool inOutStubs = false;
         bool largeAreaExitArrows = false;
+        bool specialExitMarkers = false;
         QColor borderColor;
         QColor background;
         QColor foreground;
@@ -609,10 +612,14 @@ private:
     std::optional<StitchInputs> mStitchInputs;
     MapStitch mStitch;
     RetainedMapScene mStitchScene;
-    // A neighboring area's name and a few of its rooms, shown where an exit leads to it but its rooms are not drawn
+    // A neighboring area's name, and a few of its rooms while pointed at, shown where an exit leads to it but its rooms are not drawn
     struct PortalCard
     {
+        // Where it is drawn and can be clicked: the name alone, or with the rooms too while it is open
         QRectF rect;
+        QRectF nameRect;
+        QRectF openRect;
+        bool open = false;
         // The tip of the exit's stub, in the view
         QPointF anchor;
         qsizetype portal = 0;
@@ -752,7 +759,7 @@ private:
     // The room drawn past this area's edge with this id, if the stitch is of the area shown
     const MapStitch::Room* stitchedRoom(int roomId) const;
     void queueStitchedAreas();
-    // The portals this frame shows, none overlapping another
+    // The portals this frame shows, none of their names overlapping another; only the one pointed at shows its rooms
     QList<PortalCard> portalCards();
     void paintPortals(QPainter& painter);
     // The portal under this point of the view, as an index into the stitch's portals, or -1
@@ -883,8 +890,12 @@ private:
     GLuint imageTexture(const QString& key, const std::function<QImage()>& makeImage);
     // nullptr where the map style leaves the label as it is
     const QPixmap* themedLabel(int labelId, const TMapLabel& label, const MapStyle& style, int sharpness);
-    // The 2D map's up/down/in/out markers for the room, or 0 when it has none
-    GLuint exitMarkerTexture(const TRoom& room, const QColor& roomColor);
+    // The 2D map's up/down/in/out markers for the room, or 0 when it has none; without exitMarkers only its special exit
+    // dot, for a style that leaves the others out
+    // round puts the dot on the edge of a round room, which fills the same square
+    GLuint exitMarkerTexture(const TRoom& room, const QColor& roomColor, bool round, bool exitMarkers = true);
+    // What exitMarkerTexture() puts in its texture
+    static QImage exitMarkerImage(const TRoom& room, const QColor& roomColor, bool exitMarkers, bool specialExitMarker, bool round);
     // Text on a clear background, with a rim of halo around it if that is valid; size is set to the texture's size in pixels
     GLuint
     textTexture(const QString& key, const QString& text, const QFont& font, const QFontMetricsF& metrics, const QColor& color, QSize& size, const QColor& halo = QColor(), bool softHalo = false);

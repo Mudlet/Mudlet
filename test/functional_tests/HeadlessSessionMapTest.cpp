@@ -25,6 +25,7 @@
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
+#include <algorithm>
 #include <cmath>
 #include <optional>
 
@@ -123,6 +124,24 @@ end
         }
         painter.end();
         return image;
+    }
+
+    // The rooms the map's last draw put down, as "id:x,y" to the nearest pixel, lowest id first
+    static QString whereDrawn(const THeadlessSession& session)
+    {
+        const auto view = session.mapView(THeadlessSession::MapTarget::script);
+        if (!view) {
+            return qsl("(none drawn)");
+        }
+        QList<THeadlessSession::MapRoom> rooms = view->rooms;
+        std::sort(rooms.begin(), rooms.end(), [](const THeadlessSession::MapRoom& a, const THeadlessSession::MapRoom& b) {
+            return a.id < b.id;
+        });
+        QStringList where;
+        for (const THeadlessSession::MapRoom& room : rooms) {
+            where.append(qsl("%1:%2,%3").arg(room.id).arg(qRound(room.position.x())).arg(qRound(room.position.y())));
+        }
+        return where.join(QLatin1Char(' '));
     }
 
     static QString saved(const QImage& image, const QString& name)
@@ -291,12 +310,14 @@ centerview(5)
             QVERIFY2(image, qPrintable(session.errorString()));
             QVERIFY2(image->pixelColor(scmWidth / 2, scmHeight / 2) == eastColour(), qPrintable(saved(*image, frame)));
         }
+        QVERIFY(!session.mapView(THeadlessSession::MapTarget::script)->following);
 
         QVERIFY(session.runLua(qsl("centerview(7)")));
         QTest::qWait(50);
         image = rendered(session);
         QVERIFY2(image, qPrintable(session.errorString()));
         QVERIFY2(image->pixelColor(scmWidth / 2, scmHeight / 2) == westColour(), qPrintable(saved(*image, qsl("followed"))));
+        QVERIFY(session.mapView(THeadlessSession::MapTarget::script)->following);
 
         // A move and then a pan before the next frame: the pan is the later request, so it is the one shown
         QVERIFY(session.runLua(qsl("centerview(5) centerview(6, false)")));
@@ -379,6 +400,123 @@ enableMapInfo("HeadlessReplace")
         QVERIFY(dynamic_cast<QObject*>(session.host()->mapViewFrontend()) != widgetView.data());
         QTRY_VERIFY_WITH_TIMEOUT(!widgetView, 5000);
         QVERIFY2(rendered(session), qPrintable(session.errorString()));
+        QVERIFY(session.shutdown(false));
+    }
+
+    // Every draw calls the contributor again, so its error reaches the error console once rather than per draw
+    void test_aFailingContributorReportsItsErrorOnce()
+    {
+        const QString name = qsl("Headless Map Info Error");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(qsl(R"lua(
+openMapWidget()
+local area = addAreaName("Headless Info Error")
+addRoom(1)
+setRoomArea(1, area)
+centerview(1)
+headlessFailures = 0
+registerMapInfo("HeadlessFailing", function()
+  headlessFailures = headlessFailures + 1
+  error("headless map info failure")
+end)
+enableMapInfo("HeadlessFailing")
+)lua")));
+        QTest::qWait(50);
+        QSignalSpy errors(session.host(), &Host::signal_errorConsolePrint);
+        const auto reports = [&errors](const QString& text) {
+            int count = 0;
+            for (const QList<QVariant>& arguments : std::as_const(errors)) {
+                count += arguments.at(0).toString().contains(text);
+            }
+            return count;
+        };
+
+        QVERIFY2(rendered(session), qPrintable(session.errorString()));
+        QVERIFY2(rendered(session), qPrintable(session.errorString()));
+        QVERIFY(luaGlobalString(session.host(), "headlessFailures").toInt() >= 2);
+        QCOMPARE(reports(qsl("headless map info failure")), 1);
+
+        // Registering it again is a new callback, whose error is news
+        QVERIFY(session.runLua(qsl(R"lua(
+registerMapInfo("HeadlessFailing", function() error("headless map info failure") end)
+)lua")));
+        QVERIFY2(rendered(session), qPrintable(session.errorString()));
+        QVERIFY2(rendered(session), qPrintable(session.errorString()));
+        QCOMPARE(reports(qsl("headless map info failure")), 2);
+
+        // An error raised with something other than a string is reported by its type
+        QVERIFY(session.runLua(qsl(R"lua(
+registerMapInfo("HeadlessFailing", function() error({}) end)
+)lua")));
+        QVERIFY2(rendered(session), qPrintable(session.errorString()));
+        QVERIFY2(rendered(session), qPrintable(session.errorString()));
+        QCOMPARE(reports(qsl("headless map info failure")), 2);
+        QCOMPARE(reports(qsl("error object is a table value")), 1);
+
+        // A later error with different text is still reported, so one before GMCP arrives does not hide it
+        QVERIFY(session.runLua(qsl(R"lua(
+headlessMapInfoMode = "early"
+registerMapInfo("HeadlessFailing", function()
+  if headlessMapInfoMode == "early" then error("headless early failure") end
+  if headlessMapInfoMode == "late" then error("headless late failure") end
+  return "fine"
+end)
+)lua")));
+        QVERIFY2(rendered(session), qPrintable(session.errorString()));
+        QVERIFY(session.runLua(qsl(R"lua(headlessMapInfoMode = "working")lua")));
+        QVERIFY2(rendered(session), qPrintable(session.errorString()));
+        QVERIFY(session.runLua(qsl(R"lua(headlessMapInfoMode = "late")lua")));
+        QVERIFY2(rendered(session), qPrintable(session.errorString()));
+        QVERIFY2(rendered(session), qPrintable(session.errorString()));
+        QCOMPARE(reports(qsl("headless late failure")), 1);
+
+        // Failing for one room only, as when two views show different rooms, is still the one error
+        QVERIFY(session.runLua(qsl(R"lua(
+addRoom(2)
+setRoomArea(2, getRoomArea(1))
+registerMapInfo("HeadlessFailing", function(roomID)
+  if roomID == 2 then error("headless room failure") end
+  return "fine"
+end)
+)lua")));
+        for (int i = 0; i < 3; ++i) {
+            QVERIFY(session.runLua(qsl("centerview(1)")));
+            QVERIFY2(rendered(session), qPrintable(session.errorString()));
+            QVERIFY(session.runLua(qsl("centerview(2)")));
+            QVERIFY2(rendered(session), qPrintable(session.errorString()));
+        }
+        QCOMPARE(reports(qsl("headless room failure")), 1);
+
+        // Two views on rooms that fail differently take turns, which must not report both on every paint
+        QVERIFY(session.runLua(qsl(R"lua(
+registerMapInfo("HeadlessFailing", function(roomID)
+  error("headless failure in room " .. roomID)
+end)
+)lua")));
+        for (int i = 0; i < 3; ++i) {
+            QVERIFY(session.runLua(qsl("centerview(1)")));
+            QVERIFY2(rendered(session), qPrintable(session.errorString()));
+            QVERIFY(session.runLua(qsl("centerview(2)")));
+            QVERIFY2(rendered(session), qPrintable(session.errorString()));
+        }
+        QCOMPARE(reports(qsl("headless failure in room")), 2);
+
+        // An error whose text changes on every call is not reported on every paint for ever, and the last report says so
+        QVERIFY(session.runLua(qsl(R"lua(
+headlessChangingCalls = 0
+registerMapInfo("HeadlessFailing", function()
+  headlessChangingCalls = headlessChangingCalls + 1
+  error("headless changing failure " .. headlessChangingCalls)
+end)
+)lua")));
+        for (int i = 0; i < 40; ++i) {
+            QVERIFY2(rendered(session), qPrintable(session.errorString()));
+        }
+        QVERIFY(luaGlobalString(session.host(), "headlessChangingCalls").toInt() >= 40);
+        QCOMPARE(reports(qsl("headless changing failure")), 17);
+        QCOMPARE(reports(qsl("further errors from this map info are not shown")), 1);
         QVERIFY(session.shutdown(false));
     }
 
@@ -640,6 +778,8 @@ registerAnonymousEventHandler("mapModeChangeEvent", function(_, mode)
   headlessModes = headlessModes .. mode .. (getMapZoom() and not headlessWithin and "(mapper);" or ";")
 end)
 registerAnonymousEventHandler("mapOpenEvent", function() headlessModes = headlessModes .. "open;" end)
+headlessNewNameModes = ""
+registerAnonymousEventHandler("sysMapModeChanged", function(_, mode) headlessNewNameModes = headlessNewNameModes .. mode .. ";" end)
 headlessArea = addAreaName("Headless Mode Area")
 headlessView = createMapView(headlessArea)
 )lua")));
@@ -648,6 +788,7 @@ headlessView = createMapView(headlessArea)
         QVERIFY(session.setMapViewOnly(true));
         QVERIFY(session.mapViewOnly());
         QCOMPARE(luaGlobalString(session.host(), "headlessModes"), qsl("editing;viewing;"));
+        QCOMPARE(luaGlobalString(session.host(), "headlessNewNameModes"), qsl("editing;viewing;"));
         QCOMPARE(switched.count(), 1);
         QVERIFY(session.runLua(qsl("createMapView(headlessArea)")));
         QCOMPARE(luaGlobalString(session.host(), "headlessModes"), qsl("editing;viewing;"));
@@ -755,6 +896,113 @@ headlessAfter = said(openMapWidget())
             QCOMPARE(luaGlobalString(session.host(), "headlessAfter"), item.after);
             QVERIFY(session.shutdown(false));
         }
+    }
+
+    // As over the GUI's map: getMapMousePosition() follows a move with no button held, and is nil once the mouse has
+    // left the map, or the map it was over is gone
+    void test_getMapMousePositionFollowsTheMouseAndForgetsIt()
+    {
+        const QString name = qsl("Headless Map Mouse Leaves");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.setMainWindowSize(QSize(800, 600)));
+        QVERIFY(session.runLua(qsl(R"lua(
+createMapper(100, 50, %1, %2)
+headlessArea = addAreaName("Headless Mouse Leaves")
+addRoom(5)
+setRoomArea(5, headlessArea)
+setRoomCoordinates(5, 3, 2, 4)
+setMapZoom(10, headlessArea)
+centerview(5)
+function headlessMapMouse()
+  local x, y, z = getMapMousePosition()
+  if not x then
+    return "nil " .. y
+  end
+  return string.format("%.1f %.1f %d", x, y, z)
+end
+)lua")
+                                       .arg(scmWidth)
+                                       .arg(scmHeight)));
+        QTest::qWait(50);
+        QVERIFY(rendered(session));
+        const auto mapMouse = [&session]() {
+            session.runLua(qsl("headlessMapMouseNow = headlessMapMouse()"));
+            return luaGlobalString(session.host(), "headlessMapMouseNow");
+        };
+        using Type = THeadlessSession::WindowPointerEvent::Type;
+        const QPointF centre(scmWidth / 2.0, scmHeight / 2.0);
+
+        QVERIFY(session.pointer(qsl("mapper"), {.type = Type::move, .position = centre}));
+        QCOMPARE(mapMouse(), qsl("3.0 2.0 4"));
+        QVERIFY(session.pointer(qsl("mapper"), {.type = Type::leave, .position = centre}));
+        QCOMPARE(mapMouse(), qsl("nil the mouse is not over the 2D map"));
+
+        QVERIFY(session.pointer(qsl("mapper"), {.type = Type::move, .position = centre}));
+        QCOMPARE(mapMouse(), qsl("3.0 2.0 4"));
+        // Panned to another level and not drawn again yet: still the level of the frame the mouse is over
+        QVERIFY(session.runLua(qsl("addRoom(6) setRoomArea(6, headlessArea) setRoomCoordinates(6, 0, 0, 7) assert(centerview(6, false))")));
+        QCOMPARE(mapMouse(), qsl("3.0 2.0 4"));
+        QVERIFY(session.runLua(qsl("deleteMap()")));
+        QCOMPARE(mapMouse(), qsl("nil the mouse is not over the 2D map"));
+        QVERIFY(session.shutdown(false));
+    }
+
+    void test_deleteMapRaisesSysMapDeleted()
+    {
+        const QString name = qsl("Headless Delete Map Event");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(qsl("mapDeletedCount = 0; registerAnonymousEventHandler('sysMapDeleted', function() mapDeletedCount = mapDeletedCount + 1 end); addRoom(1)")));
+        QVERIFY(session.deleteMap());
+        QCOMPARE(luaGlobalString(session.host(), "mapDeletedCount"), qsl("1"));
+        QVERIFY(session.shutdown(false));
+    }
+
+    // getMapMousePosition() gives the map coordinates where the app last had the mouse on the map, already in what a
+    // press raises
+    void test_getMapMousePositionIsWhereTheAppHadTheMouseOnTheMap()
+    {
+        const QString name = qsl("Headless Map Mouse Coordinates");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(qsl(R"lua(
+openMapWidget()
+headlessArea = addAreaName("Headless Mouse Coordinates")
+addRoom(5)
+setRoomArea(5, headlessArea)
+setRoomCoordinates(5, 3, 2, 4)
+setMapZoom(10, headlessArea)
+centerview(5)
+function headlessMapMouse()
+  local x, y, z = getMapMousePosition()
+  if not x then
+    return "nil " .. y
+  end
+  return string.format("%.1f %.1f %d", x, y, z)
+end
+registerAnonymousEventHandler("sysMapWindowMousePressEvent", function() headlessPressedOn = headlessMapMouse() end)
+)lua")));
+        QTest::qWait(50);
+        const auto mapMouse = [&session]() {
+            session.runLua(qsl("headlessMapMouseNow = headlessMapMouse()"));
+            return luaGlobalString(session.host(), "headlessMapMouseNow");
+        };
+        QVERIFY(rendered(session));
+        QCOMPARE(mapMouse(), qsl("nil the mouse is not over the 2D map"));
+
+        // The view is centred on room 5, so the middle of what was drawn is its place
+        QVERIFY(session.mapPointer({.position = QPointF(scmWidth / 2.0, scmHeight / 2.0)}));
+        QCOMPARE(luaGlobalString(session.host(), "headlessPressedOn"), qsl("3.0 2.0 4"));
+        QCOMPARE(mapMouse(), qsl("3.0 2.0 4"));
+        // East and north are right and up on the screen
+        QVERIFY(session.mapPointer({.position = QPointF(scmWidth - 1.0, 0.0)}));
+        session.runLua(qsl("local x, y = getMapMousePosition() headlessFurther = tostring(x > 3 and y > 2)"));
+        QCOMPARE(luaGlobalString(session.host(), "headlessFurther"), qsl("true"));
+        QVERIFY(session.shutdown(false));
     }
 
     // The mapper is 100 by 50 into a user window the app put at 200 by 100 of the main window's area
@@ -1314,6 +1562,417 @@ centerview(1)
         QVERIFY(session.runLua(qsl("setMapZoom(5)")));
         QTRY_VERIFY_WITH_TIMEOUT(drawnOnRequest.has_value(), 5000);
         QVERIFY2(*drawnOnRequest, qPrintable(session.errorString()));
+        QVERIFY(session.shutdown(false));
+    }
+
+    // The app's own map has scripts see a map open, but it keeps its own centre, so a script's pan finds none to move
+    void test_aPanWithOnlyTheAppsMapIsRefused()
+    {
+        const QString name = qsl("Headless Map App Pan");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(twoRoomsLua(qsl("Headless App Pan"))));
+        QImage image = blankImage();
+        QPainter painter(&image);
+        QVERIFY2(session.renderAppMap(painter, image.size()), qPrintable(session.errorString()));
+        painter.end();
+        QVERIFY(session.host()->mapOpen());
+        QVERIFY(session.runLua(qsl("headlessPanned = tostring(centerview(8, false))")));
+        QCOMPARE(luaGlobalString(session.host(), "headlessPanned"), qsl("nil"));
+        QVERIFY(session.shutdown(false));
+    }
+
+    // A move is one flag the first map to draw it clears, so both maps, shown or hidden, have to follow it
+    void test_aMoveBringsBackBothMaps()
+    {
+        const QString name = qsl("Headless Map Both Follow");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(qsl("openMapWidget()") + twoRoomsLua(qsl("Headless Both Follow"))));
+        QImage image = blankImage();
+        const auto drawBoth = [&session, &image]() {
+            QPainter painter(&image);
+            const bool script = session.renderMap(painter, image.size());
+            const bool app = session.renderAppMap(painter, image.size());
+            return script && app;
+        };
+        for (const bool hidden : {false, true}) {
+            if (hidden) {
+                QVERIFY(session.runLua(qsl("closeMapWidget()")));
+            }
+            QVERIFY2(drawBoth(), qPrintable(session.errorString()));
+            QVERIFY(session.showRoomOnAppMap(8));
+            QVERIFY(session.centreMapOnRoom(8));
+            QVERIFY2(drawBoth(), qPrintable(session.errorString()));
+            QVERIFY(!session.mapView(THeadlessSession::MapTarget::app)->following);
+            QVERIFY(!session.mapView(THeadlessSession::MapTarget::script)->following);
+            QVERIFY(session.runLua(qsl("centerview(7)")));
+            QTest::qWait(50);
+            QVERIFY2(drawBoth(), qPrintable(session.errorString()));
+            QVERIFY2(session.mapView(THeadlessSession::MapTarget::script)->following, hidden ? "hidden" : "shown");
+            QVERIFY2(session.mapView(THeadlessSession::MapTarget::app)->following, hidden ? "hidden" : "shown");
+        }
+        QVERIFY(session.shutdown(false));
+    }
+
+    // Nothing has drawn the map's start, which asks each map to centre on the player, so the room shown must outlast it
+    void test_theAppsMapShowsARoomBeforeItFirstDraws()
+    {
+        const QString name = qsl("Headless Map App Room");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(twoRoomsLua(qsl("Headless App Room"))));
+        QVERIFY(!session.showRoomOnAppMap(999));
+        QVERIFY2(!session.host()->mapOpen(), "a room not in the map made the app's map");
+        session.host()->mpMap->mRoomIdHash[session.host()->getName()] = 7;
+        QVERIFY2(session.showRoomOnAppMap(8), qPrintable(session.errorString()));
+        QTest::qWait(50);
+        QImage image = blankImage();
+        QPainter painter(&image);
+        QVERIFY2(session.renderAppMap(painter, image.size()), qPrintable(session.errorString()));
+        painter.end();
+        const auto view = session.mapView(THeadlessSession::MapTarget::app);
+        QVERIFY(view);
+        QVERIFY(!view->following);
+        const auto room8 = std::find_if(view->rooms.cbegin(), view->rooms.cend(), [](const THeadlessSession::MapRoom& room) {
+            return room.id == 8;
+        });
+        QVERIFY(room8 != view->rooms.cend());
+        QVERIFY2(QLineF(room8->position, QPointF(scmWidth / 2.0, scmHeight / 2.0)).length() < 2, "room 8 is not in the middle");
+        QVERIFY(session.shutdown(false));
+    }
+
+    // As the GUI's area box, and until the next draw mapView() still says what the last one laid out
+    void test_showingAnAreaRaisesItsChangeAndLeavesMapViewToTheDraw()
+    {
+        const QString name = qsl("Headless Map Area Shown");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(qsl("openMapWidget()") + twoRoomsLua(qsl("Headless Area Shown")) + qsl(R"lua(
+headlessOther = addAreaName("Headless Area Other")
+addRoom(9)
+setRoomArea(9, headlessOther)
+setRoomCoordinates(9, 50, 50, 0)
+headlessAreaChanges = ""
+registerAnonymousEventHandler("sysMapAreaChanged", function(_, areaId, lastAreaId)
+  headlessAreaChanges = headlessAreaChanges .. areaId .. ":" .. lastAreaId .. " "
+end)
+)lua")));
+        QTest::qWait(50);
+        QVERIFY(rendered(session));
+        const int firstArea = luaGlobalString(session.host(), "headlessArea").toInt();
+        const int otherArea = luaGlobalString(session.host(), "headlessOther").toInt();
+        QVERIFY(session.runLua(qsl(R"(headlessAreaChanges = "")")));
+
+        QVERIFY(session.showMapArea(THeadlessSession::MapTarget::script, otherArea));
+        QCOMPARE(luaGlobalString(session.host(), "headlessAreaChanges"), qsl("%1:%2 ").arg(otherArea).arg(firstArea));
+        auto view = session.mapView(THeadlessSession::MapTarget::script);
+        QCOMPARE(view->areaId, firstArea);
+        QCOMPARE(view->rooms.size(), 2);
+
+        QVERIFY(rendered(session));
+        view = session.mapView(THeadlessSession::MapTarget::script);
+        QCOMPARE(view->areaId, otherArea);
+        QCOMPARE(view->rooms.size(), 1);
+        QCOMPARE(view->rooms.at(0).id, 9);
+        QCOMPARE(luaGlobalString(session.host(), "headlessAreaChanges"), qsl("%1:%2 ").arg(otherArea).arg(firstArea));
+        QVERIFY(session.shutdown(false));
+    }
+
+    void test_closingTheAppsMapFromAHandlerOfItsDrawLeavesTheDraw()
+    {
+        const QString name = qsl("Headless Map App Closed");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(twoRoomsLua(qsl("Headless App Closed")) + qsl(R"lua(
+registerMapInfo("HeadlessEcho", function() echo("drawn\n") return "echoed" end)
+enableMapInfo("HeadlessEcho")
+)lua")));
+        QImage image = blankImage();
+        QPainter painter(&image);
+        QVERIFY2(session.renderAppMap(painter, image.size()), qPrintable(session.errorString()));
+        int closes = 0;
+        connect(&session, &THeadlessSession::localText, this, [&session, &closes]() {
+            ++closes;
+            session.closeAppMap();
+        });
+        QVERIFY2(session.renderAppMap(painter, image.size()), qPrintable(session.errorString()));
+        session.disconnect(this);
+        QVERIFY(closes > 0);
+        QVERIFY(!session.mapView(THeadlessSession::MapTarget::app));
+        QVERIFY2(session.renderAppMap(painter, image.size()), qPrintable(session.errorString()));
+        painter.end();
+        QVERIFY(session.mapView(THeadlessSession::MapTarget::app));
+        QVERIFY(session.shutdown(false));
+    }
+
+    void test_aLoadedMapFileShowsOneAudit()
+    {
+        const QString name = qsl("Headless Map File Audit");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(twoRoomsLua(qsl("Headless File Audit"))));
+        QTemporaryDir dir;
+        const QString dat = dir.filePath(qsl("audit.dat"));
+        QVERIFY2(session.saveMapFile(dat), qPrintable(session.errorString()));
+        const QString xml = dir.filePath(qsl("audit.xml"));
+        QFile file(xml);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(R"(<?xml version="1.0" encoding="UTF-8"?>
+<map>
+ <areas>
+  <area id="1" name="Headless Xml Area"/>
+ </areas>
+ <rooms>
+  <room id="1" area="1" title="Entrance" environment="2">
+   <coord x="0" y="0" z="0"/>
+  </room>
+ </rooms>
+</map>
+)");
+        file.close();
+        const auto audits = [&session]() {
+            session.runLua(qsl(R"lua(
+headlessAudits = 0
+for _, line in ipairs(getLines(0, getLastLineNumber("main") + 1)) do
+  if line:find("Map audit starting", 1, true) then headlessAudits = headlessAudits + 1 end
+end
+headlessAudits = tostring(headlessAudits)
+)lua"));
+            return luaGlobalString(session.host(), "headlessAudits").toInt();
+        };
+        int before = audits();
+        QVERIFY2(session.loadMapFile(xml), qPrintable(session.errorString()));
+        QCOMPARE(audits() - before, 1);
+        before = audits();
+        QVERIFY2(session.loadMapFile(dat), qPrintable(session.errorString()));
+        QCOMPARE(audits() - before, 1);
+        QVERIFY(session.shutdown(false));
+    }
+
+    // As the GUI's map search, which flies there with the selection pruned and only the area list following
+    void test_centringOnARoomOfAnotherAreaKeepsOnlyItsSelection()
+    {
+        const QString name = qsl("Headless Map Centre Other Area");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(qsl("openMapWidget()") + twoRoomsLua(qsl("Headless Centre Other")) + qsl(R"lua(
+headlessOther = addAreaName("Headless Centre Elsewhere")
+addRoom(9)
+setRoomArea(9, headlessOther)
+setRoomCoordinates(9, 50, 50, 0)
+headlessAreaChanges = ""
+registerAnonymousEventHandler("sysMapAreaChanged", function(_, areaId, lastAreaId)
+  headlessAreaChanges = headlessAreaChanges .. areaId .. ":" .. lastAreaId .. " "
+end)
+)lua")));
+        QTest::qWait(50);
+        QVERIFY(rendered(session));
+        QVERIFY(session.mapPointer({.position = QPointF(scmWidth / 2 + 60, scmHeight / 2)}));
+        QVERIFY(session.centreMapOnRoom(7));
+        QVERIFY(session.runLua(qsl("headlessSelected = headlessSelection()")));
+        QCOMPARE(luaGlobalString(session.host(), "headlessSelected"), qsl("8 centre 8"));
+        QVERIFY(session.runLua(qsl(R"(headlessAreaChanges = "")")));
+
+        QVERIFY(session.centreMapOnRoom(9));
+        QTest::qWait(50);
+        QVERIFY(rendered(session));
+        QCOMPARE(session.mapView(THeadlessSession::MapTarget::script)->areaId, luaGlobalString(session.host(), "headlessOther").toInt());
+        QVERIFY(session.runLua(qsl("headlessSelected = headlessSelection()")));
+        QCOMPARE(luaGlobalString(session.host(), "headlessSelected"), qsl(" centre nil"));
+        QCOMPARE(luaGlobalString(session.host(), "headlessAreaChanges"), QString());
+        QVERIFY(session.shutdown(false));
+    }
+
+    // The map centred on room 8, or shown in another area, before the app draws it: a press and a double-click on
+    // room 8 as drawn still act on it, and the press's selection is then pruned to the area the next draw shows
+    void test_thePointerActsOnWhatTheAppDrewBeforeItDrawsACentring()
+    {
+        using Pointer = THeadlessSession::MapPointerEvent;
+        const QString name = qsl("Headless Map Undrawn Centring");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(qsl("openMapWidget()") + twoRoomsLua(qsl("Headless Undrawn Centring")) + qsl(R"lua(
+headlessOther = addAreaName("Headless Undrawn Elsewhere")
+addRoom(9)
+setRoomArea(9, headlessOther)
+setRoomCoordinates(9, 50, 50, 0)
+)lua")));
+        QTest::qWait(50);
+        QVERIFY(rendered(session));
+        const QPointF onRoom8(scmWidth / 2 + 60, scmHeight / 2);
+        QVERIFY(session.mapPointer({.position = onRoom8}));
+        QVERIFY(rendered(session));
+        // A press off the rooms leaves nothing selected for a double-click there to take as picked
+        QVERIFY(session.mapPointer({.position = QPointF(10, 10)}));
+        QVERIFY(session.mapPointer({.type = Pointer::Type::doubleClick, .position = QPointF(10, 10)}));
+        QCOMPARE(luaGlobalString(session.host(), "headlessWalk"), QString());
+
+        QVERIFY(session.centreMapOnRoom(8));
+        QVERIFY(session.mapPointer({.position = onRoom8}));
+        QVERIFY(session.runLua(qsl("headlessSelected = headlessSelection()")));
+        QCOMPARE(luaGlobalString(session.host(), "headlessSelected"), qsl("8 centre 8"));
+        QVERIFY(session.mapPointer({.type = Pointer::Type::doubleClick, .position = onRoom8}));
+        QCOMPARE(luaGlobalString(session.host(), "headlessWalk"), qsl("e to 8"));
+
+        QVERIFY(session.runLua(qsl(R"(headlessWalk = "")")));
+        QVERIFY(rendered(session));
+        QVERIFY(session.showMapArea(THeadlessSession::MapTarget::script, luaGlobalString(session.host(), "headlessOther").toInt()));
+        const QPointF onRoom8Centred(scmWidth / 2, scmHeight / 2);
+        QVERIFY(session.mapPointer({.position = onRoom8Centred}));
+        QVERIFY(session.runLua(qsl("headlessSelected = headlessSelection()")));
+        QCOMPARE(luaGlobalString(session.host(), "headlessSelected"), qsl(" centre nil"));
+        QVERIFY(session.mapPointer({.type = Pointer::Type::doubleClick, .position = onRoom8Centred}));
+        QCOMPARE(luaGlobalString(session.host(), "headlessWalk"), qsl("e to 8"));
+        QVERIFY(session.shutdown(false));
+    }
+
+    // Rooms 7, 8 east of it and 9 north of it, 2 apart, 30 pixels to a map unit at a zoom of 10 in 300 pixels
+    void test_aDragAndAPinchMoveWhatWasDrawn()
+    {
+        const QString name = qsl("Headless Map Touch");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(qsl("openMapWidget()") + twoRoomsLua(qsl("Headless Touch")) + qsl(R"lua(
+addRoom(9)
+setRoomArea(9, headlessArea)
+setRoomCoordinates(9, 0, 2, 0)
+)lua")));
+        QTest::qWait(50);
+        const auto script = THeadlessSession::MapTarget::script;
+        const QPointF middle(scmWidth / 2.0, scmHeight / 2.0);
+        QVERIFY(!session.moveMapView(script, QPointF(30, 0), 1.0, middle));
+        QCOMPARE(session.errorString(), qsl("The map has not been drawn yet; it moves what renderMap() drew."));
+        QVERIFY(rendered(session));
+        QCOMPARE(whereDrawn(session), qsl("7:200,150 8:260,150 9:200,90"));
+
+        // Room 8 stays under the pinch, with the others twice as far from it
+        QSignalSpy repaints(&session, &THeadlessSession::mapRepaintRequested);
+        QVERIFY2(session.moveMapView(script, QPointF(), 2.0, QPointF(260, 150)), qPrintable(session.errorString()));
+        QTRY_VERIFY_WITH_TIMEOUT(!repaints.isEmpty(), 5000);
+        QVERIFY(!session.mapView(script)->following);
+        QCOMPARE(whereDrawn(session), qsl("7:200,150 8:260,150 9:200,90"));
+        QVERIFY(rendered(session));
+        QCOMPARE(session.mapView(script)->zoom, 5.0);
+        QCOMPARE(qRound(session.mapView(script)->roomSize), 60);
+        QCOMPARE(whereDrawn(session), qsl("7:140,150 8:260,150 9:140,30"));
+        QVERIFY(session.runLua(qsl("headlessZoom = getMapZoom()")));
+        QCOMPARE(luaGlobalString(session.host(), "headlessZoom"), qsl("5"));
+
+        // Down the screen is south on the map
+        QVERIFY(session.moveMapView(script, QPointF(30, 45), 1.0, middle));
+        QVERIFY(rendered(session));
+        QCOMPARE(whereDrawn(session), qsl("7:170,195 8:290,195 9:170,75"));
+
+        // The drag comes first, so the pinch is about where room 7 is dragged to
+        QVERIFY(session.moveMapView(script, QPointF(-60, 0), 0.5, QPointF(110, 195)));
+        QVERIFY(rendered(session));
+        QCOMPARE(session.mapView(script)->zoom, 10.0);
+        QCOMPARE(whereDrawn(session), qsl("7:110,195 8:170,195 9:110,135"));
+
+        // A pinch about the middle alone keeps following the player
+        QVERIFY(session.followPlayerOnMap(script));
+        QVERIFY(rendered(session));
+        QCOMPARE(whereDrawn(session), qsl("7:200,150 8:260,150 9:200,90"));
+        QVERIFY(session.moveMapView(script, QPointF(), 2.0, middle));
+        QVERIFY(session.mapView(script)->following);
+        QVERIFY(rendered(session));
+        QCOMPARE(whereDrawn(session), qsl("7:200,150 8:320,150 9:200,30"));
+        QVERIFY(session.shutdown(false));
+    }
+
+    // Each move is of what the one before it left, at that one's zoom, though none of them is drawn yet
+    void test_severalMovesBeforeTheNextDrawAddUp()
+    {
+        const QString name = qsl("Headless Map Touch Moves");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(qsl("openMapWidget()") + twoRoomsLua(qsl("Headless Touch Moves")) + qsl(R"lua(
+addRoom(9)
+setRoomArea(9, headlessArea)
+setRoomCoordinates(9, 0, 2, 0)
+)lua")));
+        QTest::qWait(50);
+        const auto script = THeadlessSession::MapTarget::script;
+        const QPointF middle(scmWidth / 2.0, scmHeight / 2.0);
+        QVERIFY(rendered(session));
+        QVERIFY(session.moveMapView(script, QPointF(30, 0), 1.0, middle));
+        QVERIFY(session.moveMapView(script, QPointF(0, 30), 1.0, middle));
+        QVERIFY(session.moveMapView(script, QPointF(), 2.0, middle));
+        QVERIFY(session.moveMapView(script, QPointF(-60, 0), 1.0, middle));
+        QVERIFY(session.moveMapView(script, QPointF(), 1.25, middle));
+        QCOMPARE(whereDrawn(session), qsl("7:200,150 8:260,150 9:200,90"));
+        QCOMPARE(session.mapView(script)->zoom, 10.0);
+        QVERIFY(rendered(session));
+        QCOMPARE(session.mapView(script)->zoom, 4.0);
+        QCOMPARE(whereDrawn(session), qsl("7:200,225 8:350,225 9:200,75"));
+        QVERIFY(session.shutdown(false));
+    }
+
+    // Laid out at twice the size and drawn scaled down, the map keeps to the frame's pixels: what is drawn, where
+    // mapView() says, what the pointer hits and what a drag, a pinch and the wheel move
+    void test_aMapLaidOutLargerKeepsToTheFramesPixels()
+    {
+        using Pointer = THeadlessSession::MapPointerEvent;
+        const QString name = qsl("Headless Map Laid Out Larger");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(qsl("openMapWidget()") + twoRoomsLua(qsl("Headless Laid Out Larger")) + qsl(R"lua(
+addRoom(9)
+setRoomArea(9, headlessArea)
+setRoomCoordinates(9, 0, 2, 0)
+setCustomEnvColor(302, 30, 30, 200, 255)
+setRoomEnv(8, 302)
+)lua")));
+        QTest::qWait(50);
+        const auto script = THeadlessSession::MapTarget::script;
+        const auto drawnLarger = [&session]() -> std::optional<QImage> {
+            QImage image = blankImage();
+            QPainter painter(&image);
+            if (!session.renderMap(painter, image.size(), 2.0)) {
+                return std::nullopt;
+            }
+            painter.end();
+            return image;
+        };
+        const std::optional<QImage> image = drawnLarger();
+        QVERIFY2(image, qPrintable(session.errorString()));
+        QCOMPARE(qRound(session.mapView(script)->roomSize), 30);
+        QCOMPARE(whereDrawn(session), qsl("7:200,150 8:260,150 9:200,90"));
+        QVERIFY2(image->pixelColor(260, 150) == eastColour(), qPrintable(saved(*image, qsl("larger"))));
+        QVERIFY2(image->pixelColor(260, 162) == Qt::black, qPrintable(saved(*image, qsl("larger"))));
+
+        const QPointF onRoom8(260, 150);
+        QVERIFY(session.mapPointer({.position = onRoom8}));
+        QVERIFY(session.runLua(qsl("headlessSelected = headlessSelection()")));
+        QCOMPARE(luaGlobalString(session.host(), "headlessSelected"), qsl("8 centre 8"));
+        // The painter takes a selected room as picked, so with room 8 selected a double-click anywhere walks there
+        QVERIFY(session.mapPointer({.position = QPointF(10, 10)}));
+        QVERIFY(session.mapPointer({.type = Pointer::Type::doubleClick, .position = onRoom8}));
+        QCOMPARE(luaGlobalString(session.host(), "headlessWalk"), qsl("e to 8"));
+
+        // Dragged 30 pixels right, room 8 is where the pinch about it leaves it
+        QVERIFY(session.moveMapView(script, QPointF(30, 0), 2.0, QPointF(290, 150)));
+        QVERIFY(drawnLarger());
+        QCOMPARE(qRound(session.mapView(script)->roomSize), 60);
+        QCOMPARE(whereDrawn(session), qsl("7:170,150 8:290,150 9:170,30"));
+
+        // As the GUI's, five notches turned towards the player zoom out about the pointer
+        QVERIFY(session.mapPointer({.type = Pointer::Type::wheel, .position = QPointF(290, 150), .angleDelta = QPoint(0, -600)}));
+        QVERIFY(drawnLarger());
+        QVERIFY2(qFuzzyCompare(session.mapView(script)->zoom, 5.0 * std::pow(1.07, 5)), qPrintable(QString::number(session.mapView(script)->zoom)));
+        QVERIFY2(whereDrawn(session).contains(qsl("8:290,150")), qPrintable(whereDrawn(session)));
         QVERIFY(session.shutdown(false));
     }
 };

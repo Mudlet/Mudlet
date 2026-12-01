@@ -967,11 +967,13 @@ void TNullMxpFrameFrontend::reportTabArea(const QString& name, const QSize& size
     });
 }
 
-void TNullMxpFrameFrontend::createInternalFrame(const QString& name, const QString& hostName, const QString&, const QRect& geometry, const bool showHeader, const bool scrolling)
+void TNullMxpFrameFrontend::createInternalFrame(const QString& name, const QString& hostName, const QString& title, const QRect& geometry, const bool showHeader, const bool scrolling)
 {
     mHeaders.erase(name);
+    mTitles.erase(name);
     if (showHeader) {
         mHeaders[name].pages.push_back(name);
+        mTitles[name] = title;
     }
     mHosts[name] = hostName;
     mPlaces[name] = geometry.topLeft();
@@ -995,19 +997,21 @@ void TNullMxpFrameFrontend::createInternalFrame(const QString& name, const QStri
 std::optional<QSize> TNullMxpFrameFrontend::createExternalFrame(const QString& name, const QString&, const QSize& size, const bool scrolling)
 {
     mHeaders.erase(name);
+    mTitles.erase(name);
     mHosts[name] = QString();
     mPlaces.erase(name);
     mView.addFrameConsole(name, size, true, QString(), scrolling);
     return size;
 }
 
-void TNullMxpFrameFrontend::createTabFrame(const QString& name, const QString&, const QString& parentName, const QSize& size, const bool scrolling, const bool select)
+void TNullMxpFrameFrontend::createTabFrame(const QString& name, const QString& title, const QString& parentName, const QSize& size, const bool scrolling, const bool select)
 {
     const auto header = mHeaders.find(parentName);
     if (header == mHeaders.end()) {
         return;
     }
     header->second.pages.push_back(name);
+    mTitles[name] = title;
     if (select) {
         header->second.current = header->second.pages.size() - 1;
     }
@@ -1070,6 +1074,55 @@ QPoint TNullMxpFrameFrontend::consolePlace(const QString& name) const
     return (place != mPlaces.end() ? place->second : QPoint()) + QPoint(0, header);
 }
 
+std::optional<TNullMxpFrameFrontend::Tabs> TNullMxpFrameFrontend::tabs(const QString& name) const
+{
+    const auto header = mHeaders.find(name);
+    // Not told once the frame's own console is moved out or deleted, though the GUI keeps drawing the header there
+    if (header == mHeaders.end() || !mView.inOwnFrame(name)) {
+        return std::nullopt;
+    }
+    Tabs tabs;
+    tabs.current = header->second.current;
+    for (const QString& page : header->second.pages) {
+        const auto title = mTitles.find(page);
+        tabs.pages.emplace_back(page, title != mTitles.end() ? title->second : page);
+    }
+    // Only what holds the page in front can hide the header: pageShown() leaves out a script hiding that page itself
+    tabs.shown = pageShown(header->second.pages.at(header->second.current));
+    return tabs;
+}
+
+std::optional<QString> TNullMxpFrameFrontend::headerOf(const QString& name) const
+{
+    for (const auto& [headerName, header] : mHeaders) {
+        if (std::find(header.pages.cbegin(), header.pages.cend(), name) != header.pages.cend()) {
+            return headerName;
+        }
+    }
+    return std::nullopt;
+}
+
+void TNullMxpFrameFrontend::selectPage(const QString& headerName, const QString& pageName)
+{
+    const auto header = mHeaders.find(headerName);
+    if (header == mHeaders.end()) {
+        return;
+    }
+    const std::vector<QString>& pages = header->second.pages;
+    const auto found = std::find(pages.cbegin(), pages.cend(), pageName);
+    if (found == pages.cend()) {
+        return;
+    }
+    const auto page = static_cast<size_t>(found - pages.cbegin());
+    // QTabWidget::setCurrentIndex() to the index already in front changes nothing
+    if (page == header->second.current) {
+        return;
+    }
+    header->second.current = page;
+    mView.sizeFrameConsole(pageName, header->second.area);
+    reportPages();
+}
+
 void TNullMxpFrameFrontend::reportPages()
 {
     mView.mWindowNotifier.note();
@@ -1126,6 +1179,7 @@ void TNullMxpFrameFrontend::reportFramesWithin(const QString& name)
 void TNullMxpFrameFrontend::destroyFrame(const QString& name)
 {
     mHeaders.erase(name);
+    mTitles.erase(name);
     mHosts.erase(name);
     mConsoleSizes.erase(name);
     mPlaces.erase(name);
@@ -1200,6 +1254,7 @@ void TNullMxpFrameFrontend::focusFrame(const QString& name)
 void TNullMxpFrameFrontend::clear()
 {
     mHeaders.clear();
+    mTitles.clear();
     mHosts.clear();
     mConsoleSizes.clear();
     mPlaces.clear();
@@ -1364,8 +1419,11 @@ void TNullConsoleFrontend::createLabel(const QString& windowname, const QString&
 {
     mWindowNotifier.note();
     auto pLabel = std::make_unique<TLabelModel>(mpHost, name);
-    // A script changes a label's accessibility through Host, which tells only the model
+    // A script changes a label's accessibility and its value through Host, which tells only the model
     pLabel->mAccessibilityChanged = [this](TLabelModel::AccessibilityChange) {
+        mWindowNotifier.note();
+    };
+    pLabel->mAccessibleValueChanged = [this]() {
         mWindowNotifier.note();
     };
     pLabel->setClickThrough(clickThrough);
@@ -1639,13 +1697,10 @@ TConsoleModel& TNullConsoleFrontend::addSubConsole(const QString& name, const TW
         QObject::connect(&model.mNotifier, &TConsoleModelNotifier::linesAppended, &model.mNotifier, noteScroll);
         QObject::connect(&model.mNotifier, &TConsoleModelNotifier::contentEdited, &model.mNotifier, noteScroll);
         QObject::connect(&model.mNotifier, &TConsoleModelNotifier::linesChanged, &model.mNotifier, noteScroll);
-        // As TConsole::applyTimeStamps(), shown or not
+        // As TConsole::applyTimeStamps(), which leaves a hidden pane's report to its showEvent()
         QObject::connect(&model.mNotifier, &TConsoleModelNotifier::timeStampsToggled, &model.mNotifier, [this, name]() {
             mWindowNotifier.note();
-            // A hidden pane keeps the size it had until the resize it is owed reaches it
-            if (const auto it = mSubConsoles.find(name); it != mSubConsoles.end() && (!it->second.paneResizePending || paneShown(it->second))) {
-                reportConsoleSize(name);
-            }
+            resizePane(name);
         });
         const auto noteText = [this, name]() {
             mWindowNotifier.noteText(name);
@@ -1729,10 +1784,12 @@ void TNullConsoleFrontend::reportConsoleSize(const QString& name)
     }
     const TConsoleModel& model = *it->second.pModel;
     const QSize grid = model.mGridSize;
-    if (!grid.width() || grid == it->second.reportedGrid) {
+    const int timeStampWidth = model.mShowTimeStamps ? TBuffer::smTimeStampFormat.size() : 0;
+    if (!grid.width() || (grid == it->second.reportedGrid && timeStampWidth == it->second.reportedTimeStampWidth)) {
         return;
     }
     it->second.reportedGrid = grid;
+    it->second.reportedTimeStampWidth = timeStampWidth;
     TEvent event{};
     event.mArgumentList.append(qsl("sysConsoleSizeChanged"));
     event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
@@ -1742,7 +1799,7 @@ void TNullConsoleFrontend::reportConsoleSize(const QString& name)
     event.mArgumentTypeList.append(ARGUMENT_TYPE_NUMBER);
     event.mArgumentList.append(QString::number(grid.height()));
     event.mArgumentTypeList.append(ARGUMENT_TYPE_NUMBER);
-    event.mArgumentList.append(QString::number(model.mShowTimeStamps ? TBuffer::smTimeStampFormat.size() : 0));
+    event.mArgumentList.append(QString::number(timeStampWidth));
     event.mArgumentTypeList.append(ARGUMENT_TYPE_NUMBER);
     mpHost->raiseEvent(event);
 }
@@ -2269,14 +2326,16 @@ std::pair<bool, QString> TNullConsoleFrontend::createMapper(const QString& windo
             mWindowNotifier.note();
         });
         copyPlayerRoomStyleToMap();
-        mpHost->loadMapForNewMapper(true);
+        if (mpHost->loadMapForNewMapper(true) == Host::NewMapperLoad::Loaded) {
+            mpHost->mpMap->raiseMapLoaded();
+        }
     }
     // Raised too where a handler of the mode event made the mapper, as the GUI's second createMapper() does
     if (makesMapper) {
-        TEvent mapOpenEvent{};
-        mapOpenEvent.mArgumentList.append(QLatin1String("mapOpenEvent"));
-        mapOpenEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
-        mpHost->raiseEvent(mapOpenEvent);
+        TEvent mapOpenedEvent{};
+        mapOpenedEvent.mArgumentList.append(QLatin1String("sysMapWindowOpened"));
+        mapOpenedEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+        mpHost->raiseEventWithOldName(mapOpenedEvent);
     }
     // TMainConsole::createMapper() moves and resizes the one there is, as Geyser.Mapper does by calling it again
     mEmbeddedMapperGeometry = QRect(QPoint(x, y), widgetSize(width, height));
@@ -3764,6 +3823,14 @@ bool TNullConsoleFrontend::clearLabelVisitedLinks(const QString& name)
     return true;
 }
 
+void TNullConsoleFrontend::visitLabelLink(const QString& name, const QString& link)
+{
+    const auto it = mLabels.find(name);
+    if (it != mLabels.end() && it->second.pModel->visitLink(link)) {
+        reapplyLabelLinkStyle(it->second);
+    }
+}
+
 // QWidget::resize() takes a negative size as nothing
 bool TNullConsoleFrontend::resizeLabel(const QString& name, const int width, const int height)
 {
@@ -4417,7 +4484,12 @@ std::pair<bool, QString> TNullConsoleFrontend::setUserWindowTitle(const QString&
 
 void TNullConsoleFrontend::setBorderColor(const QColor& color)
 {
-    mpHost->mainConsoleModel().mBorderColor = color;
+    QColor& border = mpHost->mainConsoleModel().mBorderColor;
+    if (border == color) {
+        return;
+    }
+    border = color;
+    emit mpHost->signal_borderColorChanged();
 }
 
 void TNullConsoleFrontend::applyBorders()
@@ -4993,6 +5065,7 @@ std::vector<TNullConsoleFrontend::WindowRecord> TNullConsoleFrontend::windowReco
         const bool shown = commandLineShown(name);
         records.push_back({name, Kind::commandLine, own ? name : parentName(line.userWindow, line.box.get()), line.geometry, visible, shown, line.stackOrder, QColor(), QFont()});
         records.back().parentKind = own ? consoleKind(name, console->second) : kindOfParent(line.box.get());
+        records.back().styleSheet = line.styleSheet;
     }
     for (const auto& [name, textBox] : mTextBoxes) {
         if (inRetiredWindow(textBox.userWindow, textBox.box.get())) {

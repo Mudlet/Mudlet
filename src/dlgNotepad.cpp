@@ -160,6 +160,9 @@ dlgNotepad::dlgNotepad(Host* pH)
     updateSendStrip();
     applyNotepadShellStyle();
     connect(mudlet::self(), &mudlet::signal_appearanceChanged, this, &dlgNotepad::slot_applyAppearance);
+    uiDesign::restyleOnInputHeightChange({centralwidget, toolBar}, this, [this]() {
+        applyNotepadShellStyle();
+    });
 
     startTimer(2min);
 }
@@ -402,21 +405,26 @@ void dlgNotepad::applyNotepadShellStyle()
 {
     const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
 
+    const bool designedTabs = uiDesign::prepareTabStrip(tabWidget->tabBar());
     const QString centralRules =
-            qsl("QWidget#centralwidget { background-color: %1; }").arg(tokens.page.name()) + uiDesign::tabBarStyleSheet(qsl("#tabWidget"), tokens)
-            + uiDesign::inputStyleSheet(tokens, qsl("#centralwidget"))
+            qsl("QWidget#centralwidget { background-color: %1; }").arg(tokens.page.name())
+            + (designedTabs ? uiDesign::tabBarStyleSheet(qsl("#tabWidget"), tokens, uiDesign::scmTabPaneInset, tabWidget->layoutDirection()) : QString())
+            + uiDesign::inputStyleSheet(tokens, uiDesign::inputContentHeight(centralwidget), qsl("#centralwidget"))
             + qsl("QWidget#notepadFindBar { background-color: %1; border-top: %2px solid %3; }").arg(tokens.page.name(), QString::number(uiDesign::scmInputBorderWidth), tokens.border.name())
             // Borderless: a frame round a glyph this small reads as a second control
             + qsl("QToolButton#notepadAddTab, QWidget#notepadFindBar QToolButton"
                   " { border: none; border-radius: %1px; background: transparent; padding: 2px; }"
                   "QToolButton#notepadAddTab:hover, QWidget#notepadFindBar QToolButton:hover { background-color: %2; }")
-                      .arg(QString::number(uiDesign::scmRadiusChip), tokens.hoverSoft);
+                      .arg(QString::number(uiDesign::scmRadiusChip), tokens.hoverSoft)
+            // Ends where the hairline does, and keeps clear of a crowded strip, which ::tab-bar moves along by the same inset
+            + qsl("QToolButton#notepadAddTab { margin: 0px %1px; }").arg(QString::number(uiDesign::scmTabPaneInset));
     centralwidget->setStyleSheet(centralRules);
 
     const QColor warningColour = uiDesign::stateColor(uiDesign::scmStateHue_warning, tokens.darkPage);
     const QColor warningInk = uiDesign::readableOn(tokens.page, warningColour, tokens.text, uiDesign::scmTextMinimumRatio);
 
-    const QString toolBarRules = uiDesign::toolBarStyleSheet(qsl("QToolBar#toolBar"), uiDesign::ToolBarSeam::Top, tokens) + uiDesign::inputStyleSheet(tokens, qsl("QToolBar#toolBar"))
+    const QString toolBarRules = uiDesign::toolBarStyleSheet(qsl("QToolBar#toolBar"), uiDesign::ToolBarSeam::Top, tokens)
+                                 + uiDesign::inputStyleSheet(tokens, uiDesign::inputContentHeight(toolBar), qsl("QToolBar#toolBar"))
                                  + qsl("QToolBar#toolBar QLabel { color: %1; }").arg(tokens.mutedText.name())
                                  + qsl("QToolBar#toolBar QLabel, QToolBar#toolBar QLineEdit { font-size: %1pt; }").arg(QString::number(stripWordPointSize()))
                                  // After the shared rules, in the border shorthand they write, so it wins the
@@ -454,6 +462,8 @@ void dlgNotepad::applyNotepadShellStyle()
     uiDesign::keepClickFocusOffControls(toolBar);
     uiDesign::letPopupsTakeTheFieldsCorner(centralwidget);
     uiDesign::letPopupsTakeTheFieldsCorner(toolBar);
+    uiDesign::lineUpNumberBoxesWithFields(centralwidget);
+    uiDesign::lineUpNumberBoxesWithFields(toolBar);
 
     mCurrentMatchInk = tokens.marker;
     mOtherMatchInk = uiDesign::blend(tokens.field, tokens.marker, scmNotepadQuietMatchWash);
@@ -1133,7 +1143,7 @@ void dlgNotepad::closeEvent(QCloseEvent* event)
 }
 
 // Under "follow the system" a system theme change emits no signal_appearanceChanged; the style or
-// palette change Qt sends is the only notice
+// palette change Qt sends is the only notice. A script's sheet comes or goes with a StyleChange too.
 void dlgNotepad::changeEvent(QEvent* event)
 {
     QMainWindow::changeEvent(event);

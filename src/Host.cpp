@@ -406,15 +406,7 @@ Host::Host(int port, const QString& hostname, const QString& login, const QStrin
         }
     }
 
-    if (MudletApp::storingPasswordsSecurely()) {
-        loadSecuredPassword();
-    } else {
-        QString password{readProfileData(qsl("password"))};
-        if (!password.isEmpty()) {
-            setPass(password);
-            password.clear();
-        }
-    }
+    loadStoredPassword();
 
     if (MudletApp::publicTest()) {
         thankForUsingPTB();
@@ -904,7 +896,7 @@ void Host::startProfileScripts()
 {
     // enable script compilation (which is off by default)
     mBlockScriptCompile = false;
-    if (!hasConsoleView() && !mBorders.isNull()) {
+    if (!hasConsoleView() && (!mBorders.isNull() || mMainAreaCells || mMainAreaPixels)) {
         layOutMainAreaWithNoView(MainAreaChange::load);
     }
     // This uses the external LuaGlobal.lua file to load all the other external
@@ -1072,6 +1064,7 @@ void Host::loadMap()
     if (mpMap->restore(QString())) {
         mpMap->audit();
         consoleFrontend()->showLoadedMap();
+        mpMap->raiseMapLoaded();
     }
 }
 
@@ -1244,6 +1237,9 @@ bool Host::loadMapFile(const QString& location)
 
     mpMap->updateArea(-1);
 
+    if (result) {
+        mpMap->raiseMapLoaded();
+    }
     return result;
 }
 
@@ -1322,6 +1318,9 @@ bool Host::importMapFile(const QString& location, QString* errMsg)
 
     mpMap->updateArea(-1);
 
+    if (result) {
+        mpMap->raiseMapLoaded();
+    }
     return result;
 }
 
@@ -1826,6 +1825,7 @@ void Host::resetProfile_phase2()
     mEventMap.clear();
     mLuaInterpreter.abortAllDownloads();
     mLuaInterpreter.initLuaGlobals();
+    mainConsoleModel().buffer.setSilenceIncomingLines(false);
     // initLuaGlobals() closed the old lua_State, so the LuaInterface (and its
     // VarUnit tree of registry references) must be rebuilt against the new one.
     // The VarUnit's name-keyed saved/hidden bookkeeping does not depend on the
@@ -2269,6 +2269,11 @@ void Host::reportDisplayFontChangeToEditor()
 // Shaped as the "main window font" one above
 void Host::raiseEditorFontChange()
 {
+    if (mEditorFontReportHeld) {
+        mEditorFontReportPending = true;
+        return;
+    }
+
     // As in raiseSettingChangedEvent(): a value read from the profile's own file is not a change
     if (!TAppFrontend::hasView() || hasConsoleView()) {
         const QFont font = getEditorFont();
@@ -2288,6 +2293,31 @@ void Host::raiseEditorFontChange()
     const QFont reported = getEditorFont();
     mEditorFontReported = TFontAttributes(reported);
     emit signal_editorFontChanged(reported);
+}
+
+Host::EditorFontReportHold::EditorFontReportHold(Host* pHost)
+{
+    if (pHost && !pHost->mEditorFontReportHeld) {
+        mpHost = pHost;
+        mpHost->mEditorFontReportHeld = true;
+    }
+}
+
+Host::EditorFontReportHold::~EditorFontReportHold()
+{
+    release();
+}
+
+void Host::EditorFontReportHold::release()
+{
+    if (!mpHost) {
+        return;
+    }
+    Host* pHost = std::exchange(mpHost, nullptr);
+    pHost->mEditorFontReportHeld = false;
+    if (std::exchange(pHost->mEditorFontReportPending, false)) {
+        pHost->raiseEditorFontChange();
+    }
 }
 
 // a little message to make the player feel special for helping us find bugs
@@ -3116,7 +3146,7 @@ bool Host::hasConsoleView() const
 
 bool Host::mapOpen() const
 {
-    return mpMap && mapViewFrontend();
+    return mpMap && (mapViewFrontend() || (!hasConsoleView() && mpNullConsoleFrontend->mAppMapOpened));
 }
 
 TMapViewFrontend* Host::mapViewFrontend() const
@@ -3353,6 +3383,13 @@ void Host::setMainConsoleBufferSize(int linesLimit, int batchDeleteSize, bool us
     }
     buffer.setBufferSize(linesLimit, batchDeleteSize);
     mConsoleBufferSize = linesLimit;
+}
+
+void Host::applyConsoleBufferSize()
+{
+    TBuffer& buffer = mpMainConsoleModel->buffer;
+    const int linesLimit = mUseMaxConsoleBufferSize ? buffer.getMaxBufferSize() : mConsoleBufferSize;
+    buffer.setBufferSize(linesLimit, std::max(100, linesLimit / 5));
 }
 
 // Hot: the trigger engine reads the model for every character of a colour
@@ -3804,6 +3841,34 @@ void Host::raiseEvent(const TEvent& pE)
     mLuaInterpreter.freeAllInLuaRegistry(pE);
 }
 
+// Standard event names, each with the older name scripts already listen for. Only Mudlet's own raises go out
+// under both: an event a script raises keeps the one name it was given, so a script that re-raises one name as
+// the other, for older Mudlet versions, cannot set off a loop.
+static const QHash<QString, QString>& oldEventNames()
+{
+    static const QHash<QString, QString> names{
+            {qsl("sysMapDownloaded"), qsl("sysMapDownloadEvent")},
+            {qsl("sysMapLocationSet"), qsl("sysManualLocationSetEvent")},
+            {qsl("sysMapModeChanged"), qsl("mapModeChangeEvent")},
+            {qsl("sysMapWindowMousePressed"), qsl("sysMapWindowMousePressEvent")},
+            {qsl("sysMapWindowOpened"), qsl("mapOpenEvent")},
+    };
+    return names;
+}
+
+void Host::raiseEventWithOldName(const TEvent& event)
+{
+    if (event.mArgumentList.isEmpty()) {
+        return;
+    }
+    if (const QString oldName = oldEventNames().value(event.mArgumentList.constFirst()); !oldName.isEmpty()) {
+        TEvent oldEvent = event;
+        oldEvent.mArgumentList.first() = oldName;
+        raiseEvent(oldEvent);
+    }
+    raiseEvent(event);
+}
+
 void Host::postIrcMessage(const QString& a, const QString& b, const QString& c)
 {
     TEvent event{};
@@ -3893,6 +3958,12 @@ void Host::reportScriptsThatFailedToLoad()
     }
     //: %1 is the names of the scripts, separated by ", " and each already in its own pair of quotes
     postMessage(tr("[ WARN ]  - These scripts failed to run when the profile loaded: \"%1\". Open them in the editor to see why.").arg(names.join(qsl("\", \""))));
+}
+
+void Host::reportScriptsThatFailedToRun(const QStringList& names)
+{
+    //: %1 is the names of the scripts, separated by ", " and each already in its own pair of quotes
+    postMessage(tr("[ WARN ]  - These scripts failed to run when switched on or moved into a switched on group: \"%1\". Open them in the editor to see why.").arg(names.join(qsl("\", \""))));
 }
 
 // sanitizePackageName() strips folders and extensions wherever they appear, so a name of nothing else
@@ -6623,6 +6694,67 @@ void Host::setProxyPassword(const QString& password)
     mProxyPassword = password;
 }
 
+void Host::loadStoredPassword()
+{
+    if (MudletApp::storingPasswordsSecurely()) {
+        loadSecuredPassword();
+        return;
+    }
+    QString password{readProfileData(qsl("password"))};
+    if (!password.isEmpty()) {
+        setPass(password);
+        password.clear();
+    }
+}
+
+void Host::changeAddress(const QString& url, const int port, const bool tls)
+{
+    mUrl = url;
+    mPort = port;
+    mSslTsl = tls;
+    // Even when it is the profile's address: connectToServer() and a telnets:// link dial elsewhere without changing it
+    mUseTlsThisSession = false;
+    mTelnet.mHostAddressChanged = true;
+}
+
+void Host::changeLogin(const QString& login)
+{
+    if (login == mLogin) {
+        return;
+    }
+    mLogin = login;
+    mTelnet.setAutoLoginPending(hasAutoLoginCredentials() && mTelnet.autoLoginTimersRunning());
+}
+
+void Host::changeGivenPass(const QString& password)
+{
+    if (password.isEmpty() && !mPassGiven) {
+        return;
+    }
+    SecureStringUtils::secureStringClear(mPass);
+    mPassGiven = false;
+    if (password.isEmpty()) {
+        loadStoredPassword();
+    } else {
+        givePass(password);
+    }
+    mTelnet.setAutoLoginPending(hasAutoLoginCredentials() && mTelnet.autoLoginTimersRunning());
+}
+
+void Host::changeGivenProxyPass(const QString& password)
+{
+    if (password.isEmpty() && !mProxyPassGiven) {
+        return;
+    }
+    SecureStringUtils::secureStringClear(mProxyPassword);
+    mProxyPassGiven = false;
+    if (password.isEmpty()) {
+        mProxyPassword = CredentialManager::retrieveCredential(getName(), "proxy");
+    } else {
+        giveProxyPass(password);
+    }
+}
+
 void Host::loadSecuredPassword()
 {
     // Use async API for QtKeychain integration with file fallback
@@ -7441,6 +7573,16 @@ bool Host::setLabelLiveRegion(const QString& name, TLabelLiveRegion liveRegion)
     return false;
 }
 
+bool Host::setLabelAccessibleValue(const QString& name, std::optional<TLabelAccessibleValue> value)
+{
+    auto* pModel = mWindowRegistry.labelModel(name);
+    if (pModel) {
+        pModel->setAccessibleValue(value);
+        return true;
+    }
+    return false;
+}
+
 bool Host::setLabelAccessibleName(const QString& name, const QString& accessibleName)
 {
     auto* pModel = mWindowRegistry.labelModel(name);
@@ -7717,7 +7859,7 @@ void Host::setProfileCommandForegroundColor(const QColor& color)
 
 // Returns true when a script has claimed the built-in map buttons for this
 // profile via setConfig("mapperButton", ...): "disabled" swallows the request
-// outright, "scripted" turns it into a sysMapperButtonAction event so the
+// outright, "scripted" turns it into a sysMapButtonActivated event so the
 // profile's UI package can show or hide its own map window instead.
 bool Host::interceptMapperButton()
 {
@@ -7726,7 +7868,7 @@ bool Host::interceptMapperButton()
     }
     if (mMapperButtonMode == MapperButtonMode::Scripted) {
         TEvent event{};
-        event.mArgumentList.append(QLatin1String("sysMapperButtonAction"));
+        event.mArgumentList.append(QLatin1String("sysMapButtonActivated"));
         event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
         raiseEvent(event);
         return true;
@@ -7764,12 +7906,12 @@ void Host::toggleMapperVisibility()
     consoleFrontend()->setMapperShown(!mapperShown());
 }
 
-bool Host::loadMapForNewMapper(const bool embedded)
+Host::NewMapperLoad Host::loadMapForNewMapper(const bool embedded)
 {
     // Past closeChildren() with its view gone, the close is all that is left, so there is no map to show, and its
     // error log is not written to again
     if ((mIsClosingDown && !hasConsoleView()) || !mpMap->mpRoomDB->isEmpty()) {
-        return false;
+        return NewMapperLoad::Skipped;
     }
     // Numbered as the GUI numbers them: case 2 is TMainConsole::createMapper()'s, case 3 the map widget's
     const QString now = QDateTime::currentDateTime().toString(Qt::ISODate);
@@ -7788,13 +7930,14 @@ bool Host::loadMapForNewMapper(const bool embedded)
     }
     qDebug() << "Host::loadMapForNewMapper() - restore map case" << (embedded ? 2 : 3);
     mpMap->pushErrorMessagesToFile(preLoadTitle, true);
-    if (mpMap->restore(QString())) {
+    const bool loaded = mpMap->restore(QString());
+    if (loaded) {
         mpMap->audit();
         consoleFrontend()->showLoadedMap();
     }
 
     mpMap->pushErrorMessagesToFile(loadTitle, true);
-    return true;
+    return loaded ? NewMapperLoad::Loaded : NewMapperLoad::Failed;
 }
 
 void Host::createMapper(const bool loadDefaultMap)
@@ -7802,18 +7945,22 @@ void Host::createMapper(const bool loadDefaultMap)
     auto hostName(getName());
     consoleFrontend()->createMapperDock(tr("Map - %1").arg(hostName), qsl("dockMap_%1").arg(hostName));
 
-    if (!loadDefaultMap || !loadMapForNewMapper(false)) {
+    const NewMapperLoad load = loadDefaultMap ? loadMapForNewMapper(false) : NewMapperLoad::Skipped;
+    if (load == NewMapperLoad::Skipped) {
         // Needed to set the area selector widget to right area when map is
         // loaded by clicking on Map main toolbar button:
         consoleFrontend()->showMapAtPlayerArea();
     }
     consoleFrontend()->showNewMapperDock();
+    if (load == NewMapperLoad::Loaded) {
+        mpMap->raiseMapLoaded();
+    }
 
     check_for_mappingscript();
-    TEvent mapOpenEvent{};
-    mapOpenEvent.mArgumentList.append(QLatin1String("mapOpenEvent"));
-    mapOpenEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
-    raiseEvent(mapOpenEvent);
+    TEvent mapOpenedEvent{};
+    mapOpenedEvent.mArgumentList.append(QLatin1String("sysMapWindowOpened"));
+    mapOpenedEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    raiseEventWithOldName(mapOpenedEvent);
 }
 
 void Host::setDockLayoutUpdated(const QString& name)
@@ -7953,6 +8100,14 @@ std::optional<TLabelLiveRegion> Host::labelLiveRegion(const QString& name) const
     return {};
 }
 
+std::optional<std::optional<TLabelAccessibleValue>> Host::labelAccessibleValue(const QString& name) const
+{
+    if (const TLabelModel* pLabel = mWindowRegistry.labelModel(name)) {
+        return pLabel->mAccessibleValue;
+    }
+    return {};
+}
+
 std::optional<QString> Host::labelAccessibleRole(const QString& name) const
 {
     const TLabelModel* pLabel = mWindowRegistry.labelModel(name);
@@ -7961,6 +8116,9 @@ std::optional<QString> Host::labelAccessibleRole(const QString& name) const
     }
     if (pLabel->actsAsButton()) {
         return qsl("button");
+    }
+    if (pLabel->mAccessibleValue) {
+        return qsl("progressbar");
     }
     switch (pLabel->mShownContent) {
     case TLabelModel::ShownContent::Graphic:
@@ -8684,17 +8842,30 @@ void Host::setEditorFontFromString(const QString& fontData)
     setEditorFont(font);
 }
 
-void Host::setEditorFontFollowsDisplay(const bool follows)
+void Host::setEditorFontFollowsDisplay(const bool follows, const EditorFontStart start)
 {
     if (mEditorFontFollowsDisplay == follows) {
         return;
     }
-    if (!follows && !mEditorFont.has_value()) {
-        setEditorFont(getDisplayFont());
+    if (!follows && (start == EditorFontStart::FontOnShow || !mEditorFont.has_value())) {
+        setEditorFont(getDisplayFontForSaving());
     }
     mEditorFontFollowsDisplay = follows;
     raiseSettingChangedEvent(qsl("editorFontFollowsDisplay"), follows);
     raiseEditorFontChange();
+}
+
+void Host::setFontsAntiAlias(const bool antiAlias)
+{
+    if (fontsAntiAlias() == antiAlias) {
+        return;
+    }
+    mNoAntiAlias = !antiAlias;
+    // The display font carries the strategy to a following editor. Not refreshEditorFont(): straight
+    // after a load that only records the font, so the first toggle would never reach the editor
+    if (!mEditorFontFollowsDisplay && mEditorFont.has_value()) {
+        raiseEditorFontChange();
+    }
 }
 
 QFont Host::getAndClearTempDisplayFont()
