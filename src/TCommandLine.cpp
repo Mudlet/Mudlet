@@ -298,6 +298,43 @@ void TCommandLine::editAndSpellCheck(QKeyEvent* keyEvent, const KeyEdit kind)
     }
 }
 
+// Text from an input method, such as Chinese or Japanese, or a dead key, never arrives as a KeyPress
+void TCommandLine::processInputMethod(QEvent* event)
+{
+    const QString before = toPlainText();
+    {
+        // Outlives the edit block, as contentsChange waits for the block to close
+        const UserEditScope userEdit(*this);
+        // The committed text and the mark it leads to are one undo step, as for a typed key
+        const bool grouped = mpHost->getEnableSpellCheck();
+        QTextCursor editBlock = textCursor();
+        if (grouped) {
+            editBlock.beginEditBlock();
+        }
+        QPlainTextEdit::event(event);
+        if (toPlainText() != before) {
+            spellCheck();
+        }
+        if (grouped) {
+            editBlock.endEditBlock();
+            // A block edited inside an edit block is laid out only when its geometry is asked for
+            blockBoundingRect(textCursor().block());
+        }
+    }
+    // The text being composed is laid out in the line too, so it can wrap before it is committed
+    adjustHeight();
+
+    // The preedit is not in toPlainText(), so only an event that changed the committed text counts as an edit
+    const QString after = toPlainText();
+    if (after == before) {
+        return;
+    }
+    mHistoryBuffer = 0;
+    if (mCompletion.lineEdited(after)) {
+        mCompletion.restartHistoryWalk();
+    }
+}
+
 bool TCommandLine::keybindingMatched(QKeyEvent* keyEvent)
 {
     // Don't process keybindings if the host is closing down to prevent crashes
@@ -761,8 +798,12 @@ bool TCommandLine::event(QEvent* event)
         }
     }
 
-    if (event->type() == QEvent::KeyPress || event->type() == QEvent::InputMethod) {
-        // Keys that fell through the switch, a modified Space among them, and dead-key and IME composition
+    if (event->type() == QEvent::InputMethod) {
+        processInputMethod(event);
+        return true;
+    }
+    if (event->type() == QEvent::KeyPress) {
+        // Keys that fell through the switch, a modified Space among them
         const UserEditScope userEdit(*this);
         return QPlainTextEdit::event(event);
     }
