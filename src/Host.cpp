@@ -8214,7 +8214,7 @@ void Host::checkMainWindowClasses()
         return;
     }
     TEvent event{};
-    event.mArgumentList.append(qsl("sysMainWindowClassChangeEvent"));
+    event.mArgumentList.append(qsl("sysMainWindowClassChanged"));
     event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
     raiseEvent(event);
 }

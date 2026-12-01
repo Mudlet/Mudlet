@@ -66,7 +66,7 @@ struct TMainWindowInfo
     // As CSS's orientation media feature reads a viewport: a square one is portrait
     bool portrait() const { return size.height() >= size.width(); }
 
-    // What sysMainWindowClassChangeEvent is raised for: everything but the exact size, which sysWindowResizeEvent tells
+    // What sysMainWindowClassChanged is raised for: everything but the exact size, which sysWindowResizeEvent tells
     bool sameClasses(const TMainWindowInfo& other) const
     {
         return widthClass(size.width()) == widthClass(other.size.width()) && heightClass(size.height()) == heightClass(other.size.height()) && portrait() == other.portrait() && device == other.device;

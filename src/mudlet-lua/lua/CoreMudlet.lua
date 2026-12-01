@@ -388,7 +388,7 @@ if false then
   --- Tells what kind of main window the profile has, so a script can lay out for a phone held upright, a phone on
   --- its side or a big screen, and for a finger or a mouse. It is the window getMainWindowSize() measures, in
   --- logical pixels (Android's dp, CSS's px; on the desktop Mudlet's own pixels), so a small desktop window or a
-  --- split screen is laid out like a small screen. Read it again on sysMainWindowClassChangeEvent.
+  --- split screen is laid out like a small screen. Read it again on sysMainWindowClassChanged.
   ---
   --- @return a new table with these fields, or nil and a message when the profile has no main window:
   ---   <pre>
@@ -957,13 +957,13 @@ if false then
   ---   end
   ---   </pre>
   ---
-  --- <b><i>sysMainWindowClassChangeEvent</i></b><br/>
+  --- <b><i>sysMainWindowClassChanged</i></b><br/>
   --- Raised, with no arguments, when what getMainWindowInfo() tells changes other than its exact width and height:
   --- a size class, the orientation, the pointer, hover, the pixel ratio or the scale. A resize raises it after
   --- its sysWindowResizeEvent. Lay out on it what depends on the kind of window, and on sysWindowResizeEvent
   --- what depends on the exact size.
   ---   <pre>
-  ---   registerAnonymousEventHandler("sysMainWindowClassChangeEvent", function()
+  ---   registerAnonymousEventHandler("sysMainWindowClassChanged", function()
   ---     myUI.layOut(getMainWindowInfo())
   ---   end)
   ---   </pre>
@@ -1164,7 +1164,7 @@ if false then
   --- @usage
   ---   <pre>
   ---   setAdaptiveLayout("my-ui", true)
-  ---   registerAnonymousEventHandler("sysMainWindowClassChangeEvent", function() myUI.layOut(getMainWindowInfo()) end)
+  ---   registerAnonymousEventHandler("sysMainWindowClassChanged", function() myUI.layOut(getMainWindowInfo()) end)
   ---   </pre>
   ---
   --- @see getMainWindowInfo

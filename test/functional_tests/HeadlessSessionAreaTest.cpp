@@ -551,7 +551,7 @@ end)
         QCOMPARE(mainWindowInfo(session), qsl("1000 1000 expanded expanded portrait fine true 1 1"));
         QVERIFY(session.runLua(qsl("headlessAreaHeard = '' "
                                    "registerAnonymousEventHandler('sysWindowResizeEvent', function() headlessAreaHeard = headlessAreaHeard .. 'resize;' end) "
-                                   "registerAnonymousEventHandler('sysMainWindowClassChangeEvent', function() headlessAreaHeard = headlessAreaHeard .. 'class;' end)")));
+                                   "registerAnonymousEventHandler('sysMainWindowClassChanged', function() headlessAreaHeard = headlessAreaHeard .. 'class;' end)")));
 
         // After the resize, so its handlers have laid the borders out
         QVERIFY(session.setMainWindowSize(QSize(1000, 500)));
@@ -575,7 +575,7 @@ end)
         QVERIFY2(60 * cell(session).width() < 600, qPrintable(mainWindowSize(session)));
         QCOMPARE(luaString(session, qsl("getMainWindowInfo().widthClass")), qsl("compact"));
         QVERIFY(session.runLua(qsl("headlessClassChanges = 0 "
-                                   "registerAnonymousEventHandler('sysMainWindowClassChangeEvent', function() headlessClassChanges = headlessClassChanges + 1 end)")));
+                                   "registerAnonymousEventHandler('sysMainWindowClassChanged', function() headlessClassChanges = headlessClassChanges + 1 end)")));
 
         // The grid stays, so the main window is counted again in the new font
         QVERIFY(session.runLua(qsl("setFontSize(24)")));
@@ -593,7 +593,7 @@ end)
         QVERIFY(writeProfile(name, qsl(R"lua(
 headlessDeviceAtLoad = getMainWindowInfo().pointer .. " " .. getMainWindowInfo().pixelScale
 headlessClassChanges = 0
-registerAnonymousEventHandler("sysMainWindowClassChangeEvent", function() headlessClassChanges = headlessClassChanges + 1 end)
+registerAnonymousEventHandler("sysMainWindowClassChanged", function() headlessClassChanges = headlessClassChanges + 1 end)
 )lua")));
         THeadlessSession session;
         QVERIFY(!session.mainWindowDevice());

@@ -41,7 +41,7 @@ describe("getMainWindowInfo", function()
     assert.are.same({ width / info.pixelScale, height / info.pixelScale }, { info.width, info.height })
   end)
 
-  describe("sysMainWindowClassChangeEvent", function()
+  describe("sysMainWindowClassChanged", function()
     local restoreWidth, restoreHeight
     local heard, handlers
 
@@ -67,7 +67,7 @@ describe("getMainWindowInfo", function()
             heard[#heard + 1] = "resize"
           end
         end),
-        registerAnonymousEventHandler("sysMainWindowClassChangeEvent", function(...)
+        registerAnonymousEventHandler("sysMainWindowClassChanged", function(...)
           heard[#heard + 1] = ("class(%d)"):format(select("#", ...) - 1)
         end),
       }
