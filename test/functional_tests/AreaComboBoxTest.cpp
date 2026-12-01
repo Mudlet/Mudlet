@@ -333,6 +333,56 @@ private slots:
         comboBox.hidePopup();
     }
 
+    void theBoxShowsThePathOfTheAreaOnShowAndKeepsItsName()
+    {
+        AreaComboBox comboBox;
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.setFixedWidth(600);
+        comboBox.setCurrentText(qsl("delta"));
+
+        const QString path = qsl("zeta › beta › delta");
+        QCOMPARE(comboBox.displayedText(), path);
+        QCOMPARE(comboBox.toolTip(), path);
+        QCOMPARE(comboBox.currentText(), qsl("delta"));
+
+        // An area at the top level has no path to show
+        comboBox.setCurrentText(qsl("Alpha"));
+        QCOMPARE(comboBox.displayedText(), qsl("Alpha"));
+        QVERIFY(comboBox.toolTip().isEmpty());
+    }
+
+    void aNarrowBoxDropsTheOuterAreasFirst()
+    {
+        AreaComboBox comboBox;
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.setCurrentText(qsl("delta"));
+        const QFontMetrics metrics = comboBox.fontMetrics();
+        const QString dropped = qsl("… › beta › delta");
+        comboBox.setFixedWidth(comboBox.width() - comboBox.displayedTextWidth() + metrics.horizontalAdvance(dropped) + 2);
+
+        QCOMPARE(comboBox.displayedText(), dropped);
+        QCOMPARE(comboBox.toolTip(), qsl("zeta › beta › delta"));
+
+        // Too narrow for even the name: cut from the left, so that its end stays in sight
+        comboBox.setFixedWidth(comboBox.width() - comboBox.displayedTextWidth() + metrics.horizontalAdvance(qsl("delta")) - 1);
+        const QString cut = comboBox.displayedText();
+        QVERIFY2(cut.startsWith(QChar(0x2026)) && cut.endsWith(qsl("ta")), qPrintable(cut));
+        QVERIFY(metrics.horizontalAdvance(cut) <= comboBox.displayedTextWidth());
+    }
+
+    void theTooltipFollowsTheNesting()
+    {
+        AreaComboBox comboBox;
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.setCurrentText(qsl("beta"));
+        QCOMPARE(comboBox.toolTip(), qsl("zeta › beta"));
+
+        QCOMPARE(roomDB()->setAreaParent(mBeta, std::nullopt), TRoomDB::AreaParentResult::Changed);
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.setCurrentText(qsl("beta"));
+        QVERIFY(comboBox.toolTip().isEmpty());
+    }
+
     void anAreaLoopFromAMapFileStillListsEveryAreaOnce()
     {
         // setAreaParent() refuses this, so only a map file can bring it

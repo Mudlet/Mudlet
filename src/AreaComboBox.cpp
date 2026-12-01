@@ -29,6 +29,7 @@
 #include <QScreen>
 #include <QScrollBar>
 #include <QStyledItemDelegate>
+#include <QStylePainter>
 
 #include <algorithm>
 
@@ -99,6 +100,7 @@ AreaComboBox::AreaComboBox(QWidget* parent)
     // Installed after QComboBox's own filters, so these see the list's clicks and keys first
     view()->installEventFilter(this);
     view()->viewport()->installEventFilter(this);
+    connect(this, &QComboBox::currentIndexChanged, this, &AreaComboBox::updatePathToolTip);
 }
 
 void AreaComboBox::setAreas(const TRoomDB& roomDB, const bool showDefaultArea)
@@ -120,6 +122,64 @@ void AreaComboBox::setAreas(const TRoomDB& roomDB, const bool showDefaultArea)
         mRowOfArea.insert(entry.areaId, row);
     }
     updateHiddenRows();
+    updatePathToolTip();
+}
+
+QString AreaComboBox::areaPath(const int row) const
+{
+    QStringList names{itemText(row)};
+    int parentRow = rowOfArea(itemData(row, scmParentIdRole).toInt());
+    // Bounded by the number of rows, so that parent ids describing a loop cannot hang it
+    for (int steps = 0; parentRow >= 0 && steps < count(); ++steps) {
+        names.prepend(itemText(parentRow));
+        parentRow = rowOfArea(itemData(parentRow, scmParentIdRole).toInt());
+    }
+    return names.join(scmPathSeparator);
+}
+
+int AreaComboBox::displayedTextWidth() const
+{
+    QStyleOptionComboBox option;
+    initStyleOption(&option);
+    // QCommonStyle's label keeps a pixel off either side of the edit field
+    return style()->subControlRect(QStyle::CC_ComboBox, &option, QStyle::SC_ComboBoxEditField, this).width() - 2;
+}
+
+QString AreaComboBox::displayedText() const
+{
+    const int row = currentIndex();
+    if (!mNested || row < 0) {
+        return currentText();
+    }
+    QStringList names = areaPath(row).split(scmPathSeparator);
+    const QFontMetrics metrics = fontMetrics();
+    const int available = displayedTextWidth();
+    QString text = names.join(scmPathSeparator);
+    while (metrics.horizontalAdvance(text) > available && names.size() > 1) {
+        names.removeFirst();
+        text = QString(QChar(0x2026)) + scmPathSeparator + names.join(scmPathSeparator);
+    }
+    if (metrics.horizontalAdvance(text) > available) {
+        text = metrics.elidedText(names.constLast(), Qt::ElideLeft, available);
+    }
+    return text;
+}
+
+void AreaComboBox::updatePathToolTip()
+{
+    const int row = currentIndex();
+    const bool nestedArea = mNested && row >= 0 && rowOfArea(itemData(row, scmParentIdRole).toInt()) >= 0;
+    setToolTip(nestedArea ? areaPath(row) : QString());
+}
+
+void AreaComboBox::paintEvent(QPaintEvent*)
+{
+    QStylePainter painter(this);
+    QStyleOptionComboBox option;
+    initStyleOption(&option);
+    painter.drawComplexControl(QStyle::CC_ComboBox, option);
+    option.currentText = displayedText();
+    painter.drawControl(QStyle::CE_ComboBoxLabel, option);
 }
 
 void AreaComboBox::setAreaExpanded(const int areaId, const bool expanded)

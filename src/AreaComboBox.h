@@ -48,6 +48,7 @@ public:
     static constexpr int scmHasChildrenRole = Qt::UserRole + 3;
     static constexpr int scmIndentPerLevel = 16;
     static constexpr int scmBranchWidth = 14;
+    inline static const QString scmPathSeparator = QStringLiteral(" › ");
 
     // Replaces the items with the map's areas in TRoomDB::areasInListOrder(); the selection is left to the caller
     void setAreas(const TRoomDB&, bool showDefaultArea);
@@ -58,12 +59,21 @@ public:
     // The width the open list is given: at least the box's, and enough for the longest name in any branch
     int popupWidthHint() const;
 
+    // The area's name after those of the areas it is nested in
+    QString areaPath(int row) const;
+    // What the closed box shows: the path of the area on show, its outer areas dropped as far as the box needs
+    QString displayedText() const;
+    int displayedTextWidth() const;
+
     void showPopup() override;
 
 protected:
     bool eventFilter(QObject*, QEvent*) override;
+    // Draws displayedText() in place of currentText(), which stays the bare name that callers look areas up by
+    void paintEvent(QPaintEvent*) override;
 
 private:
+    void updatePathToolTip();
     void updateHiddenRows();
     void fitPopupHeight();
     bool isRowShown(int row) const;
