@@ -241,6 +241,9 @@ public:
 #if !defined(QT_NO_SSL)
     QSslCertificate getPeerCertificate();
     QList<QSslError> getSslErrors();
+    // The errors the last secure connection ended for, those the profile does not let past; empty when it did not
+    // end for its certificate. Kept until the next connection is made.
+    QList<QSslError> refusedSslErrors() const { return mRefusedSslErrors; }
 #endif
     QByteArray decodeBytes(const char*);
     std::string encodeAndCookBytes(const std::string&);
@@ -309,6 +312,7 @@ public:
     }
     static bool isRawIPv4Address(const QString&);
     static bool isRawIPv6Address(const QString&);
+    static QString connectionTimeText(qint64 elapsedMs);
     QString assembleTelnetOptionsReport() const;
 
 
@@ -581,6 +585,7 @@ private:
     // Stores the peer certificate from slot_socketSslError() so it can be
     // used by getPeerCertificate() when mpSocket is null:
     QSslCertificate mPeerCertificate;
+    QList<QSslError> mRefusedSslErrors;
     // Set by slot_socketError(), as a handshake that fails leaves mpSocket null
     // and so no socket for finishDisconnection() to ask about it
     bool mSslHandshakeFailed = false;
