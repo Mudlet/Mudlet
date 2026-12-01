@@ -326,8 +326,14 @@ void TTreeWidget::buildVariableRows(VarUnit* pVarUnit, QTreeWidgetItem* pParent,
 void TTreeWidget::addVariableRows(VarUnit* pVarUnit, QTreeWidgetItem* pParent, TVar* pVariable, const VariableRowFilter& filter, VariableRowLook& look)
 {
     QList<QTreeWidgetItem*> cList;
+    // The heading the globals sit under has no box to follow them
+    const bool underATable = pVariable != pVarUnit->getBase();
     for (TVar* child : pVariable->getChildren(true)) {
-        if (!filter.showHidden && pVarUnit->isHidden(child)) {
+        const bool leftOut = !filter.showHidden && pVarUnit->isHidden(child);
+        // A kept member the user hid gets a row for its table's box to follow. One that is not kept gets
+        // none, and neither does one of Mudlet's own tables: selecting or ticking the table ticks every row
+        // under it, which would write a member the profile does not keep into it
+        if (leftOut && !(underATable && pVarUnit->isSaved(child) && pVarUnit->hiddenOnlyByUser(child))) {
             continue;
         }
         auto pItem = new QTreeWidgetItem(QStringList() << child->getName());
@@ -349,10 +355,12 @@ void TTreeWidget::addVariableRows(VarUnit* pVarUnit, QTreeWidgetItem* pParent, T
         cList.append(pItem);
         // Hidden, not left out: a table's box follows its member rows, so without them
         // a table of functions could be ticked and saved, then read unticked once they are listed
-        if (!filter.showFunctions && child->getValueType() == LUA_TFUNCTION) {
+        if (leftOut || (!filter.showFunctions && child->getValueType() == LUA_TFUNCTION)) {
             look.rowsToHide.append(pItem);
         }
-        if (child->getValueType() == LUA_TTABLE) {
+        // A hidden table stands as one row: its box reads from its own entry, and rows below it would be
+        // built only to stay hidden
+        if (child->getValueType() == LUA_TTABLE && !leftOut) {
             addVariableRows(pVarUnit, pItem, child, filter, look);
         }
     }

@@ -1962,9 +1962,15 @@ built, and kept hidden with `setHidden()`: Qt works a table's box out from its
 members' rows (`Qt::ItemIsAutoTristate`), so with the rows left out a table of
 functions could be ticked and saved, and would read unticked once they were
 listed. A table's box therefore reads the same whichever way the switch stands,
-and the delegate draws a chevron only for a row with a member on show. A hidden
-variable, by contrast, gets no row while its own switch is off. Like that
-switch, this one is a member of the editor (`mShowFunctionVariables` beside
+and the delegate draws a chevron only for a row with a member on show. The
+hidden switch does the same for a table's member the user hid, when that member
+is itself kept: it gets one hidden row, with none below it. A hidden global gets
+no row, since the heading it sits under has no box. Neither does a hidden member
+the profile does not keep, nor one of Mudlet's or a package's own tables under a
+user's table (`VarUnit::hiddenOnlyByUser()`): selecting or ticking a table ticks
+every row under it, and that tick would write the member into the profile. Like
+that switch, this one is a member of the
+editor (`mShowFunctionVariables` beside
 `showHiddenVars`), kept while the profile is open and saved nowhere, and the
 count beside "Show hidden variables" still counts hidden globals only. What is
 written into the profile comes from `VarUnit::savedVars`, which neither switch
