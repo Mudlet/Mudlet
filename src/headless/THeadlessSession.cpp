@@ -1900,8 +1900,7 @@ bool THeadlessSession::deleteMap()
         mErrorString = tr("A map download, import or export is running; wait for it to end.");
         return false;
     }
-    mpHost->mpMap->mapClear();
-    mpHost->mpMap->updateArea(-1);
+    mpHost->mpMap->deleteMap();
     return true;
 }
 
