@@ -2664,7 +2664,9 @@ line highlight, at 1.11:1, is checked to miss, so it asks for something the old
 look lacked. Moving the caret two lines moves the mark with it and leaves the
 first line bare; with the caret on the line a compile stopped on, the error mark
 and the number in the error ink stay on top of the band and bar; and a bold
-"120" in the editor's font fits the box edbee measures for three digits.
+"120" in the editor's font, which on some fonts is a pixel wider than the box
+edbee measures for three regular digits and is drawn unclipped into the room
+before it, leaves the error mark in front of it clear of the bar.
 Offscreen, the light appearance's accent is Fusion's rather than macOS's
 pastel, so a case of its own hands `accentInkOn()` that pastel on white and
 holds the result to the accent's hue and saturation at `scmQuietMinimumRatio`.

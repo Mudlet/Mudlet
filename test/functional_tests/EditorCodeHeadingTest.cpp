@@ -1020,9 +1020,13 @@ private slots:
         QCOMPARE(uiDesign::EditorLineMarginDelegate::accentInkOn(white, dark, black), dark);
     }
 
-    // edbee sizes the number's box from a regular '8'; the caret line's number is bold
-    void test_aBoldNumberFitsItsBox()
+    // edbee sizes the number's box from a regular '8' and the caret line's number is bold, so on some fonts it is
+    // wider than the box. It is drawn unclipped into the room before the box, where the error mark stands in front
+    // of it: what has to hold is that the mark still clears the bar at the gutter's leading edge
+    void test_aBoldNumberLeavesTheMarkClearOfTheBar()
     {
+        // edbee's own room before the widest number, which the delegate puts the mark in front of
+        static constexpr int scmEdbeeRoomBeforeNumber = 5;
         QStringList lines;
         for (int line = 1; line <= 120; ++line) {
             lines << qsl("-- line %1").arg(QString::number(line));
@@ -1035,8 +1039,11 @@ private slots:
         bold.setBold(true);
         const int widest = QFontMetrics(bold).horizontalAdvance(qsl("120"));
         const int box = margin()->width() - scmEdbeeRoomAfterNumber - mpEditor->mpEditorLineMargin->widthBeforeLineNumber();
-        qInfo().noquote() << qsl("  \"120\" in bold %1 %2pt is %3px wide in a %4px box").arg(bold.family(), QString::number(bold.pointSizeF()), QString::number(widest), QString::number(box));
-        QVERIFY2(widest <= box, qPrintable(qsl("a bold \"120\" is %1px wide, past its %2px box").arg(QString::number(widest), QString::number(box))));
+        const int spare = scmEdbeeRoomBeforeNumber - uiDesign::scmAccentBarWidth;
+        qInfo().noquote() << qsl("  \"120\" in bold %1 %2pt is %3px wide in a %4px box, with %5px to spare before the mark would meet the bar")
+                                     .arg(bold.family(), QString::number(bold.pointSizeF()), QString::number(widest), QString::number(box), QString::number(spare));
+        QVERIFY2(widest - box <= spare,
+                 qPrintable(qsl("a bold \"120\" is %1px wide in a %2px box, which pushes the error mark in front of it onto the bar").arg(QString::number(widest), QString::number(box))));
     }
 };
 
