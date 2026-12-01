@@ -469,7 +469,7 @@ Such a button is not given to `keepClickFocusOffControls()`. That call makes a
 push button `Qt::TabFocus`, and Qt's Tab walk visits only `Qt::StrongFocus`
 widgets on macOS while "Keyboard navigation" is off in the system settings, so
 there a button that keeps a click from leaving the accent behind is one the
-keyboard cannot reach. The find bar sets `Qt::StrongFocus` on its four buttons
+keyboard cannot reach. The find bar sets `Qt::StrongFocus` on its five buttons
 in code rather than leaving it to the style, and when a click gives one of them
 the keyboard (`Qt::MouseFocusReason`) it hands the keyboard straight back to
 whichever of its two fields last held it. The press reaches the button after
@@ -2519,9 +2519,10 @@ both sheets with the new field tone - nothing outside this window restyles it.
 
 **`test/functional_tests/EditorSearchTest.cpp`** holds the find bar over the
 script editor's code to the keyboard, in both appearances. Tab from the find
-field walks its six controls in reading order and then leaves the bar, and
-Shift+Tab from that field never stops on the bar itself; every control carries
-an accessible name, and every button a tooltip, a glyph and no word. With the
+field walks its seven controls in reading order - the find field, previous,
+next, the replace field, Replace, Replace all and close - and then leaves the
+bar, and Shift+Tab from that field never stops on the bar itself; every control
+carries an accessible name, and every button a tooltip, a glyph and no word. With the
 keyboard given to each control in turn, pixels inside that control change and
 some of them are the accent, which none are at rest, while neither the bar nor
 any control in it moves or changes size - read off a grab of the window, so the
@@ -2540,6 +2541,18 @@ name and a tooltip that were cleared. The bar listens for no
 reaches it only through the editor's StyleChange and PaletteChange, the path a
 system theme switch under "follow the system" takes. That such a switch sends
 the editor those events is Qt's part and is not staged here.
+
+Replace all is held to what it changes, through its button. Every match of the
+term goes, whatever its case, a term of one character and matches that touch
+included, and a match the Unicode case folding makes ("straße" finding
+"Strasse"); a replacement holding the term leaves each original match replaced
+once and nothing more; an empty replacement deletes; the one caret is left after
+the first replacement with nothing selected; and the status bar says how many,
+"Replaced 0 match(es)" too. One undo puts back the whole script and the caret
+where it was - the edit runs inside an undo group of its own, without which the
+text came back with every match left selected. An empty term changes nothing,
+adds nothing to the undo stack and says nothing. The marks on the code are taken
+again: none once the term is gone, every new match where a replacement holds it.
 
 **`test/functional_tests/UnderlinedTabStripTest.cpp`** reads every strip the tab
 recipe draws - the notepad's, the package manager's and both of the connection

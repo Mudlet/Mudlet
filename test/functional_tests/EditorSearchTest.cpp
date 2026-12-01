@@ -327,14 +327,20 @@ private:
     QList<QPushButton*> findBarButtons() const
     {
         dlgSourceEditorFindArea* pBar = findBar();
-        return {pBar->pushButton_findPrevious, pBar->pushButton_findNext, pBar->pushButton_replace, pBar->pushButton_close};
+        return {pBar->pushButton_findPrevious, pBar->pushButton_findNext, pBar->pushButton_replace, pBar->pushButton_replaceAll, pBar->pushButton_close};
     }
 
     // In reading order
     QList<QWidget*> findBarControls() const
     {
         dlgSourceEditorFindArea* pBar = findBar();
-        return {pBar->lineEdit_findText, pBar->pushButton_findPrevious, pBar->pushButton_findNext, pBar->lineEdit_replaceText, pBar->pushButton_replace, pBar->pushButton_close};
+        return {pBar->lineEdit_findText,
+                pBar->pushButton_findPrevious,
+                pBar->pushButton_findNext,
+                pBar->lineEdit_replaceText,
+                pBar->pushButton_replace,
+                pBar->pushButton_replaceAll,
+                pBar->pushButton_close};
     }
 
     static QString nameOf(const QWidget* pWidget)
@@ -1049,6 +1055,141 @@ private slots:
         mpEditor->slot_sourceReplace();
         mpEditor->slot_sourceReplace();
         QCOMPARE(mpEditor->mpSourceEditorEdbeeDocument->text(), qsl("alpha delta gamma delta\n"));
+    }
+
+    void test_replaceAllReplacesEveryMatchOnce_data()
+    {
+        QTest::addColumn<QString>("script");
+        QTest::addColumn<QString>("term");
+        QTest::addColumn<QString>("replacement");
+        QTest::addColumn<QString>("expected");
+        QTest::addColumn<int>("count");
+        // Where the one caret is left: after the first replacement, or -1 where nothing was replaced
+        QTest::addColumn<int>("caret");
+
+        QTest::newRow("every match, whatever its case") << "Foo foo FOO fOo\n" << "foo" << "bar" << "bar bar bar bar\n" << 4 << 3;
+        QTest::newRow("a term of one character") << "a-a-a\n" << "a" << "b" << "b-b-b\n" << 3 << 1;
+        QTest::newRow("matches that touch") << "aaaa\n" << "aa" << "b" << "bb\n" << 2 << 1;
+        QTest::newRow("a replacement holding the term") << "foo x foo\n" << "foo" << "foofoo" << "foofoo x foofoo\n" << 2 << 6;
+        QTest::newRow("an empty replacement") << "x foo y foo\n" << "foo" << "" << "x  y \n" << 2 << 2;
+        QTest::newRow("a match only folding makes") << "-- Strasse\n" << "straße" << "road" << "-- road\n" << 1 << 7;
+        QTest::newRow("no match") << "abc\n" << "zzz" << "q" << "abc\n" << 0 << -1;
+    }
+
+    // Through the button, as a player reaches it; the same matching as find next and Replace
+    void test_replaceAllReplacesEveryMatchOnce()
+    {
+        QFETCH(QString, script);
+        QFETCH(QString, term);
+        QFETCH(QString, replacement);
+        QFETCH(QString, expected);
+        QFETCH(int, count);
+        QFETCH(int, caret);
+
+        const QString before = mpEditor->mpSourceEditorEdbeeDocument->text();
+        auto restore = qScopeGuard([this, before]() {
+            mpEditor->mpSourceEditorEdbeeDocument->setText(before);
+            findBar()->lineEdit_findText->clear();
+            findBar()->lineEdit_replaceText->clear();
+            mpEditor->statusBar()->clearMessage();
+        });
+
+        mpEditor->mpSourceEditorEdbeeDocument->setText(script);
+        findBar()->lineEdit_findText->setText(term);
+        findBar()->lineEdit_replaceText->setText(replacement);
+        edbee::TextRangeSet* selection = mpEditor->mpSourceEditorEdbee->controller()->textSelection();
+        selection->clear();
+        selection->addRange(0, 0);
+
+        findBar()->pushButton_replaceAll->click();
+
+        QCOMPARE(mpEditor->mpSourceEditorEdbeeDocument->text(), expected);
+        QCOMPARE(mpEditor->statusBar()->currentMessage(), dlgTriggerEditor::tr("Replaced %n match(es)", nullptr, count));
+        if (caret >= 0) {
+            QCOMPARE(selection->rangeCount(), size_t{1});
+            QCOMPARE(selection->range(0).caret(), static_cast<size_t>(caret));
+            QVERIFY2(!selection->range(0).hasSelection(), "Replace all left text selected, which the next key typed would overwrite");
+        }
+    }
+
+    void test_oneUndoPutsBackWhatReplaceAllChanged()
+    {
+        const QString before = mpEditor->mpSourceEditorEdbeeDocument->text();
+        auto restore = qScopeGuard([this, before]() {
+            mpEditor->mpSourceEditorEdbeeDocument->setText(before);
+            findBar()->lineEdit_findText->clear();
+            findBar()->lineEdit_replaceText->clear();
+        });
+
+        const QString script = qsl("local foo = 1\nfoo = foo + 1\nprint(FOO)\n");
+        mpEditor->mpSourceEditorEdbeeDocument->setText(script);
+        edbee::TextEditorController* controller = mpEditor->mpSourceEditorEdbee->controller();
+        controller->moveCaretToOffset(20, false);
+        findBar()->lineEdit_findText->setText(qsl("foo"));
+        findBar()->lineEdit_replaceText->setText(qsl("counter"));
+
+        findBar()->pushButton_replaceAll->click();
+        QCOMPARE(mpEditor->mpSourceEditorEdbeeDocument->text(), qsl("local counter = 1\ncounter = counter + 1\nprint(counter)\n"));
+
+        controller->undo();
+        QCOMPARE(mpEditor->mpSourceEditorEdbeeDocument->text(), script);
+        QCOMPARE(controller->textSelection()->rangeCount(), size_t{1});
+        QCOMPARE(controller->textSelection()->range(0).caret(), size_t{20});
+    }
+
+    void test_replaceAllWithNoTermChangesNothing()
+    {
+        const QString before = mpEditor->mpSourceEditorEdbeeDocument->text();
+        auto restore = qScopeGuard([this, before]() {
+            mpEditor->mpSourceEditorEdbeeDocument->setText(before);
+            findBar()->lineEdit_replaceText->clear();
+        });
+
+        mpEditor->mpSourceEditorEdbeeDocument->setText(qsl("foo bar\n"));
+        findBar()->lineEdit_findText->clear();
+        findBar()->lineEdit_replaceText->setText(qsl("x"));
+        mpEditor->statusBar()->clearMessage();
+        const qsizetype changes = mpEditor->mpSourceEditorEdbeeDocument->textUndoStack()->size();
+
+        findBar()->pushButton_replaceAll->click();
+
+        QCOMPARE(mpEditor->mpSourceEditorEdbeeDocument->text(), qsl("foo bar\n"));
+        QCOMPARE(mpEditor->mpSourceEditorEdbeeDocument->textUndoStack()->size(), changes);
+        QVERIFY2(mpEditor->statusBar()->currentMessage().isEmpty(), "Replace all with nothing to find put a message on the status bar");
+    }
+
+    void test_replaceAllBringsTheMarksUpToDate_data()
+    {
+        QTest::addColumn<QString>("replacement");
+        QTest::addColumn<int>("marks");
+
+        QTest::newRow("the term is gone") << "bar" << 0;
+        // Every replacement holds the term twice
+        QTest::newRow("the term is still there") << "foofoo" << 4;
+    }
+
+    void test_replaceAllBringsTheMarksUpToDate()
+    {
+        QFETCH(QString, replacement);
+        QFETCH(int, marks);
+
+        const QString before = mpEditor->mpSourceEditorEdbeeDocument->text();
+        auto restore = qScopeGuard([this, before]() {
+            mpEditor->mpSourceEditorEdbeeDocument->setText(before);
+            findBar()->lineEdit_findText->clear();
+            findBar()->lineEdit_replaceText->clear();
+            mpEditor->mpSourceEditorEdbee->controller()->borderedTextRanges()->clear();
+        });
+
+        mpEditor->mpSourceEditorEdbeeDocument->setText(qsl("foo x foo\n"));
+        edbee::TextRangeSet* marked = mpEditor->mpSourceEditorEdbee->controller()->borderedTextRanges();
+        findBar()->lineEdit_findText->setText(qsl("foo"));
+        QCOMPARE(marked->rangeCount(), size_t{2});
+        findBar()->lineEdit_replaceText->setText(replacement);
+
+        findBar()->pushButton_replaceAll->click();
+
+        QCOMPARE(marked->rangeCount(), static_cast<size_t>(marks));
     }
 
     void test_tabWalksTheFindBarInReadingOrder_data() { addAppearances(); }

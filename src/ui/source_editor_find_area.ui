@@ -16,7 +16,7 @@
     <verstretch>0</verstretch>
    </sizepolicy>
   </property>
-  <layout class="QHBoxLayout" name="horizontalLayout" stretch="5,0,0,5,0,0">
+  <layout class="QHBoxLayout" name="horizontalLayout" stretch="5,0,0,5,0,0,0">
    <property name="sizeConstraint">
     <enum>QLayout::SetDefaultConstraint</enum>
    </property>
@@ -61,6 +61,9 @@
       <string/>
      </property>
     </widget>
+   </item>
+   <item>
+    <widget class="QPushButton" name="pushButton_replaceAll"/>
    </item>
    <item>
     <widget class="QPushButton" name="pushButton_close">

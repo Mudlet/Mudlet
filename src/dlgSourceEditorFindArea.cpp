@@ -33,7 +33,7 @@
 namespace {
 constexpr int scmFindBarPadding = 6;
 constexpr int scmFindBarSpacing = 4;
-// After Find next and after Replace, so the bar reads as three groups: find, replace, close
+// After Find next and after Replace all, so the bar reads as three groups: find, replace, close
 constexpr int scmFindBarGroupGap = 6;
 constexpr int scmFindBarFieldWidth = 190;
 } // namespace
@@ -79,7 +79,7 @@ void dlgSourceEditorFindArea::changeEvent(QEvent* event)
 
 QList<QPushButton*> dlgSourceEditorFindArea::buttons() const
 {
-    return {pushButton_findPrevious, pushButton_findNext, pushButton_replace, pushButton_close};
+    return {pushButton_findPrevious, pushButton_findNext, pushButton_replace, pushButton_replaceAll, pushButton_close};
 }
 
 void dlgSourceEditorFindArea::nameControls()
@@ -105,6 +105,10 @@ void dlgSourceEditorFindArea::nameControls()
     pushButton_replace->setAccessibleName(tr("Replace"));
     //: Tooltip of the button in the script editor's find bar that puts the replacement in place of the selected match and then selects the next match
     pushButton_replace->setToolTip(tr("Replace and find next"));
+    //: Accessible name and tooltip of the button in the script editor's find bar that puts the replacement in place of every match in the script at once
+    const QString replaceAll = tr("Replace all");
+    pushButton_replaceAll->setAccessibleName(replaceAll);
+    pushButton_replaceAll->setToolTip(replaceAll);
     //: Accessible name of the cross button that closes the find bar over the script editor's code
     pushButton_close->setAccessibleName(tr("Close find bar"));
     //: Tooltip of the cross button that closes the find bar over the script editor's code. %1 is the key that does the same from anywhere in the bar, Escape, as this platform writes it
@@ -133,6 +137,7 @@ void dlgSourceEditorFindArea::applyAppearance()
     const QList<QPair<QPushButton*, QString>> glyphs{{pushButton_findPrevious, qsl(":/icons/notepad-chevron-up.svg")},
                                                      {pushButton_findNext, qsl(":/icons/editor-chevron-down.svg")},
                                                      {pushButton_replace, qsl(":/icons/editor-replace.svg")},
+                                                     {pushButton_replaceAll, qsl(":/icons/editor-replace-all.svg")},
                                                      {pushButton_close, qsl(":/icons/editor-clear.svg")}};
     for (const auto& [pButton, glyph] : glyphs) {
         pButton->setIcon(uiDesign::tintedIcon(glyph, tokens));

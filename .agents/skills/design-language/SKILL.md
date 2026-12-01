@@ -159,9 +159,10 @@ Adopted (styled through `uiDesign`, guarded by the tests below):
   A package's top folder carries `RowMark::Package` - the package manager's own glyph - so it
   reads as the package rather than as a folder somebody made. The find bar over the code
   (`dlgSourceEditorFindArea`, `editorFindBar`) sets its own sheet: a card in the pane's trailing
-  bottom corner, never wider than the pane shows, its two fields on the input recipe and its four
-  buttons glyphs alone through `iconButtonStyleSheet()`, Return pressing a focused one and a click
-  handing the keyboard back to the field. It is styled when it is made and again from the editor's
+  bottom corner, never wider than the pane shows, its two fields on the input recipe and its five
+  buttons (previous, next, Replace, Replace all, close) glyphs alone through `iconButtonStyleSheet()`,
+  Return pressing a focused one and a click handing the keyboard back to the field. Replace all is
+  one undo step and says how many it replaced on the status bar for two seconds. It is styled when it is made and again from the editor's
   `applyEditorShellStyle()`, which runs on the window's StyleChange and PaletteChange, so it follows
   a system theme switch too; it cannot restyle on its own StyleChange, which setting its sheet sends
   it. Its words are set again on LanguageChange; guarded by `EditorSearchTest`

@@ -688,6 +688,7 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     connect(mpSourceEditorFindArea->pushButton_findPrevious, &QPushButton::clicked, this, &dlgTriggerEditor::slot_sourceFindPrevious);
     connect(mpSourceEditorFindArea->pushButton_findNext, &QPushButton::clicked, this, &dlgTriggerEditor::slot_sourceFindNext);
     connect(mpSourceEditorFindArea->pushButton_replace, &QPushButton::clicked, this, &dlgTriggerEditor::slot_sourceReplace);
+    connect(mpSourceEditorFindArea->pushButton_replaceAll, &QPushButton::clicked, this, &dlgTriggerEditor::slot_sourceReplaceAll);
     connect(mpSourceEditorFindArea, &dlgSourceEditorFindArea::signal_sourceEditorFindPrevious, this, &dlgTriggerEditor::slot_sourceFindPrevious);
     connect(mpSourceEditorFindArea, &dlgSourceEditorFindArea::signal_sourceEditorFindNext, this, &dlgTriggerEditor::slot_sourceFindNext);
     connect(mpSourceEditorFindArea, &dlgSourceEditorFindArea::signal_sourceEditorReplace, this, &dlgTriggerEditor::slot_sourceReplace);
@@ -12658,6 +12659,38 @@ void dlgTriggerEditor::slot_sourceReplace()
         mpSourceEditorEdbee->textDocument()->replace(range.min(), range.length(), replaceText);
         range.setLength(replaceText.length());
     }
+}
+
+void dlgTriggerEditor::slot_sourceReplaceAll()
+{
+    const QString findText = mpSourceEditorFindArea->lineEdit_findText->text();
+    if (findText.isEmpty()) {
+        return;
+    }
+    auto controller = mpSourceEditorEdbee->controller();
+    auto searcher = controller->textSearcher();
+    // the matching the finds below use, so a match folded the Unicode way is replaced too
+    searcher->setSearchTerm(findText);
+    searcher->setCaseSensitive(false);
+    // Every match is found before anything is replaced, so a replacement holding the term is never searched again
+    auto matches = std::make_unique<edbee::TextRangeSet>(mpSourceEditorEdbee->textDocument());
+    searcher->markAll(matches.get());
+    const int replaced = static_cast<int>(matches->rangeCount());
+    if (replaced > 0) {
+        // Replaced as the selection, so the selection is never left pointing past the changed text; one group, so
+        // one undo puts back the text and the selection there was before
+        controller->beginUndoGroup();
+        controller->changeAndGiveTextSelection(matches.release());
+        controller->replaceSelection(mpSourceEditorFindArea->lineEdit_replaceText->text());
+        // replaceSelection() leaves a caret after every replacement; one is kept, after the first
+        controller->moveCaretToOffset(controller->textSelection()->range(0).caret(), false);
+        controller->endUndoGroup(edbee::CoalesceId_None, false);
+        controller->scrollCaretVisible();
+    }
+    slot_sourceFindTextChanges();
+    controller->update();
+    //: Shown for a moment in the script editor's status bar after Replace all in the code's find bar. %n is how many matches were replaced, which can be 0.
+    statusBar()->showMessage(tr("Replaced %n match(es)", nullptr, replaced), 2000);
 }
 
 void dlgTriggerEditor::slot_sourceFindPrevious()
