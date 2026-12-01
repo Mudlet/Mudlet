@@ -156,6 +156,31 @@ is the error hue walked by `readableOn()` against the theme's own background
 instead of `errorInk()`. The room for the mark is kept on every line, so the code
 does not move sideways when a save fails.
 
+Every line a caret is on is marked in that margin too, so the line a find jumped
+to can be found: edbee fills its cell with the code theme's `lineHighlight`,
+which on Mudlet Dark is 1.11:1 against the background, and gives its number no
+pen of its own, so it comes out at the previous line's half strength. The
+delegate paints over that cell, after edbee's own pass since edbee's fill is
+opaque: a band from the gutter's leading edge to edbee's `MarginPaddingRight`
+before its trailing one, a square `scmAccentBarWidth` bar at that leading edge,
+and the number bold in the theme's foreground at full strength, walked by
+`readableOn()` to `scmTextMinimumRatio` on the band where a theme needs it. The
+bar is the accent walked to `scmQuietMinimumRatio` against the theme's
+background, and the band `blend(background, bar, scmAccentWashStrength)` - mixed
+from the walked ink rather than the raw accent, since the light appearance's
+accent is a pastel whose wash on a white theme is next to nothing. That walk,
+`EditorLineMarginDelegate::accentInkOn()`, moves along the lightness axis with
+the hue and the saturation kept: `readableOn()` mixes towards black or white,
+which turns a pastel grey, and a band washed from a grey no longer reads as the
+accent. Measured on this Mac under the appearance each theme goes with, the
+bands read 1.35:1 on Mudlet Dark and 1.28:1 on Mudlet Light, the bars 4.39:1
+and 3.05:1. The gutter is not mirrored right to left (edbee places
+it at the left in both directions), so the bar is always at x 0. The error line
+keeps its own mark and ink on top, the number bold while a caret is on it. All
+of it is worked out at paint from the live theme and tokens: an appearance
+switch repaints the margin through the StyleChange every widget is sent, and a
+code theme change through edbee's own `fullUpdate()`.
+
 The strip is the darkest surface any of them sits on, which under a light theme
 makes it the hardest to read on and under a dark one the easiest: measured on
 this Mac the dark red reads 4.60:1 on the strip but 3.54:1 on the page, 2.94:1
@@ -2553,6 +2578,23 @@ where it was - the edit runs inside an undo group of its own, without which the
 text came back with every match left selected. An empty term changes nothing,
 adds nothing to the undo stack and says nothing. The marks on the code are taken
 again: none once the term is gone, every new match where a replacement holds it.
+
+**`test/functional_tests/EditorCodeHeadingTest.cpp`** holds the code pane's line
+numbers to their two marks. Besides the error line's mark and ink, it reads the
+caret line's cell off a grab of the margin in Mudlet Dark and Mudlet Light under
+both appearances: the bar ink in its leading 3px and the band past it, each the
+colour worked out from the theme and the tokens on their own, and the lines
+either side of it on the theme's background alone. The bar has to clear
+`scmQuietMinimumRatio` against that background, the number's ink
+`scmTextMinimumRatio` on the band, and the band 1.2:1 - a floor Mudlet Dark's own
+line highlight, at 1.11:1, is checked to miss, so it asks for something the old
+look lacked. Moving the caret two lines moves the mark with it and leaves the
+first line bare; with the caret on the line a compile stopped on, the error mark
+and the number in the error ink stay on top of the band and bar; and a bold
+"120" in the editor's font fits the box edbee measures for three digits.
+Offscreen, the light appearance's accent is Fusion's rather than macOS's
+pastel, so a case of its own hands `accentInkOn()` that pastel on white and
+holds the result to the accent's hue and saturation at `scmQuietMinimumRatio`.
 
 **`test/functional_tests/UnderlinedTabStripTest.cpp`** reads every strip the tab
 recipe draws - the notepad's, the package manager's and both of the connection

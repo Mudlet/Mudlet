@@ -25,6 +25,7 @@
  * Run with: ctest -R EditorCodeHeadingTest -V
  */
 
+#include <QFontMetrics>
 #include <QLabel>
 #include <QMouseEvent>
 #include <QScrollBar>
@@ -34,6 +35,7 @@
 #include <QtTest/QtTest>
 
 #include "Host.h"
+#include "MudletApp.h"
 #include "HostDialogs.h"
 #include "PixelTestHelper.h"
 #include "ProfileSessionTestHelper.h"
@@ -46,6 +48,9 @@
 #include "EditorLineMarginDelegate.h"
 #include "mudlet.h"
 #include "uiDesign.h"
+#include "edbee/edbee.h"
+#include "edbee/models/texteditorconfig.h"
+#include "edbee/views/texttheme.h"
 
 #include "GroupedTest.h"
 
@@ -69,6 +74,14 @@ private:
     static constexpr int scmLongLineInEdbee = 1;
     static constexpr int scmInkTolerance = 24;
     static constexpr int scmMarkRounding = 3;
+    static constexpr size_t scmCaretLine = 2;
+    // Fills are flat; a pixel or two of rounding where the platform composes them
+    static constexpr int scmFillTolerance = 2;
+    // edbee's LineNumberRightPadding and MarginPaddingRight, after the number's box
+    static constexpr int scmEdbeeRoomAfterNumber = 10 + 5;
+    // Between Mudlet Dark's own line highlight, 1.11:1 against its background, and the faintest band the accent
+    // makes: 1.30:1, measured on Mudlet Light under macOS's light appearance, whose pastel accent is walked darker
+    static constexpr qreal scmCaretBandMinimumRatio = 1.2;
     // Past any platform's drag threshold
     static constexpr int scmDragTravel = 60;
     // Each step short of the drag threshold on its own, as a real drag's moves are
@@ -174,6 +187,68 @@ private:
         mpEditor->mpSourceEditorEdbee->textDocument()->setText(script);
         mpEditor->slot_saveEdits();
         QCoreApplication::processEvents();
+    }
+
+    edbee::TextMarginComponent* margin() const { return mpEditor->mpSourceEditorEdbee->textMarginComponent(); }
+
+    // Halfway down one line's cell of the gutter, in the margin's own coordinates
+    QPoint inGutterLine(const size_t line, const int x) const
+    {
+        edbee::TextRenderer* pRenderer = margin()->renderer();
+        return QPoint(x, pRenderer->yPosForLine(line) - mpEditor->mpSourceEditorEdbee->verticalScrollBar()->value() + pRenderer->lineHeight() / 2);
+    }
+
+    void putTheCaretOn(const size_t line)
+    {
+        controller()->moveCaretTo(line, size_t{0}, false);
+        QCoreApplication::processEvents();
+    }
+
+    // Per document, as the editor gives each document the profile's theme
+    void useCodeTheme(const QString& name, const QString& file)
+    {
+        QVERIFY2(mudlet::ensureEdbeeTheme(name, file), qPrintable(qsl("the code theme %1 could not be loaded").arg(name)));
+        edbee::TextEditorConfig* pConfig = mpEditor->mpSourceEditorEdbee->config();
+        // Naming the theme the config already names applies nothing, and a name edbee did not hold then fell back
+        pConfig->setThemeName(QString());
+        pConfig->setThemeName(name);
+        QCoreApplication::processEvents();
+    }
+
+    static QString fiveLines() { return qsl("local a = 1\nlocal b = 2\nlocal c = 3\nlocal d = 4\nlocal e = 5\n"); }
+
+    // The caret line's mark as the design asks for it, worked out from the theme and the tokens on their own
+    struct CaretLineInks
+    {
+        QColor background;
+        QColor bar;
+        QColor band;
+    };
+    CaretLineInks expectedCaretLineInks() const
+    {
+        edbee::TextTheme* pTheme = margin()->renderer()->theme();
+        CaretLineInks inks;
+        inks.background = pTheme->backgroundColor();
+        inks.bar = uiDesign::EditorLineMarginDelegate::accentInkOn(inks.background, uiDesign::themeTokens().accent, pTheme->foregroundColor());
+        inks.band = uiDesign::blend(inks.background, inks.bar, uiDesign::scmAccentWashStrength);
+        return inks;
+    }
+
+    // The pixel in a line's number box farthest from the band: a bold stroke covers whole pixels, so this is the ink
+    QColor numberInkOn(const QImage& grab, const size_t line, const QColor& band) const
+    {
+        edbee::TextRenderer* pRenderer = margin()->renderer();
+        const int top = pRenderer->yPosForLine(line) - mpEditor->mpSourceEditorEdbee->verticalScrollBar()->value();
+        QColor farthest = band;
+        for (int y = top; y < top + pRenderer->lineHeight(); ++y) {
+            for (int x = mpEditor->mpEditorLineMargin->widthBeforeLineNumber(); x < margin()->width() - scmEdbeeRoomAfterNumber; ++x) {
+                const QColor pixel = TestPixels::sampled(grab, QPoint(x, y));
+                if (pixel.isValid() && TestPixels::distance(pixel, band) > TestPixels::distance(farthest, band)) {
+                    farthest = pixel;
+                }
+            }
+        }
+        return farthest;
     }
 
 private slots:
@@ -829,6 +904,139 @@ private slots:
         }
         qInfo().noquote() << qsl("  %1").arg(measured.join(qsl("\n  ")));
         QVERIFY2(misses.isEmpty(), qPrintable(qsl("\n  %1").arg(misses.join(qsl("\n  ")))));
+    }
+
+    void test_theCaretLineStandsOutAmongTheLineNumbers_data()
+    {
+        QTest::addColumn<QString>("codeTheme");
+        QTest::addColumn<QString>("codeThemeFile");
+        QTest::addColumn<int>("appearance");
+        const QList<QPair<QString, QString>> codeThemes{{MudletApp::scmEditorThemeNameDark, MudletApp::scmEditorThemeFileDark},
+                                                        {MudletApp::scmEditorThemeNameLight, MudletApp::scmEditorThemeFileLight}};
+        for (const auto& [codeTheme, codeThemeFile] : codeThemes) {
+            QTest::addRow("%s, dark appearance", qPrintable(codeTheme)) << codeTheme << codeThemeFile << static_cast<int>(enums::Appearance::dark);
+            QTest::addRow("%s, light appearance", qPrintable(codeTheme)) << codeTheme << codeThemeFile << static_cast<int>(enums::Appearance::light);
+        }
+    }
+
+    // A find jumps the caret to a line; the code theme's own highlight of it was about 1.1:1 on Mudlet Dark
+    void test_theCaretLineStandsOutAmongTheLineNumbers()
+    {
+        QFETCH(QString, codeTheme);
+        QFETCH(QString, codeThemeFile);
+        QFETCH(int, appearance);
+        const auto appearanceBefore = mudlet::self()->mAppearance;
+        auto restore = qScopeGuard([appearanceBefore]() {
+            TestPixels::setAppearanceAndWait(appearanceBefore);
+        });
+        TestPixels::setAppearanceAndWait(static_cast<enums::Appearance>(appearance));
+        mpEditor->mpSourceEditorEdbee->textDocument()->setText(fiveLines());
+        useCodeTheme(codeTheme, codeThemeFile);
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        putTheCaretOn(scmCaretLine);
+
+        edbee::TextTheme* pTheme = margin()->renderer()->theme();
+        // Not TextTheme::name(), which edbee leaves at "Default Theme" for every theme read from a file
+        QVERIFY2(pTheme == edbee::Edbee::instance()->themeManager()->theme(codeTheme), qPrintable(qsl("the code pane is not drawn in the %1 code theme").arg(codeTheme)));
+        const CaretLineInks inks = expectedCaretLineInks();
+        const QImage grab = TestPixels::shot(margin());
+
+        const QColor bar = TestPixels::sampled(grab, inGutterLine(scmCaretLine, 1));
+        const QColor band = TestPixels::sampled(grab, inGutterLine(scmCaretLine, uiDesign::scmAccentBarWidth + 1));
+        const QColor number = numberInkOn(grab, scmCaretLine, inks.band);
+        const qreal barRatio = uiDesign::contrastRatio(inks.bar, inks.background);
+        const qreal bandRatio = uiDesign::contrastRatio(inks.band, inks.background);
+        const qreal numberRatio = uiDesign::contrastRatio(number, inks.band);
+        qInfo().noquote() << qsl("  on %1, background %2: bar %3 at %4:1, band %5 at %6:1, number %7 at %8:1 on the band, the theme's own highlight %9 at %10:1")
+                                     .arg(codeTheme, inks.background.name(), bar.name(), QString::number(barRatio, 'f', 2), band.name(), QString::number(bandRatio, 'f', 2))
+                                     .arg(number.name(), QString::number(numberRatio, 'f', 2), pTheme->lineHighlightColor().name())
+                                     .arg(QString::number(uiDesign::contrastRatio(pTheme->lineHighlightColor(), inks.background), 'f', 2));
+
+        QVERIFY2(TestPixels::readsAs(bar, inks.bar, scmFillTolerance), qPrintable(qsl("the caret line's leading edge reads %1 rather than the bar ink %2").arg(bar.name(), inks.bar.name())));
+        QVERIFY2(TestPixels::readsAs(band, inks.band, scmFillTolerance), qPrintable(qsl("the caret line's cell reads %1 rather than the band %2").arg(band.name(), inks.band.name())));
+        QVERIFY2(barRatio >= uiDesign::scmQuietMinimumRatio, qPrintable(qsl("the bar is %1:1 against the code's background").arg(QString::number(barRatio, 'f', 2))));
+        QVERIFY2(bandRatio >= scmCaretBandMinimumRatio, qPrintable(qsl("the band is %1:1 against the code's background").arg(QString::number(bandRatio, 'f', 2))));
+        QVERIFY2(numberRatio >= uiDesign::scmTextMinimumRatio, qPrintable(qsl("the caret line's number, %1, is %2:1 on the band").arg(number.name(), QString::number(numberRatio, 'f', 2))));
+        if (codeTheme == MudletApp::scmEditorThemeNameDark) {
+            QVERIFY2(uiDesign::contrastRatio(pTheme->lineHighlightColor(), inks.background) < scmCaretBandMinimumRatio,
+                     "SETUP: Mudlet Dark's own line highlight clears the band's floor, so the floor asks for nothing the old look lacked");
+        }
+
+        for (const size_t neighbour : {scmCaretLine - 1, scmCaretLine + 1}) {
+            for (const int x : {1, uiDesign::scmAccentBarWidth + 1}) {
+                const QColor read = TestPixels::sampled(grab, inGutterLine(neighbour, x));
+                QVERIFY2(TestPixels::readsAs(read, inks.background, scmFillTolerance),
+                         qPrintable(qsl("line %1 beside the caret's reads %2 at x %3 rather than the background %4")
+                                            .arg(QString::number(neighbour + 1), read.name(), QString::number(x), inks.background.name())));
+            }
+        }
+    }
+
+    void test_theCaretLinesMarkFollowsTheCaret()
+    {
+        mpEditor->mpSourceEditorEdbee->textDocument()->setText(fiveLines());
+        putTheCaretOn(scmCaretLine);
+        const CaretLineInks inks = expectedCaretLineInks();
+        QVERIFY2(TestPixels::readsAs(TestPixels::sampled(TestPixels::shot(margin()), inGutterLine(scmCaretLine, 1)), inks.bar, scmFillTolerance),
+                 "the line the caret is on carries no bar, so there is no mark to follow the caret");
+
+        putTheCaretOn(scmCaretLine + 2);
+        const QImage grab = TestPixels::shot(margin());
+        QVERIFY2(TestPixels::readsAs(TestPixels::sampled(grab, inGutterLine(scmCaretLine + 2, 1)), inks.bar, scmFillTolerance), "the line the caret moved to carries no bar");
+        QVERIFY2(TestPixels::readsAs(TestPixels::sampled(grab, inGutterLine(scmCaretLine, 1)), inks.background, scmFillTolerance), "the line the caret left still carries the bar");
+        QVERIFY2(TestPixels::readsAs(TestPixels::sampled(grab, inGutterLine(scmCaretLine, uiDesign::scmAccentBarWidth + 1)), inks.background, scmFillTolerance),
+                 "the line the caret left still carries the band");
+    }
+
+    // The error mark and ink win; the caret's band and bar stay under them
+    void test_theErrorLineKeepsItsInkWithTheCaretOnIt()
+    {
+        typeAndSave(qsl("local a = 1\nlocal b = 1 +* 2\n"));
+        QTRY_VERIFY2(compileNote()->isVisible(), "a save that did not compile left no note on the heading, so there is no line to mark");
+        putTheCaretOn(scmBrokenLineInEdbee);
+
+        const MarginInk marked = errorInkInMarginLine(scmBrokenLineInEdbee);
+        QVERIFY2(marked.inMark > 0, "with the caret on it, the line the compiler stopped on lost its mark");
+        QVERIFY2(marked.inNumber > 0, "with the caret on it, the number of the line the compiler stopped on is not in the error ink");
+        const CaretLineInks inks = expectedCaretLineInks();
+        const QColor bar = TestPixels::sampled(TestPixels::shot(margin()), inGutterLine(scmBrokenLineInEdbee, 1));
+        QVERIFY2(TestPixels::readsAs(bar, inks.bar, scmFillTolerance), qPrintable(qsl("the error line with the caret on it carries %1 rather than the bar %2").arg(bar.name(), inks.bar.name())));
+    }
+
+    // macOS's light accent is a pastel, which no offscreen palette carries: mixed towards black it greys, and the
+    // band washed from it no longer reads as the accent
+    void test_aPastelAccentKeepsItsHueOnALightCodeTheme()
+    {
+        const QColor pastel = QColor::fromRgb(165, 205, 255); // theme-fixed: the accent macOS hands the light appearance
+        const QColor white = QColor::fromRgb(255, 255, 255);  // theme-fixed: Mudlet Light's background
+        const QColor black = QColor::fromRgb(0, 0, 0);        // theme-fixed: Mudlet Light's foreground
+        const QColor ink = uiDesign::EditorLineMarginDelegate::accentInkOn(white, pastel, black);
+        QVERIFY2(uiDesign::contrastRatio(white, ink) >= uiDesign::scmQuietMinimumRatio, qPrintable(qsl("the walked accent %1 does not read on white").arg(ink.name())));
+        QVERIFY2(qAbs(ink.hslHue() - pastel.hslHue()) <= 2, qPrintable(qsl("the walked accent %1 left the accent's hue").arg(ink.name())));
+        QVERIFY2(ink.hslSaturationF() >= 0.9f * pastel.hslSaturationF(), qPrintable(qsl("the walked accent %1 lost the accent's saturation").arg(ink.name())));
+        const QColor dark = QColor::fromRgb(42, 130, 218); // theme-fixed: the dark appearance's accent, which already reads
+        QCOMPARE(uiDesign::EditorLineMarginDelegate::accentInkOn(white, dark, black), dark);
+    }
+
+    // edbee sizes the number's box from a regular '8'; the caret line's number is bold
+    void test_aBoldNumberFitsItsBox()
+    {
+        QStringList lines;
+        for (int line = 1; line <= 120; ++line) {
+            lines << qsl("-- line %1").arg(QString::number(line));
+        }
+        mpEditor->mpSourceEditorEdbee->textDocument()->setText(lines.join(QLatin1Char('\n')));
+        QCoreApplication::processEvents();
+        const QFont& editorFont = mpEditor->mpSourceEditorEdbee->config()->font();
+        QFont bold(editorFont.family());
+        bold.setPointSizeF(editorFont.pointSizeF());
+        bold.setBold(true);
+        const int widest = QFontMetrics(bold).horizontalAdvance(qsl("120"));
+        const int box = margin()->width() - scmEdbeeRoomAfterNumber - mpEditor->mpEditorLineMargin->widthBeforeLineNumber();
+        qInfo().noquote() << qsl("  \"120\" in bold %1 %2pt is %3px wide in a %4px box").arg(bold.family(), QString::number(bold.pointSizeF()), QString::number(widest), QString::number(box));
+        QVERIFY2(widest <= box, qPrintable(qsl("a bold \"120\" is %1px wide, past its %2px box").arg(QString::number(widest), QString::number(box))));
     }
 };
 
