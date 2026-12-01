@@ -957,7 +957,7 @@ public:
     std::optional<TMainWindowInfo> mainWindowInfo() const;
     // From a frontend that draws the main window other than Mudlet measures it, as one that scales it does
     void setMainWindowDevice(const TMainWindowInfo::Device&);
-    // Raises sysMainWindowClassChangeEvent if mainWindowInfo() is in other classes than scripts last had; call once
+    // Raises sysMainWindowClassChanged if mainWindowInfo() is in other classes than scripts last had; call once
     // the main window's sysWindowResizeEvent has been raised, so handlers see the borders it settled
     void checkMainWindowClasses();
     // Whether any of the profile's scripts has called setAdaptiveLayout(owner, true) and not taken it back

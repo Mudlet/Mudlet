@@ -2421,7 +2421,7 @@ local function fitDockWidth()
   refitChatWelcome()
 end
 
--- Answers both a resize and sysMainWindowClassChangeEvent: a resize can take the
+-- Answers both a resize and sysMainWindowClassChanged: a resize can take the
 -- main window into another size class, and the class can change without a resize
 -- (a frontend that scales Mudlet's pixels can change how many it gives a logical one)
 function BaseUI.fitDock()
@@ -3868,7 +3868,7 @@ onEvent("sysDisconnectionEvent", "BaseUI.handleDisconnect")
 onEvent("sysDataSendRequest", "BaseUI.noteCommandSent")
 onEvent("AdjustableContainerRepositionFinish", "BaseUI.sectionDropped")
 onEvent("sysWindowResizeEvent", "BaseUI.fitDock")
-onEvent("sysMainWindowClassChangeEvent", "BaseUI.fitDock")
+onEvent("sysMainWindowClassChanged", "BaseUI.fitDock")
 onEvent("sysServerGuiInstalled", "BaseUI.standAside")
 onEvent("sysUninstallPackage", "BaseUI.packageRemoved")
 onEvent("sysInstallPackage", "BaseUI.mapperInstalled")

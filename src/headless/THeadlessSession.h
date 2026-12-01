@@ -785,7 +785,7 @@ public:
     // What the app knows of where it draws the main window, for an app that draws it other than Mudlet measures it,
     // as one that scales it does: getMainWindowInfo() gives it with the main window's size over its pixelScale,
     // Mudlet's pixels per logical pixel (dp, CSS pixel), and a change of it that changes a class raises
-    // sysMainWindowClassChangeEvent. Kept for the session's later profiles, each given it before its scripts run.
+    // sysMainWindowClassChanged. Kept for the session's later profiles, each given it before its scripts run.
     // Refused where setApplicationActive() is, and for a ratio or scale that is not a finite number above 0.
     bool setMainWindowDevice(const TMainWindowInfo::Device& device);
     std::optional<TMainWindowInfo::Device> mainWindowDevice() const { return mMainWindowDevice; }
