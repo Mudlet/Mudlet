@@ -85,6 +85,9 @@
 #include "edbee/edbee.h"
 #include "uiDesign.h"
 #include "widgetutils.h"
+#if defined(Q_OS_MACOS)
+#include "MacMenuImageVisibility.h"
+#endif
 
 #include <QDataStream>
 #include <QSaveFile>
@@ -107,6 +110,7 @@
 #include <QMessageBox>
 #include <QPoint>
 #include <QProcess>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QScopedValueRollback>
 #include <QScreen>
@@ -1427,6 +1431,13 @@ mudlet::mudlet()
 
 static bool anyProfilesExist(const QString& profilesPath);
 
+#if defined(Q_OS_MACOS)
+static void syncMacMenuImageVisibility(mudlet* pMudlet)
+{
+    setMacMenuImagesAlwaysVisible(pMudlet->menuBar(), pMudlet->mShowIconsOnMenuCheckedState == Qt::Checked);
+}
+#endif
+
 void mudlet::init()
 {
     MudletApp::setFirstLaunch(!anyProfilesExist(MudletApp::getMudletPath(enums::profilesPath)));
@@ -1818,6 +1829,46 @@ void mudlet::init()
                       {mpActionMultiView, qsl(":/icons/toolbar-multiview.svg"), QString()},
                       {mpActionAbout, qsl(":/icons/toolbar-about.svg"), QString()},
                       {mpActionFullScreenView, qsl(":/icons/toolbar-fullscreen.svg"), qsl(":/icons/toolbar-fullscreen-exit.svg")}};
+    // An entry that does what a toolbar button does carries that button's picture. The profiles updateWindowMenu() lists
+    // are left out: a glyph would take the place of the tick that says which one is in front.
+    mMenuGlyphs = {{dactionConnect, qsl(":/icons/toolbar-connect.svg"), QString(), uiDesign::scmIdentity_connect},
+                   {dactionDisconnect, qsl(":/icons/toolbar-disconnect.svg"), QString()},
+                   {dactionReconnect, qsl(":/icons/toolbar-reconnect.svg"), QString(), uiDesign::scmIdentity_reconnect},
+                   {dactionCloseProfile, qsl(":/icons/toolbar-close-profile.svg"), QString(), uiDesign::scmIdentity_connect},
+                   {dactionCloseApplication, qsl(":/icons/toolbar-quit.svg"), QString(), uiDesign::scmIdentity_delete},
+                   {dactionScriptEditor, qsl(":/icons/settings-editor.svg"), QString()},
+                   {dactionShowErrors, qsl(":/icons/editor-errors.svg"), QString(), uiDesign::scmIdentity_errors},
+                   {dactionShowMap, qsl(":/icons/toolbar-map.svg"), QString(), uiDesign::scmIdentity_map},
+                   {dactionInputLine, qsl(":/icons/settings-input.svg"), QString(), uiDesign::scmIdentity_input},
+                   {dactionNotepad, qsl(":/icons/toolbar-notepad.svg"), QString()},
+                   {dactionPackageManager, qsl(":/icons/toolbar-packages.svg"), QString(), uiDesign::scmIdentity_packages},
+                   {dactionReplay, qsl(":/icons/toolbar-replay.svg"), QString()},
+                   {dactionModuleManager, qsl(":/icons/editor-module.svg"), QString(), uiDesign::scmIdentity_packages},
+                   {dactionPackageExporter, qsl(":/icons/toolbar-export.svg"), QString(), uiDesign::scmIdentity_packages},
+                   {dactionToggleReplay, qsl(":/icons/menu-record-replay.svg"), QString()},
+                   {dactionToggleLogging, qsl(":/icons/menu-record-log.svg"), QString()},
+                   {dactionToggleEmergencyStop, qsl(":/icons/menu-emergency-stop.svg"), QString(), uiDesign::scmIdentity_delete},
+                   {dactionOptions, qsl(":/icons/toolbar-settings.svg"), QString()},
+                   {dactionToggleTimeStamp, qsl(":/icons/menu-timestamps.svg"), QString()},
+                   {dactionMuteMedia, qsl(":/icons/toolbar-sound-on.svg"), qsl(":/icons/toolbar-sound-off.svg"), uiDesign::scmIdentity_sound},
+                   {dactionMuteAPI, qsl(":/icons/toolbar-sound-on.svg"), qsl(":/icons/toolbar-sound-off.svg"), uiDesign::scmIdentity_sound},
+                   {dactionMuteGame, qsl(":/icons/toolbar-sound-on.svg"), qsl(":/icons/toolbar-sound-off.svg"), uiDesign::scmIdentity_sound},
+                   {dactionToggleFullScreen, qsl(":/icons/toolbar-fullscreen.svg"), qsl(":/icons/toolbar-fullscreen-exit.svg")},
+                   {dactionMultiView, qsl(":/icons/toolbar-multiview.svg"), QString()},
+                   {dactionReattachDetachedWindows, qsl(":/icons/menu-reattach-windows.svg"), QString()},
+                   {dactionToggleAlwaysOnTop, qsl(":/icons/menu-always-on-top.svg"), QString()},
+                   {dactionMinimize, qsl(":/icons/control-minus.svg"), QString()},
+                   {dactionHelp, qsl(":/icons/toolbar-manual.svg"), QString(), uiDesign::scmIdentity_manual},
+                   {dactionUiTour, qsl(":/icons/menu-ui-tour.svg"), QString()},
+                   {dactionVideo, qsl(":/icons/menu-video-tutorials.svg"), QString()},
+                   {dactionDiscord, qsl(":/icons/toolbar-discord.png"), QString(), uiDesign::scmIdentity_discord},
+                   {dactionMudletDiscord, qsl(":/icons/menu-discord-help.svg"), QString(), uiDesign::scmIdentity_discord},
+                   {dactionLiveHelpChat, qsl(":/icons/settings-chat.svg"), QString(), uiDesign::scmIdentity_discord},
+                   {dactionForum, qsl(":/icons/about-forums.svg"), QString()},
+                   {dactionAbout, qsl(":/icons/toolbar-about.svg"), QString()},
+                   {dactionUpdate, qsl(":/icons/packages-update.svg"), QString()},
+                   {dactionChangelog, qsl(":/icons/menu-changelog.svg"), QString()},
+                   {dactionReportIssue, qsl(":/icons/about-bug.svg"), QString()}};
     restyleToolBarIcons();
 
     const QFont mainFont = QFont(qsl("Bitstream Vera Sans Mono"), 8, QFont::Normal);
@@ -2117,6 +2168,19 @@ void mudlet::init()
 
     // Connect the Window menu's aboutToShow signal to update the window list
     connect(menuWindow, &QMenu::aboutToShow, this, &mudlet::updateWindowMenu);
+
+#if defined(Q_OS_MACOS)
+    // An entry added from here on starts out with macOS's own choice, so the menus are set again whenever one opens,
+    // after updateWindowMenu() has added its profiles
+    for (QAction* pMenuAction : menuBar()->actions()) {
+        if (QMenu* pMenu = pMenuAction->menu()) {
+            connect(pMenu, &QMenu::aboutToShow, this, [this]() {
+                syncMacMenuImageVisibility(this);
+            });
+        }
+    }
+    syncMacMenuImageVisibility(this);
+#endif
 
     // PLACEMARKER: sample benchmarking code
     // looking to benchmark old/new code? Use this example
@@ -4931,7 +4995,9 @@ void mudlet::readEarlySettings(const QSettings& settings)
     // In the near future the user's locale preferences will need to be read
     // as soon as possible as well!
 
-    mShowIconsOnMenuCheckedState = static_cast<Qt::CheckState>(settings.value("showIconsInMenus", QVariant(Qt::PartiallyChecked)).toInt());
+    // A number that is none of the three states would leave the settings' dropdown with no entry chosen
+    const int showIconsInMenus = settings.value("showIconsInMenus", QVariant(Qt::PartiallyChecked)).toInt();
+    mShowIconsOnMenuCheckedState = (showIconsInMenus == Qt::Unchecked || showIconsInMenus == Qt::Checked) ? static_cast<Qt::CheckState>(showIconsInMenus) : Qt::PartiallyChecked;
 
     // PTBs had a boolean setting, migrate it to one that can respect the system setting as well
     auto oldDarkTheme = settings.value(qsl("darkTheme"), QVariant(false)).toBool();
@@ -5161,6 +5227,16 @@ void mudlet::restyleToolBarIcons()
 {
     const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
     uiDesign::restyleToolBarGlyphs(mToolBarGlyphs, tokens, mColouredIcons);
+    // Before the menus' glyphs, which are inked for the palette and style the bar's sheet gives its menus
+    restyleMenuBar();
+    // A native bar ignores every sheet
+    uiDesign::MenuDrawnBy menusDrawnBy = uiDesign::MenuDrawnBy::BaseStyle;
+    if (menuBar()->isNativeMenuBar()) {
+        menusDrawnBy = uiDesign::MenuDrawnBy::NativeMenuBar;
+    } else if (sheetStylesMenus(qApp->styleSheet() + mMainToolBarProfileStyleSheet)) {
+        menusDrawnBy = uiDesign::MenuDrawnBy::ScriptSheet;
+    }
+    uiDesign::restyleMenuGlyphs(mMenuGlyphs, tokens, mColouredIcons, menusDrawnBy);
     // Outside mToolBarGlyphs: its own green stays whether or not the bar is coloured
     if (mpButtonAbout) {
         mpButtonAbout->setIcon(aboutUpdateIcon(tokens));
@@ -5175,6 +5251,53 @@ void mudlet::restyleToolBarIcons()
 bool mudlet::sheetStylesToolBars(const QString& sheet)
 {
     return sheet.contains(qsl("QToolBar")) || sheet.contains(qsl("QToolButton"));
+}
+
+// Not QMenuBar alone, which styles only the bar and leaves its menus to the base style
+bool mudlet::sheetStylesMenus(const QString& sheet)
+{
+    static const QRegularExpression menuSelector(qsl("\\bQMenu\\b"));
+    return sheet.contains(menuSelector);
+}
+
+// The profile's Lua sheet is the menu bar's own. A mark joins it only while a script's sheet styles the menus, as an icon
+// rule alone moves a base-style menu's glyphs; just the outline where the script styles every icon, none for a state of one
+void mudlet::restyleMenuBar()
+{
+    const QString scriptSheets = qApp->styleSheet() + mMainToolBarProfileStyleSheet;
+    // Within one selector, so an object name or a property between the two is still the script's icon rule
+    static const QRegularExpression menuIconSelector(qsl("\\bQMenu\\b[^,{}]*::icon"), QRegularExpression::CaseInsensitiveOption);
+    // Qt gives a switched-on entry both :checked and :on, and a switched-off one :unchecked and :off
+    static const QRegularExpression menuIconStateSelector(qsl("\\bQMenu\\b[^,{}]*::icon[^,{}]*:!?(checked|unchecked|on|off)\\b"), QRegularExpression::CaseInsensitiveOption);
+    enum class SwitchedOnMark { None, WashAndOutline, Outline };
+    SwitchedOnMark mark = SwitchedOnMark::None;
+    if (sheetStylesMenus(scriptSheets) && !scriptSheets.contains(menuIconStateSelector)) {
+        mark = scriptSheets.contains(menuIconSelector) ? SwitchedOnMark::Outline : SwitchedOnMark::WashAndOutline;
+    }
+    const auto useFills = [this, mark](const QColor& rowFill, const QColor& chosenRowFill) {
+        const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+        QString sheet = mMainToolBarProfileStyleSheet;
+        if (mark == SwitchedOnMark::WashAndOutline) {
+            sheet.prepend(uiDesign::menuIconWashStyleSheet(tokens, rowFill, chosenRowFill));
+        } else if (mark == SwitchedOnMark::Outline) {
+            sheet.prepend(uiDesign::menuIconOutlineStyleSheet(tokens, rowFill, chosenRowFill));
+        }
+        if (menuBar()->styleSheet() != sheet) {
+            menuBar()->setStyleSheet(sheet);
+        }
+    };
+    useFills(mMenuRowFill, mMenuChosenRowFill);
+    if (mark == SwitchedOnMark::None) {
+        return;
+    }
+    // Probed after the bar's sheet is set, as that is what carries a profile's sheet to the menus
+    const QColor rowFill = uiDesign::menuRowFill(menuEditor, false);
+    const QColor chosenRowFill = uiDesign::menuRowFill(menuEditor, true);
+    if (rowFill != mMenuRowFill || chosenRowFill != mMenuChosenRowFill) {
+        mMenuRowFill = rowFill;
+        mMenuChosenRowFill = chosenRowFill;
+        useFills(rowFill, chosenRowFill);
+    }
 }
 
 QString mudlet::toolBarShellStyleSheet(const QString& barSelector)
@@ -8373,6 +8496,11 @@ void mudlet::setShowIconsOnMenu(const Qt::CheckState state)
         case Qt::PartiallyChecked:
             qApp->setAttribute(Qt::AA_DontShowIconsInMenus, !mShowIconsOnMenuOriginally);
         }
+        // Qt copies an action's icon into a native menu's item when the action changes, not when this attribute does
+        restyleToolBarIcons();
+#if defined(Q_OS_MACOS)
+        syncMacMenuImageVisibility(this);
+#endif
 
         emit signal_showIconsOnMenusChanged(state);
     }
@@ -8441,7 +8569,9 @@ void mudlet::setAppearance(const enums::Appearance state, const bool& loading)
 void mudlet::setAppStyleSheet(const QString& styleSheet)
 {
     qApp->setStyleSheet(styleSheet);
-    restyleMainToolBar();
+    // Not only on this window's StyleChange: for a sheet replacing another, Qt sends that before it repolishes the menus
+    // whose palette the glyphs under the pointer are inked for
+    restyleToolBarIcons();
     refreshTabBarsAfterStyleChange();
 }
 
@@ -8663,7 +8793,6 @@ void mudlet::setGlobalStyleSheet(const QString& styleSheet)
     restyleMainToolBar();
     restyleToolBarIcons();
     mpTabBar->setStyleSheet(styleSheet);
-    menuBar()->setStyleSheet(styleSheet);
 }
 
 void mudlet::registerBlinkClient()
