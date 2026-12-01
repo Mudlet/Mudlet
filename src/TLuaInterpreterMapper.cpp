@@ -1701,6 +1701,10 @@ int TLuaInterpreter::setAreaParent(lua_State* L)
     }
     switch (host.mpMap->mpRoomDB->setAreaParent(areaId, parentId)) {
     case TRoomDB::AreaParentResult::Changed:
+        // The area selectors list nested areas under their parent
+        host.mpMap->announceAreaListChanged();
+        host.mpMap->mapViewsFrontend()->updateAllViews();
+        [[fallthrough]];
     case TRoomDB::AreaParentResult::Unchanged:
         lua_pushboolean(L, true);
         return 1;
