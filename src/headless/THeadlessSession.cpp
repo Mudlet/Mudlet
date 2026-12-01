@@ -32,11 +32,13 @@
 #include "TEvent.h"
 #include "TGameDetails.h"
 #include "TGameTransport.h"
+#include "TKey.h"
 #include "TLuaInterpreter.h"
 #include "TMap.h"
 #include "TNullAppFrontend.h"
 #include "TNullConsoleFrontend.h"
 
+#include <QAbstractEventDispatcher>
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
@@ -47,6 +49,10 @@
 #include <QKeyEvent>
 #include <QMetaMethod>
 #include <QScopeGuard>
+#if !defined(QT_NO_SSL)
+#include <QSslCertificate>
+#include <QSslError>
+#endif
 #include <QTimer>
 #include <QUrl>
 
@@ -119,29 +125,56 @@ bool resetPending(const HostManager& pool)
     return false;
 }
 
-// The pool of a session in its shutdown(), or of a deleted one, which holds HostManager::self() until it goes
+// The pool of the last session in its shutdown(), or of the last one deleted, which holds HostManager::self() until it goes
 HostManager* gpClosingPool = nullptr;
 
 // The signals being sent from inside the profile's code (a line's commit, a print, an error), which nothing
 // in the pool shows. One pool a process, so not a session's own: the pool of one deleted from a handler waits on it.
 int gSignalsBeingHandedOut = 0;
 
+// Those a session's save() is writing, from before the write starts until its last step has run
+QList<QPointer<Host>> gProfilesBeingSaved;
+
 // Closes the profiles, unsaved, once none of those signals is being sent, nothing in the pool is busy or waiting
 // to reset, no profile taken out of it is still being let go and, until savesUntil, no save the session asked for runs
-void deletePoolOnceIdle(HostManager* pPool, const std::optional<std::chrono::steady_clock::time_point> savesUntil = std::nullopt)
+void deletePoolOnceIdle(std::shared_ptr<HostManager> pPool, const std::optional<std::chrono::steady_clock::time_point> savesUntil = std::nullopt)
 {
-    gpClosingPool = pPool;
+    gpClosingPool = pPool.get();
     const bool saving = savesUntil && std::chrono::steady_clock::now() < *savesUntil && poolSaving(*pPool);
     if (gSignalsBeingHandedOut || poolBusy(*pPool, true) || saving || resetPending(*pPool) || HostManager::releasingProfile()) {
         pPool->markDeletionPending();
-        QTimer::singleShot(50ms, QCoreApplication::instance(), [pPool, savesUntil]() {
-            deletePoolOnceIdle(pPool, savesUntil);
+        // Moved on, so the reset below drops the last hold
+        QTimer::singleShot(50ms, QCoreApplication::instance(), [pPool = std::move(pPool), savesUntil]() mutable {
+            deletePoolOnceIdle(std::move(pPool), savesUntil);
         });
         return;
     }
     // Not before: the exit handlers it runs may run the event loop
-    delete pPool;
+    pPool.reset();
     gpClosingPool = nullptr;
+}
+
+// A deleted session's own profile, closed unsaved once nothing holds up its deletion, while other sessions go on
+// with the pool; another session's save writing it ends first. Held weakly: a pool that goes first takes the
+// profile with it, unsaved too.
+void deleteProfileOnceIdle(const std::weak_ptr<HostManager>& wpPool, const QPointer<Host>& pHost)
+{
+    std::shared_ptr<HostManager> pPool = wpPool.lock();
+    // A close already begun, as from a script or the session's shutdown(), saves as it was asked to
+    if (!pPool || !pHost || pHost->closeStarted() || pPool->getHost(pHost->getName()) != pHost.data()) {
+        return;
+    }
+    if (gSignalsBeingHandedOut || gConnectionsBeingChanged || pPool->loadingProfile() || pHost->deletionWouldWait() || pHost->profileResetInProgress() || gProfilesBeingSaved.contains(pHost)) {
+        QTimer::singleShot(50ms, QCoreApplication::instance(), [wpPool, pHost]() {
+            deleteProfileOnceIdle(wpPool, pHost);
+        });
+        return;
+    }
+    pPool->deleteHost(pHost->getName());
+    // Every session let go while its exit handlers ran
+    if (pPool.use_count() == 1) {
+        deletePoolOnceIdle(std::move(pPool));
+    }
 }
 
 // The connection dialog's TLS box
@@ -403,9 +436,40 @@ bool THeadlessSession::setDictionaryFolder(const QString& folder)
     return MudletApp::setAppDictionaryFolder(folder);
 }
 
+bool THeadlessSession::setClientName(const QString& name)
+{
+    return MudletApp::setClientName(name);
+}
+
 void THeadlessSession::setMaxConsoleBufferSize(const int lines)
 {
     TBuffer::setPlatformMaxBufferSize(lines);
+}
+
+void THeadlessSession::setClipboard(std::function<QString()> read, std::function<void(const QString&)> write)
+{
+    if (auto* pView = dynamic_cast<TNullAppFrontend*>(TAppFrontend::instance())) {
+        pView->setClipboard(std::move(read), std::move(write));
+    }
+}
+
+void THeadlessSession::setFilePicker(std::function<QString(bool folder, const QString& title, const QString& location)> pick)
+{
+    if (auto* pView = dynamic_cast<TNullAppFrontend*>(TAppFrontend::instance())) {
+        pView->setFilePicker(std::move(pick));
+    }
+}
+
+void THeadlessSession::setWebPageOpener(std::function<bool(const QUrl& url)> open)
+{
+    if (auto* pView = dynamic_cast<TNullAppFrontend*>(TAppFrontend::instance())) {
+        pView->setWebPageOpener(std::move(open));
+    }
+}
+
+void THeadlessSession::setScriptSpeech(std::function<bool(const QString& text)> speak)
+{
+    TLuaInterpreter::setScriptSpeech(std::move(speak));
 }
 
 THeadlessSession::THeadlessSession(QObject* parent)
@@ -423,10 +487,16 @@ THeadlessSession::THeadlessSession(QObject* parent)
     if (auto* pView = dynamic_cast<TNullAppFrontend*>(TAppFrontend::instance())) {
         connect(&pView->mNotifier, &TNullAppFrontendNotifier::configWritten, this, &THeadlessSession::noteConfigWritten);
     }
+    if (auto* pDispatcher = QAbstractEventDispatcher::instance(thread())) {
+        connect(pDispatcher, &QAbstractEventDispatcher::aboutToBlock, this, &THeadlessSession::checkKeyBindings);
+    }
+    smSessions.append(this);
 }
 
 THeadlessSession::~THeadlessSession()
 {
+    smSessions.removeAll(this);
+    askSavesAgain(std::exchange(mSaveJoiners, {}));
     closeDebugConsole();
     if (!mpPool) {
         return;
@@ -434,9 +504,50 @@ THeadlessSession::~THeadlessSession()
     detachFromHost();
     // The exit handlers of a pool deleted at once may run the event loop, where the frontend may call it
     mShuttingDown = true;
+    if (poolShared()) {
+        if (mpHost) {
+            mpHost->markDeletionPending();
+            deleteProfileOnceIdle(mpPool, mpHost);
+        }
+        mpPool.reset();
+        return;
+    }
     // Anything busy is waited for from a timer, not from an event loop run here as shutdown() does
     // A save asked for is waited for as the blocking save()'s wait would have been, giving up after as long
-    deletePoolOnceIdle(mpPool.release(), mSaving ? std::optional(std::chrono::steady_clock::now() + std::chrono::seconds(30)) : std::nullopt);
+    deletePoolOnceIdle(std::move(mpPool), mSaving ? std::optional(std::chrono::steady_clock::now() + std::chrono::seconds(30)) : std::nullopt);
+}
+
+// From the event loop, as the session whose save they waited on may be deleted inside a call of theirs
+void THeadlessSession::askSavesAgain(const QList<SaveJoiner>& joiners)
+{
+    for (const SaveJoiner& joiner : joiners) {
+        if (joiner.session) {
+            QTimer::singleShot(0ms, joiner.session.data(), [pSession = joiner.session, done = joiner.done, askedAfter = joiner.askedAfter]() {
+                pSession->mSaving = false;
+                pSession->mJoinedSave = false;
+                pSession->beginSave(done, askedAfter);
+            });
+        }
+    }
+}
+
+bool THeadlessSession::poolShared()
+{
+    return sessionsSharingPool().size() > 1;
+}
+
+QList<THeadlessSession*> THeadlessSession::sessionsSharingPool()
+{
+    QList<THeadlessSession*> sessions{this};
+    if (!mpPool) {
+        return sessions;
+    }
+    for (THeadlessSession* pSession : std::as_const(smSessions)) {
+        if (pSession != this && pSession->mpPool == mpPool) {
+            sessions.append(pSession);
+        }
+    }
+    return sessions;
 }
 
 THeadlessSession::StartResult THeadlessSession::start(const Options& asked)
@@ -562,8 +673,15 @@ std::optional<THeadlessSession::StartResult> THeadlessSession::prepareStart(Opti
     if (!mpPool && !finishOpenProgress()) {
         return StartResult::notOpened;
     }
-    // One pool a process: profiles and Lua reach it through HostManager::self()
-    if (mpPool || HostManager::self()) {
+    // One pool a process, which profiles and Lua reach through HostManager::self(); another session's is joined
+    THeadlessSession* pPeer = nullptr;
+    for (THeadlessSession* pSession : std::as_const(smSessions)) {
+        if (pSession != this && pSession->mpPool) {
+            pPeer = pSession;
+            break;
+        }
+    }
+    if (mpPool || (HostManager::self() && (!pPeer || HostManager::self() != pPeer->mpPool.get()))) {
         //: Error from a frontend with no window that was asked to open a second set of profiles
         mErrorString = tr("A profile pool already exists in this process.");
         return StartResult::notOpened;
@@ -575,17 +693,29 @@ std::optional<THeadlessSession::StartResult> THeadlessSession::prepareStart(Opti
         return StartResult::invalidConfigDir;
     }
 
-    // Before the lookup, as making it settles the config root and reports profiles that the lookup cannot see
-    mpPool = std::make_unique<HostManager>(HostManager::ConfigRoot::settledHere, configDir);
-    // Every profile, a script's loadProfile() ones too, as one closed unsaved is lost all the same; the pool
-    // may outlive the session
-    mpPool->setProfileOpenedHook([self = QPointer<THeadlessSession>(this)](Host* pNewHost) {
-        if (self) {
-            connect(pNewHost, &Host::closeSaveFailed, self.data(), [self, name = pNewHost->getName()]() {
-                self->mUnsavedProfiles.append(name);
-            });
+    if (pPeer) {
+        mpPool = pPeer->mpPool;
+        // Refused as the other sessions' calls are, as the load runs the event loop for every profile of the pool
+        if (refused()) {
+            mpPool.reset();
+            return StartResult::notOpened;
         }
-    });
+        mApplicationActive = pPeer->mApplicationActive;
+    } else {
+        // Before the lookup, as making it settles the config root and reports profiles that the lookup cannot see
+        mpPool = std::make_shared<HostManager>(HostManager::ConfigRoot::settledHere, configDir);
+        // Every profile, a script's loadProfile() ones too, as one closed unsaved is lost all the same. Each
+        // session of the pool hears of it, as a close may come from any of them; the pool may outlive them all.
+        mpPool->setProfileOpenedHook([pPool = mpPool.get()](Host* pNewHost) {
+            connect(pNewHost, &Host::closeSaveFailed, pNewHost, [pPool, name = pNewHost->getName()]() {
+                for (THeadlessSession* pSession : std::as_const(smSessions)) {
+                    if (pSession->mpPool.get() == pPool) {
+                        pSession->mUnsavedProfiles.append(name);
+                    }
+                }
+            });
+        });
+    }
     mProfileName = MudletApp::getCanonicalProfileName(options.profile);
     if (mProfileName.isEmpty() && options.host.isEmpty()) {
         mpPool.reset();
@@ -612,6 +742,9 @@ std::optional<THeadlessSession::StartResult> THeadlessSession::prepareStart(Opti
             return StartResult::invalidName;
         }
         mProfileName = name;
+    }
+    if (profileOpenAlready()) {
+        return StartResult::notOpened;
     }
     const bool newProfile = !QDir(MudletApp::getMudletPath(enums::profileHomePath, mProfileName)).exists();
     tls = options.tls;
@@ -640,6 +773,10 @@ THeadlessSession::StartResult THeadlessSession::finishStart(const Options& optio
 {
     // The load runs the event loop, where the frontend may delete the session
     const QPointer<THeadlessSession> self(this);
+    // Again, as another session's start of the same new profile may have opened it while this one's stale passwords went
+    if (profileOpenAlready()) {
+        return StartResult::notOpened;
+    }
     if (!storeConnectionDetails(options, tls)) {
         mpPool.reset();
         return StartResult::notOpened;
@@ -662,6 +799,9 @@ THeadlessSession::StartResult THeadlessSession::finishStart(const Options& optio
                     return;
                 }
                 mpHost = pNewHost;
+                if (mMainWindowDevice) {
+                    pNewHost->setMainWindowDevice(*mMainWindowDevice);
+                }
                 if (supplyTransport) {
                     pNewHost->mTelnet.setTransport(mpTransport);
                 }
@@ -751,10 +891,18 @@ THeadlessSession::StartResult THeadlessSession::finishStart(const Options& optio
                 connectAreaRelays(pNewHost, run);
                 connectLinkRelays(pNewHost, run);
                 connectWindowRelays(pNewHost, run);
+                connectPackageRelays(pNewHost, run);
                 connect(pNewHost, &Host::signal_errorConsolePrint, this, [this](const QString& text, const QColor& foreground, const QColor& background) {
                     const QString profile = mProfileName;
                     ++gSignalsBeingHandedOut;
                     emit errorConsoleText(profile, text, foreground, background);
+                    --gSignalsBeingHandedOut;
+                });
+                connect(pNewHost, &Host::signal_errorConsoleEntry, this, [this](const QString& object, const QString& function, const QString& event, const QString& message, const bool debug) {
+                    const ErrorConsoleEntry entry = errorConsoleEntryOf(object, function, event, message, debug);
+                    const QString profile = mProfileName;
+                    ++gSignalsBeingHandedOut;
+                    emit errorConsoleEntry(profile, entry);
                     --gSignalsBeingHandedOut;
                 });
                 // Held by the profile, which an exit handler may still be running once the session has gone
@@ -1181,6 +1329,7 @@ THeadlessSession::StartResult THeadlessSession::finishStart(const Options& optio
     noteOutputStateAtLoad();
     noteAreaAtLoad();
     noteWindowsAtLoad();
+    noteKeyBindingsAtLoad();
     // A copy, as a handler may delete the session while its argument is in use
     const QString profile = mProfileName;
     emit profileLoaded(profile);
@@ -1188,6 +1337,18 @@ THeadlessSession::StartResult THeadlessSession::finishStart(const Options& optio
 }
 
 // What the connection dialog writes as it is typed into, and Host reads as it is made
+// Checked before the details or passwords are stored, which would change those of the profile running
+bool THeadlessSession::profileOpenAlready()
+{
+    if (!mpPool->getHost(mProfileName)) {
+        return false;
+    }
+    mpPool.reset();
+    //: Error from a frontend with no window asked to open a profile that another of its sessions, or a script, has open already. %1 is the profile name
+    mErrorString = tr("The profile \"%1\" is open already.").arg(mProfileName);
+    return true;
+}
+
 bool THeadlessSession::storeConnectionDetails(const Options& options, const std::optional<bool> tls)
 {
     QList<std::pair<QString, QString>> items;
@@ -1782,6 +1943,41 @@ bool THeadlessSession::cancelMapOperation()
     return true;
 }
 
+std::optional<THeadlessSession::RefusedCertificate> THeadlessSession::refusedCertificate() const
+{
+#if !defined(QT_NO_SSL)
+    if (!mpHost) {
+        return std::nullopt;
+    }
+    cTelnet& telnet = mpHost->mTelnet;
+    const QList<QSslError> refused = telnet.refusedSslErrors();
+    if (refused.isEmpty()) {
+        return std::nullopt;
+    }
+    const QSslCertificate certificate = telnet.getPeerCertificate();
+    RefusedCertificate result;
+    result.issuedTo = certificate.subjectInfo(QSslCertificate::CommonName).join(QLatin1Char(','));
+    result.issuer = certificate.issuerInfo(QSslCertificate::CommonName).join(QLatin1Char(','));
+    result.expires = certificate.expiryDate();
+    result.serial = QString::fromLatin1(certificate.serialNumber());
+    for (const auto& error : refused) {
+        // As cTelnet::finishDisconnection(): the two settings let these past only for the game's own certificate
+        const bool own = error.certificate() == certificate;
+        if (own && error.error() == QSslError::CertificateExpired) {
+            result.expired = true;
+        } else if (own && error.error() == QSslError::SelfSignedCertificate) {
+            result.selfSigned = true;
+        } else {
+            result.others = true;
+        }
+        result.errors.append(error.errorString());
+    }
+    return result;
+#else
+    return std::nullopt;
+#endif
+}
+
 QString THeadlessSession::offeredMapUrl() const
 {
     return mpHost ? mpHost->getMmpMapLocation() : QString();
@@ -2092,6 +2288,46 @@ bool hiddenInputKeepsKey(const Host& host, const QKeyEvent& event, const QString
     return printable && (modifierKeys == Qt::NoModifier || layoutModifier);
 }
 
+// The bindings KeyUnit::firstMatch() can reach: each switched on, in folders switched on
+void appendMatchedKeys(Host& host, std::vector<int>& combinations)
+{
+    if (host.isClosingDown()) {
+        return;
+    }
+    const QMap<int, TKey*> keys = host.getKeyUnit()->getKeyList();
+    for (const TKey* pKey : keys) {
+        if (!pKey || pKey->isFolder() || !pKey->isActive()) {
+            continue;
+        }
+        bool reached = true;
+        for (const TKey* pFolder = pKey->getParent(); pFolder && reached; pFolder = pFolder->getParent()) {
+            reached = pFolder->isActive();
+        }
+        if (reached) {
+            combinations.push_back(QKeyCombination(pKey->getKeyModifiers(), pKey->getKeyCode()).toCombined());
+        }
+    }
+}
+
+// What keyBindings() follows from, cheaper to compare than it: the matching keys, hidden input and the caret-mode key
+void noteKeyBindingsState(Host& host, std::vector<int>& state)
+{
+    state.clear();
+    appendMatchedKeys(host, state);
+    state.push_back(host.passwordEntryWanted());
+    state.push_back(static_cast<int>(host.mCaretShortcut));
+}
+
+// Whether offerKey() offers the bindings a key given no text, ahead of the line's own keys or after them
+bool bindingsOffered(const Host& host, const QKeyCombination combination, const bool hiddenInput)
+{
+    const QKeyEvent event(QEvent::KeyPress, combination.key(), combination.keyboardModifiers());
+    if (hiddenInput) {
+        return !hiddenInputKeepsKey(host, event, nullptr);
+    }
+    return (combination.keyboardModifiers() & Qt::KeypadModifier) || !commandLineKeepsKey(host, event);
+}
+
 } // namespace
 
 THeadlessSession::KeyResult THeadlessSession::pressKey(const Qt::Key key, const Qt::KeyboardModifiers modifiers)
@@ -2158,6 +2394,62 @@ THeadlessSession::KeyResult THeadlessSession::offerKey(const Qt::Key key, const 
     //: Error from a frontend with no window that was given a key press which none of the profile's key bindings takes
     mErrorString = tr("No key binding of the profile takes that key.");
     return KeyResult::noBinding;
+}
+
+QList<QKeyCombination> THeadlessSession::keyBindings() const
+{
+    QList<QKeyCombination> result;
+    if (!mpHost) {
+        return result;
+    }
+    std::vector<int> combinations;
+    appendMatchedKeys(*mpHost, combinations);
+    std::sort(combinations.begin(), combinations.end());
+    combinations.erase(std::unique(combinations.begin(), combinations.end()), combinations.end());
+    const bool hiddenInput = mpHost->passwordEntryWanted();
+    for (const int combined : combinations) {
+        const QKeyCombination combination = QKeyCombination::fromCombined(combined);
+        if (bindingsOffered(*mpHost, combination, hiddenInput)) {
+            result.append(combination);
+        }
+    }
+    return result;
+}
+
+void THeadlessSession::noteKeyBindingsAtLoad()
+{
+    mKeyBindingsRun = mRun;
+    noteKeyBindingsState(*mpHost, mKeyBindingsMatched);
+    mKeyBindingsTold = keyBindings();
+}
+
+// A binding can change by a script, a package, the editor, a folder's switch or the emergency stop, and what is
+// offered by the game hiding input, and nothing tells of all of those, so what they come to is compared instead
+void THeadlessSession::checkKeyBindings()
+{
+    if (mKeyBindingsRun != mRun || !mpHost || mpHost->closeStarted()) {
+        return;
+    }
+    noteKeyBindingsState(*mpHost, mKeyBindingsMatchedNow);
+    if (mKeyBindingsMatchedNow == mKeyBindingsMatched) {
+        return;
+    }
+    std::swap(mKeyBindingsMatched, mKeyBindingsMatchedNow);
+    QList<QKeyCombination> bindings = keyBindings();
+    if (bindings == mKeyBindingsTold) {
+        return;
+    }
+    mKeyBindingsTold = std::move(bindings);
+    // Not as the loop is about to wait, which a handler that runs the event loop would make re-entrant
+    QMetaObject::invokeMethod(
+            this,
+            [this, run = mRun]() {
+                if (run == mRun) {
+                    const QString profile = mProfileName;
+                    emit keyBindingsChanged(profile);
+                }
+            },
+            Qt::QueuedConnection);
 }
 
 bool THeadlessSession::setCommandLineText(const QString& text, const CommandLineEdit edit)
@@ -2375,16 +2667,120 @@ void THeadlessSession::beginShutdown(const bool save, const std::shared_ptr<bool
         return;
     }
     mShuttingDown = true;
+    if (poolShared()) {
+        shutdownOwnProfile(save, saved, std::move(done));
+        return;
+    }
+    closeWholePool(save, saved, std::move(done));
+}
+
+void THeadlessSession::closeWholePool(const bool save, const std::shared_ptr<bool>& saved, std::function<void(bool)> done)
+{
     gpClosingPool = mpPool.get();
+    // Until the mark below, only the profile of a deleted session is marked
+    mProfilesLeftUnsaved.clear();
+    for (const auto& pHost : mpPool->hostList()) {
+        if (pHost->deletionPending()) {
+            mProfilesLeftUnsaved.append(pHost.data());
+        }
+    }
     mpPool->markDeletionPending();
     shutdownOnceResetsEnd(save, saved, std::move(done));
+}
+
+// Another session holds the pool, so this one's profile closes as its tab's close button would, and the pool stays
+void THeadlessSession::shutdownOwnProfile(const bool save, const std::shared_ptr<bool>& saved, std::function<void(bool)> done)
+{
+    // As deleteProfileOnceIdle() waits: a retry can fire inside the app's own event loop, run from a handler of a
+    // line the profile is still writing, and another session's save writing it would answer that it was not written
+    if (mpHost && !mpHost->closeStarted()
+        && (gSignalsBeingHandedOut || gConnectionsBeingChanged || mpPool->loadingProfile() || mpHost->deletionWouldWait() || mpHost->profileResetInProgress()
+            || gProfilesBeingSaved.contains(mpHost))) {
+        QTimer::singleShot(10ms, this, [this, save, saved, done]() {
+            shutdownOwnProfile(save, saved, done);
+        });
+        return;
+    }
+    const QPointer<THeadlessSession> self(this);
+    ++mRun;
+    if (mpHost && mpHost->mTelnet.isReplaying()) {
+        mpHost->mTelnet.endReplay(QString());
+    }
+    if (!finishOpenProgress()) {
+        return;
+    }
+    // One a script has begun to close already saves, or not, as it was asked to
+    if (mpHost && !mpHost->closeStarted() && mpPool->getHost(mProfileName) == mpHost.data()) {
+        if (save) {
+            *saved = true;
+        }
+        // One whose save did not load closes unsaved, keeping its last good save and map, as in shutdownOnceResetsEnd()
+        if (save && !mLoadFailed) {
+            mpPool->requestProfileClose(mProfileName);
+        } else {
+            mpPool->deleteHost(mProfileName);
+        }
+        if (!self) {
+            return;
+        }
+    }
+    shutdownOnceOwnProfileGone(save, saved, std::move(done));
+}
+
+// Once its save is written and it is out of the pool; the others may have let go of the pool meanwhile, which then
+// leaves the profiles their scripts opened for this one to close
+void THeadlessSession::shutdownOnceOwnProfileGone(const bool save, const std::shared_ptr<bool>& saved, std::function<void(bool)> done)
+{
+    if (mpHost && (mpPool->getHost(mProfileName) == mpHost.data() || mpHost->closeSaveInFlight())) {
+        QTimer::singleShot(10ms, this, [this, save, saved, done]() {
+            shutdownOnceOwnProfileGone(save, saved, done);
+        });
+        return;
+    }
+    if (!poolShared()) {
+        // The others let go meanwhile, one maybe deleted from inside a script, which deleting its profile would cut off
+        if (poolBusy(*mpPool, true)) {
+            QTimer::singleShot(10ms, this, [this, save, saved, done]() {
+                shutdownOnceOwnProfileGone(save, saved, done);
+            });
+            return;
+        }
+        closeWholePool(save, saved, std::move(done));
+        return;
+    }
+    if (!letGoOfPool()) {
+        return;
+    }
+    done(true);
+}
+
+bool THeadlessSession::letGoOfPool()
+{
+    const QPointer<THeadlessSession> self(this);
+    mpPool.reset();
+    detachFromHost();
+    mpHost.clear();
+    // Still shutting down, so its handler's calls are refused as during the rest of the shutdown
+    if (mConfigSavedPending) {
+        mConfigSavedPending = false;
+        emit configSaved();
+        if (!self) {
+            return false;
+        }
+    }
+    mShuttingDown = false;
+    return true;
 }
 
 // As for TNullAppFrontend's close, a reset asked for first ends first: run in the middle of the close, it would
 // rebuild the Lua state the exit handlers and the save are using
 void THeadlessSession::shutdownOnceResetsEnd(const bool save, const std::shared_ptr<bool>& saved, std::function<void(bool)> done)
 {
-    if (resetPending(*mpPool)) {
+    // Those go unsaved on their own, once nothing holds them up
+    const bool leftOpen = std::any_of(mProfilesLeftUnsaved.cbegin(), mProfilesLeftUnsaved.cend(), [this](const QPointer<Host>& pHost) {
+        return pHost && !pHost->closeStarted() && mpPool->getHost(pHost->getName()) == pHost.data();
+    });
+    if (resetPending(*mpPool) || leftOpen) {
         QTimer::singleShot(10ms, this, [this, save, saved, done]() {
             shutdownOnceResetsEnd(save, saved, done);
         });
@@ -2440,17 +2836,9 @@ void THeadlessSession::shutdownOnceReleased(const std::shared_ptr<bool>& saved, 
     if (!self) {
         return;
     }
-    detachFromHost();
-    mpHost.clear();
-    // Still shutting down, so its handler's calls are refused as during the rest of the shutdown
-    if (mConfigSavedPending) {
-        mConfigSavedPending = false;
-        emit configSaved();
-        if (!self) {
-            return;
-        }
+    if (!letGoOfPool()) {
+        return;
     }
-    mShuttingDown = false;
     done(true);
 }
 
@@ -2479,7 +2867,7 @@ void THeadlessSession::saveAsync()
     });
 }
 
-void THeadlessSession::beginSave(std::function<void(bool)> done)
+void THeadlessSession::beginSave(std::function<void(bool)> done, const std::optional<unsigned int> askedAfter)
 {
     if (mSaving) {
         qWarning() << "THeadlessSession: save() while another save has not answered is refused; call it once that has";
@@ -2505,6 +2893,15 @@ void THeadlessSession::beginSave(std::function<void(bool)> done)
         done(false);
         return;
     }
+    // That save writes every profile of the pool too, so this one waits for it rather than write them alongside
+    for (THeadlessSession* pSession : sessionsSharingPool()) {
+        if (pSession->mSaving && !pSession->mJoinedSave) {
+            mSaving = true;
+            mJoinedSave = true;
+            pSession->mSaveJoiners.append({this, std::move(done), askedAfter.value_or(smSavesBegun)});
+            return;
+        }
+    }
     QList<QPointer<Host>> profiles;
     for (const auto& pHost : mpPool->hostList()) {
         if (pHost->mLoadedOk) {
@@ -2512,8 +2909,26 @@ void THeadlessSession::beginSave(std::function<void(bool)> done)
         }
     }
     mSaving = true;
-    saveEach(profiles, mUnsavedProfiles.size(), {}, [this, done](const bool answer) {
+    const unsigned int begun = ++smSavesBegun;
+    saveEach(profiles, mUnsavedProfiles.size(), {}, [this, done, begun](const bool answer) {
         mSaving = false;
+        QList<SaveJoiner> askingAgain;
+        for (const SaveJoiner& joiner : std::exchange(mSaveJoiners, {})) {
+            if (!joiner.session) {
+                continue;
+            }
+            if (joiner.askedAfter >= begun) {
+                askingAgain.append(joiner);
+                continue;
+            }
+            joiner.session->mSaving = false;
+            joiner.session->mJoinedSave = false;
+            if (!answer) {
+                joiner.session->mErrorString = mErrorString;
+            }
+            joiner.done(answer);
+        }
+        askSavesAgain(askingAgain);
         done(answer);
     });
 }
@@ -2523,17 +2938,22 @@ void THeadlessSession::saveEach(QList<QPointer<Host>> profiles, const qsizetype 
 {
     while (!profiles.isEmpty()) {
         const QPointer<Host> pHost = profiles.takeFirst();
-        // A close begun meanwhile saves it, or not, as it was asked to
-        if (!pHost || pHost->closeStarted()) {
+        // A close begun meanwhile saves it, or not, as it was asked to, and a deleted session's closes unsaved
+        if (!pHost || pHost->closeStarted() || pHost->deletionPending()) {
             continue;
         }
         const QString name = pHost->getName();
+        gProfilesBeingSaved.removeIf([](const QPointer<Host>& pSaved) {
+            return pSaved.isNull();
+        });
+        gProfilesBeingSaved.append(pHost);
         // Dropped with a profile deleted under its save, which was then not written
         auto step = std::make_shared<StepOnce>(this, [this, name, profiles, closesUnsavedBefore, unsaved, done](const bool) mutable {
             unsaved.append(name);
             saveEach(profiles, closesUnsavedBefore, unsaved, done);
         });
         pHost->saveForClose([this, pHost, name, profiles, closesUnsavedBefore, unsaved, done, step](bool saved) mutable {
+            gProfilesBeingSaved.removeOne(pHost);
             if (!step->takeOver()) {
                 return;
             }
@@ -3094,7 +3514,7 @@ void THeadlessSession::sendLineUpdates()
     emit linesUpdated(profile, updates);
 }
 
-// A handler of outputLine, lineShown, mainConsoleCleared, localText, errorConsoleText, debugText, hiddenInputWanted or a ...Requested signal runs in the middle of a write,
+// A handler of outputLine, lineShown, mainConsoleCleared, localText, errorConsoleText, errorConsoleEntry, debugText, hiddenInputWanted or a ...Requested signal runs in the middle of a write,
 // which a line it fed would cut into, and a load that runs the event loop has yet to start the profile's scripts
 bool THeadlessSession::refused(const bool duringLoad)
 {
@@ -3105,11 +3525,12 @@ bool THeadlessSession::refused(const bool duringLoad)
         return true;
     }
     if (mpPool && gSignalsBeingHandedOut) {
-        qWarning() << "THeadlessSession: called from an outputLine, lineShown, mainConsoleCleared, localText, errorConsoleText, debugText, hiddenInputWanted or ...Requested handler, which is "
+        qWarning() << "THeadlessSession: called from an outputLine, lineShown, mainConsoleCleared, localText, errorConsoleText, errorConsoleEntry, debugText, hiddenInputWanted or ...Requested "
+                      "handler, which is "
                       "refused; queue the call instead";
         //: Error from a frontend with no window that called it back from a handler of the game's lines, as sent or as shown, of the main console being cleared, of the text the profile printed, of its error console, of the Central Debug Console, of the game hiding what the player types, or of a request a script made, such as a notification. "...Requested" stands for the names of those signals, which all end in Requested, and is not translated.
-        mErrorString = tr("Refused from a handler of outputLine, lineShown, mainConsoleCleared, localText, errorConsoleText, debugText, hiddenInputWanted or a ...Requested signal; queue the call "
-                          "instead.");
+        mErrorString = tr("Refused from a handler of outputLine, lineShown, mainConsoleCleared, localText, errorConsoleText, errorConsoleEntry, debugText, hiddenInputWanted or a ...Requested "
+                          "signal; queue the call instead.");
         return true;
     }
     if (mRemovingStalePasswords || (!duringLoad && mpPool && mpPool->loadingProfile())) {
