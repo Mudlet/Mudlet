@@ -878,7 +878,7 @@ void ChipRow::restyleGlyphs(const ThemeTokens& tokens)
     }
     mpAdd->setIcon(tintedIcon(qsl(":/icons/editor-add.svg"), tokens));
     // A control's contrast rather than a chip's hairline, matching the Add pattern button's frame
-    mpAdd->setFrameColors(blend(tokens.card, tokens.text, 0.45), tokens.accent, blend(tokens.card, tokens.text, 0.22));
+    mpAdd->setFrameColors(blend(tokens.card, tokens.text, 0.45), tokens.accent, blend(tokens.card, tokens.text, 0.22), tokens.focus);
 }
 
 QString ChipRow::styleSheetFor(const ThemeTokens& tokens)
@@ -888,7 +888,9 @@ QString ChipRow::styleSheetFor(const ThemeTokens& tokens)
     return qsl("#editorChip { background-color: %1; border: 1px solid %2; border-radius: %3px; }"
                "#editorChip QLabel { background: transparent; color: %4; }"
                "#editorChip[editorChipSystem=\"true\"] QLabel { color: %5; }"
-               "#editorChip:focus { border: 1px solid %6; }"
+               // The frame counts in a chip's size once it is polished, so the focus frame's extra width is given back
+               // out of the padding
+               "#editorChip:focus { border: %12px solid %6; padding: -%13px; }"
                "#editorChipRemove { border: none; border-radius: %3px; background: transparent; padding: 0px; }"
                "#editorChipRemove:hover { background-color: %7; }"
                // PlaceholderButton paints the dashes. The extra padding pixel stands in for a
@@ -902,11 +904,12 @@ QString ChipRow::styleSheetFor(const ThemeTokens& tokens)
                  QString::number(scmRadiusChip),
                  tokens.text.name(),
                  tokens.mutedText.name(),
-                 tokens.accent.name(),
+                 tokens.focus.name(),
                  tokens.hoverSoft,
                  QString::number(scmChipPaddingVertical + 1),
                  QString::number(scmChipPaddingTrailing + 1))
-            .arg(QString::number(scmChipPaddingLeading + 1), noteColor.name());
+            .arg(QString::number(scmChipPaddingLeading + 1), noteColor.name())
+            .arg(QString::number(scmFocusBorderWidth), QString::number(scmFocusBorderWidth - scmInputBorderWidth));
 }
 
 } // namespace uiDesign

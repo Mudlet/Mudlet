@@ -197,6 +197,9 @@ static constexpr int scmEditorFormNameLabelExtra = scmEditorFormGridSpacingHoriz
 static constexpr int scmEditorSegmentPaddingVertical = 5;
 static constexpr int scmEditorSegmentPaddingHorizontal = 12;
 
+// Named, as the search field's focus rule takes the focus frame's extra width out of it
+static constexpr int scmEditorSearchPaddingHorizontal = 6;
+
 static constexpr qreal scmEditorHoveredBorderWeight = 0.35;
 
 // The chosen row's accent bar is cut out of this gutter, not added to it, so the row's contents never shift
@@ -2688,7 +2691,7 @@ void dlgTriggerEditor::restyleAddPatternIcon()
     // Control contrast rather than a card hairline: the frame is the only sign one more pattern goes there
     const QColor restingFrame = uiDesign::blend(tokens.card, tokens.text, 0.45);
     const QColor disabledFrame = uiDesign::blend(tokens.card, tokens.text, 0.22);
-    mpButton_addPattern->setFrameColors(restingFrame, tokens.accent, disabledFrame);
+    mpButton_addPattern->setFrameColors(restingFrame, tokens.accent, disabledFrame, tokens.focus);
 }
 
 void dlgTriggerEditor::updateAddPatternButton()
@@ -17197,10 +17200,11 @@ void dlgTriggerEditor::updateEditorCodeHeading()
     const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
     const QColor noteInk = uiDesign::errorInk(tokens);
     // A transparent border at rest, so focus paints it instead of shifting the words by a pixel
+    // A plain widget's border is drawn over its contents and moves no layout, so the focus frame needs no padding back
     const QString noteRule = qsl("#editorCompileNote { background: transparent; border: 1px solid transparent; border-radius: %1px; }"
-                                 "#editorCompileNote:focus { border-color: %2; }"
+                                 "#editorCompileNote:focus { border: %4px solid %2; }"
                                  "#editorCompileMessage { color: %3; }")
-                                     .arg(QString::number(uiDesign::scmRadiusChip), tokens.accent.name(), noteInk.name());
+                                     .arg(QString::number(uiDesign::scmRadiusChip), tokens.focus.name(), noteInk.name(), QString::number(uiDesign::scmFocusBorderWidth));
     // setStyleSheet() re-polishes the subtree even for identical rules, and every item switch comes here
     if (mpWidget_editorCompileNote->styleSheet() != noteRule) {
         mpWidget_editorCompileNote->setStyleSheet(noteRule);
@@ -17537,6 +17541,8 @@ void dlgTriggerEditor::applyEditorShellStyle()
     const QString hoverSoft = tokens.hoverSoft;
     const QString accentSoft = tokens.accentSoft;
     const QColor accentText = tokens.accentText;
+    const QColor focusColor = tokens.focus;
+    const int focusExtra = uiDesign::scmFocusBorderWidth - uiDesign::scmInputBorderWidth;
     // Set per form: a QLineEdit rule on the window would also reach the find bar and the trees' editors
     const QString inputRules = uiDesign::inputStyleSheet(tokens, contentHeight);
     // Per form for the same reason: a QPushButton rule on the window would reach the trees' toolbars
@@ -17654,15 +17660,18 @@ void dlgTriggerEditor::applyEditorShellStyle()
     }
 
     widget_searchTerm->setStyleSheet(qsl("#editorSearchRow { background: transparent; }"
-                                         "#editorSearchRow QComboBox { background-color: %1; border: 1px solid %2; border-radius: %5px; min-height: 32px; padding: 0px 6px; color: %3; }"
-                                         "#editorSearchRow QComboBox:focus { border: 1px solid %4; }"
+                                         "#editorSearchRow QComboBox { background-color: %1; border: 1px solid %2; border-radius: %5px; min-height: 32px; padding: 0px %6px; color: %3; }"
+                                         // The frame's extra width comes out of the padding, so the words hold still
+                                         "#editorSearchRow QComboBox:focus { border: %7px solid %4; padding: -%8px %9px; }"
                                          // No drop-down: it is a field to type into, and the history still opens
                                          // with the down arrow and the completer
                                          "#editorSearchRow QComboBox::drop-down { width: 0px; border: none; background: transparent; }"
                                          "#editorSearchRow QComboBox::down-arrow { width: 0px; height: 0px; image: none; }"
                                          // Or the line edit draws a second frame inside the combo's
                                          "#editorSearchRow QComboBox QLineEdit { background: transparent; border: none; }")
-                                             .arg(fieldColor.name(), borderColor.name(), textColor.name(), accentColor.name(), QString::number(uiDesign::scmRadiusProminentInput)));
+                                             .arg(fieldColor.name(), borderColor.name(), textColor.name(), focusColor.name(), QString::number(uiDesign::scmRadiusProminentInput))
+                                             .arg(QString::number(scmEditorSearchPaddingHorizontal), QString::number(uiDesign::scmFocusBorderWidth), QString::number(focusExtra))
+                                             .arg(QString::number(scmEditorSearchPaddingHorizontal - focusExtra)));
 
     if (mpWidget_editorCodeHeader) {
         // Transparent: the handle carrying the strip paints the bar
@@ -17686,11 +17695,14 @@ void dlgTriggerEditor::applyEditorShellStyle()
                           "QGroupBox[editorOptionRow=\"true\"] { border: none; margin: 0px; padding: 0px; background: transparent; }"
                           "QRadioButton[editorSegment=\"true\"] { color: %2; background-color: %7; border: %9px solid %1;"
                           " padding: %10px %11px; spacing: 0px; }"
-                          // No border or fill either: an indicator rule with nothing to draw falls back to the platform style
-                          "QRadioButton[editorSegment=\"true\"]::indicator { width: 0px; height: 0px; border: none; background: transparent; image: none; }"
+                          // No border or fill either: an indicator rule with nothing to draw falls back to the platform style.
+                          // No padding, or the shared focus rule's negative padding gives it a size below nothing
+                          "QRadioButton[editorSegment=\"true\"]::indicator { width: 0px; height: 0px; border: none; padding: 0px; background: transparent; image: none; }"
                           "QRadioButton[editorSegment=\"true\"]:hover { border-color: %8; }"
                           "QRadioButton[editorSegment=\"true\"]:checked { color: %4; background-color: %5; border-color: %3; }"
-                          "QRadioButton[editorSegment=\"true\"]:focus { border-color: %3; }"
+                          // The frame's extra width comes out of the padding; the side rules below still take the middle
+                          // hairline off a segment that is not chosen and give it back as padding
+                          "QRadioButton[editorSegment=\"true\"]:focus { border: %14px solid %15; padding: %16px %17px; }"
                           "QRadioButton[editorSegment=\"true\"]:disabled { color: %12; }"
                           // Last, to outlive the states above. The middle hairline belongs to the chosen segment so the
                           // accent goes all round it; the other takes its width back as padding, so neither moves.
@@ -17705,6 +17717,10 @@ void dlgTriggerEditor::applyEditorShellStyle()
                           .arg(borderColor.name(), mutedText.name(), accentColor.name(), accentText.name(), accentSoft, QString::number(uiDesign::scmRadiusInput))
                           .arg(fieldColor.name(), hoveredBorder.name(), QString::number(uiDesign::scmInputBorderWidth), QString::number(scmEditorSegmentPaddingVertical))
                           .arg(QString::number(scmEditorSegmentPaddingHorizontal), disabledText.name(), QString::number(scmEditorSegmentPaddingHorizontal + uiDesign::scmInputBorderWidth))
+                          .arg(QString::number(uiDesign::scmFocusBorderWidth),
+                               focusColor.name(),
+                               QString::number(scmEditorSegmentPaddingVertical - focusExtra),
+                               QString::number(scmEditorSegmentPaddingHorizontal - focusExtra))
                 + uiDesign::disclosureButtonStyleSheet(qsl("#toolButton_toggleExtraControls"), tokens)
                 + qsl( // The button that empties the sound file field, drawn as
                           // the picture alone: a frame round a glyph this small reads as a second control
@@ -17719,11 +17735,14 @@ void dlgTriggerEditor::applyEditorShellStyle()
 
     if (mpKeysMainArea) {
         mpKeysMainArea->setStyleSheet(formRules
-                                      + qsl("#lineEdit_key_binding[editorListening=\"true\"] { border: %3px solid %1; background-color: %2; }"
+                                      // The field's own padding as well: listening, it has the focus, and the focus rule's
+                                      // narrower padding would move the words
+                                      + qsl("#lineEdit_key_binding[editorListening=\"true\"] { border: %3px solid %1; background-color: %2; padding: %6px %7px; }"
                                             "#editorKeyClear { border: none; border-radius: %4px; background: transparent; padding: 2px; }"
                                             "#editorKeyClear:hover { background-color: %5; }")
                                                 .arg(accentColor.name(), accentSoft, QString::number(uiDesign::scmInputBorderWidth))
-                                                .arg(QString::number(uiDesign::scmRadiusChip), hoverSoft));
+                                                .arg(QString::number(uiDesign::scmRadiusChip), hoverSoft)
+                                                .arg(QString::number(uiDesign::scmInputPaddingVertical), QString::number(uiDesign::scmInputPaddingHorizontal)));
     }
 
     for (QWidget* pMainArea : {static_cast<QWidget*>(mpTimersMainArea), static_cast<QWidget*>(mpAliasMainArea), static_cast<QWidget*>(mpActionsMainArea), static_cast<QWidget*>(mpVarsMainArea)}) {

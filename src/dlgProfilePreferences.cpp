@@ -220,6 +220,11 @@ static uiDesign::SidebarMetrics settingsSidebarMetrics(const int expandedWidth)
 // frame the title starts as well
 static constexpr int scmCardPadding = 16;
 
+// Named, as the focus rules take the focus frame's extra width out of them
+static constexpr int scmSearchFieldPaddingLeading = 6;
+static constexpr int scmBackButtonPaddingVertical = 2;
+static constexpr int scmBackButtonPaddingHorizontal = 6;
+
 // ...which, with the property the rules select on and the two variants this
 // dialog has that the editor's column does not, is the whole of what its cards
 // differ from the editor's by; everything else about them is drawn by
@@ -4032,6 +4037,8 @@ void dlgProfilePreferences::applyShellStyle()
     const QColor fieldColor = tokens.field;
     const QColor textColor = tokens.text;
     const QColor accentColor = tokens.accent;
+    const QColor focusColor = tokens.focus;
+    const int focusExtra = uiDesign::scmFocusBorderWidth - uiDesign::scmInputBorderWidth;
     const bool darkPage = tokens.darkPage;
     const QColor pageColor = tokens.page;
     const QColor borderColor = tokens.border;
@@ -4094,11 +4101,14 @@ void dlgProfilePreferences::applyShellStyle()
                   "#settingsPageTitle { font-weight: bold; font-size: %7pt; }"
                   // Taller than the controls on a page and the one thing the
                   // panel it heads is worked from, so it takes a panel's corner
-                  "#settingsSearchField { border: 1px solid %2; border-radius: %4px; padding-left: 6px; background-color: %3; }"
-                  "#settingsSearchField:focus { border: 1px solid %5; }")
+                  "#settingsSearchField { border: 1px solid %2; border-radius: %4px; padding-left: %8px; background-color: %3; }"
+                  // The frame's extra width comes out of the padding, so the words hold still
+                  "#settingsSearchField:focus { border: %10px solid %5; padding: -%11px -%11px -%11px %9px; }")
                       // %3 is the surface the search box is sunk into, as
                       // against the card the rest of the shell is laid out on
-                      .arg(pageColor.name(), borderColor.name(), fieldColor.name(), QString::number(scmRadiusProminentInput), accentColor.name(), titleSize, displaySize)
+                      .arg(pageColor.name(), borderColor.name(), fieldColor.name(), QString::number(scmRadiusProminentInput), focusColor.name(), titleSize, displaySize)
+                      .arg(QString::number(scmSearchFieldPaddingLeading), QString::number(scmSearchFieldPaddingLeading - focusExtra))
+                      .arg(QString::number(uiDesign::scmFocusBorderWidth), QString::number(focusExtra))
             // The cards the pages are laid out in, drawn the one way the
             // editor's options column draws its own
             + cardStyleSheet(cardMetrics(cardTitleHeight), tokens)
@@ -4115,9 +4125,9 @@ void dlgProfilePreferences::applyShellStyle()
                   " { background-color: %6; border-radius: 3px; }"
                   "#settingsStack QGroupBox[searchMatch=\"true\"]::title { background-color: %6; border-radius: 3px; }"
                   // Drawn as a piece of the heading it sits beside, not a button
-                  "#settingsSearchBack, #settingsSubpageBack { border: 1px solid transparent; border-radius: 6px; padding: 2px 6px; color: %4; background: transparent; }"
+                  "#settingsSearchBack, #settingsSubpageBack { border: 1px solid transparent; border-radius: 6px; padding: %12px %13px; color: %4; background: transparent; }"
                   "#settingsSearchBack:hover, #settingsSubpageBack:hover { background-color: %7; }"
-                  "#settingsSearchBack:focus, #settingsSubpageBack:focus { border: 1px solid %8; }"
+                  "#settingsSearchBack:focus, #settingsSubpageBack:focus { border: %14px solid %11; padding: %15px %16px; }"
                   // Quieter than what they describe, and indented under it
                   "#settingsCardDescription { color: %5; }"
                   // An unavailable word in the design's own quiet tone rather
@@ -4139,7 +4149,9 @@ void dlgProfilePreferences::applyShellStyle()
                   " background-color: transparent; background-image: url(:/icons/arrow-right_grey-16x.png); background-repeat: no-repeat;"
                   " background-position: right center; background-origin: padding; }"
                   "#settingsStack QAbstractButton[settingsChevronRow=\"true\"]:hover { background-color: %7; border: 1px solid %2; }"
-                  "#settingsStack QAbstractButton[settingsChevronRow=\"true\"]:focus { border: 1px solid %8; }"
+                  // A hairline: the arrow is placed off the padding rectangle, which a wider frame would take in. The
+                  // padding again, as the shared button focus rule's is as specific as the row's own and written later
+                  "#settingsStack QAbstractButton[settingsChevronRow=\"true\"]:focus { border: 1px solid %11; padding: 8px 30px 8px 10px; }"
                   // Carries no setting, so tinted rather than framed like a card
                   "QGroupBox[settingsHero=\"true\"] { background-color: %1; border: 1px solid %8; }"
                   "#settingsHeroHeadline { font-weight: bold; font-size: %10pt; }"
@@ -4147,17 +4159,21 @@ void dlgProfilePreferences::applyShellStyle()
                       .arg(bannerFill, borderColor.name(), QString::number(scmRadiusPanel), textColor.name(), mutedText.name(), markerSoft, hoverSoft, accentColor.name())
                       .arg(tokens.disabledText.name())
                       .arg(titleSize)
+                      .arg(focusColor.name())
+                      .arg(QString::number(scmBackButtonPaddingVertical), QString::number(scmBackButtonPaddingHorizontal), QString::number(uiDesign::scmFocusBorderWidth))
+                      .arg(QString::number(scmBackButtonPaddingVertical - focusExtra), QString::number(scmBackButtonPaddingHorizontal - focusExtra))
             // A Tab stop, and the notice's own hairline is already the accent,
-            // so having the focus thickens it rather than recolouring it
+            // so having the focus widens it and takes it to the focus colour
             + uiDesign::noticeStyleSheet(qsl("#settingsNoProfileNotice"), tokens)
             + qsl("#settingsNoProfileNotice { color: %1; padding: %2px %3px; }"
-                  "#settingsNoProfileNotice:focus { border: 2px solid %4; padding: %5px %6px; }")
+                  "#settingsNoProfileNotice:focus { border: %7px solid %4; padding: %5px %6px; }")
                       .arg(mutedText.name(),
                            QString::number(uiDesign::scmNoticePaddingVertical),
                            QString::number(uiDesign::scmNoticePaddingHorizontal),
-                           accentColor.name(),
-                           QString::number(uiDesign::scmNoticePaddingVertical - 1),
-                           QString::number(uiDesign::scmNoticePaddingHorizontal - 1))
+                           focusColor.name(),
+                           QString::number(uiDesign::scmNoticePaddingVertical - focusExtra),
+                           QString::number(uiDesign::scmNoticePaddingHorizontal - focusExtra),
+                           QString::number(uiDesign::scmFocusBorderWidth))
             + cardIndicatorRules
             // A scroll area's bars answer only to a descendant selector
             + scrollBarStyleSheet(qsl("QScrollArea[settingsSurface=\"true\"]"), tokens) + scrollBarGapStyleSheet(qsl("QScrollArea[settingsSurface=\"true\"]"), layoutDirection())
