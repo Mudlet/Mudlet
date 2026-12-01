@@ -74,6 +74,7 @@ protected:
 
 private:
     void updatePathToolTip();
+    QStringList areaPathNames(int row) const;
     void updateHiddenRows();
     void fitPopupHeight();
     bool isRowShown(int row) const;

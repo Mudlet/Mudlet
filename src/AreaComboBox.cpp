@@ -127,6 +127,11 @@ void AreaComboBox::setAreas(const TRoomDB& roomDB, const bool showDefaultArea)
 
 QString AreaComboBox::areaPath(const int row) const
 {
+    return areaPathNames(row).join(scmPathSeparator);
+}
+
+QStringList AreaComboBox::areaPathNames(const int row) const
+{
     QStringList names{itemText(row)};
     int parentRow = rowOfArea(itemData(row, scmParentIdRole).toInt());
     // Bounded by the number of rows, so that parent ids describing a loop cannot hang it
@@ -134,7 +139,7 @@ QString AreaComboBox::areaPath(const int row) const
         names.prepend(itemText(parentRow));
         parentRow = rowOfArea(itemData(parentRow, scmParentIdRole).toInt());
     }
-    return names.join(scmPathSeparator);
+    return names;
 }
 
 int AreaComboBox::displayedTextWidth() const
@@ -151,7 +156,8 @@ QString AreaComboBox::displayedText() const
     if (!mNested || row < 0) {
         return currentText();
     }
-    QStringList names = areaPath(row).split(scmPathSeparator);
+    // From the rows, not split from areaPath(): a name may hold the separator itself
+    QStringList names = areaPathNames(row);
     const QFontMetrics metrics = fontMetrics();
     const int available = displayedTextWidth();
     QString text = names.join(scmPathSeparator);

@@ -407,6 +407,20 @@ private slots:
         QVERIFY(metrics.horizontalAdvance(cut) <= comboBox.displayedTextWidth());
     }
 
+    void aNameWithTheSeparatorInItIsNotTakenForAPath()
+    {
+        const QString name = qsl("North › Gate");
+        QCOMPARE(roomDB()->setAreaParent(roomDB()->addArea(name), mZeta), TRoomDB::AreaParentResult::Changed);
+        AreaComboBox comboBox;
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.setCurrentText(name);
+        const QFontMetrics metrics = comboBox.fontMetrics();
+        // Too narrow for zeta to stay, and for the name as a whole
+        comboBox.setFixedWidth(comboBox.width() - comboBox.displayedTextWidth() + metrics.horizontalAdvance(qsl("… › ") + name) - 1);
+
+        QCOMPARE(comboBox.displayedText(), metrics.elidedText(name, Qt::ElideLeft, comboBox.displayedTextWidth()));
+    }
+
     void theTooltipFollowsTheNesting()
     {
         AreaComboBox comboBox;
