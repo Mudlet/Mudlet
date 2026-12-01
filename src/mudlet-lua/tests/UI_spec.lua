@@ -3358,6 +3358,69 @@ describe("Tests UI functions", function()
       assert.is_false(BaseUI.dormant())
     end)
 
+    -- A client drawing a phone layout leaves out the interface of a package that
+    -- does not declare mobile = [[yes]] (or true) in its config.lua, so the
+    -- starter UI stays rather than leave the player with no interface at all
+    describe("in a phone layout", function()
+      local realGetConfig, realGetPackageInfo
+
+      local function phoneLayoutWith(declared)
+        _G.getConfig = function(key, ...)
+          if key == "mobileLayout" then
+            return true
+          end
+          return realGetConfig(key, ...)
+        end
+        _G.getPackageInfo = function(name, key, ...)
+          if name == "SomeGameUI" and key == "mobile" then
+            return declared
+          end
+          return realGetPackageInfo(name, key, ...)
+        end
+      end
+
+      before_each(function()
+        realGetConfig, realGetPackageInfo = getConfig, getPackageInfo
+        BaseUI.settings.hidden, BaseUI.settings.standingAside = nil, nil
+        BaseUI.createConditionTrigger()
+      end)
+
+      after_each(function()
+        _G.getConfig, _G.getPackageInfo = realGetConfig, realGetPackageInfo
+      end)
+
+      it("should stay for an interface that does not say it fits a phone", function()
+        phoneLayoutWith("")
+        BaseUI.standAside("sysServerGuiInstalled", "SomeGameUI")
+        assert.is_nil(BaseUI.settings.standingAside)
+        assert.is_false(BaseUI.dormant())
+        assert.is_not_nil(BaseUI.conditionTriggerId)
+      end)
+
+      it("should stay for an interface that declares something else", function()
+        phoneLayoutWith("no")
+        BaseUI.standAside("sysServerGuiInstalled", "SomeGameUI")
+        assert.is_nil(BaseUI.settings.standingAside)
+      end)
+
+      it("should stay on a decline naming no interface, as none can say it fits", function()
+        phoneLayoutWith("yes")
+        BaseUI.standAside("sysServerGuiInstalled")
+        assert.is_nil(BaseUI.settings.standingAside)
+        assert.is_false(BaseUI.dormant())
+      end)
+
+      it("should stand aside for an interface that says it fits a phone", function()
+        for _, declared in ipairs({"yes", " Yes ", "TRUE"}) do
+          BaseUI.settings.standingAside = nil
+          phoneLayoutWith(declared)
+          BaseUI.standAside("sysServerGuiInstalled", "SomeGameUI")
+          assert.are.equal("SomeGameUI", BaseUI.settings.standingAside, "declared as '" .. declared .. "'")
+          assert.is_true(BaseUI.dormant())
+        end
+      end)
+    end)
+
     -- A profile has one map widget, and a game's Client.GUI package that embeds a
     -- mapper opens it before sysServerGuiInstalled has stood this UI aside
     describe("when the map opens with map data in the profile", function()
