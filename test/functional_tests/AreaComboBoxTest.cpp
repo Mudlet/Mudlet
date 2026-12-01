@@ -1,0 +1,363 @@
+/***************************************************************************
+ *   Copyright (C) 2026 by Jens Wegener - code@jenswegener.net             *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *                                                                         *
+ *   This program is distributed in the hope that it will be useful,       *
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
+ *   GNU General Public License for more details.                          *
+ *                                                                         *
+ *   You should have received a copy of the GNU General Public License     *
+ *   along with this program; if not, write to the                         *
+ *   Free Software Foundation, Inc.,                                       *
+ *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
+ ***************************************************************************/
+
+/*
+ * The mapper's area selector lists nested areas under the area they are in, and
+ * still holds plain area names, as everything that picks an area by name needs.
+ */
+
+#include <QListView>
+#include <QScreen>
+#include <QStyledItemDelegate>
+#include <QTemporaryDir>
+#include <QtTest/QtTest>
+
+#include "AreaComboBox.h"
+#include "Host.h"
+#include "HostManager.h"
+#include "MudletApp.h"
+#include "MudletInstanceCoordinator.h"
+#include "PortableModeTestHelper.h"
+#include "SettingsTestHelper.h"
+#include "TArea.h"
+#include "TLuaInterpreter.h"
+#include "TMap.h"
+#include "TRoomDB.h"
+#include "mudlet.h"
+
+#include "GroupedTest.h"
+
+class AreaComboBoxTest : public QObject
+{
+    Q_OBJECT
+
+private:
+    QTemporaryDir mConfigDir;
+    QByteArray mSavedXdg;
+    Host* mpHost = nullptr;
+    const QString mProfileName = qsl("AreaComboBox-Test");
+    int mAlpha = 0;
+    int mZeta = 0;
+    int mBeta = 0;
+    int mGamma = 0;
+    int mDelta = 0;
+
+    TRoomDB* roomDB() const { return mpHost->mpMap->mpRoomDB.get(); }
+
+    // Alpha and zeta at the top; beta and Gamma in zeta, delta in beta
+    void buildAreas()
+    {
+        mAlpha = roomDB()->addArea(qsl("Alpha"));
+        mZeta = roomDB()->addArea(qsl("zeta"));
+        mBeta = roomDB()->addArea(qsl("beta"));
+        mGamma = roomDB()->addArea(qsl("Gamma"));
+        mDelta = roomDB()->addArea(qsl("delta"));
+        QCOMPARE(roomDB()->setAreaParent(mBeta, mZeta), TRoomDB::AreaParentResult::Changed);
+        QCOMPARE(roomDB()->setAreaParent(mGamma, mZeta), TRoomDB::AreaParentResult::Changed);
+        QCOMPARE(roomDB()->setAreaParent(mDelta, mBeta), TRoomDB::AreaParentResult::Changed);
+    }
+
+    static QStringList listed(const AreaComboBox& comboBox)
+    {
+        QStringList names;
+        for (int row = 0; row < comboBox.count(); ++row) {
+            names << comboBox.itemText(row);
+        }
+        return names;
+    }
+
+    // The names the open list shows, folded and filtered rows left out
+    static QStringList shown(const AreaComboBox& comboBox)
+    {
+        auto* pView = qobject_cast<QListView*>(comboBox.view());
+        QStringList names;
+        for (int row = 0; row < comboBox.count(); ++row) {
+            if (!pView->isRowHidden(row)) {
+                names << comboBox.itemText(row);
+            }
+        }
+        return names;
+    }
+
+private slots:
+    void initTestCase()
+    {
+        if (portableMarkerPresent()) {
+            QSKIP("portable.txt present - it takes precedence over XDG_CONFIG_HOME, so the config dir cannot be redirected");
+        }
+
+        QVERIFY(mConfigDir.isValid());
+        QVERIFY(QDir().mkpath(qsl("%1/mudlet/profiles").arg(mConfigDir.path())));
+        mSavedXdg = qgetenv("XDG_CONFIG_HOME");
+        qputenv("XDG_CONFIG_HOME", mConfigDir.path().toUtf8());
+
+        mudlet::start();
+        mudlet::self()->setupConfig();
+        QCOMPARE(MudletApp::getMudletPath(enums::mainPath), qsl("%1/mudlet").arg(mConfigDir.path()));
+        mudlet::self()->takeOwnershipOfInstanceCoordinator(std::make_unique<MudletInstanceCoordinator>("MudletInstanceCoordinator"));
+        mudlet::self()->init();
+        mudlet::self()->setStorePasswordsSecurely(false);
+        TestSettings::deleteProfileDirectory(mProfileName);
+
+        auto* hostManager = HostManager::self();
+        QVERIFY2(hostManager->addHost(mProfileName, qsl("23"), QString(), QString()), "failed to create the Host");
+        mpHost = hostManager->getHost(mProfileName);
+        QVERIFY(mpHost);
+    }
+
+    void cleanupTestCase()
+    {
+        if (mudlet::self()) {
+            TestSettings::deleteProfileDirectory(mProfileName);
+        }
+        mSavedXdg.isNull() ? qunsetenv("XDG_CONFIG_HOME") : qputenv("XDG_CONFIG_HOME", mSavedXdg);
+    }
+
+    void init() { buildAreas(); }
+
+    void cleanup()
+    {
+        for (const int id : roomDB()->getAreaNamesMap().keys()) {
+            if (id > 0) {
+                roomDB()->removeArea(id);
+            }
+        }
+    }
+
+    void nestedAreasFollowTheirParentAndEachLevelIsSortedByName()
+    {
+        AreaComboBox comboBox;
+        comboBox.setAreas(*roomDB(), false);
+
+        QCOMPARE(listed(comboBox), (QStringList{qsl("Alpha"), qsl("zeta"), qsl("beta"), qsl("delta"), qsl("Gamma")}));
+        QCOMPARE(comboBox.itemData(2, AreaComboBox::scmDepthRole).toInt(), 1);
+        QCOMPARE(comboBox.itemData(3, AreaComboBox::scmDepthRole).toInt(), 2);
+        QCOMPARE(comboBox.itemData(4, AreaComboBox::scmDepthRole).toInt(), 1);
+        QVERIFY(comboBox.isNested());
+    }
+
+    void theDefaultAreaIsListedOnlyWhenItIsShown()
+    {
+        const QString defaultName = roomDB()->getAreaNamesMap().value(-1);
+        QVERIFY(!defaultName.isEmpty());
+        AreaComboBox comboBox;
+
+        comboBox.setAreas(*roomDB(), false);
+        QVERIFY(!listed(comboBox).contains(defaultName));
+        comboBox.setAreas(*roomDB(), true);
+        QVERIFY(listed(comboBox).contains(defaultName));
+    }
+
+    void aMapThatNestsNothingKeepsThePlainList()
+    {
+        for (const int areaId : {mBeta, mGamma, mDelta}) {
+            QCOMPARE(roomDB()->setAreaParent(areaId, std::nullopt), TRoomDB::AreaParentResult::Changed);
+        }
+        AreaComboBox comboBox;
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.show();
+        comboBox.showPopup();
+
+        QVERIFY(!comboBox.isNested());
+        QCOMPARE(shown(comboBox), (QStringList{qsl("Alpha"), qsl("beta"), qsl("delta"), qsl("Gamma"), qsl("zeta")}));
+        // No room set aside for an indent or an arrow
+        QStyleOptionViewItem option;
+        option.initFrom(comboBox.view());
+        const QModelIndex index = comboBox.model()->index(0, 0);
+        QCOMPARE(comboBox.itemDelegate()->sizeHint(option, index).width(), QStyledItemDelegate().sizeHint(option, index).width());
+        comboBox.hidePopup();
+    }
+
+    void openingTheListOpensOnlyTheBranchOfTheAreaOnShow()
+    {
+        AreaComboBox comboBox;
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.show();
+
+        comboBox.setCurrentText(qsl("delta"));
+        comboBox.showPopup();
+        QCOMPARE(shown(comboBox), (QStringList{qsl("Alpha"), qsl("zeta"), qsl("beta"), qsl("delta"), qsl("Gamma")}));
+        comboBox.hidePopup();
+
+        // What was open the last time is not kept
+        comboBox.setCurrentText(qsl("Alpha"));
+        comboBox.showPopup();
+        QCOMPARE(shown(comboBox), (QStringList{qsl("Alpha"), qsl("zeta")}));
+        comboBox.hidePopup();
+    }
+
+    void clickingTheArrowOpensTheBranchWithoutPickingTheArea()
+    {
+        AreaComboBox comboBox;
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.setCurrentText(qsl("Alpha"));
+        comboBox.show();
+        comboBox.showPopup();
+        QVERIFY(comboBox.view()->isVisible());
+        QSignalSpy activatedSpy(&comboBox, &QComboBox::activated);
+
+        const QRect zetaRect = comboBox.view()->visualRect(comboBox.model()->index(comboBox.findText(qsl("zeta")), 0));
+        const QPoint arrow(zetaRect.left() + AreaComboBox::scmBranchWidth / 2, zetaRect.center().y());
+        QTest::mouseClick(comboBox.view()->viewport(), Qt::LeftButton, {}, arrow);
+
+        QVERIFY(comboBox.isAreaExpanded(mZeta));
+        QCOMPARE(shown(comboBox), (QStringList{qsl("Alpha"), qsl("zeta"), qsl("beta"), qsl("Gamma")}));
+        QCOMPARE(activatedSpy.count(), 0);
+        QCOMPARE(comboBox.currentText(), qsl("Alpha"));
+        QVERIFY(comboBox.view()->isVisible());
+        comboBox.hidePopup();
+    }
+
+    void typingFindsAnAreaInAClosedBranchAndOpensIt()
+    {
+        AreaComboBox comboBox;
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.setCurrentText(qsl("Alpha"));
+        comboBox.show();
+        comboBox.showPopup();
+
+        QTest::keyClicks(comboBox.view(), qsl("del"));
+
+        QCOMPARE(comboBox.view()->currentIndex().row(), comboBox.findText(qsl("delta")));
+        QVERIFY(comboBox.isAreaExpanded(mZeta));
+        QVERIFY(comboBox.isAreaExpanded(mBeta));
+        QVERIFY(shown(comboBox).contains(qsl("delta")));
+        comboBox.hidePopup();
+    }
+
+    void typingFindsANameThatHasTheTextInsideWhenNoneStartsWithIt()
+    {
+        AreaComboBox comboBox;
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.setCurrentText(qsl("Alpha"));
+        comboBox.show();
+        comboBox.showPopup();
+
+        QTest::keyClicks(comboBox.view(), qsl("amm"));
+
+        QCOMPARE(comboBox.view()->currentIndex().row(), comboBox.findText(qsl("Gamma")));
+        QVERIFY(comboBox.isAreaExpanded(mZeta));
+        comboBox.hidePopup();
+    }
+
+    void theArrowKeysMoveThroughTheTree()
+    {
+        AreaComboBox comboBox;
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.setCurrentText(qsl("zeta"));
+        comboBox.show();
+        comboBox.showPopup();
+        const auto currentName = [&comboBox]() {
+            return comboBox.itemText(comboBox.view()->currentIndex().row());
+        };
+        QCOMPARE(currentName(), qsl("zeta"));
+        // Opening on zeta opens nothing, as zeta is at the top level
+        QVERIFY(!comboBox.isAreaExpanded(mZeta));
+
+        QTest::keyClick(comboBox.view(), Qt::Key_Right);
+        QVERIFY(comboBox.isAreaExpanded(mZeta));
+        QCOMPARE(currentName(), qsl("zeta"));
+
+        QTest::keyClick(comboBox.view(), Qt::Key_Right);
+        QCOMPARE(currentName(), qsl("beta"));
+
+        // beta is closed, so left moves out to its parent
+        QTest::keyClick(comboBox.view(), Qt::Key_Left);
+        QCOMPARE(currentName(), qsl("zeta"));
+
+        QTest::keyClick(comboBox.view(), Qt::Key_Left);
+        QVERIFY(!comboBox.isAreaExpanded(mZeta));
+        QCOMPARE(shown(comboBox), (QStringList{qsl("Alpha"), qsl("zeta")}));
+        QVERIFY(comboBox.view()->isVisible());
+        comboBox.hidePopup();
+    }
+
+    void theListIsWiderThanTheBoxWhenTheNamesNeedItAndKeepsItsWidth()
+    {
+        const int longId = roomDB()->addArea(qsl("A rather long name for an area nested deep down"));
+        QCOMPARE(roomDB()->setAreaParent(longId, mDelta), TRoomDB::AreaParentResult::Changed);
+        AreaComboBox comboBox;
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.setFixedWidth(80);
+        comboBox.setCurrentText(qsl("Alpha"));
+        comboBox.show();
+        comboBox.showPopup();
+        QWidget* pList = comboBox.view()->parentWidget();
+        QVERIFY(pList);
+
+        const int openedWidth = pList->width();
+        QVERIFY2(openedWidth > comboBox.width(), qPrintable(qsl("list %1, box %2").arg(openedWidth).arg(comboBox.width())));
+        QCOMPARE(openedWidth, std::min(comboBox.popupWidthHint(), pList->screen()->availableGeometry().width()));
+
+        comboBox.setAreaExpanded(mZeta, true);
+        comboBox.setAreaExpanded(mBeta, true);
+        QCOMPARE(pList->width(), openedWidth);
+        comboBox.hidePopup();
+    }
+
+    void theListGrowsAndShrinksWithTheBranchesItOpensAndCloses()
+    {
+        AreaComboBox comboBox;
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.setCurrentText(qsl("Alpha"));
+        comboBox.show();
+        comboBox.showPopup();
+        QWidget* pList = comboBox.view()->parentWidget();
+        QVERIFY(pList);
+        const int closedHeight = pList->height();
+        const int rowHeight = comboBox.view()->sizeHintForRow(0);
+        QVERIFY(rowHeight > 0);
+
+        // zeta's two children, beta and Gamma, come into sight
+        comboBox.setAreaExpanded(mZeta, true);
+        QCOMPARE(pList->height(), closedHeight + 2 * rowHeight);
+
+        comboBox.setAreaExpanded(mZeta, false);
+        QCOMPARE(pList->height(), closedHeight);
+        comboBox.hidePopup();
+    }
+
+    void anAreaLoopFromAMapFileStillListsEveryAreaOnce()
+    {
+        // setAreaParent() refuses this, so only a map file can bring it
+        roomDB()->getArea(mAlpha)->zoneAreaRef = mGamma;
+        roomDB()->getArea(mGamma)->zoneAreaRef = mAlpha;
+        AreaComboBox comboBox;
+        comboBox.setAreas(*roomDB(), false);
+
+        QStringList names = listed(comboBox);
+        names.sort(Qt::CaseInsensitive);
+        QCOMPARE(names, (QStringList{qsl("Alpha"), qsl("beta"), qsl("delta"), qsl("Gamma"), qsl("zeta")}));
+    }
+
+    void nestingFromLuaRefreshesTheAreaSelectors()
+    {
+        QSignalSpy areaListSpy(mpHost->mpMap.data(), &TMap::signal_areaListChanged);
+
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("setAreaParent(%1, %2)").arg(mAlpha).arg(mZeta)));
+        QCOMPARE(areaListSpy.count(), 1);
+
+        // Nothing changes, so nothing is redrawn
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("setAreaParent(%1, %2)").arg(mAlpha).arg(mZeta)));
+        QCOMPARE(areaListSpy.count(), 1);
+    }
+};
+
+#include "AreaComboBoxTest.moc"
+MUDLET_GROUPED_TEST_MAIN(AreaComboBoxTest)

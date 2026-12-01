@@ -306,6 +306,7 @@ set(EDITOR_GROUP_TEST_SOURCES
 
 # The map: its rooms and areas, its file format, and the mapper widget
 set(MAP_GROUP_TEST_SOURCES
+    AreaComboBoxTest.cpp
     EmbeddedMapperCreationTest.cpp
     MapAutosaveTest.cpp
     MapLabelColourWellTest.cpp

@@ -187,7 +187,7 @@ void TMapView::setupUi()
     areaLabel->setMaximumHeight(20);
     panelLayout->addWidget(areaLabel);
 
-    mpAreaComboBox = new QComboBox(mpPanelWidget);
+    mpAreaComboBox = new AreaComboBox(mpPanelWidget);
     mpAreaComboBox->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
     mpAreaComboBox->setMaximumHeight(20);
     mpAreaComboBox->setInsertPolicy(QComboBox::InsertAlphabetically);
@@ -247,21 +247,7 @@ void TMapView::updateAreaComboBox()
     }
 
     const auto& areaNamesMap = mpMap->mpRoomDB->getAreaNamesMap();
-
-    QStringList areaNames;
-    for (const auto& [areaId, areaName] : areaNamesMap.asKeyValueRange()) {
-        if (areaId == -1 && !mpMap->getDefaultAreaShown()) {
-            continue;
-        }
-        areaNames.append(areaName);
-    }
-    // Names may differ only in case; stable, so those keep area-id order, as TNullSecondaryMapView mirrors
-    std::stable_sort(areaNames.begin(), areaNames.end(), [](const QString& a, const QString& b) {
-        return a.compare(b, Qt::CaseInsensitive) < 0;
-    });
-
-    mpAreaComboBox->clear();
-    mpAreaComboBox->addItems(areaNames);
+    mpAreaComboBox->setAreas(*mpMap->mpRoomDB, mpMap->getDefaultAreaShown());
 
     // Re-select whichever entry names the area this view is actually
     // showing - not whatever text used to be selected, which goes stale
