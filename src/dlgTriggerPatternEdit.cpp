@@ -52,8 +52,6 @@ dlgTriggerPatternEdit::dlgTriggerPatternEdit(QWidget* pParentWidget)
     setupUi(this);
 
     mDefaultPalette = palette();
-    mDefaultPatternNumberPalette = label_patternNumber->palette();
-    mDefaultPromptPalette = label_prompt->palette();
     mDefaultComboPalette = comboBox_patternType->palette();
     mDefaultSpinPalette = spinBox_lineSpacer->palette();
     mDefaultForegroundButtonPalette = pushButton_fgColor->palette();
@@ -187,8 +185,7 @@ void dlgTriggerPatternEdit::applyThemePalette(const QPalette& editorPalette)
         }
     };
 
-    applyToWidget(label_patternNumber);
-    applyToWidget(label_prompt);
+    // The labels are left out: patternRowStyleSheet() colours them, and a palette set after the stylesheet is applied would override it
     applyToWidget(comboBox_patternType);
     applyToWidget(spinBox_lineSpacer);
     applyToWidget(pushButton_fgColor);
@@ -201,8 +198,6 @@ void dlgTriggerPatternEdit::resetThemePalette()
     setAutoFillBackground(false);
     setPalette(mDefaultPalette);
 
-    label_patternNumber->setPalette(mDefaultPatternNumberPalette);
-    label_prompt->setPalette(mDefaultPromptPalette);
     comboBox_patternType->setPalette(mDefaultComboPalette);
     spinBox_lineSpacer->setPalette(mDefaultSpinPalette);
     pushButton_fgColor->setPalette(mDefaultForegroundButtonPalette);
