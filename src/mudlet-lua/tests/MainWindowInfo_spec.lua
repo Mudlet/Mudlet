@@ -106,15 +106,26 @@ describe("getMainWindowInfo", function()
       local before = kind(getMainWindowInfo())
       heard = {}
 
+      local function raisedAt()
+        for i, name in ipairs(heard) do
+          if name == "class(0)" then
+            return i
+          end
+        end
+      end
+
       setMainWindowSize(700, 700)
-      waitFor(function() return heard[#heard] == "class(0)" end)
+      waitFor(raisedAt)
       -- Long enough for a second, wrong, raise to land
       pumpEvents(100)
 
       local after = kind(getMainWindowInfo())
       assert.is_not.equals(before, after, "the resize left the main window in the same classes")
-      assert.equals("class(0)", heard[#heard], table.concat(heard, " "))
-      assert.equals("resize", heard[#heard - 1], table.concat(heard, " "))
+      local at = raisedAt()
+      assert.is_not_nil(at, table.concat(heard, " "))
+      -- The layout can settle over more than one resize (on macOS the narrower
+      -- window takes a second), so further resizes may follow the raise
+      assert.equals("resize", heard[at - 1], table.concat(heard, " "))
       local raised = 0
       for _, name in ipairs(heard) do
         raised = raised + (name == "class(0)" and 1 or 0)
