@@ -261,6 +261,23 @@ private slots:
         comboBox.hidePopup();
     }
 
+    void aSpaceContinuesASearchForSeveralWords()
+    {
+        for (const QString& name : {qsl("Dark Forest North"), qsl("Dark Forest South")}) {
+            QCOMPARE(roomDB()->setAreaParent(roomDB()->addArea(name), mGamma), TRoomDB::AreaParentResult::Changed);
+        }
+        AreaComboBox comboBox;
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.setCurrentText(qsl("Alpha"));
+        comboBox.show();
+        comboBox.showPopup();
+
+        QTest::keyClicks(comboBox.view(), qsl("dark forest s"));
+
+        QCOMPARE(comboBox.view()->currentIndex().row(), comboBox.findText(qsl("Dark Forest South")));
+        comboBox.hidePopup();
+    }
+
     void typingFindsANameThatHasTheTextInsideWhenNoneStartsWithIt()
     {
         AreaComboBox comboBox;

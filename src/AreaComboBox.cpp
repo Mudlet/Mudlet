@@ -368,7 +368,9 @@ bool AreaComboBox::handleKey(const QKeyEvent* event)
         return true;
     }
     const QString text = event->text();
-    if (!text.isEmpty() && text.at(0).isPrint() && !text.at(0).isSpace()) {
+    // A space belongs to a name only once a search is running; before that, it is the list's to pick the row
+    const bool searching = !mSearch.isEmpty() && mSearchTimer.isValid() && mSearchTimer.elapsed() <= QApplication::keyboardInputInterval();
+    if (!text.isEmpty() && text.at(0).isPrint() && (searching || !text.at(0).isSpace())) {
         searchFor(text);
         return true;
     }
