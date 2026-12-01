@@ -6062,6 +6062,12 @@ void cTelnet::slot_timerPosting()
         mpPostingTimer->start();
         return;
     }
+    // A stall between two reads of a flood can let this run ahead of the read already queued with the
+    // rest of the line, splitting it - on every dispatcher but Windows', which serves that read first
+    if (mReadPending && (!mDeferredInput.isEmpty() || unreadBytes() > 0) && mPartialLineHeldSince.elapsed() < std::max(10 * mTimeOut, 3000)) {
+        mpPostingTimer->start();
+        return;
+    }
 
     // Not scanned for MXP: gotRest() saw these bytes as they came in, and scanning them again with the
     // flush marker would put that, not the read's last bytes, in the tail the next read is joined to
