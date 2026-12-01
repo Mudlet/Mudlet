@@ -122,6 +122,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     ScrollLostOnPartialRepaintTest.cpp
     ScrollUpShortBufferTest.cpp
     HorizontalWheelScrollTest.cpp
+    TextZoomTest.cpp
     ScrollBarContrastTest.cpp
     ScriptFileDialogTest.cpp
     OpaqueConsolePaintTest.cpp

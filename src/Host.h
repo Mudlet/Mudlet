@@ -702,6 +702,8 @@ public:
     inline static const QString scmDefaultFontFamily = qsl("Bitstream Vera Sans Mono");
     // Far past any screen, and far short of the 65536px (49152pt at 96 DPI) where Qt drops the font's family
     static constexpr int scmMaxFontSize = 1000;
+    // The largest the Settings size box and the text zoom keys step up to; a script can set more
+    static constexpr int scmMaxDisplayFontSizeChoice = 40;
     struct FontFamilyResolution
     {
         QString family;       // family to actually use
