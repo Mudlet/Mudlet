@@ -137,6 +137,9 @@ private:
     qreal firstLineMiddle() const;
     // busyOpacity: the blink pulse a busy ring is drawn at, 1 when blinking text is off
     void drawMark(QPainter& painter, const QPointF& origin, const TMarkGutter& gutter, qreal busyOpacity) const;
+    // The room either side of each code span's text, in the panel's colour; the span's own cells are filled by the
+    // layout as it draws them
+    void drawCodeSpanEnds(QPainter& painter, const QPointF& origin, const QTextLayout& layout) const;
     // A summary's triangle, in the room its text leaves
     void drawDisclosure(QPainter& painter, const QPointF& origin, TParagraphDecor::Disclosure disclosure, const QColor& colour) const;
     // Adds the caret's overlay on the character at position of the rejoined text; overlay starts count from `from`
@@ -145,6 +148,8 @@ private:
     TDocumentStyle mStyle;
     TMarkdownBlock::Kind mKind = TMarkdownBlock::Kind::None;
     int mQuote = 0;
+    // A heading of the sixth level, whose text is drawn quietly where the game sent no colour for it
+    bool mQuietHeading = false;
     // The indent of the sections the paragraph is inside
     qreal mSectionInset = 0;
     QString mMarker;

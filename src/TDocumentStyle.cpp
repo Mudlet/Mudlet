@@ -35,12 +35,15 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
     style.prose = proseFont;
     style.foreground = foreground;
     style.background = background;
-    style.codePanel = uiDesign::blend(background, foreground, 0.08);
+    // A share of the text's colour, so each can be seen on any profile's background, black included
+    style.codePanel = uiDesign::blend(background, foreground, 0.14);
+    style.headingMuted = uiDesign::readableOn(background, uiDesign::blend(background, foreground, 0.6), foreground, uiDesign::scmTextMinimumRatio);
     style.quoteBar = uiDesign::blend(background, foreground, 0.35);
     style.rule = style.quoteBar;
-    style.tableHeaderLine = style.quoteBar;
-    style.tableLine = uiDesign::blend(background, foreground, 0.15);
-    style.tableBand = uiDesign::blend(background, foreground, 0.07);
+    // Walked to the 3:1 a graphic needs to be seen, the header's the stronger of the two
+    style.tableHeaderLine = uiDesign::readableOn(background, uiDesign::blend(background, foreground, 0.6), foreground, uiDesign::scmQuietMinimumRatio);
+    style.tableLine = uiDesign::readableOn(background, uiDesign::blend(background, foreground, 0.3), foreground, uiDesign::scmQuietMinimumRatio);
+    style.tableBand = uiDesign::blend(background, foreground, 0.08);
     style.caret = uiDesign::blend(background, foreground, 0.5);
     style.markLine = uiDesign::readableOn(background, style.quoteBar, foreground, uiDesign::scmQuietMinimumRatio);
     // theme-fixed: the grid's timestamp ink and search highlight, so the two views of a console agree
@@ -54,11 +57,13 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
     style.monoCellWidth = monoMetrics.averageCharWidth();
     style.monoCellHeight = monoMetrics.height();
     style.blankHeight = style.bodyLineHeight / 2;
+    style.headingSpaceAbove = style.bodyLineHeight / 2;
     style.ruleHeight = style.bodyLineHeight / 2;
     style.columnWidth = QFontMetricsF(proseFont).horizontalAdvance(QChar('0'));
     style.listIndent = 2 * proseMetrics.horizontalAdvance(QChar('0'));
     style.quoteIndent = style.listIndent;
     style.sideMargin = style.monoCellWidth / 2;
+    style.codeSpanPadding = std::max(2, style.monoCellWidth / 4);
     style.timeStampWidth = monoMetrics.horizontalAdvance(TBuffer::smTimeStampFormat);
     style.markGutterWidth = 2 * style.monoCellWidth;
     style.markColumn = style.monoCellWidth / 2;
@@ -73,7 +78,7 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
     style.tableCellPadding = proseMetrics.horizontalAdvance(QChar('0'));
     style.tableRowPadding = std::max(2, style.bodyLineHeight / 6);
     style.tableMinimumColumn = 5 * style.proseAverageWidth;
-    for (int level = 1; level <= 3; ++level) {
+    for (int level = 1; level <= 6; ++level) {
         const QFontMetrics headingMetrics(style.heading(level));
         style.headingLineSpacing[level - 1] = headingMetrics.lineSpacing();
         style.headingAverageWidth[level - 1] = headingMetrics.averageCharWidth();
@@ -113,10 +118,9 @@ QColor TDocumentStyle::markColor(const TMarkdownMark& mark) const
 
 QFont TDocumentStyle::heading(const int level) const
 {
+    static constexpr qreal scale[6] = {2.0, 1.5, 1.25, 1.0, 0.875, 0.85};
     QFont font = prose;
     font.setBold(true);
-    const uiDesign::TypeStep step = level == 1 ? uiDesign::TypeStep::Display : (level == 2 ? uiDesign::TypeStep::Title : uiDesign::TypeStep::Body);
-    // The steps are sized against the application's font; the ratio between them is what carries over to the prose font
-    font.setPointSizeF(prose.pointSizeF() * uiDesign::typeSize(step) / uiDesign::typeSize(uiDesign::TypeStep::Body));
+    font.setPointSizeF(prose.pointSizeF() * scale[std::clamp(level, 1, 6) - 1]);
     return font;
 }

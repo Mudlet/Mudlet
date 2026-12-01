@@ -30,7 +30,7 @@ struct TMarkdownMark;
 struct TDocumentStyle
 {
     static TDocumentStyle make(const QFont& displayFont, const QFont& proseFont, const QColor& foreground, const QColor& background);
-    // Bold prose, scaled by the design language's type steps: level 1 Display, level 2 Title, 3 to 6 Body
+    // Bold prose at the level's share of the body size: 2, 1.5, 1.25, 1, 0.875 and 0.85, the steps GitHub draws
     QFont heading(int level) const;
     // Walked to the text's contrast on the background, so a mark stands out; a game's own colour is drawn as sent
     QColor markColor(const TMarkdownMark& mark) const;
@@ -40,6 +40,8 @@ struct TDocumentStyle
     QColor foreground;
     QColor background;
     QColor codePanel;
+    // The sixth level of heading, where the game gave it no colour of its own
+    QColor headingMuted;
     QColor quoteBar;
     QColor rule;
     QColor timeStamp;
@@ -60,6 +62,9 @@ struct TDocumentStyle
     int monoCellWidth = 0;
     int monoCellHeight = 0;
     int blankHeight = 0;
+    int headingSpaceAbove = 0;
+    // Left and right of a code span's text, inside its panel
+    int codeSpanPadding = 0;
     int ruleHeight = 0;
     // One column of the grid in the page's font, unrounded so many columns add up
     qreal columnWidth = 0;
@@ -94,8 +99,8 @@ struct TDocumentStyle
     // so a paragraph's height can be estimated without measuring its font each time
     int monoLineSpacing = 0;
     int proseAverageWidth = 0;
-    int headingLineSpacing[3] = {};
-    int headingAverageWidth[3] = {};
+    int headingLineSpacing[6] = {};
+    int headingAverageWidth[6] = {};
 };
 
 #endif // MUDLET_TDOCUMENTSTYLE_H

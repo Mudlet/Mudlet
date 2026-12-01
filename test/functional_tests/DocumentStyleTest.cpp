@@ -48,17 +48,60 @@ private:
     }
 
 private slots:
-    void test_headingsStepDownToBodySize()
+    void test_headingsFollowAScaleThatIsSeen()
     {
         const TDocumentStyle style = TDocumentStyle::make(mono(12), prose(12), QColorConstants::White, QColorConstants::Black);
-        QVERIFY(style.heading(1).pointSizeF() > style.heading(2).pointSizeF());
-        QVERIFY(style.heading(2).pointSizeF() > style.heading(3).pointSizeF());
+        const QList<qreal> scale = {2.0, 1.5, 1.25, 1.0, 0.875, 0.85};
         for (int level = 1; level <= 6; ++level) {
             QVERIFY2(style.heading(level).bold(), qPrintable(qsl("heading %1 is not bold").arg(level)));
+            QCOMPARE(style.heading(level).pointSizeF(), 12 * scale.at(level - 1));
+            QCOMPARE(style.headingLineSpacing[level - 1], QFontMetrics(style.heading(level)).lineSpacing());
         }
-        for (int level = 3; level <= 6; ++level) {
-            QCOMPARE(style.heading(level).pointSizeF(), style.prose.pointSizeF());
-        }
+        QVERIFY(style.headingSpaceAbove > 0);
+        QVERIFY(style.headingSpaceAbove < style.bodyLineHeight);
+    }
+
+    void test_theQuietHeadingCanStillBeRead_data() { test_tintsSitBetweenTheProfilesColours_data(); }
+
+    void test_theQuietHeadingCanStillBeRead()
+    {
+        QFETCH(QColor, foreground);
+        QFETCH(QColor, background);
+        const TDocumentStyle style = TDocumentStyle::make(mono(12), prose(12), foreground, background);
+        const qreal quiet = uiDesign::contrastRatio(background, style.headingMuted);
+        QVERIFY2(quiet >= uiDesign::scmTextMinimumRatio, qPrintable(qsl("%1 is %2:1").arg(style.headingMuted.name()).arg(quiet)));
+        QVERIFY2(quiet < uiDesign::contrastRatio(background, foreground), qPrintable(style.headingMuted.name()));
+    }
+
+    void test_thePanelsAreSeen_data() { test_tintsSitBetweenTheProfilesColours_data(); }
+
+    // The share of the text's colour mixed into the background: enough to see on black, the band quieter than code
+    void test_thePanelsAreSeen()
+    {
+        QFETCH(QColor, foreground);
+        QFETCH(QColor, background);
+        const TDocumentStyle style = TDocumentStyle::make(mono(12), prose(12), foreground, background);
+        const auto share = [&](const QColor& tint) {
+            return static_cast<qreal>(tint.red() - background.red()) / (foreground.red() - background.red());
+        };
+        QVERIFY2(share(style.codePanel) >= 0.115 && share(style.codePanel) <= 0.165, qPrintable(QString::number(share(style.codePanel))));
+        QVERIFY2(share(style.tableBand) >= 0.055 && share(style.tableBand) <= 0.085, qPrintable(QString::number(share(style.tableBand))));
+        QVERIFY(style.codeSpanPadding >= 2);
+        QVERIFY(style.codeSpanPadding < style.monoCellWidth);
+    }
+
+    void test_aTablesLinesReachTheContrastAGraphicNeeds_data() { test_tintsSitBetweenTheProfilesColours_data(); }
+
+    void test_aTablesLinesReachTheContrastAGraphicNeeds()
+    {
+        QFETCH(QColor, foreground);
+        QFETCH(QColor, background);
+        const TDocumentStyle style = TDocumentStyle::make(mono(12), prose(12), foreground, background);
+        const qreal line = uiDesign::contrastRatio(background, style.tableLine);
+        const qreal header = uiDesign::contrastRatio(background, style.tableHeaderLine);
+        QVERIFY2(line >= uiDesign::scmQuietMinimumRatio, qPrintable(qsl("%1 is %2:1").arg(style.tableLine.name()).arg(line)));
+        QVERIFY2(header > line, qPrintable(qsl("the header's line is %1:1, the others %2:1").arg(header).arg(line)));
+        QVERIFY2(line < uiDesign::contrastRatio(background, foreground), "a table's lines are as loud as its text");
     }
 
     void test_tintsSitBetweenTheProfilesColours_data()
