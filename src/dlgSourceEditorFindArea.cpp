@@ -101,10 +101,10 @@ void dlgSourceEditorFindArea::nameControls()
     pushButton_findNext->setAccessibleName(tr("Find next"));
     //: Tooltip of the down arrow button in the script editor's find bar, which selects the match after the current one. %1 is the key that does the same from the find field, Return, as this platform writes it
     pushButton_findNext->setToolTip(tr("Find next (%1)").arg(returnKey));
-    //: Accessible name of the button in the script editor's find bar that puts the replacement in place of the selected match
-    pushButton_replace->setAccessibleName(tr("Replace"));
-    //: Tooltip of the button in the script editor's find bar that puts the replacement in place of the selected match and then selects the next match
-    pushButton_replace->setToolTip(tr("Replace and find next"));
+    //: Accessible name and tooltip of the button in the script editor's find bar that puts the replacement in place of the selected match
+    const QString replace = tr("Replace");
+    pushButton_replace->setAccessibleName(replace);
+    pushButton_replace->setToolTip(replace);
     //: Accessible name and tooltip of the button in the script editor's find bar that puts the replacement in place of every match in the script at once
     const QString replaceAll = tr("Replace all");
     pushButton_replaceAll->setAccessibleName(replaceAll);
