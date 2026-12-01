@@ -84,6 +84,22 @@ private slots:
         delete mudlet::self();
     }
 
+    // Shown the way mudlet shows it at start-up, which raises and activates the main window around it
+    void test_theInvitationOpensWithStartTutorialFocused()
+    {
+        auto* dialog = mudlet::self()->mpConnectionDialog.data();
+        QVERIFY2(dialog, "No connection dialog to test against");
+        auto* startButton = dialog->findChild<QPushButton*>(qsl("startTutorialButton"));
+        QVERIFY2(startButton, "The first-launch invitation has no Start Tutorial button");
+        QTest::qWaitFor(
+                [startButton]() {
+                    return QApplication::focusWidget() == startButton;
+                },
+                5s);
+
+        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(startButton));
+    }
+
     void test_skippingTheInvitationFocusesTheGamesList()
     {
         auto* dialog = mudlet::self()->mpConnectionDialog.data();

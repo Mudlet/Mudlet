@@ -27,14 +27,20 @@
 #include <QMainWindow>
 #include <QToolBar>
 #include <QToolButton>
+#include <QMenu>
+#include <QPointer>
 #include <QScopeGuard>
 #include <QHash>
 #include <QtTest/QtTest>
 
 #include "Host.h"
 #include "HostDialogs.h"
+#include "HostManager.h"
 #include "ProfileSessionTestHelper.h"
 #include "ToolBarOverflow.h"
+#include "dlgModuleManager.h"
+#include "dlgPackageExporter.h"
+#include "dlgPackageManager.h"
 #include "dlgTriggerEditor.h"
 #include "mudlet.h"
 #include "uiDesign.h"
@@ -513,6 +519,100 @@ private slots:
         // Tinting goes through premultiplied alpha, which can land a level off
         const bool sameInk = std::abs(strongest.red() - lit.red()) <= 2 && std::abs(strongest.green() - lit.green()) <= 2 && std::abs(strongest.blue() - lit.blue()) <= 2;
         QVERIFY2(sameInk, qPrintable(qsl("The chevron is inked %1 rather than the chrome tone %2").arg(strongest.name(), lit.name())));
+    }
+
+    // The managers and the Package Exporter are reached from the editor too, under the names they have everywhere else
+    void test_createModuleOpensAMenuOfThePackageTools()
+    {
+        auto* pButton = qobject_cast<QToolButton*>(mpEditor->toolBar->widgetForAction(mpEditor->mpCreateModuleAction));
+        QVERIFY(pButton);
+        QCOMPARE(pButton->popupMode(), QToolButton::MenuButtonPopup);
+        QVERIFY2(pButton->menu(), "Create Module has no menu for the package tools");
+        const QList<QAction*> wanted{mpEditor->mpPackageExporterAction, mpEditor->mpPackageManagerAction, mpEditor->mpModuleManagerAction};
+        QCOMPARE(pButton->menu()->actions(), wanted);
+
+        mpEditor->mpPackageManagerAction->trigger();
+        QPointer<dlgPackageManager> pManager = HostDialogs::of(mpHost).mpPackageManager;
+        QVERIFY2(pManager, "the editor's Package Manager item opened no manager for its own profile");
+        pManager->close();
+    }
+
+    // The point of opening them from the editor: they belong to the editor's profile, not to whichever one is active
+    void test_thePackageToolsOpenForTheEditorsProfileWhileAnotherIsActive()
+    {
+        Host* pEditorHost = mpHost;
+        QVERIFY2(mSession.openProfile(scmOtherProfile), qPrintable(mSession.why()));
+        // Closed again, also when a check fails, so the tests after this one see only the editor's profile
+        const auto closeOther = qScopeGuard([this, pEditorHost]() {
+            closeOtherProfile(pEditorHost);
+        });
+        Host* pOtherHost = mSession.host();
+        QVERIFY(pOtherHost && pOtherHost != pEditorHost);
+        mudlet::self()->activateProfile(pOtherHost);
+        QCOMPARE(mudlet::self()->getActiveHost(), pOtherHost);
+
+        mpEditor->mpPackageManagerAction->trigger();
+        mpEditor->mpModuleManagerAction->trigger();
+        mpEditor->mpPackageExporterAction->trigger();
+
+        QPointer<dlgPackageManager> pManager = HostDialogs::of(pEditorHost).mpPackageManager;
+        QPointer<dlgModuleManager> pModules = HostDialogs::of(pEditorHost).mpModuleManager;
+        QVERIFY2(pManager, "the Package Manager did not open for the editor's profile");
+        QVERIFY2(pModules, "the Module Manager did not open for the editor's profile");
+        QVERIFY2(!HostDialogs::of(pOtherHost).mpPackageManager, "a Package Manager opened for the active profile instead");
+        QVERIFY2(!HostDialogs::of(pOtherHost).mpModuleManager, "a Module Manager opened for the active profile instead");
+        // The exporter keeps its profile to itself; its title names it
+        const QList<dlgPackageExporter*> exporters = mudlet::self()->findChildren<dlgPackageExporter*>();
+        QCOMPARE(exporters.size(), 1);
+        QVERIFY2(exporters.first()->windowTitle().endsWith(pEditorHost->getName()), qPrintable(qsl("the Package Exporter opened as \"%1\"").arg(exporters.first()->windowTitle())));
+
+        pManager->close();
+        pModules->close();
+        exporters.first()->close();
+        // Closing them hands focus back to the editor, a moment later; the profile in front stays the one the player chose
+        QTRY_COMPARE(QApplication::activeWindow(), mpEditor);
+        // The editor can be active again before the hand-back's own timers have run, and one going to the profile
+        // instead would change the one in front only then
+        QTest::qWait(200);
+        QCOMPARE(QApplication::activeWindow(), mpEditor);
+        QCOMPARE(mudlet::self()->getActiveHost(), pOtherHost);
+    }
+
+    // Closed, the editor is only hidden: a tool it opened then hands focus to its profile rather than to the hidden window
+    void test_aPackageToolClosedAfterItsEditorGivesFocusToTheProfile()
+    {
+        Host* pEditorHost = mpHost;
+        QVERIFY2(mSession.openProfile(scmOtherProfile), qPrintable(mSession.why()));
+        const auto closeOther = qScopeGuard([this, pEditorHost]() {
+            closeOtherProfile(pEditorHost);
+            mpEditor->show();
+        });
+        Host* pOtherHost = mSession.host();
+        QVERIFY(pOtherHost && pOtherHost != pEditorHost);
+        mudlet::self()->activateProfile(pOtherHost);
+
+        mpEditor->mpPackageManagerAction->trigger();
+        QPointer<dlgPackageManager> pManager = HostDialogs::of(pEditorHost).mpPackageManager;
+        QVERIFY(pManager);
+        mpEditor->hide();
+        pManager->close();
+
+        QTest::qWait(200);
+        QCOMPARE(mudlet::self()->getActiveHost(), pEditorHost);
+    }
+
+private:
+    static inline const QString scmOtherProfile = qsl("EditorToolBarOverflow-Test-Other-Profile");
+
+    void closeOtherProfile(Host* pEditorHost)
+    {
+        mudlet::self()->activateProfile(pEditorHost);
+        if (Host* pOther = HostManager::self()->getHost(scmOtherProfile)) {
+            // saves without asking
+            pOther->mFORCE_SAVE_ON_EXIT = true;
+            mudlet::self()->slot_closeProfileByName(scmOtherProfile);
+            QTest::qWaitFor([]() { return !HostManager::self()->getHost(scmOtherProfile); }, std::chrono::seconds(15));
+        }
     }
 };
 

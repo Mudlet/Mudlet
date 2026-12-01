@@ -778,6 +778,8 @@ registerAnonymousEventHandler("mapModeChangeEvent", function(_, mode)
   headlessModes = headlessModes .. mode .. (getMapZoom() and not headlessWithin and "(mapper);" or ";")
 end)
 registerAnonymousEventHandler("mapOpenEvent", function() headlessModes = headlessModes .. "open;" end)
+headlessNewNameModes = ""
+registerAnonymousEventHandler("sysMapModeChanged", function(_, mode) headlessNewNameModes = headlessNewNameModes .. mode .. ";" end)
 headlessArea = addAreaName("Headless Mode Area")
 headlessView = createMapView(headlessArea)
 )lua")));
@@ -786,6 +788,7 @@ headlessView = createMapView(headlessArea)
         QVERIFY(session.setMapViewOnly(true));
         QVERIFY(session.mapViewOnly());
         QCOMPARE(luaGlobalString(session.host(), "headlessModes"), qsl("editing;viewing;"));
+        QCOMPARE(luaGlobalString(session.host(), "headlessNewNameModes"), qsl("editing;viewing;"));
         QCOMPARE(switched.count(), 1);
         QVERIFY(session.runLua(qsl("createMapView(headlessArea)")));
         QCOMPARE(luaGlobalString(session.host(), "headlessModes"), qsl("editing;viewing;"));
@@ -893,6 +896,113 @@ headlessAfter = said(openMapWidget())
             QCOMPARE(luaGlobalString(session.host(), "headlessAfter"), item.after);
             QVERIFY(session.shutdown(false));
         }
+    }
+
+    // As over the GUI's map: getMapMousePosition() follows a move with no button held, and is nil once the mouse has
+    // left the map, or the map it was over is gone
+    void test_getMapMousePositionFollowsTheMouseAndForgetsIt()
+    {
+        const QString name = qsl("Headless Map Mouse Leaves");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.setMainWindowSize(QSize(800, 600)));
+        QVERIFY(session.runLua(qsl(R"lua(
+createMapper(100, 50, %1, %2)
+headlessArea = addAreaName("Headless Mouse Leaves")
+addRoom(5)
+setRoomArea(5, headlessArea)
+setRoomCoordinates(5, 3, 2, 4)
+setMapZoom(10, headlessArea)
+centerview(5)
+function headlessMapMouse()
+  local x, y, z = getMapMousePosition()
+  if not x then
+    return "nil " .. y
+  end
+  return string.format("%.1f %.1f %d", x, y, z)
+end
+)lua")
+                                       .arg(scmWidth)
+                                       .arg(scmHeight)));
+        QTest::qWait(50);
+        QVERIFY(rendered(session));
+        const auto mapMouse = [&session]() {
+            session.runLua(qsl("headlessMapMouseNow = headlessMapMouse()"));
+            return luaGlobalString(session.host(), "headlessMapMouseNow");
+        };
+        using Type = THeadlessSession::WindowPointerEvent::Type;
+        const QPointF centre(scmWidth / 2.0, scmHeight / 2.0);
+
+        QVERIFY(session.pointer(qsl("mapper"), {.type = Type::move, .position = centre}));
+        QCOMPARE(mapMouse(), qsl("3.0 2.0 4"));
+        QVERIFY(session.pointer(qsl("mapper"), {.type = Type::leave, .position = centre}));
+        QCOMPARE(mapMouse(), qsl("nil the mouse is not over the 2D map"));
+
+        QVERIFY(session.pointer(qsl("mapper"), {.type = Type::move, .position = centre}));
+        QCOMPARE(mapMouse(), qsl("3.0 2.0 4"));
+        // Panned to another level and not drawn again yet: still the level of the frame the mouse is over
+        QVERIFY(session.runLua(qsl("addRoom(6) setRoomArea(6, headlessArea) setRoomCoordinates(6, 0, 0, 7) assert(centerview(6, false))")));
+        QCOMPARE(mapMouse(), qsl("3.0 2.0 4"));
+        QVERIFY(session.runLua(qsl("deleteMap()")));
+        QCOMPARE(mapMouse(), qsl("nil the mouse is not over the 2D map"));
+        QVERIFY(session.shutdown(false));
+    }
+
+    void test_deleteMapRaisesSysMapDeleted()
+    {
+        const QString name = qsl("Headless Delete Map Event");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(qsl("mapDeletedCount = 0; registerAnonymousEventHandler('sysMapDeleted', function() mapDeletedCount = mapDeletedCount + 1 end); addRoom(1)")));
+        QVERIFY(session.deleteMap());
+        QCOMPARE(luaGlobalString(session.host(), "mapDeletedCount"), qsl("1"));
+        QVERIFY(session.shutdown(false));
+    }
+
+    // getMapMousePosition() gives the map coordinates where the app last had the mouse on the map, already in what a
+    // press raises
+    void test_getMapMousePositionIsWhereTheAppHadTheMouseOnTheMap()
+    {
+        const QString name = qsl("Headless Map Mouse Coordinates");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(qsl(R"lua(
+openMapWidget()
+headlessArea = addAreaName("Headless Mouse Coordinates")
+addRoom(5)
+setRoomArea(5, headlessArea)
+setRoomCoordinates(5, 3, 2, 4)
+setMapZoom(10, headlessArea)
+centerview(5)
+function headlessMapMouse()
+  local x, y, z = getMapMousePosition()
+  if not x then
+    return "nil " .. y
+  end
+  return string.format("%.1f %.1f %d", x, y, z)
+end
+registerAnonymousEventHandler("sysMapWindowMousePressEvent", function() headlessPressedOn = headlessMapMouse() end)
+)lua")));
+        QTest::qWait(50);
+        const auto mapMouse = [&session]() {
+            session.runLua(qsl("headlessMapMouseNow = headlessMapMouse()"));
+            return luaGlobalString(session.host(), "headlessMapMouseNow");
+        };
+        QVERIFY(rendered(session));
+        QCOMPARE(mapMouse(), qsl("nil the mouse is not over the 2D map"));
+
+        // The view is centred on room 5, so the middle of what was drawn is its place
+        QVERIFY(session.mapPointer({.position = QPointF(scmWidth / 2.0, scmHeight / 2.0)}));
+        QCOMPARE(luaGlobalString(session.host(), "headlessPressedOn"), qsl("3.0 2.0 4"));
+        QCOMPARE(mapMouse(), qsl("3.0 2.0 4"));
+        // East and north are right and up on the screen
+        QVERIFY(session.mapPointer({.position = QPointF(scmWidth - 1.0, 0.0)}));
+        session.runLua(qsl("local x, y = getMapMousePosition() headlessFurther = tostring(x > 3 and y > 2)"));
+        QCOMPARE(luaGlobalString(session.host(), "headlessFurther"), qsl("true"));
+        QVERIFY(session.shutdown(false));
     }
 
     // The mapper is 100 by 50 into a user window the app put at 200 by 100 of the main window's area

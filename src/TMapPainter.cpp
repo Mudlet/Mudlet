@@ -1665,6 +1665,8 @@ static bool withinViewportBounds(const QRect& bounds, const int x, const int y)
 
 // Of the dot on the end of an exit stub, as a fraction of a room's spacing
 static constexpr qreal cStubDotRadius = 0.1;
+// Of the ring of an exit leading back into its own room, likewise
+static constexpr qreal cLoopExitRadius = 0.15;
 
 // drawPolyline() is 2-3x slower than drawLine(), and almost every exit path is a straight line
 static void drawExitPath(QPainter& painter, const QVector<QPointF>& path)
@@ -1730,6 +1732,23 @@ QVector<QPointF> TMapPainter::exitLinePath(const TRoom& room, const ExitToPaint&
     }
     path << to;
     return path;
+}
+
+QLineF TMapPainter::drawLoopExit(QPainter& painter, const QPointF& centre, const int direction, const qreal cellWidth, const qreal cellHeight, const qreal borderWidth) const
+{
+    const QVector3D unit = TMap::scmUnitVectors.value(direction);
+    const bool diagonal = unit.x() != 0.0f && unit.y() != 0.0f;
+    // Out to the room's edge: its corner on a diagonal, which a round room does not reach
+    const qreal edgeScale = diagonal && mBubbleMode ? 1.0 / std::numbers::sqrt2 : 1.0;
+    const QPointF edge(centre.x() + unit.x() * (rSize * cellWidth / 2.0 + borderWidth) * edgeScale, centre.y() + unit.y() * (rSize * cellHeight / 2.0 + borderWidth) * edgeScale);
+    const qreal radius = cLoopExitRadius * qMin(cellWidth, cellHeight);
+    const qreal unitLength = diagonal ? std::numbers::sqrt2 : 1.0;
+    const QPointF ringCentre(edge.x() + unit.x() / unitLength * radius, edge.y() + unit.y() / unitLength * radius);
+    painter.save();
+    painter.setBrush(Qt::NoBrush);
+    painter.drawEllipse(ringCentre, radius, radius);
+    painter.restore();
+    return QLineF(centre, ringCentre);
 }
 
 void TMapPainter::paintRoomExits(QPainter& painter,
@@ -2184,6 +2203,14 @@ void TMapPainter::paintRoomExits(QPainter& painter,
             }
 
             const TRoom* pE = exit.destination;
+            if (rID == _id) {
+                const int borderWidth = !lodTier && roomBorderShown(*room) ? roomBorderWidth(*room) : 0;
+                const QLineF loopLine = drawLoopExit(painter, QPointF(rx, ry), exit.direction, mRoomWidth, mRoomHeight, borderWidth);
+                if (const QString doorKey = TRoom::dirCodeToShortString(exit.direction); room->doors.value(doorKey)) {
+                    drawDoor(painter, *room, doorKey, loopLine);
+                }
+                continue;
+            }
             const bool areaExit = pE->getArea() != mAreaID;
             const float ex = pE->x() * mRoomWidth + mRX;
             const float ey = pE->y() * mRoomHeight * -1 + mRY;
@@ -2629,7 +2656,52 @@ void TMapPainter::paintFrame(QPainter& painter, PaintResult& result, const std::
         }
     }
 
+    // Viewing, the map cannot be panned so far that none of the level's rooms and labels are left: their extent stays
+    // at least a room into the view. Editing may go anywhere, to map into empty space. A level with neither, reached
+    // by a script, is not held to the rooms of other levels.
+    const int shownLevel = mMapCenterZ;
+    // The y bounds are kept in screen coordinates, running southward as mMapCenterY does
+    std::optional<QRectF> levelExtent;
+    const auto include = [&levelExtent](const qreal west, const qreal north, const qreal east, const qreal south) {
+        if (!levelExtent) {
+            levelExtent = QRectF(QPointF(west, north), QPointF(east, south));
+            return;
+        }
+        levelExtent->setLeft(qMin(levelExtent->left(), west));
+        levelExtent->setTop(qMin(levelExtent->top(), north));
+        levelExtent->setRight(qMax(levelExtent->right(), east));
+        levelExtent->setBottom(qMax(levelExtent->bottom(), south));
+    };
+    if (mMapViewOnly && pDrawnArea->xminForZ.contains(shownLevel)) {
+        include(pDrawnArea->xminForZ.value(shownLevel), pDrawnArea->yminForZ.value(shownLevel), pDrawnArea->xmaxForZ.value(shownLevel), pDrawnArea->ymaxForZ.value(shownLevel));
+    }
+    if (mMapViewOnly) {
+        for (const TMapLabel& label : pDrawnArea->mMapLabels) {
+            if (static_cast<int>(label.pos.z()) == shownLevel) {
+                // A label hangs down and to the east from its position, by as many rooms as it is drawn across
+                // The room size this frame is drawn at, worked out below as well
+                const qreal roomWidth = widgetWidth / xspan;
+                const qreal roomHeight = widgetHeight / yspan;
+                const QSize drawn = drawnLabelSize(label, roomWidth, roomHeight);
+                const qreal width = roomWidth > 0 ? drawn.width() / roomWidth : 0.0;
+                const qreal height = roomHeight > 0 ? drawn.height() / roomHeight : 0.0;
+                include(label.pos.x(), -label.pos.y(), label.pos.x() + width, -label.pos.y() + height);
+            }
+        }
+    }
+    if (levelExtent) {
+        const qreal westmost = levelExtent->left();
+        const qreal eastmost = levelExtent->right();
+        const qreal northmost = levelExtent->top();
+        const qreal southmost = levelExtent->bottom();
+        const qreal reachX = qMax(0.0, xspan / 2.0 - 1.0);
+        const qreal reachY = qMax(0.0, yspan / 2.0 - 1.0);
+        mMapCenterX = std::clamp<qreal>(mMapCenterX, westmost - reachX, eastmost + reachX);
+        mMapCenterY = std::clamp<qreal>(mMapCenterY, northmost - reachY, southmost + reachY);
+    }
+
     mRoomWidth = widgetWidth / xspan;
+    result.laidOut = true;
     mRoomHeight = widgetHeight / yspan;
 
     if (!qFuzzyCompare(1.0f + mPrevRoomWidth, 1.0f + mRoomWidth) || !qFuzzyCompare(1.0f + mPrevRoomHeight, 1.0f + mRoomHeight)) {
@@ -3618,10 +3690,10 @@ void TMapPainter::startSpeedWalk(Host* pHost, TMap* pMap, const int fromRoomId, 
 
 void TMapPainter::raiseMousePressEvent(Host* pHost)
 {
-    TEvent sysMapWindowMousePressEvent{};
-    sysMapWindowMousePressEvent.mArgumentList.append(QLatin1String("sysMapWindowMousePressEvent"));
-    sysMapWindowMousePressEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
-    pHost->raiseEvent(sysMapWindowMousePressEvent);
+    TEvent mousePressedEvent{};
+    mousePressedEvent.mArgumentList.append(QLatin1String("sysMapWindowMousePressed"));
+    mousePressedEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    pHost->raiseEventWithOldName(mousePressedEvent);
 }
 
 std::pair<bool, QString> TMapPainter::exportArea(int areaId, const QString& filePath, std::optional<int> zLevel, qreal zoom, bool exportAllZLevels, QObject* saveOwner)
@@ -4140,6 +4212,15 @@ std::pair<bool, QString> TMapPainter::exportArea(int areaId, const QString& file
                     }
                 }
 
+                if (exitRoomId == roomId) {
+                    painter.setPen(pen);
+                    const int borderWidth = roomBorderShown(*room) ? roomBorderWidth(*room) : 0;
+                    const QLineF loopLine = drawLoopExit(painter, QPointF(rx, ry), direction, finalRoomSize, finalRoomSize, borderWidth);
+                    if (!doorKey.isEmpty() && room->doors.value(doorKey, 0) > 0) {
+                        drawDoor(painter, *room, doorKey, loopLine);
+                    }
+                    continue;
+                }
                 if (!areaExit) {
                     // Same-area exit: draw line to destination room (original logic)
                     const float exitRoomX = exitRoom->x() * finalRoomSize + (padding - (pArea->min_x * finalRoomSize));
