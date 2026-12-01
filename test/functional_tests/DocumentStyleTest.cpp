@@ -64,6 +64,8 @@ private:
         QTest::newRow("dim on black") << QColor(0x70, 0x70, 0x70) << QColor(QColorConstants::Black);
         QTest::newRow("grey on grey") << QColor(0x80, 0x80, 0x80) << QColor(0x30, 0x30, 0x30);
         QTest::newRow("white on blue") << QColor(QColorConstants::White) << QColor(1, 1, 255);
+        // Text that is itself below the 3:1 a graphic needs
+        QTest::newRow("faint grey on grey") << QColor(0x60, 0x60, 0x60) << QColor(0x30, 0x30, 0x30);
     }
 
 private slots:
@@ -152,9 +154,9 @@ private slots:
             const QString found = qsl("%1 is %2:1, the text %3:1").arg(tint.name()).arg(drawn).arg(text);
             QVERIFY2(drawn >= std::min(uiDesign::scmQuietMinimumRatio, text) - 0.01, qPrintable(found));
             QVERIFY2(drawn <= text + 0.01, qPrintable(found));
-            if (text >= 7) {
-                QVERIFY2(drawn < text - 1, qPrintable(found));
-            }
+            // No louder than it needs to be: a step past 3:1, or the share it starts from where that is already more
+            const qreal starting = uiDesign::contrastRatio(background, uiDesign::blend(background, foreground, 0.35));
+            QVERIFY2(drawn <= std::max(uiDesign::scmQuietMinimumRatio + 0.25, starting + 0.01), qPrintable(found));
         }
     }
 
