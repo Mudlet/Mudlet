@@ -193,6 +193,14 @@ inline bool removeProfileDirectory(const QString& profileName, const std::chrono
     return QTest::qWaitFor([&dir]() { return dir.removeRecursively(); }, timeout);
 }
 
+// create() can pump the event loop, so the stub may already be connected when it
+// returns, and QSignalSpy::wait() only sees signals sent while it waits.
+inline bool waitForConnection(Host* host)
+{
+    QSignalSpy connected(&host->mTelnet, &cTelnet::signal_connected);
+    return host->mTelnet.getConnectionState() == QAbstractSocket::ConnectedState || connected.wait(std::chrono::seconds(8));
+}
+
 } // namespace TestProfile
 
 #endif // MUDLET_PROFILETESTHELPER_H
