@@ -67,6 +67,8 @@ struct TDocumentStyle
     int headingSpaceAbove = 0;
     // Left and right of a code span's text, inside its panel
     int codeSpanPadding = 0;
+    // A task item's box, a capital letter high
+    int taskBoxSize = 0;
     int ruleHeight = 0;
     // One column of the grid in the page's font, unrounded so many columns add up
     qreal columnWidth = 0;

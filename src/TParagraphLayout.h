@@ -143,6 +143,8 @@ private:
     void drawCodeSpanEnds(QPainter& painter, const QPointF& origin, const QTextLayout& layout) const;
     // A character's colour as the page draws it
     QColor foregroundOf(const TChar& character) const;
+    // A task item's box, standing on the baseline with its left side at foot
+    void drawTaskBox(QPainter& painter, const QPointF& foot, const QColor& colour) const;
     // A summary's triangle, in the room its text leaves
     void drawDisclosure(QPainter& painter, const QPointF& origin, TParagraphDecor::Disclosure disclosure, const QColor& colour) const;
     // Adds the caret's overlay on the character at position of the rejoined text; overlay starts count from `from`
@@ -155,7 +157,9 @@ private:
     bool mQuietHeading = false;
     // The indent of the sections the paragraph is inside
     qreal mSectionInset = 0;
+    // An item's number or bullet, and whether it has a task's box, which the page draws itself
     QString mMarker;
+    TMarkdownBlock::Task mTask = TMarkdownBlock::Task::None;
     QStringList mRowTexts;
     quint32 mMarkdownId = 0;
     // The rejoined paragraph and the part of it that is drawn, from mDrawStart on
