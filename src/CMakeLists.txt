@@ -282,6 +282,8 @@ set(mudlet_app_SRCS
     mudlet.cpp
     MudletInstanceCoordinator.cpp
     MudletProxyStyle.cpp
+    MudletWebExport.cpp
+    MudletWebImport.cpp
     PackageItemDelegate.cpp
     PairGridLayout.cpp
     PanInteractionHandler.cpp
@@ -645,6 +647,8 @@ set(mudlet_app_HDRS
     mudlet.h
     MudletInstanceCoordinator.h
     MudletProxyStyle.h
+    MudletWebExport.h
+    MudletWebImport.h
     PackageItemDelegate.h
     PairGridLayout.h
     PanInteractionHandler.h
