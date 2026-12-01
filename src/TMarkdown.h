@@ -93,6 +93,8 @@ struct TMarkdownBlock
     quint8 list = 0;
     Marker marker = Marker::None;
     Task task = Task::None;
+    // A task's place among its message's tasks, from 1 in the order sent: what a change to its box names it by
+    quint16 taskNumber = 0;
     quint8 section = 0;
     bool open = false;
     int number = 0;
@@ -266,6 +268,8 @@ private:
     bool mSectionStartsOpen = false;
     QList<OpenItem> mItems;
     quint8 mItemsQuote = 0;
+    // The tasks read in the message so far
+    quint16 mTasks = 0;
     bool mInFence = false;
     QChar mFenceMarker;
     int mFenceLength = 0;
