@@ -291,6 +291,7 @@ public:
     void beginSaveErrorCapture();
     void endSaveErrorCapture();
     void buildTriggerOptionsStrip();
+    void holdTriggerOptionsToOneControlHeight();
     void buildEditorFormHeadRows();
     void buildScriptEventRow();
     void buildTimerIntervalRow();
@@ -312,6 +313,7 @@ public:
     [[nodiscard]] QList<QLabel*> editorFormLeadLabels() const;
     void alignEditorFormLeadLabels();
     void fitEditorOptionsSpinBoxes();
+    void fitVariableSwitchGaps();
     void reflectTriggerMatchMode();
     // The one way the options strip is opened or closed on purpose
     void setTriggerOptionsShown(const bool shown);
@@ -425,10 +427,11 @@ signals:
 
 public slots:
     void slot_toggleHiddenVariables(bool);
+    void slot_toggleFunctionVariables(bool);
     void slot_hideVariable(bool);
     void slot_variableSelected(QTreeWidgetItem*);
     void slot_variableChanged(QTreeWidgetItem*);
-    void slot_toggleVariableKept();
+    void slot_toggleVariableKept(Qt::CheckState keptWhenPressed);
     void slot_showVariables();
     void slot_viewErrorsAction();
     void slot_setupPatternControls(const int);
@@ -781,6 +784,8 @@ private:
     void searchTimers(const QString& text);
     void searchKeys(const QString& text);
     void searchVariables(const QString& text);
+    bool searchCoversVariables() const;
+    void searchAgainForVariables();
     void recursiveSearchTriggers(TTrigger*, const QString&);
     void recursiveSearchAlias(TAlias*, const QString& text);
     void recursiveSearchScripts(TScript*, const QString& text);
@@ -901,6 +906,9 @@ private:
     QList<uiDesign::EditorTreeDelegate*> mEditorTreeDelegates;
     uiDesign::VariableTreeDelegate* mpVariableTreeDelegate = nullptr;
     QPointer<QLabel> mpLabel_hiddenVariablesCount;
+    QPointer<QCheckBox> mpCheckBox_showFunctionVariables;
+    // Both switches' rows, whose gaps are set again on a change of view or of style
+    QPointer<QVBoxLayout> mpLayout_variableSwitches;
 
     // QPointer: the splitter handle owns the strip and can take it down on teardown while this window is still
     // asked about the heading
@@ -927,6 +935,9 @@ private:
     static constexpr int scmEditorSourcePaneFloor = 120;
 
     QLabel* mpLabel_optionsRow = nullptr;
+    // Each held to a field's height so they stand level on a line: the strip's groups, its lead word, the segments,
+    // the number box and the head row's toggle
+    QList<QPointer<QWidget>> mTriggerOptionsHeldToOneControlHeight;
     // As deep as a change inside the form goes: the column's measurement is invalidated from here
     QWidget* mpWidget_triggerOptionsRow = nullptr;
     // Never stored: the strip opens closed every time, so this only outlives an item or view switch
@@ -982,6 +993,7 @@ private:
         QRgb field = 0;
         QRgb text = 0;
         QRgb accent = 0;
+        int inputContentHeight = 0;
         bool operator==(const EditorShellStyleInputs&) const = default;
     };
     EditorShellStyleInputs mEditorShellStyleInputs;
@@ -991,6 +1003,7 @@ private:
     // Counting walks the whole tree, which a fillout would otherwise do per item added
     QTimer* mpTimer_statusCounts = nullptr;
     bool showHiddenVars = false;
+    bool mShowFunctionVariables = true;
 
     QTreeWidgetItem* mpActionBaseItem = nullptr;
     QTreeWidgetItem* mpAliasBaseItem = nullptr;
