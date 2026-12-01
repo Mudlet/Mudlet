@@ -619,6 +619,35 @@ private slots:
         QVERIFY2(inkOf[1] > inkOf[0], "a done task's box has no tick in it");
     }
 
+    // What a click is tested against is what is drawn
+    void test_aTasksBoxRectIsWhereTheBoxIsDrawn()
+    {
+        const std::optional<TDocumentStyle> fixed = pageStyle();
+        if (!fixed) {
+            QSKIP("no fixed-pitch font with Latin letters is installed");
+        }
+        const TDocumentStyle& page = *fixed;
+        TBuffer& buffer = mpConsole->buffer;
+        const int head = feed(qsl("- [ ] still to do\n"));
+        const TParagraphLayout item(buffer, head, page, 800, false);
+        const QRectF box = item.taskBoxRect();
+        QVERIFY2(!box.isEmpty(), "a task's box has no rect");
+        const QRect drawn = inkBounds(paintIn(page, item, head, 800), QRect(0, 0, static_cast<int>(std::ceil(box.right())) + 2, item.height()), page.background);
+        QVERIFY2(drawn == box.toRect(),
+                 qPrintable(qsl("drawn at %1,%2 %3x%4, the rect is %5,%6 %7x%8: %9")
+                                    .arg(drawn.left())
+                                    .arg(drawn.top())
+                                    .arg(drawn.width())
+                                    .arg(drawn.height())
+                                    .arg(box.left())
+                                    .arg(box.top())
+                                    .arg(box.width())
+                                    .arg(box.height())
+                                    .arg(described(page))));
+        const int bullet = feed(qsl("- a plain bullet\n"));
+        QVERIFY(TParagraphLayout(buffer, bullet, page, 800, false).taskBoxRect().isEmpty());
+    }
+
     void test_aNumberedTasksNumberAndBoxAreBothDrawn()
     {
         const std::optional<TDocumentStyle> fixed = pageStyle();

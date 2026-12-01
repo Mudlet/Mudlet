@@ -748,11 +748,13 @@ TDocumentView::Under TDocumentView::cellUnder(const QPointF& point)
         under.below = true;
         return under;
     }
-    const TParagraphLayout::Cell cell = layout->cellAt(QPointF(point.x(), static_cast<qreal>(y - mIndex.top(head))));
+    const QPointF inLayout(point.x(), static_cast<qreal>(y - mIndex.top(head)));
+    const TParagraphLayout::Cell cell = layout->cellAt(inLayout);
     under.row = head + cell.row;
     under.column = cell.column;
     under.onText = cell.onText;
     under.inTimeStamp = cell.inTimeStamp;
+    under.onTaskBox = layout->taskBoxRect().contains(inLayout);
     return under;
 }
 
@@ -881,7 +883,21 @@ void TDocumentView::searchSelectionOnline()
 
 int TDocumentView::linkUnder(const Under& under) const
 {
-    return under.row >= 0 && under.onText ? buffer().getLinkIndexAt(under.row, under.column) : 0;
+    if (under.row < 0) {
+        return 0;
+    }
+    const TBuffer& rows = buffer();
+    if (under.onTaskBox) {
+        for (int row = rows.paragraphHead(under.row), last = rows.paragraphLast(under.row); row <= last; ++row) {
+            for (int column = 0, end = static_cast<int>(rows.lineBuffer.at(row).size()); column < end; ++column) {
+                if (const int link = rows.getLinkIndexAt(row, column)) {
+                    return link;
+                }
+            }
+        }
+        return 0;
+    }
+    return under.onText ? rows.getLinkIndexAt(under.row, under.column) : 0;
 }
 
 void TDocumentView::showLinkMenuAt(const int linkIndex, const QPoint& globalPosition, const bool alreadyActivated)

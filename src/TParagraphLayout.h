@@ -92,6 +92,8 @@ public:
     Cell cellAt(const QPointF& point) const;
     // Where a cell is drawn, measured from the layout's top left
     QRectF cellRect(int row, int column) const;
+    // A task item's box as drawn, measured the same way; empty for a paragraph with none
+    QRectF taskBoxRect() const;
 
     // The font the paragraph's text is drawn in, without the formats of its characters
     static QFont fontFor(const TBuffer& buffer, int head, const TDocumentStyle& style, bool tableAsCells);
@@ -143,8 +145,7 @@ private:
     void drawCodeSpanEnds(QPainter& painter, const QPointF& origin, const QTextLayout& layout) const;
     // A character's colour as the page draws it
     QColor foregroundOf(const TChar& character) const;
-    // A task item's box, standing on the baseline with its left side at foot
-    void drawTaskBox(QPainter& painter, const QPointF& foot, const QColor& colour) const;
+    void drawTaskBox(QPainter& painter, const QPointF& origin, const QColor& colour) const;
     // A summary's triangle, in the room its text leaves
     void drawDisclosure(QPainter& painter, const QPointF& origin, TParagraphDecor::Disclosure disclosure, const QColor& colour) const;
     // Adds the caret's overlay on the character at position of the rejoined text; overlay starts count from `from`

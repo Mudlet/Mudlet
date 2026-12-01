@@ -186,11 +186,14 @@ private:
         bool onText = false;
         bool inTimeStamp = false;
         bool below = false;
+        // On the box of the task the row is in
+        bool onTaskBox = false;
     };
     Under cellUnder(const QPointF& point);
     // Where a cell is drawn in the view, its paragraph laid out first; empty off screen or on a row of no height
     QRect cellRectInView(int line, int column);
-    // The link at the cell, 0 for none or off the text
+    // The link at the cell, 0 for none or off the text. A task's box is one more way to reach the first link in the
+    // task's text
     int linkUnder(const Under& under) const;
     void dropSelectionMarks();
     // Raises the event of an entry a package added to the menu with addMouseEvent(), as the grid's panes do
