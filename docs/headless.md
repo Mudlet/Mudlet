@@ -532,6 +532,17 @@ not built on Qt has to copy:
   `Qt::ShiftModifier`.
 - AltGr arrives as Ctrl+Alt on Windows, and on X11 it can carry `Qt::GroupSwitchModifier`.
 
+A frontend has to tell as a key goes down whether it is for its own input line, and waiting for
+`pressKey()` to answer would hold up the typing. `keyBindings()` gives the combinations `pressKey()`
+offers a binding now: those of the bindings that match, switched on in folders that are switched on,
+less the keys the line or the hidden-input box keeps for itself, as listed above. A frontend sends
+`pressKey()` only those, and handles every other key as its line does. `keyBindingsChanged` follows,
+from the event loop, each change to that list: a binding added, removed, edited or switched by a
+script, a package, the editor or the emergency stop, hidden input wanted or no longer, or the
+caret-mode key changed. As nothing in Mudlet tells of all of those, the session compares the bindings
+that match each time the event loop is about to wait, which costs a walk over the profile's keys, and
+works out the list again only when they differ.
+
 `commandLineTextRequested` carries the whole of the main command line each time a script's
 `printCmdLine()`, `appendCmdLine()`, `clearCmdLine()` or `sendCmdLine()` sets it, for the app's input
 line to show as the GUI's command line does; `clearCmdLine()` sends an empty line. As the GUI's line does,
@@ -881,7 +892,7 @@ runs on one thread, and the session's signals are emitted on it. Which of three 
 decides what its handler may do.
 
 **Sent mid-write.** `outputLine`, `lineShown`, `mainConsoleCleared`, `localText`, `localTextStyled`,
-`errorConsoleText`, `debugText`, `hiddenInputWanted`, `typedLineMoveRequested`,
+`errorConsoleText`, `errorConsoleEntry`, `debugText`, `hiddenInputWanted`, `typedLineMoveRequested`,
 `commandLineTextRequested`, `notificationRequested`, `attentionRequested`, `announcementRequested` and
 the three `transport…Requested` are sent from inside whatever wrote the text or asked: the read of the
 game's data, a script, or the session call that ran it. That is what keeps them in order with one
@@ -903,7 +914,8 @@ the session refuses their calls then as it does any made during the shutdown, a 
 `poolClosing`. Of those that follow a state, some are sent once a turn however many changes it held,
 naming what changed, for the app to read again: `scriptWindowsChanged`, `windowTextChanged`,
 `windowCommandLineTextChanged`, `linksChanged`, `addonCommandsChanged`, `buttonsChanged` and
-`mapRepaintRequested`. The others carry the value as it is when they are sent, and only when it differs
+`mapRepaintRequested`; and `keyBindingsChanged`, only when `keyBindings()` differs from what it gave
+at `profileLoaded` or the last one sent. The others carry the value as it is when they are sent, and only when it differs
 from the one last sent or the one read at `profileLoaded`: `consoleFontChanged`, `consoleWrapChanged`,
 `consoleColorsChanged`, `timeStampsShownChanged`, `mainConsoleAreaChanged` and `mainBorderColorChanged`. So a change made and
 undone within a turn sends nothing, and nothing follows `profileLoaded` for what the load did. A map
@@ -965,6 +977,18 @@ them.
 them in: a Lua error comes as `[ERROR:]` in blue, where it was in green and the message in red, all on
 black. It is sent as written, as `localText` is, so its handler must not call the session back. A
 handler that takes only the profile and the text may still be connected.
+
+`errorConsoleEntry` follows each Lua entry's pieces with the entry whole, for a frontend that lists
+the errors rather than prints them: a Lua error with the object and function the console names (an item's
+name and its Lua function), or the event whose handler raised it; a `printError()` with its function
+info; a `debugc()`, `debug` true, with its text. Where the function is one of the editor's items
+(`Trigger12`), or the message's chunk (`[string "Script: my script"]:3:`) names exactly one item or
+folder of its kind with Lua by its name, `kind` and `id` say which, as `scriptItems()` gives them, and
+`line` the line of its Lua the message names, which is 0 where another item's chunk has that name
+too, as its Lua may have called a function the other's defined; an error in Lua that no item of the
+editor holds, such as a temporary trigger's, has `id` 0. The mapper's own `[MAP ERROR:]` lines, a
+label's link note and the session's own warnings, such as an unreadable command history, come only
+as `errorConsoleText`. It is sent as written, as `errorConsoleText` is.
 
 `latencyChanged` carries what the GUI's latency box shows: the network's lag, from a command sent to the
 game's reply, while the game marks its prompts with GA or EOR, and none otherwise, where the box shows
@@ -1928,6 +1952,101 @@ string. What it took is kept as a script's change to that key is: most with the 
 and a few, such as the app-wide `showTabConnectionIndicators`, elsewhere. Both call Mudlet's own functions, so a script that has put its own `getConfig` or `setConfig` in
 the globals changes nothing. They are false, reading or changing nothing, where `runLua()` is refused.
 
+## Embedding it: triggers, aliases and scripts
+
+An app with its own script editor reads and changes a profile's triggers, aliases, scripts, timers,
+keys and buttons as the GUI's editor does, by `ScriptItemKind`, with no `dlgTriggerEditor`. Items are
+known by their ids, which a profile keeps while it runs; the temporary items scripts make, which the
+editor does not show, are left out of everything here.
+
+`scriptItems()` lists a kind's items depth first, each folder before what is in it, in the editor's
+order: each item's id, its folder's id (0 at the top level), name, whether it is a folder, `enabled`
+(switched on, as the editor's checkbox shows it), `active` (switched on, compiled and in folders that
+run), the package or module it came with, `error`, why it cannot run, as plain text, and `summary`,
+what a list shows under the name: a trigger's patterns and a script's event handlers, one a line, an
+alias's pattern, a timer's time as `hh:mm:ss.zzz`, a key's name as the editor writes it and the
+command a button sends. It is a getter, so it may be called from any handler. `scriptItem()` gives
+all of one item's fields in a `QVariantMap`, by the names `editScriptItem()` takes: those above,
+of which it takes only `name` and refuses the rest, its Lua as `script`, and those of its kind:
+
+- a trigger's `patterns`, each a map of `text` and `type`, one of `substring`, `regex`, `startOfLine`,
+  `exact`, `lua`, `spacer` (its text the number of lines), `color` (its text as the profile keeps it,
+  as `ANSI_COLORS_F{1}_B{IGNORE}`) and `prompt`; `command`; `lineDelta`, the lines a multi-line
+  trigger's patterns may be spread over, -1 for a trigger of one line, as the editor shows it;
+  `matchAll`, `filter`, `fireLength` (the lines it stays open for), `sound`, `soundFile`,
+  `highlight`, and `highlightFg` and `highlightBg` as `#rrggbb`, or empty to keep the text's colour;
+- an alias's `pattern` and `command`;
+- a script's `eventHandlers`, a list of event names;
+- a timer's `command` and `time`, in milliseconds, under a day; and `offset`, which is only read:
+  whether it is an offset timer, one inside another timer, which runs its time after that timer fires;
+- a key's `command`, `key`, a `Qt::Key` as a number, or 0 for none, and `modifiers`, the
+  `Qt::KeyboardModifiers` held with it, as a number; and `keyName`, which is only read: the two as the
+  editor writes them, as "control + F1", or empty with no key;
+- a button's `commandDown`, which it sends when pressed, `commandUp`, which a push-down button sends
+  when released, and `pushDown`; and what the editor asks for a toolbar, a folder at the top level or
+  in the folder a package's buttons came in: `location`, one of `top`, `left`, `right` and `floating`,
+  `orientation`, `horizontal` or `vertical`, `columns`, from 1, and `css`, its style sheet, which a
+  button has too.
+
+`addScriptItem()` makes an item or a folder as the editor's add does: switched on, but not running
+until its first `editScriptItem()`, or switched off for a timer or a button, at a place among the
+items the editor shows in that folder. A new toolbar is at the top and `vertical`, as the GUI's editor leaves one.
+`editScriptItem()` sets the fields it is given and keeps the rest, then saves the item as the editor's
+save does: the name trimmed, its patterns and Lua compiled, a new item set running if that worked
+(but not during the emergency stop, which starts it as it ends) and a trigger that did not compile
+stopped and switched off, with its error kept for `scriptItem()` to give, which the call is still
+true for. Saving a script runs it, as in the GUI. An alias given no name takes its pattern, and one
+whose replacement matches its own pattern is refused, as it would call itself forever. A timer
+that is switched on carries on counting at its save, or starts if it was not, and counts afresh from
+a changed time; one with no time has that for its error, as has a key with
+none chosen, and a key given no name takes its key's, or keeps the one it had. The folder a package or
+module's buttons came in is refused, as the GUI's editor leaves it as the package made it.
+`setScriptItemEnabled()` switches an item on or off as the editor's checkbox does, leaving off one
+that cannot run and running the Lua of a script that was switched off as the profile loaded,
+and, as the checkbox only flips one, leaves one already as asked as it is, so a running timer keeps
+its count, though asking for one switched on that cannot run, as one that does not compile, is
+false with its error;
+`moveScriptItem()` moves one into a folder or to the top level, as a drag in the editor does, and
+refuses a folder into itself; `deleteScriptItem()` deletes one, and all in it. Neither takes the
+folder a module's items came in, which the editor keeps where the module put it until the module is
+uninstalled, though what is in it can be moved and deleted.
+A change to a button redraws the toolbars, so `buttonsChanged()` follows it.
+Each write is false, with the reason in `errorString()` and nothing changed, where `submit()` is
+refused, while a trigger, alias, timer, key, button or event handler runs (as one does that waits on
+the event loop), for an id not of that kind, a parent that is not a folder (so neither a trigger
+chain, a trigger put inside another, nor an offset timer can be made or rearranged here, though those
+a profile has are read, changed and moved out as any other), a field not of that kind
+or a value of the wrong type. What they change is written with the profile's next save, as the GUI's
+editor's is.
+
+`checkLua()` compiles Lua without running it, for an editor to say what is wrong as it is typed:
+nothing for code that compiles, else the line Lua names (0 where it names none) and its message. It
+compiles in a Lua state of its own, so it needs no profile and touches none, and finds what the save
+of an item of the kind it is given would: Lua 5.1's syntax errors, in a script's Lua as it is and in
+anything else's as the body of a function, as Mudlet runs those, where `...` is not allowed.
+
+`searchScriptItems()` finds text in the items `scriptItems()` gives, as the editor's search box does:
+in each item's name and command, a trigger's patterns, an alias's pattern, a script's event handlers,
+a button's commands and style sheet, and the Lua of all of them, the triggers first, then the aliases,
+scripts, buttons, timers and keys, as the editor lists its results. A name, a command and an alias's
+pattern give one match however often the text is in them; a pattern, an event handler and each line
+of a style sheet or of Lua give one for each place it is. Each match has its item's kind, id and name,
+the field it is in (`ScriptSearchField`), which pattern, event handler or line that is, from 0, the
+field or line itself and where the match starts in it. The text is found whatever its case unless
+asked otherwise, and with whole words only where it is not part of a longer word, as the editor's
+option does, so a text that starts or ends with punctuation, such as `^You`, is found beside anything
+at that end.
+A frontend gives the most it will take, and is told when there were more.
+
+`variables()` lists the profile's Lua variables as the editor's Variables view does, one table at a time:
+the globals for an empty path, else the members of the table the path names, each step a name and its
+key's type. They are read afresh at each call and come in the view's order (number keys first, by
+value, then the rest whatever their case), each with its key, its type (`VariableType`), the whole
+value of a string, number or boolean, whether it is hidden, and for a table how many members it has
+and whether every key is a number. What the view leaves out is left out, and the hidden variables too
+unless asked for, with how many those were. A table or a function used as a key is named, as in the
+view, by a reference that changes at each read, so a table under such a key cannot be asked for.
+
 ## Embedding it: commands and buttons that scripts add
 
 `addonCommands()` lists the commands the session's profile's scripts added with `addCommand()`, which
@@ -2058,3 +2177,22 @@ that leaves the line in place, and a line the app set itself (`CommandLineEdit::
 until the line is typed into or completed. The call returns nothing for each of these, with `errorString()`
 saying which, as it does when no line sent before starts with what was typed, while the game hides what is
 typed, and wherever `submit()` is refused.
+
+## Embedding it: the installed packages
+
+An app with its own package manager lists and removes a profile's packages as the GUI's Package Manager does,
+with no `dlgPackageManager`, and installs them with `installPackage()` or `installPackageAsync()` above.
+
+`installedPackages()` gives each package in the order it was installed, as `getPackages()` does, with the title,
+author, version and description its `config.lua` gave, all empty for a package that gave none, such as a plain
+`.xml` one. The description is the Package Manager's Markdown, with `$packagePath` already standing for the
+package's folder, and `icon` is the icon's file, for the app to read as it reads a label's image, or empty when
+the package gave none or the file is missing.
+
+`uninstallPackage()` is the Package Manager's Remove: the package's items go, `sysUninstall` and
+`sysUninstallPackage` are raised, and the profile is saved. As there, it is refused while the profile is being
+saved, and `errorString()` says to try again in a moment; it is also refused for a package that is not installed,
+and where `submit()` is refused.
+
+`packagesChanged` follows any install or removal, by the app, a script or the profile's own default packages, for
+the app to read `installedPackages()` again: one for all the changes made before the event loop runs.

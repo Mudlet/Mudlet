@@ -46,6 +46,7 @@
 #include <memory>
 #include <optional>
 #include <utility>
+#include <vector>
 
 struct lua_State;
 class Host;
@@ -245,16 +246,16 @@ public:
     // follow consoleFontChanged
     QFont consoleFont() const;
     // For what the session does not cover, such as settings and the map. Null once the profile closes, so
-    // hold it in a QPointer. Not from a handler of outputLine, lineShown, mainConsoleCleared, localText, errorConsoleText, debugText,
-    // hiddenInputWanted or a ...Requested signal but quitRequested and mainWindowResizeRequested: a line it fed would be
+    // hold it in a QPointer. Not from a handler of outputLine, lineShown, mainConsoleCleared, localText, errorConsoleText,
+    // errorConsoleEntry, debugText, hiddenInputWanted or a ...Requested signal but quitRequested and mainWindowResizeRequested: a line it fed would be
     // committed in the middle of a write, which TBuffer does not allow.
     Host* host() const;
 
     // As typed on the command line: its aliases run, and what is sent while not connected is echoed and dropped
     // with nothing said, as in the GUI, so a frontend that types ahead waits for connected(). These, and
     // installPackage(), are refused while a profile loads or shutdown() runs, and from a handler of outputLine,
-    // lineShown, mainConsoleCleared, localText, errorConsoleText, debugText, hiddenInputWanted or a ...Requested
-    // signal but quitRequested and mainWindowResizeRequested, which run mid-write, and fail once a close of the
+    // lineShown, mainConsoleCleared, localText, errorConsoleText, errorConsoleEntry, debugText, hiddenInputWanted or a
+    // ...Requested signal but quitRequested and mainWindowResizeRequested, which run mid-write, and fail once a close of the
     // profile has begun; submit() checks each line of a paste as a call. It is the app's input line being sent: the
     // main command line holds the line while its aliases run, then is emptied or kept as the profile says, unless
     // something wrote to it meanwhile, which is left as written. A command from elsewhere, such as a button, goes
@@ -330,6 +331,26 @@ public:
     enum class PackageResult { installed, installedWithErrors, alreadyInstalled, failed };
     Q_ENUM(PackageResult)
     PackageResult installPackage(const QString& path);
+    // A package the profile has installed, as the GUI's Package Manager lists it, by the details its config.lua gave:
+    // empty for one that gave none, such as a plain .xml package
+    struct InstalledPackage
+    {
+        QString name;
+        QString title;
+        QString author;
+        QString version;
+        // As the Package Manager shows it: Markdown, with $packagePath standing for the package's folder
+        QString description;
+        // The icon's file in the package's folder, for an app to read as a label's image; empty when it gave none or
+        // the file is not there
+        QString icon;
+    };
+    // In the order they were installed, as getPackages() gives them. Empty with no profile open.
+    QList<InstalledPackage> installedPackages() const;
+    // As the Package Manager's Remove: its items go, sysUninstall and sysUninstallPackage are raised, and the profile
+    // is saved. False for one not installed, while the profile is saving, as the Package Manager refuses it, and
+    // where submit() is refused.
+    bool uninstallPackage(const QString& name);
     // installPackage() without waiting: it returns at once, and packageInstallFinished() follows from the event loop.
     // A save running now is waited out from the event loop, not in this call. Failed while another install asked
     // for has not answered.
@@ -538,6 +559,13 @@ public:
     // With what the key typed, as QKeyEvent::text(), even if empty, by which the hidden-input box judges it as
     // the GUI's does
     KeyResult pressKey(Qt::Key key, Qt::KeyboardModifiers modifiers, const QString& text);
+    // The combinations of key and modifiers that pressKey() offers a binding of the profile now, for a frontend
+    // that must tell as the key goes down whether it is for its input line: those of each binding switched on in
+    // folders switched on, as KeyUnit matches them, less those the GUI's line, or while hidden input is wanted
+    // its box, keeps for itself, as pressKey() judges a key given no text. Each once, in the order of
+    // QKeyCombination::toCombined(). The shortcut of a command addonCommands() lists runs the command instead.
+    // Empty with no profile open. A getter, so it may be called from any handler.
+    QList<QKeyCombination> keyBindings() const;
     // typed: the player typed it. notTyped: the app set it itself, as the GUI's line does for a history recall
     // or Tab completion, or put back text from a script that it set aside while hidden input was wanted.
     enum class CommandLineEdit { typed, notTyped };
@@ -1027,6 +1055,151 @@ public:
     // The environments the map gives a colour of its own, by number, as the GUI's room colour dialog lists them; none with no profile
     // open. A getter, so it may be called from any handler.
     QList<MapEnv> mapEnvs() const;
+    // The profile's triggers, aliases, scripts, timers, keys and buttons, as the GUI's script editor shows and edits
+    // them. Temporary items, which scripts make and the editor does not show, are left out of each, ids included.
+    enum class ScriptItemKind { trigger, alias, script, timer, key, button };
+    Q_ENUM(ScriptItemKind)
+    struct ScriptItemNode
+    {
+        int id = 0;
+        // 0 for the top level
+        int parent = 0;
+        QString name;
+        bool folder = false;
+        // Switched on, as the editor's checkbox shows it, whether or not it can run
+        bool enabled = false;
+        // Runs: switched on, compiled, and in folders that run; an offset timer, one inside another timer, when that
+        // timer does
+        bool active = false;
+        // The package or module it came with, its own or the nearest folder's above it; empty for the player's own
+        QString package;
+        // Why it cannot run, as plain text: a pattern or its Lua that did not compile, a timer with no time, a key
+        // with none chosen
+        QString error;
+        // What a list shows under the name, as plain text: a trigger's patterns and a script's event handlers, one a
+        // line, an alias's pattern, a timer's time as hh:mm:ss.zzz, a key's name as the editor writes it and the
+        // command a button sends; empty for a folder of timers, keys or buttons
+        QString summary;
+    };
+    // Each item of that kind, depth first, a folder before what is in it, in the editor's order; none with no profile
+    // open. A getter, so it may be called from any handler.
+    QList<ScriptItemNode> scriptItems(ScriptItemKind kind) const;
+    // All of an item's fields, by the names editScriptItem() takes, into item: those of ScriptItemNode, of which it
+    // takes only name and refuses the rest, its Lua as "script", and those of its kind (see "Embedding it: triggers,
+    // aliases and scripts" in docs/headless.md). False, with errorString() saying why, for an id not of that kind or
+    // temporary.
+    bool scriptItem(ScriptItemKind kind, int id, QVariantMap& item);
+    // The writes below are each false, with errorString() saying why and nothing changed, where submit() is refused,
+    // while a trigger, alias, timer, key, button or event handler runs (a script that waits on the event loop), for an
+    // id not of that kind or temporary, and for a parent that is not a folder.
+    // A new item or folder, as the editor's add makes one: named name, switched on but not running until its first
+    // editScriptItem() (a timer or a button switched off), at position among the folder parent's items shown (0 first;
+    // past the end appends), or at the top level for parent 0. Its id, or 0.
+    int addScriptItem(ScriptItemKind kind, int parent, int position, bool folder, const QString& name);
+    // Sets the fields given, keeping the rest, then saves the item as the editor's save does: the name trimmed, its
+    // patterns and Lua compiled, a new item set running if it compiled, and an item that did not compile stopped
+    // with its error kept. True for that too: scriptItem() then gives the error. False also for a field not of that
+    // kind, a value of the wrong type, an alias whose replacement matches its own pattern, which would call itself
+    // forever, and the folder a package's buttons came in, which Mudlet keeps as the package made it.
+    bool editScriptItem(ScriptItemKind kind, int id, const QVariantMap& fields);
+    // Switched on or off, as the editor's checkbox does: an item that cannot run is left off, false with its error.
+    // One already as asked is left as it is, so a running timer keeps its count, and false for one on with an error.
+    bool setScriptItemEnabled(ScriptItemKind kind, int id, bool enabled);
+    // Moved into the folder parent, or to the top level for 0, at position among the items shown there, as a drag in
+    // the editor moves it. False also for a move into itself or a folder inside it, and for the folder a module's
+    // items came in, which the editor keeps where the module put it.
+    bool moveScriptItem(ScriptItemKind kind, int id, int parent, int position);
+    // The item gone, and all in it for a folder, as the editor's delete does; false for a module's own folder, which
+    // goes with the module.
+    bool deleteScriptItem(ScriptItemKind kind, int id);
+    // Where in an item a search found its text, as the editor's search results name it: a push-down button's command
+    // is commandDown, another button's command; css is a button's style sheet
+    enum class ScriptSearchField { name, command, commandDown, commandUp, pattern, event, css, lua };
+    Q_ENUM(ScriptSearchField)
+    struct ScriptSearchMatch
+    {
+        ScriptItemKind kind = ScriptItemKind::trigger;
+        int id = 0;
+        QString name;
+        ScriptSearchField field = ScriptSearchField::name;
+        // Which of a trigger's patterns or a script's event handlers, or which line of the Lua or the style sheet,
+        // from 0; 0 for the rest
+        int index = 0;
+        // The field, or that line of it, as plain text, and where in it the match starts, from 0
+        QString text;
+        int start = 0;
+    };
+    // Each place text is found in the items scriptItems() gives, as the editor's search finds it: in their names,
+    // commands, patterns, event handlers, style sheets and Lua, every match of a line, the triggers first, then the
+    // aliases, scripts, buttons, timers and keys, each kind depth first. Whatever the case unless caseSensitive, and
+    // with wholeWord only where it is not part of a longer word. At most limit, with more set when there were others;
+    // none for empty text or with no profile open. A getter, so it may be called from any handler.
+    QList<ScriptSearchMatch> searchScriptItems(const QString& text, bool caseSensitive, bool wholeWord, int limit, bool& more) const;
+    // The Lua types the editor's Variables view tells apart; other is nil, userdata and threads, which it does not list
+    enum class VariableType { other, boolean, number, string, table, function };
+    Q_ENUM(VariableType)
+    // A member of a table, or a global: a table's or a function's key is named by a registry reference that changes
+    // with every read, as in the Variables view, so it cannot be asked for again
+    struct VariableKey
+    {
+        QString name;
+        VariableType keyType = VariableType::string;
+    };
+    struct Variable
+    {
+        VariableKey key;
+        VariableType type = VariableType::other;
+        // The whole of a string, number or boolean, as the Variables view edits it; empty for the rest
+        QString value;
+        bool hidden = false;
+        // A table's members, the hidden ones among them, and whether every one has a number for its key
+        int members = 0;
+        bool membersIndexed = false;
+    };
+    struct VariableListing
+    {
+        // False when the path names no table, or no profile is open, with errorString() saying why
+        bool found = false;
+        QList<Variable> variables;
+        // How many hidden ones were left out
+        int hiddenLeftOut = 0;
+    };
+    // The members of the table path names, from the globals down, or the globals for an empty path, read afresh and in
+    // the order the editor's Variables view lists them, leaving out what it leaves out (functions it holds for
+    // triggers, aliases, timers, keys and buttons, the package table, _G, a table already listed under another name,
+    // userdata and threads), and the hidden ones unless showHidden. One level, so that a frontend asks only for the
+    // tables the player opens.
+    VariableListing variables(const QList<VariableKey>& path, bool showHidden);
+    // What is wrong with Lua that does not compile: the line Lua names, from 1, or 0 where it names none, and its
+    // message without the chunk's name and line before it
+    struct LuaProblem
+    {
+        int line = 0;
+        QString message;
+    };
+    // Compiles code as Lua 5.1 as the save of an item of that kind would, a script's as it is and anything else's as the
+    // body of a function, without running it and in a state of its own, so that no profile need be open and none is
+    // touched: nothing for code that compiles, else what Lua says is wrong. For an editor to check Lua as it is typed.
+    static std::optional<LuaProblem> checkLua(ScriptItemKind kind, const QString& code);
+    // An entry of the editor's error console, as errorConsoleEntry sends it: a Lua error, a printError() or, for
+    // debug, a debugc(). What the console prints in green is in object and function, as Mudlet named them (an item's
+    // name and its Lua function, or what else ran the Lua), or in event for an event handler's error; for a
+    // printError(), function is its function info. Where that names one of the editor's items, or the message's chunk
+    // ("[string \"Trigger: name\"]:3:") names exactly one with Lua by its name, id is that item and kind its kind, else
+    // id is 0; line is then the line of the item's Lua the message names, from 1, or 0 for none or where the chunk's
+    // name is another item's too. msecs is when, since the epoch.
+    struct ErrorConsoleEntry
+    {
+        bool debug = false;
+        QString object;
+        QString function;
+        QString event;
+        QString message;
+        ScriptItemKind kind = ScriptItemKind::trigger;
+        int id = 0;
+        int line = 0;
+        qint64 msecs = 0;
+    };
     // A window the profile's scripts made, or the console of an MXP frame the game opened, as the GUI would show
     // it, for the app to draw: Mudlet draws none of them. A Geyser gauge, button or container is the labels and
     // windows it is made of. An MXP frame is a mini console in all but who made it: the same text, links, scroll
@@ -1367,6 +1540,10 @@ signals:
     // With the colours the editor's error console prints the piece in; a handler that takes only the first two
     // arguments may be connected
     void errorConsoleText(const QString& profile, const QString& text, const QColor& foreground, const QColor& background);
+    // Each Lua error, printError() and debugc() the error console prints, whole, after its errorConsoleText pieces,
+    // for a frontend that lists them with the item that raised each; the mapper's own "[MAP ERROR:]" lines, a label's
+    // link note and the session's own warnings come only as errorConsoleText. Sent as written, as errorConsoleText is.
+    void errorConsoleEntry(const QString& profile, const THeadlessSession::ErrorConsoleEntry& entry);
     // A line of outputLine's as the main console shows it once its triggers have run: with what they replaced,
     // recoloured or wrote into it, which may hold line feeds, and not at all if they deleted it. Lines a trigger
     // feeds follow the line it ran on, as they are shown, and so does what it wrote anywhere else (an echo()
@@ -1543,6 +1720,15 @@ signals:
     // What buttonBars() gives changed, by a script, a package or the profile's reset, for the app to read the bars
     // again. One for all the changes made before the event loop runs, from the event loop.
     void buttonsChanged(const QString& profile);
+    // A package was installed or removed, by the session, a script or the profile's own default packages, for the app
+    // to read installedPackages() again. One for all the changes made before the event loop runs, from the event loop.
+    void packagesChanged(const QString& profile);
+
+    // What keyBindings() gives differs from what it gave as profileLoaded was sent, or at the last of these: a
+    // binding added, removed, edited or switched on or off, by a script, a package, the editor or the emergency
+    // stop, hidden input wanted or no longer, or the caret-mode key changed. From the event loop, which checks
+    // each time it is about to wait.
+    void keyBindingsChanged(const QString& profile);
     // With Options::supplyTransport, the profile wants a connection to host:port, as it starts, reconnects or a script
     // connects: answer with transportConnected(), or transportClosed() if it cannot be made, passing connection, its
     // id. tlsRequested is the profile's secure connection setting, for the app to honour as it can; the profile calls
@@ -1597,6 +1783,7 @@ signals:
     void mainWindowResizeRequested(const QString& profile, const QSize& pixels);
 
 private:
+    ErrorConsoleEntry errorConsoleEntryOf(const QString& object, const QString& function, const QString& event, const QString& message, bool debug) const;
     void tellLater(std::function<void()> tell);
     void noteConfigWritten();
     void tellConfigSaved();
@@ -1668,7 +1855,10 @@ private:
     void connectLinkRelays(Host*, unsigned int run);
     void sendLinksChanged(unsigned int run);
     void connectWindowRelays(Host*, unsigned int run);
+    void connectPackageRelays(Host*, unsigned int run);
     void noteWindowsAtLoad();
+    void noteKeyBindingsAtLoad();
+    void checkKeyBindings();
     struct WindowsTold;
     WindowsTold windowsNow() const;
     // pWindow is null for the main console; pressedOnText is the grab's, where one has the event. False where the
@@ -1732,6 +1922,8 @@ private:
     TNullMapView* drawnMap(MapTarget map);
     // The room an edit of the map acts on; null, with errorString() saying why, where the edits are refused for it
     TRoom* editableRoom(int roomId);
+    // Whether the script item writes may run now; false, with errorString() saying why, otherwise
+    bool scriptItemsWritable();
 
     QPointer<Host> mpHost;
     QString mProfileName;
@@ -1753,6 +1945,8 @@ private:
     bool mLoadFailed = false;
     bool mRemovingStalePasswords = false;
     bool mInstallingPackage = false;
+    // The run a packagesChanged is queued for, so a burst of changes sends one
+    unsigned int mPackagesQueuedRun = 0;
     bool mSaving = false;
     bool mConfigSavedPending = false;
     bool mSecureConnectionOffered = false;
@@ -1800,6 +1994,15 @@ private:
     QSet<qint64> mSentLineIds;
     // Those of them a script changed or deleted since linesUpdated was last sent
     QSet<qint64> mEditedLineIds;
+    // The run whose keyBindings() checkKeyBindings() compares, from its profileLoaded on; 0 for none
+    unsigned int mKeyBindingsRun = 0;
+    // What it compares first, as the event loop is about to wait each time: the combined key and modifiers of the
+    // bindings that match, by their ids, then the hidden input and caret-mode key, which keyBindings()
+    // depends on too; keyBindings() is worked out only when this changes.
+    std::vector<int> mKeyBindingsMatched;
+    // Each check's, kept so the check at every wait allocates nothing
+    std::vector<int> mKeyBindingsMatchedNow;
+    QList<QKeyCombination> mKeyBindingsTold;
     // Shared by every session of the process, so the pool goes with the last one to let it go
     std::shared_ptr<HostManager> mpPool;
     // A save() another session of the pool asked for while this one's ran. One asked for after this one began asks
