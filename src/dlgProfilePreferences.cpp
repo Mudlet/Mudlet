@@ -4979,6 +4979,9 @@ void dlgProfilePreferences::initWithHost(Host* pHost)
     // same with special connection warnings
     need_reconnect_for_specialoption->hide();
 
+    // Written outright: before the first snapshot every control reads as an edit, which followMainConsoleWrap() keeps
+    mpCheckBox_wrapToWindow->setChecked(pHost->mWrapToWindow);
+    wrap_at_spinBox->setValue(pHost->mWrapAt);
     followMainConsoleWrap();
     disconnect(mMainConsoleWrapConnection);
     mMainConsoleWrapConnection = connect(pHost, &Host::signal_mainConsoleWrapChanged, this, &dlgProfilePreferences::followMainConsoleWrap);
@@ -10543,7 +10546,8 @@ void dlgProfilePreferences::followMainConsoleWrap()
     }
     if (mpHost->mWrapToWindow || !mSnapshot.dirty(wrap_at_spinBox)) {
         wrap_at_spinBox->setValue(mpHost->mWrapAt);
-        mSnapshot.take(wrap_at_spinBox);
+        // With its line edit, which the snapshot holds too and would otherwise keep refreshFromSettings() standing down
+        mSnapshot.takeWithParts(wrap_at_spinBox);
     }
     //: Under the "Wrap lines to fit the window" check box in the Word wrapping settings; %n is how many characters of game text fit across the main window now
     mpLabel_windowColumns->setText(tr("Your window fits %n character(s) across.", nullptr, mpHost->windowColumns()));

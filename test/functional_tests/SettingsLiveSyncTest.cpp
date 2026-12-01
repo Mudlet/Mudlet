@@ -153,8 +153,6 @@ private slots:
 
         mpHost = TestProfile::create(mProfileName, mLocalhost, mPort);
         QVERIFY2(mpHost, "No active host after profile creation");
-        // The wrap these cases move by hand belongs to the window while a new profile fits it
-        mpHost->setMainConsoleWrapAt(100);
     }
 
     void cleanupTestCase()
@@ -721,6 +719,50 @@ private slots:
         QVERIFY2(TestSettings::waitForApply(applySpy), "the debounce never wrote the settings back");
         QVERIFY(mpHost->mWrapToWindow);
         QCOMPARE(mpHost->mWrapAt, mpHost->windowColumns());
+    }
+
+    // A dialog not yet shown has had no activation to re-read on, so it must hold the profile's wrap from the start
+    void test_aDialogNotYetShownHoldsTheProfilesWrap()
+    {
+        const auto restore = qScopeGuard([this]() {
+            mpHost->setMainConsoleWrapAt(100);
+        });
+        mpHost->setMainConsoleWrapAt(73);
+        auto pFixed = std::make_unique<dlgProfilePreferences>(mudlet::self(), mpHost);
+        auto* pFit = pFixed->findChild<QCheckBox*>(qsl("settingsWrapToWindow"));
+        QVERIFY(pFit);
+        QVERIFY(!pFit->isChecked());
+        QCOMPARE(pFixed->wrap_at_spinBox->value(), 73);
+        pFixed.reset();
+
+        mpHost->setWrapToWindow(true);
+        auto pFitted = std::make_unique<dlgProfilePreferences>(mudlet::self(), mpHost);
+        pFit = pFitted->findChild<QCheckBox*>(qsl("settingsWrapToWindow"));
+        QVERIFY(pFit);
+        QVERIFY2(pFit->isChecked(), "a profile fitting its wrap to the window opened the dialog with the box unticked");
+        QCOMPARE(pFitted->wrap_at_spinBox->value(), mpHost->mWrapAt);
+    }
+
+    // The window moving a fitted wrap behind the dialog is no edit of the player's, so coming back still re-reads the rest
+    void test_aFittedWrapMovedByTheWindowLeavesTheDialogReReading()
+    {
+        const QSize sizeBefore = mudlet::self()->size();
+        const QString separatorBefore = mpHost->mCommandSeparator;
+        const auto restore = qScopeGuard([this, sizeBefore, separatorBefore]() {
+            mpHost->mCommandSeparator = separatorBefore;
+            mpHost->setMainConsoleWrapAt(100);
+            mudlet::self()->resize(sizeBefore);
+        });
+        mpHost->setWrapToWindow(true);
+        openPreferences();
+        const int wrapBefore = mpHost->mWrapAt;
+        mudlet::self()->resize(sizeBefore.width() - 120, sizeBefore.height());
+        QTRY_VERIFY_WITH_TIMEOUT(mpHost->mWrapAt != wrapBefore, 5s);
+        QCOMPARE(mpPreferences->wrap_at_spinBox->value(), mpHost->mWrapAt);
+
+        mpHost->mCommandSeparator = qsl("!!");
+        returnToTheDialog();
+        QCOMPARE(mpPreferences->command_separator_lineedit->text(), qsl("!!"));
     }
 
     // A tick of the box still waiting out the debounce is older than a press of
