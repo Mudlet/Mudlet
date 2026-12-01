@@ -60,6 +60,8 @@ struct TDocumentStyle
     int monoCellWidth = 0;
     int monoCellHeight = 0;
     int blankHeight = 0;
+    // A task item's box, a capital letter high
+    int taskBoxSize = 0;
     int ruleHeight = 0;
     // One column of the grid in the page's font, unrounded so many columns add up
     qreal columnWidth = 0;

@@ -78,22 +78,22 @@ qreal leftEdgeFor(const Kind kind, const TMarkdownBlock* block, const TDocumentS
     return left + block->quote * style.quoteIndent;
 }
 
-// As the grid writes it before the item's text; none for an item whose first row the buffer no longer has
+// False for an item whose first row the buffer no longer has
+bool hasMarker(const TMarkdownBlock& block)
+{
+    return block.kind == Kind::Item && block.contentStart >= block.textColumn;
+}
+
+// The number or bullet the grid writes before the item's text; a task with no number has only its box
 QString markerFor(const TMarkdownBlock& block)
 {
-    if (block.kind != Kind::Item || block.contentStart < block.textColumn) {
+    if (!hasMarker(block)) {
         return {};
     }
-    const QString number = block.marker == TMarkdownBlock::Marker::Ordered ? qsl("%1.").arg(block.number) : QString();
-    switch (block.task) {
-    case TMarkdownBlock::Task::Open:
-        return number.isEmpty() ? qsl("☐") : number + qsl(" ☐");
-    case TMarkdownBlock::Task::Done:
-        return number.isEmpty() ? qsl("☑") : number + qsl(" ☑");
-    case TMarkdownBlock::Task::None:
-        break;
+    if (block.marker == TMarkdownBlock::Marker::Ordered) {
+        return qsl("%1.").arg(block.number);
     }
-    return number.isEmpty() ? qsl("•") : number;
+    return block.task == TMarkdownBlock::Task::None ? qsl("•") : QString();
 }
 
 } // namespace
@@ -112,6 +112,7 @@ TParagraphLayout::TParagraphLayout(const TBuffer& buffer, const int head, const 
     mQuote = block ? block->quote : 0;
     if (block) {
         mMarker = markerFor(*block);
+        mTask = hasMarker(*block) ? block->task : TMarkdownBlock::Task::None;
     }
 
     // A head that is itself a split-off row (an edit can leave one) starts after its wrap indent, as copy has it
@@ -464,6 +465,27 @@ void TParagraphLayout::drawMark(QPainter& painter, const QPointF& origin, const 
     painter.setRenderHint(QPainter::Antialiasing, false);
 }
 
+void TParagraphLayout::drawTaskBox(QPainter& painter, const QPointF& foot, const QColor& colour) const
+{
+    // Drawn, not a font's ballot box: where the display font has none, the one another font lends can be far wider
+    // than a column, and the item's marker then starts left of the window's edge
+    const qreal size = mStyle.taskBoxSize;
+    const qreal stroke = std::max(1.0, std::round(size / 8.0));
+    const QRectF box(std::round(foot.x()) + stroke / 2.0, std::round(foot.y() - size) + stroke / 2.0, size - stroke, size - stroke);
+    painter.setRenderHint(QPainter::Antialiasing, true);
+    painter.setBrush(Qt::NoBrush);
+    painter.setPen(QPen(colour, stroke, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+    painter.drawRoundedRect(box, stroke, stroke);
+    if (mTask == TMarkdownBlock::Task::Done) {
+        const auto at = [&box](const qreal x, const qreal y) {
+            return QPointF(box.left() + x * box.width(), box.top() + y * box.height());
+        };
+        painter.setPen(QPen(colour, std::max(1.0, size / 7.0), Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+        painter.drawPolyline(QPolygonF({at(0.22, 0.52), at(0.42, 0.74), at(0.8, 0.26)}));
+    }
+    painter.setRenderHint(QPainter::Antialiasing, false);
+}
+
 void TParagraphLayout::draw(
         QPainter& painter, const QPointF& origin, const TBuffer& buffer, const int head, const qreal blinkOpacity, const qreal fastBlinkOpacity, const QPoint caret, const TParagraphDecor& decor) const
 {
@@ -530,12 +552,19 @@ void TParagraphLayout::draw(
         painter.setPen(mStyle.timeStamp);
         painter.drawText(QPointF(origin.x() + mStyle.sideMargin, baseline), mTimeStamp);
     }
-    if (!mMarker.isEmpty()) {
+    if (!mMarker.isEmpty() || mTask != TMarkdownBlock::Task::None) {
         const QFontMetricsF metrics(mStyle.prose);
         const TChar* character = charAt(buffer, head, mDrawStart);
+        const QColor colour = character ? character->foreground() : mStyle.foreground;
+        // As in the grid: a task's box starts two columns before its text, so at the top level it is level with a
+        // paragraph's first letter, and its number ends a space before the box
+        qreal right = mLeft - metrics.horizontalAdvance(QChar::Space);
+        if (mTask != TMarkdownBlock::Task::None) {
+            drawTaskBox(painter, QPointF(origin.x() + mLeft - 2 * mStyle.columnWidth, baseline), colour);
+            right -= 2 * mStyle.columnWidth;
+        }
         painter.setFont(mStyle.prose);
-        painter.setPen(character ? character->foreground() : mStyle.foreground);
-        const qreal right = mLeft - metrics.horizontalAdvance(QChar::Space);
+        painter.setPen(colour);
         painter.drawText(QPointF(origin.x() + right - metrics.horizontalAdvance(mMarker), baseline), mMarker);
     }
 
