@@ -241,6 +241,26 @@ private slots:
         comboBox.hidePopup();
     }
 
+    void typingOpensEveryClosedBranchAboveTheMatch()
+    {
+        AreaComboBox comboBox;
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.setCurrentText(qsl("Alpha"));
+        comboBox.show();
+        comboBox.showPopup();
+        // beta stays open inside zeta when zeta is closed
+        comboBox.setAreaExpanded(mZeta, true);
+        comboBox.setAreaExpanded(mBeta, true);
+        comboBox.setAreaExpanded(mZeta, false);
+
+        QTest::keyClicks(comboBox.view(), qsl("del"));
+
+        QCOMPARE(comboBox.view()->currentIndex().row(), comboBox.findText(qsl("delta")));
+        QVERIFY(comboBox.isAreaExpanded(mZeta));
+        QVERIFY(shown(comboBox).contains(qsl("delta")));
+        comboBox.hidePopup();
+    }
+
     void typingFindsANameThatHasTheTextInsideWhenNoneStartsWithIt()
     {
         AreaComboBox comboBox;

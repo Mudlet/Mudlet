@@ -216,7 +216,8 @@ void AreaComboBox::expandAncestorsOf(const int row)
         return;
     }
     int parentId = itemData(row, scmParentIdRole).toInt();
-    for (int steps = 0; parentId && steps < count() && !mExpandedAreaIds.contains(parentId); ++steps) {
+    // Not stopping at an open ancestor: a branch closed above it keeps its own state, but hides it all the same
+    for (int steps = 0; parentId && steps < count(); ++steps) {
         mExpandedAreaIds.insert(parentId);
         const int parentRow = rowOfArea(parentId);
         parentId = parentRow < 0 ? 0 : itemData(parentRow, scmParentIdRole).toInt();
