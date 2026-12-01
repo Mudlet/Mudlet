@@ -136,8 +136,9 @@ private:
     TDocumentStyle mStyle;
     TMarkdownBlock::Kind mKind = TMarkdownBlock::Kind::None;
     int mQuote = 0;
-    // An item's number or bullet, and whether it has a task's box, which the page draws itself
+    // An item's number or bullet
     QString mMarker;
+    // A task's box, which the page draws itself
     TMarkdownBlock::Task mTask = TMarkdownBlock::Task::None;
     QStringList mRowTexts;
     quint32 mMarkdownId = 0;
