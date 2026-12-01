@@ -61,7 +61,6 @@
 #include <QCryptographicHash>
 #include <QFileInfo>
 #include <QPixmap>
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -276,8 +275,7 @@ private slots:
         mudlet::self()->mSkipDefaultPackageInstall = true;
         Host* host = TestProfile::create(mHostname, mLocalhost, QString::number(mPort));
         QVERIFY(host);
-        QSignalSpy connected(&(host->mTelnet), &cTelnet::signal_connected);
-        QVERIFY2(connected.wait(3s), "could not connect to the stub");
+        QVERIFY2(TestProfile::waitForConnection(host), "could not connect to the stub");
 
         // The mapper has to exist before the map is restored into it, exactly
         // as Host::loadMapFile() arranges it.
