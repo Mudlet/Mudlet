@@ -931,12 +931,23 @@ jobs:
           printf '<sub>Opened by build-mudlet.yml. Close it once the nightly is green again.</sub>\n'
         } > "${RUNNER_TEMP}/nightly-issue.md"
         title='Nightly build failed'
-        existing="$(gh issue list --state open --search "\"${title}\" in:title" --json number,title \
-          | jq -r --arg t "${title}" '[.[] | select(.title == $t)][0].number // ""')"
+        # A listing rather than --search: the search index lags behind a just-created issue
+        oldest_open() {
+          gh issue list --state open --label regression --limit 100 --json number,title \
+            | jq -r --arg t "${title}" '[.[] | select(.title == $t) | .number] | min // ""'
+        }
+        existing="$(oldest_open)"
         if [ -n "${existing}" ]; then
           gh issue comment "${existing}" --body-file "${RUNNER_TEMP}/nightly-issue.md"
         else
-          gh issue create --title "${title}" --label regression --body-file "${RUNNER_TEMP}/nightly-issue.md"
+          mine="$(gh issue create --title "${title}" --label regression --body-file "${RUNNER_TEMP}/nightly-issue.md")"
+          mine="${mine##*/}"
+          # Both legs failing at once can each open one; the later one folds into the earlier
+          first="$(oldest_open)"
+          if [ "${first}" != "${mine}" ]; then
+            gh issue comment "${first}" --body-file "${RUNNER_TEMP}/nightly-issue.md"
+            gh issue close "${mine}" --reason 'not planned' --comment "Duplicate of #${first}"
+          fi
         fi
 
   # Skipped on pushes to development, where the Intel job would take one of the few macOS runners
