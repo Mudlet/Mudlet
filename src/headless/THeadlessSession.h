@@ -21,6 +21,7 @@
  ***************************************************************************/
 
 #include "TDebug.h"
+#include "TMainWindowInfo.h"
 
 #include <QColor>
 #include <QDateTime>
@@ -779,6 +780,16 @@ public:
     // less the borders. Empty with no profile open: read them at profileLoaded, then follow mainConsoleAreaChanged.
     QSize mainConsoleGrid() const;
     QRect mainConsoleTextRect() const;
+    // What the app knows of where it draws the main window, for an app that draws it other than Mudlet measures it,
+    // as one that scales it does: getMainWindowInfo() gives it with the main window's size over its pixelScale,
+    // Mudlet's pixels per logical pixel (dp, CSS pixel), and a change of it that changes a class raises
+    // sysMainWindowClassChanged. Kept for the session's later profiles, each given it before its scripts run.
+    // Refused where setApplicationActive() is, and for a ratio or scale that is not a finite number above 0.
+    bool setMainWindowDevice(const TMainWindowInfo::Device& device);
+    std::optional<TMainWindowInfo::Device> mainWindowDevice() const { return mMainWindowDevice; }
+    // Whether the profile's scripts lay out for a main window of any shape, from their setAdaptiveLayout(); false
+    // with no profile open. Read it at profileLoaded, then follow adaptiveLayoutChanged.
+    bool adaptiveLayout() const;
     // The colour of the border around the main console, the room the borders leave, as setBorderColor() set it:
     // black until a script sets one, as the GUI's. Invalid with no profile open: read it at profileLoaded, then
     // follow mainBorderColorChanged.
@@ -1781,6 +1792,9 @@ signals:
     // differ from what was last sent or what they gave at profileLoaded, so a turn that changes them more than once
     // sends them once.
     void mainConsoleAreaChanged(const QString& profile, const QSize& grid, const QRect& textRect);
+    // adaptiveLayout() changed. From the event loop, and only when it differs from what it was at profileLoaded or
+    // the last of these.
+    void adaptiveLayoutChanged(const QString& profile, bool adaptive);
     // mainBorderColor() changed, by setBorderColor(). From the event loop, with it as it is then, and only when it
     // differs from what was last sent or what it gave at profileLoaded.
     void mainBorderColorChanged(const QString& profile, const QColor& color);
@@ -2082,6 +2096,8 @@ private:
     QString mDeliveredLatency;
     // What mainConsoleGrid() and mainConsoleTextRect() gave at profileLoaded, then each mainConsoleAreaChanged
     std::optional<std::pair<QSize, QRect>> mDeliveredMainConsoleArea;
+    std::optional<bool> mDeliveredAdaptiveLayout;
+    std::optional<TMainWindowInfo::Device> mMainWindowDevice;
     // The same for mainBorderColor()
     std::optional<QColor> mDeliveredMainBorderColor;
     // What scriptWindows(), each label's labelContent() and each text box's textBoxContent() gave at profileLoaded,
