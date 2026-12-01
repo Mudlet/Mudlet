@@ -67,7 +67,9 @@ public:
     QString packageName(TAlias* pAlias);
     bool checkIfNew();
     void unmarkAsNew();
-
+    // Whether the substitution would match the pattern, so the alias would call itself forever. Neither an invalid
+    // pattern (its compile error says what is wrong) nor an empty substitution (it sends nothing) can loop.
+    static bool substitutionLoops(const QString& pattern, const QString& substitution);
 
 
     bool match(const QByteArray& haystack);
