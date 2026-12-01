@@ -18,15 +18,14 @@
  ***************************************************************************/
 
 /*
- * dlgAreaProperties edits one area's values for the fields its map defines (TAreaFields): what it shows for each, what
- * OK keeps, and that a value it cannot keep stops OK rather than being written or lost.
+ * dlgAreaProperties chooses the area an area is nested in: which areas it offers, what OK nests, and that a choice the
+ * map no longer allows by OK, as scripts changed it meanwhile, is refused rather than kept.
  */
 
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFileInfo>
 #include <QLabel>
-#include <QLineEdit>
 #include <QMessageBox>
 #include <QPointer>
 #include <QTemporaryDir>
@@ -38,7 +37,6 @@
 #include "MudletApp.h"
 #include "MudletInstanceCoordinator.h"
 #include "TArea.h"
-#include "TAreaFields.h"
 #include "TMap.h"
 #include "TRoomDB.h"
 #include "dlgAreaProperties.h"
@@ -68,7 +66,6 @@ private:
 
     TMap* map() const { return mpHost->mpMap.data(); }
     TRoomDB* roomDB() const { return mpHost->mpMap->mpRoomDB.get(); }
-    TArea* zone() const { return roomDB()->getArea(mZoneId); }
 
     void deleteProfileDirectory() const
     {
@@ -78,22 +75,14 @@ private:
         }
     }
 
-    // A zone inside a continent, and a field of each type
-    void buildMap(const bool withFields = true)
+    // A zone inside a continent
+    void buildMap()
     {
         map()->mapClear();
         mContinentId = roomDB()->addArea(qsl("Continent"));
         mZoneId = roomDB()->addArea(qsl("Zone"));
         QVERIFY(mContinentId > 0 && mZoneId > 0);
         QCOMPARE(roomDB()->setAreaParent(mZoneId, mContinentId), TRoomDB::AreaParentResult::Changed);
-        QMap<QString, TAreaFields::Field> fields;
-        if (withFields) {
-            fields.insert(qsl("levelRange"), TAreaFields::Field{qsl("levelRange"), qsl("Level range"), TAreaFields::Type::Range, true, {}});
-            fields.insert(qsl("noMagic"), TAreaFields::Field{qsl("noMagic"), qsl("No magic"), TAreaFields::Type::YesNo, true, {}});
-            fields.insert(qsl("population"), TAreaFields::Field{qsl("population"), qsl("Population"), TAreaFields::Type::Number, false, {}});
-            fields.insert(qsl("terrain"), TAreaFields::Field{qsl("terrain"), qsl("Terrain"), TAreaFields::Type::Choice, false, {qsl("forest"), qsl("swamp")}});
-        }
-        TAreaFields::setFields(*map(), fields);
     }
 
     dlgAreaProperties* openDialog()
@@ -102,17 +91,6 @@ private:
         return mpDialog;
     }
 
-    QWidget* editorFor(const QString& key) const
-    {
-        for (QWidget* pEditor : mpDialog->findChildren<QWidget*>(qsl("areaPropertiesField"))) {
-            if (pEditor->property("areaField").toString() == key) {
-                return pEditor;
-            }
-        }
-        return nullptr;
-    }
-    QLineEdit* lineFor(const QString& key) const { return qobject_cast<QLineEdit*>(editorFor(key)); }
-    QComboBox* listFor(const QString& key) const { return qobject_cast<QComboBox*>(editorFor(key)); }
     QComboBox* parentList() const { return mpDialog->findChild<QComboBox*>(qsl("areaPropertiesParent")); }
 
 private slots:
@@ -155,146 +133,6 @@ private slots:
         mSavedXdg.isNull() ? qunsetenv("XDG_CONFIG_HOME") : qputenv("XDG_CONFIG_HOME", mSavedXdg);
     }
 
-    void aMapWithNoFieldsSaysHowToDefineThem()
-    {
-        buildMap(false);
-        auto* pDialog = openDialog();
-        QCOMPARE(pDialog->fieldCount(), 0);
-        auto* pNone = pDialog->findChild<QLabel*>(qsl("areaPropertiesNoFields"));
-        QVERIFY(pNone);
-        QVERIFY(pNone->text().contains(qsl("setMapAreaFields")));
-    }
-
-    void eachFieldShowsTheAreasOwnValue()
-    {
-        buildMap();
-        zone()->mUserData = {{qsl("levelRange"), qsl("10-20")}, {qsl("noMagic"), qsl("false")}, {qsl("population"), qsl("1200")}, {qsl("terrain"), qsl("swamp")}};
-        openDialog();
-        QCOMPARE(mpDialog->fieldCount(), 4);
-        QCOMPARE(lineFor(qsl("levelRange"))->text(), qsl("10-20"));
-        QCOMPARE(lineFor(qsl("population"))->text(), qsl("1200"));
-        QCOMPARE(listFor(qsl("noMagic"))->currentData().toString(), qsl("false"));
-        QCOMPARE(listFor(qsl("terrain"))->currentText(), qsl("swamp"));
-        QCOMPARE(lineFor(qsl("levelRange"))->accessibleName(), qsl("Level range"));
-    }
-
-    // An inherited field the zone has no value for shows what it takes from the continent, and where from
-    void anInheritedFieldShowsTheParentAreasValue()
-    {
-        buildMap();
-        roomDB()->getArea(mContinentId)->mUserData = {{qsl("levelRange"), qsl("1-50")}, {qsl("noMagic"), qsl("true")}};
-        openDialog();
-        QCOMPARE(lineFor(qsl("levelRange"))->text(), QString());
-        QCOMPARE(lineFor(qsl("levelRange"))->placeholderText(), qsl("1-50 (from Continent)"));
-        QCOMPARE(listFor(qsl("noMagic"))->currentText(), qsl("(from Continent: Yes)"));
-        QVERIFY(!listFor(qsl("noMagic"))->currentData().isValid());
-    }
-
-    void okKeepsWhatWasEnteredAndRemovesWhatWasEmptied()
-    {
-        buildMap();
-        zone()->mUserData = {{qsl("population"), qsl("1200")}, {qsl("other"), qsl("left alone")}};
-        openDialog();
-        lineFor(qsl("levelRange"))->setText(qsl(" 10-20 "));
-        lineFor(qsl("population"))->clear();
-        listFor(qsl("noMagic"))->setCurrentIndex(listFor(qsl("noMagic"))->findData(qsl("true")));
-        listFor(qsl("terrain"))->setCurrentText(qsl("forest"));
-        mpDialog->accept();
-
-        QCOMPARE(zone()->mUserData,
-                 (QMap<QString, QString>{{qsl("levelRange"), qsl("10-20")}, {qsl("noMagic"), qsl("true")}, {qsl("terrain"), qsl("forest")}, {qsl("other"), qsl("left alone")}}));
-    }
-
-    // Nothing is written while one value does not fit: the player is told which, and the dialog stays open
-    void okRefusesAValueThatDoesNotFitAndKeepsNothing()
-    {
-        buildMap();
-        openDialog();
-        mpDialog->show();
-        lineFor(qsl("population"))->setText(qsl("many"));
-        lineFor(qsl("levelRange"))->setText(qsl("10-20"));
-        QString told;
-        QTimer answer;
-        answer.setInterval(20ms);
-        connect(&answer, &QTimer::timeout, this, [&]() {
-            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
-                told = box->text();
-                answer.stop();
-                box->accept();
-            }
-        });
-        answer.start();
-        mpDialog->accept();
-
-        QVERIFY2(told.contains(qsl("Population")), qPrintable(told));
-        QVERIFY(mpDialog->isVisible());
-        QVERIFY(zone()->mUserData.isEmpty());
-    }
-
-    // A script's value that does not fit is kept as it is while it is left alone, so opening the dialog and pressing OK
-    // changes nothing
-    void aValueThatDoesNotFitIsKeptWhileUnchanged()
-    {
-        buildMap();
-        zone()->mUserData = {{qsl("population"), qsl("lots")}, {qsl("terrain"), qsl("mountains")}};
-        openDialog();
-        QCOMPARE(lineFor(qsl("population"))->text(), qsl("lots"));
-        QCOMPARE(listFor(qsl("terrain"))->currentText(), qsl("mountains"));
-        mpDialog->accept();
-        QCOMPARE(zone()->mUserData, (QMap<QString, QString>{{qsl("population"), qsl("lots")}, {qsl("terrain"), qsl("mountains")}}));
-    }
-
-    // OK on a row nobody touched leaves its text as the area had it, to the byte, though the dialog would write it
-    // otherwise: without the spaces, and "true" for "yes"
-    void anUntouchedValueIsKeptExactly()
-    {
-        buildMap();
-        zone()->mUserData = {{qsl("population"), qsl(" 1200 ")}, {qsl("noMagic"), qsl("yes")}};
-        openDialog();
-        mpDialog->accept();
-        QCOMPARE(zone()->mUserData, (QMap<QString, QString>{{qsl("population"), qsl(" 1200 ")}, {qsl("noMagic"), qsl("yes")}}));
-    }
-
-    // An entered value is kept in the form setAreaFieldValue() gives it, so a script reads the same text either way
-    void anEnteredValueIsKeptAsTheLuaApiKeepsIt()
-    {
-        buildMap();
-        openDialog();
-        lineFor(qsl("population"))->setText(qsl("1e3"));
-        lineFor(qsl("levelRange"))->setText(qsl("10 - 20"));
-        listFor(qsl("noMagic"))->setCurrentIndex(listFor(qsl("noMagic"))->findData(qsl("true")));
-        mpDialog->accept();
-
-        QCOMPARE(zone()->mUserData, (QMap<QString, QString>{{qsl("population"), qsl("1000")}, {qsl("levelRange"), qsl("10-20")}, {qsl("noMagic"), qsl("true")}}));
-    }
-
-    // What OK keeps is redrawn, as a value set by setAreaFieldValue() is; nothing kept leaves the drawing alone
-    void okRedrawsTheAreaOnlyWhenItKeptSomething()
-    {
-        buildMap();
-        openDialog();
-        const quint64 untouched = map()->appearanceRevision();
-        mpDialog->accept();
-        QCOMPARE(map()->appearanceRevision(), untouched);
-
-        openDialog();
-        lineFor(qsl("population"))->setText(qsl("1200"));
-        const quint64 beforeOk = map()->appearanceRevision();
-        mpDialog->accept();
-        QVERIFY2(map()->appearanceRevision() > beforeOk, "keeping a value left the area as it was drawn");
-    }
-
-    void aTextValueKeepsItsSpaces()
-    {
-        buildMap();
-        TAreaFields::setFields(*map(), {{qsl("notes"), TAreaFields::Field{qsl("notes"), qsl("Notes"), TAreaFields::Type::Text, false, {}}}});
-        openDialog();
-        lineFor(qsl("notes"))->setText(qsl("  indented"));
-        mpDialog->accept();
-
-        QCOMPARE(zone()->mUserData, (QMap<QString, QString>{{qsl("notes"), qsl("  indented")}}));
-    }
-
     // Says what it was told on OK, answering the message box from its own event loop
     QString textOfTheMessageOnOk()
     {
@@ -314,28 +152,30 @@ private slots:
     }
 
     // The area deleted, and another made under its ID, while the dialog is open: that one is not the area edited
-    void okWritesNothingOnceTheAreaIsReplaced()
+    void okNestsNothingOnceTheAreaIsReplaced()
     {
         buildMap();
+        const int islandId = roomDB()->addArea(qsl("Island"));
         openDialog();
         mpDialog->show();
-        lineFor(qsl("population"))->setText(qsl("1200"));
+        parentList()->setCurrentIndex(parentList()->findData(islandId));
         QVERIFY(roomDB()->removeArea(mZoneId));
         QVERIFY(roomDB()->addArea(mZoneId, qsl("Another zone")));
 
         const QString told = textOfTheMessageOnOk();
 
         QVERIFY2(told.contains(qsl("changed")), qPrintable(told));
-        QVERIFY(zone()->mUserData.isEmpty());
+        QCOMPARE(roomDB()->getAreaParent(mZoneId), std::nullopt);
     }
 
-    // The area deleted while the dialog is open: the edits have nowhere to go, and the player is told so
+    // The area deleted while the dialog is open: the choice has nowhere to go, and the player is told so
     void okSaysSoOnceTheAreaIsDeleted()
     {
         buildMap();
+        const int islandId = roomDB()->addArea(qsl("Island"));
         openDialog();
         mpDialog->show();
-        lineFor(qsl("population"))->setText(qsl("1200"));
+        parentList()->setCurrentIndex(parentList()->findData(islandId));
         QVERIFY(roomDB()->removeArea(mZoneId));
 
         const QString told = textOfTheMessageOnOk();
@@ -344,13 +184,14 @@ private slots:
         QVERIFY(!mpDialog || !mpDialog->isVisible());
     }
 
-    // As setAreaFieldValue() is refused while a map is loaded or saved, so is OK, and the edits stay for later
+    // As setAreaParent() is refused while a map is loaded or saved, so is OK, and the choice stays for later
     void okWaitsWhileTheMapIsLoadedOrSaved()
     {
         buildMap();
+        const int islandId = roomDB()->addArea(qsl("Island"));
         openDialog();
         mpDialog->show();
-        lineFor(qsl("population"))->setText(qsl("1200"));
+        parentList()->setCurrentIndex(parentList()->findData(islandId));
         QString told;
         {
             const TMap::MapOperationScope operation(map());
@@ -359,29 +200,13 @@ private slots:
 
         QVERIFY2(told.contains(qsl("loaded or saved")), qPrintable(told));
         QVERIFY(mpDialog && mpDialog->isVisible());
-        QVERIFY(zone()->mUserData.isEmpty());
+        QCOMPARE(roomDB()->getAreaParent(mZoneId), std::optional<int>(mContinentId));
 
         mpDialog->accept();
-        QCOMPARE(zone()->mUserData, (QMap<QString, QString>{{qsl("population"), qsl("1200")}}));
+        QCOMPARE(roomDB()->getAreaParent(mZoneId), std::optional<int>(islandId));
     }
 
-    // Deleted and named anew under its ID, the area is still listed, so it was changed rather than deleted
-    void okSaysTheAreaChangedOnceItIsNamedAnewUnderItsId()
-    {
-        buildMap();
-        openDialog();
-        mpDialog->show();
-        lineFor(qsl("population"))->setText(qsl("1200"));
-        QVERIFY(roomDB()->removeArea(mZoneId));
-        QVERIFY(roomDB()->setAreaName(mZoneId, qsl("Another zone")));
-        QVERIFY(!roomDB()->getArea(mZoneId));
-
-        const QString told = textOfTheMessageOnOk();
-
-        QVERIFY2(told.contains(qsl("changed")), qPrintable(told));
-    }
-
-    // Nothing typed, nothing lost: OK closes without a message, whatever happened to the area meanwhile
+    // Nothing chosen, nothing lost: OK closes without a message, whatever happened to the area meanwhile
     void okOnAnUntouchedDialogSaysNothingOnceTheAreaIsDeleted()
     {
         buildMap();
@@ -395,47 +220,19 @@ private slots:
         QVERIFY(!mpDialog || !mpDialog->isVisible());
     }
 
-    // The fields defined anew while the dialog is open: its rows were checked against the old ones
-    void okWritesNothingOnceTheFieldsAreRedefined()
+    // An area made with Create has only a name until it has rooms, and a group such as a continent may never have any:
+    // it can be nested, and be a parent, all the same
+    void anAreaWithOnlyANameCanBeNested()
     {
         buildMap();
-        openDialog();
-        mpDialog->show();
-        lineFor(qsl("population"))->setText(qsl("1200"));
-        TAreaFields::setFields(*map(), {{qsl("population"), TAreaFields::Field{qsl("population"), qsl("Population"), TAreaFields::Type::Choice, false, {qsl("few"), qsl("many")}}}});
-
-        const QString told = textOfTheMessageOnOk();
-
-        QVERIFY2(told.contains(qsl("changed")), qPrintable(told));
-        QVERIFY(zone()->mUserData.isEmpty());
-    }
-
-    // A map loaded or deleted while the dialog is open may hold an area of the same ID, which is another area: OK
-    // writes nothing to it, and says so
-    void okWritesNothingOnceTheMapIsReplaced()
-    {
-        buildMap();
-        openDialog();
-        mpDialog->show();
-        lineFor(qsl("population"))->setText(qsl("1200"));
-        map()->mapClear();
-        QVERIFY(roomDB()->addArea(mZoneId, qsl("Another zone")));
-        QString told;
-        QTimer answer;
-        answer.setInterval(20ms);
-        connect(&answer, &QTimer::timeout, this, [&]() {
-            if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
-                told = box->text();
-                answer.stop();
-                box->accept();
-            }
-        });
-        answer.start();
+        const int groupId = mZoneId + 10;
+        QVERIFY(roomDB()->setAreaName(groupId, qsl("Group")));
+        QVERIFY(!roomDB()->getArea(groupId));
+        mpDialog = new dlgAreaProperties(map(), groupId);
+        QVERIFY(parentList());
+        parentList()->setCurrentIndex(parentList()->findData(mContinentId));
         mpDialog->accept();
-
-        QVERIFY2(told.contains(qsl("replaced")), qPrintable(told));
-        QVERIFY(zone()->mUserData.isEmpty());
-        QVERIFY(!mpDialog || !mpDialog->isVisible());
+        QCOMPARE(roomDB()->getAreaParent(groupId), std::optional<int>(mContinentId));
     }
 
     // Any area can be the parent but the area itself, the ones inside it, which would make a loop, and the default
@@ -475,55 +272,18 @@ private slots:
         QCOMPARE(roomDB()->getAreaParent(mZoneId), std::nullopt);
     }
 
-    // Nesting needs no fields, so a map without any still offers it, with OK to keep it
-    void aMapWithNoFieldsStillOffersTheParentArea()
-    {
-        buildMap(false);
-        const int islandId = roomDB()->addArea(qsl("Island"));
-        openDialog();
-        QVERIFY(parentList());
-        QVERIFY(parentList()->isVisibleTo(mpDialog));
-        auto* pButtons = mpDialog->findChild<QDialogButtonBox*>(qsl("areaPropertiesButtons"));
-        QVERIFY(pButtons && pButtons->button(QDialogButtonBox::Ok));
-        parentList()->setCurrentIndex(parentList()->findData(islandId));
-        mpDialog->accept();
-        QCOMPARE(roomDB()->getAreaParent(mZoneId), std::optional<int>(islandId));
-    }
-
-    // The default area holds the rooms of no area and cannot be nested, so it has nothing to edit without fields
+    // The default area holds the rooms of no area and cannot be nested, so it has nothing to edit
     void theDefaultAreaOffersNoParent()
     {
-        buildMap(false);
+        buildMap();
         mpDialog = new dlgAreaProperties(map(), -1);
         QVERIFY(!parentList());
         auto* pButtons = mpDialog->findChild<QDialogButtonBox*>(qsl("areaPropertiesButtons"));
         QVERIFY(pButtons && pButtons->button(QDialogButtonBox::Close) && !pButtons->button(QDialogButtonBox::Ok));
     }
 
-    // What an inherited field would take follows the parent chosen, before OK; choosing it writes no value
-    void anInheritedFieldFollowsTheParentChosen()
-    {
-        buildMap();
-        roomDB()->getArea(mContinentId)->mUserData = {{qsl("levelRange"), qsl("1-50")}, {qsl("noMagic"), qsl("true")}};
-        const int islandId = roomDB()->addArea(qsl("Island"));
-        roomDB()->getArea(islandId)->mUserData = {{qsl("levelRange"), qsl("5-10")}};
-        openDialog();
-        parentList()->setCurrentIndex(parentList()->findData(islandId));
-        QCOMPARE(lineFor(qsl("levelRange"))->placeholderText(), qsl("5-10 (from Island)"));
-        QCOMPARE(listFor(qsl("noMagic"))->currentText(), qsl("(not set)"));
-        parentList()->setCurrentIndex(0);
-        QCOMPARE(lineFor(qsl("levelRange"))->placeholderText(), qsl("e.g. 10-20"));
-        parentList()->setCurrentIndex(parentList()->findData(mContinentId));
-        QCOMPARE(listFor(qsl("noMagic"))->currentText(), qsl("(from Continent: Yes)"));
-
-        parentList()->setCurrentIndex(parentList()->findData(islandId));
-        mpDialog->accept();
-        QCOMPARE(roomDB()->getAreaParent(mZoneId), std::optional<int>(islandId));
-        QVERIFY(zone()->mUserData.isEmpty());
-    }
-
     // A script may move the area chosen inside this one while the dialog is open: OK then refuses it rather than make a
-    // loop, says why, and keeps nothing else either
+    // loop, and says why
     void okRefusesAParentMovedInsideTheAreaMeanwhile()
     {
         buildMap();
@@ -531,14 +291,12 @@ private slots:
         openDialog();
         mpDialog->show();
         parentList()->setCurrentIndex(parentList()->findData(islandId));
-        lineFor(qsl("population"))->setText(qsl("1200"));
         QCOMPARE(roomDB()->setAreaParent(islandId, mZoneId), TRoomDB::AreaParentResult::Changed);
         const QString told = textOfTheMessageOnOk();
 
         QVERIFY2(told.contains(qsl("Island")) && told.contains(qsl("inside")), qPrintable(told));
         QVERIFY(mpDialog->isVisible());
         QCOMPARE(roomDB()->getAreaParent(mZoneId), std::optional<int>(mContinentId));
-        QVERIFY(zone()->mUserData.isEmpty());
     }
 
     // The parent chosen deleted, and another area made under its ID, while the dialog is open: that one is not the

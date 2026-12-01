@@ -57,7 +57,6 @@
 #include "dlgActionMainArea.h"
 #include "dlgKeysMainArea.h"
 #include "TArea.h"
-#include "TAreaFields.h"
 #include "TMap.h"
 #include "TRoomDB.h"
 #include "dlgAboutDialog.h"
@@ -151,8 +150,8 @@ private:
     static constexpr int scmLeastAuditedOnTheExporterFoot = 3;
     // Measured at 6, the explanation and an import failure among them; Module Help is disabled with no module chosen
     static constexpr int scmLeastAuditedInTheModuleManager = 5;
-    // A field of each kind - a line and a list - with their labels, and OK and Cancel
-    static constexpr int scmLeastAuditedInTheAreaProperties = 6;
+    // The parent area list and its label, and OK and Cancel
+    static constexpr int scmLeastAuditedInTheAreaProperties = 4;
 
     // A colour well's fill is a value rather than a surface, and its words are
     // chosen against that fill by generateButtonStyleSheet(), so it is not audited
@@ -308,13 +307,11 @@ private:
         QVERIFY2(mpExporter->findChild<QWidget*>(qsl("exporterDetailsColumn")), "the package exporter built no details column, so there is nothing to walk");
         QVERIFY2(mpExporter->findChild<QWidget*>(qsl("exporterFoot")), "the package exporter built no foot, so there is nothing to walk");
 
-        // An area with a value in a line and one in a list, so both kinds of field carry text to read
+        // An area nested in another, so the parent area list carries a name to read
         const int areaId = mpHost->mpMap->mpRoomDB->addArea(qsl("Audited area"));
-        QVERIFY(areaId > 0);
-        TAreaFields::setFields(*mpHost->mpMap,
-                               {{qsl("population"), TAreaFields::Field{qsl("population"), qsl("Population"), TAreaFields::Type::Number, false, {}}},
-                                {qsl("noMagic"), TAreaFields::Field{qsl("noMagic"), qsl("No magic"), TAreaFields::Type::YesNo, false, {}}}});
-        mpHost->mpMap->mpRoomDB->getArea(areaId)->mUserData = {{qsl("population"), qsl("1200")}, {qsl("noMagic"), qsl("true")}};
+        const int parentId = mpHost->mpMap->mpRoomDB->addArea(qsl("Audited parent"));
+        QVERIFY(areaId > 0 && parentId > 0);
+        QCOMPARE(mpHost->mpMap->mpRoomDB->setAreaParent(areaId, parentId), TRoomDB::AreaParentResult::Changed);
         mpAreaProperties = new dlgAreaProperties(mpHost->mpMap.data(), areaId);
         mpAreaProperties->show();
         QVERIFY(QTest::qWaitForWindowExposed(mpAreaProperties));

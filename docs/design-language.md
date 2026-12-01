@@ -2198,18 +2198,16 @@ shell, and none on the dialog.
 | `installButton`, `uninstallButton`, `helpButton` | The `.ui` file's buttons at the trailing end of the foot, carrying `packages-install-file.svg`, `editor-delete.svg` and `about-docs.svg` |
 
 ...and the area properties dialog's, with an `areaProperties*` prefix. `dlgAreaProperties` is
-built in code, a form with the parent area and one row per field the map defines (`TAreaFields`), and
+built in code, a form with the area's parent area, and
 `applyAreaPropertiesStyle()` sets one sheet on its shell - the page, the input and button
 recipes scoped to it, and the labels in the chrome tone - again on every appearance change.
 
 | Name | What it is |
 | --- | --- |
 | `areaPropertiesShell` | The runtime-built root widget the sheet is set on |
-| `areaPropertiesForm` | The form: the parent area, then the fields |
+| `areaPropertiesForm` | The form: the parent area |
 | `areaPropertiesParent` | The list choosing the area this one is nested in, or none for the top level; not there for the default area |
-| `areaPropertiesField` | Every field's editor: a line for text, a number or a range, a list for yes/no or a choice. Which field it edits is in its `areaField` property, the field's key |
-| `areaPropertiesNoFields` | What the dialog says under the parent area when the map defines no fields |
-| `areaPropertiesButtons` | OK and Cancel, or Close when there is nothing to edit. OK carries `uiDesign::scmProp_primaryButton` |
+| `areaPropertiesButtons` | OK and Cancel, or Close for the default area, which has no parent to choose. OK carries `uiDesign::scmProp_primaryButton` |
 
 Three of the `settings*` names are not the settings dialog's alone.
 `settingsRail` and `settingsFocused` are the contract `SidebarItemDelegate` and

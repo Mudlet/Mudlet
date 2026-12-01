@@ -3008,8 +3008,8 @@ void T2DMap::slot_configureAreas()
     const bool initialDeleteEnabled = initialHasSelection && initialAreaId != -1;
     renameBtn->setEnabled(initialRenameEnabled);
     deleteBtn->setEnabled(initialDeleteEnabled);
-    // An area that so far only has a name has nowhere to keep values
-    propertiesBtn->setEnabled(initialHasSelection && mpMap->mpRoomDB->getArea(initialAreaId));
+    // The default area cannot be nested; an area that so far only has a name can, as a continent often has no rooms
+    propertiesBtn->setEnabled(initialHasSelection && initialAreaId > 0);
     hbox->addStretch(1);
     hbox->addWidget(createBtn);
     hbox->addWidget(renameBtn);
@@ -3025,7 +3025,7 @@ void T2DMap::slot_configureAreas()
             propertiesBtn->setEnabled(false);
             return;
         }
-        propertiesBtn->setEnabled(mpMap && mpMap->mpRoomDB->getArea(current->data(Qt::UserRole).toInt()));
+        propertiesBtn->setEnabled(current->data(Qt::UserRole).toInt() > 0);
 
         const int areaId = current->data(Qt::UserRole).toInt();
         // default area (-1) must not be renamed or deleted
@@ -3090,7 +3090,7 @@ void T2DMap::slot_configureAreas()
 
     connect(propertiesBtn, &QPushButton::clicked, this, [this, dialog, listWidget]() {
         auto* item = listWidget->currentItem();
-        if (!item || !mpMap || !mpMap->mpRoomDB->getArea(item->data(Qt::UserRole).toInt())) {
+        if (!item || !mpMap || item->data(Qt::UserRole).toInt() < 1 || !mpMap->mpRoomDB->getAreaNamesMap().contains(item->data(Qt::UserRole).toInt())) {
             return;
         }
         auto* pProperties = new dlgAreaProperties(mpMap, item->data(Qt::UserRole).toInt(), dialog);

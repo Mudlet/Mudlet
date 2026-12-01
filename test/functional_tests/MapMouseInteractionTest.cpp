@@ -4702,6 +4702,24 @@ private slots:
         QCOMPARE(mLastWarningText, qsl("The map is being loaded or saved. Try again once that is done."));
     }
 
+    // An area made with Create has only a name until it has rooms, and a continent may never have any: it can be nested
+    // all the same. The default area cannot be
+    void test_propertiesAreOfferedForEveryAreaButTheDefault()
+    {
+        showMapWithAnotherArea();
+        const int groupId = mOtherAreaId + 10;
+        QVERIFY(map()->mpRoomDB->setAreaName(groupId, qsl("Group")));
+        QVERIFY(!map()->mpRoomDB->getArea(groupId));
+        QVERIFY(openConfigureAreas());
+        QPushButton* pProperties = configureAreasButton(qsl("Properties..."));
+        QVERIFY(pProperties);
+
+        QVERIFY(selectConfiguredArea(qsl("Group (%1)").arg(groupId)));
+        QVERIFY(pProperties->isEnabled());
+        QVERIFY(selectConfiguredArea(qsl("Default Area (-1)")));
+        QVERIFY(!pProperties->isEnabled());
+    }
+
     // Regression test: slot_configureAreas() used to preselect by index into
     // the mapper's dropdown, which omits the default area when it's hidden,
     // against a list that always includes it - misaligning the two whenever
