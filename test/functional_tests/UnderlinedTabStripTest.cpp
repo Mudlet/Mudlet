@@ -110,8 +110,6 @@ private:
     static constexpr int scmInkTolerance = 2;
     // A glyph's ink starts a fraction of a pixel off the side bearing its font reports
     static constexpr int scmBearingTolerance = 1;
-    // A thin stroke's strongest pixel moves with the fraction of a pixel the word starts at
-    static constexpr int scmThinStrokeTolerance = 8;
     // A word starts a fraction of a pixel in, so the halfway threshold can drop a faint end column in one drawing only
     static constexpr int scmInkExtentSlack = 2;
     static constexpr int scmScriptTabMinimumWidth = 120;
@@ -655,15 +653,36 @@ private:
             const QColor fill = commonestColour(grab, tab);
             QVERIFY2(TestPixels::readsAs(fill, scriptTabFill(), scmInkTolerance),
                      qPrintable(qsl("%1: tab %2 is filled %3 rather than the script's %4").arg(where, QString::number(index), fill.name(), scriptTabFill().name())));
-            const QColor ink = strongestInk(grab, tab, fill);
-            const QColor wanted = drawnWhole(pBar->font(), pBar->tabText(index), scriptTabInk(), fill, grab.devicePixelRatio()).strongest;
-            QVERIFY2(TestPixels::readsAs(ink, wanted, scmThinStrokeTolerance),
-                     qPrintable(qsl("%1: tab %2's word is written in %3, where the script's %4 drawn in this font reads %5")
+            // Qt's cross is drawn in its own ink, so only the tab short of it is read for the word's
+            QRect word = tab;
+            auto* pCross = qobject_cast<QAbstractButton*>(pBar->tabButton(index, QTabBar::RightSide));
+            if (pCross) {
+                const QRect cross = inWindow(strip, pCross->geometry());
+                if (rightToLeft(strip)) {
+                    word.setLeft(cross.right() + 1);
+                } else {
+                    word.setRight(cross.left() - 1);
+                }
+            }
+            // Held against the inks drawn in this font, since a thin stroke's strongest pixel depends on the font
+            const QColor ink = strongestInk(grab, word, fill);
+            const auto drawnIn = [&](const QColor& colour) {
+                return drawnWhole(pBar->font(), pBar->tabText(index), colour, fill, grab.devicePixelRatio()).strongest;
+            };
+            const QColor wanted = drawnIn(scriptTabInk());
+            // Some fonts' thin strokes stop short of their ink, fringed by subpixel smoothing, yet still most of the way there
+            QVERIFY2(5 * TestPixels::distance(ink, wanted) < TestPixels::distance(fill, wanted),
+                     qPrintable(qsl("%1: tab %2's word is written in %3, short of the script's %4, which drawn in this font reads %5")
                                         .arg(where, QString::number(index), ink.name(), scriptTabInk().name(), wanted.name())));
+            for (const QColor& designInk : {tokens.text, tokens.mutedText, tokens.accent, tokens.accentText}) {
+                const QColor design = drawnIn(designInk);
+                QVERIFY2(TestPixels::distance(ink, wanted) < TestPixels::distance(ink, design),
+                         qPrintable(qsl("%1: tab %2's word is written in %3, no nearer the script's %4, which drawn in this font reads %5, than the design's %6, which reads %7")
+                                            .arg(where, QString::number(index), ink.name(), scriptTabInk().name(), wanted.name(), designInk.name(), design.name())));
+            }
 
             // Qt's own cross: the size the application style gives it, where Qt lays it at the tab's trailing end rather
             // than beside the word, a gap short of it
-            auto* pCross = qobject_cast<QAbstractButton*>(pBar->tabButton(index, QTabBar::RightSide));
             if (!pCross) {
                 continue;
             }
