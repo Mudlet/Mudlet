@@ -240,6 +240,8 @@ static constexpr int scmEditorPatternTypeChrome = 60;
 static constexpr int scmEditorPatternNumberDigits = 2;
 static constexpr int scmEditorPatternDeleteButtonSize = 22;
 static constexpr int scmEditorPatternDeleteGlyphSize = 13;
+// From the cross's edge to its glyph, the focus hairline included
+static constexpr int scmEditorCrossInset = 2;
 static constexpr int scmEditorPatternDropIndicatorHeight = 2;
 static constexpr int scmEditorPatternDragThreshold = 4;
 static constexpr int scmEditorPatternRowLimit = 50;
@@ -2443,6 +2445,8 @@ void dlgTriggerEditor::createPatternItem(int index)
     pItem->singleLineTextEdit_pattern->setAccessibleName(tr("Pattern %1").arg(index + 1));
     //: Name of the dropdown that sets what kind of pattern a row holds, as a screen reader speaks it. %1 is the number of the row it belongs to.
     pItem->comboBox_patternType->setAccessibleName(tr("Pattern %1 type").arg(index + 1));
+    //: Name of the number box a line spacer pattern shows in place of a text field, holding how many lines go by before the next pattern is looked for, as a screen reader speaks it. %1 is the number of the row it belongs to.
+    pItem->spinBox_lineSpacer->setAccessibleName(tr("Pattern %1 lines").arg(index + 1));
     // Its glyph only shows under the mouse, so the keyboard needs its own way in
     pItem->toolButton_deletePattern->setFocusPolicy(Qt::TabFocus);
     pItem->toolButton_deletePattern->setFixedSize(scmEditorPatternDeleteButtonSize, scmEditorPatternDeleteButtonSize);
@@ -8926,7 +8930,7 @@ QList<QWidget*> dlgTriggerEditor::editorFormTabStops(const EditorViewType view) 
         return stops;
     }
     case EditorViewType::cmKeysView:
-        return {mpKeysMainArea->lineEdit_key_name, mpKeysMainArea->lineEdit_key_command, mpKeysMainArea->lineEdit_key_binding};
+        return {mpKeysMainArea->lineEdit_key_name, mpKeysMainArea->lineEdit_key_command, mpKeysMainArea->lineEdit_key_binding, mpButton_keyClear};
     case EditorViewType::cmActionView:
         return {mpActionsMainArea->lineEdit_action_name,
                 mpActionsMainArea->comboBox_action_button_rotation,
@@ -14465,6 +14469,15 @@ bool dlgTriggerEditor::eventFilter(QObject* watched, QEvent* event)
         return true;
     }
 
+    // A button takes Space alone; the two crosses take Return and Enter as the fields beside them do
+    if (event->type() == QEvent::KeyPress && (watched == mpButton_keyClear || (mpTriggersMainArea && watched == mpTriggersMainArea->toolButton_clearSoundFile))) {
+        const int key = static_cast<QKeyEvent*>(event)->key();
+        if (key == Qt::Key_Return || key == Qt::Key_Enter) {
+            static_cast<QAbstractButton*>(watched)->click();
+            return true;
+        }
+    }
+
     if (mIsGrabKey) {
         if (event->type() == QEvent::KeyPress) {
             auto* keyEvent = static_cast<QKeyEvent*>(event);
@@ -15516,8 +15529,17 @@ void dlgTriggerEditor::slot_toggleGroupBoxColorizeTrigger(const bool state)
     }
 }
 
+// Before a cross hides itself: Qt would hand the keyboard on to the next control, not back to the field it emptied
+static void handKeyboardBackToField(const QWidget* pCross, QWidget* pField)
+{
+    if (pCross->hasFocus()) {
+        pField->setFocus(Qt::OtherFocusReason);
+    }
+}
+
 void dlgTriggerEditor::slot_clearSoundFile()
 {
+    handKeyboardBackToField(mpTriggersMainArea->toolButton_clearSoundFile, mpTriggersMainArea->lineEdit_soundFile);
     showTriggerSoundFile(QString());
     slot_saveProperty_TriggerSoundFile();
 }
@@ -15595,6 +15617,21 @@ static void describeEditorControl(QWidget* pControl, const QString& name, const 
     pControl->setAccessibleName(name);
     pControl->setAccessibleDescription(tip);
     pControl->setToolTip(utils::richText(tip));
+}
+
+// A cross that empties a field, drawn as its glyph alone: a frame round a glyph this small reads as a second control.
+// The keyboard's accent is the segments' and the chips' hairline, there at rest in no colour so focus moves nothing.
+static QString editorCrossStyleSheet(const QString& selector, const uiDesign::ThemeTokens& tokens)
+{
+    return qsl("%1 { border: %2px solid transparent; border-radius: %3px; background: transparent; padding: %4px; }"
+               "%1:hover { background-color: %5; }"
+               "%1:focus { border-color: %6; }")
+            .arg(selector,
+                 QString::number(uiDesign::scmInputBorderWidth),
+                 QString::number(uiDesign::scmRadiusChip),
+                 QString::number(scmEditorCrossInset - uiDesign::scmInputBorderWidth),
+                 tokens.hoverSoft,
+                 tokens.accent.name());
 }
 
 // The strip wraps rather than squeezing, so a narrow editor costs the options a line, not the patterns their width
@@ -15766,6 +15803,8 @@ void dlgTriggerEditor::buildTriggerOptionsStrip()
                           tr("Forget the sound file."));
     pForm->toolButton_clearSoundFile->setAutoRaise(true);
     pForm->toolButton_clearSoundFile->setFocusPolicy(Qt::StrongFocus);
+    // For Return and Enter, which a button does not take
+    pForm->toolButton_clearSoundFile->installEventFilter(this);
     pSoundLayout->addWidget(pForm->checkBox_soundTrigger);
     pSoundLayout->addWidget(pSoundField);
     pSoundLayout->addWidget(pForm->toolButton_clearSoundFile);
@@ -16067,10 +16106,16 @@ void dlgTriggerEditor::buildKeyBindingRow()
     mpButton_keyClear = new QToolButton(mpKeysMainArea);
     mpButton_keyClear->setObjectName(qsl("editorKeyClear"));
     mpButton_keyClear->setAutoRaise(true);
-    mpButton_keyClear->setFocusPolicy(Qt::NoFocus);
+    // The keyboard's one way to unbind a key: a listening field takes every key, Delete included, as the binding
+    mpButton_keyClear->setFocusPolicy(Qt::StrongFocus);
     mpButton_keyClear->setIconSize(QSize(scmEditorPatternDeleteGlyphSize, scmEditorPatternDeleteGlyphSize));
-    //: Tooltip on the cross that takes the keystroke off a key, leaving it bound to nothing
-    mpButton_keyClear->setToolTip(utils::richText(tr("Forget this key")));
+    describeEditorControl(mpButton_keyClear,
+                          //: Accessible name of the cross that takes the keystroke off a key
+                          tr("Remove the keystroke"),
+                          //: Tooltip on the cross that takes the keystroke off a key, leaving it bound to nothing
+                          tr("Forget this key"));
+    // For Return and Enter, which a button does not take
+    mpButton_keyClear->installEventFilter(this);
 
     mpLabel_keyHint = new QLabel(mpKeysMainArea);
     mpLabel_keyHint->setObjectName(qsl("editorKeyHint"));
@@ -16098,6 +16143,7 @@ void dlgTriggerEditor::buildKeyBindingRow()
 
     // Through the capture path, so forgetting is one undo entry like any other change to the key
     connect(mpButton_keyClear, &QAbstractButton::clicked, this, [this]() {
+        handKeyboardBackToField(mpButton_keyClear, mpKeysMainArea->lineEdit_key_binding);
         endKeyGrab();
         keyGrabCallback(Qt::Key_unknown, Qt::NoModifier);
         slot_itemEdited();
@@ -16425,6 +16471,17 @@ void dlgTriggerEditor::reflectTriggerMatchMode()
     }
     // Also off while the segments are: checkForMoreThanOneTriggerItem() disables them for a single pattern
     mpWidget_matchWithinRow->setEnabled(allMode && mpWidget_matchModeRows->isEnabled());
+
+    // Tab stops on the chosen segment only, and the arrows move between the two. Qt does the same for a radio group
+    // only once one of it has had the keyboard, so until then Tab would land on whichever comes first.
+    QRadioButton* pChosen = allMode ? mpRadioButton_matchAll : mpRadioButton_matchAny;
+    QRadioButton* pOther = allMode ? mpRadioButton_matchAny : mpRadioButton_matchAll;
+    if (pChosen->focusPolicy() != Qt::TabFocus || pOther->focusPolicy() != Qt::NoFocus) {
+        pChosen->setFocusPolicy(Qt::TabFocus);
+        pOther->setFocusPolicy(Qt::NoFocus);
+        // updateEditorTabOrder() leaves a widget with no focus out, so the chosen one is put back in its place
+        updateEditorTabOrder();
+    }
 }
 
 void dlgTriggerEditor::setTriggerOptionsShown(const bool shown)
@@ -17588,7 +17645,6 @@ void dlgTriggerEditor::applyEditorShellStyle()
     const QColor borderColor = tokens.border;
     const QColor mutedText = tokens.mutedText;
     const QColor disabledText = tokens.disabledText;
-    const QString hoverSoft = tokens.hoverSoft;
     const QString accentSoft = tokens.accentSoft;
     const QColor accentText = tokens.accentText;
     // Set per form: a QLineEdit rule on the window would also reach the find bar and the trees' editors
@@ -17745,12 +17801,7 @@ void dlgTriggerEditor::applyEditorShellStyle()
                           .arg(borderColor.name(), mutedText.name(), accentColor.name(), accentText.name(), accentSoft, QString::number(uiDesign::scmRadiusInput))
                           .arg(fieldColor.name(), hoveredBorder.name(), QString::number(uiDesign::scmInputBorderWidth), QString::number(scmEditorSegmentPaddingVertical))
                           .arg(QString::number(scmEditorSegmentPaddingHorizontal), disabledText.name(), QString::number(scmEditorSegmentPaddingHorizontal + uiDesign::scmInputBorderWidth))
-                + uiDesign::disclosureButtonStyleSheet(qsl("#toolButton_toggleExtraControls"), tokens)
-                + qsl( // The button that empties the sound file field, drawn as
-                          // the picture alone: a frame round a glyph this small reads as a second control
-                          "#toolButton_clearSoundFile { border: none; border-radius: %1px; background: transparent; padding: 2px; }"
-                          "#toolButton_clearSoundFile:hover { background-color: %2; }")
-                          .arg(QString::number(uiDesign::scmRadiusChip), hoverSoft));
+                + uiDesign::disclosureButtonStyleSheet(qsl("#toolButton_toggleExtraControls"), tokens) + editorCrossStyleSheet(qsl("#toolButton_clearSoundFile"), tokens));
     }
 
     if (mpScriptsMainArea) {
@@ -17759,11 +17810,9 @@ void dlgTriggerEditor::applyEditorShellStyle()
 
     if (mpKeysMainArea) {
         mpKeysMainArea->setStyleSheet(formRules
-                                      + qsl("#lineEdit_key_binding[editorListening=\"true\"] { border: %3px solid %1; background-color: %2; }"
-                                            "#editorKeyClear { border: none; border-radius: %4px; background: transparent; padding: 2px; }"
-                                            "#editorKeyClear:hover { background-color: %5; }")
+                                      + qsl("#lineEdit_key_binding[editorListening=\"true\"] { border: %3px solid %1; background-color: %2; }")
                                                 .arg(accentColor.name(), accentSoft, QString::number(uiDesign::scmInputBorderWidth))
-                                                .arg(QString::number(uiDesign::scmRadiusChip), hoverSoft));
+                                      + editorCrossStyleSheet(qsl("#editorKeyClear"), tokens));
     }
 
     for (QWidget* pMainArea : {static_cast<QWidget*>(mpTimersMainArea), static_cast<QWidget*>(mpAliasMainArea), static_cast<QWidget*>(mpActionsMainArea), static_cast<QWidget*>(mpVarsMainArea)}) {

@@ -26,17 +26,21 @@
  */
 
 #include <QAccessible>
+#include <QAction>
 #include <QApplication>
+#include <QCheckBox>
 #include <QComboBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPlainTextEdit>
+#include <QRadioButton>
 #include <QScrollArea>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QTreeWidgetItemIterator>
 #include <QtTest/QtTest>
+#include <functional>
 
 #include "ChipRow.h"
 #include "Host.h"
@@ -44,8 +48,13 @@
 #include "ProfileSessionTestHelper.h"
 #include "ScriptUnit.h"
 #include "SidebarToggle.h"
+#include "TAction.h"
+#include "TAlias.h"
 #include "TConsole.h"
+#include "TKey.h"
 #include "TScript.h"
+#include "TTrigger.h"
+#include "uiDesign.h"
 #include "dlgActionMainArea.h"
 #include "dlgAliasMainArea.h"
 #include "dlgKeysMainArea.h"
@@ -60,10 +69,35 @@
 #include "mudlet.h"
 
 #include "GroupedTest.h"
+#include "PixelTestHelper.h"
 
 // The Folders view shows the form of the type it opened, so it has no EditorViewType of its own
 enum class Section { Triggers, Aliases, Scripts, Timers, Keys, Buttons, Variables, Folders };
 Q_DECLARE_METATYPE(Section)
+
+// What a form shows depends on the item and on what is chosen on it, so the Tab walk is made in each of these
+enum class FormState {
+    NewItem,
+    TriggerOptionsShown,
+    TriggerMatchingAll,
+    TriggerSoundFile,
+    LineSpacerPattern,
+    ColourPattern,
+    PromptPattern,
+    AliasFromAPackage,
+    ScriptWithoutEvents,
+    ScriptThatDoesNotCompile,
+    OffsetTimer,
+    BoundKey,
+    KeyGroup,
+    PushDownButton,
+    Toolbar,
+    Menu,
+    PackageTopFolder,
+    TableVariable,
+    NewTableVariable
+};
+Q_DECLARE_METATYPE(FormState)
 
 class EditorKeyboardFocusTest : public QObject
 {
@@ -84,6 +118,12 @@ private:
     const QStringList mScriptEvents{qsl("sysConnectionEvent"), qsl("MyEvent")};
     // A string, which the code pane edits; a table's value is not typed there
     const QString mVariableName = qsl("keyboardFocusVariable");
+    const QString mTableVariableName = qsl("keyboardFocusTable");
+    const QString mOffsetTimerName = qsl("keyboardFocusOffsetTimer");
+
+    // Room round a cross for its hairline, and the most a pixel of it may differ from the accent
+    static constexpr int scmShotMargin = 2;
+    static constexpr int scmInkTolerance = 8;
 
     void settle() { QCoreApplication::processEvents(); }
 
@@ -474,6 +514,433 @@ private:
         return pItem;
     }
 
+    static QTreeWidgetItem* rowCalled(QTreeWidget* pTree, const QString& name)
+    {
+        for (QTreeWidgetItemIterator it(pTree); *it; ++it) {
+            if ((*it)->text(0) == name) {
+                return *it;
+            }
+        }
+        return nullptr;
+    }
+
+    // As a click on the row does: the tree's selection change fills the form
+    void select(QTreeWidget* pTree, QTreeWidgetItem* pItem)
+    {
+        pTree->setCurrentItem(pItem);
+        settle();
+    }
+
+    void showTriggerOptions(const bool shown)
+    {
+        QToolButton* pToggle = mpEditor->mpTriggersMainArea->toolButton_toggleExtraControls;
+        if (pToggle->isChecked() != shown) {
+            pToggle->click();
+            settle();
+        }
+    }
+
+    // Space in the field starts it listening, and the next keystroke is the binding
+    void bindTheKeyFromTheKeyboard()
+    {
+        QLineEdit* pBinding = mpEditor->mpKeysMainArea->lineEdit_key_binding;
+        pBinding->setFocus(Qt::TabFocusReason);
+        settle();
+        QTest::keyClick(pBinding, Qt::Key_Space);
+        settle();
+        QTest::keyClick(pBinding, Qt::Key_F9, Qt::ControlModifier | Qt::ShiftModifier);
+        settle();
+    }
+
+    QWidget* tabOnFrom(QWidget* pFrom)
+    {
+        pFrom->setFocus(Qt::TabFocusReason);
+        settle();
+        QTest::keyClick(pFrom, Qt::Key_Tab);
+        settle();
+        return QApplication::focusWidget();
+    }
+
+    // Empty when Tab from Options lands on the match mode chosen
+    QString tabMissesTheChosenSegment(const QString& how)
+    {
+        QRadioButton* pChosen = mpEditor->mpRadioButton_matchAny->isChecked() ? mpEditor->mpRadioButton_matchAny : mpEditor->mpRadioButton_matchAll;
+        QWidget* pLanded = tabOnFrom(mpEditor->mpTriggersMainArea->toolButton_toggleExtraControls);
+        return pLanded == pChosen ? QString() : qsl("%1, Tab from Options lands on %2 rather than %3").arg(how, describe(pLanded), describe(pChosen));
+    }
+
+    static QTreeWidgetItem* rowWithId(QTreeWidget* pTree, const int id)
+    {
+        for (QTreeWidgetItemIterator it(pTree); *it; ++it) {
+            if ((*it)->data(0, Qt::UserRole).toInt() == id) {
+                return *it;
+            }
+        }
+        return nullptr;
+    }
+
+    // From the window, so the pane behind the cross is in the picture
+    QImage shotAround(QWidget* pWidget)
+    {
+        settle();
+        const QRect area = QRect(pWidget->mapTo(mpEditor, QPoint(0, 0)), pWidget->size()).adjusted(-scmShotMargin, -scmShotMargin, scmShotMargin, scmShotMargin);
+        return mpEditor->grab(area).toImage().convertToFormat(QImage::Format_ARGB32);
+    }
+
+    static int pixelsOf(const QImage& shot, const QColor& colour)
+    {
+        int found = 0;
+        for (int y = 0; y < shot.height(); ++y) {
+            for (int x = 0; x < shot.width(); ++x) {
+                if (TestPixels::readsAs(shot.pixelColor(x, y), colour, scmInkTolerance)) {
+                    ++found;
+                }
+            }
+        }
+        return found;
+    }
+
+    static QList<QRect> rowGeometry(const QWidget* pControl)
+    {
+        QList<QRect> boxes;
+        for (const QWidget* pSibling : pControl->parentWidget()->findChildren<QWidget*>(Qt::FindDirectChildrenOnly)) {
+            boxes << pSibling->geometry();
+        }
+        return boxes;
+    }
+
+    void typeAndSave(const QString& script)
+    {
+        mpEditor->mpSourceEditorEdbee->textDocument()->setText(script);
+        mpEditor->slot_saveEdits();
+        settle();
+    }
+
+    // Through the controls a player uses where a test can reach them, and sets restore to put the view back as the
+    // other cases expect it
+    void enterFormState(const FormState state, std::function<void()>& restore)
+    {
+        switch (state) {
+        case FormState::NewItem:
+            return;
+
+        case FormState::TriggerOptionsShown:
+            restore = [this]() {
+                showTriggerOptions(false);
+            };
+            showTriggerOptions(true);
+            QVERIFY2(mpEditor->mpWidget_triggerOptionsRow->isVisible(), "the Options button did not show the trigger's options");
+            return;
+
+        case FormState::TriggerMatchingAll: {
+            restore = [this]() {
+                mpEditor->mpRadioButton_matchAny->click();
+                for (dlgTriggerPatternEdit* pRow : std::as_const(mpEditor->mTriggerPatternEdit)) {
+                    pRow->singleLineTextEdit_pattern->clear();
+                }
+                mpEditor->showPatternItems(1);
+                showTriggerOptions(false);
+            };
+            showTriggerOptions(true);
+            mpEditor->mpButton_addPattern->click();
+            settle();
+            QCOMPARE(mpEditor->mVisiblePatternCount, 2);
+            QTest::keyClicks(mpEditor->mTriggerPatternEdit.at(0)->singleLineTextEdit_pattern, qsl("north"));
+            QTest::keyClicks(mpEditor->mTriggerPatternEdit.at(1)->singleLineTextEdit_pattern, qsl("south"));
+            settle();
+            mpEditor->mpRadioButton_matchAll->click();
+            settle();
+            QVERIFY2(mpEditor->mpRadioButton_matchAll->isChecked() && mpEditor->mpSpinBox_matchWithinLines->isEnabled(), "two patterns and a click on All left the lines to match within off");
+            return;
+        }
+
+        case FormState::TriggerSoundFile: {
+            QTreeWidgetItem* pItem = mpEditor->mpCurrentTriggerItem;
+            TTrigger* pTrigger = pItem ? mpHost->getTriggerUnit()->getTrigger(pItem->data(0, Qt::UserRole).toInt()) : nullptr;
+            QVERIFY(pTrigger);
+            restore = [this, pItem, pTrigger]() {
+                pTrigger->mSoundFile.clear();
+                pTrigger->mSoundTrigger = false;
+                mpEditor->slot_triggerSelected(pItem);
+                showTriggerOptions(false);
+            };
+            // A file is chosen in a file dialog, so the trigger is given one and opened again, as a player finds it
+            pTrigger->mSoundFile = qsl("/sounds/keyboardFocus.wav");
+            pTrigger->mSoundTrigger = true;
+            mpEditor->slot_triggerSelected(pItem);
+            showTriggerOptions(true);
+            QVERIFY2(mpEditor->mpTriggersMainArea->toolButton_clearSoundFile->isVisible(), "a trigger with a sound file shows no button to remove it");
+            return;
+        }
+
+        case FormState::LineSpacerPattern:
+        case FormState::ColourPattern:
+        case FormState::PromptPattern: {
+            dlgTriggerPatternEdit* pRow = mpEditor->mTriggerPatternEdit.at(0);
+            restore = [this, pRow]() {
+                pRow->comboBox_patternType->setCurrentIndex(REGEX_SUBSTRING);
+                settle();
+            };
+            const int type = state == FormState::LineSpacerPattern ? REGEX_LINE_SPACER : state == FormState::ColourPattern ? REGEX_COLOR_PATTERN : REGEX_PROMPT;
+            pRow->comboBox_patternType->setCurrentIndex(type);
+            settle();
+            QWidget* pShown = state == FormState::LineSpacerPattern ? static_cast<QWidget*>(pRow->spinBox_lineSpacer)
+                              : state == FormState::ColourPattern   ? static_cast<QWidget*>(pRow->pushButton_fgColor)
+                                                                    : static_cast<QWidget*>(pRow->label_prompt);
+            QVERIFY2(pShown->isVisible() && !pRow->singleLineTextEdit_pattern->isVisible(),
+                     qPrintable(qsl("the first pattern set to %1 did not show its controls").arg(pRow->comboBox_patternType->currentText())));
+            return;
+        }
+
+        case FormState::AliasFromAPackage: {
+            QTreeWidgetItem* pItem = mpEditor->mpCurrentAliasItem;
+            TAlias* pAlias = pItem ? mpHost->getAliasUnit()->getAlias(pItem->data(0, Qt::UserRole).toInt()) : nullptr;
+            QVERIFY(pAlias);
+            restore = [this, pItem, pAlias]() {
+                pAlias->mPackageName.clear();
+                mpEditor->slot_aliasSelected(pItem);
+                settle();
+            };
+            pAlias->mPackageName = qsl("KeyboardFocusAliasPackage");
+            mpEditor->slot_aliasSelected(pItem);
+            settle();
+            QVERIFY2(mpEditor->mpSystemMessageArea->isVisible(), "an alias from a package opened without the notice saying so");
+            return;
+        }
+
+        case FormState::ScriptWithoutEvents: {
+            QTreeWidgetItem* pWas = mpEditor->treeWidget_scripts->currentItem();
+            restore = [this, pWas]() {
+                select(mpEditor->treeWidget_scripts, pWas);
+            };
+            mpEditor->addScript(false);
+            settle();
+            QVERIFY2(mpEditor->mpCurrentScriptItem != pWas && chipRow()->count() == 0, "the new script is not the one shown, or it shows events");
+            return;
+        }
+
+        case FormState::ScriptThatDoesNotCompile: {
+            const QString was = mpEditor->mpSourceEditorEdbee->textDocument()->text();
+            restore = [this, was]() {
+                typeAndSave(was);
+            };
+            typeAndSave(qsl("local b = 1 +* 2\n"));
+            QTRY_VERIFY2(mpEditor->mpWidget_editorCompileNote->isVisible(), "a save that did not compile left no note on the code's heading");
+            return;
+        }
+
+        case FormState::OffsetTimer: {
+            QTreeWidgetItem* pWas = mpEditor->treeWidget_timers->currentItem();
+            QTreeWidgetItem* pOffset = rowCalled(mpEditor->treeWidget_timers, mOffsetTimerName);
+            QVERIFY2(pOffset, "the timers have no offset timer to show");
+            restore = [this, pWas]() {
+                select(mpEditor->treeWidget_timers, pWas);
+            };
+            select(mpEditor->treeWidget_timers, pOffset);
+            QVERIFY2(mpEditor->mTimerIntervalOffset, "the offset timer is shown with an ordinary timer's interval");
+            return;
+        }
+
+        case FormState::BoundKey: {
+            QTreeWidgetItem* pWas = mpEditor->treeWidget_keys->currentItem();
+            restore = [this, pWas]() {
+                select(mpEditor->treeWidget_keys, pWas);
+            };
+            mpEditor->addKey(false);
+            settle();
+            bindTheKeyFromTheKeyboard();
+            QVERIFY2(mpEditor->mpButton_keyClear->isVisible(), "a key given a keystroke shows no button to forget it");
+            return;
+        }
+
+        case FormState::KeyGroup: {
+            QTreeWidgetItem* pWas = mpEditor->treeWidget_keys->currentItem();
+            restore = [this, pWas]() {
+                select(mpEditor->treeWidget_keys, pWas);
+            };
+            mpEditor->addKey(true);
+            settle();
+            QVERIFY2(!mpEditor->mpKeysMainArea->lineEdit_key_binding->isVisible(), "a key group shows a keystroke to bind");
+            return;
+        }
+
+        case FormState::PushDownButton: {
+            QCheckBox* pPushDown = mpEditor->mpActionsMainArea->checkBox_action_button_isPushDown;
+            restore = [this, pPushDown]() {
+                if (pPushDown->isChecked()) {
+                    pPushDown->click();
+                    settle();
+                }
+            };
+            pPushDown->click();
+            settle();
+            QVERIFY2(mpEditor->mpActionsMainArea->lineEdit_action_button_command_up->isVisible(), "a push-down button shows no command for its release");
+            return;
+        }
+
+        case FormState::Toolbar:
+        case FormState::Menu:
+        case FormState::PackageTopFolder: {
+            QTreeWidgetItem* pWas = mpEditor->treeWidget_actions->currentItem();
+            restore = [this, pWas]() {
+                select(mpEditor->treeWidget_actions, pWas);
+            };
+            // Beside a top-level button, so at the top level too
+            mpEditor->addAction(true);
+            settle();
+            TAction* pTopFolder = mpHost->getActionUnit()->getAction(mpEditor->mpCurrentActionItem->data(0, Qt::UserRole).toInt());
+            QVERIFY(pTopFolder && pTopFolder->isFolder() && !pTopFolder->getParent());
+            restore = [this, pWas, pTopFolder]() {
+                pTopFolder->mPackageName.clear();
+                select(mpEditor->treeWidget_actions, pWas);
+            };
+            if (state == FormState::Toolbar) {
+                // In lines, so where its first button goes can be set as well
+                mpEditor->mpActionsMainArea->spinBox_action_bar_columns->setValue(2);
+                settle();
+                QVERIFY2(mpEditor->mpActionsMainArea->spinBox_action_bar_offsetToFirstButton->isEnabled(), "a toolbar laid out in two lines does not let its first button be moved along");
+            } else if (state == FormState::Menu) {
+                mpEditor->addAction(true);
+                settle();
+                QVERIFY2(mpEditor->mpActionsMainArea->comboBox_action_button_rotation->isVisible() && !mpEditor->mpActionsMainArea->comboBox_action_bar_location->isVisible(),
+                         "a group in a toolbar is not shown as a menu");
+            } else {
+                pTopFolder->mPackageName = qsl("KeyboardFocusButtonPackage");
+                mpEditor->slot_actionSelected(mpEditor->mpCurrentActionItem);
+                settle();
+                QVERIFY2(!mpEditor->mpActionsMainArea->lineEdit_action_name->isVisible() && mpEditor->mpSystemMessageArea->isVisible(),
+                         "a package's top folder of buttons shows its name, or no notice that it is a package");
+            }
+            return;
+        }
+
+        case FormState::TableVariable: {
+            QTreeWidgetItem* pTable = rowCalled(mpEditor->treeWidget_variables, mTableVariableName);
+            QVERIFY2(pTable, "the variables have no table to show");
+            restore = [this]() {
+                show(Section::Variables);
+            };
+            select(mpEditor->treeWidget_variables, pTable);
+            QVERIFY2(!mpEditor->mpSourceEditorArea->isVisible(), "a table's value is shown in the code pane");
+            return;
+        }
+
+        case FormState::NewTableVariable:
+            restore = [this]() {
+                show(Section::Variables);
+            };
+            mpEditor->addVar(true);
+            settle();
+            // Empty, so unlike a table with members its type can still be changed
+            QVERIFY2(!mpEditor->mpSourceEditorArea->isVisible() && mpEditor->mpVarsMainArea->comboBox_variable_value_type->isEnabled(),
+                     "a new table is shown with its value in the code pane, or with its type fixed");
+            return;
+        }
+    }
+
+    // Every visible control on the form reached in reading order, the same road back, and a name on each stop
+    void walkTabFromTheSidebarToTheCode(const Section section)
+    {
+        QTreeWidget* pTree = treeOf(section);
+        QWidget* pForm = formOf(section);
+        QVERIFY2(pTree->isVisible() && pForm->isVisible(), "the view is not showing its tree and form");
+
+        const QList<QWidget*> walk = tabWalkFrom(sidebar());
+        qInfo().noquote() << qsl("  Tab from the sidebar: %1").arg(describe(walk));
+        QVERIFY2(!walk.isEmpty(), "the sidebar did not take the keyboard");
+        // Where the last Tab went, when the walk ended by coming round
+        QWidget* pRoundEnd = QApplication::focusWidget();
+
+        // A button's stylesheet keeps Tab to indent, as the code does, so in Buttons the walk ends there
+        QWidget* pLast = section == Section::Buttons ? static_cast<QWidget*>(mpEditor->mpActionsMainArea->plainTextEdit_action_css) : codeEditor();
+        if (pLast == codeEditor() && !codeEditor()->isVisible()) {
+            // A table's value is not shown, and with no code pane the round closes from the form's last stop
+            QVERIFY2(pRoundEnd == sidebar(), qPrintable(qsl("with no code shown, Tab from %1 went to %2 rather than round to the sidebar").arg(describe(walk.last()), describe(pRoundEnd))));
+        } else {
+            QVERIFY2(walk.last() == pLast, qPrintable(qsl("Tab from the sidebar ended on %1, not on %2").arg(describe(walk.last()), describe(pLast))));
+        }
+        QList<QWidget*> head{sidebar(), mpEditor->mpToggle_editorSidebar, mpEditor->comboBox_searchTerms};
+        if (section == Section::Variables) {
+            head << mpEditor->checkBox_displayAllVariables;
+        }
+        head << pTree;
+        QVERIFY2(walk.mid(0, head.size()) == head, qPrintable(qsl("the walk should open with %1").arg(describe(head))));
+
+        QWidget* pNotice = mpEditor->mpSystemMessageArea->notificationAreaMessageBox;
+        QWidget* pCompileNote = mpEditor->mpWidget_editorCompileNote;
+        QList<QWidget*> formStops;
+        bool pastTheForm = false;
+        const QList<QWidget*> body = walk.last() == codeEditor() ? walk.mid(head.size(), walk.size() - head.size() - 1) : walk.mid(head.size());
+        for (QWidget* pStop : body) {
+            QVERIFY2(pStop->isVisible(), qPrintable(qsl("%1 is a stop while hidden").arg(describe(pStop))));
+            QVERIFY2(!qobject_cast<QScrollArea*>(pStop), qPrintable(qsl("%1 is a stop, and holds nothing to type into").arg(describe(pStop))));
+            if (pStop == pNotice) {
+                QVERIFY2(formStops.isEmpty(), "the notice over the form is reached after some of the form");
+                continue;
+            }
+            // On the heading between the form and the code
+            if (pStop == pCompileNote) {
+                pastTheForm = true;
+                continue;
+            }
+            QVERIFY2(!pastTheForm, qPrintable(qsl("%1 is reached after the note on the code's heading").arg(describe(pStop))));
+            QVERIFY2(pForm->isAncestorOf(pStop), qPrintable(qsl("%1 is a stop between the tree and the code, and is not on the form").arg(describe(pStop))));
+            formStops << pStop;
+        }
+        QVERIFY2(!formStops.isEmpty(), "Tab reaches nothing on the form");
+        // Where it shows one: the form of a package's top folder of buttons leaves the name out
+        if (nameFieldOf(section)->isVisible()) {
+            QVERIFY2(formStops.first() == nameFieldOf(section), qPrintable(qsl("the form should start at its name: %1").arg(describe(formStops))));
+        }
+
+        for (int i = 1; i < formStops.size(); ++i) {
+            QVERIFY2(readsBefore(onWindow(formStops.at(i - 1)), onWindow(formStops.at(i))),
+                     qPrintable(qsl("%1 at %2,%3 is reached before %4 at %5,%6, which comes first on the form")
+                                        .arg(describe(formStops.at(i - 1)))
+                                        .arg(onWindow(formStops.at(i - 1)).left())
+                                        .arg(onWindow(formStops.at(i - 1)).top())
+                                        .arg(describe(formStops.at(i)))
+                                        .arg(onWindow(formStops.at(i)).left())
+                                        .arg(onWindow(formStops.at(i)).top())));
+        }
+
+        // Qt's inner parts, such as a spin box's line edit, hand the keyboard to the control around them
+        for (QWidget* pWidget : pForm->findChildren<QWidget*>()) {
+            if (pWidget->isVisible() && pWidget->isEnabled() && (pWidget->focusPolicy() & Qt::TabFocus) && !pWidget->focusProxy() && !qobject_cast<QScrollArea*>(pWidget)) {
+                QVERIFY2(walk.contains(pWidget), qPrintable(qsl("%1 is on the form and Tab never reaches it").arg(describe(pWidget))));
+            }
+        }
+
+        // A group of radio buttons is one stop, the chosen one, and the arrows move within it
+        for (QRadioButton* pChoice : pForm->findChildren<QRadioButton*>()) {
+            if (pChoice->isVisible() && pChoice->isEnabled() && pChoice->autoExclusive()) {
+                QVERIFY2(walk.contains(pChoice) == pChoice->isChecked(),
+                         qPrintable(qsl("%1 is %2, and Tab %3 it")
+                                            .arg(describe(pChoice), pChoice->isChecked() ? qsl("chosen") : qsl("not chosen"), walk.contains(pChoice) ? qsl("stops on") : qsl("passes"))));
+            }
+        }
+
+        // The way back is the same road: Shift+Tab from the last stop that hands Tab on
+        QList<QWidget*> expectedBack;
+        for (QWidget* pStop : walk) {
+            if (!keepsTab(pStop)) {
+                expectedBack.prepend(pStop);
+            }
+        }
+        const QList<QWidget*> back = backTabWalk(expectedBack.first(), sidebar());
+        QVERIFY2(back == expectedBack, qPrintable(qsl("Shift+Tab back to the sidebar runs %1").arg(describe(back))));
+
+        QStringList unnamed;
+        for (QWidget* pStop : walk) {
+            if (accessibleNameOf(pStop).isEmpty()) {
+                unnamed << describe(pStop);
+            }
+        }
+        QVERIFY2(unnamed.isEmpty(), qPrintable(qsl("no name for a screen reader on %1").arg(unnamed.join(qsl(", ")))));
+        QCOMPARE(accessibleNameOf(codeEditor()), mpEditor->codeHeaderTitleFor(viewOf(section)));
+        QCOMPARE(accessibleNameOf(codeEditor()), mpEditor->mpLabel_editorCodeHeaderTitle->text());
+    }
+
 private slots:
     void initTestCase()
     {
@@ -482,6 +949,9 @@ private slots:
         }
         QVERIFY2(mSession.start(qsl("EditorKeyboardFocus-Test-Profile")), qPrintable(mSession.why()));
         mpHost = mSession.host();
+        // Before the editor opens, which lists it as it fills its trees: in the editor a timer goes under another only by a drag
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("permTimer(\"%1Parent\", \"\", 60, \"\") permTimer(\"%1\", \"%1Parent\", 5, \"\")").arg(mOffsetTimerName)),
+                 "the offset timer could not be made");
         mudlet::self()->slot_showScriptDialog();
         settle();
         mpEditor = HostDialogs::of(mpHost).mpEditorDialog;
@@ -512,7 +982,8 @@ private slots:
         QVERIFY(pScript);
         pScript->setEventHandlerList(mScriptEvents);
         mpEditor->slot_scriptsSelected(pScriptItem);
-        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("%1 = \"north\"").arg(mVariableName)), "the variable the Variables view shows could not be made");
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("%1 = \"north\" %2 = {\"north\", \"south\"}").arg(mVariableName, mTableVariableName)),
+                 "the variables the Variables view shows could not be made");
         mpEditor->repopulateVars();
         mpHost->setFolderViewInEditor(true);
         settle();
@@ -631,93 +1102,57 @@ private slots:
         QVERIFY2(QApplication::focusWidget() == sidebar(), qPrintable(qsl("Down after a click moved the keyboard to %1").arg(describe(QApplication::focusWidget()))));
     }
 
-    void test_tabRunsFromTheSidebarToTheCode_data() { addSections(); }
+    void test_tabRunsFromTheSidebarToTheCode_data()
+    {
+        QTest::addColumn<Section>("section");
+        QTest::addColumn<FormState>("state");
+        QTest::newRow("Triggers: a new trigger") << Section::Triggers << FormState::NewItem;
+        QTest::newRow("Triggers: its options shown") << Section::Triggers << FormState::TriggerOptionsShown;
+        QTest::newRow("Triggers: two patterns that must all match") << Section::Triggers << FormState::TriggerMatchingAll;
+        QTest::newRow("Triggers: a sound file chosen") << Section::Triggers << FormState::TriggerSoundFile;
+        QTest::newRow("Triggers: a line spacer pattern") << Section::Triggers << FormState::LineSpacerPattern;
+        QTest::newRow("Triggers: a colour pattern") << Section::Triggers << FormState::ColourPattern;
+        QTest::newRow("Triggers: a prompt pattern") << Section::Triggers << FormState::PromptPattern;
+        QTest::newRow("Aliases: a new alias") << Section::Aliases << FormState::NewItem;
+        QTest::newRow("Aliases: an alias from a package") << Section::Aliases << FormState::AliasFromAPackage;
+        QTest::newRow("Scripts: a script with two events") << Section::Scripts << FormState::NewItem;
+        QTest::newRow("Scripts: a script with no events") << Section::Scripts << FormState::ScriptWithoutEvents;
+        QTest::newRow("Scripts: a script that does not compile") << Section::Scripts << FormState::ScriptThatDoesNotCompile;
+        QTest::newRow("Timers: a new timer") << Section::Timers << FormState::NewItem;
+        QTest::newRow("Timers: an offset timer") << Section::Timers << FormState::OffsetTimer;
+        QTest::newRow("Keys: a new key") << Section::Keys << FormState::NewItem;
+        QTest::newRow("Keys: a bound key") << Section::Keys << FormState::BoundKey;
+        QTest::newRow("Keys: a key group") << Section::Keys << FormState::KeyGroup;
+        QTest::newRow("Buttons: a button") << Section::Buttons << FormState::NewItem;
+        QTest::newRow("Buttons: a push-down button") << Section::Buttons << FormState::PushDownButton;
+        QTest::newRow("Buttons: a toolbar") << Section::Buttons << FormState::Toolbar;
+        QTest::newRow("Buttons: a menu") << Section::Buttons << FormState::Menu;
+        QTest::newRow("Buttons: a package's top folder") << Section::Buttons << FormState::PackageTopFolder;
+        QTest::newRow("Variables: a string") << Section::Variables << FormState::NewItem;
+        QTest::newRow("Variables: a table") << Section::Variables << FormState::TableVariable;
+        QTest::newRow("Variables: a new table") << Section::Variables << FormState::NewTableVariable;
+        QTest::newRow("Folders: a new trigger") << Section::Folders << FormState::NewItem;
+    }
     void test_tabRunsFromTheSidebarToTheCode()
     {
         QFETCH(Section, section);
+        QFETCH(FormState, state);
         show(section);
-        QTreeWidget* pTree = treeOf(section);
-        QWidget* pForm = formOf(section);
-        QVERIFY2(pTree->isVisible() && pForm->isVisible(), "the view is not showing its tree and form");
-
         if (section == Section::Variables) {
             QVERIFY2(mpEditor->treeWidget_variables->currentItem() && mpEditor->treeWidget_variables->currentItem()->text(0) == mVariableName, "the string variable is not the one shown");
         }
 
-        const QList<QWidget*> walk = tabWalkFrom(sidebar());
-        qInfo().noquote() << qsl("  Tab from the sidebar: %1").arg(describe(walk));
-        QVERIFY2(!walk.isEmpty(), "the sidebar did not take the keyboard");
-
-        // A button's stylesheet keeps Tab to indent, as the code does, so in Buttons the walk ends there
-        QWidget* pLast = section == Section::Buttons ? static_cast<QWidget*>(mpEditor->mpActionsMainArea->plainTextEdit_action_css) : codeEditor();
-        QVERIFY2(walk.last() == pLast, qPrintable(qsl("Tab from the sidebar ended on %1, not on %2").arg(describe(walk.last()), describe(pLast))));
-        QList<QWidget*> head{sidebar(), mpEditor->mpToggle_editorSidebar, mpEditor->comboBox_searchTerms};
-        if (section == Section::Variables) {
-            head << mpEditor->checkBox_displayAllVariables;
-        }
-        head << pTree;
-        QVERIFY2(walk.mid(0, head.size()) == head, qPrintable(qsl("the walk should open with %1").arg(describe(head))));
-
-        QWidget* pNotice = mpEditor->mpSystemMessageArea->notificationAreaMessageBox;
-        QWidget* pCompileNote = mpEditor->mpWidget_editorCompileNote;
-        QList<QWidget*> formStops;
-        bool pastTheForm = false;
-        const QList<QWidget*> body = walk.last() == codeEditor() ? walk.mid(head.size(), walk.size() - head.size() - 1) : walk.mid(head.size());
-        for (QWidget* pStop : body) {
-            QVERIFY2(pStop->isVisible(), qPrintable(qsl("%1 is a stop while hidden").arg(describe(pStop))));
-            QVERIFY2(!qobject_cast<QScrollArea*>(pStop), qPrintable(qsl("%1 is a stop, and holds nothing to type into").arg(describe(pStop))));
-            if (pStop == pNotice) {
-                QVERIFY2(formStops.isEmpty(), "the notice over the form is reached after some of the form");
-                continue;
+        std::function<void()> restore;
+        const auto restoreOnReturn = qScopeGuard([&restore]() {
+            if (restore) {
+                restore();
             }
-            // On the heading between the form and the code
-            if (pStop == pCompileNote) {
-                pastTheForm = true;
-                continue;
-            }
-            QVERIFY2(!pastTheForm, qPrintable(qsl("%1 is reached after the note on the code's heading").arg(describe(pStop))));
-            QVERIFY2(pForm->isAncestorOf(pStop), qPrintable(qsl("%1 is a stop between the tree and the code, and is not on the form").arg(describe(pStop))));
-            formStops << pStop;
+        });
+        enterFormState(state, restore);
+        if (QTest::currentTestFailed()) {
+            return;
         }
-        QVERIFY2(!formStops.isEmpty() && formStops.first() == nameFieldOf(section), qPrintable(qsl("the form should start at its name: %1").arg(describe(formStops))));
-
-        for (int i = 1; i < formStops.size(); ++i) {
-            QVERIFY2(readsBefore(onWindow(formStops.at(i - 1)), onWindow(formStops.at(i))),
-                     qPrintable(qsl("%1 at %2,%3 is reached before %4 at %5,%6, which comes first on the form")
-                                        .arg(describe(formStops.at(i - 1)))
-                                        .arg(onWindow(formStops.at(i - 1)).left())
-                                        .arg(onWindow(formStops.at(i - 1)).top())
-                                        .arg(describe(formStops.at(i)))
-                                        .arg(onWindow(formStops.at(i)).left())
-                                        .arg(onWindow(formStops.at(i)).top())));
-        }
-
-        // Qt's inner parts, such as a spin box's line edit, hand the keyboard to the control around them
-        for (QWidget* pWidget : pForm->findChildren<QWidget*>()) {
-            if (pWidget->isVisible() && pWidget->isEnabled() && (pWidget->focusPolicy() & Qt::TabFocus) && !pWidget->focusProxy() && !qobject_cast<QScrollArea*>(pWidget)) {
-                QVERIFY2(walk.contains(pWidget), qPrintable(qsl("%1 is on the form and Tab never reaches it").arg(describe(pWidget))));
-            }
-        }
-
-        // The way back is the same road: Shift+Tab from the last stop that hands Tab on
-        QList<QWidget*> expectedBack;
-        for (QWidget* pStop : walk) {
-            if (!keepsTab(pStop)) {
-                expectedBack.prepend(pStop);
-            }
-        }
-        const QList<QWidget*> back = backTabWalk(expectedBack.first(), sidebar());
-        QVERIFY2(back == expectedBack, qPrintable(qsl("Shift+Tab back to the sidebar runs %1").arg(describe(back))));
-
-        QStringList unnamed;
-        for (QWidget* pStop : walk) {
-            if (accessibleNameOf(pStop).isEmpty()) {
-                unnamed << describe(pStop);
-            }
-        }
-        QVERIFY2(unnamed.isEmpty(), qPrintable(qsl("no name for a screen reader on %1").arg(unnamed.join(qsl(", ")))));
-        QCOMPARE(accessibleNameOf(codeEditor()), mpEditor->codeHeaderTitleFor(viewOf(section)));
-        QCOMPARE(accessibleNameOf(codeEditor()), mpEditor->mpLabel_editorCodeHeaderTitle->text());
+        walkTabFromTheSidebarToTheCode(section);
     }
 
     void test_ctrlTabVisitsEveryPartOfTheForm_data() { addSections(); }
@@ -827,6 +1262,241 @@ private slots:
         toTheCode.removeAll(mpEditor->mpWidget_editorCompileNote.data());
         QVERIFY2(toTheCode == QList<QWidget*>{codeEditor()}, qPrintable(qsl("after Add pattern the walk runs %1 rather than into the code").arg(describe(toTheCode))));
         QCOMPARE(accessibleNameOf(mpEditor->mTriggerPatternEdit.at(1)->singleLineTextEdit_pattern), dlgTriggerEditor::tr("Pattern %1").arg(2));
+    }
+
+    // However it was chosen, Tab enters the Any / All pair at the chosen segment, and the arrows still move between them
+    void test_tabEntersTheMatchModeAtTheChosenSegment()
+    {
+        show(Section::Triggers);
+        QTreeWidgetItem* pWas = mpEditor->treeWidget_triggers->currentItem();
+        auto restore = qScopeGuard([this, pWas]() {
+            select(mpEditor->treeWidget_triggers, pWas);
+            showTriggerOptions(false);
+        });
+        mpEditor->addTrigger(false);
+        settle();
+        QTreeWidgetItem* pTwoPatterns = mpEditor->mpCurrentTriggerItem;
+        showTriggerOptions(true);
+        mpEditor->mpButton_addPattern->click();
+        settle();
+        QTest::keyClicks(mpEditor->mTriggerPatternEdit.at(0)->singleLineTextEdit_pattern, qsl("north"));
+        QTest::keyClicks(mpEditor->mTriggerPatternEdit.at(1)->singleLineTextEdit_pattern, qsl("south"));
+        mpEditor->slot_saveEdits();
+        settle();
+        QRadioButton* pAny = mpEditor->mpRadioButton_matchAny;
+        QRadioButton* pAll = mpEditor->mpRadioButton_matchAll;
+        QVERIFY2(pAny->isEnabled() && pAll->isEnabled(), "two patterns left the Any / All choice switched off");
+
+        QString miss = tabMissesTheChosenSegment(qsl("with Any chosen on a new trigger"));
+        QVERIFY2(miss.isEmpty(), qPrintable(miss));
+
+        QTest::mouseClick(pAll, Qt::LeftButton);
+        settle();
+        QVERIFY2(pAll->isChecked(), "a click on All did not choose it");
+        miss = tabMissesTheChosenSegment(qsl("with All clicked"));
+        QVERIFY2(miss.isEmpty(), qPrintable(miss));
+
+        // The Tab above left the keyboard on All
+        QTest::keyClick(pAll, Qt::Key_Left);
+        settle();
+        QVERIFY2(pAny->isChecked() && QApplication::focusWidget() == pAny,
+                 qPrintable(qsl("Left from All left %1 with the keyboard and Any %2").arg(describe(QApplication::focusWidget()), pAny->isChecked() ? qsl("chosen") : qsl("not chosen"))));
+        miss = tabMissesTheChosenSegment(qsl("with Any chosen by the Left arrow"));
+        QVERIFY2(miss.isEmpty(), qPrintable(miss));
+
+        QTest::keyClick(pAny, Qt::Key_Right);
+        settle();
+        QVERIFY2(pAll->isChecked() && QApplication::focusWidget() == pAll,
+                 qPrintable(qsl("Right from Any left %1 with the keyboard and All %2").arg(describe(QApplication::focusWidget()), pAll->isChecked() ? qsl("chosen") : qsl("not chosen"))));
+        miss = tabMissesTheChosenSegment(qsl("with All chosen by the Right arrow"));
+        QVERIFY2(miss.isEmpty(), qPrintable(miss));
+
+        QTest::mouseClick(pAny, Qt::LeftButton);
+        settle();
+        QVERIFY2(pAny->isChecked(), "a click on Any did not choose it");
+        miss = tabMissesTheChosenSegment(qsl("with Any clicked"));
+        QVERIFY2(miss.isEmpty(), qPrintable(miss));
+
+        QTest::mouseClick(pAll, Qt::LeftButton);
+        settle();
+        // A trigger matching any of one pattern in between, so this one's All is loaded again: an undo takes the same
+        // road, through spinBox_lineMargin
+        select(mpEditor->treeWidget_triggers, pWas);
+        QVERIFY(pAny->isChecked());
+        select(mpEditor->treeWidget_triggers, pTwoPatterns);
+        QVERIFY2(pAll->isChecked(), "the trigger was not opened again matching all");
+        miss = tabMissesTheChosenSegment(qsl("with the trigger opened again"));
+        QVERIFY2(miss.isEmpty(), qPrintable(miss));
+    }
+
+    void test_theKeyboardForgetsAKeysBinding()
+    {
+        show(Section::Keys);
+        QTreeWidgetItem* pWas = mpEditor->treeWidget_keys->currentItem();
+        auto restore = qScopeGuard([this, pWas]() {
+            select(mpEditor->treeWidget_keys, pWas);
+        });
+        mpEditor->addKey(false);
+        settle();
+        TKey* pKey = mpHost->getKeyUnit()->getKey(mpEditor->mpCurrentKeyItem->data(0, Qt::UserRole).toInt());
+        QVERIFY(pKey);
+        QLineEdit* pBinding = mpEditor->mpKeysMainArea->lineEdit_key_binding;
+        QToolButton* pForget = mpEditor->mpButton_keyClear;
+
+        for (const Qt::Key press : {Qt::Key_Space, Qt::Key_Return}) {
+            const QString pressName = QKeySequence(press).toString(QKeySequence::PortableText);
+            bindTheKeyFromTheKeyboard();
+            QVERIFY2(pKey->getKeyCode() == Qt::Key_F9, "the key was not bound from the keyboard");
+            QWidget* pLanded = tabOnFrom(pBinding);
+            QVERIFY2(pLanded == pForget, qPrintable(qsl("Tab from the bound key's field lands on %1, not on the cross that forgets it").arg(describe(pLanded))));
+            QTest::keyClick(pForget, press);
+            settle();
+            QVERIFY2(pKey->getKeyCode() == Qt::Key_unknown, qPrintable(qsl("%1 on the cross left the key bound").arg(pressName)));
+            QVERIFY2(!pForget->isVisible(), qPrintable(qsl("%1 on the cross left it showing with nothing to forget").arg(pressName)));
+            QVERIFY2(QApplication::focusWidget() == pBinding,
+                     qPrintable(qsl("%1 on the cross left the keyboard on %2 rather than the key's field").arg(pressName, describe(QApplication::focusWidget()))));
+        }
+    }
+
+    // An undo or a redo fills the trigger tree again, so the trigger to go back to is found by its id
+    void test_undoAndRedoOfTheMatchModeKeepTabOnTheChosenSegment()
+    {
+        show(Section::Triggers);
+        const int wasId = mpEditor->mpCurrentTriggerItem->data(0, Qt::UserRole).toInt();
+        auto restore = qScopeGuard([this, wasId]() {
+            select(mpEditor->treeWidget_triggers, rowWithId(mpEditor->treeWidget_triggers, wasId));
+            showTriggerOptions(false);
+        });
+        mpEditor->addTrigger(false);
+        settle();
+        showTriggerOptions(true);
+        mpEditor->mpButton_addPattern->click();
+        settle();
+        QTest::keyClicks(mpEditor->mTriggerPatternEdit.at(0)->singleLineTextEdit_pattern, qsl("north"));
+        QTest::keyClicks(mpEditor->mTriggerPatternEdit.at(1)->singleLineTextEdit_pattern, qsl("south"));
+        mpEditor->slot_saveEdits();
+        settle();
+        QRadioButton* pAny = mpEditor->mpRadioButton_matchAny;
+        QRadioButton* pAll = mpEditor->mpRadioButton_matchAll;
+
+        // One change only: two within half a second are one undo step
+        QTest::mouseClick(pAll, Qt::LeftButton);
+        settle();
+        QVERIFY2(pAll->isChecked(), "a click on All did not choose it");
+        QString miss = tabMissesTheChosenSegment(qsl("with All clicked"));
+        QVERIFY2(miss.isEmpty(), qPrintable(miss));
+
+        mpEditor->mpUndoAction->trigger();
+        settle();
+        QVERIFY2(pAny->isChecked(), "an undo of the click on All left All chosen");
+        miss = tabMissesTheChosenSegment(qsl("with Any brought back by an undo"));
+        QVERIFY2(miss.isEmpty(), qPrintable(miss));
+
+        mpEditor->mpRedoAction->trigger();
+        settle();
+        QVERIFY2(pAll->isChecked(), "a redo of the click on All left Any chosen");
+        miss = tabMissesTheChosenSegment(qsl("with All brought back by a redo"));
+        QVERIFY2(miss.isEmpty(), qPrintable(miss));
+    }
+
+    void test_theKeyboardEmptiesTheSoundFile()
+    {
+        show(Section::Triggers);
+        QTreeWidgetItem* pItem = mpEditor->mpCurrentTriggerItem;
+        TTrigger* pTrigger = pItem ? mpHost->getTriggerUnit()->getTrigger(pItem->data(0, Qt::UserRole).toInt()) : nullptr;
+        QVERIFY(pTrigger);
+        auto restore = qScopeGuard([this, pItem, pTrigger]() {
+            pTrigger->mSoundFile.clear();
+            pTrigger->mSoundTrigger = false;
+            mpEditor->slot_triggerSelected(pItem);
+            showTriggerOptions(false);
+        });
+        showTriggerOptions(true);
+        QLineEdit* pField = mpEditor->mpTriggersMainArea->lineEdit_soundFile;
+        QToolButton* pEmpty = mpEditor->mpTriggersMainArea->toolButton_clearSoundFile;
+        QCOMPARE(accessibleNameOf(pEmpty), dlgTriggerEditor::tr("Remove the sound file"));
+
+        for (const Qt::Key press : {Qt::Key_Space, Qt::Key_Return}) {
+            const QString pressName = QKeySequence(press).toString(QKeySequence::PortableText);
+            // A file is chosen in a file dialog, so the trigger is given one and opened again, as a player finds it
+            pTrigger->mSoundFile = qsl("/sounds/keyboardFocus.wav");
+            mpEditor->slot_triggerSelected(pItem);
+            settle();
+            QWidget* pLanded = tabOnFrom(pField);
+            QVERIFY2(pLanded == pEmpty, qPrintable(qsl("Tab from the sound file field lands on %1, not on the cross that empties it").arg(describe(pLanded))));
+            QTest::keyClick(pEmpty, press);
+            settle();
+            QVERIFY2(mpEditor->triggerSoundFilePath().isEmpty(), qPrintable(qsl("%1 on the cross left the sound file").arg(pressName)));
+            QVERIFY2(!pEmpty->isVisible(), qPrintable(qsl("%1 on the cross left it showing with nothing to empty").arg(pressName)));
+            QVERIFY2(QApplication::focusWidget() == pField,
+                     qPrintable(qsl("%1 on the cross left the keyboard on %2 rather than the sound file field").arg(pressName, describe(QApplication::focusWidget()))));
+        }
+    }
+
+    // The keyboard on a cross shows as the accent hairline, which neither moves anything nor comes with the pointer
+    void test_theCrossesShowTheKeyboardOnThem()
+    {
+        const auto appearanceBefore = mudlet::self()->mAppearance;
+        show(Section::Triggers);
+        QTreeWidgetItem* pTriggerItem = mpEditor->mpCurrentTriggerItem;
+        TTrigger* pTrigger = pTriggerItem ? mpHost->getTriggerUnit()->getTrigger(pTriggerItem->data(0, Qt::UserRole).toInt()) : nullptr;
+        QVERIFY(pTrigger);
+        show(Section::Keys);
+        QTreeWidgetItem* pKeyWas = mpEditor->treeWidget_keys->currentItem();
+        auto restore = qScopeGuard([this, appearanceBefore, pTriggerItem, pTrigger, pKeyWas]() {
+            TestPixels::setAppearanceAndWait(appearanceBefore);
+            select(mpEditor->treeWidget_keys, pKeyWas);
+            show(Section::Triggers);
+            pTrigger->mSoundFile.clear();
+            mpEditor->slot_triggerSelected(pTriggerItem);
+            showTriggerOptions(false);
+        });
+        mpEditor->addKey(false);
+        settle();
+        bindTheKeyFromTheKeyboard();
+        pTrigger->mSoundFile = qsl("/sounds/keyboardFocus.wav");
+
+        struct Cross
+        {
+            Section section;
+            QWidget* pCross;
+            QWidget* pAway;
+        };
+        const QList<Cross> crosses{{Section::Triggers, mpEditor->mpTriggersMainArea->toolButton_clearSoundFile, mpEditor->mpTriggersMainArea->lineEdit_trigger_name},
+                                   {Section::Keys, mpEditor->mpButton_keyClear, mpEditor->mpKeysMainArea->lineEdit_key_name}};
+        for (const auto& [appearanceName, appearance] : QList<QPair<QString, enums::Appearance>>{{qsl("dark"), enums::Appearance::dark}, {qsl("light"), enums::Appearance::light}}) {
+            TestPixels::setAppearanceAndWait(appearance);
+            const QColor accent = uiDesign::themeTokens().accent;
+            for (const Cross& cross : crosses) {
+                show(cross.section);
+                if (cross.section == Section::Triggers) {
+                    mpEditor->slot_triggerSelected(pTriggerItem);
+                    showTriggerOptions(true);
+                }
+                const QString where = qsl("%1, %2").arg(describe(cross.pCross), appearanceName);
+                QVERIFY2(cross.pCross->isVisible(), qPrintable(qsl("%1: the cross is not showing").arg(where)));
+
+                cross.pAway->setFocus(Qt::TabFocusReason);
+                const QImage atRest = shotAround(cross.pCross);
+                const QList<QRect> restingRow = rowGeometry(cross.pCross);
+                QVERIFY2(pixelsOf(atRest, accent) == 0, qPrintable(qsl("%1: the accent is on the cross without the keyboard").arg(where)));
+
+                // Set as Qt sets it when the pointer comes in: QTest::mouseMove() does not on every platform
+                cross.pCross->setAttribute(Qt::WA_UnderMouse, true);
+                cross.pCross->update();
+                const QImage hovered = shotAround(cross.pCross);
+                cross.pCross->setAttribute(Qt::WA_UnderMouse, false);
+                cross.pCross->update();
+                QVERIFY2(hovered != atRest, qPrintable(qsl("%1: the pointer's wash did not show, so the cross was not drawn as under it").arg(where)));
+                QVERIFY2(pixelsOf(hovered, accent) == 0, qPrintable(qsl("%1: the accent comes with the pointer").arg(where)));
+
+                cross.pCross->setFocus(Qt::TabFocusReason);
+                const QImage focused = shotAround(cross.pCross);
+                QVERIFY2(pixelsOf(focused, accent) > 0, qPrintable(qsl("%1: nothing shows the keyboard on the cross").arg(where)));
+                QVERIFY2(rowGeometry(cross.pCross) == restingRow, qPrintable(qsl("%1: the keyboard on the cross moved its row").arg(where)));
+                cross.pAway->setFocus(Qt::TabFocusReason);
+            }
+        }
     }
 
     void test_theStylesheetSaysHowToLeaveIt()
