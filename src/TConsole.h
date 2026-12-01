@@ -360,6 +360,7 @@ private:
     int textSize() const;
     void applyTextSize(int size, const QString& notice);
     void raiseFontChangeEvent();
+    void raiseResizeEvents(const int overallWidth, const int overallHeight);
     void restoreCommandSearchSettings();
     void updateScrollBarStyle();
     void applyFootSeamColour();

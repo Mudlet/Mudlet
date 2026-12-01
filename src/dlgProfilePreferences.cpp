@@ -148,7 +148,9 @@ using uiDesign::inputStyleSheet;
 using uiDesign::insertGridRowAtTop;
 using uiDesign::invalidateLayoutsUpTo;
 using uiDesign::keepClickFocusOffControls;
+using uiDesign::keepRoomForVerticalScrollBar;
 using uiDesign::letPopupsTakeTheFieldsCorner;
+using uiDesign::lineUpNumberBoxesWithFields;
 using uiDesign::makeChevronRow;
 using uiDesign::markAsShellSurface;
 using uiDesign::measuredCardTitleHeight;
@@ -161,6 +163,7 @@ using uiDesign::scmProp_settingsCard;
 using uiDesign::scmProp_settingsCardPlain;
 using uiDesign::scmRadiusPanel;
 using uiDesign::scmRadiusProminentInput;
+using uiDesign::scrollBarGapStyleSheet;
 using uiDesign::scrollBarStyleSheet;
 using uiDesign::setSearchMatch;
 using uiDesign::SettingsSnapshot;
@@ -184,6 +187,9 @@ static constexpr char scmProp_settingsRichText[] = "settingsRichText";
 
 // A reading width: a wide window gains whitespace rather than stretching the controls
 static constexpr int scmContentColumnWidth = 640;
+static constexpr int scmContentMargin = 24;
+// A page keeps this room whether or not its bar shows, and it is taken out of the content's margin on the bar's side
+static constexpr int scmScrollBarRoom = uiDesign::scmScrollBarThickness + uiDesign::scmScrollBarGap;
 // The narrowest the window goes, however little its pages need
 static constexpr int scmMinimumWindowWidth = 780;
 
@@ -510,9 +516,6 @@ dlgProfilePreferences::dlgProfilePreferences(QWidget* pParentWidget, Host* pHost
     //: Tooltip for text analyzer option
     checkBox_enableTextAnalyzer->setToolTip(tr("<p>Enable context menu to analyze UTF-16/UTF-8 encoding of selected text. "
                                                "Useful for identifying multi-byte characters.</p>"));
-    //: Tooltip for show icons on menus option
-    checkBox_showIconsOnMenus->setToolTip(tr("<p>Control menu icon display: on, off, or auto (system default). "
-                                             "May require restart.</p>"));
     lineEdit_mmcpPort->setPlaceholderText(QString::number(csDefaultMMCPHostPort));
     lineEdit_mmcpChatName->setPlaceholderText(csDefaultMMCPChatName);
     connect(lineEdit_mmcpChatName, &QLineEdit::editingFinished, this, &dlgProfilePreferences::slot_mmcpChatNameChanged);
@@ -642,6 +645,9 @@ dlgProfilePreferences::dlgProfilePreferences(QWidget* pParentWidget, Host* pHost
     guardScrollWheel();
 
     applyShellStyle();
+    uiDesign::restyleOnInputHeightChange({mpWidget_shell}, this, [this]() {
+        applyShellStyle();
+    });
 
     // After the stylesheet, which brings the card padding and text weight the wrapping must measure. It is
     // also the first point every control is on its final card, which the wrapping waits for.
@@ -685,9 +691,8 @@ static QLabel* wrapLabelOf(const QCheckBox* pCheckBox)
     return pContainer->findChild<QLabel*>(QString(), Qt::FindDirectChildrenOnly);
 }
 
-// The column is never capped: a page grows with the window and its cards use the room, and the reading column
-// is only the floor sidebarWidths() folds the names at. What is left to do when the cards change is the check
-// box wrapping, measured against that floor.
+// The column is never capped: a page grows with the window and its cards use the room. What is left to do when the
+// cards change is the check box wrapping, measured against the reading column.
 void dlgProfilePreferences::fitColumn(QScrollArea* pScrollArea)
 {
     QWidget* pColumn = pScrollArea ? pScrollArea->widget() : nullptr;
@@ -835,9 +840,15 @@ void dlgProfilePreferences::buildShell()
     auto* pContent = new QWidget(mpWidget_shell);
     pContent->setObjectName(qsl("settingsContent"));
     auto* pContentLayout = new QVBoxLayout(pContent);
-    pContentLayout->setContentsMargins(24, 24, 24, 24);
+    mpLayout_content = pContentLayout;
     pContentLayout->setSpacing(16);
     pShellLayout->addWidget(pContent, 1);
+    // The rows above the pages end where the pages' cards do, short of the scroll bar's room
+    auto* pHeadLayout = new QVBoxLayout();
+    mpLayout_head = pHeadLayout;
+    pHeadLayout->setSpacing(pContentLayout->spacing());
+    pContentLayout->addLayout(pHeadLayout);
+    placeScrollBarRoom();
 
     // The control that gives the sidebar's names up rides on the seam between
     // the sidebar and the settings beside it, so it is a child of the shell
@@ -855,7 +866,7 @@ void dlgProfilePreferences::buildShell()
     mpLineEdit_search->setMinimumHeight(36);
     mpLineEdit_search->setMaximumWidth(scmContentColumnWidth);
     mpAction_searchIcon = mpLineEdit_search->addAction(QIcon(), QLineEdit::LeadingPosition);
-    pContentLayout->addWidget(mpLineEdit_search);
+    pHeadLayout->addWidget(mpLineEdit_search);
 
     auto* pTitleRow = new QWidget(pContent);
     mpWidget_titleRow = pTitleRow;
@@ -897,7 +908,7 @@ void dlgProfilePreferences::buildShell()
     mpLabel_pageTitle->setObjectName(qsl("settingsPageTitle"));
     pTitleRowLayout->addWidget(mpLabel_pageTitle);
     pTitleRowLayout->addStretch(1);
-    pContentLayout->addWidget(pTitleRow);
+    pHeadLayout->addWidget(pTitleRow);
 
     // Tab skips disabled controls and screen readers only call them unavailable, so with no profile the
     // explanation has to be a Tab stop itself
@@ -907,7 +918,7 @@ void dlgProfilePreferences::buildShell()
     mpLabel_noProfileNotice->setMaximumWidth(scmContentColumnWidth);
     mpLabel_noProfileNotice->setFocusPolicy(Qt::TabFocus);
     mpLabel_noProfileNotice->hide();
-    pContentLayout->addWidget(mpLabel_noProfileNotice);
+    pHeadLayout->addWidget(mpLabel_noProfileNotice);
 
     mpStackedWidget_categories = new QStackedWidget(pContent);
     mpStackedWidget_categories->setObjectName(qsl("settingsStack"));
@@ -927,7 +938,8 @@ void dlgProfilePreferences::buildShell()
     reflowPrivacyCards();
 
     auto* pCard_systemIntegration = createCard(qsl("card_systemIntegration"));
-    moveIntoCard(pCard_systemIntegration, {telnetHandlerEnabled, checkBox_showIconsOnMenus});
+    moveIntoCard(pCard_systemIntegration, {telnetHandlerEnabled});
+    pCard_systemIntegration->layout()->addWidget(makeFlowRow(pCard_systemIntegration, qsl("settingsGeneralRow_showIconsOnMenus"), {label_showIconsOnMenus, comboBox_showIconsOnMenus}));
     buildMigrationBanner();
     QList<QWidget*> generalCards{groupBox_miscellaneous, groupBox_encoding, groupBox_logOptions, groupbox_searchEngineSelection, groupBox_updates, pCard_systemIntegration};
 #ifdef INCLUDE_MCPSERVER
@@ -1033,6 +1045,21 @@ void dlgProfilePreferences::buildShell()
 
     // Otherwise the first page shows with nothing selected; setTab() overrides this for a deep link
     showCategory(scmCategory_general);
+}
+
+void dlgProfilePreferences::placeScrollBarRoom()
+{
+    if (!mpLayout_content || !mpLayout_head) {
+        return;
+    }
+    const int barSideMargin = scmContentMargin - scmScrollBarRoom;
+    if (isRightToLeft()) {
+        mpLayout_content->setContentsMargins(barSideMargin, scmContentMargin, scmContentMargin, scmContentMargin);
+        mpLayout_head->setContentsMargins(scmScrollBarRoom, 0, 0, 0);
+    } else {
+        mpLayout_content->setContentsMargins(scmContentMargin, scmContentMargin, barSideMargin, scmContentMargin);
+        mpLayout_head->setContentsMargins(0, 0, scmScrollBarRoom, 0);
+    }
 }
 
 // mpFrame_migrationBanner stays null once dismissed
@@ -1399,6 +1426,7 @@ void dlgProfilePreferences::retranslateShell()
     pushButton_playerRoomSecondaryColor->setToolTip(tr("Choose the inner ring color"));
     nameColourControls();
 
+    retranslateShowIconsOnMenus();
     retranslateTriggerMatchPoolControls();
     setSearchKeywords();
 
@@ -1410,6 +1438,37 @@ void dlgProfilePreferences::retranslateShell()
             mpLabel_pageTitle->setText(tr("%1 › %2").arg(pCurrent->text(), mSubpageTitles.value(mCurrentSubpage)));
         }
     }
+}
+
+// Built here rather than listed in the .ui file so each entry carries the state it stands for, whatever its place
+void dlgProfilePreferences::retranslateShowIconsOnMenus()
+{
+    //: Entry of the "Show icons on menus" dropdown on the General settings page, and the default: menus show icons if the computer's own setting has them
+    const QString followTheSystem = tr("Follow the system");
+    // The .ui file's context, so these two are the strings its visibility dropdowns already have translated
+    //: Entry of a dropdown on the settings: the menu bar or toolbar is always shown, menus always show icons, commands are always echoed
+    const QString always = QCoreApplication::translate("profile_preferences", "Always");
+    //: Entry of a dropdown on the settings: the menu bar or toolbar is never shown, menus never show icons, commands are never echoed
+    const QString never = QCoreApplication::translate("profile_preferences", "Never");
+    const QList<std::pair<Qt::CheckState, QString>> choices{{Qt::PartiallyChecked, followTheSystem}, {Qt::Checked, always}, {Qt::Unchecked, never}};
+    for (const auto& [state, text] : choices) {
+        const QVariant data = QVariant::fromValue(state);
+        if (const int index = comboBox_showIconsOnMenus->findData(data); index >= 0) {
+            comboBox_showIconsOnMenus->setItemText(index, text);
+        } else {
+            comboBox_showIconsOnMenus->addItem(text, data);
+        }
+    }
+
+    //: Tooltip and screen reader description of the "Show icons on menus" dropdown on the General settings page; %1, %2 and %3 are its entries "Follow the system", "Always" and "Never"
+    const QString whatEachDoes = tr("%1: menus show icons if your computer's own setting has them. %2: every menu shows them. %3: no menu does.");
+    //: Second part of the tooltip and screen reader description of the "Show icons on menus" dropdown on the General settings page; %1 is its entry "Always"
+    const QString onMacOS = tr("On macOS 27 and later the system hides the icons in the menu bar's menus, so there they show only with %1.");
+    const auto bold = [](const QString& entry) {
+        return qsl("<b>%1</b>").arg(entry.toHtmlEscaped());
+    };
+    comboBox_showIconsOnMenus->setToolTip(qsl("<p>%1</p><p>%2</p>").arg(whatEachDoes.toHtmlEscaped().arg(bold(followTheSystem), bold(always), bold(never)), onMacOS.toHtmlEscaped().arg(bold(always))));
+    comboBox_showIconsOnMenus->setAccessibleDescription(qsl("%1 %2").arg(whatEachDoes.arg(followTheSystem, always, never), onMacOS.arg(always)));
 }
 
 void dlgProfilePreferences::createTriggerMatchPoolControls(QGroupBox* pCard)
@@ -1702,6 +1761,7 @@ QScrollArea* dlgProfilePreferences::createScrollPage(const QString& objectSuffix
     pScrollArea->setObjectName(qsl("settingsPage_%1").arg(objectSuffix));
     pScrollArea->setFrameShape(QFrame::NoFrame);
     pScrollArea->setWidgetResizable(true);
+    keepRoomForVerticalScrollBar(pScrollArea);
     markAsShellSurface(pScrollArea);
 
     auto* pColumn = new SettingsColumn(pScrollArea);
@@ -2545,7 +2605,7 @@ void dlgProfilePreferences::reflowMapperCards()
     const auto ringRow = [this](const QString& ring, QLabel*& pRingName, uiDesign::ColourValue*& pColour, QPushButton* pChoose, QLabel*& pDiameterName, QSpinBox* pDiameter) {
         pRingName = new QLabel(groupBox_playerRoomStyle);
         pRingName->setObjectName(qsl("settingsPlayerRoom%1RingLabel").arg(ring));
-        pColour = new uiDesign::ColourValue(groupBox_playerRoomStyle, uiDesign::ColourRowSize::Compact);
+        pColour = new uiDesign::ColourValue(groupBox_playerRoomStyle);
         pColour->setObjectName(qsl("settingsPlayerRoom%1Colour").arg(ring));
         pColour->opacityBox()->setObjectName(qsl("settingsPlayerRoom%1Opacity").arg(ring));
         pColour->setChooseButton(pChoose);
@@ -2565,9 +2625,8 @@ void dlgProfilePreferences::reflowMapperCards()
             ringRow(qsl("Inner"), mpLabel_playerRoomInnerRing, mpColourValue_playerRoomInner, pushButton_playerRoomSecondaryColor, mpLabel_playerRoomInnerDiameter, spinBox_playerRoomInnerDiameter),
             2,
             0);
-    // One width for both whatever their ranges, so their percent signs stand one over the other as the opacities' do,
-    // and the colour rows' compact height, so a ring's row is one height across
-    uiDesign::fitNumberBoxes({spinBox_playerRoomOuterDiameter, spinBox_playerRoomInnerDiameter}, uiDesign::scmColourWellHeight);
+    // One width for both whatever their ranges, so their percent signs stand one over the other as the opacities' do
+    uiDesign::fitNumberBoxes({spinBox_playerRoomOuterDiameter, spinBox_playerRoomInnerDiameter});
     // A typed colour or opacity goes the way one chosen in the colours window does
     for (const auto entry : {&uiDesign::ColourValue::colourEntered, &uiDesign::ColourValue::opacityEntered}) {
         connect(mpColourValue_playerRoomOuter, entry, this, [this](const QColor& colour) {
@@ -2639,9 +2698,9 @@ struct ColourCardContents
     QWidget* pFooterTrailing = nullptr;
 };
 
-// The Main display's colours and the map's are one recipe: label, row, label, row, every row the one width so they
-// line up down the card, and one pair to a row once two no longer fit the column; then the console colours. The card
-// keeps its .ui grid, emptied, with the colours in its one cell.
+// The Main display's colours and the map's are one recipe: label, row, label, row, the rows of a column one width so
+// they line up down the card, and one pair to a row once two no longer fit the column; then the console colours. The
+// card keeps its .ui grid, emptied, with the colours in its one cell.
 static QWidget* layOutColourCard(QGroupBox* pCard, QGridLayout* pCardGrid, const QString& objectName, const ColourCardContents& contents)
 {
     auto* pColours = new QWidget(pCard);
@@ -2787,12 +2846,11 @@ void dlgProfilePreferences::reflowColourCards()
     constexpr qsizetype mapNamedCount = 9;
     constexpr qsizetype mapLeadingCount = 5;
 
-    // A field for every colour, at a colour well's height so a card of thirty colours stays short; the words are
-    // nameColourControls()'s
+    // A field for every colour; the words are nameColourControls()'s
     const auto giveFields = [this](QGroupBox* pCard, QList<ProfileColour>& colours) {
         for (ProfileColour& colour : colours) {
             const QString stem = colour.pChoose->objectName().remove(qsl("pushButton_"));
-            colour.pValue = new uiDesign::ColourValue(pCard, uiDesign::ColourRowSize::Compact);
+            colour.pValue = new uiDesign::ColourValue(pCard);
             colour.pValue->setObjectName(qsl("settingsColour_%1").arg(stem));
             if (colour.seeThrough) {
                 colour.pValue->opacityBox()->setObjectName(qsl("settingsOpacity_%1").arg(stem));
@@ -3112,15 +3170,15 @@ dlgProfilePreferences::SidebarWidths dlgProfilePreferences::sidebarWidths() cons
     const int sidebarAndMargins = measuredSidebarWidth() + contentMargins.left() + contentMargins.right();
     // The reading column, or the widest page where that is wider
     const int contentColumn = std::max(scmContentColumnWidth, widestPageMinimum);
-    widths.fullyExpanded = sidebarAndMargins + std::max(contentColumn + scrollBarWidth, titleRowChrome + widestTitle);
-    // One point for every page, so a click in the sidebar never folds or unfolds the names under the pointer, and
-    // the least any page needs, so the names stay for as long as every page fits beside them: a colour card drops
-    // to one pair a row first
-    widths.collapseBelow = sidebarAndMargins + widestPageMinimum + scrollBarWidth;
-    widths.narrowest = uiDesign::scmSidebarRailWidth + contentMargins.left() + contentMargins.right() + widestPageMinimum + scrollBarWidth;
-    // Both colour cards two pairs to a row beside the names, which no page's minimum asks for, as one pair to a row is
-    // a card's minimum; taken up as arrangeColourCards() would, so the window opens with them
+    // A page keeps its bar's room whether or not the bar shows, and the title row stops as far short
+    widths.fullyExpanded = sidebarAndMargins + std::max(contentColumn + scrollBarWidth, titleRowChrome + widestTitle + scmScrollBarRoom);
+    // Both colour cards two pairs to a row, which no page's minimum asks for, as one pair to a row is a card's minimum;
+    // taken up as arrangeColourCards() would, so the window opens with them beside the names
     const int coloursSideBySide = std::max(groupBox_displayColors->sizeHint().width(), groupBox_mapperColors->sizeHint().width()) + scmColourArrangementHysteresis;
+    // One point for every page, so a click in the sidebar never folds or unfolds the names under the pointer, and room
+    // for both colour cards two pairs to a row: a card that stacked beside the names would spread out again as they fold
+    widths.collapseBelow = sidebarAndMargins + std::max(widestPageMinimum, coloursSideBySide) + scrollBarWidth;
+    widths.narrowest = uiDesign::scmSidebarRailWidth + contentMargins.left() + contentMargins.right() + widestPageMinimum + scrollBarWidth;
     widths.opening = std::max(widths.fullyExpanded, sidebarAndMargins + coloursSideBySide + scrollBarWidth);
     return widths;
 }
@@ -3308,6 +3366,11 @@ void dlgProfilePreferences::changeEvent(QEvent* pEvent)
     if (pEvent->type() == QEvent::LanguageChange || pEvent->type() == QEvent::StyleChange || pEvent->type() == QEvent::FontChange) {
         invalidateSidebarWidth();
         updateSidebarMode();
+    }
+    // Restyled outright, as event() leaves the sheet alone while the palette stays the same
+    if (pEvent->type() == QEvent::LayoutDirectionChange) {
+        placeScrollBarRoom();
+        applyShellStyle();
     }
 }
 
@@ -3991,11 +4054,11 @@ void dlgProfilePreferences::applyShellStyle()
     }
     restyleSidebarIcons(tokens);
     for (QPushButton* pChoose : {pushButton_playerRoomPrimaryColor, pushButton_playerRoomSecondaryColor}) {
-        uiDesign::setColourButtonGlyph(pChoose, uiDesign::ColourButton::Choose, tokens, uiDesign::ColourRowSize::Compact);
+        uiDesign::setColourButtonGlyph(pChoose, uiDesign::ColourButton::Choose, tokens);
     }
     for (const QList<ProfileColour>* pColours : {&mDisplayColours, &mMapColours}) {
         for (const ProfileColour& colour : *pColours) {
-            uiDesign::setColourButtonGlyph(colour.pChoose, uiDesign::ColourButton::Choose, tokens, uiDesign::ColourRowSize::Compact);
+            uiDesign::setColourButtonGlyph(colour.pChoose, uiDesign::ColourButton::Choose, tokens);
         }
     }
     // Their frames are in the border token
@@ -4003,6 +4066,8 @@ void dlgProfilePreferences::applyShellStyle()
     mpMapColourPreview->update();
     // A style or a font moves what two pairs to a row need
     arrangeColourCards();
+
+    const int contentHeight = uiDesign::inputContentHeight(mpWidget_shell);
 
     // The check indicator a checkable card's title begins with, drawn the one
     // way the editor's cards draw theirs
@@ -4095,18 +4160,18 @@ void dlgProfilePreferences::applyShellStyle()
                            QString::number(uiDesign::scmNoticePaddingHorizontal - 1))
             + cardIndicatorRules
             // A scroll area's bars answer only to a descendant selector
-            + scrollBarStyleSheet(qsl("QScrollArea[settingsSurface=\"true\"]"), tokens)
+            + scrollBarStyleSheet(qsl("QScrollArea[settingsSurface=\"true\"]"), tokens) + scrollBarGapStyleSheet(qsl("QScrollArea[settingsSurface=\"true\"]"), layoutDirection())
             + scrollBarStyleSheet(qsl("#settingsCategoryList"), tokens)
             // Every control a setting is typed into or picked in is drawn the
             // one way the editor draws its own, and under the stack alone:
             // named on the shell instead, the same rules would take the search
             // box above it and the category list beside it as well.
-            + inputStyleSheet(tokens, qsl("#settingsStack"))
+            + inputStyleSheet(tokens, contentHeight, qsl("#settingsStack"))
             // ...and every choice made on a page, and every button pressed
             // on one, under that same stack. The check boxes in the search
             // header and the sidebar stay outside on purpose: they are
             // pieces of the shell rather than settings.
-            + choiceStyleSheet(tokens, qsl("#settingsStack")) + buttonStyleSheet(tokens, qsl("#settingsStack")));
+            + choiceStyleSheet(tokens, qsl("#settingsStack")) + buttonStyleSheet(tokens, contentHeight, qsl("#settingsStack")));
 
     // Mixed over the field rather than the card - what a placeholder is read
     // against is the inside of the control it stands in - and then moved as far
@@ -4163,6 +4228,7 @@ void dlgProfilePreferences::applyShellStyle()
     // scope and for the same reason: the pages a profile brings with it are
     // built by the time this runs again
     letPopupsTakeTheFieldsCorner(mpStackedWidget_categories);
+    lineUpNumberBoxesWithFields(mpStackedWidget_categories);
     styleProfileMapMenu();
 
     // A different font is a different width for the names, so the sidebar is
@@ -4636,7 +4702,7 @@ void dlgProfilePreferences::populateApplicationSettings()
     checkBox_showLineFeedsAndParagraphs->setChecked(pMudlet->mEditorTextOptions & QTextOption::ShowLineAndParagraphSeparators);
 
     checkBox_reportMapIssuesOnScreen->setChecked(TMap::smShowMapAuditErrors);
-    checkBox_showIconsOnMenus->setCheckState(pMudlet->mShowIconsOnMenuCheckedState);
+    comboBox_showIconsOnMenus->setCurrentIndex(comboBox_showIconsOnMenus->findData(QVariant::fromValue(pMudlet->mShowIconsOnMenuCheckedState)));
     mpCheckBox_greyscaleIcons->setChecked(!pMudlet->colouredIcons());
 
     MainIconSize->setValue(pMudlet->mToolbarIconSize);
@@ -5501,6 +5567,9 @@ void dlgProfilePreferences::initWithHost(Host* pHost)
             // Wider than tall, as the combo box has room across for the preview's rooms to show
             const QSize previewSize(72, 48);
             comboBox_mapStyle->setIconSize(previewSize);
+            // Taller than a field, to show the pictures whole: QComboBox's pixel above and below an icon, inside the
+            // field's padding and frame
+            uiDesign::holdHeight(comboBox_mapStyle, previewSize.height() + 2 + 2 * (uiDesign::scmInputPaddingVertical + uiDesign::scmInputBorderWidth));
             for (const MapStyle& style : MapStyle::all()) {
                 comboBox_mapStyle->addItem(style.previewIcon(previewSize), style.displayName(), style.id);
             }
@@ -8047,8 +8116,8 @@ void dlgProfilePreferences::applyAll()
     if (mSnapshot.dirty(checkBox_reportMapIssuesOnScreen)) {
         pMudlet->setShowMapAuditErrors(checkBox_reportMapIssuesOnScreen->isChecked());
     }
-    if (mSnapshot.dirty(checkBox_showIconsOnMenus)) {
-        pMudlet->setShowIconsOnMenu(checkBox_showIconsOnMenus->checkState());
+    if (mSnapshot.dirty(comboBox_showIconsOnMenus)) {
+        pMudlet->setShowIconsOnMenu(comboBox_showIconsOnMenus->currentData().value<Qt::CheckState>());
     }
     if (mSnapshot.dirty(mpCheckBox_greyscaleIcons)) {
         pMudlet->setColouredIcons(!mpCheckBox_greyscaleIcons->isChecked());
@@ -9579,8 +9648,8 @@ void dlgProfilePreferences::slot_changeToolBarVisibility(const enums::controlsVi
 
 void dlgProfilePreferences::slot_changeShowIconsOnMenus(const Qt::CheckState state)
 {
-    if (checkBox_showIconsOnMenus->checkState() != state) {
-        checkBox_showIconsOnMenus->setCheckState(state);
+    if (const int index = comboBox_showIconsOnMenus->findData(QVariant::fromValue(state)); index != comboBox_showIconsOnMenus->currentIndex()) {
+        comboBox_showIconsOnMenus->setCurrentIndex(index);
     }
 }
 
@@ -10046,8 +10115,7 @@ void dlgProfilePreferences::slot_deleteMap()
     label_mapFileActionResult->show();
     label_mapFileActionResult->setText(tr("Deleting map - please wait..."));
     qApp->processEvents(); // Allow the above message to show up when erasing big maps
-    pHost->mpMap->mapClear();
-    pHost->mpMap->updateArea(-1);
+    pHost->mpMap->deleteMap();
 
     // Reset the button but leave it disabled
     pushButton_deleteMap->setChecked(false);
