@@ -128,6 +128,8 @@ public:
     quint32 begin(const QString& id, TMarkdownMark mark, TMarkdownTableHints hints, quint32 stillInUse, quint32 alsoStillInUse);
     // The message whose mark changed, or 0 when no message has that id
     quint32 change(const QString& id, TMarkdownMark mark);
+    // The message an id names, or 0
+    quint32 named(const QString& id) const { return mMessageById.value(id); }
     quint32 current() const { return mLastMessage; }
     TMarkdownMark mark(quint32 message) const { return mRecords.value(message).mark; }
     QString id(quint32 message) const { return mRecords.value(message).id; }

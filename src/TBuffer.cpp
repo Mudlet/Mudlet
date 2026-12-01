@@ -11632,6 +11632,8 @@ void TBuffer::decodeMarkdownOSC(QStringView sequence)
     QString id;
     TMarkdownMark mark;
     bool haveMark = false;
+    int check = 0;
+    int uncheck = 0;
     TMarkdownTableHints hints;
     for (const QStringView parameter : parameters.tokenize(u':')) {
         const qsizetype equals = parameter.indexOf(u'=');
@@ -11651,6 +11653,15 @@ void TBuffer::decodeMarkdownOSC(QStringView sequence)
             if (valid) {
                 mark = parsed;
                 haveMark = true;
+            }
+        } else if (name == u"check" || name == u"uncheck") {
+            // 1 to 9999, in digits only
+            bool digits = value.size() <= 4;
+            for (const QChar c : value) {
+                digits = digits && c >= u'0' && c <= u'9';
+            }
+            if (const int number = digits ? value.toInt() : 0; number > 0) {
+                (name == u"check" ? check : uncheck) = number;
             }
         } else {
             hints.set(name, value);
@@ -11678,14 +11689,50 @@ void TBuffer::decodeMarkdownOSC(QStringView sequence)
             endOpenMarkdownMessage();
         }
     } else if (command == u"2") {
-        if (id.isEmpty() || !haveMark) {
+        const quint32 message = markdown.mMessages.named(id);
+        if (!message) {
             return;
         }
-        const quint32 message = markdown.mMessages.change(id, mark);
-        if (message && mpModel) {
-            emit mpModel->mNotifier.markdownMarkChanged(message);
+        if (haveMark) {
+            markdown.mMessages.change(id, mark);
+            if (mpModel) {
+                emit mpModel->mNotifier.markdownMarkChanged(message);
+            }
+        }
+        if (check != uncheck) {
+            for (const bool done : {true, false}) {
+                const int row = setMarkdownTask(message, done ? check : uncheck, done);
+                if (row >= 0 && mpModel) {
+                    emit mpModel->mNotifier.markdownTaskChanged(row);
+                }
+            }
         }
     }
+}
+
+// The row whose box changed, or -1: no such task in the buffer, the task already as asked, or no box where the parser
+// wrote one, which a script's rewrite or the loss of a wrapped task's first row leaves
+int TBuffer::setMarkdownTask(const quint32 message, const int number, const bool done)
+{
+    if (number <= 0) {
+        return -1;
+    }
+    for (int row = static_cast<int>(markdownBuffer.size()) - 1; row >= 0; --row) {
+        TMarkdownBlock* pBlock = markdownBuffer.at(row) ? mpMarkdown->editableBlock(markdownBuffer.at(row)) : nullptr;
+        if (!pBlock || pBlock->message != message || pBlock->taskNumber != number) {
+            continue;
+        }
+        const TMarkdownBlock::Task wanted = done ? TMarkdownBlock::Task::Done : TMarkdownBlock::Task::Open;
+        const QChar shown(done ? 0x2610 : 0x2611);
+        const int column = markdownHeadIndent(row) + pBlock->contentStart - 2;
+        if (pBlock->task == wanted || pBlock->contentStart < pBlock->textColumn || column < 0 || column >= lineBuffer.at(row).size() || lineBuffer.at(row).at(column) != shown) {
+            return -1;
+        }
+        pBlock->task = wanted;
+        lineBuffer[row][column] = QChar(done ? 0x2611 : 0x2610);
+        return row;
+    }
+    return -1;
 }
 
 // Commits the line as Markdown, or the lines a Markdown message left open before it; true when the line is done

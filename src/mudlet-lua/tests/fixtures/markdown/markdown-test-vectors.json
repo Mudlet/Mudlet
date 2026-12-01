@@ -6352,6 +6352,282 @@
      "message": 1
     }
    ]
+  },
+  {
+   "id": "task-check",
+   "group": "tasks",
+   "rule": "A change sequence ticks the task its number names in the message its id names",
+   "stock": "n/a",
+   "input": [
+    "\u001b]67;1;id=chores\u001b\\- [ ] feed the cat\n- [ ] water the plants\n\u001b]67;0\u001b\\\u001b]67;2;id=chores:check=1\u001b\\"
+   ],
+   "messages": [
+    {
+     "id": "chores"
+    }
+   ],
+   "lines": [
+    {
+     "kind": "item",
+     "list": 1,
+     "marker": "bullet",
+     "task": "done",
+     "text": "feed the cat",
+     "message": 0
+    },
+    {
+     "kind": "item",
+     "list": 1,
+     "marker": "bullet",
+     "task": "open",
+     "text": "water the plants",
+     "message": 0
+    }
+   ]
+  },
+  {
+   "id": "task-uncheck",
+   "group": "tasks",
+   "rule": "A change sequence clears a task sent as done",
+   "stock": "n/a",
+   "input": [
+    "\u001b]67;1;id=chores\u001b\\- [x] sweep the hearth\n- [x] bank the fire\n\u001b]67;0\u001b\\\u001b]67;2;id=chores:uncheck=2\u001b\\"
+   ],
+   "messages": [
+    {
+     "id": "chores"
+    }
+   ],
+   "lines": [
+    {
+     "kind": "item",
+     "list": 1,
+     "marker": "bullet",
+     "task": "done",
+     "text": "sweep the hearth",
+     "message": 0
+    },
+    {
+     "kind": "item",
+     "list": 1,
+     "marker": "bullet",
+     "task": "open",
+     "text": "bank the fire",
+     "message": 0
+    }
+   ]
+  },
+  {
+   "id": "task-count-nested-and-quoted",
+   "group": "tasks",
+   "rule": "Tasks are counted in the order sent: nested, numbered, in a quote and in a section alike",
+   "stock": "n/a",
+   "input": [
+    "\u001b]67;1;id=chores\u001b\\- [ ] one\n  - [ ] two\n1. [ ] three\n> - [ ] four\n<details>\n<summary>More</summary>\n- [ ] five\n</details>\n\u001b]67;0\u001b\\\u001b]67;2;id=chores:check=2\u001b\\\u001b]67;2;id=chores:check=4\u001b\\\u001b]67;2;id=chores:check=5\u001b\\"
+   ],
+   "messages": [
+    {
+     "id": "chores"
+    }
+   ],
+   "lines": [
+    {
+     "kind": "item",
+     "list": 1,
+     "marker": "bullet",
+     "task": "open",
+     "text": "one",
+     "message": 0
+    },
+    {
+     "kind": "item",
+     "list": 2,
+     "marker": "bullet",
+     "task": "done",
+     "text": "two",
+     "message": 0
+    },
+    {
+     "kind": "item",
+     "list": 1,
+     "marker": "ordered",
+     "number": 1,
+     "task": "open",
+     "text": "three",
+     "message": 0
+    },
+    {
+     "kind": "item",
+     "quote": 1,
+     "list": 1,
+     "marker": "bullet",
+     "task": "done",
+     "text": "four",
+     "message": 0
+    },
+    {
+     "kind": "summary",
+     "section": 1,
+     "text": "More",
+     "message": 0
+    },
+    {
+     "kind": "item",
+     "list": 1,
+     "marker": "bullet",
+     "task": "done",
+     "section": 1,
+     "text": "five",
+     "message": 0
+    }
+   ]
+  },
+  {
+   "id": "task-not-counted",
+   "group": "tasks",
+   "rule": "Brackets with no text after them are not a task, and are not counted",
+   "stock": "n/a",
+   "input": [
+    "\u001b]67;1;id=chores\u001b\\- [ ]\n- [ ] feed the cat\n\u001b]67;0\u001b\\\u001b]67;2;id=chores:check=1\u001b\\"
+   ],
+   "messages": [
+    {
+     "id": "chores"
+    }
+   ],
+   "lines": [
+    {
+     "kind": "item",
+     "list": 1,
+     "marker": "bullet",
+     "text": "[ ]",
+     "message": 0
+    },
+    {
+     "kind": "item",
+     "list": 1,
+     "marker": "bullet",
+     "task": "done",
+     "text": "feed the cat",
+     "message": 0
+    }
+   ]
+  },
+  {
+   "id": "task-change-unknown-number",
+   "group": "tasks",
+   "rule": "A change for a number the message has no task of is ignored",
+   "stock": "n/a",
+   "input": [
+    "\u001b]67;1;id=chores\u001b\\- [ ] feed the cat\n\u001b]67;0\u001b\\\u001b]67;2;id=chores:check=2\u001b\\"
+   ],
+   "messages": [
+    {
+     "id": "chores"
+    }
+   ],
+   "lines": [
+    {
+     "kind": "item",
+     "list": 1,
+     "marker": "bullet",
+     "task": "open",
+     "text": "feed the cat",
+     "message": 0
+    }
+   ]
+  },
+  {
+   "id": "task-check-and-uncheck-same",
+   "group": "tasks",
+   "rule": "check and uncheck that name the same task are both ignored",
+   "stock": "n/a",
+   "input": [
+    "\u001b]67;1;id=chores\u001b\\- [ ] feed the cat\n- [x] sweep the hearth\n\u001b]67;0\u001b\\\u001b]67;2;id=chores:check=1:uncheck=1\u001b\\\u001b]67;2;id=chores:uncheck=2:check=2\u001b\\"
+   ],
+   "messages": [
+    {
+     "id": "chores"
+    }
+   ],
+   "lines": [
+    {
+     "kind": "item",
+     "list": 1,
+     "marker": "bullet",
+     "task": "open",
+     "text": "feed the cat",
+     "message": 0
+    },
+    {
+     "kind": "item",
+     "list": 1,
+     "marker": "bullet",
+     "task": "done",
+     "text": "sweep the hearth",
+     "message": 0
+    }
+   ]
+  },
+  {
+   "id": "task-change-with-mark",
+   "group": "tasks",
+   "rule": "One change sequence ticks a task and sets the message's mark",
+   "stock": "n/a",
+   "input": [
+    "\u001b]67;1;id=chores:mark=busy\u001b\\- [ ] feed the cat\n\u001b]67;0\u001b\\\u001b]67;2;id=chores:check=1:mark=ok\u001b\\"
+   ],
+   "messages": [
+    {
+     "id": "chores",
+     "mark": "ok"
+    }
+   ],
+   "lines": [
+    {
+     "kind": "item",
+     "list": 1,
+     "marker": "bullet",
+     "task": "done",
+     "text": "feed the cat",
+     "message": 0
+    }
+   ]
+  },
+  {
+   "id": "task-change-without-mark",
+   "group": "tasks",
+   "rule": "A change that carries only check is applied, also while a later message has Markdown on",
+   "stock": "n/a",
+   "input": [
+    "\u001b]67;1;id=chores\u001b\\- [ ] feed the cat\n\u001b]67;1\u001b\\The cat purrs.\n\u001b]67;2;id=chores:check=1\u001b\\It curls up.\n\u001b]67;0\u001b\\"
+   ],
+   "messages": [
+    {
+     "id": "chores"
+    },
+    {}
+   ],
+   "lines": [
+    {
+     "kind": "item",
+     "list": 1,
+     "marker": "bullet",
+     "task": "done",
+     "text": "feed the cat",
+     "message": 0
+    },
+    {
+     "kind": "paragraph",
+     "text": "The cat purrs.",
+     "message": 1
+    },
+    {
+     "kind": "paragraph",
+     "text": "It curls up.",
+     "message": 1
+    }
+   ]
   }
  ]
 }
