@@ -23,6 +23,7 @@
 #include <QLineEdit>
 #include <QMenu>
 #include <QPainter>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -46,6 +47,7 @@
 #include "TMainConsole.h"
 #include "TMarkdown.h"
 #include "TParagraphLayout.h"
+#include "TTextEdit.h"
 #include "TTextSelection.h"
 #include "TelnetServerStub.h"
 #include "ctelnet.h"
@@ -55,6 +57,26 @@
 #include "TAccessibleTextEdit.h"
 
 #include "GroupedTest.h"
+
+// Counts the paints a widget is sent, which tells a redraw the code asked for from the one a test's grab() makes
+class PaintCounter : public QObject
+{
+public:
+    explicit PaintCounter(QWidget* pWatched)
+    : QObject(pWatched)
+    {
+        pWatched->installEventFilter(this);
+    }
+
+    int count = 0;
+
+protected:
+    bool eventFilter(QObject*, QEvent* pEvent) override
+    {
+        count += pEvent->type() == QEvent::Paint ? 1 : 0;
+        return false;
+    }
+};
 
 class DocumentSectionsTest : public QObject
 {
@@ -291,6 +313,22 @@ private:
         TMarkdownMark mark;
         mark.kind = kind;
         return style.markColor(mark);
+    }
+
+    // The pixels of a task's box that are not the background, in the upper pane as a grab draws it
+    int taskBoxInk(const QString& text) const
+    {
+        const TDocumentStyle& style = upper()->style();
+        const QImage image = upper()->grab().toImage();
+        const qreal left = std::round(textLeft(upper(), text) - 2 * style.columnWidth);
+        const qreal middle = firstLineMiddle(upper(), text);
+        int count = 0;
+        for (qreal y = middle - style.taskBoxSize; y <= middle + style.taskBoxSize; y += 0.5) {
+            for (qreal x = left; x < left + style.taskBoxSize; x += 0.5) {
+                count += inked(image, style, x, y) ? 1 : 0;
+            }
+        }
+        return count;
     }
 
 private slots:
@@ -635,6 +673,62 @@ private slots:
         QCOMPARE(pixelAt(image, coloured.x(), coloured.y()), sent.rgb());
         const QPointF plain = triangleBox(upper(), qsl("Plain")).center();
         QCOMPARE(pixelAt(image, plain.x(), plain.y()), style.foreground.rgb());
+    }
+
+    void test_aTaskTheGameTicksIsRedrawnWhereItStands()
+    {
+        send(marked(qsl("id=t1"), qsl("- [ ] first task\n- [ ] second task\n")));
+        paintSettled(upper());
+        const int firstOpen = taskBoxInk(qsl("first task"));
+        const int secondOpen = taskBoxInk(qsl("second task"));
+        QVERIFY(firstOpen > 0);
+        settle();
+        PaintCounter paints(upper());
+        // Nothing draws an idle page, so a paint after the change is one the change asked for
+        QTest::qWait(700);
+        QCOMPARE(paints.count, 0);
+        send(qsl("\x1b]67;2;id=t1:check=1\x1b\\"));
+        QTRY_VERIFY2_WITH_TIMEOUT(paints.count > 0, "nothing asked the page to draw the task again", 2000);
+        QCOMPARE(buffer().markdownBlock(rowOf(qsl("first task")))->task, TMarkdownBlock::Task::Done);
+        QVERIFY2(taskBoxInk(qsl("first task")) > firstOpen, "the ticked task's box has no tick in it");
+        QCOMPARE(taskBoxInk(qsl("second task")), secondOpen);
+    }
+
+    void test_aTaskTickedInAFoldedSectionStaysFolded()
+    {
+        send(marked(qsl("id=t2"), details(qsl("Chores"), qsl("- [ ] hidden task\n")) + qsl("- [ ] shown task\n")));
+        paintSettled(upper());
+        QVERIFY(folded(qsl("Chores")));
+        QCOMPARE(heightOf(upper(), qsl("hidden task")), 0);
+        const int open = taskBoxInk(qsl("shown task"));
+        send(qsl("\x1b]67;2;id=t2:check=1\x1b\\"));
+        paintSettled(upper());
+        QVERIFY2(folded(qsl("Chores")), "ticking a task unfolded its section");
+        QCOMPARE(heightOf(upper(), qsl("hidden task")), 0);
+        QCOMPARE(buffer().markdownBlock(rowOf(qsl("hidden task")))->task, TMarkdownBlock::Task::Done);
+        setFolded(qsl("Chores"), false);
+        paintSettled(upper());
+        QVERIFY(heightOf(upper(), qsl("hidden task")) > 0);
+        QVERIFY2(taskBoxInk(qsl("hidden task")) > open, "the task ticked while folded is drawn open");
+    }
+
+    void test_aTaskTheGameTicksIsRedrawnInTheGrid()
+    {
+        mpConsole->setDocumentShown(false);
+        const auto restore = qScopeGuard([this]() {
+            mpConsole->setDocumentShown(true);
+        });
+        settle();
+        QVERIFY(!mpConsole->documentShown());
+        send(marked(qsl("id=t3"), qsl("- [ ] grid task\n")));
+        mpConsole->mUpperPane->repaint();
+        settle();
+        PaintCounter paints(mpConsole->mUpperPane);
+        QTest::qWait(700);
+        QCOMPARE(paints.count, 0);
+        send(qsl("\x1b]67;2;id=t3:check=1\x1b\\"));
+        QTRY_VERIFY2_WITH_TIMEOUT(paints.count > 0, "nothing asked the grid to draw the task again", 2000);
+        QVERIFY(buffer().lineBuffer.at(rowOf(qsl("grid task"))).contains(QChar(0x2611)));
     }
 
     void test_aSectionsLinesStandInFromItsSummary()
