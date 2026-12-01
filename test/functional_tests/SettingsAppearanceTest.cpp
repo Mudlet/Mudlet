@@ -764,7 +764,7 @@ private slots:
         const QImage bareBar = pBar->grab().toImage();
         const QImage bareField = pField->grab().toImage();
 
-        stack.setStyleSheet(uiDesign::inputStyleSheet(uiDesign::themeTokens(), qsl("#settingsStack")));
+        stack.setStyleSheet(uiDesign::inputStyleSheet(uiDesign::themeTokens(), uiDesign::scmInputContentHeight, qsl("#settingsStack")));
         QCoreApplication::processEvents();
         QTest::qWait(50);
 
