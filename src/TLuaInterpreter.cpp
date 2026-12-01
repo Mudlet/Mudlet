@@ -7915,10 +7915,6 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "setAreaParent", TLuaInterpreter::setAreaParent);
     lua_register(pGlobalLua, "getAreaParent", TLuaInterpreter::getAreaParent);
     lua_register(pGlobalLua, "getAreaChildren", TLuaInterpreter::getAreaChildren);
-    lua_register(pGlobalLua, "setMapAreaFields", TLuaInterpreter::setMapAreaFields);
-    lua_register(pGlobalLua, "getMapAreaFields", TLuaInterpreter::getMapAreaFields);
-    lua_register(pGlobalLua, "setAreaFieldValue", TLuaInterpreter::setAreaFieldValue);
-    lua_register(pGlobalLua, "getAreaFieldValue", TLuaInterpreter::getAreaFieldValue);
     lua_register(pGlobalLua, "getAreaExploration", TLuaInterpreter::getAreaExploration);
     lua_register(pGlobalLua, "getAreaConnections", TLuaInterpreter::getAreaConnections);
     lua_register(pGlobalLua, "setAreaGraphPosition", TLuaInterpreter::setAreaGraphPosition);

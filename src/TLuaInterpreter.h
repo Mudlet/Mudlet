@@ -253,10 +253,6 @@ public:
     static int setAreaParent(lua_State*);
     static int getAreaParent(lua_State*);
     static int getAreaChildren(lua_State*);
-    static int setMapAreaFields(lua_State*);
-    static int getMapAreaFields(lua_State*);
-    static int setAreaFieldValue(lua_State*);
-    static int getAreaFieldValue(lua_State*);
     static int getAreaExploration(lua_State*);
     static int getAreaConnections(lua_State*);
     static int setMergeTables(lua_State*);
