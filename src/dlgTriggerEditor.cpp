@@ -7541,7 +7541,7 @@ bool dlgTriggerEditor::saveAlias()
     name = aliasNameForPattern(pT, name, regex);
     const QString substitution = mpAliasMainArea->lineEdit_alias_command->text();
     //check if sub will trigger regex, ignore if there's nothing in regex - could be an alias group
-    if (aliasSubstitutionLoops(regex, substitution)) {
+    if (TAlias::substitutionLoops(regex, substitution)) {
         //we have a loop
         showAliasLoopWarning(pItem, name);
         return false;
@@ -7694,21 +7694,6 @@ void dlgTriggerEditor::anchorAliasPattern(const int aliasID)
     }
     //: Spoken after the player follows the link in the alias editor's notice. %1 is the new pattern
     mudlet::self()->announce(tr("The alias pattern is now %1, so it runs only for that exact command.").arg(anchored), QString(), true);
-}
-
-// Returns true when the substitution would match its own pattern, which makes
-// the alias call itself forever. Neither an invalid pattern (the faulty-regex check
-// surfaces that instead) nor an empty substitution (it sends nothing) can loop.
-bool dlgTriggerEditor::aliasSubstitutionLoops(const QString& regex, const QString& substitution) const
-{
-    if (regex.isEmpty() || substitution.isEmpty()) {
-        return false;
-    }
-    const QRegularExpression rx(regex);
-    if (!rx.isValid()) {
-        return false;
-    }
-    return rx.match(substitution).capturedStart() != -1;
 }
 
 // The delegate paints a row's state off its unit, so only the description is set here.
@@ -15289,30 +15274,13 @@ int dlgTriggerEditor::findSearchMatch(const QString& haystack, const QString& ne
     }
 
     if (mSearchOptions & enums::EditorSearchOptionWholeWord) {
-        QRegularExpression::PatternOptions options = QRegularExpression::UseUnicodePropertiesOption;
-        if (!(mSearchOptions & enums::EditorSearchOptionCaseSensitive)) {
-            options |= QRegularExpression::CaseInsensitiveOption;
-        }
-        if (needle != mWholeWordSearchNeedle || options != mWholeWordSearchRegex.patternOptions()) {
-            // Not \b: beside punctuation it demands a word character, so "^You" could not match at a line start,
-            // and \w leaves out some combining marks, such as the spacing vowel signs of Indic scripts
-            static const QString wordChar = qsl("[\\w\\p{M}]");
-            static const QRegularExpression startsWithWordChar(qsl("^%1").arg(wordChar), QRegularExpression::UseUnicodePropertiesOption);
-            static const QRegularExpression endsWithWordChar(qsl("%1$").arg(wordChar), QRegularExpression::UseUnicodePropertiesOption);
-            const QString leading = startsWithWordChar.match(needle).hasMatch() ? qsl("(?<!%1)").arg(wordChar) : QString();
-            const QString trailing = endsWithWordChar.match(needle).hasMatch() ? qsl("(?!%1)").arg(wordChar) : QString();
-            mWholeWordSearchRegex = QRegularExpression(leading + QRegularExpression::escape(needle) + trailing, options);
+        const bool caseSensitive = mSearchOptions & enums::EditorSearchOptionCaseSensitive;
+        const bool cachedCaseSensitive = !mWholeWordSearchRegex.patternOptions().testFlag(QRegularExpression::CaseInsensitiveOption);
+        if (needle != mWholeWordSearchNeedle || caseSensitive != cachedCaseSensitive) {
+            mWholeWordSearchRegex = utils::wholeWordSearch(needle, caseSensitive);
             mWholeWordSearchNeedle = needle;
         }
-        // Callers resume one code unit on, which can land inside a surrogate pair where PCRE2 finds nothing
-        if (from > 0 && from < haystack.size() && haystack.at(from).isLowSurrogate()) {
-            ++from;
-        }
-        const QRegularExpressionMatch match = mWholeWordSearchRegex.match(haystack, from);
-        if (match.hasMatch()) {
-            return match.capturedStart();
-        }
-        return -1;
+        return utils::wholeWordSearchMatch(mWholeWordSearchRegex, haystack, from);
     }
 
     return haystack.indexOf(needle, from, (mSearchOptions & enums::EditorSearchOptionCaseSensitive) ? Qt::CaseSensitive : Qt::CaseInsensitive);
@@ -19165,7 +19133,7 @@ void dlgTriggerEditor::slot_saveProperty_AliasPattern()
 
     // Mirror the explicit-save guard: refuse a pattern that would make the alias loop.
     const QString substitution = mpAliasMainArea->lineEdit_alias_command->text();
-    if (aliasSubstitutionLoops(newPattern, substitution)) {
+    if (TAlias::substitutionLoops(newPattern, substitution)) {
         showAliasLoopWarning(mpCurrentAliasItem, pT->getName());
         return;
     }
@@ -19208,7 +19176,7 @@ void dlgTriggerEditor::slot_saveProperty_AliasCommand()
     // Mirror the explicit-save guard: a substitution must not match its own pattern.
     QString regex = mpAliasMainArea->lineEdit_alias_pattern->text();
     unmarkQString(&regex);
-    if (aliasSubstitutionLoops(regex, newCommand)) {
+    if (TAlias::substitutionLoops(regex, newCommand)) {
         showAliasLoopWarning(mpCurrentAliasItem, pT->getName());
         return;
     }
