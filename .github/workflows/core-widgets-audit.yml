@@ -24,6 +24,12 @@ on:
       - '.github/workflows/core-widgets-audit.yml'
   workflow_dispatch:
 
+# A new push to a pull request cancels its superseded run; in a burst of merges to development the commits
+# queued behind the running check are skipped for the newest
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/development' && 'development-push') || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
   core-widgets-audit:
     name: Check mudlet_core does not use Qt Widgets

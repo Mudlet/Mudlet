@@ -7737,6 +7737,77 @@ describe("Widget state getters", function()
     end)
   end)
 
+  describe("setLabelAccessibleValue/getLabelAccessibleValue/clearLabelAccessibleValue", function()
+    after_each(function()
+      clearLabelAccessibleValue(label)
+    end)
+
+    it("is none until it is set, and holds what it is set to until it is cleared", function()
+      assert.is_nil(getLabelAccessibleValue(label))
+      assert.is_true(setLabelAccessibleValue(label, 25, 0, 200))
+      assert.are.same({25, 0, 200}, {getLabelAccessibleValue(label)})
+      assert.is_true(setLabelAccessibleValue(label, 40))
+      assert.are.same({40, 0, 100}, {getLabelAccessibleValue(label)})
+      assert.is_true(clearLabelAccessibleValue(label))
+      assert.is_nil(getLabelAccessibleValue(label))
+    end)
+
+    it("takes a value past either end as that end", function()
+      assert.is_true(setLabelAccessibleValue(label, -5, 0, 10))
+      assert.are.same({0, 0, 10}, {getLabelAccessibleValue(label)})
+      assert.is_true(setLabelAccessibleValue(label, 15, 0, 10))
+      assert.are.same({10, 0, 10}, {getLabelAccessibleValue(label)})
+    end)
+
+    it("makes a label a progress bar until it is cleared, but a button stays a button", function()
+      assert.are.equal("text", getLabelAccessibleRole(label))
+      setLabelAccessibleValue(label, 1)
+      assert.are.equal("progressbar", getLabelAccessibleRole(label))
+      setLabelAccessibleRole(label, "button")
+      assert.are.equal("button", getLabelAccessibleRole(label))
+      setLabelAccessibleRole(label, "")
+      clearLabelAccessibleValue(label)
+      assert.are.equal("text", getLabelAccessibleRole(label))
+    end)
+
+    it("returns nil and a message for an empty label name", function()
+      for _, call in ipairs({function() return setLabelAccessibleValue("", 1) end, function() return getLabelAccessibleValue("") end,
+                             function() return clearLabelAccessibleValue("") end}) do
+        local ok, err = call()
+        assert.is_nil(ok)
+        assert.are.equal("a label cannot have an empty string as its name", err)
+      end
+    end)
+
+    it("returns nil and a message for a range that is empty or a number that is not finite, leaving the value as it was", function()
+      setLabelAccessibleValue(label, 5, 0, 10)
+      local ok, err = setLabelAccessibleValue(label, 5, 10, 10)
+      assert.is_nil(ok)
+      assert.is_truthy(err:find("must be less than the maximum", 1, true))
+      for _, bad in ipairs({{0 / 0}, {1, -math.huge}, {1, 0, math.huge}}) do
+        ok, err = setLabelAccessibleValue(label, unpack(bad))
+        assert.is_nil(ok)
+        assert.are.equal("the value, minimum and maximum must be finite numbers", err)
+      end
+      assert.are.same({5, 0, 10}, {getLabelAccessibleValue(label)})
+    end)
+
+    it("raises for an argument that is not a number", function()
+      assert.has_error(function() setLabelAccessibleValue(label, "five") end)
+      assert.has_error(function() setLabelAccessibleValue(label, 5, "zero") end)
+      assert.has_error(function() setLabelAccessibleValue(label, 5, 0, {}) end)
+    end)
+
+    it("returns nil and a message naming an unknown label", function()
+      local unknown = name("wdgNoSuchLabel")
+      for _, call in ipairs({setLabelAccessibleValue, getLabelAccessibleValue, clearLabelAccessibleValue}) do
+        local ok, err = call(unknown, 1)
+        assert.is_nil(ok)
+        assert.are.equal(("label name '%s' not found"):format(unknown), err)
+      end
+    end)
+  end)
+
   describe("setLabelLiveRegion/getLabelLiveRegion", function()
     after_each(function()
       setLabelLiveRegion(label, "off")
@@ -9015,6 +9086,86 @@ describe("Main window size and saved layout", function()
       local _, _, savedWidth, savedHeight = unpack(savedSecond)
       local _, _, width, height = getWindowGeometry(second)
       assert.are.same({savedWidth, savedHeight}, {width, height})
+    end)
+
+    -- swapping a side dock for a bottom one changes both sizes, so the load resizes both
+    local function saveThenSwapDocks(first, second)
+      openUserWindow(first, false, true, "left")
+      openUserWindow(second, false, true, "bottom")
+      pumpEvents(300)
+      assert.is_true(saveWindowLayout())
+      openUserWindow(first, false, true, "bottom")
+      openUserWindow(second, false, true, "left")
+      pumpEvents(300)
+    end
+
+    it("a resize handler the load runs finds every window already where the layout puts it", function()
+      -- getMousePosition() has no answer only when there is no main window, whose docks this is about
+      if not getMousePosition() then
+        pending("there is no main window to dock user windows in")
+      end
+      -- a handler that docks or floats a window part way through Qt's restore corrupts its dock layout
+      local first, second = "layoutRestoredA", "layoutRestoredB"
+      local handlers = {}
+      finally(function()
+        for _, handler in ipairs(handlers) do
+          killAnonymousEventHandler(handler)
+        end
+        deleteMiniConsole(first)
+        deleteMiniConsole(second)
+      end)
+      saveThenSwapDocks(first, second)
+      local seen = {}
+      -- the argument each event names the window in
+      for event, nameArgument in pairs({sysUserWindowResizeEvent = 4, sysConsoleSizeChanged = 2}) do
+        seen[event] = {}
+        handlers[#handlers + 1] = registerAnonymousEventHandler(event, function(...)
+          local name = select(nameArgument, ...)
+          if name == first or name == second then
+            table.insert(seen[event], {{getWindowGeometry(first)}, {getWindowGeometry(second)}})
+          end
+        end)
+      end
+      assert.is_true(loadWindowLayout())
+      local restored = {{getWindowGeometry(first)}, {getWindowGeometry(second)}}
+      for event, geometries in pairs(seen) do
+        assert.is_true(#geometries > 0, "the load raised no " .. event .. " for either window")
+        for _, geometry in ipairs(geometries) do
+          assert.are.same(restored, geometry, event)
+        end
+      end
+    end)
+
+    it("a resize event the load held back is dropped once a handler has resized that window since", function()
+      -- getMousePosition() has no answer only when there is no main window, whose docks this is about
+      if not getMousePosition() then
+        pending("there is no main window to dock user windows in")
+      end
+      local first, second = "layoutHeldA", "layoutHeldB"
+      local handler
+      finally(function()
+        if handler then
+          killAnonymousEventHandler(handler)
+        end
+        deleteMiniConsole(first)
+        deleteMiniConsole(second)
+      end)
+      saveThenSwapDocks(first, second)
+      local resized
+      local reported = {}
+      handler = registerAnonymousEventHandler("sysUserWindowResizeEvent", function(_, width, height, name)
+        if name ~= first and name ~= second then
+          return
+        end
+        reported[name] = {width, height}
+        if not resized then
+          resized = name == first and second or first
+          resizeWindow(resized, 345, 234)
+        end
+      end)
+      assert.is_true(loadWindowLayout())
+      assert.is_truthy(resized, "the load resized neither window")
+      assert.are.same({getUserWindowSize(resized)}, reported[resized])
     end)
 
     it("openUserWindow refuses a window a handler deletes or replaces as it is made or as the layout loads", function()
