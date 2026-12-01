@@ -8912,7 +8912,7 @@ void dlgTriggerEditor::updateEditorTabOrder()
 
     QList<QWidget*> stops{mpListWidget_editorSidebar, mpToggle_editorSidebar, comboBox_searchTerms};
     if (mCurrentView == EditorViewType::cmVarsView) {
-        stops << checkBox_displayAllVariables;
+        stops << checkBox_displayAllVariables << mpCheckBox_showFunctionVariables.data();
     }
     // One of the three shows at a time
     stops << treeWidget_searchResults << mpFolderTree << treeForView(mCurrentView);

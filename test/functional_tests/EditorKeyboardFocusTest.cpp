@@ -861,7 +861,7 @@ private:
         }
         QList<QWidget*> head{sidebar(), mpEditor->mpToggle_editorSidebar, mpEditor->comboBox_searchTerms};
         if (section == Section::Variables) {
-            head << mpEditor->checkBox_displayAllVariables;
+            head << mpEditor->checkBox_displayAllVariables << mpEditor->mpCheckBox_showFunctionVariables.data();
         }
         head << pTree;
         QVERIFY2(walk.mid(0, head.size()) == head, qPrintable(qsl("the walk should open with %1").arg(describe(head))));
