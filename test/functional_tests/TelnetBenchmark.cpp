@@ -54,7 +54,7 @@ private:
     QByteArray mSavedXdg;
     TelnetServerStub* mpServer = nullptr;
     const QString mHostname = "Benchmark-Host";
-    QString mPort; // assigned the stub's actual ephemeral port in init()
+    QString mPort; // assigned the stub's actual ephemeral port in initTestCase()
     const QString mLocalhost = "localhost";
     Host* mpHost = nullptr;
 
@@ -132,8 +132,8 @@ private slots:
                 << "Medium:" << mMediumData.size()
                 << "Large:" << mLargeData.size();
 
-        // Once for the whole class, not in init(): QBENCHMARK re-runs init() and cleanup() around every
-        // measuring round, so a per-function setup restarts Mudlet a score of times for milliseconds of work
+        // Not in init(): QBENCHMARK re-runs init() and cleanup() around every measuring round, so setup there
+        // would restart Mudlet several times per benchmark for milliseconds of work
         mpServer = new TelnetServerStub(qApp);
         mpServer->start(mLocalhost, 0); // ephemeral OS-assigned port avoids collisions across concurrent test runs
         mPort = QString::number(mpServer->serverPort());
@@ -190,11 +190,14 @@ private slots:
 
     void cleanupTestCase()
     {
-        mpHost = nullptr;
-        delete mpServer;
-        mpServer = nullptr;
-        delete mudlet::self();
-        deleteProfileDirectory(mHostname);
+        // Also runs after initTestCase() skips, when the profile directory would be the developer's own
+        if (mpServer) {
+            mpHost = nullptr;
+            delete mpServer;
+            mpServer = nullptr;
+            delete mudlet::self();
+            deleteProfileDirectory(mHostname);
+        }
         mSavedXdg.isNull() ? qunsetenv("XDG_CONFIG_HOME") : qputenv("XDG_CONFIG_HOME", mSavedXdg);
     }
 };
