@@ -898,12 +898,51 @@ jobs:
           exit 1
         fi
 
+    # No push build shows a broken x86_64 build, so the nightly files it. One open issue is reused, so a week of red
+    # is one thread rather than seven issues
+    - name: Report a failed nightly build
+      if: >-
+        failure() && github.job == 'compile-mudlet-nightly' && github.ref == 'refs/heads/development'
+        && (github.event_name == 'schedule' || github.event.inputs.scheduled == 'true')
+      shell: bash
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        GH_REPO: ${{ github.repository }}
+        BUILDNAME: ${{ matrix.buildname }}
+        RUN_ID: ${{ github.run_id }}
+        SHA: ${{ github.sha }}
+      run: |
+        repo_url="${GITHUB_SERVER_URL}/${GH_REPO}"
+        last_good="$(gh run list --workflow build-mudlet.yml --branch development --event schedule \
+          --status success --limit 1 --json headSha --jq '.[0].headSha // ""')"
+        {
+          printf "'%s' failed in the nightly build of %s.\n\n" "${BUILDNAME}" "${SHA}"
+          if [ -n "${last_good}" ]; then
+            printf 'Merged since the last green nightly: %s/compare/%s...%s\n\n' "${repo_url}" "${last_good}" "${SHA}"
+          fi
+          printf '[Run log](%s/actions/runs/%s)\n\n' "${repo_url}" "${RUN_ID}"
+          printf '<sub>Opened by build-mudlet.yml. Close it once the nightly is green again.</sub>\n'
+        } > "${RUNNER_TEMP}/nightly-issue.md"
+        title='Nightly build failed'
+        existing="$(gh issue list --state open --search "\"${title}\" in:title" --json number,title \
+          | jq -r --arg t "${title}" '[.[] | select(.title == $t)][0].number // ""')"
+        if [ -n "${existing}" ]; then
+          gh issue comment "${existing}" --body-file "${RUNNER_TEMP}/nightly-issue.md"
+        else
+          gh issue create --title "${title}" --label regression --body-file "${RUNNER_TEMP}/nightly-issue.md"
+        fi
+
   # Skipped on pushes to development, where the Intel job would take one of the few macOS runners
   # for a build that runs no tests, and 'ubuntu (x86_64)' deploys nothing
   compile-mudlet-nightly:
     name: ${{matrix.buildname}}
     runs-on: ${{matrix.os}}
     if: ${{ github.repository_owner == 'Mudlet' && !(github.event_name == 'push' && github.ref == 'refs/heads/development') }}
+    # issues: write and actions: read are for its last step, which files a failed nightly build
+    permissions:
+      contents: read
+      actions: read
+      issues: write
     env: *compile-env
     strategy:
       fail-fast: false
@@ -934,49 +973,6 @@ jobs:
             pgo: 'true'
 
     steps: *compile-steps
-
-  # No push build shows a broken x86_64 build, so the nightly files it. One open issue is reused, so a week of red
-  # is one thread rather than seven issues
-  report-nightly-failure:
-    name: Report a failed nightly build
-    needs: compile-mudlet-nightly
-    if: >-
-      failure() && github.ref == 'refs/heads/development'
-      && (github.event_name == 'schedule' || github.event.inputs.scheduled == 'true')
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      issues: write
-    steps:
-    - name: Open or update the nightly failure issue
-      shell: bash
-      env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        GH_REPO: ${{ github.repository }}
-        RUN_ID: ${{ github.run_id }}
-        SHA: ${{ github.sha }}
-      run: |
-        repo_url="${GITHUB_SERVER_URL}/${GH_REPO}"
-        failed="$(gh api --paginate "repos/${GH_REPO}/actions/runs/${RUN_ID}/jobs?per_page=100" \
-          --jq '.jobs[] | select(.conclusion == "failure") | "- [\(.name)](\(.html_url))"')"
-        last_good="$(gh run list --workflow build-mudlet.yml --branch development --event schedule \
-          --status success --limit 1 --json headSha --jq '.[0].headSha // ""')"
-        {
-          printf 'The nightly build of %s failed:\n\n%s\n\n' "${SHA}" "${failed}"
-          if [ -n "${last_good}" ]; then
-            printf 'Merged since the last green nightly: %s/compare/%s...%s\n\n' "${repo_url}" "${last_good}" "${SHA}"
-          fi
-          printf '[Run log](%s/actions/runs/%s)\n\n' "${repo_url}" "${RUN_ID}"
-          printf '<sub>Opened by build-mudlet.yml. Close it once the nightly is green again.</sub>\n'
-        } > issue.md
-        title='Nightly build failed'
-        existing="$(gh issue list --state open --search "\"${title}\" in:title" --json number,title \
-          | jq -r --arg t "${title}" '[.[] | select(.title == $t)][0].number // ""')"
-        if [ -n "${existing}" ]; then
-          gh issue comment "${existing}" --body-file issue.md
-        else
-          gh issue create --title "${title}" --label regression --body-file issue.md
-        fi
 
   # Every development build saves its ccache under a new per-commit key and only
   # the newest is ever restored, so the older ones would sit in the 10GB quota
