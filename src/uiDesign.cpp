@@ -47,6 +47,7 @@
 #include <QFrame>
 #include <QGridLayout>
 #include <QGroupBox>
+#include <QIconEngine>
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
@@ -63,6 +64,7 @@
 #include <QStandardPaths>
 #include <QtMath>
 #include <QStyle>
+#include <QStyleOption>
 #include <QStyleOptionGroupBox>
 #include <QStyleOptionViewItem>
 #include <QSvgRenderer>
@@ -155,6 +157,10 @@ constexpr int scmMenuItemPaddingTrailing = scmButtonPaddingHorizontal;
 // A sub-control is placed from the row's padding box, the edge its highlight starts at, so a mark left there sits on
 // the highlight's arc
 constexpr int scmMenuItemMarkInset = (scmMenuItemPaddingLeading - scmChoiceIndicatorSize) / 2;
+// Room round a switched-on entry's glyph for its wash; the box moves back by as much, so the glyph stays put
+constexpr int scmMenuIconWashPadding = 2;
+// Brings Lucide's outermost line, 0.83px in at a 16px icon, a menu pixel clear of the 1px outline outlinedGlyph() draws
+constexpr qreal scmOutlinedGlyphScale = 0.83;
 
 constexpr qreal scmTypeRatio_caption = 0.85;
 constexpr qreal scmTypeRatio_title = 1.15;
@@ -737,14 +743,24 @@ QColor primaryPressedInk(const ThemeTokens& tokens)
 QString scrollBarStyleSheet(const QString& selectorPrefix, const ThemeTokens& tokens, const QColor& surface)
 {
     const QColor groove = surface.isValid() ? surface : tokens.page;
-    return qsl("%1 QScrollBar:vertical { background-color: %2; width: 12px; margin: 0px; border: none; }"
-               "%1 QScrollBar:horizontal { background-color: %2; height: 12px; margin: 0px; border: none; }"
+    return qsl("%1 QScrollBar:vertical { background-color: %2; width: %5px; margin: 0px; border: none; }"
+               "%1 QScrollBar:horizontal { background-color: %2; height: %5px; margin: 0px; border: none; }"
                "%1 QScrollBar::handle:vertical { background-color: %3; border-radius: 5px; min-height: 32px; margin: 1px; }"
                "%1 QScrollBar::handle:horizontal { background-color: %3; border-radius: 5px; min-width: 32px; margin: 1px; }"
                "%1 QScrollBar::handle:hover { background-color: %4; }"
                "%1 QScrollBar::add-line, %1 QScrollBar::sub-line { width: 0px; height: 0px; }"
                "%1 QScrollBar::add-page, %1 QScrollBar::sub-page { background-color: %2; }")
-            .arg(selectorPrefix, groove.name(), blend(groove, tokens.text, 0.22).name(), blend(groove, tokens.text, 0.40).name());
+            .arg(selectorPrefix, groove.name(), blend(groove, tokens.text, 0.22).name(), blend(groove, tokens.text, 0.40).name(), QString::number(scmScrollBarThickness));
+}
+
+QString scrollBarGapStyleSheet(const QString& scrollAreaSelector, const Qt::LayoutDirection direction)
+{
+    // A child selector, as a descendant one also reaches the bars of what the area holds, which stand against their own text
+    return qsl("%1 > #qt_scrollarea_vcontainer > QScrollBar:vertical { width: %2px; %3: %4px; }")
+            .arg(scrollAreaSelector,
+                 QString::number(scmScrollBarThickness + scmScrollBarGap),
+                 direction == Qt::RightToLeft ? qsl("margin-right") : qsl("margin-left"),
+                 QString::number(scmScrollBarGap));
 }
 
 namespace {
@@ -1099,7 +1115,7 @@ QColor disabledBorderColour(const ThemeTokens& tokens)
     return blend(tokens.page, tokens.text, scmDisabledBorderWeight);
 }
 
-QString inputStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix)
+QString inputStyleSheet(const ThemeTokens& tokens, const int contentHeight, const QString& selectorPrefix)
 {
     const QColor disabledField = disabledFieldColour(tokens);
     const QColor disabledBorder = disabledBorderColour(tokens);
@@ -1118,8 +1134,10 @@ QString inputStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix
     const bool arrowsAvailable = !downArrow.isEmpty() && !upArrow.isEmpty();
 
     QStringList fieldTypes{qsl("QLineEdit"), qsl("QPlainTextEdit"), qsl("QTextEdit")};
+    QStringList singleLineTypes{qsl("QLineEdit")};
     if (arrowsAvailable) {
         fieldTypes << qsl("QComboBox") << qsl("QAbstractSpinBox");
+        singleLineTypes << qsl("QComboBox") << qsl("QAbstractSpinBox");
     }
     QStringList focusedTypes;
     QStringList disabledTypes;
@@ -1136,6 +1154,10 @@ QString inputStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix
                       .arg(tokens.field.name(), tokens.text.name(), tokens.border.name(), QString::number(scmRadiusInput))
                       .arg(QString::number(scmInputPaddingVertical), QString::number(scmInputPaddingHorizontal), QString::number(scmInputContentHeight))
                       .arg(tokens.accent.name(), tokens.accentText.name(), QString::number(scmInputBorderWidth))
+            // Qt makes a rule's max-height the widget's maximum at every polish, as it does min-height, and caps the
+            // size hint with it, which for a spin box is a few pixels taller than a field's. A multi-line field grows.
+            + scoped(singleLineTypes)
+            + qsl(" { min-height: %1px; max-height: %1px; }").arg(QString::number(contentHeight))
             // A frame rather than an outer ring: where the platform draws a ring of its own, two read as a fault
             + scoped(focusedTypes) + qsl(" { border: %2px solid %1; }").arg(tokens.accent.name(), QString::number(scmInputBorderWidth)) + scoped(disabledTypes)
             + qsl(" { color: %1; background-color: %2; border: %4px solid %3; }").arg(tokens.disabledText.name(), disabledField.name(), disabledBorder.name(), QString::number(scmInputBorderWidth))
@@ -1148,8 +1170,10 @@ QString inputStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix
                       .arg(tokens.field.name(), tokens.text.name(), tokens.border.name(), tokens.accent.name(), tokens.accentText.name(), QString::number(scmInputBorderWidth))
                       .arg(QString::number(scmRadiusInput))
             // Both of those hold a QLineEdit of their own, which the rules above
-            // would otherwise draw as a second field inside the first
-            + scoped({qsl("QComboBox QLineEdit"), qsl("QAbstractSpinBox QLineEdit")}) + qsl(" { background: transparent; border: none; border-radius: 0px; padding: 0px; min-height: 0px; }");
+            // would otherwise draw as a second field inside the first, and hold to a field's height inside a box held
+            // taller than one
+            + scoped({qsl("QComboBox QLineEdit"), qsl("QAbstractSpinBox QLineEdit")})
+            + qsl(" { background: transparent; border: none; border-radius: 0px; padding: 0px; min-height: 0px; max-height: %1px; }").arg(QString::number(QWIDGETSIZE_MAX));
 
     if (arrowsAvailable) {
         rules += scoped({qsl("QComboBox::drop-down")})
@@ -1189,7 +1213,10 @@ constexpr int scmLineEditCursorRoom = 2;
 // for the cursor drawn after the last character
 constexpr int scmRightAlignedTextRoom = 2 * scmLineEditCursorRoom;
 
-QLineEdit* editFieldOf(const QSpinBox* pBox)
+// On every box fitNumberBoxes() looks after, which places its values itself
+constexpr const char* scmFittedNumberBox = "uiFittedNumberBox";
+
+QLineEdit* editFieldOf(const QAbstractSpinBox* pBox)
 {
     return pBox->findChild<QLineEdit*>(QString(), Qt::FindDirectChildrenOnly);
 }
@@ -1197,12 +1224,12 @@ QLineEdit* editFieldOf(const QSpinBox* pBox)
 class NumberBoxFit : public QObject
 {
 public:
-    NumberBoxFit(const QList<QSpinBox*>& boxes, const int height)
+    explicit NumberBoxFit(const QList<QSpinBox*>& boxes)
     : QObject(boxes.first())
-    , mHeight(height)
     {
         for (QSpinBox* pBox : boxes) {
             mBoxes.append(pBox);
+            pBox->setProperty(scmFittedNumberBox, true);
             pBox->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
             pBox->installEventFilter(this);
             if (QLineEdit* pEdit = editFieldOf(pBox)) {
@@ -1218,7 +1245,7 @@ protected:
     bool eventFilter(QObject* pWatched, QEvent* pEvent) override
     {
         switch (pEvent->type()) {
-        // A styled spin box is given the input recipe's min-height again at each polish
+        // The width is measured in the box's font, which a sheet landing can change
         case QEvent::Polish:
         case QEvent::StyleChange:
         case QEvent::FontChange:
@@ -1262,7 +1289,7 @@ private:
             if (!pBox) {
                 continue;
             }
-            pBox->setFixedSize(width, mHeight);
+            pBox->setFixedSize(width, inputHeight(pBox));
             if (QLineEdit* pEdit = editFieldOf(pBox)) {
                 insetFromTrailingEdge(pEdit);
             }
@@ -1281,7 +1308,63 @@ private:
     }
 
     QList<QPointer<QSpinBox>> mBoxes;
-    const int mHeight;
+};
+
+// QStyleSheetStyle lays a spin box's editor against the frame on the left but inside the padding on the right; a text
+// margin gives a value the room a field's text has, measured again whenever the box lays the editor out
+class NumberBoxInset : public QObject
+{
+public:
+    NumberBoxInset(QAbstractSpinBox* pBox, QLineEdit* pEdit)
+    : QObject(pBox)
+    , mpBox(pBox)
+    , mpEdit(pEdit)
+    {
+        pEdit->installEventFilter(this);
+        inset();
+    }
+
+    void inset()
+    {
+        if (!mpBox || !mpEdit || mpBox->property(scmFittedNumberBox).toBool()) {
+            return;
+        }
+        // Only a value starting at the leading edge, in a box the input recipe draws
+        const bool leading = (mpBox->alignment() & Qt::AlignHorizontal_Mask) == Qt::AlignLeft;
+        if (!leading || !mpBox->testAttribute(Qt::WA_StyleSheetTarget)) {
+            if (mInsetApplied) {
+                mpEdit->setTextMargins(0, 0, 0, 0);
+                mInsetApplied = false;
+            }
+            return;
+        }
+        const bool rightToLeft = mpEdit->layoutDirection() == Qt::RightToLeft;
+        const QRect edit = mpEdit->geometry();
+        const int room = rightToLeft ? mpBox->width() - 1 - edit.right() : edit.left();
+        const int inset = std::max(0, scmInputBorderWidth + scmInputPaddingHorizontal - room);
+        mpEdit->setTextMargins(rightToLeft ? 0 : inset, 0, rightToLeft ? inset : 0, 0);
+        mInsetApplied = true;
+    }
+
+protected:
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override
+    {
+        switch (pEvent->type()) {
+        case QEvent::Move:
+        case QEvent::Resize:
+        case QEvent::LayoutDirectionChange:
+            inset();
+            break;
+        default:
+            break;
+        }
+        return QObject::eventFilter(pWatched, pEvent);
+    }
+
+private:
+    QPointer<QAbstractSpinBox> mpBox;
+    QPointer<QLineEdit> mpEdit;
+    bool mInsetApplied = false;
 };
 
 class HeldHeight : public QObject
@@ -1315,10 +1398,32 @@ private:
 
 } // namespace
 
-void fitNumberBoxes(const QList<QSpinBox*>& boxes, const int height)
+void fitNumberBoxes(const QList<QSpinBox*>& boxes)
 {
     if (!boxes.isEmpty()) {
-        new NumberBoxFit(boxes, height);
+        new NumberBoxFit(boxes);
+    }
+}
+
+void lineUpNumberBoxesWithFields(QWidget* pRoot)
+{
+    for (QAbstractSpinBox* pBox : pRoot->findChildren<QAbstractSpinBox*>()) {
+        QLineEdit* pEdit = editFieldOf(pBox);
+        if (!pEdit || pBox->property(scmFittedNumberBox).toBool()) {
+            continue;
+        }
+        // Not findChild(), for the reason holdHeight() gives
+        NumberBoxInset* pInset = nullptr;
+        for (QObject* pChild : pBox->children()) {
+            if ((pInset = dynamic_cast<NumberBoxInset*>(pChild))) {
+                break;
+            }
+        }
+        if (pInset) {
+            pInset->inset();
+        } else {
+            new NumberBoxInset(pBox, pEdit);
+        }
     }
 }
 
@@ -1335,9 +1440,119 @@ void holdHeight(QWidget* pWidget, const int height)
         pHeld = new HeldHeight(pWidget, height);
     }
     // Polished first: a widget's first Polish reaches the filter before the style, which then puts a sheet's
-    // min-height back over the hold
+    // min-height and max-height back over the hold
     pWidget->ensurePolished();
     pHeld->hold(pWidget, height);
+}
+
+namespace {
+
+int fontLine(const QWidget* pWidget)
+{
+    // A button lays its words out on a line rounded up from the font's height, which can be a pixel more than the
+    // rounded height a field's text takes
+    return std::max(pWidget->fontMetrics().height(), qCeil(QFontMetricsF(pWidget->font()).height()));
+}
+
+bool heldToItsOwnHeight(const QWidget* pWidget)
+{
+    // Not findChild(), for the reason holdHeight() gives
+    return pWidget && std::any_of(pWidget->children().cbegin(), pWidget->children().cend(), [](const QObject* pChild) {
+               return dynamic_cast<const HeldHeight*>(pChild) != nullptr;
+           });
+}
+
+} // namespace
+
+int inputContentHeight(const QWidget* pWidget)
+{
+    int line = fontLine(pWidget);
+    // A sheet can give the controls a font of their own, larger than the window's, and the input recipe holds them all
+    // to one height
+    for (const QWidget* pControl : pWidget->findChildren<QWidget*>()) {
+        if ((qobject_cast<const QLineEdit*>(pControl) || qobject_cast<const QComboBox*>(pControl) || qobject_cast<const QAbstractSpinBox*>(pControl)) && !heldToItsOwnHeight(pControl)
+            && !heldToItsOwnHeight(pControl->parentWidget())) {
+            line = std::max(line, fontLine(pControl));
+        }
+    }
+    return std::max(scmInputContentHeight, line);
+}
+
+int inputHeight(const QWidget* pWidget)
+{
+    return inputContentHeight(pWidget) + scmInputHeight - scmInputContentHeight;
+}
+
+namespace {
+
+class InputHeightWatch : public QObject
+{
+public:
+    InputHeightWatch(const QList<QWidget*>& sheetTargets, QObject* pOwner, const std::function<void()>& restyle)
+    : QObject(pOwner)
+    , mRestyle(restyle)
+    {
+        for (QWidget* pTarget : sheetTargets) {
+            mTargets.append({pTarget, 0});
+            pTarget->installEventFilter(this);
+        }
+        measure();
+    }
+
+protected:
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override
+    {
+        const QEvent::Type type = pEvent->type();
+        // A sheet that sets a font on the controls alone reaches the target as a polish or a style change, before
+        // the controls under it are polished with that font
+        if ((type == QEvent::FontChange || type == QEvent::StyleChange || type == QEvent::Polish) && !mQueued) {
+            mQueued = true;
+            // Queued: a sheet's font lands while the widget is polished, and a sheet set from in there polishes it again
+            QMetaObject::invokeMethod(
+                    this,
+                    [this]() {
+                        mQueued = false;
+                        if (moved()) {
+                            mRestyle();
+                            measure();
+                        }
+                    },
+                    Qt::QueuedConnection);
+        }
+        return QObject::eventFilter(pWatched, pEvent);
+    }
+
+private:
+    struct Target
+    {
+        QPointer<QWidget> pWidget;
+        int measured = 0;
+    };
+
+    void measure()
+    {
+        for (Target& target : mTargets) {
+            target.measured = target.pWidget ? inputContentHeight(target.pWidget) : 0;
+        }
+    }
+
+    [[nodiscard]] bool moved() const
+    {
+        return std::any_of(mTargets.cbegin(), mTargets.cend(), [](const Target& target) {
+            return target.pWidget && inputContentHeight(target.pWidget) != target.measured;
+        });
+    }
+
+    QList<Target> mTargets;
+    std::function<void()> mRestyle;
+    bool mQueued = false;
+};
+
+} // namespace
+
+void restyleOnInputHeightChange(const QList<QWidget*>& sheetTargets, QObject* pOwner, const std::function<void()>& restyle)
+{
+    new InputHeightWatch(sheetTargets, pOwner, restyle);
 }
 
 namespace {
@@ -1440,7 +1655,7 @@ static QColor buttonFaceColour(const ThemeTokens& tokens)
     return blend(tokens.card, tokens.text, tokens.darkPage ? scmButtonFaceLiftOnDark : scmButtonFaceLiftOnLight);
 }
 
-QString buttonStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix)
+QString buttonStyleSheet(const ThemeTokens& tokens, const int contentHeight, const QString& selectorPrefix)
 {
     const QColor face = buttonFaceColour(tokens);
     const auto scoped = [&selectorPrefix](const QStringList& selectors) {
@@ -1457,7 +1672,7 @@ QString buttonStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefi
             scoped({qsl("QPushButton"), menuButton})
             + qsl(" { background-color: %1; color: %2; border: %3px solid %4; border-radius: %5px; padding: %6px %7px; min-height: %8px; }")
                       .arg(face.name(), tokens.text.name(), QString::number(scmInputBorderWidth), tokens.border.name(), QString::number(scmRadiusInput))
-                      .arg(QString::number(scmInputPaddingVertical), QString::number(scmButtonPaddingHorizontal), QString::number(scmInputContentHeight))
+                      .arg(QString::number(scmInputPaddingVertical), QString::number(scmButtonPaddingHorizontal), QString::number(contentHeight))
             + scoped({qsl("QPushButton:hover"), menuButton + qsl(":hover")})
             + qsl(" { border: %2px solid %1; background-color: %3; }").arg(tokens.accent.name(), QString::number(scmInputBorderWidth), tokens.hoverSoft)
             + scoped({qsl("QPushButton:pressed"), menuButton + qsl(":pressed")}) + qsl(" { background-color: %1; }").arg(rgba(layered(tokens.accentWash, pressedSink)))
@@ -1573,6 +1788,15 @@ QString disclosureButtonStyleSheet(const QString& buttonSelector, const ThemeTok
            + buttonSelector + qsl(":focus { border-color: %1; }").arg(tokens.accent.name());
 }
 
+namespace {
+// A sheet-drawn entry with an icon gets no check mark (QStyleSheetStyle::renderMenuItemIcon()), so a switched-on one is
+// washed behind its glyph, as a switched-on toolbar button is; the box grows by the padding round the glyph
+QString menuIconWashDeclarations(const ThemeTokens& tokens)
+{
+    return qsl("background-color: %1; border-radius: %2px; padding: %3px;").arg(tokens.accentSoft, QString::number(scmRadiusChip), QString::number(scmMenuIconWashPadding));
+}
+} // namespace
+
 // No font here: a menu is read in the font of whatever it hangs from
 QString menuStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix)
 {
@@ -1597,8 +1821,68 @@ QString menuStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix)
     // Exclusive rows would come out as boxes rather than circles; none of these menus has one
     const ChoiceMarkInks inks = choiceMarkInks(tokens);
     rules += choiceMarkRules(scoped({qsl("QMenu::indicator")}), scmChoiceBoxRadius, inks.tick, QString(), inks.quietTick, QString(), inks, tokens)
-             + scoped({qsl("QMenu::indicator"), qsl("QMenu::icon")}) + qsl(" { left: %1px; }").arg(QString::number(scmMenuItemMarkInset));
+             + scoped({qsl("QMenu::indicator"), qsl("QMenu::icon")}) + qsl(" { left: %1px; }").arg(QString::number(scmMenuItemMarkInset)) + scoped({qsl("QMenu::icon:checked")})
+             + qsl(" { %1 left: %2px; }").arg(menuIconWashDeclarations(tokens), QString::number(scmMenuItemMarkInset - scmMenuIconWashPadding));
     return rules;
+}
+
+namespace {
+QColor menuIconOutlineInk(const ThemeTokens& tokens, const QColor& fill)
+{
+    return readableOn(fill, tokens.accent, lightnessLimit(fill.lightness() < 128), scmQuietMinimumRatio);
+}
+
+QString menuIconOutlineDeclarations(const ThemeTokens& tokens, const QColor& rowFill)
+{
+    return qsl("border: %1px solid %2;").arg(QString::number(scmInputBorderWidth), menuIconOutlineInk(tokens, rowFill).name());
+}
+
+QString chosenMenuIconOutlineRule(const ThemeTokens& tokens, const QColor& chosenRowFill)
+{
+    return qsl(" QMenu::icon:checked:selected { border-color: %1; }").arg(menuIconOutlineInk(tokens, chosenRowFill).name());
+}
+} // namespace
+
+QString menuIconWashStyleSheet(const ThemeTokens& tokens, const QColor& rowFill, const QColor& chosenRowFill)
+{
+    // Every glyph takes the box's room, as a script's sheet may start the icon at the row's edge, where the row's clip
+    // would cut a box moved back off. The outline is for a script's dark menu, where the wash alone is near 1.2:1
+    return qsl("QMenu::icon { padding: %1px; } QMenu::icon:checked { %2 %3 padding: %4px; }")
+                   .arg(QString::number(scmMenuIconWashPadding),
+                        menuIconWashDeclarations(tokens),
+                        menuIconOutlineDeclarations(tokens, rowFill),
+                        QString::number(scmMenuIconWashPadding - scmInputBorderWidth))
+           + chosenMenuIconOutlineRule(tokens, chosenRowFill);
+}
+
+QString menuIconOutlineStyleSheet(const ThemeTokens& tokens, const QColor& rowFill, const QColor& chosenRowFill)
+{
+    return qsl("QMenu::icon:checked { %1 }").arg(menuIconOutlineDeclarations(tokens, rowFill)) + chosenMenuIconOutlineRule(tokens, chosenRowFill);
+}
+
+QColor menuRowFill(QMenu* pMenu, const bool chosen)
+{
+    pMenu->ensurePolished();
+    // The class's palette, as menuPaletteOf() reads it: an appearance change reaches the menu's own only once events run
+    const QPalette palette = pMenu->testAttribute(Qt::WA_SetPalette) ? pMenu->palette() : QApplication::palette(pMenu);
+    // Wide and tall enough that a sheet's padding, border and rounded corners leave the middle to the fill
+    const QRect row(0, 0, 64, 32);
+    QImage drawn(row.size(), QImage::Format_ARGB32_Premultiplied);
+    drawn.fill(palette.color(pMenu->backgroundRole()));
+    QPainter painter(&drawn);
+    QStyleOptionMenuItem option;
+    option.initFrom(pMenu);
+    option.palette = palette;
+    option.rect = row;
+    option.menuRect = row;
+    option.checkType = QStyleOptionMenuItem::NotCheckable;
+    option.state = QStyle::State_None;
+    pMenu->style()->drawPrimitive(QStyle::PE_PanelMenu, &option, &painter, pMenu);
+    option.menuItemType = QStyleOptionMenuItem::Normal;
+    option.state = QStyle::State_Enabled | (chosen ? QStyle::State_Selected : QStyle::State_None);
+    pMenu->style()->drawControl(QStyle::CE_MenuItem, &option, &painter, pMenu);
+    painter.end();
+    return drawn.pixelColor(row.center());
 }
 
 QString tabBarStyleSheet(const QString& tabWidgetSelector, const ThemeTokens& tokens, const int paneInset, const Qt::LayoutDirection direction)
@@ -2390,15 +2674,202 @@ void restyleActionGlyphs(const QList<ActionGlyph>& glyphs, const ThemeTokens& to
     restyleGlyphsDisabledIn(glyphs, tokens, tokens.disabledText);
 }
 
+namespace {
+QIcon identityOrTintedIcon(const ActionGlyph& glyph, const ThemeTokens& tokens, const bool coloured, const QColor& disabledInk)
+{
+    const QString glyphOn = glyph.glyphOn.isEmpty() ? glyph.glyphOff : glyph.glyphOn;
+    return coloured && glyph.identity.hue >= 0.0 ? identityIcon(glyph.glyphOff, glyphOn, glyph.identity, tokens, disabledInk) : tintedIconDisabledIn(glyph.glyphOff, glyphOn, tokens, disabledInk);
+}
+} // namespace
+
 void restyleToolBarGlyphs(const QList<ActionGlyph>& glyphs, const ThemeTokens& tokens, const bool coloured)
+{
+    for (const ActionGlyph& glyph : glyphs) {
+        if (glyph.pAction) {
+            glyph.pAction->setIcon(identityOrTintedIcon(glyph, tokens, coloured, tokens.disabledBarText));
+        }
+    }
+}
+
+namespace {
+const QMenu* menuHolding(const QAction* pAction)
+{
+    for (QObject* pObject : pAction->associatedObjects()) {
+        if (const auto* pMenu = qobject_cast<const QMenu*>(pObject)) {
+            return pMenu;
+        }
+    }
+    return nullptr;
+}
+
+// A menu is drawn in its palette(), which an appearance change reaches only once events run, so unless one was set on
+// the menu itself this is the class's it resolves from, which a platform theme may set apart (Windows)
+QPalette menuPaletteOf(const QAction* pAction)
+{
+    if (const QMenu* pMenu = menuHolding(pAction)) {
+        return pMenu->testAttribute(Qt::WA_SetPalette) ? pMenu->palette() : QApplication::palette(pMenu);
+    }
+    return QApplication::palette("QMenu");
+}
+
+int menuIconSizeOf(const QAction* pAction)
+{
+    const QMenu* pMenu = menuHolding(pAction);
+    const QStyle* pStyle = pMenu ? pMenu->style() : QApplication::style();
+    // With the menu's font, which Fusion sizes the drawn icon by: without it the metric is 16 offscreen on macOS, drawn at 21
+    QStyleOption option;
+    if (pMenu) {
+        option.initFrom(pMenu);
+    }
+    return qMax(1, pStyle->pixelMetric(QStyle::PM_SmallIconSize, pMenu ? &option : nullptr, pMenu));
+}
+
+// A base style draws a switched-on entry's icon in place of its tick, so the picture carries the mark; MudletProxyStyle
+// keeps the sunken box Fusion and the Windows styles draw from behind it (scmProp_outlinedMenuGlyph). Same size as the
+// glyph, as a style scales whatever it is given down to its icon size, glyph and all
+QPixmap outlinedGlyph(const QPixmap& glyph, const QColor& outline, const QColor& wash, const int iconSize)
+{
+    const qreal pictureToMenu = static_cast<qreal>(glyph.width()) / iconSize;
+    // In whole pixels of the picture, or the one only partly covered is averaged into the menu pixel the outline lands on
+    const qreal outlineWidth = std::ceil(scmInputBorderWidth * pictureToMenu);
+    const qreal inset = outlineWidth / 2.0;
+    const qreal radius = scmRadiusChip * pictureToMenu - inset;
+
+    QPixmap outlined(glyph.size());
+    outlined.fill(Qt::transparent);
+    QPainter painter(&outlined);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(outline, outlineWidth));
+    painter.setBrush(wash.isValid() ? QBrush(wash) : QBrush(Qt::NoBrush));
+    painter.drawRoundedRect(QRectF(outlined.rect()).adjusted(inset, inset, -inset, -inset), radius, radius);
+    painter.drawPixmap(0, 0, glyphInsideOutline(glyph));
+    painter.end();
+    return outlined;
+}
+
+struct MenuGlyphRecipe
+{
+    QString glyphOff;
+    QString glyphOn;
+    IdentityColour identity;
+    ThemeTokens tokens;
+    bool coloured = false;
+    MenuDrawnBy drawnBy = MenuDrawnBy::BaseStyle;
+    bool outlined = false;
+    QColor chosenRowInk;
+    int iconSize = 1;
+};
+
+// Composed whole when a size is first asked for, then kept at that size alone: a whole picture for every mode and state
+// is 64KB, over 12MB across the menu bar
+class MenuGlyphEngine : public QIconEngine
+{
+public:
+    explicit MenuGlyphEngine(MenuGlyphRecipe recipe)
+    : mRecipe(std::move(recipe))
+    {
+    }
+
+    QIconEngine* clone() const override { return new MenuGlyphEngine(mRecipe); }
+    QString key() const override { return qsl("MenuGlyphEngine"); }
+
+    QPixmap pixmap(const QSize& size, const QIcon::Mode mode, const QIcon::State state) override
+    {
+        // Never above the whole picture, as a pixmap engine does not scale one up
+        const int side = qMin(qMin(size.width(), size.height()), scmGlyphRasterSize);
+        if (side <= 0) {
+            return QPixmap();
+        }
+        const quint64 key = (static_cast<quint64>(side) << 8) | (static_cast<quint64>(mode) << 1) | static_cast<quint64>(state);
+        if (const auto drawn = mDrawn.constFind(key); drawn != mDrawn.cend()) {
+            return drawn.value();
+        }
+        QPixmap picture = composed(mode, state);
+        if (picture.width() != side) {
+            picture = picture.scaled(side, side, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        }
+        // Each screen's pixel ratio and each mode and state: a few at most, unless something asks for every size
+        if (mDrawn.size() >= scmMostDrawnSizes) {
+            mDrawn.clear();
+        }
+        mDrawn.insert(key, picture);
+        return picture;
+    }
+
+    void paint(QPainter* painter, const QRect& rect, const QIcon::Mode mode, const QIcon::State state) override
+    {
+        const qreal ratio = painter->device() ? painter->device()->devicePixelRatio() : 1.0;
+        QPixmap picture = pixmap(rect.size() * ratio, mode, state);
+        picture.setDevicePixelRatio(ratio);
+        painter->drawPixmap(rect, picture);
+    }
+
+private:
+    static constexpr qsizetype scmMostDrawnSizes = 16;
+
+    QPixmap composed(const QIcon::Mode mode, const QIcon::State state) const
+    {
+        const MenuGlyphRecipe& recipe = mRecipe;
+        const ThemeTokens& tokens = recipe.tokens;
+        const QString& file = state == QIcon::On ? recipe.glyphOn : recipe.glyphOff;
+        const bool outlined = recipe.outlined && state == QIcon::On;
+        if (mode == QIcon::Disabled) {
+            const QPixmap glyph = tintedGlyph(glyphPixmap(file), tokens.disabledText);
+            return outlined ? outlinedGlyph(glyph, tokens.disabledText, QColor(), recipe.iconSize) : glyph;
+        }
+        // A base style fills the row under the pointer with Highlight and writes its words in HighlightedText; it asks
+        // the icon for Active (Fusion, the Windows styles) or Selected (Breeze, while the row is pressed)
+        if (mode != QIcon::Normal && recipe.drawnBy != MenuDrawnBy::ScriptSheet) {
+            const QPixmap glyph = tintedGlyph(glyphPixmap(file), recipe.chosenRowInk);
+            return outlined ? outlinedGlyph(glyph, recipe.chosenRowInk, QColor(), recipe.iconSize) : glyph;
+        }
+        QPixmap glyph;
+        if (recipe.coloured && recipe.identity.hue >= 0.0) {
+            glyph = identityGlyph(file, recipe.identity, tokens);
+        } else {
+            glyph = tintedGlyph(glyphPixmap(file), state == QIcon::On ? tokens.accentText : tokens.mutedText);
+        }
+        return outlined ? outlinedGlyph(glyph, tokens.accent, tokens.accentWash, recipe.iconSize) : glyph;
+    }
+
+    MenuGlyphRecipe mRecipe;
+    QHash<quint64, QPixmap> mDrawn;
+};
+} // namespace
+
+QPixmap glyphInsideOutline(const QPixmap& glyph)
+{
+    const QSize inner = glyph.size() * scmOutlinedGlyphScale;
+    QPixmap inside(glyph.size());
+    inside.fill(Qt::transparent);
+    QPainter painter(&inside);
+    painter.drawPixmap((glyph.width() - inner.width()) / 2, (glyph.height() - inner.height()) / 2, glyph.scaled(inner, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+    painter.end();
+    return inside;
+}
+
+void restyleMenuGlyphs(const QList<ActionGlyph>& glyphs, const ThemeTokens& tokens, const bool coloured, const MenuDrawnBy drawnBy)
 {
     for (const ActionGlyph& glyph : glyphs) {
         if (!glyph.pAction) {
             continue;
         }
-        const QString glyphOn = glyph.glyphOn.isEmpty() ? glyph.glyphOff : glyph.glyphOn;
-        glyph.pAction->setIcon(coloured && glyph.identity.hue >= 0.0 ? identityIcon(glyph.glyphOff, glyphOn, glyph.identity, tokens, tokens.disabledBarText)
-                                                                     : tintedIconDisabledIn(glyph.glyphOff, glyphOn, tokens, tokens.disabledBarText));
+        MenuGlyphRecipe recipe;
+        recipe.glyphOff = glyph.glyphOff;
+        recipe.glyphOn = glyph.glyphOn.isEmpty() ? glyph.glyphOff : glyph.glyphOn;
+        recipe.identity = glyph.identity;
+        recipe.tokens = tokens;
+        recipe.coloured = coloured;
+        recipe.drawnBy = drawnBy;
+        recipe.outlined = drawnBy == MenuDrawnBy::BaseStyle && glyph.pAction->isCheckable();
+        recipe.iconSize = menuIconSizeOf(glyph.pAction);
+        if (drawnBy != MenuDrawnBy::ScriptSheet) {
+            const QPalette palette = menuPaletteOf(glyph.pAction);
+            const QColor highlightedText = palette.color(QPalette::HighlightedText);
+            recipe.chosenRowInk = readableOn(palette.color(QPalette::Highlight), highlightedText, highlightedText, scmQuietMinimumRatio);
+        }
+        glyph.pAction->setProperty(scmProp_outlinedMenuGlyph, recipe.outlined);
+        glyph.pAction->setIcon(QIcon(new MenuGlyphEngine(std::move(recipe))));
     }
 }
 
