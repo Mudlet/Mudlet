@@ -186,6 +186,11 @@ public:
     // of Mudlet's bundled ones by every dictionary opened afterwards. Refused (false) for a :/ or assets:/ path, which
     // Hunspell cannot read; empty forgets it.
     static bool setDictionaryFolder(const QString& folder);
+    // The name every session's game is told this client goes by, such as "Mudlet-Android", for an app that is not
+    // desktop Mudlet and whose games should tell the two apart; set before a session connects. As desktop's "Mudlet",
+    // TTYPE and NEW-ENVIRON send it in capitals and MSDP, GMCP, ATCP and MXP as given. Refused (false) unless, in
+    // capitals, it is a terminal name RFC 1010 allows; empty gives desktop's own again. MudletApp::setClientName().
+    static bool setClientName(const QString& name);
     // What "use maximum lines possible" gives, and what a bigger buffer size set afterwards is clipped to, in place of
     // the estimate from the machine's memory, for a platform that stops a process long before that is used up
     // (Android). Below 100 it is 100; 0 or less goes back to the estimate.
@@ -469,9 +474,10 @@ public:
     // the link was not run or nothing opened it, which errorString() gives; failed too, followed and marked not at
     // all, for a prompt: link while the game hides input, whose text the GUI puts in its hidden-input box. unknown,
     // with errorString() saying why, for a name that is not a label's, for an href that is not one of the label's
-    // links as its text holds them now, read as QLabel reads them, and for any while the GUI's label takes no click
-    // on its links: TLabelModel::containsAnchorTag() finds no anchor in its text, or it is click-through. refused:
-    // where submit() is.
+    // links as its text holds them now, read as QLabel reads them, and for any while the label is click-through.
+    // Unlike the GUI's label, it also follows one while TLabelModel::containsAnchorTag() finds no anchor in its text,
+    // without marking it visited.
+    // refused: where submit() is.
     LinkResult followLabelLink(const QString& label, const QString& href);
     // Whether the main console shows each line's time beside it, as the GUI's timestamp button says; false with
     // no profile open. A getter, so it may be called from any handler.

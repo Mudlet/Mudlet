@@ -179,6 +179,7 @@ class Host : public QObject
     friend class TelnetLatePasswordTest;
     friend class PasswordEntryPolicyTest;
     friend class PasswordEntryTest;
+    friend class ConnectionDialogOpenProfileTest;
     friend class HeadlessSessionTest;
     // Allows the functional test to size its archives past the unpacking dialog's threshold:
     friend class PackageRemovalSaveTeardownTest;
@@ -223,6 +224,8 @@ public:
     void setDiscordGameName(const QString& name) { mDiscordGameName = name; }
     int getPort() { return mPort; }
     void setPort(const int port) { mPort = port; }
+    // The tutorial's game is played inside Mudlet, so this profile has no server to connect to
+    bool runsMudletTutorial() const;
     void setAutoReconnect(const bool reconnect) { mTelnet.setAutoReconnect(reconnect); }
     // The server and whether it is reached securely, changed while the profile runs: the next connect, reconnect
     // or automatic reconnect goes there, and a connection that is open stays where it is
@@ -244,6 +247,7 @@ public:
         }
         mPass = QString(password.constData(), password.size());
         mPassGiven = true;
+        mPassFilledInByDialog.clear();
     }
     // The one given for this run, changed while the profile runs: an empty one withdraws it, and the stored one,
     // if any, is read again as at the load. The automatic login reads it at its password step, so it is for the
@@ -262,10 +266,32 @@ public:
     bool proxyPassGiven() const { return mProxyPassGiven; }
     // As changeGivenPass(), for the proxy's: it is used from the next connection.
     void changeGivenProxyPass(const QString& password);
-    // A password still being fetched from the keychain counts: the auto-login is timer based, so
-    // the password step has to be armed before the read that answers it comes back, or there is
-    // no prompt left for a late answer to be typed at.
-    bool hasAutoLoginCredentials() const { return !mLogin.isEmpty() && (!mPass.isEmpty() || mSecuredPasswordPending); }
+    // One the player typed for this profile while it is open, which the stored one does not replace either; an
+    // empty one is the player's choice of none
+    void setPassTypedByPlayer(const QString& password)
+    {
+        mPass = password;
+        mPassGiven = true;
+        mPassFilledInByDialog.clear();
+    }
+    // One the connection dialog read from the store while this profile is open, which can be an older copy than the
+    // profile holds or is still looking up, so it only stands in for none: held back while a lookup is pending, for
+    // when that brings none
+    void setPassFilledInByDialog(const QString& password)
+    {
+        if (!mPass.isEmpty()) {
+            return;
+        }
+        if (mSecuredPasswordPending) {
+            mPassFilledInByDialog = password;
+            return;
+        }
+        mPass = password;
+    }
+    // A password still being fetched from the keychain counts, unless the player erased it in the connection dialog: the
+    // auto-login is timer based, so the password step has to be armed before the read that answers it comes back,
+    // or there is no prompt left for a late answer to be typed at.
+    bool hasAutoLoginCredentials() const { return !mLogin.isEmpty() && (!mPass.isEmpty() || (mSecuredPasswordPending && !mPassGiven)); }
     // At the auto-login's password step, by when the connection dialog has handed over any password typed into it
     void reportUnreadableSavedPassword();
     // True once the user has sent any command to the game on the current connection. It gates whether
@@ -1773,6 +1799,7 @@ private:
     bool mPassGiven = false;
     bool mProxyPassGiven = false;
     bool mSecuredPasswordPending = false;
+    QString mPassFilledInByDialog;
     // The store refused the saved password, as against having none or not being there at all
     bool mSecuredPasswordUnreadable = false;
 
