@@ -1744,6 +1744,28 @@ echo("plain", "no links here")
         QCOMPARE(session.followLabelLink(qsl("lt"), qsl("headlessRan = headlessRan + (1 < 2 and 10 or 0)")), LinkResult::ran);
         QCOMPARE(session.followLabelLink(qsl("lt"), qsl("headlessRan = headlessRan + 100")), LinkResult::ran);
         QCOMPARE(luaString(session, qsl("headlessRan")), qsl("111"));
+        QVERIFY(session.runLua(qsl(R"(enableClickthrough("lt"))")));
+        QVERIFY(changes.wait(1000));
+        changes.clear();
+        QCOMPARE(session.followLabelLink(qsl("lt"), qsl("headlessRan = headlessRan + 100")), LinkResult::unknown);
+        QVERIFY(session.runLua(qsl(R"(disableClickthrough("lt"))")));
+        QVERIFY(changes.wait(1000));
+        changes.clear();
+        QCOMPARE(luaString(session, qsl("headlessRan")), qsl("111"));
+        // Such a link is not marked visited: its text is not restyled to show it, so a later echo would colour it
+        // visited for a tap the app was never told of
+        QVERIFY(session.runLua(qsl(R"lua(createLabel("lv", 0, 120, 400, 20, 1) setLinkStyle("lv", "#00ff00", "#ff00ff") echo("lv", [[%1]]))lua").arg(oddLinks)));
+        QVERIFY(changes.wait(1000));
+        changes.clear();
+        QCOMPARE(session.followLabelLink(qsl("lv"), qsl("headlessRan = headlessRan + (1 < 2 and 10 or 0)")), LinkResult::ran);
+        QVERIFY(session.runLua(qsl(R"lua(echo("lv", [[%1 <a href="headlessRan = headlessRan + 1000">k</a>]]))lua").arg(oddLinks)));
+        QVERIFY(changes.wait(1000));
+        changes.clear();
+        QVERIFY2(!session.labelContent(qsl("lv"))->text.contains(qsl("#ff00ff")), qPrintable(session.labelContent(qsl("lv"))->text));
+        QVERIFY(session.runLua(qsl(R"(deleteLabel("lv"))")));
+        QVERIFY(changes.wait(1000));
+        changes.clear();
+        QCOMPARE(luaString(session, qsl("headlessRan")), qsl("121"));
         QVERIFY(session.runLua(qsl(R"lua(echo("lt", [[%1 <a href="headlessRan = headlessRan + 1000">k</a>]]))lua").arg(oddLinks)));
         QVERIFY(changes.wait(1000));
         changes.clear();
@@ -1756,7 +1778,7 @@ echo("plain", "no links here")
         QVERIFY(changes.wait(1000));
         changes.clear();
         QCOMPARE(session.followLabelLink(qsl("lt"), qsl("headlessRan = headlessRan + 1000")), LinkResult::ran);
-        QCOMPARE(luaString(session, qsl("headlessRan")), qsl("1111"));
+        QCOMPARE(luaString(session, qsl("headlessRan")), qsl("1121"));
 
         // The visited style restyles the text, which names the label
         QVERIFY(session.runLua(qsl(R"(setLinkStyle("lbl", "#00ff00", "#ff00ff"))")));
