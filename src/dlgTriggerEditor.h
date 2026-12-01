@@ -653,7 +653,6 @@ private:
     void showAliasError(QTreeWidgetItem* pItem, const QString& name, const QString& error, bool touchNotification = true);
     void showAliasLoopWarning(QTreeWidgetItem* pItem, const QString& name);
     void applyAliasState(QTreeWidgetItem* pItem, TAlias* pT, bool touchNotification = true, bool respectNewState = true);
-    bool aliasSubstitutionLoops(const QString& regex, const QString& substitution) const;
     QString aliasNameForPattern(const TAlias* pT, const QString& typedName, const QString& pattern) const;
     void saveTimer();
     void saveKey();

@@ -81,6 +81,7 @@ public:
         --mProcessingDepth;
         Q_ASSERT(mProcessingDepth >= 0);
     }
+    int processingDepth() const { return mProcessingDepth; }
     void doCleanup();
     int getNewID();
     std::vector<int> findItems(const QString& name, const bool exactMatch = true, const bool caseSensitive = true);
