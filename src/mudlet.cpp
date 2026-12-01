@@ -4739,6 +4739,11 @@ void mudlet::clipboardTextAsync(QObject* context, std::function<void(const std::
     });
 }
 
+QString mudlet::clipboardText()
+{
+    return QGuiApplication::clipboard()->text();
+}
+
 void mudlet::setClipboardText(const QString& text)
 {
     QGuiApplication::clipboard()->setText(text);

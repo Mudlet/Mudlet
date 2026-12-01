@@ -786,6 +786,7 @@ void cTelnet::connectIt(const QString& address, int port)
 #if !defined(QT_NO_SSL)
         mSslErrors.clear();
         mPeerCertificate = QSslCertificate();
+        mRefusedSslErrors.clear();
         mSslHandshakeFailed = false;
 #endif
 
@@ -1682,6 +1683,7 @@ void cTelnet::finishDisconnection()
                 // We also have SSL/TLS errors that are not ones we are ignoring
                 // so do not auto-reconnect:
                 mDontReconnect = true;
+                mRefusedSslErrors = sslErrors;
 
                 for (const auto& error : std::as_const(sslErrors)) {
                     reasons.append(error.errorString());
