@@ -122,6 +122,17 @@ private:
         qApp->processEvents();
     }
 
+    // Read while the key is down, as on macOS Qt hides a tooltip on any key release
+    static QString noticeWhilePressing(TCommandLine* commandLine, const Qt::Key key)
+    {
+        QTest::keyPress(commandLine, key, Qt::ControlModifier);
+        QTest::qWaitFor(&QToolTip::isVisible, 2s);
+        const QString notice = QToolTip::isVisible() ? QToolTip::text() : QString();
+        QTest::keyRelease(commandLine, key, Qt::ControlModifier);
+        qApp->processEvents();
+        return notice;
+    }
+
 private slots:
     void initTestCase()
     {
@@ -240,9 +251,9 @@ private slots:
         press(commandLine, Qt::Key_Plus, Qt::ControlModifier | Qt::ShiftModifier);
         press(commandLine, Qt::Key_Plus, Qt::ControlModifier | Qt::KeypadModifier);
         QCOMPARE(displaySize(), 17);
-        press(commandLine, Qt::Key_Minus);
+        const QString notice = noticeWhilePressing(commandLine, Qt::Key_Minus);
         QCOMPARE(displaySize(), 16);
-        QTRY_VERIFY2(QToolTip::isVisible() && QToolTip::text().contains(qsl("16")), qPrintable(qsl("no notice of the new size, only \"%1\"").arg(QToolTip::text())));
+        QVERIFY2(notice.contains(qsl("16")), qPrintable(qsl("no notice of the new size, only \"%1\"").arg(notice)));
         press(commandLine, Qt::Key_0);
         QCOMPARE(displaySize(), 14);
         QVERIFY2(commandLine->toPlainText().isEmpty(), qPrintable(qsl("the keys typed \"%1\" into the input line").arg(commandLine->toPlainText())));
@@ -382,12 +393,13 @@ private slots:
         font.setPointSize(4);
         QVERIFY(mpHost->setDisplayFont(font).first);
 
-        for (int i = 0; i < 5; ++i) {
+        for (int i = 0; i < 4; ++i) {
             press(console->mpCommandLine, Qt::Key_Minus);
         }
+        const QString notice = noticeWhilePressing(console->mpCommandLine, Qt::Key_Minus);
         QVERIFY2(displaySize() > 1, "stepped down to a size with no width");
         QVERIFY(QFontMetrics(mpHost->getDisplayFont()).averageCharWidth() > 0);
-        QTRY_VERIFY2(QToolTip::text().contains(qsl("smallest")), qPrintable(QToolTip::text()));
+        QVERIFY2(notice.contains(qsl("smallest")), qPrintable(notice));
     }
 
     // The Settings size box and setFontSize() can still pick such a size
