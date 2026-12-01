@@ -178,9 +178,6 @@ public:
     // profile opened or reset afterwards. Given again for a name, it replaces the earlier one; with no name or no
     // function it is refused. docs/headless.md lists the modules Mudlet itself requires.
     static void preloadLuaModule(const QByteArray& name, int (*open)(lua_State*));
-    // Whether the app draws a phone layout, leaving out the interface of each package whose config.lua does not
-    // declare mobile = [[yes]]. Every profile's scripts read it as getConfig("mobileLayout"); false unless set.
-    static void setMobileLayout(bool mobile);
     // Starts getting the built-in Lua files ready (docs/headless.md) on a thread of Qt's pool, the work the first
     // profile to load otherwise does: up to a few hundred milliseconds on a phone's first run after an install. For an
     // app with time to spare before a profile opens, once the application's name is set; a profile that loads
@@ -478,9 +475,10 @@ public:
     // the link was not run or nothing opened it, which errorString() gives; failed too, followed and marked not at
     // all, for a prompt: link while the game hides input, whose text the GUI puts in its hidden-input box. unknown,
     // with errorString() saying why, for a name that is not a label's, for an href that is not one of the label's
-    // links as its text holds them now, read as QLabel reads them, and for any while the GUI's label takes no click
-    // on its links: TLabelModel::containsAnchorTag() finds no anchor in its text, or it is click-through. refused:
-    // where submit() is.
+    // links as its text holds them now, read as QLabel reads them, and for any while the label is click-through.
+    // Unlike the GUI's label, it also follows one while TLabelModel::containsAnchorTag() finds no anchor in its text,
+    // without marking it visited.
+    // refused: where submit() is.
     LinkResult followLabelLink(const QString& label, const QString& href);
     // Whether the main console shows each line's time beside it, as the GUI's timestamp button says; false with
     // no profile open. A getter, so it may be called from any handler.
@@ -1756,6 +1754,10 @@ signals:
     // What buttonBars() gives changed, by a script, a package or the profile's reset, for the app to read the bars
     // again. One for all the changes made before the event loop runs, from the event loop.
     void buttonsChanged(const QString& profile);
+    // What packageMobile() or profileLookPackages() gives may differ: a package or module installed, removed or given
+    // other details, or a profile look set by other code than before. One for all the changes made before the event
+    // loop runs, from the event loop. scriptWindowsChanged tells of the windows whose mobile it changed.
+    void packageUiChanged(const QString& profile);
     // A package was installed or removed, by the session, a script or the profile's own default packages, for the app
     // to read installedPackages() again. One for all the changes made before the event loop runs, from the event loop.
     void packagesChanged(const QString& profile);
@@ -1765,11 +1767,6 @@ signals:
     // stop, hidden input wanted or no longer, or the caret-mode key changed. From the event loop, which checks
     // each time it is about to wait.
     void keyBindingsChanged(const QString& profile);
-
-    // What packageMobile() or profileLookPackages() gives may differ: a package or module installed, removed or given
-    // other details, or a profile look set by other code than before. One for all the changes made before the event
-    // loop runs, from the event loop. scriptWindowsChanged tells of the windows whose mobile it changed.
-    void packageUiChanged(const QString& profile);
     // With Options::supplyTransport, the profile wants a connection to host:port, as it starts, reconnects or a script
     // connects: answer with transportConnected(), or transportClosed() if it cannot be made, passing connection, its
     // id. tlsRequested is the profile's secure connection setting, for the app to honour as it can; the profile calls

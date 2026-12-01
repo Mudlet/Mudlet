@@ -752,6 +752,10 @@ void cTelnet::connectIt(const QString& address, int port)
     if (mpHost && mpHost->deletionPending()) {
         return;
     }
+    // The tutorial's game runs inside Mudlet, so there is nothing to dial
+    if (port == 0 && mpHost && mpHost->runsMudletTutorial()) {
+        return;
+    }
     if (mDisconnectionPending) {
         if (mDecompressionRecursionDepth > 0) {
             // A trigger on the last words of the connection that ended: tearing

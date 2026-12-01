@@ -7312,7 +7312,7 @@ void mudlet::slot_connectionDialogueFinished(const QString& profile, bool connec
     if (wantUiTour) {
         // The tutorial profile greets new players itself, so skip the tour's
         // own welcome step there:
-        const bool skipIntroStep = profile == qsl("Mudlet Tutorial");
+        const bool skipIntroStep = pHost->runsMudletTutorial();
         // give the freshly opened profile a moment to finish laying out before
         // the tour starts highlighting parts of it
         QTimer::singleShot(1s, this, [this, skipIntroStep]() {

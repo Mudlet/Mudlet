@@ -612,31 +612,6 @@ private slots:
         QCOMPARE(MudletApp::getMudletPath(enums::hunspellDictionaryPath, systemDictionary), dictionaries.path() + u'/');
     }
 
-    void test_scriptsReadWhetherTheAppDrawsAPhoneLayout()
-    {
-        const auto forget = qScopeGuard([]() {
-            THeadlessSession::setMobileLayout(false);
-        });
-        const QString name = qsl("Headless Mobile Layout");
-        QVERIFY(writeProfile(name, QString()));
-        THeadlessSession session;
-        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
-        const QString read = qsl("headlessLayout = tostring(getConfig('mobileLayout'))");
-        QVERIFY(session.runLua(read));
-        QCOMPARE(luaGlobalString(session.host(), "headlessLayout"), qsl("false"));
-
-        THeadlessSession::setMobileLayout(true);
-        QVERIFY(session.runLua(qsl("headlessRefused = select(2, setConfig('mobileLayout', false))")));
-        QCOMPARE(luaGlobalString(session.host(), "headlessRefused"), qsl("'mobileLayout' isn't a valid configuration option"));
-        QVERIFY(session.runLua(read));
-        QCOMPARE(luaGlobalString(session.host(), "headlessLayout"), qsl("true"));
-
-        THeadlessSession::setMobileLayout(false);
-        QVERIFY(session.runLua(read));
-        QCOMPARE(luaGlobalString(session.host(), "headlessLayout"), qsl("false"));
-        QVERIFY(session.shutdown(false));
-    }
-
     void test_waitsRunWithNoMainWindow()
     {
         const auto restore = inTestMode();

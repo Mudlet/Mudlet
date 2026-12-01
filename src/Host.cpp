@@ -960,6 +960,11 @@ void Host::installModulesList(const QStringList& modules)
     }
 }
 
+bool Host::runsMudletTutorial() const
+{
+    return mHostName == qsl("Mudlet Tutorial") && mUrl.compare(qsl("localhost"), Qt::CaseInsensitive) == 0 && mPort == 0;
+}
+
 void Host::loadMapAndConnect(const bool connect)
 {
     // Only now are the fonts of the modules and the default packages registered
@@ -977,7 +982,8 @@ void Host::loadMapAndConnect(const bool connect)
     //      and one host has a slower response time as the other one, but
     //      the worst that can happen is that they have to login manually.
 
-    if (connect) {
+    const bool tutorial = runsMudletTutorial();
+    if (connect && !tutorial) {
         mTelnet.connectIt(getUrl(), getPort());
         return;
     }
@@ -988,6 +994,10 @@ void Host::loadMapAndConnect(const bool connect)
     if (!mLoadedOk) {
         //: Shown after the error saying the profile's save could not be loaded
         postMessage(QCoreApplication::translate("mudlet", "[ WARN ]  - Profile \"%1\" opened in offline mode, but its profile save could not be loaded.").arg(getName()));
+        return;
+    }
+    if (connect && tutorial) {
+        // The player asked to play, not for offline mode, and the tutorial introduces itself
         return;
     }
     const QString infoMsg = QCoreApplication::translate("mudlet", "[  OK  ]  - Profile \"%1\" loaded in offline mode.").arg(getName());

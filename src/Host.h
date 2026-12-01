@@ -225,6 +225,8 @@ public:
     void setDiscordGameName(const QString& name) { mDiscordGameName = name; }
     int getPort() { return mPort; }
     void setPort(const int port) { mPort = port; }
+    // The tutorial's game is played inside Mudlet, so this profile has no server to connect to
+    bool runsMudletTutorial() const;
     void setAutoReconnect(const bool reconnect) { mTelnet.setAutoReconnect(reconnect); }
     // The server and whether it is reached securely, changed while the profile runs: the next connect, reconnect
     // or automatic reconnect goes there, and a connection that is open stays where it is

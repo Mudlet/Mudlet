@@ -13,6 +13,22 @@ describe("getMainWindowInfo", function()
     return ("%s/%s/%s"):format(info.widthClass, info.heightClass, info.orientation)
   end
 
+  -- A resize reaches the window when the window system gets round to it, which
+  -- on a busy macOS runner can be well after any fixed wait
+  local function waitFor(done)
+    local deadline = getEpoch() + 10
+    while not done() and getEpoch() < deadline do
+      pumpEvents(20)
+    end
+    return done()
+  end
+
+  local function heightClassIs(class)
+    return function()
+      return getMainWindowInfo().heightClass == class
+    end
+  end
+
   it("describes the main window", function()
     local info = getMainWindowInfo()
     assert.is_table(info)
@@ -48,7 +64,7 @@ describe("getMainWindowInfo", function()
     setup(function()
       local width, height = getMainWindowSize()
       assert.is_true(setMainWindowSize(1000, 1400))
-      pumpEvents(100)
+      waitFor(heightClassIs("expanded"))
       local innerWidth, innerHeight = getMainWindowSize()
       -- setMainWindowSize() sizes the whole window and getMainWindowSize() the console in it
       restoreWidth, restoreHeight = width + 1000 - innerWidth, height + 1400 - innerHeight
@@ -81,11 +97,14 @@ describe("getMainWindowInfo", function()
 
     it("is raised once, after the resize, when a class changes", function()
       setMainWindowSize(1000, 1400)
+      assert.is_true(waitFor(heightClassIs("expanded")), "the main window never grew to an expanded height")
       pumpEvents(100)
       local before = kind(getMainWindowInfo())
       heard = {}
 
       setMainWindowSize(1000, 700)
+      waitFor(function() return heard[#heard] == "class(0)" end)
+      -- Long enough for a second, wrong, raise to land
       pumpEvents(100)
 
       local after = kind(getMainWindowInfo())
@@ -101,11 +120,13 @@ describe("getMainWindowInfo", function()
 
     it("is not raised for a resize within the same classes", function()
       setMainWindowSize(1000, 700)
+      assert.is_true(waitFor(heightClassIs("medium")), "the main window never shrank to a medium height")
       pumpEvents(100)
       local before = kind(getMainWindowInfo())
       heard = {}
 
       setMainWindowSize(1040, 730)
+      waitFor(function() return #heard > 0 end)
       pumpEvents(100)
 
       assert.equals(before, kind(getMainWindowInfo()))

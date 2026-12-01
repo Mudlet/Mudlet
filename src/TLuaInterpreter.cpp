@@ -548,8 +548,6 @@ PreloadedModules& preloadedModules()
     return modules;
 }
 
-bool appDrawsMobileLayout = false;
-
 constexpr int scmJsonMaxDepth = 64;
 
 // Repeats yajl.to_value's table operations in its order, unpresized, or pairs() would walk the result
@@ -7536,16 +7534,6 @@ void TLuaInterpreter::preloadModule(const QByteArray& name, lua_CFunction open)
     modules.append({name, open});
 }
 
-void TLuaInterpreter::setMobileLayout(const bool mobile)
-{
-    appDrawsMobileLayout = mobile;
-}
-
-bool TLuaInterpreter::mobileLayout()
-{
-    return appDrawsMobileLayout;
-}
-
 // No documentation available in wiki - internal function
 void TLuaInterpreter::insertNativeSeparatorsFunction(lua_State* L)
 {
@@ -11432,10 +11420,6 @@ int TLuaInterpreter::getConfig(lua_State* L)
             {qsl("undoServerWrapWidth"),
              [&]() {
                  lua_pushnumber(L, host.mUndoServerWrapWidth);
-             }},
-            {qsl("mobileLayout"),
-             [&]() {
-                 lua_pushboolean(L, appDrawsMobileLayout);
              }},
             {qsl("logDirectory"),
              [&]() {
