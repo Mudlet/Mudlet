@@ -209,6 +209,9 @@ dlgPackageExporter::dlgPackageExporter(QWidget* parent, Host* pHost)
 
     applyPackageExporterShellStyle();
     connect(mudlet::self(), &mudlet::signal_appearanceChanged, this, &dlgPackageExporter::slot_applyAppearance);
+    uiDesign::restyleOnInputHeightChange({ui->widget_newOrExistingPackageName, mpDetailsColumn, mpFoot}, this, [this]() {
+        applyPackageExporterShellStyle();
+    });
 
     // Last: the description must already hold its template
     mFreshDescription = ui->textEdit_description->toPlainText();
@@ -510,7 +513,6 @@ void dlgPackageExporter::buildIconRow()
     ui->pushButton_addIcon->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     ui->pushButton_removeIcon->setText(QString());
     ui->pushButton_removeIcon->setMaximumWidth(QWIDGETSIZE_MAX);
-    ui->pushButton_removeIcon->setFixedSize(uiDesign::scmInputHeight, uiDesign::scmInputHeight);
     //: Package exporter - the button that takes the chosen picture off the package again, read out to a screen reader and shown as its tooltip
     const QString removeIconWord = tr("Remove the icon");
     ui->pushButton_removeIcon->setAccessibleName(removeIconWord);
@@ -903,9 +905,10 @@ void dlgPackageExporter::applyPackageExporterShellStyle()
     const QString captionSize = QString::number(uiDesign::typeSize(uiDesign::TypeStep::Caption));
     const QString hairline = QString::number(uiDesign::scmInputBorderWidth);
 
+    const int topRowHeight = uiDesign::inputContentHeight(ui->widget_newOrExistingPackageName);
     ui->widget_newOrExistingPackageName->setStyleSheet(qsl("#widget_newOrExistingPackageName { background-color: %1; }").arg(tokens.page.name())
-                                                       + uiDesign::inputStyleSheet(tokens, qsl("#widget_newOrExistingPackageName"))
-                                                       + uiDesign::buttonStyleSheet(tokens, qsl("#widget_newOrExistingPackageName")));
+                                                       + uiDesign::inputStyleSheet(tokens, topRowHeight, qsl("#widget_newOrExistingPackageName"))
+                                                       + uiDesign::buttonStyleSheet(tokens, topRowHeight, qsl("#widget_newOrExistingPackageName")));
 
     // A transparent hairline on the filled count chip, so it does not shift when emptied
     const QString leftRules =
@@ -944,9 +947,10 @@ void dlgPackageExporter::applyPackageExporterShellStyle()
                                     qsl("#exporterDescriptionHint"),
                                     qsl("#exporterAssetsHint"),
                                     qsl("#exporterAssetsDropHint")};
+    const int detailsHeight = uiDesign::inputContentHeight(mpDetailsColumn);
     const QString rightRules =
-            qsl("#exporterDetailsColumn { background-color: %1; }").arg(tokens.page.name()) + uiDesign::inputStyleSheet(tokens, qsl("#exporterDetailsColumn"))
-            + uiDesign::buttonStyleSheet(tokens, qsl("#exporterDetailsColumn")) + uiDesign::choiceStyleSheet(tokens, qsl("#exporterDetailsColumn")) + captionLabels.join(qsl(", "))
+            qsl("#exporterDetailsColumn { background-color: %1; }").arg(tokens.page.name()) + uiDesign::inputStyleSheet(tokens, detailsHeight, qsl("#exporterDetailsColumn"))
+            + uiDesign::buttonStyleSheet(tokens, detailsHeight, qsl("#exporterDetailsColumn")) + uiDesign::choiceStyleSheet(tokens, qsl("#exporterDetailsColumn")) + captionLabels.join(qsl(", "))
             + qsl(" { color: %1; background: transparent; font-size: %2pt; }").arg(tokens.mutedText.name(), captionSize)
             + qsl("#exporterDetailsHeading { color: %1; background: transparent; }").arg(tokens.mutedText.name())
             // Dashed, not the input recipe's solid hairline: the dashed edge says it takes a drop
@@ -961,6 +965,9 @@ void dlgPackageExporter::applyPackageExporterShellStyle()
             // Last: the chip rules and the caption rule are equally specific, so the later wins
             + uiDesign::ChipRow::styleSheetFor(tokens);
     mpDetailsColumn->setStyleSheet(rightRules);
+    // Square, and as tall as the button beside it
+    const int removeIconSide = uiDesign::inputHeight(mpDetailsColumn);
+    ui->pushButton_removeIcon->setFixedSize(removeIconSide, removeIconSide);
 
     // A QTextDocument takes its colours only from its own default stylesheet
     ui->textEdit_description->document()->setDefaultStyleSheet(qsl("body { color: %1; }"
@@ -976,7 +983,7 @@ void dlgPackageExporter::applyPackageExporterShellStyle()
                                                                             QString::number(uiDesign::typeSize(uiDesign::TypeStep::Body))));
 
     const QString footRules = qsl("#exporterFoot { background-color: %1; border-top: %2px solid %3; }").arg(tokens.page.name(), hairline, tokens.separator.name())
-                              + uiDesign::buttonStyleSheet(tokens, qsl("#exporterFoot"))
+                              + uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(mpFoot), qsl("#exporterFoot"))
                               + qsl("#exporterSaveCaption { color: %1; background: transparent; font-size: %2pt; }").arg(tokens.mutedText.name(), captionSize)
                               + qsl("#exporterSavePath { color: %1; background: transparent; }").arg(tokens.text.name());
     mpFoot->setStyleSheet(footRules);
@@ -1019,6 +1026,7 @@ void dlgPackageExporter::applyPackageExporterShellStyle()
     for (QWidget* pContainer : {ui->widget_newOrExistingPackageName, mpSelectionColumn, mpDetailsColumn, mpFoot}) {
         uiDesign::keepClickFocusOffControls(pContainer);
         uiDesign::letPopupsTakeTheFieldsCorner(pContainer);
+        uiDesign::lineUpNumberBoxesWithFields(pContainer);
     }
 
     // Last: it measures off the fonts and borders set above

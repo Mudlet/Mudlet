@@ -55,6 +55,7 @@ extern "C" {
 #endif
 }
 
+#include <functional>
 #include <list>
 #include <string>
 #include <vector>
@@ -807,6 +808,8 @@ public:
     static int getServerEncoding(lua_State*);
     static int getServerEncodingsList(lua_State*);
     static int alert(lua_State*);
+    // See THeadlessSession::setScriptSpeech()
+    static void setScriptSpeech(std::function<bool(const QString&)> speak);
 #ifdef QT_TEXTTOSPEECH_LIB
     static int ttsSpeak(lua_State*);
     static int ttsSkip(lua_State*);
@@ -829,6 +832,8 @@ public:
     static int ttsGetState(lua_State*);
     static void ttsBuild();
     static void ttsStateChanged(QTextToSpeech::State state);
+    // Set, it answers whether the engine is still starting, in place of asking Android's engine
+    static std::optional<bool>& speechEngineStartingForTesting();
 #endif // QT_TEXTTOSPEECH_LIB
     static int tempPromptTrigger(lua_State*);
     static int permPromptTrigger(lua_State*);

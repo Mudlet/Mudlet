@@ -2426,6 +2426,7 @@ int TLuaInterpreter::errorc(lua_State* L)
     emit host.signal_errorConsolePrint(QLatin1String("[ERROR:] "), QColor(Qt::blue), QColor(Qt::black));
     emit host.signal_errorConsolePrint(luaFunctionInfo, QColor(Qt::green), QColor(Qt::black));
     emit host.signal_errorConsolePrint(qsl("         %1").arg(luaErrorText), QColor(Qt::red), QColor(Qt::black));
+    emit host.signal_errorConsoleEntry(QString(), n == 2 ? QString(lua_tostring(L, 2)) : QString(), QString(), QString(lua_tostring(L, 1)), false);
 
     if (host.mEchoLuaErrors) {
         const TBuffer& buffer = host.mainConsoleModel().buffer;
@@ -2463,6 +2464,7 @@ int TLuaInterpreter::debug(lua_State* L)
 
     emit host.signal_errorConsolePrint(QLatin1String("[DEBUG:]"), QColor(Qt::blue), QColor(Qt::black));
     emit host.signal_errorConsolePrint(luaDebugText, QColor(Qt::green), QColor(Qt::black));
+    emit host.signal_errorConsoleEntry(QString(), QString(), QString(), luaDebugText.trimmed(), true);
 
     return 0;
 }
@@ -6465,6 +6467,7 @@ void TLuaInterpreter::logError(std::string& e, const QString& name, const QStrin
                                           QColor(Qt::green),
                                           QColor(Qt::black));
     emit mpHost->signal_errorConsolePrint(qsl("        <%1>\n").arg(e.c_str()), QColor(Qt::red), QColor(Qt::black));
+    emit mpHost->signal_errorConsoleEntry(name, function, QString(), QString::fromStdString(e), false);
 
     // Log error to Profile's Main TConsole:
     if (mpHost->mEchoLuaErrors) {
@@ -6494,6 +6497,7 @@ void TLuaInterpreter::logEventError(const QString& event, const QString& error)
     emit mpHost->signal_errorConsolePrint(qsl("[%1:]").arg(tr("ERROR")), QColor(Qt::blue), QColor(Qt::black));
     emit mpHost->signal_errorConsolePrint(qsl(" event handler for %1:\n").arg(event), QColor(Qt::green), QColor(Qt::black));
     emit mpHost->signal_errorConsolePrint(qsl("        <%1>\n").arg(error), QColor(Qt::red), QColor(Qt::black));
+    emit mpHost->signal_errorConsoleEntry(QString(), QString(), event, error, false);
 
     // Log error to Profile's Main TConsole:
     if (mpHost->mEchoLuaErrors) {
