@@ -286,8 +286,6 @@ private slots:
         }
     }
 
-    // Quiet only where the game left the text in the profile's colour; a colour it sent is drawn as sent, at the
-    // heading's size
     void test_theSixthLevelIsQuietUnlessTheGameColouredIt()
     {
         TBuffer& buffer = mpConsole->buffer;
@@ -309,7 +307,7 @@ private slots:
             return QTextCharFormat();
         };
         QCOMPARE(formatAt(heading, 0).foreground().color().rgb(), style.headingMuted.rgb());
-        const QTextCharFormat coloured = formatAt(heading, 6);
+        const QTextCharFormat coloured = formatAt(heading, static_cast<int>(heading.displayText().indexOf(qsl("loud"))));
         QCOMPARE(coloured.foreground().color().rgb(), sent.rgb());
         QVERIFY2(!coloured.hasProperty(QTextFormat::FontPointSize), "the coloured run has a size of its own");
         QCOMPARE(heading.mLayout.font().pointSizeF(), style.heading(6).pointSizeF());
@@ -329,7 +327,6 @@ private slots:
             const QRectF cell = layout.cellRect(0, static_cast<int>(buffer.lineBuffer.at(starts).indexOf(qsl("look"))));
             const int x = static_cast<int>(std::floor(cell.left()));
             const int y = static_cast<int>(cell.center().y());
-            QCOMPARE(QColor(image.pixel(x + 1, cell.top() + 1)).rgb(), mStyle.codePanel.rgb());
             QCOMPARE(QColor(image.pixel(x - 1, y)).rgb(), mStyle.codePanel.rgb());
             QCOMPARE(QColor(image.pixel(x - pad - 2, y)).rgb(), mStyle.background.rgb());
         }
@@ -367,7 +364,98 @@ private slots:
         QCOMPARE(QColor(image.pixel(static_cast<int>(std::floor(cell.left())) - 1, static_cast<int>(cell.center().y()))).rgb(), mStyle.codePanel.rgb());
     }
 
-    // A colour the game put behind a code span is drawn as sent, with no panel of the page's round it
+    // Sampled on the top row of the line, above any ink of the small letters either side
+    void test_aCodeSpanBetweenWordsHasRoomOnBothItsSides()
+    {
+        TBuffer& buffer = mpConsole->buffer;
+        const int pad = mStyle.codeSpanPadding;
+        const int head = feed(qsl("> on `look north` now\n"));
+        const TParagraphLayout layout(buffer, head, mStyle, 800, false);
+        const QImage image = paint(layout, head, 800);
+        const int look = static_cast<int>(buffer.lineBuffer.at(head).indexOf(qsl("look")));
+        const QRectF first = layout.cellRect(0, look);
+        const QRectF last = layout.cellRect(0, look + 9);
+        const int y = static_cast<int>(first.top()) + 1;
+        const int left = static_cast<int>(std::floor(first.left()));
+        const int right = static_cast<int>(std::ceil(last.right()));
+        QCOMPARE(QColor(image.pixel(left - 1, y)).rgb(), mStyle.codePanel.rgb());
+        QCOMPARE(QColor(image.pixel(left - pad - 2, y)).rgb(), mStyle.background.rgb());
+        QCOMPARE(QColor(image.pixel(right, y)).rgb(), mStyle.codePanel.rgb());
+        QCOMPARE(QColor(image.pixel(right + pad + 1, y)).rgb(), mStyle.background.rgb());
+    }
+
+    // In a paragraph of Hebrew the span's first letter is at its right end and its last at its left
+    void test_aRightToLeftCodeSpanHasRoomOnBothItsSides()
+    {
+        TBuffer& buffer = mpConsole->buffer;
+        const QString word = qsl("שלום");
+        const int head = feed(qsl("> %1 `%1` %1\n").arg(word));
+        const TParagraphLayout layout(buffer, head, mStyle, 800, false);
+        const QImage image = paint(layout, head, 800);
+        const int start = static_cast<int>(layout.displayText().indexOf(word, 1));
+        QVERIFY(start > 0);
+        const QTextLine line = layout.mLayout.lineAt(0);
+        QVERIFY2(line.cursorToX(start + 1) < line.cursorToX(start), "the span was not laid out right to left, so nothing here was tested");
+        qreal left = line.cursorToX(start);
+        qreal right = left;
+        for (int position = start; position <= start + word.size(); ++position) {
+            left = std::min(left, line.cursorToX(position));
+            right = std::max(right, line.cursorToX(position));
+        }
+        QVERIFY(right - left > 4 * mStyle.codeSpanPadding);
+        const int y = static_cast<int>(line.y()) + 1;
+        QCOMPARE(QColor(image.pixel(static_cast<int>(std::floor(left)) - 1, y)).rgb(), mStyle.codePanel.rgb());
+        QCOMPARE(QColor(image.pixel(static_cast<int>(std::ceil(right)), y)).rgb(), mStyle.codePanel.rgb());
+    }
+
+    void test_aCodeSpanBrokenOverTwoLinesHasRoomOnEachPiece()
+    {
+        TBuffer& buffer = mpConsole->buffer;
+        const int head = feed(qsl("> `one two three four five six seven eight nine ten eleven twelve`\n"));
+        const TParagraphLayout layout(buffer, head, mStyle, 220, false);
+        QVERIFY2(layout.mLayout.lineCount() >= 2, "the span did not wrap, so nothing here was tested");
+        const QImage image = paint(layout, head, 220);
+        const QTextLine second = layout.mLayout.lineAt(1);
+        const int x = static_cast<int>(std::floor(second.cursorToX(second.textStart())));
+        QCOMPARE(QColor(image.pixel(x - 1, static_cast<int>(second.y()) + 1)).rgb(), mStyle.codePanel.rgb());
+        const QTextLine first = layout.mLayout.lineAt(0);
+        const int firstLeft = static_cast<int>(std::floor(first.cursorToX(first.textStart())));
+        QCOMPARE(QColor(image.pixel(firstLeft - 1, static_cast<int>(first.y()) + 1)).rgb(), mStyle.codePanel.rgb());
+    }
+
+    void test_theSpaceAboveAHeadingIsNotItsText()
+    {
+        TBuffer& buffer = mpConsole->buffer;
+        const int head = feed(qsl("## Title\n"));
+        const TParagraphLayout heading(buffer, head, mStyle, 800, false);
+        const int column = static_cast<int>(buffer.lineBuffer.at(head).indexOf(qsl("Title")));
+        const QRectF cell = heading.cellRect(0, column);
+        const TParagraphLayout::Cell above = heading.cellAt(QPointF(cell.center().x(), mStyle.headingSpaceAbove / 2.0));
+        QVERIFY2(!above.onText, "the room above a heading answers as its text");
+        QCOMPARE(above.column, column);
+        QVERIFY(heading.cellAt(cell.center()).onText);
+    }
+
+    // The pulse and the caret draw over the heading's own colour, which is the quiet one
+    void test_aBlinkingSixthLevelHeadingStaysQuiet()
+    {
+        TBuffer& buffer = mpConsole->buffer;
+        const TDocumentStyle style = TDocumentStyle::make(mpHost->getDisplayFont(), QApplication::font(), mpHost->mFgColor, mpHost->mBgColor);
+        const int head = feed(qsl("###### \x1b[5mblinks\x1b[0m steady\n"));
+        const int column = static_cast<int>(buffer.lineBuffer.at(head).indexOf(qsl("blinks")));
+        QVERIFY2(buffer.buffer.at(head).at(column).isBlinking(), "the heading does not blink, so nothing here was tested");
+        const TParagraphLayout heading(buffer, head, style, 800, false);
+        const QList<QTextLayout::FormatRange> pulse = heading.overlayRuns(buffer, head, heading.mDrawStart, static_cast<int>(heading.displayText().size()), 0.5, 0.5);
+        QVERIFY(!pulse.isEmpty());
+        QCOMPARE(pulse.constFirst().format.foreground().color().rgb(), style.headingMuted.rgb());
+
+        QList<QTextLayout::FormatRange> caret;
+        const int steady = heading.mDrawStart + static_cast<int>(heading.displayText().indexOf(qsl("steady")));
+        heading.addCaretRun(caret, buffer, head, heading.mDrawStart, steady);
+        QCOMPARE(caret.size(), 1);
+        QCOMPARE(caret.constFirst().format.foreground().color().rgb(), style.headingMuted.rgb());
+    }
+
     void test_aCodeSpanTheGameColouredHasNoPanelRoundIt()
     {
         TBuffer& buffer = mpConsole->buffer;

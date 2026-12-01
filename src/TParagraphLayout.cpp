@@ -290,15 +290,18 @@ const TChar* TParagraphLayout::charAt(const TBuffer& buffer, const int head, con
     return column < static_cast<int>(line.size()) ? &line.at(column) : nullptr;
 }
 
+QColor TParagraphLayout::foregroundOf(const TChar& character) const
+{
+    const QColor foreground = character.foreground();
+    // Only where the game left the text in the profile's colour: a colour it sent is drawn as sent
+    return mQuietHeading && foreground.rgba() == mStyle.foreground.rgba() ? mStyle.headingMuted : foreground;
+}
+
 QTextCharFormat TParagraphLayout::formatOf(const TChar& character, const TBuffer& buffer) const
 {
     QTextCharFormat format;
-    QColor foreground = character.foreground();
+    QColor foreground = foregroundOf(character);
     QColor background = character.background();
-    // Only where the game left the text in the profile's colour: a colour it sent is drawn as sent
-    if (mQuietHeading && foreground.rgba() == mStyle.foreground.rgba()) {
-        foreground = mStyle.headingMuted;
-    }
     if (character.isReversed()) {
         std::swap(foreground, background);
         if (foreground.alpha() == 0) {
@@ -376,7 +379,8 @@ QList<QTextLayout::FormatRange> TParagraphLayout::overlayRuns(const TBuffer& buf
         if (!selected && !character->isFound() && !blinking) {
             continue;
         }
-        QColor foreground = character->isFound() ? mStyle.foundForeground : character->foreground();
+        // Selected text is highlighted in the text's full colour, a quiet heading's too
+        QColor foreground = character->isFound() ? mStyle.foundForeground : (selected ? character->foreground() : foregroundOf(*character));
         QColor background = character->isFound() ? mStyle.foundBackground : character->background();
         if (background.alpha() == 0) {
             background = mStyle.background;
@@ -418,7 +422,7 @@ void TParagraphLayout::addCaretRun(QList<QTextLayout::FormatRange>& overlays, co
 {
     QTextCharFormat format;
     const TChar* character = charAt(buffer, head, position);
-    format.setForeground(character ? character->foreground() : mStyle.foreground);
+    format.setForeground(character ? foregroundOf(*character) : mStyle.foreground);
     format.setBackground(mStyle.caret);
     const int length = position + 1 < mText.size() && mText.at(position).isHighSurrogate() ? 2 : 1;
     overlays.append({position - from, length, format});
@@ -503,22 +507,31 @@ void TParagraphLayout::drawMark(QPainter& painter, const QPointF& origin, const 
 
 void TParagraphLayout::drawCodeSpanEnds(QPainter& painter, const QPointF& origin, const QTextLayout& layout) const
 {
-    const QList<QTextLayout::FormatRange> runs = layout.formats();
     const qreal pad = mStyle.codeSpanPadding;
-    for (qsizetype index = 0; index < runs.size(); ++index) {
-        const QTextLayout::FormatRange& run = runs.at(index);
-        if (!run.format.boolProperty(scmCodeSpanPanel) || run.length <= 0) {
+    for (const QTextLayout::FormatRange& run : layout.formats()) {
+        if (!run.format.boolProperty(scmCodeSpanPanel)) {
             continue;
         }
-        // A span whose text changes look part way, bold inside it for one, is several runs with no room between them
-        const bool continued = index > 0 && runs.at(index - 1).format.boolProperty(scmCodeSpanPanel) && runs.at(index - 1).start + runs.at(index - 1).length == run.start;
+        // Each line's piece of the run on its own. Where the next run is more of the same span, the end drawn here is
+        // under that run's own panel.
         const int end = run.start + run.length;
-        const bool continues = index + 1 < runs.size() && runs.at(index + 1).format.boolProperty(scmCodeSpanPanel) && runs.at(index + 1).start == end;
-        if (const QTextLine line = layout.lineForTextPosition(run.start); !continued && line.isValid()) {
-            painter.fillRect(QRectF(origin.x() + line.cursorToX(run.start) - pad, origin.y() + line.y(), pad, line.height()), mStyle.codePanel);
-        }
-        if (const QTextLine line = layout.lineForTextPosition(end - 1); !continues && line.isValid()) {
-            painter.fillRect(QRectF(origin.x() + line.cursorToX(end), origin.y() + line.y(), pad, line.height()), mStyle.codePanel);
+        for (int position = run.start; position < end;) {
+            const QTextLine line = layout.lineForTextPosition(position);
+            if (!line.isValid()) {
+                break;
+            }
+            const int pieceEnd = std::min(end, line.textStart() + line.textLength());
+            // The furthest left and right of its cursor positions: right-to-left text has its first letter on the right
+            qreal left = line.cursorToX(position);
+            qreal right = left;
+            for (int at = position + 1; at <= pieceEnd; ++at) {
+                const qreal x = line.cursorToX(at);
+                left = std::min(left, x);
+                right = std::max(right, x);
+            }
+            painter.fillRect(QRectF(origin.x() + left - pad, origin.y() + line.y(), pad, line.height()), mStyle.codePanel);
+            painter.fillRect(QRectF(origin.x() + right, origin.y() + line.y(), pad, line.height()), mStyle.codePanel);
+            position = std::max(pieceEnd, position + 1);
         }
     }
 }

@@ -28,6 +28,22 @@
 
 #include <algorithm>
 
+namespace {
+
+// The least share of the text's colour, and no less than wanted, that mixed into the background reaches the ratio
+// against it. It ends at the text's own colour, so where a profile's text is dim no tint is louder than the text.
+qreal shareReaching(const QColor& background, const QColor& foreground, const qreal ratio, const qreal wanted)
+{
+    for (int percent = qRound(wanted * 100); percent < 100; ++percent) {
+        if (uiDesign::contrastRatio(background, uiDesign::blend(background, foreground, percent / 100.0)) >= ratio) {
+            return percent / 100.0;
+        }
+    }
+    return 1.0;
+}
+
+} // namespace
+
 TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& proseFont, const QColor& foreground, const QColor& background)
 {
     TDocumentStyle style;
@@ -35,14 +51,15 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
     style.prose = proseFont;
     style.foreground = foreground;
     style.background = background;
-    // A share of the text's colour, so each can be seen on any profile's background, black included
+    // Strong enough to show on a black background
     style.codePanel = uiDesign::blend(background, foreground, 0.14);
-    style.headingMuted = uiDesign::readableOn(background, uiDesign::blend(background, foreground, 0.6), foreground, uiDesign::scmTextMinimumRatio);
+    style.headingMuted = uiDesign::blend(background, foreground, shareReaching(background, foreground, uiDesign::scmTextMinimumRatio, 0.6));
     style.quoteBar = uiDesign::blend(background, foreground, 0.35);
     style.rule = style.quoteBar;
-    // Walked to the 3:1 a graphic needs to be seen, the header's the stronger of the two
-    style.tableHeaderLine = uiDesign::readableOn(background, uiDesign::blend(background, foreground, 0.6), foreground, uiDesign::scmQuietMinimumRatio);
-    style.tableLine = uiDesign::readableOn(background, uiDesign::blend(background, foreground, 0.3), foreground, uiDesign::scmQuietMinimumRatio);
+    // The 3:1 a graphic needs to be seen
+    const qreal lineShare = shareReaching(background, foreground, uiDesign::scmQuietMinimumRatio, 0.3);
+    style.tableLine = uiDesign::blend(background, foreground, lineShare);
+    style.tableHeaderLine = uiDesign::blend(background, foreground, std::min(1.0, std::max(0.6, lineShare + 0.15)));
     style.tableBand = uiDesign::blend(background, foreground, 0.08);
     style.caret = uiDesign::blend(background, foreground, 0.5);
     style.markLine = uiDesign::readableOn(background, style.quoteBar, foreground, uiDesign::scmQuietMinimumRatio);
