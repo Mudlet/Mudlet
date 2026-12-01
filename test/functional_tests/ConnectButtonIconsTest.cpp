@@ -46,7 +46,6 @@
 
 #include "GroupedTest.h"
 
-using namespace std::chrono_literals;
 
 class ConnectButtonIconsTest : public QObject
 {

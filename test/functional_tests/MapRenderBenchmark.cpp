@@ -103,7 +103,6 @@
 #define BENCH_BUILD_ASAN 0
 #endif
 
-using namespace std::chrono_literals;
 
 extern int qInitResources_mudlet();
 extern int qInitResources_qm();

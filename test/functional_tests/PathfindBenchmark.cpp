@@ -79,7 +79,6 @@
 #define BENCH_BUILD_ASAN 0
 #endif
 
-using namespace std::chrono_literals;
 
 // Prototype of the per-vertex arrays A* could keep between searches. A map
 // over one of them records each write, so the next search puts the defaults
