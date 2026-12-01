@@ -2995,7 +2995,7 @@ void T2DMap::slot_configureAreas()
     auto* createBtn = new QPushButton(tr("Create"), buttonBar);
     //: "Configure Areas" buttons: rename existing area
     auto* renameBtn = new QPushButton(tr("Rename"), buttonBar);
-    //: "Configure Areas" buttons: edit the properties the map gives its areas, for the chosen area
+    //: "Configure Areas" buttons: open the chosen area's properties, such as the area it is nested in
     auto* propertiesBtn = new QPushButton(tr("Properties..."), buttonBar);
     propertiesBtn->setObjectName(qsl("configureAreasProperties"));
     //: "Configure Areas" buttons: delete existing area
