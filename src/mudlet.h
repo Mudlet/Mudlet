@@ -216,6 +216,9 @@ public:
     Host* loadProfile(const QString&, const bool, const QString& saveFileName = QString());
     bool loadWindowLayout() override;
     bool layoutLoading() const override { return mIsLoadingLayout; }
+    bool restoringLayout() const { return mRestoringLayout; }
+    // While restoringLayout(), holds callback until Qt has finished, and drops it if context is gone by then
+    void callAfterLayoutRestore(QObject* context, std::function<void()> callback);
     enums::controlsVisibility menuBarVisibility() const { return mMenuBarVisibility; }
     bool canHideToolBar() const { return mMenuBarVisibility != enums::visibleNever; }
     bool migratePasswordsToProfileStorage();
@@ -275,9 +278,12 @@ public:
     void setupPreInstallPackages(const QString&, const QString&, const bool);
     void setToolBarIconSize(int);
     void restyleToolBarIcons();
+    QMenu* replaceAboutWithUpdateButton(const QString& toolTip);
     void restyleMainToolBar();
+    void restyleMenuBar();
     static QString toolBarShellStyleSheet(const QString& barSelector);
     static bool sheetStylesToolBars(const QString& sheet);
+    static bool sheetStylesMenus(const QString& sheet);
     void setToolBarVisibility(enums::controlsVisibility);
     void showChangelogIfUpdated();
     void slot_showConnectionDialog();
@@ -397,6 +403,7 @@ public:
     int mEditorTreeWidgetIconSize = 0;
     bool mHasSavedLayout = false;
     bool mIsLoadingLayout = false;
+    bool mRestoringLayout = false;
     QStringList mOnlyShownPredefinedProfiles;
     QPointer<dlgAboutDialog> mpAboutDlg;
     QStringList mPackagesToInstallList;
@@ -411,9 +418,15 @@ public:
     bool mProcessingTelnetUri = false;
     bool mGameLinkQuestionOpen = false;
     QToolBar* mpMainToolBar = nullptr;
-    // Never set on the bar directly: restyleMainToolBar() appends it to the design's rules on the same widget
+    // Never set on the toolbar or the menu bar directly: restyleMainToolBar() and restyleMenuBar() put it after the
+    // design's rules on the same widget
     QString mMainToolBarProfileStyleSheet;
     QList<uiDesign::ActionGlyph> mToolBarGlyphs;
+    QList<uiDesign::ActionGlyph> mMenuGlyphs;
+    // As a script's sheet last filled the menus' rows, at rest and under the pointer: restyleMenuBar() walks the outline
+    // round a switched-on entry's icon to read on them
+    QColor mMenuRowFill;
+    QColor mMenuChosenRowFill;
     QPointer<ShortcutsManager> mpShortcutsManager;
     TTabBar* mpTabBar = nullptr;
     // More modern Desktop styles no longer include icons on the buttons in
@@ -421,17 +434,11 @@ public:
     // does use them - use this flag to determine whether we should apply our
     // icons to override some of them:
     bool mShowIconsOnDialogs = true;
-    // This is the state for the tri-state control on the preferences and
-    // means:
-    // Qt::PartiallyChecked = use the previous state set on application start
-    //    (set AA_DontShowIconsInMenus to inverse of mShowIconsOnMenuOriginally)
-    // Qt::Unchecked = icons are not used on menus (set AA_DontShowIconsInMenus
-    //    to false ourselves)
-    // Qt::Checked = icons are used on menus (set AA_DontShowIconsInMenus to
-    //    true ourselves)
+    // The "Show icons on menus" setting, kept in Mudlet.ini as its number. Qt::AA_DontShowIconsInMenus is the negative:
+    // PartiallyChecked (1) "Follow the system" sets it to !mShowIconsOnMenuOriginally, Unchecked (0) "Never" to true,
+    // Checked (2) "Always" to false
     Qt::CheckState mShowIconsOnMenuCheckedState = Qt::PartiallyChecked;
-    // Value of QCoreApplication::testAttribute(Qt::AA_DontShowIconsInMenus) on
-    // startup which the user may leave as is or force on or off:
+    // Whether menus showed icons at startup, before the setting was applied: !AA_DontShowIconsInMenus as Qt set it
     bool mShowIconsOnMenuOriginally = true;
     // Whether Mudlet was the active application at the last state change, so
     // sysApplicationFocusChangeEvent is raised on a change of that and not on
@@ -604,6 +611,10 @@ private slots:
     void slot_updateAvailable(const int);
     void slot_updateInstalled();
 #endif
+#if defined(Q_OS_LINUX) && !defined(INCLUDE_UPDATER)
+    void slot_newVersionInstalled(const QString& version);
+    void slot_restartIntoInstalledVersion();
+#endif
     void slot_updateShortcuts();
     void slot_windowStateChanged(const Qt::WindowStates);
     void slot_applicationStateChanged(const Qt::ApplicationState);
@@ -652,6 +663,7 @@ private:
 
     inline static QPointer<mudlet> smpSelf = nullptr;
 
+    QList<std::pair<QPointer<QObject>, std::function<void()>>> mCallsAfterLayoutRestore;
 
     QString mDefaultStyle;
     // The portable.txt that named a data directory Mudlet could not use, and the

@@ -76,6 +76,7 @@ class QSettings;
 class TEvent;
 class TArea;
 enum class TLabelLiveRegion : int;
+struct TLabelAccessibleValue;
 class LuaInterface;
 class XMLexport;
 class TMedia;
@@ -531,6 +532,9 @@ public:
     void registerAnonymousEventHandler(const QString& name, const QString& fun);
     void unregisterEventHandler(const QString&, TScript*);
     void raiseEvent(const TEvent& event);
+    // For an event with a standard name and an older one that scripts already listen for: raises it under the
+    // older name first, then under the standard one
+    void raiseEventWithOldName(const TEvent& event);
     // sysWindowMousePressEvent or sysWindowMouseReleaseEvent, for a press or release at a point in that window
     void raiseWindowMouseEvent(const QString& window, const QMouseEvent& event, bool press);
     // This disables all the triggers/timers/keys in preparation to resetting
@@ -839,9 +843,11 @@ public:
     bool moveWindow(const QString& name, int, int);
     std::pair<bool, QString> setWindow(const QString& windowname, const QString& name, int x1, int y1, bool show);
     std::pair<bool, QString> openMapWidget(const QString& area, int x, int y, int width, int height);
-    // Loads and shows the profile's last saved map for a mapper being made, embedded or the map widget; false, doing
-    // nothing, when a map is loaded or the profile is closing with its view gone.
-    bool loadMapForNewMapper(bool embedded);
+    enum class NewMapperLoad { Skipped, Failed, Loaded };
+    // Loads and shows the profile's last saved map for a mapper being made, embedded or the map widget; Skipped, doing
+    // nothing, when a map is loaded or the profile is closing with its view gone. The caller raises sysMapLoaded for
+    // Loaded once its mapper is on screen.
+    NewMapperLoad loadMapForNewMapper(bool embedded);
     std::pair<bool, QString> closeMapWidget();
     std::optional<QRect> mapWidgetGeometry() const;
     void refreshColours();
@@ -861,6 +867,8 @@ public:
     // std::nullopt goes back to deciding by the label's callbacks
     bool setLabelAccessibleButton(const QString& name, std::optional<bool> button);
     bool setLabelLiveRegion(const QString& name, TLabelLiveRegion liveRegion);
+    // std::nullopt clears it
+    bool setLabelAccessibleValue(const QString& name, std::optional<TLabelAccessibleValue> value);
     bool setLabelAccessibleName(const QString& name, const QString& accessibleName);
     std::pair<bool, QString> setMovie(const QString& labelName, const QString& moviePath);
     bool setBackgroundColor(const QString& name, int r, int g, int b, int alpha);
@@ -903,9 +911,11 @@ public:
     std::optional<QString> labelStyleSheet(const QString& name) const;
     std::optional<QString> labelToolTip(const QString& name) const;
     std::optional<QString> labelAccessibleName(const QString& name) const;
-    // "button", "graphic", "animation" or "text": what a screen reader is told the label is
+    // "button", "progressbar", "graphic", "animation" or "text": what a screen reader is told the label is
     std::optional<QString> labelAccessibleRole(const QString& name) const;
     std::optional<TLabelLiveRegion> labelLiveRegion(const QString& name) const;
+    // The outer one empty for no such label, the inner one for a label with no accessible value
+    std::optional<std::optional<TLabelAccessibleValue>> labelAccessibleValue(const QString& name) const;
     std::optional<QFont> labelFont(const QString& name) const;
     std::optional<QString> labelText(const QString& name) const;
     // The title in .second when .first is true, otherwise why there is none, in setUserWindowTitle()'s words.
@@ -1544,6 +1554,8 @@ signals:
     void signal_consoleFontChanged(const QFont& font);
     // With no view: the main console's grid, or where its text goes, may have changed
     void signal_mainAreaLaidOut();
+    // With no view: setBorderColor() gave the border around the main console another colour
+    void signal_borderColorChanged();
     // request counts the requests made, so an answer to one a newer one has replaced is known
     void signal_mainWindowResizeRequested(const QSize& pixels, quint64 request);
     void signal_editorSearchOptionsChanged(const enums::EditorSearchOptions);
