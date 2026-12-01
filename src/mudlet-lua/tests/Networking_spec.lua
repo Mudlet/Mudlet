@@ -4098,8 +4098,9 @@ describe("MMCP chat with a profile that closes", function()
     end)
 
     -- a port of its own, so a server left over from another run is not called;
-    -- math.random is unseeded here and would give every run the same one
-    local port = 20000 + os.time() % 40000
+    -- math.random is unseeded here and would give every run the same one;
+    -- below every OS's ephemeral range, as a port lent to an outgoing socket cannot be listened on
+    local port = 20000 + os.time() % 12000
     lfs.mkdir(profileDirectory)
     io.open(fixtureMarker, "w"):close()
     lfs.mkdir(profileDirectory .. "/current")
