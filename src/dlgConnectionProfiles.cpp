@@ -314,6 +314,16 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
 
     connect(mpSkipToGamesButton, &QPushButton::clicked, this, &dlgConnectionProfiles::slot_skipToGamesList);
 
+    //: Main button on the first-launch welcome screen, which connects to the built-in tutorial game
+    mpStartTutorialButton = dialog_buttonbox->addButton(tr("Start Tutorial"), QDialogButtonBox::AcceptRole);
+    mpStartTutorialButton->setObjectName(qsl("startTutorialButton"));
+    //: Screen reader description of the Start Tutorial button on the first-launch welcome screen
+    mpStartTutorialButton->setAccessibleDescription(tr("Play a short guided adventure that teaches you how to use Mudlet"));
+    mpStartTutorialButton->setProperty(uiDesign::scmProp_primaryButton, true);
+    mpStartTutorialButton->hide();
+    connect(mpStartTutorialButton, &QPushButton::clicked, this, &dlgConnectionProfiles::slot_startTutorial);
+    mProfilesWindowTitle = windowTitle();
+
     // Pressing Enter in the connection form must always mean "Connect". The
     // tutorial invitation hides the Connect button on first show, which stops
     // Qt's automatic default-button tracking from ever settling on it - Enter
@@ -321,7 +331,6 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     // happens to be Remove, silently deleting the profile being created:
     remove_profile_button->setAutoDefault(false);
     new_profile_button->setAutoDefault(false);
-    mpSkipToGamesButton->setAutoDefault(false);
     connect_button->setDefault(true);
 
     // Test and set if needed mudlet::mIsIconShownOnDialogButtonBoxes - if there
@@ -340,10 +349,12 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
                                     "<p align=\"right\"><span style=\" font-family:'Sans';\">The Mudlet Team </span>"
                                     "<img src=\":/icons/mudlet_main_16px.png\"/></p>");
 
-    auto pWelcome_document = new QTextDocument(this);
     QPixmap tutorialIcon(qsl(":/icons/mudlet-tutorial.png"));
     tutorialIcon = tutorialIcon.scaled(160, 40, Qt::KeepAspectRatio, Qt::SmoothTransformation);
-    pWelcome_document->addResource(QTextDocument::ImageResource, QUrl(qsl("tutorialIcon")), tutorialIcon);
+    mpWelcomeDocument = new QTextDocument(this);
+    mpWelcomeDocument->addResource(QTextDocument::ImageResource, QUrl(qsl("tutorialIcon")), tutorialIcon);
+    mpInvitationDocument = new QTextDocument(this);
+    mpInvitationDocument->addResource(QTextDocument::ImageResource, QUrl(qsl("tutorialIcon")), tutorialIcon);
 
     mpCopyProfile = new QAction(tr("Copy"), this);
     mpCopyProfile->setObjectName(qsl("copyProfile"));
@@ -405,21 +416,18 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
         mpCopyProfile->setIcon(QIcon::fromTheme(qsl("edit-copy"), QIcon(qsl(":/icons/edit-copy.png"))));
     }
 
-    pWelcome_document->setHtml(qsl("<html><head/><body>%1</body></html>").arg(Welcome_text_template));
-    welcome_message->setDocument(pWelcome_document);
+    const QString welcomeHtml = qsl("<html><head/><body>%1</body></html>").arg(Welcome_text_template);
+    mpWelcomeDocument->setHtml(welcomeHtml);
+    // Matched on the markup, which translations keep, so their wording of the link does not matter
+    static const QRegularExpression tutorialLinkParagraph(qsl(R"(<p><center><a href="mudlet-tutorial">.*?</a></center></p>)"));
+    mpInvitationDocument->setHtml(QString(welcomeHtml).remove(tutorialLinkParagraph));
+    welcome_message->setDocument(mpWelcomeDocument);
     welcome_message->setOpenLinks(false);
     welcome_message->setOpenExternalLinks(false);
 
     connect(welcome_message, &QTextBrowser::anchorClicked, this, [this](const QUrl& link) {
         if (link.toString() == qsl("mudlet-tutorial")) {
-            mTutorialDismissed = true;
-            profile_name_entry->setText(qsl("Mudlet Tutorial"));
-            host_name_entry->setText(qsl("localhost"));
-            port_entry->setText(qsl("0"));
-            validName = true;
-            validUrl = true;
-            validPort = true;
-            loadProfile(true);
+            slot_startTutorial();
         }
     });
 
@@ -530,6 +538,9 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
 
     applyConnectionShellStyle();
     connect(mudlet::self(), &mudlet::signal_appearanceChanged, this, &dlgConnectionProfiles::slot_applyAppearance);
+    uiDesign::restyleOnInputHeightChange({tab_connection_info, tab_options, informationArea, profileAdminArea, widget_bottom}, this, [this]() {
+        applyConnectionShellStyle();
+    });
 }
 
 void dlgConnectionProfiles::slot_applyAppearance()
@@ -566,36 +577,39 @@ void dlgConnectionProfiles::applyConnectionShellStyle()
     }
 
     // Unscoped: the page the sheet is set on is the scope
-    const QString sheet = uiDesign::inputStyleSheet(tokens)
-                          + uiDesign::choiceStyleSheet(tokens)
-                          // Labels are chrome; typed values keep the full ink inputStyleSheet() writes
-                          + qsl("QLabel, QCheckBox { color: %1; }"
-                                "QLabel:disabled, QCheckBox:disabled { color: %2; }")
-                                    .arg(tokens.mutedText.name(), tokens.disabledText.name())
-                          // After the shared rules to win the specificity tie with QLineEdit:focus, and as a
-                          // full border shorthand: border-color alone keeps the focus frame's width and style
-                          + qsl("QLineEdit[%1=\"error\"] { border: %2px solid %3; background-color: %4; }")
-                                    .arg(QString::fromLatin1(scmProp_fieldState),
-                                         QString::number(uiDesign::scmInputBorderWidth),
-                                         errorColour.name(),
-                                         uiDesign::blend(tokens.field, errorColour, uiDesign::scmSoftWashStrength).name())
-                          + qsl("QLineEdit:read-only { background-color: %1; border: %2px solid %3; }")
-                                    .arg(uiDesign::disabledFieldColour(tokens).name(), QString::number(uiDesign::scmInputBorderWidth), uiDesign::disabledBorderColour(tokens).name());
+    const auto sheetOn = [&tokens, &errorColour](const QWidget* pPage) {
+        return uiDesign::inputStyleSheet(tokens, uiDesign::inputContentHeight(pPage))
+               + uiDesign::choiceStyleSheet(tokens)
+               // Labels are chrome; typed values keep the full ink inputStyleSheet() writes
+               + qsl("QLabel, QCheckBox { color: %1; }"
+                     "QLabel:disabled, QCheckBox:disabled { color: %2; }")
+                         .arg(tokens.mutedText.name(), tokens.disabledText.name())
+               // After the shared rules to win the specificity tie with QLineEdit:focus, and as a
+               // full border shorthand: border-color alone keeps the focus frame's width and style
+               + qsl("QLineEdit[%1=\"error\"] { border: %2px solid %3; background-color: %4; }")
+                         .arg(QString::fromLatin1(scmProp_fieldState),
+                              QString::number(uiDesign::scmInputBorderWidth),
+                              errorColour.name(),
+                              uiDesign::blend(tokens.field, errorColour, uiDesign::scmSoftWashStrength).name())
+               + qsl("QLineEdit:read-only { background-color: %1; border: %2px solid %3; }")
+                         .arg(uiDesign::disabledFieldColour(tokens).name(), QString::number(uiDesign::scmInputBorderWidth), uiDesign::disabledBorderColour(tokens).name());
+    };
 
-    tab_connection_info->setStyleSheet(sheet);
-    tab_options->setStyleSheet(sheet);
+    tab_connection_info->setStyleSheet(sheetOn(tab_connection_info));
+    tab_options->setStyleSheet(sheetOn(tab_options));
 
-    informationArea->setStyleSheet(uiDesign::inputStyleSheet(tokens, qsl("#informationArea")) + uiDesign::scrollBarStyleSheet(qsl("#informationArea QPlainTextEdit"), tokens, tokens.field));
+    informationArea->setStyleSheet(uiDesign::inputStyleSheet(tokens, uiDesign::inputContentHeight(informationArea), qsl("#informationArea"))
+                                   + uiDesign::scrollBarStyleSheet(qsl("#informationArea QPlainTextEdit"), tokens, tokens.field));
 
-    const QString buttonSheet = uiDesign::buttonStyleSheet(tokens);
     // The Copy menu is parented under this row, so the row's sheet reaches it
-    profileAdminArea->setStyleSheet(buttonSheet + uiDesign::menuStyleSheet(tokens));
+    profileAdminArea->setStyleSheet(uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(profileAdminArea)) + uiDesign::menuStyleSheet(tokens));
     // Marked by weight alone: an accent fill beside two plain buttons reads as a button held down
-    widget_bottom->setStyleSheet(buttonSheet + qsl("QPushButton#connectButton { font-weight: 600; }"));
+    widget_bottom->setStyleSheet(uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(widget_bottom)) + qsl("QPushButton#connectButton { font-weight: 600; }"));
     uiDesign::letPopupsTakeTheFieldsCorner(profileAdminArea);
 
     uiDesign::keepClickFocusOffControls(tabWidget_connectionInfo);
     uiDesign::letPopupsTakeTheFieldsCorner(tabWidget_connectionInfo);
+    uiDesign::lineUpNumberBoxesWithFields(tabWidget_connectionInfo);
     uiDesign::keepClickFocusOffControls(profileAdminArea);
     uiDesign::keepClickFocusOffControls(widget_bottom);
 
@@ -635,6 +649,10 @@ bool dlgConnectionProfiles::event(QEvent* event)
 {
     if (event->type() == QEvent::ApplicationFontChange || event->type() == QEvent::FontChange) {
         QMetaObject::invokeMethod(this, &dlgConnectionProfiles::resolveTabFonts, Qt::QueuedConnection);
+        // The invitation's text is held to the height it measured at the old font
+        if (widget_topLeft->isHidden() && !welcome_message->isHidden()) {
+            QMetaObject::invokeMethod(this, &dlgConnectionProfiles::fitWelcomeMessageToContents, Qt::QueuedConnection);
+        }
     }
     if (event->type() == QEvent::StyleChange) {
         // A script's sheet comes or goes with one, on the application or on this dialog
@@ -697,8 +715,15 @@ void dlgConnectionProfiles::dismissTutorialInvitation()
     tabWidget_connectionInfo->show();
     informationArea->show();
     mpSkipToGamesButton->hide();
+    mpStartTutorialButton->hide();
     connect_button->show();
     offline_button->show();
+    // Start Tutorial took the default from Connect while the invitation was up
+    connect_button->setDefault(true);
+    setWindowTitle(mProfilesWindowTitle);
+    // The text can come back beside an empty "My games" list, where its link is the way to the tutorial
+    welcome_message->setDocument(mpWelcomeDocument);
+    welcome_message->setMaximumHeight(QWIDGETSIZE_MAX);
     // The invitation shrank the dialog to fit its short message; size the
     // restored full interface from its own layout instead:
     resize(sizeHint().expandedTo(minimumSize()));
@@ -713,6 +738,18 @@ void dlgConnectionProfiles::slot_skipToGamesList()
     }
     // Hiding the invitation passed the focus down the chain to the name field
     listWidget_profiles->setFocus();
+}
+
+void dlgConnectionProfiles::slot_startTutorial()
+{
+    mTutorialDismissed = true;
+    profile_name_entry->setText(qsl("Mudlet Tutorial"));
+    host_name_entry->setText(qsl("localhost"));
+    port_entry->setText(qsl("0"));
+    validName = true;
+    validUrl = true;
+    validPort = true;
+    loadProfile(true);
 }
 
 // the dialog can be accepted by pressing Enter on an qlineedit; this is a safeguard against it
@@ -2157,11 +2194,17 @@ void dlgConnectionProfiles::fillout_form()
         // Hide the profile list and show only the tutorial-focused welcome
         widget_topLeft->hide();
         welcome_message->show();
+        welcome_message->setDocument(mpInvitationDocument);
         tabWidget_connectionInfo->hide();
         informationArea->hide();
         connect_button->hide();
         offline_button->hide();
         mpSkipToGamesButton->show();
+        mpStartTutorialButton->show();
+        mpStartTutorialButton->setDefault(true);
+        mpStartTutorialButton->setFocus();
+        //: Window title of the connection dialog while it shows only the first-launch welcome screen
+        setWindowTitle(tr("Welcome to Mudlet"));
         if (isVisible()) {
             fitWelcomeMessageToContents();
         } else {
@@ -2206,12 +2249,13 @@ void dlgConnectionProfiles::fitGamesListToItsColumns()
 
 // A QTextBrowser reports the same size hint whatever it holds, so shrinking the
 // dialog around the invitation with adjustSize() alone cuts off its last line
-// and leaves a scrollbar. Give it a floor its own text fits into first.
+// and leaves a scrollbar, or leaves a blank band under shorter text. Fix its
+// height to the text's.
 void dlgConnectionProfiles::fitWelcomeMessageToContents()
 {
     auto* pDocument = welcome_message->document();
     pDocument->setTextWidth(welcome_message->viewport()->width());
-    welcome_message->setMinimumHeight(qCeil(pDocument->size().height()) + 2 * welcome_message->frameWidth());
+    welcome_message->setFixedHeight(qCeil(pDocument->size().height()) + 2 * welcome_message->frameWidth());
     adjustSize();
 }
 

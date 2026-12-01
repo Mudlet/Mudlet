@@ -38,7 +38,7 @@ if exits[dir] and not doors[string.cut(dir, 1)] or doors[string.cut(dir, 1)] == 
 elseif doors[string.cut(dir, 1)] then
   echo(f("The way {dir} is " .. doorStatus[doors[string.cut(dir, 1)]] .. ".\n"))
   if not hq.openDoorHelp then
-    hq.help("MUDs can have doors which can be &lt;r&gt;&lt;b&gt;open&lt;r&gt;&lt;dark_sea_green&gt;ed and &lt;r&gt;&lt;b&gt;close&lt;r&gt;&lt;dark_sea_green&gt;d.\n\nHINT: use the verb in combination with the direction e.g., &lt;r&gt;&lt;b&gt;open north&lt;r&gt;&lt;green&gt;.\n")
+    hq.help("MUDs can have doors which can be &lt;r&gt;&lt;b&gt;open&lt;r&gt;&lt;dark_sea_green&gt;ed and &lt;r&gt;&lt;b&gt;close&lt;r&gt;&lt;dark_sea_green&gt;d.\n\nHINT: use the verb together with the direction, e.g. &lt;r&gt;&lt;b&gt;open north&lt;r&gt;&lt;dark_sea_green&gt;.\n")
     hq.openDoorHelp = true
   end
   cecho(hq.prompt)  
@@ -100,7 +100,7 @@ local exits = getRoomExits(getPlayerRoom())
 
 if table.contains(doors, string.cut(args, 1)) then
   if doors[string.cut(args, 1)] == 3 then --door locked
-    echo("Door is locked.\n")
+    echo("The door is locked.\n")
     cecho(hq.prompt)
     return
   elseif doors[string.cut(args, 1)] == 2 then -- closed
@@ -140,7 +140,7 @@ local exits = getRoomExits(getPlayerRoom())
 
 if table.contains(doors, string.cut(args, 1)) then
   if doors[string.cut(args, 1)] &gt; 1 then -- door closed, or locked
-    echo("Door is already closed.\n")
+    echo("The door is already closed.\n")
     cecho(hq.prompt)
     return
   elseif doors[string.cut(args, 1)] == 1 then -- closed
@@ -295,14 +295,16 @@ end</script>
 			</Alias>
 			<Alias isActive="yes" isFolder="no">
 				<name>Inventory</name>
-				<script>if hq.char.inv and #hq.char.inv &gt; 0 then
-  echo("You are carrying;\n")
+				<script>if not hq.char then return end
+
+if hq.char.inv and #hq.char.inv &gt; 0 then
+  echo("You are carrying:\n")
   for k, v in pairs(hq.char.inv) do
     echo(f" - {v}\n")
   end
   cecho(hq.prompt)  
 else
-  echo("You aren't carrying anything.")
+  echo("You aren't carrying anything.\n")
   cecho(hq.prompt)
 end</script>
 				<command></command>
@@ -334,26 +336,26 @@ end
 if getPlayerRoom() == 1 and (item == "some apples" or item == "some bananas") then
   echo(f"You give {item} to the Sheriff.\n")
   echo("The Sheriff says, 'Ah, thank you so much, I'm starving.'\n")
-  echo(f"The Sheriff scoffs down {item}.\n")
+  echo(f"The Sheriff wolfs down {item}.\n")
   table.remove(hq.char.inv, table.index_of(hq.char.inv, item))
   clearRoomUserDataItem(1, "onRoomEntry")
   clearRoomUserDataItem(1, "onRoomHelp")
   echo("The Sheriff says, 'While you were gone the librarian reported she had lost her wedding ring, perhaps you could help her find it?'\n")
-  echo("The Sheriff says, 'You'll find her at the Library of course, marked with an 'L' on your map.\n")
+  echo("The Sheriff says, 'You'll find her at the Library, of course, marked with an 'L' on your map.'\n")
   cecho(hq.prompt)
 
 elseif getPlayerRoom() == 6 and item == "a wedding ring" then
   clearRoomUserDataItem(6, "onRoomEntry")
   clearRoomUserDataItem(6, "onRoomHelp")
-  echo(f"The librarian says, 'Oh, thank you so much {hq.char.name}!  I thought it was lost forever. Can you let the Sheriff know you've found it?'\n")
+  echo(f"The librarian says, 'Oh, thank you so much, {hq.char.name}!  I thought it was lost forever. Can you let the Sheriff know you've found it?'\n")
   echo("The librarian wipes away a tear and returns to her work.\n")
   cecho(hq.prompt)
   table.remove(hq.char.inv, table.index_of(hq.char.inv, "a wedding ring"))
   hq.ringQuestComplete = true
   setRoomUserData(6, "description", "Dusty tomes line towering shelves beneath a vaulted ceiling, where the hush of whispered study and the faint rustle of turning pages echo through the candlelit stillness.  A simple woven rug lies on the floor.  The librarian smiles as she sees you.\n")
   setRoomUserData(6, "mobiles", yajl.to_string({ librarian = "The librarian smiles as she sees you.\n" }))
-  setRoomUserData(1, "onRoomEntry", f"The Sheriff says, 'Congratulations on finding the wedding ring!  You're becoming quite useful around here {hq.char.name}, but alas I am out of jobs for now.'\n")
-  setRoomUserData(1, "onRoomHelp", "This ends the mini-quest for Mudlet.  You've learnt some MUD basics while helping out the citizens of Whitehaven.  Feel free to wander around town or use the &lt;r&gt;&lt;b&gt;quit&lt;r&gt;&lt;dark_sea_green&gt; command to finish up.")
+  setRoomUserData(1, "onRoomEntry", f"The Sheriff says, 'Congratulations on finding the wedding ring!  You're becoming quite useful around here, {hq.char.name}, but alas I am out of jobs for now.'\n")
+  setRoomUserData(1, "onRoomHelp", "This ends the mini-quest for Mudlet.  You've learned some MUD basics while helping out the citizens of Whitehaven.  Feel free to wander around town or use the &lt;r&gt;&lt;b&gt;quit&lt;r&gt;&lt;dark_sea_green&gt; command to finish up.")
 
 else
   echo("There is no one here who wants that.\n")
@@ -392,10 +394,11 @@ end</script>
 			</Alias>
 			<Alias isActive="yes" isFolder="no">
 				<name>Quit</name>
-				<script>hq.help("Thank you for playing.  You are now ready to step into a real MUD to expand on this knowledge further.  Mudlet provides a collection of high quality games for you to try out and plenty more can be found through an internet search.")
+				<script>hq.help("Thank you for playing.  You are now ready to step into a real MUD to expand on this knowledge further.  Mudlet provides a collection of high-quality games for you to try out and plenty more can be found through an internet search.")
 hq.help("While this tutorial was quite basic, Mudlet can be very powerful and has some advanced features.  We recommend reading the introduction on our wiki - it is designed for players new to Mudlet and introduces some more advanced topics.\n")
-cechoLink("&lt;deep_sky_blue&gt;&lt;u&gt;http://wiki.mudlet.org/Introduction&lt;r&gt;\n", function() openWebPage("https://wiki.mudlet.org/w/Manual:Introduction") end, "Click to open link.", true)
-hq.help("Using the toolbar above, go to Games -&gt; Close Profile (Alt+W) to return to the Mudlet start screen.\n")
+cechoLink("&lt;deep_sky_blue&gt;&lt;u&gt;https://wiki.mudlet.org/w/Manual:Introduction&lt;r&gt;\n", function() openWebPage("https://wiki.mudlet.org/w/Manual:Introduction") end, "Click to open link.", true)
+local closeKeys = getOS() == "mac" and "Cmd+W" or "Alt+W"
+hq.help(f"In the menu bar above, choose Games -&gt; Close profile ({closeKeys}) to return to the Mudlet start screen.\n")
 hq.showPlayersWindows()</script>
 				<command></command>
 				<packageName></packageName>
@@ -440,6 +443,9 @@ function hq.hideAll()
     end
   end
   Geyser.hideAll()
+  if hq.forgetPanels then
+    hq.forgetPanels()
+  end
 end
 
 function hq.showPlayersWindows()
@@ -493,14 +499,14 @@ function hq.parser(event, command)
     hq.tempTimer(12, function() echo("\nAs luck would have it you find him immediately and introduce yourself.\n") end)
     hq.tempTimer(14, function() echo(f("\nThe Sheriff says, 'Well met {hq.char.name}.  I'm looking for an assistant.  Think you can handle the job?'\n")) end)
     hq.tempTimer(16, function() echo("\nBefore you can respond he shoves a map into your hands.\n") end)
-    hq.tempTimer(20, function() echo("\nThe Sheriff says, 'Here is a map of the village to help you get aquainted.  Welcome aboard!'\n") end)
+    hq.tempTimer(20, function() echo("\nThe Sheriff says, 'Here is a map of the village to help you get acquainted.  Welcome aboard!'\n") end)
  
     hq.tempTimer(22, hq.initMap)
     hq.tempTimer(22, hq.showLayout)
     hq.tempTimer(22, function() hq.state = "PLAYING" end)
     
-    hq.tempTimer(24, function() hq.help("Mudlet provides a built-in map to help you explore.  Some games provide maps to help you learn, some don't to encourage exploration but you can always make your own.\n") end)
-    hq.tempTimer(25, function() echo("The Sheriff says, 'As your first task I need you to go buy me some lunch from the fruit vendor to the north.  It is marked with a 'F' on your map.'\n") end)
+    hq.tempTimer(24, function() hq.help("Mudlet provides a built-in map to help you explore.  Some games provide maps to help you learn, others don't so that you explore - but you can always make your own.\n") end)
+    hq.tempTimer(25, function() echo("The Sheriff says, 'As your first task I need you to go buy me some lunch from the fruit vendor to the north.  It is marked with an 'F' on your map.'\n") end)
     hq.tempTimer(25, function() 
       echo("The Sheriff gives you some coins.\n")
       hq.char.inv = {}
@@ -508,7 +514,7 @@ function hq.parser(event, command)
     end)
     
     hq.tempTimer(26, function() 
-      hq.help("MUDs are divided into different 'rooms' where each represents a location on the map (the red squares).  It could be a house, a section of road, or part of a forest.  MUDs allow movement betweens these rooms by typing commands like; &lt;r&gt;&lt;b&gt;north&lt;r&gt;&lt;dark_sea_green&gt; or &lt;r&gt;&lt;b&gt;west&lt;r&gt;&lt;dark_sea_green&gt;, &lt;r&gt;&lt;b&gt;in&lt;r&gt;&lt;dark_sea_green&gt; or &lt;r&gt;&lt;b&gt;out&lt;r&gt;&lt;dark_sea_green&gt;.  See if you can navigate to the fruit vendor ('F') using the commands and following the map.\n\nHINT: it is two rooms north of your current location which is marked with the red circle.")
+      hq.help("MUDs are divided into different 'rooms' where each represents a location on the map (the red squares).  It could be a house, a section of road, or part of a forest.  MUDs allow movement between these rooms by typing directions such as &lt;r&gt;&lt;b&gt;north&lt;r&gt;&lt;dark_sea_green&gt;, &lt;r&gt;&lt;b&gt;south&lt;r&gt;&lt;dark_sea_green&gt;, &lt;r&gt;&lt;b&gt;east&lt;r&gt;&lt;dark_sea_green&gt; or &lt;r&gt;&lt;b&gt;west&lt;r&gt;&lt;dark_sea_green&gt;.  See if you can navigate to the fruit vendor ('F') using the commands and following the map.\n\nHINT: it is two rooms north of your current location which is marked with the red circle.")
       cecho(hq.prompt)
     end)
 
@@ -773,6 +779,89 @@ hq.labelCSS = [[
   qproperty-wordWrap: true;
 ]]
 
+-- QLabel cannot tell Lua how tall its wrapped text is, so it is estimated from
+-- the font's average character size, and the font made smaller until it fits
+hq.minFontSize = 8
+-- the margin, border and padding of labelCSS on both sides, and the Next button's room below
+local panelChromeWidth = 2 * (10 + 5 + 15)
+local panelChromeHeight = 2 * (10 + 5) + 15 + 50
+
+local function paragraphsOf(message)
+  local text = message:gsub("%s+", " "):gsub("&amp;[%w#]+;", "x"):gsub("&lt;br%s*/?&gt;", "\n"):gsub("&lt;/p&gt;", "\f"):gsub("&lt;[^&gt;]*&gt;", "")
+  local paragraphs = {}
+  for paragraph in text:gmatch("[^\f]+") do
+    local lines = {}
+    for line in paragraph:gmatch("[^\n]+") do
+      line = line:match("^%s*(.-)%s*$")
+      if line ~= "" then
+        lines[#lines + 1] = utf8.len(line) or line:len()
+      end
+    end
+    if #lines &gt; 0 then
+      paragraphs[#paragraphs + 1] = lines
+    end
+  end
+  return paragraphs
+end
+
+local function textHeight(paragraphs, fontSize, width)
+  -- no family is the application's font, which the panels use
+  local charWidth, lineHeight = calcFontSize(fontSize, "")
+  -- wrapping at word boundaries leaves the end of most lines empty
+  local perLine = math.max(1, math.floor(width * 0.95 / charWidth))
+  local paragraphGap = 12
+  local height = (#paragraphs - 1) * paragraphGap
+  for _, lines in ipairs(paragraphs) do
+    for _, length in ipairs(lines) do
+      height = height + math.ceil(length / perLine) * lineHeight
+    end
+  end
+  return height
+end
+
+function hq.fitPanel(label)
+  local width = label:get_width() - panelChromeWidth
+  local height = label:get_height() - panelChromeHeight
+  local paragraphs = paragraphsOf(label.message)
+  local size = hq.fontSize
+  while size &gt; hq.minFontSize and textHeight(paragraphs, size, width) &gt; height do
+    size = size - 1
+  end
+  if size ~= label.fontSize then
+    label:setFontSize(size)
+  end
+
+  hq.panels = hq.panels or {}
+  hq.panels[label.name] = label
+  if not hq.resizeHandler then
+    hq.resizeHandler = registerAnonymousEventHandler("sysWindowResizeEvent", function()
+      -- once, after Geyser has given the panels their new size, however many events a drag raises
+      if hq.refitTimer then
+        return
+      end
+      -- not hq.tempTimer: forgetPanels kills it, which every way out of the lesson runs
+      hq.refitTimer = tempTimer(0, function()
+        hq.refitTimer = nil
+        for _, panel in pairs(hq.panels or {}) do
+          hq.fitPanel(panel)
+        end
+      end)
+    end)
+  end
+end
+
+function hq.forgetPanels()
+  hq.panels = nil
+  if hq.refitTimer then
+    killTimer(hq.refitTimer)
+    hq.refitTimer = nil
+  end
+  if hq.resizeHandler then
+    killAnonymousEventHandler(hq.resizeHandler)
+    hq.resizeHandler = nil
+  end
+end
+
 hq.buttonCSS = [[
   background-color: #202020;
   border: 2px solid white;
@@ -801,6 +890,81 @@ function hq.addNextButton(panel, callback)
 
 end
 
+-- deferred: ending the lesson deletes the label whose click is running
+local function skipTutorial()
+  tempTimer(0, function()
+    hq.endLesson()
+    clearWindow()
+    echo("Tutorial skipped - it starts again the next time you open this profile.\n")
+  end)
+end
+
+local function removeTutorial()
+  tempTimer(0, function()
+    local removed, reason
+    if table.contains(getPackages(), "Mudlet Tutorial") then
+      removed, reason = uninstallPackage("Mudlet Tutorial")
+    elseif table.contains(getModules(), "Mudlet Tutorial") then
+      removed = uninstallModule("Mudlet Tutorial")
+    else
+      return
+    end
+    if removed then
+      clearWindow()
+      echo("Tutorial removed from this profile.\n")
+    else
+      echo(f"Could not remove the tutorial ({reason or 'unknown reason'}) - click Don't show again to try again.\n")
+    end
+  end)
+end
+
+-- a split button: Skip ends the lesson for now, its arrow offers removing it for good
+function hq.addSkipButton(panel)
+
+  local button = Geyser.Label:new({
+    name = f"{panel.name}.skipButton",
+    x = "30px", y = "-50px",
+    width = "85px", height = "34px",
+    fgColor = hq.fgColor,
+    fontSize = hq.fontSize,
+    message = "Skip",
+  }, panel)
+  button:setStyleSheet(hq.buttonCSS .. "border-top-right-radius: 0; border-bottom-right-radius: 0;")
+  button:setClickCallback(skipTutorial)
+
+  local menu = Geyser.Label:new({
+    name = f"{panel.name}.skipMenu",
+    x = "30px", y = "-90px",
+    width = "200px", height = "34px",
+    fgColor = hq.fgColor,
+    fontSize = hq.fontSize,
+    message = "Don't show again",
+  }, panel)
+  menu:setStyleSheet("QLabel { " .. hq.buttonCSS .. " } QLabel:hover { background-color: #404040; }")
+  menu:setClickCallback(removeTutorial)
+  menu:hide()
+
+  -- overlaps the Skip button by its border width, so the two share one divider
+  local arrow = Geyser.Label:new({
+    name = f"{panel.name}.skipArrow",
+    x = "113px", y = "-50px",
+    width = "32px", height = "34px",
+    fgColor = hq.fgColor,
+    fontSize = hq.fontSize,
+    message = "▾",
+  }, panel)
+  arrow:setStyleSheet(hq.buttonCSS .. "border-top-left-radius: 0; border-bottom-left-radius: 0;")
+  arrow:setToolTip("More options")
+  arrow:setClickCallback(function()
+    if menu.hidden then
+      menu:show()
+    else
+      menu:hide()
+    end
+  end)
+
+end
+
 function hq.guiTutorialStart()
 
   hq.hideAll()  
@@ -826,7 +990,10 @@ function hq.guiTutorialStart()
     
   }, hq.mainMenuContainer)
   hq.mainMenuLabel:setStyleSheet(hq.labelCSS)
-  hq.addNextButton(hq.mainMenuLabel, hq.guiTutorialStep1)
+  hq.fitPanel(hq.mainMenuLabel)
+  -- the UI tour the player just went through covered the main window and input line
+  hq.addNextButton(hq.mainMenuLabel, hq.uiTourShown and hq.guiTutorialStep3 or hq.guiTutorialStep1)
+  hq.addSkipButton(hq.mainMenuLabel)
   
   hq.tempTimer(0.2, function() clearWindow() end)
 
@@ -851,13 +1018,14 @@ function hq.guiTutorialStep1()
     color = hq.bgColor,
     message = [[
     &lt;p&gt;This large area is called the 'main window'.&lt;/p&gt;
-    &lt;p&gt;It displays text coming from the game such as;&lt;/p&gt;
+    &lt;p&gt;It displays text coming from the game, such as:&lt;/p&gt;
     &lt;p&gt;- your location in the game world,&lt;br&gt;
     - chat messages from other players,&lt;br&gt;
     - progress and score,&lt;br&gt;
     - and lots more depending on the game.&lt;/p&gt;]]
   }, hq.guiStep1Container) 
   hq.guiStep1Label:setStyleSheet(hq.labelCSS)
+  hq.fitPanel(hq.guiStep1Label)
   hq.addNextButton(hq.guiStep1Label, hq.guiTutorialStep2)
   
   hq.tempTimer(1, function() hq.guiStep1Container:flash(0.2) end)
@@ -866,7 +1034,7 @@ function hq.guiTutorialStep1()
   
   hq.tempTimer(3, function() echo("This is the main window text.\n") end)
   hq.tempTimer(4, function() echo("Anything coming from the game will show up here.\n") end)
-  hq.tempTimer(5, function() cecho("&lt;cyan&gt;It may also show in colour if your game supports this :)&lt;r&gt;\n") end)
+  hq.tempTimer(5, function() cecho("&lt;cyan&gt;It may also show in color if your game supports this :)&lt;r&gt;\n") end)
 
 end
 
@@ -888,11 +1056,12 @@ function hq.guiTutorialStep2()
     fontSize = hq.fontSize,
     color = hq.bgColor,
     message = [[
-    &lt;p&gt;The area below is called the 'command line'.&lt;/p&gt;
-    &lt;p&gt;It is used for sending commands via your keyboard to the game
-    to control your character.&lt;/p&gt;]]
+    &lt;p&gt;The area below is called the 'input line'.&lt;/p&gt;
+    &lt;p&gt;Type commands here and press Enter to send them to the game
+    and control your character.&lt;/p&gt;]]
   }, hq.guiStep2Container)  
   hq.guiStep2Label:setStyleSheet(hq.labelCSS)
+  hq.fitPanel(hq.guiStep2Label)
   hq.addNextButton(hq.guiStep2Label, hq.guiTutorialStep3)
   
   if hq.cmdLineStyleSheet == nil then
@@ -925,11 +1094,12 @@ function hq.guiTutorialStep3()
     fontSize = hq.fontSize,
     color = hq.bgColor,
     message = [[
-    &lt;p&gt;The below buttons are used for searching, showing of timestamps
-    and logging facilities.&lt;/p&gt;
+    &lt;p&gt;The buttons below are for searching, showing timestamps,
+    recording replays, logging, and stopping all scripts in an emergency.&lt;/p&gt;
     &lt;p&gt;We can learn more about them later.&lt;/p&gt;]]
   }, hq.guiStep3Container)  
   hq.guiStep3Label:setStyleSheet(f"{hq.labelCSS} qproperty-alignment: AlignRight;")  
+  hq.fitPanel(hq.guiStep3Label)
   hq.addNextButton(hq.guiStep3Label, hq.guiTutorialStep4)
 
 end
@@ -952,11 +1122,12 @@ function hq.guiTutorialStep4()
     fontSize = hq.fontSize,
     color = hq.bgColor,
     message = [[
-    &lt;p&gt;The above menu bar contains options to connect and disconnect
+    &lt;p&gt;The menu bar above has options to connect to and disconnect
     from your game, preferences and other tools.&lt;/p&gt;
     &lt;p&gt;We can learn more about them later.&lt;/p&gt;]]
   }, hq.guiStep4Container)  
   hq.guiStep4Label:setStyleSheet(hq.labelCSS)
+  hq.fitPanel(hq.guiStep4Label)
   hq.addNextButton(hq.guiStep4Label, hq.guiTutorialStepFinal)
 
 end
@@ -980,24 +1151,25 @@ function hq.guiTutorialStepFinal()
     fontSize = hq.fontSize,
     color = hq.bgColor,
     message = [[&lt;center&gt;
-    &lt;p&gt;That covers the basics of Mudlet's screen.  More in depth information
+    &lt;p&gt;That covers the basics of Mudlet's screen.  More in-depth information
     can be found on the wiki at https://wiki.mudlet.org&lt;/p&gt;
     &lt;p&gt;Let's move on to the fun stuff, playing a MUD!&lt;/p&gt;
     
     &lt;p&gt;During this tutorial you will play the role of a young adventurer who has
-    just arrived in the Halmet of Whitehaven where the Sheriff is looking for
-    help, hopefully you can assist him.&lt;/p&gt;
+    just arrived in the Hamlet of Whitehaven, where the Sheriff is looking for
+    help.  Hopefully you can assist him.&lt;/p&gt;
     
     &lt;p&gt;You will need to complete his requests to gain experience and be rewarded
     with fame and respect from the townsfolk.&lt;/p&gt;
     
     &lt;p&gt;You will learn how to interact with MUDs during this simulation by waiting
     for the game to send you information on the main window and answering with
-    commands from the command line.  Good luck!&lt;/p&gt;
+    commands on the input line.  Good luck!&lt;/p&gt;
     
     &lt;p&gt;Now follow along in the main window.&lt;/p&gt;&lt;/center&gt;]]
   }, hq.guiStepFinalContainer)  
   hq.guiStepFinalLabel:setStyleSheet(hq.labelCSS)
+  hq.fitPanel(hq.guiStepFinalLabel)
   hq.addNextButton(hq.guiStepFinalLabel, hq.newGameScreen)
 
 end
@@ -1017,7 +1189,7 @@ function hq.newGameScreen()
   hq.help("Information to help you learn will be displayed in green.")
   hq.help("Game text will appear as white, just like the question below asking for your name.")
   hq.help("Most games will have some sort of prompt to let you know it is ready for your instructions.  In this simulation we will use the prompt &lt;yellow&gt;-&gt;&lt;r&gt;")
-  hq.help("Answer the following question on the command line and press enter.\n\n")
+  hq.help("Answer the following question on the input line and press Enter.\n\n")
   
   cecho(f"What is your name, Mudleteer?\n{hq.prompt}")
   
@@ -1102,15 +1274,19 @@ function hq.drawMapHint()
     fontSize = hq.fontSize,
     color = hq.bgColor,
     message = [[&lt;center&gt;
-    &lt;p&gt;The map window is shown in the upper right corner.&lt;/p&gt;
+    &lt;p&gt;The map window is shown in the upper-right corner.&lt;/p&gt;
     
-    &lt;p&gt;Like other windows it can be moved and resized by mousing over the edges.
+    &lt;p&gt;Like other windows, it can be moved by dragging its title and resized by dragging its edges.
     Click and hold inside the map window to pan.
     The mouse wheel is used to zoom in and out.&lt;/p&gt;&lt;/center&gt;]]
     
   }, hq.mapHintContainer)
-  local dismissMapHint = function() hq.mapHintContainer:hide() end
+  local dismissMapHint = function()
+    hq.mapHintContainer:hide()
+    hq.forgetPanels()
+  end
   hq.mapHintLabel:setStyleSheet(hq.labelCSS)
+  hq.fitPanel(hq.mapHintLabel)
   hq.addNextButton(hq.mapHintLabel, dismissMapHint)
   hq.tempTimer(1, function() hq.mapperWindow:flash(0.2) end)
   hq.tempTimer(1.5, function() hq.mapperWindow:flash(0.2) end)
@@ -1131,7 +1307,7 @@ function hq.initVillage()
   setRoomUserData(1, "description", "You stand beside the weathered gates of a modest town, where dusty roads meet wary eyes and quiet promise.  The Sheriff stands nearby.\n")
 
   hq.addRoom("Outside the Tavern", 2, hamletAreaID, -1, 0, 0)
-  setRoomUserData(2, "description", "Laughter and the clink of mugs spill from the tavern’s heavy wooden door, while the scent of ale and roasted meat wafts into the lantern-lit street.")
+  setRoomUserData(2, "description", "Laughter and the clink of mugs spill from the tavern’s heavy wooden door, while the scent of ale and roasted meat wafts into the lantern-lit street.\n")
   hq.addRoom("Outside the Fruit &amp; Vegetable Shoppe", 3, hamletAreaID, 0, 1, 0)
   setRoomUserData(3, "description", "The scent of ripe produce drifts from the open-air shoppe to the north, where crates of colorful fruits and vegetables spill onto the cobbled street in cheerful disarray.\n")
   
@@ -1145,22 +1321,22 @@ function hq.initVillage()
   setRoomUserData(6, "description", "Dusty tomes line towering shelves beneath a vaulted ceiling, where the hush of whispered study and the faint rustle of turning pages echo through the candlelit stillness.  A simple woven rug lies on the floor.  The librarian is here searching frantically for something.\n")
   
   hq.addRoom("Outside The Inn", 7, hamletAreaID, -2, 1, 0)
-  setRoomUserData(7, "description", "A flickering lantern casts a warm glow over the inn’s timbered facade, where weary travelers pause beneath the signboard swinging gently in the evening breeze.")
+  setRoomUserData(7, "description", "A flickering lantern casts a warm glow over the inn’s timbered facade, where weary travelers pause beneath the signboard swinging gently in the evening breeze.\n")
   
   hq.addRoom("The Tavern", 8, hamletAreaID, -1, -1, 0, "T")
-  setRoomUserData(8, "description", "The tavern hums with warmth and revelry, its smoky air thick with laughter, clinking mugs, and the scent of spiced stew simmering over the hearth.")
+  setRoomUserData(8, "description", "The tavern hums with warmth and revelry, its smoky air thick with laughter, clinking mugs, and the scent of spiced stew simmering over the hearth.\n")
   
   hq.addRoom("The Inn", 9, hamletAreaID, -2, 2, 0, "I")
-  setRoomUserData(9, "description", "Soft candlelight flickers across polished wood and worn rugs, as quiet conversation and the scent of fresh bread fill the air of this welcoming refuge for weary travelers.")
+  setRoomUserData(9, "description", "Soft candlelight flickers across polished wood and worn rugs, as quiet conversation and the scent of fresh bread fill the air of this welcoming refuge for weary travelers.\n")
   
-  hq.addRoom("A Road in the Halmet", 10, hamletAreaID, -2, 0, 0)
-  setRoomUserData(10, "description", "A narrow dirt road winds between humble cottages and overgrown gardens, where chickens peck at the dust and the scent of woodsmoke lingers in the quiet air.")
+  hq.addRoom("A Road in the Hamlet", 10, hamletAreaID, -2, 0, 0)
+  setRoomUserData(10, "description", "A narrow dirt road winds between humble cottages and overgrown gardens, where chickens peck at the dust and the scent of woodsmoke lingers in the quiet air.\n")
   
-  hq.addRoom("A Road in the Halmet", 12, hamletAreaID, -3, 0, 0)
-  setRoomUserData(12, "description", "A modest wooden door stands beneath a sloped roof, flanked by flowerpots and a worn path that hints at years of quiet comings and goings.")
+  hq.addRoom("A Road in the Hamlet", 12, hamletAreaID, -3, 0, 0)
+  setRoomUserData(12, "description", "A modest wooden door stands beneath a sloped roof, flanked by flowerpots and a worn path that hints at years of quiet comings and goings.\n")
   
   hq.addRoom("Inside a House", 13, hamletAreaID, -3, -1, 0)
-  setRoomUserData(13, "description", "The cozy interior is filled with the scent of hearthfire and aged wood, where simple furnishings and personal trinkets speak of quiet lives and long-forgotten stories.")
+  setRoomUserData(13, "description", "The cozy interior is filled with the scent of hearthfire and aged wood, where simple furnishings and personal trinkets speak of quiet lives and long-forgotten stories.\n")
  
   hq.linkRoom(1, 2, "w")
   hq.linkRoom(1, 3, "n")
@@ -1181,7 +1357,7 @@ function hq.initVillage()
 
   -- the fruit vendor  
   setRoomUserData(5, "mobiles", yajl.to_string({ vendor = "A vendor stands here waiting patiently to sell you fruit.\n" }))
-  setRoomUserData(5, "items", yajl.to_string({ sign = "Apples - 5 silver\nBananas - 10 silver\nTo purchase an item simply type &lt;b&gt;buy apple&lt;r&gt; or &lt;b&gt;buy banana&lt;r&gt;\n" }))
+  setRoomUserData(5, "items", yajl.to_string({ sign = "Apples - 5 silver\nBananas - 10 silver\nTo purchase an item, simply type &lt;b&gt;buy apple&lt;r&gt; or &lt;b&gt;buy banana&lt;r&gt;\n" }))
   setRoomUserData(5, "onRoomEntry", "The fruit vendor says, 'Fresh fruit and vegetables for sale.'\nThe fruit vendor says, 'Oh, you must be new in town.  Let me guess; the Sheriff forgot his lunch again?'\nThe vendor points to the sign.\n")
   setRoomUserData(5, "onRoomHelp", "MUDs allow interaction with the game world through various commands using verbs like &lt;r&gt;&lt;b&gt;look&lt;r&gt;&lt;dark_sea_green&gt;, &lt;r&gt;&lt;b&gt;say&lt;r&gt;&lt;dark_sea_green&gt;, &lt;r&gt;&lt;b&gt;buy&lt;r&gt;&lt;dark_sea_green&gt; or &lt;r&gt;&lt;b&gt;give&lt;r&gt;&lt;dark_sea_green&gt;.\nHINT: Try looking at the sign and the vendor.\n")
   setRoomUserData(5, "onRoomExit", "The fruit vendor says, 'See you next time.'\n")
@@ -1192,8 +1368,8 @@ function hq.initVillage()
                                                shelf = "You search the shelves for the ring, but fail to find anything.\n",
                                                rug = "You lift the rug and peer underneath.  Huzzah!  You found the wedding ring!\n",
                                                tomes = "Books, books, old and new.  Too many to search through.\n" }))
-  setRoomUserData(6, "onRoomEntry", "The librarian says, 'Oh, please you must help me.  I've lost my wedding ring!  Can you help me find it by taking a look around?'\n")
-  setRoomUserData(6, "onRoomHelp",  "HINT: Search the room using the look command on various objects.  If you can find it use the &lt;r&gt;&lt;b&gt;get&lt;r&gt;&lt;dark_sea_green&gt; command to pick it up.\n")
+  setRoomUserData(6, "onRoomEntry", "The librarian says, 'Oh, please, you must help me.  I've lost my wedding ring!  Can you help me find it by taking a look around?'\n")
+  setRoomUserData(6, "onRoomHelp",  "HINT: Search the room by using the &lt;r&gt;&lt;b&gt;look&lt;r&gt;&lt;dark_sea_green&gt; command on various objects.  If you find it, use the &lt;r&gt;&lt;b&gt;get&lt;r&gt;&lt;dark_sea_green&gt; command to pick it up.\n")
   
   setMapZoom(7)
   centerview(1) 
@@ -1276,7 +1452,11 @@ function hq.showLayout()
   hq.mapperWindow:show()
 end 
 
-local function beginTutorial()
+-- a profile saved after Skip has the lesson aliases disabled
+enableAlias("Mini Quest")
+
+local function beginTutorial(_, tourCompleted)
+  hq.uiTourShown = tourCompleted == true
   hq.initMapperWindow()
   hq.guiTutorialStart()
   hq.hideLayout()
@@ -1293,19 +1473,20 @@ else
   hq.tempTimer(0, beginTutorial)
 end
 
-local function uninstall(_, packageName)
-  if packageName ~= "Mudlet Tutorial" then
-    return
-  end
-  for _, id in ipairs(hq.uninstallHandlers) do
-    killAnonymousEventHandler(id)
-  end
+-- gives back everything the lesson took; skipping runs it too, so it can run twice
+function hq.endLesson()
+  hq.state = "ENDED"
+  -- an alias that matches swallows the command even when its script returns early
+  disableAlias("Mini Quest")
   if hq.tourHandler then
     killAnonymousEventHandler(hq.tourHandler)
+    hq.tourHandler = nil
   end
   for _, id in ipairs(hq.timers) do
     killTimer(id)
   end
+  hq.timers = {}
+  hq.forgetPanels()
   deleteNamedEventHandler("mudlet-tutorial", "parser")
   -- a mapping script installed since has a doSpeedWalk of its own
   if doSpeedWalk == hq.doSpeedWalk then
@@ -1313,6 +1494,7 @@ local function uninstall(_, packageName)
   end
   if hq.cmdLineStyleSheet then
     setCmdLineStyleSheet("main", hq.cmdLineStyleSheet)
+    hq.cmdLineStyleSheet = nil
   end
   for name, enabled in pairs(hq.mapInfoBefore or {}) do
     if enabled then
@@ -1321,10 +1503,12 @@ local function uninstall(_, packageName)
       disableMapInfo(name)
     end
   end
+  hq.mapInfoBefore = nil
   if hq.playersMap then
     loadMap(hq.playersMap)
     os.remove(hq.playersMap)
   end
+  hq.playersMap = nil
   -- deleted, not hidden: Geyser.showAll() would bring a hidden panel back, Next button and all
   local lessonWindows = {}
   for name, window in pairs(Geyser.windowList) do
@@ -1342,6 +1526,17 @@ local function uninstall(_, packageName)
   if hq.removedGenericMapper and not table.contains(getPackages(), "generic_mapper") then
     installPackage(":/packages/generic_mapper/generic_mapper.mpackage")
   end
+  hq.removedGenericMapper = nil
+end
+
+local function uninstall(_, packageName)
+  if packageName ~= "Mudlet Tutorial" then
+    return
+  end
+  for _, id in ipairs(hq.uninstallHandlers) do
+    killAnonymousEventHandler(id)
+  end
+  hq.endLesson()
   local before = hq.before
   if before then
     for key in pairs(hq) do

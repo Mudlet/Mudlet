@@ -1150,7 +1150,8 @@ void dlgAboutDialog::applyShellStyle()
                                         "#aboutThirdPartyToggle:hover { background-color: %4; }"
                                         "#aboutThirdPartyToggle:focus { border: 1px solid %5; }")
                                             .arg(tokens.mutedText.name(), tokens.text.name(), tokens.border.name(), tokens.hoverSoft, tokens.accent.name(), titleSize, captionSize)
-                                  + buttonStyleSheet(tokens)
+                                  // No field to stand beside, so a button keeps a field's height or what its words need
+                                  + buttonStyleSheet(tokens, uiDesign::scmInputContentHeight)
                                   + qsl("QPushButton[aboutButton=\"true\"][aboutCopied=\"true\"] { color: %1; border: 1px solid %2; }").arg(tokens.accentText.name(), tokens.accent.name())
                                   // Only the bold word and the taller face: a colour here would win the specificity tie with the shared primary rule before it
                                   + qsl("QPushButton[aboutPrimaryButton=\"true\"] { padding: 5px 16px; min-height: %1px; font-weight: bold; }").arg(QString::number(scmPrimaryButtonHeight))

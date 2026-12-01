@@ -318,6 +318,8 @@ private:
 
     // The sidebar-and-cards shell that replaces the .ui file's tab widget
     void buildShell();
+    // A layout's margins are not mirrored right to left, where Qt moves a page's scroll bar to the left
+    void placeScrollBarRoom();
     QWidget* buildSidebar();
     void addCategory(const QString& key, const QString& iconFile);
     // The single declaration of the categories: sidebar order, icon, name and separators.
@@ -399,9 +401,9 @@ private:
     void fitCheckBoxesToColumn(QWidget* pColumn);
     void wrapCheckBox(QCheckBox* pCheckBox);
     void unwrapCheckBox(QCheckBox* pCheckBox);
-    // Window widths: below collapseBelow the sidebar becomes an icon rail; fullyExpanded has the names beside
-    // the widest page's column, the most a window with no remembered size opens at; below narrowest even the
-    // rail leaves the widest page too little room
+    // Window widths: below collapseBelow the sidebar becomes an icon rail, which both colour cards two pairs to a
+    // row can put above fullyExpanded, the names beside the widest page's column; below narrowest even the rail
+    // leaves the widest page too little room
     struct SidebarWidths
     {
         int collapseBelow = 0;
@@ -507,6 +509,8 @@ private:
     QPalette mShellPalette;
     QWidget* mpWidget_sidebar = nullptr;
     QWidget* mpWidget_titleRow = nullptr;
+    QVBoxLayout* mpLayout_content = nullptr;
+    QVBoxLayout* mpLayout_head = nullptr;
     QLabel* mpLabel_wordmark = nullptr;
     QCheckBox* mpCheckBox_triggerMatchPool = nullptr;
     QLabel* mpLabel_triggerMatchThreads = nullptr;
