@@ -100,7 +100,7 @@ qreal leftEdgeFor(const Kind kind, const TMarkdownBlock* block, const TDocumentS
     return left + block->quote * style.quoteIndent;
 }
 
-// False for an item whose first row the buffer no longer has
+// An item whose first row, where the grid wrote its marker, is still in the buffer
 bool hasMarker(const TMarkdownBlock& block)
 {
     return block.kind == Kind::Item && block.contentStart >= block.textColumn;
@@ -539,8 +539,7 @@ void TParagraphLayout::drawCodeSpanEnds(QPainter& painter, const QPointF& origin
 
 void TParagraphLayout::drawTaskBox(QPainter& painter, const QPointF& foot, const QColor& colour) const
 {
-    // Drawn, not a font's ballot box: where the display font has none, the one another font lends can be far wider
-    // than a column, and the item's marker then starts left of the window's edge
+    // Not a font's ballot box: a fallback font's can be wider than a column and push the marker past the window's edge
     const qreal size = mStyle.taskBoxSize;
     const qreal stroke = std::max(1.0, std::round(size / 8.0));
     const QRectF box(std::round(foot.x()) + stroke / 2.0, std::round(foot.y() - size) + stroke / 2.0, size - stroke, size - stroke);
@@ -658,8 +657,7 @@ void TParagraphLayout::draw(
         const QFontMetricsF metrics(mStyle.prose);
         const TChar* character = charAt(buffer, head, mDrawStart);
         const QColor colour = character ? character->foreground() : mStyle.foreground;
-        // As in the grid: a task's box starts two columns before its text, so at the top level it is level with a
-        // paragraph's first letter, and its number ends a space before the box
+        // The grid's columns: the box starts two before the text, and the number ends a space before the box
         qreal right = mLeft - metrics.horizontalAdvance(QChar::Space);
         if (mTask != TMarkdownBlock::Task::None) {
             drawTaskBox(painter, QPointF(origin.x() + mLeft - 2 * mStyle.columnWidth, baseline), colour);

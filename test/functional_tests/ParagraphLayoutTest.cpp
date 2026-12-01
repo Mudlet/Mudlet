@@ -188,6 +188,36 @@ private:
     // The buffer column of a cell's first character, on a row the buffer did not wrap
     int cellStart(const int head, const int cell) const { return mpConsole->buffer.markdownBlock(head)->cells.at(cell).start + mpConsole->buffer.markdownHeadIndent(head); }
 
+    QImage paintIn(const TDocumentStyle& style, const TParagraphLayout& layout, const int head, const int width) const
+    {
+        QImage image(width, layout.height(), QImage::Format_RGB32);
+        image.fill(style.background);
+        QPainter painter(&image);
+        layout.draw(painter, QPointF(0, 0), mpConsole->buffer, head, 1.0, 1.0, QPoint(-1, -1), {});
+        return image;
+    }
+
+    // The smallest rectangle holding every pixel of the area that is not the background; null when there is none
+    static QRect inkBounds(const QImage& image, const QRect& area, const QColor& background)
+    {
+        QRect bounds;
+        const QRect within = area.intersected(image.rect());
+        for (int y = within.top(); y <= within.bottom(); ++y) {
+            for (int x = within.left(); x <= within.right(); ++x) {
+                if (QColor(image.pixel(x, y)).rgb() != background.rgb()) {
+                    bounds = bounds.united(QRect(x, y, 1, 1));
+                }
+            }
+        }
+        return bounds;
+    }
+
+    // For a failure on another platform's fonts to be read from the log
+    static QString described(const TDocumentStyle& page)
+    {
+        return qsl("font %1, column %2, margin %3, box %4").arg(QFontInfo(page.prose).family()).arg(page.columnWidth).arg(page.sideMargin).arg(page.taskBoxSize);
+    }
+
     static int ink(const QImage& image, const QRect& area, const QColor& background)
     {
         int count = 0;
@@ -476,6 +506,7 @@ private slots:
         QCOMPARE(block->kind, TMarkdownBlock::Kind::Item);
         const TParagraphLayout item(mpConsole->buffer, head, mStyle, 800, false);
         QCOMPARE(item.displayText(), qsl("first point"));
+        QCOMPARE(item.mMarker, qsl("•"));
         const int column = mpConsole->buffer.markdownHeadIndent(head) + block->contentStart;
         const qreal left = item.cellRect(0, column).left();
         const QFontMetricsF metrics(mStyle.prose);
@@ -547,8 +578,7 @@ private slots:
         QVERIFY2(qAbs(markerLeft - page.sideMargin) < 0.5, qPrintable(QString::number(markerLeft)));
     }
 
-    // Drawn by the page, not taken from a font: where the display font has no box, the ones other fonts lend differ in
-    // size from each other and can be far wider than a column, starting left of the window's edge
+    // Drawn by the page: a fallback font's ballot box can be wider than a column
     void test_aTasksBoxIsDrawnInItsOwnColumn()
     {
         const std::optional<TDocumentStyle> fixed = pageStyle();
@@ -558,7 +588,7 @@ private slots:
         QVERIFY(fixed->taskBoxSize >= 6);
         TDocumentStyle page = *fixed;
         // Wider than a column, as a capital letter can be, so where in its column the box starts shows
-        page.taskBoxSize = static_cast<int>(std::floor(page.columnWidth)) + 4;
+        page.taskBoxSize = static_cast<int>(std::floor(page.columnWidth)) + 2;
         TBuffer& buffer = mpConsole->buffer;
         int inkOf[2] = {0, 0};
         for (const bool done : {false, true}) {
@@ -577,16 +607,129 @@ private slots:
             const qreal left = item.cellRect(0, buffer.markdownHeadIndent(head) + block->contentStart).left();
             // Its left side where its column starts: for an item at the top level, where a paragraph's text starts
             const int boxLeft = qRound(left - 2 * page.columnWidth);
-            QCOMPARE(boxLeft, page.sideMargin);
-            QCOMPARE(ink(image, QRect(0, 0, boxLeft, item.height()), page.background), 0);
-            QVERIFY2(ink(image, QRect(boxLeft, 0, 1, item.height()), page.background) > 0, "the box does not start where its column does");
+            QVERIFY2(boxLeft == page.sideMargin, qPrintable(described(page)));
+            QVERIFY2(ink(image, QRect(0, 0, boxLeft, item.height()), page.background) == 0, qPrintable(qsl("ink left of the box's column: %1").arg(described(page))));
+            QVERIFY2(ink(image, QRect(boxLeft, 0, 1, item.height()), page.background) > 0, qPrintable(qsl("the box does not start where its column does: %1").arg(described(page))));
             inkOf[done ? 1 : 0] = ink(image, QRect(boxLeft, 0, page.taskBoxSize, item.height()), page.background);
             QVERIFY2(inkOf[done ? 1 : 0] >= 2 * page.taskBoxSize, "no box where the grid has it");
             const int gap = boxLeft + page.taskBoxSize + 1;
-            QVERIFY(static_cast<int>(std::floor(left)) - gap - 1 > 0);
+            QVERIFY2(static_cast<int>(std::floor(left)) - gap - 1 > 0, qPrintable(described(page)));
             QCOMPARE(ink(image, QRect(gap, 0, static_cast<int>(std::floor(left)) - gap - 1, item.height()), page.background), 0);
         }
         QVERIFY2(inkOf[1] > inkOf[0], "a done task's box has no tick in it");
+    }
+
+    void test_aNumberedTasksNumberAndBoxAreBothDrawn()
+    {
+        const std::optional<TDocumentStyle> fixed = pageStyle();
+        if (!fixed) {
+            QSKIP("no fixed-pitch font with Latin letters is installed");
+        }
+        const TDocumentStyle& page = *fixed;
+        TBuffer& buffer = mpConsole->buffer;
+        const int head = feed(qsl("1. [x] done already\n"));
+        const TMarkdownBlock* block = buffer.markdownBlock(head);
+        QVERIFY(block);
+        const TParagraphLayout item(buffer, head, page, 800, false);
+        const QImage image = paintIn(page, item, head, 800);
+        const qreal left = item.cellRect(0, buffer.markdownHeadIndent(head) + block->contentStart).left();
+        const int height = item.height();
+        const int boxLeft = qRound(left - 2 * page.columnWidth);
+        const QString found = described(page);
+        QVERIFY2(page.taskBoxSize + 2 <= 2 * page.columnWidth, qPrintable(qsl("the box does not fit before the text: %1").arg(found)));
+        QVERIFY2(ink(image, QRect(page.sideMargin, 0, static_cast<int>(std::floor(2 * page.columnWidth)), height), page.background) > 0, qPrintable(qsl("no number in its columns: %1").arg(found)));
+        QVERIFY2(ink(image, QRect(0, 0, page.sideMargin - 1, height), page.background) == 0, qPrintable(qsl("ink left of the margin: %1").arg(found)));
+        QVERIFY2(ink(image, QRect(boxLeft - 2, 0, 2, height), page.background) == 0, qPrintable(qsl("the number runs into the box: %1").arg(found)));
+        QVERIFY2(ink(image, QRect(boxLeft, 0, 1, height), page.background) > 0, qPrintable(qsl("no box where its column starts: %1").arg(found)));
+        const int after = boxLeft + page.taskBoxSize + 1;
+        const int room = static_cast<int>(std::floor(left)) - 2 - after;
+        QVERIFY2(room <= 0 || ink(image, QRect(after, 0, room, height), page.background) == 0, qPrintable(qsl("the box runs into the text: %1").arg(found)));
+    }
+
+    // Two columns before its own text, which for an item inside another is under the outer item's text
+    void test_aNestedTasksBoxIsTwoColumnsBeforeItsText()
+    {
+        const std::optional<TDocumentStyle> fixed = pageStyle();
+        if (!fixed) {
+            QSKIP("no fixed-pitch font with Latin letters is installed");
+        }
+        const TDocumentStyle& page = *fixed;
+        TBuffer& buffer = mpConsole->buffer;
+        const int head = feed(qsl("- parent\n  - [ ] child\n"));
+        QVERIFY(QTest::qWaitFor(
+                [&]() {
+                    return static_cast<int>(buffer.lineBuffer.size()) - 1 >= head + 2;
+                },
+                3000));
+        int parent = head;
+        while (parent < buffer.lineBuffer.size() && !buffer.lineBuffer.at(parent).contains(qsl("parent"))) {
+            ++parent;
+        }
+        const int child = parent + 1;
+        const TMarkdownBlock* outer = buffer.markdownBlock(parent);
+        const TMarkdownBlock* inner = buffer.markdownBlock(child);
+        QVERIFY(outer && inner);
+        QCOMPARE(inner->task, TMarkdownBlock::Task::Open);
+        const qreal parentText = TParagraphLayout(buffer, parent, page, 800, false).cellRect(0, buffer.markdownHeadIndent(parent) + outer->contentStart).left();
+        const TParagraphLayout item(buffer, child, page, 800, false);
+        const qreal childText = item.cellRect(0, buffer.markdownHeadIndent(child) + inner->contentStart).left();
+        const QRect drawn = inkBounds(paintIn(page, item, child, 800), QRect(0, 0, 800, item.height()), page.background);
+        const QString found = qsl("first ink at %1, the item's text at %2, its parent's at %3: %4").arg(drawn.left()).arg(childText).arg(parentText).arg(described(page));
+        QVERIFY2(qAbs(drawn.left() - (childText - 2 * page.columnWidth)) <= 1, qPrintable(found));
+        QVERIFY2(qAbs(drawn.left() - parentText) <= 1, qPrintable(found));
+        QVERIFY2(drawn.left() > page.sideMargin + page.columnWidth, qPrintable(found));
+    }
+
+    // At the size the style gives it: open and done alike, square, and as tall as the capitals beside it
+    void test_aTasksBoxStandsOnTheBaselineACapitalHigh()
+    {
+        const std::optional<TDocumentStyle> fixed = pageStyle();
+        if (!fixed) {
+            QSKIP("no fixed-pitch font with Latin letters is installed");
+        }
+        const TDocumentStyle& page = *fixed;
+        TBuffer& buffer = mpConsole->buffer;
+        QRect boxes[2];
+        QRect capitals;
+        for (const bool done : {false, true}) {
+            const int head = feed(done ? qsl("- [x] HHH\n") : qsl("- [ ] HHH\n"));
+            const TMarkdownBlock* block = buffer.markdownBlock(head);
+            QVERIFY(block);
+            const TParagraphLayout item(buffer, head, page, 800, false);
+            const QImage image = paintIn(page, item, head, 800);
+            const qreal left = item.cellRect(0, buffer.markdownHeadIndent(head) + block->contentStart).left();
+            const int boxLeft = qRound(left - 2 * page.columnWidth);
+            boxes[done ? 1 : 0] = inkBounds(image, QRect(boxLeft - 2, 0, page.taskBoxSize + 4, item.height()), page.background);
+            capitals = inkBounds(image, QRect(static_cast<int>(std::floor(left)), 0, static_cast<int>(std::ceil(3 * page.columnWidth)), item.height()), page.background);
+        }
+        const QString found = qsl("open box %1x%2 at %3,%4; capitals from %5 to %6: %7")
+                                      .arg(boxes[0].width())
+                                      .arg(boxes[0].height())
+                                      .arg(boxes[0].left())
+                                      .arg(boxes[0].top())
+                                      .arg(capitals.top())
+                                      .arg(capitals.bottom())
+                                      .arg(described(page));
+        QVERIFY2(boxes[0] == boxes[1], qPrintable(qsl("a done box is %1x%2: %3").arg(boxes[1].width()).arg(boxes[1].height()).arg(found)));
+        QVERIFY2(boxes[0].width() == page.taskBoxSize && boxes[0].height() == page.taskBoxSize, qPrintable(found));
+        QVERIFY2(boxes[0].top() >= 0 && qAbs(boxes[0].top() - capitals.top()) <= 2 && qAbs(boxes[0].bottom() - capitals.bottom()) <= 2, qPrintable(found));
+    }
+
+    // The buffer keeps what is left of a wrapped task as a task; its box went with the row that was trimmed
+    void test_aTaskThatLostItsFirstRowHasNoBox()
+    {
+        mpConsole->setWrapAt(20);
+        TBuffer& buffer = mpConsole->buffer;
+        const int head = feed(qsl("- [ ] ") + sixtyCharacters() + QChar::LineFeed);
+        QVERIFY2(buffer.paragraphLast(head) > head, "the buffer did not wrap the item");
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("moveCursor(0, %1) deleteLine()").arg(head)));
+        const TMarkdownBlock* rest = buffer.markdownBlock(head);
+        QVERIFY2(rest && rest->kind == TMarkdownBlock::Kind::Item, "the rest of the item lost its tag");
+        QVERIFY2(rest->task == TMarkdownBlock::Task::Open, "the rest of the item is no longer a task, so nothing here was tested");
+        const TParagraphLayout item(buffer, head, mStyle, 800, false);
+        QCOMPARE(item.mTask, TMarkdownBlock::Task::None);
+        const qreal left = item.cellRect(0, buffer.markdownHeadIndent(head) + rest->contentStart).left();
+        QCOMPARE(ink(paint(item, head, 800), QRect(0, 0, static_cast<int>(std::floor(left)) - 2, item.height()), mStyle.background), 0);
     }
 
     // The scrollback trims the first row of a wrapped item, so what is left starts mid-item, with no marker on it
