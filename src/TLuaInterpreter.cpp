@@ -3757,6 +3757,7 @@ int TLuaInterpreter::setModuleInfo(lua_State* L)
         return warnArgumentValue(L, __func__, qsl("'mpackage' is the name module '%1' is installed under and cannot be changed").arg(moduleName));
     }
     host.mModuleInfo[moduleName][info] = value;
+    emit host.signal_packageUiChanged();
     lua_pushboolean(L, true);
     return 1;
 }
@@ -6641,6 +6642,22 @@ std::pair<bool, bool> TLuaInterpreter::callMultiReturnBool(const QString& functi
     }
     lua_settop(L, callerStackTop);
     return {!error, returnValue};
+}
+
+int TLuaInterpreter::stackLevels(lua_State* L)
+{
+    int levels = 0;
+    lua_Debug frame;
+    while (L && lua_getstack(L, levels, &frame)) {
+        ++levels;
+    }
+    return levels;
+}
+
+int TLuaInterpreter::levelsOfRunningScript(lua_State* L) const
+{
+    // A coroutine's stack holds only its own frames, none of the C++ that ran a script
+    return L == pGlobalLua ? stackLevels(L) - mLevelsBelowScript : std::numeric_limits<int>::max();
 }
 
 // No documentation available in wiki - internal function
