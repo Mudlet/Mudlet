@@ -25,6 +25,7 @@
  */
 
 #include <QTemporaryDir>
+#include <QThread>
 #include <QtTest/QtTest>
 
 #include "Host.h"
@@ -238,6 +239,36 @@ private slots:
     }
 
     // Left in place, an area later given the missing parent's ID would adopt the child, and a loop is under no top level
+    // Neither setAreaParent() nor a map file limits the depth, so walking the subtree must not take a call per level
+    void aVeryDeeplyNestedMapIsWalkedWithoutRunningOutOfStack()
+    {
+        // Deep enough to overflow the small stack the walk is given below with a call per level, and shallow enough
+        // for cleanup(), which removes the areas one by one
+        constexpr int depth = 5000;
+        const int root = newArea(qsl("Root"));
+        int parent = root;
+        QList<int> expected;
+        for (int level = 1; level <= depth; ++level) {
+            const int id = root + level;
+            auto* pArea = new TArea(map(), roomDB());
+            pArea->zoneAreaRef = parent;
+            QVERIFY(roomDB()->addArea(pArea, id, qsl("Level %1").arg(level)));
+            expected << id;
+            parent = id;
+        }
+
+        // A thread with a stack of its own size, so that the result does not depend on the platform's default one
+        QList<int> subtree;
+        QThread* pWalker = QThread::create([this, root, &subtree]() {
+            subtree = roomDB()->getAreaChildren(root, true);
+        });
+        pWalker->setStackSize(128 * 1024);
+        pWalker->start();
+        QVERIFY(pWalker->wait(30000));
+        delete pWalker;
+        QCOMPARE(subtree, expected);
+    }
+
     void aMapFilesBrokenParentsAreClearedWhenItIsRead()
     {
         const int orphan = newArea(qsl("Orphan"));
