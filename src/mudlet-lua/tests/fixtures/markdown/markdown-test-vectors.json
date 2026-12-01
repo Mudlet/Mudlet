@@ -6423,7 +6423,7 @@
    "rule": "Tasks are counted in the order sent: nested, numbered, in a quote and in a section alike",
    "stock": "n/a",
    "input": [
-    "\u001b]67;1;id=chores\u001b\\- [ ] one\n  - [ ] two\n1. [ ] three\n> - [ ] four\n<details>\n<summary>More</summary>\n- [ ] five\n</details>\n\u001b]67;0\u001b\\\u001b]67;2;id=chores:check=2\u001b\\\u001b]67;2;id=chores:check=4\u001b\\\u001b]67;2;id=chores:check=5\u001b\\"
+    "\u001b]67;1;id=chores\u001b\\- [ ] one\n  - [ ] two\n1. [ ] three\n> - [ ] four\n<details>\n<summary>More</summary>\n- [ ] five\n</details>\n\u001b]67;0\u001b\\\u001b]67;2;id=chores:check=2\u001b\\\u001b]67;2;id=chores:check=4\u001b\\\u001b]67;2;id=chores:check=5\u001b\\\u001b]67;2;id=chores:check=3\u001b\\"
    ],
    "messages": [
     {
@@ -6452,7 +6452,7 @@
      "list": 1,
      "marker": "ordered",
      "number": 1,
-     "task": "open",
+     "task": "done",
      "text": "three",
      "message": 0
     },
@@ -6516,14 +6516,15 @@
   {
    "id": "task-change-unknown-number",
    "group": "tasks",
-   "rule": "A change for a number the message has no task of is ignored",
+   "rule": "A change for a number the message has no task of is ignored, and the mark beside it is kept",
    "stock": "n/a",
    "input": [
-    "\u001b]67;1;id=chores\u001b\\- [ ] feed the cat\n\u001b]67;0\u001b\\\u001b]67;2;id=chores:check=2\u001b\\"
+    "\u001b]67;1;id=chores:mark=busy\u001b\\- [ ] feed the cat\n\u001b]67;0\u001b\\\u001b]67;2;id=chores:check=2:mark=ok\u001b\\"
    ],
    "messages": [
     {
-     "id": "chores"
+     "id": "chores",
+     "mark": "ok"
     }
    ],
    "lines": [
@@ -6540,10 +6541,10 @@
   {
    "id": "task-check-and-uncheck-same",
    "group": "tasks",
-   "rule": "check and uncheck that name the same task are both ignored",
+   "rule": "check and uncheck that name the same task are both ignored, whichever is written first",
    "stock": "n/a",
    "input": [
-    "\u001b]67;1;id=chores\u001b\\- [ ] feed the cat\n- [x] sweep the hearth\n\u001b]67;0\u001b\\\u001b]67;2;id=chores:check=1:uncheck=1\u001b\\\u001b]67;2;id=chores:uncheck=2:check=2\u001b\\"
+    "\u001b]67;1;id=chores\u001b\\- [ ] feed the cat\n- [x] sweep the hearth\n\u001b]67;0\u001b\\\u001b]67;2;id=chores:check=1:uncheck=1\u001b\\\u001b]67;2;id=chores:uncheck=1:check=1\u001b\\\u001b]67;2;id=chores:uncheck=2:check=2\u001b\\\u001b]67;2;id=chores:check=2:uncheck=2\u001b\\"
    ],
    "messages": [
     {
@@ -6626,6 +6627,128 @@
      "kind": "paragraph",
      "text": "It curls up.",
      "message": 1
+    }
+   ]
+  },
+  {
+   "id": "task-number-invalid",
+   "group": "tasks",
+   "rule": "A number that is 0, over 9999 or not all digits is ignored, and the mark beside it is kept",
+   "stock": "n/a",
+   "input": [
+    "\u001b]67;1;id=chores:mark=busy\u001b\\- [ ] feed the cat\n\u001b]67;0\u001b\\\u001b]67;2;id=chores:check=0:mark=warn\u001b\\\u001b]67;2;id=chores:check=10000:mark=info\u001b\\\u001b]67;2;id=chores:check=1a:mark=ok\u001b\\"
+   ],
+   "messages": [
+    {
+     "id": "chores",
+     "mark": "ok"
+    }
+   ],
+   "lines": [
+    {
+     "kind": "item",
+     "list": 1,
+     "marker": "bullet",
+     "task": "open",
+     "text": "feed the cat",
+     "message": 0
+    }
+   ]
+  },
+  {
+   "id": "task-change-open-message",
+   "group": "tasks",
+   "rule": "A change may name a message that is still open, and is ignored for a task not sent yet",
+   "stock": "n/a",
+   "input": [
+    "\u001b]67;1;id=chores\u001b\\- [ ] feed the cat\n\u001b]67;2;id=chores:check=2\u001b\\- [ ] water the plants\n\u001b]67;2;id=chores:check=1\u001b\\\u001b]67;0\u001b\\"
+   ],
+   "messages": [
+    {
+     "id": "chores"
+    }
+   ],
+   "lines": [
+    {
+     "kind": "item",
+     "list": 1,
+     "marker": "bullet",
+     "task": "done",
+     "text": "feed the cat",
+     "message": 0
+    },
+    {
+     "kind": "item",
+     "list": 1,
+     "marker": "bullet",
+     "task": "open",
+     "text": "water the plants",
+     "message": 0
+    }
+   ]
+  },
+  {
+   "id": "task-check-and-uncheck-different",
+   "group": "tasks",
+   "rule": "One change sequence ticks one task and clears another",
+   "stock": "n/a",
+   "input": [
+    "\u001b]67;1;id=chores\u001b\\- [ ] feed the cat\n- [x] sweep the hearth\n\u001b]67;0\u001b\\\u001b]67;2;id=chores:check=1:uncheck=2\u001b\\"
+   ],
+   "messages": [
+    {
+     "id": "chores"
+    }
+   ],
+   "lines": [
+    {
+     "kind": "item",
+     "list": 1,
+     "marker": "bullet",
+     "task": "done",
+     "text": "feed the cat",
+     "message": 0
+    },
+    {
+     "kind": "item",
+     "list": 1,
+     "marker": "bullet",
+     "task": "open",
+     "text": "sweep the hearth",
+     "message": 0
+    }
+   ]
+  },
+  {
+   "id": "task-change-keeps-link",
+   "group": "tasks",
+   "rule": "Only the box changes: a task's link is as it was sent",
+   "stock": "n/a",
+   "input": [
+    "\u001b]67;1;id=chores\u001b\\- [ ] [Feed the cat](send:feed)\n\u001b]67;0\u001b\\\u001b]67;2;id=chores:check=1\u001b\\"
+   ],
+   "messages": [
+    {
+     "id": "chores"
+    }
+   ],
+   "lines": [
+    {
+     "kind": "item",
+     "list": 1,
+     "marker": "bullet",
+     "task": "done",
+     "text": "Feed the cat",
+     "spans": [
+      {
+       "start": 0,
+       "length": 12,
+       "link": {
+        "destination": "send:feed"
+       }
+      }
+     ],
+     "message": 0
     }
    ]
   }

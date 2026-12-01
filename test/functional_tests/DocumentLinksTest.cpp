@@ -301,10 +301,15 @@ private slots:
         const QPoint box = boxOf(upper(), row);
         QVERIFY2(box.x() >= 0, "the task has no box to click");
         QCOMPARE(upper()->linkUnder(upper()->cellUnder(QPointF(box))), 0);
-        click(upper(), box);
-        QCOMPARE(buffer.markdownBlock(row)->task, TMarkdownBlock::Task::Open);
         move(upper(), box);
         QCOMPARE(upper()->cursor().shape(), Qt::IBeamCursor);
+        // With no link to be the press's, a drag from the box selects as it does from any text
+        const QPoint past = pointOf(upper(), row, static_cast<int>(buffer.lineBuffer.at(row).indexOf(qsl("hearth"))));
+        send(upper(), QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton, box);
+        send(upper(), QEvent::MouseMove, Qt::NoButton, Qt::LeftButton, past);
+        send(upper(), QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton, past);
+        settle();
+        QVERIFY(upper()->hasSelectedText());
     }
 
     void test_hoverOverATasksBoxIsItsLinks()

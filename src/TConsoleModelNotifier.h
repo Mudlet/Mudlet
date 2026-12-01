@@ -63,7 +63,7 @@ signals:
     void markdownStarted();
     // The mark of a Markdown message changed; no line's text did
     void markdownMarkChanged(quint32 message);
-    // The game ticked or cleared the task whose box is on this row of the buffer
+    // The game ticked or cleared the task whose box is on this row; linesChanged() is raised for the row as well
     void markdownTaskChanged(int row);
     void linkCharactersChanged();
     // These lines were restyled or written into where they stand.

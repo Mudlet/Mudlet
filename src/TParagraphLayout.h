@@ -92,7 +92,7 @@ public:
     Cell cellAt(const QPointF& point) const;
     // Where a cell is drawn, measured from the layout's top left
     QRectF cellRect(int row, int column) const;
-    // A task item's box as drawn, measured the same way; empty for a paragraph with none
+    // A task item's box as drawn, measured from the layout's top left; empty for a paragraph with none
     QRectF taskBoxRect() const;
 
     // The font the paragraph's text is drawn in, without the formats of its characters

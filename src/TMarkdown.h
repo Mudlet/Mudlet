@@ -270,7 +270,6 @@ private:
     bool mSectionStartsOpen = false;
     QList<OpenItem> mItems;
     quint8 mItemsQuote = 0;
-    // The tasks read in the message so far
     quint16 mTasks = 0;
     bool mInFence = false;
     QChar mFenceMarker;

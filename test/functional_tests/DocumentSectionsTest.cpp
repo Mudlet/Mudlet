@@ -27,6 +27,8 @@
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
+#include <functional>
+
 #include <cmath>
 
 #include "Host.h"
@@ -58,12 +60,14 @@
 
 #include "GroupedTest.h"
 
-// Counts the paints a widget is sent, which tells a redraw the code asked for from the one a test's grab() makes
+// Counts the paints a widget is sent while a condition holds, which tells a redraw the code asked for from the one a
+// test's grab() makes, and from the redraw a packet gets on arriving, before a sequence at its end is read
 class PaintCounter : public QObject
 {
 public:
-    explicit PaintCounter(QWidget* pWatched)
+    PaintCounter(QWidget* pWatched, std::function<bool()> counted)
     : QObject(pWatched)
+    , mCounted(std::move(counted))
     {
         pWatched->installEventFilter(this);
     }
@@ -73,9 +77,12 @@ public:
 protected:
     bool eventFilter(QObject*, QEvent* pEvent) override
     {
-        count += pEvent->type() == QEvent::Paint ? 1 : 0;
+        count += pEvent->type() == QEvent::Paint && mCounted() ? 1 : 0;
         return false;
     }
+
+private:
+    std::function<bool()> mCounted;
 };
 
 class DocumentSectionsTest : public QObject
@@ -315,21 +322,34 @@ private:
         return style.markColor(mark);
     }
 
-    // The pixels of a task's box that are not the background, in the upper pane as a grab draws it
+    // The pixels of a task's box that are not the background, in the upper pane as a grab draws it; -1 with no box
     int taskBoxInk(const QString& text) const
     {
+        const int head = buffer().paragraphHead(rowOf(text));
+        upper()->repaint();
+        const TParagraphLayout* layout = upper()->cachedLayout(head);
+        if (!layout || layout->taskBoxRect().isEmpty()) {
+            return -1;
+        }
         const TDocumentStyle& style = upper()->style();
+        const QRectF box = layout->taskBoxRect().translated(0, rowTop(upper(), head));
         const QImage image = upper()->grab().toImage();
-        const qreal left = std::round(textLeft(upper(), text) - 2 * style.columnWidth);
-        const qreal middle = firstLineMiddle(upper(), text);
         int count = 0;
-        for (qreal y = middle - style.taskBoxSize; y <= middle + style.taskBoxSize; y += 0.5) {
-            for (qreal x = left; x < left + style.taskBoxSize; x += 0.5) {
+        for (qreal y = box.top(); y < box.bottom(); y += 0.5) {
+            for (qreal x = box.left(); x < box.right(); x += 0.5) {
                 count += inked(image, style, x, y) ? 1 : 0;
             }
         }
         return count;
     }
+
+    bool done(const QString& text) const
+    {
+        const TMarkdownBlock* block = buffer().markdownBlock(rowOf(text));
+        return block && block->task == TMarkdownBlock::Task::Done;
+    }
+
+    static QString change(const QString& parameters) { return qsl("\x1b]67;2;%1\x1b\\").arg(parameters); }
 
 private slots:
     void initTestCase()
@@ -683,15 +703,31 @@ private slots:
         const int secondOpen = taskBoxInk(qsl("second task"));
         QVERIFY(firstOpen > 0);
         settle();
-        PaintCounter paints(upper());
-        // Nothing draws an idle page, so a paint after the change is one the change asked for
-        QTest::qWait(700);
-        QCOMPARE(paints.count, 0);
-        send(qsl("\x1b]67;2;id=t1:check=1\x1b\\"));
-        QTRY_VERIFY2_WITH_TIMEOUT(paints.count > 0, "nothing asked the page to draw the task again", 2000);
-        QCOMPARE(buffer().markdownBlock(rowOf(qsl("first task")))->task, TMarkdownBlock::Task::Done);
+        PaintCounter paints(upper(), [this]() {
+            return done(qsl("first task"));
+        });
+        send(change(qsl("id=t1:check=1")));
+        QTRY_VERIFY2_WITH_TIMEOUT(paints.count > 0, "nothing asked the page to draw the ticked task", 2000);
         QVERIFY2(taskBoxInk(qsl("first task")) > firstOpen, "the ticked task's box has no tick in it");
         QCOMPARE(taskBoxInk(qsl("second task")), secondOpen);
+    }
+
+    // Scrolled back, the upper pane is not drawn again for text that arrives: only for a row of its own that changed
+    void test_aTaskTickedWhileScrolledBackIsRedrawn()
+    {
+        send(marked(qsl("id=t4"), qsl("- [ ] scrolled task\n")) + filler(200));
+        QVERIFY(mpConsole->scrollUp(100));
+        mpDocument->scrollTo(rowOf(qsl("scrolled task")) + 5);
+        paintSettled(upper());
+        QVERIFY2(taskBoxInk(qsl("scrolled task")) > 0, "the task is not on screen, so nothing here was tested");
+        const int open = taskBoxInk(qsl("scrolled task"));
+        settle();
+        PaintCounter paints(upper(), [this]() {
+            return done(qsl("scrolled task"));
+        });
+        send(change(qsl("id=t4:check=1")));
+        QTRY_VERIFY2_WITH_TIMEOUT(paints.count > 0, "nothing asked the scrolled-back page to draw the ticked task", 2000);
+        QVERIFY(taskBoxInk(qsl("scrolled task")) > open);
     }
 
     void test_aTaskTickedInAFoldedSectionStaysFolded()
@@ -700,16 +736,61 @@ private slots:
         paintSettled(upper());
         QVERIFY(folded(qsl("Chores")));
         QCOMPARE(heightOf(upper(), qsl("hidden task")), 0);
-        const int open = taskBoxInk(qsl("shown task"));
-        send(qsl("\x1b]67;2;id=t2:check=1\x1b\\"));
+        send(change(qsl("id=t2:check=1")));
         paintSettled(upper());
         QVERIFY2(folded(qsl("Chores")), "ticking a task unfolded its section");
         QCOMPARE(heightOf(upper(), qsl("hidden task")), 0);
-        QCOMPARE(buffer().markdownBlock(rowOf(qsl("hidden task")))->task, TMarkdownBlock::Task::Done);
+        QVERIFY(done(qsl("hidden task")));
         setFolded(qsl("Chores"), false);
         paintSettled(upper());
         QVERIFY(heightOf(upper(), qsl("hidden task")) > 0);
-        QVERIFY2(taskBoxInk(qsl("hidden task")) > open, "the task ticked while folded is drawn open");
+        const int ticked = taskBoxInk(qsl("hidden task"));
+        send(change(qsl("id=t2:uncheck=1")));
+        paintSettled(upper());
+        QVERIFY2(ticked > taskBoxInk(qsl("hidden task")), "the task ticked while folded was drawn open");
+    }
+
+    // With more lines than the pane shows, the grid draws a new screen from the last one it drew and the rows that
+    // changed, so a ticked task that is not named as changed keeps its empty box
+    void test_aTaskTickedInALongGridIsRedrawn()
+    {
+        mpConsole->setDocumentShown(false);
+        const auto restore = qScopeGuard([this]() {
+            mpConsole->setDocumentShown(true);
+        });
+        settle();
+        QVERIFY(!mpConsole->documentShown());
+        send(filler(200) + marked(qsl("id=t3"), qsl("- [ ] grid task\n")) + filler(12));
+        mpConsole->mUpperPane->repaint();
+        settle();
+        QVERIFY2(mpConsole->mUpperPane->imageTopLine() >= 10, "the grid is not long enough to draw from its last screen");
+        const QImage open = mpConsole->mUpperPane->grab().toImage();
+        send(change(qsl("id=t3:check=1")));
+        QVERIFY(done(qsl("grid task")));
+        settle();
+        const QImage ticked = mpConsole->mUpperPane->grab().toImage();
+        QVERIFY2(ticked != open, "the grid still draws the task with an empty box");
+    }
+
+    // The box is replaced where it stands, so the task's link is where it was and its box still reaches it
+    void test_aTickedTasksBoxStillRunsItsLink()
+    {
+        send(marked(qsl("id=t5"), qsl("- [ ] [feed the cat](send:feed)\n")));
+        paintSettled(upper());
+        const int row = rowOf(qsl("feed the cat"));
+        const int link = buffer().getLinkIndexAt(row, static_cast<int>(buffer().lineBuffer.at(row).indexOf(qsl("feed"))));
+        QVERIFY(link > 0);
+        send(change(qsl("id=t5:check=1")));
+        paintSettled(upper());
+        QVERIFY(done(qsl("feed the cat")));
+        QCOMPARE(buffer().getLinkIndexAt(row, static_cast<int>(buffer().lineBuffer.at(row).indexOf(qsl("feed")))), link);
+        const TParagraphLayout* layout = upper()->cachedLayout(buffer().paragraphHead(row));
+        QVERIFY(layout);
+        const QPointF box = layout->taskBoxRect().center() + QPointF(0, rowTop(upper(), buffer().paragraphHead(row)));
+        QCOMPARE(upper()->linkUnder(upper()->cellUnder(box)), link);
+        QVERIFY(!buffer().isLinkVisited(link));
+        click(box.toPoint());
+        QVERIFY(buffer().isLinkVisited(link));
     }
 
     void test_aTaskIsReadWithItsState()
@@ -725,52 +806,101 @@ private slots:
 
     void test_aTickedTaskIsAnnounced()
     {
+        mpHost->mAnnounceIncomingText = true;
         send(marked(qsl("id=a1"), qsl("- [ ] feed the cat\n")));
         paintSettled(upper());
         if (!startRecording()) {
             QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
         }
-        send(qsl("\x1b]67;2;id=a1:check=1\x1b\\"));
+        send(change(qsl("id=a1:check=1")));
         QCOMPARE(smAnnouncements, QStringList({qsl("checked, feed the cat")}));
         // To the state it already has: nothing changed, so nothing is said
         smAnnouncements.clear();
-        send(qsl("\x1b]67;2;id=a1:check=1\x1b\\"));
+        send(change(qsl("id=a1:check=1")));
         QVERIFY2(smAnnouncements.isEmpty(), qPrintable(smAnnouncements.join(QChar('|'))));
-        send(qsl("\x1b]67;2;id=a1:uncheck=1\x1b\\"));
+        send(change(qsl("id=a1:uncheck=1")));
         QCOMPARE(smAnnouncements, QStringList({qsl("not checked, feed the cat")}));
     }
 
-    // A line the player cannot see: they hear it, with its state, when they unfold the section
-    void test_aTaskTickedInAFoldedSectionIsNotAnnounced()
+    // A player who has arriving text read by something else has turned that off, and a task's change is arriving text
+    void test_aTickedTaskIsNotAnnouncedWhenArrivingTextIsNotRead()
     {
-        send(marked(qsl("id=a2"), details(qsl("Chores"), qsl("- [ ] hidden task\n"))));
+        mpHost->mAnnounceIncomingText = false;
+        send(marked(qsl("id=a3"), qsl("- [ ] feed the cat\n")));
         paintSettled(upper());
-        QVERIFY(folded(qsl("Chores")));
         if (!startRecording()) {
             QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
         }
-        send(qsl("\x1b]67;2;id=a2:check=1\x1b\\"));
-        QCOMPARE(buffer().markdownBlock(rowOf(qsl("hidden task")))->task, TMarkdownBlock::Task::Done);
+        send(change(qsl("id=a3:check=1")));
+        QVERIFY(done(qsl("feed the cat")));
         QVERIFY2(smAnnouncements.isEmpty(), qPrintable(smAnnouncements.join(QChar('|'))));
     }
 
-    void test_aTaskTheGameTicksIsRedrawnInTheGrid()
+    void test_aTickedTaskIsAnnouncedInTheGrid()
     {
+        mpHost->mAnnounceIncomingText = true;
         mpConsole->setDocumentShown(false);
         const auto restore = qScopeGuard([this]() {
             mpConsole->setDocumentShown(true);
         });
         settle();
-        QVERIFY(!mpConsole->documentShown());
-        send(marked(qsl("id=t3"), qsl("- [ ] grid task\n")));
-        mpConsole->mUpperPane->repaint();
+        send(marked(qsl("id=a4"), qsl("- [ ] feed the cat\n")));
         settle();
-        PaintCounter paints(mpConsole->mUpperPane);
-        QTest::qWait(700);
-        QCOMPARE(paints.count, 0);
-        send(qsl("\x1b]67;2;id=t3:check=1\x1b\\"));
-        QTRY_VERIFY2_WITH_TIMEOUT(paints.count > 0, "nothing asked the grid to draw the task again", 2000);
-        QVERIFY(buffer().lineBuffer.at(rowOf(qsl("grid task"))).contains(QChar(0x2611)));
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        send(change(qsl("id=a4:check=1")));
+        QCOMPARE(smAnnouncements, QStringList({qsl("checked, feed the cat")}));
+    }
+
+    void test_aWrappedTaskIsAnnouncedWhole()
+    {
+        mpHost->mAnnounceIncomingText = true;
+        mpConsole->setWrapAt(30);
+        send(marked(qsl("id=a5"), qsl("- [ ] water the plants in the garden behind the inn\n")));
+        paintSettled(upper());
+        const int head = rowOf(qsl("water the plants"));
+        QVERIFY2(buffer().paragraphLast(head) > head, "the buffer did not wrap the task");
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        send(change(qsl("id=a5:check=1")));
+        QCOMPARE(smAnnouncements, QStringList({qsl("checked, water the plants in the garden behind the inn")}));
+    }
+
+    // Read once, as the new line it is, in the state the change left it
+    void test_aTaskTickedInThePacketItArrivedInIsReadOnce()
+    {
+        mpHost->mAnnounceIncomingText = true;
+        send(qsl("something first\n"));
+        paintSettled(upper());
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        send(marked(qsl("id=a6"), qsl("- [ ] feed the cat\n")) + change(qsl("id=a6:check=1")) + qsl("the cat purrs\n"));
+        QVERIFY(done(qsl("feed the cat")));
+        QCOMPARE(smAnnouncements.join(QChar::LineFeed).count(qsl("feed the cat")), 1);
+        QVERIFY2(smAnnouncements.join(QChar::LineFeed).contains(qsl("checked, feed the cat")), qPrintable(smAnnouncements.join(QChar('|'))));
+    }
+
+    // A line the player cannot see: they hear it, with its state, when they unfold the section
+    void test_aTaskTickedInAFoldedSectionIsNotAnnounced()
+    {
+        mpHost->mAnnounceIncomingText = true;
+        send(marked(qsl("id=a2"), details(qsl("Chores"), qsl("- [ ] hidden task\n")) + qsl("- [ ] shown task\n")));
+        paintSettled(upper());
+        QVERIFY(folded(qsl("Chores")));
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        send(change(qsl("id=a2:check=1")));
+        QVERIFY(done(qsl("hidden task")));
+        QVERIFY2(smAnnouncements.isEmpty(), qPrintable(smAnnouncements.join(QChar('|'))));
+        send(change(qsl("id=a2:check=2")));
+        QCOMPARE(smAnnouncements, QStringList({qsl("checked, shown task")}));
+        smAnnouncements.clear();
+        setFolded(qsl("Chores"), false);
+        QVERIFY2(smAnnouncements.join(QChar::LineFeed).contains(qsl("checked, hidden task")), qPrintable(smAnnouncements.join(QChar('|'))));
     }
 
     void test_aSectionsLinesStandInFromItsSummary()

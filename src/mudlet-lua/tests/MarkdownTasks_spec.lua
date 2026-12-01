@@ -36,8 +36,9 @@ local function named(id, parameters)
   return ESC .. "]67;1;id=" .. id .. (parameters and (":" .. parameters) or "") .. ESC .. "\\"
 end
 
+-- A change sequence and a line break, so it is read at once and not when the line settles
 local function change(parameters)
-  feed(ESC .. "]67;2;" .. parameters .. ESC .. "\\")
+  feed(ESC .. "]67;2;" .. parameters .. ESC .. "\\\n")
 end
 
 local function task(words)
@@ -82,9 +83,10 @@ describe("Tasks in Markdown from the game", function()
 
   it("are cleared when the game names one", function()
     feed(named("spclear") .. "- [x] SpecClearA\n1. [x] SpecClearB\n" .. OFF .. "\n")
+    local before = lineText(rowWith("SpecClearB"))
     change("id=spclear:uncheck=2")
     assert.are.equal("open", task("SpecClearB"))
-    assert.is_truthy(lineText(rowWith("SpecClearB")):find("2. " .. OPEN, 1, true) or lineText(rowWith("SpecClearB")):find("1. " .. OPEN, 1, true))
+    assert.are.equal((before:gsub(DONE, OPEN)), lineText(rowWith("SpecClearB")))
     assert.are.equal("done", task("SpecClearA"))
   end)
 
@@ -128,21 +130,27 @@ describe("Tasks in Markdown from the game", function()
 
   it("stay as they are when check and uncheck name the same one", function()
     feed(named("spsame") .. "- [ ] SpecSameA\n- [x] SpecSameB\n" .. OFF .. "\n")
-    change("id=spsame:check=1:uncheck=1")
-    change("id=spsame:uncheck=2:check=2")
-    assert.are.equal("open", task("SpecSameA"))
-    assert.are.equal("done", task("SpecSameB"))
+    for _, parameters in ipairs({"check=1:uncheck=1", "uncheck=1:check=1", "uncheck=2:check=2", "check=2:uncheck=2"}) do
+      change("id=spsame:" .. parameters)
+      assert.are.equal("open", task("SpecSameA"), parameters)
+      assert.are.equal("done", task("SpecSameB"), parameters)
+    end
+    change("id=spsame:check=1")
+    assert.are.equal("done", task("SpecSameA"), "no change to this message is applied, so nothing here was tested")
   end)
 
   it("stay as they are for a number that is not 1 to 9999 in digits", function()
     feed(named("spbad", "mark=busy") .. "- [ ] SpecBadA\n" .. OFF .. "\n")
-    for _, value in ipairs({"0", "00001", "12345", "1a", "x", "-1"}) do
-      change("id=spbad:check=" .. value .. ":mark=ok")
+    for index, value in ipairs({"0", "0000", "10000", "12345", "1a", "x", "-1"}) do
+      local mark = index % 2 == 1 and "ok" or "warn"
+      change("id=spbad:check=" .. value .. ":mark=" .. mark)
       assert.are.equal("open", task("SpecBadA"), "check=" .. value)
+      assert.are.equal(mark, getMarkdownBlock("main", rowWith("SpecBadA")).mark, "the mark beside check=" .. value .. " was dropped")
     end
-    assert.are.equal("ok", getMarkdownBlock("main", rowWith("SpecBadA")).mark)
     change("id=spbad:check=0001")
     assert.are.equal("done", task("SpecBadA"))
+    change("id=spbad:uncheck=00001")
+    assert.are.equal("open", task("SpecBadA"))
   end)
 
   it("stay as they are for a message the game never named, and for a change with no id", function()
@@ -150,6 +158,8 @@ describe("Tasks in Markdown from the game", function()
     change("id=spidother:check=1")
     change("check=1")
     assert.are.equal("open", task("SpecIdA"))
+    change("id=spid:check=1")
+    assert.are.equal("done", task("SpecIdA"), "no change to this message is applied, so nothing here was tested")
   end)
 
   it("do not have their line's triggers run again", function()
@@ -207,6 +217,55 @@ describe("Tasks in Markdown from the game", function()
     assert.are.equal("open", task("SpecGagKept"))
     change("id=spgag:check=3")
     assert.are.equal("done", task("SpecGagKept"))
+  end)
+
+  it("take both, and the message's mark, in one sequence", function()
+    feed(named("spall", "mark=busy") .. "- [ ] SpecAllA\n- [x] SpecAllB\n" .. OFF .. "\n")
+    change("id=spall:check=1:uncheck=2:mark=ok")
+    assert.are.equal("done", task("SpecAllA"))
+    assert.are.equal("open", task("SpecAllB"))
+    assert.are.equal("ok", getMarkdownBlock("main", rowWith("SpecAllA")).mark)
+  end)
+
+  it("change while their message is still open, once they have been sent", function()
+    feed(named("spopen") .. "- [ ] SpecOpenA\n")
+    change("id=spopen:check=2")
+    feed("- [ ] SpecOpenB\n")
+    assert.are.equal("open", task("SpecOpenB"), "a change sent before the task was applied to it")
+    change("id=spopen:check=2")
+    assert.are.equal("done", task("SpecOpenB"))
+    change("id=spopen:check=1")
+    assert.are.equal("done", task("SpecOpenA"))
+  end)
+
+  it("change with nothing sent after the sequence, once the line settles", function()
+    feed(named("spalone") .. "- [ ] SpecAloneA\n" .. OFF .. "\n")
+    feed(ESC .. "]67;2;id=spalone:check=1" .. ESC .. "\\")
+    assert.are.equal("done", task("SpecAloneA"))
+  end)
+
+  it("change when wrapping split them over rows", function()
+    local savedWrap = getWindowWrap("main")
+    setWindowWrap("main", 20)
+    finally(function() setWindowWrap("main", savedWrap) end)
+    feed(named("spwrap") .. "- [ ] SpecWrapTask one two three four five six seven eight\n" .. OFF .. "\n")
+    local head = rowWith("SpecWrapTask")
+    change("id=spwrap:check=1")
+    assert.are.equal("done", getMarkdownBlock("main", head).task)
+    assert.is_truthy(lineText(head):find(DONE, 1, true))
+  end)
+
+  it("change after a trigger edited their words", function()
+    local id = tempTrigger("SpecEditTask", function()
+      selectString("old", 1)
+      replace("newer")
+    end)
+    finally(function() killTrigger(id) end)
+    feed(named("spedit") .. "- [ ] SpecEditTask old words\n" .. OFF .. "\n")
+    local row = rowWith("SpecEditTask newer words")
+    change("id=spedit:check=1")
+    assert.are.equal("done", getMarkdownBlock("main", row).task)
+    assert.is_truthy(lineText(row):find(DONE .. " SpecEditTask newer words", 1, true), lineText(row))
   end)
 
   it("ignore a change a script feeds", function()

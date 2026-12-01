@@ -264,7 +264,7 @@ describe("The Markdown Text for MUDs test vectors", function()
 
   it("loads all of them", function()
     assert.are.equal(67, file.osc)
-    assert.are.equal(233, #file.vectors)
+    assert.are.equal(237, #file.vectors)
   end)
 
   for _, vector in ipairs(file.vectors) do

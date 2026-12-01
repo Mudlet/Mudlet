@@ -11655,12 +11655,12 @@ void TBuffer::decodeMarkdownOSC(QStringView sequence)
                 haveMark = true;
             }
         } else if (name == u"check" || name == u"uncheck") {
-            // 1 to 9999, in digits only
-            bool digits = value.size() <= 4;
+            // A whole number from 1 to 9999, in digits only
+            bool digits = true;
             for (const QChar c : value) {
                 digits = digits && c >= u'0' && c <= u'9';
             }
-            if (const int number = digits ? value.toInt() : 0; number > 0) {
+            if (const int number = digits ? value.toInt() : 0; number >= 1 && number <= 9999) {
                 (name == u"check" ? check : uncheck) = number;
             }
         } else {
@@ -11703,6 +11703,9 @@ void TBuffer::decodeMarkdownOSC(QStringView sequence)
             for (const bool done : {true, false}) {
                 const int row = setMarkdownTask(message, done ? check : uncheck, done);
                 if (row >= 0 && mpModel) {
+                    // The row's text changed where it stands: a view scrolled back, and the grid, which draws a new
+                    // screen from its last one, draw only the rows they are told of
+                    emit mpModel->mNotifier.linesChanged(row, row);
                     emit mpModel->mNotifier.markdownTaskChanged(row);
                 }
             }
