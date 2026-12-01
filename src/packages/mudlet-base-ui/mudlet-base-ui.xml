@@ -2133,6 +2133,15 @@ function BaseUI.cycleTheme()
   BaseUI.setTheme(defaultThemeName)
 end
 
+-- read as the client reads a package's mobile = [[yes]]: yes or true, trimmed, in any case
+local function fitsPhone(packageName)
+  if not packageName then
+    return false
+  end
+  local declared = getPackageInfo(packageName, "mobile"):match("^%s*(.-)%s*$"):lower()
+  return declared == "yes" or declared == "true"
+end
+
 -- the UI keeps out of the way either when the user hid it or when the game
 -- installed an interface of its own ("standing aside")
 function BaseUI.dormant()
@@ -2144,7 +2153,12 @@ end
 -- dock hidden - and stays aside in later sessions. Deliberately silent: the
 -- game's own install is announcement enough, and "baseui show" (surfaced by
 -- the "baseui" status alias) is the way back for players who prefer this UI.
+-- Not in a client's phone layout, though, for an interface that does not say
+-- it fits a phone: the client leaves that one out, which would leave none.
 function BaseUI.standAside(_, packageName)
+  if getConfig("mobileLayout") == true and not fitsPhone(packageName) then
+    return
+  end
   BaseUI.settings.standingAside = packageName or "the game's interface"
   declareAdaptive(false)
   -- the game's own interface brings its own colours; give the background back

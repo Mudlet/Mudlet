@@ -3,6 +3,7 @@
 mpackage = [[mudlet-base-ui]]
 author = [[Mudlet Makers]]
 icon = [[mudlet.png]]
+mobile = [[yes]]
 title = [[A starter interface with health bars, map and chat, built from what your game provides.]]
 description = [[# Mudlet base UI
 
@@ -51,7 +52,8 @@ docked sections let it show through; sections dragged out of the dock
 stay solid.
 
 When a game installs an interface of its own, this one quietly stands
-aside - `baseui show` brings it back if you prefer it.
+aside - `baseui show` brings it back if you prefer it. On a phone it
+stands aside only for an interface made to fit a phone.
 ]]
-version = [[1.9.9]]
+version = [[1.9.10]]
 created = "2026-07-25T12:00:00+00:00"
