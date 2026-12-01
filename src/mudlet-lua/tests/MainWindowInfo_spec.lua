@@ -23,9 +23,10 @@ describe("getMainWindowInfo", function()
     return done()
   end
 
-  local function heightClassIs(class)
+  local function classesAre(widthClass, heightClass)
     return function()
-      return getMainWindowInfo().heightClass == class
+      local info = getMainWindowInfo()
+      return info.widthClass == widthClass and info.heightClass == heightClass
     end
   end
 
@@ -57,17 +58,20 @@ describe("getMainWindowInfo", function()
     assert.are.same({ width / info.pixelScale, height / info.pixelScale }, { info.width, info.height })
   end)
 
+  -- These change the width class, not the height class: a CI runner's screen is
+  -- too short for an expanded height, and the window manager clamps the window
+  -- back down a moment after Qt reports the size asked for
   describe("sysMainWindowClassChanged", function()
     local restoreWidth, restoreHeight
     local heard, handlers
 
     setup(function()
       local width, height = getMainWindowSize()
-      assert.is_true(setMainWindowSize(1000, 1400))
-      waitFor(heightClassIs("expanded"))
+      assert.is_true(setMainWindowSize(1000, 700))
+      waitFor(classesAre("expanded", "medium"))
       local innerWidth, innerHeight = getMainWindowSize()
       -- setMainWindowSize() sizes the whole window and getMainWindowSize() the console in it
-      restoreWidth, restoreHeight = width + 1000 - innerWidth, height + 1400 - innerHeight
+      restoreWidth, restoreHeight = width + 1000 - innerWidth, height + 700 - innerHeight
     end)
 
     teardown(function()
@@ -96,13 +100,13 @@ describe("getMainWindowInfo", function()
     end)
 
     it("is raised once, after the resize, when a class changes", function()
-      setMainWindowSize(1000, 1400)
-      assert.is_true(waitFor(heightClassIs("expanded")), "the main window never grew to an expanded height")
+      setMainWindowSize(1000, 700)
+      assert.is_true(waitFor(classesAre("expanded", "medium")), "the main window never settled at 1000x700")
       pumpEvents(100)
       local before = kind(getMainWindowInfo())
       heard = {}
 
-      setMainWindowSize(1000, 700)
+      setMainWindowSize(700, 700)
       waitFor(function() return heard[#heard] == "class(0)" end)
       -- Long enough for a second, wrong, raise to land
       pumpEvents(100)
@@ -120,7 +124,7 @@ describe("getMainWindowInfo", function()
 
     it("is not raised for a resize within the same classes", function()
       setMainWindowSize(1000, 700)
-      assert.is_true(waitFor(heightClassIs("medium")), "the main window never shrank to a medium height")
+      assert.is_true(waitFor(classesAre("expanded", "medium")), "the main window never settled at 1000x700")
       pumpEvents(100)
       local before = kind(getMainWindowInfo())
       heard = {}
