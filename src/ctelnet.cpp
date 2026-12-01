@@ -752,6 +752,10 @@ void cTelnet::connectIt(const QString& address, int port)
     if (mpHost && mpHost->deletionPending()) {
         return;
     }
+    // The tutorial's game runs inside Mudlet, so there is nothing to dial
+    if (port == 0 && mpHost && mpHost->runsMudletTutorial()) {
+        return;
+    }
     if (mDisconnectionPending) {
         if (mDecompressionRecursionDepth > 0) {
             // A trigger on the last words of the connection that ended: tearing
@@ -786,6 +790,7 @@ void cTelnet::connectIt(const QString& address, int port)
 #if !defined(QT_NO_SSL)
         mSslErrors.clear();
         mPeerCertificate = QSslCertificate();
+        mRefusedSslErrors.clear();
         mSslHandshakeFailed = false;
 #endif
 
@@ -1570,6 +1575,24 @@ void cTelnet::drainBeforeDisconnection()
     finishDisconnection();
 }
 
+// QTime cannot hold 24 hours or more, so whole days are counted apart from it
+QString cTelnet::connectionTimeText(const qint64 elapsedMs)
+{
+    constexpr qint64 msPerDay = 24 * 60 * 60 * 1000;
+    const QString clock = QTime(0, 0)
+                                  .addMSecs(static_cast<int>(elapsedMs % msPerDay))
+                                  /*: This is the format to be used to show the profile connection time, it follows
+ the rules of the "QDateTime::toString(...)" function and may need
+ modification for some locales, e.g. France, Spain.*/
+                                  .toString(tr("hh:mm:ss.zzz"));
+    const qint64 days = elapsedMs / msPerDay;
+    if (!days) {
+        return clock;
+    }
+    //: Connection time of a day or more. %n is the number of whole days, %1 the rest of the time, in the "hh:mm:ss.zzz" connection time format
+    return tr("%n day(s), %1", nullptr, static_cast<int>(days)).arg(clock);
+}
+
 void cTelnet::finishDisconnection()
 {
     // Rechecked, as a trigger on the last words may have closed the profile
@@ -1628,15 +1651,9 @@ void cTelnet::finishDisconnection()
         }
     }
 
-    QTime timeDiff(0, 0, 0, 0);
     // If mConnectionTimer has never been started then its ::elapsed() is NOT usable:
     const auto timeOffset = mConnectionTimer.isValid() ? mConnectionTimer.elapsed() : 0;
-    const QString msg = tr("[ INFO ]  - Connection time: %1.")
-                                .arg(timeDiff.addMSecs(timeOffset)
-                                             /*: This is the format to be used to show the profile connection time, it follows
- the rules of the "QDateTime::toString(...)" function and may need
- modification for some locales, e.g. France, Spain.*/
-                                             .toString(tr("hh:mm:ss.zzz")));
+    const QString msg = tr("[ INFO ]  - Connection time: %1.").arg(connectionTimeText(timeOffset));
     inflateEnd(&mZstream);
     mNeedDecompression = false;
     reset();
@@ -1661,6 +1678,7 @@ void cTelnet::finishDisconnection()
                 sslErrors.removeAll(QSslError(QSslError::SelfSignedCertificate, cert));
             }
 
+            sslerr = !sslErrors.isEmpty() && !mpHost->mSslIgnoreAll;
             QStringList reasons;
             if (mDontReconnect) {
                 /*: A reason why a connection to a game server ended, could be
@@ -1670,18 +1688,19 @@ void cTelnet::finishDisconnection()
             } else if (handshakeFailedBeforeCertificate) {
                 //: A reason why a connection to a game server ended: the secure (TLS) handshake failed before the game sent a certificate.
                 reasons.append(tr("Secure handshake failed; this game may not support secure connections on this port, if so try turning the option off"));
-            } else if (timeOffset >= 0 && timeOffset < 5000) {
+            } else if (!sslerr && timeOffset >= 0 && timeOffset < 5000) {
+                // With a certificate refused it was Mudlet, not the game, that ended the connection
                 /*: A reason why a connection to a game server ended, could be
  one of several to be listed. This text used in two places,
  ensure the same text is used in both.*/
                 reasons.append(tr("Connection/login attempt rejected by server"));
             }
 
-            sslerr = (sslErrors.count() > 0 && !mpHost->mSslIgnoreAll);
             if (sslerr) {
                 // We also have SSL/TLS errors that are not ones we are ignoring
                 // so do not auto-reconnect:
                 mDontReconnect = true;
+                mRefusedSslErrors = sslErrors;
 
                 for (const auto& error : std::as_const(sslErrors)) {
                     reasons.append(error.errorString());
@@ -2989,7 +3008,7 @@ QString cTelnet::getNewEnvironCharset()
 
 QString cTelnet::getNewEnvironClientName()
 {
-    return qsl("MUDLET");
+    return MudletApp::clientName().toUpper();
 }
 
 QString cTelnet::getNewEnvironClientVersion()
@@ -3981,7 +4000,7 @@ void cTelnet::processTelnetCommand(const std::string& telnetCommand)
             output += MSDP_VAR;
             output += "CLIENT_NAME";
             output += MSDP_VAL;
-            output += "Mudlet";
+            output += MudletApp::clientName().toStdString();
             output += MSDP_VAR;
             output += "CLIENT_VERSION";
             output += MSDP_VAL;
@@ -4017,7 +4036,7 @@ void cTelnet::processTelnetCommand(const std::string& telnetCommand)
             output += TN_IAC;
             output += TN_SB;
             output += OPT_ATCP;
-            std::string atcpOptions = std::string("hello Mudlet ") + std::string(APP_VERSION) + MudletApp::buildSuffix().toUtf8().constData()
+            std::string atcpOptions = std::string("hello ") + MudletApp::clientName().toStdString() + " " + APP_VERSION + MudletApp::buildSuffix().toUtf8().constData()
                                       + "\ncomposer 1\nchar_vitals 1\nroom_brief 1\nroom_exits 1\nmap_display 1\n";
             output += encodeAndCookBytes(atcpOptions);
             output += TN_IAC;
@@ -4819,7 +4838,7 @@ void cTelnet::processTelnetCommand(const std::string& telnetCommand)
                 output += TN_SB;
                 output += OPT_ATCP;
                 // MudletApp::buildSuffix() *could* be a non-ASCII UTF-8 string:
-                std::string atcpOptions = std::string("hello Mudlet ") + std::string(APP_VERSION) + MudletApp::buildSuffix().toUtf8().constData()
+                std::string atcpOptions = std::string("hello ") + MudletApp::clientName().toStdString() + " " + APP_VERSION + MudletApp::buildSuffix().toUtf8().constData()
                                           + "\ncomposer 1\nchar_vitals 1\nroom_brief 1\nroom_exits 1\nmap_display 1\n";
                 output += encodeAndCookBytes(atcpOptions);
                 output += TN_IAC;
@@ -7423,7 +7442,7 @@ std::string cTelnet::encodeAndCookBytes(const std::string& data)
 // GMCP is UTF-8 whatever the game's encoding, and a packager's MUDLET_VERSION_BUILD can make the suffix non-ASCII
 std::string cTelnet::coreHelloMessage(const QString& buildSuffix)
 {
-    return escapeIac(std::string(R"(Core.Hello { "client": "Mudlet", "version": ")") + APP_VERSION + buildSuffix.toUtf8().constData() + R"("})");
+    return escapeIac(std::string(R"(Core.Hello { "client": ")") + MudletApp::clientName().toStdString() + R"(", "version": ")" + APP_VERSION + buildSuffix.toUtf8().constData() + R"("})");
 }
 
 // A lone 0xff byte in outbound data would be read as the start of a telnet

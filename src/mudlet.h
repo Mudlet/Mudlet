@@ -240,6 +240,7 @@ public:
     void getOpenFileNameAsync(const QString& title, const QString& location, QObject* context, std::function<void(const std::optional<QString>&)> done) override;
     void getExistingDirectoryAsync(const QString& title, const QString& location, QObject* context, std::function<void(const std::optional<QString>&)> done) override;
     void clipboardTextAsync(QObject* context, std::function<void(const std::optional<QString>&)> done) override;
+    QString clipboardText() override;
     void setClipboardText(const QString& text) override;
     void readEarlySettings(const QSettings&);
     void readLateSettings(const QSettings&);
