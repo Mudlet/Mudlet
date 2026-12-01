@@ -131,10 +131,9 @@ private slots:
         qInfo() << "Test data sizes - Small:" << mSmallData.size()
                 << "Medium:" << mMediumData.size()
                 << "Large:" << mLargeData.size();
-    }
 
-    void init()
-    {
+        // Once for the whole class, not in init(): QBENCHMARK re-runs init() and cleanup() around every
+        // measuring round, so a per-function setup restarts Mudlet a score of times for milliseconds of work
         mpServer = new TelnetServerStub(qApp);
         mpServer->start(mLocalhost, 0); // ephemeral OS-assigned port avoids collisions across concurrent test runs
         mPort = QString::number(mpServer->serverPort());
@@ -189,17 +188,13 @@ private slots:
         }
     }
 
-    void cleanup()
+    void cleanupTestCase()
     {
         mpHost = nullptr;
         delete mpServer;
         mpServer = nullptr;
         delete mudlet::self();
         deleteProfileDirectory(mHostname);
-    }
-
-    void cleanupTestCase()
-    {
         mSavedXdg.isNull() ? qunsetenv("XDG_CONFIG_HOME") : qputenv("XDG_CONFIG_HOME", mSavedXdg);
     }
 };
