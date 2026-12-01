@@ -102,7 +102,7 @@ private:
         pLayout->addWidget(pField);
         pLayout->addWidget(mpPrimary);
         pLayout->addWidget(mpPlain);
-        mpContainer->setStyleSheet(uiDesign::buttonStyleSheet(mTokens));
+        mpContainer->setStyleSheet(uiDesign::buttonStyleSheet(mTokens, uiDesign::scmInputContentHeight));
         mpContainer->show();
         QVERIFY(QTest::qWaitForWindowExposed(mpContainer.get()));
         pField->setFocus();
@@ -249,7 +249,7 @@ private slots:
         pale.setColor(QPalette::Base, Qt::white);
         pale.setColor(QPalette::Highlight, QColor(0xa5, 0xcd, 0xff));
         mTokens = uiDesign::themeTokens(pale);
-        mpContainer->setStyleSheet(uiDesign::buttonStyleSheet(mTokens));
+        mpContainer->setStyleSheet(uiDesign::buttonStyleSheet(mTokens, uiDesign::scmInputContentHeight));
         QCoreApplication::processEvents();
 
         const auto lightOf = [](const QColor& tone) {

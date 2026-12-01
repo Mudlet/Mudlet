@@ -93,6 +93,7 @@ private slots:
     void test_returningPlayerGetsTheGamesList()
     {
         auto* dlg = new dlgConnectionProfiles();
+        const QString profilesTitle = dlg->windowTitle();
         dlg->show();
         dlg->fillout_form();
 
@@ -107,6 +108,13 @@ private slots:
         // through fillout_form(); picking a game takes it back down again
         QVERIFY2(!dlg->welcome_message->isVisibleTo(dlg), "the invitation must not be left over next to the games list");
         QVERIFY2(dlg->tabWidget_connectionInfo->isVisibleTo(dlg), "the connection details belong on screen for the selected game");
+        auto* startButton = dlg->findChild<QPushButton*>(qsl("startTutorialButton"));
+        auto* connectButton = dlg->findChild<QPushButton*>(qsl("connectButton"));
+        QVERIFY(startButton);
+        QVERIFY(connectButton);
+        QVERIFY2(!startButton->isVisibleTo(dlg), "a returning player was offered the invitation's Start Tutorial button");
+        QVERIFY2(connectButton->isDefault(), "Enter in the games list has to mean Connect");
+        QCOMPARE(dlg->windowTitle(), profilesTitle);
 
         dlg->deleteLater();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);

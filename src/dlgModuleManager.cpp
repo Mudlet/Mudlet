@@ -443,7 +443,7 @@ void dlgModuleManager::applyModuleManagerShellStyle()
     const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
     const QString table = qsl("QTableWidget#moduleTable");
 
-    mpShell->setStyleSheet(qsl("#modulesShell { background-color: %1; }").arg(tokens.page.name()) + uiDesign::buttonStyleSheet(tokens, qsl("#modulesShell"))
+    mpShell->setStyleSheet(qsl("#modulesShell { background-color: %1; }").arg(tokens.page.name()) + uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(mpShell), qsl("#modulesShell"))
                            + qsl("#modulesShell QTextEdit#textEdit { background: transparent; border: none; color: %1; }").arg(tokens.mutedText.name())
                            + uiDesign::itemCheckMarkStyleSheet(table, tokens) + uiDesign::scrollBarStyleSheet(table, tokens, tokens.field)
                            + uiDesign::scrollBarStyleSheet(qsl("#modulesShell QTextEdit#textEdit"), tokens, tokens.page));
