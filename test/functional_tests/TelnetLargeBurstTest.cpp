@@ -722,7 +722,8 @@ private slots:
     void aLineIsNotSplitWhenThePostingTimerBeatsAQueuedRead()
     {
         QVERIFY2(connectAgain(), "could not connect to the game again");
-        mpHost->mainConsoleView()->buffer.clear();
+        TBuffer& buffer = mpHost->mainConsoleView()->buffer;
+        buffer.clear();
         cTelnet& telnet = mpHost->mTelnet;
         constexpr int lineCount = 20000;
         const QString lastLine = qsl("BURSTLINE %1 ").arg(lineCount - 1, 6, 10, QLatin1Char('0'));
@@ -742,9 +743,9 @@ private slots:
         QVERIFY2(lastLineContaining(lastLine) >= 0, "the burst never finished arriving");
 
         const int wholeLength = burstOf(1).trimmed().size();
-        TBuffer& buffer = mpHost->mainConsoleView()->buffer;
         for (int i = 0, last = buffer.getLastLineNumber(); i <= last; ++i) {
             const QString& line = buffer.line(i);
+            // Every split leaves one half holding either "BURST" or the line's last word
             if (line.contains(qsl("BURST")) || line.contains(qsl("read"))) {
                 QVERIFY2(line.startsWith(qsl("BURSTLINE ")) && line.size() == wholeLength, qPrintable(qsl("a line was split, leaving \"%1\" on a line of its own.").arg(line)));
             }
