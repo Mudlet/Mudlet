@@ -31,6 +31,7 @@
 #include <QCryptographicHash>
 #include <QDataStream>
 #include <QDesktopServices>
+#include <QDir>
 #include <QFile>
 #include <QHash>
 #include <QHostAddress>
@@ -56,6 +57,7 @@
 
 #include <functional>
 #include <memory>
+#include <optional>
 
 using namespace std::chrono_literals;
 
@@ -539,11 +541,13 @@ private slots:
     void aNewerReleaseOfferedDuringADownloadDoesNotRelabelIt();
     void anUpdateButtonClickIsAnsweredByOneDownload();
     void aFailedDownloadLeavesTheUpdateButtonUsable();
+    void aDownloadThatCannotBeSavedIsReportedOnce();
     void anInstallerThatWillNotOpenIsNotReportedAsADownloadError();
     void anUpdateButtonWhoseDownloadFailedIsNotClickedByTheNextDownload();
     // These can hand the installer over or ask Qt to quit, so they run last
     void anInstallWhoseDownloadFailedIsNotStartedByTheNextDownload();
     void aDownloadFinishingBehindTheErrorBoxIsNotInstalled();
+    void aDownloadStartedBehindTheErrorBoxSurvivesItClosing();
     void anAnsweredUpdateButtonIsNotClickedByTheNextRelease();
     void aReleaseWithoutChecksumsIsNotOfferedOnQuit();
     void anInstallAskedForSurvivesACheckDuringItsDownload();
@@ -1518,6 +1522,72 @@ void FeedChecksumRaceTest::aDownloadFinishingBehindTheErrorBoxIsNotInstalled()
     QVERIFY2(installer.urls().isEmpty(), "a download that finished while the error was on screen was installed without the user clicking anything");
 }
 
+// Feed has to be done with a failed download before the error box opens: by the
+// time the box closes, a download started inside it is the one Feed holds
+void FeedChecksumRaceTest::aDownloadStartedBehindTheErrorBoxSurvivesItClosing()
+{
+    const QByteArray payload = stubDownloadPayload();
+    const QByteArray goodChecksum = QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex();
+
+    UpdateHarness harness;
+    QVERIFY2(harness.start(), "the stub update server needs TLS support and a free loopback port");
+    harness.server().setFeedBody(stubReleasesJson(harness.assetBaseUrl(), payload.size()));
+    harness.server().setChecksum(QByteArray(64, 'b'));
+    harness.server().setDownloadPayload(payload);
+    dblsqd::UpdateDialog::enableAutoDownload(false, &harness.settings());
+
+    InstallerUrlCatcher installer;
+    QDesktopServices::setUrlHandler(qsl("file"), &installer, "openUrl");
+    const auto restoreUrlHandler = qScopeGuard([]() {
+        QDesktopServices::unsetUrlHandler(qsl("file"));
+    });
+
+    harness.openDialog(dblsqd::UpdateDialog::Manual);
+    QSignalSpy readySpy(&harness.dialog(), &dblsqd::UpdateDialog::ready);
+    QVERIFY2(readySpy.wait(waitMs), qPrintable(qsl("the update dialog never became ready. It reported: %1").arg(whatTheDialogWasTold())));
+
+    qApp->removeEventFilter(&mModalBoxes);
+    const auto restoreBoxCatcher = qScopeGuard([this]() {
+        qApp->installEventFilter(&mModalBoxes);
+    });
+    QStringList errorTexts;
+    ModalBoxHolder holder([&errorTexts, &harness, &goodChecksum, &payload](QMessageBox* box) {
+        errorTexts << box->text();
+        // A deadline, so a download that never starts fails the test rather than hanging it
+        QTimer::singleShot(std::chrono::milliseconds(waitMs), box, &QMessageBox::accept);
+        if (errorTexts.size() > 1) {
+            QTimer::singleShot(0ms, box, &QMessageBox::accept);
+            return;
+        }
+        QTimer::singleShot(0ms, box, [&harness, &goodChecksum, &payload, box]() {
+            harness.server().setChecksum(goodChecksum);
+            // Held at half, so it is still running when the box closes
+            harness.server().holdDownloadAfter(static_cast<int>(payload.size() / 2));
+            connect(&harness.feed(), &dblsqd::Feed::downloadProgress, box, [box]() {
+                QTimer::singleShot(0ms, box, &QMessageBox::accept);
+            });
+            const QList<dblsqd::Release> updates = harness.feed().getUpdates(dblsqd::Release::getCurrentRelease());
+            harness.feed().downloadRelease(updates.first(), /*requireChecksums=*/true);
+        });
+    });
+    qApp->installEventFilter(&holder);
+    const auto removeHolder = qScopeGuard([&holder]() {
+        qApp->removeEventFilter(&holder);
+    });
+
+    harness.dialog().onButtonInstall();
+    QTRY_VERIFY2_WITH_TIMEOUT(!errorTexts.isEmpty(), "the download the user asked for failed verification and nobody was told", waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(!QApplication::activeModalWidget(), waitMs);
+    QVERIFY2(errorTexts.first().contains(qsl("Could not verify download integrity")), qPrintable(qsl("the dialog warned about something else: %1").arg(errorTexts.first())));
+    QVERIFY2(harness.feed().isDownloading(), "the download started behind the error box was cancelled when the box closed");
+
+    harness.server().releaseDownload();
+    QTRY_VERIFY2_WITH_TIMEOUT(!harness.settings().value(qsl("DBLSQD/updateFilePath")).toString().isEmpty(),
+                              qPrintable(qsl("the download started behind the error box never finished. The boxes said: %1").arg(errorTexts.join(qsl(" | ")))),
+                              waitMs);
+    QVERIFY2(installer.urls().isEmpty(), "a download the user did not ask for was installed");
+}
+
 // The Update button clicked on a download that had already finished answers
 // that download. A later release Updater downloads on its own is not an
 // install the user asked for
@@ -1697,6 +1767,81 @@ void FeedChecksumRaceTest::aFailedDownloadLeavesTheUpdateButtonUsable()
     harness.feed().load();
     QVERIFY2(readySpy.wait(waitMs), qPrintable(qsl("the next update check never reached the dialog. It reported: %1").arg(whatTheDialogWasTold())));
     QVERIFY2(updateButton->isEnabled(), "after a failed download the Update button stays disabled, so the user cannot try again");
+}
+
+// A download that cannot be saved fails on its first chunk. Were the error box
+// opened inside that chunk's readyRead(), the next chunk would open a second one
+// and free the reply that the first box returns into when it closes
+void FeedChecksumRaceTest::aDownloadThatCannotBeSavedIsReportedOnce()
+{
+    const QByteArray payload = stubDownloadPayload();
+
+    UpdateHarness harness;
+    QVERIFY2(harness.start(), "the stub update server needs TLS support and a free loopback port");
+    harness.server().setFeedBody(stubReleasesJson(harness.assetBaseUrl(), payload.size()));
+    harness.server().setChecksum(QCryptographicHash::hash(payload, QCryptographicHash::Sha256).toHex());
+    harness.server().setDownloadPayload(payload);
+    dblsqd::UpdateDialog::enableAutoDownload(false, &harness.settings());
+
+    harness.openDialog(dblsqd::UpdateDialog::Manual);
+    QSignalSpy readySpy(&harness.dialog(), &dblsqd::UpdateDialog::ready);
+    QVERIFY2(readySpy.wait(waitMs), qPrintable(qsl("the update dialog never became ready. It reported: %1").arg(whatTheDialogWasTold())));
+
+    // Feed puts the download in QDir::tempPath(), which reads these on every call
+    QTemporaryDir tempParent;
+    QVERIFY2(tempParent.isValid(), "could not create a temporary directory");
+    const QByteArray missingDir = QFile::encodeName(tempParent.filePath(qsl("missing")));
+    const QList<QByteArray> tempVariables{"TMPDIR", "TMP", "TEMP"};
+    QList<std::optional<QByteArray>> savedTemp;
+    for (const auto& name : tempVariables) {
+        savedTemp << (qEnvironmentVariableIsSet(name.constData()) ? std::optional<QByteArray>(qgetenv(name.constData())) : std::nullopt);
+        qputenv(name.constData(), missingDir);
+    }
+    const auto restoreTemp = qScopeGuard([&tempVariables, &savedTemp]() {
+        for (qsizetype i = 0; i < tempVariables.size(); ++i) {
+            if (savedTemp.at(i)) {
+                qputenv(tempVariables.at(i).constData(), *savedTemp.at(i));
+            } else {
+                qunsetenv(tempVariables.at(i).constData());
+            }
+        }
+    });
+    QVERIFY2(QDir::tempPath().endsWith(qsl("/missing")), qPrintable(qsl("the download would still be saved in %1").arg(QDir::tempPath())));
+
+    qApp->removeEventFilter(&mModalBoxes);
+    const auto restoreBoxCatcher = qScopeGuard([this]() {
+        qApp->installEventFilter(&mModalBoxes);
+    });
+    QStringList errorTexts;
+    ModalBoxHolder holder([&errorTexts, &harness](QMessageBox* box) {
+        errorTexts << box->text();
+        // A deadline, so a box nobody closes fails the test rather than hanging it
+        QTimer::singleShot(std::chrono::milliseconds(waitMs), box, &QMessageBox::accept);
+        if (errorTexts.size() > 1) {
+            QTimer::singleShot(0ms, box, &QMessageBox::accept);
+            return;
+        }
+        // Held while the download runs, as it is while the user reads it
+        auto* poll = new QTimer(box);
+        connect(poll, &QTimer::timeout, box, [&harness, box]() {
+            if (!harness.feed().isDownloading() && QApplication::activeModalWidget() == box) {
+                box->accept();
+            }
+        });
+        poll->start(50ms);
+    });
+    qApp->installEventFilter(&holder);
+    const auto removeHolder = qScopeGuard([&holder]() {
+        qApp->removeEventFilter(&holder);
+    });
+
+    harness.dialog().onButtonInstall();
+    QTRY_VERIFY2_WITH_TIMEOUT(!errorTexts.isEmpty(), "a download that could not be saved was reported to nobody", waitMs);
+    QTRY_VERIFY_WITH_TIMEOUT(!QApplication::activeModalWidget(), waitMs);
+
+    QVERIFY2(errorTexts.first().contains(qsl("Could not create temporary file for download")), qPrintable(qsl("the first error was about something else: %1").arg(errorTexts.first())));
+    QVERIFY2(errorTexts.size() == 1, qPrintable(qsl("one failed download raised %1 error boxes: %2").arg(errorTexts.size()).arg(errorTexts.join(qsl(" | ")))));
+    QVERIFY2(!harness.feed().isDownloading(), "the download carried on after it could not be saved");
 }
 
 // A verified installer the system refuses to open was downloaded perfectly well,

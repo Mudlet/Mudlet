@@ -538,6 +538,9 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
 
     applyConnectionShellStyle();
     connect(mudlet::self(), &mudlet::signal_appearanceChanged, this, &dlgConnectionProfiles::slot_applyAppearance);
+    uiDesign::restyleOnInputHeightChange({tab_connection_info, tab_options, informationArea, profileAdminArea, widget_bottom}, this, [this]() {
+        applyConnectionShellStyle();
+    });
 }
 
 void dlgConnectionProfiles::slot_applyAppearance()
@@ -574,36 +577,39 @@ void dlgConnectionProfiles::applyConnectionShellStyle()
     }
 
     // Unscoped: the page the sheet is set on is the scope
-    const QString sheet = uiDesign::inputStyleSheet(tokens)
-                          + uiDesign::choiceStyleSheet(tokens)
-                          // Labels are chrome; typed values keep the full ink inputStyleSheet() writes
-                          + qsl("QLabel, QCheckBox { color: %1; }"
-                                "QLabel:disabled, QCheckBox:disabled { color: %2; }")
-                                    .arg(tokens.mutedText.name(), tokens.disabledText.name())
-                          // After the shared rules to win the specificity tie with QLineEdit:focus, and as a
-                          // full border shorthand: border-color alone keeps the focus frame's width and style
-                          + qsl("QLineEdit[%1=\"error\"] { border: %2px solid %3; background-color: %4; }")
-                                    .arg(QString::fromLatin1(scmProp_fieldState),
-                                         QString::number(uiDesign::scmInputBorderWidth),
-                                         errorColour.name(),
-                                         uiDesign::blend(tokens.field, errorColour, uiDesign::scmSoftWashStrength).name())
-                          + qsl("QLineEdit:read-only { background-color: %1; border: %2px solid %3; }")
-                                    .arg(uiDesign::disabledFieldColour(tokens).name(), QString::number(uiDesign::scmInputBorderWidth), uiDesign::disabledBorderColour(tokens).name());
+    const auto sheetOn = [&tokens, &errorColour](const QWidget* pPage) {
+        return uiDesign::inputStyleSheet(tokens, uiDesign::inputContentHeight(pPage))
+               + uiDesign::choiceStyleSheet(tokens)
+               // Labels are chrome; typed values keep the full ink inputStyleSheet() writes
+               + qsl("QLabel, QCheckBox { color: %1; }"
+                     "QLabel:disabled, QCheckBox:disabled { color: %2; }")
+                         .arg(tokens.mutedText.name(), tokens.disabledText.name())
+               // After the shared rules to win the specificity tie with QLineEdit:focus, and as a
+               // full border shorthand: border-color alone keeps the focus frame's width and style
+               + qsl("QLineEdit[%1=\"error\"] { border: %2px solid %3; background-color: %4; }")
+                         .arg(QString::fromLatin1(scmProp_fieldState),
+                              QString::number(uiDesign::scmInputBorderWidth),
+                              errorColour.name(),
+                              uiDesign::blend(tokens.field, errorColour, uiDesign::scmSoftWashStrength).name())
+               + qsl("QLineEdit:read-only { background-color: %1; border: %2px solid %3; }")
+                         .arg(uiDesign::disabledFieldColour(tokens).name(), QString::number(uiDesign::scmInputBorderWidth), uiDesign::disabledBorderColour(tokens).name());
+    };
 
-    tab_connection_info->setStyleSheet(sheet);
-    tab_options->setStyleSheet(sheet);
+    tab_connection_info->setStyleSheet(sheetOn(tab_connection_info));
+    tab_options->setStyleSheet(sheetOn(tab_options));
 
-    informationArea->setStyleSheet(uiDesign::inputStyleSheet(tokens, qsl("#informationArea")) + uiDesign::scrollBarStyleSheet(qsl("#informationArea QPlainTextEdit"), tokens, tokens.field));
+    informationArea->setStyleSheet(uiDesign::inputStyleSheet(tokens, uiDesign::inputContentHeight(informationArea), qsl("#informationArea"))
+                                   + uiDesign::scrollBarStyleSheet(qsl("#informationArea QPlainTextEdit"), tokens, tokens.field));
 
-    const QString buttonSheet = uiDesign::buttonStyleSheet(tokens);
     // The Copy menu is parented under this row, so the row's sheet reaches it
-    profileAdminArea->setStyleSheet(buttonSheet + uiDesign::menuStyleSheet(tokens));
+    profileAdminArea->setStyleSheet(uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(profileAdminArea)) + uiDesign::menuStyleSheet(tokens));
     // Marked by weight alone: an accent fill beside two plain buttons reads as a button held down
-    widget_bottom->setStyleSheet(buttonSheet + qsl("QPushButton#connectButton { font-weight: 600; }"));
+    widget_bottom->setStyleSheet(uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(widget_bottom)) + qsl("QPushButton#connectButton { font-weight: 600; }"));
     uiDesign::letPopupsTakeTheFieldsCorner(profileAdminArea);
 
     uiDesign::keepClickFocusOffControls(tabWidget_connectionInfo);
     uiDesign::letPopupsTakeTheFieldsCorner(tabWidget_connectionInfo);
+    uiDesign::lineUpNumberBoxesWithFields(tabWidget_connectionInfo);
     uiDesign::keepClickFocusOffControls(profileAdminArea);
     uiDesign::keepClickFocusOffControls(widget_bottom);
 
