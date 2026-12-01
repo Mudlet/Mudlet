@@ -712,6 +712,48 @@ private slots:
         QVERIFY2(taskBoxInk(qsl("hidden task")) > open, "the task ticked while folded is drawn open");
     }
 
+    void test_aTaskIsReadWithItsState()
+    {
+        send(marked(QString(), qsl("- [ ] feed the cat\n- [x] sweep the hearth\n1. [x] bank the fire\n  - [ ] nested one\n- plain bullet\n")));
+        QCOMPARE(buffer().spokenLine(rowOf(qsl("feed the cat"))), qsl("not checked, feed the cat"));
+        QCOMPARE(buffer().spokenLine(rowOf(qsl("sweep the hearth"))), qsl("checked, sweep the hearth"));
+        QCOMPARE(buffer().spokenLine(rowOf(qsl("bank the fire"))), qsl("1. checked, bank the fire"));
+        QCOMPARE(buffer().spokenLine(rowOf(qsl("nested one"))).trimmed(), qsl("not checked, nested one"));
+        const int bullet = rowOf(qsl("plain bullet"));
+        QCOMPARE(buffer().spokenLine(bullet), buffer().lineBuffer.at(bullet));
+    }
+
+    void test_aTickedTaskIsAnnounced()
+    {
+        send(marked(qsl("id=a1"), qsl("- [ ] feed the cat\n")));
+        paintSettled(upper());
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        send(qsl("\x1b]67;2;id=a1:check=1\x1b\\"));
+        QCOMPARE(smAnnouncements, QStringList({qsl("checked, feed the cat")}));
+        // To the state it already has: nothing changed, so nothing is said
+        smAnnouncements.clear();
+        send(qsl("\x1b]67;2;id=a1:check=1\x1b\\"));
+        QVERIFY2(smAnnouncements.isEmpty(), qPrintable(smAnnouncements.join(QChar('|'))));
+        send(qsl("\x1b]67;2;id=a1:uncheck=1\x1b\\"));
+        QCOMPARE(smAnnouncements, QStringList({qsl("not checked, feed the cat")}));
+    }
+
+    // A line the player cannot see: they hear it, with its state, when they unfold the section
+    void test_aTaskTickedInAFoldedSectionIsNotAnnounced()
+    {
+        send(marked(qsl("id=a2"), details(qsl("Chores"), qsl("- [ ] hidden task\n"))));
+        paintSettled(upper());
+        QVERIFY(folded(qsl("Chores")));
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        send(qsl("\x1b]67;2;id=a2:check=1\x1b\\"));
+        QCOMPARE(buffer().markdownBlock(rowOf(qsl("hidden task")))->task, TMarkdownBlock::Task::Done);
+        QVERIFY2(smAnnouncements.isEmpty(), qPrintable(smAnnouncements.join(QChar('|'))));
+    }
+
     void test_aTaskTheGameTicksIsRedrawnInTheGrid()
     {
         mpConsole->setDocumentShown(false);

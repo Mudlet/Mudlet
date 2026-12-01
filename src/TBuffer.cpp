@@ -12316,9 +12316,27 @@ QString TBuffer::spokenLine(const int lineNumber) const
         if (lineNumber < 0 || lineNumber >= static_cast<int>(buffer.size())) {
             return lineText;
         }
+        // A task's box is said as its state: its shape tells a listener nothing
+        const auto withTaskState = [&](const QString& spoken) {
+            if (!pBlock || pBlock->task == TMarkdownBlock::Task::None || markdownBuffer.at(lineNumber) == 0) {
+                return spoken;
+            }
+            const bool done = pBlock->task == TMarkdownBlock::Task::Done;
+            const qsizetype box = spoken.indexOf(QChar(done ? 0x2611 : 0x2610));
+            if (box < 0 || box >= markdownHeadIndent(lineNumber) + pBlock->contentStart) {
+                return spoken;
+            }
+            const QString text = spoken.mid(box + 1).trimmed();
+            if (done) {
+                //: Read out by a screen reader for a task in a list from the game that is done. %1 is the task's text, such as "Feed the cat".
+                return spoken.left(box) + QCoreApplication::translate("TBuffer", "checked, %1").arg(text);
+            }
+            //: Read out by a screen reader for a task in a list from the game that is not yet done. %1 is the task's text, such as "Feed the cat".
+            return spoken.left(box) + QCoreApplication::translate("TBuffer", "not checked, %1").arg(text);
+        };
         const TLineFormat& format = buffer.at(lineNumber);
         if (format.uniform() && format.size() >= static_cast<size_t>(lineText.size())) {
-            return format.front().isSilenced() ? QString() : lineText;
+            return format.front().isSilenced() ? QString() : withTaskState(lineText);
         }
         QString spoken;
         const QStringView text(lineText);
@@ -12334,7 +12352,7 @@ QString TBuffer::spokenLine(const int lineNumber) const
             }
         }
         spoken.append(text.sliced(audibleStart));
-        return spoken;
+        return withTaskState(spoken);
     }
     // A wrapped row is heard once, at its first row
     if (pBlock->kind != TMarkdownBlock::Kind::TableRow || (markdownBuffer.at(lineNumber) == 0 && wrapsFromPreviousLine(lineNumber))) {
