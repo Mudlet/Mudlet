@@ -35,6 +35,7 @@
 #include <QScrollArea>
 #include <QToolButton>
 #include <QTreeWidget>
+#include <QTreeWidgetItemIterator>
 #include <QtTest/QtTest>
 
 #include "ChipRow.h"
@@ -372,6 +373,105 @@ private:
     {
         const QList<QListWidgetItem*> found = sidebar()->findItems(text, Qt::MatchExactly);
         return found.isEmpty() ? nullptr : found.first();
+    }
+
+    // The focus events a screen reader is sent from one view. Qt calls an installed handler in place of the
+    // platform's, but only while accessibility is active.
+    class FocusRecorder
+    {
+    public:
+        struct Heard
+        {
+            QString name;
+            bool focused = false;
+        };
+
+        explicit FocusRecorder(QObject* pView)
+        : mWasActive(QAccessible::isActive())
+        , mpPrevious(QAccessible::installUpdateHandler(record))
+        {
+            watched() = pView;
+            heard().clear();
+            QAccessible::setActive(true);
+        }
+        ~FocusRecorder()
+        {
+            QAccessible::installUpdateHandler(mpPrevious);
+            QAccessible::setActive(mWasActive);
+            watched() = nullptr;
+        }
+        static QList<Heard>& heard()
+        {
+            static QList<Heard> events;
+            return events;
+        }
+
+    private:
+        static QObject*& watched()
+        {
+            static QObject* pView = nullptr;
+            return pView;
+        }
+        // Resolved on arrival, as a platform does, since the row the event resolves to is what can be wrong
+        static void record(QAccessibleEvent* pEvent)
+        {
+            if (pEvent->type() != QAccessible::Focus || pEvent->object() != watched()) {
+                return;
+            }
+            QAccessibleInterface* pInterface = pEvent->accessibleInterface();
+            heard().append({pInterface ? pInterface->text(QAccessible::Name) : QString(), pInterface && pInterface->state().focused});
+        }
+        const bool mWasActive;
+        const QAccessible::UpdateHandler mpPrevious;
+    };
+
+    // The name QAccessibleTableCell gives a row
+    static QString spokenNameOf(const QModelIndex& index)
+    {
+        const QString name = index.data(Qt::AccessibleTextRole).toString();
+        return name.isEmpty() ? index.data(Qt::DisplayRole).toString() : name;
+    }
+
+    // Empty when the focus event after the key resolves to the row the key landed on, and that row is focused
+    QString misheardAfter(QAbstractItemView* pView, const Qt::Key key)
+    {
+        FocusRecorder::heard().clear();
+        QTest::keyClick(pView, key);
+        settle();
+        const QString keyName = QKeySequence(key).toString(QKeySequence::PortableText);
+        const QString expected = spokenNameOf(pView->currentIndex());
+        if (FocusRecorder::heard().isEmpty()) {
+            return qsl("%1 onto \"%2\" sent no focus event").arg(keyName, expected);
+        }
+        const FocusRecorder::Heard& heard = FocusRecorder::heard().constLast();
+        if (heard.name == expected && heard.focused) {
+            return QString();
+        }
+        return qsl("%1 onto \"%2\" was sent as \"%3\"%4").arg(keyName, expected, heard.name, heard.focused ? QString() : qsl(", not focused"));
+    }
+
+    // End, then Up row by row back to the top
+    QStringList misheardUpTheSidebar()
+    {
+        QStringList misheard;
+        if (const QString miss = misheardAfter(sidebar(), Qt::Key_End); !miss.isEmpty()) {
+            misheard << miss;
+        }
+        for (int step = 0; sidebar()->currentRow() > 0 && step < sidebar()->count(); ++step) {
+            if (const QString miss = misheardAfter(sidebar(), Qt::Key_Up); !miss.isEmpty()) {
+                misheard << miss;
+            }
+        }
+        return misheard;
+    }
+
+    // The deepest last row of an expanded folder
+    static QTreeWidgetItem* lastRowOf(QTreeWidgetItem* pItem)
+    {
+        while (pItem->childCount() > 0) {
+            pItem = pItem->child(pItem->childCount() - 1);
+        }
+        return pItem;
     }
 
 private slots:
@@ -762,6 +862,104 @@ private slots:
         QTest::keyClick(codeEditor(), Qt::Key_Tab);
         settle();
         QCOMPARE(QApplication::focusWidget(), codeEditor());
+    }
+
+    // The sidebar most players have, as the Folders view is off by default
+    void test_aScreenReaderIsSentEverySidebarRowWithoutTheFoldersView()
+    {
+        show(Section::Triggers);
+        mpHost->setFolderViewInEditor(false);
+        settle();
+        auto restore = qScopeGuard([this]() {
+            mpHost->setFolderViewInEditor(true);
+            settle();
+        });
+        QVERIFY2(!mpEditor->mpSidebarItem_folders->listWidget(), "the Folders row is still in the sidebar with the Folders view off");
+        for (int row = 0; row < sidebar()->count(); ++row) {
+            QVERIFY2(!sidebar()->item(row)->isHidden(), qPrintable(qsl("the sidebar's row %1, \"%2\", is hidden").arg(QString::number(row), sidebar()->item(row)->text())));
+        }
+
+        const FocusRecorder recorder(sidebar());
+        sidebar()->setFocus(Qt::TabFocusReason);
+        settle();
+        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(sidebar()));
+        const QStringList misheard = misheardUpTheSidebar();
+        QCOMPARE(sidebar()->currentRow(), 0);
+        QVERIFY2(misheard.isEmpty(), qPrintable(misheard.join(qsl("; "))));
+
+        // Turned back on with accessibility active: the rows after the Folders row move down one, and each is still sent as itself
+        mpHost->setFolderViewInEditor(true);
+        settle();
+        QCOMPARE(mpEditor->mpSidebarItem_folders->listWidget(), sidebar());
+        const QStringList misheardWithFolders = misheardUpTheSidebar();
+        QCOMPARE(sidebar()->currentRow(), 0);
+        QVERIFY2(misheardWithFolders.isEmpty(), qPrintable(misheardWithFolders.join(qsl("; "))));
+        QVERIFY2(QApplication::focusWidget() == sidebar(), qPrintable(qsl("arrowing up the sidebar moved the keyboard to %1").arg(describe(QApplication::focusWidget()))));
+    }
+
+    void test_aScreenReaderIsSentTheRowsBelowACollapsedFolder()
+    {
+        show(Section::Scripts);
+        QTreeWidget* pTree = mpEditor->treeWidget_scripts;
+        // The script with events that the other cases find on show
+        QTreeWidgetItem* pWasCurrent = pTree->currentItem();
+        QVERIFY(pWasCurrent);
+        auto restore = qScopeGuard([this, pTree, pWasCurrent]() {
+            pTree->setCurrentItem(pWasCurrent);
+            mpEditor->slot_scriptsSelected(pWasCurrent);
+            settle();
+        });
+        pTree->expandAll();
+        settle();
+
+        // A folder with three rows after its children, which a collapse moves up into the children's places
+        static constexpr int scmRowsChecked = 3;
+        QTreeWidgetItem* pFolder = nullptr;
+        QTreeWidgetItem* pLastChecked = nullptr;
+        for (QTreeWidgetItemIterator it(pTree); *it && !pFolder; ++it) {
+            if (!(*it)->parent() || (*it)->childCount() == 0) {
+                continue;
+            }
+            QTreeWidgetItem* pBelow = lastRowOf(*it);
+            int rows = 0;
+            while (rows < scmRowsChecked && (pBelow = pTree->itemBelow(pBelow))) {
+                ++rows;
+            }
+            if (rows == scmRowsChecked) {
+                pFolder = *it;
+                pLastChecked = pBelow;
+            }
+        }
+        QVERIFY2(pFolder, "the scripts have no folder with rows below it to collapse");
+
+        pTree->setFocus(Qt::TabFocusReason);
+        settle();
+        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(pTree));
+        const FocusRecorder recorder(pTree);
+        // Down over the rows and back caches an accessible interface for each, which a collapse leaves stale
+        QTest::keyClick(pTree, Qt::Key_Home);
+        settle();
+        for (int step = 0; pTree->currentItem() != pLastChecked && step < 500; ++step) {
+            QTest::keyClick(pTree, Qt::Key_Down);
+            settle();
+        }
+        QCOMPARE(pTree->currentItem(), pLastChecked);
+        for (int step = 0; pTree->currentItem() != pFolder && step < 500; ++step) {
+            QTest::keyClick(pTree, Qt::Key_Up);
+            settle();
+        }
+        QCOMPARE(pTree->currentItem(), pFolder);
+
+        QTest::keyClick(pTree, Qt::Key_Left);
+        settle();
+        QVERIFY2(!pFolder->isExpanded(), qPrintable(qsl("Left did not collapse \"%1\"").arg(pFolder->text(0))));
+        QStringList misheard;
+        for (int step = 0; step < scmRowsChecked; ++step) {
+            if (const QString miss = misheardAfter(pTree, Qt::Key_Down); !miss.isEmpty()) {
+                misheard << miss;
+            }
+        }
+        QVERIFY2(misheard.isEmpty(), qPrintable(qsl("below the collapsed \"%1\": %2").arg(pFolder->text(0), misheard.join(qsl("; ")))));
     }
 };
 

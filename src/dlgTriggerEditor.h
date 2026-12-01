@@ -342,6 +342,7 @@ public:
     void updateHiddenVariablesCount();
     void updateEditorSidebarToggle();
     void setEditorSidebarLabelsShown(const bool shown);
+    void setEditorSidebarFoldersRowShown(const bool shown);
     void syncEditorSidebarSelection();
     struct EditorSidebarWidths
     {
@@ -964,6 +965,9 @@ private:
     // Also what the Ctrl+1 to Ctrl+0 shortcuts are on, which a key grab takes off
     QList<QAction*> mEditorViewActions;
     QListWidgetItem* mpSidebarItem_folders = nullptr;
+    // The Folders row's owner while the Folders view is unavailable and the row is out of the list
+    std::unique_ptr<QListWidgetItem> mpSidebarItem_foldersOutOfList;
+    int mEditorSidebarFoldersRow = -1;
     bool mEditorSidebarActionInFlight = false;
     // From a press on the sidebar to its release, so a row chosen then is told from one arrowed to
     bool mEditorSidebarMouseDown = false;

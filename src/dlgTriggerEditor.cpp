@@ -1394,7 +1394,8 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     addEditorSidebarRow(viewVarsAction, EditorViewType::cmVarsView, qsl(":/icons/editor-variables.svg"));
     mpSidebarItem_folders = addEditorSidebarRow(mpViewFoldersAction, EditorViewType::cmUnknownView, qsl(":/icons/editor-folder.svg"));
     mpSidebarItem_folders->setData(scmRole_editorSidebarFolders, true);
-    mpSidebarItem_folders->setHidden(!mpViewFoldersAction->isVisible());
+    mEditorSidebarFoldersRow = mpListWidget_editorSidebar->row(mpSidebarItem_folders);
+    setEditorSidebarFoldersRowShown(mpViewFoldersAction->isVisible());
     addEditorSidebarSeparator();
     addEditorSidebarRow(viewErrorsAction, EditorViewType::cmUnknownView, qsl(":/icons/editor-errors.svg"));
     addEditorSidebarRow(viewStatsAction, EditorViewType::cmUnknownView, qsl(":/icons/editor-statistics.svg"));
@@ -16751,6 +16752,26 @@ void dlgTriggerEditor::setEditorSidebarLabelsShown(const bool shown)
     updateEditorSidebarMode();
 }
 
+// Taken out rather than hidden: QListView's focus event carries a visual row number and QAccessibleList::child() uses
+// it as a model row, so each row after a hidden one would reach a screen reader as the row above it (Qt 6.11)
+void dlgTriggerEditor::setEditorSidebarFoldersRowShown(const bool shown)
+{
+    const bool inTheList = !mpSidebarItem_foldersOutOfList;
+    if (!mpSidebarItem_folders || shown == inTheList) {
+        return;
+    }
+    {
+        // Taking out or putting in a row can move the current row, which must not open a view
+        const QSignalBlocker blocker(mpListWidget_editorSidebar);
+        if (shown) {
+            mpListWidget_editorSidebar->insertItem(mEditorSidebarFoldersRow, mpSidebarItem_foldersOutOfList.release());
+        } else {
+            mpSidebarItem_foldersOutOfList.reset(mpListWidget_editorSidebar->takeItem(mpListWidget_editorSidebar->row(mpSidebarItem_folders)));
+        }
+    }
+    syncEditorSidebarSelection();
+}
+
 // No icon yet: its tint is unknown until applyEditorShellStyle() has read the theme
 QListWidgetItem* dlgTriggerEditor::addEditorSidebarRow(QAction* pAction, const EditorViewType view, const QString& iconFile)
 {
@@ -16925,6 +16946,10 @@ dlgTriggerEditor::EditorSidebarWidths dlgTriggerEditor::editorSidebarWidths() co
     int widestRow = 0;
     for (int row = 0, rows = mpListWidget_editorSidebar->count(); row < rows; ++row) {
         widestRow = std::max(widestRow, uiDesign::sidebarRowWidth(mpListWidget_editorSidebar, mpListWidget_editorSidebar->item(row)->text()));
+    }
+    // Out of the list as well, so turning the Folders view on or off moves neither width
+    if (mpSidebarItem_foldersOutOfList) {
+        widestRow = std::max(widestRow, uiDesign::sidebarRowWidth(mpListWidget_editorSidebar, mpSidebarItem_foldersOutOfList->text()));
     }
     widths.expanded = std::clamp(2 * scmEditorSidebarPadding + widestRow, scmEditorSidebarRailWidth, scmEditorSidebarMaximumWidth);
 
@@ -20304,12 +20329,10 @@ void dlgTriggerEditor::collapseHiddenSelections()
 void dlgTriggerEditor::setFolderViewAvailable(const bool available)
 {
     mpViewFoldersAction->setVisible(available);
-    if (mpSidebarItem_folders) {
-        mpSidebarItem_folders->setHidden(!available);
+    if (!available && mFolderViewActive) {
+        leaveFolderView();
+        showView(mCurrentView);
     }
-    if (available || !mFolderViewActive) {
-        return;
-    }
-    leaveFolderView();
-    showView(mCurrentView);
+    // After the view has moved off the Folders row, so taking the row out moves no selection
+    setEditorSidebarFoldersRowShown(available);
 }
