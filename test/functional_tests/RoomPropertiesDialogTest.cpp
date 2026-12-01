@@ -41,6 +41,7 @@
 #include <QDialogButtonBox>
 #include <QElapsedTimer>
 #include <QFileInfo>
+#include <QFontInfo>
 #include <QFontMetrics>
 #include <QImage>
 #include <QLabel>
@@ -63,6 +64,7 @@
 #include "HostManager.h"
 #include "MudletInstanceCoordinator.h"
 #include "MudletApp.h"
+#include "PixelTestHelper.h"
 #include "T2DMap.h"
 #include "TMap.h"
 #include "TRoom.h"
@@ -450,6 +452,44 @@ private:
         return result;
     }
 
+    // A line a few pixels past a field's content, which a control held to a field's height would clip
+    static constexpr int scmLargerFontLine = uiDesign::scmInputContentHeight + 4;
+
+    // Both rows at the height their font asks for, past a field's: every part one height and level with the field,
+    // no text clipped inside its frame, the buttons square and the swatch across all but its inset
+    void verifyColourRowsFitTheirText(const dlgRoomProperties* pDlg)
+    {
+        const int frame = uiDesign::scmInputHeight - uiDesign::scmInputContentHeight;
+        uiDesign::ColourValue* pSymbol = symbolColour(pDlg);
+        uiDesign::ColourValue* pBorder = borderColour(pDlg);
+        QSpinBox* pOpacity = borderOpacity(pDlg);
+        QVERIFY2(pSymbol && pBorder && pOpacity, "the dialog has no colour fields, or no opacity for the border");
+        const int expected = uiDesign::inputHeight(pDlg->widget_borderColor);
+        QVERIFY2(expected > uiDesign::scmInputHeight,
+                 qPrintable(qsl("the rows' font asks for %1px, no more than a field's %2px, so nothing here is measured").arg(expected).arg(uiDesign::scmInputHeight)));
+        const QList<std::pair<uiDesign::ColourValue*, QList<QWidget*>>> rows{{pSymbol, {pSymbol, pDlg->pushButton_setSymbolColor, pDlg->pushButton_resetSymbolColor}},
+                                                                             {pBorder, {pBorder, pOpacity, pDlg->pushButton_setBorderColor, pDlg->pushButton_resetBorderColor}}};
+        for (const auto& [pField, parts] : rows) {
+            for (QWidget* pPart : parts) {
+                QVERIFY2(pPart->height() == expected, qPrintable(qsl("%1 is %2px tall, not the %3px its font asks for").arg(pPart->objectName()).arg(pPart->height()).arg(expected)));
+                QVERIFY2(qAbs(pPart->geometry().center().y() - pField->geometry().center().y()) <= 1, qPrintable(qsl("%1 is not level with %2").arg(pPart->objectName(), pField->objectName())));
+                if (qobject_cast<QPushButton*>(pPart)) {
+                    QCOMPARE(pPart->width(), pPart->height());
+                } else {
+                    QVERIFY2(pPart->height() - frame >= pPart->fontMetrics().height(),
+                             qPrintable(qsl("%1 clips its %2px line at %3px").arg(pPart->objectName()).arg(pPart->fontMetrics().height()).arg(pPart->height())));
+                }
+            }
+        }
+        const QList<QColor> swatch = swatchRow(pBorder);
+        QVERIFY2(std::all_of(swatch.cbegin(),
+                             swatch.cend(),
+                             [](const QColor& pixel) {
+                                 return pixel == QColor(Qt::darkGreen);
+                             }),
+                 "the border's swatch does not reach across the taller field to its inset");
+    }
+
     static uiDesign::ColourValue* symbolColour(const dlgRoomProperties* pDlg) { return pDlg->findChild<uiDesign::ColourValue*>(qsl("roomPropertiesSymbolColour")); }
     static uiDesign::ColourValue* borderColour(const dlgRoomProperties* pDlg) { return pDlg->findChild<uiDesign::ColourValue*>(qsl("roomPropertiesBorderColour")); }
     static QSpinBox* borderOpacity(const dlgRoomProperties* pDlg) { return pDlg->findChild<QSpinBox*>(qsl("roomPropertiesBorderOpacity")); }
@@ -462,7 +502,7 @@ private:
         const qreal ratio = image.devicePixelRatio();
         const int middle = pField->height() / 2;
         // Inside the swatch's hairline, which spans the field's height less 2 * (hairline + inset) pixels
-        const int reach = middle - 5;
+        const int reach = middle - 6;
         QList<QColor> row;
         for (int x = middle - reach; x <= middle + reach; ++x) {
             row.append(image.pixelColor(QPointF(x * ratio, (pField->height() / 2) * ratio).toPoint()));
@@ -899,17 +939,17 @@ private slots:
         QVERIFY2(!pDlg->findChild<QSpinBox*>(qsl("roomPropertiesSymbolOpacity")), "the symbol, which is never see-through, was given an opacity");
         for (QPushButton* pButton : {pDlg->pushButton_setSymbolColor, pDlg->pushButton_setBorderColor, pDlg->pushButton_resetSymbolColor, pDlg->pushButton_resetBorderColor}) {
             QVERIFY2(pButton->text().isEmpty() && !pButton->icon().isNull(), qPrintable(qsl("%1 is not a glyph button: '%2'").arg(pButton->objectName(), pButton->text())));
-            QCOMPARE(pButton->size(), QSize(uiDesign::scmColourWellHeight, uiDesign::scmColourWellHeight));
+            QCOMPARE(pButton->size(), QSize(uiDesign::scmInputHeight, uiDesign::scmInputHeight));
         }
-        // The same compact row as the settings' colour cards, its buttons drawn with the design's button face
-        QCOMPARE(pSymbol->height(), uiDesign::scmColourWellHeight);
-        QCOMPARE(pBorder->height(), uiDesign::scmColourWellHeight);
-        QCOMPARE(borderOpacity(pDlg)->height(), uiDesign::scmColourWellHeight);
+        // The same row as the settings' colour cards, at a field's height, its buttons drawn with the design's button face
+        QCOMPARE(pSymbol->height(), uiDesign::scmInputHeight);
+        QCOMPARE(pBorder->height(), uiDesign::scmInputHeight);
+        QCOMPARE(borderOpacity(pDlg)->height(), uiDesign::scmInputHeight);
         QPushButton reference;
-        reference.setStyleSheet(uiDesign::buttonStyleSheet(uiDesign::themeTokens()));
+        reference.setStyleSheet(uiDesign::buttonStyleSheet(uiDesign::themeTokens(), uiDesign::scmInputContentHeight));
         reference.setFixedSize(pDlg->pushButton_setSymbolColor->size());
         const QImage referenceImage = reference.grab().toImage();
-        const QPoint onTheFace(2, uiDesign::scmColourWellHeight / 2);
+        const QPoint onTheFace(2, uiDesign::scmInputHeight / 2);
         for (QPushButton* pButton : {pDlg->pushButton_setSymbolColor, pDlg->pushButton_setBorderColor}) {
             const QImage image = pButton->grab().toImage();
             const QColor face = image.pixelColor(onTheFace * image.devicePixelRatio());
@@ -918,6 +958,42 @@ private slots:
         }
         QVERIFY(pDlg->pushButton_resetSymbolColor->isEnabled());
         QVERIFY(pDlg->pushButton_resetBorderColor->isEnabled());
+    }
+
+    // A font whose line is taller than a field's takes both colour rows up with it: field, opacity box and the
+    // square buttons one height, no text clipped inside its frame, and the swatch keeping its inset
+    void theColourRowsGrowTogetherWithALargerFont()
+    {
+        const QFont priorFont = QApplication::font();
+        QApplication::setFont(TestPixels::fontWithLineOfAtLeast(priorFont, scmLargerFontLine));
+        auto restore = qScopeGuard([priorFont]() {
+            QApplication::setFont(priorFont);
+        });
+        buildMap();
+        room(scmFirstRoom)->mSymbol = qsl("=");
+        room(scmFirstRoom)->mBorderColor = QColor(Qt::darkGreen);
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        pDlg->tabWidget_room->setCurrentWidget(pDlg->tab_appearance);
+        pDlg->show();
+        QVERIFY(QTest::qWaitForWindowExposed(pDlg));
+        verifyColourRowsFitTheirText(pDlg);
+    }
+
+    // The same for a font a stylesheet brings once the dialog is open, as a profile's does through the map it opens on
+    void theColourRowsFollowAStyleSheetFontSetWhileOpen()
+    {
+        buildMap();
+        room(scmFirstRoom)->mSymbol = qsl("=");
+        room(scmFirstRoom)->mBorderColor = QColor(Qt::darkGreen);
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        pDlg->tabWidget_room->setCurrentWidget(pDlg->tab_appearance);
+        pDlg->show();
+        QVERIFY(QTest::qWaitForWindowExposed(pDlg));
+        QCOMPARE(symbolColour(pDlg)->height(), uiDesign::scmInputHeight);
+        const QFont larger = TestPixels::fontWithLineOfAtLeast(QApplication::font(), scmLargerFontLine);
+        pDlg->setStyleSheet(qsl("QWidget { font-size: %1px; }").arg(QFontInfo(larger).pixelSize()));
+        QTRY_VERIFY2(symbolColour(pDlg)->height() > uiDesign::scmInputHeight, "the symbol's colour row did not grow with the font");
+        verifyColourRowsFitTheirText(pDlg);
     }
 
     // With no colour of its own the field is empty, says why, and its swatch shows what the room is drawn with
@@ -944,7 +1020,7 @@ private slots:
         QCOMPARE(pSymbol->placeholderText(), qsl("Automatic"));
         QCOMPARE(pBorder->placeholderText(), mpHost->mRoomBorderColor.name(QColor::HexRgb).toUpper());
         // ...so it is no wider than a field showing a code, as every other colour field is
-        const uiDesign::ColourValue codeOnly(pDlg->widget_borderColor, uiDesign::ColourRowSize::Compact);
+        const uiDesign::ColourValue codeOnly(pDlg->widget_borderColor);
         QCOMPARE(pBorder->width(), codeOnly.sizeHint().width());
         // The symbol is black or white, whichever stands out against the room
         QCOMPARE(swatchOf(pSymbol), QColor(Qt::black));
@@ -1021,7 +1097,7 @@ private slots:
         const QPoint onTheSwatch(middle, middle);
         const QPoint onTheCode(pBorder->width() - middle, middle);
         // In the inset between the swatch and the field's frame
-        const QPoint onTheRing(uiDesign::scmInputBorderWidth + 1, middle);
+        const QPoint onTheRing(uiDesign::scmInputBorderWidth + 2, middle);
         const auto ringInk = [pBorder, onTheRing]() {
             const QImage image = pBorder->grab().toImage();
             return image.pixelColor(onTheRing * image.devicePixelRatio());
@@ -1337,6 +1413,55 @@ private slots:
         QCOMPARE(room(scmSecondRoom)->mSymbolColor, QColor(Qt::blue));
         QCOMPARE(room(scmFirstRoom)->mSymbol, qsl("!"));
         QCOMPARE(room(scmSecondRoom)->mSymbol, qsl("?"));
+    }
+
+    // The fields show one room's colours, so for rooms that differ, the colour shown typed again in another spelling
+    // is a colour decided for them all
+    void theColourShownTypedForRoomsThatDifferReachesThemAll()
+    {
+        enum class Form { Short, LowerCase, AsShown };
+        for (const Form form : {Form::Short, Form::LowerCase, Form::AsShown}) {
+            const QString spelling = form == Form::Short ? qsl("in its short form") : form == Form::LowerCase ? qsl("in lower case") : qsl("as it is shown");
+            buildMap();
+            mp2dMap->mAreaID = mAreaId;
+            const QList<int> roomIds{scmFirstRoom, scmSecondRoom};
+            // Letters in every code, as a code of digits alone in lower case is the code shown
+            const QList<QColor> borders{QColor(0xAA, 0xBB, 0xCC), QColor(0xDD, 0xEE, 0xFF)};
+            const QList<QColor> symbols{QColor(0xFF, 0xEE, 0xDD), QColor(0xCC, 0xBB, 0xAA)};
+            for (int index = 0; index < roomIds.size(); ++index) {
+                room(roomIds.at(index))->mSymbol = qsl("=");
+                room(roomIds.at(index))->mBorderColor = borders.at(index);
+                room(roomIds.at(index))->mSymbolColor = symbols.at(index);
+            }
+            auto* pDlg = openDialogOn(roomIds);
+            connect(pDlg, &dlgRoomProperties::signal_save_symbol, mp2dMap, &T2DMap::slot_setRoomProperties);
+            pDlg->show();
+            QVERIFY(QTest::qWaitForWindowExposed(pDlg));
+            const QColor shownBorder = borderColour(pDlg)->colour();
+            const QColor shownSymbol = symbolColour(pDlg)->colour();
+            QVERIFY2(borders.contains(shownBorder) && symbols.contains(shownSymbol), "SETUP: the fields do not show a room's own colours");
+
+            const auto spelt = [form](const QColor& colour) {
+                const QString code = colour.name();
+                if (form == Form::Short) {
+                    return qsl("#%1%2%3").arg(code.at(1)).arg(code.at(3)).arg(code.at(5));
+                }
+                return form == Form::AsShown ? code.toUpper() : code;
+            };
+            typeInto(borderColour(pDlg), spelt(shownBorder), Qt::Key_Return);
+            QCOMPARE(borderColour(pDlg)->text(), shownBorder.name().toUpper());
+            typeInto(symbolColour(pDlg), spelt(shownSymbol), Qt::Key_Return);
+            QCOMPARE(symbolColour(pDlg)->text(), shownSymbol.name().toUpper());
+            pDlg->accept();
+
+            for (const int roomId : roomIds) {
+                QVERIFY2(room(roomId)->mBorderColor == shownBorder,
+                         qPrintable(qsl("the border colour shown, typed %1, left room %2 at %3").arg(spelling).arg(roomId).arg(room(roomId)->mBorderColor.name().toUpper())));
+                QVERIFY2(room(roomId)->mSymbolColor == shownSymbol,
+                         qPrintable(qsl("the symbol colour shown, typed %1, left room %2 at %3").arg(spelling).arg(roomId).arg(room(roomId)->mSymbolColor.name().toUpper())));
+            }
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        }
     }
 
     // The border controls preview onto the rooms themselves as they are moved,
