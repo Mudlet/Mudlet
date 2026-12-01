@@ -335,6 +335,15 @@ inline constexpr int scmInputStepperWidth = 16;
 // carries a menu.
 inline constexpr int scmInputDropDownWidth = 18;
 
+inline constexpr int scmIconButtonGlyphSize = 16;
+// Puts the glyph in the middle of a square a field's height
+inline constexpr int scmIconButtonInset = (scmInputHeight - scmIconButtonGlyphSize) / 2;
+
+// A button that is a glyph and no word, drawn with no face: a frame round a glyph this small reads as a second
+// control. The hairline is there at rest in no colour, so focus moves nothing. The caller fixes the size and re-inks
+// the glyph on every restyle.
+QString iconButtonStyleSheet(const QString& buttonSelector, const ThemeTokens& tokens, const int inset = scmIconButtonInset);
+
 // Spin boxes standing one above another and holding the same kind of number, an opacity or a diameter: one fixed
 // size for all of them, each value right-aligned so the suffixes line up down the column, and inset from the
 // trailing edge so the widest value any of them can hold sits in the middle. Kept so across font and style changes.

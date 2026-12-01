@@ -454,6 +454,27 @@ Only two things differ between the two callers, and both are arguments: the
 selector naming the button, and the corner its own rule rounds to
 (`scmRadiusInput` on a form, `scmToolBarButtonRadius` on the bar).
 
+**A glyph and no word** has a recipe of its own,
+`iconButtonStyleSheet(buttonSelector, tokens, inset)`, which draws no face: a
+frame round a glyph this small reads as a second control. At rest it carries a
+hairline in no colour, under the pointer `hoverSoft`, and with the keyboard on
+it that same hairline in `accent` - there all along, so focus changes no size
+and moves nothing. The selector names the buttons it claims. The caller fixes
+each one to a square, `inputHeight()` beside fields, and re-inks its glyph with
+`tintedIcon()` at `scmIconButtonGlyphSize` on every restyle; the default inset,
+`scmIconButtonInset`, centres that glyph in a square a field's height. The
+script editor's find bar is the first to use it.
+
+Such a button is not given to `keepClickFocusOffControls()`. That call makes a
+push button `Qt::TabFocus`, and Qt's Tab walk visits only `Qt::StrongFocus`
+widgets on macOS while "Keyboard navigation" is off in the system settings, so
+there a button that keeps a click from leaving the accent behind is one the
+keyboard cannot reach. The find bar sets `Qt::StrongFocus` on its four buttons
+in code rather than leaving it to the style, and when a click gives one of them
+the keyboard (`Qt::MouseFocusReason`) it hands the keyboard straight back to
+whichever of its two fields last held it. The press reaches the button after
+that focus change, so the click still lands.
+
 Three kinds of button are left out on purpose:
 
 - **Colour wells** (`generateButtonStyleSheet()`, `mTEXT_ON_BG_STYLESHEET`)
@@ -2124,10 +2145,11 @@ change Qt sends every widget - so `changeEvent()` runs the pass as well, the way
 the editor's does.
 
 The editor redesign follows the same scheme with an `editor*` prefix:
-`editorShell`, `editorSidebar`, `editorPage_<key>`, `editorOptionsRow`, and so
-on, and the About dialog with an `about*` one: `aboutShell`, `aboutArtColumn`,
-`aboutNav`, `aboutNavButton_<key>`, `aboutStack`, `aboutPage_<key>` and
-`aboutColumn_<key>`.
+`editorShell`, `editorSidebar`, `editorPage_<key>`, `editorOptionsRow`,
+`editorFindBar` - the find bar over the code pane, which sets its own sheet
+scoped by that name - and so on, and the About dialog with an `about*` one:
+`aboutShell`, `aboutArtColumn`, `aboutNav`, `aboutNavButton_<key>`,
+`aboutStack`, `aboutPage_<key>` and `aboutColumn_<key>`.
 
 ...and the package manager's, with a `packages*` prefix on what the shell adds and the `.ui`
 file's own names kept on everything else, since every other package test presses those.
@@ -2412,7 +2434,10 @@ appearance and fails if that count drops below a pinned floor, so a walk that
 silently stopped finding widgets cannot pass as a clean one.
 
 It skips three things, each for a reason rather than for convenience: the edbee
-code pane, which carries a syntax theme with a background of its own; a colour
+code pane, which carries a syntax theme with a background of its own - though
+not the find bar standing over it, a card of the design's own, which is opened
+over the trigger's code with a term in its find field and walked against a
+floor of its own; a colour
 well, whose fill is a value and whose words are chosen against that fill by
 `generateButtonStyleSheet()` - skipped by object name, listed in `wellNames()`;
 and a *disabled* push button, the one control neither window draws the surface
@@ -2491,6 +2516,30 @@ point the close button at a picture. A case reads pixels: with two notes open,
 both tabs stand on the page with nothing behind them, the chosen one's word on the
 accent underline and the other's on the hairline. And an appearance change has to rebuild
 both sheets with the new field tone - nothing outside this window restyles it.
+
+**`test/functional_tests/EditorSearchTest.cpp`** holds the find bar over the
+script editor's code to the keyboard, in both appearances. Tab from the find
+field walks its six controls in reading order and then leaves the bar, and
+Shift+Tab from that field never stops on the bar itself; every control carries
+an accessible name, and every button a tooltip, a glyph and no word. With the
+keyboard given to each control in turn, pixels inside that control change and
+some of them are the accent, which none are at rest, while neither the bar nor
+any control in it moves or changes size - read off a grab of the window, so the
+code round the card's corners is in the picture. A change alone would not do:
+a focused button also draws its glyph in `accentText`, which changes pixels with
+no hairline at all. Return and Enter each press a focused button once. With the
+editor at its narrowest, the bar stands inside the code pane, 8px off its
+trailing edge or the scroll bar there, rather than at its size hint. Each button
+is `Qt::StrongFocus` after the appearance's restyle, and a mouse click on one,
+made from either field, presses it once and leaves the keyboard in that field
+with no accent on the button. The card a few pixels inside the hairline reads
+the appearance's `card` tone, which holds only while the editor's own restyle
+reaches the bar, and a LanguageChange sent to the bar puts back an accessible
+name and a tooltip that were cleared. The bar listens for no
+`signal_appearanceChanged` of its own, so the appearance switch these cases make
+reaches it only through the editor's StyleChange and PaletteChange, the path a
+system theme switch under "follow the system" takes. That such a switch sends
+the editor those events is Qt's part and is not staged here.
 
 **`test/functional_tests/UnderlinedTabStripTest.cpp`** reads every strip the tab
 recipe draws - the notepad's, the package manager's and both of the connection

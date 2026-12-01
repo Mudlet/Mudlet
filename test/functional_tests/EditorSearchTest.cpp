@@ -27,12 +27,15 @@
 #include <QComboBox>
 #include <QHeaderView>
 #include <QLineEdit>
+#include <QPushButton>
+#include <QScrollBar>
 #include <QTemporaryDir>
 #include <QTreeWidget>
 #include <QScopeGuard>
 #include <QThread>
 #include <QtTest/QtTest>
 #include <chrono>
+#include <functional>
 
 #include "Host.h"
 #include "HostDialogs.h"
@@ -62,8 +65,10 @@
 #include "edbee/texteditorcontroller.h"
 #include "edbee/texteditorwidget.h"
 #include "mudlet.h"
+#include "uiDesign.h"
 
 #include "GroupedTest.h"
+#include "PixelTestHelper.h"
 
 using namespace std::chrono_literals;
 
@@ -310,6 +315,119 @@ private:
 
         QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("qaSearchVariable = \"%1 value\"").arg(mNeedle)));
         QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("%1Variable = \"%1 too\"").arg(mNeedle)));
+    }
+
+    // The most a pixel of the focus hairline may differ from the accent per channel
+    static constexpr int scmAccentTolerance = 6;
+    // As slot_sourceFindMove() keeps the bar off the pane's trailing and bottom edges
+    static constexpr int scmFindBarInset = 8;
+
+    dlgSourceEditorFindArea* findBar() const { return mpEditor->mpSourceEditorFindArea; }
+
+    QList<QPushButton*> findBarButtons() const
+    {
+        dlgSourceEditorFindArea* pBar = findBar();
+        return {pBar->pushButton_findPrevious, pBar->pushButton_findNext, pBar->pushButton_replace, pBar->pushButton_close};
+    }
+
+    // In reading order
+    QList<QWidget*> findBarControls() const
+    {
+        dlgSourceEditorFindArea* pBar = findBar();
+        return {pBar->lineEdit_findText, pBar->pushButton_findPrevious, pBar->pushButton_findNext, pBar->lineEdit_replaceText, pBar->pushButton_replace, pBar->pushButton_close};
+    }
+
+    static QString nameOf(const QWidget* pWidget)
+    {
+        if (!pWidget) {
+            return qsl("nothing");
+        }
+        return pWidget->objectName().isEmpty() ? QString::fromLatin1(pWidget->metaObject()->className()) : pWidget->objectName();
+    }
+
+    static void addAppearances()
+    {
+        QTest::addColumn<int>("appearance");
+        QTest::newRow("light") << static_cast<int>(enums::Appearance::light);
+        QTest::newRow("dark") << static_cast<int>(enums::Appearance::dark);
+    }
+
+    // What a find bar case changes, put back for the cases after it
+    std::function<void()> rememberTheEditor()
+    {
+        const enums::Appearance appearance = mudlet::self()->mAppearance;
+        const EditorViewType view = mpEditor->mCurrentView;
+        QTreeWidgetItem* pScript = mpEditor->treeWidget_scripts->currentItem();
+        const QSize size = mpEditor->size();
+        return [this, appearance, view, pScript, size]() {
+            findBar()->lineEdit_findText->clear();
+            findBar()->lineEdit_replaceText->clear();
+            mpEditor->slot_closeSourceFind();
+            mpEditor->resize(size);
+            if (pScript) {
+                mpEditor->treeWidget_scripts->setCurrentItem(pScript);
+                mpEditor->slot_scriptsSelected(pScript);
+            }
+            if (view == EditorViewType::cmVarsView) {
+                mpEditor->slot_showVariables();
+            } else if (view != EditorViewType::cmScriptView && view != EditorViewType::cmUnknownView) {
+                mpEditor->showView(view);
+            }
+            TestPixels::setAppearanceAndWait(appearance, mpEditor);
+        };
+    }
+
+    // The code pane shows only for an item that carries code
+    void openTheFindBar(const enums::Appearance appearance)
+    {
+        TestPixels::setAppearanceAndWait(appearance, mpEditor);
+        mpEditor->slot_showScripts();
+        QTreeWidgetItem* pScript = mpEditor->treeWidget_scripts->findItems(qsl("qaSearchScript"), Qt::MatchExactly | Qt::MatchRecursive).value(0);
+        QVERIFY2(pScript, "the script whose code the find bar opens over is not in the tree");
+        mpEditor->treeWidget_scripts->setCurrentItem(pScript);
+        mpEditor->slot_scriptsSelected(pScript);
+        mpEditor->activateWindow();
+        QVERIFY2(QTest::qWaitForWindowActive(mpEditor), "the editor never became the active window, so nothing in it can hold the keyboard");
+        mpEditor->slot_openSourceFind();
+        TestPixels::settle();
+        QVERIFY2(findBar()->isVisible(), "the find bar did not open over the code");
+    }
+
+    // From the window, so what shows round the bar's corners is in the picture
+    QImage shotOfTheFindBar() const
+    {
+        TestPixels::settle();
+        return mpEditor->grab(QRect(findBar()->mapTo(mpEditor, QPoint(0, 0)), findBar()->size())).toImage().convertToFormat(QImage::Format_ARGB32);
+    }
+
+    // A grab is in device pixels while geometry is logical
+    QImage controlIn(const QImage& barShot, const QWidget* pControl) const
+    {
+        const qreal ratio = barShot.devicePixelRatio();
+        const QRect area(pControl->mapTo(findBar(), QPoint(0, 0)), pControl->size());
+        return barShot.copy(QRect(qRound(area.x() * ratio), qRound(area.y() * ratio), qRound(area.width() * ratio), qRound(area.height() * ratio)));
+    }
+
+    static int pixelsReading(const QImage& shot, const QColor& colour)
+    {
+        int found = 0;
+        for (int y = 0; y < shot.height(); ++y) {
+            for (int x = 0; x < shot.width(); ++x) {
+                if (TestPixels::readsAs(shot.pixelColor(x, y), colour, scmAccentTolerance)) {
+                    ++found;
+                }
+            }
+        }
+        return found;
+    }
+
+    QList<QRect> findBarGeometry() const
+    {
+        QList<QRect> boxes{findBar()->geometry()};
+        for (const QWidget* pControl : findBarControls()) {
+            boxes << pControl->geometry();
+        }
+        return boxes;
     }
 
 private slots:
@@ -931,6 +1049,249 @@ private slots:
         mpEditor->slot_sourceReplace();
         mpEditor->slot_sourceReplace();
         QCOMPARE(mpEditor->mpSourceEditorEdbeeDocument->text(), qsl("alpha delta gamma delta\n"));
+    }
+
+    void test_tabWalksTheFindBarInReadingOrder_data() { addAppearances(); }
+
+    // The bar itself shows nothing with the keyboard on it, so it must not be a stop of its own
+    void test_tabWalksTheFindBarInReadingOrder()
+    {
+        QFETCH(int, appearance);
+        const auto restore = qScopeGuard(rememberTheEditor());
+        openTheFindBar(static_cast<enums::Appearance>(appearance));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
+        const QList<QWidget*> controls = findBarControls();
+        controls.first()->setFocus(Qt::TabFocusReason);
+        QStringList visited;
+        for (int step = 0; step < controls.size(); ++step) {
+            visited << nameOf(QApplication::focusWidget());
+            QTest::keyClick(QApplication::focusWidget(), Qt::Key_Tab);
+        }
+        QStringList readingOrder;
+        for (const QWidget* pControl : controls) {
+            readingOrder << nameOf(pControl);
+        }
+        QCOMPARE(visited, readingOrder);
+        QWidget* pAfter = QApplication::focusWidget();
+        QVERIFY2(pAfter && pAfter != findBar() && !findBar()->isAncestorOf(pAfter), qPrintable(qsl("Tab from the last control went to %1, still inside the bar").arg(nameOf(pAfter))));
+
+        controls.first()->setFocus(Qt::TabFocusReason);
+        QTest::keyClick(controls.first(), Qt::Key_Backtab, Qt::ShiftModifier);
+        QVERIFY2(QApplication::focusWidget() != findBar(), "Shift+Tab from the find field put the keyboard on the bar itself, which shows nothing for it");
+    }
+
+    void test_everyFindBarControlIsNamed_data() { addAppearances(); }
+
+    void test_everyFindBarControlIsNamed()
+    {
+        QFETCH(int, appearance);
+        const auto restore = qScopeGuard(rememberTheEditor());
+        openTheFindBar(static_cast<enums::Appearance>(appearance));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
+        for (const QWidget* pControl : findBarControls()) {
+            QVERIFY2(!pControl->accessibleName().isEmpty(), qPrintable(qsl("%1 has no accessible name").arg(nameOf(pControl))));
+        }
+        for (const QPushButton* pButton : findBarButtons()) {
+            QVERIFY2(!pButton->toolTip().isEmpty(), qPrintable(qsl("%1 has no tooltip").arg(nameOf(pButton))));
+            QVERIFY2(!pButton->icon().isNull(), qPrintable(qsl("%1 shows no glyph").arg(nameOf(pButton))));
+            QVERIFY2(pButton->text().isEmpty(), qPrintable(qsl("%1 carries the word \"%2\" beside its glyph").arg(nameOf(pButton), pButton->text())));
+        }
+    }
+
+    void test_theFindBarShowsTheKeyboardOnEveryControl_data() { addAppearances(); }
+
+    // The focus hairline is there at rest in no colour, so it lights without moving anything
+    void test_theFindBarShowsTheKeyboardOnEveryControl()
+    {
+        QFETCH(int, appearance);
+        const auto restore = qScopeGuard(rememberTheEditor());
+        openTheFindBar(static_cast<enums::Appearance>(appearance));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
+        const QColor accent = uiDesign::themeTokens().accent;
+        for (QWidget* pControl : findBarControls()) {
+            mpEditor->mpSourceEditorEdbee->setFocus(Qt::TabFocusReason);
+            const QImage atRest = shotOfTheFindBar();
+            const QList<QRect> restingGeometry = findBarGeometry();
+            QVERIFY2(pixelsReading(controlIn(atRest, pControl), accent) == 0, qPrintable(qsl("%1 carries the accent without the keyboard on it").arg(nameOf(pControl))));
+
+            pControl->setFocus(Qt::TabFocusReason);
+            QVERIFY2(pControl->hasFocus(), qPrintable(qsl("SETUP: %1 did not take the keyboard").arg(nameOf(pControl))));
+            const QImage focused = shotOfTheFindBar();
+            QVERIFY2(controlIn(focused, pControl) != controlIn(atRest, pControl), qPrintable(qsl("not one pixel of %1 changed with the keyboard on it").arg(nameOf(pControl))));
+            QVERIFY2(pixelsReading(controlIn(focused, pControl), accent) > 0, qPrintable(qsl("nothing in the accent shows the keyboard on %1").arg(nameOf(pControl))));
+            QVERIFY2(findBarGeometry() == restingGeometry, qPrintable(qsl("the keyboard on %1 moved or resized the bar or a control in it").arg(nameOf(pControl))));
+        }
+    }
+
+    void test_returnPressesTheFocusedFindBarButton_data() { addAppearances(); }
+
+    // A push button outside a dialog takes only Space
+    void test_returnPressesTheFocusedFindBarButton()
+    {
+        QFETCH(int, appearance);
+        const auto restore = qScopeGuard(rememberTheEditor());
+        openTheFindBar(static_cast<enums::Appearance>(appearance));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        // Nothing in the script matches, so no press changes the code
+        findBar()->lineEdit_findText->setText(qsl("qaMatchesNothingAtAll"));
+
+        for (QPushButton* pButton : findBarButtons()) {
+            for (const Qt::Key key : {Qt::Key_Return, Qt::Key_Enter}) {
+                if (!findBar()->isVisible()) {
+                    mpEditor->slot_openSourceFind();
+                }
+                pButton->setFocus(Qt::TabFocusReason);
+                QSignalSpy pressed(pButton, &QPushButton::clicked);
+                QTest::keyClick(pButton, key);
+                QVERIFY2(pressed.count() == 1, qPrintable(qsl("%1 on a focused %2 pressed it %3 times").arg(QKeySequence(key).toString(), nameOf(pButton), QString::number(pressed.count()))));
+            }
+        }
+        QVERIFY2(!findBar()->isVisible(), "Return on the focused close button left the bar open");
+    }
+
+    void test_theFindBarStaysInsideANarrowCodePane_data() { addAppearances(); }
+
+    void test_theFindBarStaysInsideANarrowCodePane()
+    {
+        QFETCH(int, appearance);
+        const auto restore = qScopeGuard(rememberTheEditor());
+        mpEditor->resize(1300, 800);
+        openTheFindBar(static_cast<enums::Appearance>(appearance));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
+        QWidget* pPane = mpEditor->mpSourceEditorEdbee;
+        const int hinted = findBar()->sizeHint().width();
+        QVERIFY2(pPane->width() > hinted + 2 * scmFindBarInset,
+                 qPrintable(qsl("SETUP: a 1300px editor gives the code pane only %1px, too little for the bar's %2px size hint").arg(QString::number(pPane->width()), QString::number(hinted))));
+        QCOMPARE(findBar()->width(), hinted);
+
+        mpEditor->resize(mpEditor->minimumSizeHint().width(), 800);
+        TestPixels::settle();
+        QVERIFY2(pPane->width() < hinted,
+                 qPrintable(qsl("SETUP: the narrowest editor still gives the code pane %1px, room for the bar's %2px size hint").arg(QString::number(pPane->width()), QString::number(hinted))));
+        const QRect bar = findBar()->geometry();
+        QVERIFY2(pPane->rect().contains(bar),
+                 qPrintable(qsl("the find bar (%1,%2 %3x%4) stands outside the %5x%6 code pane")
+                                    .arg(QString::number(bar.x()), QString::number(bar.y()), QString::number(bar.width()), QString::number(bar.height()))
+                                    .arg(QString::number(pPane->width()), QString::number(pPane->height()))));
+        const QScrollBar* pVerticalBar = mpEditor->mpSourceEditorEdbee->verticalScrollBar();
+        const int trailingEdge = pPane->width() - (pVerticalBar->isVisible() ? pVerticalBar->width() : 0);
+        QCOMPARE(trailingEdge - (bar.right() + 1), scmFindBarInset);
+        QCOMPARE(bar.left(), scmFindBarInset);
+    }
+
+    void test_theFindBarButtonsAreTabStopsOnEveryPlatform_data() { addAppearances(); }
+
+    // With macOS "Keyboard navigation" off, Tab passes over a TabFocus widget; checked after each appearance's restyle
+    void test_theFindBarButtonsAreTabStopsOnEveryPlatform()
+    {
+        QFETCH(int, appearance);
+        const auto restore = qScopeGuard(rememberTheEditor());
+        openTheFindBar(static_cast<enums::Appearance>(appearance));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
+        for (const QPushButton* pButton : findBarButtons()) {
+            QVERIFY2(pButton->focusPolicy() == Qt::StrongFocus,
+                     qPrintable(qsl("%1 has focus policy %2, which Tab passes over on macOS unless Keyboard navigation is on").arg(nameOf(pButton), QString::number(pButton->focusPolicy()))));
+        }
+    }
+
+    void test_aClickOnAFindBarButtonLeavesTheKeyboardInTheField_data()
+    {
+        QTest::addColumn<int>("appearance");
+        QTest::addColumn<bool>("fromTheReplaceField");
+        QTest::newRow("light, find field") << static_cast<int>(enums::Appearance::light) << false;
+        QTest::newRow("light, replace field") << static_cast<int>(enums::Appearance::light) << true;
+        QTest::newRow("dark, find field") << static_cast<int>(enums::Appearance::dark) << false;
+        QTest::newRow("dark, replace field") << static_cast<int>(enums::Appearance::dark) << true;
+    }
+
+    // A click gives a StrongFocus button the keyboard, and with it the accent hairline the keyboard is shown by
+    void test_aClickOnAFindBarButtonLeavesTheKeyboardInTheField()
+    {
+        QFETCH(int, appearance);
+        QFETCH(bool, fromTheReplaceField);
+        const auto restore = qScopeGuard(rememberTheEditor());
+        openTheFindBar(static_cast<enums::Appearance>(appearance));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        // Nothing in the script matches, so no click changes the code
+        findBar()->lineEdit_findText->setText(qsl("qaMatchesNothingAtAll"));
+        QLineEdit* pField = fromTheReplaceField ? findBar()->lineEdit_replaceText : findBar()->lineEdit_findText;
+        const QColor accent = uiDesign::themeTokens().accent;
+
+        for (QPushButton* pButton : findBarButtons()) {
+            if (!findBar()->isVisible()) {
+                mpEditor->slot_openSourceFind();
+            }
+            pField->setFocus(Qt::MouseFocusReason);
+            QSignalSpy pressed(pButton, &QPushButton::clicked);
+            QTest::mouseClick(pButton, Qt::LeftButton);
+            QVERIFY2(pressed.count() == 1, qPrintable(qsl("a click on %1 pressed it %2 times").arg(nameOf(pButton), QString::number(pressed.count()))));
+            if (pButton == findBar()->pushButton_close) {
+                QVERIFY2(!findBar()->isVisible(), "a click on the close button left the bar open");
+                continue;
+            }
+            QVERIFY2(QApplication::focusWidget() == pField, qPrintable(qsl("a click on %1 from %2 left the keyboard on %3").arg(nameOf(pButton), nameOf(pField), nameOf(QApplication::focusWidget()))));
+            QVERIFY2(pixelsReading(controlIn(shotOfTheFindBar(), pButton), accent) == 0, qPrintable(qsl("a click left the accent on %1").arg(nameOf(pButton))));
+        }
+    }
+
+    void test_theFindBarFollowsTheAppearance_data() { addAppearances(); }
+
+    // The editor restyles the bar from its own StyleChange and PaletteChange, which a system theme switch sends too
+    void test_theFindBarFollowsTheAppearance()
+    {
+        QFETCH(int, appearance);
+        const auto restore = qScopeGuard(rememberTheEditor());
+        openTheFindBar(static_cast<enums::Appearance>(appearance));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
+        // Inside the hairline, in the padding before the find field
+        const QPoint inTheCard(findBar()->lineEdit_findText->x() / 2, findBar()->height() / 2);
+        const QColor card = uiDesign::themeTokens().card;
+        const QColor read = TestPixels::sampled(shotOfTheFindBar(), inTheCard);
+        QVERIFY2(TestPixels::readsAs(read, card, scmAccentTolerance), qPrintable(qsl("the find bar's card reads %1 where this appearance's card is %2").arg(read.name(), card.name())));
+    }
+
+    // Built once in the constructor, so a language picked while the editor is open needs them again
+    void test_aLanguageChangeNamesTheFindBarAgain()
+    {
+        dlgSourceEditorFindArea* pBar = findBar();
+        const QString name = pBar->lineEdit_findText->accessibleName();
+        const QString tip = pBar->pushButton_close->toolTip();
+        QVERIFY2(!name.isEmpty() && !tip.isEmpty(), "SETUP: the find field has no accessible name or the close button no tooltip to begin with");
+        auto restore = qScopeGuard([pBar, name, tip]() {
+            pBar->lineEdit_findText->setAccessibleName(name);
+            pBar->pushButton_close->setToolTip(tip);
+        });
+
+        pBar->lineEdit_findText->setAccessibleName(QString());
+        pBar->pushButton_close->setToolTip(QString());
+        QEvent languageChange(QEvent::LanguageChange);
+        QCoreApplication::sendEvent(pBar, &languageChange);
+
+        QCOMPARE(pBar->lineEdit_findText->accessibleName(), name);
+        QCOMPARE(pBar->pushButton_close->toolTip(), tip);
+        QCOMPARE(pBar->objectName(), qsl("editorFindBar"));
     }
 
     void test_aSearchThatLeftVariablesOutOffersToSearchThemToo()

@@ -1733,6 +1733,14 @@ QString disclosureButtonStyleSheet(const QString& buttonSelector, const ThemeTok
            + buttonSelector + qsl(":focus { border-color: %1; }").arg(tokens.accent.name());
 }
 
+QString iconButtonStyleSheet(const QString& buttonSelector, const ThemeTokens& tokens, const int inset)
+{
+    return buttonSelector
+           + qsl(" { border: %1px solid transparent; border-radius: %2px; background: transparent; padding: %3px; }")
+                     .arg(QString::number(scmInputBorderWidth), QString::number(scmRadiusChip), QString::number(std::max(0, inset - scmInputBorderWidth)))
+           + buttonSelector + qsl(":hover { background-color: %1; }").arg(tokens.hoverSoft) + buttonSelector + qsl(":focus { border-color: %1; }").arg(tokens.accent.name());
+}
+
 // No font here: a menu is read in the font of whatever it hangs from
 QString menuStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix)
 {

@@ -38,12 +38,27 @@ public:
     explicit dlgSourceEditorFindArea(QWidget*);
 
     bool eventFilter(QObject*, QEvent* event) override;
+    QSize sizeHint() const override;
+    // Run from the editor's restyle, on the window's StyleChange and PaletteChange, which a system theme switch under
+    // "follow the system" sends without any signal_appearanceChanged. Not from the bar's own StyleChange: setting its
+    // sheet sends one.
+    void applyAppearance();
 
 signals:
     void signal_sourceEditorFindPrevious();
     void signal_sourceEditorFindNext();
     void signal_sourceEditorMovementNecessary();
     void signal_sourceEditorReplace();
+
+protected:
+    void changeEvent(QEvent*) override;
+
+private:
+    void nameControls();
+    QList<QPushButton*> buttons() const;
+
+    // Where a click on a button hands the keyboard back to
+    QLineEdit* mpLastField = nullptr;
 };
 
 #endif // MUDLET_DLGSOURCEEDITORFINDAREA_H

@@ -216,6 +216,8 @@ static constexpr int scmEditorSearchResultIndent = 14;
 
 static constexpr int scmEditorCodeHeaderGlyphSize = 13;
 static constexpr int scmEditorCodeHeaderInset = 4;
+// Between the find bar and the code pane's trailing and bottom edges, or the scroll bars standing on them
+static constexpr int scmEditorFindBarInset = 8;
 
 static constexpr int scmEditorRowControlGap = 8;
 static constexpr int scmEditorOptionRowGap = 24;
@@ -12592,17 +12594,22 @@ void dlgTriggerEditor::slot_toggleItemOrGroupActiveFlag()
     updateEditorActivateAction();
 }
 
+// Laid out left to right and mirrored as a whole, since a right to left scroll area stands its vertical bar on the
+// left. Nothing calls this when the find bar itself resizes, so placing the bar cannot loop.
 void dlgTriggerEditor::slot_sourceFindMove()
 {
-    int x = mpSourceEditorEdbee->width() - mpSourceEditorFindArea->width();
-    int y = mpSourceEditorEdbee->height() - mpSourceEditorFindArea->height();
+    QRect room = mpSourceEditorEdbee->rect();
     if (mpSourceEditorEdbee->verticalScrollBar()->isVisible()) {
-        x = x - mpSourceEditorEdbee->verticalScrollBar()->width();
+        room.setRight(room.right() - mpSourceEditorEdbee->verticalScrollBar()->width());
     }
     if (mpSourceEditorEdbee->horizontalScrollBar()->isVisible()) {
-        y = y - mpSourceEditorEdbee->horizontalScrollBar()->height();
+        room.setBottom(room.bottom() - mpSourceEditorEdbee->horizontalScrollBar()->height());
     }
-    mpSourceEditorFindArea->move(x, y);
+    room.adjust(scmEditorFindBarInset, scmEditorFindBarInset, -scmEditorFindBarInset, -scmEditorFindBarInset);
+    const QSize hint = mpSourceEditorFindArea->sizeHint();
+    const int width = std::min(hint.width(), std::max(0, room.width()));
+    const QRect placed(room.right() + 1 - width, room.bottom() + 1 - hint.height(), width, hint.height());
+    mpSourceEditorFindArea->setGeometry(QStyle::visualRect(mpSourceEditorEdbee->layoutDirection(), mpSourceEditorEdbee->rect(), placed));
     mpSourceEditorFindArea->update();
 }
 
@@ -17758,6 +17765,11 @@ void dlgTriggerEditor::applyEditorShellStyle()
 
     // The notice styles itself in dlgSystemMessageArea::slot_applyAppearance(); a second sheet on its frame covers its
     // accent hairline
+
+    // Null while the constructor's first pass runs; the bar styles itself when it is made
+    if (mpSourceEditorFindArea) {
+        mpSourceEditorFindArea->applyAppearance();
+    }
 
     if (!mpWidget_editorSidebarPane) {
         return;
