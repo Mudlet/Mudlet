@@ -32,9 +32,6 @@ namespace uiDesign {
 
 struct ThemeTokens;
 
-// A row at a form field's height, or at a colour well's for a card holding columns of colours
-enum class ColourRowSize { Normal, Compact };
-
 // A field that shows a colour and takes one typed as #RGB or #RRGGBB, with a swatch of the colour at its leading
 // edge, beside a button that opens the colours window. Drawn by the window's inputStyleSheet(); the swatch is
 // painted from themeTokens() each time, so an appearance change asks nothing of the owner for it.
@@ -44,7 +41,7 @@ class ColourValue : public QLineEdit
 
 public:
     Q_DISABLE_COPY(ColourValue)
-    explicit ColourValue(QWidget* pParent = nullptr, const ColourRowSize size = ColourRowSize::Normal);
+    explicit ColourValue(QWidget* pParent = nullptr);
 
     // An invalid colour leaves the field blank, as clear() does
     void setColour(const QColor& colour);
@@ -70,7 +67,7 @@ public:
     [[nodiscard]] QSize minimumSizeHint() const override;
 
 signals:
-    // Typed; the field already shows it
+    // Typed, also when it is the colour shown; the field already shows it
     void colourEntered(const QColor& colour);
     // Set in the opacity box: the field's colour at the new opacity, which the field already shows. Apart from
     // colourEntered for an owner whose items differ in colour, which can then give each item the opacity alone.
@@ -84,6 +81,7 @@ protected:
     void keyPressEvent(QKeyEvent* pEvent) override;
     void focusOutEvent(QFocusEvent* pEvent) override;
     void changeEvent(QEvent* pEvent) override;
+    void resizeEvent(QResizeEvent* pEvent) override;
     void paintEvent(QPaintEvent* pEvent) override;
     void mousePressEvent(QMouseEvent* pEvent) override;
     void mouseReleaseEvent(QMouseEvent* pEvent) override;
@@ -109,7 +107,8 @@ private:
     [[nodiscard]] bool onSwatch(const QPoint& position) const;
     void hoverSwatch(const bool over);
 
-    const ColourRowSize mSize;
+    // Taken from the field's height once it is laid out; until then from the height its font asks for
+    int mSwatchSide;
     QColor mColour;
     Shows mShows = Shows::Nothing;
     QString mDefaultWord;
@@ -122,9 +121,9 @@ private:
 enum class ColourButton { Choose, Reset };
 
 // The icon-only button beside a ColourValue, square at the height of the row it stands in; its words belong in its
-// tooltip and accessible name. The glyph's ink does not follow an appearance change by itself, so call this again on
-// every one.
-void setColourButtonGlyph(QAbstractButton* pButton, const ColourButton kind, const ThemeTokens& tokens, const ColourRowSize size = ColourRowSize::Normal);
+// tooltip and accessible name. Neither the glyph's ink nor the square follows an appearance or font change by
+// itself, so call this again on every restyle.
+void setColourButtonGlyph(QAbstractButton* pButton, const ColourButton kind, const ThemeTokens& tokens);
 
 } // namespace uiDesign
 

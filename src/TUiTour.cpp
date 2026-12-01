@@ -464,7 +464,7 @@ void TUiTour::resizeToParent()
 void TUiTour::slot_next()
 {
     if (mCurrentStep >= static_cast<int>(mSteps.size()) - 1) {
-        slot_finish();
+        finish(true);
         return;
     }
     setStep(mCurrentStep + 1, 1);
@@ -479,6 +479,11 @@ void TUiTour::slot_back()
 
 void TUiTour::slot_finish()
 {
-    emit signal_tourFinished();
+    finish(false);
+}
+
+void TUiTour::finish(const bool completed)
+{
+    emit signal_tourFinished(completed);
     close();
 }

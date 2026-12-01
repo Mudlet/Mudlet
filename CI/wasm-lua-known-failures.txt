@@ -8,6 +8,7 @@ Error Package_spec.lua: Tests opening a profile whose script fails as it loads n
 Error Package_spec.lua: Tests opening a profile whose script fails as it loads names the scripts that failed on that profile's console, once
 Error Package_spec.lua: Tests opening a profile whose script fails as it loads names them again after a reset, leaving out those fixed or disabled since
 Error Package_spec.lua: Tests opening a profile whose script fails as it loads runs a failing body of a module loaded before the profile's scripts only once
+Failure LuaErrorObjects_spec.lua: Tests reporting errors raised with something other than a string should report each one with the type of what was raised
 Failure Mapper_spec.lua: Tests closing another profile that opened a map widget survives the main window being activated again after the close
 Failure Miscallaneous_spec.lua: Tests C++ functions in the Miscallaneous category Tests a profile torn down while its script spins the event loop closes after resetProfile() then closeProfile()
 Failure Miscallaneous_spec.lua: Tests C++ functions in the Miscallaneous category Tests a profile torn down while its script spins the event loop closes another profile after closeProfile(), then closes
@@ -38,6 +39,7 @@ Failure Telnet_spec.lua: Tests the Client.GUI package offer records the Client.G
 # thread back, and busted runs every spec in one call, so pumpEvents() and waitForEvent() never run one. Replays,
 # speedwalks, deferred saves and installs, the text-to-speech mock and the file watcher's polling all run on one.
 Failure Alias_spec.lua: Alias processing state across a nested expandAlias command around expandAlias() leaves command holding what a timer expanded
+Failure BlinkTextTeardown_spec.lua: Deleting the last console showing blinking text leaves the console's freed buffer alone while its panes are destroyed
 Failure IDManager_spec.lua: Tests the functionality of IDMgr Tests the functionality of a private manager from getNewIDManager Tests the functionality of IDMgr:registerTimer Should hand the fourth argument to tempTimer as its repeating flag
 Failure IDManager_spec.lua: Tests the functionality of IDMgr Tests the functionality of a private manager from getNewIDManager Tests the functionality of IDMgr:registerTimer Should run the function it was given exactly once
 Failure Media_spec.lua: Tests the text-to-speech Lua API Tests the text-to-speech family a queued line starts speaking when the current one ends
@@ -125,6 +127,8 @@ Failure Package_spec.lua: Tests the game loader packages mg-loader stays quiet a
 Failure Package_spec.lua: Tests the game loader packages mg-loader tries again on the next connection when the command it gave fails to install
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial cleans up as well when it was installed as a module
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial does not install a generic mapper the profile did not have
+Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial ends the lesson but stays installed when the player skips it
+Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial explains the main window and input line when no UI tour ran first
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial gives back a global hq that a player's script had
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial gives back a mapping script's doSpeedWalk even after its map script was run again
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial gives back the input, doSpeedWalk and windows it took
@@ -133,7 +137,13 @@ Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial gives back the 
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial keeps the lesson going when another package is uninstalled
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial leaves alone a doSpeedWalk that a mapping script installed after it set
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial leaves no doSpeedWalk behind in a profile that had none, even after its map script was run again
+Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial lets the player's commands through to the game once they have skipped it
+Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial makes a panel's text smaller when the window shrinks, and larger again when it grows
+Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial says so when the tutorial could not be removed
 Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial shows the player's windows again when the lesson ends
+Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial still answers inventory during the story before the map
+Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial stops listening for window resizes once the lesson is uninstalled
+Failure Package_spec.lua: Tests uninstalling the Mudlet Tutorial uninstalls itself when the player asks not to see it again
 Failure ServerWrap_spec.lua: Tests undoing the game's own line wrapping flushes a lone full-width line once the game goes quiet
 Failure ServerWrap_spec.lua: Tests undoing the game's own line wrapping runs the flushed line's triggers in trigger context, and only them
 Failure TBufferEncoding_spec.lua: Tests changing from one double byte encoding to another does not pair a byte from the old encoding with one in the new when a replay changes it
