@@ -2622,11 +2622,20 @@ describe("Tests UI functions", function()
       return
     end
 
+    -- restored by name: in a spec run of its own the dock is never built, and pairs()
+    -- over a saved nil container would leave this spec's stub behind for later ones
+    local stubbed = { "settings", "container", "dormant", "saveSettings" }
+    local globals = { "getWindowWrap", "setWindowWrap", "getColumnCount" }
     local savedBase, savedGlobals, wrap, columns, saves, dormant
 
     before_each(function()
-      savedBase = { settings = BaseUI.settings, container = BaseUI.container, dormant = BaseUI.dormant, saveSettings = BaseUI.saveSettings }
-      savedGlobals = { getWindowWrap = _G.getWindowWrap, setWindowWrap = _G.setWindowWrap, getColumnCount = _G.getColumnCount }
+      savedBase, savedGlobals = {}, {}
+      for _, key in ipairs(stubbed) do
+        savedBase[key] = BaseUI[key]
+      end
+      for _, key in ipairs(globals) do
+        savedGlobals[key] = _G[key]
+      end
       wrap, columns, saves, dormant = 100, 71, 0, false
       BaseUI.settings, BaseUI.container = {}, { hidden = false }
       BaseUI.dormant = function() return dormant end
@@ -2637,11 +2646,11 @@ describe("Tests UI functions", function()
     end)
 
     after_each(function()
-      for key, value in pairs(savedBase) do
-        BaseUI[key] = value
+      for _, key in ipairs(stubbed) do
+        BaseUI[key] = savedBase[key]
       end
-      for key, value in pairs(savedGlobals) do
-        _G[key] = value
+      for _, key in ipairs(globals) do
+        _G[key] = savedGlobals[key]
       end
     end)
 
@@ -3240,6 +3249,7 @@ describe("Tests UI functions", function()
     end
 
     local savedSettings
+    local savedWrap
     local dockWasShowing
     local originalBorders
 
@@ -3250,6 +3260,7 @@ describe("Tests UI functions", function()
 
     before_each(function()
       savedSettings = table.deepcopy(BaseUI.settings)
+      savedWrap = getWindowWrap("main")
     end)
 
     after_each(function()
@@ -3265,6 +3276,9 @@ describe("Tests UI functions", function()
         BaseUI.container:hide()
         BaseUI.container:adjustBorder()
       end
+      -- BaseUI.show() also fits the main console's wrap to the dock, and the settings
+      -- put back above no longer record that wrap as fitted, so nothing would give it back
+      setWindowWrap("main", savedWrap)
     end)
 
     it("should stand aside when the game installs its own GUI", function()
@@ -3507,7 +3521,7 @@ describe("Tests UI functions", function()
 
     local specDirectory = debug.getinfo(1, "S").source:match("^@(.*)[/\\]")
     local image = specDirectory .. "/fixtures/images/solid-magenta-4x4.png"
-    local savedSettings, savedTheme, savedMain, savedMap, dockWasShowing, originalBorders
+    local savedSettings, savedTheme, savedMain, savedMap, savedWrap, dockWasShowing, originalBorders
 
     local function alpha(window)
       return select(4, getBackgroundColor(window))
@@ -3522,6 +3536,7 @@ describe("Tests UI functions", function()
       savedTheme = BaseUI.themeName
       savedMain = { getBackgroundColor("main") }
       savedMap = { getMapBackgroundColor() }
+      savedWrap = getWindowWrap("main")
       dockWasShowing = BaseUI.container ~= nil and not BaseUI.container.hidden
       originalBorders = getBorderSizes()
       BaseUI.settings.hidden, BaseUI.settings.standingAside = nil, nil
@@ -3541,6 +3556,8 @@ describe("Tests UI functions", function()
         BaseUI.container:adjustBorder()
         BaseUI.layoutDock()
       end
+      -- the settings put back above no longer record the wrap the dock fitted
+      setWindowWrap("main", savedWrap)
       assert.are.same(originalBorders, getBorderSizes())
     end)
 
@@ -3735,7 +3752,7 @@ describe("Tests UI functions", function()
 
     local testMode = os.getenv("MUDLET_TEST_MODE") ~= nil
     local resizeRequired = os.getenv("MUDLET_TEST_REQUIRE_WINDOW_RESIZE") ~= nil
-    local savedSettings, savedTheme, savedMain, savedWidth, savedX, savedY, savedFitted, dockWasShowing, originalBorders
+    local savedSettings, savedTheme, savedMain, savedWrap, savedWidth, savedX, savedY, savedFitted, dockWasShowing, originalBorders
     local originalWidth, originalHeight
 
     -- runs the click callback as Mudlet would, minus the mouse event it adds
@@ -3803,6 +3820,7 @@ describe("Tests UI functions", function()
       savedSettings = table.deepcopy(BaseUI.settings)
       savedTheme = BaseUI.themeName
       savedMain = { getBackgroundColor("main") }
+      savedWrap = getWindowWrap("main")
       dockWasShowing = BaseUI.container ~= nil and not BaseUI.container.hidden
       originalBorders = getBorderSizes()
       BaseUI.settings.hidden, BaseUI.settings.standingAside = nil, nil
@@ -3842,6 +3860,8 @@ describe("Tests UI functions", function()
         BaseUI.container:adjustBorder()
       end
       BaseUI.layoutDock()
+      -- the settings put back above no longer record the wrap the dock fitted
+      setWindowWrap("main", savedWrap)
       assert.are.same(originalBorders, getBorderSizes())
     end)
 
