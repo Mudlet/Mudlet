@@ -449,7 +449,7 @@ bounded() { # seconds log command...
   local seconds="$1" log="$2"
   shift 2
   local timer=""
-  command -v timeout > /dev/null 2>&1 && timer=timeout
+  command -v timeout > /dev/null 2>&1 && timer="timeout"
   [ -n "$timer" ] || { command -v gtimeout > /dev/null 2>&1 && timer=gtimeout; }
   if [ -n "$timer" ]; then
     "$timer" -k 10 "$seconds" "$@" > "$log" 2>&1
@@ -592,7 +592,7 @@ run_mudlet() { # label binary stage-root [extra env...]
     grep "^TLuaInterpreter::loadGlobal() loading" "$dir/log.txt" >&2
     RUN_STATUS=broken
   elif [ "$rc" -eq 124 ] || { [ "$rc" -eq 137 ] && [ $((SECONDS - started)) -ge "$TIMEOUT" ]; }; then
-    RUN_STATUS=timeout
+    RUN_STATUS="timeout"
   elif ! grep -q "^[0-9][0-9]* success" "$dir/log.txt" && ! all_tests_ended "$dir/results.tsv"; then
     RUN_STATUS=crashed
   elif [ -e "$run/busted-tests-failed" ] || grep -Eq "^(failure|error)	" "$dir/results.tsv"; then
