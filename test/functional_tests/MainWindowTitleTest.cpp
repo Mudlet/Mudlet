@@ -27,7 +27,6 @@
  * Run with: ctest -R MainWindowTitleTest -V
  */
 
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -68,8 +67,7 @@ private:
             QTest::qFail(qPrintable(qsl("no active host after creating '%1'").arg(profileName)), __FILE__, __LINE__);
             return;
         }
-        QSignalSpy connected(&(pHost->mTelnet), &cTelnet::signal_connected);
-        if (!connected.wait(2s)) {
+        if (!TestProfile::waitForConnection(pHost)) {
             QTest::qFail(qPrintable(qsl("'%1' could not connect to the stub server").arg(profileName)), __FILE__, __LINE__);
         }
     }
