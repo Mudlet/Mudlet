@@ -1060,7 +1060,7 @@ QColor disabledBorderColour(const ThemeTokens& tokens)
     return blend(tokens.page, tokens.text, scmDisabledBorderWeight);
 }
 
-QString inputStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix)
+QString inputStyleSheet(const ThemeTokens& tokens, const int contentHeight, const QString& selectorPrefix)
 {
     const QColor disabledField = disabledFieldColour(tokens);
     const QColor disabledBorder = disabledBorderColour(tokens);
@@ -1079,8 +1079,10 @@ QString inputStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix
     const bool arrowsAvailable = !downArrow.isEmpty() && !upArrow.isEmpty();
 
     QStringList fieldTypes{qsl("QLineEdit"), qsl("QPlainTextEdit"), qsl("QTextEdit")};
+    QStringList singleLineTypes{qsl("QLineEdit")};
     if (arrowsAvailable) {
         fieldTypes << qsl("QComboBox") << qsl("QAbstractSpinBox");
+        singleLineTypes << qsl("QComboBox") << qsl("QAbstractSpinBox");
     }
     QStringList focusedTypes;
     QStringList disabledTypes;
@@ -1097,6 +1099,10 @@ QString inputStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix
                       .arg(tokens.field.name(), tokens.text.name(), tokens.border.name(), QString::number(scmRadiusInput))
                       .arg(QString::number(scmInputPaddingVertical), QString::number(scmInputPaddingHorizontal), QString::number(scmInputContentHeight))
                       .arg(tokens.accent.name(), tokens.accentText.name(), QString::number(scmInputBorderWidth))
+            // Qt makes a rule's max-height the widget's maximum at every polish, as it does min-height, and caps the
+            // size hint with it, which for a spin box is a few pixels taller than a field's. A multi-line field grows.
+            + scoped(singleLineTypes)
+            + qsl(" { min-height: %1px; max-height: %1px; }").arg(QString::number(contentHeight))
             // A frame rather than an outer ring: where the platform draws a ring of its own, two read as a fault
             + scoped(focusedTypes) + qsl(" { border: %2px solid %1; }").arg(tokens.accent.name(), QString::number(scmInputBorderWidth)) + scoped(disabledTypes)
             + qsl(" { color: %1; background-color: %2; border: %4px solid %3; }").arg(tokens.disabledText.name(), disabledField.name(), disabledBorder.name(), QString::number(scmInputBorderWidth))
@@ -1109,8 +1115,10 @@ QString inputStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix
                       .arg(tokens.field.name(), tokens.text.name(), tokens.border.name(), tokens.accent.name(), tokens.accentText.name(), QString::number(scmInputBorderWidth))
                       .arg(QString::number(scmRadiusInput))
             // Both of those hold a QLineEdit of their own, which the rules above
-            // would otherwise draw as a second field inside the first
-            + scoped({qsl("QComboBox QLineEdit"), qsl("QAbstractSpinBox QLineEdit")}) + qsl(" { background: transparent; border: none; border-radius: 0px; padding: 0px; min-height: 0px; }");
+            // would otherwise draw as a second field inside the first, and hold to a field's height inside a box held
+            // taller than one
+            + scoped({qsl("QComboBox QLineEdit"), qsl("QAbstractSpinBox QLineEdit")})
+            + qsl(" { background: transparent; border: none; border-radius: 0px; padding: 0px; min-height: 0px; max-height: %1px; }").arg(QString::number(QWIDGETSIZE_MAX));
 
     if (arrowsAvailable) {
         rules += scoped({qsl("QComboBox::drop-down")})
@@ -1150,7 +1158,10 @@ constexpr int scmLineEditCursorRoom = 2;
 // for the cursor drawn after the last character
 constexpr int scmRightAlignedTextRoom = 2 * scmLineEditCursorRoom;
 
-QLineEdit* editFieldOf(const QSpinBox* pBox)
+// On every box fitNumberBoxes() looks after, which places its values itself
+constexpr const char* scmFittedNumberBox = "uiFittedNumberBox";
+
+QLineEdit* editFieldOf(const QAbstractSpinBox* pBox)
 {
     return pBox->findChild<QLineEdit*>(QString(), Qt::FindDirectChildrenOnly);
 }
@@ -1158,12 +1169,12 @@ QLineEdit* editFieldOf(const QSpinBox* pBox)
 class NumberBoxFit : public QObject
 {
 public:
-    NumberBoxFit(const QList<QSpinBox*>& boxes, const int height)
+    explicit NumberBoxFit(const QList<QSpinBox*>& boxes)
     : QObject(boxes.first())
-    , mHeight(height)
     {
         for (QSpinBox* pBox : boxes) {
             mBoxes.append(pBox);
+            pBox->setProperty(scmFittedNumberBox, true);
             pBox->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
             pBox->installEventFilter(this);
             if (QLineEdit* pEdit = editFieldOf(pBox)) {
@@ -1179,7 +1190,7 @@ protected:
     bool eventFilter(QObject* pWatched, QEvent* pEvent) override
     {
         switch (pEvent->type()) {
-        // A styled spin box is given the input recipe's min-height again at each polish
+        // The width is measured in the box's font, which a sheet landing can change
         case QEvent::Polish:
         case QEvent::StyleChange:
         case QEvent::FontChange:
@@ -1223,7 +1234,7 @@ private:
             if (!pBox) {
                 continue;
             }
-            pBox->setFixedSize(width, mHeight);
+            pBox->setFixedSize(width, inputHeight(pBox));
             if (QLineEdit* pEdit = editFieldOf(pBox)) {
                 insetFromTrailingEdge(pEdit);
             }
@@ -1242,7 +1253,63 @@ private:
     }
 
     QList<QPointer<QSpinBox>> mBoxes;
-    const int mHeight;
+};
+
+// QStyleSheetStyle lays a spin box's editor against the frame on the left but inside the padding on the right; a text
+// margin gives a value the room a field's text has, measured again whenever the box lays the editor out
+class NumberBoxInset : public QObject
+{
+public:
+    NumberBoxInset(QAbstractSpinBox* pBox, QLineEdit* pEdit)
+    : QObject(pBox)
+    , mpBox(pBox)
+    , mpEdit(pEdit)
+    {
+        pEdit->installEventFilter(this);
+        inset();
+    }
+
+    void inset()
+    {
+        if (!mpBox || !mpEdit || mpBox->property(scmFittedNumberBox).toBool()) {
+            return;
+        }
+        // Only a value starting at the leading edge, in a box the input recipe draws
+        const bool leading = (mpBox->alignment() & Qt::AlignHorizontal_Mask) == Qt::AlignLeft;
+        if (!leading || !mpBox->testAttribute(Qt::WA_StyleSheetTarget)) {
+            if (mInsetApplied) {
+                mpEdit->setTextMargins(0, 0, 0, 0);
+                mInsetApplied = false;
+            }
+            return;
+        }
+        const bool rightToLeft = mpEdit->layoutDirection() == Qt::RightToLeft;
+        const QRect edit = mpEdit->geometry();
+        const int room = rightToLeft ? mpBox->width() - 1 - edit.right() : edit.left();
+        const int inset = std::max(0, scmInputBorderWidth + scmInputPaddingHorizontal - room);
+        mpEdit->setTextMargins(rightToLeft ? 0 : inset, 0, rightToLeft ? inset : 0, 0);
+        mInsetApplied = true;
+    }
+
+protected:
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override
+    {
+        switch (pEvent->type()) {
+        case QEvent::Move:
+        case QEvent::Resize:
+        case QEvent::LayoutDirectionChange:
+            inset();
+            break;
+        default:
+            break;
+        }
+        return QObject::eventFilter(pWatched, pEvent);
+    }
+
+private:
+    QPointer<QAbstractSpinBox> mpBox;
+    QPointer<QLineEdit> mpEdit;
+    bool mInsetApplied = false;
 };
 
 class HeldHeight : public QObject
@@ -1276,10 +1343,32 @@ private:
 
 } // namespace
 
-void fitNumberBoxes(const QList<QSpinBox*>& boxes, const int height)
+void fitNumberBoxes(const QList<QSpinBox*>& boxes)
 {
     if (!boxes.isEmpty()) {
-        new NumberBoxFit(boxes, height);
+        new NumberBoxFit(boxes);
+    }
+}
+
+void lineUpNumberBoxesWithFields(QWidget* pRoot)
+{
+    for (QAbstractSpinBox* pBox : pRoot->findChildren<QAbstractSpinBox*>()) {
+        QLineEdit* pEdit = editFieldOf(pBox);
+        if (!pEdit || pBox->property(scmFittedNumberBox).toBool()) {
+            continue;
+        }
+        // Not findChild(), for the reason holdHeight() gives
+        NumberBoxInset* pInset = nullptr;
+        for (QObject* pChild : pBox->children()) {
+            if ((pInset = dynamic_cast<NumberBoxInset*>(pChild))) {
+                break;
+            }
+        }
+        if (pInset) {
+            pInset->inset();
+        } else {
+            new NumberBoxInset(pBox, pEdit);
+        }
     }
 }
 
@@ -1296,9 +1385,119 @@ void holdHeight(QWidget* pWidget, const int height)
         pHeld = new HeldHeight(pWidget, height);
     }
     // Polished first: a widget's first Polish reaches the filter before the style, which then puts a sheet's
-    // min-height back over the hold
+    // min-height and max-height back over the hold
     pWidget->ensurePolished();
     pHeld->hold(pWidget, height);
+}
+
+namespace {
+
+int fontLine(const QWidget* pWidget)
+{
+    // A button lays its words out on a line rounded up from the font's height, which can be a pixel more than the
+    // rounded height a field's text takes
+    return std::max(pWidget->fontMetrics().height(), qCeil(QFontMetricsF(pWidget->font()).height()));
+}
+
+bool heldToItsOwnHeight(const QWidget* pWidget)
+{
+    // Not findChild(), for the reason holdHeight() gives
+    return pWidget && std::any_of(pWidget->children().cbegin(), pWidget->children().cend(), [](const QObject* pChild) {
+               return dynamic_cast<const HeldHeight*>(pChild) != nullptr;
+           });
+}
+
+} // namespace
+
+int inputContentHeight(const QWidget* pWidget)
+{
+    int line = fontLine(pWidget);
+    // A sheet can give the controls a font of their own, larger than the window's, and the input recipe holds them all
+    // to one height
+    for (const QWidget* pControl : pWidget->findChildren<QWidget*>()) {
+        if ((qobject_cast<const QLineEdit*>(pControl) || qobject_cast<const QComboBox*>(pControl) || qobject_cast<const QAbstractSpinBox*>(pControl)) && !heldToItsOwnHeight(pControl)
+            && !heldToItsOwnHeight(pControl->parentWidget())) {
+            line = std::max(line, fontLine(pControl));
+        }
+    }
+    return std::max(scmInputContentHeight, line);
+}
+
+int inputHeight(const QWidget* pWidget)
+{
+    return inputContentHeight(pWidget) + scmInputHeight - scmInputContentHeight;
+}
+
+namespace {
+
+class InputHeightWatch : public QObject
+{
+public:
+    InputHeightWatch(const QList<QWidget*>& sheetTargets, QObject* pOwner, const std::function<void()>& restyle)
+    : QObject(pOwner)
+    , mRestyle(restyle)
+    {
+        for (QWidget* pTarget : sheetTargets) {
+            mTargets.append({pTarget, 0});
+            pTarget->installEventFilter(this);
+        }
+        measure();
+    }
+
+protected:
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override
+    {
+        const QEvent::Type type = pEvent->type();
+        // A sheet that sets a font on the controls alone reaches the target as a polish or a style change, before
+        // the controls under it are polished with that font
+        if ((type == QEvent::FontChange || type == QEvent::StyleChange || type == QEvent::Polish) && !mQueued) {
+            mQueued = true;
+            // Queued: a sheet's font lands while the widget is polished, and a sheet set from in there polishes it again
+            QMetaObject::invokeMethod(
+                    this,
+                    [this]() {
+                        mQueued = false;
+                        if (moved()) {
+                            mRestyle();
+                            measure();
+                        }
+                    },
+                    Qt::QueuedConnection);
+        }
+        return QObject::eventFilter(pWatched, pEvent);
+    }
+
+private:
+    struct Target
+    {
+        QPointer<QWidget> pWidget;
+        int measured = 0;
+    };
+
+    void measure()
+    {
+        for (Target& target : mTargets) {
+            target.measured = target.pWidget ? inputContentHeight(target.pWidget) : 0;
+        }
+    }
+
+    [[nodiscard]] bool moved() const
+    {
+        return std::any_of(mTargets.cbegin(), mTargets.cend(), [](const Target& target) {
+            return target.pWidget && inputContentHeight(target.pWidget) != target.measured;
+        });
+    }
+
+    QList<Target> mTargets;
+    std::function<void()> mRestyle;
+    bool mQueued = false;
+};
+
+} // namespace
+
+void restyleOnInputHeightChange(const QList<QWidget*>& sheetTargets, QObject* pOwner, const std::function<void()>& restyle)
+{
+    new InputHeightWatch(sheetTargets, pOwner, restyle);
 }
 
 namespace {
@@ -1401,7 +1600,7 @@ static QColor buttonFaceColour(const ThemeTokens& tokens)
     return blend(tokens.card, tokens.text, tokens.darkPage ? scmButtonFaceLiftOnDark : scmButtonFaceLiftOnLight);
 }
 
-QString buttonStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix)
+QString buttonStyleSheet(const ThemeTokens& tokens, const int contentHeight, const QString& selectorPrefix)
 {
     const QColor face = buttonFaceColour(tokens);
     const auto scoped = [&selectorPrefix](const QStringList& selectors) {
@@ -1418,7 +1617,7 @@ QString buttonStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefi
             scoped({qsl("QPushButton"), menuButton})
             + qsl(" { background-color: %1; color: %2; border: %3px solid %4; border-radius: %5px; padding: %6px %7px; min-height: %8px; }")
                       .arg(face.name(), tokens.text.name(), QString::number(scmInputBorderWidth), tokens.border.name(), QString::number(scmRadiusInput))
-                      .arg(QString::number(scmInputPaddingVertical), QString::number(scmButtonPaddingHorizontal), QString::number(scmInputContentHeight))
+                      .arg(QString::number(scmInputPaddingVertical), QString::number(scmButtonPaddingHorizontal), QString::number(contentHeight))
             + scoped({qsl("QPushButton:hover"), menuButton + qsl(":hover")})
             + qsl(" { border: %2px solid %1; background-color: %3; }").arg(tokens.accent.name(), QString::number(scmInputBorderWidth), tokens.hoverSoft)
             + scoped({qsl("QPushButton:pressed"), menuButton + qsl(":pressed")}) + qsl(" { background-color: %1; }").arg(rgba(layered(tokens.accentWash, pressedSink)))
