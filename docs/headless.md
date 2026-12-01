@@ -1587,9 +1587,10 @@ for a Lua error, a link not run, a web link nothing opened and a `prompt:` link 
 (`hiddenInputWanted`): the GUI then puts the text in its hidden-input box, which a frontend with no window
 does not have, so the link is not followed or marked visited. It is `unknown`, with `errorString()` saying
 why, for a name that is not a label's, for an `href` that is not one of the label's links as its `text`
-holds them now, read as Qt reads them, and for any while the GUI's label takes no
-click on its links: while `containsAnchorTag()` finds no anchor in its `text`, as a raw `<` in a quoted `href`
-or a space after a tag's `<` hides one, and while it is `clickThrough`. It is `refused` where `runLua()` is. An app
+holds them now, read as Qt reads them, and for any while the label is `clickThrough`. Unlike the GUI's label,
+it also follows a link while `containsAnchorTag()` finds no anchor in its `text`, as a raw `<` in a quoted
+`href` or a space after a tag's `<` hides one, so an app that draws every link Qt reads lets each be tapped.
+It is `refused` where `runLua()` is. An app
 that opens web links its own way, as one whose engine runs where it cannot start a browser, may keep them from
 it; they are then not marked visited.
 

@@ -469,9 +469,9 @@ public:
     // the link was not run or nothing opened it, which errorString() gives; failed too, followed and marked not at
     // all, for a prompt: link while the game hides input, whose text the GUI puts in its hidden-input box. unknown,
     // with errorString() saying why, for a name that is not a label's, for an href that is not one of the label's
-    // links as its text holds them now, read as QLabel reads them, and for any while the GUI's label takes no click
-    // on its links: TLabelModel::containsAnchorTag() finds no anchor in its text, or it is click-through. refused:
-    // where submit() is.
+    // links as its text holds them now, read as QLabel reads them, and for any while the label is click-through.
+    // Unlike the GUI's label, it also follows one while TLabelModel::containsAnchorTag() finds no anchor in its text.
+    // refused: where submit() is.
     LinkResult followLabelLink(const QString& label, const QString& href);
     // Whether the main console shows each line's time beside it, as the GUI's timestamp button says; false with
     // no profile open. A getter, so it may be called from any handler.
