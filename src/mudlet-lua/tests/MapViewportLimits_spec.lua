@@ -173,7 +173,7 @@ describe("Tests painting a map label many times bigger than the map window", fun
       "the mapper never painted the area holding the label")
   end
 
-  -- Quarantined on macOS, where the mapper intermittently gets no paint within the wait: https://github.com/Mudlet/Mudlet/actions/runs/46635973554/job/142641666033
+  -- Quarantined on macOS, where the mapper intermittently gets no paint within the wait (#13162)
   local itPaints = getOS() == "mac" and pending or it
 
   itPaints("paints a scaled text label", function()
