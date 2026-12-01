@@ -959,6 +959,11 @@ void Host::installModulesList(const QStringList& modules)
     }
 }
 
+bool Host::runsMudletTutorial() const
+{
+    return mHostName == qsl("Mudlet Tutorial") && mUrl.compare(qsl("localhost"), Qt::CaseInsensitive) == 0 && mPort == 0;
+}
+
 void Host::loadMapAndConnect(const bool connect)
 {
     // Only now are the fonts of the modules and the default packages registered
@@ -976,7 +981,8 @@ void Host::loadMapAndConnect(const bool connect)
     //      and one host has a slower response time as the other one, but
     //      the worst that can happen is that they have to login manually.
 
-    if (connect) {
+    const bool tutorial = runsMudletTutorial();
+    if (connect && !tutorial) {
         mTelnet.connectIt(getUrl(), getPort());
         return;
     }
@@ -987,6 +993,10 @@ void Host::loadMapAndConnect(const bool connect)
     if (!mLoadedOk) {
         //: Shown after the error saying the profile's save could not be loaded
         postMessage(QCoreApplication::translate("mudlet", "[ WARN ]  - Profile \"%1\" opened in offline mode, but its profile save could not be loaded.").arg(getName()));
+        return;
+    }
+    if (connect && tutorial) {
+        // The player asked to play, not for offline mode, and the tutorial introduces itself
         return;
     }
     const QString infoMsg = QCoreApplication::translate("mudlet", "[  OK  ]  - Profile \"%1\" loaded in offline mode.").arg(getName());
@@ -1064,6 +1074,7 @@ void Host::loadMap()
     if (mpMap->restore(QString())) {
         mpMap->audit();
         consoleFrontend()->showLoadedMap();
+        mpMap->raiseMapLoaded();
     }
 }
 
@@ -1236,6 +1247,9 @@ bool Host::loadMapFile(const QString& location)
 
     mpMap->updateArea(-1);
 
+    if (result) {
+        mpMap->raiseMapLoaded();
+    }
     return result;
 }
 
@@ -1314,6 +1328,9 @@ bool Host::importMapFile(const QString& location, QString* errMsg)
 
     mpMap->updateArea(-1);
 
+    if (result) {
+        mpMap->raiseMapLoaded();
+    }
     return result;
 }
 
@@ -3832,6 +3849,34 @@ void Host::raiseEvent(const TEvent& pE)
     // we need to safely dereference the members of 'event' that point to
     // values in the Lua registry
     mLuaInterpreter.freeAllInLuaRegistry(pE);
+}
+
+// Standard event names, each with the older name scripts already listen for. Only Mudlet's own raises go out
+// under both: an event a script raises keeps the one name it was given, so a script that re-raises one name as
+// the other, for older Mudlet versions, cannot set off a loop.
+static const QHash<QString, QString>& oldEventNames()
+{
+    static const QHash<QString, QString> names{
+            {qsl("sysMapDownloaded"), qsl("sysMapDownloadEvent")},
+            {qsl("sysMapLocationSet"), qsl("sysManualLocationSetEvent")},
+            {qsl("sysMapModeChanged"), qsl("mapModeChangeEvent")},
+            {qsl("sysMapWindowMousePressed"), qsl("sysMapWindowMousePressEvent")},
+            {qsl("sysMapWindowOpened"), qsl("mapOpenEvent")},
+    };
+    return names;
+}
+
+void Host::raiseEventWithOldName(const TEvent& event)
+{
+    if (event.mArgumentList.isEmpty()) {
+        return;
+    }
+    if (const QString oldName = oldEventNames().value(event.mArgumentList.constFirst()); !oldName.isEmpty()) {
+        TEvent oldEvent = event;
+        oldEvent.mArgumentList.first() = oldName;
+        raiseEvent(oldEvent);
+    }
+    raiseEvent(event);
 }
 
 void Host::postIrcMessage(const QString& a, const QString& b, const QString& c)
@@ -6760,7 +6805,7 @@ void Host::lookUpSecuredPassword(CredentialManager* credManager)
 void Host::reportUnreadableSavedPassword()
 {
     // Once per load, as a reconnect has no more of a password than the first connection had
-    if (!mSecuredPasswordUnreadable || mLogin.isEmpty() || !mPass.isEmpty()) {
+    if (!mSecuredPasswordUnreadable || mLogin.isEmpty() || !mPass.isEmpty() || mPassGiven) {
         return;
     }
     mSecuredPasswordUnreadable = false;
@@ -6783,8 +6828,9 @@ void Host::securedPasswordAnswered(bool success, const QString& password, const 
     mSecuredPasswordPending = !success && timedOut;
 
     if (success && !password.isEmpty()) {
+        mPassFilledInByDialog.clear();
         // A later answer replaces an earlier one, as the keychain's does the encrypted file's at a deadline,
-        // but not one given for the run
+        // but not one given for the run or typed in the connection dialog
         if (!mPassGiven) {
             setPass(password);
         }
@@ -6794,8 +6840,15 @@ void Host::securedPasswordAnswered(bool success, const QString& password, const 
         mTelnet.sendOutstandingAutoLoginPassword();
         QString passwordCopy = password; // Make a copy for secure clearing
         SecureStringUtils::secureStringClear(passwordCopy);
-    } else if (!success && !errorMessage.isEmpty()) {
-        qDebug() << "Host::loadSecuredPassword() - Failed to retrieve password:" << errorMessage;
+    } else {
+        if (!success && !errorMessage.isEmpty()) {
+            qDebug() << "Host::loadSecuredPassword() - Failed to retrieve password:" << errorMessage;
+        }
+        if (!mSecuredPasswordPending && !mPassFilledInByDialog.isEmpty()) {
+            setPassFilledInByDialog(mPassFilledInByDialog);
+            mPassFilledInByDialog.clear();
+            mTelnet.sendOutstandingAutoLoginPassword();
+        }
     }
     // A refused or empty keychain must not go on holding the hidden-input box back
     mTelnet.setAutoLoginPending(hasAutoLoginCredentials() && mTelnet.autoLoginTimersRunning());
@@ -7824,7 +7877,7 @@ void Host::setProfileCommandForegroundColor(const QColor& color)
 
 // Returns true when a script has claimed the built-in map buttons for this
 // profile via setConfig("mapperButton", ...): "disabled" swallows the request
-// outright, "scripted" turns it into a sysMapperButtonAction event so the
+// outright, "scripted" turns it into a sysMapButtonActivated event so the
 // profile's UI package can show or hide its own map window instead.
 bool Host::interceptMapperButton()
 {
@@ -7833,7 +7886,7 @@ bool Host::interceptMapperButton()
     }
     if (mMapperButtonMode == MapperButtonMode::Scripted) {
         TEvent event{};
-        event.mArgumentList.append(QLatin1String("sysMapperButtonAction"));
+        event.mArgumentList.append(QLatin1String("sysMapButtonActivated"));
         event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
         raiseEvent(event);
         return true;
@@ -7871,12 +7924,12 @@ void Host::toggleMapperVisibility()
     consoleFrontend()->setMapperShown(!mapperShown());
 }
 
-bool Host::loadMapForNewMapper(const bool embedded)
+Host::NewMapperLoad Host::loadMapForNewMapper(const bool embedded)
 {
     // Past closeChildren() with its view gone, the close is all that is left, so there is no map to show, and its
     // error log is not written to again
     if ((mIsClosingDown && !hasConsoleView()) || !mpMap->mpRoomDB->isEmpty()) {
-        return false;
+        return NewMapperLoad::Skipped;
     }
     // Numbered as the GUI numbers them: case 2 is TMainConsole::createMapper()'s, case 3 the map widget's
     const QString now = QDateTime::currentDateTime().toString(Qt::ISODate);
@@ -7895,13 +7948,14 @@ bool Host::loadMapForNewMapper(const bool embedded)
     }
     qDebug() << "Host::loadMapForNewMapper() - restore map case" << (embedded ? 2 : 3);
     mpMap->pushErrorMessagesToFile(preLoadTitle, true);
-    if (mpMap->restore(QString())) {
+    const bool loaded = mpMap->restore(QString());
+    if (loaded) {
         mpMap->audit();
         consoleFrontend()->showLoadedMap();
     }
 
     mpMap->pushErrorMessagesToFile(loadTitle, true);
-    return true;
+    return loaded ? NewMapperLoad::Loaded : NewMapperLoad::Failed;
 }
 
 void Host::createMapper(const bool loadDefaultMap)
@@ -7909,18 +7963,22 @@ void Host::createMapper(const bool loadDefaultMap)
     auto hostName(getName());
     consoleFrontend()->createMapperDock(tr("Map - %1").arg(hostName), qsl("dockMap_%1").arg(hostName));
 
-    if (!loadDefaultMap || !loadMapForNewMapper(false)) {
+    const NewMapperLoad load = loadDefaultMap ? loadMapForNewMapper(false) : NewMapperLoad::Skipped;
+    if (load == NewMapperLoad::Skipped) {
         // Needed to set the area selector widget to right area when map is
         // loaded by clicking on Map main toolbar button:
         consoleFrontend()->showMapAtPlayerArea();
     }
     consoleFrontend()->showNewMapperDock();
+    if (load == NewMapperLoad::Loaded) {
+        mpMap->raiseMapLoaded();
+    }
 
     check_for_mappingscript();
-    TEvent mapOpenEvent{};
-    mapOpenEvent.mArgumentList.append(QLatin1String("mapOpenEvent"));
-    mapOpenEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
-    raiseEvent(mapOpenEvent);
+    TEvent mapOpenedEvent{};
+    mapOpenedEvent.mArgumentList.append(QLatin1String("sysMapWindowOpened"));
+    mapOpenedEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    raiseEventWithOldName(mapOpenedEvent);
 }
 
 void Host::setDockLayoutUpdated(const QString& name)

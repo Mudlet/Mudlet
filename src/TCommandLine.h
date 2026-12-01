@@ -127,6 +127,7 @@ private:
     void historyMove(MoveDirection);
     void enterCommand(QKeyEvent*);
     void processNormalKey(QKeyEvent*);
+    void processInputMethod(QEvent*);
     enum class KeyEdit { Other, Typing, Backspace, Delete };
     void editAndSpellCheck(QKeyEvent*, KeyEdit);
     bool keybindingMatched(QKeyEvent*);

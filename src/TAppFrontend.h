@@ -123,6 +123,8 @@ public:
     // The clipboard's text, told as those are, as a browser's clipboard answers only that way; none if it could
     // not be read, as when a browser refuses
     virtual void clipboardTextAsync(QObject* context, std::function<void(const std::optional<QString>&)> done) = 0;
+    // What a script's getClipboardText() reads, at once; empty if the clipboard holds no text or cannot be read
+    virtual QString clipboardText() = 0;
     virtual void setClipboardText(const QString& text) = 0;
 
     // Surfaces a command can be placed on. A client with different chrome maps

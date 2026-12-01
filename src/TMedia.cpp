@@ -2830,6 +2830,9 @@ void TMedia::play(TMediaData& mediaData)
 
     pPlayer->mediaPlayer()->play();
     updateMediaPlayerList(std::move(pPlayer));
+    if (mediaData.mediaVolume() != TMediaData::MediaVolumePreload) {
+        emit signal_mediaStarted(mediaData.mediaProtocol() == TMediaData::MediaProtocolAPI);
+    }
 }
 
 // Documentation: https://wiki.mudlet.org/w/Manual:Scripting#type:_sound
