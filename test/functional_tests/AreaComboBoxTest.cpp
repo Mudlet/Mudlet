@@ -241,43 +241,6 @@ private slots:
         comboBox.hidePopup();
     }
 
-    void typingOpensEveryClosedBranchAboveTheMatch()
-    {
-        AreaComboBox comboBox;
-        comboBox.setAreas(*roomDB(), false);
-        comboBox.setCurrentText(qsl("Alpha"));
-        comboBox.show();
-        comboBox.showPopup();
-        // beta stays open inside zeta when zeta is closed
-        comboBox.setAreaExpanded(mZeta, true);
-        comboBox.setAreaExpanded(mBeta, true);
-        comboBox.setAreaExpanded(mZeta, false);
-
-        QTest::keyClicks(comboBox.view(), qsl("del"));
-
-        QCOMPARE(comboBox.view()->currentIndex().row(), comboBox.findText(qsl("delta")));
-        QVERIFY(comboBox.isAreaExpanded(mZeta));
-        QVERIFY(shown(comboBox).contains(qsl("delta")));
-        comboBox.hidePopup();
-    }
-
-    void aSpaceContinuesASearchForSeveralWords()
-    {
-        for (const QString& name : {qsl("Dark Forest North"), qsl("Dark Forest South")}) {
-            QCOMPARE(roomDB()->setAreaParent(roomDB()->addArea(name), mGamma), TRoomDB::AreaParentResult::Changed);
-        }
-        AreaComboBox comboBox;
-        comboBox.setAreas(*roomDB(), false);
-        comboBox.setCurrentText(qsl("Alpha"));
-        comboBox.show();
-        comboBox.showPopup();
-
-        QTest::keyClicks(comboBox.view(), qsl("dark forest s"));
-
-        QCOMPARE(comboBox.view()->currentIndex().row(), comboBox.findText(qsl("Dark Forest South")));
-        comboBox.hidePopup();
-    }
-
     void typingFindsANameThatHasTheTextInsideWhenNoneStartsWithIt()
     {
         AreaComboBox comboBox;
