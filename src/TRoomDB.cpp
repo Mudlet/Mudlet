@@ -675,6 +675,66 @@ void TRoomDB::raiseAreaParentChanged(TMap* pMap, const int areaId, const std::op
     pMap->mpHost->raiseEvent(event);
 }
 
+QList<TRoomDB::AreaListEntry> TRoomDB::areasInListOrder(const bool showDefaultArea) const
+{
+    QHash<int, QList<int>> childrenOf;
+    for (auto it = areaNamesMap.cbegin(); it != areaNamesMap.cend(); ++it) {
+        if (it.key() == -1 && !showDefaultArea) {
+            continue;
+        }
+        childrenOf[getAreaParent(it.key()).value_or(0)].append(it.key());
+    }
+    const auto byName = [this](const int left, const int right) {
+        const int compared = QString::compare(areaNamesMap.value(left), areaNamesMap.value(right), Qt::CaseInsensitive);
+        return compared ? compared < 0 : left < right;
+    };
+    for (auto& children : childrenOf) {
+        std::sort(children.begin(), children.end(), byName);
+    }
+
+    QList<AreaListEntry> entries;
+    entries.reserve(areaNamesMap.size());
+    QSet<int> listed;
+    // Depth first, with an explicit stack: a map can nest deeper than the call stack should go
+    QList<AreaListEntry> pending;
+    const auto pushChildren = [&](const int parentId, const int depth) {
+        const QList<int> children = childrenOf.value(parentId);
+        for (auto it = children.crbegin(); it != children.crend(); ++it) {
+            pending.append({*it, depth, parentId, false});
+        }
+    };
+    const auto walk = [&]() {
+        while (!pending.isEmpty()) {
+            AreaListEntry entry = pending.takeLast();
+            // repairAreaParents() cuts loops when a map is read, but this must not hang should one get through
+            if (listed.contains(entry.areaId)) {
+                continue;
+            }
+            listed.insert(entry.areaId);
+            entry.hasChildren = childrenOf.contains(entry.areaId);
+            entries.append(entry);
+            pushChildren(entry.areaId, entry.depth + 1);
+        }
+    };
+    pushChildren(0, 0);
+    walk();
+    // An area only a loop leads to is listed at the top, so that none goes missing
+    QList<int> unreached;
+    for (const QList<int>& children : std::as_const(childrenOf)) {
+        for (const int areaId : children) {
+            if (!listed.contains(areaId)) {
+                unreached.append(areaId);
+            }
+        }
+    }
+    std::sort(unreached.begin(), unreached.end(), byName);
+    for (const int areaId : std::as_const(unreached)) {
+        pending.append({areaId, 0, 0, false});
+        walk();
+    }
+    return entries;
+}
+
 QList<int> TRoomDB::getAreaChildren(const std::optional<int> areaId, const bool recursive) const
 {
     QList<int> children;
