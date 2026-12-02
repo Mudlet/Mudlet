@@ -15774,18 +15774,20 @@ static void describeEditorControl(QWidget* pControl, const QString& name, const 
 }
 
 // A cross that empties a field, drawn as its glyph alone: a frame round a glyph this small reads as a second control.
-// The keyboard's accent is the segments' and the chips' hairline, there at rest in no colour so focus moves nothing.
+// The keyboard's frame is the segments' and the chips', its room there at rest as inset so focus moves nothing.
 static QString editorCrossStyleSheet(const QString& selector, const uiDesign::ThemeTokens& tokens)
 {
-    return qsl("%1 { border: %2px solid transparent; border-radius: %3px; background: transparent; padding: %4px; }"
-               "%1:hover { background-color: %5; }"
-               "%1:focus { border-color: %6; }")
+    static_assert(scmEditorCrossInset >= uiDesign::scmFocusBorderWidth, "the focus frame is drawn in the cross's inset");
+    return qsl("%1 { border: none; border-radius: %2px; background: transparent; padding: %3px; }"
+               "%1:hover { background-color: %4; }"
+               "%1:focus { border: %5px solid %6; padding: %7px; }")
             .arg(selector,
-                 QString::number(uiDesign::scmInputBorderWidth),
                  QString::number(uiDesign::scmRadiusChip),
-                 QString::number(scmEditorCrossInset - uiDesign::scmInputBorderWidth),
+                 QString::number(scmEditorCrossInset),
                  tokens.hoverSoft,
-                 tokens.accent.name());
+                 QString::number(uiDesign::scmFocusBorderWidth),
+                 tokens.focus.name(),
+                 QString::number(scmEditorCrossInset - uiDesign::scmFocusBorderWidth));
 }
 
 // The strip wraps rather than squeezing, so a narrow editor costs the options a line, not the patterns their width

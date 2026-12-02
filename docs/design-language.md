@@ -500,7 +500,9 @@ settings search field and its back buttons, the editor's search field, the
 About dialog's page buttons and its third-party toggle. Where the padding is
 nothing it goes below it: a chip's `padding: -1px` keeps the frame width its
 layout is placed inside, and a mark's keeps the box and the 13px picture in it
-their size. What a sheet places off the padding rectangle is put back with
+their size. The editor's crosses that empty a field (`editorCrossStyleSheet()`)
+have no hairline at rest, only `scmEditorCrossInset` of padding, and the frame
+is drawn in that. What a sheet places off the padding rectangle is put back with
 `right`: a combo box's drop-down, a push button's menu chevron and a split
 button's menu half. A painted frame - `AboutLinkButton`, `SidebarToggle` and
 `PlaceholderButton`'s dashes - grows inwards from its hairline on the same arc.
