@@ -174,6 +174,9 @@ public:
     void markLinesDirty(int firstLine, int lastLine);
     void raiseMudletMousePressOrReleaseEvent(QMouseEvent*, const bool);
     void setFontSize(int);
+    // Ctrl+wheel and Ctrl+= / Ctrl+- / Ctrl+0: the game window steps the profile's display font, a user window its own
+    void stepTextSize(int steps);
+    void resetTextSize();
     bool setConsoleBackgroundImage(const QString&, int);
     bool resetConsoleBackgroundImage();
     bool setWindowBackgroundImage(const QString&, int);
@@ -365,7 +368,10 @@ private:
     int upperPaneHeightFor(const int consoleHeight) const;
     void syncHostScreenDimensions(const int paneWidthPx, const int paneHeightPx);
     void createSearchOptionIcon();
+    int textSize() const;
+    void applyTextSize(int size, const QString& notice);
     void raiseFontChangeEvent();
+    void raiseResizeEvents(const int overallWidth, const int overallHeight);
     void restoreCommandSearchSettings();
     void updateScrollBarStyle();
     void applyFootSeamColour();
