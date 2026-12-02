@@ -384,7 +384,7 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
 
     Q_ASSERT_X(!widgetList.isEmpty(), "dlgConnectionProfiles::dlgConnectionProfiles(...)", "A QWidget for mpCopyProfile QAction not found.");
     widgetList.first()->setAccessibleName(tr("copy profile"));
-    widgetList.first()->setAccessibleDescription(tr("copy the entire profile to new one that will require a different new name."));
+    widgetList.first()->setAccessibleDescription(tr("copy the entire profile to a new one that will require a different new name."));
 
     objectList = copyProfileSettings->associatedObjects();
     widgetList.clear();
@@ -438,9 +438,9 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
 
     character_password_entry->addAction(mpAction_revealPassword, QLineEdit::TrailingPosition);
     if (MudletApp::storingPasswordsSecurely()) {
-        character_password_entry->setToolTip(utils::richText(tr("Characters password, stored securely in the computer's credential manager")));
+        character_password_entry->setToolTip(utils::richText(tr("The character's password, stored securely in the computer's credential manager")));
     } else {
-        character_password_entry->setToolTip(utils::richText(tr("Characters password. Note that the password is not encrypted in storage")));
+        character_password_entry->setToolTip(utils::richText(tr("The character's password. Note that the password is not encrypted in storage")));
     }
 
     connect(mpAction_revealPassword, &QAction::triggered, this, &dlgConnectionProfiles::slot_togglePasswordVisibility);
