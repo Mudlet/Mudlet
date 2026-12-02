@@ -751,6 +751,26 @@ private slots:
         QCOMPARE(item.cellRect(0, buffer.markdownHeadIndent(head) + rest->contentStart).left(), mStyle.sideMargin + textColumn * columnWidth());
     }
 
+    // A hanging indent the new first row keeps can leave the text starting as far in as it did with the marker before it
+    void test_anItemWhoseMarkerRowIsGoneHasNoMarkerWithAHangingIndent()
+    {
+        mpConsole->setWrapAt(20);
+        mpConsole->setHangingIndentCount(10);
+        TBuffer& buffer = mpConsole->buffer;
+        for (const QString& marker : {qsl("1. "), qsl("- "), qsl("- [ ] ")}) {
+            const int head = feed(marker + qsl("abcdefghijklmnopqrstu extra\n"));
+            QVERIFY2(buffer.paragraphLast(head) > head, "the buffer did not wrap the item");
+            QVERIFY2(!buffer.lineBuffer.at(head).contains(QLatin1Char('a')), qPrintable(qsl("the marker's row holds text too, so nothing here was tested: '%1'").arg(buffer.lineBuffer.at(head))));
+            QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("moveCursor(0, %1) deleteLine()").arg(head)));
+            const TMarkdownBlock* rest = buffer.markdownBlock(head);
+            QVERIFY2(rest && rest->kind == TMarkdownBlock::Kind::Item, "the rest of the item lost its tag");
+            QVERIFY2(rest->contentStart >= rest->textColumn, qPrintable(qsl("the text starts at %1, short of column %2, so nothing here was tested").arg(rest->contentStart).arg(rest->textColumn)));
+            const TParagraphLayout item(buffer, head, mStyle, 800, false);
+            QVERIFY2(item.mMarker.isEmpty(), qPrintable(qsl("the marker of a row that is gone was drawn for '%1'").arg(marker)));
+            QCOMPARE(item.mTask, TMarkdownBlock::Task::None);
+        }
+    }
+
     // The grid's marker is not drawn, and the triangle's room is where the grid has the marker
     void test_aSummaryIsDrawnWithoutTheGridsMarker()
     {

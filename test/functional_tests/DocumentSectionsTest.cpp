@@ -333,6 +333,9 @@ private slots:
         QVERIFY(mpDocument && mpDocument->shown());
         QVERIFY(connected());
         mSections.clear();
+        // Each test has a new buffer, whose count of trimmed lines starts again, where one record serves one buffer
+        mSections.mTrimmedSeen = 0;
+        mSections.mSummariesTrimmed = 0;
     }
 
     void cleanup()
@@ -500,6 +503,95 @@ private slots:
         QVERIFY2(mSections.mChoices.isEmpty(), "what the player chose for a section that is gone was kept");
         mSections.rowsRenumbered();
         QVERIFY(!hidden(qsl("loot line 119#")));
+    }
+
+    // Its record is needed while its lines may be inside a folded section around it, and not once they are gone
+    void test_aRewrittenSummarysRecordGoesWithItsLines()
+    {
+        buffer().setBufferSize(300, 50);
+        send(section(qsl("Loot"), qsl("a sword\n")));
+        QVERIFY(hidden(qsl("a sword")));
+        const int summary = rowOf(qsl("Loot"));
+        QVERIFY(runLua(qsl("moveCursor(0, %1) selectCurrentLine() replace('changed')").arg(summary)));
+        settle();
+        mSections.rowsChanged(buffer(), summary, summary);
+        QVERIFY2(mSections.mSections.size() == 1 && mSections.mSections.cbegin()->summaryLine < 0, "the summary was not lost, so nothing here was tested");
+        const qint64 trimmed = buffer().linesTrimmedTotal();
+        for (int batch = 0; batch < 40 && buffer().linesTrimmedTotal() == trimmed; ++batch) {
+            send(qsl("plain one\nplain two\nplain three\nplain four\nplain five\nplain six\nplain seven\nplain eight\nplain nine\nplain ten\n"));
+        }
+        QVERIFY2(buffer().linesTrimmedTotal() > trimmed && rowOf(qsl("a sword")) == -1, "the buffer never trimmed the section, so nothing here was tested");
+        QVERIFY(!mSections.any(buffer()));
+        QVERIFY2(mSections.mSections.isEmpty(), "the record of a section whose summary was rewritten outlived its lines");
+    }
+
+    // A section still being sent when the scrollback trims its summary is read again with each of its new lines
+    void test_aSectionReadAgainAfterItsSummaryWasTrimmedIsForgottenWithItsLines()
+    {
+        buffer().setBufferSize(300, 50);
+        QString body;
+        for (int line = 0; line < 340; ++line) {
+            body += qsl("loot line %1#\n").arg(line);
+        }
+        send(qsl("\x1b]67;1\x1b\\<details>\n<summary>Loot</summary>\n") + body);
+        QVERIFY2(rowOf(qsl("Loot")) == -1 && rowOf(qsl("loot line 339#")) >= 0, "the summary was not trimmed alone, so nothing here was tested");
+        QVERIFY(!mSections.any(buffer()));
+        send(qsl("one more#\n</details>\n\x1b]67;0\x1b\\"));
+        QVERIFY(!hidden(qsl("one more#")));
+        QVERIFY2(!mSections.mSections.isEmpty(), "the section was not read again, so nothing here was tested");
+        const qint64 trimmed = buffer().linesTrimmedTotal();
+        for (int batch = 0; batch < 80 && rowOf(qsl("one more#")) >= 0; ++batch) {
+            send(qsl("plain one\nplain two\nplain three\nplain four\nplain five\nplain six\nplain seven\nplain eight\nplain nine\nplain ten\n"));
+        }
+        QVERIFY2(buffer().linesTrimmedTotal() > trimmed && rowOf(qsl("one more#")) == -1, "the buffer never trimmed the section, so nothing here was tested");
+        QVERIFY(!mSections.any(buffer()));
+        QVERIFY2(mSections.mSections.isEmpty(), "the record of a section with no summary outlived its lines");
+    }
+
+    // A hanging indent the new first row keeps can leave what is left starting as far in as the summary's text did
+    void test_whatIsLeftOfASummaryDoesNotFoldWithAHangingIndent()
+    {
+        mpConsole->setWrapAt(20);
+        mpConsole->setHangingIndentCount(10);
+        send(section(qsl("abcdefghijklmnopqrstu extra"), qsl("a sword\n")));
+        const int head = buffer().paragraphHead(rowOf(qsl("extra")));
+        QVERIFY2(!buffer().lineBuffer.at(head).contains(QLatin1Char('a')), qPrintable(qsl("the marker's row holds text too, so nothing here was tested: '%1'").arg(buffer().lineBuffer.at(head))));
+        QVERIFY(hidden(qsl("a sword")));
+        QVERIFY(runLua(qsl("moveCursor(0, %1) deleteLine()").arg(head)));
+        settle();
+        const TMarkdownBlock* rest = buffer().markdownBlock(head);
+        QVERIFY2(rest && rest->kind == TMarkdownBlock::Kind::Summary, "the rest of the summary lost its tag");
+        QVERIFY2(rest->contentStart >= rest->textColumn, qPrintable(qsl("the text starts at %1, short of column %2, so nothing here was tested").arg(rest->contentStart).arg(rest->textColumn)));
+        mSections.rowsRenumbered();
+        QVERIFY2(!mSections.summary(buffer(), head), "what is left of a summary whose first row is gone folds its section");
+        QVERIFY(!hidden(qsl("a sword")));
+        const TParagraphLayout left(buffer(), head, upper()->style(), 800, false);
+        QVERIFY2(!left.displayText().startsWith(QChar::Space), qPrintable(qsl("'%1'").arg(left.displayText())));
+    }
+
+    // A paint steps over what is folded, however long it is
+    void test_aPaintDoesNotVisitEveryFoldedLine()
+    {
+        QString body;
+        for (int line = 0; line < 2000; ++line) {
+            body += qsl("loot line %1#\n").arg(line);
+        }
+        send(qsl("before it\n") + section(qsl("Loot"), body) + qsl("| | |\n| - | - |\n| a sword | ten |\nafter it\n"));
+        paintSettled(upper());
+        QVERIFY(upper()->lineHidden(rowOf(qsl("loot line 1999#"))));
+        QVERIFY2(heightOf(upper(), qsl("after it")) > 0 && rowTop(upper(), rowOf(qsl("after it"))) < upper()->height(), "the line after the section is off the screen, so nothing here was tested");
+        const int visited = upper()->mVisitedCount;
+        upper()->repaint();
+        QVERIFY2(upper()->mVisitedCount - visited < 100, qPrintable(qsl("one paint looked at %1 paragraphs").arg(upper()->mVisitedCount - visited)));
+        // The table's delimiter, of no height until it is laid out, is still reached past the folded lines
+        const int delimiter = rowOf(qsl("a sword")) - 1;
+        QVERIFY2(upper()->cachedLayout(delimiter) != nullptr, "the row after the folded lines was stepped over with them");
+        // Scrolled so the folded lines are just above the top
+        upper()->scrollToRow(rowOf(qsl("after it")));
+        paintSettled(upper());
+        const int visitedBelow = upper()->mVisitedCount;
+        upper()->repaint();
+        QVERIFY2(upper()->mVisitedCount - visitedBelow < 100, qPrintable(qsl("one paint below the section looked at %1 paragraphs").arg(upper()->mVisitedCount - visitedBelow)));
     }
 
     void test_aTableInsideIsHidden()

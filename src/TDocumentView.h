@@ -219,6 +219,8 @@ private:
     void applyAnchor();
     // Lays the paragraph out unless a layout that still matches the buffer is cached; true when any row's height changed
     bool layOut(int head);
+    // The paragraph to lay out or draw after this one, past the rest of a folded run it is in
+    int paragraphAfter(int head) const;
     const TParagraphLayout* cachedLayout(int head) const;
     void forgetLayoutsAwayFrom(int firstRow, int lastRow);
     int estimateFor(int head) const;
@@ -270,11 +272,12 @@ private:
     // The tag of the summary the caret was last on, 0 when it was on none, so a summary is said on each arrival at it
     quint32 mCaretAnnouncedSummary = 0;
     // For tests: layouts made, and of those the ones remade because the buffer changed under them; whole rebuilds;
-    // paragraphs given an estimated height
+    // paragraphs given an estimated height; paragraphs a paint looked at
     int mLaidOutCount = 0;
     int mRemadeCount = 0;
     int mRebuildCount = 0;
     mutable int mEstimateCount = 0;
+    int mVisitedCount = 0;
 };
 
 #endif // MUDLET_TDOCUMENTVIEW_H

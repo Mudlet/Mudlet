@@ -103,7 +103,7 @@ qreal leftEdgeFor(const Kind kind, const TMarkdownBlock* block, const TDocumentS
 // An item whose first row, where the grid wrote its marker, is still in the buffer
 bool hasMarker(const TMarkdownBlock& block)
 {
-    return block.kind == Kind::Item && block.contentStart >= block.textColumn;
+    return block.kind == Kind::Item && !block.firstRowGone;
 }
 
 // The number or bullet the grid writes before the item's text; a task with no number has only its box
@@ -161,7 +161,7 @@ TParagraphLayout::TParagraphLayout(const TBuffer& buffer, const int head, const 
     if (mKind == Kind::Summary) {
         // Past the grid's marker only, so the label of a section sent without a summary is drawn; what is left of a
         // summary whose first row the buffer dropped has no marker to pass
-        mDrawStart = std::clamp(std::min(TMarkdownParser::csmSummaryMarkerLength, block->contentStart) + shift, 0, size);
+        mDrawStart = std::clamp((block->firstRowGone ? block->contentStart : std::min(TMarkdownParser::csmSummaryMarkerLength, block->contentStart)) + shift, 0, size);
     } else if (!drawnAsSent(mKind)) {
         mDrawStart = std::clamp(block->contentStart + shift, 0, size);
     }
