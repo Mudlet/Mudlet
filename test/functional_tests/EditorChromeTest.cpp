@@ -375,7 +375,10 @@ private:
             mpPreferences->comboBox_appearance->setCurrentIndex(appearance == enums::Appearance::dark ? enums::Appearance::light : enums::Appearance::dark);
             QCoreApplication::processEvents();
         }
+        // The dialog applies on a debounce, so wait for the apply before reading the re-themed pattern rows
+        QSignalSpy applied(mpPreferences, &dlgProfilePreferences::signal_preferencesSaved);
         mpPreferences->comboBox_appearance->setCurrentIndex(appearance);
+        QTRY_VERIFY(!applied.isEmpty());
         TestPixels::settle();
         mpEditor->grab();
     }

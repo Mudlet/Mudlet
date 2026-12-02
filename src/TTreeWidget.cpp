@@ -29,6 +29,7 @@
 #include "VariableTreeDelegate.h"
 #include "utils.h"
 
+#include <QAccessible>
 #include <QScopedValueRollback>
 #include <QtEvents>
 #include <QToolTip>
@@ -76,6 +77,15 @@ TTreeWidget::TTreeWidget(QWidget* pW)
     mIsDropAction = false;
     mpHost = nullptr;
     mOldParentID = 0;
+
+    // QAccessibleTree caches an interface per visual row and Qt clears that cache after an expand but not a collapse,
+    // so each row below a collapsed folder would reach a screen reader as the item that used to be there (Qt 6.11)
+    connect(this, &QTreeView::collapsed, this, [this]() {
+        if (QAccessible::isActive()) {
+            QAccessibleTableModelChangeEvent event(this, QAccessibleTableModelChangeEvent::ModelReset);
+            QAccessible::updateAccessibility(&event);
+        }
+    });
 }
 
 void TTreeWidget::setTreeType(TreeType type)

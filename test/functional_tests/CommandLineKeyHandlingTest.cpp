@@ -34,6 +34,7 @@
 
 #include <QClipboard>
 #include <QFileInfo>
+#include <QInputMethodEvent>
 #include <QLineEdit>
 #include <QScopeGuard>
 #include <QSignalSpy>
@@ -202,6 +203,50 @@ private:
                     return mpServer->received().contains(text);
                 },
                 5s);
+    }
+
+    QString lineContaining(const QString& text) const
+    {
+        TBuffer& buffer = mpHost->mainConsoleView()->buffer;
+        for (int i = 0; i <= buffer.getLastLineNumber(); ++i) {
+            if (buffer.line(i).contains(text)) {
+                return buffer.line(i);
+            }
+        }
+        return QString();
+    }
+
+    bool bufferContains(const QString& text) const { return !lineContaining(text).isEmpty(); }
+
+    int countLines(const QString& text) const
+    {
+        int found = 0;
+        TBuffer& buffer = mpHost->mainConsoleView()->buffer;
+        for (int i = 0; i <= buffer.getLastLineNumber(); ++i) {
+            if (buffer.line(i).contains(text)) {
+                ++found;
+            }
+        }
+        return found;
+    }
+
+    // signal_disconnected comes ahead of the messages that report the disconnection, the connection time among them
+    bool disconnectAndWait()
+    {
+        const int endingsBefore = countLines(qsl("Connection time:"));
+        mpHost->mTelnet.disconnectIt();
+        return QTest::qWaitFor(
+                [&]() {
+                    return countLines(qsl("Connection time:")) > endingsBefore;
+                },
+                10s);
+    }
+
+    bool connectAgain()
+    {
+        QSignalSpy connected(&mpHost->mTelnet, &cTelnet::signal_connected);
+        mpHost->mTelnet.connectIt(mLocalhost, mpServer->serverPort());
+        return !connected.isEmpty() || connected.wait(15s);
     }
 
 private slots:
@@ -1246,6 +1291,135 @@ private slots:
         QVERIFY2(completedHeight > oneRow, qPrintable(qsl("a wrapped completion left the command line %1 high, one row %2").arg(completedHeight).arg(oneRow)));
     }
 
+    // Chinese, Japanese or Korean text from an input method arrives as one
+    // InputMethod event, never as a KeyPress
+    void test_inputMethodTextResizesTheMainCommandLine()
+    {
+        TCommandLine* pMain = mpHost->mainConsoleView()->mpCommandLine;
+        QVERIFY(pMain);
+        QWidget* pLayer = mpHost->mainConsoleView()->layerCommandLine;
+        QVERIFY(pLayer);
+        const auto clearMain = qScopeGuard([this]() {
+            runLua(qsl("clearCmdLine()"));
+        });
+        QVERIFY(runLua(qsl("clearCmdLine()")));
+        qApp->processEvents();
+        const int oneRow = pLayer->maximumHeight();
+
+        QInputMethodEvent commit;
+        commit.setCommitString(QString(600, QChar(0x4E2D)));
+        QApplication::sendEvent(pMain, &commit);
+        qApp->processEvents();
+
+        QCOMPARE(pMain->toPlainText().size(), 600);
+        QVERIFY2(pLayer->maximumHeight() > oneRow, qPrintable(qsl("600 committed characters left the command line %1 high, one row %2").arg(pLayer->maximumHeight()).arg(oneRow)));
+    }
+
+    // Text an input method adds to a recalled command is the player's own, so
+    // Down banks it as it would typed text, rather than walking the history over it
+    void test_downBanksInputMethodTextAddedToARecalledCommand()
+    {
+        mpHost->mAutoClearCommandLineAfterSend = true;
+        mpHost->mHighlightHistory = false;
+        TCommandLine* pCommandLine = freshCommandLine();
+        QVERIFY(pCommandLine);
+
+        type(pCommandLine, qsl("say"));
+        press(pCommandLine, Qt::Key_Return);
+        press(pCommandLine, Qt::Key_Up);
+        QCOMPARE(pCommandLine->toPlainText(), qsl("say"));
+
+        QInputMethodEvent commit;
+        commit.setCommitString(qsl(" \u4F60\u597D"));
+        QApplication::sendEvent(pCommandLine, &commit);
+        QCOMPARE(pCommandLine->toPlainText(), qsl("say \u4F60\u597D"));
+
+        press(pCommandLine, Qt::Key_Down);
+        QVERIFY(pCommandLine->toPlainText().isEmpty());
+
+        press(pCommandLine, Qt::Key_Up);
+        QCOMPARE(pCommandLine->toPlainText(), qsl("say \u4F60\u597D"));
+    }
+
+    // A composition the player cancels leaves the line as it was, so Down still
+    // walks on from the recalled command rather than banking it
+    void test_aCancelledCompositionKeepsTheHistoryPosition()
+    {
+        mpHost->mAutoClearCommandLineAfterSend = true;
+        mpHost->mHighlightHistory = false;
+        TCommandLine* pCommandLine = freshCommandLine();
+        QVERIFY(pCommandLine);
+
+        type(pCommandLine, qsl("one"));
+        press(pCommandLine, Qt::Key_Return);
+        type(pCommandLine, qsl("two"));
+        press(pCommandLine, Qt::Key_Return);
+        press(pCommandLine, Qt::Key_Up);
+        press(pCommandLine, Qt::Key_Up);
+        QCOMPARE(pCommandLine->toPlainText(), qsl("one"));
+
+        QInputMethodEvent composing(qsl("ni"), {});
+        QApplication::sendEvent(pCommandLine, &composing);
+        QInputMethodEvent cancel;
+        QApplication::sendEvent(pCommandLine, &cancel);
+        QCOMPARE(pCommandLine->toPlainText(), qsl("one"));
+
+        press(pCommandLine, Qt::Key_Down);
+        QCOMPARE(pCommandLine->toPlainText(), qsl("two"));
+    }
+
+    // With the recalled command selected, as history highlighting leaves it, the
+    // first composed letter deletes it, so even a cancelled composition is an edit
+    // and Up starts over from the most recent command
+    void test_aCompositionOverARecalledCommandRestartsTheHistoryWalk()
+    {
+        mpHost->mAutoClearCommandLineAfterSend = true;
+        TCommandLine* pCommandLine = freshCommandLine();
+        QVERIFY(pCommandLine);
+
+        type(pCommandLine, qsl("one"));
+        press(pCommandLine, Qt::Key_Return);
+        type(pCommandLine, qsl("two"));
+        press(pCommandLine, Qt::Key_Return);
+        press(pCommandLine, Qt::Key_Up);
+        press(pCommandLine, Qt::Key_Up);
+        QCOMPARE(selection(pCommandLine), qsl("one"));
+
+        QInputMethodEvent composing(qsl("ni"), {});
+        QApplication::sendEvent(pCommandLine, &composing);
+        QInputMethodEvent cancel;
+        QApplication::sendEvent(pCommandLine, &cancel);
+        QVERIFY(pCommandLine->toPlainText().isEmpty());
+
+        press(pCommandLine, Qt::Key_Up);
+        QCOMPARE(pCommandLine->toPlainText(), qsl("two"));
+    }
+
+    // A long phrase is often composed in full before it is converted, so the
+    // line grows while it is still being composed
+    void test_aLongCompositionResizesTheMainCommandLine()
+    {
+        TCommandLine* pMain = mpHost->mainConsoleView()->mpCommandLine;
+        QVERIFY(pMain);
+        QWidget* pLayer = mpHost->mainConsoleView()->layerCommandLine;
+        QVERIFY(pLayer);
+        const auto clearMain = qScopeGuard([this, pMain]() {
+            QInputMethodEvent cancel;
+            QApplication::sendEvent(pMain, &cancel);
+            runLua(qsl("clearCmdLine()"));
+        });
+        QVERIFY(runLua(qsl("clearCmdLine()")));
+        qApp->processEvents();
+        const int oneRow = pLayer->maximumHeight();
+
+        QInputMethodEvent composing(QString(600, QChar(u'n')), {});
+        QApplication::sendEvent(pMain, &composing);
+        qApp->processEvents();
+
+        QVERIFY(pMain->toPlainText().isEmpty());
+        QVERIFY2(pLayer->maximumHeight() > oneRow, qPrintable(qsl("600 composed characters left the command line %1 high, one row %2").arg(pLayer->maximumHeight()).arg(oneRow)));
+    }
+
     // The context menu's Paste, a middle-click and a drop bypass the key handler,
     // so the line has to grow for a pasted block of rows by itself
     void test_pastingSeveralRowsResizesTheMainCommandLine()
@@ -1987,6 +2161,81 @@ private slots:
         QVERIFY(mpHost->caretEnabled());
         QCOMPARE(mpHost->mKeyboardHandOffs, handOffsBefore + 1);
 #endif
+    }
+
+    // With no connection a typed command is only echoed, which reads as the game ignoring it
+    void test_aCommandTypedWhileDisconnectedSaysItWasNotSent()
+    {
+        TCommandLine* pCommandLine = freshCommandLine();
+        QVERIFY(pCommandLine);
+        const QString notice = qsl("your command wasn't sent");
+        auto reconnectAfterwards = qScopeGuard([this]() {
+            if (mpHost->mTelnet.getConnectionState() != QAbstractSocket::ConnectedState) {
+                QVERIFY(connectAgain());
+            }
+        });
+
+        sendCommand(pCommandLine, qsl("look"));
+        QVERIFY2(waitForServerToReceive("look"), "the control command never reached the game");
+        const int noticesBefore = countLines(notice);
+        QCOMPARE(noticesBefore, 0);
+
+        QVERIFY(disconnectAndWait());
+        QVERIFY2(bufferContains(qsl("Disconnected, as requested")), "the disconnect the player asked for was not reported as such");
+        QVERIFY2(bufferContains(qsl("Reconnect")), "the disconnect message did not say how to connect again");
+
+        sendCommand(pCommandLine, qsl("help"));
+        QCOMPARE(countLines(notice), 1);
+        QVERIFY2(lineContaining(notice).contains(qsl("Reconnect")), qPrintable(lineContaining(notice)));
+        sendCommand(pCommandLine, qsl("look"));
+        QCOMPARE(countLines(notice), 1);
+        // A script's send() gets no notice
+        QVERIFY(runLua(qsl("send('score')")));
+        QCOMPARE(countLines(notice), 1);
+
+        // Each new attempt to connect earns the player one more notice
+        QVERIFY(connectAgain());
+        QVERIFY(disconnectAndWait());
+        QVERIFY(runLua(qsl("send('score')")));
+        QCOMPARE(countLines(notice), 1);
+        sendCommand(pCommandLine, qsl("help"));
+        QCOMPARE(countLines(notice), 2);
+    }
+
+    void test_aCommandTypedWhileConnectingSaysSoAndALaterDisconnectionIsStillNoticed()
+    {
+        TCommandLine* pCommandLine = freshCommandLine();
+        QVERIFY(pCommandLine);
+        auto reconnectAfterwards = qScopeGuard([this]() {
+            if (mpHost->mTelnet.getConnectionState() != QAbstractSocket::ConnectedState) {
+                QVERIFY(connectAgain());
+            }
+        });
+        QVERIFY(disconnectAndWait());
+        const int stillConnectingBefore = countLines(qsl("Still connecting - your command wasn't sent."));
+        const int notConnectedBefore = countLines(qsl("Not connected - your command wasn't sent."));
+
+        QSignalSpy connected(&mpHost->mTelnet, &cTelnet::signal_connected);
+        mpHost->mTelnet.connectIt(mLocalhost, mpServer->serverPort());
+        const QAbstractSocket::SocketState state = mpHost->mTelnet.getConnectionState();
+        QVERIFY2(state == QAbstractSocket::HostLookupState || state == QAbstractSocket::ConnectingState, "the attempt was already over, so this proves nothing");
+        sendCommand(pCommandLine, qsl("help"));
+        QCOMPARE(countLines(qsl("Still connecting - your command wasn't sent.")), stillConnectingBefore + 1);
+        QCOMPARE(countLines(qsl("Not connected - your command wasn't sent.")), notConnectedBefore);
+        QVERIFY(!connected.isEmpty() || connected.wait(15s));
+
+        QVERIFY(disconnectAndWait());
+        sendCommand(pCommandLine, qsl("help"));
+        QCOMPARE(countLines(qsl("Not connected - your command wasn't sent.")), notConnectedBefore + 1);
+
+        // An attempt called off before it connects ends no connection to reset the notice with
+        mpHost->mTelnet.connectIt(mLocalhost, mpServer->serverPort());
+        sendCommand(pCommandLine, qsl("help"));
+        QCOMPARE(countLines(qsl("Still connecting - your command wasn't sent.")), stillConnectingBefore + 2);
+        mpHost->mTelnet.disconnectIt();
+        QTest::qWait(500ms);
+        sendCommand(pCommandLine, qsl("help"));
+        QCOMPARE(countLines(qsl("Not connected - your command wasn't sent.")), notConnectedBefore + 2);
     }
 };
 

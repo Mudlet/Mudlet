@@ -282,13 +282,12 @@ private slots:
         QCOMPARE(lineLink(), qsl("mudlet-error-line:3"));
     }
 
-    // Lua reports an unclosed block on the "end" line that the trigger wraps
-    // around its script, one past the script's last line
-    void testLinePastTheScriptLandsOnItsLastLine()
+    // Lua blames the "end" the trigger wraps around its script, one past the script's last line, for an unclosed block
+    void testAnUnclosedBlockIsPutOnTheScriptsLastLine()
     {
         mpEditor->slot_showTriggers();
         selectTrigger(qsl("qaUnclosedTrigger"));
-        QCOMPARE(mpEditor->mEditorCompileErrorLine, 3);
+        QCOMPARE(mpEditor->mEditorCompileErrorLine, 2);
 
         moveCaretToStart();
         mpEditor->jumpToCompileErrorLine();
