@@ -26,6 +26,8 @@
 #include <QColor>
 #include <QCoreApplication>
 #include <QEventLoop>
+#include <QFont>
+#include <QFontMetrics>
 #include <QIcon>
 #include <QImage>
 #include <QPoint>
@@ -163,6 +165,19 @@ inline QString describe(const QRect& rect)
 inline QString describe(const QSize& size)
 {
     return qsl("%1x%2").arg(QString::number(size.width()), QString::number(size.height()));
+}
+
+// The font at the first whole point size from 14pt up whose line is at least lineHeight tall: offscreen on macOS a
+// 14pt line is exactly a field's 22px, which clips nothing
+inline QFont fontWithLineOfAtLeast(QFont font, const int lineHeight)
+{
+    for (int points = 14; points < 72; ++points) {
+        font.setPointSize(points);
+        if (QFontMetrics(font).height() >= lineHeight) {
+            break;
+        }
+    }
+    return font;
 }
 
 } // namespace TestPixels

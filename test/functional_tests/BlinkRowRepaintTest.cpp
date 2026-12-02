@@ -122,9 +122,7 @@ private slots:
 
         // Settles any pending paint, so all that follows is the tick's own doing
         pane->repaint();
-        // Holds the update back in mPendingPaintRegion, where it can be read
-        pane->mpPacer->mSincePaint.restart();
-        pane->slot_blinkStateChanged();
+        QVERIFY2(tickHeldBackByThePaintPacer(pane), "no blink tick finished within a paint pace");
         QVERIFY2(!pane->mForceUpdate, "a blink tick asked for the whole pane");
         QCOMPARE(pane->mDirtyFirstLine, blinkingLine);
         QCOMPARE(pane->mDirtyLastLine, blinkingLine);
@@ -191,8 +189,7 @@ private slots:
         QTest::qWait(300ms);
         pane->removeEventFilter(&swallower);
 
-        pane->mpPacer->mSincePaint.restart();
-        pane->slot_blinkStateChanged();
+        QVERIFY2(tickHeldBackByThePaintPacer(pane), "no blink tick finished within a paint pace");
         QVERIFY2(!pane->mForceUpdate, "a blink tick asked for the whole pane");
         const QRegion tickRegion = pane->mpPacer->mPendingPaintRegion;
         pane->mpPacer->mPendingPaintRegion = QRegion();
@@ -263,6 +260,20 @@ private slots:
     }
 
 private:
+    // A tick is held back in mPendingPaintRegion, where it can be read, only within a paint pace
+    // of mSincePaint; a runner stalling past that sends it straight to update(), so it is retried.
+    static bool tickHeldBackByThePaintPacer(TTextEdit* pane)
+    {
+        for (int attempt = 0; attempt < 20; ++attempt) {
+            pane->mpPacer->mSincePaint.restart();
+            pane->slot_blinkStateChanged();
+            if (pane->mpPacer->mSincePaint.elapsed() < TPaintPacer::csmPaintPaceMs) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     void openPaneShowingBlinkingText(TTextEdit*& pane, int& blinkingRow)
     {
         mpServer->setWelcomeMessage(fillerLines(80, QLatin1Char('X')));
