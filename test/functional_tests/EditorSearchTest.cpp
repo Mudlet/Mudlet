@@ -1204,6 +1204,34 @@ private slots:
         QCOMPARE(marksNotReading(qsl("foo")), 0);
     }
 
+    // The find bar shares its searcher with the search of every item, so its marks took the case that search last set,
+    // while Find next, Find previous and Replace all always ignore it
+    void test_theFindBarMarksWhatReplaceAllReplacesAfterACaseSensitiveSearch()
+    {
+        const QString before = mpEditor->mpSourceEditorEdbeeDocument->text();
+        auto restore = qScopeGuard([this, before]() {
+            mpEditor->mpSourceEditorEdbeeDocument->setText(before);
+            findBar()->lineEdit_findText->clear();
+            findBar()->lineEdit_replaceText->clear();
+            mpEditor->mpSourceEditorEdbee->controller()->borderedTextRanges()->clear();
+            mpEditor->setSearchOptions(enums::EditorSearchOptionNone);
+            mpEditor->statusBar()->clearMessage();
+        });
+
+        mpEditor->setSearchOptions(enums::EditorSearchOptionCaseSensitive);
+        search(qsl("qaNothingMatchesThis"));
+        mpEditor->mpSourceEditorEdbeeDocument->setText(qsl("HPX hpx Hpx phpx\n"));
+        findBar()->lineEdit_findText->setText(qsl("HPX"));
+        const size_t marks = mpEditor->mpSourceEditorEdbee->controller()->borderedTextRanges()->rangeCount();
+        QCOMPARE(marksNotReading(qsl("HPX")), 0);
+        findBar()->lineEdit_replaceText->setText(qsl("health"));
+
+        findBar()->pushButton_replaceAll->click();
+
+        QCOMPARE(mpEditor->mpSourceEditorEdbeeDocument->text(), qsl("health health health phealth\n"));
+        QVERIFY2(marks == size_t{4}, qPrintable(qsl("the find bar marked %1 of the 4 matches Replace all replaced").arg(QString::number(marks))));
+    }
+
     void test_replaceAllWithNoTermChangesNothing()
     {
         const QString before = mpEditor->mpSourceEditorEdbeeDocument->text();

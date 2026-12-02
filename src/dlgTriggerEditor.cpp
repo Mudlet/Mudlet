@@ -12895,6 +12895,8 @@ void dlgTriggerEditor::slot_sourceFindTextChanges()
     auto searcher = controller->textSearcher();
     controller->textSelection()->range(0).clearSelection();
     searcher->setSearchTerm(text);
+    // As the finds and Replace all match, whatever case the search of every item last left on the shared searcher
+    searcher->setCaseSensitive(false);
     searcher->markAll(controller->borderedTextRanges());
     controller->update();
 }
