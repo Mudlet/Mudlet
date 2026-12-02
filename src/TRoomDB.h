@@ -112,6 +112,9 @@ public:
     // After a whole map is read in, before updateAllIsZone(): clears a parent that is not in the map or is the area
     // itself, and cuts a loop of parents
     void repairAreaParents();
+    // For a binary map: an older Mudlet deletes a parent without clearing its children's zoneAreaRef, and an area
+    // made later can take the parent's ID; that one was never marked as a zone, so the children are not nested in it
+    void dropParentsThatAreNoZone();
     void updateEntranceMap(TRoom*, bool isMapLoading = false);
     void updateEntranceMap(int);
     const QMultiHash<int, int>& getEntranceHash() const { return entranceMap; }

@@ -833,6 +833,19 @@ void TRoomDB::updateIsZone(const int areaId)
     }
 }
 
+void TRoomDB::dropParentsThatAreNoZone()
+{
+    for (TArea* pA : std::as_const(areas)) {
+        if (!pA || pA->zoneAreaRef <= 0) {
+            continue;
+        }
+        const TArea* pParent = areas.value(pA->zoneAreaRef);
+        if (pParent && !pParent->isZone) {
+            pA->zoneAreaRef = 0;
+        }
+    }
+}
+
 void TRoomDB::repairAreaParents()
 {
     // Left as they are, an area later given a missing parent's ID would adopt the children, and the areas in a loop
