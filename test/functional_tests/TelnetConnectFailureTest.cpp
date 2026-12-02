@@ -1280,6 +1280,16 @@ private:
             qWarning("could not connect to the stub");
             return nullptr;
         }
+        // The profile can see its connection made before the stub has accepted it, and an accept that
+        // came later would be counted among the connections a test makes after this
+        if (!QTest::qWaitFor(
+                    [this]() {
+                        return mpServer->connectionCount() > 0;
+                    },
+                    8s)) {
+            qWarning("the stub never saw the profile connect");
+            return nullptr;
+        }
         return host;
     }
 
