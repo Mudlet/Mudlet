@@ -30,6 +30,7 @@
 #include "EventNames.h"
 #include "Host.h"
 #include "HostDialogs.h"
+#include "MacArrowKey.h"
 #include "LuaInterface.h"
 #include "MudletApp.h"
 #include "TConsole.h"
@@ -8173,28 +8174,52 @@ void dlgTriggerEditor::updatePackageItemAccessibility(QTreeWidgetItem* pItem, co
     pItem->setData(0, Qt::AccessibleDescriptionRole, newDescription);
 }
 
-// Qt matches Mudlet's own shortcuts and add-on menu shortcuts before the command line sees the
-// key, so a binding on one of their keys never fires. It is still accepted, only warned about.
-// Empty when the binding will fire. The strings keep the KeyUnit context they were translated in.
+// Qt offers keys to Mudlet's own shortcuts and add-on menu shortcuts before KeyPress reaches the
+// command line. The strings keep the KeyUnit context they were translated in.
 QString dlgTriggerEditor::takenKeyWarning(Host* pHost, const TKey* pKey)
 {
     auto* pMudlet = mudlet::self();
     if (!pKey || !pHost || !pMudlet || pKey->isFolder() || pKey->getKeyCode() == Qt::Key_unknown) {
         return {};
     }
-    // A keypad or group-switch binding cannot be written as a key sequence, so
-    // no shortcut can be the one holding it
+    const auto key = pKey->getKeyCode();
+    const auto storedModifiers = pKey->getKeyModifiers();
+    auto shortcutModifiers = storedModifiers;
+#if defined(Q_OS_MACOS)
+    const bool mayBeIntercepted = MacArrowKey::isArrow(key);
+#else
+    constexpr bool mayBeIntercepted = false;
+#endif
+    // QShortcutMap also tries the unflagged combination for arrow events with KeypadModifier.
+    if (mayBeIntercepted) {
+        shortcutModifiers &= ~Qt::KeypadModifier;
+    }
     constexpr Qt::KeyboardModifiers sequenceModifiers = Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier;
-    if (pKey->getKeyModifiers() & ~sequenceModifiers) {
+    if (shortcutModifiers & ~sequenceModifiers) {
         return {};
     }
 
-    const QKeySequence sequence(QKeyCombination(pKey->getKeyModifiers(), pKey->getKeyCode()));
+    const QKeySequence sequence(QKeyCombination(shortcutModifiers, key));
     const QString keyText = sequence.toString(QKeySequence::NativeText);
+    QString action = pMudlet->ownShortcutUsingKey(key, storedModifiers);
+    QStringList holders = pMudlet->addonCommandsUsingShortcut(sequence, pHost);
+    if (storedModifiers != shortcutModifiers) {
+        if (action.isEmpty()) {
+            action = pMudlet->ownShortcutUsingKey(key, shortcutModifiers);
+        }
+        holders.append(pMudlet->addonCommandsUsingShortcut(QKeySequence(QKeyCombination(storedModifiers, key)), pHost));
+        holders.removeDuplicates();
+    }
     // Not either/or: addCommand() refuses a key Mudlet holds, but the preferences can move a
     // Mudlet shortcut onto a command's key
     QStringList warnings;
-    if (const QString action = pMudlet->ownShortcutUsingKey(pKey->getKeyCode(), pKey->getKeyModifiers()); !action.isEmpty()) {
+    if (!action.isEmpty() && mayBeIntercepted) {
+        //: Warning for a macOS arrow key binding that shares a shortcut with Mudlet. %1 is the key, %2 is the name of the action.
+        warnings.append(QCoreApplication::translate("KeyUnit",
+                                                    "%1 is also used by Mudlet for \"%2\", which may prevent this key binding from firing. "
+                                                    "Mudlet's own shortcuts can be changed in the preferences, under Shortcuts.")
+                                .arg(keyText, action));
+    } else if (!action.isEmpty()) {
         // "while that is available": a greyed-out menu item doesn't get the key, so the binding fires then
         //: Warning shown in the editor when a key binding is given a key one of Mudlet's own shortcuts already uses. %1 is a key such as "Alt+M", %2 the name of the Mudlet action holding it, as the Shortcuts tab of the preferences shows it.
         warnings.append(QCoreApplication::translate("KeyUnit",
@@ -8202,7 +8227,10 @@ QString dlgTriggerEditor::takenKeyWarning(Host* pHost, const TKey* pKey)
                                                     "Mudlet's own shortcuts can be changed in the preferences, under Shortcuts.")
                                 .arg(keyText, action));
     }
-    if (const QStringList holders = pMudlet->addonCommandsUsingShortcut(sequence, pHost); !holders.isEmpty()) {
+    if (!holders.isEmpty() && mayBeIntercepted) {
+        //: Warning for a macOS arrow key binding that shares a shortcut with an add-on command. %1 is the key, %2 is a comma separated list of commands.
+        warnings.append(QCoreApplication::translate("KeyUnit", "%1 is also used by %2, which may prevent this key binding from firing.").arg(keyText, holders.join(qsl(", "))));
+    } else if (!holders.isEmpty()) {
         //: Warning shown in the editor when a key binding is given a key an add-on command already holds. %1 is a key such as "Alt+F9", %2 a comma separated list of the commands holding it.
         warnings.append(QCoreApplication::translate("KeyUnit", "%1 is already used by %2, which will get the key first, so this key binding will not fire.").arg(keyText, holders.join(qsl(", "))));
     }
@@ -8210,7 +8238,7 @@ QString dlgTriggerEditor::takenKeyWarning(Host* pHost, const TKey* pKey)
 }
 
 // Also kept in the item's accessible description, heard on landing on it, so announcing is optional
-void dlgTriggerEditor::showKeyTakenWarning(QTreeWidgetItem* pItem, const QString& warning, const bool announce)
+void dlgTriggerEditor::showKeyTakenWarning(QTreeWidgetItem* pItem, [[maybe_unused]] Qt::Key key, const QString& warning, const bool announce)
 {
     if (!warning.isEmpty()) {
         showWarning(warning, announce);
@@ -8219,14 +8247,24 @@ void dlgTriggerEditor::showKeyTakenWarning(QTreeWidgetItem* pItem, const QString
         return;
     }
     // Selecting an item runs this again, so the old mark comes off first
-    const QString suffix = qsl(", ") + descKeyTaken;
     QString description = pItem->data(0, Qt::AccessibleDescriptionRole).toString();
-    description.remove(suffix);
+    description.remove(qsl(", ") + descKeyTaken);
     if (description == descKeyTaken) {
         description.clear();
     }
+#if defined(Q_OS_MACOS)
+    //: Short accessible status for a macOS arrow key binding that may be blocked by an application or add-on shortcut.
+    const QString possibleConflict = tr("may not fire, key in use");
+    description.remove(qsl(", ") + possibleConflict);
+    if (description == possibleConflict) {
+        description.clear();
+    }
+    const QString& conflictDescription = MacArrowKey::isArrow(key) ? possibleConflict : descKeyTaken;
+#else
+    const QString& conflictDescription = descKeyTaken;
+#endif
     if (!warning.isEmpty()) {
-        description = description.isEmpty() ? descKeyTaken : description + suffix;
+        description = description.isEmpty() ? conflictDescription : description + qsl(", ") + conflictDescription;
     }
     pItem->setData(0, Qt::AccessibleDescriptionRole, description);
 }
@@ -8241,7 +8279,7 @@ void dlgTriggerEditor::rewarnAboutCurrentKey()
     const TKey* pT = mpHost->getKeyUnit()->getKey(mpCurrentKeyItem->data(0, Qt::UserRole).toInt());
     // A failed compile's error is what the banner should keep showing
     if (pT && pT->state()) {
-        showKeyTakenWarning(mpCurrentKeyItem, takenKeyWarning(mpHost, pT), false);
+        showKeyTakenWarning(mpCurrentKeyItem, pT->getKeyCode(), takenKeyWarning(mpHost, pT), false);
     }
 }
 
@@ -9488,7 +9526,7 @@ void dlgTriggerEditor::slot_keySelected(QTreeWidgetItem* pItem)
         showPackageWarning(pT->packageName(pT), pItem);
         // A warning given while the editor was closed can be replaced when it opens, so a script-made binding
         // is warned about here too. Not announced, or arrowing through the keys would be talked over.
-        showKeyTakenWarning(pItem, takenKeyWarning(mpHost, pT), false);
+        showKeyTakenWarning(pItem, pT->getKeyCode(), takenKeyWarning(mpHost, pT), false);
     } else {
         clearKeyForm();
         // Re-enable updates since restoreEditorState won't be called
@@ -14868,11 +14906,17 @@ bool dlgTriggerEditor::event(QEvent* event)
             case Qt::Key_AltGr:
                 break;
 
-            default:
-                keyGrabCallback(static_cast<Qt::Key>(ke->key()), static_cast<Qt::KeyboardModifiers>(ke->modifiers()));
+            default: {
+                const auto key = static_cast<Qt::Key>(ke->key());
+                auto modifiers = ke->modifiers();
+                if (MacArrowKey::canAddKeypadModifier(*ke)) {
+                    modifiers |= Qt::KeypadModifier;
+                }
+                keyGrabCallback(key, modifiers);
                 endKeyGrab();
                 ke->accept();
                 return true;
+            }
             }
         }
     }
@@ -14979,7 +15023,7 @@ void dlgTriggerEditor::keyGrabCallback(const Qt::Key key, const Qt::KeyboardModi
             }
             QString newStateXML = exportKeyToXML(pT, SnapshotScope::ItemOnly);
 
-            showKeyTakenWarning(pItem, takenKeyWarning(mpHost, pT), true);
+            showKeyTakenWarning(pItem, pT->getKeyCode(), takenKeyWarning(mpHost, pT), true);
 
             pushKeyPropertyCommand(mpUndoStack, mpHost, keyID, pT->getName(), qsl("keyBinding"), oldStateXML, newStateXML);
         }

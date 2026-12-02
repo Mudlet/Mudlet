@@ -48,9 +48,13 @@
 #include "TelnetServerStub.h"
 #include "ctelnet.h"
 #include "dlgConnectionProfiles.h"
+#include "dlgTriggerEditor.h"
 #include "mudlet.h"
 
 #include <QShortcut>
+#if defined(MUDLET_TEST_NATIVE_SHORTCUT)
+#include <qpa/qwindowsysteminterface.h>
+#endif
 
 extern "C" {
 #if defined(INCLUDE_VERSIONED_LUA_HEADERS)
@@ -361,6 +365,99 @@ private slots:
 
         QVERIFY2(!overrideClaimed(key, modifiers), "A key binding claimed the script editor shortcut, which is outside the profile switching set");
     }
+
+#if defined(Q_OS_MACOS)
+    void test_arrowBindingBeatsAnInstalledProfileShortcut()
+    {
+#if !defined(MUDLET_TEST_NATIVE_SHORTCUT)
+        QSKIP("Qt GuiPrivate headers are needed to deliver native shortcut events");
+#else
+        auto* pMudlet = mudlet::self();
+        const QString secondProfile = qsl("ProfileSwitchShortcut-Second");
+        QVERIFY(QDir().mkpath(MudletApp::getMudletPath(enums::profileHomePath, secondProfile)));
+        pMudlet->doAutoLogin(secondProfile, true);
+        auto* pSecond = pMudlet->getActiveHost();
+        QVERIFY(pSecond && pSecond->getName() == secondProfile);
+        pMudlet->activateProfile(mpHost);
+        const auto modifiers = Qt::AltModifier | Qt::MetaModifier;
+        const auto keypadModifiers = modifiers | Qt::KeypadModifier;
+        auto* pNext = pMudlet->shortcutsManager()->getSequence(qsl("Next profile"));
+        QVERIFY(pNext);
+        const QKeySequence saved = *pNext;
+        const auto restore = qScopeGuard([this, pMudlet, pNext, saved] {
+            *pNext = saved;
+            pMudlet->activateProfile(mpHost);
+            QMetaObject::invokeMethod(pMudlet, "slot_assignShortcutsFromProfile", Q_ARG(Host*, nullptr));
+        });
+        const QKeySequence sequence(QKeyCombination(modifiers, Qt::Key_Right));
+        *pNext = sequence;
+        QVERIFY(QMetaObject::invokeMethod(pMudlet, "slot_assignShortcutsFromProfile", Q_ARG(Host*, nullptr)));
+        QVERIFY(shortcutInstalledFor(sequence));
+        pMudlet->show();
+        pMudlet->activateWindow();
+        commandLine()->setFocus();
+        QTRY_COMPARE(QApplication::focusWidget(), commandLine());
+        QVERIFY(pMudlet->windowHandle());
+
+        const auto deliver = [pMudlet](Qt::KeyboardModifiers flags, quint32 virtualKey) {
+            auto* pWindow = pMudlet->windowHandle();
+            if (!QWindowSystemInterface::handleShortcutEvent(pWindow, 0, Qt::Key_Right, flags, 0, virtualKey, 0)) {
+                QWindowSystemInterface::handleExtendedKeyEvent(pWindow, QEvent::KeyPress, Qt::Key_Right, flags, 0, virtualKey, 0);
+                QWindowSystemInterface::flushWindowSystemEvents();
+            }
+        };
+        // Prove the shortcut really switches profiles before testing the binding that takes precedence.
+        deliver(modifiers, 0x7c);
+        QTRY_COMPARE(pMudlet->getActiveHost(), pSecond);
+        pMudlet->activateProfile(mpHost);
+        *pNext = sequence;
+        QVERIFY(QMetaObject::invokeMethod(pMudlet, "slot_assignShortcutsFromProfile", Q_ARG(Host*, nullptr)));
+        QVERIFY(shortcutInstalledFor(sequence));
+        commandLine()->setFocus();
+
+        const int bindingId = createCountingKey(qsl("Keypad arrow"), Qt::Key_Right, keypadModifiers.toInt(), qsl("_testKeypadArrow"));
+        QVERIFY(bindingId > 0);
+        deliver(keypadModifiers, 0x7c);
+        QCOMPARE(luaCounter(qsl("_testKeypadArrow")), 1);
+        deliver(modifiers, 0x7c);
+        QCOMPARE(luaCounter(qsl("_testKeypadArrow")), 2);
+        QCOMPARE(pMudlet->getActiveHost(), mpHost);
+
+        QVERIFY(createCountingKey(qsl("Exact arrow"), Qt::Key_Right, modifiers.toInt(), qsl("_testExactArrow")) > 0);
+        deliver(modifiers, 0x7c);
+        QCOMPARE(luaCounter(qsl("_testExactArrow")), 1);
+        QCOMPARE(luaCounter(qsl("_testKeypadArrow")), 2);
+        QVERIFY(mpHost->getKeyUnit()->disableKey(qsl("Exact arrow")));
+        deliver(modifiers, 0);
+        QTRY_COMPARE(pMudlet->getActiveHost(), pSecond);
+        QCOMPARE(luaCounter(qsl("_testKeypadArrow")), 2);
+
+        pMudlet->activateProfile(mpHost);
+        *pNext = saved;
+        QVERIFY(QMetaObject::invokeMethod(pMudlet, "slot_assignShortcutsFromProfile", Q_ARG(Host*, nullptr)));
+        commandLine()->setFocus();
+        QShortcut unrelated(sequence, pMudlet);
+        QSignalSpy unrelatedActivated(&unrelated, &QShortcut::activated);
+        auto* pEditorShortcut = pMudlet->shortcutsManager()->getSequence(qsl("Script editor"));
+        QVERIFY(pEditorShortcut);
+        const auto savedEditorShortcut = *pEditorShortcut;
+        const auto restoreEditorShortcut = qScopeGuard([pEditorShortcut, savedEditorShortcut] {
+            *pEditorShortcut = savedEditorShortcut;
+        });
+        *pEditorShortcut = unrelated.key();
+
+        deliver(modifiers, 0x7c);
+        QCOMPARE(unrelatedActivated.count(), 1);
+        deliver(keypadModifiers, 0x7c);
+        QCOMPARE(unrelatedActivated.count(), 2);
+        QCOMPARE(luaCounter(qsl("_testKeypadArrow")), 2);
+        QCOMPARE(pMudlet->getActiveHost(), mpHost);
+
+        const QString warning = dlgTriggerEditor::takenKeyWarning(mpHost, mpHost->getKeyUnit()->getKey(bindingId));
+        QVERIFY2(warning.contains(qsl("may prevent this key binding from firing")), qPrintable(warning));
+#endif
+    }
+#endif
 
     // These keys build non-empty candidate sequences, which cannot compare equal
     // to a cleared shortcut whether or not profileSwitchShortcutMatches() guards
