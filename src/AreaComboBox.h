@@ -63,7 +63,7 @@ public:
 
     // The area's name after those of the areas it is nested in
     QString areaPath(int row) const;
-    // What the closed box shows: the path of the area on show, its outer areas dropped as far as the box needs
+    // What the closed box shows: the path of the area on show, or if that does not fit, its name after "… › "
     QString displayedText() const;
     int displayedTextWidth() const;
 

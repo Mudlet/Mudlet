@@ -418,23 +418,38 @@ private slots:
         QVERIFY(comboBox.toolTip().isEmpty());
     }
 
-    void aNarrowBoxDropsTheOuterAreasFirst()
+    // Either the whole path or the name alone, with "… › " in front as the sign that it is nested; a name too long
+    // even for that is cut at its end, as its start is what tells it from the others
+    void aPathThatDoesNotFitShowsTheNameAfterAnEllipsis()
     {
         AreaComboBox comboBox;
         comboBox.setAreas(*roomDB(), false);
         comboBox.setCurrentText(qsl("delta"));
         const QFontMetrics metrics = comboBox.fontMetrics();
-        const QString dropped = qsl("… › beta › delta");
-        comboBox.setFixedWidth(comboBox.width() - comboBox.displayedTextWidth() + metrics.horizontalAdvance(dropped) + 2);
+        const QString prefix = qsl("… › ");
+        // Room for all but the outermost area: still only the name
+        comboBox.setFixedWidth(comboBox.width() - comboBox.displayedTextWidth() + metrics.horizontalAdvance(qsl("… › beta › delta")) + 2);
 
-        QCOMPARE(comboBox.displayedText(), dropped);
+        QCOMPARE(comboBox.displayedText(), qsl("… › delta"));
         QCOMPARE(comboBox.toolTip(), qsl("zeta › beta › delta"));
 
-        // Too narrow for even the name: cut from the left, so that its end stays in sight
-        comboBox.setFixedWidth(comboBox.width() - comboBox.displayedTextWidth() + metrics.horizontalAdvance(qsl("delta")) - 1);
-        const QString cut = comboBox.displayedText();
-        QVERIFY2(cut.startsWith(QChar(0x2026)) && cut.endsWith(qsl("ta")), qPrintable(cut));
-        QVERIFY(metrics.horizontalAdvance(cut) <= comboBox.displayedTextWidth());
+        comboBox.setFixedWidth(comboBox.width() - comboBox.displayedTextWidth() + metrics.horizontalAdvance(qsl("… › delta")) - 1);
+        const int available = comboBox.displayedTextWidth();
+        QCOMPARE(comboBox.displayedText(), prefix + metrics.elidedText(qsl("delta"), Qt::ElideRight, available - metrics.horizontalAdvance(prefix)));
+        QVERIFY(comboBox.displayedText().startsWith(qsl("… › d")));
+    }
+
+    void aTopLevelNameTooLongIsCutAtItsEnd()
+    {
+        const QString name = qsl("A rather long name at the top level");
+        roomDB()->addArea(name);
+        AreaComboBox comboBox;
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.setCurrentText(name);
+        comboBox.setFixedWidth(comboBox.width() - comboBox.displayedTextWidth() + comboBox.fontMetrics().horizontalAdvance(qsl("A rather long")));
+
+        QCOMPARE(comboBox.displayedText(), comboBox.fontMetrics().elidedText(name, Qt::ElideRight, comboBox.displayedTextWidth()));
+        QVERIFY(comboBox.displayedText().startsWith(qsl("A rather")));
     }
 
     void aNameWithTheSeparatorInItIsNotTakenForAPath()
@@ -445,10 +460,13 @@ private slots:
         comboBox.setAreas(*roomDB(), false);
         comboBox.setCurrentText(name);
         const QFontMetrics metrics = comboBox.fontMetrics();
-        // Too narrow for zeta to stay, and for the name as a whole
-        comboBox.setFixedWidth(comboBox.width() - comboBox.displayedTextWidth() + metrics.horizontalAdvance(qsl("… › ") + name) - 1);
+        const QString prefix = qsl("… › ");
+        // Too narrow for "… › " and the name as a whole
+        comboBox.setFixedWidth(comboBox.width() - comboBox.displayedTextWidth() + metrics.horizontalAdvance(prefix + name) - 1);
+        const int available = comboBox.displayedTextWidth();
 
-        QCOMPARE(comboBox.displayedText(), metrics.elidedText(name, Qt::ElideLeft, comboBox.displayedTextWidth()));
+        QCOMPARE(comboBox.displayedText(), prefix + metrics.elidedText(name, Qt::ElideRight, available - metrics.horizontalAdvance(prefix)));
+        QVERIFY(comboBox.displayedText().startsWith(qsl("… › North")));
     }
 
     void theTooltipFollowsTheNesting()

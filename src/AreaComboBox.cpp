@@ -161,18 +161,17 @@ QString AreaComboBox::displayedText() const
         return currentText();
     }
     // From the rows, not split from areaPath(): a name may hold the separator itself
-    QStringList names = areaPathNames(row);
+    const QStringList names = areaPathNames(row);
     const QFontMetrics metrics = fontMetrics();
     const int available = displayedTextWidth();
-    QString text = names.join(scmPathSeparator);
-    while (metrics.horizontalAdvance(text) > available && names.size() > 1) {
-        names.removeFirst();
-        text = QString(QChar(0x2026)) + scmPathSeparator + names.join(scmPathSeparator);
+    const QString path = names.join(scmPathSeparator);
+    if (metrics.horizontalAdvance(path) <= available) {
+        return path;
     }
-    if (metrics.horizontalAdvance(text) > available) {
-        text = metrics.elidedText(names.constLast(), Qt::ElideLeft, available);
-    }
-    return text;
+    // Otherwise the name alone, after an ellipsis that says it is nested; a name too long even for that is cut at its
+    // end, as its start is what tells it from the others
+    const QString prefix = names.size() > 1 ? QString(QChar(0x2026)) + scmPathSeparator : QString();
+    return prefix + metrics.elidedText(names.constLast(), Qt::ElideRight, std::max(0, available - metrics.horizontalAdvance(prefix)));
 }
 
 void AreaComboBox::updatePathToolTip()
