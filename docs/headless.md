@@ -273,12 +273,13 @@ follows none while `linesUpdated` is not connected. Nor does it follow a line th
 While `linesUpdated` is connected, a script that later changes one of those lines where it stands
 (`replace()`, `setFgColor()`, `setLink()` or `insertText()` on a line it moved the cursor up to) or
 deletes it with `deleteLine()` has the line sent again in `linesUpdated`, as a `LineUpdate`: its id, and
-its text, runs and prompt flag as `lineShown` would send them now, or `deleted`. It comes from the event
-loop, once for all the lines a turn changed, those deleted first and then the rest in the order they
-stand. Lines trimmed off the top as the console outgrows its limit, and those before a `clearWindow()`,
-are dropped without one. A line split by `wrapLine()` or an `insertText()` of a line feed keeps its id on
-its first part only, which a later change updates, and the change of a link's state is told by
-`linksChanged`, not here.
+its text, runs, prompt flag and Markdown block as `lineShown` would send them now, or `deleted`. An edit
+to a table line, or to what the console draws in front of a line's text, leaves its block `none`, as its
+offsets no longer hold. It comes from the event loop, once for all the lines a turn changed, those
+deleted first and then the rest in the order they stand. Lines trimmed off the top as the console
+outgrows its limit, and those before a `clearWindow()`, are dropped without one. A line split by
+`wrapLine()` or an `insertText()` of a line feed keeps its id on its first part only, which a later
+change updates, and the change of a link's state is told by `linksChanged`, not here.
 
 `timeStampsShown()` says whether the main console shows those times beside its lines, as the GUI's
 timestamp button does, and `setTimeStampsShown()` presses that button: the choice is saved for the

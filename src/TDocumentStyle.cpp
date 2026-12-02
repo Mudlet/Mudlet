@@ -75,6 +75,12 @@ QFont TDocumentStyle::heading(const int level) const
     font.setBold(true);
     const uiDesign::TypeStep step = level == 1 ? uiDesign::TypeStep::Display : (level == 2 ? uiDesign::TypeStep::Title : uiDesign::TypeStep::Body);
     // The steps are sized against the application's font; the ratio between them is what carries over to the prose font
-    font.setPointSizeF(prose.pointSizeF() * uiDesign::typeSize(step) / uiDesign::typeSize(uiDesign::TypeStep::Body));
+    const qreal ratio = static_cast<qreal>(uiDesign::typeSize(step)) / uiDesign::typeSize(uiDesign::TypeStep::Body);
+    // A font set in pixels has a point size of -1, which Qt would refuse
+    if (prose.pixelSize() > 0) {
+        font.setPixelSize(qRound(prose.pixelSize() * ratio));
+    } else {
+        font.setPointSizeF(prose.pointSizeF() * ratio);
+    }
     return font;
 }

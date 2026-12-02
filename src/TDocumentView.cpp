@@ -64,6 +64,17 @@ TDocumentView::TDocumentView(TConsole* pConsole, QWidget* parent, const bool isL
     mpLinks = new TLinkInteraction(pConsole->buffer, pConsole->model(), this);
     mpCaret = std::make_unique<TCaretNavigation>(*this, pConsole->mpHost);
     setMouseTracking(true);
+    mpDragScrollTimer = new QTimer(this);
+    mpDragScrollTimer->setInterval(std::chrono::milliseconds(50));
+    connect(mpDragScrollTimer, &QTimer::timeout, this, [this]() {
+        // A popup or another window can take the release, so the view never sees it
+        if (!mMouseTracking || !isVisible() || !(QGuiApplication::mouseButtons() & Qt::LeftButton)) {
+            stopDragScroll();
+            return;
+        }
+        QMouseEvent move(QEvent::MouseMove, mDragScrollPos, mapToGlobal(mDragScrollPos), Qt::NoButton, Qt::LeftButton, QGuiApplication::keyboardModifiers());
+        mouseMoveEvent(&move);
+    });
     mpPacer = new TPaintPacer(buffer(), this);
     mpPacer->setScreenRows([this]() {
         return nominalGridSize().height();
@@ -209,6 +220,18 @@ void TDocumentView::appendRows()
     mLastIndexedText = mIndex.rowCount() > 0 ? rows.lineBuffer.at(mIndex.rowCount() - 1) : QString();
 }
 
+int TDocumentView::indexNewRows()
+{
+    catchUp();
+    const int oldCount = mIndex.rowCount();
+    appendRows();
+    // The last paragraph may have grown: text added to its row, or rows split off it
+    if (oldCount > 0) {
+        forgetParagraph(oldCount - 1);
+    }
+    return oldCount;
+}
+
 bool TDocumentView::rowsWentInAboveTheEnd(const int firstRow) const
 {
     // Rows a packet adds at the end, which a trigger may restyle before the packet is shown, all lie past the index;
@@ -237,13 +260,7 @@ void TDocumentView::showNewLines()
     if (mRebuildPending && !isVisible()) {
         return;
     }
-    catchUp();
-    const int oldCount = mIndex.rowCount();
-    appendRows();
-    // The last paragraph may have grown: text added to its row, or rows split off it
-    if (oldCount > 0) {
-        forgetParagraph(oldCount - 1);
-    }
+    const int oldCount = indexNewRows();
     // Hidden, the index keeps up with the buffer row for row, so showing it again costs no rebuild
     if (!isVisible()) {
         return;
@@ -365,7 +382,8 @@ void TDocumentView::scrollToTail()
 
 void TDocumentView::scrollToRow(const int row)
 {
-    catchUp();
+    // A trigger can scroll to its own line before the packet's showNewLines()
+    indexNewRows();
     const TBuffer& rows = buffer();
     if (mIndex.rowCount() == 0) {
         return;
@@ -581,10 +599,16 @@ void TDocumentView::wheelEvent(QWheelEvent* event)
     event->setAccepted(used);
 }
 
+void TDocumentView::stopDragScroll()
+{
+    mpDragScrollTimer->stop();
+    mMouseTracking = false;
+}
+
 void TDocumentView::hideEvent(QHideEvent* event)
 {
     // The release of a button held as the view hides goes to another widget
-    mMouseTracking = false;
+    stopDragScroll();
     mpSelection->mCtrlSelecting = false;
     setBlinkRegistered(false);
     QWidget::hideEvent(event);
@@ -884,6 +908,15 @@ void TDocumentView::mouseMoveEvent(QMouseEvent* event)
     }
     // Held at an edge, the drag scrolls a line a move, through the console's rules for the split
     const qreal y = event->position().y();
+    // The lower view never repeats: that would only scroll the upper one, and at the bottom edge close the split mid-drag
+    if (!mIsLowerPane && (y < 10 || y >= height() - 10)) {
+        mDragScrollPos = event->position();
+        if (!mpDragScrollTimer->isActive()) {
+            mpDragScrollTimer->start();
+        }
+    } else {
+        mpDragScrollTimer->stop();
+    }
     if (y < 10 && mpConsole->usesWheel(true)) {
         emit scrollWanted(-std::max(1, mStyle.bodyLineHeight));
     } else if (y >= height() - 10 && mpConsole->usesWheel(false)) {
@@ -921,7 +954,7 @@ void TDocumentView::mouseMoveEvent(QMouseEvent* event)
 void TDocumentView::mouseReleaseEvent(QMouseEvent* event)
 {
     if (event->button() == Qt::LeftButton) {
-        mMouseTracking = false;
+        stopDragScroll();
         mpSelection->mCtrlSelecting = false;
         if (buffer().getActiveLink() != 0) {
             buffer().setActiveLink(0);
