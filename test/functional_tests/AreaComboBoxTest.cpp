@@ -400,6 +400,29 @@ private slots:
         comboBox.hidePopup();
     }
 
+    void theWidenedListFitsTheLongestNameWhateverTheStylePadsARowWith()
+    {
+        PaddedRowStyle style;
+        const int longId = roomDB()->addArea(qsl("The Great Underground Caverns of the Forgotten Dwarven Kingdom"));
+        QCOMPARE(roomDB()->setAreaParent(longId, mDelta), TRoomDB::AreaParentResult::Changed);
+        AreaComboBox comboBox;
+        comboBox.view()->setStyle(&style);
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.setFixedWidth(80);
+        comboBox.setCurrentText(qsl("Alpha"));
+        comboBox.show();
+        comboBox.showPopup();
+
+        QStyleOptionViewItem option;
+        option.initFrom(comboBox.view());
+        option.widget = comboBox.view();
+        const QModelIndex longest = comboBox.model()->index(comboBox.findText(qsl("The Great Underground Caverns of the Forgotten Dwarven Kingdom")), 0);
+        const int needed = comboBox.itemDelegate()->sizeHint(option, longest).width();
+        const int room = comboBox.view()->viewport()->width();
+        QVERIFY2(needed <= room, qPrintable(qsl("row needs %1, list has %2").arg(needed).arg(room)));
+        comboBox.hidePopup();
+    }
+
     void theSelectedRowGetsOneBackground()
     {
         PaddedRowStyle style;

@@ -239,20 +239,22 @@ void AreaComboBox::selectRow(const int row)
 
 int AreaComboBox::popupWidthHint() const
 {
-    const QFontMetrics metrics = view()->fontMetrics();
+    // The delegate's own size for each row, so that whatever a style adds to a row is counted
+    QStyleOptionViewItem option;
+    option.initFrom(view());
+    option.widget = view();
     int widest = 0;
     for (int row = 0; row < count(); ++row) {
-        int rowWidth = metrics.horizontalAdvance(itemText(row));
-        if (mNested) {
-            rowWidth += itemData(row, scmDepthRole).toInt() * scmIndentPerLevel + scmBranchWidth;
-        }
-        widest = std::max(widest, rowWidth);
+        widest = std::max(widest, itemDelegate()->sizeHint(option, model()->index(row, modelColumn(), rootModelIndex())).width());
     }
-    // The item's own text margins, the frame around the list, and room for a scroll bar
-    const int textMargins = 2 * (style()->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, view()) + 1) + 8;
-    const int frame = 2 * view()->frameWidth();
-    const int scrollBar = view()->verticalScrollBar()->sizeHint().width();
-    return std::max(width(), widest + textMargins + frame + scrollBar);
+    // The list's frame, measured where it is open, and room for a scroll bar either way
+    const QWidget* pContainer = view()->parentWidget();
+    const QScrollBar* pScrollBar = view()->verticalScrollBar();
+    int chrome = 2 * view()->frameWidth() + pScrollBar->sizeHint().width();
+    if (pContainer && pContainer->isVisible()) {
+        chrome = pContainer->width() - view()->viewport()->width() + (pScrollBar->isVisible() ? 0 : pScrollBar->sizeHint().width());
+    }
+    return std::max(width(), widest + chrome);
 }
 
 void AreaComboBox::showPopup()
