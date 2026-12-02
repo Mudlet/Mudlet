@@ -399,6 +399,7 @@ public:
     void changeView(EditorViewType);
     void recurseVariablesUp(QTreeWidgetItem* const, QList<QTreeWidgetItem*>&);
     void recurseVariablesDown(QTreeWidgetItem* const, QList<QTreeWidgetItem*>&);
+    void untickVariable(QTreeWidgetItem*);
     void show_vars();
     void setThemeAndOtherSettings(const QString&);
     // Helper to ensure the foreground color for a button is always

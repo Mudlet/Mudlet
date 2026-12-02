@@ -995,6 +995,19 @@ void LuaInterface::getSavedVars()
     mUnreadableSavedRoots.sort();
 }
 
+// A fresh tree carries no per-variable saved/hidden flags, so isSaved() and
+// isHidden() have to answer from the bookkeeping the live unit holds. savedVars
+// has to be in place before the walk: it is what tells getSavedVars() which
+// globals to read, so an empty one reads nothing.
+void LuaInterface::getSavedVarsOf(const VarUnit& liveUnit)
+{
+    varUnit->savedVars = liveUnit.savedVars;
+    varUnit->hidden = liveUnit.hidden;
+    varUnit->hiddenByUser = liveUnit.hiddenByUser;
+    varUnit->shareHiddenTableAnchors(liveUnit);
+    getSavedVars();
+}
+
 // What a walk that stopped without naming its culprit is short of: every saved
 // global with no node in the tree. One the user has since deleted reads as
 // missing too, and it is just as true of that one that this save has not got it.
