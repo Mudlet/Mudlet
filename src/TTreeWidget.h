@@ -110,6 +110,9 @@ public:
     // Whether a profile save writes the row's variable, and every row under it that could be saved, hidden ones
     // included, is written too and shown ticked
     bool keptWithAllItCanSave(VarUnit* pVarUnit, QTreeWidgetItem* pItem);
+    // Whether a profile save writes the table and goes on into its members, which a table ticked by an entry of
+    // its own under a table the save leaves out does not
+    bool saveReachesMembersOf(VarUnit* pVarUnit, TVar* pTable);
 
 signals:
     void itemMoved(int itemID, int oldParentID, int newParentID, int oldPosition, int newPosition);

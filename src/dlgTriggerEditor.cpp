@@ -2974,6 +2974,17 @@ bool dlgTriggerEditor::handlePatternHandleEvent(QObject* watched, QEvent* event)
     return false;
 }
 
+// A variable under it that is hidden on its own keeps its entries, which the user chose apart from this hide
+static void removeSavedVarsHiddenWith(VarUnit* pVarUnit, TVar* pVariable)
+{
+    pVarUnit->removeSavedVar(pVariable);
+    for (TVar* pMember : pVariable->getChildren(false)) {
+        if (!pVarUnit->isHidden(pMember)) {
+            removeSavedVarsHiddenWith(pVarUnit, pMember);
+        }
+    }
+}
+
 void dlgTriggerEditor::slot_hideVariable(bool status)
 {
     LuaInterface* lI = mpHost->getLuaInterface();
@@ -2981,7 +2992,13 @@ void dlgTriggerEditor::slot_hideVariable(bool status)
     TVar* var = treeWidget_variables->variableForRow(vu, mpCurrentVarItem);
     if (var) {
         if (status) {
+            // A save writes a hidden variable that has an entry of its own, so a member the user hides in a table the
+            // save writes loses its entries, or it would stay in the profile out of sight
+            const bool inAWrittenTable = treeWidget_variables->saveReachesMembersOf(vu, var->getParent());
             vu->addHidden(var, 1);
+            if (inAWrittenTable) {
+                removeSavedVarsHiddenWith(vu, var);
+            }
         } else {
             vu->removeHidden(var);
         }
