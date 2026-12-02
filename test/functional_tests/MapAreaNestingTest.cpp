@@ -24,6 +24,7 @@
  * MapAreaHierarchy_spec.lua; these check what lands in the fields.
  */
 
+#include <QSaveFile>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QtTest/QtTest>
@@ -60,6 +61,17 @@ private:
         const int id = roomDB()->addArea(name);
         Q_ASSERT(id > 0);
         return id;
+    }
+
+    bool saveBinaryMap(const QString& fileName) const
+    {
+        QSaveFile file(fileName);
+        if (!file.open(QIODevice::WriteOnly)) {
+            return false;
+        }
+        QDataStream out(&file);
+        out.setVersion(QDataStream::Qt_5_12);
+        return map()->serialize(out, map()->mDefaultVersion) && file.commit();
     }
 
 private slots:
@@ -292,6 +304,29 @@ private slots:
         QCOMPARE(area(first)->zoneAreaRef, 0);
         QCOMPARE(area(second)->zoneAreaRef, first);
         QVERIFY(roomDB()->getAreaChildren(std::nullopt, true).contains(second));
+    }
+
+    // An older Mudlet deletes a parent without clearing its children's zoneAreaRef, and a new area can then take
+    // the parent's ID; it is not marked as a zone, so the children are not nested in it
+    void aBinaryMapIgnoresAParentThatIsNoZone()
+    {
+        const int reused = newArea(qsl("Reused ID"));
+        const int stale = newArea(qsl("Stale child"));
+        const int parent = newArea(qsl("Parent"));
+        const int child = newArea(qsl("Child"));
+        area(stale)->zoneAreaRef = reused;
+        QCOMPARE(roomDB()->setAreaParent(child, parent), TRoomDB::AreaParentResult::Changed);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(qsl("reused.dat"));
+
+        QVERIFY(saveBinaryMap(path));
+        QVERIFY(map()->restore(path));
+
+        QCOMPARE(area(stale)->zoneAreaRef, 0);
+        QVERIFY(!area(reused)->isZone);
+        QCOMPARE(area(child)->zoneAreaRef, parent);
+        QVERIFY(area(parent)->isZone);
     }
 
     void aJsonMapStoresTheParentAndTheZonesFollowFromIt()
