@@ -81,7 +81,7 @@ qreal leftEdgeFor(const Kind kind, const TMarkdownBlock* block, const TDocumentS
 // An item whose first row, where the grid wrote its marker, is still in the buffer
 bool hasMarker(const TMarkdownBlock& block)
 {
-    return block.kind == Kind::Item && block.contentStart >= block.textColumn;
+    return block.kind == Kind::Item && !block.firstRowGone;
 }
 
 // The number or bullet the grid writes before the item's text; a task with no number has only its box

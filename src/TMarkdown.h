@@ -95,6 +95,9 @@ struct TMarkdownBlock
     Task task = Task::None;
     quint8 section = 0;
     bool open = false;
+    // The buffer dropped the first row of a wrapped line, where the grid wrote its marker. contentStart cannot say so:
+    // a hanging indent the new first row keeps can leave it at or past textColumn
+    bool firstRowGone = false;
     int number = 0;
     // Where the line's own text starts, after the prefix the grid shows
     int contentStart = 0;
