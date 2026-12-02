@@ -7088,6 +7088,11 @@ void Host::slot_formattedTextArrived()
     if (mFormattedTextSeen) {
         return;
     }
+    // Queued, it can still arrive in a trigger's nested event loop, where the notice would join the game's unfinished line
+    if (mpMainConsoleModel->mTriggerEngineMode) {
+        QTimer::singleShot(100ms, this, &Host::slot_formattedTextArrived);
+        return;
+    }
     mFormattedTextSeen = true;
     if (!pageLayoutWanted() || !hasConsoleView() || consoleFrontend()->pageLayoutShown()) {
         return;

@@ -531,6 +531,23 @@ private slots:
         QVERIFY(rowOf(qsl("This game sends formatted text")) > rowOf(qsl("a plain line after")));
     }
 
+    // A trigger on the first formatted line that spins the event loop, as invokeFileDialog() does, runs the slot mid-line
+    void test_theNoticeWaitsForTheTriggersToFinish()
+    {
+        sendPacket(qsl("a plain line before\n"));
+        settle();
+        const int rows = static_cast<int>(mpConsole->buffer.lineBuffer.size());
+        mpHost->mainConsoleModel().mTriggerEngineMode = true;
+        QVERIFY(QMetaObject::invokeMethod(mpHost, "slot_formattedTextArrived"));
+        settle();
+        QCOMPARE(linesContaining(qsl("This game sends formatted text")), 0);
+        QCOMPARE(static_cast<int>(mpConsole->buffer.lineBuffer.size()), rows);
+        QVERIFY(!mpHost->mFormattedTextSeen);
+        mpHost->mainConsoleModel().mTriggerEngineMode = false;
+        QTRY_COMPARE_WITH_TIMEOUT(linesContaining(qsl("This game sends formatted text")), 1, 2000);
+        QVERIFY(rowOf(qsl("This game sends formatted text")) > rowOf(qsl("a plain line before")));
+    }
+
     void test_theNoticeNamesTheCheckboxAndWhereItIs()
     {
         sendPacket(markdown(qsl("formatted words\n")));

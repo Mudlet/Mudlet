@@ -2698,6 +2698,40 @@ end))lua");
         }
     }
 
+    void test_markdownBoldIsAStyle()
+    {
+        const QString name = qsl("Headless Markdown Bold");
+        QVERIFY(writeProfile(name, QString()));
+        THeadlessSession session;
+        QSignalSpy output(&session, &THeadlessSession::outputLine);
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(feedMarkdown(qsl("a **bb** c\\n# H\\n"))));
+        const qsizetype line = outputTexts(output).indexOf(qsl("a bb c"));
+        QVERIFY2(line >= 0, qPrintable(outputTexts(output).join(QChar::LineFeed)));
+        const auto runs = output.at(line).at(3).value<QList<THeadlessSession::TextRun>>();
+        const auto bold = std::find_if(runs.cbegin(), runs.cend(), [](const THeadlessSession::TextRun& run) {
+            return run.start == 2;
+        });
+        QVERIFY2(bold != runs.cend(), "the bold text is not a run of its own");
+        QCOMPARE(bold->length, 2);
+        for (const THeadlessSession::TextRun& run : runs) {
+            QCOMPARE(run.styles.testFlag(THeadlessSession::TextStyle::Bold), run.start == 2);
+        }
+        qsizetype heading = -1;
+        for (qsizetype i = line + 1; i < output.size(); ++i) {
+            if (markdownOf(output, i, 5).kind == THeadlessSession::MarkdownBlock::Kind::heading) {
+                heading = i;
+            }
+        }
+        QVERIFY2(heading >= 0, qPrintable(outputTexts(output).join(QChar::LineFeed)));
+        const int contentStart = markdownOf(output, heading, 5).contentStart;
+        const auto headingRuns = output.at(heading).at(3).value<QList<THeadlessSession::TextRun>>();
+        QVERIFY(!headingRuns.isEmpty());
+        for (const THeadlessSession::TextRun& run : headingRuns) {
+            QCOMPARE(run.styles.testFlag(THeadlessSession::TextStyle::Bold), run.start >= contentStart);
+        }
+    }
+
     void test_aMarkChangeReachesTheSession()
     {
         const QString name = qsl("Headless Markdown Mark Change");
@@ -2716,6 +2750,27 @@ end))lua");
         QCOMPARE(marks.at(0).at(0).toString(), name);
         QCOMPARE(marks.at(0).at(1).value<quint32>(), message);
         QCOMPARE(marks.at(0).at(2).toString(), qsl("ok"));
+    }
+
+    // The fed line is held for lineShown until the trigger's own line is sent, which is after the mark changed
+    void test_aMarkChangeReachesALineHeldForLineShown()
+    {
+        const QString name = qsl("Headless Markdown Mark Held");
+        QVERIFY(writeProfile(name, QString()));
+        THeadlessSession session;
+        QSignalSpy shown(&session, &THeadlessSession::lineShown);
+        QSignalSpy marks(&session, &THeadlessSession::markdownMarkChanged);
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(qsl("tempRegexTrigger('^SpecHeldOuter$', [[feedTelnet('\\27]67;1;id=x:mark=busy\\27\\\\B\\n\\27]67;2;id=x:mark=ok\\27\\\\\\n')]])")));
+        QVERIFY(session.runLua(qsl(R"lua(feedTriggers("SpecHeldOuter\n"))lua")));
+        const qsizetype line = outputTexts(shown).indexOf(qsl("B"));
+        QVERIFY2(line >= 0, qPrintable(outputTexts(shown).join(QChar::LineFeed)));
+        QCOMPARE(marks.count(), 1);
+        QCOMPARE(marks.at(0).at(2).toString(), qsl("ok"));
+        const THeadlessSession::MarkdownBlock block = markdownOf(shown, line, 7);
+        QCOMPARE(block.id, qsl("x"));
+        QCOMPARE(block.message, marks.at(0).at(1).value<quint32>());
+        QCOMPARE(block.mark, qsl("ok"));
     }
 
     // An app may still show the message though the console no longer holds its lines
@@ -6772,6 +6827,34 @@ feedTriggers("%1\n%2\nabove\nlengthen the line above\nsplit at a line feed\nlast
         const THeadlessSession::MarkdownBlock block = markdownOf(shown, head, 7);
         QCOMPARE(block.kind, THeadlessSession::MarkdownBlock::Kind::heading);
         QCOMPARE(shown.at(head).at(1).toString().mid(block.contentStart), qsl("SpecEchoHead extra"));
+    }
+
+    // The commit wraps the line at the echoed line feed after lineShown has read it, and that drops the split heading's tag
+    void test_aHeadingATriggerEchoesALineFeedOntoIsNoLongerABlock()
+    {
+        QVERIFY(writeProfile(qsl("Headless Shown Split Heading"), QString()));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = qsl("Headless Shown Split Heading"), .connect = false}), THeadlessSession::StartResult::started);
+        QSignalSpy shown(&session, &THeadlessSession::lineShown);
+        QVERIFY(session.runLua(qsl(R"lua(tempRegexTrigger("^SpecEchoHead$", [[echo(" extra\ntail")]]))lua")));
+        QVERIFY(session.runLua(feedMarkdown(qsl("# SpecEchoHead\\n"))));
+        const qsizetype head = outputTexts(shown).indexOf(qsl("SpecEchoHead extra\ntail"));
+        QVERIFY2(head >= 0, qPrintable(outputTexts(shown).join(QChar::LineFeed)));
+        QCOMPARE(markdownOf(shown, head, 7).kind, THeadlessSession::MarkdownBlock::Kind::none);
+        const TBuffer& buffer = session.host()->mainConsoleModel().buffer;
+        const auto rowOf = [&buffer](const QString& text) {
+            for (int row = static_cast<int>(buffer.lineBuffer.size()) - 1; row >= 0; --row) {
+                if (buffer.lineBuffer.at(row).endsWith(text)) {
+                    return row;
+                }
+            }
+            return -1;
+        };
+        const int headRow = rowOf(qsl("SpecEchoHead extra"));
+        const int tailRow = rowOf(qsl("tail"));
+        QVERIFY(headRow >= 0 && tailRow > headRow);
+        QVERIFY(!buffer.markdownBlock(headRow));
+        QVERIFY(!buffer.markdownBlock(tailRow));
     }
 
     void test_linesATriggerFeedsAreNotBlocks()

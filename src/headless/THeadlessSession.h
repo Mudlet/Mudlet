@@ -153,20 +153,6 @@ public:
         bool operator==(const TextRun&) const = default;
     };
 
-    // A line lineShown sent, as the main console now holds it, or deleted
-    struct LineUpdate
-    {
-        // One of the lineIds lineShown sent it with
-        qint64 lineId = 0;
-        QString text;
-        QList<TextRun> runs;
-        bool isPrompt = false;
-        // Whereupon text and runs are empty, and the id is not used again
-        bool deleted = false;
-
-        bool operator==(const LineUpdate&) const = default;
-    };
-
     // The characters [start, start + length) of a table line that are one cell's text, as TextRun counts them
     struct MarkdownCell
     {
@@ -217,6 +203,22 @@ public:
         QList<MarkdownCell> cells;
 
         bool operator==(const MarkdownBlock&) const = default;
+    };
+
+    // A line lineShown sent, as the main console now holds it, or deleted
+    struct LineUpdate
+    {
+        // One of the lineIds lineShown sent it with
+        qint64 lineId = 0;
+        QString text;
+        QList<TextRun> runs;
+        bool isPrompt = false;
+        // Whereupon text and runs are empty, and the id is not used again
+        bool deleted = false;
+        // As lineShown would send it now; none once an edit reaches a table line, or what the console draws in front of a line's text
+        MarkdownBlock markdown;
+
+        bool operator==(const LineUpdate&) const = default;
     };
 
     // invalidName, invalidConnectionDetails: a profile was to be made under a name, or given a host, port or
@@ -1654,12 +1656,13 @@ signals:
                    const QList<qint64>& lineIds,
                    const THeadlessSession::MarkdownBlock& markdown);
     // Lines lineShown sent while this was connected that a script has since changed where they stand (replace(),
-    // setFgColor(), setLink(), insertText() on a line it moved the cursor to) or deleted, each named by its
-    // lineIds entry: those deleted first, then the others in the order they stand. From the event loop, once for
-    // all a turn changed; not for the line lineShown is still to send, for a line trimmed off the top as the
-    // console outgrows its limit, after mainConsoleCleared for the lines before it, nor for those before a line that
-    // came while this was not connected. A line a script's wrapLine() or insertText() of a line feed split keeps
-    // only the first of its parts, and the change of a link's state, which linksChanged tells of, is not one.
+    // setFgColor(), setLink(), insertText() on a line it moved the cursor to) or deleted, each named by its lineIds entry,
+    // with its Markdown block as lineShown would send it now: those deleted first, then the others in the order they
+    // stand. From the event loop, once for all a turn changed; not for the line lineShown is still to send, for a line
+    // trimmed off the top as the console outgrows its limit, after mainConsoleCleared for the lines before it, nor for
+    // those before a line that came while this was not connected. A line a script's wrapLine() or insertText() of a line
+    // feed split keeps only the first of its parts, and the change of a link's state, which linksChanged tells of, is not
+    // one.
     void linesUpdated(const QString& profile, const QList<THeadlessSession::LineUpdate>& updates);
     // A script emptied the main console, as clearWindow() does; lines from before it that lineShown has yet to
     // send are dropped. Sent mid-write, as outputLine is, so a handler may neither call the session nor run the
