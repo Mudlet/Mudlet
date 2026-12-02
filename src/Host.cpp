@@ -2742,7 +2742,8 @@ void Host::setScreenDimensions(const int width, const int height, const int visi
 {
     const int visible = visibleColumns < 0 ? width : visibleColumns;
     const bool screenWidthChanged = std::exchange(mScreenWidth, width) != width;
-    const bool widthChanged = std::exchange(mVisibleColumns, visible) != visible || screenWidthChanged;
+    const bool visibleColumnsChanged = std::exchange(mVisibleColumns, visible) != visible;
+    const bool widthChanged = screenWidthChanged || visibleColumnsChanged;
     mScreenHeight = height;
     // Every measurement, not only a new width: the first one may match what the profile loaded with
     if (fitWrapToWindow() || widthChanged) {

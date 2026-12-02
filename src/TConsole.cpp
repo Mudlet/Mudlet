@@ -2378,8 +2378,12 @@ void TConsole::syncHostScreenDimensions(const int paneWidthPx, const int paneHei
     int cols = mpHost->mScreenWidth;
     int visibleCols = mpHost->mVisibleColumns;
     if (paneWidthPx >= 0 && metrics.averageCharWidth() > 0) {
-        visibleCols = qMax(1, paneWidthPx / metrics.averageCharWidth());
-        cols = qMax(40, visibleCols);
+        const int shownCols = paneWidthPx / metrics.averageCharWidth();
+        cols = qMax(40, shownCols);
+        // A pane with no room has no text to fit; TTextEdit likewise reports nothing for an empty pane
+        if (shownCols > 0) {
+            visibleCols = shownCols;
+        }
     }
     int rows = mpHost->mScreenHeight;
     if (paneHeightPx >= 0 && metrics.height() > 0) {

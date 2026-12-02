@@ -929,7 +929,7 @@ public:
 
     void setDockLayoutUpdated(const QString&);
     bool commitLayoutUpdates(bool flush = false);
-    // visibleColumns: what the view really shows, as width (what NAWS reports) never goes below 40
+    // visibleColumns: what the view really shows, as width never goes below 40
     void setScreenDimensions(const int width, const int height, const int visibleColumns = -1);
     // The columns of game text the main console shows, less any timestamp gutter
     int windowColumns() const;

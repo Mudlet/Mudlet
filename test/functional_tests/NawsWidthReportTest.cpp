@@ -429,7 +429,7 @@ private slots:
         QCOMPARE(mpHost->mainConsoleModel().mWrapAt, columns);
     }
 
-    // The game is never told fewer than 40 columns, but a window showing fewer still wraps at what it shows
+    // The console counts at least 40 columns, but a window showing fewer still wraps at what it shows
     void fitToWindowFitsAWindowNarrowerThanTheReportedFloor()
     {
         auto fixedWrapAgain = qScopeGuard([this]() {
@@ -835,6 +835,28 @@ private slots:
         QVERIFY2(!updates.isEmpty(), "borders that left no rows cost the game the profile's new width");
         QVERIFY2(measurableWidth(mpHost), "at the 40 column floor or the wrap-at ceiling this case cannot tell a right prediction from a wrong one");
         QCOMPARE(updates.constLast(), QSize(reportableWidth(mpHost), rowsBefore));
+    }
+
+    // Borders leaving a background profile no width show no text to fit, so its wrap stays as it was
+    void aBackgroundedProfileLeftNoWidthKeepsItsFittedWrap()
+    {
+        auto fixedWrapAgain = qScopeGuard([this]() {
+            mpHost->setMainConsoleWrapAt(100);
+        });
+        QVERIFY2(ensureSecondProfile(), "the second profile did not load");
+        runLua(mpHost, qsl("if nawsProbeContainer then nawsProbeContainer:detach() end"));
+        mpHost->setWrapToWindow(true);
+        showTab(mSecondHostname);
+        settle();
+        QVERIFY2(mpHost->mainConsoleView()->isHidden(), "the first profile should be in a background tab by now");
+        const int fitted = mpHost->mWrapAt;
+
+        const int halfWidth = mpHost->mainConsoleView()->parentWidget()->width() / 2 + 1;
+        // Both at once: one at a time would leave the profile half the width, which it would rightly fit
+        mpHost->setUserBorders(QMargins(halfWidth, 0, halfWidth, 0));
+        settle();
+        QCOMPARE(mpHost->mWrapAt, fitted);
+        QCOMPARE(mpHost->mainConsoleModel().mWrapAt, fitted);
     }
 
     // Moving a border raises sysWindowResizeEvent, and a profile waiting in a
