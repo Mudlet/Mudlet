@@ -1691,8 +1691,28 @@ describe("Media playback effects with a generated sound file", function()
       onCleanup(function() os.remove(downloaded) end)
     end
     onCleanup(function() stopSounds() end)
-    local done = {}
+    local done, played = {}, {}
     collect("sysDownloadDone", done)
+    collect("sysMediaStarted", played)
+    -- What a player stopped while it is still loading raises instead of a start
+    collect("sysMediaFinished", played)
+    local function waitForPlayer(key)
+      local function seen()
+        for _, event in ipairs(played) do
+          if event.key == key then
+            return true
+          end
+        end
+        return false
+      end
+      for _ = 1, 20 do
+        if seen() then
+          return true
+        end
+        waitForEvent("sysMediaStarted", 500)
+      end
+      return seen()
+    end
 
     for _, download in ipairs(downloads) do
       assert.is_true(playSoundFile({name = download.name, url = fixtureUrl() .. "/media", volume = 60, priority = download.priority, key = download.key}))
@@ -1701,9 +1721,10 @@ describe("Media playback effects with a generated sound file", function()
     -- Still playing, it would outrank the lower-priority download when it lands
     assert.is_true(stopSounds({key = "busted-media-priority-local"}))
     waitForCount("sysDownloadDone", done, 2)
+    -- Not a check that both still play: when the unprioritized download lands first, the
+    -- priority 30 one landing after it stops it, as any play with a priority does
     for _, download in ipairs(downloads) do
-      waitForPlaying(download.key)
-      assert.equals(1, #getPlayingSounds({key = download.key}), "a play with a priority kept " .. download.name .. " from starting")
+      assert.is_true(waitForPlayer(download.key), "a play with a priority kept " .. download.name .. " from starting")
     end
   end)
 

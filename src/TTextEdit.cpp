@@ -96,8 +96,9 @@ TTextEdit::TTextEdit(TConsole* pC, QWidget* pW, TBuffer* pB, Host* pH, bool isLo
     Q_ASSERT_X(mpHost, "TTextEdit::TTextEdit(...)", "mpHost is a nullptr");
     Q_ASSERT_X(mSearchHighlightFgColor != mSearchHighlightBgColor, "TTextEdit::TTextEdit(...)", "search highlight foreground and background colors must not be the same");
     setFont(mpHost->getDisplayFont());
-    mFontHeight = fontMetrics().height();
-    mFontWidth = fontMetrics().averageCharWidth();
+    mFontHeight = std::max(1, fontMetrics().height());
+    // Some fonts have no width at the smallest sizes, and the layout divides by it
+    mFontWidth = std::max(1, fontMetrics().averageCharWidth());
     if (pC->getType() != TConsole::CentralDebugConsole) {
 #if defined(DEBUG_CODEPOINT_PROBLEMS)
         // There is no point in setting this option on the Central Debug Console
@@ -132,6 +133,18 @@ TTextEdit::TTextEdit(TConsole* pC, QWidget* pW, TBuffer* pB, Host* pH, bool isLo
     mpScrollStoppedTimer->setSingleShot(true);
     mpScrollStoppedTimer->setInterval(150ms);
     connect(mpScrollStoppedTimer, &QTimer::timeout, this, &TTextEdit::slot_scrollStoppedTimeout);
+
+    mpDragScrollTimer = new QTimer(this);
+    mpDragScrollTimer->setInterval(50ms);
+    connect(mpDragScrollTimer, &QTimer::timeout, this, [this]() {
+        // A popup or another window can take the release, so the pane never sees it
+        if (!mMouseTracking || !isVisible() || !(QGuiApplication::mouseButtons() & Qt::LeftButton)) {
+            stopDragScroll();
+            return;
+        }
+        QMouseEvent move(QEvent::MouseMove, mDragScrollPos, mapToGlobal(mDragScrollPos), Qt::NoButton, Qt::LeftButton, QGuiApplication::keyboardModifiers());
+        mouseMoveEvent(&move);
+    });
 
     mpPacer = new TPaintPacer(*mpBuffer, this);
     mpSelection = std::make_unique<TTextSelection>(*mpBuffer, mpHost);
@@ -398,8 +411,8 @@ void TTextEdit::updateScreenView()
         return;
     }
 
-    mFontWidth = fontMetrics().averageCharWidth();
-    mFontHeight = fontMetrics().height();
+    mFontWidth = std::max(1, fontMetrics().averageCharWidth());
+    mFontHeight = std::max(1, fontMetrics().height());
     if (isHidden()) {
         return; //NOTE: otherwise mScreenHeight==0 would cause a floating point exception
     }
@@ -1097,9 +1110,7 @@ int TTextEdit::paintGraphemeForeground(QPainter& painter, TGlyphCache& glyphCach
      * those we draw decorations manually to support custom colors and advanced
      * underlines.*/
     const bool hasLink = charStyle.linkIndex() > 0;
-    const bool useQtUnderline = (attributes & TChar::Underline)
-            && !(attributes & (TChar::UnderlineWavy | TChar::UnderlineDotted|  TChar::UnderlineDashed))
-            && !hasLink;
+    const bool useQtUnderline = (attributes & TChar::Underline) && !(attributes & (TChar::UnderlineWavy | TChar::UnderlineDotted | TChar::UnderlineDashed)) && !hasLink;
     const bool useQtOverline = (attributes & TChar::Overline) && !hasLink;
     const bool useQtStrikeOut = (attributes & TChar::StrikeOut) && !hasLink;
 
@@ -1890,6 +1901,16 @@ void TTextEdit::mouseMoveEvent(QMouseEvent* event)
         return;
     }
 
+    // The lower pane never scrolls: a repeat there would only scroll the upper pane, and at the bottom edge close the split mid-drag
+    if (!mIsLowerPane && (eventPos.y() < 10 || eventPos.y() >= height() - 10)) {
+        mDragScrollPos = event->position();
+        if (!mpDragScrollTimer->isActive()) {
+            mpDragScrollTimer->start();
+        }
+    } else {
+        mpDragScrollTimer->stop();
+    }
+
     if (eventPos.y() < 10) {
         mpConsole->scrollUp(3);
     }
@@ -2154,8 +2175,19 @@ void TTextEdit::contextMenuEvent(QContextMenuEvent* event)
     event->accept();
 }
 
+void TTextEdit::stopDragScroll()
+{
+    mpDragScrollTimer->stop();
+    mMouseTracking = false;
+}
+
 void TTextEdit::mousePressEvent(QMouseEvent* event)
 {
+    // A drag in either pane whose release went elsewhere would take this press for its button still held
+    if (event->button() == Qt::LeftButton) {
+        mpConsole->mUpperPane->stopDragScroll();
+        mpConsole->mLowerPane->stopDragScroll();
+    }
     //new event to get mouse position on the parent window
     auto eventPos = event->position().toPoint();
     auto eventGlobalPos = event->globalPosition().toPoint();
@@ -2173,9 +2205,8 @@ void TTextEdit::mousePressEvent(QMouseEvent* event)
         int x = 0;
         y = std::max(y, 0);
 
-        if (event->modifiers() & Qt::ControlModifier) {
-            mpSelection->mCtrlSelecting = true;
-        }
+        // Set either way: a release lost elsewhere leaves the last drag's value behind
+        mpSelection->mCtrlSelecting = event->modifiers().testFlag(Qt::ControlModifier);
 
         bool isOutOfbounds = false;
         if (!mpSelection->mCtrlSelecting && mpConsole->showTimeStamps()) {
@@ -2708,6 +2739,7 @@ void TTextEdit::mouseReleaseEvent(QMouseEvent* event)
     auto eventGlobalPos = event->globalPosition().toPoint();
     if (event->button() == Qt::LeftButton) {
         mMouseTracking = false;
+        mpDragScrollTimer->stop();
         mpSelection->mCtrlSelecting = false;
 
         // Clear active state on mouse release
@@ -2945,6 +2977,20 @@ void TTextEdit::moveEvent(QMoveEvent* event)
 
 void TTextEdit::wheelEvent(QWheelEvent* e)
 {
+    const bool resizesText = mpConsole->getType() & (TConsole::MainConsole | TConsole::UserWindow);
+    const Qt::KeyboardModifiers held = e->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+    if (resizesText && held == Qt::ControlModifier && e->angleDelta().y() != 0) {
+        // A touchpad sends a step of 120 in many small parts
+        mTextSizeWheelRemainder += e->angleDelta().y();
+        const int steps = mTextSizeWheelRemainder / 120;
+        mTextSizeWheelRemainder -= steps * 120;
+        if (steps != 0) {
+            mpConsole->stepTextSize(steps);
+        }
+        e->accept();
+        return;
+    }
+
     // Make the speed up be half of the (upper pane) lines - need to round it so
     // that a decimal part does not make the end +/- value for up/down different
     // in magnitude:
@@ -2955,11 +3001,13 @@ void TTextEdit::wheelEvent(QWheelEvent* e)
     QPointF delta = e->angleDelta();
     // Convert to degrees:
     delta /= 8.0;
-    // Allow the control key to introduce a speed up - but also allow it to be
-    // overridden by a shift key to slow the scroll down to one line/character
-    // per click:
-    delta.rx() *= (e->modifiers() & Qt::ShiftModifier ? 1.0 : (e->modifiers() & Qt::ControlModifier ? xSpeedUp : 3.0));
-    delta.ry() *= (e->modifiers() & Qt::ShiftModifier ? 1.0 : (e->modifiers() & Qt::ControlModifier ? ySpeedUp : 3.0));
+    // Shift slows the scroll to one line/character per click and Control speeds it up, winning
+    // over Shift only where Control alone resizes the text, so that Ctrl+Shift is the fast scroll there:
+    const bool slow = e->modifiers().testFlag(Qt::ShiftModifier);
+    const bool fast = (e->modifiers() & Qt::ControlModifier) && (resizesText || !slow);
+    const double normalSpeed = slow ? 1.0 : 3.0;
+    delta.rx() *= (fast ? xSpeedUp : normalSpeed);
+    delta.ry() *= (fast ? ySpeedUp : normalSpeed);
     delta += mMouseWheelRemainder;
     // Convert to 15 degree steps and record them:
     int xDelta = qRound(delta.x() / 15.0);
@@ -3056,7 +3104,8 @@ int TTextEdit::bufferScrollDown(int lines)
 
 int TTextEdit::getColumnCount() const
 {
-    return qRound(width() / QFontMetricsF(font()).averageCharWidth());
+    const qreal charWidth = QFontMetricsF(font()).averageCharWidth();
+    return charWidth > 0 ? qRound(width() / charWidth) : drawnColumnCount();
 }
 
 // Cells are whole pixels wide, so getColumnCount()'s fractional width can

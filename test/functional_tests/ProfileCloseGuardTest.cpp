@@ -18,21 +18,23 @@
  ***************************************************************************/
 
 /*
- * Five guards on a profile that is still opening or closing, each of which used
+ * Guards on a profile that is still opening or closing, each of which used
  * to take the application apart underneath work that was still running: a close
  * shortcut held down while a profile loads (PR #8301, issue #7478), a startup
  * autologin for a profile that is already open (PR #8475, issue #1195), a
  * close that ran inside the keystroke that asked for it rather than once
  * everything else had finished (PR #7461), a second close of the profile,
  * or of the whole application, asked for while the first one's save question
- * is still open, and a close or reset delivered by the event loop that
- * waiting for a save pumps.
+ * is still open, a close or reset delivered by the event loop that waiting
+ * for a save pumps, and a quit while a dialog opened from one of Mudlet's
+ * windows is still running.
  *
  * Run with: ctest -R ProfileCloseGuardTest -V
  */
 
 #include <QApplication>
 #include <QCloseEvent>
+#include <QDialog>
 #include <QDir>
 #include <QElapsedTimer>
 #include <QMessageBox>
@@ -45,6 +47,7 @@
 #include <chrono>
 
 #include "Host.h"
+#include "HostDialogs.h"
 #include "HostManager.h"
 #include "MudletInstanceCoordinator.h"
 #include "MudletApp.h"
@@ -53,6 +56,7 @@
 #include "TTabBar.h"
 #include "TelnetServerStub.h"
 #include "ctelnet.h"
+#include "dlgTriggerEditor.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
@@ -434,6 +438,121 @@ private slots:
                  "the application close asked for during the wait was never asked again once it was over");
         QTest::qWait(100ms);
         QVERIFY2(profileIsStillOpen(), "the profile closed although its save question was cancelled");
+    }
+
+    // A close (the tray's Quit) or an application quit (the macOS Dock, a logout) while a dialog
+    // opened from one of Mudlet's windows is in exec() took the dialog down with its window, which
+    // on macOS crashed as the native file panel returned. A parentless dialog, as the update
+    // dialog asking for the restart is, still lets the close through to the profiles, and so
+    // does one opened with open() that deletes itself on close - but not a parentless one opened
+    // over a dialog in exec(), as the changelog's load error can be.
+    void test_aQuitWhileADialogIsOpenWaitsForTheDialog_data()
+    {
+        QTest::addColumn<bool>("quitTheApplication");
+        QTest::addColumn<QString>("parent");
+        QTest::addColumn<bool>("inExec");
+        QTest::addColumn<bool>("closeGoesThrough");
+        QTest::addColumn<bool>("parentlessDialogAbove");
+        for (const bool quit : {false, true}) {
+            const char* how = quit ? "quit" : "close";
+            QTest::addRow("%s, dialog on the main window", how) << quit << qsl("main window") << true << false << false;
+            QTest::addRow("%s, dialog on the editor", how) << quit << qsl("editor") << true << false << false;
+            QTest::addRow("%s, parentless dialog", how) << quit << QString() << true << true << false;
+            QTest::addRow("%s, self-deleting dialog opened on the main window", how) << quit << qsl("main window") << false << true << false;
+            QTest::addRow("%s, parentless dialog over a dialog on the editor", how) << quit << qsl("editor") << true << false << true;
+        }
+    }
+
+    void test_aQuitWhileADialogIsOpenWaitsForTheDialog()
+    {
+        QFETCH(bool, quitTheApplication);
+        QFETCH(QString, parent);
+        QFETCH(bool, inExec);
+        QFETCH(bool, closeGoesThrough);
+        QFETCH(bool, parentlessDialogAbove);
+        // The save question then shows whether the close reached the profile, and cancelling it
+        // keeps the profile for the test after this one
+        mpHost->mFORCE_SAVE_ON_EXIT = false;
+        const auto restoreForcedSave = qScopeGuard([this]() {
+            mpHost->mFORCE_SAVE_ON_EXIT = true;
+        });
+        QWidget* pParent = nullptr;
+        if (parent == qsl("main window")) {
+            pParent = mudlet::self();
+        } else if (parent == qsl("editor")) {
+            pParent = HostDialogs::editor(mpHost);
+        }
+        const QPointer<QDialog> dialog(new QDialog(pParent));
+        const auto deleteDialog = qScopeGuard([&dialog]() {
+            delete dialog.data();
+        });
+
+        QObject scope;
+        bool questionSeen = false;
+        QTimer driver;
+        driver.setInterval(10ms);
+        connect(&driver, &QTimer::timeout, &scope, [&]() {
+            if (auto* question = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
+                questionSeen = true;
+                question->button(QMessageBox::Cancel)->click();
+            }
+        });
+        driver.start();
+        bool asked = false;
+        bool accepted = true;
+        bool openAfterTheRequest = false;
+        const auto ask = [&]() {
+            asked = true;
+            if (quitTheApplication) {
+                QEvent quit(QEvent::Quit);
+                QCoreApplication::sendEvent(qApp, &quit);
+                accepted = quit.isAccepted();
+            } else {
+                accepted = mudlet::self()->close();
+            }
+            openAfterTheRequest = dialog && dialog->isVisible();
+            if (dialog) {
+                dialog->reject();
+            }
+        };
+        QTimer::singleShot(50ms, &scope, [&]() {
+            if (!parentlessDialogAbove) {
+                ask();
+                return;
+            }
+            QDialog above;
+            QTimer::singleShot(50ms, &above, [&]() {
+                ask();
+                above.reject();
+            });
+            above.exec();
+        });
+        // Bounded, so a request that never comes back fails the test rather than hanging it
+        QTimer::singleShot(10s, &scope, [&dialog]() {
+            if (dialog) {
+                dialog->reject();
+            }
+        });
+        if (inExec) {
+            dialog->exec();
+        } else {
+            dialog->setAttribute(Qt::WA_DeleteOnClose);
+            dialog->open();
+            QTRY_VERIFY_WITH_TIMEOUT(asked, 10s);
+        }
+        driver.stop();
+
+        QVERIFY2(asked, "the dialog closed before the quit was asked for");
+        QVERIFY2(!accepted, "the quit was accepted");
+        QVERIFY2(mudlet::self(), "the main window was deleted");
+        QVERIFY2(!inExec || dialog, "the dialog was deleted inside its own exec()");
+        QVERIFY2(profileIsStillOpen(), "the profile closed although its save question was cancelled");
+        if (closeGoesThrough) {
+            QVERIFY2(questionSeen, "the dialog held the close back from the profile");
+        } else {
+            QVERIFY2(!questionSeen, "the close went on to the profile while the dialog was still open");
+            QVERIFY2(openAfterTheRequest, "the quit closed the dialog");
+        }
     }
 
     // PR #7461: the close used to run inside the keystroke that asked for it, so
