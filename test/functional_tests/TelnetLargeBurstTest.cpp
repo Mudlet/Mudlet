@@ -640,7 +640,7 @@ private slots:
         QVERIFY2(tailContains(qsl("GOODBYE FROM THE GAME"), 20),
                  qPrintable(qsl("the text sent before the close was cut short, at buffer line %1 of %2.").arg(mpHost->mainConsoleView()->buffer.getLastLineNumber()).arg(scmLastWordsLineCount)));
         const int goodbye = lastLineContaining(qsl("GOODBYE FROM THE GAME"));
-        const int alert = lastLineContaining(qsl("Socket got disconnected"));
+        const int alert = lastLineContaining(qsl("- Disconnected"));
         QVERIFY2(alert > goodbye, qPrintable(qsl("the disconnect message is at buffer line %1, ahead of the game's goodbye at %2.").arg(alert).arg(goodbye)));
         const int outOfPlace = firstBurstLineOutOfPlace(scmLastWordsLineCount);
         QVERIFY2(outOfPlace < 0, qPrintable(qsl("burst line %1 is missing, repeated or out of order.").arg(outOfPlace)));

@@ -211,6 +211,7 @@ public:
     bool isControlsVisible() const;
     bool isGoingDown() { return mIsGoingDown; }
     bool quitting() const override { return mIsGoingDown; }
+    QString reconnectHint() const override;
     bool closeHeldOffByEventPump(Host*) const;
     Host* loadProfile(const QString&, const bool, const QString& saveFileName = QString());
     bool loadWindowLayout() override;

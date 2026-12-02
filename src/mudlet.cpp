@@ -3688,6 +3688,24 @@ void mudlet::slot_telnetConnectionStateChanged()
     }
 }
 
+QString mudlet::reconnectHint() const
+{
+    QString place;
+    if (mMenuBarVisibility & enums::visibleMaskNormally) {
+        //: How to reach a menu item, used in a sentence: %1 is a menu's name, %2 an item in it, e.g. "Games ▸ Reconnect"
+        place = tr("%1 ▸ %2").arg(menuGames->title(), dactionReconnect->text()).remove(QLatin1Char('&'));
+    } else {
+        //: Used in a sentence: %1 is the name of the toolbar button that connects to the game again
+        place = tr("the %1 button").arg(mpActionReconnect->text().remove(QLatin1Char('&')));
+    }
+    if (mKeySequenceReconnect.isEmpty()) {
+        //: Tells the player how to connect to the game again; %1 is where to click, e.g. "Games ▸ Reconnect"
+        return tr("Use %1 to connect.").arg(place);
+    }
+    //: Tells the player how to connect to the game again; %1 is where to click, e.g. "Games ▸ Reconnect", and %2 the keyboard shortcut for it, e.g. "Alt+R"
+    return tr("Use %1 (%2) to connect.").arg(place, keySequenceForProse(mKeySequenceReconnect));
+}
+
 // Renders a key sequence for use inside a sentence. NativeText produces the
 // macOS shortcut glyphs (like the tab glyph in "⌃⇥") which many users cannot
 // read, so on macOS spell the keys out the way Apple's docs do instead

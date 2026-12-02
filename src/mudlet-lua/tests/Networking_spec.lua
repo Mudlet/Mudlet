@@ -4019,7 +4019,12 @@ describe("sending protocol data to a game server that has not negotiated", funct
     local function linesSince()
       return table.concat(getLines("main", mark, getLastLineNumber("main") + 1), "\n")
     end
-    assert.is_true(waitUntil(function() return contains(linesSince(), "User Disconnected") end, 2000),
+    -- Mudlet Web says "User Disconnected"
+    local function reportedAsTheUsers()
+      local lines = linesSince()
+      return contains(lines, "Disconnected, as requested") or contains(lines, "User Disconnected")
+    end
+    assert.is_true(waitUntil(reportedAsTheUsers, 2000),
                    "the disconnect was not reported as the user's, saw: " .. linesSince())
   end)
 end)
