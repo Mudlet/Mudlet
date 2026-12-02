@@ -50,7 +50,8 @@ QList<int> TTableColumns::fit(const QList<int>& natural, const int available, co
     }
     for (int column = 0; column < natural.size(); ++column) {
         if (!settled.at(column)) {
-            widths[column] = --unsettled == 0 ? static_cast<int>(remaining) : share;
+            // A share worked out again for each column spreads the odd pixels, so none goes past its natural width
+            widths[column] = static_cast<int>(remaining / unsettled--);
             remaining -= widths.at(column);
         }
     }
