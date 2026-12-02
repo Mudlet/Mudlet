@@ -567,7 +567,7 @@ QList<TMarkdownParser::Output> TMarkdownParser::addLine(const QString& sourceTex
         Output heading = make(TMarkdownBlock::Kind::Heading, quote, prefix, line.mid(from, to));
         heading.block.level = static_cast<quint8>(level);
         for (size_t i = static_cast<size_t>(heading.block.contentStart); i < heading.format.size(); ++i) {
-            heading.format[i].setAttributes(TChar::Bold, true);
+            heading.format[i].setAttributes(TChar::Bold | TChar::BoldAsked, true);
         }
         out << heading;
         return out;

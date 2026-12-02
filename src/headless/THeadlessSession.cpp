@@ -822,6 +822,14 @@ THeadlessSession::StartResult THeadlessSession::finishStart(const Options& optio
                 connect(&pNewHost->mainConsoleModel().mNotifier, &TConsoleModelNotifier::markdownMarkChanged, this, [this, pNewHost](const quint32 message) {
                     // Only the buffer's Markdown state sends it, so it is there to read
                     const QString mark = pNewHost->mainConsoleModel().buffer.markdown()->mMessages.mark(message).name();
+                    // Lines held for lineShown until an enclosing pass ends were read before this change, and are sent after it
+                    for (QList<ShownLine>& lines : mShownLinesOfPasses) {
+                        for (ShownLine& line : lines) {
+                            if (line.markdown.kind != MarkdownBlock::Kind::none && line.markdown.message == message) {
+                                line.markdown.mark = mark;
+                            }
+                        }
+                    }
                     const QString profile = mProfileName;
                     ++gSignalsBeingHandedOut;
                     emit markdownMarkChanged(profile, message, mark);
@@ -3441,6 +3449,10 @@ THeadlessSession::ShownLine THeadlessSession::wholeLine(const TBuffer& buffer, c
         format.resize(text.size(), format.empty() ? TChar() : format.back());
     }
     ShownLine line{text, buffer.promptBuffer.at(first), textRuns(text, TLineFormat(std::move(format)), mpHost->mFgColor, mpHost->mBgColor), arrivalTime(buffer, first), false, lineIds};
+    // The commit wraps a line feed a trigger wrote only after lineShown, which drops the split line's tag
+    if (text.contains(QChar::LineFeed)) {
+        return line;
+    }
     line.markdown = markdownBlock(buffer, first);
     // The tag's offsets count past the first row's indent, which this text may keep, as when a trigger rewrapped the line
     if (const int shift = buffer.markdownHeadIndent(first) - firstPadding) {
@@ -3676,7 +3688,7 @@ void THeadlessSession::sendLineUpdates()
             ++last;
         }
         const ShownLine shown = wholeLine(buffer, first, last);
-        updates.append({buffer.lineIdBuffer.at(first), shown.text, shown.runs, shown.isPrompt, false});
+        updates.append({buffer.lineIdBuffer.at(first), shown.text, shown.runs, shown.isPrompt, false, shown.markdown});
     }
     if (updates.isEmpty()) {
         return;
