@@ -345,6 +345,30 @@ private slots:
         QCOMPARE(formatAt(fifth, 0).foreground().color().rgb(), style.foreground.rgb());
     }
 
+    // The quiet colour is chosen to be read on the page, not on whatever the game put behind the text
+    void test_theSixthLevelIsNotQuietOnABackgroundTheGameSent()
+    {
+        TBuffer& buffer = mpConsole->buffer;
+        const TDocumentStyle style = TDocumentStyle::make(mpHost->getDisplayFont(), QApplication::font(), mpHost->mFgColor, mpHost->mBgColor);
+        QVERIFY(style.headingMuted.rgb() != style.foreground.rgb());
+        const int head = feed(qsl("###### \x1b[48;2;128;128;128mon grey\x1b[0m plain\n"));
+        const QString& text = buffer.lineBuffer.at(head);
+        const TChar& onGrey = buffer.buffer.at(head).at(static_cast<int>(text.indexOf(qsl("on grey"))));
+        QVERIFY2(onGrey.background().rgb() != style.background.rgb() && onGrey.foreground().rgb() == style.foreground.rgb(), "the heading has no background of the game's, so nothing here was tested");
+        const TParagraphLayout heading(buffer, head, style, 800, false);
+        QCOMPARE(heading.displayText(), qsl("on grey plain"));
+        const auto foregroundAt = [&heading](const int position) {
+            for (const QTextLayout::FormatRange& run : heading.mLayout.formats()) {
+                if (position >= run.start && position < run.start + run.length) {
+                    return run.format.foreground().color().rgb();
+                }
+            }
+            return QRgb(0);
+        };
+        QCOMPARE(foregroundAt(0), style.foreground.rgb());
+        QCOMPARE(foregroundAt(static_cast<int>(heading.displayText().indexOf(qsl("plain")))), style.headingMuted.rgb());
+    }
+
     void test_aCodeSpanHasRoomEitherSideOfItsText()
     {
         TBuffer& buffer = mpConsole->buffer;
@@ -778,6 +802,26 @@ private slots:
         const TParagraphLayout item(buffer, head, mStyle, 800, false);
         QVERIFY2(item.mMarker.isEmpty(), "the marker of a row that is gone was drawn");
         QCOMPARE(item.cellRect(0, buffer.markdownHeadIndent(head) + rest->contentStart).left(), mStyle.sideMargin + textColumn * columnWidth());
+    }
+
+    // A hanging indent the new first row keeps can leave the text starting as far in as it did with the marker before it
+    void test_anItemWhoseMarkerRowIsGoneHasNoMarkerWithAHangingIndent()
+    {
+        mpConsole->setWrapAt(20);
+        mpConsole->setHangingIndentCount(10);
+        TBuffer& buffer = mpConsole->buffer;
+        for (const QString& marker : {qsl("1. "), qsl("- "), qsl("- [ ] ")}) {
+            const int head = feed(marker + qsl("abcdefghijklmnopqrstu extra\n"));
+            QVERIFY2(buffer.paragraphLast(head) > head, "the buffer did not wrap the item");
+            QVERIFY2(!buffer.lineBuffer.at(head).contains(QLatin1Char('a')), qPrintable(qsl("the marker's row holds text too, so nothing here was tested: '%1'").arg(buffer.lineBuffer.at(head))));
+            QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("moveCursor(0, %1) deleteLine()").arg(head)));
+            const TMarkdownBlock* rest = buffer.markdownBlock(head);
+            QVERIFY2(rest && rest->kind == TMarkdownBlock::Kind::Item, "the rest of the item lost its tag");
+            QVERIFY2(rest->contentStart >= rest->textColumn, qPrintable(qsl("the text starts at %1, short of column %2, so nothing here was tested").arg(rest->contentStart).arg(rest->textColumn)));
+            const TParagraphLayout item(buffer, head, mStyle, 800, false);
+            QVERIFY2(item.mMarker.isEmpty(), qPrintable(qsl("the marker of a row that is gone was drawn for '%1'").arg(marker)));
+            QCOMPARE(item.mTask, TMarkdownBlock::Task::None);
+        }
     }
 
     // The grid's marker is not drawn, and the triangle's room is where the grid has the marker

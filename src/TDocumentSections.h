@@ -84,6 +84,8 @@ private:
     {
         // -1 until its summary is read, and for a section whose summary the buffer no longer has
         qint64 summaryLine = -1;
+        // The last of its own lines read, which says when one with no summary has left the buffer
+        qint64 lastLine = -1;
         bool startsOpen = false;
         // The section around it, 0 for none
         quint32 parent = 0;
