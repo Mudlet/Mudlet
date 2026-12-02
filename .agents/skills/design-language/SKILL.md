@@ -179,7 +179,7 @@ Adopted (styled through `uiDesign`, guarded by the tests below):
   one undo step and says how many it replaced on the status bar for two seconds. It is styled when it is made and again from the editor's
   `applyEditorShellStyle()`, which runs on the window's StyleChange and PaletteChange, so it follows
   a system theme switch too; it cannot restyle on its own StyleChange, which setting its sheet sends
-  it. Its words are set again on LanguageChange; guarded by `EditorSearchTest`
+  it. Its words are set again on LanguageChange; guarded by `EditorFindBarTest`
 - The editor's notice `dlgSystemMessageArea`, which draws itself from `noticeStyleSheet()` and
   `applyNoticeGlyph()` on every appearance change - its own frame, its own three glyphs - rather
   than being written to by the window holding it; the editor keeps only the cross that dismisses it

@@ -148,6 +148,7 @@ class dlgTriggerEditor : public QMainWindow, private Ui::trigger_editor
     friend class EditorErrorLineLinkTest;
     friend class EditorFolderViewTest;
     friend class EditorFontTest;
+    friend class EditorFindBarTest;
     friend class EditorFormShellTest;
     friend class EditorGuidanceTest;
     friend class EditorIconScaleTest;

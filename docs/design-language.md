@@ -2723,13 +2723,13 @@ both tabs stand on the page with nothing behind them, the chosen one's word on t
 accent underline and the other's on the hairline. And an appearance change has to rebuild
 both sheets with the new field tone - nothing outside this window restyles it.
 
-**`test/functional_tests/EditorSearchTest.cpp`** holds the find bar over the
-script editor's code to the keyboard, in both appearances. Tab from the find
+**`test/functional_tests/EditorFindBarTest.cpp`** holds the find bar over the
+script editor's code to the keyboard. Tab from the find
 field walks its seven controls in reading order - the find field, previous,
 next, the replace field, Replace, Replace all and close - and then leaves the
 bar, and Shift+Tab from that field never stops on the bar itself; every control
 carries an accessible name, and every button a tooltip, a glyph and no word. With the
-keyboard given to each control in turn, pixels inside that control change and
+keyboard given to each control in turn, in both appearances, pixels inside that control change and
 some of them are `tokens.focus`, which none are at rest, while neither the bar nor
 any control in it moves or changes size - read off a grab of the window, so the
 code round the card's corners is in the picture. A change alone would not do:
@@ -2760,7 +2760,13 @@ the first replacement with nothing selected; and the status bar says how many,
 where it was - the edit runs inside an undo group of its own, without which the
 text came back with every match left selected. An empty term changes nothing,
 adds nothing to the undo stack and says nothing. The marks on the code are taken
-again: none once the term is gone, every new match where a replacement holds it.
+again: none once the term is gone, every new match where a replacement holds it,
+and every match whatever its case after a case-sensitive search of every item,
+which shares the bar's searcher. An undo and a redo of Replace all replay with
+no marks on the code for edbee to move through each change, and leave them back
+on the term. Replace all of 1000 marked matches has to take under four times as
+long as of 1000 matches of a term too short to be marked: 1.0 times in a release
+build, and 43 times with the marks left in place while it replaces.
 
 **`test/functional_tests/EditorCodeHeadingTest.cpp`** holds the code pane's line
 numbers to their two marks. Besides the error line's mark and ink, it reads the
