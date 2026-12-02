@@ -99,7 +99,8 @@ private slots:
         QVERIFY2(mpDialog->styleSheet().isEmpty(), "the dialog carries a sheet of its own, which a profile stylesheet given to the dialog would replace");
 
         const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
-        QVERIFY2(pShell->styleSheet().contains(uiDesign::buttonStyleSheet(tokens, qsl("#modulesShell"))), "the shell's sheet does not carry the shared button recipe");
+        QVERIFY2(pShell->styleSheet().contains(uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(pShell), qsl("#modulesShell"))),
+                 "the shell's sheet does not carry the shared button recipe");
         QVERIFY2(pShell->styleSheet().contains(tokens.page.name()), qPrintable(qsl("the shell's sheet does not name the page tone %1").arg(tokens.page.name())));
     }
 

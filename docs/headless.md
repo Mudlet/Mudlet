@@ -409,6 +409,14 @@ the player to answer with `answerSecureConnectionOffer()`. The offer lapses when
 until then, or an answer, the profile offers nothing more. A yes stores the secure port with TLS on, as
 the GUI does, so an app that passes its own port to a later `start()` passes `tls` with it.
 
+`refusedCertificate()` says why a secure connection that `disconnected` reports ended, when it was the
+game's certificate: its common name and its issuer's, its expiry and serial number, whether it had
+expired or was self-signed or had any other error, and every error refused, as the GUI's preferences show them after the
+console's "[ ALERT ]" lines. Only errors the profile does not let past count, so it is empty with
+"Accept all certificate errors" on, and it is kept until the next connection is dialled. A frontend shows it so the player
+can choose, as in the GUI's preferences, to accept that kind of certificate for the profile; Mudlet
+never accepts one by itself.
+
 `packageDownloadStarted`, `packageDownloadProgress` and `packageDownloadFinished` follow a GUI package
 the game sends, as the GUI's progress dialog does, and `cancelPackageDownload()` is its Cancel.
 
@@ -523,6 +531,17 @@ not built on Qt has to copy:
 - A letter is its capital key code whether or not Shift is held, so a capital A is `Qt::Key_A` with
   `Qt::ShiftModifier`.
 - AltGr arrives as Ctrl+Alt on Windows, and on X11 it can carry `Qt::GroupSwitchModifier`.
+
+A frontend has to tell as a key goes down whether it is for its own input line, and waiting for
+`pressKey()` to answer would hold up the typing. `keyBindings()` gives the combinations `pressKey()`
+offers a binding now: those of the bindings that match, switched on in folders that are switched on,
+less the keys the line or the hidden-input box keeps for itself, as listed above. A frontend sends
+`pressKey()` only those, and handles every other key as its line does. `keyBindingsChanged` follows,
+from the event loop, each change to that list: a binding added, removed, edited or switched by a
+script, a package, the editor or the emergency stop, hidden input wanted or no longer, or the
+caret-mode key changed. As nothing in Mudlet tells of all of those, the session compares the bindings
+that match each time the event loop is about to wait, which costs a walk over the profile's keys, and
+works out the list again only when they differ.
 
 `commandLineTextRequested` carries the whole of the main command line each time a script's
 `printCmdLine()`, `appendCmdLine()`, `clearCmdLine()` or `sendCmdLine()` sets it, for the app's input
@@ -873,7 +892,7 @@ runs on one thread, and the session's signals are emitted on it. Which of three 
 decides what its handler may do.
 
 **Sent mid-write.** `outputLine`, `lineShown`, `mainConsoleCleared`, `markdownMarkChanged`, `localText`, `localTextStyled`,
-`errorConsoleText`, `debugText`, `hiddenInputWanted`, `typedLineMoveRequested`,
+`errorConsoleText`, `errorConsoleEntry`, `debugText`, `hiddenInputWanted`, `typedLineMoveRequested`,
 `commandLineTextRequested`, `notificationRequested`, `attentionRequested`, `announcementRequested` and
 the three `transport…Requested` are sent from inside whatever wrote the text or asked: the read of the
 game's data, a script, or the session call that ran it. That is what keeps them in order with one
@@ -888,14 +907,15 @@ delete the session.
 **Sent from the event loop.** Every other signal but the two below is queued, and sent once the event
 loop runs, after the script or call that caused it has returned: `connecting`, `connected`,
 `disconnected`, `quitRequested`, `loggingChanged`, `latencyChanged`, `secureConnectionOffered`,
-`soundsMutedChanged`, `mappingScriptMissing`, `mainWindowResizeRequested`, `configSaved`, the package
+`soundsMutedChanged`, `soundStarted`, `mappingScriptMissing`, `mainWindowResizeRequested`, `configSaved`, the package
 download's, map progress's and replay's signals, and the ones that follow a state. Their handlers may
 call the session, except while `shutdown()` sends them from inside itself, as the order below has it:
 the session refuses their calls then as it does any made during the shutdown, a `start()` with
 `poolClosing`. Of those that follow a state, some are sent once a turn however many changes it held,
 naming what changed, for the app to read again: `scriptWindowsChanged`, `windowTextChanged`,
 `windowCommandLineTextChanged`, `linksChanged`, `addonCommandsChanged`, `buttonsChanged` and
-`mapRepaintRequested`. The others carry the value as it is when they are sent, and only when it differs
+`mapRepaintRequested`; and `keyBindingsChanged`, only when `keyBindings()` differs from what it gave
+at `profileLoaded` or the last one sent. The others carry the value as it is when they are sent, and only when it differs
 from the one last sent or the one read at `profileLoaded`: `consoleFontChanged`, `consoleWrapChanged`,
 `consoleColorsChanged`, `timeStampsShownChanged`, `mainConsoleAreaChanged` and `mainBorderColorChanged`. So a change made and
 undone within a turn sends nothing, and nothing follows `profileLoaded` for what the load did. A map
@@ -957,6 +977,18 @@ them.
 them in: a Lua error comes as `[ERROR:]` in blue, where it was in green and the message in red, all on
 black. It is sent as written, as `localText` is, so its handler must not call the session back. A
 handler that takes only the profile and the text may still be connected.
+
+`errorConsoleEntry` follows each Lua entry's pieces with the entry whole, for a frontend that lists
+the errors rather than prints them: a Lua error with the object and function the console names (an item's
+name and its Lua function), or the event whose handler raised it; a `printError()` with its function
+info; a `debugc()`, `debug` true, with its text. Where the function is one of the editor's items
+(`Trigger12`), or the message's chunk (`[string "Script: my script"]:3:`) names exactly one item or
+folder of its kind with Lua by its name, `kind` and `id` say which, as `scriptItems()` gives them, and
+`line` the line of its Lua the message names, which is 0 where another item's chunk has that name
+too, as its Lua may have called a function the other's defined; an error in Lua that no item of the
+editor holds, such as a temporary trigger's, has `id` 0. The mapper's own `[MAP ERROR:]` lines, a
+label's link note and the session's own warnings, such as an unreadable command history, come only
+as `errorConsoleText`. It is sent as written, as `errorConsoleText` is.
 
 `latencyChanged` carries what the GUI's latency box shows: the network's lag, from a command sent to the
 game's reply, while the game marks its prompts with GA or EOR, and none otherwise, where the box shows
@@ -1049,6 +1081,39 @@ from `tempButtonToolbar()`, a toolbar and docked user windows around the main co
 its own gives the area without them, and gives a smaller one as they grow; the session does not take
 their room from it, so what a script reads of the main window's size changes with them only when the app
 gives a new one.
+
+### What kind of main window it is
+
+A script reads with `getMainWindowInfo()` what kind of main window it has: the size `getMainWindowSize()`
+gives, in logical pixels (dp, CSS pixels), its size classes and orientation from that, whether the pointer
+is a finger or a mouse and can hover, the screen's pixel ratio, and `pixelScale`, Mudlet's pixels per
+logical pixel, by which the size is divided. `sysMainWindowClassChanged` tells it when any of those but
+the exact size changes, after the `sysWindowResizeEvent` of a resize that changes a class. With nothing
+given, the session reports a fine pointer that hovers and a ratio and a scale of 1. An app that draws the
+main window other than at Mudlet's own size, as one that scales it to fit a phone does, says how:
+
+```cpp
+TMainWindowInfo::Device device;
+device.pointer = TMainWindowInfo::Pointer::coarse;
+device.hover = false;
+device.devicePixelRatio = 2.625;  // the screen's density
+device.pixelScale = 1.6;          // Mudlet's pixels per dp, as the app scales the main window
+session->setMainWindowDevice(device);
+```
+
+`setMainWindowDevice()` may be called before `start()`: the session keeps it and gives it to each profile
+it starts before its scripts run, so they read it from their first line; given later, a change of class
+raises `sysMainWindowClassChanged` at once. It is refused where `setApplicationActive()` is, and for a
+ratio or scale that is not a finite number above 0. A profile a script opens with `loadProfile()` is not
+the session's, and measures its own.
+
+A script's `setAdaptiveLayout(owner, true)` says it lays out for any shape of main window, as a web page's
+viewport tag does: an app that otherwise gives scripts made for desktop windows a main window of another
+shape than it shows, as Mudlet for Android gives a phone held upright a landscape one, gives an adaptive
+profile its real shape with `setMainWindowSize()`. `adaptiveLayout()` is true while any owner has it on;
+read it at `profileLoaded`, then follow `adaptiveLayoutChanged`, sent from the event loop and only when it
+differs from what the app last had. A reset of the profile clears it, and its scripts declare it again as
+they run.
 
 ## Embedding it: links in the main console and in windows
 
@@ -1587,9 +1652,10 @@ for a Lua error, a link not run, a web link nothing opened and a `prompt:` link 
 (`hiddenInputWanted`): the GUI then puts the text in its hidden-input box, which a frontend with no window
 does not have, so the link is not followed or marked visited. It is `unknown`, with `errorString()` saying
 why, for a name that is not a label's, for an `href` that is not one of the label's links as its `text`
-holds them now, read as Qt reads them, and for any while the GUI's label takes no
-click on its links: while `containsAnchorTag()` finds no anchor in its `text`, as a raw `<` in a quoted `href`
-or a space after a tag's `<` hides one, and while it is `clickThrough`. It is `refused` where `runLua()` is. An app
+holds them now, read as Qt reads them, and for any while the label is `clickThrough`. Unlike the GUI's label,
+it also follows a link while `containsAnchorTag()` finds no anchor in its `text`, as a raw `<` in a quoted
+`href` or a space after a tag's `<` hides one, so an app that draws every link Qt reads lets each be tapped.
+It is `refused` where `runLua()` is. An app
 that opens web links its own way, as one whose engine runs where it cannot start a browser, may keep them from
 it; they are then not marked visited.
 
@@ -1649,7 +1715,38 @@ beside the blocking file pickers. The answer is a `std::optional<QString>`: an e
 cancel, and none means no picker could be shown, or the clipboard could not be read, as when a
 browser refuses. Nothing in Mudlet calls them yet, and no Lua function changes: `invokeFileDialog()`
 and `getClipboardText()` still answer at once. With no window the pickers answer none, and the
-clipboard is the system's while there is a `QGuiApplication`, else text the frontend keeps.
+clipboard is the system's while there is a `QGuiApplication`, else text the frontend keeps, unless the
+app hands it its own, as below.
+
+`getClipboardText()` and `setClipboardText()` go through the frontend's `clipboardText()` and
+`setClipboardText()`. An app whose engine runs where it may not use the system's clipboard, as an
+Android service, which only the app in front may read from, hands the session its own with
+`THeadlessSession::setClipboard()`: a function that answers a read, during the script's call, and
+one that takes a script's write, for every session of the process.
+
+`invokeFileDialog()` asks the frontend's `getOpenFileName()` or `getExistingDirectory()`, which with
+no window answer an empty string, as a cancel. An app that shows its own picker hands the sessions a
+function with `THeadlessSession::setFilePicker()`: it is told whether a folder is wanted, the
+script's title and the folder the dialog would open at, and returns the path chosen, or an empty
+string for a cancel. The script waits in its call, as for the desktop's modal dialog; the function
+may run the event loop meanwhile, as that dialog does, so game text, timers and other scripts go on,
+and one of them may call `invokeFileDialog()` again before the first has its answer. The session
+refuses `shutdown()` meanwhile, as while any script runs.
+
+`openUrl()` and `openWebPage()` ask the frontend's `openWebPage()`, which opens a valid URL with
+`QDesktopServices::openUrl()`, as the desktop does. A process that may not start a browser itself, as
+an Android service, hands the sessions a function with `THeadlessSession::setWebPageOpener()`: it is
+given the URL, during the script's call or the game's data when a game's sign-in asks for a page, and
+returns whether it was opened, which the script gets.
+
+`ttsSpeak()` and `ttsQueue()` speak through Qt's text to speech engine, as on the desktop. An app on a
+platform whose screen reader should say what scripts say, in the player's own voice and after their
+own touches, as Android's TalkBack, hands the sessions a function with
+`THeadlessSession::setScriptSpeech()`: it is given each text a script speaks, during the script's call,
+and each queued line as the queue reaches it, and returns whether it took it. A text it took counts as
+said at once: `ttsGetState()` answers `ttsSpeechReady`, and `ttsSpeechStarted` and `ttsSpeechReady`
+follow from the event loop. A text it refused is spoken by the engine, once the events of the texts it
+took before have been raised, so a script hears of each line in the order it asked for them.
 
 ### Waits that remain
 
@@ -1665,6 +1762,8 @@ These still block the application's thread or run a nested event loop:
   the writes run inline they never wait at all;
 - the blocking `THeadlessSession` calls above, which run the event loop until their async form
   answers;
+- a `THeadlessSession::setFilePicker()` function that runs the event loop while the player chooses,
+  with the script that called `invokeFileDialog()` still waiting for it;
 - `waitForEvent()`, `pumpEvents()` and `EventLoopPump`, which only the test profile's Lua uses.
 
 As a profile with no window disconnects, `ctelnet.cpp` blocks for up to a second waiting for the game to
@@ -1677,6 +1776,32 @@ the desktop GUI pumps the event loop from it, for its progress dialog and its Ab
 `THeadlessSession` delivers only its own map progress signals, so a handler of them can still call
 `cancelMapOperation()` while the operation runs, and anything else posted meanwhile, such as a profile
 close, runs once the operation has returned.
+
+## Embedding it: several profiles at once
+
+Each `THeadlessSession` runs one profile, and the sessions of a process share one pool of profiles, as
+the GUI's tabs do. The first session's `start()` makes the pool, and a later session's `start()` opens
+its profile in it. That needs the `configDir` the pool settled, and naming another is
+`invalidConfigDir`; a profile already open in the pool, such as one a script opened, is `notOpened`.
+The profiles share `Mudlet.ini`, the media mutes, the replay player, `raiseGlobalEvent()` and synced
+modules, as tabs do, and each session's calls and signals are for its own profile.
+
+- `shutdown()` of a session while another holds the pool closes that session's profile alone, with its
+  `sysExitEvent` and, if asked, its save, as its tab's close button would. The other profiles run on.
+  The last session's `shutdown()` closes what is left, the profiles scripts opened included, and the
+  pool goes; a `start()` is refused with `poolClosing` only while that close runs.
+- Deleting a session while another holds the pool closes its profile, unsaved, in the same way, and
+  another session's `save()` or `shutdown(true)` does not write it meanwhile.
+- `save()` writes every profile of the pool, so one asked for while another session's save runs waits
+  for that save and then writes them again, as that one may have written a profile before a change
+  made since.
+- `setApplicationActive()` is the app's state, so the sessions of a pool share it: a change through any
+  of them raises `sysApplicationFocusChangeEvent` once in each profile, and a session that joins takes the
+  pool's. `setWindowMinimized()` stays each session's own, as it decides only its profile's
+  `attentionRequested`.
+- `unsavedProfiles()` names any profile of the pool that a close could not save.
+- A load or a script runs the event loop for every profile, so, as with one session, any session's calls
+  are refused while a profile of the pool loads, and its `shutdown()` while one runs a script.
 
 ## Embedding it: Mudlet's own resources
 
@@ -1793,6 +1918,25 @@ Lua specs that fail with no window, so it is the up-to-date list; the main gaps 
 `.github/workflows/headless-lua-tests.yml` runs the Lua specs in `mudlet-headless`, and
 "The Lua specs with no main window" in `platform-builds.md` explains how to reproduce it.
 
+## Embedding it: the name the game is told
+
+A game is told what the client is called in TTYPE (the first answer of MTTS's cycle), NEW-ENVIRON's
+`CLIENT_NAME`, MSDP's `CLIENT_NAME`, GMCP's `Core.Hello`, ATCP's `hello` and MXP's `<VERSION>`
+reply: `MUDLET` in the first two and `Mudlet` in the rest. Games read it to tell clients apart, so an
+app that is not desktop Mudlet, and does not do all that it does, names itself before a session
+connects:
+
+```cpp
+THeadlessSession::setClientName(qsl("Mudlet-Android"));
+```
+
+Every session then sends that name as desktop sends its own: `MUDLET-ANDROID` in TTYPE and
+NEW-ENVIRON, and `Mudlet-Android` in the rest. The version beside it stays Mudlet's. In capitals TTYPE
+carries it, so it must make a terminal name RFC 1010 allows: ASCII letters, digits, `-` and `/`, at most 40,
+starting with a letter and ending with a letter or digit. Anything else is refused with `false`, and
+an empty name gives every protocol Mudlet's own again. Scripts see no difference, as no Lua function
+reads it.
+
 ## Embedding it: the GUI's buttons and the app's state
 
 Some of what the player does in the GUI is a button on its main window or console toolbar, which Lua
@@ -1817,7 +1961,8 @@ package can quiet its sounds or notifications while the player is away. The stat
 raises nothing, as the GUI tells scripts only of a change. It starts as active, and before `start()` it
 is only kept, for the next change to be told against; a profile opened later hears nothing until the
 next change, as in the GUI. `applicationActive()` reads it. It is refused while a profile loads, during
-`shutdown()`, and from a handler of `outputLine` and the other signals sent mid-write.
+`shutdown()`, and from a handler of `outputLine` and the other signals sent mid-write. The sessions
+sharing a pool share it, as "several profiles at once" above tells.
 
 `setWindowMinimized()` tells the session the app's window is minimized or hidden, or a phone app has
 gone to the background, as the GUI's main window is minimized: only then does new game text bring
@@ -1853,14 +1998,20 @@ is refused where `submit()` is, and while the scripts are stopped its events rea
 `setSoundsMuted()` is the main window's mute buttons, for `SoundSource::scripts`, the sounds scripts
 play, or `SoundSource::game`, those the game sends over GMCP or MSP, and `toggleAllSoundsMuted()` is
 the button for both, which unmutes both when both are muted and otherwise mutes both. As in the GUI,
-muting is for every profile: it reaches the session's own and those its scripts opened, the only ones in
-the process, as a second session's `start()` is refused while a pool exists. A change raises
+muting is for every profile: it reaches every profile of the pool, those of the other sessions sharing it
+and those scripts opened included. A change raises
 `sysSettingChanged` with `muteMediaAPI` or `muteMediaGame` in each profile, as a script's `setConfig()`
 does. `soundsMuted()` reads it, and is false with no profile open. `soundsMutedChanged` follows every
 change from the event loop, whoever made it, a script's `setConfig()` in any of the profiles included,
 and also a call that left it as it was, so an app's mute buttons can follow it as the GUI's do. It stops
 once the session's own profile has closed, as the session's other signals do, even while profiles its
 scripts opened live on. They are refused where `submit()` is.
+
+`soundStarted` is sent each time the session's own profile sets a sound, music or video going, from a
+script (`SoundSource::scripts`) or from the game over GMCP or MSP (`SoundSource::game`), where the GUI
+raises `sysMediaStarted`, but as `play()` starts it rather than once it is heard, not for a paused one
+resumed, which was sent as it began, and not for a preload, which plays nothing: an app can keep its
+mute button out of sight until there is something to mute.
 
 ## Embedding it: the profile's settings
 
@@ -1885,6 +2036,101 @@ gave, its Lua error for a value of the wrong type, or that the value was not a `
 string. What it took is kept as a script's change to that key is: most with the profile at its next save,
 and a few, such as the app-wide `showTabConnectionIndicators`, elsewhere. Both call Mudlet's own functions, so a script that has put its own `getConfig` or `setConfig` in
 the globals changes nothing. They are false, reading or changing nothing, where `runLua()` is refused.
+
+## Embedding it: triggers, aliases and scripts
+
+An app with its own script editor reads and changes a profile's triggers, aliases, scripts, timers,
+keys and buttons as the GUI's editor does, by `ScriptItemKind`, with no `dlgTriggerEditor`. Items are
+known by their ids, which a profile keeps while it runs; the temporary items scripts make, which the
+editor does not show, are left out of everything here.
+
+`scriptItems()` lists a kind's items depth first, each folder before what is in it, in the editor's
+order: each item's id, its folder's id (0 at the top level), name, whether it is a folder, `enabled`
+(switched on, as the editor's checkbox shows it), `active` (switched on, compiled and in folders that
+run), the package or module it came with, `error`, why it cannot run, as plain text, and `summary`,
+what a list shows under the name: a trigger's patterns and a script's event handlers, one a line, an
+alias's pattern, a timer's time as `hh:mm:ss.zzz`, a key's name as the editor writes it and the
+command a button sends. It is a getter, so it may be called from any handler. `scriptItem()` gives
+all of one item's fields in a `QVariantMap`, by the names `editScriptItem()` takes: those above,
+of which it takes only `name` and refuses the rest, its Lua as `script`, and those of its kind:
+
+- a trigger's `patterns`, each a map of `text` and `type`, one of `substring`, `regex`, `startOfLine`,
+  `exact`, `lua`, `spacer` (its text the number of lines), `color` (its text as the profile keeps it,
+  as `ANSI_COLORS_F{1}_B{IGNORE}`) and `prompt`; `command`; `lineDelta`, the lines a multi-line
+  trigger's patterns may be spread over, -1 for a trigger of one line, as the editor shows it;
+  `matchAll`, `filter`, `fireLength` (the lines it stays open for), `sound`, `soundFile`,
+  `highlight`, and `highlightFg` and `highlightBg` as `#rrggbb`, or empty to keep the text's colour;
+- an alias's `pattern` and `command`;
+- a script's `eventHandlers`, a list of event names;
+- a timer's `command` and `time`, in milliseconds, under a day; and `offset`, which is only read:
+  whether it is an offset timer, one inside another timer, which runs its time after that timer fires;
+- a key's `command`, `key`, a `Qt::Key` as a number, or 0 for none, and `modifiers`, the
+  `Qt::KeyboardModifiers` held with it, as a number; and `keyName`, which is only read: the two as the
+  editor writes them, as "control + F1", or empty with no key;
+- a button's `commandDown`, which it sends when pressed, `commandUp`, which a push-down button sends
+  when released, and `pushDown`; and what the editor asks for a toolbar, a folder at the top level or
+  in the folder a package's buttons came in: `location`, one of `top`, `left`, `right` and `floating`,
+  `orientation`, `horizontal` or `vertical`, `columns`, from 1, and `css`, its style sheet, which a
+  button has too.
+
+`addScriptItem()` makes an item or a folder as the editor's add does: switched on, but not running
+until its first `editScriptItem()`, or switched off for a timer or a button, at a place among the
+items the editor shows in that folder. A new toolbar is at the top and `vertical`, as the GUI's editor leaves one.
+`editScriptItem()` sets the fields it is given and keeps the rest, then saves the item as the editor's
+save does: the name trimmed, its patterns and Lua compiled, a new item set running if that worked
+(but not during the emergency stop, which starts it as it ends) and a trigger that did not compile
+stopped and switched off, with its error kept for `scriptItem()` to give, which the call is still
+true for. Saving a script runs it, as in the GUI. An alias given no name takes its pattern, and one
+whose replacement matches its own pattern is refused, as it would call itself forever. A timer
+that is switched on carries on counting at its save, or starts if it was not, and counts afresh from
+a changed time; one with no time has that for its error, as has a key with
+none chosen, and a key given no name takes its key's, or keeps the one it had. The folder a package or
+module's buttons came in is refused, as the GUI's editor leaves it as the package made it.
+`setScriptItemEnabled()` switches an item on or off as the editor's checkbox does, leaving off one
+that cannot run and running the Lua of a script that was switched off as the profile loaded,
+and, as the checkbox only flips one, leaves one already as asked as it is, so a running timer keeps
+its count, though asking for one switched on that cannot run, as one that does not compile, is
+false with its error;
+`moveScriptItem()` moves one into a folder or to the top level, as a drag in the editor does, and
+refuses a folder into itself; `deleteScriptItem()` deletes one, and all in it. Neither takes the
+folder a module's items came in, which the editor keeps where the module put it until the module is
+uninstalled, though what is in it can be moved and deleted.
+A change to a button redraws the toolbars, so `buttonsChanged()` follows it.
+Each write is false, with the reason in `errorString()` and nothing changed, where `submit()` is
+refused, while a trigger, alias, timer, key, button or event handler runs (as one does that waits on
+the event loop), for an id not of that kind, a parent that is not a folder (so neither a trigger
+chain, a trigger put inside another, nor an offset timer can be made or rearranged here, though those
+a profile has are read, changed and moved out as any other), a field not of that kind
+or a value of the wrong type. What they change is written with the profile's next save, as the GUI's
+editor's is.
+
+`checkLua()` compiles Lua without running it, for an editor to say what is wrong as it is typed:
+nothing for code that compiles, else the line Lua names (0 where it names none) and its message. It
+compiles in a Lua state of its own, so it needs no profile and touches none, and finds what the save
+of an item of the kind it is given would: Lua 5.1's syntax errors, in a script's Lua as it is and in
+anything else's as the body of a function, as Mudlet runs those, where `...` is not allowed.
+
+`searchScriptItems()` finds text in the items `scriptItems()` gives, as the editor's search box does:
+in each item's name and command, a trigger's patterns, an alias's pattern, a script's event handlers,
+a button's commands and style sheet, and the Lua of all of them, the triggers first, then the aliases,
+scripts, buttons, timers and keys, as the editor lists its results. A name, a command and an alias's
+pattern give one match however often the text is in them; a pattern, an event handler and each line
+of a style sheet or of Lua give one for each place it is. Each match has its item's kind, id and name,
+the field it is in (`ScriptSearchField`), which pattern, event handler or line that is, from 0, the
+field or line itself and where the match starts in it. The text is found whatever its case unless
+asked otherwise, and with whole words only where it is not part of a longer word, as the editor's
+option does, so a text that starts or ends with punctuation, such as `^You`, is found beside anything
+at that end.
+A frontend gives the most it will take, and is told when there were more.
+
+`variables()` lists the profile's Lua variables as the editor's Variables view does, one table at a time:
+the globals for an empty path, else the members of the table the path names, each step a name and its
+key's type. They are read afresh at each call and come in the view's order (number keys first, by
+value, then the rest whatever their case), each with its key, its type (`VariableType`), the whole
+value of a string, number or boolean, whether it is hidden, and for a table how many members it has
+and whether every key is a number. What the view leaves out is left out, and the hidden variables too
+unless asked for, with how many those were. A table or a function used as a key is named, as in the
+view, by a reference that changes at each read, so a table under such a key cannot be asked for.
 
 ## Embedding it: commands and buttons that scripts add
 
@@ -2016,3 +2262,22 @@ that leaves the line in place, and a line the app set itself (`CommandLineEdit::
 until the line is typed into or completed. The call returns nothing for each of these, with `errorString()`
 saying which, as it does when no line sent before starts with what was typed, while the game hides what is
 typed, and wherever `submit()` is refused.
+
+## Embedding it: the installed packages
+
+An app with its own package manager lists and removes a profile's packages as the GUI's Package Manager does,
+with no `dlgPackageManager`, and installs them with `installPackage()` or `installPackageAsync()` above.
+
+`installedPackages()` gives each package in the order it was installed, as `getPackages()` does, with the title,
+author, version and description its `config.lua` gave, all empty for a package that gave none, such as a plain
+`.xml` one. The description is the Package Manager's Markdown, with `$packagePath` already standing for the
+package's folder, and `icon` is the icon's file, for the app to read as it reads a label's image, or empty when
+the package gave none or the file is missing.
+
+`uninstallPackage()` is the Package Manager's Remove: the package's items go, `sysUninstall` and
+`sysUninstallPackage` are raised, and the profile is saved. As there, it is refused while the profile is being
+saved, and `errorString()` says to try again in a moment; it is also refused for a package that is not installed,
+and where `submit()` is refused.
+
+`packagesChanged` follows any install or removal, by the app, a script or the profile's own default packages, for
+the app to read `installedPackages()` again: one for all the changes made before the event loop runs.
