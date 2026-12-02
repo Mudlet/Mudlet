@@ -103,7 +103,6 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QScreen>
-#include <QScopedValueRollback>
 #include <QScrollBar>
 #include <QSettings>
 #include <QShortcut>
@@ -3069,6 +3068,25 @@ void dlgTriggerEditor::slot_colouredIconsChanged()
 void dlgTriggerEditor::closeEvent(QCloseEvent* event)
 {
     endKeyGrab();
+    // Keeps what was typed, as choosing another item does; not once the profile is closing, as it was saved (or not) already.
+    // Saving a script runs its body, so only when it was edited.
+    if (!mpHost.isNull() && !mpHost->closeStarted() && !openScriptUnchanged()) {
+        const QString errorShownBefore = mEditorCompileMessage;
+        const bool saved = saveOpenChanges();
+        QString problem;
+        if (!saved) {
+            problem = systemMessage();
+        } else if (!mEditorCompileMessage.isEmpty() && mEditorCompileMessage != errorShownBefore) {
+            problem = mEditorCompileMessage;
+        }
+        // Stays open once to show what the save ran into, which a closed window would hide; closing again closes
+        if (!problem.isEmpty() && problem != mCloseRefusedFor) {
+            mCloseRefusedFor = problem;
+            event->ignore();
+            return;
+        }
+    }
+    mCloseRefusedFor.clear();
     emit editorClosing();
     writeSettings();
     event->accept();
@@ -7287,6 +7305,7 @@ void dlgTriggerEditor::saveTrigger()
     if (pT) {
         // Capture OLD state before modifications (for undo)
         QString oldStateXML = exportTriggerToXML(pT, SnapshotScope::ItemOnly);
+        const bool wasBroken = !pT->state();
 
         pT->setName(name);
         pT->setCommand(command);
@@ -7314,6 +7333,10 @@ void dlgTriggerEditor::saveTrigger()
         }
         pT->setColorizerBgColor(bgColor);
         pT->setIsColorizerTrigger(mpTriggersMainArea->checkBox_triggerColorizer->isChecked());
+        // An error stops an item without switching it off, so fixing it lets it run again
+        if (wasBroken && pT->state() && pT->shouldBeActive() && !mpHost->mEmergencyStop) {
+            pT->setIsActive(true);
+        }
         QString itemDescription;
         if (pT->isFilterChain()) {
             if (pT->shownActive(mpHost->mEmergencyStop)) {
@@ -7376,12 +7399,12 @@ void dlgTriggerEditor::saveTrigger()
             } else {
                 pItem->setText(0, name);
             }
+            if (wasBroken && pT->shouldBeActive()) {
+                showRepairedNotice(name, pT->ancestorsShownActive(mpHost->mEmergencyStop));
+            }
         } else {
             pItem->setText(0, name);
             itemDescription = descError;
-            if (!mSavingForReset) {
-                pT->setIsActive(false);
-            }
             reportCompileError(pT->getError());
         }
         pItem->setData(0, Qt::AccessibleDescriptionRole, spokenRunState(itemDescription));
@@ -7425,9 +7448,16 @@ void dlgTriggerEditor::saveTimer()
     if (pT) {
         // Capture OLD state before modifications (for undo)
         QString oldStateXML = exportTimerToXML(pT, SnapshotScope::ItemOnly);
+        const bool wasBroken = !pT->state();
+        const bool firstSave = pItem->data(0, Qt::AccessibleDescriptionRole).toString() == descNewItem;
 
         pT->setName(name);
         const QString command = mpTimersMainArea->lineEdit_timer_command->text();
+        // A section still being typed in is only read into time() once it loses focus, which clicking Save need not do
+        for (QTimeEdit* pTimeEdit :
+             {mpTimersMainArea->timeEdit_timer_hours, mpTimersMainArea->timeEdit_timer_minutes, mpTimersMainArea->timeEdit_timer_seconds, mpTimersMainArea->timeEdit_timer_msecs}) {
+            pTimeEdit->interpretText();
+        }
         const int hours = mpTimersMainArea->timeEdit_timer_hours->time().hour();
         const int minutes = mpTimersMainArea->timeEdit_timer_minutes->time().minute();
         const int secs = mpTimersMainArea->timeEdit_timer_seconds->time().second();
@@ -7492,6 +7522,12 @@ void dlgTriggerEditor::saveTimer()
 
             // don't activate new timers by default - might be annoying
             pItem->setText(0, name);
+            if (wasBroken && pT->shouldBeActive()) {
+                showRepairedNotice(name, pT->ancestorsShownActive(mpHost->mEmergencyStop));
+            } else if (firstSave && !pT->isFolder() && !pT->shouldBeActive()) {
+                //: Script editor notice after a new timer's first save; %1 is the timer's name. "Activate" is the toolbar button's wording
+                showInfo(tr("\"%1\" is saved and switched off. Click Activate to start it.").arg(name.toHtmlEscaped()));
+            }
 
         } else {
             itemDescription = descError;
@@ -7550,6 +7586,7 @@ bool dlgTriggerEditor::saveAlias()
     if (pT) {
         // Capture OLD state before modifications (for undo)
         QString oldStateXML = exportAliasToXML(pT, SnapshotScope::ItemOnly);
+        const bool wasBroken = !pT->state();
 
         pT->setName(name);
         if (mpAliasMainArea->lineEdit_alias_name->text() != name) {
@@ -7558,6 +7595,9 @@ bool dlgTriggerEditor::saveAlias()
         pT->setCommand(substitution);
         pT->setRegexCode(regex); // This could generate an error state if regex does not compile
         pT->setScript(script);
+        if (wasBroken && pT->state() && pT->shouldBeActive() && !mpHost->mEmergencyStop) {
+            pT->setIsActive(true);
+        }
 
         QString itemDescription;
         computeAliasDescription(pT, itemDescription);
@@ -7594,6 +7634,9 @@ bool dlgTriggerEditor::saveAlias()
                 pT->unmarkAsNew();
             } else {
                 pItem->setText(0, name);
+            }
+            if (wasBroken && pT->shouldBeActive()) {
+                showRepairedNotice(name, pT->ancestorsShownActive(mpHost->mEmergencyStop));
             }
         } else {
             itemDescription = descError;
@@ -12251,6 +12294,22 @@ void dlgTriggerEditor::showInfo(const QString& text)
     }
 }
 
+void dlgTriggerEditor::showRepairedNotice(const QString& name, const bool groupsOn)
+{
+    if (!groupsOn) {
+        //: Script editor notice when saving fixed the error that stopped an item that sits in a group that is switched off; %1 is the item's name
+        showInfo(tr("\"%1\" has no errors now, and runs once the group it is in is switched on.").arg(name.toHtmlEscaped()));
+        return;
+    }
+    if (mpHost->mEmergencyStop) {
+        //: Script editor notice when saving fixed the error that stopped an item, while the emergency stop holds everything; %1 is the item's name
+        showInfo(tr("\"%1\" has no errors now, and runs once the emergency stop is lifted.").arg(name.toHtmlEscaped()));
+        return;
+    }
+    //: Script editor notice when saving fixed the error that stopped an item, so it runs again; %1 is the item's name
+    showInfo(tr("\"%1\" works again.").arg(name.toHtmlEscaped()));
+}
+
 static QString themedBannerLinkColor()
 {
     return uiDesign::themeTokens().accentText.name();
@@ -12551,7 +12610,13 @@ void dlgTriggerEditor::slot_addNewGroup()
 
 void dlgTriggerEditor::slot_toggleItemOrGroupActiveFlag()
 {
-    switch (resolveCurrentView()) {
+    const EditorViewType view = resolveCurrentView();
+    if (view != EditorViewType::cmVarsView && savingSwitchesChosenItemOn(treeForView(view))) {
+        slot_saveEdits();
+        updateEditorActivateAction();
+        return;
+    }
+    switch (view) {
     case EditorViewType::cmTriggerView:
         activeToggle_trigger();
         break;
@@ -14271,23 +14336,26 @@ void dlgTriggerEditor::runScheduledCleanReset()
     resetTrees();
 }
 
+bool dlgTriggerEditor::openScriptUnchanged()
+{
+    const TScript* pOpenScript = mCurrentView == EditorViewType::cmScriptView ? getScriptFromTreeItem(mpCurrentScriptItem) : nullptr;
+    if (!pOpenScript) {
+        return false;
+    }
+    // The chip row shows a handler a profile file names twice only once
+    QStringList storedHandlers = pOpenScript->getEventHandlerList();
+    storedHandlers.removeDuplicates();
+    return pOpenScript->getScript() == mpSourceEditorEdbeeDocument->text() && pOpenScript->getName() == mpScriptsMainArea->lineEdit_script_name->text()
+           && storedHandlers == mpChipRow_scriptEvents->items();
+}
+
 void dlgTriggerEditor::resetTrees()
 {
     // A package or module change or a recompile of every script resets the editor without warning, so keep what was being typed;
     // an item it removed is looked up by id and skipped. Saving a script runs its body, so only when it was edited.
-    const TScript* pOpenScript = mCurrentView == EditorViewType::cmScriptView ? getScriptFromTreeItem(mpCurrentScriptItem) : nullptr;
-    bool openScriptUnchanged = false;
-    if (pOpenScript) {
-        // The chip row shows a handler a profile file names twice only once
-        QStringList storedHandlers = pOpenScript->getEventHandlerList();
-        storedHandlers.removeDuplicates();
-        openScriptUnchanged = pOpenScript->getScript() == mpSourceEditorEdbeeDocument->text() && pOpenScript->getName() == mpScriptsMainArea->lineEdit_script_name->text()
-                              && storedHandlers == mpChipRow_scriptEvents->items();
-    }
     QString saveError;
-    if (!openScriptUnchanged) {
+    if (!openScriptUnchanged()) {
         mEditorSaveErrorCaptured.clear();
-        const QScopedValueRollback savingForReset(mSavingForReset, true);
         saveOpenChanges();
         saveError = mEditorSaveErrorCaptured;
     }
@@ -17372,6 +17440,25 @@ void dlgTriggerEditor::updateEditorItemActionToolTips()
                                           "so changes will be lost in case of a computer/program crash (but Save Profile to the right will be secure.)</p>")));
 }
 
+// A new item is marked to switch on, but only its first save does that
+bool dlgTriggerEditor::savingSwitchesChosenItemOn(QTreeWidget* pTree) const
+{
+    if (!pTree || !mFolderGroupKey.isEmpty()) {
+        return false;
+    }
+    const QTreeWidgetItem* pItem = pTree->currentItem();
+    const auto* pDelegate = qobject_cast<uiDesign::EditorTreeDelegate*>(pTree->itemDelegate());
+    if (!pItem || !pDelegate) {
+        return false;
+    }
+    const QString description = pItem->data(0, Qt::AccessibleDescriptionRole).toString();
+    if (description != descNewItem && description != descNewFolder) {
+        return false;
+    }
+    const uiDesign::EditorTreeDelegate::ItemState state = pDelegate->stateOf(pTree->currentIndex());
+    return state.known && state.dot == uiDesign::EditorTreeDelegate::DotState::WantedOn;
+}
+
 // Says what a click will do to the chosen row, so neither the bar nor the menu offers to switch on what is already on
 void dlgTriggerEditor::updateEditorActivateAction()
 {
@@ -17385,18 +17472,29 @@ void dlgTriggerEditor::updateEditorActivateAction()
     const uiDesign::EditorTreeDelegate::ItemState state = pDelegate ? pDelegate->stateOf(pTree->currentIndex()) : uiDesign::EditorTreeDelegate::ItemState();
     // On but inside a group that is off still counts as on: the click switches the row's own state
     const bool switchedOn = state.known && state.dot != uiDesign::EditorTreeDelegate::DotState::Off;
+    const bool savingSwitchesOn = savingSwitchesChosenItemOn(pTree);
 
     //: Script editor toolbar button and tree right-click menu: switches the chosen trigger, alias, script, timer, key or button on
     const QString activate = tr("Activate");
     //: Script editor toolbar button and tree right-click menu: switches the chosen trigger, alias, script, timer, key or button off
     const QString deactivate = tr("Deactivate");
-    mpAction_toggleActive->setProperty(scmProp_editorToolBarWordings, QStringList{activate, deactivate});
-    mpAction_toggleActive->setText(switchedOn ? deactivate : activate);
-    const QString tip = switchedOn
-                                //: Status tip and tooltip of the script editor's Deactivate button
-                                ? tr("Switch the chosen item off. Nothing inside a group runs while the group is off.")
-                                //: Status tip and tooltip of the script editor's Activate button
-                                : tr("Switch the chosen item on.");
+    //: Script editor toolbar button and tree right-click menu, in place of Activate/Deactivate while the chosen item has never been saved: a click saves it, which switches it on
+    const QString saveToSwitchOn = tr("Save to switch on");
+    mpAction_toggleActive->setProperty(scmProp_editorToolBarWordings, QStringList{activate, deactivate, saveToSwitchOn});
+    QString tip;
+    if (savingSwitchesOn) {
+        mpAction_toggleActive->setText(saveToSwitchOn);
+        //: Status tip and tooltip of the script editor's Save to switch on button
+        tip = tr("The chosen item has not been saved yet, so it is not running. Save it to switch it on.");
+    } else if (switchedOn) {
+        mpAction_toggleActive->setText(deactivate);
+        //: Status tip and tooltip of the script editor's Deactivate button
+        tip = tr("Switch the chosen item off. Nothing inside a group runs while the group is off.");
+    } else {
+        mpAction_toggleActive->setText(activate);
+        //: Status tip and tooltip of the script editor's Activate button
+        tip = tr("Switch the chosen item on.");
+    }
     mpAction_toggleActive->setStatusTip(tip);
     mpAction_toggleActive->setToolTip(qsl("<p>%1</p><p>%2</p>").arg(mpAction_toggleActive->text(), tip));
     mpAction_toggleActive->setEnabled(state.known && mFolderGroupKey.isEmpty());
@@ -17766,72 +17864,73 @@ void dlgTriggerEditor::updateEditorItemCounts()
     }
 
     QTreeWidgetItem* pBaseItem = nullptr;
-    bool (*wantedOn)(Host*, const int) = nullptr;
+    bool (*switchedOnAndWorking)(Host*, const int) = nullptr;
     QString (*countText)(const int, const int) = nullptr;
     switch (mCurrentView) {
     case EditorViewType::cmTriggerView:
         pBaseItem = mpTriggerBaseItem;
-        wantedOn = [](Host* pHost, const int id) {
+        switchedOnAndWorking = [](Host* pHost, const int id) {
             TTrigger* pT = pHost->getTriggerUnit()->getTrigger(id);
-            return pT && pT->shouldBeActive();
+            return pT && pT->shownActive(pHost->mEmergencyStop);
         };
         countText = [](const int total, const int active) {
-            //: Editor status bar. %n is how many triggers there are in total, %1 how many of those are turned on.
+            //: Editor status bar. %n is how many triggers there are in total, %1 how many of those are switched on and free of errors.
             return tr("%n trigger(s) - %1 active", "", total).arg(active);
         };
         break;
     case EditorViewType::cmAliasView:
         pBaseItem = mpAliasBaseItem;
-        wantedOn = [](Host* pHost, const int id) {
+        switchedOnAndWorking = [](Host* pHost, const int id) {
             TAlias* pT = pHost->getAliasUnit()->getAlias(id);
-            return pT && pT->shouldBeActive();
+            return pT && pT->shownActive(pHost->mEmergencyStop);
         };
         countText = [](const int total, const int active) {
-            //: Editor status bar. %n is how many aliases there are in total, %1 how many of those are turned on.
+            //: Editor status bar. %n is how many aliases there are in total, %1 how many of those are switched on and free of errors.
             return tr("%n alias(es) - %1 active", "", total).arg(active);
         };
         break;
     case EditorViewType::cmTimerView:
         pBaseItem = mpTimerBaseItem;
-        wantedOn = [](Host* pHost, const int id) {
+        switchedOnAndWorking = [](Host* pHost, const int id) {
             TTimer* pT = pHost->getTimerUnit()->getTimer(id);
-            return pT && pT->shouldBeActive();
+            // Not isActive(): an offset timer's is false between its firings, and a timer group switched off clears its children's
+            return pT && pT->shouldBeActive() && pT->state();
         };
         countText = [](const int total, const int active) {
-            //: Editor status bar. %n is how many timers there are in total, %1 how many of those are turned on.
+            //: Editor status bar. %n is how many timers there are in total, %1 how many of those are switched on and free of errors.
             return tr("%n timer(s) - %1 active", "", total).arg(active);
         };
         break;
     case EditorViewType::cmScriptView:
         pBaseItem = mpScriptsBaseItem;
-        wantedOn = [](Host* pHost, const int id) {
+        switchedOnAndWorking = [](Host* pHost, const int id) {
             TScript* pT = pHost->getScriptUnit()->getScript(id);
-            return pT && pT->shouldBeActive();
+            return pT && pT->shownActive(pHost->mEmergencyStop);
         };
         countText = [](const int total, const int active) {
-            //: Editor status bar. %n is how many scripts there are in total, %1 how many of those are turned on.
+            //: Editor status bar. %n is how many scripts there are in total, %1 how many of those are switched on and free of errors.
             return tr("%n script(s) - %1 active", "", total).arg(active);
         };
         break;
     case EditorViewType::cmActionView:
         pBaseItem = mpActionBaseItem;
-        wantedOn = [](Host* pHost, const int id) {
+        switchedOnAndWorking = [](Host* pHost, const int id) {
             TAction* pT = pHost->getActionUnit()->getAction(id);
-            return pT && pT->shouldBeActive();
+            return pT && pT->shownActive(pHost->mEmergencyStop);
         };
         countText = [](const int total, const int active) {
-            //: Editor status bar. %n is how many buttons, menus and toolbars there are in total, %1 how many of those are turned on.
+            //: Editor status bar. %n is how many buttons, menus and toolbars there are in total, %1 how many of those are switched on and free of errors.
             return tr("%n button(s) - %1 active", "", total).arg(active);
         };
         break;
     case EditorViewType::cmKeysView:
         pBaseItem = mpKeyBaseItem;
-        wantedOn = [](Host* pHost, const int id) {
+        switchedOnAndWorking = [](Host* pHost, const int id) {
             TKey* pT = pHost->getKeyUnit()->getKey(id);
-            return pT && pT->shouldBeActive();
+            return pT && pT->shownActive(pHost->mEmergencyStop);
         };
         countText = [](const int total, const int active) {
-            //: Editor status bar. %n is how many keybindings there are in total, %1 how many of those are turned on.
+            //: Editor status bar. %n is how many keybindings there are in total, %1 how many of those are switched on and free of errors.
             return tr("%n key(s) - %1 active", "", total).arg(active);
         };
         break;
@@ -17855,8 +17954,13 @@ void dlgTriggerEditor::updateEditorItemCounts()
             pending.append(pItem->child(i));
         }
         ++total;
-        // What the user switched on, not what runs: a trigger in a closed filter chain is off through no choice of theirs
-        if (wantedOn(mpHost, pItem->data(0, Qt::UserRole).toInt())) {
+        // Its own state, not its groups': a trigger in a closed filter chain is off through no choice of theirs. A new
+        // item not yet saved, or one an error stops, is switched on but does not run.
+        const QString description = pItem->data(0, Qt::AccessibleDescriptionRole).toString();
+        if (description == descNewItem || description == descNewFolder) {
+            continue;
+        }
+        if (switchedOnAndWorking(mpHost, pItem->data(0, Qt::UserRole).toInt())) {
             ++active;
         }
     }
@@ -19078,7 +19182,11 @@ void dlgTriggerEditor::slot_saveProperty_AliasPattern()
     QString oldStateXML = exportAliasToXML(pT, SnapshotScope::ItemOnly);
     const QString typedName = mpAliasMainArea->lineEdit_alias_name->text().trimmed();
     const QString name = aliasNameForPattern(pT, typedName, newPattern);
+    const bool wasBroken = !pT->state();
     pT->setRegexCode(newPattern);
+    if (wasBroken && pT->state() && pT->shouldBeActive() && !mpHost->mEmergencyStop) {
+        pT->setIsActive(true);
+    }
     if (name != typedName) {
         pT->setName(name);
         mpCurrentAliasItem->setText(0, name);
@@ -19090,6 +19198,9 @@ void dlgTriggerEditor::slot_saveProperty_AliasPattern()
 
     // Surface a faulty regex the same way the explicit Save button does.
     applyAliasState(mpCurrentAliasItem, pT);
+    if (wasBroken && pT->state() && pT->shouldBeActive()) {
+        showRepairedNotice(pT->getName(), pT->ancestorsShownActive(mpHost->mEmergencyStop));
+    }
 }
 
 void dlgTriggerEditor::slot_saveProperty_AliasCommand()
