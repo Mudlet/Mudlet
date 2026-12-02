@@ -5,6 +5,11 @@
 # reintroduces the bug silently. LeakSanitizer only catches it when a spec
 # happens to exercise the raising path, which for a new function is usually
 # never. See CI/check-lua-error-strands.lua.
+#
+# The same job checks the names of the events Mudlet raises: scripts depend on an
+# event's name as soon as it ships, so a name that breaks the standard in
+# docs/CONTRIBUTING.md ("Event names") has to be caught before it lands. See
+# CI/check-event-names.lua.
 name: Check lua_error strands
 
 on:
@@ -18,8 +23,20 @@ on:
       - 'CI/check-lua-error-strands.lua'
       - 'CI/test-check-lua-error-strands.lua'
       - 'CI/lua-error-strand-fixtures/**'
+      - 'src/mudlet-lua/lua/**'
+      - 'src/packages/**'
+      - 'CI/check-event-names.lua'
+      - 'CI/test-check-event-names.lua'
+      - 'CI/event-names-fixtures/**'
+      - 'CI/event-names-legacy.txt'
       - '.github/workflows/lua-error-strands.yml'
   workflow_dispatch:
+
+# A new push to a pull request cancels its superseded run; in a burst of merges to development the commits
+# queued behind the running check are skipped for the newest
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/development' && 'development-push') || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   lua-error-strands:
@@ -41,3 +58,14 @@ jobs:
 
       - name: Scan src/
         run: lua CI/check-lua-error-strands.lua
+
+      - name: Self-test the event name checker
+        # A checker that has quietly stopped reading names passes every tree, so
+        # prove it still fails on the bad fixtures before trusting the check below.
+        # Runs after a failed scan too, so one run reports both checks.
+        if: ${{ !cancelled() }}
+        run: lua CI/test-check-event-names.lua
+
+      - name: Check event names
+        if: ${{ !cancelled() }}
+        run: lua CI/check-event-names.lua
