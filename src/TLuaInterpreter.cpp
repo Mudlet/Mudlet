@@ -4188,8 +4188,37 @@ QString TLuaInterpreter::formatLuaCode(const QString& code)
     return result;
 }
 
+// An item's script is the body of "function <name>() <script>\nend", so its lines are the chunk's own and
+// only the closing "end" is not the player's
+bool TLuaInterpreter::compileFunctionBody(const QString& functionName, const QString& script, QString& errorMsg, const QString& name)
+{
+    // Counted as Lua's lexer counts them: \n, \r, \r\n and \n\r each end one line
+    static const QRegularExpression lineBreak(qsl("\r\n|\n\r|\n|\r"));
+    return compile(qsl("function %1() %2\nend").arg(functionName, script), errorMsg, name, static_cast<int>(script.count(lineBreak)) + 1);
+}
+
+// Lua blames the wrapper's "end" for anything left open when the script runs out, and names the wrapper's
+// "function" as unclosed when the script's own block took its "end"
+QString TLuaInterpreter::pointSyntaxErrorAtScript(const QString& luaError, const int lastScriptLine)
+{
+    static const QRegularExpression location(qsl(R"(^(.*?\[string ".*?"\]:)(\d+):(.*)$)"), QRegularExpression::DotMatchesEverythingOption);
+    const QRegularExpressionMatch match = location.match(luaError);
+    if (!match.hasMatch() || match.captured(2).toInt() != lastScriptLine + 1) {
+        return luaError;
+    }
+    static const QRegularExpression wrapperFunction(qsl(R"( \(to close 'function' at line 1\))"));
+    static const QRegularExpression wrapperEnd(qsl(R"( near '(?:end|<eof>)'(\s*)$)"));
+    QString message = match.captured(3);
+    message.remove(wrapperFunction);
+    // "'<eof>' expected near 'end'" is the player's own extra "end", so Lua's words already name it
+    if (!message.startsWith(qsl(" '<eof>' expected"))) {
+        message.replace(wrapperEnd, qsl(" before the end of the script\\1"));
+    }
+    return match.captured(1) + QString::number(lastScriptLine) + qsl(":") + message;
+}
+
 // No documentation available in wiki - internal function
-bool TLuaInterpreter::compile(const QString& code, QString& errorMsg, const QString& name)
+bool TLuaInterpreter::compile(const QString& code, QString& errorMsg, const QString& name, const int lastScriptLine)
 {
     const ScriptCallerScope callerScope(*this, false);
     lua_State* L = pGlobalLua;
@@ -4208,7 +4237,11 @@ bool TLuaInterpreter::compile(const QString& code, QString& errorMsg, const QStr
         // is how a failure came to be reported as the script's own name.
         // A load can also fail for want of memory, which is no syntax error
         std::string e = loadStatus == LUA_ERRSYNTAX ? "Lua syntax error:" : "Lua error:";
-        e.append(luaErrorText(L));
+        if (loadStatus == LUA_ERRSYNTAX && lastScriptLine > 0) {
+            e.append(pointSyntaxErrorAtScript(QString::fromStdString(luaErrorText(L)), lastScriptLine).toStdString());
+        } else {
+            e.append(luaErrorText(L));
+        }
         errorMsg = qsl("<b>%1</b>").arg(QString::fromStdString(e).toHtmlEscaped());
         if (TDebug::wants(TDebug::Category::Error)) {
             auto& host = getHostFromLua(L);
@@ -10244,7 +10277,7 @@ int TLuaInterpreter::removeFileWatch(lua_State* L)
 }
 
 // The profile's console colours, the sixteen by the names color_table gives them
-static QColor Host::* consoleColorMember(QStringView key)
+static QColor Host::*consoleColorMember(QStringView key)
 {
     static const std::array<std::pair<QStringView, QColor Host::*>, 20> members{{
             {u"ansiBlack", &Host::mBlack},
@@ -10277,7 +10310,7 @@ static QColor Host::* consoleColorMember(QStringView key)
 }
 
 // The 2D map's colours, as the preferences' Mapper colors tab keeps them; the sixteen colour the default environments
-static QColor Host::* mapColorMember(QStringView key)
+static QColor Host::*mapColorMember(QStringView key)
 {
     static const std::array<std::pair<QStringView, QColor Host::*>, 23> members{{
             {u"mapBackgroundColor", &Host::mBgColor_2},
@@ -10498,7 +10531,7 @@ int TLuaInterpreter::setConfig(lua_State* L)
             host.mpMap->requestMapRepaint();
             return success();
         }
-        if (QColor Host::* member = mapColorMember(QString::fromUtf8(lua_tostring(L, 1)))) {
+        if (QColor Host::*member = mapColorMember(QString::fromUtf8(lua_tostring(L, 1)))) {
             const QString name = getVerifiedString(L, __func__, 2, "value");
             const QColor color = hexColorKeepingAlpha(name, host.*member);
             if (!color.isValid()) {
@@ -10788,7 +10821,7 @@ int TLuaInterpreter::setConfig(lua_State* L)
         host.getKeyUnit()->mRunAllKeyMatches = getVerifiedBool(L, __func__, 2, "value");
         return success();
     }
-    if (QColor Host::* member = consoleColorMember(QString::fromUtf8(lua_tostring(L, 1)))) {
+    if (QColor Host::*member = consoleColorMember(QString::fromUtf8(lua_tostring(L, 1)))) {
         const QString name = getVerifiedString(L, __func__, 2, "value");
         const QColor color = hexColorKeepingAlpha(name, host.*member);
         if (!color.isValid()) {
@@ -11756,11 +11789,11 @@ int TLuaInterpreter::getConfig(lua_State* L)
         it->second();
         return 1;
     }
-    if (QColor Host::* member = consoleColorMember(key)) {
+    if (QColor Host::*member = consoleColorMember(key)) {
         lua_pushstring(L, (host.*member).name().toUtf8().constData());
         return 1;
     }
-    if (QColor Host::* member = mapColorMember(key)) {
+    if (QColor Host::*member = mapColorMember(key)) {
         lua_pushstring(L, (host.*member).name().toUtf8().constData());
         return 1;
     }

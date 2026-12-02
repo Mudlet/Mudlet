@@ -149,6 +149,7 @@ class dlgTriggerEditor : public QMainWindow, private Ui::trigger_editor
     friend class EditorFolderViewTest;
     friend class EditorFontTest;
     friend class EditorFormShellTest;
+    friend class EditorGuidanceTest;
     friend class EditorIconScaleTest;
     friend class EditorKeyCaptureTest;
     friend class EditorKeyGrabShortcutsTest;
@@ -286,6 +287,11 @@ public:
     void clearCompileState();
     // Shown on the heading, never the banner: a banner repeated on each tree rebuild named whichever broken item came last
     void reportCompileError(const QString& error);
+    // The script's error goes to the code heading and the pattern's to the banner, each where the player looks for it
+    void reportItemError(const QString& scriptError, const QString& patternError);
+    void markFieldError(QWidget* pField, const QString& error);
+    // patternRows holds the row each of the trigger's patterns came from, in getPatternsList() order
+    void markPatternErrors(const TTrigger* pT, const QList<const dlgTriggerPatternEdit*>& patternRows);
     // Bracket a save: what reportCompileError() is given is held to the end and the heading written once, so a save
     // that passed clears the note a failed one left
     void beginSaveErrorCapture();
@@ -1264,6 +1270,8 @@ private:
     EditorViewType mLastDismissedBannerView = EditorViewType::cmUnknownView;
     QString mLastDismissedBannerContent;
     QString mCurrentBannerKey;
+    // The banner shows the open item's own error, which goes with the item rather than the view
+    bool mBannerShowsItemError = false;
 
     // The item whose script the error banner's line link points into
     EditorViewType mErrorLineView = EditorViewType::cmUnknownView;

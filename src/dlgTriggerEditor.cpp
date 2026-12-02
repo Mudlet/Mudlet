@@ -337,11 +337,11 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     // clang-format off
     introAddItem.insert(EditorViewType::cmAliasView, {
         //: Headline for the Alias intro
-        tr("Alias react on user input."), {
+        tr("Aliases react on user input."), {
         //: Name of a selectable option for the Alias intro
         {qsl("alias1"), tr("How to add a new alias now"),
         //: Help contents of a selectable option for the Alias intro
-            tr("<ol><li>Click on the 'Add Item' icon above.</li>"
+            tr("<ol><li>Click on 'Add Alias' in the toolbar above.</li>"
                "<li>Define an input <strong>pattern</strong> either literally or with a Perl regular expression.</li>"
                "<li>Define a 'substitution' <strong>command</strong> to send to the game in clear text <strong>instead of the alias pattern</strong>, or write a script for more complicated needs.</li>"
                "<li><strong>Activate</strong> the alias.</li></ol>")},
@@ -350,9 +350,9 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
             qsl("%1%2%3%4").arg(
                 //: Help contents of a selectable option for the Alias intro
                 qsl("<p>%1</p>").arg(tr("There are a <a href='https://forums.mudlet.org/viewtopic.php?f=6&t=22609'>couple</a> of <a href='https://forums.mudlet.org/viewtopic.php?f=6&t=16462'>packages</a> that can help you.")),
-                //: Part of the Alias intro - This introductory text will be followed by a Lua code example for a trigger.
-                qsl("<p>%1</p>").arg(tr("Alias can also be defined from the input line in the main profile window like this:")),
-                qsl("<p><code>%1</code></p>").arg(qsl("lua permAlias(&quot;%1&quot;, &quot;&quot;, &quot;%2&quot;, function() send(&quot;%3&quot;) echo(&quot;%4&quot;) end)").arg(
+                //: Part of the Alias intro - This introductory text will be followed by a Lua code example for an alias.
+                qsl("<p>%1</p>").arg(tr("Aliases can also be defined from the input line in the main profile window like this:")),
+                qsl("<p><code>%1</code></p>").arg(qsl("lua permAlias(&quot;%1&quot;, &quot;&quot;, &quot;%2&quot;, [[send(&quot;%3&quot;) echo(&quot;%4&quot;)]])").arg(
                     //: Part of the Alias intro, code example for an alias - This is the name of the alias which reacts on the player typing "hi" by saying "Greetings, traveller!" in game.
                     tr("My greetings"),
                     //: Part of the Alias intro, code example for an alias - This is the text input from the player which will be reacted on by saying "Greetings, traveller!" in game.
@@ -362,7 +362,7 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
                     //: Part of the Alias intro, code example for an alias - This is the confirmation text shown to the player after they typed "hi" and we said "Greetings, traveller!" in game.
                     tr("We said hi!"))),
                 //: Part of the Alias intro - This is the conclusion after the code example for an alias which reacts on the player typing "hi" by saying "Greetings, traveller!" in game.
-                qsl("<p>%1</p>").arg("You can now greet by typing 'hi'"))},
+                qsl("<p>%1</p>").arg(tr("You can now greet by typing 'hi'.")))},
         {qsl("alias3"), tr("Where to find more information"),
             qsl("<ul>%1%2%3%4</ul>").arg( // reduce clutter for translators
                 qsl("<li><p>%1</p><li>").arg(tr("Watch a <a href='%1'>video demonstration</a> of the basic functionality.")
@@ -377,10 +377,10 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
         //: Name of a selectable option for the Trigger intro
         {qsl("trigger1"), tr("How to add a new trigger now"),
         //: Help contents of a selectable option for the Trigger intro
-            tr("<ol><li>Click on the 'Add Item' icon above.</li>"
+            tr("<ol><li>Click on 'Add Trigger' in the toolbar above.</li>"
                "<li>Define a <strong>pattern</strong> that you want to trigger on.</li>"
                "<li>Select the appropriate pattern <strong>type</strong>.</li>"
-               "<li>Define a clear text <strong>command</strong> that you want to send to the game if the trigger finds the pattern in the text from the game, or write a script for more complicated needs..</li>"
+               "<li>Define a clear text <strong>command</strong> that you want to send to the game if the trigger finds the pattern in the text from the game, or write a script for more complicated needs.</li>"
                "<li><strong>Activate</strong> the trigger.</li></ol>")},
         //: Name of a selectable option for the Trigger intro
         {qsl("trigger2"), tr("How to add a new trigger from the input line"),
@@ -389,7 +389,7 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
                 qsl("<p>%1</p>").arg(tr("There are a <a href='https://forums.mudlet.org/viewtopic.php?f=6&t=22609'>couple</a> of <a href='https://forums.mudlet.org/viewtopic.php?f=6&t=16462'>packages</a> that can help you.")),
                 //: Part of the Trigger intro - This introductory text will be followed by a Lua code example for a trigger.
                 qsl("<p>%1</p>").arg(tr("Triggers can also be defined from the input line in the main profile window like this:")),
-                qsl("<p><code>%1</code></p>").arg(qsl("lua permSubstringTrigger(&quot;%1&quot;, &quot;&quot;, &quot;%2&quot;, function() send(&quot;%3&quot;) end)").arg(
+                qsl("<p><code>%1</code></p>").arg(qsl("lua permSubstringTrigger(&quot;%1&quot;, &quot;&quot;, {&quot;%2&quot;}, [[send(&quot;%3&quot;)]])").arg(
                     //: Part of the Trigger intro, code example for a trigger - This is the name of the trigger which reacts on "You are thirsty" with "drink water".
                     tr("My drink trigger"),
                     //: Part of the Trigger intro, code example for a trigger - This is the text from game which will be triggered on, and reacted to with "drink water".
@@ -397,7 +397,7 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
                     //: Part of the Trigger intro, code example for a trigger - This is the command sent to game after we triggered on text "You are thirsty." from game.
                     tr("drink water"))),
                 //: Part of the Trigger intro - This is the conclusion after the code example for a trigger which reacts on "You are thirsty" with "drink water".
-                qsl("<p>%1</p>").arg("This will keep you refreshed."))},
+                qsl("<p>%1</p>").arg(tr("This will keep you refreshed.")))},
         {qsl("trigger3"), tr("Where to find more information"),
             qsl("<ul>%1%2%3%4</ul>").arg( // reduce clutter for translators
                 qsl("<li><p>%1</p><li>").arg(tr("Watch a <a href='%1'>video demonstration</a> of the basic functionality.")
@@ -412,7 +412,7 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
         //: Name of a selectable option for the Script intro
         {qsl("script1"), tr("How to add a new script now"),
         //: Help contents of a selectable option for the Script intro
-            tr("<ol><li>Click on the 'Add Item' icon above.</li>"
+            tr("<ol><li>Click on 'Add Script' in the toolbar above.</li>"
                "<li>Enter a script in the box below. You can for example define <strong>functions</strong> to be called by other triggers, aliases, etc.</li>"
                "<li>If you write lua <strong>commands</strong> without defining a function, they will be run on Mudlet startup and each time you open the script for editing.</li>"
                "<li><strong>Activate</strong> the script.</li></ol>"
@@ -437,16 +437,16 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
         //: Name of a selectable option for the Timer intro
         {qsl("timer1"), tr("How to add a new timer now"),
         //: Help contents of a selectable option for the Timer intro
-            tr("<ol><li>Click on the 'Add Item' icon above.</li>"
-               "<li>Define the <strong>timespan</strong> after which the timer should react in a this format: hours : minutes : seconds.</li>"
+            tr("<ol><li>Click on 'Add Timer' in the toolbar above.</li>"
+               "<li>Define the <strong>timespan</strong> after which the timer should react in this format: hours : minutes : seconds.</li>"
                "<li>Define a clear text <strong>command</strong> that you want to send to the game when the time has passed, or write a script for more complicated needs.</li>"
                "<li><strong>Activate</strong> the timer.</li></ol>"
-               "<p><strong>Note:</strong> If you want the trigger to react only once and not regularly, use the Lua tempTimer() function instead.</p>")},
+               "<p><strong>Note:</strong> If you want the timer to react only once and not regularly, use the Lua tempTimer() function instead.</p>")},
         //: Name of a selectable option for the Timer intro
         {qsl("timer2"), tr("How to add a new timer from the input line"),
         //: Help contents of a selectable option for the Timer intro
             tr("<p>Timers can also be defined from the input line in the main profile window like this:</p>"
-               "<p><code>lua tempTimer(3, function() echo(&quot;hello!\n&quot;) end)</code></p>"
+               "<p><code>lua tempTimer(3, function() echo(&quot;hello!\\n&quot;) end)</code></p>"
                "<p>This will greet you exactly 3 seconds after it was made.</p>")},
         {qsl("timer3"), tr("Where to find more information"),
             qsl("<ul>%1%2%3</ul>").arg( // reduce clutter for translators
@@ -460,13 +460,12 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
         //: Name of a selectable option for the Button intro
         {qsl("button1"), tr("How to add a new button now"),
         //: Help contents of a selectable option for the Button intro
-            tr("<ol><li>Add a new group to create a <strong>button bar</strong>.</li>"
-               "<li>Add groups as <strong>menus</strong> or sub-menus.</li>"
-               "<li>Add items as <strong>buttons</strong> to a bar or menu.</li>"
+            tr("<ol><li>Click on 'Add Button' in the toolbar above. A button added at the top level gets a new <strong>toolbar</strong> to hold it.</li>"
+               "<li>Use 'Add Toolbar or Menu' for more toolbars, or for <strong>menus</strong> and sub-menus inside a toolbar.</li>"
                "<li>Define a <strong>command</strong> or script to execute when pressed.</li>"
-               "<li><strong>Activate</strong> the item. </li></ol>"
+               "<li><strong>Activate</strong> the button, and the toolbar or menu it is in.</li></ol>"
                "<p><strong>Note:</strong> Deactivated items are hidden, including all items they contain.</p>"
-               "<p><strong>Click-down buttons:</strong> Can define separate commands for press/release. Use getButtonState() to check state.</p>")},
+               "<p><strong>Push-down buttons:</strong> Can define separate commands for press/release. Use getButtonState() to check state.</p>")},
 //        {qsl("button2"), tr("How to add a new button from the input line"),
 //            tr("")},
         {qsl("button3"), tr("Where to find more information"),
@@ -481,15 +480,15 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
         //: Name of a selectable option for the Keys intro
         {qsl("key1"), tr("How to add a new keybinding now"),
         //: Help contents of a selectable option for the Keys intro
-            tr("<ol><li>Click on the 'Add Item' icon above.</li>"
-               "<li>Click on <strong>'grab key'</strong> and then press your key combination, e.g. including modifier keys like Control, Shift, etc.</li>"
-               "<li>Define a clear text <strong>command</strong> that you want to send to the game if the button is pressed, or write a script for more complicated needs.</li>"
+            tr("<ol><li>Click on 'Add Key' in the toolbar above.</li>"
+               "<li>Click the key binding field marked <strong>'Click to set'</strong> and then press your key combination, e.g. including modifier keys like Control, Shift, etc.</li>"
+               "<li>Define a clear text <strong>command</strong> that you want to send to the game if the key is pressed, or write a script for more complicated needs.</li>"
                "<li><strong>Activate</strong> the new key binding.</li></ol>")},
         //: Name of a selectable option for the Keys intro
         {qsl("key2"), tr("How to add a new keybinding from the input line"),
         //: Help contents of a selectable option for the Keys intro
             tr("<p>Keys can be defined from the input line in the main profile window like this:</p>"
-               "<p><code>lua permKey(&quot;my jump key&quot;, &quot;&quot;, mudlet.key.F8, [[send(&quot;jump&quot;]]) end)</code></p>"
+               "<p><code>lua permKey(&quot;my jump key&quot;, &quot;&quot;, mudlet.key.F8, [[send(&quot;jump&quot;)]])</code></p>"
                "<p>Pressing F8 will make you jump.</p>")},
         {qsl("key3"), tr("Where to find more information"),
             qsl("<ul>%1%2%3%4</ul>").arg( // reduce clutter for translators
@@ -505,11 +504,11 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
         //: Name of a selectable option for the Variable intro
         {qsl("variable1"), tr("How to add a new variable now"),
         //: Help contents of a selectable option for the Variable intro
-            tr("<ol><li>Click on the 'Add Item' icon above. To add a table instead click 'Add Group'.</li>"
+            tr("<ol><li>Click on 'Add Variable' in the toolbar above. To add a table instead click 'Add Lua table'.</li>"
                "<li>Select type of variable value (can be a string, integer, boolean)</li>"
                "<li>Enter the value you want to store in this variable.</li>"
                "<li>If you want to keep the variable in your next Mudlet sessions, check the checkbox in the list of variables to the left.</li>"
-               "<li>To remove a variable manually, set it to 'nil' or click on the 'Delete' icon above.</li></ol>"
+               "<li>To remove a variable manually, set it to 'nil' or click on 'Delete Variable' in the toolbar above.</li></ol>"
                "<p><strong>Note:</strong> Variables created here won't be saved when Mudlet shuts down unless you check their checkbox in the list of variables to the left. You could also create scripts with the variables instead.</p>")},
         //: Name of a selectable option for the Variable intro
         {qsl("variable2"), tr("How to add a new variable from the input line"),
@@ -6851,29 +6850,46 @@ void dlgTriggerEditor::addAction(bool isFolder)
             }
         }
     }
-    // Otherwise: insert a new root item
-    // CHECKME: doesn't this HAVE to be a toolbar - surely buttons MUST be in a container?
+    const auto initializeAction = [](TAction* pAction, const QString& actionName, const bool folder) {
+        pAction->setName(actionName);
+        pAction->setCommandButtonUp(QString());
+        pAction->setCommandButtonDown(QString());
+        pAction->setIsPushDownButton(false);
+        pAction->mLocation = 1;
+        pAction->mOrientation = 1;
+        pAction->setScript(QString());
+        pAction->setIsFolder(folder);
+        pAction->setIsActive(false);
+        pAction->registerAction();
+    };
+
+    // A root item is drawn as a bar of its children, so a button there would show nothing:
+    // it gets a toolbar of its own, switched on so that switching the button on shows it
+    QPointer<TAction> pNewToolBar = nullptr;
+    QTreeWidgetItem* pNewToolBarItem = nullptr;
     if (!pNewAction) {
-        name = isFolder ? tr("New toolbar") : tr("New button");
-        pNewAction = new TAction(name, mpHost);
-        pNewAction->setCommandButtonUp(QString());
-        QStringList nl;
-        nl << name;
-        pNewItem = new QTreeWidgetItem(mpActionBaseItem, nl);
-        treeWidget_actions->insertTopLevelItem(0, pNewItem);
+        const QString toolBarName = tr("New toolbar");
+        if (isFolder) {
+            name = toolBarName;
+            pNewAction = new TAction(name, mpHost);
+            pNewItem = new QTreeWidgetItem(mpActionBaseItem, {name});
+            treeWidget_actions->insertTopLevelItem(0, pNewItem);
+        } else {
+            pNewToolBar = new TAction(toolBarName, mpHost);
+            initializeAction(pNewToolBar, toolBarName, true);
+            pNewToolBar->setIsActive(true);
+            pNewToolBarItem = new QTreeWidgetItem(mpActionBaseItem, {toolBarName});
+            treeWidget_actions->insertTopLevelItem(0, pNewToolBarItem);
+            pNewToolBarItem->setData(0, Qt::UserRole, pNewToolBar->getID());
+            pNewToolBarItem->setData(0, Qt::AccessibleDescriptionRole, descNewFolder);
+
+            pNewAction = new TAction(pNewToolBar, mpHost);
+            pNewItem = new QTreeWidgetItem(pNewToolBarItem, nameList);
+            pNewToolBarItem->setExpanded(true);
+        }
     }
 
-    // Initialize logic object properties
-    pNewAction->setName(name);
-    pNewAction->setCommandButtonUp(QString());
-    pNewAction->setCommandButtonDown(QString());
-    pNewAction->setIsPushDownButton(false);
-    pNewAction->mLocation = 1;
-    pNewAction->mOrientation = 1;
-    pNewAction->setScript(QString());
-    pNewAction->setIsFolder(isFolder);
-    pNewAction->setIsActive(false);
-    pNewAction->registerAction();
+    initializeAction(pNewAction, name, isFolder);
 
     // Initialize tree item properties
     pNewItem->setData(0, Qt::UserRole, pNewAction->getID());
@@ -6898,6 +6914,9 @@ void dlgTriggerEditor::addAction(bool isFolder)
     // This prevents reloading a Floating toolbar when an empty action is added.
     // After the action is saved it may trigger the rebuild.
     pNewAction->setDataSaved();
+    if (pNewToolBar) {
+        pNewToolBar->setDataSaved();
+    }
 
     mpHost->getActionUnit()->updateAllToolbars();
 
@@ -6906,17 +6925,23 @@ void dlgTriggerEditor::addAction(bool isFolder)
     treeWidget_actions->setCurrentItem(pNewItem);
     slot_actionSelected(treeWidget_actions->currentItem());
 
-    QTreeWidgetItem* actualParent = pNewItem->parent();
+    // Undo takes the toolbar and the button inside it away together
+    QTreeWidgetItem* pAddedItem = pNewToolBarItem ? pNewToolBarItem : pNewItem;
+    QTreeWidgetItem* actualParent = pAddedItem->parent();
     int parentID = (actualParent && actualParent != mpActionBaseItem) ? actualParent->data(0, Qt::UserRole).toInt() : -1;
 
     int positionInParent = 0;
     if (actualParent) {
-        positionInParent = actualParent->indexOfChild(pNewItem);
+        positionInParent = actualParent->indexOfChild(pAddedItem);
     } else {
-        positionInParent = treeWidget_actions->indexOfTopLevelItem(pNewItem);
+        positionInParent = treeWidget_actions->indexOfTopLevelItem(pAddedItem);
     }
 
-    auto* qtCmd = new EditorAddItemCommand(EditorViewType::cmActionView, pNewAction->getID(), parentID, positionInParent, isFolder, name, mpHost);
+    const int addedID = pNewToolBar ? pNewToolBar->getID() : pNewAction->getID();
+    auto* qtCmd = new EditorAddItemCommand(EditorViewType::cmActionView, addedID, parentID, positionInParent, isFolder, name, mpHost);
+    if (pNewToolBar) {
+        qtCmd->addContainedItem(pNewAction->getID());
+    }
     mpUndoStack->pushCommand(qtCmd);
 
     // Later edits can merge into this command, see EditorAddItemCommand::mergeWith()
@@ -7238,6 +7263,7 @@ void dlgTriggerEditor::saveTrigger()
     QStringList patterns;
     QList<int> patternKinds;
     int validItems = 0;
+    QList<const dlgTriggerPatternEdit*> patternRows;
     for (const auto* patternEdit : std::as_const(mTriggerPatternEdit)) {
         QString pattern = patternEdit->singleLineTextEdit_pattern->toPlainText();
 
@@ -7278,6 +7304,7 @@ void dlgTriggerEditor::saveTrigger()
             break;
         }
         patterns << pattern;
+        patternRows << patternEdit;
     }
     const bool isMultiline = (mpTriggersMainArea->spinBox_lineMargin->value() > -1) && (validItems > 1);
     const QString script = mpSourceEditorEdbeeDocument->text();
@@ -7291,6 +7318,7 @@ void dlgTriggerEditor::saveTrigger()
         pT->setName(name);
         pT->setCommand(command);
         pT->setRegexCodeList(patterns, patternKinds);
+        markPatternErrors(pT, patternRows);
 
         pT->setScript(script);
         pT->setIsMultiline(isMultiline);
@@ -7382,7 +7410,7 @@ void dlgTriggerEditor::saveTrigger()
             if (!mSavingForReset) {
                 pT->setIsActive(false);
             }
-            reportCompileError(pT->getError());
+            reportItemError(pT->scriptError(), pT->patternError());
         }
         pItem->setData(0, Qt::AccessibleDescriptionRole, spokenRunState(itemDescription));
 
@@ -7557,6 +7585,7 @@ bool dlgTriggerEditor::saveAlias()
         }
         pT->setCommand(substitution);
         pT->setRegexCode(regex); // This could generate an error state if regex does not compile
+        markFieldError(mpAliasMainArea->lineEdit_alias_pattern, pT->regexError());
         pT->setScript(script);
 
         QString itemDescription;
@@ -7598,7 +7627,7 @@ bool dlgTriggerEditor::saveAlias()
         } else {
             itemDescription = descError;
             pItem->setText(0, name);
-            reportCompileError(pT->getError());
+            reportItemError(pT->scriptError(), pT->regexError());
         }
         pItem->setData(0, Qt::AccessibleDescriptionRole, spokenRunState(itemDescription));
 
@@ -7702,6 +7731,13 @@ void dlgTriggerEditor::showAliasError(QTreeWidgetItem* pItem, const QString& nam
 
 void dlgTriggerEditor::showAliasLoopWarning(QTreeWidgetItem* pItem, const QString& name)
 {
+    // The pattern in the field was never compiled, so an earlier verdict on it no longer holds
+    if (pItem == mpCurrentAliasItem) {
+        markFieldError(mpAliasMainArea->lineEdit_alias_pattern, QString());
+        if (mBannerShowsItemError) {
+            clearEditorNotification();
+        }
+    }
     showAliasError(pItem,
                    name,
                    tr("Alias <em>%1</em> has an infinite loop - substitution matches its own pattern. Please fix it - this alias isn't good as it'll call itself forever.").arg(name.toHtmlEscaped()));
@@ -7709,8 +7745,14 @@ void dlgTriggerEditor::showAliasLoopWarning(QTreeWidgetItem* pItem, const QStrin
 
 void dlgTriggerEditor::applyAliasState(QTreeWidgetItem* pItem, TAlias* pT, bool touchNotification, bool respectNewState)
 {
+    if (pItem == mpCurrentAliasItem) {
+        markFieldError(mpAliasMainArea->lineEdit_alias_pattern, pT->regexError());
+    }
     if (pT->state()) {
         setAliasNormalState(pItem, pT, touchNotification, respectNewState);
+    } else if (touchNotification && pItem == mpCurrentAliasItem) {
+        showAliasError(pItem, pT->getName(), QString(), false);
+        reportItemError(pT->scriptError(), pT->regexError());
     } else {
         showAliasError(pItem, pT->getName(), pT->getError(), touchNotification);
     }
@@ -8075,6 +8117,7 @@ void dlgTriggerEditor::clearEditorNotification()
 {
     mpSystemMessageArea->hide();
     mCurrentBannerKey.clear();
+    mBannerShowsItemError = false;
 }
 
 void dlgTriggerEditor::updatePackageItemAccessibility(QTreeWidgetItem* pItem, const QString& currentDescription)
@@ -9215,8 +9258,9 @@ void dlgTriggerEditor::slot_triggerSelected(QTreeWidgetItem* pItem)
         clearDocument(mpSourceEditorEdbee, pT->getScript());
         restoreEditorState(EditorViewType::cmTriggerView, ID);
 
+        markPatternErrors(pT, QList<const dlgTriggerPatternEdit*>(mTriggerPatternEdit.cbegin(), mTriggerPatternEdit.cend()));
         if (!pT->state()) {
-            reportCompileError(pT->getError());
+            reportItemError(pT->scriptError(), pT->patternError());
         }
         showPackageWarning(pT->packageName(pT), pItem);
     } else {
@@ -9278,8 +9322,9 @@ void dlgTriggerEditor::slot_aliasSelected(QTreeWidgetItem* pItem)
         clearDocument(mpSourceEditorEdbee, pT->getScript());
         restoreEditorState(EditorViewType::cmAliasView, ID);
 
+        markFieldError(mpAliasMainArea->lineEdit_alias_pattern, pT->regexError());
         if (!pT->state()) {
-            reportCompileError(pT->getError());
+            reportItemError(pT->scriptError(), pT->regexError());
         }
         showPackageWarning(pT->packageName(pT), pItem);
 
@@ -10731,7 +10776,7 @@ void dlgTriggerEditor::paintTriggerItem(QTreeWidgetItem* pItem, TTrigger* pT, bo
         itemDescription = descError;
         // The heading describes the open item's own code; a child painted along with its folder keeps its error to its row
         if (touchNotification && pItem == mpCurrentTriggerItem) {
-            reportCompileError(pT->getError());
+            reportItemError(pT->scriptError(), pT->patternError());
         }
     }
     setRowDescription(pItem, itemDescription);
@@ -11430,11 +11475,12 @@ void dlgTriggerEditor::changeView(EditorViewType view)
     // when that view's own banner is suppressed. showIntro() will put up the
     // right banner for the new view if one is allowed. Errors and warnings
     // (which clear mCurrentBannerKey) are not hidden by this block, though the
-    // pre-existing permanently-hidden check below still can hide them. Using
+    // permanently-hidden check below still can hide them; an item's own error
+    // is, as it belongs to the item rather than the view. Using
     // clearEditorNotification() rather than hideSystemMessageArea() as the
     // latter would also discard the current script's unacknowledged loading
     // error.
-    if (bannerUndoToastShowing || !mCurrentBannerKey.isEmpty()) {
+    if (bannerUndoToastShowing || !mCurrentBannerKey.isEmpty() || mBannerShowsItemError) {
         clearEditorNotification();
     }
 
@@ -12179,6 +12225,42 @@ void dlgTriggerEditor::reportCompileError(const QString& error)
     }
 }
 
+void dlgTriggerEditor::reportItemError(const QString& scriptError, const QString& patternError)
+{
+    if (!scriptError.isEmpty()) {
+        reportCompileError(scriptError);
+    }
+    if (!patternError.isEmpty()) {
+        showError(patternError);
+        mBannerShowsItemError = true;
+    } else if (mBannerShowsItemError) {
+        clearEditorNotification();
+    }
+}
+
+// The field's own tooltip comes back once it is fixed
+void dlgTriggerEditor::markFieldError(QWidget* pField, const QString& error)
+{
+    if (!pField->property("editorRestingToolTip").isValid()) {
+        pField->setProperty("editorRestingToolTip", pField->toolTip());
+    }
+    const bool hasError = !error.isEmpty();
+    pField->setToolTip(hasError ? error : pField->property("editorRestingToolTip").toString());
+    const QVariant state = hasError ? QVariant(qsl("error")) : QVariant();
+    if (pField->property("editorFieldState") != state) {
+        pField->setProperty("editorFieldState", state);
+        uiDesign::repolish(pField);
+    }
+}
+
+void dlgTriggerEditor::markPatternErrors(const TTrigger* pT, const QList<const dlgTriggerPatternEdit*>& patternRows)
+{
+    const QMap<int, QString>& errors = pT->patternErrors();
+    for (dlgTriggerPatternEdit* pRow : std::as_const(mTriggerPatternEdit)) {
+        markFieldError(pRow->singleLineTextEdit_pattern, errors.value(patternRows.indexOf(pRow)));
+    }
+}
+
 void dlgTriggerEditor::showWarning(const QString& text, bool announce)
 {
     // A still-running undo-toast expiry timer would hide this message when it
@@ -12270,6 +12352,7 @@ void dlgTriggerEditor::setSystemMessage(const QString& content)
     auto* pMessageBox = mpSystemMessageArea->notificationAreaMessageBox;
     pMessageBox->setProperty(scmProp_editorRichText, content);
     pMessageBox->setText(inkedSystemMessage(content));
+    mBannerShowsItemError = false;
 }
 
 QString dlgTriggerEditor::systemMessage() const
@@ -17525,12 +17608,16 @@ void dlgTriggerEditor::applyEditorShellStyle()
         idChipHeight = styleEditorIdChip(pFrameId, pIdLabel, pIdNumber);
     }
 
+    const QColor errorInk = uiDesign::errorInk(tokens);
     const QString formRules = inputRules + choiceRules + buttonRules + chromeInkRules
                               + qsl("QLabel:disabled, QCheckBox:disabled, QRadioButton:disabled, QGroupBox:disabled, QPushButton:disabled, QToolButton:disabled { color: %1; }"
                                     "QLabel[editorRowLabel=\"true\"] { color: %2; background: transparent; }"
                                     "#frameId { border: 1px solid %3; border-radius: %4px; background: transparent; }"
                                     "#frameId QLabel { color: %2; background: transparent; }")
-                                        .arg(disabledText.name(), mutedText.name(), borderColor.name(), QString::number(idChipHeight / 2));
+                                        .arg(disabledText.name(), mutedText.name(), borderColor.name(), QString::number(idChipHeight / 2))
+                              // After inputRules, so it wins the specificity tie with their :focus frame
+                              + qsl("QLineEdit[editorFieldState=\"error\"], QPlainTextEdit[editorFieldState=\"error\"] { border: %1px solid %2; background-color: %3; }")
+                                        .arg(QString::number(uiDesign::scmInputBorderWidth), errorInk.name(), uiDesign::blend(tokens.field, errorInk, uiDesign::scmSoftWashStrength).name());
 
     restyleEditorIcons();
 
