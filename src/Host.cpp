@@ -2254,7 +2254,7 @@ QString Host::getMmpMapLocation() const
 void Host::downloadOfferedMapOnce()
 {
     static const QString decidedItem = qsl("offeredMapDecided");
-    if (!hasConsoleView() || getMmpMapLocation().isEmpty() || !readProfileData(decidedItem).isEmpty()) {
+    if (!hasConsoleView() || getMmpMapLocation().isEmpty() || mOfferedMapDecided || !readProfileData(decidedItem).isEmpty()) {
         return;
     }
     // Left undecided, for a later offer, rather than have downloadMap() warn of the clash
@@ -2264,7 +2264,10 @@ void Host::downloadOfferedMapOnce()
     if (mpMap->mpRoomDB->isEmpty() && !mpMap->downloadMap()) {
         return;
     }
-    writeProfileData(decidedItem, qsl("true"));
+    mOfferedMapDecided = true;
+    if (const auto [saved, error] = writeProfileData(decidedItem, qsl("true")); !saved) {
+        qWarning() << "Host::downloadOfferedMapOnce() WARNING - could not record the decision for" << getName() << ":" << error;
+    }
 }
 
 // error and debug consoles inherit font of the main console

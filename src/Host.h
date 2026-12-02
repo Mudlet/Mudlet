@@ -192,6 +192,8 @@ class Host : public QObject
     friend class HeadlessHostSmokeTest;
     // Allows the functional test to run a map autosave without waiting minutes for its timer:
     friend class MapAutosaveTest;
+    // Allows the functional test to offer a map to a profile that has decided on one:
+    friend class MapDownloadTest;
 
 public:
     Host(int port, const QString& mHostName, const QString& login, const QString& pass, int host_id);
@@ -1132,6 +1134,8 @@ private:
     TConsoleFrontend* mpConsoleFrontend = nullptr;
     // What consoleFrontend() hands out while mpConsole is not set.
     std::unique_ptr<TNullConsoleFrontend> mpNullConsoleFrontend;
+    // downloadOfferedMapOnce() has decided, kept here too in case the profile folder could not be written
+    bool mOfferedMapDecided = false;
     bool mExitEventOwed = true;
     bool mClosingWithNoView = false;
     bool mDeletionPending = false;

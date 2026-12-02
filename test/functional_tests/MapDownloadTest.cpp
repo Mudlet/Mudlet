@@ -1188,10 +1188,12 @@ private slots:
     {
         TMap* pMap = mpHost->mpMap.data();
         const QString decided = MudletApp::getMudletPath(enums::profileDataItemPath, mProfileName, qsl("offeredMapDecided"));
-        QFile::remove(decided);
-        const auto forget = qScopeGuard([decided]() {
+        const auto forget = [this, decided]() {
             QFile::remove(decided);
-        });
+            mpHost->mOfferedMapDecided = false;
+        };
+        forget();
+        const auto forgetAtEnd = qScopeGuard(forget);
         mpHost->mEnableGMCP = true;
         if (!mpHost->mTelnet.isGMCPEnabled()) {
             mpTelnetServer->sendRaw(QByteArray("\xff\xfb\xc9"));
@@ -1223,8 +1225,12 @@ private slots:
         pMap->mapClear();
         QVERIFY2(offer(qsl("/map.xml")), "the game's next offer was never handled");
         QVERIFY2(!pMap->importRunning(), "a later offer downloaded by itself after the first had been decided");
-
+        // As when the decision could not be saved
         QFile::remove(decided);
+        QVERIFY2(offer(qsl("/mmp.xml")), "the game's next offer was never handled");
+        QVERIFY2(!pMap->importRunning(), "a later offer downloaded by itself once the saved decision was gone");
+
+        forget();
         QVERIFY2(offer(qsl("/mmp.xml")), "the game's offer was never handled");
         QVERIFY2(QTest::qWaitFor(
                          [pMap]() {
