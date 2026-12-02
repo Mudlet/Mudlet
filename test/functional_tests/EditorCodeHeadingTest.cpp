@@ -32,6 +32,7 @@
 #include <QSplitterHandle>
 #include <QStatusBar>
 #include <QTreeWidget>
+#include <QtMath>
 #include <QtTest/QtTest>
 
 #include "Host.h"
@@ -82,6 +83,8 @@ private:
     // Between Mudlet Dark's own line highlight, 1.11:1 against its background, and the faintest band the accent
     // makes: 1.30:1, measured on Mudlet Light under macOS's light appearance, whose pastel accent is walked darker
     static constexpr qreal scmCaretBandMinimumRatio = 1.2;
+    // Degrees: an ink walked lighter or darker to read keeps its hue, give or take rounding
+    static constexpr int scmHueTolerance = 6;
     // Past any platform's drag threshold
     static constexpr int scmDragTravel = 60;
     // Each step short of the drag threshold on its own, as a real drag's moves are
@@ -163,11 +166,11 @@ private:
     };
 
     // Pixels of the error ink in one line's band of the margin, in the mark and past it where the number is
-    MarginInk errorInkInMarginLine(const size_t line) const
+    MarginInk errorInkInMarginLine(const size_t line, const bool onTheCaretLine = false) const
     {
         edbee::TextMarginComponent* pMargin = mpEditor->mpSourceEditorEdbee->textMarginComponent();
         edbee::TextRenderer* pRenderer = pMargin->renderer();
-        const QColor ink = mpEditor->mpEditorLineMargin->errorInk();
+        const QColor ink = onTheCaretLine ? mpEditor->mpEditorLineMargin->errorInkOnCaretLine() : mpEditor->mpEditorLineMargin->errorInk();
         const int top = pRenderer->yPosForLine(line) - mpEditor->mpSourceEditorEdbee->verticalScrollBar()->value();
         const QImage grab = TestPixels::shot(pMargin);
         const QRectF mark = mpEditor->mpEditorLineMargin->markRect();
@@ -234,14 +237,15 @@ private:
         return inks;
     }
 
-    // The pixel in a line's number box farthest from the band: a bold stroke covers whole pixels, so this is the ink
-    QColor numberInkOn(const QImage& grab, const size_t line, const QColor& band) const
+    // The pixel in a line's number box farthest from the band: a bold stroke covers whole pixels, so this is the ink.
+    // From left on, where a mark standing in the box is to be passed over.
+    QColor numberInkOn(const QImage& grab, const size_t line, const QColor& band, const int left = -1) const
     {
         edbee::TextRenderer* pRenderer = margin()->renderer();
         const int top = pRenderer->yPosForLine(line) - mpEditor->mpSourceEditorEdbee->verticalScrollBar()->value();
         QColor farthest = band;
         for (int y = top; y < top + pRenderer->lineHeight(); ++y) {
-            for (int x = mpEditor->mpEditorLineMargin->widthBeforeLineNumber(); x < margin()->width() - scmEdbeeRoomAfterNumber; ++x) {
+            for (int x = left < 0 ? mpEditor->mpEditorLineMargin->widthBeforeLineNumber() : left; x < margin()->width() - scmEdbeeRoomAfterNumber; ++x) {
                 const QColor pixel = TestPixels::sampled(grab, QPoint(x, y));
                 if (pixel.isValid() && TestPixels::distance(pixel, band) > TestPixels::distance(farthest, band)) {
                     farthest = pixel;
@@ -974,6 +978,46 @@ private slots:
         }
     }
 
+    void test_theErrorLinesNumberReadsOnTheCaretBand_data() { test_theCaretLineStandsOutAmongTheLineNumbers_data(); }
+
+    // The band is a step off the background, which on Mudlet Dark took the error ink walked against that background
+    // under 4.5:1 again
+    void test_theErrorLinesNumberReadsOnTheCaretBand()
+    {
+        QFETCH(QString, codeTheme);
+        QFETCH(QString, codeThemeFile);
+        QFETCH(int, appearance);
+        const auto appearanceBefore = mudlet::self()->mAppearance;
+        auto restore = qScopeGuard([appearanceBefore]() {
+            TestPixels::setAppearanceAndWait(appearanceBefore);
+        });
+        TestPixels::setAppearanceAndWait(static_cast<enums::Appearance>(appearance));
+        typeAndSave(qsl("local a = 1\nlocal b = 1 +* 2\n"));
+        QTRY_VERIFY2(compileNote()->isVisible(), "a save that did not compile left no note on the heading, so there is no line to mark");
+        useCodeTheme(codeTheme, codeThemeFile);
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QVERIFY2(margin()->renderer()->theme() == edbee::Edbee::instance()->themeManager()->theme(codeTheme), qPrintable(qsl("the code pane is not drawn in the %1 code theme").arg(codeTheme)));
+        putTheCaretOn(scmBrokenLineInEdbee);
+
+        const CaretLineInks inks = expectedCaretLineInks();
+        const QImage grab = TestPixels::shot(margin());
+        const QColor band = TestPixels::sampled(grab, inGutterLine(scmBrokenLineInEdbee, uiDesign::scmAccentBarWidth + 1));
+        QVERIFY2(TestPixels::readsAs(band, inks.band, scmFillTolerance),
+                 qPrintable(qsl("SETUP: the error line with the caret on it reads %1 rather than the band %2").arg(band.name(), inks.band.name())));
+        const QColor number = numberInkOn(grab, scmBrokenLineInEdbee, inks.band, qCeil(mpEditor->mpEditorLineMargin->markRect().right()) + 1);
+        const QColor errorInk = mpEditor->mpEditorLineMargin->errorInk();
+        const qreal ratio = uiDesign::contrastRatio(number, inks.band);
+        qInfo().noquote() << qsl("  on %1: the error line's number %2 at %3:1 on the band %4, the error ink on the background %5")
+                                     .arg(codeTheme, number.name(), QString::number(ratio, 'f', 2), inks.band.name(), errorInk.name());
+        QVERIFY2(ratio >= uiDesign::scmTextMinimumRatio, qPrintable(qsl("the error line's number, %1, is %2:1 on the caret's band").arg(number.name(), QString::number(ratio, 'f', 2))));
+        QVERIFY2(qAbs(number.hslHue() - errorInk.hslHue()) <= scmHueTolerance,
+                 qPrintable(qsl("the error line's number, %1, is no longer in the hue of the error ink %2").arg(number.name(), errorInk.name())));
+        QVERIFY2(TestPixels::readsAs(number, mpEditor->mpEditorLineMargin->errorInkOnCaretLine(), scmInkTolerance),
+                 qPrintable(qsl("the error line's number with the caret on it is %1, not the ink %2 it is drawn in").arg(number.name(), mpEditor->mpEditorLineMargin->errorInkOnCaretLine().name())));
+    }
+
     void test_theCaretLinesMarkFollowsTheCaret()
     {
         mpEditor->mpSourceEditorEdbee->textDocument()->setText(fiveLines());
@@ -997,7 +1041,7 @@ private slots:
         QTRY_VERIFY2(compileNote()->isVisible(), "a save that did not compile left no note on the heading, so there is no line to mark");
         putTheCaretOn(scmBrokenLineInEdbee);
 
-        const MarginInk marked = errorInkInMarginLine(scmBrokenLineInEdbee);
+        const MarginInk marked = errorInkInMarginLine(scmBrokenLineInEdbee, true);
         QVERIFY2(marked.inMark > 0, "with the caret on it, the line the compiler stopped on lost its mark");
         QVERIFY2(marked.inNumber > 0, "with the caret on it, the number of the line the compiler stopped on is not in the error ink");
         const CaretLineInks inks = expectedCaretLineInks();

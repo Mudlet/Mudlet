@@ -87,6 +87,19 @@ QColor EditorLineMarginDelegate::errorInk()
     return readableOn(background, stateColor(scmStateHue_error, darkBackground), pTheme->foregroundColor(), scmTextMinimumRatio);
 }
 
+// The band is a step off the background, which on Mudlet Dark takes the ink walked against that background under
+// 4.5:1 again
+QColor EditorLineMarginDelegate::errorInkOnCaretLine()
+{
+    edbee::TextMarginComponent* pMargin = marginComponent();
+    if (!pMargin) {
+        return {};
+    }
+    const QColor band = caretLineBand();
+    const QColor foreground = pMargin->renderer()->theme()->foregroundColor();
+    return readableOn(band, errorInk(), readableOn(band, foreground, foreground, scmTextMinimumRatio), scmTextMinimumRatio);
+}
+
 // Along the lightness axis with the hue and the saturation kept: readableOn() mixes towards black or white, which
 // greys a pastel accent, and the band washed from a grey no longer reads as the accent
 QColor EditorLineMarginDelegate::accentInkOn(const QColor& background, const QColor& accent, const QColor& fallback)
@@ -222,7 +235,7 @@ void EditorLineMarginDelegate::renderAfter(QPainter* painter, const size_t start
 
     if (marked != std::string::npos && marked >= startLine && marked <= endLine) {
         const int top = pRenderer->yPosForLine(marked);
-        const QColor ink = errorInk();
+        const QColor ink = carets.contains(marked) ? errorInkOnCaretLine() : errorInk();
         const QString number = TextMarginComponentDelegate::lineText(marked);
         painter->setFont(carets.contains(marked) ? caretNumberFont : numberFont);
         // Numbers are right-aligned, so the mark follows this one's own start rather than the column's

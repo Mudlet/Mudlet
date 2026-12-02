@@ -174,7 +174,10 @@ the hue and the saturation kept: `readableOn()` mixes towards black or white,
 which turns a pastel grey, and a band washed from a grey no longer reads as the
 accent. Measured on this Mac under the appearance each theme goes with, the
 bands read 1.35:1 on Mudlet Dark and 1.28:1 on Mudlet Light, the bars 4.39:1
-and 3.05:1. The gutter is not mirrored right to left (edbee places
+and 3.05:1. With the caret on the line a compile stopped on, its mark and number
+are the error ink walked once more by `readableOn()`, against the band: the
+band is a step off the background, which on Mudlet Dark took the ink walked
+against the background alone down to 3.41:1. The gutter is not mirrored right to left (edbee places
 it at the left in both directions), so the bar is always at x 0. The error line
 keeps its own mark and ink on top, the number bold while a caret is on it. All
 of it is worked out at paint from the live theme and tokens: an appearance
@@ -2766,7 +2769,9 @@ either side of it on the theme's background alone. The bar has to clear
 line highlight, at 1.11:1, is checked to miss, so it asks for something the old
 look lacked. Moving the caret two lines moves the mark with it and leaves the
 first line bare; with the caret on the line a compile stopped on, the error mark
-and the number in the error ink stay on top of the band and bar; and a bold
+and the number in the error ink stay on top of the band and bar, and in each
+code theme under both appearances that number reads at `scmTextMinimumRatio`
+on the band in the error ink's hue; and a bold
 "120" in the editor's font, which on some fonts is a pixel wider than the box
 edbee measures for three regular digits and is drawn unclipped into the room
 before it, leaves the error mark in front of it clear of the bar.

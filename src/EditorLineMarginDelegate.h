@@ -45,6 +45,8 @@ public:
     // The line drawn marked, counted from zero: past the end of the text, as for a block left open, it is the last
     size_t markedLine();
     QColor errorInk();
+    // The marked line's ink with the caret on it, read against the caret line's band
+    QColor errorInkOnCaretLine();
     // Where the mark was last painted, in the margin's own coordinates
     QRectF markRect() const { return mMarkRect; }
     // The caret line's bar, and the band under its number
