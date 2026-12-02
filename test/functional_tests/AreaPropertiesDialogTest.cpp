@@ -272,6 +272,23 @@ private slots:
         QCOMPARE(roomDB()->getAreaParent(mZoneId), std::nullopt);
     }
 
+    // The area selectors list nested areas under their parent, so a new parent has to reach them
+    void okRefreshesTheAreaSelectorsOnlyWhenTheParentChanges()
+    {
+        buildMap();
+        const int islandId = roomDB()->addArea(qsl("Island"));
+        QSignalSpy areaListSpy(map(), &TMap::signal_areaListChanged);
+        openDialog();
+        parentList()->setCurrentIndex(parentList()->findData(islandId));
+        mpDialog->accept();
+        QCOMPARE(areaListSpy.count(), 1);
+
+        cleanup();
+        openDialog();
+        mpDialog->accept();
+        QCOMPARE(areaListSpy.count(), 1);
+    }
+
     // The default area holds the rooms of no area and cannot be nested, so it has nothing to edit
     void theDefaultAreaOffersNoParent()
     {

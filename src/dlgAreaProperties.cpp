@@ -21,6 +21,7 @@
 
 #include "TArea.h"
 #include "TMap.h"
+#include "TMapViewsFrontend.h"
 #include "TRoomDB.h"
 #include "mudlet.h"
 #include "uiDesign.h"
@@ -188,7 +189,11 @@ void dlgAreaProperties::accept()
         QMessageBox::warning(this, tr("Area properties"), refusal);
         return;
     }
-    mpMap->mpRoomDB->setAreaParent(mAreaId, parentId);
+    if (mpMap->mpRoomDB->setAreaParent(mAreaId, parentId) == TRoomDB::AreaParentResult::Changed) {
+        // The area selectors list nested areas under their parent
+        mpMap->announceAreaListChanged();
+        mpMap->mapViewsFrontend()->updateAllViews();
+    }
     QDialog::accept();
 }
 
