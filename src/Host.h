@@ -615,6 +615,10 @@ public:
     // string is success, otherwise why it could not be saved, and nothing is changed
     QString setPackageInfo(const QString& packageName, const QString& info, const QString& value);
     void postMessage(const QString message) { mTelnet.postMessage(message); }
+    // Errors the editor's error console has taken since the player last had it on screen
+    int unreadErrorCount() const { return mUnreadErrorCount; }
+    void addUnreadError();
+    void markErrorsRead();
     // For an app that embeds Mudlet, as there is no main window to show a notification: answers whether it showed it
     void setNotificationHandler(std::function<bool(const QString& title, const QString& text, std::optional<int> milliseconds)> handler) { mNotificationHandler = std::move(handler); }
     bool requestNotification(const QString& title, const QString& text, std::optional<int> milliseconds) { return mNotificationHandler && mNotificationHandler(title, text, milliseconds); }
@@ -1635,6 +1639,7 @@ signals:
     void signal_emergencyStopChanged(bool stopped);
     void signal_keyBoundByScript(int id);
     void signal_errorConsolePrint(const QString& text, const QColor& fgColor, const QColor& bgColor);
+    void signal_unreadErrorsChanged(int count);
     // Each Lua entry signal_errorConsolePrint prints, in its parts, for a frontend that lists them rather than
     // prints them: a Lua error with the object and function that raised it, or the event whose handler did, a
     // printError() with its function info as function, or a debugc() for debug true, with only message
@@ -1656,6 +1661,7 @@ private slots:
     void slot_saveProfileAfterPackageChange();
 
 private:
+    int mUnreadErrorCount = 0;
     QString packageOwningFile(const QString& fileName);
     // Inserts at the console's cursor, or appends when no line follows it.
     void pasteClipboardInto(TConsoleModel& model);

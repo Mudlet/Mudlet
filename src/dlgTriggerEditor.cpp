@@ -795,6 +795,8 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     mpErrorConsole->setMinimumHeight(100);
     mpErrorConsole->setFont(mpHost->getEditorFont());
     mpErrorConsole->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Minimum);
+    // Shown is read: by the sidebar row, the Toolbox menu or the editor being reopened with the pane open
+    mpErrorConsole->installEventFilter(this);
     splitter_right->addWidget(mpErrorConsole);
 
     // Spare height goes to the code alone, the one pane with no natural height; sharing it out stretched
@@ -1381,7 +1383,9 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     mpSidebarItem_folders->setData(scmRole_editorSidebarFolders, true);
     mpSidebarItem_folders->setHidden(!mpViewFoldersAction->isVisible());
     addEditorSidebarSeparator();
-    addEditorSidebarRow(viewErrorsAction, EditorViewType::cmUnknownView, qsl(":/icons/editor-errors.svg"));
+    mpSidebarItem_errors = addEditorSidebarRow(viewErrorsAction, EditorViewType::cmUnknownView, qsl(":/icons/editor-errors.svg"));
+    connect(mpHost, &Host::signal_unreadErrorsChanged, this, &dlgTriggerEditor::showUnreadErrors);
+    showUnreadErrors(mpHost->unreadErrorCount());
     addEditorSidebarRow(viewStatsAction, EditorViewType::cmUnknownView, qsl(":/icons/editor-statistics.svg"));
     addEditorSidebarRow(showDebugAreaAction, EditorViewType::cmUnknownView, qsl(":/icons/editor-debug.svg"));
 
@@ -2068,7 +2072,8 @@ std::unique_ptr<TConsoleModel> dlgTriggerEditor::newErrorConsoleModel(Host* pHos
 {
     auto model = std::make_unique<TConsoleModel>(pHost);
     model->mConsoleName = qsl("errors_%1").arg(pHost->getName());
-    model->setWrapAt(100);
+    // Whole until the console has a width to wrap them to
+    model->setWrapAt(TBuffer::csmNoWrap);
     model->mShowTimeStamps = true;
     model->print(qsl("%1\n").arg(tr("*** starting new session ***")));
     return model;
@@ -3008,6 +3013,26 @@ void dlgTriggerEditor::slot_viewStatsAction()
 void dlgTriggerEditor::slot_viewErrorsAction()
 {
     mpErrorConsole->setVisible(!mpErrorConsole->isVisible());
+}
+
+void dlgTriggerEditor::showUnreadErrors(const int count)
+{
+    // Visible is not seen: an open editor is often left behind the main window
+    if (count > 0 && mpErrorConsole->isVisible() && isActiveWindow()) {
+        mpHost->markErrorsRead();
+        return;
+    }
+    if (!mpSidebarItem_errors) {
+        return;
+    }
+    mpSidebarItem_errors->setData(uiDesign::scmRole_sidebarBadgeCount, count);
+    const QString name = mpSidebarItem_errors->text();
+    //: Read out by a screen reader for the Errors row of the editor's sidebar when scripts have had errors since the error console was last open; %1 is the row's name, "Errors"
+    mpSidebarItem_errors->setData(Qt::AccessibleTextRole, count > 0 ? tr("%1, %n new", nullptr, count).arg(name) : name);
+    auto* pAction = qvariant_cast<QAction*>(mpSidebarItem_errors->data(scmRole_editorSidebarAction));
+    const QString toolTip = pAction ? pAction->toolTip() : QString();
+    //: Tooltip line under "Show/Hide errors console" on the editor's Errors sidebar row, while scripts have had errors the player has not yet seen
+    mpSidebarItem_errors->setToolTip(count > 0 ? qsl("%1\n%2").arg(toolTip, tr("%n new error(s) since you last looked", nullptr, count)) : toolTip);
 }
 
 
@@ -14403,6 +14428,11 @@ void dlgTriggerEditor::slot_profileSaveAsAction()
 
 bool dlgTriggerEditor::eventFilter(QObject* watched, QEvent* event)
 {
+    if (watched == mpErrorConsole && event->type() == QEvent::Show) {
+        mpHost->markErrorsRead();
+        return false;
+    }
+
     // Before the key grab below, which swallows every event that is not a key while a key is grabbed
     if (watched == toolBar && event->type() == QEvent::Resize) {
         fitEditorToolBarToItsLength();
@@ -14551,6 +14581,9 @@ bool dlgTriggerEditor::eventFilter(QObject* watched, QEvent* event)
 
 bool dlgTriggerEditor::event(QEvent* event)
 {
+    if (event->type() == QEvent::WindowActivate && mpErrorConsole && mpErrorConsole->isVisible()) {
+        mpHost->markErrorsRead();
+    }
     if (mIsGrabKey) {
         if (event->type() == QEvent::KeyPress) {
             auto* ke = static_cast<QKeyEvent*>(event);

@@ -57,6 +57,7 @@ public:
     TMainConsole* getCurrentConsole() const;
     TMainConsole* getConsole(const QString& profileName) const;
     void updateToolBarActions();
+    void updateShowErrorsAction();
     int getProfileCount() const { return mProfileConsoleMap.size(); }
 
     void updateToolbarForProfile(Host* pHost);
@@ -258,6 +259,7 @@ private:
     QAction* mpMenuReconnectAction{nullptr};
     QAction* mpMenuCloseProfileAction{nullptr};
     QAction* mpMenuScriptEditorAction{nullptr};
+    QAction* mpMenuShowErrorsAction{nullptr};
     QAction* mpMenuShowMapAction{nullptr};
     QAction* mpMenuCompactInputLineAction{nullptr};
     QAction* mpMenuNotepadAction{nullptr};

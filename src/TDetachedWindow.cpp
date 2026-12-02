@@ -325,11 +325,15 @@ void TDetachedWindow::createMenus()
     toolboxMenu->addAction(mpMenuScriptEditorAction);
 
     //: This is an item in the "Toolbox" menu in the menubar of a detached Mudlet window. Its "&" letter must differ from the other items in that menu, "Package exporter" among them.
-    auto showErrorsAction = new QAction(tr("Show &errors"), this);
+    mpMenuShowErrorsAction = new QAction(tr("Show &errors"), this);
     //: This explains the "Show errors" item in the "Toolbox" menu in the menubar of a detached Mudlet window.
-    showErrorsAction->setStatusTip(tr("Show errors from scripts that you have running"));
-    connect(showErrorsAction, &QAction::triggered, this, &TDetachedWindow::slot_showEditorDialog);
-    toolboxMenu->addAction(showErrorsAction);
+    mpMenuShowErrorsAction->setStatusTip(tr("Show errors from scripts that you have running"));
+    connect(mpMenuShowErrorsAction, &QAction::triggered, this, [this]() {
+        showScriptEditorDialog([](dlgTriggerEditor* pEditor) {
+            pEditor->mpErrorConsole->setVisible(true);
+        });
+    });
+    toolboxMenu->addAction(mpMenuShowErrorsAction);
 
     //: This is an item in the "Toolbox" menu in the menubar of a detached Mudlet window. Its "&" letter must differ from the other items in that menu, "Module manager" among them.
     mpMenuShowMapAction = new QAction(tr("Show &map"), this);
@@ -1302,6 +1306,19 @@ void TDetachedWindow::updateMenuShortcuts()
 #endif
 }
 
+void TDetachedWindow::updateShowErrorsAction()
+{
+    if (!mpMenuShowErrorsAction) {
+        return;
+    }
+    auto* pHostManager = HostManager::self();
+    const Host* pHost = pHostManager && !mCurrentProfileName.isEmpty() ? pHostManager->getHost(mCurrentProfileName) : nullptr;
+    const int count = pHost ? pHost->unreadErrorCount() : 0;
+    const QString showErrors = tr("Show &errors");
+    //: The "Show errors" item in the "Toolbox" menu of a detached Mudlet window while the profile's scripts have had errors the player has not seen yet; %1 is "Show &errors"
+    mpMenuShowErrorsAction->setText(count > 0 ? tr("%1 (%n new)", nullptr, count).arg(showErrors) : showErrors);
+}
+
 void TDetachedWindow::updateToolBarActions()
 {
     Host* pHost = nullptr;
@@ -1312,6 +1329,7 @@ void TDetachedWindow::updateToolBarActions()
     }
 
     bool hasActiveProfile = (pHost != nullptr);
+    updateShowErrorsAction();
 
     // Enable/disable actions based on profile state
     mpActionTriggers->setEnabled(hasActiveProfile);

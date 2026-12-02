@@ -3763,6 +3763,7 @@ void mudlet::addConsoleForNewHost(Host* pH)
     connect(&pH->mTelnet, &cTelnet::signal_packageDownloadProgress, pConsole, &TMainConsole::updatePackageDownloadProgress, Qt::UniqueConnection);
     connect(&pH->mTelnet, &cTelnet::signal_packageDownloadFinished, pConsole, &TMainConsole::closePackageDownloadProgress, Qt::UniqueConnection);
 
+    connect(pH, &Host::signal_unreadErrorsChanged, this, &mudlet::updateShowErrorsAction, Qt::UniqueConnection);
     connect(pH, &Host::signal_showMapperScriptReminder, pConsole, &TMainConsole::showMapperScriptReminder, Qt::UniqueConnection);
     connect(pH, &Host::signal_showUnpackingProgress, pConsole, &TMainConsole::showUnpackingProgress, Qt::UniqueConnection);
     connect(pH, &Host::signal_hideUnpackingProgress, pConsole, &TMainConsole::closeUnpackingProgress, Qt::UniqueConnection);
@@ -4051,6 +4052,22 @@ void mudlet::disableToolbarButtons()
     updateMainWindowTabIndicators();
 }
 
+void mudlet::updateShowErrorsAction()
+{
+    // The menu's own words, as the .ui file gives them
+    const QString showErrors = QCoreApplication::translate("main_window", "Show errors");
+    // Not the active host: a detached window makes its own profile active while it opens the editor
+    Host* pHost = addonShownProfileIn(this);
+    const int count = pHost ? pHost->unreadErrorCount() : 0;
+    //: The "Show errors" item in the "Toolbox" menu while the profile's scripts have had errors the player has not seen yet; %1 is "Show errors"
+    dactionShowErrors->setText(count > 0 ? tr("%1 (%n new)", nullptr, count).arg(showErrors) : showErrors);
+    for (const auto& pDetachedWindow : std::as_const(mDetachedWindows)) {
+        if (pDetachedWindow) {
+            pDetachedWindow->updateShowErrorsAction();
+        }
+    }
+}
+
 void mudlet::updateMainWindowToolbarState()
 {
     // Update toolbar buttons based on whether the main window has any active profiles
@@ -4065,6 +4082,8 @@ void mudlet::updateMainWindowToolbarState()
         // Check if the active host is NOT in a detached window
         hasActiveProfileInMainWindow = !mDetachedWindows.contains(activeHostName);
     }
+
+    updateShowErrorsAction();
 
     // Profile-specific actions should only be enabled if there's an active profile in the main window
     mpActionCloseProfile->setEnabled(hasActiveProfileInMainWindow);

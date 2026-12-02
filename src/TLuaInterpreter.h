@@ -1069,6 +1069,8 @@ private:
 
     bool callReference(lua_State*, QString name, int parameters);
     void logError(std::string& e, const QString&, const QString& function);
+    static void printToErrorConsole(Host& host, const QString& source, const QString& message);
+    static QString errorSource(const QString& name, const QString& function);
     void logEventError(const QString& event, const QString& error);
     std::pair<bool, QString> validLuaCode(const QString& code);
     std::pair<bool, QString> validateLuaCodeParam(int index);

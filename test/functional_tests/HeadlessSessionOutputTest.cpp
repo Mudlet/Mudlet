@@ -306,7 +306,7 @@ setBackgroundColor("headlessColoursMini", 200, 100, 50)
         QCOMPARE(errors.at(0).at(0).toString(), name);
         QCOMPARE(errors.at(0).at(1).toString(), qsl("[ERROR:]"));
         QVERIFY2(errors.at(2).at(1).toString().contains(qsl("headless boom")), qPrintable(errors.at(2).at(1).toString()));
-        const QList<QColor> foregrounds{QColor(Qt::blue), QColor(Qt::green), QColor(Qt::red)};
+        const QList<QColor> foregrounds{QColor(255, 107, 107), QColor(185, 185, 185), QColor(235, 235, 235)};
         for (int piece = 0; piece < 3; ++piece) {
             QCOMPARE(errors.at(piece).at(2).value<QColor>(), foregrounds.at(piece));
             QCOMPARE(errors.at(piece).at(3).value<QColor>(), QColor(Qt::black));

@@ -619,6 +619,7 @@ public:
     // shows nothing) or csmWrappedLineTimeStamp (a line wrapping split off the one above; shows smBlankTimeStamp)
     static constexpr qint64 csmNoTimeStamp = -1;
     static constexpr qint64 csmWrappedLineTimeStamp = -2;
+    static constexpr int csmNoWrap = 99999999;
     static QString formatTimeStamp(qint64 msecs);
     QString timeStampText(const int line) const { return formatTimeStamp(timeBuffer.at(line)); }
 
@@ -803,7 +804,7 @@ public:
     TLinkStore mLinkStore;
     int mLinesLimit = 10000;
     int mBatchDeleteSize = 1000;
-    int mWrapAt = 99999999;
+    int mWrapAt = csmNoWrap;
     int mWrapIndent = 0;
     int mWrapHangingIndent = 0;
     int mCursorY = 0;

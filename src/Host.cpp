@@ -3454,6 +3454,18 @@ void Host::printToMainConsole(const QString& msg, QColor fgColor, QColor bgColor
     consoleFrontend()->showNewLines();
 }
 
+void Host::addUnreadError()
+{
+    emit signal_unreadErrorsChanged(++mUnreadErrorCount);
+}
+
+void Host::markErrorsRead()
+{
+    if (std::exchange(mUnreadErrorCount, 0)) {
+        emit signal_unreadErrorsChanged(0);
+    }
+}
+
 void Host::printSystemMessage(const QString& msg)
 {
     mpMainConsoleModel->printSystemMessage(msg);
