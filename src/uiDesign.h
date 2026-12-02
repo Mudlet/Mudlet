@@ -85,6 +85,8 @@ struct ThemeTokens
 {
     QColor text;
     QColor accent;
+    // Every keyboard-focus frame: the accent is the platform's, and can be a pastel that reads as no line at all
+    QColor focus;
     // Off the palette rather than MudletApp::darkMode(), so a dark system theme
     // under "follow the system" gets the dark treatment too
     bool darkPage = false;
@@ -127,6 +129,11 @@ inline constexpr qreal scmStateHue_update = 0.34;
 // mixed at, the orange side of it reads as tomato
 inline constexpr qreal scmStateHue_error = 0.01;
 QColor stateColor(const qreal hue, const bool darkPage);
+
+// The same green as scmStateHue_update today, but named apart so either can move without the other
+inline constexpr qreal scmHeadingHue = 0.34;
+// scmHeadingHue walked to scmTextMinimumRatio on surface
+QColor sectionHeadingInk(const ThemeTokens& tokens, const QColor& surface);
 
 // Walked off the separator, the darkest surface any error ink sits on; a caller on a lighter surface walks it on
 // with readableOn() against that surface.
@@ -332,6 +339,9 @@ inline constexpr int scmColourWellHeight = 22;
 inline constexpr int scmInputPaddingVertical = 2;
 inline constexpr int scmInputPaddingHorizontal = 6;
 inline constexpr int scmInputBorderWidth = 1;
+// Wider than the hairline: an unticked mark's outline already stands near 3:1, where the focus colour is walked to.
+// The extra width comes out of the padding, so nothing moves
+inline constexpr int scmFocusBorderWidth = 2;
 inline constexpr int scmInputHeight = scmInputContentHeight + 2 * (scmInputPaddingVertical + scmInputBorderWidth);
 // scmInputContentHeight, or the tallest line of pWidget's font and the fonts of the single-line controls under it
 // that are not held to a height of their own, so a larger font is not clipped

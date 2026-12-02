@@ -290,6 +290,7 @@ set(EDITOR_GROUP_TEST_SOURCES
     PackageExporterTest.cpp
     EditorWindowPositionTest.cpp
     EventNamesTest.cpp
+    FocusFrameContrastTest.cpp
     LuaFunctionListLoadTest.cpp
     MissingEditorThemeTest.cpp
     ReadabilityAuditTest.cpp

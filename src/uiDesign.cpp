@@ -586,11 +586,11 @@ QColor lightnessLimit(const bool darkSurface)
 }
 
 // From started towards limit in scmReadabilitySteps steps, stopping at the first that reads on every wash
-QColor walkedToReadOn(const QList<QColor>& washes, const QColor& started, const QColor& limit)
+QColor walkedToReadOn(const QList<QColor>& washes, const QColor& started, const QColor& limit, const qreal minimumRatio = scmTextMinimumRatio)
 {
-    const auto readsOnEveryWash = [&washes](const QColor& ink) {
-        return std::all_of(washes.cbegin(), washes.cend(), [&ink](const QColor& wash) {
-            return contrastRatio(ink, wash) >= scmTextMinimumRatio;
+    const auto readsOnEveryWash = [&washes, minimumRatio](const QColor& ink) {
+        return std::all_of(washes.cbegin(), washes.cend(), [&ink, minimumRatio](const QColor& wash) {
+            return contrastRatio(ink, wash) >= minimumRatio;
         });
     };
     QColor ink = started;
@@ -708,6 +708,8 @@ ThemeTokens themeTokens(const QPalette& themePalette)
                 started,
                 limit);
     }
+    // Against every surface a focused control stands on or is filled with, since a frame is read against both
+    tokens.focus = walkedToReadOn({tokens.page, tokens.pane, tokens.card, tokens.field}, tokens.accent, lightnessLimit(tokens.darkPage), scmQuietMinimumRatio);
     tokens.marker = QColor::fromHslF(scmMarkerHue, scmMarkerSaturation, tokens.darkPage ? scmMarkerLightnessOnDark : scmMarkerLightnessOnLight);
     // Mixed once as colours and written out of them, so the sheet a rule carries
     // and the fill a painter reaches for cannot come apart
@@ -729,6 +731,11 @@ QColor stateColor(const qreal hue, const bool darkPage)
 QColor errorInk(const ThemeTokens& tokens)
 {
     return readableOn(tokens.separator, stateColor(scmStateHue_error, tokens.darkPage), tokens.text, scmTextMinimumRatio);
+}
+
+QColor sectionHeadingInk(const ThemeTokens& tokens, const QColor& surface)
+{
+    return readableOn(surface, stateColor(scmHeadingHue, tokens.darkPage), tokens.text, scmTextMinimumRatio);
 }
 
 QColor primaryPressedInk(const ThemeTokens& tokens)
@@ -855,7 +862,7 @@ QString sidebarStyleSheet(const QString& listName, const QString& separatorName,
            // Otherwise keyboard focus looks like selection; an event filter on the list sets scmProp_focused
            + list
            + qsl("[%1=\"true\"]::item:selected { border: %2px solid %3; border-left: %4px solid %3; padding-left: %5px; }")
-                     .arg(focusedProperty, focusRing, tokens.accent.name(), accentBar, focusedItemPadding)
+                     .arg(focusedProperty, focusRing, tokens.focus.name(), accentBar, focusedItemPadding)
            // On a rail the item is only as wide as its icon: no padding, and its own bar fraction
            + list + qsl("[%1=\"true\"]::item { padding-left: 0px; }").arg(railProperty) + list
            + qsl("[%1=\"true\"]::item:selected { background: %2; }").arg(railProperty, pillFill(barStop(metrics.railWidth, metrics.railPadding))) + separator
@@ -1145,6 +1152,8 @@ QString inputStyleSheet(const ThemeTokens& tokens, const int contentHeight, cons
         focusedTypes << fieldType + qsl(":focus");
         disabledTypes << fieldType + qsl(":disabled");
     }
+    // The focus frame's extra width comes out of the padding, so neither the box nor the words in it move
+    const int focusExtra = scmFocusBorderWidth - scmInputBorderWidth;
 
     QString rules =
             scoped(fieldTypes)
@@ -1159,7 +1168,10 @@ QString inputStyleSheet(const ThemeTokens& tokens, const int contentHeight, cons
             + scoped(singleLineTypes)
             + qsl(" { min-height: %1px; max-height: %1px; }").arg(QString::number(contentHeight))
             // A frame rather than an outer ring: where the platform draws a ring of its own, two read as a fault
-            + scoped(focusedTypes) + qsl(" { border: %2px solid %1; }").arg(tokens.accent.name(), QString::number(scmInputBorderWidth)) + scoped(disabledTypes)
+            + scoped(focusedTypes)
+            + qsl(" { border: %2px solid %1; padding: %3px %4px; }")
+                      .arg(tokens.focus.name(), QString::number(scmFocusBorderWidth), QString::number(scmInputPaddingVertical - focusExtra), QString::number(scmInputPaddingHorizontal - focusExtra))
+            + scoped(disabledTypes)
             + qsl(" { color: %1; background-color: %2; border: %4px solid %3; }").arg(tokens.disabledText.name(), disabledField.name(), disabledBorder.name(), QString::number(scmInputBorderWidth))
             // The popup's QFrame bevel is out of reach of the field rules, so it is cleared and the list carries the surface; the
             // window's square corner is opened by letPopupsTakeTheFieldsCorner(). The 2px padding keeps the viewport inside
@@ -1185,6 +1197,9 @@ QString inputStyleSheet(const ThemeTokens& tokens, const int contentHeight, cons
                  + qsl(" { subcontrol-origin: border; subcontrol-position: bottom right; width: %1px; border: none; background: transparent; }").arg(QString::number(scmInputStepperWidth))
                  + scoped({qsl("QAbstractSpinBox::up-arrow")}) + qsl(" { image: url(\"%1\"); width: %2px; height: %2px; }").arg(stepperUpArrow, QString::number(scmInputStepperArrowSize))
                  + scoped({qsl("QAbstractSpinBox::down-arrow")}) + qsl(" { image: url(\"%1\"); width: %2px; height: %2px; }").arg(stepperDownArrow, QString::number(scmInputStepperArrowSize));
+        // The drop-down is placed off the padding rectangle, which the focus frame takes in; the steppers are placed off
+        // the border rectangle and stay put
+        rules += scoped({qsl("QComboBox::drop-down:focus")}) + qsl(" { right: -%1px; }").arg(QString::number(focusExtra));
 
         const QString accentArrow = themedArrowFile(tokens.accent, false, scmInputArrowSize);
         const QString accentStepperDownArrow = themedArrowFile(tokens.accent, false, scmInputStepperArrowSize);
@@ -1593,7 +1608,7 @@ static QString choiceMarkRules(
         const QString& selector, const int radius, const QString& set, const QString& part, const QString& quietSet, const QString& quietPart, const ChoiceMarkInks& inks, const ThemeTokens& tokens)
 {
     QString rules = qsl("%1 { width: %2px; height: %2px; border: %3px solid %4; border-radius: %5px; background-color: %6; }"
-                        "%1:hover, %1:focus { border: %3px solid %7; }"
+                        "%1:hover { border: %3px solid %7; }"
                         "%1:pressed { background-color: %8; }")
                             .arg(selector, QString::number(scmChoiceIndicatorSize), QString::number(scmInputBorderWidth), inks.outline.name(), QString::number(radius), tokens.field.name())
                             .arg(tokens.accent.name(), tokens.accentSoft);
@@ -1603,6 +1618,10 @@ static QString choiceMarkRules(
     if (!part.isEmpty()) {
         rules += qsl("%1:indeterminate { border: %2px solid %3; image: url(\"%4\"); }").arg(selector, QString::number(scmInputBorderWidth), tokens.accent.name(), part);
     }
+    // After :checked and :indeterminate, or they win the tie and a focused mark keeps their hairline. The negative
+    // padding gives the frame's extra width back, so the mark and the picture inside it keep their size
+    rules += qsl("%1:focus { border: %2px solid %3; padding: -%4px; }")
+                     .arg(selector, QString::number(scmFocusBorderWidth), tokens.focus.name(), QString::number(scmFocusBorderWidth - scmInputBorderWidth));
     // Last, so it wins the specificity tie with :checked and :indeterminate
     rules += qsl("%1:disabled { border: %2px solid %3; background-color: %4; }").arg(selector, QString::number(scmInputBorderWidth), inks.disabledBorder.name(), inks.disabledFill.name());
     if (!quietSet.isEmpty()) {
@@ -1668,6 +1687,9 @@ QString buttonStyleSheet(const ThemeTokens& tokens, const int contentHeight, con
     QColor pressedSink(Qt::black);
     pressedSink.setAlphaF(scmPressedSinkStrength);
 
+    // The focus frame's extra width comes out of the padding, so the words hold still
+    const int focusExtra = scmFocusBorderWidth - scmInputBorderWidth;
+
     QString rules =
             scoped({qsl("QPushButton"), menuButton})
             + qsl(" { background-color: %1; color: %2; border: %3px solid %4; border-radius: %5px; padding: %6px %7px; min-height: %8px; }")
@@ -1676,7 +1698,9 @@ QString buttonStyleSheet(const ThemeTokens& tokens, const int contentHeight, con
             + scoped({qsl("QPushButton:hover"), menuButton + qsl(":hover")})
             + qsl(" { border: %2px solid %1; background-color: %3; }").arg(tokens.accent.name(), QString::number(scmInputBorderWidth), tokens.hoverSoft)
             + scoped({qsl("QPushButton:pressed"), menuButton + qsl(":pressed")}) + qsl(" { background-color: %1; }").arg(rgba(layered(tokens.accentWash, pressedSink)))
-            + scoped({qsl("QPushButton:focus"), menuButton + qsl(":focus")}) + qsl(" { border: %2px solid %1; }").arg(tokens.accent.name(), QString::number(scmInputBorderWidth))
+            + scoped({qsl("QPushButton:focus"), menuButton + qsl(":focus")})
+            + qsl(" { border: %2px solid %1; padding: %3px %4px; }")
+                      .arg(tokens.focus.name(), QString::number(scmFocusBorderWidth), QString::number(scmInputPaddingVertical - focusExtra), QString::number(scmButtonPaddingHorizontal - focusExtra))
             + scoped({qsl("QPushButton:disabled"), menuButton + qsl(":disabled")})
             + qsl(" { color: %1; border: %3px solid %2; background-color: transparent; }").arg(tokens.disabledText.name(), disabledBorderColour(tokens).name(), QString::number(scmInputBorderWidth));
 
@@ -1696,6 +1720,11 @@ QString buttonStyleSheet(const ThemeTokens& tokens, const int contentHeight, con
                      + qsl(" { image: url(\"%1\"); subcontrol-origin: padding; subcontrol-position: center right; right: %2px; width: %3px; height: %3px; }")
                                .arg(accentChevron, QString::number(scmButtonMenuIndicatorInset), QString::number(scmInputArrowSize));
         }
+        // The chevron and the menu half are placed off the padding rectangle, which the focus frame takes in. After the
+        // :hover rule above, to win the tie with it
+        rules += scoped({menuButton + qsl(":focus")}) + qsl(" { padding-right: %1px; }").arg(QString::number(scmButtonPaddingHorizontal + scmInputDropDownWidth - focusExtra))
+                 + scoped({qsl("QPushButton::menu-indicator:focus")}) + qsl(" { right: %1px; }").arg(QString::number(scmButtonMenuIndicatorInset - focusExtra))
+                 + scoped({menuButton + qsl("::menu-button:focus")}) + qsl(" { right: -%1px; }").arg(QString::number(focusExtra));
     }
 
     // Last, to win the specificity tie with the resting rules; its own :hover, :pressed and :disabled follow, or the
@@ -1703,7 +1732,15 @@ QString buttonStyleSheet(const ThemeTokens& tokens, const int contentHeight, con
     QColor deepenedWash = tokens.accent;
     deepenedWash.setAlphaF(scmAccentWashStrength);
     const QString primary = scoped({qsl("QPushButton[%1=\"true\"]").arg(QString::fromLatin1(scmProp_primaryButton))});
-    rules += primary + qsl(" { background-color: %1; color: %2; border: %3px solid %4; }").arg(tokens.accentSoft, tokens.accentText.name(), QString::number(scmInputBorderWidth), tokens.accent.name())
+    // With the button's own padding, or the focus rule's narrower one reaches a face that keeps its hairline
+    rules += primary
+             + qsl(" { background-color: %1; color: %2; border: %3px solid %4; padding: %5px %6px; }")
+                       .arg(tokens.accentSoft,
+                            tokens.accentText.name(),
+                            QString::number(scmInputBorderWidth),
+                            tokens.accent.name(),
+                            QString::number(scmInputPaddingVertical),
+                            QString::number(scmButtonPaddingHorizontal))
              + scoped({qsl("QPushButton[%1=\"true\"]:hover").arg(QString::fromLatin1(scmProp_primaryButton))}) + qsl(" { background-color: %1; }").arg(rgba(deepenedWash))
              + scoped({qsl("QPushButton[%1=\"true\"]:pressed").arg(QString::fromLatin1(scmProp_primaryButton))})
              + qsl(" { background-color: %1; color: %2; }").arg(rgba(layered(deepenedWash, tokens.hoverWash)), primaryPressedInk(tokens).name())
@@ -1785,7 +1822,13 @@ QString disclosureButtonStyleSheet(const QString& buttonSelector, const ThemeTok
                      .arg(QString::number(scmButtonPaddingHorizontal), buttonFaceColour(tokens).name())
            + buttonSelector + qsl(":hover { color: %1; background-color: %2; }").arg(tokens.accentText.name(), tokens.hoverSoft) + buttonSelector
            + qsl(":checked { color: %1; border: %2px solid %3; background-color: %4; }").arg(tokens.accentText.name(), QString::number(scmInputBorderWidth), tokens.accent.name(), tokens.accentSoft)
-           + buttonSelector + qsl(":focus { border-color: %1; }").arg(tokens.accent.name());
+           // The frame's extra width comes out of the padding, so the glyph and the word hold still
+           + buttonSelector
+           + qsl(":focus { border: %1px solid %2; padding: %3px %4px; }")
+                     .arg(QString::number(scmFocusBorderWidth),
+                          tokens.focus.name(),
+                          QString::number(scmDisclosurePaddingVertical - (scmFocusBorderWidth - scmInputBorderWidth)),
+                          QString::number(scmButtonPaddingHorizontal - (scmFocusBorderWidth - scmInputBorderWidth)));
 }
 
 QString iconButtonStyleSheet(const QString& buttonSelector, const ThemeTokens& tokens, const int inset)
@@ -1927,7 +1970,7 @@ QString tabBarStyleSheet(const QString& tabWidgetSelector, const ThemeTokens& to
             // After :selected, which it would otherwise lose the tie to
             + bar
             + qsl("::tab:focus { border-bottom: %1px solid %2; padding-bottom: %3px; }")
-                      .arg(QString::number(scmTabFocusUnderlineWidth), tokens.accent.name(), QString::number(scmTabPaddingBottom - scmTabFocusUnderlineWidth))
+                      .arg(QString::number(scmTabFocusUnderlineWidth), tokens.focus.name(), QString::number(scmTabPaddingBottom - scmTabFocusUnderlineWidth))
             + bar + qsl("::tab:disabled { color: %1; }").arg(tokens.disabledText.name());
 
     // Left out if the cache cannot be written, so the tab keeps the platform's own cross
