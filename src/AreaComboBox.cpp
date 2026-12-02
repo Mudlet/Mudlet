@@ -237,7 +237,6 @@ void AreaComboBox::placePopup()
         geometry.moveLeft(available.left());
     }
     pContainer->setGeometry(geometry);
-    view()->scrollTo(view()->currentIndex(), QAbstractItemView::PositionAtCenter);
 }
 
 void AreaComboBox::expandAncestorsOf(const int row)
@@ -293,6 +292,10 @@ void AreaComboBox::showPopup()
     QComboBox::showPopup();
     // Its width is set here once, from every row, so that opening and closing branches leaves it as it is
     placePopup();
+    // Only on opening, as a branch opened or closed must leave the row clicked where it is
+    if (mNested) {
+        view()->scrollTo(view()->currentIndex(), QAbstractItemView::PositionAtCenter);
+    }
 }
 
 bool AreaComboBox::isBranchClick(const QPoint& viewportPos, int* row) const

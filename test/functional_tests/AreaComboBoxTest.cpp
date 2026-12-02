@@ -435,6 +435,47 @@ private slots:
         comboBox.hidePopup();
     }
 
+    void clickingABranchArrowLeavesItsRowWhereItWas_data()
+    {
+        QTest::addColumn<bool>("hovered");
+        // The list makes the row under the mouse its current one
+        QTest::newRow("hovered") << true;
+        QTest::newRow("not hovered") << false;
+    }
+
+    void clickingABranchArrowLeavesItsRowWhereItWas()
+    {
+        QFETCH(bool, hovered);
+        QList<int> ids;
+        for (int number = 1; number <= 300; ++number) {
+            ids << roomDB()->addArea(qsl("Region %1").arg(number, 3, 10, QLatin1Char('0')));
+        }
+        // A branch far below the area on show
+        for (int child = 0; child < 5; ++child) {
+            QCOMPARE(roomDB()->setAreaParent(ids.at(child), ids.at(200)), TRoomDB::AreaParentResult::Changed);
+        }
+        AreaComboBox comboBox;
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.setCurrentText(qsl("Region 050"));
+        comboBox.show();
+        comboBox.showPopup();
+        QAbstractItemView* pView = comboBox.view();
+        const QModelIndex branch = comboBox.model()->index(comboBox.findText(qsl("Region 201")), 0);
+        pView->scrollTo(branch, QAbstractItemView::PositionAtTop);
+        if (hovered) {
+            QTest::mouseMove(pView->viewport(), pView->visualRect(branch).center());
+            QCOMPARE(pView->currentIndex(), branch);
+        }
+        const QRect before = pView->visualRect(branch);
+        QVERIFY(pView->viewport()->rect().contains(before));
+
+        QTest::mouseClick(pView->viewport(), Qt::LeftButton, {}, QPoint(before.left() + AreaComboBox::scmBranchWidth / 2, before.center().y()));
+
+        QVERIFY(comboBox.isAreaExpanded(ids.at(200)));
+        QCOMPARE(pView->visualRect(branch).top(), before.top());
+        comboBox.hidePopup();
+    }
+
     void theWidenedListFitsTheLongestNameWhateverTheStylePadsARowWith()
     {
         PaddedRowStyle style;
