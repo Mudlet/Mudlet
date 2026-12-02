@@ -39,6 +39,7 @@
 #include "TTextEdit.h"
 #include "TUiTour.h"
 #include "TelnetServerStub.h"
+#include "XMLimport.h"
 #include "dlgConnectionProfiles.h"
 #include "mudlet.h"
 
@@ -426,6 +427,23 @@ private slots:
         mpHost->setScreenDimensions(columns, mpHost->mScreenHeight);
         QCOMPARE(mpHost->mWrapAt, columns);
         QCOMPARE(mpHost->mainConsoleModel().mWrapAt, columns);
+    }
+
+    // The game is never told fewer than 40 columns, but a window showing fewer still wraps at what it shows
+    void fitToWindowFitsAWindowNarrowerThanTheReportedFloor()
+    {
+        auto fixedWrapAgain = qScopeGuard([this]() {
+            mpHost->setMainConsoleWrapAt(100);
+        });
+        mpHost->setWrapToWindow(true);
+        settle();
+        const int charWidth = mpHost->mainConsoleView()->mUpperPane->fontMetrics().averageCharWidth();
+        mpHost->setUserBorders(QMargins(0, 0, (mpHost->mVisibleColumns - 25) * charWidth, 0));
+        settle();
+        QCOMPARE(mpHost->mScreenWidth, 40);
+        QVERIFY2(mpHost->mVisibleColumns < 40, qPrintable(qsl("the border left %1 columns showing").arg(mpHost->mVisibleColumns)));
+        QCOMPARE(mpHost->mWrapAt, mpHost->mVisibleColumns);
+        QCOMPARE(mpHost->mainConsoleModel().mWrapAt, mpHost->mVisibleColumns);
     }
 
     // A wrap a script sets is the player's choice from then on, so resizing leaves it alone
@@ -870,6 +888,30 @@ private slots:
         const QSize onceBack = mpHost->mainConsoleView()->getMainWindowSize();
 
         QCOMPARE(whileHidden, onceBack);
+    }
+
+    // Last, as a package's host section resets every setting it leaves out. Its <wrapAt> is read
+    // after its Fit to window, and must not replace the width just fitted.
+    void aPackageFittingTheWindowKeepsTheFittedWrap()
+    {
+        mpHost->setWrapToWindow(true);
+        settle();
+        const int fitted = mpHost->mWrapAt;
+        QFile file(mConfigDir.filePath(qsl("fit-wrap-package.xml")));
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Text));
+        file.write(qsl("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE MudletPackage>\n<MudletPackage version=\"1.001\">"
+                       "<HostPackage><Host wrapToWindow=\"yes\"><wrapAt>%1</wrapAt></Host></HostPackage></MudletPackage>\n")
+                           .arg(fitted + 23)
+                           .toUtf8());
+        file.close();
+        QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+        XMLimport importer(mpHost);
+        QVERIFY(importer.importPackage(&file, qsl("fitWrapPackage")).first);
+
+        QVERIFY(mpHost->mWrapToWindow);
+        QCOMPARE(mpHost->mWrapAt, fitted);
+        QCOMPARE(mpHost->mainConsoleModel().mWrapAt, fitted);
+        QCOMPARE(mpHost->mainConsoleView()->mWrapAt, fitted);
     }
 };
 

@@ -721,6 +721,44 @@ private slots:
         QCOMPARE(mpHost->mWrapAt, mpHost->windowColumns());
     }
 
+    // The window moving its columns is no reason to replace a width the player is typing, or one entered
+    // after unticking Fit to window while the untick waits out the debounce
+    void test_aWindowWrapChangeKeepsAWidthBeingEntered()
+    {
+        const auto restore = qScopeGuard([this]() {
+            mpHost->setMainConsoleWrapAt(100);
+        });
+        mpHost->setMainConsoleWrapAt(61);
+        openPreferences();
+        mpPreferences->setTab(qsl("mainDisplay"));
+        QSpinBox* pWrap = mpPreferences->wrap_at_spinBox;
+        pWrap->setFocus();
+        QTRY_VERIFY(pWrap->hasFocus());
+        pWrap->selectAll();
+        QTest::keyClicks(pWrap, qsl("1"));
+        emit mpHost->signal_mainConsoleWrapChanged();
+        QCOMPARE(pWrap->cleanText(), qsl("1"));
+        pWrap->selectAll();
+        QTest::keyClicks(pWrap, qsl("61"));
+        QTest::keyClick(pWrap, Qt::Key_Return);
+
+        mpHost->setWrapToWindow(true);
+        auto* pFit = mpPreferences->findChild<QCheckBox*>(qsl("settingsWrapToWindow"));
+        QVERIFY(pFit && pFit->isChecked());
+        QSignalSpy applySpy(mpPreferences, &dlgProfilePreferences::signal_preferencesSaved);
+        pFit->setChecked(false);
+        pWrap->setFocus();
+        pWrap->selectAll();
+        QTest::keyClicks(pWrap, qsl("77"));
+        QTest::keyClick(pWrap, Qt::Key_Return);
+        QVERIFY(mpHost->mWrapToWindow);
+        emit mpHost->signal_mainConsoleWrapChanged();
+        QCOMPARE(pWrap->value(), 77);
+        QVERIFY2(TestSettings::waitForApply(applySpy), "the debounce never wrote the settings back");
+        QVERIFY(!mpHost->mWrapToWindow);
+        QCOMPARE(mpHost->mWrapAt, 77);
+    }
+
     // A dialog not yet shown has had no activation to re-read on, so it must hold the profile's wrap from the start
     void test_aDialogNotYetShownHoldsTheProfilesWrap()
     {
