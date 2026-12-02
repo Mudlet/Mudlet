@@ -785,7 +785,8 @@ private:
             restore = [this, pWas]() {
                 select(mpEditor->treeWidget_actions, pWas);
             };
-            // Beside a top-level button, so at the top level too
+            // From "Buttons" itself: beside a button the group would go into that button's toolbar
+            select(mpEditor->treeWidget_actions, mpEditor->mpActionBaseItem);
             mpEditor->addAction(true);
             settle();
             TAction* pTopFolder = mpHost->getActionUnit()->getAction(mpEditor->mpCurrentActionItem->data(0, Qt::UserRole).toInt());
