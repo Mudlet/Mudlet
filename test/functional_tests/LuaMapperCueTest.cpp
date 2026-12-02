@@ -239,6 +239,8 @@ private slots:
     void test_addAreaNameListsTheAreaInTheMapper()
     {
         QVERIFY(lua(qsl("assert(addAreaName('Cellar') > 0)")));
+        // Relisted once the script has run
+        QCoreApplication::processEvents();
 
         QCOMPARE(areaListOf(mpMapper), (QStringList{qsl("Cellar"), qsl("Ground"), qsl("Upstairs")}));
         QCOMPARE(mpMapper->comboBox_showArea->currentText(), qsl("Ground"));
@@ -247,6 +249,8 @@ private slots:
     void test_deleteAreaDropsTheAreaFromTheMapper()
     {
         QVERIFY(lua(qsl("assert(deleteArea('Upstairs') == true)")));
+        // Relisted once the script has run
+        QCoreApplication::processEvents();
 
         QCOMPARE(areaListOf(mpMapper), QStringList{qsl("Ground")});
     }
@@ -275,6 +279,18 @@ private slots:
 
         // At once, not on the deferred repaint that follows a move.
         QCOMPARE(mpMapper->comboBox_showArea->currentText(), qsl("Upstairs"));
+    }
+
+    // The area list follows a script once it has run, but an area the script made and then moved to is shown at once
+    void test_centerviewOnAnAreaTheSameScriptMadeShowsItInTheMapper()
+    {
+        QVERIFY(lua(qsl("local area = addAreaName('Cellar') assert(addRoom(30)) assert(setRoomArea(30, area)) "
+                        "assert(centerview(30) == true)")));
+
+        QCOMPARE(mpMapper->comboBox_showArea->currentText(), qsl("Cellar"));
+        QCoreApplication::processEvents();
+        QCOMPARE(areaListOf(mpMapper), (QStringList{qsl("Cellar"), qsl("Ground"), qsl("Upstairs")}));
+        QCOMPARE(mpMapper->comboBox_showArea->currentText(), qsl("Cellar"));
     }
 
     void test_loadJsonMapRelistsAndShowsTheMapperOnThePlayersArea()
