@@ -67,6 +67,7 @@
 #include "dlgProfilePreferences.h"
 #include "dlgRoomProperties.h"
 #include "dlgScriptsMainArea.h"
+#include "dlgSourceEditorFindArea.h"
 #include "dlgTimersMainArea.h"
 #include "dlgTriggerEditor.h"
 #include "dlgTriggerPatternEdit.h"
@@ -125,6 +126,8 @@ private:
     static constexpr int scmLeastAuditedOnTheTimersForm = 12;
     static constexpr int scmLeastAuditedOnTheVariablesForm = 6;
     static constexpr int scmLeastAuditedOnTheButtonsForm = 6;
+    // Measured at 2: the term in the find field and the replace field's placeholder; its buttons carry no words
+    static constexpr int scmLeastAuditedOnTheFindBar = 2;
     static constexpr int scmLeastAuditedInTheAbout = 28;
     // Measured at 7 and 5: on the Options tab the character name and password
     // have no placeholder, and with no saved sessions the history picker is empty
@@ -511,10 +514,14 @@ private:
     static bool aDisabledPushButton(const QWidget* pWidget) { return !pWidget->isEnabled() && (qobject_cast<const QPushButton*>(pWidget) || qobject_cast<const QToolButton*>(pWidget)); }
 
     // Edbee draws itself from a syntax theme with a background of its own, so
-    // neither the ink nor the surface here is the design's
+    // neither the ink nor the surface here is the design's. The find bar standing
+    // over it is a card of the design's own.
     static bool insideTheCodePane(const QWidget* pWidget)
     {
         for (const QWidget* pAncestor = pWidget; pAncestor; pAncestor = pAncestor->parentWidget()) {
+            if (pAncestor->objectName() == qsl("editorFindBar")) {
+                return false;
+            }
             if (QString::fromLatin1(pAncestor->metaObject()->className()).contains(qsl("edbee"), Qt::CaseInsensitive)) {
                 return true;
             }
@@ -616,8 +623,25 @@ private:
             mStatusRead.insert(appearance, pLabel->palette().color(pLabel->foregroundRole()));
         }
         auditWindowFor(qsl("windows"), mpEditor, qsl("the editor"), appearance, scmLeastAuditedInTheEditor);
+        auditTheFindBar(appearance);
         auditWindowFor(qsl("windows"), mpPreferences, qsl("the settings dialog"), appearance, scmLeastAuditedInTheSettings);
         auditWindowFor(qsl("windows"), mpAbout, qsl("the About dialog"), appearance, scmLeastAuditedInTheAbout);
+    }
+
+    // Hidden until asked for, so it is opened over the trigger's code for its own walk and closed again
+    void auditTheFindBar(const QString& appearance)
+    {
+        mpEditor->slot_openSourceFind();
+        mpEditor->mpSourceEditorFindArea->lineEdit_findText->setText(qsl("local"));
+        QCoreApplication::processEvents();
+        if (!mpEditor->mpSourceEditorFindArea->isVisible()) {
+            mCases[qsl("windows")].setupFailure = qsl("the find bar did not open over the trigger's code, so its fields were not read");
+        } else {
+            mpEditor->grab();
+            auditWithinFor(qsl("windows"), mpEditor, mpEditor->mpSourceEditorFindArea, qsl("the editor's find bar"), appearance, scmLeastAuditedOnTheFindBar);
+        }
+        mpEditor->mpSourceEditorFindArea->lineEdit_findText->clear();
+        mpEditor->slot_closeSourceFind();
     }
 
     // Grabbed once shown, so its palette settles before it is read

@@ -1831,6 +1831,18 @@ QString disclosureButtonStyleSheet(const QString& buttonSelector, const ThemeTok
                           QString::number(scmButtonPaddingHorizontal - (scmFocusBorderWidth - scmInputBorderWidth)));
 }
 
+QString iconButtonStyleSheet(const QString& buttonSelector, const ThemeTokens& tokens, const int inset)
+{
+    return buttonSelector
+           + qsl(" { border: %1px solid transparent; border-radius: %2px; background: transparent; padding: %3px; }")
+                     .arg(QString::number(scmInputBorderWidth), QString::number(scmRadiusChip), QString::number(std::max(0, inset - scmInputBorderWidth)))
+           + buttonSelector
+           + qsl(":hover { background-color: %1; }").arg(tokens.hoverSoft)
+           // The frame's extra width comes out of the padding, so the glyph holds still
+           + buttonSelector
+           + qsl(":focus { border: %1px solid %2; padding: %3px; }").arg(QString::number(scmFocusBorderWidth), tokens.focus.name(), QString::number(std::max(0, inset - scmFocusBorderWidth)));
+}
+
 namespace {
 // A sheet-drawn entry with an icon gets no check mark (QStyleSheetStyle::renderMenuItemIcon()), so a switched-on one is
 // washed behind its glyph, as a switched-on toolbar button is; the box grows by the padding round the glyph

@@ -156,6 +156,34 @@ is the error hue walked by `readableOn()` against the theme's own background
 instead of `errorInk()`. The room for the mark is kept on every line, so the code
 does not move sideways when a save fails.
 
+Every line a caret is on is marked in that margin too, so the line a find jumped
+to can be found: edbee fills its cell with the code theme's `lineHighlight`,
+which on Mudlet Dark is 1.11:1 against the background, and gives its number no
+pen of its own, so it comes out at the previous line's half strength. The
+delegate paints over that cell, after edbee's own pass since edbee's fill is
+opaque: a band from the gutter's leading edge to edbee's `MarginPaddingRight`
+before its trailing one, a square `scmAccentBarWidth` bar at that leading edge,
+and the number bold in the theme's foreground at full strength, walked by
+`readableOn()` to `scmTextMinimumRatio` on the band where a theme needs it. The
+bar is the accent walked to `scmQuietMinimumRatio` against the theme's
+background, and the band `blend(background, bar, scmAccentWashStrength)` - mixed
+from the walked ink rather than the raw accent, since the light appearance's
+accent is a pastel whose wash on a white theme is next to nothing. That walk,
+`EditorLineMarginDelegate::accentInkOn()`, moves along the lightness axis with
+the hue and the saturation kept: `readableOn()` mixes towards black or white,
+which turns a pastel grey, and a band washed from a grey no longer reads as the
+accent. Measured on this Mac under the appearance each theme goes with, the
+bands read 1.35:1 on Mudlet Dark and 1.28:1 on Mudlet Light, the bars 4.39:1
+and 3.05:1. With the caret on the line a compile stopped on, its mark and number
+are the error ink walked once more by `readableOn()`, against the band: the
+band is a step off the background, which on Mudlet Dark took the ink walked
+against the background alone down to 3.41:1. The gutter is not mirrored right to left (edbee places
+it at the left in both directions), so the bar is always at x 0. The error line
+keeps its own mark and ink on top, the number bold while a caret is on it. All
+of it is worked out at paint from the live theme and tokens: an appearance
+switch repaints the margin through the StyleChange every widget is sent, and a
+code theme change through edbee's own `fullUpdate()`.
+
 The strip is the darkest surface any of them sits on, which under a light theme
 makes it the hardest to read on and under a dark one the easiest: measured on
 this Mac the dark red reads 4.60:1 on the strip but 3.54:1 on the page, 2.94:1
@@ -458,6 +486,29 @@ three things on `::menu-button`, which is `scmInputDropDownWidth` (18px) wide at
 Only two things differ between the two callers, and both are arguments: the
 selector naming the button, and the corner its own rule rounds to
 (`scmRadiusInput` on a form, `scmToolBarButtonRadius` on the bar).
+
+**A glyph and no word** has a recipe of its own,
+`iconButtonStyleSheet(buttonSelector, tokens, inset)`, which draws no face: a
+frame round a glyph this small reads as a second control. At rest it carries a
+hairline in no colour, under the pointer `hoverSoft`, and with the keyboard on
+it the focus frame, whose extra pixel comes out of the padding, so focus
+changes no size and moves no glyph. The selector names the buttons it claims. The caller fixes
+each one to a square, `inputHeight()` beside fields, and re-inks its glyph with
+`tintedIcon()` at `scmIconButtonGlyphSize` on every restyle; the default inset,
+`scmIconButtonInset`, centres that glyph in a square a field's height. The
+script editor's find bar is the first to use it.
+
+Such a button is not given to `keepClickFocusOffControls()`. That call makes a
+push button `Qt::TabFocus`, and Qt's Tab walk visits only `Qt::StrongFocus`
+widgets on macOS while "Keyboard navigation" is off in the system settings, so
+there a button that keeps a click from leaving the focus frame behind is one the
+keyboard cannot reach. The find bar sets `Qt::StrongFocus` on its five buttons
+in code rather than leaving it to the style, and when a click gives one of them
+the keyboard (`Qt::MouseFocusReason`) it hands the keyboard straight back to
+wherever in the window it was - the code, for a player typing there who clicks
+Find next, or a field - and to the field last used when that place is gone or
+can no longer take it. The press reaches the button after that focus change, so
+the click still lands.
 
 Three kinds of button are left out on purpose:
 
@@ -2293,10 +2344,11 @@ change Qt sends every widget - so `changeEvent()` runs the pass as well, the way
 the editor's does.
 
 The editor redesign follows the same scheme with an `editor*` prefix:
-`editorShell`, `editorSidebar`, `editorPage_<key>`, `editorOptionsRow`, and so
-on, and the About dialog with an `about*` one: `aboutShell`, `aboutArtColumn`,
-`aboutNav`, `aboutNavButton_<key>`, `aboutStack`, `aboutPage_<key>` and
-`aboutColumn_<key>`.
+`editorShell`, `editorSidebar`, `editorPage_<key>`, `editorOptionsRow`,
+`editorFindBar` - the find bar over the code pane, which sets its own sheet
+scoped by that name - and so on, and the About dialog with an `about*` one:
+`aboutShell`, `aboutArtColumn`, `aboutNav`, `aboutNavButton_<key>`,
+`aboutStack`, `aboutPage_<key>` and `aboutColumn_<key>`.
 
 ...and the package manager's, with a `packages*` prefix on what the shell adds and the `.ui`
 file's own names kept on everything else, since every other package test presses those.
@@ -2611,7 +2663,10 @@ appearance and fails if that count drops below a pinned floor, so a walk that
 silently stopped finding widgets cannot pass as a clean one.
 
 It skips three things, each for a reason rather than for convenience: the edbee
-code pane, which carries a syntax theme with a background of its own; a colour
+code pane, which carries a syntax theme with a background of its own - though
+not the find bar standing over it, a card of the design's own, which is opened
+over the trigger's code with a term in its find field and walked against a
+floor of its own; a colour
 well, whose fill is a value and whose words are chosen against that fill by
 `generateButtonStyleSheet()` - skipped by object name, listed in `wellNames()`;
 and a *disabled* push button, the one control neither window draws the surface
@@ -2691,6 +2746,72 @@ both tabs stand on the page with nothing behind them, the chosen one's word on t
 accent underline and the other's on the hairline. And an appearance change has to rebuild
 both sheets with the new field tone - nothing outside this window restyles it.
 
+**`test/functional_tests/EditorFindBarTest.cpp`** holds the find bar over the
+script editor's code to the keyboard. Tab from the find
+field walks its seven controls in reading order - the find field, previous,
+next, the replace field, Replace, Replace all and close - and then leaves the
+bar, and Shift+Tab from that field never stops on the bar itself; every control
+carries an accessible name, and every button a tooltip, a glyph and no word. With the
+keyboard given to each control in turn, in both appearances, pixels inside that control change and
+some of them are `tokens.focus`, which none are at rest, while neither the bar nor
+any control in it moves or changes size - read off a grab of the window, so the
+code round the card's corners is in the picture. A change alone would not do:
+a focused button also draws its glyph in `accentText`, which changes pixels with
+no frame at all. Return and Enter each press a focused button once. With the
+editor at its narrowest, the bar stands inside the code pane, 8px off its
+trailing edge or the scroll bar there, rather than at its size hint. Each button
+is `Qt::StrongFocus` after the appearance's restyle, and a mouse click on one,
+made from either field, presses it once and leaves the keyboard in that field
+with no focus frame on the button; made from the code, Find next selects the
+next match and the keyboard stays in the code, so what is typed next goes there;
+and with the place the keyboard was in gone, it goes to the field last used. The card a few pixels inside the hairline reads
+the appearance's `card` tone, which holds only while the editor's own restyle
+reaches the bar, and a LanguageChange sent to the bar puts back an accessible
+name and a tooltip that were cleared. The bar listens for no
+`signal_appearanceChanged` of its own, so the appearance switch these cases make
+reaches it only through the editor's StyleChange and PaletteChange, the path a
+system theme switch under "follow the system" takes. That such a switch sends
+the editor those events is Qt's part and is not staged here.
+
+Replace all is held to what it changes, through its button. Every match of the
+term goes, whatever its case, a term of one character and matches that touch
+included, and a match the Unicode case folding makes ("straße" finding
+"Strasse"); a replacement holding the term leaves each original match replaced
+once and nothing more; an empty replacement deletes; the one caret is left after
+the first replacement with nothing selected; and the status bar says how many,
+"Replaced 0 match(es)" too. One undo puts back the whole script and the caret
+where it was - the edit runs inside an undo group of its own, without which the
+text came back with every match left selected. An empty term changes nothing,
+adds nothing to the undo stack and says nothing. The marks on the code are taken
+again: none once the term is gone, every new match where a replacement holds it,
+and every match whatever its case after a case-sensitive search of every item,
+which shares the bar's searcher. An undo and a redo of Replace all replay with
+no marks on the code for edbee to move through each change, and leave them back
+on the term. Replace all of 1000 marked matches has to take under four times as
+long as of 1000 matches of a term too short to be marked: 1.0 times in a release
+build, and 43 times with the marks left in place while it replaces.
+
+**`test/functional_tests/EditorCodeHeadingTest.cpp`** holds the code pane's line
+numbers to their two marks. Besides the error line's mark and ink, it reads the
+caret line's cell off a grab of the margin in Mudlet Dark and Mudlet Light under
+both appearances: the bar ink in its leading 3px and the band past it, each the
+colour worked out from the theme and the tokens on their own, and the lines
+either side of it on the theme's background alone. The bar has to clear
+`scmQuietMinimumRatio` against that background, the number's ink
+`scmTextMinimumRatio` on the band, and the band 1.2:1 - a floor Mudlet Dark's own
+line highlight, at 1.11:1, is checked to miss, so it asks for something the old
+look lacked. Moving the caret two lines moves the mark with it and leaves the
+first line bare; with the caret on the line a compile stopped on, the error mark
+and the number in the error ink stay on top of the band and bar, and in each
+code theme under both appearances that number reads at `scmTextMinimumRatio`
+on the band in the error ink's hue; and a bold
+"120" in the editor's font, which on some fonts is a pixel wider than the box
+edbee measures for three regular digits and is drawn unclipped into the room
+before it, leaves the error mark in front of it clear of the bar.
+Offscreen, the light appearance's accent is Fusion's rather than macOS's
+pastel, so a case of its own hands `accentInkOn()` that pastel on white and
+holds the result to the accent's hue and saturation at `scmQuietMinimumRatio`.
+
 **`test/functional_tests/UnderlinedTabStripTest.cpp`** reads every strip the tab
 recipe draws - the notepad's, the package manager's and both of the connection
 window's - off a grab of its window in both appearances. The chosen tab's word
@@ -2731,7 +2852,8 @@ accent does not. Then, in both appearances - the light one with the pale blue
 set on the application, since the offscreen platform's own accent is already
 deep - the keyboard focus goes to the editor's name field, a pattern's type
 list, a check box unticked and ticked, both matching mode segments, an event
-chip and a push button on a page. Each takes a `StyleChange` while it holds
+chip, the find bar's field and one of its glyph buttons, and a push button on a
+page. Each takes a `StyleChange` while it holds
 the focus, so a box that differs from the resting one is laid out again, and
 then the grab is measured: the frame along the middle of its top edge has to be
 `tokens.focus`, `scmFocusBorderWidth` deep and wider than the hairline, at 3:1

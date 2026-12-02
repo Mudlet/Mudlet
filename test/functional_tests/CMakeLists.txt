@@ -257,6 +257,7 @@ set(EDITOR_GROUP_TEST_SOURCES
     EditorColumnFontTest.cpp
     EditorDefaultSizeTest.cpp
     EditorEventChipRowTest.cpp
+    EditorFindBarTest.cpp
     EditorFormShellTest.cpp
     EditorGuidanceTest.cpp
     EditorGeometryWriteGuardTest.cpp

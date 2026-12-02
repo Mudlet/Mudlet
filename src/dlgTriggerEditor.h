@@ -148,6 +148,7 @@ class dlgTriggerEditor : public QMainWindow, private Ui::trigger_editor
     friend class EditorErrorLineLinkTest;
     friend class EditorFolderViewTest;
     friend class EditorFontTest;
+    friend class EditorFindBarTest;
     friend class EditorFormShellTest;
     friend class EditorGuidanceTest;
     friend class EditorIconScaleTest;
@@ -485,6 +486,7 @@ public slots:
     void slot_sourceFindNext();
     void slot_sourceFindTextChanges();
     void slot_sourceReplace();
+    void slot_sourceReplaceAll();
     void slot_saveEdits();
     void slot_copyXml();
     void slot_pasteXml();
@@ -732,6 +734,9 @@ private:
     void placePastedItems(EditorViewType itemType, const QList<int>& itemIDs);
 
     void clearDocument(edbee::TextEditorWidget* pEditorWidget, const QString& initialText = QString());
+    void followTextUndoStack(edbee::TextDocument* pDocument);
+    void setSearchMarksAsideForUndo();
+    void putSearchMarksBackAfterUndo();
 
     class SearchResultItem;
     void setAllSearchData(QTreeWidgetItem* pItem,
@@ -1159,6 +1164,7 @@ private:
 
     // Guarded pointer to text editor's undo stack (for safe signal connections):
     QPointer<edbee::TextUndoStack> mpTextUndoStack;
+    bool mSearchMarksSetAside = false;
 
     // Track whether auto-complete provider has been initialized
     static bool smAutoCompleteInitialized;

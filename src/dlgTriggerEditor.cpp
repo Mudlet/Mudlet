@@ -219,6 +219,8 @@ static constexpr int scmEditorSearchResultIndent = 14;
 
 static constexpr int scmEditorCodeHeaderGlyphSize = 13;
 static constexpr int scmEditorCodeHeaderInset = 4;
+// Between the find bar and the code pane's trailing and bottom edges, or the scroll bars standing on them
+static constexpr int scmEditorFindBarInset = 8;
 
 static constexpr int scmEditorRowControlGap = 8;
 static constexpr int scmEditorOptionRowGap = 24;
@@ -690,6 +692,7 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     connect(mpSourceEditorFindArea->pushButton_findPrevious, &QPushButton::clicked, this, &dlgTriggerEditor::slot_sourceFindPrevious);
     connect(mpSourceEditorFindArea->pushButton_findNext, &QPushButton::clicked, this, &dlgTriggerEditor::slot_sourceFindNext);
     connect(mpSourceEditorFindArea->pushButton_replace, &QPushButton::clicked, this, &dlgTriggerEditor::slot_sourceReplace);
+    connect(mpSourceEditorFindArea->pushButton_replaceAll, &QPushButton::clicked, this, &dlgTriggerEditor::slot_sourceReplaceAll);
     connect(mpSourceEditorFindArea, &dlgSourceEditorFindArea::signal_sourceEditorFindPrevious, this, &dlgTriggerEditor::slot_sourceFindPrevious);
     connect(mpSourceEditorFindArea, &dlgSourceEditorFindArea::signal_sourceEditorFindNext, this, &dlgTriggerEditor::slot_sourceFindNext);
     connect(mpSourceEditorFindArea, &dlgSourceEditorFindArea::signal_sourceEditorReplace, this, &dlgTriggerEditor::slot_sourceReplace);
@@ -775,12 +778,7 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
         }
     });
 
-    // Store guarded pointer to text editor's undo stack for safe signal connections
-    mpTextUndoStack = mpSourceEditorEdbee->controller()->textDocument()->textUndoStack();
-
-    connect(mpTextUndoStack, &edbee::TextUndoStack::undoExecuted, this, &dlgTriggerEditor::slot_updateUndoRedoButtonStates);
-    connect(mpTextUndoStack, &edbee::TextUndoStack::redoExecuted, this, &dlgTriggerEditor::slot_updateUndoRedoButtonStates);
-    connect(mpTextUndoStack, &edbee::TextUndoStack::changeAdded, this, &dlgTriggerEditor::slot_updateUndoRedoButtonStates);
+    followTextUndoStack(mpSourceEditorEdbee->controller()->textDocument());
 
     slot_updateUndoRedoButtonStates();
 
@@ -2107,8 +2105,9 @@ dlgTriggerEditor::~dlgTriggerEditor()
     // longer a valid receiver (#9574)
     widgetutils::disconnectChildSignals(this);
     // The undo stacks are not in this widget's child tree - the edbee one hangs
-    // off a parentless CharTextDocument - so disconnect them by hand:
+    // off a parentless CharTextDocument - so disconnect them, and that document, by hand:
     if (mpTextUndoStack) {
+        disconnect(mpTextUndoStack->document(), nullptr, this, nullptr);
         disconnect(mpTextUndoStack, nullptr, this, nullptr);
     }
     if (mpUndoStack) {
@@ -12763,17 +12762,22 @@ void dlgTriggerEditor::slot_toggleItemOrGroupActiveFlag()
     updateEditorActivateAction();
 }
 
+// Laid out left to right and mirrored as a whole, since a right to left scroll area stands its vertical bar on the
+// left. Nothing calls this when the find bar itself resizes, so placing the bar cannot loop.
 void dlgTriggerEditor::slot_sourceFindMove()
 {
-    int x = mpSourceEditorEdbee->width() - mpSourceEditorFindArea->width();
-    int y = mpSourceEditorEdbee->height() - mpSourceEditorFindArea->height();
+    QRect room = mpSourceEditorEdbee->rect();
     if (mpSourceEditorEdbee->verticalScrollBar()->isVisible()) {
-        x = x - mpSourceEditorEdbee->verticalScrollBar()->width();
+        room.setRight(room.right() - mpSourceEditorEdbee->verticalScrollBar()->width());
     }
     if (mpSourceEditorEdbee->horizontalScrollBar()->isVisible()) {
-        y = y - mpSourceEditorEdbee->horizontalScrollBar()->height();
+        room.setBottom(room.bottom() - mpSourceEditorEdbee->horizontalScrollBar()->height());
     }
-    mpSourceEditorFindArea->move(x, y);
+    room.adjust(scmEditorFindBarInset, scmEditorFindBarInset, -scmEditorFindBarInset, -scmEditorFindBarInset);
+    const QSize hint = mpSourceEditorFindArea->sizeHint();
+    const int width = std::min(hint.width(), std::max(0, room.width()));
+    const QRect placed(room.right() + 1 - width, room.bottom() + 1 - hint.height(), width, hint.height());
+    mpSourceEditorFindArea->setGeometry(QStyle::visualRect(mpSourceEditorEdbee->layoutDirection(), mpSourceEditorEdbee->rect(), placed));
     mpSourceEditorFindArea->update();
 }
 
@@ -12824,6 +12828,41 @@ void dlgTriggerEditor::slot_sourceReplace()
     }
 }
 
+void dlgTriggerEditor::slot_sourceReplaceAll()
+{
+    const QString findText = mpSourceEditorFindArea->lineEdit_findText->text();
+    if (findText.isEmpty()) {
+        return;
+    }
+    auto controller = mpSourceEditorEdbee->controller();
+    auto searcher = controller->textSearcher();
+    // the matching the finds below use, so a match folded the Unicode way is replaced too
+    searcher->setSearchTerm(findText);
+    searcher->setCaseSensitive(false);
+    // Every match is found before anything is replaced, so a replacement holding the term is never searched again
+    auto matches = std::make_unique<edbee::TextRangeSet>(mpSourceEditorEdbee->textDocument());
+    searcher->markAll(matches.get());
+    const int replaced = static_cast<int>(matches->rangeCount());
+    if (replaced > 0) {
+        // Left in place, edbee merges the marks again on every replacement, which with thousands of matches takes
+        // seconds; slot_sourceFindTextChanges() below marks the matches anew
+        controller->borderedTextRanges()->clear();
+        // Replaced as the selection, so the selection is never left pointing past the changed text; one group, so
+        // one undo puts back the text and the selection there was before
+        controller->beginUndoGroup();
+        controller->changeAndGiveTextSelection(matches.release());
+        controller->replaceSelection(mpSourceEditorFindArea->lineEdit_replaceText->text());
+        // replaceSelection() leaves a caret after every replacement; one is kept, after the first
+        controller->moveCaretToOffset(controller->textSelection()->range(0).caret(), false);
+        controller->endUndoGroup(edbee::CoalesceId_None, false);
+        controller->scrollCaretVisible();
+    }
+    slot_sourceFindTextChanges();
+    controller->update();
+    //: Shown for a moment in the script editor's status bar after Replace all in the code's find bar. %n is how many matches were replaced, which can be 0.
+    statusBar()->showMessage(tr("Replaced %n match(es)", nullptr, replaced), 2000);
+}
+
 void dlgTriggerEditor::slot_sourceFindPrevious()
 {
     auto controller = mpSourceEditorEdbee->controller();
@@ -12862,8 +12901,50 @@ void dlgTriggerEditor::slot_sourceFindTextChanges()
     auto searcher = controller->textSearcher();
     controller->textSelection()->range(0).clearSelection();
     searcher->setSearchTerm(text);
+    // As the finds and Replace all match, whatever case the search of every item last left on the shared searcher
+    searcher->setCaseSensitive(false);
     searcher->markAll(controller->borderedTextRanges());
     controller->update();
+}
+
+void dlgTriggerEditor::followTextUndoStack(edbee::TextDocument* pDocument)
+{
+    if (mpTextUndoStack) {
+        disconnect(mpTextUndoStack, nullptr, this, nullptr);
+    }
+    mSearchMarksSetAside = false;
+    mpTextUndoStack = pDocument->textUndoStack();
+    connect(mpTextUndoStack, &edbee::TextUndoStack::undoExecuted, this, &dlgTriggerEditor::slot_updateUndoRedoButtonStates);
+    connect(mpTextUndoStack, &edbee::TextUndoStack::redoExecuted, this, &dlgTriggerEditor::slot_updateUndoRedoButtonStates);
+    connect(mpTextUndoStack, &edbee::TextUndoStack::changeAdded, this, &dlgTriggerEditor::slot_updateUndoRedoButtonStates);
+    connect(pDocument, &edbee::TextDocument::textAboutToBeChanged, this, &dlgTriggerEditor::setSearchMarksAsideForUndo);
+    // Emitted last, once the document's change is replayed; the controller's own changes before it touch no text
+    connect(mpTextUndoStack, &edbee::TextUndoStack::undoExecuted, this, &dlgTriggerEditor::putSearchMarksBackAfterUndo);
+    connect(mpTextUndoStack, &edbee::TextUndoStack::redoExecuted, this, &dlgTriggerEditor::putSearchMarksBackAfterUndo);
+}
+
+// edbee moves every mark through every change an undo or a redo replays, which after a Replace all of thousands of
+// matches takes half a minute; the marks are found again once the replay is done
+void dlgTriggerEditor::setSearchMarksAsideForUndo()
+{
+    if (mSearchMarksSetAside || !mpTextUndoStack || !(mpTextUndoStack->isUndoRunning() || mpTextUndoStack->isRedoRunning())) {
+        return;
+    }
+    edbee::TextRangeSet* marked = mpSourceEditorEdbee->controller()->borderedTextRanges();
+    if (marked->rangeCount() == 0) {
+        return;
+    }
+    marked->clear();
+    mSearchMarksSetAside = true;
+}
+
+void dlgTriggerEditor::putSearchMarksBackAfterUndo()
+{
+    if (!mSearchMarksSetAside) {
+        return;
+    }
+    mSearchMarksSetAside = false;
+    highlightSearchMatches();
 }
 
 void dlgTriggerEditor::slot_deleteItemOrGroup()
@@ -15230,17 +15311,7 @@ void dlgTriggerEditor::clearDocument(edbee::TextEditorWidget* pEditorWidget, con
         mpSourceEditorEdbeeDocument->setLanguageGrammar(edbee::Edbee::instance()->grammarManager()->detectGrammarWithFilename(QLatin1String("Buck.lua")));
     }
     pEditorWidget->controller()->giveTextDocument(mpSourceEditorEdbeeDocument);
-
-    // Update the text undo stack pointer since we have a new document
-    // Disconnect from old undo stack if it exists
-    if (mpTextUndoStack) {
-        disconnect(mpTextUndoStack, nullptr, this, nullptr);
-    }
-    // Connect to the new document's undo stack
-    mpTextUndoStack = mpSourceEditorEdbeeDocument->textUndoStack();
-    connect(mpTextUndoStack, &edbee::TextUndoStack::undoExecuted, this, &dlgTriggerEditor::slot_updateUndoRedoButtonStates);
-    connect(mpTextUndoStack, &edbee::TextUndoStack::redoExecuted, this, &dlgTriggerEditor::slot_updateUndoRedoButtonStates);
-    connect(mpTextUndoStack, &edbee::TextUndoStack::changeAdded, this, &dlgTriggerEditor::slot_updateUndoRedoButtonStates);
+    followTextUndoStack(mpSourceEditorEdbeeDocument);
 
     auto config = mpSourceEditorEdbee->config();
     config->beginChanges();
@@ -18046,6 +18117,11 @@ void dlgTriggerEditor::applyEditorShellStyle()
 
     // The notice styles itself in dlgSystemMessageArea::slot_applyAppearance(); a second sheet on its frame covers its
     // accent hairline
+
+    // Null while the constructor's first pass runs; the bar styles itself when it is made
+    if (mpSourceEditorFindArea) {
+        mpSourceEditorFindArea->applyAppearance();
+    }
 
     if (!mpWidget_editorSidebarPane) {
         return;
