@@ -384,13 +384,23 @@ private:
 
     void watchMapDownloadEvent() const
     {
-        mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("mapDownloadsSeen = 0\n"
-                                                                 "registerAnonymousEventHandler('sysMapDownloadEvent', function() mapDownloadsSeen = mapDownloadsSeen + 1 end)"));
+        mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("mapDownloadEventsSeen = {}\n"
+                                                                 "for _, name in ipairs({'sysMapLoaded', 'sysMapDownloadEvent', 'sysMapDownloaded'}) do\n"
+                                                                 "  registerAnonymousEventHandler(name, function(event) mapDownloadEventsSeen[#mapDownloadEventsSeen + 1] = event end)\n"
+                                                                 "end"));
     }
 
-    void forgetMapDownloadEvents() const { mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("mapDownloadsSeen = 0")); }
+    void forgetMapDownloadEvents() const { mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("mapDownloadEventsSeen = {}")); }
 
-    bool mapDownloadEventCountIs(const int expected) const { return mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("assert(mapDownloadsSeen == %1)").arg(expected)); }
+    // Each download that loaded raises sysMapLoaded, then the old and the new name of the download event
+    bool mapDownloadEventCountIs(const int expected) const
+    {
+        QStringList events;
+        for (int i = 0; i < expected; ++i) {
+            events << qsl("sysMapLoaded,sysMapDownloadEvent,sysMapDownloaded");
+        }
+        return mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("assert(table.concat(mapDownloadEventsSeen, ',') == '%1')").arg(events.join(QLatin1Char(','))));
+    }
 
     // The parse that follows a download reports its own progress on the same
     // display, so the download's reports are the ones before the cancel button
@@ -1170,6 +1180,73 @@ private slots:
             offer(location);
             QCOMPARE(pMap->getMmpMapLocation(), location);
         }
+    }
+
+    // The first map the game offers over GMCP downloads by itself, but only into a map with no rooms and only once in
+    // the profile's life, whichever way that went
+    void test_theFirstMapAGameOffersDownloadsItselfIntoAnEmptyMapOnce()
+    {
+        TMap* pMap = mpHost->mpMap.data();
+        const QString decided = MudletApp::getMudletPath(enums::profileDataItemPath, mProfileName, qsl("offeredMapDecided"));
+        const auto forget = [this, decided]() {
+            QFile::remove(decided);
+            mpHost->mOfferedMapDecided = false;
+        };
+        forget();
+        const auto forgetAtEnd = qScopeGuard(forget);
+        mpHost->mEnableGMCP = true;
+        if (!mpHost->mTelnet.isGMCPEnabled()) {
+            mpTelnetServer->sendRaw(QByteArray("\xff\xfb\xc9"));
+            QVERIFY(QTest::qWaitFor(
+                    [this]() {
+                        return mpHost->mTelnet.isGMCPEnabled();
+                    },
+                    5s));
+        }
+        int offers = 0;
+        // A line after the offer, which arrives once the offer has been handled
+        const auto offer = [this, &offers](const QString& path) {
+            const QString line = qsl("offer %1 handled").arg(++offers);
+            mpTelnetServer->sendRaw(QByteArray("\xff\xfa\xc9") + qsl("Client.Map {\"url\": \"%1\"}").arg(mpMapServer->url(path)).toUtf8() + QByteArray("\xff\xf0") + line.toUtf8() + "\r\n");
+            return QTest::qWaitFor(
+                    [this, line]() {
+                        return consoleShows(line);
+                    },
+                    5s);
+        };
+
+        QVERIFY2(runDownload(mpMapServer->url(qsl("/map.xml"))), "the map download never finished");
+        QVERIFY(!pMap->mpRoomDB->isEmpty());
+        mpMapServer->forgetRequests();
+        QVERIFY2(offer(qsl("/mmp.xml")), "the game's offer was never handled");
+        QVERIFY2(!pMap->importRunning(), "an offer replaced a map that has rooms");
+        QVERIFY2(QFile::exists(decided), "an offer to a map with rooms was not taken as the profile's one chance");
+
+        pMap->mapClear();
+        QVERIFY2(offer(qsl("/map.xml")), "the game's next offer was never handled");
+        QVERIFY2(!pMap->importRunning(), "a later offer downloaded by itself after the first had been decided");
+        // As when the decision could not be saved
+        QFile::remove(decided);
+        QVERIFY2(offer(qsl("/mmp.xml")), "the game's next offer was never handled");
+        QVERIFY2(!pMap->importRunning(), "a later offer downloaded by itself once the saved decision was gone");
+
+        forget();
+        QVERIFY2(offer(qsl("/mmp.xml")), "the game's offer was never handled");
+        QVERIFY2(QTest::qWaitFor(
+                         [pMap]() {
+                             return !pMap->importRunning();
+                         },
+                         15s),
+                 "the offered map's download never finished");
+        QCOMPARE(mpMapServer->requestedPaths(), QStringList{qsl("/mmp.xml")});
+        QVERIFY2(consoleShows(qsl("map downloaded and stored")), qPrintable(consoleTextSinceMark()));
+        QCOMPARE(pMap->mpRoomDB->getAreaNamesMap().value(1), qsl("Downloaded Area"));
+        QVERIFY(QFile::exists(decided));
+
+        pMap->mapClear();
+        QVERIFY2(offer(qsl("/map.xml")), "the game's next offer was never handled");
+        QVERIFY2(!pMap->importRunning(), "the offered map downloaded by itself a second time");
+        QCOMPARE(mpMapServer->requestedPaths(), QStringList{qsl("/mmp.xml")});
     }
 
     // The URL a redirect leads to can be the one asked for and more, a token say, which is no more shown than that

@@ -165,6 +165,8 @@ using uiDesign::scmRadiusPanel;
 using uiDesign::scmRadiusProminentInput;
 using uiDesign::scrollBarGapStyleSheet;
 using uiDesign::scrollBarStyleSheet;
+using uiDesign::searchNeedles;
+using uiDesign::searchTextMatches;
 using uiDesign::setSearchMatch;
 using uiDesign::SettingsSnapshot;
 using uiDesign::SidebarItemDelegate;
@@ -516,9 +518,6 @@ dlgProfilePreferences::dlgProfilePreferences(QWidget* pParentWidget, Host* pHost
     //: Tooltip for text analyzer option
     checkBox_enableTextAnalyzer->setToolTip(tr("<p>Enable context menu to analyze UTF-16/UTF-8 encoding of selected text. "
                                                "Useful for identifying multi-byte characters.</p>"));
-    //: Tooltip for show icons on menus option
-    checkBox_showIconsOnMenus->setToolTip(tr("<p>Control menu icon display: on, off, or auto (system default). "
-                                             "May require restart.</p>"));
     lineEdit_mmcpPort->setPlaceholderText(QString::number(csDefaultMMCPHostPort));
     lineEdit_mmcpChatName->setPlaceholderText(csDefaultMMCPChatName);
     connect(lineEdit_mmcpChatName, &QLineEdit::editingFinished, this, &dlgProfilePreferences::slot_mmcpChatNameChanged);
@@ -941,7 +940,8 @@ void dlgProfilePreferences::buildShell()
     reflowPrivacyCards();
 
     auto* pCard_systemIntegration = createCard(qsl("card_systemIntegration"));
-    moveIntoCard(pCard_systemIntegration, {telnetHandlerEnabled, checkBox_showIconsOnMenus});
+    moveIntoCard(pCard_systemIntegration, {telnetHandlerEnabled});
+    pCard_systemIntegration->layout()->addWidget(makeFlowRow(pCard_systemIntegration, qsl("settingsGeneralRow_showIconsOnMenus"), {label_showIconsOnMenus, comboBox_showIconsOnMenus}));
     buildMigrationBanner();
     QList<QWidget*> generalCards{groupBox_miscellaneous, groupBox_encoding, groupBox_logOptions, groupbox_searchEngineSelection, groupBox_updates, pCard_systemIntegration};
 #ifdef INCLUDE_MCPSERVER
@@ -1068,6 +1068,11 @@ void dlgProfilePreferences::placeScrollBarRoom()
 void dlgProfilePreferences::buildMigrationBanner()
 {
     if (MudletApp::getQSettings()->value(qsl("settingsRedesignBannerSeen"), false).toBool()) {
+        return;
+    }
+    // Marked seen, or a newcomer would get the banner once they had played long enough to count as experienced
+    if (!mudlet::self()->experiencedMudletPlayer()) {
+        MudletApp::getQSettings()->setValue(qsl("settingsRedesignBannerSeen"), true);
         return;
     }
 
@@ -1428,6 +1433,7 @@ void dlgProfilePreferences::retranslateShell()
     pushButton_playerRoomSecondaryColor->setToolTip(tr("Choose the inner ring color"));
     nameColourControls();
 
+    retranslateShowIconsOnMenus();
     retranslateTriggerMatchPoolControls();
     setSearchKeywords();
 
@@ -1439,6 +1445,37 @@ void dlgProfilePreferences::retranslateShell()
             mpLabel_pageTitle->setText(tr("%1 › %2").arg(pCurrent->text(), mSubpageTitles.value(mCurrentSubpage)));
         }
     }
+}
+
+// Built here rather than listed in the .ui file so each entry carries the state it stands for, whatever its place
+void dlgProfilePreferences::retranslateShowIconsOnMenus()
+{
+    //: Entry of the "Show icons on menus" dropdown on the General settings page, and the default: menus show icons if the computer's own setting has them
+    const QString followTheSystem = tr("Follow the system");
+    // The .ui file's context, so these two are the strings its visibility dropdowns already have translated
+    //: Entry of a dropdown on the settings: the menu bar or toolbar is always shown, menus always show icons, commands are always echoed
+    const QString always = QCoreApplication::translate("profile_preferences", "Always");
+    //: Entry of a dropdown on the settings: the menu bar or toolbar is never shown, menus never show icons, commands are never echoed
+    const QString never = QCoreApplication::translate("profile_preferences", "Never");
+    const QList<std::pair<Qt::CheckState, QString>> choices{{Qt::PartiallyChecked, followTheSystem}, {Qt::Checked, always}, {Qt::Unchecked, never}};
+    for (const auto& [state, text] : choices) {
+        const QVariant data = QVariant::fromValue(state);
+        if (const int index = comboBox_showIconsOnMenus->findData(data); index >= 0) {
+            comboBox_showIconsOnMenus->setItemText(index, text);
+        } else {
+            comboBox_showIconsOnMenus->addItem(text, data);
+        }
+    }
+
+    //: Tooltip and screen reader description of the "Show icons on menus" dropdown on the General settings page; %1, %2 and %3 are its entries "Follow the system", "Always" and "Never"
+    const QString whatEachDoes = tr("%1: menus show icons if your computer's own setting has them. %2: every menu shows them. %3: no menu does.");
+    //: Second part of the tooltip and screen reader description of the "Show icons on menus" dropdown on the General settings page; %1 is its entry "Always"
+    const QString onMacOS = tr("On macOS 27 and later the system hides the icons in the menu bar's menus, so there they show only with %1.");
+    const auto bold = [](const QString& entry) {
+        return qsl("<b>%1</b>").arg(entry.toHtmlEscaped());
+    };
+    comboBox_showIconsOnMenus->setToolTip(qsl("<p>%1</p><p>%2</p>").arg(whatEachDoes.toHtmlEscaped().arg(bold(followTheSystem), bold(always), bold(never)), onMacOS.toHtmlEscaped().arg(bold(always))));
+    comboBox_showIconsOnMenus->setAccessibleDescription(qsl("%1 %2").arg(whatEachDoes.arg(followTheSystem, always, never), onMacOS.arg(always)));
 }
 
 void dlgProfilePreferences::createTriggerMatchPoolControls(QGroupBox* pCard)
@@ -1618,7 +1655,7 @@ void dlgProfilePreferences::setSearchKeywords()
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for showing the password as it is typed.
     synonyms.append({disable_password_masking_checkbox, tr("password, masking, hidden characters")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for telling the game that a screen reader is in use.
-    synonyms.append({checkBox_advertiseScreenReader, tr("screen reader, NVDA, JAWS, VoiceOver, Orca, accessibility")});
+    synonyms.append({checkBox_advertiseScreenReader, tr("screen reader, NVDA, JAWS, VoiceOver, Orca, accessibility, blind, low vision")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for reaching buttons in scripts and packages with the keyboard.
     synonyms.append({checkBox_accessibleLabels, tr("keyboard, tab, focus, buttons, labels, screen reader, accessibility")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for reading incoming text out loud.
@@ -1630,7 +1667,7 @@ void dlgProfilePreferences::setSearchKeywords()
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the format logs are written in.
     synonyms.append({mIsToLogInHtml, tr("transcript, HTML, plain text, log format")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for where long lines are broken.
-    synonyms.append({groupBox_wrapping, tr("wrap, word wrap, line length, columns, indent")});
+    synonyms.append({groupBox_wrapping, tr("wrap, word wrap, line length, columns, indent, long lines, line breaks")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for how much past text is kept.
     synonyms.append({groupBox_consoleBuffer, tr("scrollback, history, buffer, lines kept")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for fetching a map the game offers.
@@ -1652,7 +1689,7 @@ void dlgProfilePreferences::setSearchKeywords()
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the language Mudlet's own interface is in.
     synonyms.append({label_guiLanguage, tr("language, locale, translation, interface language")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the light or dark look of Mudlet.
-    synonyms.append({label_appearance, tr("dark mode, light mode, night mode, theme, colour scheme")});
+    synonyms.append({label_appearance, tr("dark mode, light mode, night mode, theme, colour scheme, color scheme")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for whether crash reports are sent.
     synonyms.append({label_crashReportPolicy, tr("crash, telemetry, diagnostics, error reports")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for what Discord is told about the game being played.
@@ -1661,6 +1698,12 @@ void dlgProfilePreferences::setSearchKeywords()
     synonyms.append({groupBox_MMCPOptions, tr("MMCP, chat, MudMaster, player to player")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the telnet protocols Mudlet negotiates with the game.
     synonyms.append({groupBox_protocols, tr("protocols, compression, MCCP, negotiation, telnet options")});
+    //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for letting the game play sounds and music, which is also how to silence them.
+    synonyms.append({acceptServerMedia, tr("sound, sounds, music, audio, mute, silence, quiet, volume")});
+    //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the input line the player types commands into.
+    synonyms.append({groupBox_input, tr("command line, input line, input box, typing, commands")});
+    //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for saving what the game shows to a file.
+    synonyms.append({groupBox_logOptions, tr("log, logs, logging, record, recording, transcript, save output")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for throwing away downloaded sounds and music.
     synonyms.append({groupBox_purgeMediaCache, tr("cache, sounds, music, downloaded media, clear")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the main window's keyboard shortcuts.
@@ -1668,11 +1711,11 @@ void dlgProfilePreferences::setSearchKeywords()
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for saving the profile when Mudlet is closed.
     synonyms.append({mFORCE_SAVE_ON_EXIT, tr("autosave, save on exit, backup")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the colours the game's text and background are drawn in.
-    synonyms.append({groupBox_displayColors, tr("colour, colours, palette, ANSI colours, background")});
+    synonyms.append({groupBox_displayColors, tr("colour, colours, palette, ANSI colours, background, text colour, text color, theme")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the colours the map is drawn in.
     synonyms.append({groupBox_mapperColors, tr("colour, colours, map colours, palette, background")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the font the game's text is drawn in.
-    synonyms.append({groupBox_font, tr("font, typeface, size, monospace, antialiasing")});
+    synonyms.append({groupBox_font, tr("font, typeface, size, monospace, antialiasing, text size, font size, bigger, smaller, larger, zoom, readable")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the font the script editor's code is written in.
     synonyms.append({groupBox_editorFont, tr("editor font, code font, script font, typeface, size, monospace")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for how long Mudlet waits for the game to answer.
@@ -3546,7 +3589,7 @@ void dlgProfilePreferences::queueSearch(const QString& query)
 
 void dlgProfilePreferences::runSearch(const QString& query)
 {
-    const QStringList needles = foldForSearch(query).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    const QStringList needles = searchNeedles(query);
     if (needles.isEmpty() || !wordEnoughToSearch(needles)) {
         exitSearchMode();
         return;
@@ -3590,7 +3633,7 @@ void dlgProfilePreferences::runSearch(const QString& query)
         }
         bool matched = true;
         for (const QString& needle : needles) {
-            if (!entry.text.contains(needle)) {
+            if (!searchTextMatches(entry.text, needle)) {
                 matched = false;
                 break;
             }
@@ -3743,7 +3786,7 @@ void dlgProfilePreferences::highlightMatches(QWidget* pCard, const QStringList& 
         const QString folded = foldForSearch(text);
         bool matched = false;
         for (const QString& needle : needles) {
-            if (folded.contains(needle)) {
+            if (searchTextMatches(folded, needle)) {
                 matched = true;
                 break;
             }
@@ -4672,7 +4715,7 @@ void dlgProfilePreferences::populateApplicationSettings()
     checkBox_showLineFeedsAndParagraphs->setChecked(pMudlet->mEditorTextOptions & QTextOption::ShowLineAndParagraphSeparators);
 
     checkBox_reportMapIssuesOnScreen->setChecked(TMap::smShowMapAuditErrors);
-    checkBox_showIconsOnMenus->setCheckState(pMudlet->mShowIconsOnMenuCheckedState);
+    comboBox_showIconsOnMenus->setCurrentIndex(comboBox_showIconsOnMenus->findData(QVariant::fromValue(pMudlet->mShowIconsOnMenuCheckedState)));
     mpCheckBox_greyscaleIcons->setChecked(!pMudlet->colouredIcons());
 
     MainIconSize->setValue(pMudlet->mToolbarIconSize);
@@ -4760,7 +4803,7 @@ void dlgProfilePreferences::initWithHost(Host* pHost)
     rememberDisplayFontFamilyShown();
     // Accommodate an initial font size being larger than expected - and ensure
     // it is a positive value:
-    spinBox_displayFontSize->setMaximum(std::max(pHost->getDisplayFont().pointSize(), 40));
+    spinBox_displayFontSize->setMaximum(std::max(pHost->getDisplayFont().pointSize(), Host::scmMaxDisplayFontSizeChoice));
     spinBox_displayFontSize->setValue(std::max(1, pHost->getDisplayFont().pointSize()));
     checkBox_antiAlias->setChecked(pHost->fontsAntiAlias());
 
@@ -8086,8 +8129,8 @@ void dlgProfilePreferences::applyAll()
     if (mSnapshot.dirty(checkBox_reportMapIssuesOnScreen)) {
         pMudlet->setShowMapAuditErrors(checkBox_reportMapIssuesOnScreen->isChecked());
     }
-    if (mSnapshot.dirty(checkBox_showIconsOnMenus)) {
-        pMudlet->setShowIconsOnMenu(checkBox_showIconsOnMenus->checkState());
+    if (mSnapshot.dirty(comboBox_showIconsOnMenus)) {
+        pMudlet->setShowIconsOnMenu(comboBox_showIconsOnMenus->currentData().value<Qt::CheckState>());
     }
     if (mSnapshot.dirty(mpCheckBox_greyscaleIcons)) {
         pMudlet->setColouredIcons(!mpCheckBox_greyscaleIcons->isChecked());
@@ -9618,8 +9661,8 @@ void dlgProfilePreferences::slot_changeToolBarVisibility(const enums::controlsVi
 
 void dlgProfilePreferences::slot_changeShowIconsOnMenus(const Qt::CheckState state)
 {
-    if (checkBox_showIconsOnMenus->checkState() != state) {
-        checkBox_showIconsOnMenus->setCheckState(state);
+    if (const int index = comboBox_showIconsOnMenus->findData(QVariant::fromValue(state)); index != comboBox_showIconsOnMenus->currentIndex()) {
+        comboBox_showIconsOnMenus->setCurrentIndex(index);
     }
 }
 
@@ -10085,8 +10128,7 @@ void dlgProfilePreferences::slot_deleteMap()
     label_mapFileActionResult->show();
     label_mapFileActionResult->setText(tr("Deleting map - please wait..."));
     qApp->processEvents(); // Allow the above message to show up when erasing big maps
-    pHost->mpMap->mapClear();
-    pHost->mpMap->updateArea(-1);
+    pHost->mpMap->deleteMap();
 
     // Reset the button but leave it disabled
     pushButton_deleteMap->setChecked(false);

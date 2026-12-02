@@ -44,6 +44,7 @@ class QLabel;
 class QLayout;
 class QLineEdit;
 class QListWidget;
+class QMenu;
 class QObject;
 class QPainter;
 class QPalette;
@@ -74,6 +75,9 @@ inline constexpr char scmProp_aboutCardPlain[] = "aboutCardPlain";
 inline constexpr char scmProp_menuButton[] = "uiMenuButton";
 // Opt-in, and never on two buttons of one window: two lit buttons tell the reader nothing
 inline constexpr char scmProp_primaryButton[] = "uiPrimaryButton";
+// On a menu entry whose switched-on pictures carry the outline that marks it, which MudletProxyStyle then has Fusion and
+// the Windows styles draw with no sunken panel behind it
+inline constexpr char scmProp_outlinedMenuGlyph[] = "uiOutlinedMenuGlyph";
 
 // Every surface is mixed from the palette, so a theme change moves them all together; the depth model is
 // "Three tones of depth" in docs/design-language.md.
@@ -250,6 +254,14 @@ QString disclosureButtonStyleSheet(const QString& buttonSelector, const ThemeTok
 
 // Follow with letPopupsTakeTheFieldsCorner() on the same container; a menu built on demand gets both before exec().
 QString menuStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix = QString());
+// menuStyleSheet()'s wash behind a switched-on entry's glyph alone, for menus whose rows a script's sheet draws. Its
+// outline is walked to read on the rows as menuRowFill() reads them, at rest and under the pointer
+QString menuIconWashStyleSheet(const ThemeTokens& tokens, const QColor& rowFill, const QColor& chosenRowFill);
+// That outline alone, for a script's sheet with an icon rule for every entry, which would wash none of them or all
+QString menuIconOutlineStyleSheet(const ThemeTokens& tokens, const QColor& rowFill, const QColor& chosenRowFill);
+// What the menu's style fills a row with, under the pointer when chosen. Qt has no way to read what a script's sheet
+// gives QMenu::item, so a blank row is drawn and read
+QColor menuRowFill(QMenu* pMenu, const bool chosen);
 
 inline constexpr int scmNoticeGlyphSize = 20;
 inline constexpr int scmNoticePaddingHorizontal = 10;
@@ -411,6 +423,14 @@ QString highlightTextOf(const QWidget* pWidget);
 // One ideograph is a word, one Latin letter is not: a lone letter matches most of the dialog
 bool wordEnoughToSearch(const QStringList& needles);
 
+// The folded words of a query to match. A one- or two-letter Latin, Greek or Cyrillic word ("at", "to") is
+// dropped unless nothing longer is left: as a substring it matches inside most of the dialog's text.
+QStringList searchNeedles(const QString& query);
+
+// A Latin, Greek or Cyrillic needle under four letters matches only at the start of a word, so "top" does
+// not find "stop"; any other needle matches anywhere
+bool searchTextMatches(const QString& foldedText, const QString& needle);
+
 inline constexpr qreal scmGripDotDiameter = 2.0;
 inline constexpr qreal scmGripDotPitch = 3.0;
 inline constexpr int scmGripDotsAcross = 2;
@@ -545,6 +565,15 @@ void restyleActionGlyphs(const QList<ActionGlyph>& glyphs, const ThemeTokens& to
 // For actions on a toolbar: unavailable, the glyph takes disabledBarText as the bar's words do. Coloured, a glyph with
 // an identity colour keeps it at rest, under the pointer and switched on.
 void restyleToolBarGlyphs(const QList<ActionGlyph>& glyphs, const ThemeTokens& tokens, const bool coloured = false);
+// A native menu bar draws its own tick beside an entry's picture and a script's sheet draws the outline
+// menuIconWashStyleSheet() or menuIconOutlineStyleSheet() gives it; a base style draws neither
+enum class MenuDrawnBy { NativeMenuBar, BaseStyle, ScriptSheet };
+// For actions in a menu: unavailable, disabledText; under the pointer, the menu palette's HighlightedText walked to read
+// on its Highlight, or as at rest under a script's sheet. On a base style's menu a switched-on entry's picture carries
+// the outline itself: the accent over its wash at rest, the glyph's own ink under the pointer and unavailable.
+void restyleMenuGlyphs(const QList<ActionGlyph>& glyphs, const ThemeTokens& tokens, const bool coloured, const MenuDrawnBy drawnBy);
+// The glyph as that outline holds it: smaller, about its centre, on a picture of its own size
+QPixmap glyphInsideOutline(const QPixmap& glyph);
 
 struct CardMetrics
 {

@@ -384,7 +384,7 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
 
     Q_ASSERT_X(!widgetList.isEmpty(), "dlgConnectionProfiles::dlgConnectionProfiles(...)", "A QWidget for mpCopyProfile QAction not found.");
     widgetList.first()->setAccessibleName(tr("copy profile"));
-    widgetList.first()->setAccessibleDescription(tr("copy the entire profile to new one that will require a different new name."));
+    widgetList.first()->setAccessibleDescription(tr("copy the entire profile to a new one that will require a different new name."));
 
     objectList = copyProfileSettings->associatedObjects();
     widgetList.clear();
@@ -438,9 +438,9 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
 
     character_password_entry->addAction(mpAction_revealPassword, QLineEdit::TrailingPosition);
     if (MudletApp::storingPasswordsSecurely()) {
-        character_password_entry->setToolTip(utils::richText(tr("Characters password, stored securely in the computer's credential manager")));
+        character_password_entry->setToolTip(utils::richText(tr("The character's password, stored securely in the computer's credential manager")));
     } else {
-        character_password_entry->setToolTip(utils::richText(tr("Characters password. Note that the password is not encrypted in storage")));
+        character_password_entry->setToolTip(utils::richText(tr("The character's password. Note that the password is not encrypted in storage")));
     }
 
     connect(mpAction_revealPassword, &QAction::triggered, this, &dlgConnectionProfiles::slot_togglePasswordVisibility);
@@ -969,7 +969,7 @@ void dlgConnectionProfiles::slot_updatePassword(const QString& pass)
     const QString profileName = pItem->data(csmNameRole).toString();
     // An open profile read this when it loaded, and would otherwise sign in with the old password until reopened
     if (Host* pHost = HostManager::self()->getHost(profileName)) {
-        pHost->setPass(pass);
+        pHost->setPassTypedByPlayer(pass);
     }
 
     if (MudletApp::storingPasswordsSecurely()) {
@@ -2917,6 +2917,18 @@ void dlgConnectionProfiles::loadProfile(bool alsoConnect)
     // Check if the host already exists before calling mudlet::loadProfile()
     Host* pHostBeforeLoad = HostManager::self()->getHost(profile_name);
     bool hostExistedBefore = (pHostBeforeLoad != nullptr);
+
+    if (pHostBeforeLoad) {
+        // An open profile read these as it loaded, and its automatic login takes them from it at each connection
+        pHostBeforeLoad->setLogin(login_entry->text().trimmed());
+        const QString password = character_password_entry->text();
+        if (character_password_entry->isModified()) {
+            pHostBeforeLoad->setPassTypedByPlayer(password);
+        } else if (!password.isEmpty()) {
+            // Filled in from the store, not typed; one the dialog left empty may only mean the store could not be read here
+            pHostBeforeLoad->setPassFilledInByDialog(password);
+        }
+    }
 
     Host* pHost = mudlet::self()->loadProfile(profile_name, alsoConnect, profile_history->currentData().toString());
 
