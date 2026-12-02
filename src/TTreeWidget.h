@@ -107,6 +107,9 @@ public:
     void refreshKeptTables(VarUnit* pVarUnit, const QList<QTreeWidgetItem*>& rows);
     // Whether a profile save writes the variable, which is the tick a rebuild gives its row
     bool keptBySave(VarUnit* pVarUnit, TVar* pVariable);
+    // Whether a profile save writes the row's variable, and every row under it that could be saved, hidden ones
+    // included, is written too and shown ticked
+    bool keptWithAllItCanSave(VarUnit* pVarUnit, QTreeWidgetItem* pItem);
 
 signals:
     void itemMoved(int itemID, int oldParentID, int newParentID, int oldPosition, int newPosition);
@@ -136,6 +139,7 @@ private:
     SaveReach saveReachOf(VarUnit* pVarUnit, TVar* pVariable);
     static void setOwnCheckState(QTreeWidgetItem* pItem, Qt::CheckState state);
     void setMemberRowsKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem, bool tableWritten, const QString& globalName);
+    bool memberRowsKeptWhereSaveable(VarUnit* pVarUnit, QTreeWidgetItem* pItem, bool tableWritten, const QString& globalName);
 
     bool mIsDropAction;
     QPointer<Host> mpHost;
