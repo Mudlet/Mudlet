@@ -907,6 +907,7 @@ void Host::startProfileScripts()
     // TMap::audit() method:
     mLuaInterpreter.loadGlobal();
     hideMudletsVariables();
+    mAnnouncedMainWindowInfo = mainWindowInfo();
 
     //do modules here
     QMapIterator<QString, int> it(mModulePriorities);
@@ -962,6 +963,11 @@ void Host::installModulesList(const QStringList& modules)
     }
 }
 
+bool Host::runsMudletTutorial() const
+{
+    return mHostName == qsl("Mudlet Tutorial") && mUrl.compare(qsl("localhost"), Qt::CaseInsensitive) == 0 && mPort == 0;
+}
+
 void Host::loadMapAndConnect(const bool connect)
 {
     // Only now are the fonts of the modules and the default packages registered
@@ -979,7 +985,8 @@ void Host::loadMapAndConnect(const bool connect)
     //      and one host has a slower response time as the other one, but
     //      the worst that can happen is that they have to login manually.
 
-    if (connect) {
+    const bool tutorial = runsMudletTutorial();
+    if (connect && !tutorial) {
         mTelnet.connectIt(getUrl(), getPort());
         return;
     }
@@ -990,6 +997,10 @@ void Host::loadMapAndConnect(const bool connect)
     if (!mLoadedOk) {
         //: Shown after the error saying the profile's save could not be loaded
         postMessage(QCoreApplication::translate("mudlet", "[ WARN ]  - Profile \"%1\" opened in offline mode, but its profile save could not be loaded.").arg(getName()));
+        return;
+    }
+    if (connect && tutorial) {
+        // The player asked to play, not for offline mode, and the tutorial introduces itself
         return;
     }
     const QString infoMsg = QCoreApplication::translate("mudlet", "[  OK  ]  - Profile \"%1\" loaded in offline mode.").arg(getName());
@@ -1067,6 +1078,7 @@ void Host::loadMap()
     if (mpMap->restore(QString())) {
         mpMap->audit();
         consoleFrontend()->showLoadedMap();
+        mpMap->raiseMapLoaded();
     }
 }
 
@@ -1239,6 +1251,9 @@ bool Host::loadMapFile(const QString& location)
 
     mpMap->updateArea(-1);
 
+    if (result) {
+        mpMap->raiseMapLoaded();
+    }
     return result;
 }
 
@@ -1317,6 +1332,9 @@ bool Host::importMapFile(const QString& location, QString* errMsg)
 
     mpMap->updateArea(-1);
 
+    if (result) {
+        mpMap->raiseMapLoaded();
+    }
     return result;
 }
 
@@ -1819,6 +1837,9 @@ void Host::resetProfile_phase2()
     mEventHandlerMap.clear();
     mAnonymousEventHandlerFunctions.clear();
     mEventMap.clear();
+    // The scripts that run again below declare it again, as they did at load
+    const bool wasAdaptive = adaptiveLayout();
+    mAdaptiveLayoutOwners.clear();
     mLuaInterpreter.abortAllDownloads();
     mLuaInterpreter.initLuaGlobals();
     mainConsoleModel().buffer.setSilenceIncomingLines(false);
@@ -1863,6 +1884,9 @@ void Host::resetProfile_phase2()
     reportScriptsThatFailedToLoad();
 
     mResetProfile = false;
+    if (adaptiveLayout() != wasAdaptive) {
+        emit signal_adaptiveLayoutChanged(adaptiveLayout());
+    }
 
     TEvent event{};
     event.mArgumentList.append(QLatin1String("sysLoadEvent"));
@@ -3837,6 +3861,34 @@ void Host::raiseEvent(const TEvent& pE)
     mLuaInterpreter.freeAllInLuaRegistry(pE);
 }
 
+// Standard event names, each with the older name scripts already listen for. Only Mudlet's own raises go out
+// under both: an event a script raises keeps the one name it was given, so a script that re-raises one name as
+// the other, for older Mudlet versions, cannot set off a loop.
+static const QHash<QString, QString>& oldEventNames()
+{
+    static const QHash<QString, QString> names{
+            {qsl("sysMapDownloaded"), qsl("sysMapDownloadEvent")},
+            {qsl("sysMapLocationSet"), qsl("sysManualLocationSetEvent")},
+            {qsl("sysMapModeChanged"), qsl("mapModeChangeEvent")},
+            {qsl("sysMapWindowMousePressed"), qsl("sysMapWindowMousePressEvent")},
+            {qsl("sysMapWindowOpened"), qsl("mapOpenEvent")},
+    };
+    return names;
+}
+
+void Host::raiseEventWithOldName(const TEvent& event)
+{
+    if (event.mArgumentList.isEmpty()) {
+        return;
+    }
+    if (const QString oldName = oldEventNames().value(event.mArgumentList.constFirst()); !oldName.isEmpty()) {
+        TEvent oldEvent = event;
+        oldEvent.mArgumentList.first() = oldName;
+        raiseEvent(oldEvent);
+    }
+    raiseEvent(event);
+}
+
 void Host::postIrcMessage(const QString& a, const QString& b, const QString& c)
 {
     TEvent event{};
@@ -4059,6 +4111,7 @@ QString Host::setPackageInfo(const QString& packageName, const QString& info, co
     if (nameIsAStepOutOfTheProfile(packageName) || theProfileKeepsItsOwnDataIn(packageName) || std::any_of(mInstalledPackages.cbegin(), mInstalledPackages.cend(), sharesItsFolder)
         || std::any_of(mInstalledModules.keyBegin(), mInstalledModules.keyEnd(), sharesItsFolder)) {
         mPackageInfo[packageName] = details;
+        emit signal_packageUiChanged();
         return {};
     }
 
@@ -4071,6 +4124,7 @@ QString Host::setPackageInfo(const QString& packageName, const QString& info, co
     }
     TAppFrontend::instance()->configWritten();
     mPackageInfo[packageName] = details;
+    emit signal_packageUiChanged();
     return {};
 }
 
@@ -4611,6 +4665,7 @@ std::pair<bool, QString> Host::installPackage(const QString& fileName, enums::Pa
         auto takeBackWhatTheManifestOverwrote = [&, this]() {
             mPackageInfo = packageInfoBeforeConfig;
             mModuleInfo = moduleInfoBeforeConfig;
+            emit signal_packageUiChanged();
         };
         // before we start importing xmls in, see if the config.lua manifest file exists
         // - if it does, update the packageName from it
@@ -5198,6 +5253,30 @@ QSet<QString> Host::packagesOwningChunk(const QString& chunkName)
     return owners;
 }
 
+static QMap<QString, QString> packageOrModuleInfo(const Host& host, const QString& name)
+{
+    // As the package exporter reads them for a name that is both
+    return host.mPackageInfo.contains(name) ? host.mPackageInfo.value(name) : host.mModuleInfo.value(name);
+}
+
+bool Host::packageDeclaresMobile(const QString& name) const
+{
+    const QString value = packageOrModuleInfo(*this, name).value(qsl("mobile")).trimmed();
+    return !value.compare(qsl("yes"), Qt::CaseInsensitive) || !value.compare(qsl("true"), Qt::CaseInsensitive);
+}
+
+QStringList Host::packageDependencies(const QString& name) const
+{
+    QStringList dependencies;
+    // The package exporter joins them with commas
+    for (const QString& dependency : packageOrModuleInfo(*this, name).value(qsl("dependencies")).split(QLatin1Char(','))) {
+        if (const QString trimmed = dependency.trimmed(); !trimmed.isEmpty()) {
+            dependencies << trimmed;
+        }
+    }
+    return dependencies;
+}
+
 QString Host::packageOwningFile(const QString& fileName)
 {
     // Only the folder Mudlet unpacked a package into: a module file can sit
@@ -5234,6 +5313,7 @@ void Host::removePackageInfo(const QString& packageName, const bool isModule)
     } else {
         mPackageInfo.remove(packageName);
     }
+    emit signal_packageUiChanged();
 }
 
 // This may be called by installPackage(...) in that case however it will have
@@ -5642,6 +5722,9 @@ QString Host::getPackageConfig(const QString& luaConfig, bool isModule, QString*
                 // lua_tostring() would turn a number key into a string in place, which lua_next() rejects
                 if (lua_isstring(L, -1) && lua_type(L, -2) == LUA_TSTRING) {
                     packageInfo[lua_tostring(L, -2)] = lua_tostring(L, -1);
+                } else if (lua_type(L, -1) == LUA_TBOOLEAN && lua_type(L, -2) == LUA_TSTRING) {
+                    // So that mobile = true declares as mobile = [[true]] does
+                    packageInfo[lua_tostring(L, -2)] = lua_toboolean(L, -1) ? qsl("true") : qsl("false");
                 }
                 lua_pop(L, 1);
             }
@@ -5651,6 +5734,7 @@ QString Host::getPackageConfig(const QString& luaConfig, bool isModule, QString*
             } else {
                 mPackageInfo[packageName] = packageInfo;
             }
+            emit signal_packageUiChanged();
         }
         lua_close(L);
         return packageName;
@@ -6763,7 +6847,7 @@ void Host::lookUpSecuredPassword(CredentialManager* credManager)
 void Host::reportUnreadableSavedPassword()
 {
     // Once per load, as a reconnect has no more of a password than the first connection had
-    if (!mSecuredPasswordUnreadable || mLogin.isEmpty() || !mPass.isEmpty()) {
+    if (!mSecuredPasswordUnreadable || mLogin.isEmpty() || !mPass.isEmpty() || mPassGiven) {
         return;
     }
     mSecuredPasswordUnreadable = false;
@@ -6786,8 +6870,9 @@ void Host::securedPasswordAnswered(bool success, const QString& password, const 
     mSecuredPasswordPending = !success && timedOut;
 
     if (success && !password.isEmpty()) {
+        mPassFilledInByDialog.clear();
         // A later answer replaces an earlier one, as the keychain's does the encrypted file's at a deadline,
-        // but not one given for the run
+        // but not one given for the run or typed in the connection dialog
         if (!mPassGiven) {
             setPass(password);
         }
@@ -6797,8 +6882,15 @@ void Host::securedPasswordAnswered(bool success, const QString& password, const 
         mTelnet.sendOutstandingAutoLoginPassword();
         QString passwordCopy = password; // Make a copy for secure clearing
         SecureStringUtils::secureStringClear(passwordCopy);
-    } else if (!success && !errorMessage.isEmpty()) {
-        qDebug() << "Host::loadSecuredPassword() - Failed to retrieve password:" << errorMessage;
+    } else {
+        if (!success && !errorMessage.isEmpty()) {
+            qDebug() << "Host::loadSecuredPassword() - Failed to retrieve password:" << errorMessage;
+        }
+        if (!mSecuredPasswordPending && !mPassFilledInByDialog.isEmpty()) {
+            setPassFilledInByDialog(mPassFilledInByDialog);
+            mPassFilledInByDialog.clear();
+            mTelnet.sendOutstandingAutoLoginPassword();
+        }
     }
     // A refused or empty keychain must not go on holding the hidden-input box back
     mTelnet.setAutoLoginPending(hasAutoLoginCredentials() && mTelnet.autoLoginTimersRunning());
@@ -7844,7 +7936,7 @@ void Host::setProfileCommandForegroundColor(const QColor& color)
 
 // Returns true when a script has claimed the built-in map buttons for this
 // profile via setConfig("mapperButton", ...): "disabled" swallows the request
-// outright, "scripted" turns it into a sysMapperButtonAction event so the
+// outright, "scripted" turns it into a sysMapButtonActivated event so the
 // profile's UI package can show or hide its own map window instead.
 bool Host::interceptMapperButton()
 {
@@ -7853,7 +7945,7 @@ bool Host::interceptMapperButton()
     }
     if (mMapperButtonMode == MapperButtonMode::Scripted) {
         TEvent event{};
-        event.mArgumentList.append(QLatin1String("sysMapperButtonAction"));
+        event.mArgumentList.append(QLatin1String("sysMapButtonActivated"));
         event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
         raiseEvent(event);
         return true;
@@ -7891,12 +7983,12 @@ void Host::toggleMapperVisibility()
     consoleFrontend()->setMapperShown(!mapperShown());
 }
 
-bool Host::loadMapForNewMapper(const bool embedded)
+Host::NewMapperLoad Host::loadMapForNewMapper(const bool embedded)
 {
     // Past closeChildren() with its view gone, the close is all that is left, so there is no map to show, and its
     // error log is not written to again
     if ((mIsClosingDown && !hasConsoleView()) || !mpMap->mpRoomDB->isEmpty()) {
-        return false;
+        return NewMapperLoad::Skipped;
     }
     // Numbered as the GUI numbers them: case 2 is TMainConsole::createMapper()'s, case 3 the map widget's
     const QString now = QDateTime::currentDateTime().toString(Qt::ISODate);
@@ -7915,13 +8007,14 @@ bool Host::loadMapForNewMapper(const bool embedded)
     }
     qDebug() << "Host::loadMapForNewMapper() - restore map case" << (embedded ? 2 : 3);
     mpMap->pushErrorMessagesToFile(preLoadTitle, true);
-    if (mpMap->restore(QString())) {
+    const bool loaded = mpMap->restore(QString());
+    if (loaded) {
         mpMap->audit();
         consoleFrontend()->showLoadedMap();
     }
 
     mpMap->pushErrorMessagesToFile(loadTitle, true);
-    return true;
+    return loaded ? NewMapperLoad::Loaded : NewMapperLoad::Failed;
 }
 
 void Host::createMapper(const bool loadDefaultMap)
@@ -7929,18 +8022,22 @@ void Host::createMapper(const bool loadDefaultMap)
     auto hostName(getName());
     consoleFrontend()->createMapperDock(tr("Map - %1").arg(hostName), qsl("dockMap_%1").arg(hostName));
 
-    if (!loadDefaultMap || !loadMapForNewMapper(false)) {
+    const NewMapperLoad load = loadDefaultMap ? loadMapForNewMapper(false) : NewMapperLoad::Skipped;
+    if (load == NewMapperLoad::Skipped) {
         // Needed to set the area selector widget to right area when map is
         // loaded by clicking on Map main toolbar button:
         consoleFrontend()->showMapAtPlayerArea();
     }
     consoleFrontend()->showNewMapperDock();
+    if (load == NewMapperLoad::Loaded) {
+        mpMap->raiseMapLoaded();
+    }
 
     check_for_mappingscript();
-    TEvent mapOpenEvent{};
-    mapOpenEvent.mArgumentList.append(QLatin1String("mapOpenEvent"));
-    mapOpenEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
-    raiseEvent(mapOpenEvent);
+    TEvent mapOpenedEvent{};
+    mapOpenedEvent.mArgumentList.append(QLatin1String("sysMapWindowOpened"));
+    mapOpenedEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    raiseEventWithOldName(mapOpenedEvent);
 }
 
 void Host::setDockLayoutUpdated(const QString& name)
@@ -8187,6 +8284,63 @@ std::optional<QSize> Host::mainWindowSize() const
         return {QSize(cells.width() * metrics.averageCharWidth(), cells.height() * metrics.height())};
     }
     return {mWindowRegistry.mainWindowSize()};
+}
+
+std::optional<TMainWindowInfo> Host::mainWindowInfo() const
+{
+    const auto size = mainWindowSize();
+    if (!size) {
+        return {};
+    }
+    TMainWindowInfo info;
+    if (mGivenMainWindowDevice) {
+        info.device = *mGivenMainWindowDevice;
+    } else {
+        info.device.devicePixelRatio = consoleFrontend()->mainWindowPixelRatio();
+    }
+    info.size = QSizeF(*size) / info.device.pixelScale;
+    return info;
+}
+
+void Host::setMainWindowDevice(const TMainWindowInfo::Device& device)
+{
+    mGivenMainWindowDevice = device;
+    checkMainWindowClasses();
+}
+
+void Host::checkMainWindowClasses()
+{
+    // Till the scripts start there is no one to tell; startProfileScripts() takes what they start with
+    if (!mAnnouncedMainWindowInfo || closeStarted()) {
+        return;
+    }
+    const auto info = mainWindowInfo();
+    if (!info) {
+        return;
+    }
+    const bool changed = !info->sameClasses(*mAnnouncedMainWindowInfo);
+    mAnnouncedMainWindowInfo = info;
+    if (!changed) {
+        return;
+    }
+    TEvent event{};
+    event.mArgumentList.append(qsl("sysMainWindowClassChanged"));
+    event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    raiseEvent(event);
+}
+
+void Host::setAdaptiveLayout(const QString& owner, const bool adaptive)
+{
+    const bool wasAdaptive = adaptiveLayout();
+    if (adaptive) {
+        mAdaptiveLayoutOwners.insert(owner);
+    } else {
+        mAdaptiveLayoutOwners.remove(owner);
+    }
+    // A reset tells the frontend once its scripts have all declared it again
+    if (!mResetProfile && adaptiveLayout() != wasAdaptive) {
+        emit signal_adaptiveLayoutChanged(adaptiveLayout());
+    }
 }
 
 std::optional<QSize> Host::windowGridSize(const QString& name) const
@@ -8490,6 +8644,7 @@ void Host::layOutMainAreaWithNoView(const MainAreaChange change)
     // anything draws in them
     if (change == MainAreaChange::font && !mMainAreaCells) {
         emit signal_mainAreaLaidOut();
+        checkMainWindowClasses();
         return;
     }
     if (!mMainAreaCells) {
@@ -8506,6 +8661,8 @@ void Host::layOutMainAreaWithNoView(const MainAreaChange change)
     }
     emit signal_mainAreaLaidOut();
     if (change == MainAreaChange::font || change == MainAreaChange::load) {
+        // In characters the main window's pixels follow the font
+        checkMainWindowClasses();
         return;
     }
 
@@ -8528,6 +8685,7 @@ void Host::layOutMainAreaWithNoView(const MainAreaChange change)
     event.mArgumentList.append(qsl("main"));
     event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
     raiseEvent(event);
+    checkMainWindowClasses();
 }
 
 std::pair<bool, QString> Host::resizeMainWindowWithNoView(const QSize& pixels)
