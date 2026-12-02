@@ -1,7 +1,7 @@
 ############################################################################
 #    Copyright (C) 2014-2017 by Ahmed Charles - acharles@outlook.com       #
 #    Copyright (C) 2015-2018, 2020, 2023, 2025-2026 by Stephen Lyons       #
-#                                                - slysven@virginmedia.com #
+#                                                         - slysven1@pm.me #
 #    Copyright (C) 2018 by Huadong Qi - novload@outlook.com                #
 #    Copyright (C) 2022 by Thiago Jung Bauermann - bauermann@kolabnow.com  #
 #    Copyright (C) 2022 by Piotr Wilczynski - delwing@gmail.com            #

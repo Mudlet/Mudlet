@@ -1,7 +1,6 @@
 /***************************************************************************
  *   Copyright (C) 2017 by WackyWormer - WackyWormer@hotmail.com           *
- *   Copyright (C) 2017, 2019-2020, 2022 by Stephen Lyons                  *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2017, 2019-2020, 2022 by Stephen Lyons - slysven1@pm.me *
  *   Copyright (C) 2017, 2021 by Vadim Peretokin - vperetokin@gmail.com    *
  *   Copyright (C) 2019 by Mike Conley - sousesider@gmail.com              *
  *   Copyright (C) 2023 by Geert Konijnendijk - geert@konijnendijk.info    *
