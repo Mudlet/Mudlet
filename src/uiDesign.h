@@ -362,8 +362,8 @@ inline constexpr int scmIconButtonGlyphSize = 16;
 inline constexpr int scmIconButtonInset = (scmInputHeight - scmIconButtonGlyphSize) / 2;
 
 // A button that is a glyph and no word, drawn with no face: a frame round a glyph this small reads as a second
-// control. The hairline is there at rest in no colour, so focus moves nothing. The caller fixes the size and re-inks
-// the glyph on every restyle.
+// control. Focus draws the focus frame round it, out of the padding, so the glyph holds still. The caller fixes the
+// size and re-inks the glyph on every restyle.
 QString iconButtonStyleSheet(const QString& buttonSelector, const ThemeTokens& tokens, const int inset = scmIconButtonInset);
 
 // Spin boxes standing one above another and holding the same kind of number, an opacity or a diameter: one fixed

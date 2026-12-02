@@ -488,8 +488,8 @@ selector naming the button, and the corner its own rule rounds to
 `iconButtonStyleSheet(buttonSelector, tokens, inset)`, which draws no face: a
 frame round a glyph this small reads as a second control. At rest it carries a
 hairline in no colour, under the pointer `hoverSoft`, and with the keyboard on
-it that same hairline in `accent` - there all along, so focus changes no size
-and moves nothing. The selector names the buttons it claims. The caller fixes
+it the focus frame, whose extra pixel comes out of the padding, so focus
+changes no size and moves no glyph. The selector names the buttons it claims. The caller fixes
 each one to a square, `inputHeight()` beside fields, and re-inks its glyph with
 `tintedIcon()` at `scmIconButtonGlyphSize` on every restyle; the default inset,
 `scmIconButtonInset`, centres that glyph in a square a field's height. The
@@ -498,7 +498,7 @@ script editor's find bar is the first to use it.
 Such a button is not given to `keepClickFocusOffControls()`. That call makes a
 push button `Qt::TabFocus`, and Qt's Tab walk visits only `Qt::StrongFocus`
 widgets on macOS while "Keyboard navigation" is off in the system settings, so
-there a button that keeps a click from leaving the accent behind is one the
+there a button that keeps a click from leaving the focus frame behind is one the
 keyboard cannot reach. The find bar sets `Qt::StrongFocus` on its five buttons
 in code rather than leaving it to the style, and when a click gives one of them
 the keyboard (`Qt::MouseFocusReason`) it hands the keyboard straight back to
@@ -2725,16 +2725,16 @@ next, the replace field, Replace, Replace all and close - and then leaves the
 bar, and Shift+Tab from that field never stops on the bar itself; every control
 carries an accessible name, and every button a tooltip, a glyph and no word. With the
 keyboard given to each control in turn, pixels inside that control change and
-some of them are the accent, which none are at rest, while neither the bar nor
+some of them are `tokens.focus`, which none are at rest, while neither the bar nor
 any control in it moves or changes size - read off a grab of the window, so the
 code round the card's corners is in the picture. A change alone would not do:
 a focused button also draws its glyph in `accentText`, which changes pixels with
-no hairline at all. Return and Enter each press a focused button once. With the
+no frame at all. Return and Enter each press a focused button once. With the
 editor at its narrowest, the bar stands inside the code pane, 8px off its
 trailing edge or the scroll bar there, rather than at its size hint. Each button
 is `Qt::StrongFocus` after the appearance's restyle, and a mouse click on one,
 made from either field, presses it once and leaves the keyboard in that field
-with no accent on the button. The card a few pixels inside the hairline reads
+with no focus frame on the button. The card a few pixels inside the hairline reads
 the appearance's `card` tone, which holds only while the editor's own restyle
 reaches the bar, and a LanguageChange sent to the bar puts back an accessible
 name and a tooltip that were cleared. The bar listens for no
@@ -2814,7 +2814,8 @@ accent does not. Then, in both appearances - the light one with the pale blue
 set on the application, since the offscreen platform's own accent is already
 deep - the keyboard focus goes to the editor's name field, a pattern's type
 list, a check box unticked and ticked, both matching mode segments, an event
-chip and a push button on a page. Each takes a `StyleChange` while it holds
+chip, the find bar's field and one of its glyph buttons, and a push button on a
+page. Each takes a `StyleChange` while it holds
 the focus, so a box that differs from the resting one is laid out again, and
 then the grab is measured: the frame along the middle of its top edge has to be
 `tokens.focus`, `scmFocusBorderWidth` deep and wider than the hairline, at 3:1

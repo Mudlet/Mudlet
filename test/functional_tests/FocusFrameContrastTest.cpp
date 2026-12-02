@@ -51,6 +51,7 @@
 #include "ProfileSessionTestHelper.h"
 #include "ScriptUnit.h"
 #include "TScript.h"
+#include "dlgSourceEditorFindArea.h"
 #include "dlgTriggerEditor.h"
 #include "dlgTriggerPatternEdit.h"
 #include "dlgTriggersMainArea.h"
@@ -191,6 +192,25 @@ private:
             }
         }
         return changed;
+    }
+
+    // The box round what inside the frame is not the fill: where a glyph stands, whatever ink it is drawn in
+    static QRect inkInside(const Look& look, const QColor& fill)
+    {
+        QRect ink;
+        const int inset = uiDesign::scmFocusBorderWidth;
+        const QRect device = toDevice(look.frame.adjusted(inset, inset, -inset, -inset), look.ratio).intersected(look.image.rect());
+        const int corner = qRound(std::min(scmCornerSkip, look.frame.height() / 4) * look.ratio);
+        for (int y = device.top(); y <= device.bottom(); ++y) {
+            for (int x = device.left(); x <= device.right(); ++x) {
+                const bool nearSide = x < device.left() + corner || x > device.right() - corner;
+                const bool nearEnd = y < device.top() + corner || y > device.bottom() - corner;
+                if (!(nearSide && nearEnd) && look.image.pixelColor(x, y) != fill) {
+                    ink |= QRect(x, y, 1, 1);
+                }
+            }
+        }
+        return ink;
     }
 
     static bool focusedOn(const QWidget* pWidget)
@@ -347,7 +367,10 @@ private:
         const QRect where = changedInside(rest, focused, changed);
         // A field shows its caret inside the frame, and nothing else may change there
         const bool caretOnly = qobject_cast<QLineEdit*>(pControl) && where.width() <= qRound(scmCaretWidth * focused.ratio);
-        if (changed != 0 && !caretOnly) {
+        // A glyph button draws its glyph in accentText with the focus, as a toolbar does, but may not move it
+        const auto* pButton = qobject_cast<QPushButton*>(pControl);
+        const bool glyphReinkedInPlace = pButton && pButton->text().isEmpty() && !pButton->icon().isNull() && inkInside(rest, edge.inside) == inkInside(focused, edge.inside);
+        if (changed != 0 && !caretOnly && !glyphReinkedInPlace) {
             failures << qsl("%1 changed %2 pixel(s) inside its frame with the focus, in %3").arg(name, QString::number(changed), TestPixels::describe(where));
         }
         return edge;
@@ -529,6 +552,12 @@ private slots:
         showTheScript();
         QWidget* pChip = mpEditor->mpChipRow_scriptEvents && mpEditor->mpChipRow_scriptEvents->count() > 0 ? mpEditor->mpChipRow_scriptEvents->chipAt(0) : nullptr;
         checkFrame(failures, qsl("an event chip"), pChip, pChip ? wholeOf(pChip) : std::function<QRect()>(), tokens);
+        mpEditor->slot_openSourceFind();
+        TestPixels::settle();
+        dlgSourceEditorFindArea* pFindBar = mpEditor->mpSourceEditorFindArea;
+        checkFrame(failures, qsl("the find bar's field"), pFindBar->lineEdit_findText, wholeOf(pFindBar->lineEdit_findText), tokens);
+        checkFrame(failures, qsl("a find bar button"), pFindBar->pushButton_findNext, wholeOf(pFindBar->pushButton_findNext), tokens);
+        mpEditor->slot_closeSourceFind();
         showTheTrigger();
 
         for (const QString& failure : std::as_const(failures)) {

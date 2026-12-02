@@ -318,8 +318,8 @@ private:
         QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("%1Variable = \"%1 too\"").arg(mNeedle)));
     }
 
-    // The most a pixel of the focus hairline may differ from the accent per channel
-    static constexpr int scmAccentTolerance = 6;
+    // The most a pixel may differ per channel from the ink it is drawn in
+    static constexpr int scmInkTolerance = 6;
     // As slot_sourceFindMove() keeps the bar off the pane's trailing and bottom edges
     static constexpr int scmFindBarInset = 8;
 
@@ -420,7 +420,7 @@ private:
         int found = 0;
         for (int y = 0; y < shot.height(); ++y) {
             for (int x = 0; x < shot.width(); ++x) {
-                if (TestPixels::readsAs(shot.pixelColor(x, y), colour, scmAccentTolerance)) {
+                if (TestPixels::readsAs(shot.pixelColor(x, y), colour, scmInkTolerance)) {
                     ++found;
                 }
             }
@@ -1281,7 +1281,7 @@ private slots:
 
     void test_theFindBarShowsTheKeyboardOnEveryControl_data() { addAppearances(); }
 
-    // The focus hairline is there at rest in no colour, so it lights without moving anything
+    // The focus frame takes its extra width out of the padding, so it shows without moving anything
     void test_theFindBarShowsTheKeyboardOnEveryControl()
     {
         QFETCH(int, appearance);
@@ -1291,18 +1291,18 @@ private slots:
             return;
         }
 
-        const QColor accent = uiDesign::themeTokens().accent;
+        const QColor focus = uiDesign::themeTokens().focus;
         for (QWidget* pControl : findBarControls()) {
             mpEditor->mpSourceEditorEdbee->setFocus(Qt::TabFocusReason);
             const QImage atRest = shotOfTheFindBar();
             const QList<QRect> restingGeometry = findBarGeometry();
-            QVERIFY2(pixelsReading(controlIn(atRest, pControl), accent) == 0, qPrintable(qsl("%1 carries the accent without the keyboard on it").arg(nameOf(pControl))));
+            QVERIFY2(pixelsReading(controlIn(atRest, pControl), focus) == 0, qPrintable(qsl("%1 carries the focus colour without the keyboard on it").arg(nameOf(pControl))));
 
             pControl->setFocus(Qt::TabFocusReason);
             QVERIFY2(pControl->hasFocus(), qPrintable(qsl("SETUP: %1 did not take the keyboard").arg(nameOf(pControl))));
             const QImage focused = shotOfTheFindBar();
             QVERIFY2(controlIn(focused, pControl) != controlIn(atRest, pControl), qPrintable(qsl("not one pixel of %1 changed with the keyboard on it").arg(nameOf(pControl))));
-            QVERIFY2(pixelsReading(controlIn(focused, pControl), accent) > 0, qPrintable(qsl("nothing in the accent shows the keyboard on %1").arg(nameOf(pControl))));
+            QVERIFY2(pixelsReading(controlIn(focused, pControl), focus) > 0, qPrintable(qsl("nothing in the focus colour shows the keyboard on %1").arg(nameOf(pControl))));
             QVERIFY2(findBarGeometry() == restingGeometry, qPrintable(qsl("the keyboard on %1 moved or resized the bar or a control in it").arg(nameOf(pControl))));
         }
     }
@@ -1396,7 +1396,7 @@ private slots:
         QTest::newRow("dark, replace field") << static_cast<int>(enums::Appearance::dark) << true;
     }
 
-    // A click gives a StrongFocus button the keyboard, and with it the accent hairline the keyboard is shown by
+    // A click gives a StrongFocus button the keyboard, and with it the focus frame the keyboard is shown by
     void test_aClickOnAFindBarButtonLeavesTheKeyboardInTheField()
     {
         QFETCH(int, appearance);
@@ -1409,7 +1409,7 @@ private slots:
         // Nothing in the script matches, so no click changes the code
         findBar()->lineEdit_findText->setText(qsl("qaMatchesNothingAtAll"));
         QLineEdit* pField = fromTheReplaceField ? findBar()->lineEdit_replaceText : findBar()->lineEdit_findText;
-        const QColor accent = uiDesign::themeTokens().accent;
+        const QColor focus = uiDesign::themeTokens().focus;
 
         for (QPushButton* pButton : findBarButtons()) {
             if (!findBar()->isVisible()) {
@@ -1424,7 +1424,7 @@ private slots:
                 continue;
             }
             QVERIFY2(QApplication::focusWidget() == pField, qPrintable(qsl("a click on %1 from %2 left the keyboard on %3").arg(nameOf(pButton), nameOf(pField), nameOf(QApplication::focusWidget()))));
-            QVERIFY2(pixelsReading(controlIn(shotOfTheFindBar(), pButton), accent) == 0, qPrintable(qsl("a click left the accent on %1").arg(nameOf(pButton))));
+            QVERIFY2(pixelsReading(controlIn(shotOfTheFindBar(), pButton), focus) == 0, qPrintable(qsl("a click left the focus frame on %1").arg(nameOf(pButton))));
         }
     }
 
@@ -1500,7 +1500,7 @@ private slots:
         const QPoint inTheCard(findBar()->lineEdit_findText->x() / 2, findBar()->height() / 2);
         const QColor card = uiDesign::themeTokens().card;
         const QColor read = TestPixels::sampled(shotOfTheFindBar(), inTheCard);
-        QVERIFY2(TestPixels::readsAs(read, card, scmAccentTolerance), qPrintable(qsl("the find bar's card reads %1 where this appearance's card is %2").arg(read.name(), card.name())));
+        QVERIFY2(TestPixels::readsAs(read, card, scmInkTolerance), qPrintable(qsl("the find bar's card reads %1 where this appearance's card is %2").arg(read.name(), card.name())));
     }
 
     // Built once in the constructor, so a language picked while the editor is open needs them again

@@ -1836,7 +1836,11 @@ QString iconButtonStyleSheet(const QString& buttonSelector, const ThemeTokens& t
     return buttonSelector
            + qsl(" { border: %1px solid transparent; border-radius: %2px; background: transparent; padding: %3px; }")
                      .arg(QString::number(scmInputBorderWidth), QString::number(scmRadiusChip), QString::number(std::max(0, inset - scmInputBorderWidth)))
-           + buttonSelector + qsl(":hover { background-color: %1; }").arg(tokens.hoverSoft) + buttonSelector + qsl(":focus { border-color: %1; }").arg(tokens.accent.name());
+           + buttonSelector
+           + qsl(":hover { background-color: %1; }").arg(tokens.hoverSoft)
+           // The frame's extra width comes out of the padding, so the glyph holds still
+           + buttonSelector
+           + qsl(":focus { border: %1px solid %2; padding: %3px; }").arg(QString::number(scmFocusBorderWidth), tokens.focus.name(), QString::number(std::max(0, inset - scmFocusBorderWidth)));
 }
 
 namespace {
