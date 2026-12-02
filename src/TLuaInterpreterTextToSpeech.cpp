@@ -45,8 +45,10 @@
 
 #include <algorithm>
 #include <chrono>
+#include <functional>
 #include <limits>
 #include <math.h>
+#include <utility>
 
 #include <QCollator>
 #include <QCoreApplication>
@@ -57,6 +59,15 @@
 #ifdef QT_TEXTTOSPEECH_LIB
 #include <QTextToSpeech>
 #endif // QT_TEXTTOSPEECH_LIB
+
+// Set by an app whose platform has a screen reader that should say what scripts
+// say, as Android's TalkBack: true when it took the text, false to speak it here
+static std::function<bool(const QString&)> speechElsewhere;
+
+void TLuaInterpreter::setScriptSpeech(std::function<bool(const QString&)> speak)
+{
+    speechElsewhere = std::move(speak);
+}
 
 #ifdef QT_TEXTTOSPEECH_LIB
 QPointer<QTextToSpeech> speechUnit;
@@ -80,8 +91,37 @@ static constexpr std::chrono::milliseconds scmInterruptedSpeechGrace{250};
 // Built once: listing them walks the engine through every locale, which is slow
 // on some engines and can disturb one that is speaking.
 static QList<QVoice> speechAllVoices;
+// What ttsSpeak() was last given while the engine was still starting up. Android's
+// engine binds to the system's text to speech service in the background and stays
+// in Error until that is done; anything said before then is refused without a state
+// change, so it waits here for the engine's first Ready instead.
+static QString speechAwaitingEngine;
+// The last utterance went to setScriptSpeech()'s speaker, which reports no
+// progress: it counts as said at once, and the engine here stays idle.
+static bool speechHandedOver = false;
+// What the speaker took whose ttsSpeechStarted and ttsSpeechReady are still to be
+// raised, in order. A line for the engine here waits until they are, so its own
+// events cannot come before theirs.
+static QStringList speechUnannounced;
+// What ttsSpeak() gave the engine while those waited
+static QString speechAfterUnannounced;
 
 static const QTextToSpeech::State TEXT_TO_SPEECH_ERROR_STATE = QTextToSpeech::State::Error;
+
+std::optional<bool>& TLuaInterpreter::speechEngineStartingForTesting()
+{
+    static std::optional<bool> starting;
+    return starting;
+}
+
+static bool speechEngineStarting()
+{
+    if (const std::optional<bool>& starting = TLuaInterpreter::speechEngineStartingForTesting(); starting.has_value()) {
+        return *starting;
+    }
+    // Only Android's: speech-dispatcher's say() retries a connection that failed when it was built
+    return speechUnit->state() == TEXT_TO_SPEECH_ERROR_STATE && speechUnit->errorReason() == QTextToSpeech::ErrorReason::Initialization && speechUnit->engine() == QLatin1String("android");
+}
 
 // ttsStateChanged() raises this same event whenever the engine reports a state
 // edge into Speaking; ttsSpeak() raises it through here for the utterance an
@@ -94,6 +134,96 @@ static void raiseSpeechStartedEvent(const QString& text)
     event.mArgumentList.append(text);
     event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
     HostManager::self()->postInterHostEvent(nullptr, event, true);
+}
+
+static void raiseSpeechEvent(const QString& name)
+{
+    TEvent event{};
+    event.mArgumentList.append(name);
+    event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    HostManager::self()->postInterHostEvent(nullptr, event, true);
+}
+
+static void sayHere(const QString& textToSay)
+{
+    if (speechEngineStarting()) {
+        speechAwaitingEngine = textToSay;
+        return;
+    }
+
+    // recorded before say() because the engine can switch to Speaking inside
+    // that call, and ttsStateChanged() reports speechCurrent with the event
+    speechCurrent = textToSay;
+    speechStartAnnounced = false;
+    // Every engine stops what it is saying inside say() and reports Ready for
+    // it, some during the call and some shortly after. That Ready says the
+    // interrupted utterance ended, not that the engine has nothing to do, so
+    // ttsStateChanged() must not drain the queue over the top of this one.
+    speechInterrupting = (speechUnit->state() == QTextToSpeech::State::Speaking);
+    speechHandedOver = false;
+    speechUnit->say(textToSay);
+
+    // An engine that was already speaking stays in the Speaking state through
+    // all of that, and the events are raised off state edges - so without this
+    // nothing tells a script that what is being spoken has changed (#9659).
+    if (!speechStartAnnounced && speechUnit->state() == QTextToSpeech::State::Speaking) {
+        speechStartAnnounced = true;
+        raiseSpeechStartedEvent(textToSay);
+    }
+}
+
+static void announceHandedOverSpeech()
+{
+    while (!speechUnannounced.isEmpty()) {
+        if (!HostManager::self() || speechUnit.isNull()) {
+            speechUnannounced.clear();
+            speechAfterUnannounced.clear();
+            return;
+        }
+        raiseSpeechStartedEvent(speechUnannounced.first());
+        raiseSpeechEvent(QLatin1String("ttsSpeechReady"));
+        // Only now, so what its handlers give the engine waits behind it
+        speechUnannounced.removeFirst();
+    }
+    if (!speechAfterUnannounced.isEmpty()) {
+        sayHere(std::exchange(speechAfterUnannounced, QString()));
+    } else if (!speechQueue.isEmpty() && speechState == QTextToSpeech::State::Ready && speechUnit->state() == QTextToSpeech::State::Ready) {
+        TLuaInterpreter::ttsStateChanged(QTextToSpeech::State::Ready);
+    }
+}
+
+static bool handOverSpeech(const QString& text)
+{
+    if (!speechElsewhere || !speechElsewhere(text)) {
+        return false;
+    }
+    speechHandedOver = true;
+    speechCurrent = text;
+    speechStartAnnounced = true;
+    // From the event loop: a handler that speaks or queues the next line would otherwise run inside
+    // handOverQueue() with the line still queued, and a reader nest one call deeper per line
+    if (speechUnannounced.isEmpty()) {
+        QTimer::singleShot(0, QCoreApplication::instance(), &announceHandedOverSpeech);
+    }
+    speechUnannounced.append(text);
+    return true;
+}
+
+// Hands the queue over, in order, for as long as the speaker takes it; true
+// when it took all of it. Not past a line ttsSpeak() gave the engine, which is said first.
+static bool handOverQueue()
+{
+    if (!speechAfterUnannounced.isEmpty()) {
+        return false;
+    }
+    while (!speechQueue.isEmpty()) {
+        if (!handOverSpeech(speechQueue.first())) {
+            return false;
+        }
+        speechQueue.removeFirst();
+    }
+    bSpeechQueueing = false;
+    return true;
 }
 
 // Trimmed after the brackets go, so markup-only text such as "<>" is caught
@@ -188,6 +318,8 @@ int TLuaInterpreter::ttsSkip(lua_State* L)
     // produces is the engine going idle and must drain the queue as it always
     // has - it is not the interruption ttsSpeak() has to defend against.
     speechInterrupting = false;
+    speechAwaitingEngine.clear();
+    speechAfterUnannounced.clear();
     speechUnit->stop();
 
     return 0;
@@ -200,6 +332,15 @@ void TLuaInterpreter::ttsStateChanged(QTextToSpeech::State state)
     // report the end of an utterance after the profiles are gone at quit.
     // There is nobody left to tell, and nothing more should be said.
     if (!HostManager::self()) {
+        return;
+    }
+
+    // Said as the engine comes up, before a handler hears it is ready: a line the handler speaks would be talked over
+    if (state == QTextToSpeech::State::Ready && !speechAwaitingEngine.isEmpty()) {
+        speechCurrent = std::exchange(speechAwaitingEngine, QString());
+        speechStartAnnounced = false;
+        speechHandedOver = false;
+        speechUnit->say(speechCurrent);
         return;
     }
 
@@ -280,12 +421,18 @@ void TLuaInterpreter::ttsStateChanged(QTextToSpeech::State state)
         return;
     }
 
+    // Left queued until what the speaker took is announced, which drains it again
+    if (handOverQueue() || !speechUnannounced.isEmpty()) {
+        return;
+    }
+
     const QString textToSay = speechQueue.takeFirst();
 
     // recorded before say() because the engine can switch to Speaking inside
     // that call, and this function reports speechCurrent with the event
     speechCurrent = textToSay;
     speechStartAnnounced = false;
+    speechHandedOver = false;
     speechUnit->say(textToSay);
 
     return;
@@ -384,7 +531,13 @@ int TLuaInterpreter::ttsGetState(lua_State* L)
 {
     TLuaInterpreter::ttsBuild();
 
-    switch (speechUnit->state()) {
+    const QTextToSpeech::State state = speechUnit->state();
+    if (speechHandedOver && state != QTextToSpeech::State::Speaking && state != QTextToSpeech::State::Paused) {
+        lua_pushstring(L, "ttsSpeechReady");
+        return 1;
+    }
+
+    switch (state) {
     case QTextToSpeech::State::Ready:
         lua_pushstring(L, "ttsSpeechReady");
         break;
@@ -483,12 +636,17 @@ int TLuaInterpreter::ttsQueue(lua_State* L)
     event.mArgumentTypeList.append(ARGUMENT_TYPE_NUMBER);
     host.raiseEvent(event);
 
-    if (speechQueue.size() == 1 && speechUnit->state() == QTextToSpeech::State::Ready && !bSpeechQueueing) {
+    const QTextToSpeech::State state = speechUnit->state();
+    if (!bSpeechQueueing && state != QTextToSpeech::State::Speaking && state != QTextToSpeech::State::Paused && handOverQueue()) {
+        return 0;
+    }
+
+    if (speechQueue.size() == 1 && state == QTextToSpeech::State::Ready && !bSpeechQueueing) {
         bSpeechQueueing = true;
         // The engine says it is idle, so nothing is left of any utterance an
         // earlier ttsSpeak() interrupted and this queued line is free to start.
         speechInterrupting = false;
-        TLuaInterpreter::ttsStateChanged(speechUnit->state());
+        TLuaInterpreter::ttsStateChanged(state);
     }
 
     return 0;
@@ -514,23 +672,23 @@ int TLuaInterpreter::ttsSpeak(lua_State* L)
         return warnArgumentValue(L, __func__, qsl("skipped empty text to speak (TTS)"));
     }
 
-    // recorded before say() because the engine can switch to Speaking inside
-    // that call, and ttsStateChanged() reports speechCurrent with the event
-    speechCurrent = textToSay;
-    speechStartAnnounced = false;
-    // Every engine stops what it is saying inside say() and reports Ready for
-    // it, some during the call and some shortly after. That Ready says the
-    // interrupted utterance ended, not that the engine has nothing to do, so
-    // ttsStateChanged() must not drain the queue over the top of this one.
-    speechInterrupting = (speechUnit->state() == QTextToSpeech::State::Speaking);
-    speechUnit->say(textToSay);
+    if (handOverSpeech(textToSay)) {
+        // It replaces anything this engine was saying, as say() would
+        speechAwaitingEngine.clear();
+        speechAfterUnannounced.clear();
+        if (const QTextToSpeech::State state = speechUnit->state(); state == QTextToSpeech::State::Speaking || state == QTextToSpeech::State::Paused) {
+            // The hand-over raises Ready; the stop's own would repeat it
+            speechState = QTextToSpeech::State::Ready;
+            speechInterrupting = false;
+            speechUnit->stop();
+        }
+        return 0;
+    }
 
-    // An engine that was already speaking stays in the Speaking state through
-    // all of that, and the events are raised off state edges - so without this
-    // nothing tells a script that what is being spoken has changed (#9659).
-    if (!speechStartAnnounced && speechUnit->state() == QTextToSpeech::State::Speaking) {
-        speechStartAnnounced = true;
-        raiseSpeechStartedEvent(textToSay);
+    if (speechUnannounced.isEmpty()) {
+        sayHere(textToSay);
+    } else {
+        speechAfterUnannounced = textToSay;
     }
     return 0;
 }

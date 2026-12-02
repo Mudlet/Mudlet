@@ -30,6 +30,7 @@
 #include <cstring>
 
 class QDir;
+class QRegularExpression;
 
 #define qsl(s) QStringLiteral(s)
 
@@ -128,6 +129,13 @@ public:
     static bool unzip(const QString& archivePath, const QString& destination, const QDir& tmpDir);
 
     static QString dateTimeFormatWithoutZone(const QString& format);
+
+    // The script editor's whole-word search for needle. Not \b: beside punctuation it demands a word character,
+    // so "^You" could not match at a line start, and \w leaves out some combining marks, such as the spacing vowel
+    // signs of Indic scripts.
+    static QRegularExpression wholeWordSearch(const QString& needle, bool caseSensitive);
+    // Where wholeWordSearch()'s regex next matches haystack from from on, or -1
+    static int wholeWordSearchMatch(const QRegularExpression& regex, const QString& haystack, int from);
 };
 
 #endif // MUDLET_UTILS_H
