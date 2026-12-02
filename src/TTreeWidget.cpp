@@ -503,9 +503,8 @@ Qt::CheckState TTreeWidget::computedCheckState(QTreeWidgetItem* pItem)
     return pItem->checkState(0);
 }
 
-void TTreeWidget::setRowKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem, TVar* pVariable)
+void TTreeWidget::setOwnCheckState(QTreeWidgetItem* pItem, const Qt::CheckState state)
 {
-    const Qt::CheckState state = keptBySave(pVarUnit, pVariable) ? Qt::Checked : Qt::Unchecked;
     const Qt::ItemFlags flags = pItem->flags();
     // Set on an auto-tristate row, the state goes to every row under it as well
     const bool handedOn = pItem->childCount() && (flags & Qt::ItemIsAutoTristate);
@@ -516,7 +515,51 @@ void TTreeWidget::setRowKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem, T
     if (handedOn) {
         pItem->setFlags(flags);
     }
+}
+
+void TTreeWidget::setRowKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem, TVar* pVariable)
+{
+    setOwnCheckState(pItem, keptBySave(pVarUnit, pVariable) ? Qt::Checked : Qt::Unchecked);
     refreshKeptTables(pVarUnit, {pItem});
+}
+
+void TTreeWidget::setRowsKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem)
+{
+    TVar* pVariable = variableForRow(pVarUnit, pItem);
+    if (!pVariable) {
+        return;
+    }
+    const SaveReach reach = saveReachOf(pVarUnit, pVariable);
+    setOwnCheckState(pItem, reach.kept ? Qt::Checked : Qt::Unchecked);
+    if (pItem->type() == VariableRow::scmType) {
+        static_cast<VariableRow*>(pItem)->mSaveWritesIt = reach.kept;
+    }
+    setMemberRowsKeptAsSaved(pVarUnit, pItem, reach.membersWritten, reach.globalName);
+    QList<QTreeWidgetItem*> ancestors;
+    for (QTreeWidgetItem* pAncestor = pItem->parent(); pAncestor; pAncestor = pAncestor->parent()) {
+        ancestors.append(pAncestor);
+    }
+    refreshKeptTables(pVarUnit, ancestors);
+    viewport()->update();
+}
+
+// Each member's tick as addVariableRows() works it out
+void TTreeWidget::setMemberRowsKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem, const bool tableWritten, const QString& globalName)
+{
+    for (int i = 0; i < pItem->childCount(); ++i) {
+        QTreeWidgetItem* pMember = pItem->child(i);
+        TVar* pVariable = variableForRow(pVarUnit, pMember);
+        if (!pVariable) {
+            continue;
+        }
+        const bool rideAlong = !tableWritten || pVarUnit->isSaved(pVariable) || rideAlongAllowed(pVarUnit, globalName);
+        const bool kept = pVarUnit->saveWrites(pVariable, tableWritten, rideAlong);
+        setOwnCheckState(pMember, kept ? Qt::Checked : Qt::Unchecked);
+        if (pMember->type() == VariableRow::scmType) {
+            static_cast<VariableRow*>(pMember)->mSaveWritesIt = kept;
+        }
+        setMemberRowsKeptAsSaved(pVarUnit, pMember, kept && tableWritten, globalName);
+    }
 }
 
 void TTreeWidget::refreshKeptTables(VarUnit* pVarUnit, const QList<QTreeWidgetItem*>& rows)
@@ -556,24 +599,28 @@ bool TTreeWidget::rideAlongAllowed(VarUnit* pVarUnit, const QString& globalName)
     return !mGlobalsWithoutRideAlong->contains(globalName);
 }
 
-// The tick a rebuild gives the variable's row, worked out down from its global as the save reaches it
-bool TTreeWidget::keptBySave(VarUnit* pVarUnit, TVar* pVariable)
+// The tick a rebuild gives the variable's row, and whether the save writes its members along with it, worked out
+// down from its global as the save reaches it
+TTreeWidget::SaveReach TTreeWidget::saveReachOf(VarUnit* pVarUnit, TVar* pVariable)
 {
     QList<TVar*> fromTheVariable;
     for (TVar* pVar = pVariable; pVar && pVar != pVarUnit->getBase(); pVar = pVar->getParent()) {
         fromTheVariable.append(pVar);
     }
     if (fromTheVariable.isEmpty()) {
-        return false;
+        return {};
     }
-    const QString globalName = fromTheVariable.constLast()->getName();
-    bool tableWritten = false;
-    bool kept = false;
+    SaveReach reach{.globalName = fromTheVariable.constLast()->getName()};
     for (qsizetype i = fromTheVariable.size() - 1; i >= 0; --i) {
         TVar* pVar = fromTheVariable.at(i);
-        const bool rideAlong = !tableWritten || pVarUnit->isSaved(pVar) || rideAlongAllowed(pVarUnit, globalName);
-        kept = pVarUnit->saveWrites(pVar, tableWritten, rideAlong);
-        tableWritten = kept && (tableWritten || i == fromTheVariable.size() - 1);
+        const bool rideAlong = !reach.membersWritten || pVarUnit->isSaved(pVar) || rideAlongAllowed(pVarUnit, reach.globalName);
+        reach.kept = pVarUnit->saveWrites(pVar, reach.membersWritten, rideAlong);
+        reach.membersWritten = reach.kept && (reach.membersWritten || i == fromTheVariable.size() - 1);
     }
-    return kept;
+    return reach;
+}
+
+bool TTreeWidget::keptBySave(VarUnit* pVarUnit, TVar* pVariable)
+{
+    return saveReachOf(pVarUnit, pVariable).kept;
 }

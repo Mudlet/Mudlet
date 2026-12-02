@@ -28,6 +28,7 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QFile>
 #include <QIcon>
 #include <QImage>
 #include <QLabel>
@@ -38,13 +39,16 @@
 #include <QStyleOptionButton>
 #include <QStyleOptionViewItem>
 #include <QTreeWidget>
+#include <QXmlStreamReader>
 #include <QtTest/QtTest>
 #include <algorithm>
+#include <memory>
 
 #include "EditorTreeRowMetrics.h"
 #include "Host.h"
 #include "HostDialogs.h"
 #include "LuaInterface.h"
+#include "MudletApp.h"
 #include "PixelTestHelper.h"
 #include "ProfileSessionTestHelper.h"
 #include "SearchResultDelegate.h"
@@ -53,6 +57,7 @@
 #include "TVar.h"
 #include "VarUnit.h"
 #include "VariableTreeDelegate.h"
+#include "XMLexport.h"
 #include "dlgSourceEditorArea.h"
 #include "dlgTriggerEditor.h"
 #include "dlgVarsMainArea.h"
@@ -312,6 +317,81 @@ private:
         added.sort();
         dropped.sort();
         return qsl("added: %1; dropped: %2").arg(added.isEmpty() ? qsl("nothing") : added.join(qsl(", ")), dropped.isEmpty() ? qsl("nothing") : dropped.join(qsl(", ")));
+    }
+
+    // The dotted path of each variable in or under the global that a profile save writes, read back from the file
+    QStringList writtenPaths(const QString& global) const
+    {
+        const QString xmlPath = MudletApp::getMudletPath(enums::profileHomePath, mProfileName) + qsl("/variables-written.xml");
+        if (!std::make_shared<XMLexport>(mpHost)->exportPackage(xmlPath, true, false)) {
+            return {qsl("<the export failed>")};
+        }
+        QFile file(xmlPath);
+        if (!file.open(QIODevice::ReadOnly)) {
+            return {qsl("<the export could not be read>")};
+        }
+        QXmlStreamReader reader(&file);
+        QStringList paths;
+        QStringList names;
+        bool inPackage = false;
+        while (!reader.atEnd()) {
+            reader.readNext();
+            const QStringView tag = reader.name();
+            const bool variableTag = tag == u"VariableGroup" || tag == u"Variable";
+            if (reader.isStartElement()) {
+                if (tag == u"VariablePackage") {
+                    inPackage = true;
+                } else if (inPackage && variableTag) {
+                    names.append(QString());
+                } else if (inPackage && tag == u"name" && !names.isEmpty() && names.constLast().isEmpty()) {
+                    names.last() = reader.readElementText();
+                    const QString path = names.join(qsl("."));
+                    if (names.constFirst() == global) {
+                        paths << path;
+                    }
+                }
+            } else if (reader.isEndElement()) {
+                if (tag == u"VariablePackage") {
+                    inPackage = false;
+                } else if (inPackage && variableTag && !names.isEmpty()) {
+                    names.removeLast();
+                }
+            }
+        }
+        file.close();
+        QFile::remove(xmlPath);
+        paths.sort();
+        return paths;
+    }
+
+    // Each row from pRow down whose box says other than the save does: a box that is not empty - for a table, one
+    // with a dash or partly ticked as well - for a variable the save writes, and an empty one for any other
+    static void boxesAgainstTheSave(QTreeWidgetItem* pRow, const QString& path, const QStringList& written, QStringList& misses)
+    {
+        const Qt::CheckState state = pRow->checkState(0);
+        const bool shownKept = pRow->childCount() ? state != Qt::Unchecked : state == Qt::Checked;
+        if (shownKept != written.contains(path)) {
+            misses << qsl("%1 is %2 but the save %3")
+                              .arg(path,
+                                   state == Qt::Checked     ? qsl("ticked")
+                                   : state == Qt::Unchecked ? qsl("clear")
+                                                            : qsl("dashed"),
+                                   written.contains(path) ? qsl("writes it") : qsl("leaves it out"));
+        }
+        for (int i = 0; i < pRow->childCount(); ++i) {
+            boxesAgainstTheSave(pRow->child(i), qsl("%1.%2").arg(path, pRow->child(i)->text(0)), written, misses);
+        }
+    }
+
+    QString boxesAgainstTheSave(const QString& global) const
+    {
+        QTreeWidgetItem* pRow = variableRow(global);
+        if (!pRow) {
+            return qsl("%1 has no row").arg(global);
+        }
+        QStringList misses;
+        boxesAgainstTheSave(pRow, global, writtenPaths(global), misses);
+        return misses.join(qsl("; "));
     }
 
     // Mirrors updateHiddenVariablesCount(), so a case knows the expected count
@@ -1425,6 +1505,59 @@ private slots:
         QVERIFY2(varUnit()->savedVars == kept, qPrintable(qsl("choosing rows changed what the profile keeps - %1").arg(keptChanges(kept, varUnit()->savedVars))));
         QCOMPARE(pKept->checkState(0), Qt::Checked);
         QCOMPARE(pFree->checkState(0), Qt::Unchecked);
+    }
+
+    // A hidden member goes into the save only with an entry of its own, so hiding one that goes with its table
+    // takes it out, and its box and those of the rows under it go with it
+    void test_hidingAMemberSavedWithItsTableLeavesItOut()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaHideRide = { a = 1, b = 2, c = 3, t = { x = 1 } }\n")), "the variables this case reads could not be made");
+        QCheckBox* pHide = mpEditor->mpVarsMainArea->checkBox_variable_hidden;
+        const QSet<QString> keptBefore = varUnit()->savedVars;
+        const auto restore = qScopeGuard([this, keptBefore]() {
+            varUnit()->savedVars = keptBefore;
+            varUnit()->removeHidden(qsl("qaHideRide.c"));
+            varUnit()->removeHidden(qsl("qaHideRide.t"));
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaHideRide = nil\n"));
+            openTheVariablesView();
+        });
+        varUnit()->savedVars.insert(qsl("qaHideRide"));
+        varUnit()->savedVars.insert(qsl("qaHideRide.a"));
+        openTheVariablesView();
+        QCOMPARE(writtenPaths(qsl("qaHideRide")), QStringList({qsl("qaHideRide"), qsl("qaHideRide.a"), qsl("qaHideRide.b"), qsl("qaHideRide.c"), qsl("qaHideRide.t"), qsl("qaHideRide.t.x")}));
+        const QSet<QString> kept = varUnit()->savedVars;
+
+        for (const QString& member : {qsl("c"), qsl("t")}) {
+            QTreeWidgetItem* pMember = memberRow(variableRow(qsl("qaHideRide")), member);
+            QVERIFY(pMember);
+            selectVariable(pMember);
+            QVERIFY(!pHide->isChecked());
+            pHide->click();
+            QCoreApplication::processEvents();
+        }
+        QVERIFY2(varUnit()->savedVars == kept, qPrintable(qsl("hiding members changed what the profile keeps - %1").arg(keptChanges(kept, varUnit()->savedVars))));
+        const QStringList withoutHidden{qsl("qaHideRide"), qsl("qaHideRide.a"), qsl("qaHideRide.b")};
+        QCOMPARE(writtenPaths(qsl("qaHideRide")), withoutHidden);
+        QString misses = boxesAgainstTheSave(qsl("qaHideRide"));
+        QVERIFY2(misses.isEmpty(), qPrintable(qsl("with members hidden, %1").arg(misses)));
+
+        QTreeWidgetItem* pTable = variableRow(qsl("qaHideRide"));
+        selectVariable(memberRow(pTable, qsl("a")));
+        selectVariable(memberRow(pTable, qsl("t")));
+        selectVariable(pTable);
+        QVERIFY2(varUnit()->savedVars == kept, qPrintable(qsl("choosing rows changed what the profile keeps - %1").arg(keptChanges(kept, varUnit()->savedVars))));
+        QCOMPARE(writtenPaths(qsl("qaHideRide")), withoutHidden);
+        misses = boxesAgainstTheSave(qsl("qaHideRide"));
+        QVERIFY2(misses.isEmpty(), qPrintable(qsl("once rows were chosen, %1").arg(misses)));
+
+        selectVariable(memberRow(pTable, qsl("c")));
+        QVERIFY(pHide->isChecked());
+        pHide->click();
+        QCoreApplication::processEvents();
+        QVERIFY2(varUnit()->savedVars == kept, qPrintable(qsl("showing a member again changed what the profile keeps - %1").arg(keptChanges(kept, varUnit()->savedVars))));
+        QCOMPARE(writtenPaths(qsl("qaHideRide")), QStringList({qsl("qaHideRide"), qsl("qaHideRide.a"), qsl("qaHideRide.b"), qsl("qaHideRide.c")}));
+        misses = boxesAgainstTheSave(qsl("qaHideRide"));
+        QVERIFY2(misses.isEmpty(), qPrintable(qsl("with a member shown again, %1").arg(misses)));
     }
 
     // The rebuild drops the row the form's edit belongs to, so the edit is saved first, as leaving the view saves it

@@ -2983,8 +2983,12 @@ void dlgTriggerEditor::slot_hideVariable(bool status)
         } else {
             vu->removeHidden(var);
         }
-        // The row stays in the tree until the variables are reread, so its hidden mark is updated here
+        // The row stays in the tree until the variables are reread, so its hidden mark is updated here, as are the
+        // boxes of the rows the save writes or leaves out with it
+        mChangingVar = true;
         refreshVariableRow(mpCurrentVarItem);
+        treeWidget_variables->setRowsKeptAsSaved(vu, mpCurrentVarItem);
+        mChangingVar = false;
         updateHiddenVariablesCount();
     }
 }

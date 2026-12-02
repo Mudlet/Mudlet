@@ -1992,7 +1992,9 @@ would work out an empty box from the member rows. Choosing a row changes nothing
 the profile keeps: it sets that row's own box to what the save writes and leaves
 the rows under it alone. A click on a box goes by the boxes as Qt works them out,
 without that dash (`TTreeWidget::computedCheckState()`), so unticking the last
-ticked member of a table drops the table. Unticking a member
+ticked member of a table drops the table. Hiding a variable, or showing it
+again, changes nothing the profile keeps either, and sets the boxes of its row
+and of the rows under it to what the save then writes. Unticking a member
 that goes with a table the profile still keeps cannot take it out of the save,
 which has no way to leave out such a member; its box stays clear until the row
 is chosen again or the tree is rebuilt.

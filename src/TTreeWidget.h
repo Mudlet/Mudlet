@@ -99,6 +99,9 @@ public:
     // Sets the row's own state to whether a profile save writes its variable, as a rebuild would, without
     // handing it on to the rows under it
     void setRowKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem, TVar* pVariable);
+    // Sets the boxes of the row and of every row under it as a rebuild would, after something other than a click
+    // on a box changed what a profile save writes
+    void setRowsKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem);
     // For each row, after savedVars has changed under it: whether a profile save writes its variable,
     // with an entry of its own or along with its table, which is what gives a kept table its dash
     void refreshKeptTables(VarUnit* pVarUnit, const QList<QTreeWidgetItem*>& rows);
@@ -121,8 +124,17 @@ private:
     void addVariableRows(VarUnit* pVarUnit, QTreeWidgetItem* pParent, TVar* pVariable, const VariableRowFilter& filter, VariableRowLook& look, bool tableWritten, const QString& globalName);
     bool rowsStandForCurrentVariables(VarUnit* pVarUnit) const;
     void adoptVariableTree(VarUnit* pVarUnit);
+    struct SaveReach
+    {
+        bool kept = false;
+        bool membersWritten = false;
+        QString globalName;
+    };
     bool rideAlongAllowed(VarUnit* pVarUnit, const QString& globalName);
+    SaveReach saveReachOf(VarUnit* pVarUnit, TVar* pVariable);
     bool keptBySave(VarUnit* pVarUnit, TVar* pVariable);
+    static void setOwnCheckState(QTreeWidgetItem* pItem, Qt::CheckState state);
+    void setMemberRowsKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem, bool tableWritten, const QString& globalName);
 
     bool mIsDropAction;
     QPointer<Host> mpHost;
