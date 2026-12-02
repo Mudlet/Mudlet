@@ -5459,7 +5459,7 @@ void dlgProfilePreferences::initWithHost(Host* pHost)
                         break;
                     default: {
                     } // There are a significant number of other errors
-                        // that are not handled here!
+                    // that are not handled here!
                     }
                 }
             }
@@ -10544,7 +10544,8 @@ void dlgProfilePreferences::followMainConsoleWrap()
         frame_wrap_at->setDisabled(mpHost->mWrapToWindow);
         mSnapshot.take(mpCheckBox_wrapToWindow);
     }
-    if (mpHost->mWrapToWindow || !mSnapshot.dirty(wrap_at_spinBox)) {
+    // A width being typed, or set after unticking the box before the untick is applied, is the player's
+    if (mpCheckBox_wrapToWindow->isChecked() || !mSnapshot.editedWithParts(wrap_at_spinBox)) {
         wrap_at_spinBox->setValue(mpHost->mWrapAt);
         // With its line edit, which the snapshot holds too and would otherwise keep refreshFromSettings() standing down
         mSnapshot.takeWithParts(wrap_at_spinBox);

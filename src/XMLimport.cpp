@@ -1335,6 +1335,10 @@ void XMLimport::readHost(Host* pHost)
     }
 
     pHost->setUserBorders(borders);
+    // After <wrapAt>, which would otherwise replace the width just fitted
+    if (pHost->fitWrapToWindow()) {
+        emit pHost->signal_mainConsoleWrapChanged();
+    }
     pHost->loadPackageInfo();
     // The map holds its own copy of the ANSI colours just read, for environments 257 to 272
     pHost->mpMap->restore16ColorSet();

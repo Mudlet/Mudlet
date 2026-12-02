@@ -2738,9 +2738,11 @@ void Host::updateDisplayDimensions()
     mTelnet.checkNAWS();
 }
 
-void Host::setScreenDimensions(const int width, const int height)
+void Host::setScreenDimensions(const int width, const int height, const int visibleColumns)
 {
-    const bool widthChanged = std::exchange(mScreenWidth, width) != width;
+    const int visible = visibleColumns < 0 ? width : visibleColumns;
+    const bool screenWidthChanged = std::exchange(mScreenWidth, width) != width;
+    const bool widthChanged = std::exchange(mVisibleColumns, visible) != visible || screenWidthChanged;
     mScreenHeight = height;
     // Every measurement, not only a new width: the first one may match what the profile loaded with
     if (fitWrapToWindow() || widthChanged) {
@@ -2751,7 +2753,7 @@ void Host::setScreenDimensions(const int width, const int height)
 int Host::windowColumns() const
 {
     const int gutter = mainConsoleShowsTimeStamps() ? TBuffer::smTimeStampFormat.size() : 0;
-    return std::max(1, mScreenWidth - gutter);
+    return std::max(1, mVisibleColumns - gutter);
 }
 
 // With no view nothing is drawn to fit, and a frontend of its own lays the text out itself
@@ -8699,10 +8701,11 @@ void Host::layOutMainAreaWithNoView(const MainAreaChange change)
     const QSize textArea = mainTextRectWithNoView().size();
     const QFontMetrics metrics(consoleFrontend()->mainTextFont());
     // As TTextEdit::updateScreenView() counts it, and NAWS carries no more than 16 bits
-    const int columns = std::clamp(textArea.width() / std::max(1, metrics.averageCharWidth()), 40, 65535);
+    const int visibleColumns = std::clamp(textArea.width() / std::max(1, metrics.averageCharWidth()), 1, 65535);
+    const int columns = std::max(40, visibleColumns);
     const int rows = std::clamp(textArea.height() / std::max(1, metrics.height()), 1, 65535);
-    if (columns != mScreenWidth || rows != mScreenHeight) {
-        setScreenDimensions(columns, rows);
+    if (columns != mScreenWidth || rows != mScreenHeight || visibleColumns != mVisibleColumns) {
+        setScreenDimensions(columns, rows, visibleColumns);
         updateDisplayDimensions();
     }
     emit signal_mainAreaLaidOut();

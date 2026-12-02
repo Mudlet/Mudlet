@@ -467,7 +467,8 @@ void TTextEdit::updateScreenView()
         if (!drawable.isEmpty()) {
             const bool measuresWidth = !mIsLowerPane || mpConsole->mUpperPane->drawableSize().isEmpty();
             const int columns = measuresWidth ? mScreenWidth : mpHost->mScreenWidth;
-            mpHost->setScreenDimensions(columns, mpConsole->mUpperPane->mainWindowRows());
+            const int visibleColumns = measuresWidth ? std::max(1, currentScreenWidth) : mpHost->mVisibleColumns;
+            mpHost->setScreenDimensions(columns, mpConsole->mUpperPane->mainWindowRows(), visibleColumns);
         }
     } else {
         mScreenWidth = currentScreenWidth;

@@ -929,7 +929,8 @@ public:
 
     void setDockLayoutUpdated(const QString&);
     bool commitLayoutUpdates(bool flush = false);
-    void setScreenDimensions(const int width, const int height);
+    // visibleColumns: what the view really shows, as width (what NAWS reports) never goes below 40
+    void setScreenDimensions(const int width, const int height, const int visibleColumns = -1);
     // The columns of game text the main console shows, less any timestamp gutter
     int windowColumns() const;
     void setWrapToWindow(const bool fit);
@@ -1298,6 +1299,7 @@ public:
     bool mResetProfile = false;
     int mScreenHeight = 25;
     int mScreenWidth = 90;
+    int mVisibleColumns = 90;
     // With no view, what the game is told (NAWS) in place of mScreenWidth and mScreenHeight, from a frontend that
     // counts the main console's columns and rows in a font of its own: THeadlessSession::setGameScreenSize()
     std::optional<QSize> mGameScreenSize;
