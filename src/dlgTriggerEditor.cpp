@@ -239,6 +239,8 @@ static constexpr int scmEditorPatternTypeChrome = 60;
 static constexpr int scmEditorPatternNumberDigits = 2;
 static constexpr int scmEditorPatternDeleteButtonSize = 22;
 static constexpr int scmEditorPatternDeleteGlyphSize = 13;
+// From the cross's edge to its glyph, the focus hairline included
+static constexpr int scmEditorCrossInset = 2;
 static constexpr int scmEditorPatternDropIndicatorHeight = 2;
 static constexpr int scmEditorPatternDragThreshold = 4;
 static constexpr int scmEditorPatternRowLimit = 50;
@@ -1270,11 +1272,25 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
         mProfileSaveAsAction->setToolTip(disabledSaving);
     }
 
-    auto* nextSectionShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::Key_Tab), this);
+#if defined(Q_OS_MACOS)
+    // Qt::CTRL is Command on macOS and Command+Tab is the system's app switcher; Qt::META is the Control key there
+    constexpr Qt::Modifier sectionModifier = Qt::META;
+#else
+    constexpr Qt::Modifier sectionModifier = Qt::CTRL;
+#endif
+    auto* nextSectionShortcut = new QShortcut(QKeySequence(sectionModifier | Qt::Key_Tab), this);
     QObject::connect(nextSectionShortcut, &QShortcut::activated, this, &dlgTriggerEditor::slot_nextSection);
 
-    QShortcut* previousSectionShortcut = new QShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_Tab), this);
+    QShortcut* previousSectionShortcut = new QShortcut(QKeySequence(sectionModifier | Qt::SHIFT | Qt::Key_Tab), this);
     connect(previousSectionShortcut, &QShortcut::activated, this, &dlgTriggerEditor::slot_previousSection);
+
+    // Tab indents in the code and in a button's stylesheet, so a screen reader is told the way out
+    //: Accessible description of the editor's code pane and of a button's stylesheet field, read by a screen reader. %1 and %2 are the shortcuts that move the keyboard to the next and the previous part of the editor, such as Ctrl+Tab and Ctrl+Shift+Tab.
+    const QString tabIndentsHint = tr("Tab indents. Press %1 for the next part of the editor or %2 for the previous one.")
+                                           .arg(nextSectionShortcut->key().toString(QKeySequence::NativeText), previousSectionShortcut->key().toString(QKeySequence::NativeText));
+    mpSourceEditorEdbee->textEditorComponent()->setAccessibleName(codeHeaderTitleFor(mCurrentView));
+    mpSourceEditorEdbee->textEditorComponent()->setAccessibleDescription(tabIndentsHint);
+    mpActionsMainArea->plainTextEdit_action_css->setAccessibleDescription(tabIndentsHint);
 
     mpShortcutActivateMainWindow = new QShortcut(this);
     connect(mpShortcutActivateMainWindow, &QShortcut::activated, this, &dlgTriggerEditor::slot_activateMainWindow);
@@ -1378,7 +1394,8 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     addEditorSidebarRow(viewVarsAction, EditorViewType::cmVarsView, qsl(":/icons/editor-variables.svg"));
     mpSidebarItem_folders = addEditorSidebarRow(mpViewFoldersAction, EditorViewType::cmUnknownView, qsl(":/icons/editor-folder.svg"));
     mpSidebarItem_folders->setData(scmRole_editorSidebarFolders, true);
-    mpSidebarItem_folders->setHidden(!mpViewFoldersAction->isVisible());
+    mEditorSidebarFoldersRow = mpListWidget_editorSidebar->row(mpSidebarItem_folders);
+    setEditorSidebarFoldersRowShown(mpViewFoldersAction->isVisible());
     addEditorSidebarSeparator();
     addEditorSidebarRow(viewErrorsAction, EditorViewType::cmUnknownView, qsl(":/icons/editor-errors.svg"));
     addEditorSidebarRow(viewStatsAction, EditorViewType::cmUnknownView, qsl(":/icons/editor-statistics.svg"));
@@ -1578,6 +1595,9 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     auto pLineEdit_searchTerm = comboBox_searchTerms->lineEdit();
     //: Placeholder in the editor's search field, which searches the profile's own triggers, aliases, scripts and the rest
     pLineEdit_searchTerm->setPlaceholderText(tr("Search items..."));
+    // The keyboard lands on the combo box, the field's focus proxy, and a screen reader names it from there
+    //: Accessible name of the editor's search field, which searches the profile's own triggers, aliases, scripts and the rest
+    comboBox_searchTerms->setAccessibleName(tr("Search items"));
 
     mpAction_searchOptions = new QAction(tr("Search Options"), this);
     mpAction_searchOptions->setObjectName(qsl("mpAction_searchOptions"));
@@ -1784,6 +1804,9 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     mpTriggersMainArea->installEventFilter(this);
 
     mpScrollArea = mpTriggersMainArea->scrollArea;
+    // Otherwise a Tab stop with nothing to type into. QScrollArea::focusNextPrevChild() still scrolls a row Tab
+    // reaches into view, whatever the area's own policy.
+    mpScrollArea->setFocusPolicy(Qt::NoFocus);
     // QAbstractScrollArea fills its viewport with QPalette::Base, which drew the pattern rows as a field-coloured box
     mpScrollArea->setFrameShape(QFrame::NoFrame);
     mpScrollArea->viewport()->setAutoFillBackground(false);
@@ -1807,7 +1830,7 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
 
     showPatternItems(1);
     setupPatternNavigationShortcuts();
-    updatePatternTabOrder();
+    updateEditorTabOrder();
 
     connect(mpHost, &Host::signal_editorThemeChanged, this, &dlgTriggerEditor::slot_editorThemeChanged);
     connect(mpHost, &Host::signal_editorCleanResetRequested, this, &dlgTriggerEditor::doCleanReset);
@@ -2448,6 +2471,12 @@ void dlgTriggerEditor::createPatternItem(int index)
     pItem->toolButton_deletePattern->setToolTip(utils::richText(tr("Delete this pattern")));
     //: Name of a pattern row's delete button as a screen reader speaks it. %1 is the number of the row it belongs to.
     pItem->toolButton_deletePattern->setAccessibleName(tr("Delete pattern %1").arg(index + 1));
+    //: Name of a pattern row's text field as a screen reader speaks it. %1 is the number of the row it belongs to.
+    pItem->singleLineTextEdit_pattern->setAccessibleName(tr("Pattern %1").arg(index + 1));
+    //: Name of the dropdown that sets what kind of pattern a row holds, as a screen reader speaks it. %1 is the number of the row it belongs to.
+    pItem->comboBox_patternType->setAccessibleName(tr("Pattern %1 type").arg(index + 1));
+    //: Name of the number box a line spacer pattern shows in place of a text field, holding how many lines go by before the next pattern is looked for, as a screen reader speaks it. %1 is the number of the row it belongs to.
+    pItem->spinBox_lineSpacer->setAccessibleName(tr("Pattern %1 lines").arg(index + 1));
     // Its glyph only shows under the mouse, so the keyboard needs its own way in
     pItem->toolButton_deletePattern->setFocusPolicy(Qt::TabFocus);
     pItem->toolButton_deletePattern->setFixedSize(scmEditorPatternDeleteButtonSize, scmEditorPatternDeleteButtonSize);
@@ -2501,7 +2530,7 @@ void dlgTriggerEditor::showPatternItems(int count)
     mVisiblePatternCount = count;
     updatePatternPlaceholders();
     updateAddPatternButton();
-    updatePatternTabOrder();
+    updateEditorTabOrder();
 }
 
 void dlgTriggerEditor::updatePatternPlaceholders()
@@ -2809,7 +2838,7 @@ void dlgTriggerEditor::movePatternRowContent(const int from, const int to)
 
     slot_itemEdited();
     compactPatternRows();
-    updatePatternTabOrder();
+    updateEditorTabOrder();
 }
 
 // The row widgets are a pool that is never reordered, so a delete shifts content up and empties the last row
@@ -2829,7 +2858,7 @@ void dlgTriggerEditor::deletePatternRow(const int row)
 
     slot_itemEdited();
     compactPatternRows();
-    updatePatternTabOrder();
+    updateEditorTabOrder();
 }
 
 int dlgTriggerEditor::patternRowAt(const QPoint& itemsPos) const
@@ -3816,6 +3845,10 @@ void dlgTriggerEditor::setSearchResultsShown(const bool shown)
 // setFocus() on a hidden tree does nothing, which would leave the panel's shortcuts nowhere to fire from
 void dlgTriggerEditor::focusPanelTree(QWidget* pTreeWidget)
 {
+    // Moved and moved back, the focus would have a screen reader read out the tree between two sections
+    if (mEditorSidebarKeepsFocus) {
+        return;
+    }
     if (mpWidget_itemTreesPane && !mpWidget_itemTreesPane->isVisibleTo(searchSplitter)) {
         treeWidget_searchResults->setFocus();
         return;
@@ -8760,7 +8793,7 @@ void dlgTriggerEditor::setupPatternControls(const int type, dlgTriggerPatternEdi
     }
 
     checkForMoreThanOneTriggerItem();
-    updatePatternTabOrder();
+    updateEditorTabOrder();
     updatePatternPlaceholders();
 }
 
@@ -8896,73 +8929,130 @@ bool dlgTriggerEditor::focusPreviousPatternItem(const dlgTriggerPatternEdit* cur
 }
 
 
-void dlgTriggerEditor::updatePatternTabOrder()
+// Qt's own order is the order the widgets were made in, which the rows built in code, the pattern rows and the
+// event chips all break. The view's hidden widgets stay in the chain: Tab passes over them, so a row that shows or
+// hides keeps its place, and only a view change or a widget made later needs this run again.
+void dlgTriggerEditor::updateEditorTabOrder()
 {
-    if (!mpTriggersMainArea) {
+    if (!mpListWidget_editorSidebar || !mpSourceEditorEdbee) {
         return;
     }
 
-    QWidget* previous = mpTriggersMainArea->lineEdit_trigger_name;
-    auto addToChain = [&previous, this](QWidget* next) {
-        if (!next || !previous) {
-            if (next) {
-                previous = next;
-            }
-            return;
-        }
+    QList<QWidget*> stops{mpListWidget_editorSidebar, mpToggle_editorSidebar, comboBox_searchTerms};
+    if (mCurrentView == EditorViewType::cmVarsView) {
+        stops << checkBox_displayAllVariables << mpCheckBox_showFunctionVariables.data();
+    }
+    // One of the three shows at a time
+    stops << treeWidget_searchResults << mpFolderTree << treeForView(mCurrentView);
+    // The notice sits over the form, and its links take the keyboard
+    stops << mpSystemMessageArea->notificationAreaMessageBox;
+    stops << editorFormTabStops(mCurrentView);
+    // On the heading over the code, shown while the item reports an error
+    stops << mpWidget_editorCompileNote << mpSourceEditorEdbee->textEditorComponent();
 
-        if (!next->isVisibleTo(mpTriggersMainArea)) {
-            return;
-        }
-
-        QWidget::setTabOrder(previous, next);
-        previous = next;
-    };
-
-    // The ID pill is a label and takes no focus. spinBox_lineMargin is always
-    // hidden: the two segments are how the mode it holds is reached.
-    addToChain(mpTriggersMainArea->lineEdit_trigger_command);
-    addToChain(mpTriggersMainArea->toolButton_toggleExtraControls);
-    addToChain(mpRadioButton_matchAny);
-    addToChain(mpRadioButton_matchAll);
-    addToChain(mpSpinBox_matchWithinLines);
-    addToChain(mpTriggersMainArea->checkBox_perlSlashGOption);
-    addToChain(mpTriggersMainArea->spinBox_stayOpen);
-    addToChain(mpTriggersMainArea->checkBox_filterTrigger);
-    addToChain(mpTriggersMainArea->checkBox_soundTrigger);
-    addToChain(mpTriggersMainArea->lineEdit_soundFile);
-    addToChain(mpTriggersMainArea->toolButton_clearSoundFile);
-    addToChain(mpTriggersMainArea->checkBox_triggerColorizer);
-    addToChain(mpTriggersMainArea->pushButtonFgColor);
-    addToChain(mpTriggersMainArea->pushButtonBgColor);
-
-    for (int i = 0; i < mVisiblePatternCount && i < mTriggerPatternEdit.size(); ++i) {
-        auto* item = mTriggerPatternEdit.value(i, nullptr);
-        if (!item || !item->isVisible()) {
+    QWidget* pPrevious = nullptr;
+    for (QWidget* pStop : std::as_const(stops)) {
+        // setTabOrder() does nothing with a widget that takes no focus or is in another window, which would leave
+        // the rest of the chain where it was
+        if (!pStop || pStop->focusPolicy() == Qt::NoFocus || pStop->window() != this) {
             continue;
         }
-
-        QWidget* first = firstFocusablePatternWidget(item);
-        addToChain(first);
-
-        if (item->spinBox_lineSpacer->isVisible() && item->spinBox_lineSpacer != first) {
-            addToChain(item->spinBox_lineSpacer);
+        if (pPrevious) {
+            QWidget::setTabOrder(pPrevious, pStop);
         }
-        if (item->pushButton_fgColor->isVisible()) {
-            addToChain(item->pushButton_fgColor);
-        }
-        if (item->pushButton_bgColor->isVisible()) {
-            addToChain(item->pushButton_bgColor);
-        }
-        if (item->comboBox_patternType->isVisible()) {
-            addToChain(item->comboBox_patternType);
-        }
-        // Drawn only under the mouse, but the row shows it while it holds focus
-        addToChain(item->toolButton_deletePattern);
+        pPrevious = pStop;
     }
-    // The grip is left out: Ctrl+Alt+Up and Ctrl+Alt+Down reorder from the keyboard
-    addToChain(mpButton_addPattern);
-    addToChain(mpSourceEditorEdbee);
+}
+
+// In reading order
+QList<QWidget*> dlgTriggerEditor::editorFormTabStops(const EditorViewType view) const
+{
+    switch (view) {
+    case EditorViewType::cmTriggerView: {
+        // The ID pill is a label and takes no focus. spinBox_lineMargin is always
+        // hidden: the two segments are how the mode it holds is reached.
+        QList<QWidget*> stops{mpTriggersMainArea->lineEdit_trigger_name,
+                              mpTriggersMainArea->lineEdit_trigger_command,
+                              mpTriggersMainArea->toolButton_toggleExtraControls,
+                              mpRadioButton_matchAny,
+                              mpRadioButton_matchAll,
+                              mpSpinBox_matchWithinLines,
+                              mpTriggersMainArea->checkBox_perlSlashGOption,
+                              mpTriggersMainArea->spinBox_stayOpen,
+                              mpTriggersMainArea->checkBox_filterTrigger,
+                              mpTriggersMainArea->checkBox_soundTrigger,
+                              mpTriggersMainArea->lineEdit_soundFile,
+                              mpTriggersMainArea->toolButton_clearSoundFile,
+                              mpTriggersMainArea->checkBox_triggerColorizer,
+                              mpTriggersMainArea->pushButtonFgColor,
+                              mpTriggersMainArea->pushButtonBgColor};
+        // A row shows the field, spin box or colour buttons its pattern type needs, so it holds them all. The rows
+        // past the last one shown are the pool's, and showPatternItems() runs this again when it shows one.
+        // The grip is left out: Ctrl+Alt+Up and Ctrl+Alt+Down reorder from the keyboard.
+        for (int i = 0; i < mVisiblePatternCount && i < mTriggerPatternEdit.size(); ++i) {
+            const auto* pItem = mTriggerPatternEdit.at(i);
+            if (!pItem) {
+                continue;
+            }
+            stops << pItem->comboBox_patternType << pItem->pushButton_fgColor << pItem->pushButton_bgColor << pItem->singleLineTextEdit_pattern << pItem->spinBox_lineSpacer;
+            // Drawn only under the mouse, but the row shows it while it holds focus
+            stops << pItem->toolButton_deletePattern;
+        }
+        stops << mpButton_addPattern;
+        return stops;
+    }
+    case EditorViewType::cmAliasView:
+        return {mpAliasMainArea->lineEdit_alias_name, mpAliasMainArea->lineEdit_alias_command, mpAliasMainArea->lineEdit_alias_pattern};
+    case EditorViewType::cmScriptView: {
+        QList<QWidget*> stops{mpScriptsMainArea->lineEdit_script_name};
+        if (mpChipRow_scriptEvents) {
+            stops << mpChipRow_scriptEvents->tabStops();
+        }
+        return stops;
+    }
+    case EditorViewType::cmTimerView: {
+        QList<QWidget*> stops{mpTimersMainArea->lineEdit_timer_name, mpTimersMainArea->lineEdit_timer_command};
+        // Where a translation's sentence puts each field
+        if (QLayout* pSentence = mpWidget_timerInterval ? mpWidget_timerInterval->layout() : nullptr) {
+            for (int i = 0, total = pSentence->count(); i < total; ++i) {
+                if (QWidget* pField = pSentence->itemAt(i)->widget(); qobject_cast<QAbstractSpinBox*>(pField)) {
+                    stops << pField;
+                }
+            }
+        }
+        return stops;
+    }
+    case EditorViewType::cmKeysView:
+        return {mpKeysMainArea->lineEdit_key_name, mpKeysMainArea->lineEdit_key_command, mpKeysMainArea->lineEdit_key_binding, mpButton_keyClear};
+    case EditorViewType::cmActionView:
+        return {mpActionsMainArea->lineEdit_action_name,
+                mpActionsMainArea->comboBox_action_button_rotation,
+                mpActionsMainArea->checkBox_action_button_isPushDown,
+                mpActionsMainArea->lineEdit_action_button_command_down,
+                mpActionsMainArea->lineEdit_action_button_command_up,
+                mpActionsMainArea->lineEdit_action_icon,
+                mpActionsMainArea->comboBox_action_bar_location,
+                mpActionsMainArea->comboBox_action_bar_orientation,
+                mpActionsMainArea->spinBox_action_bar_columns,
+                mpActionsMainArea->spinBox_action_bar_offsetToFirstButton,
+                mpActionsMainArea->plainTextEdit_action_css};
+    case EditorViewType::cmVarsView:
+        return {mpVarsMainArea->lineEdit_var_name, mpVarsMainArea->comboBox_variable_key_type, mpVarsMainArea->comboBox_variable_value_type, mpVarsMainArea->checkBox_variable_hidden};
+    case EditorViewType::cmUnknownView:
+        break;
+    }
+    return {};
+}
+
+// The first chip, or the add button while there are none
+QWidget* dlgTriggerEditor::firstScriptEventStop() const
+{
+    for (QWidget* pStop : mpChipRow_scriptEvents->tabStops()) {
+        if (pStop->isVisibleTo(mpChipRow_scriptEvents)) {
+            return pStop;
+        }
+    }
+    return mpScriptsMainArea->lineEdit_script_name;
 }
 
 void dlgTriggerEditor::slot_changedPattern()
@@ -11542,6 +11632,8 @@ void dlgTriggerEditor::changeView(EditorViewType view)
     if (mpLabel_editorCodeHeaderTitle) {
         mpLabel_editorCodeHeaderTitle->setText(codeHeaderTitleFor(view));
     }
+    // The heading is drawn on the splitter handle, so it is no label a screen reader finds for the pane
+    mpSourceEditorEdbee->textEditorComponent()->setAccessibleName(codeHeaderTitleFor(view));
 
     mpExportAction->setEnabled(view != EditorViewType::cmVarsView && view != EditorViewType::cmUnknownView);
 
@@ -11642,6 +11734,8 @@ void dlgTriggerEditor::changeView(EditorViewType view)
     syncEditorSidebarSelection();
 
     updateEditorItemCounts();
+
+    updateEditorTabOrder();
 
     // If we disabled updates during view change, ensure they get re-enabled
     // (selection handlers will also re-enable via restoreEditorState, but this
@@ -12933,9 +13027,14 @@ void dlgTriggerEditor::slot_nextSection()
             mpScriptsMainArea->lineEdit_script_name->setFocus();
             return;
         }
+        // The events are a part of their own, between the name and the code
+        if (mpChipRow_scriptEvents->isAncestorOf(QApplication::focusWidget())) {
+            mpSourceEditorEdbee->setFocus();
+            return;
+        }
         for (auto child : mpScriptsMainArea->findChildren<QWidget*>()) {
             if (child->hasFocus()) {
-                mpSourceEditorEdbee->setFocus();
+                firstScriptEventStop()->setFocus();
                 return;
             }
         }
@@ -13056,11 +13155,15 @@ void dlgTriggerEditor::slot_previousSection()
         break;
     case EditorViewType::cmScriptView:
         if (QString("edbee::TextEditorComponent").compare(QApplication::focusWidget()->metaObject()->className()) == 0) {
-            mpScriptsMainArea->lineEdit_script_name->setFocus();
+            firstScriptEventStop()->setFocus();
             return;
         }
         if (sectionTree(treeWidget_scripts)->hasFocus()) {
             mpSourceEditorEdbee->setFocus();
+            return;
+        }
+        if (mpChipRow_scriptEvents->isAncestorOf(QApplication::focusWidget())) {
+            mpScriptsMainArea->lineEdit_script_name->setFocus();
             return;
         }
         for (auto child : mpScriptsMainArea->findChildren<QWidget*>()) {
@@ -14498,6 +14601,16 @@ bool dlgTriggerEditor::eventFilter(QObject* watched, QEvent* event)
         elideCompileNote();
     }
 
+    // Before the key grab below too, as a release missed there would leave a later arrow press read as a click
+    if (mpListWidget_editorSidebar && watched == mpListWidget_editorSidebar->viewport()) {
+        // A double click is a press of its own: QAbstractItemView can choose a row from it
+        if (event->type() == QEvent::MouseButtonPress || event->type() == QEvent::MouseButtonDblClick) {
+            mEditorSidebarMouseDown = true;
+        } else if (event->type() == QEvent::MouseButtonRelease) {
+            mEditorSidebarMouseDown = false;
+        }
+    }
+
     if (watched == mpWidget_editorCompileNote && event->type() == QEvent::KeyPress) {
         switch (static_cast<QKeyEvent*>(event)->key()) {
         case Qt::Key_Return:
@@ -14518,6 +14631,15 @@ bool dlgTriggerEditor::eventFilter(QObject* watched, QEvent* event)
 
     if (mpKeysMainArea && watched == mpKeysMainArea->lineEdit_key_binding && handleKeyBindingFieldEvent(event)) {
         return true;
+    }
+
+    // A button takes Space alone; the two crosses take Return and Enter as the fields beside them do
+    if (event->type() == QEvent::KeyPress && (watched == mpButton_keyClear || (mpTriggersMainArea && watched == mpTriggersMainArea->toolButton_clearSoundFile))) {
+        const int key = static_cast<QKeyEvent*>(event)->key();
+        if (key == Qt::Key_Return || key == Qt::Key_Enter) {
+            static_cast<QAbstractButton*>(watched)->click();
+            return true;
+        }
     }
 
     if (mIsGrabKey) {
@@ -14580,6 +14702,8 @@ bool dlgTriggerEditor::eventFilter(QObject* watched, QEvent* event)
     if (watched == mpListWidget_editorSidebar && (event->type() == QEvent::FocusIn || event->type() == QEvent::FocusOut)) {
         mpListWidget_editorSidebar->setProperty(uiDesign::scmProp_focused, event->type() == QEvent::FocusIn);
         mpListWidget_editorSidebar->style()->polish(mpListWidget_editorSidebar);
+        // A release a dialog took instead ends here; a click's own focus change comes before its press
+        mEditorSidebarMouseDown = false;
     }
 
     // While the history popup is open Escape is its; a style that lets it through would otherwise close the
@@ -15552,8 +15676,17 @@ void dlgTriggerEditor::slot_toggleGroupBoxColorizeTrigger(const bool state)
     }
 }
 
+// Before a cross hides itself: Qt would hand the keyboard on to the next control, not back to the field it emptied
+static void handKeyboardBackToField(const QWidget* pCross, QWidget* pField)
+{
+    if (pCross->hasFocus()) {
+        pField->setFocus(Qt::OtherFocusReason);
+    }
+}
+
 void dlgTriggerEditor::slot_clearSoundFile()
 {
+    handKeyboardBackToField(mpTriggersMainArea->toolButton_clearSoundFile, mpTriggersMainArea->lineEdit_soundFile);
     showTriggerSoundFile(QString());
     slot_saveProperty_TriggerSoundFile();
 }
@@ -15635,6 +15768,21 @@ static void describeEditorControl(QWidget* pControl, const QString& name, const 
     pControl->setAccessibleName(name);
     pControl->setAccessibleDescription(tip);
     pControl->setToolTip(utils::richText(tip));
+}
+
+// A cross that empties a field, drawn as its glyph alone: a frame round a glyph this small reads as a second control.
+// The keyboard's accent is the segments' and the chips' hairline, there at rest in no colour so focus moves nothing.
+static QString editorCrossStyleSheet(const QString& selector, const uiDesign::ThemeTokens& tokens)
+{
+    return qsl("%1 { border: %2px solid transparent; border-radius: %3px; background: transparent; padding: %4px; }"
+               "%1:hover { background-color: %5; }"
+               "%1:focus { border-color: %6; }")
+            .arg(selector,
+                 QString::number(uiDesign::scmInputBorderWidth),
+                 QString::number(uiDesign::scmRadiusChip),
+                 QString::number(scmEditorCrossInset - uiDesign::scmInputBorderWidth),
+                 tokens.hoverSoft,
+                 tokens.accent.name());
 }
 
 // The strip wraps rather than squeezing, so a narrow editor costs the options a line, not the patterns their width
@@ -15806,6 +15954,8 @@ void dlgTriggerEditor::buildTriggerOptionsStrip()
                           tr("Forget the sound file."));
     pForm->toolButton_clearSoundFile->setAutoRaise(true);
     pForm->toolButton_clearSoundFile->setFocusPolicy(Qt::StrongFocus);
+    // For Return and Enter, which a button does not take
+    pForm->toolButton_clearSoundFile->installEventFilter(this);
     pSoundLayout->addWidget(pForm->checkBox_soundTrigger);
     pSoundLayout->addWidget(pSoundField);
     pSoundLayout->addWidget(pForm->toolButton_clearSoundFile);
@@ -15994,6 +16144,7 @@ void dlgTriggerEditor::buildScriptEventRow()
     pLabel->setWordWrap(false);
 
     connect(mpChipRow_scriptEvents, &uiDesign::ChipRow::itemsChanged, this, &dlgTriggerEditor::slot_itemEdited);
+    connect(mpChipRow_scriptEvents, &uiDesign::ChipRow::tabStopsChanged, this, &dlgTriggerEditor::updateEditorTabOrder);
     connect(mpChipRow_scriptEvents, &uiDesign::ChipRow::fieldOpening, this, [this]() {
         if (mpHost) {
             mpChipRow_scriptEvents->setSuggestions(eventSuggestions(mpHost->knownEventNames()));
@@ -16074,6 +16225,8 @@ void dlgTriggerEditor::showTimerIntervalSentence(const bool offsetTimer)
         pWord->setProperty("editorRowLabel", true);
         uiDesign::repolish(pWord);
     }
+    // The other sentence can put the fields in another order
+    updateEditorTabOrder();
 }
 
 // Read from the timer, not from what was drawn: a move can change its parent without the form reloading
@@ -16097,6 +16250,8 @@ void dlgTriggerEditor::buildKeyBindingRow()
     }
 
     pField->setFocusPolicy(Qt::StrongFocus);
+    // Moved off the grid below, the field is no longer beside the label a screen reader would name it from
+    pField->setAccessibleName(mpKeysMainArea->label_key_binding->text());
     pField->setCursor(Qt::PointingHandCursor);
     //: Tooltip on the field holding the keystroke a key answers; the field listens for the keystroke itself rather than being typed into
     pField->setToolTip(utils::richText(tr("The keystroke this key answers. Click it, then press the keys you want.")));
@@ -16105,10 +16260,16 @@ void dlgTriggerEditor::buildKeyBindingRow()
     mpButton_keyClear = new QToolButton(mpKeysMainArea);
     mpButton_keyClear->setObjectName(qsl("editorKeyClear"));
     mpButton_keyClear->setAutoRaise(true);
-    mpButton_keyClear->setFocusPolicy(Qt::NoFocus);
+    // The keyboard's one way to unbind a key: a listening field takes every key, Delete included, as the binding
+    mpButton_keyClear->setFocusPolicy(Qt::StrongFocus);
     mpButton_keyClear->setIconSize(QSize(scmEditorPatternDeleteGlyphSize, scmEditorPatternDeleteGlyphSize));
-    //: Tooltip on the cross that takes the keystroke off a key, leaving it bound to nothing
-    mpButton_keyClear->setToolTip(utils::richText(tr("Forget this key")));
+    describeEditorControl(mpButton_keyClear,
+                          //: Accessible name of the cross that takes the keystroke off a key
+                          tr("Remove the keystroke"),
+                          //: Tooltip on the cross that takes the keystroke off a key, leaving it bound to nothing
+                          tr("Forget this key"));
+    // For Return and Enter, which a button does not take
+    mpButton_keyClear->installEventFilter(this);
 
     mpLabel_keyHint = new QLabel(mpKeysMainArea);
     mpLabel_keyHint->setObjectName(qsl("editorKeyHint"));
@@ -16136,6 +16297,7 @@ void dlgTriggerEditor::buildKeyBindingRow()
 
     // Through the capture path, so forgetting is one undo entry like any other change to the key
     connect(mpButton_keyClear, &QAbstractButton::clicked, this, [this]() {
+        handKeyboardBackToField(mpButton_keyClear, mpKeysMainArea->lineEdit_key_binding);
         endKeyGrab();
         keyGrabCallback(Qt::Key_unknown, Qt::NoModifier);
         slot_itemEdited();
@@ -16173,6 +16335,8 @@ void dlgTriggerEditor::buildVariableTypeRows()
         pRow->addWidget(pControl);
     }
     pRow->addStretch(1);
+    // Qt on Windows names a dropdown after a buddy label only when the two share a parent, and this one just left its label's
+    mpVarsMainArea->comboBox_variable_key_type->setAccessibleName(mpVarsMainArea->label_variable_key->text());
 
     pGrid->addWidget(pRowWidget, row, column + 1, 1, span);
 }
@@ -16197,6 +16361,8 @@ void dlgTriggerEditor::buildActionRows()
     pRowWidget->setObjectName(qsl("editorActionRotationRow"));
     pRowWidget->setProperty("editorPanelSurface", true);
     mpWidget_actionRotationRow = pRowWidget;
+    // Qt on Windows names a dropdown after a buddy label only when the two share a parent, and this one just left its label's
+    mpActionsMainArea->comboBox_action_button_rotation->setAccessibleName(mpActionsMainArea->label_action_button_rotation->text());
     auto* pRow = new QHBoxLayout(pRowWidget);
     pRow->setContentsMargins(0, 0, 0, 0);
     pRow->setSpacing(scmEditorRowControlGap);
@@ -16459,6 +16625,17 @@ void dlgTriggerEditor::reflectTriggerMatchMode()
     }
     // Also off while the segments are: checkForMoreThanOneTriggerItem() disables them for a single pattern
     mpWidget_matchWithinRow->setEnabled(allMode && mpWidget_matchModeRows->isEnabled());
+
+    // Tab stops on the chosen segment only, and the arrows move between the two. Qt does the same for a radio group
+    // only once one of it has had the keyboard, so until then Tab would land on whichever comes first.
+    QRadioButton* pChosen = allMode ? mpRadioButton_matchAll : mpRadioButton_matchAny;
+    QRadioButton* pOther = allMode ? mpRadioButton_matchAny : mpRadioButton_matchAll;
+    if (pChosen->focusPolicy() != Qt::TabFocus || pOther->focusPolicy() != Qt::NoFocus) {
+        pChosen->setFocusPolicy(Qt::TabFocus);
+        pOther->setFocusPolicy(Qt::NoFocus);
+        // updateEditorTabOrder() leaves a widget with no focus out, so the chosen one is put back in its place
+        updateEditorTabOrder();
+    }
 }
 
 void dlgTriggerEditor::setTriggerOptionsShown(const bool shown)
@@ -16478,7 +16655,7 @@ void dlgTriggerEditor::slot_showAllTriggerControls(const bool isShown)
     // would skip the hide that keeps the strip away once the form shows
     showEditorFormRow(isShown, {mpLabel_optionsRow, mpWidget_triggerOptionsRow});
 
-    updatePatternTabOrder();
+    updateEditorTabOrder();
 
     if (mCurrentView == EditorViewType::cmTriggerView) {
         fitFormPaneToItsContents();
@@ -16743,6 +16920,8 @@ void dlgTriggerEditor::buildEditorSidebar()
     mpListWidget_editorSidebar->setAccessibleName(tr("Editor sections"));
     // Which of its rows carries the focus ring is a property eventFilter() puts on
     mpListWidget_editorSidebar->installEventFilter(this);
+    // Rows are clicked on the viewport, not the list: eventFilter() notes the button for slot_editorSidebarRowChanged()
+    mpListWidget_editorSidebar->viewport()->installEventFilter(this);
     pSidebarLayout->addWidget(mpListWidget_editorSidebar, 1);
 
     connect(mpListWidget_editorSidebar, &QListWidget::currentRowChanged, this, &dlgTriggerEditor::slot_editorSidebarRowChanged);
@@ -16782,6 +16961,26 @@ void dlgTriggerEditor::setEditorSidebarLabelsShown(const bool shown)
 {
     mEditorSidebarLabelsShown = shown;
     updateEditorSidebarMode();
+}
+
+// Taken out rather than hidden: QListView's focus event carries a visual row number and QAccessibleList::child() uses
+// it as a model row, so each row after a hidden one would reach a screen reader as the row above it (Qt 6.11)
+void dlgTriggerEditor::setEditorSidebarFoldersRowShown(const bool shown)
+{
+    const bool inTheList = !mpSidebarItem_foldersOutOfList;
+    if (!mpSidebarItem_folders || shown == inTheList) {
+        return;
+    }
+    {
+        // Taking out or putting in a row can move the current row, which must not open a view
+        const QSignalBlocker blocker(mpListWidget_editorSidebar);
+        if (shown) {
+            mpListWidget_editorSidebar->insertItem(mEditorSidebarFoldersRow, mpSidebarItem_foldersOutOfList.release());
+        } else {
+            mpSidebarItem_foldersOutOfList.reset(mpListWidget_editorSidebar->takeItem(mpListWidget_editorSidebar->row(mpSidebarItem_folders)));
+        }
+    }
+    syncEditorSidebarSelection();
 }
 
 // No icon yet: its tint is unknown until applyEditorShellStyle() has read the theme
@@ -16894,6 +17093,7 @@ void dlgTriggerEditor::slot_editorSidebarRowChanged(const int row)
     }
     if (pItem->data(scmRole_editorSidebarFolders).toBool()) {
         if (!mFolderViewActive) {
+            const QScopedValueRollback keepFocus(mEditorSidebarKeepsFocus, sidebarRowChosenByKeyboard());
             mpViewFoldersAction->trigger();
         }
         return;
@@ -16904,8 +17104,15 @@ void dlgTriggerEditor::slot_editorSidebarRowChanged(const int row)
         return;
     }
     if (auto* pAction = qvariant_cast<QAction*>(pItem->data(scmRole_editorSidebarAction))) {
+        const QScopedValueRollback keepFocus(mEditorSidebarKeepsFocus, sidebarRowChosenByKeyboard());
         pAction->trigger();
     }
+}
+
+// A click hands the keyboard on to the tree it opens; arrowing keeps it here, or one Down press would end the walk
+bool dlgTriggerEditor::sidebarRowChosenByKeyboard() const
+{
+    return mpListWidget_editorSidebar->hasFocus() && !mEditorSidebarMouseDown;
 }
 
 // Errors, Statistics and Debug are actions, not views: they run here and the chosen row goes back to the view on show
@@ -16950,6 +17157,10 @@ dlgTriggerEditor::EditorSidebarWidths dlgTriggerEditor::editorSidebarWidths() co
     int widestRow = 0;
     for (int row = 0, rows = mpListWidget_editorSidebar->count(); row < rows; ++row) {
         widestRow = std::max(widestRow, uiDesign::sidebarRowWidth(mpListWidget_editorSidebar, mpListWidget_editorSidebar->item(row)->text()));
+    }
+    // Out of the list as well, so turning the Folders view on or off moves neither width
+    if (mpSidebarItem_foldersOutOfList) {
+        widestRow = std::max(widestRow, uiDesign::sidebarRowWidth(mpListWidget_editorSidebar, mpSidebarItem_foldersOutOfList->text()));
     }
     widths.expanded = std::clamp(2 * scmEditorSidebarPadding + widestRow, scmEditorSidebarRailWidth, scmEditorSidebarMaximumWidth);
 
@@ -17258,6 +17469,8 @@ void dlgTriggerEditor::updateEditorCodeHeading()
     }
 
     mpWidget_editorCompileNote->setVisible(!compiled);
+    // The note takes the keyboard while the words are on the label inside it, and cut to fit there
+    mpWidget_editorCompileNote->setAccessibleName(mEditorCompileNoteText);
     if (auto* pHeadingLayout = qobject_cast<QBoxLayout*>(mpWidget_editorCodeHeader ? mpWidget_editorCodeHeader->layout() : nullptr)) {
         const int noteIndex = pHeadingLayout->indexOf(mpWidget_editorCompileNote);
         pHeadingLayout->setStretch(noteIndex, compiled ? 0 : 1);
@@ -17586,7 +17799,6 @@ void dlgTriggerEditor::applyEditorShellStyle()
     const QColor borderColor = tokens.border;
     const QColor mutedText = tokens.mutedText;
     const QColor disabledText = tokens.disabledText;
-    const QString hoverSoft = tokens.hoverSoft;
     const QString accentSoft = tokens.accentSoft;
     const QColor accentText = tokens.accentText;
     // Set per form: a QLineEdit rule on the window would also reach the find bar and the trees' editors
@@ -17761,12 +17973,7 @@ void dlgTriggerEditor::applyEditorShellStyle()
                           .arg(borderColor.name(), mutedText.name(), accentColor.name(), accentText.name(), accentSoft, QString::number(uiDesign::scmRadiusInput))
                           .arg(fieldColor.name(), hoveredBorder.name(), QString::number(uiDesign::scmInputBorderWidth), QString::number(scmEditorSegmentPaddingVertical))
                           .arg(QString::number(scmEditorSegmentPaddingHorizontal), disabledText.name(), QString::number(scmEditorSegmentPaddingHorizontal + uiDesign::scmInputBorderWidth))
-                + uiDesign::disclosureButtonStyleSheet(qsl("#toolButton_toggleExtraControls"), tokens)
-                + qsl( // The button that empties the sound file field, drawn as
-                          // the picture alone: a frame round a glyph this small reads as a second control
-                          "#toolButton_clearSoundFile { border: none; border-radius: %1px; background: transparent; padding: 2px; }"
-                          "#toolButton_clearSoundFile:hover { background-color: %2; }")
-                          .arg(QString::number(uiDesign::scmRadiusChip), hoverSoft));
+                + uiDesign::disclosureButtonStyleSheet(qsl("#toolButton_toggleExtraControls"), tokens) + editorCrossStyleSheet(qsl("#toolButton_clearSoundFile"), tokens));
     }
 
     if (mpScriptsMainArea) {
@@ -17775,11 +17982,9 @@ void dlgTriggerEditor::applyEditorShellStyle()
 
     if (mpKeysMainArea) {
         mpKeysMainArea->setStyleSheet(formRules
-                                      + qsl("#lineEdit_key_binding[editorListening=\"true\"] { border: %3px solid %1; background-color: %2; }"
-                                            "#editorKeyClear { border: none; border-radius: %4px; background: transparent; padding: 2px; }"
-                                            "#editorKeyClear:hover { background-color: %5; }")
+                                      + qsl("#lineEdit_key_binding[editorListening=\"true\"] { border: %3px solid %1; background-color: %2; }")
                                                 .arg(accentColor.name(), accentSoft, QString::number(uiDesign::scmInputBorderWidth))
-                                                .arg(QString::number(uiDesign::scmRadiusChip), hoverSoft));
+                                      + editorCrossStyleSheet(qsl("#editorKeyClear"), tokens));
     }
 
     for (QWidget* pMainArea : {static_cast<QWidget*>(mpTimersMainArea), static_cast<QWidget*>(mpAliasMainArea), static_cast<QWidget*>(mpActionsMainArea), static_cast<QWidget*>(mpVarsMainArea)}) {
@@ -20354,12 +20559,10 @@ void dlgTriggerEditor::collapseHiddenSelections()
 void dlgTriggerEditor::setFolderViewAvailable(const bool available)
 {
     mpViewFoldersAction->setVisible(available);
-    if (mpSidebarItem_folders) {
-        mpSidebarItem_folders->setHidden(!available);
+    if (!available && mFolderViewActive) {
+        leaveFolderView();
+        showView(mCurrentView);
     }
-    if (available || !mFolderViewActive) {
-        return;
-    }
-    leaveFolderView();
-    showView(mCurrentView);
+    // After the view has moved off the Folders row, so taking the row out moves no selection
+    setEditorSidebarFoldersRowShown(available);
 }
