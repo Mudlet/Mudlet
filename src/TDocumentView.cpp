@@ -218,6 +218,18 @@ void TDocumentView::appendRows()
     mLastIndexedText = mIndex.rowCount() > 0 ? rows.lineBuffer.at(mIndex.rowCount() - 1) : QString();
 }
 
+int TDocumentView::indexNewRows()
+{
+    catchUp();
+    const int oldCount = mIndex.rowCount();
+    appendRows();
+    // The last paragraph may have grown: text added to its row, or rows split off it
+    if (oldCount > 0) {
+        forgetParagraph(oldCount - 1);
+    }
+    return oldCount;
+}
+
 bool TDocumentView::rowsWentInAboveTheEnd(const int firstRow) const
 {
     // Rows a packet adds at the end, which a trigger may restyle before the packet is shown, all lie past the index;
@@ -246,13 +258,7 @@ void TDocumentView::showNewLines()
     if (mRebuildPending && !isVisible()) {
         return;
     }
-    catchUp();
-    const int oldCount = mIndex.rowCount();
-    appendRows();
-    // The last paragraph may have grown: text added to its row, or rows split off it
-    if (oldCount > 0) {
-        forgetParagraph(oldCount - 1);
-    }
+    const int oldCount = indexNewRows();
     // Hidden, the index keeps up with the buffer row for row, so showing it again costs no rebuild
     if (!isVisible()) {
         return;
@@ -367,7 +373,8 @@ void TDocumentView::scrollToTail()
 
 void TDocumentView::scrollToRow(const int row)
 {
-    catchUp();
+    // A trigger can scroll to its own line before the packet's showNewLines()
+    indexNewRows();
     const TBuffer& rows = buffer();
     if (mIndex.rowCount() == 0) {
         return;
