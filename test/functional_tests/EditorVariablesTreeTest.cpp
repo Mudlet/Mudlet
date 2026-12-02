@@ -59,6 +59,7 @@
 #include "VariableTreeDelegate.h"
 #include "XMLexport.h"
 #include "dlgSourceEditorArea.h"
+#include "dlgSystemMessageArea.h"
 #include "dlgTriggerEditor.h"
 #include "dlgVarsMainArea.h"
 #include "mudlet.h"
@@ -1558,6 +1559,89 @@ private slots:
         QCOMPARE(writtenPaths(qsl("qaHideRide")), QStringList({qsl("qaHideRide"), qsl("qaHideRide.a"), qsl("qaHideRide.b"), qsl("qaHideRide.c")}));
         misses = boxesAgainstTheSave(qsl("qaHideRide"));
         QVERIFY2(misses.isEmpty(), qPrintable(qsl("with a member shown again, %1").arg(misses)));
+    }
+
+    // The save writes every member of a table it keeps that is not hidden, so unticking one cannot take it out;
+    // what the profile keeps and the box stay as they were
+    void test_untickingAMemberOfAKeptTableLeavesItTicked()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaUntickRide = { a = 1, b = 2, c = 3 }\n")), "the variables this case reads could not be made");
+        const QSet<QString> keptBefore = varUnit()->savedVars;
+        const auto restore = qScopeGuard([this, keptBefore]() {
+            varUnit()->savedVars = keptBefore;
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaUntickRide = nil\n"));
+            openTheVariablesView();
+        });
+        varUnit()->savedVars.insert(qsl("qaUntickRide"));
+        varUnit()->savedVars.insert(qsl("qaUntickRide.a"));
+        openTheVariablesView();
+        const QStringList everything{qsl("qaUntickRide"), qsl("qaUntickRide.a"), qsl("qaUntickRide.b"), qsl("qaUntickRide.c")};
+        QCOMPARE(writtenPaths(qsl("qaUntickRide")), everything);
+        const QSet<QString> kept = varUnit()->savedVars;
+
+        // One with an entry of its own, and one that goes with the table without one
+        for (const QString& member : {qsl("a"), qsl("c")}) {
+            QTreeWidgetItem* pMember = memberRow(variableRow(qsl("qaUntickRide")), member);
+            QVERIFY(pMember);
+            QCOMPARE(pMember->checkState(0), Qt::Checked);
+            QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pMember).center());
+            QCoreApplication::processEvents();
+            QVERIFY2(varUnit()->savedVars == kept, qPrintable(qsl("unticking %1 changed what the profile keeps - %2").arg(member, keptChanges(kept, varUnit()->savedVars))));
+            QCOMPARE(writtenPaths(qsl("qaUntickRide")), everything);
+            QCOMPARE(pMember->checkState(0), Qt::Checked);
+            const QString misses = boxesAgainstTheSave(qsl("qaUntickRide"));
+            QVERIFY2(misses.isEmpty(), qPrintable(qsl("once %1 was unticked, %2").arg(member, misses)));
+            QVERIFY2(!mpEditor->mpSystemMessageArea->isHidden() && mpEditor->systemMessage().contains(qsl("\"%1\"").arg(member)),
+                     qPrintable(qsl("nothing said why the box of %1 stayed ticked; the editor says \"%2\"").arg(member, mpEditor->systemMessage())));
+        }
+
+        QTreeWidgetItem* pTable = variableRow(qsl("qaUntickRide"));
+        selectVariable(memberRow(pTable, qsl("b")));
+        selectVariable(pTable);
+        QVERIFY2(varUnit()->savedVars == kept, qPrintable(qsl("choosing rows changed what the profile keeps - %1").arg(keptChanges(kept, varUnit()->savedVars))));
+        const QString misses = boxesAgainstTheSave(qsl("qaUntickRide"));
+        QVERIFY2(misses.isEmpty(), qPrintable(qsl("once rows were chosen, %1").arg(misses)));
+    }
+
+    // A member the save can leave out still goes when it is unticked: the last ticked member of a table takes the
+    // table with it, and a member of a global holding a function, which only members with entries go with, goes alone
+    void test_untickingAMemberTheSaveCanLeaveOutTakesItOut()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaUntickLast = { only = 1 }\nqaUntickFenced = { a = 1, b = 2, run = function() return 1 end }\n")),
+                 "the variables this case reads could not be made");
+        const QSet<QString> keptBefore = varUnit()->savedVars;
+        const auto restore = qScopeGuard([this, keptBefore]() {
+            varUnit()->savedVars = keptBefore;
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaUntickLast = nil\nqaUntickFenced = nil\n"));
+            openTheVariablesView();
+        });
+        for (const QString& name : {qsl("qaUntickLast"), qsl("qaUntickFenced"), qsl("qaUntickFenced.a"), qsl("qaUntickFenced.b")}) {
+            varUnit()->savedVars.insert(name);
+        }
+        openTheVariablesView();
+        QCOMPARE(writtenPaths(qsl("qaUntickLast")), QStringList({qsl("qaUntickLast"), qsl("qaUntickLast.only")}));
+        QCOMPARE(writtenPaths(qsl("qaUntickFenced")), QStringList({qsl("qaUntickFenced"), qsl("qaUntickFenced.a"), qsl("qaUntickFenced.b")}));
+
+        QTreeWidgetItem* pOnly = memberRow(variableRow(qsl("qaUntickLast")), qsl("only"));
+        QVERIFY(pOnly);
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pOnly).center());
+        QCoreApplication::processEvents();
+        QVERIFY2(!varUnit()->savedVars.contains(qsl("qaUntickLast")), "unticking a table's last ticked member left the table kept");
+        QCOMPARE(writtenPaths(qsl("qaUntickLast")), QStringList());
+        QString misses = boxesAgainstTheSave(qsl("qaUntickLast"));
+        QVERIFY2(misses.isEmpty(), qPrintable(qsl("once the last member was unticked, %1").arg(misses)));
+
+        QTreeWidgetItem* pFencedA = memberRow(variableRow(qsl("qaUntickFenced")), qsl("a"));
+        QVERIFY(pFencedA);
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pFencedA).center());
+        QCoreApplication::processEvents();
+        QVERIFY2(!varUnit()->savedVars.contains(qsl("qaUntickFenced.a")), "unticking a member of a global holding a function left it kept");
+        QCOMPARE(writtenPaths(qsl("qaUntickFenced")), QStringList({qsl("qaUntickFenced"), qsl("qaUntickFenced.b")}));
+        QCOMPARE(pFencedA->checkState(0), Qt::Unchecked);
+        misses = boxesAgainstTheSave(qsl("qaUntickFenced"));
+        QVERIFY2(misses.isEmpty(), qPrintable(qsl("once a member of a global holding a function was unticked, %1").arg(misses)));
+        QVERIFY2(mpEditor->mpSystemMessageArea->isHidden() || !mpEditor->systemMessage().contains(qsl("\"a\"")),
+                 qPrintable(qsl("the editor says an untick that took the member out did not: \"%1\"").arg(mpEditor->systemMessage())));
     }
 
     // The rebuild drops the row the form's edit belongs to, so the edit is saved first, as leaving the view saves it

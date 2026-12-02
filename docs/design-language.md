@@ -1996,8 +1996,9 @@ ticked member of a table drops the table. Hiding a variable, or showing it
 again, changes nothing the profile keeps either, and sets the boxes of its row
 and of the rows under it to what the save then writes. Unticking a member
 that goes with a table the profile still keeps cannot take it out of the save,
-which has no way to leave out such a member; its box stays clear until the row
-is chosen again or the tree is rebuilt.
+which has no way to leave out such a member short of hiding it, so its box and
+what the profile keeps go back as they were and the editor says how to leave
+the member out.
 
 ## 3. Naming
 

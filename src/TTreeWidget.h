@@ -105,6 +105,8 @@ public:
     // For each row, after savedVars has changed under it: whether a profile save writes its variable,
     // with an entry of its own or along with its table, which is what gives a kept table its dash
     void refreshKeptTables(VarUnit* pVarUnit, const QList<QTreeWidgetItem*>& rows);
+    // Whether a profile save writes the variable, which is the tick a rebuild gives its row
+    bool keptBySave(VarUnit* pVarUnit, TVar* pVariable);
 
 signals:
     void itemMoved(int itemID, int oldParentID, int newParentID, int oldPosition, int newPosition);
@@ -132,7 +134,6 @@ private:
     };
     bool rideAlongAllowed(VarUnit* pVarUnit, const QString& globalName);
     SaveReach saveReachOf(VarUnit* pVarUnit, TVar* pVariable);
-    bool keptBySave(VarUnit* pVarUnit, TVar* pVariable);
     static void setOwnCheckState(QTreeWidgetItem* pItem, Qt::CheckState state);
     void setMemberRowsKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem, bool tableWritten, const QString& globalName);
 
