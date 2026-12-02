@@ -49,6 +49,8 @@ public:
     static constexpr int scmIndentPerLevel = 16;
     static constexpr int scmBranchWidth = 14;
     inline static const QString scmPathSeparator = QStringLiteral(" › ");
+    // With nesting the list scrolls beyond this many rows rather than growing to the screen's height
+    static constexpr int scmMaxShownRows = 20;
 
     // Replaces the items with the map's areas in TRoomDB::areasInListOrder(); the selection is left to the caller
     void setAreas(const TRoomDB&, bool showDefaultArea);
@@ -56,7 +58,7 @@ public:
     bool isNested() const { return mNested; }
     bool isAreaExpanded(int areaId) const { return mExpandedAreaIds.contains(areaId); }
     void setAreaExpanded(int areaId, bool expanded);
-    // The width the open list is given: at least the box's, and enough for the longest name in any branch
+    // The width the open list is given with nesting: at least the box's, and enough for the longest name in any branch
     int popupWidthHint() const;
 
     // The area's name after those of the areas it is nested in
@@ -76,7 +78,7 @@ private:
     void updatePathToolTip();
     QStringList areaPathNames(int row) const;
     void updateHiddenRows();
-    void fitPopupHeight();
+    void placePopup();
     bool isRowShown(int row) const;
     int rowOfArea(int areaId) const { return mRowOfArea.value(areaId, -1); }
     void expandAncestorsOf(int row);

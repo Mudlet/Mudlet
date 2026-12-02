@@ -24,8 +24,10 @@
 
 #include <QApplication>
 #include <QKeyEvent>
+#include <QLayout>
 #include <QListView>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QScreen>
 #include <QScrollBar>
 #include <QStyledItemDelegate>
@@ -68,15 +70,17 @@ public:
             style->drawPrimitive(expanded ? QStyle::PE_IndicatorArrowDown : QStyle::PE_IndicatorArrowRight, &arrow, painter, option.widget);
         }
 
+        // The text on its own: a second CE_ItemViewItem would paint a background of its own over part of the row
         QStyleOptionViewItem text = option;
-        text.rect.setLeft(option.rect.left() + indent + AreaComboBox::scmBranchWidth);
         initStyleOption(&text, index);
-        text.backgroundBrush = Qt::NoBrush;
-        text.state &= ~QStyle::State_Selected;
-        if (option.state.testFlag(QStyle::State_Selected)) {
-            text.palette.setColor(QPalette::Text, option.palette.color(QPalette::HighlightedText));
-        }
-        style->drawControl(QStyle::CE_ItemViewItem, &text, painter, option.widget);
+        text.rect.setLeft(option.rect.left() + indent + AreaComboBox::scmBranchWidth);
+        const QRect textRect = style->subElementRect(QStyle::SE_ItemViewItemText, &text, option.widget);
+        const QString shown = text.fontMetrics.elidedText(text.text, text.textElideMode, textRect.width());
+        const QPalette::ColorRole role = option.state.testFlag(QStyle::State_Selected) ? QPalette::HighlightedText : QPalette::Text;
+        painter->save();
+        painter->setFont(text.font);
+        style->drawItemText(painter, textRect, text.displayAlignment, text.palette, option.state.testFlag(QStyle::State_Enabled), shown, role);
+        painter->restore();
     }
 
     QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
@@ -233,38 +237,37 @@ void AreaComboBox::updateHiddenRows()
     for (int row = 0; row < count(); ++row) {
         pView->setRowHidden(row, !isRowShown(row));
     }
-    fitPopupHeight();
+    placePopup();
 }
 
-void AreaComboBox::fitPopupHeight()
+void AreaComboBox::placePopup()
 {
-    // QComboBox sizes its list only when it opens, so rows a branch brings into sight would stay behind the scroller
+    // Without nesting the list is QComboBox's own, as it always was
     QWidget* pContainer = view()->parentWidget();
     if (!mNested || !pContainer || !pContainer->isVisible()) {
         return;
     }
+    // One rule for the height, whatever the style does on opening: macOS, for one, makes it as tall as the screen
     int shownRows = 0;
     int contentHeight = 0;
-    for (int row = 0; row < count() && shownRows < maxVisibleItems(); ++row) {
+    for (int row = 0; row < count() && shownRows < scmMaxShownRows; ++row) {
         if (isRowShown(row)) {
             ++shownRows;
             contentHeight += view()->sizeHintForRow(row);
         }
     }
-    const int chrome = pContainer->height() - view()->viewport()->height();
-    QRect geometry = pContainer->geometry();
-    const QScreen* pScreen = pContainer->screen();
-    const QRect available = pScreen ? pScreen->availableGeometry() : geometry;
-    const int newHeight = std::min(contentHeight + chrome, available.height());
-    if (newHeight == geometry.height()) {
-        return;
-    }
-    // A list that opened above the box grows upwards, so that it stays attached to it
-    const bool opensUpwards = geometry.center().y() < mapToGlobal(rect().center()).y();
-    if (opensUpwards) {
-        geometry.setTop(geometry.bottom() - newHeight + 1);
-    } else {
-        geometry.setHeight(newHeight);
+    const QScreen* pScreen = screen();
+    const QRect box(mapToGlobal(QPoint(0, 0)), size());
+    const QRect available = pScreen ? pScreen->availableGeometry() : box;
+    // The frame around the rows, from margins rather than from what is laid out: some styles put scroll arrows above
+    // and below the list, which come and go with the scroll position and are laid out late, so they take a row when
+    // shown rather than make the height change
+    const QMargins frame = pContainer->contentsMargins() + (pContainer->layout() ? pContainer->layout()->contentsMargins() : QMargins());
+    const int chrome = frame.top() + frame.bottom() + view()->height() - view()->viewport()->height();
+    QRect geometry(box.left(), box.bottom() + 1, std::min(popupWidthHint(), available.width()), std::min(contentHeight + chrome, available.height()));
+    // At the box: below it, or above it where there is more room there
+    if (geometry.bottom() > available.bottom() && box.top() - available.top() > available.bottom() - box.bottom()) {
+        geometry.moveBottom(box.top() - 1);
     }
     if (geometry.bottom() > available.bottom()) {
         geometry.moveBottom(available.bottom());
@@ -272,8 +275,14 @@ void AreaComboBox::fitPopupHeight()
     if (geometry.top() < available.top()) {
         geometry.moveTop(available.top());
     }
+    if (geometry.right() > available.right()) {
+        geometry.moveRight(available.right());
+    }
+    if (geometry.left() < available.left()) {
+        geometry.moveLeft(available.left());
+    }
     pContainer->setGeometry(geometry);
-    view()->scrollTo(view()->currentIndex());
+    view()->scrollTo(view()->currentIndex(), QAbstractItemView::PositionAtCenter);
 }
 
 void AreaComboBox::expandAncestorsOf(const int row)
@@ -302,20 +311,22 @@ void AreaComboBox::selectRow(const int row)
 
 int AreaComboBox::popupWidthHint() const
 {
-    const QFontMetrics metrics = view()->fontMetrics();
+    // The delegate's own size for each row, so that whatever a style adds to a row is counted
+    QStyleOptionViewItem option;
+    option.initFrom(view());
+    option.widget = view();
     int widest = 0;
     for (int row = 0; row < count(); ++row) {
-        int rowWidth = metrics.horizontalAdvance(itemText(row));
-        if (mNested) {
-            rowWidth += itemData(row, scmDepthRole).toInt() * scmIndentPerLevel + scmBranchWidth;
-        }
-        widest = std::max(widest, rowWidth);
+        widest = std::max(widest, itemDelegate()->sizeHint(option, model()->index(row, modelColumn(), rootModelIndex())).width());
     }
-    // The item's own text margins, the frame around the list, and room for a scroll bar
-    const int textMargins = 2 * (style()->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, view()) + 1) + 8;
-    const int frame = 2 * view()->frameWidth();
-    const int scrollBar = view()->verticalScrollBar()->sizeHint().width();
-    return std::max(width(), widest + textMargins + frame + scrollBar);
+    // The list's frame, measured where it is open, and room for a scroll bar either way
+    const QWidget* pContainer = view()->parentWidget();
+    const QScrollBar* pScrollBar = view()->verticalScrollBar();
+    int chrome = 2 * view()->frameWidth() + pScrollBar->sizeHint().width();
+    if (pContainer && pContainer->isVisible()) {
+        chrome = pContainer->width() - view()->viewport()->width() + (pScrollBar->isVisible() ? 0 : pScrollBar->sizeHint().width());
+    }
+    return std::max(width(), widest + chrome);
 }
 
 void AreaComboBox::showPopup()
@@ -325,26 +336,8 @@ void AreaComboBox::showPopup()
     updateHiddenRows();
     mSearch.clear();
     QComboBox::showPopup();
-
-    // Wider than the box if the names need it, to the right as far as the screen goes; set once, so that opening
-    // and closing branches leaves it as it is
-    QWidget* pContainer = view()->parentWidget();
-    if (!pContainer) {
-        return;
-    }
-    const int wanted = popupWidthHint();
-    if (wanted <= pContainer->width()) {
-        return;
-    }
-    QRect geometry = pContainer->geometry();
-    const QScreen* pScreen = pContainer->screen();
-    const QRect available = pScreen ? pScreen->availableGeometry() : geometry;
-    const int newWidth = std::min(wanted, available.width());
-    if (geometry.left() + newWidth - 1 > available.right()) {
-        geometry.moveLeft(std::max(available.left(), available.right() - newWidth + 1));
-    }
-    geometry.setWidth(newWidth);
-    pContainer->setGeometry(geometry);
+    // Its width is set here once, from every row, so that opening and closing branches leaves it as it is
+    placePopup();
 }
 
 bool AreaComboBox::isBranchClick(const QPoint& viewportPos, int* row) const
