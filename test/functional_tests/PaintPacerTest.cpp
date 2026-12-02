@@ -103,8 +103,15 @@ private slots:
         TBuffer buffer(pHost);
         TPaintPacer pacer(buffer, nullptr);
         QSignalSpy painted(&pacer, &TPaintPacer::paintWanted);
-        pacer.paintStarted(QRegion());
-        pacer.schedule(QRect(0, 0, 10, 10), mView);
+        // A runner stalling a frame between the two calls has the schedule hand the paint over at once, so it is retried
+        bool heldBack = false;
+        for (int attempt = 0; attempt < 20 && !heldBack; ++attempt) {
+            painted.clear();
+            pacer.paintStarted(QRegion());
+            pacer.schedule(QRect(0, 0, 10, 10), mView);
+            heldBack = pacer.mSincePaint.elapsed() < TPaintPacer::csmPaintPaceMs;
+        }
+        QVERIFY2(heldBack, "no schedule fell within a frame of its paint");
         QCOMPARE(painted.count(), 0);
         QVERIFY(pacer.mpPaintPacer->isActive());
         QVERIFY(pacer.mpPaintPacer->remainingTime() <= TPaintPacer::csmPaintPaceMs);
