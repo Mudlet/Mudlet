@@ -50,6 +50,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QMenu>
+#include <QPainter>
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScopeGuard>
@@ -720,18 +721,21 @@ private:
                 for (int index = 0; index < pBar->count(); ++index) {
                     const QRect line = wordLine(index);
                     const QColor ink = index == chosen ? tokens.accentText : tokens.mutedText;
+                    const QColor otherInk = index == chosen ? tokens.mutedText : tokens.accentText;
+                    QFont drawn = pBar->font();
+                    if (index == chosen) {
+                        drawn.setWeight(uiDesign::scmTabChosenWeight);
+                    }
                     // Columns past halfway from the page to the word's ink, so antialiased fringes count where they are
                     // more word than page
                     int first = -1;
                     int last = -1;
                     int covered = 0;
                     int onThePage = 0;
-                    bool inkRead = false;
                     for (int x = line.left(); x <= line.right(); ++x) {
                         for (int y = line.top(); y <= line.bottom(); ++y) {
                             const QColor read = TestPixels::sampled(shot, QPoint(x, y));
                             onThePage += TestPixels::readsAs(read, tokens.page, inkTolerance) ? 1 : 0;
-                            inkRead = inkRead || TestPixels::readsAs(read, ink, inkTolerance);
                             if (2 * TestPixels::distance(read, tokens.page) >= TestPixels::distance(ink, tokens.page)) {
                                 first = first < 0 ? x : first;
                                 last = x;
@@ -739,7 +743,17 @@ private:
                             }
                         }
                     }
-                    QVERIFY2(first >= 0 && inkRead, qPrintable(qsl("%1: tab %2's word is not drawn in %3").arg(where, pBar->tabText(index), ink.name())));
+                    QVERIFY2(first >= 0, qPrintable(qsl("%1: no column of tab %2's word reaches halfway from the page to its %3").arg(where, pBar->tabText(index), ink.name())));
+                    // Some fonts' thin strokes stop short of their ink, fringed by subpixel smoothing, yet still most of the way there
+                    const QColor strongest = strongestInk(shot, line, tokens.page);
+                    const QColor wanted = drawnInk(drawn, pBar->tabText(index), ink, tokens.page, shot.devicePixelRatio());
+                    QVERIFY2(5 * TestPixels::distance(strongest, wanted) < TestPixels::distance(tokens.page, wanted),
+                             qPrintable(qsl("%1: tab %2's word is written in %3, short of its %4, which drawn in this font reads %5")
+                                                .arg(where, pBar->tabText(index), strongest.name(), ink.name(), wanted.name())));
+                    const QColor rival = drawnInk(drawn, pBar->tabText(index), otherInk, tokens.page, shot.devicePixelRatio());
+                    QVERIFY2(TestPixels::distance(strongest, wanted) < TestPixels::distance(strongest, rival),
+                             qPrintable(qsl("%1: tab %2's word is written in %3, no nearer its %4, which drawn in this font reads %5, than %6, which reads %7")
+                                                .arg(where, pBar->tabText(index), strongest.name(), ink.name(), wanted.name(), otherInk.name(), rival.name())));
                     QVERIFY2(2 * onThePage > line.width() * line.height(),
                              qPrintable(qsl("%1: behind tab %2's word only %3 of %4 pixels are the page, so the tab has a face of its own")
                                                 .arg(where, pBar->tabText(index))
@@ -760,10 +774,6 @@ private:
                         continue;
                     }
                     firstWordCoverage.append(covered);
-                    QFont drawn = pBar->font();
-                    if (index == chosen) {
-                        drawn.setWeight(uiDesign::scmTabChosenWeight);
-                    }
                     const int wordStart = first - std::max(0, qRound(QFontMetricsF(drawn).leftBearing(pBar->tabText(0).at(0))));
                     for (const QWidget* pContent : content) {
                         const int contentLeft = pContent->mapTo(pDlg, QPoint()).x();
@@ -831,6 +841,23 @@ private:
         return strongest;
     }
 
+    // The same word drawn here in one font and ink on the same surface, for a grab's strongest ink to be held against:
+    // a thin stroke's strongest pixel depends on the font
+    static QColor drawnInk(const QFont& font, const QString& text, const QColor& ink, const QColor& behind, const qreal ratio)
+    {
+        const QFontMetrics metrics(font);
+        const QSize size(metrics.horizontalAdvance(text) + 8, metrics.height() + 4);
+        QImage drawn(size * ratio, QImage::Format_ARGB32);
+        drawn.setDevicePixelRatio(ratio);
+        drawn.fill(behind);
+        QPainter painter(&drawn);
+        painter.setFont(font);
+        painter.setPen(ink);
+        painter.drawText(QPoint(4, 2 + metrics.ascent()), text);
+        painter.end();
+        return strongestInk(drawn, QRect(QPoint(0, 0), size), behind);
+    }
+
     // Nothing of the design's is left on the strip: no style of its own on the bar, none of tabBarStyleSheet()'s rules
     // in a sheet on the way to it, and every tab filled and inked as the script's sheet says; the Room tab keeps every
     // row whole under the script's taller tabs
@@ -849,6 +876,7 @@ private:
                      qPrintable(qsl("%1: the sheet on %2 still carries the design's tab rules, and they reach the bar").arg(when, pOnTheWay->objectName())));
         }
 
+        const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
         const QImage shot = TestPixels::shot(pDlg);
         for (int index = 0; index < pBar->count(); ++index) {
             const QRect tab(pBar->mapTo(pDlg, pBar->tabRect(index).topLeft()), pBar->tabRect(index).size());
@@ -856,8 +884,20 @@ private:
             QVERIFY2(TestPixels::readsAs(fill, scriptTabFill(), inkTolerance),
                      qPrintable(qsl("%1: tab %2 is filled %3 rather than the script's %4").arg(when, pBar->tabText(index), fill.name(), scriptTabFill().name())));
             const QColor ink = strongestInk(shot, tab, fill);
-            QVERIFY2(TestPixels::readsAs(ink, scriptTabInk(), inkTolerance),
-                     qPrintable(qsl("%1: tab %2's word is written in %3 rather than the script's %4").arg(when, pBar->tabText(index), ink.name(), scriptTabInk().name())));
+            const auto drawnIn = [&](const QColor& colour) {
+                return drawnInk(pBar->font(), pBar->tabText(index), colour, fill, shot.devicePixelRatio());
+            };
+            const QColor wanted = drawnIn(scriptTabInk());
+            // Some fonts' thin strokes stop short of their ink, fringed by subpixel smoothing, yet still most of the way there
+            QVERIFY2(5 * TestPixels::distance(ink, wanted) < TestPixels::distance(fill, wanted),
+                     qPrintable(qsl("%1: tab %2's word is written in %3, short of the script's %4, which drawn in this font reads %5")
+                                        .arg(when, pBar->tabText(index), ink.name(), scriptTabInk().name(), wanted.name())));
+            for (const QColor& designInk : {tokens.text, tokens.mutedText, tokens.accent, tokens.accentText}) {
+                const QColor design = drawnIn(designInk);
+                QVERIFY2(TestPixels::distance(ink, wanted) < TestPixels::distance(ink, design),
+                         qPrintable(qsl("%1: tab %2's word is written in %3, no nearer the script's %4, which drawn in this font reads %5, than the design's %6, which reads %7")
+                                            .arg(when, pBar->tabText(index), ink.name(), scriptTabInk().name(), wanted.name(), designInk.name(), design.name())));
+            }
         }
         for (const QWidget* pPage : {static_cast<const QWidget*>(pDlg->tab_general), static_cast<const QWidget*>(pDlg->tab_userData)}) {
             const QMargins margins = pPage->layout()->contentsMargins();
