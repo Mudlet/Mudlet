@@ -35,6 +35,7 @@
 #include "TBackgroundTask.h"
 #include "TConsoleModel.h"
 #include "TLuaInterpreter.h"
+#include "TMainWindowInfo.h"
 #include "TimerUnit.h"
 #include "TSpellChecker.h"
 #include "TWindowRegistry.h"
@@ -181,6 +182,7 @@ class Host : public QObject
     friend class TelnetLatePasswordTest;
     friend class PasswordEntryPolicyTest;
     friend class PasswordEntryTest;
+    friend class ConnectionDialogOpenProfileTest;
     friend class HeadlessSessionTest;
     // Allows the functional test to size its archives past the unpacking dialog's threshold:
     friend class PackageRemovalSaveTeardownTest;
@@ -225,6 +227,8 @@ public:
     void setDiscordGameName(const QString& name) { mDiscordGameName = name; }
     int getPort() { return mPort; }
     void setPort(const int port) { mPort = port; }
+    // The tutorial's game is played inside Mudlet, so this profile has no server to connect to
+    bool runsMudletTutorial() const;
     void setAutoReconnect(const bool reconnect) { mTelnet.setAutoReconnect(reconnect); }
     // The server and whether it is reached securely, changed while the profile runs: the next connect, reconnect
     // or automatic reconnect goes there, and a connection that is open stays where it is
@@ -246,6 +250,7 @@ public:
         }
         mPass = QString(password.constData(), password.size());
         mPassGiven = true;
+        mPassFilledInByDialog.clear();
     }
     // The one given for this run, changed while the profile runs: an empty one withdraws it, and the stored one,
     // if any, is read again as at the load. The automatic login reads it at its password step, so it is for the
@@ -264,10 +269,32 @@ public:
     bool proxyPassGiven() const { return mProxyPassGiven; }
     // As changeGivenPass(), for the proxy's: it is used from the next connection.
     void changeGivenProxyPass(const QString& password);
-    // A password still being fetched from the keychain counts: the auto-login is timer based, so
-    // the password step has to be armed before the read that answers it comes back, or there is
-    // no prompt left for a late answer to be typed at.
-    bool hasAutoLoginCredentials() const { return !mLogin.isEmpty() && (!mPass.isEmpty() || mSecuredPasswordPending); }
+    // One the player typed for this profile while it is open, which the stored one does not replace either; an
+    // empty one is the player's choice of none
+    void setPassTypedByPlayer(const QString& password)
+    {
+        mPass = password;
+        mPassGiven = true;
+        mPassFilledInByDialog.clear();
+    }
+    // One the connection dialog read from the store while this profile is open, which can be an older copy than the
+    // profile holds or is still looking up, so it only stands in for none: held back while a lookup is pending, for
+    // when that brings none
+    void setPassFilledInByDialog(const QString& password)
+    {
+        if (!mPass.isEmpty()) {
+            return;
+        }
+        if (mSecuredPasswordPending) {
+            mPassFilledInByDialog = password;
+            return;
+        }
+        mPass = password;
+    }
+    // A password still being fetched from the keychain counts, unless the player erased it in the connection dialog: the
+    // auto-login is timer based, so the password step has to be armed before the read that answers it comes back,
+    // or there is no prompt left for a late answer to be typed at.
+    bool hasAutoLoginCredentials() const { return !mLogin.isEmpty() && (!mPass.isEmpty() || (mSecuredPasswordPending && !mPassGiven)); }
     // At the auto-login's password step, by when the connection dialog has handed over any password typed into it
     void reportUnreadableSavedPassword();
     // True once the user has sent any command to the game on the current connection. It gates whether
@@ -534,6 +561,9 @@ public:
     void registerAnonymousEventHandler(const QString& name, const QString& fun);
     void unregisterEventHandler(const QString&, TScript*);
     void raiseEvent(const TEvent& event);
+    // For an event with a standard name and an older one that scripts already listen for: raises it under the
+    // older name first, then under the standard one
+    void raiseEventWithOldName(const TEvent& event);
     // sysWindowMousePressEvent or sysWindowMouseReleaseEvent, for a press or release at a point in that window
     void raiseWindowMouseEvent(const QString& window, const QMouseEvent& event, bool press);
     // This disables all the triggers/timers/keys in preparation to resetting
@@ -675,6 +705,8 @@ public:
     inline static const QString scmDefaultFontFamily = qsl("Bitstream Vera Sans Mono");
     // Far past any screen, and far short of the 65536px (49152pt at 96 DPI) where Qt drops the font's family
     static constexpr int scmMaxFontSize = 1000;
+    // The largest the Settings size box and the text zoom keys step up to; a script can set more
+    static constexpr int scmMaxDisplayFontSizeChoice = 40;
     struct FontFamilyResolution
     {
         QString family;       // family to actually use
@@ -708,6 +740,11 @@ public:
     // Every package or module that could own the code a Lua chunk came from, by
     // the "Script: name" style item names or a file's package folder; "" is the profile
     QSet<QString> packagesOwningChunk(const QString& chunkName);
+    // Whether a package's, or else a module's, details say its interface suits a phone's screen too: a mobile of
+    // "yes" or "true" in any case
+    bool packageDeclaresMobile(const QString& name) const;
+    // The packages a package's, or else a module's, details list as its dependencies
+    QStringList packageDependencies(const QString& name) const;
     // The script whose top-level code is running, so code it runs directly can
     // be told apart from another script of the same name in another package
     struct RunningScript
@@ -846,9 +883,11 @@ public:
     bool moveWindow(const QString& name, int, int);
     std::pair<bool, QString> setWindow(const QString& windowname, const QString& name, int x1, int y1, bool show);
     std::pair<bool, QString> openMapWidget(const QString& area, int x, int y, int width, int height);
-    // Loads and shows the profile's last saved map for a mapper being made, embedded or the map widget; false, doing
-    // nothing, when a map is loaded or the profile is closing with its view gone.
-    bool loadMapForNewMapper(bool embedded);
+    enum class NewMapperLoad { Skipped, Failed, Loaded };
+    // Loads and shows the profile's last saved map for a mapper being made, embedded or the map widget; Skipped, doing
+    // nothing, when a map is loaded or the profile is closing with its view gone. The caller raises sysMapLoaded for
+    // Loaded once its mapper is on screen.
+    NewMapperLoad loadMapForNewMapper(bool embedded);
     std::pair<bool, QString> closeMapWidget();
     std::optional<QRect> mapWidgetGeometry() const;
     void refreshColours();
@@ -925,6 +964,17 @@ public:
     std::optional<QString> userWindowStyleSheet(const QString& name) const;
     std::optional<bool> windowVisible(const QString& name) const;
     std::optional<QSize> mainWindowSize() const;
+    // mainWindowSize() in logical pixels, with what the frontend gave with setMainWindowDevice(), else what Mudlet
+    // measures of where it draws the main window; {} without a main window
+    std::optional<TMainWindowInfo> mainWindowInfo() const;
+    // From a frontend that draws the main window other than Mudlet measures it, as one that scales it does
+    void setMainWindowDevice(const TMainWindowInfo::Device&);
+    // Raises sysMainWindowClassChanged if mainWindowInfo() is in other classes than scripts last had; call once
+    // the main window's sysWindowResizeEvent has been raised, so handlers see the borders it settled
+    void checkMainWindowClasses();
+    // Whether any of the profile's scripts has called setAdaptiveLayout(owner, true) and not taken it back
+    bool adaptiveLayout() const { return !mAdaptiveLayoutOwners.isEmpty(); }
+    void setAdaptiveLayout(const QString& owner, bool adaptive);
     // A name with no user window answers the main window's size.
     std::optional<QSize> userWindowSize(const QString& name) const;
     // Columns by rows of a console's text area; {} for no such console.
@@ -1559,6 +1609,7 @@ signals:
     void signal_consoleFontChanged(const QFont& font);
     // With no view: the main console's grid, or where its text goes, may have changed
     void signal_mainAreaLaidOut();
+    void signal_adaptiveLayoutChanged(bool adaptive);
     // With no view: setBorderColor() gave the border around the main console another colour
     void signal_borderColorChanged();
     // request counts the requests made, so an answer to one a newer one has replaced is known
@@ -1575,6 +1626,9 @@ signals:
     void signal_packageRemoved(const QString& packageName);
     // The buttons or bars a frontend draws, or a push-down button's state, changed; the GUI redraws its own.
     void signal_buttonsChanged();
+    // A package's or module's details changed, or who set one of TWindowRegistry's looks, for a frontend that leaves
+    // out the interface of a package not made for its screen
+    void signal_packageUiChanged();
     // The frontend owns the editor, notepad and IRC client it opens for a
     // profile. On close it closes them and lets go of them; on destruction it
     // deletes them there and then, while the units the editor references still
@@ -1595,6 +1649,10 @@ signals:
     void signal_emergencyStopChanged(bool stopped);
     void signal_keyBoundByScript(int id);
     void signal_errorConsolePrint(const QString& text, const QColor& fgColor, const QColor& bgColor);
+    // Each Lua entry signal_errorConsolePrint prints, in its parts, for a frontend that lists them rather than
+    // prints them: a Lua error with the object and function that raised it, or the event whose handler did, a
+    // printError() with its function info as function, or a debugc() for debug true, with only message
+    void signal_errorConsoleEntry(const QString& object, const QString& function, const QString& event, const QString& message, bool debug);
     // For the profile's module manager, if it has one: a script installed or
     // uninstalled a module, or turned a module's sync on or off.
     void signal_moduleListChangedByScript();
@@ -1780,6 +1838,7 @@ private:
     bool mPassGiven = false;
     bool mProxyPassGiven = false;
     bool mSecuredPasswordPending = false;
+    QString mPassFilledInByDialog;
     // The store refused the saved password, as against having none or not being there at all
     bool mSecuredPasswordUnreadable = false;
 
@@ -1950,6 +2009,10 @@ private:
     // Unset till a frontend gives an area or a border first takes from it, so till then it is the grid
     std::optional<QSize> mMainAreaCells;
     std::optional<QSize> mMainAreaPixels;
+    std::optional<TMainWindowInfo::Device> mGivenMainWindowDevice;
+    // What scripts last had of mainWindowInfo(), against which a change is measured; unset till they start
+    std::optional<TMainWindowInfo> mAnnouncedMainWindowInfo;
+    QSet<QString> mAdaptiveLayoutOwners;
     // What a script's setMainWindowSize() asked for that the frontend answered, till it gives an area of its own accord
     // or a script asks for another
     std::optional<QSize> mAnsweredMainWindowRequest;
