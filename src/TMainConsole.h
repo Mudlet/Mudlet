@@ -73,7 +73,7 @@ public:
     void closeEvent(QCloseEvent*) override;
     TConsole* createMiniConsole(const QString& windowname, const QString& name, int x, int y, int width, int height);
     void addMiniConsole(const QString& windowname, const QString& name, int x, int y, int width, int height) override { createMiniConsole(windowname, name, x, y, width, height); }
-    TConsole* createSubConsole(const QString& name, QWidget* parent);
+    TConsole* createSubConsole(const QString& name, QWidget* parent, std::unique_ptr<TConsoleModel> handedModel = {});
     TMxpFrameWidgets& mxpFrameWidgets() { return *mpMxpFrameWidgets; }
     const TMxpFrameWidgets& mxpFrameWidgets() const { return *mpMxpFrameWidgets; }
     TMxpFrameFrontend& mxpFrames() override;
@@ -111,6 +111,8 @@ public:
     void markSelectionDirty() override { TConsole::markSelectionDirty(); }
     void refreshView() const override { TConsole::refreshView(); }
     void restoreOwnMapper() override;
+    TWindowHandover releaseWindows() override;
+    void adoptWindows(TWindowHandover&& handover) override;
     void createBuffer(const QString& name) override;
     std::pair<bool, QString> setUserWindowStyleSheet(const QString& name, const QString& userWindowStyleSheet) override;
     std::pair<bool, QString> setUserWindowTitle(const QString& name, const QString& text) override;

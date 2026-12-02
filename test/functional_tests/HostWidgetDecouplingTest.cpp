@@ -669,6 +669,113 @@ nullViewActionKept = next(nullViewActions) ~= nil
         QVERIFY2(remadeRegistered, "The real view did not register a widget of its own for a name the null view had used.");
     }
 
+    // A profile that carries on while its view changes keeps its buffers and plain mini consoles, both ways
+    void test_carriedWindowsCrossBetweenTheViews()
+    {
+        startProfile(mHostname, mLocalhost, mPort);
+        auto host = mudlet::self()->getActiveHost();
+        QVERIFY2(host, "No active host available for the test.");
+        QPointer<TMainConsole> console = host->mainConsoleView();
+        QVERIFY2(console, "The active host has no main console.");
+        TLuaInterpreter* lua = host->getLuaInterpreter();
+        lua_State* L = lua->getLuaGlobalState();
+        const TWindowRegistry& registry = host->windowRegistry();
+        const auto text = [&](const QString& name) {
+            const bool ran = lua->compileAndExecuteScript(qsl("carriedText = table.concat(getLines('%1', 0, getLineCount('%1')), '|')").arg(name));
+            lua_getglobal(L, "carriedText");
+            const QString lines = ran ? QString::fromUtf8(lua_tostring(L, -1)) : qsl("<the script failed>");
+            lua_pop(L, 1);
+            return lines;
+        };
+        const auto events = [&]() {
+            lua_getglobal(L, "carriedEvents");
+            const QString raised = QString::fromUtf8(lua_tostring(L, -1));
+            lua_pop(L, 1);
+            return raised;
+        };
+
+        QVERIFY(lua->compileAndExecuteScript(qsl(R"lua(
+createMiniConsole("carriedMini", 30, 40, 200, 100)
+echo("carriedMini", "from the window\n")
+createMiniConsole("carriedHidden", 5, 6, 70, 80)
+hideWindow("carriedHidden")
+createBuffer("carriedBuffer")
+echo("carriedBuffer", "buffered in the window\n")
+carriedEvents = ""
+for _, event in ipairs({"sysConsoleSizeChanged", "sysWindowResizeEvent"}) do
+  registerAnonymousEventHandler(event, function(_, name)
+    if tostring(name):find("^carried") then carriedEvents = carriedEvents .. event .. ":" .. name .. " " end
+  end)
+end
+)lua")));
+        QCoreApplication::processEvents();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY(lua->compileAndExecuteScript(qsl("carriedEvents = ''")));
+        const QPointer<TConsole> miniWidget = console->subConsoleWidget(qsl("carriedMini"));
+        QVERIFY(miniWidget);
+        const TConsoleModel* miniModel = registry.subConsoleModel(qsl("carriedMini"));
+        const TConsoleModel* bufferModel = registry.subConsoleModel(qsl("carriedBuffer"));
+        QVERIFY(miniModel && bufferModel);
+        const QRect miniGeometry = registry.subConsoleGeometry(qsl("carriedMini")).value_or(QRect());
+        const QRect hiddenGeometry = registry.subConsoleGeometry(qsl("carriedHidden")).value_or(QRect());
+        QCOMPARE(miniGeometry.size(), QSize(200, 100));
+
+        // A failed check must not leave the profile without the window the rest of the tests close it from
+        const auto reattach = qScopeGuard([&]() {
+            if (console && !host->mainConsoleView()) {
+                host->setMainConsoleView(console, true);
+            }
+        });
+        host->setMainConsoleView(nullptr, true);
+        QVERIFY2(!miniWidget, "The window kept its widget for a console it handed to the background.");
+        QCOMPARE(registry.subConsoleModel(qsl("carriedMini")), miniModel);
+        QCOMPARE(registry.subConsoleModel(qsl("carriedBuffer")), bufferModel);
+        QCOMPARE(text(qsl("carriedMini")), qsl("from the window"));
+        QCOMPARE(registry.subConsoleGeometry(qsl("carriedMini")).value_or(QRect()), miniGeometry);
+        QCOMPARE(registry.subConsoleVisible(qsl("carriedMini")).value_or(false), true);
+        QCOMPARE(registry.subConsoleVisible(qsl("carriedHidden")).value_or(true), false);
+        QVERIFY2(events().isEmpty(), qPrintable(qsl("Handing the consoles to the background told scripts: %1").arg(events())));
+        QVERIFY(lua->compileAndExecuteScript(qsl(R"lua(
+echo("carriedMini", "from the background\n")
+echo("carriedBuffer", "buffered in the background\n")
+moveWindow("carriedMini", 31, 41)
+showWindow("carriedHidden")
+createMiniConsole("carriedFromBackground", 7, 8, 90, 60)
+echo("carriedFromBackground", "made in the background\n")
+carriedEvents = ""
+)lua")));
+        const TConsoleModel* backgroundModel = registry.subConsoleModel(qsl("carriedFromBackground"));
+        QVERIFY(backgroundModel);
+
+        host->setMainConsoleView(console, true);
+        QCoreApplication::processEvents();
+        QCOMPARE(registry.subConsoleModel(qsl("carriedMini")), miniModel);
+        QCOMPARE(registry.subConsoleModel(qsl("carriedBuffer")), bufferModel);
+        QCOMPARE(registry.subConsoleModel(qsl("carriedFromBackground")), backgroundModel);
+        TConsole* miniBack = console->subConsoleWidget(qsl("carriedMini"));
+        TConsole* hiddenBack = console->subConsoleWidget(qsl("carriedHidden"));
+        TConsole* bufferBack = console->subConsoleWidget(qsl("carriedBuffer"));
+        TConsole* backgroundMade = console->subConsoleWidget(qsl("carriedFromBackground"));
+        QVERIFY2(miniBack && hiddenBack && bufferBack && backgroundMade, "The window has no widget for a console the background handed it.");
+        QCOMPARE(&miniBack->model(), miniModel);
+        QCOMPARE(miniBack->geometry(), QRect(miniGeometry.topLeft() + QPoint(1, 1), miniGeometry.size()));
+        QVERIFY(!miniBack->isHidden());
+        QCOMPARE(hiddenBack->geometry(), hiddenGeometry);
+        QVERIFY2(!hiddenBack->isHidden(), "A console shown in the background came back hidden.");
+        QCOMPARE(bufferBack->getType(), TConsole::Buffer);
+        QCOMPARE(backgroundMade->size(), QSize(90, 60));
+        QCOMPARE(text(qsl("carriedMini")), qsl("from the window|from the background"));
+        QCOMPARE(text(qsl("carriedBuffer")), qsl("buffered in the window|buffered in the background"));
+        QCOMPARE(text(qsl("carriedFromBackground")), qsl("made in the background"));
+        QVERIFY(lua->compileAndExecuteScript(qsl("echo('carriedMini', 'back in the window\\n')")));
+        QCOMPARE(text(qsl("carriedMini")), qsl("from the window|from the background|back in the window"));
+        QVERIFY2(events().isEmpty(), qPrintable(qsl("Handing the consoles back to the window told scripts: %1").arg(events())));
+
+        for (const QString& name : {qsl("carriedMini"), qsl("carriedHidden"), qsl("carriedFromBackground")}) {
+            QVERIFY2(host->deleteMiniConsole(name).first, qPrintable(name));
+        }
+    }
+
     // The null view's command lines go as a view takes the profile back, so write no history setting again
     void test_nullViewCommandLineSettingsGoWithItsWindows()
     {

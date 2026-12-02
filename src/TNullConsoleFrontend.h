@@ -350,6 +350,8 @@ public:
     bool setTextBoxStyleSheet(const QString& name, const QString& styleSheet) override;
     bool setTextBoxTabMovesFocus(const QString& name, bool tabMovesFocus) override;
     bool setTextBoxFont(const QString& name, const QFont& font) override;
+    TWindowHandover releaseWindows() override;
+    void adoptWindows(TWindowHandover&& handover) override;
     void createBuffer(const QString& name) override;
     void addMiniConsole(const QString& windowname, const QString& name, int x, int y, int width, int height) override;
     void deleteMiniConsole(const QString& name) override;
@@ -625,6 +627,8 @@ private:
         // Only for an MXP frame's, which is how a frame tells its own from a script's window of the same name
         std::unique_ptr<TConsoleModelSink> pFrameSink;
         QPointer<QObject> holder;
+        // What this view hangs on the model's notifier, which goes before the model is handed to the other view
+        QList<QMetaObject::Connection> viewConnections;
         // TConsole::mpCommandLine, which still holds a deleted command line until deferred deletes run
         QPointer<HistoryWriter> ownLine;
         // A user window's console: its size, which a resize while the dock is hidden reaches only as it shows, and its
@@ -733,7 +737,7 @@ private:
     void restylePlainWindow(const QString& name, PlainWindow& window, bool commandLine);
     void clearLabelContents(Label& label);
 
-    TConsoleModel& addSubConsole(const QString& name, TWindowRegistry::SubConsoleKind kind, const QString& windowname);
+    TConsoleModel& addSubConsole(const QString& name, TWindowRegistry::SubConsoleKind kind, const QString& windowname, std::unique_ptr<TConsoleModel> pHanded = {});
     // keepWidget for a console whose widget outlives its place in the registry, with its own command line
     void removeSubConsole(const QString& name, bool keepWidget = false);
     void removeWindowContents(const QString& userWindow);

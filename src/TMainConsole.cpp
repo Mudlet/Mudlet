@@ -47,6 +47,7 @@
 #include "TTextBox.h"
 #include "TTextEdit.h"
 #include "TToolBar.h"
+#include "TWindowHandover.h"
 #include "dlgMapper.h"
 #include "mudlet.h"
 #include "GifTracker.h"
@@ -469,9 +470,13 @@ TMainConsole* Host::mainConsoleView() const
     return mpConsole.data();
 }
 
-void Host::setMainConsoleView(TMainConsole* view)
+void Host::setMainConsoleView(TMainConsole* view, const bool carryWindows)
 {
-    // The view has no widget for a window the null view made, so none may outlive the swap
+    TWindowHandover handover;
+    if (carryWindows && view != mpConsole) {
+        handover = consoleFrontend()->releaseWindows();
+    }
+    // The view has no widget for a window the null view made, so none it did not hand over may outlive the swap
     if (view) {
         mpNullConsoleFrontend->dropWindows();
         mExitEventOwed = false;
@@ -486,6 +491,9 @@ void Host::setMainConsoleView(TMainConsole* view)
     }
     mpConsole = view;
     mpConsoleFrontend = view;
+    if (!handover.subConsoles.empty()) {
+        consoleFrontend()->adoptWindows(std::move(handover));
+    }
 }
 
 void TMainConsole::slot_loggingStateChanged(const bool isLogging)
@@ -495,6 +503,63 @@ void TMainConsole::slot_loggingStateChanged(const bool isLogging)
     logButton->setToolTip(utils::richText(isLogging ? tr("Stop logging game output to log file.") : tr("Start logging game output to log file.")));
 }
 
+
+TWindowHandover TMainConsole::releaseWindows()
+{
+    TWindowHandover handover;
+    QList<TConsole*> leaving;
+    // A widget's children are in the order they are stacked, the lowest first
+    for (QObject* pChild : mpMainFrame->children()) {
+        auto* pConsole = qobject_cast<TConsole*>(pChild);
+        if (pConsole && pConsole->getType() == SubConsole && !pConsole->mpCommandLine && mSubConsoleMap.value(pConsole->mConsoleName) == pConsole) {
+            leaving.append(pConsole);
+        }
+    }
+    for (const QPointer<TConsole>& pConsole : std::as_const(mSubConsoleMap)) {
+        if (pConsole && pConsole->getType() == Buffer) {
+            leaving.append(pConsole);
+        }
+    }
+    for (TConsole* pConsole : std::as_const(leaving)) {
+        TWindowHandover::SubConsole entry;
+        entry.name = pConsole->mConsoleName;
+        entry.kind = subConsoleKindOf(pConsole->getType());
+        entry.geometry = QRect(pConsole->pos(), pConsole->size());
+        entry.visible = !pConsole->isHidden();
+        forgetSubConsole(pConsole);
+        entry.pModel = pConsole->handModelOn();
+        // At once, while the model it reads is still here: a deferred delete would leave it painting a model that
+        // the other view now changes
+        delete pConsole;
+        handover.subConsoles.push_back(std::move(entry));
+    }
+    return handover;
+}
+
+void TMainConsole::adoptWindows(TWindowHandover&& handover)
+{
+    for (TWindowHandover::SubConsole& entry : handover.subConsoles) {
+        const QString name = entry.name;
+        const bool buffer = entry.kind == TWindowRegistry::SubConsoleKind::Buffer;
+        TConsole* pConsole = buffer ? new TConsole(mpHost, name, Buffer, nullptr, std::move(entry.pModel)) : createSubConsole(name, mpMainFrame, std::move(entry.pModel));
+        // Not registerSubConsole(): the registry kept its entry, with who made the console
+        mSubConsoleMap[name] = pConsole;
+        watchWindowState(name, pConsole);
+        pConsole->setContentsMargins(0, 0, 0, 0);
+        if (buffer) {
+            pConsole->hide();
+            pConsole->layerCommandLine->hide();
+            continue;
+        }
+        pConsole->resize(entry.geometry.size());
+        pConsole->mOldX = entry.geometry.x();
+        pConsole->mOldY = entry.geometry.y();
+        pConsole->move(entry.geometry.topLeft());
+        pConsole->setVisible(entry.visible);
+        reportGeometry(name);
+        mpHost->windowRegistry().setSubConsoleVisible(name, entry.visible);
+    }
+}
 
 void TMainConsole::createBuffer(const QString& name)
 {
@@ -872,9 +937,9 @@ const TMxpFrameFrontend& TMainConsole::mxpFrames() const
     return *mpMxpFrameWidgets;
 }
 
-TConsole* TMainConsole::createSubConsole(const QString& name, QWidget* parent)
+TConsole* TMainConsole::createSubConsole(const QString& name, QWidget* parent, std::unique_ptr<TConsoleModel> handedModel)
 {
-    auto* pC = new TConsole(mpHost, name, SubConsole, parent);
+    auto* pC = new TConsole(mpHost, name, SubConsole, parent, std::move(handedModel));
     pC->setObjectName(name);
     pC->setFocusProxy(mpCommandLine);
     pC->mUpperPane->setFocusProxy(mpCommandLine);

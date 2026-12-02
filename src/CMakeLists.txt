@@ -573,6 +573,7 @@ set(mudlet_HDRS
     TTrigger.h
     TVar.h
     TWindowNotifier.h
+    TWindowHandover.h
     TWindowRegistry.h
     UntrustedText.h
     utils.h

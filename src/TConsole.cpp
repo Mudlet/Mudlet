@@ -210,6 +210,7 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
 : QWidget(parent)
 , mpHost(pH)
 , mDisplayFontDetails(pH->fontsAntiAlias())
+, mCarriedOver(handedModel != nullptr && (type & (SubConsole | Buffer)))
 , mpOwnModel(handedModel ? std::move(handedModel) : ownConsoleModel(pH, name, type))
 , mpModel(mpOwnModel ? mpOwnModel.get() : &pH->mainConsoleModel())
 , buffer(mpModel->buffer)
@@ -290,7 +291,7 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
         connect(mpHiddenSyncTimer, &QTimer::timeout, this, &TConsole::syncHiddenScreenDimensions);
         mCommandBgColor = mpHost->mCommandBgColor;
         mCommandFgColor = mpHost->mCommandFgColor;
-    } else if (mType == Buffer) {
+    } else if (mType == Buffer && !mCarriedOver) {
         // Only a starting point: setWindowWrap() and friends keep a buffer's
         // own settings nowhere else, so nothing may copy the profile's over them later
         setWrapAt(mpHost->mWrapAt);
@@ -298,6 +299,13 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
         setHangingIndentCount(mpHost->mWrapHangingIndentCount);
     }
 
+    if (mCarriedOver) {
+        // The font its scripts gave it, which a new console would only take from them later
+        mDisplayFontDetails = TFontAttributes(mpModel->mUpperPaneFont);
+        // What its last view told scripts of its size, so only a size this view measures differently is told again
+        mDimensions = mpModel->mGridSize;
+        mReportedTimeStampWidth = mpModel->mShowTimeStamps ? TBuffer::smTimeStampFormat.size() : 0;
+    }
     QWidget::setFont(mDisplayFontDetails.makeFont());
 
     setContentsMargins(0, 0, 0, 0);
@@ -825,7 +833,8 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
 
     // a Buffer is never displayed and the three types below start with their
     // scroll bar hidden, so only the main and debug consoles begin with one
-    mScrollBarEnabled = !(mType & (ErrorConsole | SubConsole | UserWindow | Buffer));
+    const bool handedScrollBar = mCarriedOver && mScrollBarEnabled;
+    mScrollBarEnabled = handedScrollBar || !(mType & (ErrorConsole | SubConsole | UserWindow | Buffer));
 
     if (mType & (ErrorConsole | SubConsole | UserWindow)) {
         mpScrollBar->hide();
@@ -833,6 +842,9 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
         layerCommandLine->hide();
         mpMainFrame->move(0, 0);
         mpMainDisplay->move(0, 0);
+    }
+    if (handedScrollBar) {
+        mpScrollBar->show();
     }
 
     if (mType & CentralDebugConsole) {
@@ -904,7 +916,9 @@ TConsole::~TConsole()
     // Backstop: TMainConsole deregisters sub-consoles it destroys, but one can also die with the
     // widget it was created into, e.g. a scroll box.
     if (mType & (SubConsole | UserWindow | Buffer)) {
-        mpHost->windowRegistry().deregisterSubConsole(mConsoleName, mpModel);
+        if (!mModelHandedOn) {
+            mpHost->windowRegistry().deregisterSubConsole(mConsoleName, mpModel);
+        }
         // Now, not in ~QObject: ~QWidget destroys our command line first, and its destroyed()
         // handler looks consoles up by name, which would reach this one half destroyed.
         if (auto pMainConsole = mpHost->mainConsoleView()) {
@@ -1605,6 +1619,12 @@ void TConsole::insertText(const QString& text)
 int TConsole::getWrapAt()
 {
     return buffer.mWrapAt;
+}
+
+std::unique_ptr<TConsoleModel> TConsole::handModelOn()
+{
+    mModelHandedOn = true;
+    return std::move(mpOwnModel);
 }
 
 void TConsole::setFontSize(int size)

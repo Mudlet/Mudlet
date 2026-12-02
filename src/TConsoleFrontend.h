@@ -35,6 +35,7 @@ class QSize;
 class QString;
 class TAction;
 class TMxpFrameFrontend;
+struct TWindowHandover;
 
 // A profile's main console as core code sees it. TMainConsole implements it, and TNullConsoleFrontend
 // stands in while there is none; core code reaches it through Host::consoleFrontend() and names
@@ -42,6 +43,12 @@ class TMxpFrameFrontend;
 class TConsoleFrontend
 {
 public:
+    // For a profile that moves between its views while it runs. releaseWindows() gives up the buffers and the mini
+    // consoles of the main window's area that have no command line of their own, raising nothing, and
+    // adoptWindows() takes over what the profile's other view gave up; every other window stays with its view.
+    virtual TWindowHandover releaseWindows() = 0;
+    virtual void adoptWindows(TWindowHandover&& handover) = 0;
+
     // Host decides every create and delete of a label, mini console, buffer or user window from the window
     // registry before calling these, so they answer nothing, but the named window must be in or out of the
     // registry by the time each returns; what a user window holds may follow when its widgets go. Bar

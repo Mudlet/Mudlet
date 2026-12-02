@@ -92,6 +92,9 @@ public:
     void resizeConsole();
     Host* getHost();
     TConsoleModel& model() { return *mpModel; }
+    // Gives up a sub-console's model for the profile's other view; the caller keeps it until this console is deleted,
+    // which it must be at once, as the console still reads it.
+    std::unique_ptr<TConsoleModel> handModelOn();
     const TConsoleModel& model() const { return *mpModel; }
     void insertText(const QString&);
     void clear();
@@ -231,6 +234,11 @@ public:
     // The Central Debug Console's find bar, floating over its bottom right.
     QPointer<QWidget> mpFindBar;
 
+    // A sub-console or buffer whose model the profile's other view handed over, as scripts left it. Declared ahead
+    // of mpOwnModel, whose initialiser empties the constructor's argument
+    const bool mCarriedOver;
+    // Set by handModelOn(), so the destructor leaves the registry's entry for the view that takes the model over
+    bool mModelHandedOn = false;
     // Empty for the main console, whose model is its Host's, as Host runs triggers through it; other consoles own theirs.
     // The members below alias the model, so these must be declared first.
     std::unique_ptr<TConsoleModel> mpOwnModel;

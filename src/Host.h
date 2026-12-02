@@ -457,7 +457,9 @@ public:
     bool mapOpen() const;
     // The mapper whose 2D map scripts ask about; with no console view, the one the null view has recorded
     TMapViewFrontend* mapViewFrontend() const;
-    void setMainConsoleView(TMainConsole* view);
+    // carryWindows moves the windows TConsoleFrontend::releaseWindows() gives up from the view that goes to the one
+    // that takes over, for a profile that carries on; without it each view keeps only the windows it made.
+    void setMainConsoleView(TMainConsole* view, bool carryWindows = false);
     // Keeps TMainConsole's translation context, so the existing translations still apply.
     static QString loggingAnnouncementText(const bool isLogging, const QString& logFileName);
     // Colorizer triggers: select a run of the current line, paint it, restore the format. Model state

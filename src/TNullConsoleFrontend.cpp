@@ -19,6 +19,8 @@
 
 #include "TNullConsoleFrontend.h"
 
+#include "TWindowHandover.h"
+
 #include "Host.h"
 #include "MudletApp.h"
 #include "TAppFrontend.h"
@@ -1658,17 +1660,23 @@ void TNullConsoleFrontend::restyleLabel(Label& label, const QString& sheet)
     }
 }
 
-TConsoleModel& TNullConsoleFrontend::addSubConsole(const QString& name, const TWindowRegistry::SubConsoleKind kind, const QString& windowname)
+TConsoleModel& TNullConsoleFrontend::addSubConsole(const QString& name, const TWindowRegistry::SubConsoleKind kind, const QString& windowname, std::unique_ptr<TConsoleModel> pHanded)
 {
     mWindowNotifier.note();
-    // As ownConsoleModel() and the TConsole constructor set up a sub-console's model
-    auto pModel = std::make_unique<TConsoleModel>(mpHost);
-    pModel->mConsoleName = name;
-    pModel->mScriptAddressable = true;
-    pModel->mScrollBarEnabled = false;
-    pModel->mUpperPaneFont = TFontAttributes(mpHost->fontsAntiAlias()).makeFont();
+    // A handed one is as its last view left it, and the registry kept its entry
+    const bool handed = pHanded != nullptr;
+    auto pModel = handed ? std::move(pHanded) : std::make_unique<TConsoleModel>(mpHost);
+    if (!handed) {
+        // As ownConsoleModel() and the TConsole constructor set up a sub-console's model
+        pModel->mConsoleName = name;
+        pModel->mScriptAddressable = true;
+        pModel->mScrollBarEnabled = false;
+        pModel->mUpperPaneFont = TFontAttributes(mpHost->fontsAntiAlias()).makeFont();
+    }
     TConsoleModel& model = *pModel;
-    mpHost->windowRegistry().registerSubConsole(name, &model, kind);
+    if (!handed) {
+        mpHost->windowRegistry().registerSubConsole(name, &model, kind);
+    }
     auto [userWindow, box] = containerFor(windowname, true);
     auto pHolder = new QObject(holderFor(userWindow, box.get()));
     mSubConsoles[name] = {std::move(pModel), userWindow, std::move(box)};
@@ -1683,9 +1691,10 @@ TConsoleModel& TNullConsoleFrontend::addSubConsole(const QString& name, const TW
             removeSubConsole(name);
         }
     });
+    QList<QMetaObject::Connection> connections;
     // As TConsole connects only these two, the only kinds that can be told not to scroll
     if (kind == TWindowRegistry::SubConsoleKind::MiniConsole || kind == TWindowRegistry::SubConsoleKind::UserWindow) {
-        QObject::connect(&model.mNotifier, &TConsoleModelNotifier::linesAppended, &model.mNotifier, [this, &model](const int lineCount) {
+        connections << QObject::connect(&model.mNotifier, &TConsoleModelNotifier::linesAppended, &model.mNotifier, [this, &model](const int lineCount) {
             reportLinesOverflow(model, lineCount);
         });
         // A trim of the oldest rows, or rows deleted from the end, moves the line it is scrolled back to
@@ -1694,11 +1703,11 @@ TConsoleModel& TNullConsoleFrontend::addSubConsole(const QString& name, const TW
                 mWindowNotifier.note();
             }
         };
-        QObject::connect(&model.mNotifier, &TConsoleModelNotifier::linesAppended, &model.mNotifier, noteScroll);
-        QObject::connect(&model.mNotifier, &TConsoleModelNotifier::contentEdited, &model.mNotifier, noteScroll);
-        QObject::connect(&model.mNotifier, &TConsoleModelNotifier::linesChanged, &model.mNotifier, noteScroll);
+        connections << QObject::connect(&model.mNotifier, &TConsoleModelNotifier::linesAppended, &model.mNotifier, noteScroll);
+        connections << QObject::connect(&model.mNotifier, &TConsoleModelNotifier::contentEdited, &model.mNotifier, noteScroll);
+        connections << QObject::connect(&model.mNotifier, &TConsoleModelNotifier::linesChanged, &model.mNotifier, noteScroll);
         // As TConsole::applyTimeStamps(), which leaves a hidden pane's report to its showEvent()
-        QObject::connect(&model.mNotifier, &TConsoleModelNotifier::timeStampsToggled, &model.mNotifier, [this, name]() {
+        connections << QObject::connect(&model.mNotifier, &TConsoleModelNotifier::timeStampsToggled, &model.mNotifier, [this, name]() {
             mWindowNotifier.note();
             resizePane(name);
         });
@@ -1708,16 +1717,16 @@ TConsoleModel& TNullConsoleFrontend::addSubConsole(const QString& name, const TW
         // One made again under a name deleted in the same turn can look the same among the windows
         noteText();
         const TConsoleModelNotifier* pNotifier = &model.mNotifier;
-        QObject::connect(pNotifier, &TConsoleModelNotifier::linesAppended, pNotifier, noteText);
-        QObject::connect(pNotifier, &TConsoleModelNotifier::linesChanged, pNotifier, noteText);
-        QObject::connect(pNotifier, &TConsoleModelNotifier::newLinesWritten, pNotifier, noteText);
-        QObject::connect(pNotifier, &TConsoleModelNotifier::bufferCleared, pNotifier, noteText);
-        QObject::connect(pNotifier, &TConsoleModelNotifier::linkCharactersChanged, pNotifier, noteText);
-        QObject::connect(pNotifier, &TConsoleModelNotifier::linkChanged, pNotifier, noteText);
-        QObject::connect(pNotifier, &TConsoleModelNotifier::spoilerRevealed, pNotifier, noteText);
-        QObject::connect(pNotifier, &TConsoleModelNotifier::contentEdited, pNotifier, noteText);
+        connections << QObject::connect(pNotifier, &TConsoleModelNotifier::linesAppended, pNotifier, noteText);
+        connections << QObject::connect(pNotifier, &TConsoleModelNotifier::linesChanged, pNotifier, noteText);
+        connections << QObject::connect(pNotifier, &TConsoleModelNotifier::newLinesWritten, pNotifier, noteText);
+        connections << QObject::connect(pNotifier, &TConsoleModelNotifier::bufferCleared, pNotifier, noteText);
+        connections << QObject::connect(pNotifier, &TConsoleModelNotifier::linkCharactersChanged, pNotifier, noteText);
+        connections << QObject::connect(pNotifier, &TConsoleModelNotifier::linkChanged, pNotifier, noteText);
+        connections << QObject::connect(pNotifier, &TConsoleModelNotifier::spoilerRevealed, pNotifier, noteText);
+        connections << QObject::connect(pNotifier, &TConsoleModelNotifier::contentEdited, pNotifier, noteText);
         // As TConsole::bufferCleared() closes the split, which TConsoleModel::clear() has already forgotten
-        QObject::connect(&model.mNotifier, &TConsoleModelNotifier::bufferCleared, &model.mNotifier, [this, name, &model]() {
+        connections << QObject::connect(&model.mNotifier, &TConsoleModelNotifier::bufferCleared, &model.mNotifier, [this, name, &model]() {
             mWindowNotifier.note();
             const QSize before = model.mGridSize;
             reportGridSize(name);
@@ -1726,6 +1735,7 @@ TConsoleModel& TNullConsoleFrontend::addSubConsole(const QString& name, const TW
             }
         });
     }
+    mSubConsoles[name].viewConnections = connections;
     return model;
 }
 
@@ -2047,6 +2057,61 @@ TConsoleModelSink* TNullConsoleFrontend::frameSink(const QString& name) const
 {
     const auto it = mSubConsoles.find(name);
     return it == mSubConsoles.end() ? nullptr : it->second.pFrameSink.get();
+}
+
+TWindowHandover TNullConsoleFrontend::releaseWindows()
+{
+    TWindowHandover handover;
+    const TWindowRegistry& registry = mpHost->windowRegistry();
+    std::vector<std::pair<qint64, QString>> leaving;
+    for (const auto& [name, console] : mSubConsoles) {
+        const auto kind = registry.subConsoleKind(name);
+        const bool carried = kind == TWindowRegistry::SubConsoleKind::Buffer || kind == TWindowRegistry::SubConsoleKind::MiniConsole;
+        const auto line = mCommandLines.find(name);
+        const bool ownLine = line != mCommandLines.end() && ownsLine(console, line->second);
+        if (carried && console.userWindow.isEmpty() && !console.box && !console.pFrameSink && !ownLine) {
+            leaving.emplace_back(console.stackOrder, name);
+        }
+    }
+    std::sort(leaving.begin(), leaving.end());
+    for (const auto& [stackOrder, name] : leaving) {
+        const auto it = mSubConsoles.find(name);
+        TWindowHandover::SubConsole entry;
+        entry.name = name;
+        entry.kind = registry.subConsoleKind(name).value_or(TWindowRegistry::SubConsoleKind::MiniConsole);
+        entry.geometry = registry.subConsoleGeometry(name).value_or(QRect());
+        entry.visible = it->second.shown;
+        for (const QMetaObject::Connection& connection : std::as_const(it->second.viewConnections)) {
+            QObject::disconnect(connection);
+        }
+        entry.pModel = std::move(it->second.pModel);
+        const QPointer<QObject> pHolder = it->second.holder;
+        // Before its holder goes, whose destroyed() would otherwise take the console out of the registry
+        mSubConsoles.erase(it);
+        delete pHolder.data();
+        handover.subConsoles.push_back(std::move(entry));
+    }
+    if (!handover.subConsoles.empty()) {
+        mWindowNotifier.note();
+    }
+    return handover;
+}
+
+void TNullConsoleFrontend::adoptWindows(TWindowHandover&& handover)
+{
+    for (TWindowHandover::SubConsole& entry : handover.subConsoles) {
+        const QString name = entry.name;
+        mpHost->windowRegistry().setSubConsoleGeometry(name, entry.geometry);
+        const TConsoleModel& model = addSubConsole(name, entry.kind, QString(), std::move(entry.pModel));
+        SubConsole& console = mSubConsoles[name];
+        console.shown = entry.visible;
+        // What its last view told scripts of its size, so only a size this view measures differently is told again
+        console.reportedGrid = model.mGridSize;
+        console.reportedTimeStampWidth = model.mShowTimeStamps ? TBuffer::smTimeStampFormat.size() : 0;
+        console.paneResizePending = false;
+        reportGridSize(name);
+        reportWindowVisibility(name);
+    }
 }
 
 void TNullConsoleFrontend::createBuffer(const QString& name)
