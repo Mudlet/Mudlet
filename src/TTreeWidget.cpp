@@ -624,3 +624,36 @@ bool TTreeWidget::keptBySave(VarUnit* pVarUnit, TVar* pVariable)
 {
     return saveReachOf(pVarUnit, pVariable).kept;
 }
+
+bool TTreeWidget::keptWithAllItCanSave(VarUnit* pVarUnit, QTreeWidgetItem* pItem)
+{
+    TVar* pVariable = variableForRow(pVarUnit, pItem);
+    if (!pVariable) {
+        return false;
+    }
+    const SaveReach reach = saveReachOf(pVarUnit, pVariable);
+    return reach.kept && memberRowsKeptWhereSaveable(pVarUnit, pItem, reach.membersWritten, reach.globalName);
+}
+
+// One walk down, as setMemberRowsKeptAsSaved() makes, where keptBySave() would walk up again from every member
+bool TTreeWidget::memberRowsKeptWhereSaveable(VarUnit* pVarUnit, QTreeWidgetItem* pItem, const bool tableWritten, const QString& globalName)
+{
+    for (int i = 0; i < pItem->childCount(); ++i) {
+        QTreeWidgetItem* pMember = pItem->child(i);
+        TVar* pVariable = variableForRow(pVarUnit, pMember);
+        if (!pVariable) {
+            continue;
+        }
+        const bool rideAlong = !tableWritten || pVarUnit->isSaved(pVariable) || rideAlongAllowed(pVarUnit, globalName);
+        const bool kept = pVarUnit->saveWrites(pVariable, tableWritten, rideAlong);
+        // Ticking a member enrols its table, so its siblings go into the save while their boxes still read clear
+        const bool shownKept = kept && (pMember->childCount() || pMember->checkState(0) == Qt::Checked);
+        if (!shownKept && pVarUnit->shouldSave(pVariable)) {
+            return false;
+        }
+        if (!memberRowsKeptWhereSaveable(pVarUnit, pMember, kept && tableWritten, globalName)) {
+            return false;
+        }
+    }
+    return true;
+}
