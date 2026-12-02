@@ -43,16 +43,16 @@ qreal shareReaching(const QColor& surface, const QColor& background, const QColo
     return 1.0;
 }
 
-// The most of the text's colour, from wanted down to least, that mixed into the background leaves the text at the
+// The most of the text's colour, from wanted down to none, that mixed into the background leaves the text at the
 // ratio on the panel it makes
-qreal shareKeeping(const QColor& background, const QColor& foreground, const qreal ratio, const qreal wanted, const qreal least)
+qreal shareKeeping(const QColor& background, const QColor& foreground, const qreal ratio, const qreal wanted)
 {
-    for (int percent = qRound(wanted * 100), last = qRound(least * 100); percent > last; --percent) {
+    for (int percent = qRound(wanted * 100); percent > 0; --percent) {
         if (uiDesign::contrastRatio(uiDesign::blend(background, foreground, percent / 100.0), foreground) >= ratio) {
             return percent / 100.0;
         }
     }
-    return least;
+    return 0.0;
 }
 
 } // namespace
@@ -64,14 +64,17 @@ TDocumentStyle TDocumentStyle::make(const QFont& displayFont, const QFont& prose
     style.prose = proseFont;
     style.foreground = foreground;
     style.background = background;
-    // Strong enough to show on a black background, and weaker where that would take code's text below what text needs
-    style.codePanel = uiDesign::blend(background, foreground, shareKeeping(background, foreground, uiDesign::scmTextMinimumRatio, 0.14, 0.08));
+    // Strong enough to show on a black background, and weaker, down to none, where that would take code's text below what
+    // text needs
+    const qreal panelShare = shareKeeping(background, foreground, uiDesign::scmTextMinimumRatio, 0.14);
+    style.codePanel = uiDesign::blend(background, foreground, panelShare);
     // Read on the panel too, which a code span in the heading puts behind it
     style.headingMuted = uiDesign::blend(background, foreground, shareReaching(style.codePanel, background, foreground, uiDesign::scmTextMinimumRatio, 0.6));
     // The 3:1 a graphic needs to be seen
     style.quoteBar = uiDesign::blend(background, foreground, shareReaching(background, background, foreground, uiDesign::scmQuietMinimumRatio, 0.35));
     style.rule = style.quoteBar;
-    style.tableBand = uiDesign::blend(background, foreground, 0.08);
+    // Never louder than the panel, so a row's text keeps what code's does
+    style.tableBand = uiDesign::blend(background, foreground, std::min(0.08, panelShare));
     // Against the band, which a striped row puts behind the lines
     const qreal lineShare = shareReaching(style.tableBand, background, foreground, uiDesign::scmQuietMinimumRatio, 0.3);
     style.tableLine = uiDesign::blend(background, foreground, lineShare);
