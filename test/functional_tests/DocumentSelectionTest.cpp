@@ -659,6 +659,26 @@ private slots:
         QVERIFY(!upper()->atTail());
         QVERIFY(upper()->hasSelectedText());
     }
+
+    // One move at the edge scrolls a line; only a repeat while the button is held goes further
+    void test_aDragHeldAtTheTopEdgeKeepsScrolling()
+    {
+        feed(numbered(300));
+        const int row = rowOf(qsl("Line 295 of some words"));
+        const QPoint from = pointOf(upper(), row, 0);
+        // The repeat checks QGuiApplication::mouseButtons(), which QTest's mouse functions keep up to date
+        QTest::mousePress(upper(), Qt::LeftButton, Qt::NoModifier, from);
+        QTest::mouseMove(upper(), QPoint(from.x(), 2));
+        settle();
+        const int firstAfterTheMove = upper()->firstVisibleRow();
+        QTRY_VERIFY2_WITH_TIMEOUT(upper()->firstVisibleRow() < firstAfterTheMove - 5, "holding the pointer at the top edge did not keep scrolling", 2000);
+        QTest::mouseRelease(upper(), Qt::LeftButton, Qt::NoModifier, QPoint(from.x(), 2));
+        QTest::qWait(150);
+        const int firstAfterRelease = upper()->firstVisibleRow();
+        QTest::qWait(300);
+        QCOMPARE(upper()->firstVisibleRow(), firstAfterRelease);
+        QVERIFY(upper()->hasSelectedText());
+    }
 };
 
 #include "DocumentSelectionTest.moc"
