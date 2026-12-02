@@ -294,8 +294,11 @@ const TChar* TParagraphLayout::charAt(const TBuffer& buffer, const int head, con
 QColor TParagraphLayout::foregroundOf(const TChar& character) const
 {
     const QColor foreground = character.foreground();
-    // Only where the game left the text in the profile's colour: a colour it sent is drawn as sent
-    return mQuietHeading && foreground.rgba() == mStyle.foreground.rgba() ? mStyle.headingMuted : foreground;
+    const QColor background = character.background();
+    // Only where the text is in the profile's colours: a colour the game sent is drawn as sent, and the quiet one is
+    // chosen to be read on the page, not on a background of the game's
+    const bool onThePage = background.alpha() == 0 || background.rgba() == mStyle.background.rgba();
+    return mQuietHeading && onThePage && foreground.rgba() == mStyle.foreground.rgba() ? mStyle.headingMuted : foreground;
 }
 
 QTextCharFormat TParagraphLayout::formatOf(const TChar& character, const TBuffer& buffer) const

@@ -345,6 +345,30 @@ private slots:
         QCOMPARE(formatAt(fifth, 0).foreground().color().rgb(), style.foreground.rgb());
     }
 
+    // The quiet colour is chosen to be read on the page, not on whatever the game put behind the text
+    void test_theSixthLevelIsNotQuietOnABackgroundTheGameSent()
+    {
+        TBuffer& buffer = mpConsole->buffer;
+        const TDocumentStyle style = TDocumentStyle::make(mpHost->getDisplayFont(), QApplication::font(), mpHost->mFgColor, mpHost->mBgColor);
+        QVERIFY(style.headingMuted.rgb() != style.foreground.rgb());
+        const int head = feed(qsl("###### \x1b[48;2;128;128;128mon grey\x1b[0m plain\n"));
+        const QString& text = buffer.lineBuffer.at(head);
+        const TChar& onGrey = buffer.buffer.at(head).at(static_cast<int>(text.indexOf(qsl("on grey"))));
+        QVERIFY2(onGrey.background().rgb() != style.background.rgb() && onGrey.foreground().rgb() == style.foreground.rgb(), "the heading has no background of the game's, so nothing here was tested");
+        const TParagraphLayout heading(buffer, head, style, 800, false);
+        QCOMPARE(heading.displayText(), qsl("on grey plain"));
+        const auto foregroundAt = [&heading](const int position) {
+            for (const QTextLayout::FormatRange& run : heading.mLayout.formats()) {
+                if (position >= run.start && position < run.start + run.length) {
+                    return run.format.foreground().color().rgb();
+                }
+            }
+            return QRgb(0);
+        };
+        QCOMPARE(foregroundAt(0), style.foreground.rgb());
+        QCOMPARE(foregroundAt(static_cast<int>(heading.displayText().indexOf(qsl("plain")))), style.headingMuted.rgb());
+    }
+
     void test_aCodeSpanHasRoomEitherSideOfItsText()
     {
         TBuffer& buffer = mpConsole->buffer;

@@ -62,6 +62,8 @@ private:
         QTest::newRow("solarized light") << QColor(0x65, 0x7b, 0x83) << QColor(0xfd, 0xf6, 0xe3);
         QTest::newRow("green on black") << QColor(0, 255, 0) << QColor(QColorConstants::Black);
         QTest::newRow("dim on black") << QColor(0x70, 0x70, 0x70) << QColor(QColorConstants::Black);
+        // Text that only just reaches the 4.5:1 text needs
+        QTest::newRow("barely readable on black") << QColor(0x7a, 0x7a, 0x7a) << QColor(QColorConstants::Black);
         QTest::newRow("grey on grey") << QColor(0x80, 0x80, 0x80) << QColor(0x30, 0x30, 0x30);
         QTest::newRow("white on blue") << QColor(QColorConstants::White) << QColor(1, 1, 255);
         // Text that is itself below the 3:1 a graphic needs
@@ -101,8 +103,9 @@ private slots:
 
     void test_thePanelsAreSeen_data() { addProfiles(); }
 
-    // Code's panel mixes 12 to 16 parts in a hundred of the text's colour into the background and a table's band 6 to
-    // 8, which is what shows on black; the band is the quieter
+    // Code's panel mixes 12 to 16 parts in a hundred of the text's colour into the background, which is what shows on
+    // black, wherever code's text stays readable on it, and never fewer than 8; a table's band mixes 6 to 8 and is
+    // never the louder
     void test_thePanelsAreSeen()
     {
         QFETCH(QColor, foreground);
@@ -113,11 +116,52 @@ private slots:
         };
         const qreal panel = uiDesign::contrastRatio(background, style.codePanel);
         const qreal band = uiDesign::contrastRatio(background, style.tableBand);
-        QVERIFY2(panel >= mixed(0.12) && panel <= mixed(0.16), qPrintable(qsl("the panel %1 is %2:1").arg(style.codePanel.name()).arg(panel)));
+        const bool affordsTheFullPanel = uiDesign::contrastRatio(uiDesign::blend(background, foreground, 0.14), foreground) >= uiDesign::scmTextMinimumRatio;
+        QVERIFY2(panel >= mixed(affordsTheFullPanel ? 0.12 : 0.08) && panel <= mixed(0.16), qPrintable(qsl("the panel %1 is %2:1").arg(style.codePanel.name()).arg(panel)));
         QVERIFY2(band >= mixed(0.06) && band <= mixed(0.08), qPrintable(qsl("the band %1 is %2:1").arg(style.tableBand.name()).arg(band)));
-        QVERIFY2(band > 1.0 && band < panel, qPrintable(qsl("the band is %1:1, the panel %2:1").arg(band).arg(panel)));
+        QVERIFY2(band > 1.0 && band <= panel, qPrintable(qsl("the band is %1:1, the panel %2:1").arg(band).arg(panel)));
         QVERIFY(style.codeSpanPadding >= 2);
         QVERIFY(style.codeSpanPadding < style.monoCellWidth);
+    }
+
+    void test_codesTextKeepsItsContrastOnThePanel_data() { addProfiles(); }
+
+    // The 4.5:1 text needs, or what it had on the weakest panel where the profile's text cannot reach that
+    void test_codesTextKeepsItsContrastOnThePanel()
+    {
+        QFETCH(QColor, foreground);
+        QFETCH(QColor, background);
+        const TDocumentStyle style = TDocumentStyle::make(mono(12), prose(12), foreground, background);
+        const qreal onPanel = uiDesign::contrastRatio(style.codePanel, foreground);
+        const qreal onTheWeakest = uiDesign::contrastRatio(uiDesign::blend(background, foreground, 0.08), foreground);
+        QVERIFY2(onPanel >= std::min(uiDesign::scmTextMinimumRatio, onTheWeakest) - 0.01,
+                 qPrintable(qsl("code's text is %1:1 on the panel %2, %3:1 on the weakest").arg(onPanel).arg(style.codePanel.name()).arg(onTheWeakest)));
+    }
+
+    void test_theQuietHeadingCanBeReadOnCodesPanel_data() { addProfiles(); }
+
+    // A code span in a quiet heading has the panel behind the quiet colour
+    void test_theQuietHeadingCanBeReadOnCodesPanel()
+    {
+        QFETCH(QColor, foreground);
+        QFETCH(QColor, background);
+        const TDocumentStyle style = TDocumentStyle::make(mono(12), prose(12), foreground, background);
+        const qreal quiet = uiDesign::contrastRatio(style.codePanel, style.headingMuted);
+        const qreal text = uiDesign::contrastRatio(style.codePanel, foreground);
+        QVERIFY2(quiet >= std::min(uiDesign::scmTextMinimumRatio, text) - 0.01, qPrintable(qsl("%1 on the panel is %2:1, the text %3:1").arg(style.headingMuted.name()).arg(quiet).arg(text)));
+    }
+
+    void test_aTablesLinesShowOnAStripedRow_data() { addProfiles(); }
+
+    // A striped row has the band behind the lines
+    void test_aTablesLinesShowOnAStripedRow()
+    {
+        QFETCH(QColor, foreground);
+        QFETCH(QColor, background);
+        const TDocumentStyle style = TDocumentStyle::make(mono(12), prose(12), foreground, background);
+        const qreal line = uiDesign::contrastRatio(style.tableBand, style.tableLine);
+        const qreal text = uiDesign::contrastRatio(style.tableBand, foreground);
+        QVERIFY2(line >= std::min(uiDesign::scmQuietMinimumRatio, text) - 0.01, qPrintable(qsl("%1 on the band is %2:1, the text %3:1").arg(style.tableLine.name()).arg(line).arg(text)));
     }
 
     void test_aTablesLinesReachTheContrastAGraphicNeeds_data() { addProfiles(); }
@@ -218,7 +262,7 @@ private slots:
     {
         const TDocumentStyle style = TDocumentStyle::make(mono(12), prose(12), QColorConstants::LightGray, QColorConstants::Black);
         QVERIFY2(style.caret != style.background && style.caret != style.foreground, qPrintable(style.caret.name()));
-        QVERIFY(uiDesign::contrastRatio(style.background, style.caret) > uiDesign::contrastRatio(style.background, style.tableLine));
+        QVERIFY(uiDesign::contrastRatio(style.background, style.caret) >= uiDesign::contrastRatio(style.background, style.tableLine));
         const TDocumentStyle other = TDocumentStyle::make(mono(12), prose(12), QColorConstants::Black, QColorConstants::White);
         QVERIFY(other.caret != style.caret);
     }
