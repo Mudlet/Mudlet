@@ -50,6 +50,9 @@
 #include "PixelTestHelper.h"
 #include "ProfileSessionTestHelper.h"
 #include "ScriptUnit.h"
+#include "TMap.h"
+#include "TRoom.h"
+#include "TRoomDB.h"
 #include "TScript.h"
 #include "TTrigger.h"
 #include "TriggerUnit.h"
@@ -62,6 +65,7 @@
 #include "dlgPackageExporter.h"
 #include "dlgPackageManager.h"
 #include "dlgProfilePreferences.h"
+#include "dlgRoomProperties.h"
 #include "dlgScriptsMainArea.h"
 #include "dlgTimersMainArea.h"
 #include "dlgTriggerEditor.h"
@@ -86,6 +90,7 @@ private:
     dlgNotepad* mpNotepad = nullptr;
     dlgPackageManager* mpPackages = nullptr;
     dlgPackageExporter* mpExporter = nullptr;
+    dlgRoomProperties* mpRoomProperties = nullptr;
     dlgModuleManager* mpModules = nullptr;
     Host* mpHost = nullptr;
     QTreeWidgetItem* mpKeyItem = nullptr;
@@ -141,6 +146,11 @@ private:
     static constexpr int scmLeastAuditedOnTheExporterSelection = 3;
     static constexpr int scmLeastAuditedOnTheExporterDetails = 18;
     static constexpr int scmLeastAuditedOnTheExporterFoot = 3;
+    // Measured at 20, 7 and 2; the colour boxes and their buttons count as wells, which this walk skips
+    static constexpr int scmLeastAuditedOnTheRoomTab = 17;
+    static constexpr int scmLeastAuditedOnTheScriptDataTab = 6;
+    static constexpr int scmLeastAuditedUnderTheRoomTabs = 2;
+    static constexpr int scmAuditedRoom = 4711;
     // Measured at 6, the explanation and an import failure among them; Module Help is disabled with no module chosen
     static constexpr int scmLeastAuditedInTheModuleManager = 5;
 
@@ -299,6 +309,31 @@ private:
         QVERIFY2(mpExporter->findChild<QWidget*>(qsl("exporterFoot")), "the package exporter built no foot, so there is nothing to walk");
     }
 
+    // A room with a name and script data, one row chosen, so both tabs have words on show to read
+    void openRoomProperties()
+    {
+        TMap* pMap = mpHost->mpMap.data();
+        const int area = pMap->mpRoomDB->addArea(qsl("Readability audit area"));
+        QVERIFY2(area > 0, "the room this walks has no area to be made in");
+        QVERIFY2(pMap->addRoom(scmAuditedRoom), "the room this walks could not be made");
+        QVERIFY(pMap->setRoomArea(scmAuditedRoom, area));
+        TRoom* pRoom = pMap->mpRoomDB->getRoom(scmAuditedRoom);
+        pRoom->name = qsl("An audited room");
+        pRoom->userData = {{qsl("description"), qsl("A room the audit reads.")}, {qsl("ferry rooms"), qsl("[1204,1377]")}};
+
+        QHash<QString, int> names{{pRoom->name, 1}};
+        QHash<int, int> colours{{pRoom->environment, 1}};
+        QHash<QString, int> symbols{{pRoom->mSymbol, 1}};
+        QHash<int, int> weights{{pRoom->getWeight(), 1}};
+        QHash<bool, int> locks{{pRoom->isLocked, 1}};
+        mpRoomProperties = new dlgRoomProperties(mpHost);
+        mpRoomProperties->init(names, colours, symbols, weights, locks, 0, {scmAuditedRoom});
+        mpRoomProperties->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mpRoomProperties));
+        mpRoomProperties->tableWidget_userData->setCurrentCell(1, 1);
+        QVERIFY2(!mpRoomProperties->roomPropertiesValueBox->toPlainText().isEmpty(), "no row of the script data is chosen, so the value box has nothing to read");
+    }
+
     void openModuleManager()
     {
         mpModules = new dlgModuleManager(nullptr, mpHost);
@@ -339,6 +374,9 @@ private:
         }
         if (mpExporter) {
             mpExporter->grab();
+        }
+        if (mpRoomProperties) {
+            mpRoomProperties->grab();
         }
         if (mpModules) {
             mpModules->grab();
@@ -683,6 +721,15 @@ private:
             auditWithinFor(qsl("exporter"), mpExporter, pFoot, qsl("the package exporter's foot"), appearance, scmLeastAuditedOnTheExporterFoot);
         }
 
+        // A tab at a time, each with it on show, and the buttons under them
+        for (const auto& tab : QList<QPair<QWidget*, int>>{{mpRoomProperties->tab_general, scmLeastAuditedOnTheRoomTab}, {mpRoomProperties->tab_userData, scmLeastAuditedOnTheScriptDataTab}}) {
+            mpRoomProperties->tabWidget_room->setCurrentWidget(tab.first);
+            QCoreApplication::processEvents();
+            mpRoomProperties->grab();
+            auditWithinFor(qsl("roomProperties"), mpRoomProperties, tab.first, qsl("the room properties dialog's %1 tab").arg(tab.first->objectName()), appearance, tab.second);
+        }
+        auditWithinFor(qsl("roomProperties"), mpRoomProperties, mpRoomProperties->dialogButtonBox, qsl("the room properties dialog's buttons"), appearance, scmLeastAuditedUnderTheRoomTabs);
+
         if (QWidget* pModulesShell = mpModules->findChild<QWidget*>(qsl("modulesShell"))) {
             auditWithinFor(qsl("modules"), mpModules, pModulesShell, qsl("the module manager"), appearance, scmLeastAuditedInTheModuleManager);
         } else {
@@ -822,6 +869,7 @@ private slots:
         openNotepad();
         openPackageManager();
         openPackageExporter();
+        openRoomProperties();
         openModuleManager();
 
         // A failed compile puts up the code pane's note: the editor's one word in
@@ -838,6 +886,8 @@ private slots:
     void cleanupTestCase()
     {
         mpNotepad = nullptr;
+        delete mpRoomProperties;
+        mpRoomProperties = nullptr;
         delete mpModules;
         mpModules = nullptr;
         delete mpExporter;
@@ -902,6 +952,8 @@ private slots:
     void test_theModuleManagerIsReadableInBothAppearances() { report(qsl("modules")); }
 
     void test_theButtonsFormIsReadableInBothAppearances() { report(qsl("buttons")); }
+
+    void test_theRoomPropertiesDialogIsReadableInBothAppearances() { report(qsl("roomProperties")); }
 };
 
 #include "ReadabilityAuditTest.moc"

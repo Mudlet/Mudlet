@@ -119,6 +119,7 @@ State colours (ok, warning, error) come from `stateColor(scmStateHue_*, darkPage
 | Toolbar or sidebar glyphs | `tintedIcon(glyph, tokens)` / `restyleActionGlyphs(ActionGlyph ledger, tokens)` | Re-run on every appearance change |
 | A glyph in its old picture's colour | `ActionGlyph::identity` (`scmIdentity_*`) + `restyleToolBarGlyphs(ledger, tokens, coloured)` on a bar, `restyleMenuGlyphs(ledger, tokens, coloured, MenuDrawnBy)` in a menu, where `MenuDrawnBy` says who draws it - `NativeMenuBar` while `QMenuBar::isNativeMenuBar()`, `ScriptSheet` while a script's sheet names `QMenu`, `BaseStyle` otherwise (its row under the pointer is the `QMenu` class palette's `Highlight`, so the glyph there takes the words' `HighlightedText`, walked to `scmQuietMinimumRatio`, or stays as at rest under a script's sheet; on a `BaseStyle` menu, which draws the icon in the tick's place, a switched-on entry's `On` pictures carry a 1px outline at the glyph's own raster - `accent` over `accentWash` at rest, the row's ink under the pointer, `disabledText` unavailable - with the glyph drawn smaller inside it by `glyphInsideOutline()` (`scmOutlinedGlyphScale`), a menu pixel clear of it at 16px, which a native bar and a script's sheet, drawing a mark of their own, never get; such an entry carries `scmProp_outlinedMenuGlyph`, and `MudletProxyStyle` hands Fusion and the Windows styles its row as one that is not checkable, holding only those pictures, so they sink no panel behind it, as the outline reads under 3:1 against that panel), or `identityIcon()` | The default, app-wide, on the main toolbar and in the script editor; "Grayscale icons" on the Experiments card turns it off, kept in `Mudlet.ini` as `greyscaleIcons`. Line from `identityInk()`, wash from `glyphFillPixmap()`; a glyph whose lines leave its middle open ships a `<name>-fill.svg`, and one with dots of paint a `<name>-dots.svg`. On macOS 27 the native menu bar hides a menu entry's picture unless the app asks for it; `setMacMenuImagesAlwaysVisible()` (`src/MacMenuImageVisibility.h`) asks when "Show icons on menus" is set to "Always". See `docs/design-language.md` section 2 |
 | A word in a box (chip) | `uiDesign::ChipRow` / `Chip` (`src/ChipRow.h`), `chipFont()` | `scmRadiusChip` |
+| A heading over a section of a form | `sectionHeadingInk(tokens, surface)` | `TypeStep::Caption`, bold, capitals drawn by the font (`QFont::AllUppercase`, letter spacing 106%) so translations keep their words; the ink is `scmHeadingHue` walked to `scmTextMinimumRatio` on the surface it stands on. Space above it sets the section apart, never a hairline under it. Configure room's three headings. See `docs/design-language.md` "Section headings" |
 | Segmented two-way control | Editor's `QRadioButton[editorSegment]` rules | Read before adding a third |
 | A row of "word field word" | `buildControlSentenceRow(row, sentence, controls)` | Placeholders reorder per language |
 | Grip dots on a draggable thing | `gripGlyphFile(colour, alongTheBar)` | Background image, not `image:` (it stretches) |
@@ -150,9 +151,21 @@ Adopted (styled through `uiDesign`, guarded by the tests below):
   "Normal" and "Light" over two columns and the eight names down the side once each (the light twins'
   own labels hidden, their names in the fields' and buttons' accessible names); and beside the table the
   preview, `ConsoleColourPreview` or `MapColourPreview`, hidden below 200px by the same decision
-- The room properties dialog's two colour rows (`dlgRoomProperties`): symbol and border, each a
-  colour row with Reset, the border's with its opacity box, styled by `inputStyleSheet()` and
-  `buttonStyleSheet()` set on the row widget alone. The rest of that dialog is still platform drawn
+- Room properties `dlgRoomProperties` ("Configure room") - two tabs on the tab recipe, Room and
+  Script data, with no pane inset so the pages' words start on the first tab's, the window as
+  tall as the Room tab needs on both. The Room tab is three sections under bold
+  capital headings in `sectionHeadingInk()`, set apart by space rather than a hairline: the room
+  itself (its ID, or the count and IDs of several), with name, area and "Room hash"; "On the map",
+  the room colour as a read-only colour row showing the map's colour number, the symbol
+  field beside the symbol's colour row, the border's row and the border width beside "Hide on the
+  map", the boxes sharing one width so they stand in a column, and beside those four rows, behind a
+  1px hairline as tall as they are, a column of its own holding "Preview" on the Room color row's
+  line over the 48px tile, midway between the hairline and the window's edge; and "Pathfinding".
+  Name, area, hash and the Pathfinding rows run across under and over that column. The Script data tab is a table
+  of every key scripts keep, `description` included, sized to its rows, over a value box that shows
+  and edits the chosen value whole - a compact JSON list or table indented and saved back in the
+  shape it was stored in. One sheet on `roomPropertiesShell`; OK is the primary button. See
+  `docs/design-language.md` section 3
 - Script editor `dlgTriggerEditor` (toolbar, sidebar, trees via `EditorTreeDelegate` /
   `VariableTreeDelegate` - the Folders view's tree included, see `docs/design-language.md`
   "One sidebar for both windows" - seven forms, pattern rows, options strip, chips, code heading, notice).
@@ -285,8 +298,8 @@ Not yet adopted (platform or Fusion drawn; a new feature there still uses the re
 for anything it adds, and adoption is one window per pull request):
 
 - Main window body: search field, bottom icon buttons, dock title bars
-- Mapper dock `dlgMapper` and its map controls; `dlgRoomProperties` apart from its two colour rows,
-  `dlgRoomExits`, `dlgMapLabel`
+- Mapper dock `dlgMapper` and its map controls; `dlgRoomExits`, `dlgMapLabel`, and the room colour
+  list `dlgRoomProperties` opens
   (whose three colours are already `uiDesign::AlphaColourWell`s, guarded by `MapLabelColourWellTest`)
 - Composer `dlgComposer`, IRC `dlgIRC`
 - Colour trigger picker `dlgColorTrigger`, UI tour
