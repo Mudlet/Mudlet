@@ -1974,7 +1974,8 @@ member of the editor (`mShowFunctionVariables` beside
 `showHiddenVars`), kept while the profile is open and saved nowhere, and the
 count beside "Show hidden variables" still counts hidden globals only. What is
 written into the profile comes from `VarUnit::savedVars`, which neither switch
-touches; a click on a box acts on what that box showed when it was pressed.
+touches; a click on a box acts on what that box showed when it was pressed, and
+Space on the chosen row's box does what a click on it does.
 Either switch saves the edit on show before it rebuilds the tree, as leaving
 the view does.
 

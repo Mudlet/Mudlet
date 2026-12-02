@@ -1603,6 +1603,52 @@ private slots:
         QVERIFY2(misses.isEmpty(), qPrintable(qsl("once rows were chosen, %1").arg(misses)));
     }
 
+    // Space on the chosen row's box does what a click on it does
+    void test_spaceOnABoxDoesWhatAClickDoes()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaSpaceRide = { a = 1, b = 2, c = 3 }\nqaSpaceTable = { x = 1, y = 2 }\n")), "the variables this case reads could not be made");
+        const QSet<QString> keptBefore = varUnit()->savedVars;
+        const auto restore = qScopeGuard([this, keptBefore]() {
+            varUnit()->savedVars = keptBefore;
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaSpaceRide = nil\nqaSpaceTable = nil\n"));
+            openTheVariablesView();
+        });
+        varUnit()->savedVars.insert(qsl("qaSpaceRide"));
+        varUnit()->savedVars.insert(qsl("qaSpaceRide.a"));
+        openTheVariablesView();
+        const QStringList everything{qsl("qaSpaceRide"), qsl("qaSpaceRide.a"), qsl("qaSpaceRide.b"), qsl("qaSpaceRide.c")};
+        QCOMPARE(writtenPaths(qsl("qaSpaceRide")), everything);
+        const QSet<QString> kept = varUnit()->savedVars;
+
+        mpVariablesTree->setFocus();
+        for (const QString& member : {qsl("a"), qsl("c")}) {
+            QTreeWidgetItem* pMember = memberRow(variableRow(qsl("qaSpaceRide")), member);
+            QVERIFY(pMember);
+            selectVariable(pMember);
+            QTest::keyClick(mpVariablesTree, Qt::Key_Space);
+            QCoreApplication::processEvents();
+            QVERIFY2(varUnit()->savedVars == kept, qPrintable(qsl("Space on %1 changed what the profile keeps - %2").arg(member, keptChanges(kept, varUnit()->savedVars))));
+            QCOMPARE(writtenPaths(qsl("qaSpaceRide")), everything);
+            const QString misses = boxesAgainstTheSave(qsl("qaSpaceRide"));
+            QVERIFY2(misses.isEmpty(), qPrintable(qsl("once Space was pressed on %1, %2").arg(member, misses)));
+        }
+
+        // A click on a table's box keeps each of its members, as Space has to
+        QTreeWidgetItem* pTable = variableRow(qsl("qaSpaceTable"));
+        QVERIFY(pTable);
+        selectVariable(pTable);
+        QTest::keyClick(mpVariablesTree, Qt::Key_Space);
+        QCoreApplication::processEvents();
+        for (const QString& name : {qsl("qaSpaceTable"), qsl("qaSpaceTable.x"), qsl("qaSpaceTable.y")}) {
+            QVERIFY2(varUnit()->savedVars.contains(name), qPrintable(qsl("Space on the table's box did not keep %1").arg(name)));
+        }
+        QTest::keyClick(mpVariablesTree, Qt::Key_Space);
+        QCoreApplication::processEvents();
+        QCOMPARE(writtenPaths(qsl("qaSpaceTable")), QStringList());
+        const QString misses = boxesAgainstTheSave(qsl("qaSpaceTable"));
+        QVERIFY2(misses.isEmpty(), qPrintable(qsl("once Space was pressed twice on a table, %1").arg(misses)));
+    }
+
     // A member the save can leave out still goes when it is unticked: the last ticked member of a table takes the
     // table with it, and a member of a global holding a function, which only members with entries go with, goes alone
     void test_untickingAMemberTheSaveCanLeaveOutTakesItOut()

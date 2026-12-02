@@ -53,6 +53,7 @@ public:
     void initStyleOption(QStyleOptionViewItem* pOption, const QModelIndex& index) const override;
     void paint(QPainter* pPainter, const QStyleOptionViewItem& option, const QModelIndex& index) const override;
     bool helpEvent(QHelpEvent* pEvent, QAbstractItemView* pView, const QStyleOptionViewItem& option, const QModelIndex& index) override;
+    bool editorEvent(QEvent* pEvent, QAbstractItemModel* pModel, const QStyleOptionViewItem& option, const QModelIndex& index) override;
 
     // Drawn only: the row's own text stays the bare number, since the editor
     // finds the variable by it
