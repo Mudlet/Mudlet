@@ -61,6 +61,17 @@ TDocumentView::TDocumentView(TConsole* pConsole, QWidget* parent, const bool isL
     // aboutToRunMenuPick and menuPickRan go unconnected: with no caret mode there is no keyboard grab to hand back
     mpLinks = new TLinkInteraction(pConsole->buffer, pConsole->model(), this);
     setMouseTracking(true);
+    mpDragScrollTimer = new QTimer(this);
+    mpDragScrollTimer->setInterval(std::chrono::milliseconds(50));
+    connect(mpDragScrollTimer, &QTimer::timeout, this, [this]() {
+        // A popup or another window can take the release, so the view never sees it
+        if (!mMouseTracking || !isVisible() || !(QGuiApplication::mouseButtons() & Qt::LeftButton)) {
+            stopDragScroll();
+            return;
+        }
+        QMouseEvent move(QEvent::MouseMove, mDragScrollPos, mapToGlobal(mDragScrollPos), Qt::NoButton, Qt::LeftButton, QGuiApplication::keyboardModifiers());
+        mouseMoveEvent(&move);
+    });
     mpPacer = new TPaintPacer(buffer(), this);
     mpPacer->setScreenRows([this]() {
         return nominalGridSize().height();
@@ -562,10 +573,16 @@ void TDocumentView::wheelEvent(QWheelEvent* event)
     event->setAccepted(used);
 }
 
+void TDocumentView::stopDragScroll()
+{
+    mpDragScrollTimer->stop();
+    mMouseTracking = false;
+}
+
 void TDocumentView::hideEvent(QHideEvent* event)
 {
     // The release of a button held as the view hides goes to another widget
-    mMouseTracking = false;
+    stopDragScroll();
     mpSelection->mCtrlSelecting = false;
     setBlinkRegistered(false);
     QWidget::hideEvent(event);
@@ -857,6 +874,15 @@ void TDocumentView::mouseMoveEvent(QMouseEvent* event)
     }
     // Held at an edge, the drag scrolls a line a move, through the console's rules for the split
     const qreal y = event->position().y();
+    // The lower view never repeats: that would only scroll the upper one, and at the bottom edge close the split mid-drag
+    if (!mIsLowerPane && (y < 10 || y >= height() - 10)) {
+        mDragScrollPos = event->position();
+        if (!mpDragScrollTimer->isActive()) {
+            mpDragScrollTimer->start();
+        }
+    } else {
+        mpDragScrollTimer->stop();
+    }
     if (y < 10 && mpConsole->usesWheel(true)) {
         emit scrollWanted(-std::max(1, mStyle.bodyLineHeight));
     } else if (y >= height() - 10 && mpConsole->usesWheel(false)) {
@@ -894,7 +920,7 @@ void TDocumentView::mouseMoveEvent(QMouseEvent* event)
 void TDocumentView::mouseReleaseEvent(QMouseEvent* event)
 {
     if (event->button() == Qt::LeftButton) {
-        mMouseTracking = false;
+        stopDragScroll();
         mpSelection->mCtrlSelecting = false;
         if (buffer().getActiveLink() != 0) {
             buffer().setActiveLink(0);

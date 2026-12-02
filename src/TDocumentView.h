@@ -34,6 +34,7 @@ class TBuffer;
 class TConsole;
 class TPaintPacer;
 class TParagraphLayout;
+class QTimer;
 class TLinkInteraction;
 class TTextSelection;
 
@@ -86,6 +87,8 @@ public:
 
     bool hasSelectedText() const;
     void clearSelection();
+    // Ends a drag whose release went elsewhere, so a press in the other view is not taken for its button still held
+    void stopDragScroll();
     // False with nothing to copy
     bool copySelection();
     void copySelectionAsHtml();
@@ -197,6 +200,9 @@ private:
     std::unique_ptr<TTextSelection> mpSelection;
     TLinkInteraction* mpLinks = nullptr;
     bool mMouseTracking = false;
+    // Replays a move at mDragScrollPos while a drag in the upper view is held at its top or bottom edge
+    QTimer* mpDragScrollTimer = nullptr;
+    QPointF mDragScrollPos;
     bool mBlinkRegistered = false;
     // For tests: layouts made, and of those the ones remade because the buffer changed under them; whole rebuilds;
     // paragraphs given an estimated height
