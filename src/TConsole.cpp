@@ -2093,7 +2093,8 @@ void TConsole::announceTaskChange(const int row)
         return;
     }
     // A task that came in this packet is still to be read with its other new lines, in the state this left it
-    if (!(documentShown() ? mpDocument->readOut(row) : mUpperPane->readOut(row))) {
+    // Scrolled back, the upper pane stops and the lower one reads what arrives
+    if (!(documentShown() ? mpDocument->readOut(row) : mUpperPane->readOut(row) || mLowerPane->readOut(row))) {
         return;
     }
     // Inside a folded section it is heard, with its state, when the player unfolds the section

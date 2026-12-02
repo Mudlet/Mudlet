@@ -945,6 +945,27 @@ private slots:
         QCOMPARE(smAnnouncements, QStringList({qsl("checked, feed the cat")}));
     }
 
+    // Scrolled back, the upper pane is frozen and the lower pane reads what arrives
+    void test_aTaskThatArrivedWhileScrolledBackInTheGridIsAnnouncedWhenTicked()
+    {
+        mpHost->mAnnounceIncomingText = true;
+        mpConsole->setDocumentShown(false);
+        const auto restore = qScopeGuard([this]() {
+            mpConsole->setDocumentShown(true);
+        });
+        send(filler(200));
+        settle();
+        QVERIFY(mpConsole->scrollUp(100));
+        settle();
+        send(marked(qsl("id=a7"), qsl("- [ ] feed the cat\n")));
+        settle();
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        send(change(qsl("id=a7:check=1")));
+        QCOMPARE(smAnnouncements, QStringList({qsl("checked, feed the cat")}));
+    }
+
     void test_aWrappedTaskIsAnnouncedWhole()
     {
         mpHost->mAnnounceIncomingText = true;
