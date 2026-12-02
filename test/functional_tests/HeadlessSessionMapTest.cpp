@@ -1756,6 +1756,34 @@ headlessAudits = tostring(headlessAudits)
         QVERIFY(session.shutdown(false));
     }
 
+    // sysMapLoaded comes after everything else a load changes, as in the GUI, so no draw request follows its handlers
+    void test_aLoadedJsonMapIsAnnouncedOnceBeforeSysMapLoaded()
+    {
+        const QString name = qsl("Headless Map Json Announce");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(twoRoomsLua(qsl("Headless Json Announce"))));
+        QTemporaryDir dir;
+        const QString json = dir.filePath(qsl("announce.json"));
+        QVERIFY2(session.saveMapFile(json), qPrintable(session.errorString()));
+        QVERIFY(session.runLua(qsl(R"lua(
+headlessMapLoads = 0
+registerAnonymousEventHandler("sysMapLoaded", function() headlessMapLoads = headlessMapLoads + 1 end)
+)lua")));
+        // For each time the load is announced, how many sysMapLoaded events came before it
+        QStringList announced;
+        connect(session.host()->mpMap.data(), &TMap::signal_mapLoaded, this, [&announced, &session]() {
+            announced.append(luaGlobalString(session.host(), "headlessMapLoads"));
+        });
+        const bool loaded = session.loadMapFile(json);
+        session.host()->mpMap->disconnect(this);
+        QVERIFY2(loaded, qPrintable(session.errorString()));
+        QCOMPARE(announced.join(QLatin1Char(',')), qsl("0"));
+        QCOMPARE(luaGlobalString(session.host(), "headlessMapLoads"), qsl("1"));
+        QVERIFY(session.shutdown(false));
+    }
+
     // As the GUI's map search, which flies there with the selection pruned and only the area list following
     void test_centringOnARoomOfAnotherAreaKeepsOnlyItsSelection()
     {
