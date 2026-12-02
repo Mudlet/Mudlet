@@ -5418,6 +5418,7 @@ void cTelnet::setGMCPVariables(QByteArrayView msg)
         }
     } else if (packageMessage.startsWith(QLatin1String("Client.Map"), Qt::CaseInsensitive)) {
         mpHost->setMmpMapLocation(fromUtf8KeepingBom(data));
+        mpHost->downloadOfferedMapOnce();
     }
     // remove newlines and \r's from the data, as yajl doesn't like them
     data.removeIf([](const char ch) {

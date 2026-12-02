@@ -1182,6 +1182,67 @@ private slots:
         }
     }
 
+    // The first map the game offers over GMCP downloads by itself, but only into a map with no rooms and only once in
+    // the profile's life, whichever way that went
+    void test_theFirstMapAGameOffersDownloadsItselfIntoAnEmptyMapOnce()
+    {
+        TMap* pMap = mpHost->mpMap.data();
+        const QString decided = MudletApp::getMudletPath(enums::profileDataItemPath, mProfileName, qsl("offeredMapDecided"));
+        QFile::remove(decided);
+        const auto forget = qScopeGuard([decided]() {
+            QFile::remove(decided);
+        });
+        mpHost->mEnableGMCP = true;
+        if (!mpHost->mTelnet.isGMCPEnabled()) {
+            mpTelnetServer->sendRaw(QByteArray("\xff\xfb\xc9"));
+            QVERIFY(QTest::qWaitFor(
+                    [this]() {
+                        return mpHost->mTelnet.isGMCPEnabled();
+                    },
+                    5s));
+        }
+        int offers = 0;
+        // A line after the offer, which arrives once the offer has been handled
+        const auto offer = [this, &offers](const QString& path) {
+            const QString line = qsl("offer %1 handled").arg(++offers);
+            mpTelnetServer->sendRaw(QByteArray("\xff\xfa\xc9") + qsl("Client.Map {\"url\": \"%1\"}").arg(mpMapServer->url(path)).toUtf8() + QByteArray("\xff\xf0") + line.toUtf8() + "\r\n");
+            return QTest::qWaitFor(
+                    [this, line]() {
+                        return consoleShows(line);
+                    },
+                    5s);
+        };
+
+        QVERIFY2(runDownload(mpMapServer->url(qsl("/map.xml"))), "the map download never finished");
+        QVERIFY(!pMap->mpRoomDB->isEmpty());
+        mpMapServer->forgetRequests();
+        QVERIFY2(offer(qsl("/mmp.xml")), "the game's offer was never handled");
+        QVERIFY2(!pMap->importRunning(), "an offer replaced a map that has rooms");
+        QVERIFY2(QFile::exists(decided), "an offer to a map with rooms was not taken as the profile's one chance");
+
+        pMap->mapClear();
+        QVERIFY2(offer(qsl("/map.xml")), "the game's next offer was never handled");
+        QVERIFY2(!pMap->importRunning(), "a later offer downloaded by itself after the first had been decided");
+
+        QFile::remove(decided);
+        QVERIFY2(offer(qsl("/mmp.xml")), "the game's offer was never handled");
+        QVERIFY2(QTest::qWaitFor(
+                         [pMap]() {
+                             return !pMap->importRunning();
+                         },
+                         15s),
+                 "the offered map's download never finished");
+        QCOMPARE(mpMapServer->requestedPaths(), QStringList{qsl("/mmp.xml")});
+        QVERIFY2(consoleShows(qsl("map downloaded and stored")), qPrintable(consoleTextSinceMark()));
+        QCOMPARE(pMap->mpRoomDB->getAreaNamesMap().value(1), qsl("Downloaded Area"));
+        QVERIFY(QFile::exists(decided));
+
+        pMap->mapClear();
+        QVERIFY2(offer(qsl("/map.xml")), "the game's next offer was never handled");
+        QVERIFY2(!pMap->importRunning(), "the offered map downloaded by itself a second time");
+        QCOMPARE(mpMapServer->requestedPaths(), QStringList{qsl("/mmp.xml")});
+    }
+
     // The URL a redirect leads to can be the one asked for and more, a token say, which is no more shown than that
     void test_aRedirectsUrlIsShownAsItsHostToo()
     {

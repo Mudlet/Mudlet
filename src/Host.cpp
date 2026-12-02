@@ -2251,6 +2251,22 @@ QString Host::getMmpMapLocation() const
     return mpMap->getMmpMapLocation();
 }
 
+void Host::downloadOfferedMapOnce()
+{
+    static const QString decidedItem = qsl("offeredMapDecided");
+    if (!hasConsoleView() || getMmpMapLocation().isEmpty() || !readProfileData(decidedItem).isEmpty()) {
+        return;
+    }
+    // Left undecided, for a later offer, rather than have downloadMap() warn of the clash
+    if (mpMap->importRunning() || mpMap->mapOperationInProgress() || mpMap->hasActiveTransferProgress()) {
+        return;
+    }
+    if (mpMap->mpRoomDB->isEmpty() && !mpMap->downloadMap()) {
+        return;
+    }
+    writeProfileData(decidedItem, qsl("true"));
+}
+
 // error and debug consoles inherit font of the main console
 void Host::updateConsolesFont()
 {

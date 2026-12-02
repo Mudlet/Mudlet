@@ -678,6 +678,9 @@ public:
     void setMMCPShowSnoopInMainConsole(const bool);
     void setMmpMapLocation(const QString& data);
     QString getMmpMapLocation() const;
+    // As the first map a game offers in the profile's life comes, downloads it into a map with no rooms, so a map the
+    // player loaded, made or edited is never replaced. Only with a console view: a headless frontend decides for itself.
+    void downloadOfferedMapOnce();
     void setMediaLocationGMCP(const QString& mediaUrl);
     QString mediaLocationGMCP() const;
     void setMediaLocationMSP(const QString& mediaUrl);
