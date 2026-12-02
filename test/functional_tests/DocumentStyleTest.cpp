@@ -60,6 +60,17 @@ private slots:
         }
     }
 
+    // Host::setDisplayFontFromString() takes a font given in pixels
+    void test_headingsStepDownFromAFontSizedInPixels()
+    {
+        QFont pixels = QApplication::font();
+        pixels.setPixelSize(20);
+        const TDocumentStyle style = TDocumentStyle::make(mono(12), pixels, QColorConstants::White, QColorConstants::Black);
+        QVERIFY(style.heading(1).pixelSize() > style.heading(2).pixelSize());
+        QVERIFY(style.heading(2).pixelSize() > 20);
+        QCOMPARE(style.heading(3).pixelSize(), 20);
+    }
+
     void test_tintsSitBetweenTheProfilesColours_data()
     {
         QTest::addColumn<QColor>("foreground");

@@ -96,6 +96,7 @@ TDocumentPanes::TDocumentPanes(TConsole* pConsole, QSplitter* pSplitter, QScroll
             }
             TDocumentView* pOther = pView == mpUpper ? mpLower.data() : mpUpper.data();
             if (pOther) {
+                pOther->stopDragScroll();
                 pOther->clearSelection();
             }
             mpLastSelected = pView;
