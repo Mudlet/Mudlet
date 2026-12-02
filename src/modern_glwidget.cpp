@@ -29,6 +29,7 @@
 #include "EnvironmentKit.h"
 #include "ExitScene.h"
 #include "Host.h"
+#include "MacArrowKey.h"
 #include "MapDecals.h"
 #include "MapSearchPanel.h"
 #include "MapStyle.h"
@@ -438,16 +439,18 @@ bool ModernGLWidget::event(QEvent* event)
 #endif
     // The keys go on to the command line, so it must also win the shortcuts it wins with focus of its own
     if (event->type() == QEvent::ShortcutOverride) {
-        if (searchKeyed(static_cast<QKeyEvent*>(event))) {
+        auto* keyEvent = static_cast<QKeyEvent*>(event);
+        if (searchKeyed(keyEvent)) {
             event->accept();
             return true;
         }
         // Keys typed into the search box stay there
         const bool searching = mpSearchPanel && mpSearchPanel->isAncestorOf(QApplication::focusWidget());
         TCommandLine* pCommandLine = commandLine();
-        if (!searching && pCommandLine && pCommandLine->claimsShortcutOverride(static_cast<QKeyEvent*>(event))) {
+        // A navigation arrow stays with the map, so it cannot run a fallback binding on the command line.
+        if (!searching && pCommandLine && pCommandLine->claimsShortcutOverride(keyEvent, !navigationEnabledFor(keyEvent) && !pCommandLine->focusProxy())) {
             event->accept();
-            TCommandLine::pressClaimedControlTab(this, static_cast<QKeyEvent*>(event));
+            TCommandLine::pressClaimedControlTab(this, keyEvent);
             return true;
         }
     }
@@ -7786,6 +7789,19 @@ namespace {
 constexpr float scmKeyTurnDegrees = 15.0f;
 } // namespace
 
+bool ModernGLWidget::navigationEnabledFor(const QKeyEvent* event) const
+{
+    // Shift is needed for + on many layouts; keypad keys are left to key bindings on the command line
+    Qt::KeyboardModifiers otherModifiers = Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier | Qt::KeypadModifier;
+#if defined(Q_OS_MACOS)
+    // Where Qt marks every arrow key as on the keypad
+    if (event->key() >= Qt::Key_Left && event->key() <= Qt::Key_Down) {
+        otherModifiers &= ~Qt::KeypadModifier;
+    }
+#endif
+    return mKeysNavigate && mpMap && mpMap->mpRoomDB && !(event->modifiers() & otherModifiers);
+}
+
 void ModernGLWidget::keyPressEvent(QKeyEvent* event)
 {
     if (searchKeyed(event)) {
@@ -7806,16 +7822,7 @@ void ModernGLWidget::keyPressEvent(QKeyEvent* event)
             break;
         }
     }
-    // Shift is needed for + on many layouts; keypad keys are left to key bindings on the command line
-    Qt::KeyboardModifiers otherModifiers = Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier | Qt::KeypadModifier;
-#if defined(Q_OS_MACOS)
-    // Where Qt marks every arrow key as on the keypad
-    if (event->key() >= Qt::Key_Left && event->key() <= Qt::Key_Down) {
-        otherModifiers &= ~Qt::KeypadModifier;
-    }
-#endif
-    const bool navigates = mKeysNavigate && !(event->modifiers() & otherModifiers);
-    if (navigates && mpMap && mpMap->mpRoomDB) {
+    if (navigationEnabledFor(event)) {
         switch (event->key()) {
         case Qt::Key_Left:
         case Qt::Key_A:
@@ -7864,10 +7871,16 @@ void ModernGLWidget::keyPressEvent(QKeyEvent* event)
     }
 
     if (TCommandLine* pCommandLine = commandLine()) {
+        const bool keepNativeDelivery = event->spontaneous() && MacArrowKey::canAddKeypadModifier(*event) && !pCommandLine->focusProxy() && pCommandLine->claimsShortcutOverride(event, true);
         // A floating map is a window of its own, and focus in an inactive window waits for it to be activated
         pCommandLine->activateWindow();
         pCommandLine->setFocus(Qt::OtherFocusReason);
-        QCoreApplication::sendEvent(pCommandLine, event);
+        if (keepNativeDelivery) {
+            // sendEvent() would make the press synthetic, causing Qt to probe the shortcut again without the native key code.
+            qApp->notify(pCommandLine, event);
+        } else {
+            QCoreApplication::sendEvent(pCommandLine, event);
+        }
         // Or one the command line left would reach the map around this view, which hands it over again
         event->accept();
         return;

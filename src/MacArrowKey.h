@@ -1,6 +1,7 @@
 #ifndef MUDLET_MACARROWKEY_H
 #define MUDLET_MACARROWKEY_H
 
+// Copyright (C) 2026 by Mudlet Developers
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include <QKeyEvent>
