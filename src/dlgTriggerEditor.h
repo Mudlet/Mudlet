@@ -149,9 +149,11 @@ class dlgTriggerEditor : public QMainWindow, private Ui::trigger_editor
     friend class EditorFolderViewTest;
     friend class EditorFontTest;
     friend class EditorFormShellTest;
+    friend class EditorGuidanceTest;
     friend class EditorIconScaleTest;
     friend class EditorKeyCaptureTest;
     friend class EditorKeyGrabShortcutsTest;
+    friend class EditorKeyboardFocusTest;
     friend class EditorKeyboardMoveTest;
     friend class EditorLazyCreationTest;
     friend class EditorMinimumSizeTest;
@@ -174,6 +176,7 @@ class dlgTriggerEditor : public QMainWindow, private Ui::trigger_editor
     friend class EditorTriggerOptionsStripTest;
     friend class EditorVariablesFormTest;
     friend class EditorVariablesTreeTest;
+    friend class FocusFrameContrastTest;
     friend class HostWidgetDecouplingTest;
     friend class ReadabilityAuditTest;
     friend class ScriptEventHandlerLifetimeTest;
@@ -286,6 +289,11 @@ public:
     void clearCompileState();
     // Shown on the heading, never the banner: a banner repeated on each tree rebuild named whichever broken item came last
     void reportCompileError(const QString& error);
+    // The script's error goes to the code heading and the pattern's to the banner, each where the player looks for it
+    void reportItemError(const QString& scriptError, const QString& patternError);
+    void markFieldError(QWidget* pField, const QString& error);
+    // patternRows holds the row each of the trigger's patterns came from, in getPatternsList() order
+    void markPatternErrors(const TTrigger* pT, const QList<const dlgTriggerPatternEdit*>& patternRows);
     // Bracket a save: what reportCompileError() is given is held to the end and the heading written once, so a save
     // that passed clears the note a failed one left
     void beginSaveErrorCapture();
@@ -343,6 +351,7 @@ public:
     void updateHiddenVariablesCount();
     void updateEditorSidebarToggle();
     void setEditorSidebarLabelsShown(const bool shown);
+    void setEditorSidebarFoldersRowShown(const bool shown);
     void syncEditorSidebarSelection();
     struct EditorSidebarWidths
     {
@@ -390,6 +399,7 @@ public:
     void changeView(EditorViewType);
     void recurseVariablesUp(QTreeWidgetItem* const, QList<QTreeWidgetItem*>&);
     void recurseVariablesDown(QTreeWidgetItem* const, QList<QTreeWidgetItem*>&);
+    void untickVariable(QTreeWidgetItem*);
     void show_vars();
     void setThemeAndOtherSettings(const QString&);
     // Helper to ensure the foreground color for a button is always
@@ -652,7 +662,6 @@ private:
     void showAliasError(QTreeWidgetItem* pItem, const QString& name, const QString& error, bool touchNotification = true);
     void showAliasLoopWarning(QTreeWidgetItem* pItem, const QString& name);
     void applyAliasState(QTreeWidgetItem* pItem, TAlias* pT, bool touchNotification = true, bool respectNewState = true);
-    bool aliasSubstitutionLoops(const QString& regex, const QString& substitution) const;
     QString aliasNameForPattern(const TAlias* pT, const QString& typedName, const QString& pattern) const;
     void saveTimer();
     void saveKey();
@@ -875,7 +884,10 @@ private:
     TTimer* getTimerFromTreeItem(QTreeWidgetItem* item);
     TKey* getKeyFromTreeItem(QTreeWidgetItem* item);
     TAction* getActionFromTreeItem(QTreeWidgetItem* item);
-    void updatePatternTabOrder();
+    [[nodiscard]] bool sidebarRowChosenByKeyboard() const;
+    void updateEditorTabOrder();
+    [[nodiscard]] QList<QWidget*> editorFormTabStops(const EditorViewType view) const;
+    [[nodiscard]] QWidget* firstScriptEventStop() const;
     QWidget* firstFocusablePatternWidget(const dlgTriggerPatternEdit* patternItem) const;
     bool focusNextPatternItem(const dlgTriggerPatternEdit* currentItem);
     bool focusPreviousPatternItem(const dlgTriggerPatternEdit* currentItem);
@@ -971,7 +983,14 @@ private:
     // Also what the Ctrl+1 to Ctrl+0 shortcuts are on, which a key grab takes off
     QList<QAction*> mEditorViewActions;
     QListWidgetItem* mpSidebarItem_folders = nullptr;
+    // The Folders row's owner while the Folders view is unavailable and the row is out of the list
+    std::unique_ptr<QListWidgetItem> mpSidebarItem_foldersOutOfList;
+    int mEditorSidebarFoldersRow = -1;
     bool mEditorSidebarActionInFlight = false;
+    // From a press on the sidebar to its release, so a row chosen then is told from one arrowed to
+    bool mEditorSidebarMouseDown = false;
+    // While a row reached from the keyboard opens its view, which would otherwise focus that view's tree
+    bool mEditorSidebarKeepsFocus = false;
     // Measuring walks every row, and a resize asks on every frame of a drag
     mutable EditorSidebarWidths mEditorSidebarWidths;
     mutable bool mEditorSidebarWidthsKnown = false;
@@ -1265,6 +1284,8 @@ private:
     EditorViewType mLastDismissedBannerView = EditorViewType::cmUnknownView;
     QString mLastDismissedBannerContent;
     QString mCurrentBannerKey;
+    // The banner shows the open item's own error, which goes with the item rather than the view
+    bool mBannerShowsItemError = false;
 
     // The item whose script the error banner's line link points into
     EditorViewType mErrorLineView = EditorViewType::cmUnknownView;

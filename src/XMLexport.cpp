@@ -849,15 +849,7 @@ void XMLexport::writeVariablePackage(Host* pHost, pugi::xml_node& mudletPackage)
     // the editor rebuilds it, so anything a script did since is missing from it.
     LuaInterface saveTimeInterface(lI->getState());
     VarUnit* saveTimeUnit = saveTimeInterface.getVarUnit();
-    // A fresh tree carries no per-variable saved/hidden flags, so isSaved() and
-    // isHidden() have to answer from the bookkeeping the live unit holds.
-    // savedVars has to be in place before the call below: it is what tells
-    // getSavedVars() which globals to read, so an empty one exports nothing.
-    saveTimeUnit->savedVars = vu->savedVars;
-    saveTimeUnit->hidden = vu->hidden;
-    saveTimeUnit->hiddenByUser = vu->hiddenByUser;
-    saveTimeUnit->shareHiddenTableAnchors(*vu);
-    saveTimeInterface.getSavedVars();
+    saveTimeInterface.getSavedVarsOf(*vu);
 
     // A saved global with a value anywhere inside it that no save can carry (see
     // serializableValueType() in LuaInterface.cpp) cannot come back whole, and
@@ -995,16 +987,7 @@ static QString exportedValue(const TVar* pVar)
 
 void XMLexport::writeVariable(TVar* pVar, VarUnit* pVariableUnit, pugi::xml_node xmlParent, bool insideSavedTable, bool rideAlongAllowed)
 {
-    // a member of a saved table is saved with it even without its own
-    // savedVars entry: a missing entry cannot be told apart from a member a
-    // script added after the table was marked saved, and those must not be
-    // silently dropped (#9517). The ride-along skips hidden variables
-    // (Mudlet's internals and ones the user hid) and unsaveable ones
-    // (functions, references, oversized tables), and it is off altogether for a
-    // variable the save cannot carry whole, see writeVariablePackage(). A
-    // variable with its own savedVars entry exports either way.
-    const bool exportable = pVariableUnit->isSaved(pVar) || (insideSavedTable && rideAlongAllowed && pVariableUnit->shouldSave(pVar) && !pVariableUnit->isHidden(pVar));
-    if (exportable) {
+    if (pVariableUnit->saveWrites(pVar, insideSavedTable, rideAlongAllowed)) {
         if (pVar->getValueType() == LUA_TTABLE) {
             auto variableGroup = xmlParent.append_child("VariableGroup");
 

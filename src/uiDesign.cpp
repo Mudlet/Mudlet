@@ -47,6 +47,7 @@
 #include <QFrame>
 #include <QGridLayout>
 #include <QGroupBox>
+#include <QIconEngine>
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
@@ -63,6 +64,7 @@
 #include <QStandardPaths>
 #include <QtMath>
 #include <QStyle>
+#include <QStyleOption>
 #include <QStyleOptionGroupBox>
 #include <QStyleOptionViewItem>
 #include <QSvgRenderer>
@@ -155,6 +157,10 @@ constexpr int scmMenuItemPaddingTrailing = scmButtonPaddingHorizontal;
 // A sub-control is placed from the row's padding box, the edge its highlight starts at, so a mark left there sits on
 // the highlight's arc
 constexpr int scmMenuItemMarkInset = (scmMenuItemPaddingLeading - scmChoiceIndicatorSize) / 2;
+// Room round a switched-on entry's glyph for its wash; the box moves back by as much, so the glyph stays put
+constexpr int scmMenuIconWashPadding = 2;
+// Brings Lucide's outermost line, 0.83px in at a 16px icon, a menu pixel clear of the 1px outline outlinedGlyph() draws
+constexpr qreal scmOutlinedGlyphScale = 0.83;
 
 constexpr qreal scmTypeRatio_caption = 0.85;
 constexpr qreal scmTypeRatio_title = 1.15;
@@ -413,20 +419,69 @@ QString highlightTextOf(const QWidget* pWidget)
     return keywords.isEmpty() ? text : qsl("%1 %2").arg(text, keywords);
 }
 
+namespace {
+bool writtenWithoutSpaces(const QString& needle)
+{
+    switch (needle.at(0).script()) {
+    case QChar::Script_Han:
+    case QChar::Script_Hiragana:
+    case QChar::Script_Katakana:
+    case QChar::Script_Hangul:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// Only these alphabets reliably start a word after a space or punctuation: Arabic and Hebrew join "the",
+// "in" and the like onto the front of a word, so a short word there has to be found inside a longer one
+bool spaceSeparatedWord(const QString& needle)
+{
+    for (const QChar character : needle) {
+        switch (character.script()) {
+        case QChar::Script_Latin:
+        case QChar::Script_Greek:
+        case QChar::Script_Cyrillic:
+        case QChar::Script_Common:
+            break;
+        default:
+            return false;
+        }
+    }
+    return true;
+}
+} // namespace
+
 bool wordEnoughToSearch(const QStringList& needles)
 {
     for (const QString& needle : needles) {
-        if (needle.size() >= 2) {
+        if (needle.size() >= 2 || writtenWithoutSpaces(needle)) {
             return true;
         }
-        switch (needle.at(0).script()) {
-        case QChar::Script_Han:
-        case QChar::Script_Hiragana:
-        case QChar::Script_Katakana:
-        case QChar::Script_Hangul:
+    }
+    return false;
+}
+
+QStringList searchNeedles(const QString& query)
+{
+    const QStringList words = foldForSearch(query).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    QStringList needles;
+    for (const QString& word : words) {
+        if (word.size() >= 3 || !spaceSeparatedWord(word)) {
+            needles << word;
+        }
+    }
+    return needles.isEmpty() ? words : needles;
+}
+
+bool searchTextMatches(const QString& foldedText, const QString& needle)
+{
+    if (needle.size() >= 4 || !spaceSeparatedWord(needle)) {
+        return foldedText.contains(needle);
+    }
+    for (qsizetype from = foldedText.indexOf(needle); from >= 0; from = foldedText.indexOf(needle, from + 1)) {
+        if (from == 0 || !foldedText.at(from - 1).isLetterOrNumber()) {
             return true;
-        default:
-            break;
         }
     }
     return false;
@@ -531,11 +586,11 @@ QColor lightnessLimit(const bool darkSurface)
 }
 
 // From started towards limit in scmReadabilitySteps steps, stopping at the first that reads on every wash
-QColor walkedToReadOn(const QList<QColor>& washes, const QColor& started, const QColor& limit)
+QColor walkedToReadOn(const QList<QColor>& washes, const QColor& started, const QColor& limit, const qreal minimumRatio = scmTextMinimumRatio)
 {
-    const auto readsOnEveryWash = [&washes](const QColor& ink) {
-        return std::all_of(washes.cbegin(), washes.cend(), [&ink](const QColor& wash) {
-            return contrastRatio(ink, wash) >= scmTextMinimumRatio;
+    const auto readsOnEveryWash = [&washes, minimumRatio](const QColor& ink) {
+        return std::all_of(washes.cbegin(), washes.cend(), [&ink, minimumRatio](const QColor& wash) {
+            return contrastRatio(ink, wash) >= minimumRatio;
         });
     };
     QColor ink = started;
@@ -653,6 +708,8 @@ ThemeTokens themeTokens(const QPalette& themePalette)
                 started,
                 limit);
     }
+    // Against every surface a focused control stands on or is filled with, since a frame is read against both
+    tokens.focus = walkedToReadOn({tokens.page, tokens.pane, tokens.card, tokens.field}, tokens.accent, lightnessLimit(tokens.darkPage), scmQuietMinimumRatio);
     tokens.marker = QColor::fromHslF(scmMarkerHue, scmMarkerSaturation, tokens.darkPage ? scmMarkerLightnessOnDark : scmMarkerLightnessOnLight);
     // Mixed once as colours and written out of them, so the sheet a rule carries
     // and the fill a painter reaches for cannot come apart
@@ -674,6 +731,11 @@ QColor stateColor(const qreal hue, const bool darkPage)
 QColor errorInk(const ThemeTokens& tokens)
 {
     return readableOn(tokens.separator, stateColor(scmStateHue_error, tokens.darkPage), tokens.text, scmTextMinimumRatio);
+}
+
+QColor sectionHeadingInk(const ThemeTokens& tokens, const QColor& surface)
+{
+    return readableOn(surface, stateColor(scmHeadingHue, tokens.darkPage), tokens.text, scmTextMinimumRatio);
 }
 
 QColor primaryPressedInk(const ThemeTokens& tokens)
@@ -800,7 +862,7 @@ QString sidebarStyleSheet(const QString& listName, const QString& separatorName,
            // Otherwise keyboard focus looks like selection; an event filter on the list sets scmProp_focused
            + list
            + qsl("[%1=\"true\"]::item:selected { border: %2px solid %3; border-left: %4px solid %3; padding-left: %5px; }")
-                     .arg(focusedProperty, focusRing, tokens.accent.name(), accentBar, focusedItemPadding)
+                     .arg(focusedProperty, focusRing, tokens.focus.name(), accentBar, focusedItemPadding)
            // On a rail the item is only as wide as its icon: no padding, and its own bar fraction
            + list + qsl("[%1=\"true\"]::item { padding-left: 0px; }").arg(railProperty) + list
            + qsl("[%1=\"true\"]::item:selected { background: %2; }").arg(railProperty, pillFill(barStop(metrics.railWidth, metrics.railPadding))) + separator
@@ -1090,6 +1152,8 @@ QString inputStyleSheet(const ThemeTokens& tokens, const int contentHeight, cons
         focusedTypes << fieldType + qsl(":focus");
         disabledTypes << fieldType + qsl(":disabled");
     }
+    // The focus frame's extra width comes out of the padding, so neither the box nor the words in it move
+    const int focusExtra = scmFocusBorderWidth - scmInputBorderWidth;
 
     QString rules =
             scoped(fieldTypes)
@@ -1104,7 +1168,10 @@ QString inputStyleSheet(const ThemeTokens& tokens, const int contentHeight, cons
             + scoped(singleLineTypes)
             + qsl(" { min-height: %1px; max-height: %1px; }").arg(QString::number(contentHeight))
             // A frame rather than an outer ring: where the platform draws a ring of its own, two read as a fault
-            + scoped(focusedTypes) + qsl(" { border: %2px solid %1; }").arg(tokens.accent.name(), QString::number(scmInputBorderWidth)) + scoped(disabledTypes)
+            + scoped(focusedTypes)
+            + qsl(" { border: %2px solid %1; padding: %3px %4px; }")
+                      .arg(tokens.focus.name(), QString::number(scmFocusBorderWidth), QString::number(scmInputPaddingVertical - focusExtra), QString::number(scmInputPaddingHorizontal - focusExtra))
+            + scoped(disabledTypes)
             + qsl(" { color: %1; background-color: %2; border: %4px solid %3; }").arg(tokens.disabledText.name(), disabledField.name(), disabledBorder.name(), QString::number(scmInputBorderWidth))
             // The popup's QFrame bevel is out of reach of the field rules, so it is cleared and the list carries the surface; the
             // window's square corner is opened by letPopupsTakeTheFieldsCorner(). The 2px padding keeps the viewport inside
@@ -1130,6 +1197,9 @@ QString inputStyleSheet(const ThemeTokens& tokens, const int contentHeight, cons
                  + qsl(" { subcontrol-origin: border; subcontrol-position: bottom right; width: %1px; border: none; background: transparent; }").arg(QString::number(scmInputStepperWidth))
                  + scoped({qsl("QAbstractSpinBox::up-arrow")}) + qsl(" { image: url(\"%1\"); width: %2px; height: %2px; }").arg(stepperUpArrow, QString::number(scmInputStepperArrowSize))
                  + scoped({qsl("QAbstractSpinBox::down-arrow")}) + qsl(" { image: url(\"%1\"); width: %2px; height: %2px; }").arg(stepperDownArrow, QString::number(scmInputStepperArrowSize));
+        // The drop-down is placed off the padding rectangle, which the focus frame takes in; the steppers are placed off
+        // the border rectangle and stay put
+        rules += scoped({qsl("QComboBox::drop-down:focus")}) + qsl(" { right: -%1px; }").arg(QString::number(focusExtra));
 
         const QString accentArrow = themedArrowFile(tokens.accent, false, scmInputArrowSize);
         const QString accentStepperDownArrow = themedArrowFile(tokens.accent, false, scmInputStepperArrowSize);
@@ -1538,7 +1608,7 @@ static QString choiceMarkRules(
         const QString& selector, const int radius, const QString& set, const QString& part, const QString& quietSet, const QString& quietPart, const ChoiceMarkInks& inks, const ThemeTokens& tokens)
 {
     QString rules = qsl("%1 { width: %2px; height: %2px; border: %3px solid %4; border-radius: %5px; background-color: %6; }"
-                        "%1:hover, %1:focus { border: %3px solid %7; }"
+                        "%1:hover { border: %3px solid %7; }"
                         "%1:pressed { background-color: %8; }")
                             .arg(selector, QString::number(scmChoiceIndicatorSize), QString::number(scmInputBorderWidth), inks.outline.name(), QString::number(radius), tokens.field.name())
                             .arg(tokens.accent.name(), tokens.accentSoft);
@@ -1548,6 +1618,10 @@ static QString choiceMarkRules(
     if (!part.isEmpty()) {
         rules += qsl("%1:indeterminate { border: %2px solid %3; image: url(\"%4\"); }").arg(selector, QString::number(scmInputBorderWidth), tokens.accent.name(), part);
     }
+    // After :checked and :indeterminate, or they win the tie and a focused mark keeps their hairline. The negative
+    // padding gives the frame's extra width back, so the mark and the picture inside it keep their size
+    rules += qsl("%1:focus { border: %2px solid %3; padding: -%4px; }")
+                     .arg(selector, QString::number(scmFocusBorderWidth), tokens.focus.name(), QString::number(scmFocusBorderWidth - scmInputBorderWidth));
     // Last, so it wins the specificity tie with :checked and :indeterminate
     rules += qsl("%1:disabled { border: %2px solid %3; background-color: %4; }").arg(selector, QString::number(scmInputBorderWidth), inks.disabledBorder.name(), inks.disabledFill.name());
     if (!quietSet.isEmpty()) {
@@ -1613,6 +1687,9 @@ QString buttonStyleSheet(const ThemeTokens& tokens, const int contentHeight, con
     QColor pressedSink(Qt::black);
     pressedSink.setAlphaF(scmPressedSinkStrength);
 
+    // The focus frame's extra width comes out of the padding, so the words hold still
+    const int focusExtra = scmFocusBorderWidth - scmInputBorderWidth;
+
     QString rules =
             scoped({qsl("QPushButton"), menuButton})
             + qsl(" { background-color: %1; color: %2; border: %3px solid %4; border-radius: %5px; padding: %6px %7px; min-height: %8px; }")
@@ -1621,7 +1698,9 @@ QString buttonStyleSheet(const ThemeTokens& tokens, const int contentHeight, con
             + scoped({qsl("QPushButton:hover"), menuButton + qsl(":hover")})
             + qsl(" { border: %2px solid %1; background-color: %3; }").arg(tokens.accent.name(), QString::number(scmInputBorderWidth), tokens.hoverSoft)
             + scoped({qsl("QPushButton:pressed"), menuButton + qsl(":pressed")}) + qsl(" { background-color: %1; }").arg(rgba(layered(tokens.accentWash, pressedSink)))
-            + scoped({qsl("QPushButton:focus"), menuButton + qsl(":focus")}) + qsl(" { border: %2px solid %1; }").arg(tokens.accent.name(), QString::number(scmInputBorderWidth))
+            + scoped({qsl("QPushButton:focus"), menuButton + qsl(":focus")})
+            + qsl(" { border: %2px solid %1; padding: %3px %4px; }")
+                      .arg(tokens.focus.name(), QString::number(scmFocusBorderWidth), QString::number(scmInputPaddingVertical - focusExtra), QString::number(scmButtonPaddingHorizontal - focusExtra))
             + scoped({qsl("QPushButton:disabled"), menuButton + qsl(":disabled")})
             + qsl(" { color: %1; border: %3px solid %2; background-color: transparent; }").arg(tokens.disabledText.name(), disabledBorderColour(tokens).name(), QString::number(scmInputBorderWidth));
 
@@ -1641,6 +1720,11 @@ QString buttonStyleSheet(const ThemeTokens& tokens, const int contentHeight, con
                      + qsl(" { image: url(\"%1\"); subcontrol-origin: padding; subcontrol-position: center right; right: %2px; width: %3px; height: %3px; }")
                                .arg(accentChevron, QString::number(scmButtonMenuIndicatorInset), QString::number(scmInputArrowSize));
         }
+        // The chevron and the menu half are placed off the padding rectangle, which the focus frame takes in. After the
+        // :hover rule above, to win the tie with it
+        rules += scoped({menuButton + qsl(":focus")}) + qsl(" { padding-right: %1px; }").arg(QString::number(scmButtonPaddingHorizontal + scmInputDropDownWidth - focusExtra))
+                 + scoped({qsl("QPushButton::menu-indicator:focus")}) + qsl(" { right: %1px; }").arg(QString::number(scmButtonMenuIndicatorInset - focusExtra))
+                 + scoped({menuButton + qsl("::menu-button:focus")}) + qsl(" { right: -%1px; }").arg(QString::number(focusExtra));
     }
 
     // Last, to win the specificity tie with the resting rules; its own :hover, :pressed and :disabled follow, or the
@@ -1648,7 +1732,15 @@ QString buttonStyleSheet(const ThemeTokens& tokens, const int contentHeight, con
     QColor deepenedWash = tokens.accent;
     deepenedWash.setAlphaF(scmAccentWashStrength);
     const QString primary = scoped({qsl("QPushButton[%1=\"true\"]").arg(QString::fromLatin1(scmProp_primaryButton))});
-    rules += primary + qsl(" { background-color: %1; color: %2; border: %3px solid %4; }").arg(tokens.accentSoft, tokens.accentText.name(), QString::number(scmInputBorderWidth), tokens.accent.name())
+    // With the button's own padding, or the focus rule's narrower one reaches a face that keeps its hairline
+    rules += primary
+             + qsl(" { background-color: %1; color: %2; border: %3px solid %4; padding: %5px %6px; }")
+                       .arg(tokens.accentSoft,
+                            tokens.accentText.name(),
+                            QString::number(scmInputBorderWidth),
+                            tokens.accent.name(),
+                            QString::number(scmInputPaddingVertical),
+                            QString::number(scmButtonPaddingHorizontal))
              + scoped({qsl("QPushButton[%1=\"true\"]:hover").arg(QString::fromLatin1(scmProp_primaryButton))}) + qsl(" { background-color: %1; }").arg(rgba(deepenedWash))
              + scoped({qsl("QPushButton[%1=\"true\"]:pressed").arg(QString::fromLatin1(scmProp_primaryButton))})
              + qsl(" { background-color: %1; color: %2; }").arg(rgba(layered(deepenedWash, tokens.hoverWash)), primaryPressedInk(tokens).name())
@@ -1730,8 +1822,23 @@ QString disclosureButtonStyleSheet(const QString& buttonSelector, const ThemeTok
                      .arg(QString::number(scmButtonPaddingHorizontal), buttonFaceColour(tokens).name())
            + buttonSelector + qsl(":hover { color: %1; background-color: %2; }").arg(tokens.accentText.name(), tokens.hoverSoft) + buttonSelector
            + qsl(":checked { color: %1; border: %2px solid %3; background-color: %4; }").arg(tokens.accentText.name(), QString::number(scmInputBorderWidth), tokens.accent.name(), tokens.accentSoft)
-           + buttonSelector + qsl(":focus { border-color: %1; }").arg(tokens.accent.name());
+           // The frame's extra width comes out of the padding, so the glyph and the word hold still
+           + buttonSelector
+           + qsl(":focus { border: %1px solid %2; padding: %3px %4px; }")
+                     .arg(QString::number(scmFocusBorderWidth),
+                          tokens.focus.name(),
+                          QString::number(scmDisclosurePaddingVertical - (scmFocusBorderWidth - scmInputBorderWidth)),
+                          QString::number(scmButtonPaddingHorizontal - (scmFocusBorderWidth - scmInputBorderWidth)));
 }
+
+namespace {
+// A sheet-drawn entry with an icon gets no check mark (QStyleSheetStyle::renderMenuItemIcon()), so a switched-on one is
+// washed behind its glyph, as a switched-on toolbar button is; the box grows by the padding round the glyph
+QString menuIconWashDeclarations(const ThemeTokens& tokens)
+{
+    return qsl("background-color: %1; border-radius: %2px; padding: %3px;").arg(tokens.accentSoft, QString::number(scmRadiusChip), QString::number(scmMenuIconWashPadding));
+}
+} // namespace
 
 // No font here: a menu is read in the font of whatever it hangs from
 QString menuStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix)
@@ -1757,8 +1864,68 @@ QString menuStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix)
     // Exclusive rows would come out as boxes rather than circles; none of these menus has one
     const ChoiceMarkInks inks = choiceMarkInks(tokens);
     rules += choiceMarkRules(scoped({qsl("QMenu::indicator")}), scmChoiceBoxRadius, inks.tick, QString(), inks.quietTick, QString(), inks, tokens)
-             + scoped({qsl("QMenu::indicator"), qsl("QMenu::icon")}) + qsl(" { left: %1px; }").arg(QString::number(scmMenuItemMarkInset));
+             + scoped({qsl("QMenu::indicator"), qsl("QMenu::icon")}) + qsl(" { left: %1px; }").arg(QString::number(scmMenuItemMarkInset)) + scoped({qsl("QMenu::icon:checked")})
+             + qsl(" { %1 left: %2px; }").arg(menuIconWashDeclarations(tokens), QString::number(scmMenuItemMarkInset - scmMenuIconWashPadding));
     return rules;
+}
+
+namespace {
+QColor menuIconOutlineInk(const ThemeTokens& tokens, const QColor& fill)
+{
+    return readableOn(fill, tokens.accent, lightnessLimit(fill.lightness() < 128), scmQuietMinimumRatio);
+}
+
+QString menuIconOutlineDeclarations(const ThemeTokens& tokens, const QColor& rowFill)
+{
+    return qsl("border: %1px solid %2;").arg(QString::number(scmInputBorderWidth), menuIconOutlineInk(tokens, rowFill).name());
+}
+
+QString chosenMenuIconOutlineRule(const ThemeTokens& tokens, const QColor& chosenRowFill)
+{
+    return qsl(" QMenu::icon:checked:selected { border-color: %1; }").arg(menuIconOutlineInk(tokens, chosenRowFill).name());
+}
+} // namespace
+
+QString menuIconWashStyleSheet(const ThemeTokens& tokens, const QColor& rowFill, const QColor& chosenRowFill)
+{
+    // Every glyph takes the box's room, as a script's sheet may start the icon at the row's edge, where the row's clip
+    // would cut a box moved back off. The outline is for a script's dark menu, where the wash alone is near 1.2:1
+    return qsl("QMenu::icon { padding: %1px; } QMenu::icon:checked { %2 %3 padding: %4px; }")
+                   .arg(QString::number(scmMenuIconWashPadding),
+                        menuIconWashDeclarations(tokens),
+                        menuIconOutlineDeclarations(tokens, rowFill),
+                        QString::number(scmMenuIconWashPadding - scmInputBorderWidth))
+           + chosenMenuIconOutlineRule(tokens, chosenRowFill);
+}
+
+QString menuIconOutlineStyleSheet(const ThemeTokens& tokens, const QColor& rowFill, const QColor& chosenRowFill)
+{
+    return qsl("QMenu::icon:checked { %1 }").arg(menuIconOutlineDeclarations(tokens, rowFill)) + chosenMenuIconOutlineRule(tokens, chosenRowFill);
+}
+
+QColor menuRowFill(QMenu* pMenu, const bool chosen)
+{
+    pMenu->ensurePolished();
+    // The class's palette, as menuPaletteOf() reads it: an appearance change reaches the menu's own only once events run
+    const QPalette palette = pMenu->testAttribute(Qt::WA_SetPalette) ? pMenu->palette() : QApplication::palette(pMenu);
+    // Wide and tall enough that a sheet's padding, border and rounded corners leave the middle to the fill
+    const QRect row(0, 0, 64, 32);
+    QImage drawn(row.size(), QImage::Format_ARGB32_Premultiplied);
+    drawn.fill(palette.color(pMenu->backgroundRole()));
+    QPainter painter(&drawn);
+    QStyleOptionMenuItem option;
+    option.initFrom(pMenu);
+    option.palette = palette;
+    option.rect = row;
+    option.menuRect = row;
+    option.checkType = QStyleOptionMenuItem::NotCheckable;
+    option.state = QStyle::State_None;
+    pMenu->style()->drawPrimitive(QStyle::PE_PanelMenu, &option, &painter, pMenu);
+    option.menuItemType = QStyleOptionMenuItem::Normal;
+    option.state = QStyle::State_Enabled | (chosen ? QStyle::State_Selected : QStyle::State_None);
+    pMenu->style()->drawControl(QStyle::CE_MenuItem, &option, &painter, pMenu);
+    painter.end();
+    return drawn.pixelColor(row.center());
 }
 
 QString tabBarStyleSheet(const QString& tabWidgetSelector, const ThemeTokens& tokens, const int paneInset, const Qt::LayoutDirection direction)
@@ -1795,7 +1962,7 @@ QString tabBarStyleSheet(const QString& tabWidgetSelector, const ThemeTokens& to
             // After :selected, which it would otherwise lose the tie to
             + bar
             + qsl("::tab:focus { border-bottom: %1px solid %2; padding-bottom: %3px; }")
-                      .arg(QString::number(scmTabFocusUnderlineWidth), tokens.accent.name(), QString::number(scmTabPaddingBottom - scmTabFocusUnderlineWidth))
+                      .arg(QString::number(scmTabFocusUnderlineWidth), tokens.focus.name(), QString::number(scmTabPaddingBottom - scmTabFocusUnderlineWidth))
             + bar + qsl("::tab:disabled { color: %1; }").arg(tokens.disabledText.name());
 
     // Left out if the cache cannot be written, so the tab keeps the platform's own cross
@@ -2550,15 +2717,202 @@ void restyleActionGlyphs(const QList<ActionGlyph>& glyphs, const ThemeTokens& to
     restyleGlyphsDisabledIn(glyphs, tokens, tokens.disabledText);
 }
 
+namespace {
+QIcon identityOrTintedIcon(const ActionGlyph& glyph, const ThemeTokens& tokens, const bool coloured, const QColor& disabledInk)
+{
+    const QString glyphOn = glyph.glyphOn.isEmpty() ? glyph.glyphOff : glyph.glyphOn;
+    return coloured && glyph.identity.hue >= 0.0 ? identityIcon(glyph.glyphOff, glyphOn, glyph.identity, tokens, disabledInk) : tintedIconDisabledIn(glyph.glyphOff, glyphOn, tokens, disabledInk);
+}
+} // namespace
+
 void restyleToolBarGlyphs(const QList<ActionGlyph>& glyphs, const ThemeTokens& tokens, const bool coloured)
+{
+    for (const ActionGlyph& glyph : glyphs) {
+        if (glyph.pAction) {
+            glyph.pAction->setIcon(identityOrTintedIcon(glyph, tokens, coloured, tokens.disabledBarText));
+        }
+    }
+}
+
+namespace {
+const QMenu* menuHolding(const QAction* pAction)
+{
+    for (QObject* pObject : pAction->associatedObjects()) {
+        if (const auto* pMenu = qobject_cast<const QMenu*>(pObject)) {
+            return pMenu;
+        }
+    }
+    return nullptr;
+}
+
+// A menu is drawn in its palette(), which an appearance change reaches only once events run, so unless one was set on
+// the menu itself this is the class's it resolves from, which a platform theme may set apart (Windows)
+QPalette menuPaletteOf(const QAction* pAction)
+{
+    if (const QMenu* pMenu = menuHolding(pAction)) {
+        return pMenu->testAttribute(Qt::WA_SetPalette) ? pMenu->palette() : QApplication::palette(pMenu);
+    }
+    return QApplication::palette("QMenu");
+}
+
+int menuIconSizeOf(const QAction* pAction)
+{
+    const QMenu* pMenu = menuHolding(pAction);
+    const QStyle* pStyle = pMenu ? pMenu->style() : QApplication::style();
+    // With the menu's font, which Fusion sizes the drawn icon by: without it the metric is 16 offscreen on macOS, drawn at 21
+    QStyleOption option;
+    if (pMenu) {
+        option.initFrom(pMenu);
+    }
+    return qMax(1, pStyle->pixelMetric(QStyle::PM_SmallIconSize, pMenu ? &option : nullptr, pMenu));
+}
+
+// A base style draws a switched-on entry's icon in place of its tick, so the picture carries the mark; MudletProxyStyle
+// keeps the sunken box Fusion and the Windows styles draw from behind it (scmProp_outlinedMenuGlyph). Same size as the
+// glyph, as a style scales whatever it is given down to its icon size, glyph and all
+QPixmap outlinedGlyph(const QPixmap& glyph, const QColor& outline, const QColor& wash, const int iconSize)
+{
+    const qreal pictureToMenu = static_cast<qreal>(glyph.width()) / iconSize;
+    // In whole pixels of the picture, or the one only partly covered is averaged into the menu pixel the outline lands on
+    const qreal outlineWidth = std::ceil(scmInputBorderWidth * pictureToMenu);
+    const qreal inset = outlineWidth / 2.0;
+    const qreal radius = scmRadiusChip * pictureToMenu - inset;
+
+    QPixmap outlined(glyph.size());
+    outlined.fill(Qt::transparent);
+    QPainter painter(&outlined);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(outline, outlineWidth));
+    painter.setBrush(wash.isValid() ? QBrush(wash) : QBrush(Qt::NoBrush));
+    painter.drawRoundedRect(QRectF(outlined.rect()).adjusted(inset, inset, -inset, -inset), radius, radius);
+    painter.drawPixmap(0, 0, glyphInsideOutline(glyph));
+    painter.end();
+    return outlined;
+}
+
+struct MenuGlyphRecipe
+{
+    QString glyphOff;
+    QString glyphOn;
+    IdentityColour identity;
+    ThemeTokens tokens;
+    bool coloured = false;
+    MenuDrawnBy drawnBy = MenuDrawnBy::BaseStyle;
+    bool outlined = false;
+    QColor chosenRowInk;
+    int iconSize = 1;
+};
+
+// Composed whole when a size is first asked for, then kept at that size alone: a whole picture for every mode and state
+// is 64KB, over 12MB across the menu bar
+class MenuGlyphEngine : public QIconEngine
+{
+public:
+    explicit MenuGlyphEngine(MenuGlyphRecipe recipe)
+    : mRecipe(std::move(recipe))
+    {
+    }
+
+    QIconEngine* clone() const override { return new MenuGlyphEngine(mRecipe); }
+    QString key() const override { return qsl("MenuGlyphEngine"); }
+
+    QPixmap pixmap(const QSize& size, const QIcon::Mode mode, const QIcon::State state) override
+    {
+        // Never above the whole picture, as a pixmap engine does not scale one up
+        const int side = qMin(qMin(size.width(), size.height()), scmGlyphRasterSize);
+        if (side <= 0) {
+            return QPixmap();
+        }
+        const quint64 key = (static_cast<quint64>(side) << 8) | (static_cast<quint64>(mode) << 1) | static_cast<quint64>(state);
+        if (const auto drawn = mDrawn.constFind(key); drawn != mDrawn.cend()) {
+            return drawn.value();
+        }
+        QPixmap picture = composed(mode, state);
+        if (picture.width() != side) {
+            picture = picture.scaled(side, side, Qt::IgnoreAspectRatio, Qt::SmoothTransformation);
+        }
+        // Each screen's pixel ratio and each mode and state: a few at most, unless something asks for every size
+        if (mDrawn.size() >= scmMostDrawnSizes) {
+            mDrawn.clear();
+        }
+        mDrawn.insert(key, picture);
+        return picture;
+    }
+
+    void paint(QPainter* painter, const QRect& rect, const QIcon::Mode mode, const QIcon::State state) override
+    {
+        const qreal ratio = painter->device() ? painter->device()->devicePixelRatio() : 1.0;
+        QPixmap picture = pixmap(rect.size() * ratio, mode, state);
+        picture.setDevicePixelRatio(ratio);
+        painter->drawPixmap(rect, picture);
+    }
+
+private:
+    static constexpr qsizetype scmMostDrawnSizes = 16;
+
+    QPixmap composed(const QIcon::Mode mode, const QIcon::State state) const
+    {
+        const MenuGlyphRecipe& recipe = mRecipe;
+        const ThemeTokens& tokens = recipe.tokens;
+        const QString& file = state == QIcon::On ? recipe.glyphOn : recipe.glyphOff;
+        const bool outlined = recipe.outlined && state == QIcon::On;
+        if (mode == QIcon::Disabled) {
+            const QPixmap glyph = tintedGlyph(glyphPixmap(file), tokens.disabledText);
+            return outlined ? outlinedGlyph(glyph, tokens.disabledText, QColor(), recipe.iconSize) : glyph;
+        }
+        // A base style fills the row under the pointer with Highlight and writes its words in HighlightedText; it asks
+        // the icon for Active (Fusion, the Windows styles) or Selected (Breeze, while the row is pressed)
+        if (mode != QIcon::Normal && recipe.drawnBy != MenuDrawnBy::ScriptSheet) {
+            const QPixmap glyph = tintedGlyph(glyphPixmap(file), recipe.chosenRowInk);
+            return outlined ? outlinedGlyph(glyph, recipe.chosenRowInk, QColor(), recipe.iconSize) : glyph;
+        }
+        QPixmap glyph;
+        if (recipe.coloured && recipe.identity.hue >= 0.0) {
+            glyph = identityGlyph(file, recipe.identity, tokens);
+        } else {
+            glyph = tintedGlyph(glyphPixmap(file), state == QIcon::On ? tokens.accentText : tokens.mutedText);
+        }
+        return outlined ? outlinedGlyph(glyph, tokens.accent, tokens.accentWash, recipe.iconSize) : glyph;
+    }
+
+    MenuGlyphRecipe mRecipe;
+    QHash<quint64, QPixmap> mDrawn;
+};
+} // namespace
+
+QPixmap glyphInsideOutline(const QPixmap& glyph)
+{
+    const QSize inner = glyph.size() * scmOutlinedGlyphScale;
+    QPixmap inside(glyph.size());
+    inside.fill(Qt::transparent);
+    QPainter painter(&inside);
+    painter.drawPixmap((glyph.width() - inner.width()) / 2, (glyph.height() - inner.height()) / 2, glyph.scaled(inner, Qt::IgnoreAspectRatio, Qt::SmoothTransformation));
+    painter.end();
+    return inside;
+}
+
+void restyleMenuGlyphs(const QList<ActionGlyph>& glyphs, const ThemeTokens& tokens, const bool coloured, const MenuDrawnBy drawnBy)
 {
     for (const ActionGlyph& glyph : glyphs) {
         if (!glyph.pAction) {
             continue;
         }
-        const QString glyphOn = glyph.glyphOn.isEmpty() ? glyph.glyphOff : glyph.glyphOn;
-        glyph.pAction->setIcon(coloured && glyph.identity.hue >= 0.0 ? identityIcon(glyph.glyphOff, glyphOn, glyph.identity, tokens, tokens.disabledBarText)
-                                                                     : tintedIconDisabledIn(glyph.glyphOff, glyphOn, tokens, tokens.disabledBarText));
+        MenuGlyphRecipe recipe;
+        recipe.glyphOff = glyph.glyphOff;
+        recipe.glyphOn = glyph.glyphOn.isEmpty() ? glyph.glyphOff : glyph.glyphOn;
+        recipe.identity = glyph.identity;
+        recipe.tokens = tokens;
+        recipe.coloured = coloured;
+        recipe.drawnBy = drawnBy;
+        recipe.outlined = drawnBy == MenuDrawnBy::BaseStyle && glyph.pAction->isCheckable();
+        recipe.iconSize = menuIconSizeOf(glyph.pAction);
+        if (drawnBy != MenuDrawnBy::ScriptSheet) {
+            const QPalette palette = menuPaletteOf(glyph.pAction);
+            const QColor highlightedText = palette.color(QPalette::HighlightedText);
+            recipe.chosenRowInk = readableOn(palette.color(QPalette::Highlight), highlightedText, highlightedText, scmQuietMinimumRatio);
+        }
+        glyph.pAction->setProperty(scmProp_outlinedMenuGlyph, recipe.outlined);
+        glyph.pAction->setIcon(QIcon(new MenuGlyphEngine(std::move(recipe))));
     }
 }
 

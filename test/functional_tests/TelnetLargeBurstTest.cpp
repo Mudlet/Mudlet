@@ -214,6 +214,22 @@ private:
         return -1;
     }
 
+    // The burst goes in a read per event-loop turn ahead of the disconnect, so a runner stalled part-way
+    // through it finds any fixed deadline passed with the rest still to come: give up after 15 polls with no new line
+    bool disconnectFollowsTheBurst(QSignalSpy& disconnected)
+    {
+        TBuffer& buffer = mpHost->mainConsoleView()->buffer;
+        int lastLine = buffer.getLastLineNumber();
+        int idlePolls = 0;
+        while (disconnected.isEmpty() && idlePolls < 15) {
+            disconnected.wait(1s);
+            const int nowLastLine = buffer.getLastLineNumber();
+            idlePolls = nowLastLine == lastLine ? idlePolls + 1 : 0;
+            lastLine = nowLastLine;
+        }
+        return !disconnected.isEmpty();
+    }
+
     // For the tests that start after one has ended the connection
     bool connectAgain()
     {
@@ -599,7 +615,7 @@ private slots:
 
         // Not the socket's state: that changes as the close is noticed, ahead
         // of what is still to be shown
-        QVERIFY2(disconnected.wait(15s), "the game closing the connection was never noticed");
+        QVERIFY2(disconnectFollowsTheBurst(disconnected), "the game closing the connection was never noticed");
         QCOMPARE(mpHost->mTelnet.getConnectionState(), QAbstractSocket::UnconnectedState);
         QVERIFY2(bufferContains(qsl("BURST BEFORE CLOSE END")),
                  qPrintable(qsl("the burst stopped part-way through when the game closed, at burst line %1 of %2.").arg(firstBurstLineOutOfPlace(lineCount)).arg(lineCount)));
@@ -618,13 +634,13 @@ private slots:
         QSignalSpy disconnected(&(mpHost->mTelnet), &cTelnet::signal_disconnected);
 
         QVERIFY2(sendLastWordsAndClose(), "the client never answered the negotiation");
-        QVERIFY2(disconnected.wait(15s), "the game closing the connection was never noticed");
+        QVERIFY2(disconnectFollowsTheBurst(disconnected), "the game closing the connection was never noticed");
         QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
 
         QVERIFY2(tailContains(qsl("GOODBYE FROM THE GAME"), 20),
                  qPrintable(qsl("the text sent before the close was cut short, at buffer line %1 of %2.").arg(mpHost->mainConsoleView()->buffer.getLastLineNumber()).arg(scmLastWordsLineCount)));
         const int goodbye = lastLineContaining(qsl("GOODBYE FROM THE GAME"));
-        const int alert = lastLineContaining(qsl("Socket got disconnected"));
+        const int alert = lastLineContaining(qsl("- Disconnected"));
         QVERIFY2(alert > goodbye, qPrintable(qsl("the disconnect message is at buffer line %1, ahead of the game's goodbye at %2.").arg(alert).arg(goodbye)));
         const int outOfPlace = firstBurstLineOutOfPlace(scmLastWordsLineCount);
         QVERIFY2(outOfPlace < 0, qPrintable(qsl("burst line %1 is missing, repeated or out of order.").arg(outOfPlace)));
@@ -640,7 +656,7 @@ private slots:
 
         mpHost->mTelnet.setDontReconnect(true);
         QVERIFY2(sendLastWordsAndClose(), "the client never answered the negotiation");
-        QVERIFY2(disconnected.wait(15s), "the game closing the connection was never noticed");
+        QVERIFY2(disconnectFollowsTheBurst(disconnected), "the game closing the connection was never noticed");
         QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
 
         QVERIFY2(bufferContains(qsl("GOODBYE FROM THE GAME")),
@@ -671,7 +687,7 @@ private slots:
         )")));
 
         QVERIFY2(sendPlainLastWordsUnreadUntilTheClose(), "the client never answered the negotiation, or its reads could not be held off");
-        QVERIFY2(disconnected.wait(15s), "the game closing the connection was never noticed");
+        QVERIFY2(disconnectFollowsTheBurst(disconnected), "the game closing the connection was never noticed");
         QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
         QVERIFY(lua->compileAndExecuteScript(qsl("killTrigger(lastWordsTrigger)")));
 
@@ -699,6 +715,42 @@ private slots:
                  qPrintable(qsl("the event loop stood still for %1 lines of a flood, when one read is at most %2.").arg(smMostFloodLinesAheadOfAnEvent).arg(linesInOneRead())));
         // 1 MB is what slot_socketConnected() asks of Qt's read buffer
         QVERIFY2(smMostTextHeldByQt <= 1024 * 1024, qPrintable(qsl("Qt was holding %1 bytes of a flood.").arg(smMostTextHeldByQt)));
+    }
+
+    // A stall between two reads can let the posting timer run ahead of the read already queued with the
+    // rest of a line, so the timer is fired here at that moment
+    void aLineIsNotSplitWhenThePostingTimerBeatsAQueuedRead()
+    {
+        QVERIFY2(connectAgain(), "could not connect to the game again");
+        TBuffer& buffer = mpHost->mainConsoleView()->buffer;
+        buffer.clear();
+        cTelnet& telnet = mpHost->mTelnet;
+        constexpr int lineCount = 20000;
+        const QString lastLine = qsl("BURSTLINE %1 ").arg(lineCount - 1, 6, 10, QLatin1Char('0'));
+        mpServer->sendRaw(burstOf(lineCount));
+
+        bool timerFired = false;
+        QElapsedTimer timer;
+        timer.start();
+        while (timer.durationElapsed() < 15s && lastLineContaining(lastLine) < 0) {
+            QCoreApplication::processEvents();
+            if (!timerFired && telnet.mIsTimerPosting && !telnet.mMudData.empty() && telnet.mReadPending && telnet.unreadBytes() > 0) {
+                timerFired = true;
+                telnet.slot_timerPosting();
+            }
+        }
+        QVERIFY2(timerFired, "no read left part of a line with the rest waiting, so this proves nothing");
+        QVERIFY2(lastLineContaining(lastLine) >= 0, "the burst never finished arriving");
+
+        const int wholeLength = burstOf(1).trimmed().size();
+        for (int i = 0, last = buffer.getLastLineNumber(); i <= last; ++i) {
+            const QString& line = buffer.line(i);
+            // Every split leaves one half holding either "BURST" or the line's last word
+            if (line.contains(qsl("BURST")) || line.contains(qsl("read"))) {
+                QVERIFY2(line.startsWith(qsl("BURSTLINE ")) && line.size() == wholeLength, qPrintable(qsl("a line was split, leaving \"%1\" on a line of its own.").arg(line)));
+            }
+        }
+        QCOMPARE(firstBurstLineOutOfPlace(lineCount), -1);
     }
 
     // QSslSocket emits readyRead() for each record it decrypts, many in one turn, with nothing
@@ -948,7 +1000,7 @@ private slots:
         QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl(R"(tempRegexTrigger("^BURSTLINE 026000", function() disconnect() end, 1))")));
 
         QVERIFY2(sendLastWordsAndClose(), "the client never answered the negotiation");
-        QVERIFY2(disconnected.wait(15s), "the connection ending was never noticed");
+        QVERIFY2(disconnectFollowsTheBurst(disconnected), "the connection ending was never noticed");
         QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
 
         QVERIFY2(bufferContains(qsl("BURSTLINE 026000")), "the line the trigger disconnects on was never shown");
@@ -1002,7 +1054,7 @@ private slots:
 
         mpServer->sendRaw(burstOf(lineCount) + "GOODBYE FROM THE GAME\r\n");
         mpServer->closeClient();
-        QVERIFY2(disconnected.wait(15s), "the game closing the connection was never noticed");
+        QVERIFY2(disconnectFollowsTheBurst(disconnected), "the game closing the connection was never noticed");
         QCoreApplication::processEvents(QEventLoop::AllEvents, 50);
 
         QVERIFY2(bufferContains(qsl("GOODBYE FROM THE GAME")),

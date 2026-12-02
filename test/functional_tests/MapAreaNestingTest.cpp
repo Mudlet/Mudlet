@@ -363,6 +363,24 @@ private slots:
         QVERIFY(area(parent)->isZone);
     }
 
+    // An older Mudlet can give a deleted parent's ID to a name that has no rooms yet, which saves no area for it
+    void aBinaryMapIgnoresAParentThatIsOnlyAName()
+    {
+        const int stale = newArea(qsl("Stale child"));
+        const int nameOnly = roomDB()->getAreaNamesMap().lastKey() + 1;
+        QVERIFY(roomDB()->setAreaName(nameOnly, qsl("Name only")));
+        QVERIFY(!area(nameOnly));
+        area(stale)->zoneAreaRef = nameOnly;
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(qsl("nameonly.dat"));
+
+        QVERIFY(saveBinaryMap(path));
+        QVERIFY(map()->restore(path));
+
+        QCOMPARE(area(stale)->zoneAreaRef, 0);
+    }
+
     void aJsonMapStoresTheParentAndTheZonesFollowFromIt()
     {
         const int continent = newArea(qsl("Continent"));

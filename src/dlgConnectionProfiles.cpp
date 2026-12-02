@@ -384,7 +384,7 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
 
     Q_ASSERT_X(!widgetList.isEmpty(), "dlgConnectionProfiles::dlgConnectionProfiles(...)", "A QWidget for mpCopyProfile QAction not found.");
     widgetList.first()->setAccessibleName(tr("copy profile"));
-    widgetList.first()->setAccessibleDescription(tr("copy the entire profile to new one that will require a different new name."));
+    widgetList.first()->setAccessibleDescription(tr("copy the entire profile to a new one that will require a different new name."));
 
     objectList = copyProfileSettings->associatedObjects();
     widgetList.clear();
@@ -438,9 +438,9 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
 
     character_password_entry->addAction(mpAction_revealPassword, QLineEdit::TrailingPosition);
     if (MudletApp::storingPasswordsSecurely()) {
-        character_password_entry->setToolTip(utils::richText(tr("Characters password, stored securely in the computer's credential manager")));
+        character_password_entry->setToolTip(utils::richText(tr("The character's password, stored securely in the computer's credential manager")));
     } else {
-        character_password_entry->setToolTip(utils::richText(tr("Characters password. Note that the password is not encrypted in storage")));
+        character_password_entry->setToolTip(utils::richText(tr("The character's password. Note that the password is not encrypted in storage")));
     }
 
     connect(mpAction_revealPassword, &QAction::triggered, this, &dlgConnectionProfiles::slot_togglePasswordVisibility);
@@ -584,15 +584,22 @@ void dlgConnectionProfiles::applyConnectionShellStyle()
                + qsl("QLabel, QCheckBox { color: %1; }"
                      "QLabel:disabled, QCheckBox:disabled { color: %2; }")
                          .arg(tokens.mutedText.name(), tokens.disabledText.name())
-               // After the shared rules to win the specificity tie with QLineEdit:focus, and as a
-               // full border shorthand: border-color alone keeps the focus frame's width and style
-               + qsl("QLineEdit[%1=\"error\"] { border: %2px solid %3; background-color: %4; }")
+               // After the shared rules to win the specificity tie with QLineEdit:focus, as a full border
+               // shorthand and with the field's own padding: border-color alone keeps the focus frame's width
+               // and style, and the focus frame's narrower padding would move the words
+               + qsl("QLineEdit[%1=\"error\"] { border: %2px solid %3; background-color: %4; padding: %5px %6px; }")
                          .arg(QString::fromLatin1(scmProp_fieldState),
                               QString::number(uiDesign::scmInputBorderWidth),
                               errorColour.name(),
-                              uiDesign::blend(tokens.field, errorColour, uiDesign::scmSoftWashStrength).name())
-               + qsl("QLineEdit:read-only { background-color: %1; border: %2px solid %3; }")
-                         .arg(uiDesign::disabledFieldColour(tokens).name(), QString::number(uiDesign::scmInputBorderWidth), uiDesign::disabledBorderColour(tokens).name());
+                              uiDesign::blend(tokens.field, errorColour, uiDesign::scmSoftWashStrength).name(),
+                              QString::number(uiDesign::scmInputPaddingVertical),
+                              QString::number(uiDesign::scmInputPaddingHorizontal))
+               + qsl("QLineEdit:read-only { background-color: %1; border: %2px solid %3; padding: %4px %5px; }")
+                         .arg(uiDesign::disabledFieldColour(tokens).name(),
+                              QString::number(uiDesign::scmInputBorderWidth),
+                              uiDesign::disabledBorderColour(tokens).name(),
+                              QString::number(uiDesign::scmInputPaddingVertical),
+                              QString::number(uiDesign::scmInputPaddingHorizontal));
     };
 
     tab_connection_info->setStyleSheet(sheetOn(tab_connection_info));
@@ -969,7 +976,7 @@ void dlgConnectionProfiles::slot_updatePassword(const QString& pass)
     const QString profileName = pItem->data(csmNameRole).toString();
     // An open profile read this when it loaded, and would otherwise sign in with the old password until reopened
     if (Host* pHost = HostManager::self()->getHost(profileName)) {
-        pHost->setPass(pass);
+        pHost->setPassTypedByPlayer(pass);
     }
 
     if (MudletApp::storingPasswordsSecurely()) {
@@ -2917,6 +2924,18 @@ void dlgConnectionProfiles::loadProfile(bool alsoConnect)
     // Check if the host already exists before calling mudlet::loadProfile()
     Host* pHostBeforeLoad = HostManager::self()->getHost(profile_name);
     bool hostExistedBefore = (pHostBeforeLoad != nullptr);
+
+    if (pHostBeforeLoad) {
+        // An open profile read these as it loaded, and its automatic login takes them from it at each connection
+        pHostBeforeLoad->setLogin(login_entry->text().trimmed());
+        const QString password = character_password_entry->text();
+        if (character_password_entry->isModified()) {
+            pHostBeforeLoad->setPassTypedByPlayer(password);
+        } else if (!password.isEmpty()) {
+            // Filled in from the store, not typed; one the dialog left empty may only mean the store could not be read here
+            pHostBeforeLoad->setPassFilledInByDialog(password);
+        }
+    }
 
     Host* pHost = mudlet::self()->loadProfile(profile_name, alsoConnect, profile_history->currentData().toString());
 

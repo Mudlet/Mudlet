@@ -241,6 +241,9 @@ public:
 #if !defined(QT_NO_SSL)
     QSslCertificate getPeerCertificate();
     QList<QSslError> getSslErrors();
+    // The errors the last secure connection ended for, those the profile does not let past; empty when it did not
+    // end for its certificate. Kept until the next connection is made.
+    QList<QSslError> refusedSslErrors() const { return mRefusedSslErrors; }
 #endif
     QByteArray decodeBytes(const char*);
     std::string encodeAndCookBytes(const std::string&);
@@ -268,6 +271,7 @@ public:
     QAbstractSocket::SocketState getConnectionState() const;
     // Game commands sendData() could not write, as with no connection, over the profile's life
     int gameCommandsNotWritten() const { return mGameCommandsNotWritten; }
+    void reportTypedCommandNotSent();
     std::tuple<QString, int, bool> getConnectionInfo() const;
     void setPostingTimeout(const int);
     int getPostingTimeout() const { return mTimeOut; }
@@ -308,6 +312,7 @@ public:
     }
     static bool isRawIPv4Address(const QString&);
     static bool isRawIPv6Address(const QString&);
+    static QString connectionTimeText(qint64 elapsedMs);
     QString assembleTelnetOptionsReport() const;
 
 
@@ -539,6 +544,8 @@ private:
     void transportReceived(const QByteArray& data);
     void transportClosed(const QString& reason);
     void drainBeforeDisconnection();
+    enum class DisconnectionCause { Requested, GameClosed, Unknown };
+    void postDisconnectionMessage(DisconnectionCause);
     void finishDisconnection();
     QString parseGUIVersionFromJSON(const QJsonObject& json);
     QString parseGUIUrlFromJSON(const QJsonObject& json);
@@ -578,6 +585,7 @@ private:
     // Stores the peer certificate from slot_socketSslError() so it can be
     // used by getPeerCertificate() when mpSocket is null:
     QSslCertificate mPeerCertificate;
+    QList<QSslError> mRefusedSslErrors;
     // Set by slot_socketError(), as a handshake that fails leaves mpSocket null
     // and so no socket for finishDisconnection() to ask about it
     bool mSslHandshakeFailed = false;
@@ -810,6 +818,10 @@ private:
     // Same sort of thing if an encoder fails to be found/loaded:
     bool mEncoderFailureNoticeIssued = false;
     int mGameCommandsNotWritten = 0;
+    // Until the player next connects, tries to or disconnects, so a player typing on is told once
+    bool mTypedCommandNotSentReported = false;
+    // Set while disconnecting only to connect again straight after, so the player is not told how to reconnect
+    bool mRedialFollows = false;
 
     // Set if the current connection is via a proxy
     bool mConnectViaProxy = false;

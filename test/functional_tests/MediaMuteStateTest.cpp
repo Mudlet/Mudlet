@@ -100,7 +100,7 @@ private slots:
 
         QVERIFY(toolbarApi->isChecked());
         QVERIFY(menuApi->isChecked());
-        QCOMPARE(toolbarApi->text(), qsl("Unmute sounds from Mudlet (Triggers, Scripts, etc.)"));
+        QCOMPARE(toolbarApi->text(), qsl("Unmute sounds from Mudlet (triggers, scripts, etc.)"));
         QVERIFY2(!toolbarGame->isChecked() && !menuGame->isChecked(), "muting scripts' sounds showed the game's as muted too");
         QCOMPARE(toolbarGame->text(), qsl("Mute sounds from the game (MCMP, MSP)"));
 

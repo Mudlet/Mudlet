@@ -840,7 +840,7 @@ void TRoomDB::dropParentsThatAreNoZone()
             continue;
         }
         const TArea* pParent = areas.value(pA->zoneAreaRef);
-        if (pParent && !pParent->isZone) {
+        if (!pParent || !pParent->isZone) {
             pA->zoneAreaRef = 0;
         }
     }
