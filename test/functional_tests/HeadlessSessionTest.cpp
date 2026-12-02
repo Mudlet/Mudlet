@@ -2669,6 +2669,40 @@ end))lua");
         }
     }
 
+    void test_markdownBoldIsAStyle()
+    {
+        const QString name = qsl("Headless Markdown Bold");
+        QVERIFY(writeProfile(name, QString()));
+        THeadlessSession session;
+        QSignalSpy output(&session, &THeadlessSession::outputLine);
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(feedMarkdown(qsl("a **bb** c\\n# H\\n"))));
+        const qsizetype line = outputTexts(output).indexOf(qsl("a bb c"));
+        QVERIFY2(line >= 0, qPrintable(outputTexts(output).join(QChar::LineFeed)));
+        const auto runs = output.at(line).at(3).value<QList<THeadlessSession::TextRun>>();
+        const auto bold = std::find_if(runs.cbegin(), runs.cend(), [](const THeadlessSession::TextRun& run) {
+            return run.start == 2;
+        });
+        QVERIFY2(bold != runs.cend(), "the bold text is not a run of its own");
+        QCOMPARE(bold->length, 2);
+        for (const THeadlessSession::TextRun& run : runs) {
+            QCOMPARE(run.styles.testFlag(THeadlessSession::TextStyle::Bold), run.start == 2);
+        }
+        qsizetype heading = -1;
+        for (qsizetype i = line + 1; i < output.size(); ++i) {
+            if (markdownOf(output, i, 5).kind == THeadlessSession::MarkdownBlock::Kind::heading) {
+                heading = i;
+            }
+        }
+        QVERIFY2(heading >= 0, qPrintable(outputTexts(output).join(QChar::LineFeed)));
+        const int contentStart = markdownOf(output, heading, 5).contentStart;
+        const auto headingRuns = output.at(heading).at(3).value<QList<THeadlessSession::TextRun>>();
+        QVERIFY(!headingRuns.isEmpty());
+        for (const THeadlessSession::TextRun& run : headingRuns) {
+            QCOMPARE(run.styles.testFlag(THeadlessSession::TextStyle::Bold), run.start >= contentStart);
+        }
+    }
+
     void test_aMarkChangeReachesTheSession()
     {
         const QString name = qsl("Headless Markdown Mark Change");
