@@ -598,6 +598,12 @@ void dlgMapper::keyPressEvent(QKeyEvent* event)
     }
 }
 
+void dlgMapper::showAreaInComboBox(const QString& areaName)
+{
+    mpMap->deliverAreaListChange();
+    comboBox_showArea->setCurrentText(areaName);
+}
+
 void dlgMapper::updateAreaComboBox()
 {
     if (!mpMap) {
@@ -736,7 +742,7 @@ std::pair<bool, QString> dlgMapper::centerViewOn(const int roomId)
     // Set by text, which is not an activation, so the chooser does not switch the area a second time
     const QString areaName = mpMap->mpRoomDB->getAreaNamesMap().value(mp2dMap->getAreaId());
     if (!areaName.isEmpty()) {
-        comboBox_showArea->setCurrentText(areaName);
+        showAreaInComboBox(areaName);
     }
     return centered;
 }
@@ -868,7 +874,7 @@ void dlgMapper::connect3DViewControls()
     connect(modernWidget, &ModernGLWidget::areaFlownInto, this, [this](const int areaId) {
         const QString areaName = mpMap->mpRoomDB->getAreaNamesMap().value(areaId);
         if (!areaName.isEmpty()) {
-            comboBox_showArea->setCurrentText(areaName);
+            showAreaInComboBox(areaName);
         }
     });
     connect(modernWidget, &ModernGLWidget::editIn2DRequested, this, [this, modernWidget](const int roomId) {
@@ -973,7 +979,7 @@ void dlgMapper::sync2DViewFrom3D()
     mp2dMap->mShiftMode = true;
     const QString areaName = mpMap->mpRoomDB->getAreaNamesMap().value(areaId);
     if (!areaName.isEmpty()) {
-        comboBox_showArea->setCurrentText(areaName);
+        showAreaInComboBox(areaName);
     }
 }
 
@@ -1099,7 +1105,7 @@ void dlgMapper::resetAreaComboBoxToPlayerRoomArea()
         if (pA) {
             const QString areaName = mpMap->mpRoomDB->getAreaNamesMap().value(playerRoomArea);
             if (!areaName.isEmpty()) {
-                comboBox_showArea->setCurrentText(areaName);
+                showAreaInComboBox(areaName);
             } else {
                 qDebug() << "dlgResetAreaComboBoxTolayerRoomArea() warning: player room area name not valid.";
             }

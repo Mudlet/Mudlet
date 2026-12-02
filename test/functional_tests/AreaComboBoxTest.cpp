@@ -497,10 +497,23 @@ private slots:
         QSignalSpy areaListSpy(mpHost->mpMap.data(), &TMap::signal_areaListChanged);
 
         QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("setAreaParent(%1, %2)").arg(mAlpha).arg(mZeta)));
+        QCoreApplication::processEvents();
         QCOMPARE(areaListSpy.count(), 1);
 
         // Nothing changes, so nothing is redrawn
         QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("setAreaParent(%1, %2)").arg(mAlpha).arg(mZeta)));
+        QCoreApplication::processEvents();
+        QCOMPARE(areaListSpy.count(), 1);
+    }
+
+    // Rebuilt once a script has run rather than on every call: on a large map, one rebuild a call froze the client
+    void aScriptThatNestsManyAreasRefreshesTheAreaSelectorsOnce()
+    {
+        QSignalSpy areaListSpy(mpHost->mpMap.data(), &TMap::signal_areaListChanged);
+
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("local parent = addAreaName('Batch') for i = 1, 50 do setAreaParent(addAreaName('Batch ' .. i), parent) end")));
+        QCoreApplication::processEvents();
+
         QCOMPARE(areaListSpy.count(), 1);
     }
 };
