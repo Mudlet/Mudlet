@@ -26,6 +26,7 @@
 #include <QKeyEvent>
 #include <QListView>
 #include <QMouseEvent>
+#include <QPainter>
 #include <QScreen>
 #include <QScrollBar>
 #include <QStyledItemDelegate>
@@ -67,15 +68,17 @@ public:
             style->drawPrimitive(expanded ? QStyle::PE_IndicatorArrowDown : QStyle::PE_IndicatorArrowRight, &arrow, painter, option.widget);
         }
 
+        // The text on its own: a second CE_ItemViewItem would paint a background of its own over part of the row
         QStyleOptionViewItem text = option;
-        text.rect.setLeft(option.rect.left() + indent + AreaComboBox::scmBranchWidth);
         initStyleOption(&text, index);
-        text.backgroundBrush = Qt::NoBrush;
-        text.state &= ~QStyle::State_Selected;
-        if (option.state.testFlag(QStyle::State_Selected)) {
-            text.palette.setColor(QPalette::Text, option.palette.color(QPalette::HighlightedText));
-        }
-        style->drawControl(QStyle::CE_ItemViewItem, &text, painter, option.widget);
+        text.rect.setLeft(option.rect.left() + indent + AreaComboBox::scmBranchWidth);
+        const QRect textRect = style->subElementRect(QStyle::SE_ItemViewItemText, &text, option.widget);
+        const QString shown = text.fontMetrics.elidedText(text.text, text.textElideMode, textRect.width());
+        const QPalette::ColorRole role = option.state.testFlag(QStyle::State_Selected) ? QPalette::HighlightedText : QPalette::Text;
+        painter->save();
+        painter->setFont(text.font);
+        style->drawItemText(painter, textRect, text.displayAlignment, text.palette, option.state.testFlag(QStyle::State_Enabled), shown, role);
+        painter->restore();
     }
 
     QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override

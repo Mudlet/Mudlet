@@ -22,7 +22,10 @@
  * still holds plain area names, as everything that picks an area by name needs.
  */
 
+#include <QImage>
 #include <QListView>
+#include <QPainter>
+#include <QProxyStyle>
 #include <QScreen>
 #include <QStyledItemDelegate>
 #include <QTemporaryDir>
@@ -42,6 +45,33 @@
 #include "mudlet.h"
 
 #include "GroupedTest.h"
+
+namespace {
+// Pads every list row, as the macOS style does, and counts the row backgrounds drawn
+class PaddedRowStyle : public QProxyStyle
+{
+public:
+    static constexpr int scmPadding = 40;
+    mutable int mRowBackgrounds = 0;
+
+    QSize sizeFromContents(ContentsType type, const QStyleOption* option, const QSize& size, const QWidget* widget) const override
+    {
+        QSize result = QProxyStyle::sizeFromContents(type, option, size, widget);
+        if (type == CT_ItemViewItem) {
+            result.rwidth() += scmPadding;
+        }
+        return result;
+    }
+
+    void drawControl(ControlElement element, const QStyleOption* option, QPainter* painter, const QWidget* widget) const override
+    {
+        if (element == CE_ItemViewItem) {
+            ++mRowBackgrounds;
+        }
+        QProxyStyle::drawControl(element, option, painter, widget);
+    }
+};
+} // namespace
 
 class AreaComboBoxTest : public QObject
 {
@@ -368,6 +398,24 @@ private slots:
         comboBox.setAreaExpanded(mZeta, false);
         QCOMPARE(pList->height(), closedHeight);
         comboBox.hidePopup();
+    }
+
+    void theSelectedRowGetsOneBackground()
+    {
+        PaddedRowStyle style;
+        AreaComboBox comboBox;
+        comboBox.view()->setStyle(&style);
+        comboBox.setAreas(*roomDB(), false);
+        QStyleOptionViewItem option;
+        option.initFrom(comboBox.view());
+        option.widget = comboBox.view();
+        option.rect = QRect(0, 0, 200, 20);
+        option.state |= QStyle::State_Selected;
+        QImage image(option.rect.size(), QImage::Format_ARGB32);
+        QPainter painter(&image);
+
+        comboBox.itemDelegate()->paint(&painter, option, comboBox.model()->index(comboBox.findText(qsl("beta")), 0));
+        QCOMPARE(style.mRowBackgrounds, 1);
     }
 
     void anAreaLoopFromAMapFileStillListsEveryAreaOnce()
