@@ -2169,8 +2169,8 @@ setRoomArea(%2, area)
         QSignalSpy openedWrites(pOpenedHost.data(), &Host::profileSaveStarted);
         QSignalSpy finished(&closingSession, &THeadlessSession::shutdownFinished);
 
-        // Queued ahead of the reset that holds up this one's close: queued after it, a timer of that close can come
-        // first, which then ends while the other session still shares the pool
+        // Queue the deletion before the reset: queued after it, a timer of closingSession's close can run first
+        // and finish that close while the other session still shares the pool
         QTimer::singleShot(0, this, [&pDeleted]() {
             pDeleted.reset();
         });
