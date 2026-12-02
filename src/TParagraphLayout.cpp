@@ -157,7 +157,7 @@ TParagraphLayout::TParagraphLayout(const TBuffer& buffer, const int head, const 
     if (mKind == Kind::Summary) {
         // Past the grid's marker only, so the label of a section sent without a summary is drawn; what is left of a
         // summary whose first row the buffer dropped has no marker to pass
-        mDrawStart = std::clamp(std::min(TMarkdownParser::csmSummaryMarkerLength, block->contentStart) + shift, 0, size);
+        mDrawStart = std::clamp((block->firstRowGone ? block->contentStart : std::min(TMarkdownParser::csmSummaryMarkerLength, block->contentStart)) + shift, 0, size);
     } else if (!drawnAsSent(mKind)) {
         mDrawStart = std::clamp(block->contentStart + shift, 0, size);
     }

@@ -530,6 +530,7 @@ bool TDocumentView::layOut(const int head)
         return false;
     }
     Q_ASSERT_X(buffer().paragraphHead(head) == head, "TDocumentView::layOut()", "a row that word wrapping split off was laid out as a paragraph of its own");
+    ++mVisitedCount;
     const qint64 key = lineIdOf(head);
     if (sections().hidden(buffer(), head)) {
         mLayouts.erase(key);
@@ -571,6 +572,31 @@ bool TDocumentView::layOut(const int head)
     return changed;
 }
 
+int TDocumentView::paragraphAfter(const int head) const
+{
+    const TBuffer& rows = buffer();
+    const int following = rows.paragraphLast(head) + 1;
+    const int count = std::min(mIndex.rowCount(), wantedRows());
+    if (following >= count || !sections().hidden(rows, head) || !sections().hidden(rows, following)) {
+        return following;
+    }
+    // What is folded has no height, so the index steps over the rest of it at once: a row at a time, every paint was
+    // as slow as the longest folded section in view
+    int next = mIndex.rowAt(mIndex.top(following));
+    if (next < following) {
+        next = count;
+    }
+    // A table's delimiter has no height either until it is laid out, and it is not folded
+    while (next > following) {
+        const int above = rows.paragraphHead(next - 1);
+        if (above < following || mIndex.height(above) != 0 || sections().hidden(rows, above)) {
+            break;
+        }
+        next = above;
+    }
+    return next;
+}
+
 const TParagraphLayout* TDocumentView::cachedLayout(const int head) const
 {
     const auto cached = mLayouts.find(lineIdOf(head));
@@ -599,7 +625,7 @@ void TDocumentView::paintEvent(QPaintEvent* event)
         int row = mIndex.totalHeight() > 0 ? mIndex.rowAt(mOffset) : 0;
         while (row > 0 && mIndex.top(row) >= mOffset) {
             const int above = rows.paragraphHead(row - 1);
-            if (mIndex.height(above) != 0) {
+            if (mIndex.height(above) != 0 || sections().hidden(rows, above)) {
                 break;
             }
             row = above;
@@ -610,7 +636,7 @@ void TDocumentView::paintEvent(QPaintEvent* event)
     // A paragraph laid out for the first time may not be the height it was estimated at, which moves the ones below
     for (int pass = 0; pass < 4; ++pass) {
         bool changed = false;
-        for (int row = firstToDraw(); row >= 0 && row < drawable && mIndex.top(row) < mOffset + height(); row = rows.paragraphLast(row) + 1) {
+        for (int row = firstToDraw(); row >= 0 && row < drawable && mIndex.top(row) < mOffset + height(); row = paragraphAfter(row)) {
             changed = layOut(row) || changed;
         }
         if (!changed) {
@@ -629,7 +655,7 @@ void TDocumentView::paintEvent(QPaintEvent* event)
     bool movedAfterLayout = false;
     int lastDrawn = -1;
     const int caretLine = !mIsLowerPane && mpConsole->mpHost && mpConsole->mpHost->caretEnabled() ? mpCaret->mCaretLine : -1;
-    for (int row = firstToDraw(); row >= 0 && row < drawable && mIndex.top(row) < mOffset + height(); row = rows.paragraphLast(row) + 1) {
+    for (int row = firstToDraw(); row >= 0 && row < drawable && mIndex.top(row) < mOffset + height(); row = paragraphAfter(row)) {
         // Heights still settling after the passes above: draw what the buffer has now, and paint again
         movedAfterLayout = layOut(row) || movedAfterLayout;
         if (const TParagraphLayout* layout = cachedLayout(row)) {

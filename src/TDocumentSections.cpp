@@ -34,11 +34,10 @@ const TMarkdownBlock* headBlock(const TBuffer& buffer, const int row)
     return buffer.markdownBuffer.value(row) != 0 ? buffer.markdownBlock(row) : nullptr;
 }
 
-// What is left of a summary whose first row is gone keeps the tag: the buffer has moved its contentStart back and
-// left textColumn
+// What is left of a summary whose first row is gone keeps the tag
 bool wholeSummary(const TMarkdownBlock& block)
 {
-    return block.kind == TMarkdownBlock::Kind::Summary && block.sectionId != 0 && block.contentStart >= block.textColumn;
+    return block.kind == TMarkdownBlock::Kind::Summary && block.sectionId != 0 && !block.firstRowGone;
 }
 
 } // namespace
@@ -68,6 +67,7 @@ void TDocumentSections::takeIn(const TBuffer& buffer)
         Section& section = mSections[block->sectionId];
         section.parent = block->sectionParent;
         section.depth = block->section;
+        section.lastLine = row + trimmedLines;
         if (wholeSummary(*block)) {
             section.summaryLine = row + trimmedLines;
             section.startsOpen = block->open;
@@ -81,7 +81,16 @@ void TDocumentSections::dropTrimmedSummaries(const TBuffer& buffer)
 {
     const qint64 trimmedLines = buffer.linesTrimmedTotal();
     for (auto section = mSections.begin(); section != mSections.end();) {
-        if (section->summaryLine < 0 || section->summaryLine >= trimmedLines) {
+        if (section->summaryLine < 0) {
+            // Kept while it has lines, as one of them may be inside a folded section around it
+            if (section->lastLine < trimmedLines) {
+                section = mSections.erase(section);
+            } else {
+                ++section;
+            }
+            continue;
+        }
+        if (section->summaryLine >= trimmedLines) {
             ++section;
             continue;
         }
