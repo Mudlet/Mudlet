@@ -778,12 +778,7 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
         }
     });
 
-    // Store guarded pointer to text editor's undo stack for safe signal connections
-    mpTextUndoStack = mpSourceEditorEdbee->controller()->textDocument()->textUndoStack();
-
-    connect(mpTextUndoStack, &edbee::TextUndoStack::undoExecuted, this, &dlgTriggerEditor::slot_updateUndoRedoButtonStates);
-    connect(mpTextUndoStack, &edbee::TextUndoStack::redoExecuted, this, &dlgTriggerEditor::slot_updateUndoRedoButtonStates);
-    connect(mpTextUndoStack, &edbee::TextUndoStack::changeAdded, this, &dlgTriggerEditor::slot_updateUndoRedoButtonStates);
+    followTextUndoStack(mpSourceEditorEdbee->controller()->textDocument());
 
     slot_updateUndoRedoButtonStates();
 
@@ -2110,8 +2105,9 @@ dlgTriggerEditor::~dlgTriggerEditor()
     // longer a valid receiver (#9574)
     widgetutils::disconnectChildSignals(this);
     // The undo stacks are not in this widget's child tree - the edbee one hangs
-    // off a parentless CharTextDocument - so disconnect them by hand:
+    // off a parentless CharTextDocument - so disconnect them, and that document, by hand:
     if (mpTextUndoStack) {
+        disconnect(mpTextUndoStack->document(), nullptr, this, nullptr);
         disconnect(mpTextUndoStack, nullptr, this, nullptr);
     }
     if (mpUndoStack) {
@@ -12903,6 +12899,46 @@ void dlgTriggerEditor::slot_sourceFindTextChanges()
     controller->update();
 }
 
+void dlgTriggerEditor::followTextUndoStack(edbee::TextDocument* pDocument)
+{
+    if (mpTextUndoStack) {
+        disconnect(mpTextUndoStack, nullptr, this, nullptr);
+    }
+    mSearchMarksSetAside = false;
+    mpTextUndoStack = pDocument->textUndoStack();
+    connect(mpTextUndoStack, &edbee::TextUndoStack::undoExecuted, this, &dlgTriggerEditor::slot_updateUndoRedoButtonStates);
+    connect(mpTextUndoStack, &edbee::TextUndoStack::redoExecuted, this, &dlgTriggerEditor::slot_updateUndoRedoButtonStates);
+    connect(mpTextUndoStack, &edbee::TextUndoStack::changeAdded, this, &dlgTriggerEditor::slot_updateUndoRedoButtonStates);
+    connect(pDocument, &edbee::TextDocument::textAboutToBeChanged, this, &dlgTriggerEditor::setSearchMarksAsideForUndo);
+    // Emitted last, once the document's change is replayed; the controller's own changes before it touch no text
+    connect(mpTextUndoStack, &edbee::TextUndoStack::undoExecuted, this, &dlgTriggerEditor::putSearchMarksBackAfterUndo);
+    connect(mpTextUndoStack, &edbee::TextUndoStack::redoExecuted, this, &dlgTriggerEditor::putSearchMarksBackAfterUndo);
+}
+
+// edbee moves every mark through every change an undo or a redo replays, which after a Replace all of thousands of
+// matches takes half a minute; the marks are found again once the replay is done
+void dlgTriggerEditor::setSearchMarksAsideForUndo()
+{
+    if (mSearchMarksSetAside || !mpTextUndoStack || !(mpTextUndoStack->isUndoRunning() || mpTextUndoStack->isRedoRunning())) {
+        return;
+    }
+    edbee::TextRangeSet* marked = mpSourceEditorEdbee->controller()->borderedTextRanges();
+    if (marked->rangeCount() == 0) {
+        return;
+    }
+    marked->clear();
+    mSearchMarksSetAside = true;
+}
+
+void dlgTriggerEditor::putSearchMarksBackAfterUndo()
+{
+    if (!mSearchMarksSetAside) {
+        return;
+    }
+    mSearchMarksSetAside = false;
+    highlightSearchMatches();
+}
+
 void dlgTriggerEditor::slot_deleteItemOrGroup()
 {
     const EditorViewType view = resolveCurrentView();
@@ -15267,17 +15303,7 @@ void dlgTriggerEditor::clearDocument(edbee::TextEditorWidget* pEditorWidget, con
         mpSourceEditorEdbeeDocument->setLanguageGrammar(edbee::Edbee::instance()->grammarManager()->detectGrammarWithFilename(QLatin1String("Buck.lua")));
     }
     pEditorWidget->controller()->giveTextDocument(mpSourceEditorEdbeeDocument);
-
-    // Update the text undo stack pointer since we have a new document
-    // Disconnect from old undo stack if it exists
-    if (mpTextUndoStack) {
-        disconnect(mpTextUndoStack, nullptr, this, nullptr);
-    }
-    // Connect to the new document's undo stack
-    mpTextUndoStack = mpSourceEditorEdbeeDocument->textUndoStack();
-    connect(mpTextUndoStack, &edbee::TextUndoStack::undoExecuted, this, &dlgTriggerEditor::slot_updateUndoRedoButtonStates);
-    connect(mpTextUndoStack, &edbee::TextUndoStack::redoExecuted, this, &dlgTriggerEditor::slot_updateUndoRedoButtonStates);
-    connect(mpTextUndoStack, &edbee::TextUndoStack::changeAdded, this, &dlgTriggerEditor::slot_updateUndoRedoButtonStates);
+    followTextUndoStack(mpSourceEditorEdbeeDocument);
 
     auto config = mpSourceEditorEdbee->config();
     config->beginChanges();

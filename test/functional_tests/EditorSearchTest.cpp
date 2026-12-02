@@ -325,6 +325,21 @@ private:
 
     dlgSourceEditorFindArea* findBar() const { return mpEditor->mpSourceEditorFindArea; }
 
+    // A mark moved along with the text rather than found again can end up over something else
+    int marksNotReading(const QString& term) const
+    {
+        const QString text = mpEditor->mpSourceEditorEdbeeDocument->text();
+        const edbee::TextRangeSet* marked = mpEditor->mpSourceEditorEdbee->controller()->borderedTextRanges();
+        int misplaced = 0;
+        for (size_t index = 0; index < marked->rangeCount(); ++index) {
+            const edbee::TextRange& range = marked->constRange(index);
+            if (text.mid(static_cast<qsizetype>(range.min()), static_cast<qsizetype>(range.length())).compare(term, Qt::CaseInsensitive) != 0) {
+                ++misplaced;
+            }
+        }
+        return misplaced;
+    }
+
     QList<QPushButton*> findBarButtons() const
     {
         dlgSourceEditorFindArea* pBar = findBar();
@@ -1136,6 +1151,57 @@ private slots:
         QCOMPARE(mpEditor->mpSourceEditorEdbeeDocument->text(), script);
         QCOMPARE(controller->textSelection()->rangeCount(), size_t{1});
         QCOMPARE(controller->textSelection()->range(0).caret(), size_t{20});
+    }
+
+    // edbee moves every mark through every change an undo or a redo replays, so marks left in place while one replays
+    // the thousands of changes of a Replace all of thousands of matches freeze the editor for half a minute
+    void test_anUndoOfReplaceAllReplaysWithNoMarksToMove()
+    {
+        constexpr int lines = 50;
+        const QString before = mpEditor->mpSourceEditorEdbeeDocument->text();
+        auto restore = qScopeGuard([this, before]() {
+            mpEditor->mpSourceEditorEdbeeDocument->setText(before);
+            findBar()->lineEdit_findText->clear();
+            findBar()->lineEdit_replaceText->clear();
+            mpEditor->mpSourceEditorEdbee->controller()->borderedTextRanges()->clear();
+        });
+
+        edbee::TextDocument* pDocument = mpEditor->mpSourceEditorEdbeeDocument;
+        edbee::TextRangeSet* marked = mpEditor->mpSourceEditorEdbee->controller()->borderedTextRanges();
+        const QString script = qsl("foo = 1\n").repeated(lines);
+        pDocument->setText(script);
+        findBar()->lineEdit_findText->setText(qsl("foo"));
+        findBar()->lineEdit_replaceText->setText(qsl("foofoo"));
+        findBar()->pushButton_replaceAll->click();
+        const QString replaced = qsl("foofoo = 1\n").repeated(lines);
+        QCOMPARE(pDocument->text(), replaced);
+        QVERIFY2(marked->rangeCount() == size_t{2 * lines}, "SETUP: Replace all did not mark the term twice in every replacement");
+
+        int changes = 0;
+        int changesWithMarks = 0;
+        const auto counter = connect(pDocument, &edbee::TextDocument::textChanged, this, [marked, &changes, &changesWithMarks]() {
+            ++changes;
+            if (marked->rangeCount() > 0) {
+                ++changesWithMarks;
+            }
+        });
+        auto disconnectCounter = qScopeGuard([counter]() {
+            disconnect(counter);
+        });
+
+        mpEditor->slot_smartUndo();
+        QCOMPARE(pDocument->text(), script);
+        QVERIFY2(changesWithMarks == 0, qPrintable(qsl("%1 of the %2 changes the undo replayed had marks to move").arg(QString::number(changesWithMarks), QString::number(changes))));
+        QCOMPARE(marked->rangeCount(), size_t{lines});
+        QCOMPARE(marksNotReading(qsl("foo")), 0);
+
+        changes = 0;
+        changesWithMarks = 0;
+        mpEditor->slot_smartRedo();
+        QCOMPARE(pDocument->text(), replaced);
+        QVERIFY2(changesWithMarks == 0, qPrintable(qsl("%1 of the %2 changes the redo replayed had marks to move").arg(QString::number(changesWithMarks), QString::number(changes))));
+        QCOMPARE(marked->rangeCount(), size_t{2 * lines});
+        QCOMPARE(marksNotReading(qsl("foo")), 0);
     }
 
     void test_replaceAllWithNoTermChangesNothing()
