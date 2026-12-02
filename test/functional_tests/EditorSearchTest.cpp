@@ -25,6 +25,7 @@
  */
 
 #include <QComboBox>
+#include <QElapsedTimer>
 #include <QHeaderView>
 #include <QLineEdit>
 #include <QPushButton>
@@ -1192,6 +1193,39 @@ private slots:
         QCOMPARE(marked->rangeCount(), static_cast<size_t>(marks));
     }
 
+    // The find bar marks every match, and edbee merges marks left in place again on every replacement. 2000 matches took
+    // 0.2 s with the marks cleared first and 60 s without in a debug build, and about 7 s without in a release build; the
+    // bound leaves room for a slow, sanitized CI runner and still catches the slow path in a release build
+    void test_replaceAllOfThousandsOfMatchesFinishesPromptly()
+    {
+        constexpr int lines = 2000;
+        constexpr qint64 boundMs = 5000;
+        const QString before = mpEditor->mpSourceEditorEdbeeDocument->text();
+        auto restore = qScopeGuard([this, before]() {
+            mpEditor->mpSourceEditorEdbeeDocument->setText(before);
+            findBar()->lineEdit_findText->clear();
+            findBar()->lineEdit_replaceText->clear();
+            mpEditor->mpSourceEditorEdbee->controller()->borderedTextRanges()->clear();
+            mpEditor->statusBar()->clearMessage();
+        });
+
+        mpEditor->mpSourceEditorEdbeeDocument->setText(qsl("foo = 1\n").repeated(lines));
+        findBar()->lineEdit_findText->setText(qsl("foo"));
+        QVERIFY2(mpEditor->mpSourceEditorEdbee->controller()->borderedTextRanges()->rangeCount() == size_t{lines}, "SETUP: the find bar did not mark every match");
+        findBar()->lineEdit_replaceText->setText(qsl("bar"));
+
+        QElapsedTimer timer;
+        timer.start();
+        findBar()->pushButton_replaceAll->click();
+        const qint64 took = timer.elapsed();
+
+        QCOMPARE(mpEditor->mpSourceEditorEdbeeDocument->text(), qsl("bar = 1\n").repeated(lines));
+        QCOMPARE(mpEditor->statusBar()->currentMessage(), dlgTriggerEditor::tr("Replaced %n match(es)", nullptr, lines));
+        QVERIFY2(took < boundMs,
+                 qPrintable(qsl("Replace all of %1 matches took %2 ms, more than %3 ms; the find bar's marks were likely left in place while it replaced")
+                                    .arg(QString::number(lines), QString::number(took), QString::number(boundMs))));
+    }
+
     void test_tabWalksTheFindBarInReadingOrder_data() { addAppearances(); }
 
     // The bar itself shows nothing with the keyboard on it, so it must not be a stop of its own
@@ -1392,6 +1426,62 @@ private slots:
             QVERIFY2(QApplication::focusWidget() == pField, qPrintable(qsl("a click on %1 from %2 left the keyboard on %3").arg(nameOf(pButton), nameOf(pField), nameOf(QApplication::focusWidget()))));
             QVERIFY2(pixelsReading(controlIn(shotOfTheFindBar(), pButton), accent) == 0, qPrintable(qsl("a click left the accent on %1").arg(nameOf(pButton))));
         }
+    }
+
+    // A player typing in the code who clicks Find next types on in the code, not into the term
+    void test_aClickOnAFindBarButtonLeavesTheKeyboardInTheCode()
+    {
+        const auto restore = qScopeGuard(rememberTheEditor());
+        openTheFindBar(enums::Appearance::light);
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        const QString before = mpEditor->mpSourceEditorEdbeeDocument->text();
+        const auto restoreTheCode = qScopeGuard([this, before]() {
+            mpEditor->mpSourceEditorEdbeeDocument->setText(before);
+        });
+
+        mpEditor->mpSourceEditorEdbeeDocument->setText(qsl("foo x foo\n"));
+        findBar()->lineEdit_findText->setText(qsl("foo"));
+        edbee::TextEditorController* controller = mpEditor->mpSourceEditorEdbee->controller();
+        controller->moveCaretToOffset(1, false);
+        QWidget* pCode = mpEditor->mpSourceEditorEdbee->textEditorComponent();
+        pCode->setFocus(Qt::MouseFocusReason);
+        QVERIFY2(QApplication::focusWidget() == pCode, qPrintable(qsl("SETUP: the code did not take the keyboard, %1 has it").arg(nameOf(QApplication::focusWidget()))));
+
+        QTest::mouseClick(findBar()->pushButton_findNext, Qt::LeftButton);
+
+        QVERIFY2(QApplication::focusWidget() == pCode, qPrintable(qsl("a click on Find next from the code left the keyboard on %1").arg(nameOf(QApplication::focusWidget()))));
+        const edbee::TextRange& found = controller->textSelection()->range(0);
+        QVERIFY2(found.min() == size_t{6} && found.max() == size_t{9}, qPrintable(qsl("the click on Find next selected %1..%2, not the second foo at 6..9").arg(found.min()).arg(found.max())));
+
+        QTest::keyClick(mpEditor->windowHandle(), 'z');
+        QCOMPARE(mpEditor->mpSourceEditorEdbeeDocument->text(), qsl("foo x z\n"));
+        QCOMPARE(findBar()->lineEdit_findText->text(), qsl("foo"));
+    }
+
+    // With nowhere left to go back to, the keyboard goes to the field it was last in, not onto the button
+    void test_aClickOnAFindBarButtonWithItsLastPlaceGoneGoesToTheField()
+    {
+        const auto restore = qScopeGuard(rememberTheEditor());
+        openTheFindBar(enums::Appearance::light);
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        findBar()->lineEdit_replaceText->setFocus(Qt::MouseFocusReason);
+        // Nothing in the script matches, so the click changes nothing
+        findBar()->lineEdit_findText->setText(qsl("qaMatchesNothingAtAll"));
+
+        auto* pGone = new QLineEdit(mpEditor);
+        pGone->show();
+        pGone->setFocus(Qt::MouseFocusReason);
+        QVERIFY2(QApplication::focusWidget() == pGone, qPrintable(qsl("SETUP: the stand-in did not take the keyboard, %1 has it").arg(nameOf(QApplication::focusWidget()))));
+        delete pGone;
+
+        QTest::mouseClick(findBar()->pushButton_findNext, Qt::LeftButton);
+
+        QVERIFY2(QApplication::focusWidget() == findBar()->lineEdit_replaceText,
+                 qPrintable(qsl("a click on Find next after the keyboard's last place went left the keyboard on %1").arg(nameOf(QApplication::focusWidget()))));
     }
 
     void test_theFindBarFollowsTheAppearance_data() { addAppearances(); }

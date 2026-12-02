@@ -23,6 +23,8 @@
 
 #include "ui_source_editor_find_area.h"
 
+#include <QPointer>
+
 class QEvent;
 
 /*namespace Ui {
@@ -57,7 +59,10 @@ private:
     void nameControls();
     QList<QPushButton*> buttons() const;
 
-    // Where a click on a button hands the keyboard back to
+    // Where a click on a button hands the keyboard back to: the last widget in this window to have it that is not one of
+    // the buttons, as a rule the code or a field
+    QPointer<QWidget> mpLastFocus;
+    // Where it goes when mpLastFocus is gone or can no longer take it
     QLineEdit* mpLastField = nullptr;
 };
 

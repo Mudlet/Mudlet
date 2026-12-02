@@ -23,6 +23,7 @@
 #include "uiDesign.h"
 #include "utils.h"
 
+#include <QApplication>
 #include <QDebug>
 #include <QFocusEvent>
 #include <QKeyEvent>
@@ -54,6 +55,13 @@ dlgSourceEditorFindArea::dlgSourceEditorFindArea(QWidget* pParentWidget)
     nameControls();
 
     mpLastField = lineEdit_findText;
+    // A focus event has no field for the widget that lost the keyboard, so the last place it was, other than a button,
+    // is noted as it moves
+    connect(qApp, &QApplication::focusChanged, this, [this](QWidget*, QWidget* pNow) {
+        if (pNow && pNow->window() == window() && !buttons().contains(qobject_cast<QPushButton*>(pNow))) {
+            mpLastFocus = pNow;
+        }
+    });
     lineEdit_findText->installEventFilter(this);
     lineEdit_replaceText->installEventFilter(this);
     for (QPushButton* pButton : buttons()) {
@@ -180,11 +188,18 @@ bool dlgSourceEditorFindArea::eventFilter(QObject* obj, QEvent* event)
             }
         }
     } else if (auto* pButton = qobject_cast<QPushButton*>(obj); pButton && buttons().contains(pButton)) {
-        // A click would leave the accent hairline on the button, so the keyboard goes back to the field; the click
-        // itself still lands, as the press reaches the button after its FocusIn
-        if (event->type() == QEvent::FocusIn && static_cast<QFocusEvent*>(event)->reason() == Qt::MouseFocusReason && mpLastField) {
-            mpLastField->setFocus(Qt::OtherFocusReason);
-            return true;
+        // A click would leave the accent hairline on the button, so the keyboard goes back to where it was: a player
+        // typing in the code who clicks Find next types on in the code. The click itself still lands, as the press
+        // reaches the button after its FocusIn
+        if (event->type() == QEvent::FocusIn && static_cast<QFocusEvent*>(event)->reason() == Qt::MouseFocusReason) {
+            QWidget* pBack = mpLastFocus;
+            if (!pBack || !pBack->isVisible() || !pBack->isEnabled()) {
+                pBack = mpLastField;
+            }
+            if (pBack) {
+                pBack->setFocus(Qt::OtherFocusReason);
+                return true;
+            }
         }
         // A push button outside a dialog takes only Space
         if (event->type() == QEvent::KeyPress) {

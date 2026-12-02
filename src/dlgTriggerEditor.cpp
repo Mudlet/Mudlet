@@ -12839,6 +12839,9 @@ void dlgTriggerEditor::slot_sourceReplaceAll()
     searcher->markAll(matches.get());
     const int replaced = static_cast<int>(matches->rangeCount());
     if (replaced > 0) {
+        // Left in place, edbee merges the marks again on every replacement, which with thousands of matches takes
+        // seconds; slot_sourceFindTextChanges() below marks the matches anew
+        controller->borderedTextRanges()->clear();
         // Replaced as the selection, so the selection is never left pointing past the changed text; one group, so
         // one undo puts back the text and the selection there was before
         controller->beginUndoGroup();
