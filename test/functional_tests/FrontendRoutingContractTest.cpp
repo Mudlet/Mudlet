@@ -869,16 +869,13 @@ assert(event == nil and waitError:find("shutting down", 1, true), tostring(waitE
         QCOMPARE(runLua(qsl("deleteArea('RoutingNestedChild') deleteArea('RoutingNestedParent')")), qsl("ok"));
     }
 
-    // Deleting an area moves its children up, which written between other areas could save contradicting parents
-    void test_anAreaCannotBeDeletedWhileTheMapIsLoadedOrSaved()
+    // A script's timer can delete an area while the map is saved; an export the delete cuts into stops by itself
+    void test_anAreaCanBeDeletedWhileTheMapIsLoadedOrSaved()
     {
         TMap* pMap = mpHost->mpMap.data();
-        QCOMPARE(runLua(qsl("addAreaName('RoutingGuardedArea')")), qsl("ok"));
-        {
-            const TMap::MapOperationScope operation(pMap);
-            QCOMPARE(runLua(qsl("local ok, message = deleteArea('RoutingGuardedArea') assert(ok == nil, 'accepted') assert(message:find('saved'), message)")), qsl("ok"));
-        }
-        QCOMPARE(runLua(qsl("assert(deleteArea('RoutingGuardedArea') == true)")), qsl("ok"));
+        QCOMPARE(runLua(qsl("addAreaName('RoutingDeletedArea')")), qsl("ok"));
+        const TMap::MapOperationScope operation(pMap);
+        QCOMPARE(runLua(qsl("assert(deleteArea('RoutingDeletedArea') == true)")), qsl("ok"));
     }
 
     // A handler for a child moved up by the delete loads another map: the delete then leaves that map alone
