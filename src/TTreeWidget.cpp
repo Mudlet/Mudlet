@@ -657,3 +657,8 @@ bool TTreeWidget::memberRowsKeptWhereSaveable(VarUnit* pVarUnit, QTreeWidgetItem
     }
     return true;
 }
+
+bool TTreeWidget::saveReachesMembersOf(VarUnit* pVarUnit, TVar* pTable)
+{
+    return saveReachOf(pVarUnit, pTable).membersWritten;
+}
