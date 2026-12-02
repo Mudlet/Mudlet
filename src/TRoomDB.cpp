@@ -707,14 +707,21 @@ QList<int> TRoomDB::getAreaChildren(const std::optional<int> areaId, const bool 
 
 void TRoomDB::appendAreaSubtree(const int areaId, const QHash<int, QList<int>>& childrenOf, QList<int>& subtree, QSet<int>& listed)
 {
-    // setAreaParent() refuses a loop, but a map file could still hold one: an area already listed ends it
-    if (listed.contains(areaId)) {
-        return;
-    }
-    listed.insert(areaId);
-    subtree << areaId;
-    for (const int child : childrenOf.value(areaId)) {
-        appendAreaSubtree(child, childrenOf, subtree, listed);
+    // An explicit stack, as neither setAreaParent() nor a map file limits the depth; children are pushed last
+    // first, so that each is listed before its next sibling, with its own subtree in between
+    QList<int> pending{areaId};
+    while (!pending.isEmpty()) {
+        const int id = pending.takeLast();
+        // setAreaParent() refuses a loop, but a map file could still hold one: an area already listed ends it
+        if (listed.contains(id)) {
+            continue;
+        }
+        listed.insert(id);
+        subtree << id;
+        const QList<int> children = childrenOf.value(id);
+        for (auto it = children.crbegin(); it != children.crend(); ++it) {
+            pending << *it;
+        }
     }
 }
 
@@ -763,6 +770,19 @@ void TRoomDB::updateIsZone(const int areaId)
         pA->isZone = std::any_of(areas.cbegin(), areas.cend(), [areaId](const TArea* pOther) {
             return pOther && pOther->zoneAreaRef == areaId;
         });
+    }
+}
+
+void TRoomDB::dropParentsThatAreNoZone()
+{
+    for (TArea* pA : std::as_const(areas)) {
+        if (!pA || pA->zoneAreaRef <= 0) {
+            continue;
+        }
+        const TArea* pParent = areas.value(pA->zoneAreaRef);
+        if (pParent && !pParent->isZone) {
+            pA->zoneAreaRef = 0;
+        }
     }
 }
 

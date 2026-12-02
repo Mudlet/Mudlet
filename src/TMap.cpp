@@ -2344,6 +2344,7 @@ bool TMap::restore(QString location)
         }
 
         areasAboutToBeDeleted();
+        pNewRoomDB->dropParentsThatAreNoZone();
         pNewRoomDB->repairAreaParents();
         pNewRoomDB->updateAllIsZone();
         std::unique_ptr<TRoomDB> previousRoomDB = std::exchange(mpRoomDB, std::move(pNewRoomDB));

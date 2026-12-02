@@ -24,7 +24,9 @@
  * MapAreaHierarchy_spec.lua; these check what lands in the fields.
  */
 
+#include <QSaveFile>
 #include <QTemporaryDir>
+#include <QThread>
 #include <QtTest/QtTest>
 
 #include "Host.h"
@@ -59,6 +61,17 @@ private:
         const int id = roomDB()->addArea(name);
         Q_ASSERT(id > 0);
         return id;
+    }
+
+    bool saveBinaryMap(const QString& fileName) const
+    {
+        QSaveFile file(fileName);
+        if (!file.open(QIODevice::WriteOnly)) {
+            return false;
+        }
+        QDataStream out(&file);
+        out.setVersion(QDataStream::Qt_5_12);
+        return map()->serialize(out, map()->mDefaultVersion) && file.commit();
     }
 
 private slots:
@@ -238,6 +251,36 @@ private slots:
     }
 
     // Left in place, an area later given the missing parent's ID would adopt the child, and a loop is under no top level
+    // Neither setAreaParent() nor a map file limits the depth, so walking the subtree must not take a call per level
+    void aVeryDeeplyNestedMapIsWalkedWithoutRunningOutOfStack()
+    {
+        // Deep enough to overflow the small stack the walk is given below with a call per level, and shallow enough
+        // for cleanup(), which removes the areas one by one
+        constexpr int depth = 5000;
+        const int root = newArea(qsl("Root"));
+        int parent = root;
+        QList<int> expected;
+        for (int level = 1; level <= depth; ++level) {
+            const int id = root + level;
+            auto* pArea = new TArea(map(), roomDB());
+            pArea->zoneAreaRef = parent;
+            QVERIFY(roomDB()->addArea(pArea, id, qsl("Level %1").arg(level)));
+            expected << id;
+            parent = id;
+        }
+
+        // A thread with a stack of its own size, so that the result does not depend on the platform's default one
+        QList<int> subtree;
+        QThread* pWalker = QThread::create([this, root, &subtree]() {
+            subtree = roomDB()->getAreaChildren(root, true);
+        });
+        pWalker->setStackSize(128 * 1024);
+        pWalker->start();
+        QVERIFY(pWalker->wait(30000));
+        delete pWalker;
+        QCOMPARE(subtree, expected);
+    }
+
     void aMapFilesBrokenParentsAreClearedWhenItIsRead()
     {
         const int orphan = newArea(qsl("Orphan"));
@@ -261,6 +304,63 @@ private slots:
         QCOMPARE(area(first)->zoneAreaRef, 0);
         QCOMPARE(area(second)->zoneAreaRef, first);
         QVERIFY(roomDB()->getAreaChildren(std::nullopt, true).contains(second));
+    }
+
+    void aBinaryMapsBrokenParentsAreClearedWhenItIsRead()
+    {
+        const int orphan = newArea(qsl("Orphan"));
+        const int ownParent = newArea(qsl("Own parent"));
+        const int first = newArea(qsl("First"));
+        const int second = newArea(qsl("Second"));
+        area(orphan)->zoneAreaRef = 9999;
+        area(ownParent)->zoneAreaRef = ownParent;
+        area(first)->zoneAreaRef = second;
+        area(second)->zoneAreaRef = first;
+        // Marked as zones, as a map saved with these parents would have them, so only the repair can clear them
+        for (const int id : {ownParent, first, second}) {
+            area(id)->isZone = true;
+        }
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(qsl("broken.dat"));
+
+        QVERIFY(saveBinaryMap(path));
+        QVERIFY(map()->restore(path));
+
+        QCOMPARE(area(orphan)->zoneAreaRef, 0);
+        QCOMPARE(area(ownParent)->zoneAreaRef, 0);
+        QCOMPARE(area(first)->zoneAreaRef, 0);
+        QCOMPARE(area(second)->zoneAreaRef, first);
+        const QList<int> reachable = roomDB()->getAreaChildren(std::nullopt, true);
+        for (const int id : {orphan, ownParent, first, second}) {
+            QVERIFY2(reachable.contains(id), qPrintable(qsl("area %1 is under no top level area").arg(id)));
+        }
+        QVERIFY(!area(ownParent)->isZone);
+        QVERIFY(area(first)->isZone);
+        QVERIFY(!area(second)->isZone);
+    }
+
+    // An older Mudlet deletes a parent without clearing its children's zoneAreaRef, and a new area can then take
+    // the parent's ID; it is not marked as a zone, so the children are not nested in it
+    void aBinaryMapIgnoresAParentThatIsNoZone()
+    {
+        const int reused = newArea(qsl("Reused ID"));
+        const int stale = newArea(qsl("Stale child"));
+        const int parent = newArea(qsl("Parent"));
+        const int child = newArea(qsl("Child"));
+        area(stale)->zoneAreaRef = reused;
+        QCOMPARE(roomDB()->setAreaParent(child, parent), TRoomDB::AreaParentResult::Changed);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(qsl("reused.dat"));
+
+        QVERIFY(saveBinaryMap(path));
+        QVERIFY(map()->restore(path));
+
+        QCOMPARE(area(stale)->zoneAreaRef, 0);
+        QVERIFY(!area(reused)->isZone);
+        QCOMPARE(area(child)->zoneAreaRef, parent);
+        QVERIFY(area(parent)->isZone);
     }
 
     void aJsonMapStoresTheParentAndTheZonesFollowFromIt()
