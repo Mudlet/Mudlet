@@ -426,6 +426,11 @@ void THeadlessSession::preloadLuaModule(const QByteArray& name, int (*open)(lua_
     TLuaInterpreter::preloadModule(name, open);
 }
 
+void THeadlessSession::setMobileLayout(const bool mobile)
+{
+    TLuaInterpreter::setMobileLayout(mobile);
+}
+
 void THeadlessSession::prepareBuiltinLua()
 {
     TLuaInterpreter::prepareBuiltinLua();
@@ -434,6 +439,11 @@ void THeadlessSession::prepareBuiltinLua()
 bool THeadlessSession::setDictionaryFolder(const QString& folder)
 {
     return MudletApp::setAppDictionaryFolder(folder);
+}
+
+bool THeadlessSession::setClientName(const QString& name)
+{
+    return MudletApp::setClientName(name);
 }
 
 void THeadlessSession::setMaxConsoleBufferSize(const int lines)
@@ -794,6 +804,9 @@ THeadlessSession::StartResult THeadlessSession::finishStart(const Options& optio
                     return;
                 }
                 mpHost = pNewHost;
+                if (mMainWindowDevice) {
+                    pNewHost->setMainWindowDevice(*mMainWindowDevice);
+                }
                 if (supplyTransport) {
                     pNewHost->mTelnet.setTransport(mpTransport);
                 }

@@ -548,6 +548,8 @@ PreloadedModules& preloadedModules()
     return modules;
 }
 
+bool appDrawsMobileLayout = false;
+
 constexpr int scmJsonMaxDepth = 64;
 
 // Repeats yajl.to_value's table operations in its order, unpresized, or pairs() would walk the result
@@ -996,6 +998,16 @@ int TLuaInterpreter::warnArgumentChoice(lua_State* L, const char* functionName, 
     return warnArgumentValue(L, functionName, qsl("%1 must be %2 or %3, got \"%4\"").arg(argumentName, quoted.join(qsl(", ")), lastChoice, value));
 }
 
+// For an ARGUMENT_TYPE_BYTES event argument, so NULs and non-UTF-8 bytes survive. A leading
+// UTF-8 BOM is dropped: yajl rejects JSON that starts with one
+static QString httpBodyForLua(QByteArray body)
+{
+    if (body.startsWith("\xEF\xBB\xBF")) {
+        body.remove(0, 3);
+    }
+    return QString::fromLatin1(body);
+}
+
 // No documentation available in wiki - internal function
 // Raises additional sysDownloadError Events on failure to process
 // the local file, the second argument is "failureToWriteLocalFile" and besides
@@ -1082,8 +1094,8 @@ void TLuaInterpreter::slot_httpRequestFinished(QNetworkReply* reply)
         event.mArgumentTypeList << ARGUMENT_TYPE_TABLE;
         // Last, after the response table, so handlers written for the
         // earlier argument positions keep working
-        event.mArgumentList << QString(reply->readAll());
-        event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
+        event.mArgumentList << httpBodyForLua(reply->readAll());
+        event.mArgumentTypeList << ARGUMENT_TYPE_BYTES;
         appendHttpRequestId(event, reply);
 
         reply->deleteLater();
@@ -1130,8 +1142,8 @@ void TLuaInterpreter::handleHttpOK(QNetworkReply* reply)
         event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
         event.mArgumentList << reply->url().toString();
         event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
-        event.mArgumentList << QString(reply->readAll());
-        event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
+        event.mArgumentList << httpBodyForLua(reply->readAll());
+        event.mArgumentTypeList << ARGUMENT_TYPE_BYTES;
         break;
 
     case QNetworkAccessManager::CustomOperation:
@@ -1139,8 +1151,8 @@ void TLuaInterpreter::handleHttpOK(QNetworkReply* reply)
         event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
         event.mArgumentList << reply->url().toString();
         event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
-        event.mArgumentList << QString(reply->readAll());
-        event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
+        event.mArgumentList << httpBodyForLua(reply->readAll());
+        event.mArgumentTypeList << ARGUMENT_TYPE_BYTES;
         event.mArgumentList << reply->request().attribute(QNetworkRequest::CustomVerbAttribute).toString();
         event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
         break;
@@ -1152,8 +1164,8 @@ void TLuaInterpreter::handleHttpOK(QNetworkReply* reply)
         event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
         event.mArgumentList << reply->url().toString();
         event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
-        event.mArgumentList << QString(reply->readAll());
-        event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
+        event.mArgumentList << httpBodyForLua(reply->readAll());
+        event.mArgumentTypeList << ARGUMENT_TYPE_BYTES;
         break;
 
     case QNetworkAccessManager::PutOperation:
@@ -1161,8 +1173,8 @@ void TLuaInterpreter::handleHttpOK(QNetworkReply* reply)
         event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
         event.mArgumentList << reply->url().toString();
         event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
-        event.mArgumentList << QString(reply->readAll());
-        event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
+        event.mArgumentList << httpBodyForLua(reply->readAll());
+        event.mArgumentTypeList << ARGUMENT_TYPE_BYTES;
         break;
 
     case QNetworkAccessManager::GetOperation:
@@ -1179,8 +1191,8 @@ void TLuaInterpreter::handleHttpOK(QNetworkReply* reply)
             event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
             event.mArgumentList << reply->url().toString();
             event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
-            event.mArgumentList << QString(reply->readAll());
-            event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
+            event.mArgumentList << httpBodyForLua(reply->readAll());
+            event.mArgumentTypeList << ARGUMENT_TYPE_BYTES;
             break;
         }
 
@@ -3747,6 +3759,7 @@ int TLuaInterpreter::setModuleInfo(lua_State* L)
         return warnArgumentValue(L, __func__, qsl("'mpackage' is the name module '%1' is installed under and cannot be changed").arg(moduleName));
     }
     host.mModuleInfo[moduleName][info] = value;
+    emit host.signal_packageUiChanged();
     lua_pushboolean(L, true);
     return 1;
 }
@@ -6633,6 +6646,22 @@ std::pair<bool, bool> TLuaInterpreter::callMultiReturnBool(const QString& functi
     return {!error, returnValue};
 }
 
+int TLuaInterpreter::stackLevels(lua_State* L)
+{
+    int levels = 0;
+    lua_Debug frame;
+    while (L && lua_getstack(L, levels, &frame)) {
+        ++levels;
+    }
+    return levels;
+}
+
+int TLuaInterpreter::levelsOfRunningScript(lua_State* L) const
+{
+    // A coroutine's stack holds only its own frames, none of the C++ that ran a script
+    return L == pGlobalLua ? stackLevels(L) - mLevelsBelowScript : std::numeric_limits<int>::max();
+}
+
 // No documentation available in wiki - internal function
 bool TLuaInterpreter::callReference(lua_State* L, QString name, int parameters)
 {
@@ -7507,6 +7536,16 @@ void TLuaInterpreter::preloadModule(const QByteArray& name, lua_CFunction open)
     modules.append({name, open});
 }
 
+void TLuaInterpreter::setMobileLayout(const bool mobile)
+{
+    appDrawsMobileLayout = mobile;
+}
+
+bool TLuaInterpreter::mobileLayout()
+{
+    return appDrawsMobileLayout;
+}
+
 // No documentation available in wiki - internal function
 void TLuaInterpreter::insertNativeSeparatorsFunction(lua_State* L)
 {
@@ -7740,6 +7779,7 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "getMapWidgetGeometry", TLuaInterpreter::getMapWidgetGeometry);
     lua_register(pGlobalLua, "setTextFormat", TLuaInterpreter::setTextFormat);
     lua_register(pGlobalLua, "getMainWindowSize", TLuaInterpreter::getMainWindowSize);
+    lua_register(pGlobalLua, "getMainWindowInfo", TLuaInterpreter::getMainWindowInfo);
     lua_register(pGlobalLua, "getUserWindowSize", TLuaInterpreter::getUserWindowSize);
     lua_register(pGlobalLua, "getWindowGeometry", TLuaInterpreter::getWindowGeometry);
     lua_register(pGlobalLua, "windowVisible", TLuaInterpreter::windowVisible);
@@ -7978,6 +8018,7 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "saveMap", TLuaInterpreter::saveMap);
     lua_register(pGlobalLua, "loadMap", TLuaInterpreter::loadMap);
     lua_register(pGlobalLua, "setMainWindowSize", TLuaInterpreter::setMainWindowSize);
+    lua_register(pGlobalLua, "setAdaptiveLayout", TLuaInterpreter::setAdaptiveLayout);
     lua_register(pGlobalLua, "setAppStyleSheet", TLuaInterpreter::setAppStyleSheet);
     lua_register(pGlobalLua, "setProfileStyleSheet", TLuaInterpreter::setProfileStyleSheet);
     lua_register(pGlobalLua, "sendIrc", TLuaInterpreter::sendIrc);
@@ -11391,6 +11432,10 @@ int TLuaInterpreter::getConfig(lua_State* L)
             {qsl("undoServerWrapWidth"),
              [&]() {
                  lua_pushnumber(L, host.mUndoServerWrapWidth);
+             }},
+            {qsl("mobileLayout"),
+             [&]() {
+                 lua_pushboolean(L, appDrawsMobileLayout);
              }},
             {qsl("logDirectory"),
              [&]() {

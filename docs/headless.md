@@ -1082,6 +1082,39 @@ its own gives the area without them, and gives a smaller one as they grow; the s
 their room from it, so what a script reads of the main window's size changes with them only when the app
 gives a new one.
 
+### What kind of main window it is
+
+A script reads with `getMainWindowInfo()` what kind of main window it has: the size `getMainWindowSize()`
+gives, in logical pixels (dp, CSS pixels), its size classes and orientation from that, whether the pointer
+is a finger or a mouse and can hover, the screen's pixel ratio, and `pixelScale`, Mudlet's pixels per
+logical pixel, by which the size is divided. `sysMainWindowClassChanged` tells it when any of those but
+the exact size changes, after the `sysWindowResizeEvent` of a resize that changes a class. With nothing
+given, the session reports a fine pointer that hovers and a ratio and a scale of 1. An app that draws the
+main window other than at Mudlet's own size, as one that scales it to fit a phone does, says how:
+
+```cpp
+TMainWindowInfo::Device device;
+device.pointer = TMainWindowInfo::Pointer::coarse;
+device.hover = false;
+device.devicePixelRatio = 2.625;  // the screen's density
+device.pixelScale = 1.6;          // Mudlet's pixels per dp, as the app scales the main window
+session->setMainWindowDevice(device);
+```
+
+`setMainWindowDevice()` may be called before `start()`: the session keeps it and gives it to each profile
+it starts before its scripts run, so they read it from their first line; given later, a change of class
+raises `sysMainWindowClassChanged` at once. It is refused where `setApplicationActive()` is, and for a
+ratio or scale that is not a finite number above 0. A profile a script opens with `loadProfile()` is not
+the session's, and measures its own.
+
+A script's `setAdaptiveLayout(owner, true)` says it lays out for any shape of main window, as a web page's
+viewport tag does: an app that otherwise gives scripts made for desktop windows a main window of another
+shape than it shows, as Mudlet for Android gives a phone held upright a landscape one, gives an adaptive
+profile its real shape with `setMainWindowSize()`. `adaptiveLayout()` is true while any owner has it on;
+read it at `profileLoaded`, then follow `adaptiveLayoutChanged`, sent from the event loop and only when it
+differs from what the app last had. A reset of the profile clears it, and its scripts declare it again as
+they run.
+
 ## Embedding it: links in the main console and in windows
 
 Each `TextRun` of `outputLine` and `lineShown` has a `link`: the id of the main console's link the run is
@@ -1587,11 +1620,27 @@ for a Lua error, a link not run, a web link nothing opened and a `prompt:` link 
 (`hiddenInputWanted`): the GUI then puts the text in its hidden-input box, which a frontend with no window
 does not have, so the link is not followed or marked visited. It is `unknown`, with `errorString()` saying
 why, for a name that is not a label's, for an `href` that is not one of the label's links as its `text`
-holds them now, read as Qt reads them, and for any while the GUI's label takes no
-click on its links: while `containsAnchorTag()` finds no anchor in its `text`, as a raw `<` in a quoted `href`
-or a space after a tag's `<` hides one, and while it is `clickThrough`. It is `refused` where `runLua()` is. An app
+holds them now, read as Qt reads them, and for any while the label is `clickThrough`. Unlike the GUI's label,
+it also follows a link while `containsAnchorTag()` finds no anchor in its `text`, as a raw `<` in a quoted
+`href` or a space after a tag's `<` hides one, so an app that draws every link Qt reads lets each be tapped.
+It is `refused` where `runLua()` is. An app
 that opens web links its own way, as one whose engine runs where it cannot start a browser, may keep them from
 it; they are then not marked visited.
+
+## Embedding it: a phone layout
+
+An app that draws a phone layout, and leaves out the interface of each package whose `config.lua`
+does not declare `mobile = [[yes]]`, says so before a session loads a profile:
+
+```cpp
+THeadlessSession::setMobileLayout(true);
+```
+
+Every profile's scripts then read `getConfig("mobileLayout")` as `true`, `false` unless the app set it,
+and `setConfig()` refuses it. The starter UI reads it so that it does not stand aside for a game's own
+interface the app leaves out, which would leave the player with none.
+A new profile for a game that brings its own interface, which the desktop does not give the starter
+UI, gets it too.
 
 ## Embedding it: calls that do not wait
 
@@ -1851,6 +1900,25 @@ Lua specs that fail with no window, so it is the up-to-date list; the main gaps 
 
 `.github/workflows/headless-lua-tests.yml` runs the Lua specs in `mudlet-headless`, and
 "The Lua specs with no main window" in `platform-builds.md` explains how to reproduce it.
+
+## Embedding it: the name the game is told
+
+A game is told what the client is called in TTYPE (the first answer of MTTS's cycle), NEW-ENVIRON's
+`CLIENT_NAME`, MSDP's `CLIENT_NAME`, GMCP's `Core.Hello`, ATCP's `hello` and MXP's `<VERSION>`
+reply: `MUDLET` in the first two and `Mudlet` in the rest. Games read it to tell clients apart, so an
+app that is not desktop Mudlet, and does not do all that it does, names itself before a session
+connects:
+
+```cpp
+THeadlessSession::setClientName(qsl("Mudlet-Android"));
+```
+
+Every session then sends that name as desktop sends its own: `MUDLET-ANDROID` in TTYPE and
+NEW-ENVIRON, and `Mudlet-Android` in the rest. The version beside it stays Mudlet's. In capitals TTYPE
+carries it, so it must make a terminal name RFC 1010 allows: ASCII letters, digits, `-` and `/`, at most 40,
+starting with a letter and ending with a letter or digit. Anything else is refused with `false`, and
+an empty name gives every protocol Mudlet's own again. Scripts see no difference, as no Lua function
+reads it.
 
 ## Embedding it: the GUI's buttons and the app's state
 

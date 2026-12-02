@@ -730,6 +730,42 @@ describe("Downloads and HTTP verbs against the local fixture server", function()
       assert.equals("OK", response.reason)
     end)
 
+    it("delivers a body holding NUL and non-UTF-8 bytes unchanged", function()
+      if noFixtureServer() then
+        return
+      end
+      assert.is_true(getHTTP(fixtureUrl("/binary.bin")))
+
+      local event, _, body = waitForEvent("sysGetHttpDone", 2000)
+      assert.equals("sysGetHttpDone", event)
+      -- the contents of CI/http-fixtures/binary.bin
+      assert.equals("a\0b\255c", body)
+    end)
+
+    it("delivers an error body holding NUL and non-UTF-8 bytes unchanged", function()
+      if noFixtureServer() then
+        return
+      end
+      assert.is_true(getHTTP(fixtureUrl("/binary-error")))
+
+      local event, _, _, response, body = waitForEvent("sysGetHttpError", 2000)
+      assert.equals("sysGetHttpError", event)
+      assert.equals(500, response.status)
+      assert.equals("a\0b\255c", body)
+    end)
+
+    it("drops a leading UTF-8 BOM so the body parses as JSON", function()
+      if noFixtureServer() then
+        return
+      end
+      assert.is_true(getHTTP(fixtureUrl("/bom.json")))
+
+      local event, _, body = waitForEvent("sysGetHttpDone", 2000)
+      assert.equals("sysGetHttpDone", event)
+      assert.equals('{"a":1}\n', body)
+      assert.equals(1, yajl.to_value(body).a)
+    end)
+
     it("sends the custom headers it was given", function()
       if noFixtureServer() then
         return
@@ -1491,7 +1527,7 @@ describe("MMCP effects against a scripted chat peer", function()
   setup(function()
     originalBorders = getBorderSizes()
     if BaseUI then
-      dockWasShowing = BaseUI.container ~= nil and not BaseUI.container.hidden
+      dockWasShowing = BaseUI.onScreen()
       originalRouteChatLine = BaseUI.routeChatLine
       BaseUI.routeChatLine = function() end
     end
@@ -1507,9 +1543,8 @@ describe("MMCP effects against a scripted chat peer", function()
     if originalRouteChatLine then
       BaseUI.routeChatLine = originalRouteChatLine
     end
-    if not dockWasShowing and BaseUI.container and not BaseUI.container.hidden then
-      BaseUI.container:hide()
-      BaseUI.container:adjustBorder()
+    if not dockWasShowing and BaseUI.onScreen() then
+      BaseUI.putAway()
     end
   end)
 
@@ -4063,8 +4098,9 @@ describe("MMCP chat with a profile that closes", function()
     end)
 
     -- a port of its own, so a server left over from another run is not called;
-    -- math.random is unseeded here and would give every run the same one
-    local port = 20000 + os.time() % 40000
+    -- math.random is unseeded here and would give every run the same one;
+    -- and under 32768, where Linux's ephemeral range starts, as a port lent to an outgoing socket cannot be listened on
+    local port = 20000 + os.time() % 12000
     lfs.mkdir(profileDirectory)
     io.open(fixtureMarker, "w"):close()
     lfs.mkdir(profileDirectory .. "/current")
