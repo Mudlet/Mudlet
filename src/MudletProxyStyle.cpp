@@ -21,11 +21,15 @@
 #include "MudletProxyStyle.h"
 
 #include "ToolBarOverflow.h"
+#include "uiDesign.h"
 #include "utils.h"
 
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QComboBox>
+#include <QIconEngine>
+#include <QMenu>
+#include <QPainter>
 #include <QScopedValueRollback>
 #include <QStyleFactory>
 #include <QStyleOption>
@@ -121,6 +125,46 @@ void trackTheWheelInComboLists(QAbstractItemView* pList)
     }
     pList->viewport()->installEventFilter(new ComboListWheelTracker(pComboBox, pList));
 }
+
+// These draw a switched-on entry's icon in the tick's place on a sunken panel; the others draw a tick of their own
+// beside the icon, which leaving the entry uncheckable would take away
+bool sinksASwitchedOnIcon(const QStyle* pStyle)
+{
+    const QString name = pStyle->name();
+    return !name.compare(QLatin1String("fusion"), Qt::CaseInsensitive) || !name.compare(QLatin1String("windows"), Qt::CaseInsensitive)
+           || !name.compare(QLatin1String("windowsvista"), Qt::CaseInsensitive);
+}
+
+// Against the panel the outline uiDesign::restyleMenuGlyphs() draws into the picture reads under 3:1, and the picture
+// marks the entry switched on without it
+bool outlinedSwitchedOn(const QStyleOptionMenuItem& item, const QWidget* widget)
+{
+    if (!item.checked || item.checkType == QStyleOptionMenuItem::NotCheckable || item.icon.isNull()) {
+        return false;
+    }
+    const auto* pMenu = qobject_cast<const QMenu*>(widget);
+    const QAction* pAction = pMenu ? pMenu->actionAt(item.rect.center()) : nullptr;
+    return pAction && pAction->property(uiDesign::scmProp_outlinedMenuGlyph).toBool() && pAction->icon().cacheKey() == item.icon.cacheKey();
+}
+
+// Gives the switched-on pictures as the switched-off ones, which a style asks for once the entry is not checkable. Passes
+// each request on, as the menu's icons are composed when asked for and say no sizes up front
+class SwitchedOnPictures : public QIconEngine
+{
+public:
+    explicit SwitchedOnPictures(const QIcon& icon)
+    : mIcon(icon)
+    {
+    }
+
+    QIconEngine* clone() const override { return new SwitchedOnPictures(mIcon); }
+    QPixmap pixmap(const QSize& size, const QIcon::Mode mode, const QIcon::State) override { return mIcon.pixmap(size, 1.0, mode, QIcon::On); }
+    QSize actualSize(const QSize& size, const QIcon::Mode mode, const QIcon::State) override { return mIcon.actualSize(size, mode, QIcon::On); }
+    void paint(QPainter* painter, const QRect& rect, const QIcon::Mode mode, const QIcon::State) override { mIcon.paint(painter, rect, Qt::AlignCenter, mode, QIcon::On); }
+
+private:
+    QIcon mIcon;
+};
 } // namespace
 
 MudletProxyStyle::MudletProxyStyle()
@@ -246,6 +290,16 @@ void MudletProxyStyle::drawControl(ControlElement element, const QStyleOption* o
         const QScopedValueRollback measuring(mMeasuringDockTitle, true);
         QProxyStyle::drawControl(element, option, painter, widget);
         return;
+    }
+    if (element == CE_MenuItem && sinksASwitchedOnIcon(baseStyle())) {
+        if (const auto* pItem = qstyleoption_cast<const QStyleOptionMenuItem*>(option); pItem && outlinedSwitchedOn(*pItem, widget)) {
+            QStyleOptionMenuItem item(*pItem);
+            item.checkType = QStyleOptionMenuItem::NotCheckable;
+            item.checked = false;
+            item.icon = QIcon(new SwitchedOnPictures(pItem->icon));
+            QProxyStyle::drawControl(element, &item, painter, widget);
+            return;
+        }
     }
     QProxyStyle::drawControl(element, option, painter, widget);
 }

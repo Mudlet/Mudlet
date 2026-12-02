@@ -74,6 +74,7 @@ public:
     // Counts every line up to now as read out, for a pane shown again after another view did the reading
     void skipUnannouncedLines();
     void forceUpdate() override;
+    void stopDragScroll();
     // Records that the text of these buffer lines changed where it stands,
     // rather than the whole screen being untrustworthy. Unlike forceUpdate()
     // this keeps the scroll shortcut: the rows the lines land on simply join
@@ -354,6 +355,9 @@ private:
     QPointer<QTimer> mpScrollStoppedTimer;
     TPaintPacer* mpPacer = nullptr;
     TLinkInteraction* mpLinks = nullptr;
+    // Replays a move at mDragScrollPos while a drag selection in the upper pane is held at its top or bottom edge
+    QTimer* mpDragScrollTimer = nullptr;
+    QPointF mDragScrollPos;
     // Set while updateScrollBar() is moving the bar itself, which
     // slot_scrollBarMoved() must not mistake for the user dragging it.
     bool mUpdatingScrollBar = false;
@@ -385,6 +389,7 @@ private:
     // where it's available."
     // Degrees not yet used up by a whole 15 degree step:
     QPointF mMouseWheelRemainder;
+    int mTextSizeWheelRemainder = 0;
 };
 
 #endif // MUDLET_TTEXTEDIT_H

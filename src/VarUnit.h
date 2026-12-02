@@ -60,6 +60,8 @@ public:
     void addHidden(const QString&);
     bool isHidden(TVar* var);
     bool isHidden(const QString& fullname);
+    // Hidden by the user's own switch and by nothing else, so not one of Mudlet's or a package's tables
+    bool hiddenOnlyByUser(TVar* var);
     void removeHidden(TVar* var);
     void removeHidden(const QString& name);
     bool isSaved(TVar*);

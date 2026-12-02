@@ -89,6 +89,7 @@ public:
         --mProcessingDepth;
         Q_ASSERT(mProcessingDepth >= 0);
     }
+    int processingDepth() const { return mProcessingDepth; }
     std::tuple<QString, int, int, int> assembleReport();
     int getNewID();
     void uninstall(const QString&);

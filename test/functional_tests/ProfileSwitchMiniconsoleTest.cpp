@@ -198,6 +198,21 @@ private:
         return luaGlobalNumber(pHost, qsl("_wrapNow"));
     }
 
+    // A hidden profile hears of a change in front from a 100 ms single-shot timer, and a runner stalled past the end of
+    // a fixed qWait() returns with that timer due but not yet run
+    bool hiddenProfileCaughtUp(Host* pHost) const
+    {
+        const auto* pTimer = pHost->mainConsoleView()->findChild<QTimer*>(qsl("hiddenSyncTimer"), Qt::FindDirectChildrenOnly);
+        // qWaitFor() tests before it spins, so an event still queued that would start the timer gets its turn first
+        QCoreApplication::processEvents();
+        return pTimer
+               && QTest::qWaitFor(
+                       [pTimer] {
+                           return !pTimer->isActive();
+                       },
+                       5000);
+    }
+
     // A dock opened in a window too small for it grows the window, and is squeezed until shown again with room
     void giveTheDocksRoom()
     {
@@ -279,6 +294,7 @@ private:
             mudlet::self()->resizeDocks({pDock}, {380}, Qt::Horizontal);
             QTest::qWait(300ms);
         }
+        QVERIFY2(hiddenProfileCaughtUp(mpFirstHost), "the hidden profile never caught up");
         const int frontWidth = mpSecondHost->mainConsoleView()->getMainWindowSize().width();
         const int wrapBehind = autoWrapOf(mpFirstHost);
         const int columnsBehind = mpFirstHost->mScreenWidth;
@@ -419,6 +435,7 @@ private slots:
 
         mudlet::self()->resize(mudlet::self()->width() - 200, mudlet::self()->height());
         QTest::qWait(200ms);
+        QVERIFY2(hiddenProfileCaughtUp(mpFirstHost), "the hidden profile never caught up");
 
         // Text arriving now is wrapped at this, so it has to be the wrap for the window the profile comes back to
         const int wrapBehind = autoWrapOf(mpFirstHost);
@@ -450,6 +467,7 @@ private slots:
 
         mudlet::self()->resize(mudlet::self()->width() + 200, mudlet::self()->height());
         QTest::qWait(200ms);
+        QVERIFY2(hiddenProfileCaughtUp(mpFirstHost), "the hidden profile never caught up");
         const int wrapBehind = autoWrapOf(mpFirstHost);
         // what the game is told to wrap at, apart from what the scripts lay out
         const int columnsBehind = mpFirstHost->mScreenWidth;
@@ -488,6 +506,7 @@ private slots:
         QVERIFY2(openMapDockOf(mpSecondHost), "the map dock did not open");
         closeMapDockOf(mpSecondHost);
         QVERIFY2(openMapDockOf(mpSecondHost), "the map dock did not open again");
+        QVERIFY2(hiddenProfileCaughtUp(mpFirstHost), "the hidden profile never caught up");
 
         QCOMPARE(luaGlobalNumber(mpFirstHost, qsl("_hiddenResizes")), 0);
         QCOMPARE(autoWrapOf(mpFirstHost), wrapBefore);
@@ -512,6 +531,7 @@ private slots:
 
         QVERIFY(runLua(mpSecondHost, qsl("openUserWindow('_switchDock', false, true, 'right')")).isNull());
         QTest::qWait(300ms);
+        QVERIFY2(hiddenProfileCaughtUp(mpFirstHost), "the hidden profile never caught up");
         const int wrapBehind = autoWrapOf(mpFirstHost);
         const int columnsBehind = mpFirstHost->mScreenWidth;
         QVERIFY(runLua(mpFirstHost, qsl("_widthBehind = getMainWindowSize()")).isNull());
@@ -543,6 +563,7 @@ private slots:
 
         QVERIFY(runLua(mpSecondHost, qsl("openUserWindow('_switchDock', false, true, 'right')")).isNull());
         QTest::qWait(300ms);
+        QVERIFY2(hiddenProfileCaughtUp(mpFirstHost), "the hidden profile never caught up");
         const int wrapBehind = autoWrapOf(mpFirstHost);
         const int columnsBehind = mpFirstHost->mScreenWidth;
         QVERIFY(runLua(mpFirstHost, qsl("_widthBehind = getMainWindowSize()")).isNull());
@@ -611,6 +632,7 @@ private slots:
 
         mudlet::self()->resize(960, mudlet::self()->height());
         QTest::qWait(300ms);
+        QVERIFY2(hiddenProfileCaughtUp(mpFirstHost), "the hidden profile never caught up");
         const int wrapBehind = autoWrapOf(mpFirstHost);
         const int columnsBehind = mpFirstHost->mScreenWidth;
 
@@ -640,6 +662,7 @@ private slots:
         QVERIFY2(pSecondDock, "the second profile's map dock did not open");
         mudlet::self()->resizeDocks({pSecondDock}, {250}, Qt::Horizontal);
         QTest::qWait(300ms);
+        QVERIFY2(hiddenProfileCaughtUp(mpFirstHost), "the hidden profile never caught up");
         const int wrapBehind = autoWrapOf(mpFirstHost);
         const int columnsBehind = mpFirstHost->mScreenWidth;
         QVERIFY(runLua(mpFirstHost, qsl("_widthBehind = getMainWindowSize()")).isNull());
@@ -683,6 +706,7 @@ private slots:
         QVERIFY(runLua(mpSecondHost, qsl("openUserWindow('_switchDock', false, true, 'right')")).isNull());
         QTest::qWait(300ms);
         QVERIFY2(mpSecondHost->mainConsoleView()->getMainWindowSize().width() == frontWidth, "the user window changed the console in front, so it tests nothing");
+        QVERIFY2(hiddenProfileCaughtUp(mpFirstHost), "the hidden profile never caught up");
         QVERIFY(runLua(mpFirstHost, qsl("_widthBehind = getMainWindowSize()")).isNull());
         const int widthBehind = luaGlobalNumber(mpFirstHost, qsl("_widthBehind"));
         const int columnsBehind = mpFirstHost->mScreenWidth;
@@ -718,6 +742,7 @@ private slots:
             }
         }
         QTest::qWait(300ms);
+        QVERIFY2(hiddenProfileCaughtUp(mpFirstHost), "the hidden profile never caught up");
         QVERIFY2(mpFirstHost->mScreenWidth != columnsBefore, "the resize did not change the hidden profile's columns, so it tests nothing");
         QCOMPARE(columnsWhileBusy, mpFirstHost->mScreenWidth);
     }
@@ -750,6 +775,7 @@ private slots:
             QSKIP("The drag took too long for one report per step to stand out.");
         }
         QTest::qWait(500ms);
+        QVERIFY2(hiddenProfileCaughtUp(mpFirstHost), "the hidden profile never caught up");
         const int timesTold = luaGlobalNumber(mpFirstHost, qsl("_hiddenResizes"));
         QVERIFY2(timesTold >= 1 && timesTold <= mostTimesTold, qPrintable(qsl("told %1 times over a drag that allows %2").arg(timesTold).arg(mostTimesTold)));
     }
@@ -804,6 +830,7 @@ private slots:
         // and resized while still behind the tab, it wraps for the window it comes back to
         mudlet::self()->resize(mudlet::self()->width() + 150, mudlet::self()->height());
         QTest::qWait(200ms);
+        QVERIFY2(hiddenProfileCaughtUp(mpFirstHost), "the hidden profile never caught up");
         const int wrapBehind = autoWrapOf(mpFirstHost);
         switchTo(mpFirstHost);
         QVERIFY(runLua(mpFirstHost, qsl("_wrapMiniconsole:resetAutoWrap()")).isNull());
