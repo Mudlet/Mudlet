@@ -306,6 +306,40 @@ private slots:
         QVERIFY(roomDB()->getAreaChildren(std::nullopt, true).contains(second));
     }
 
+    void aBinaryMapsBrokenParentsAreClearedWhenItIsRead()
+    {
+        const int orphan = newArea(qsl("Orphan"));
+        const int ownParent = newArea(qsl("Own parent"));
+        const int first = newArea(qsl("First"));
+        const int second = newArea(qsl("Second"));
+        area(orphan)->zoneAreaRef = 9999;
+        area(ownParent)->zoneAreaRef = ownParent;
+        area(first)->zoneAreaRef = second;
+        area(second)->zoneAreaRef = first;
+        // Marked as zones, as a map saved with these parents would have them, so only the repair can clear them
+        for (const int id : {ownParent, first, second}) {
+            area(id)->isZone = true;
+        }
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(qsl("broken.dat"));
+
+        QVERIFY(saveBinaryMap(path));
+        QVERIFY(map()->restore(path));
+
+        QCOMPARE(area(orphan)->zoneAreaRef, 0);
+        QCOMPARE(area(ownParent)->zoneAreaRef, 0);
+        QCOMPARE(area(first)->zoneAreaRef, 0);
+        QCOMPARE(area(second)->zoneAreaRef, first);
+        const QList<int> reachable = roomDB()->getAreaChildren(std::nullopt, true);
+        for (const int id : {orphan, ownParent, first, second}) {
+            QVERIFY2(reachable.contains(id), qPrintable(qsl("area %1 is under no top level area").arg(id)));
+        }
+        QVERIFY(!area(ownParent)->isZone);
+        QVERIFY(area(first)->isZone);
+        QVERIFY(!area(second)->isZone);
+    }
+
     // An older Mudlet deletes a parent without clearing its children's zoneAreaRef, and a new area can then take
     // the parent's ID; it is not marked as a zone, so the children are not nested in it
     void aBinaryMapIgnoresAParentThatIsNoZone()
