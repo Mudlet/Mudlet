@@ -135,6 +135,12 @@ constexpr size_t BUFFER_SIZE = 100000L;
 
 // buffer[from] must not be a byte this stops at: a zero-length run would leave the caller's loop on
 // the same byte forever, so both callers need a branch for each of them, even one that only appends it.
+// How long a partial line waits for its rest before it is shown anyway
+static int partialLineHoldCap(const int timeOut)
+{
+    return std::max(10 * timeOut, 3000);
+}
+
 static int textRunEnd(const char* buffer, const int from, const int to)
 {
     int i = from;
@@ -6056,7 +6062,7 @@ void cTelnet::gotRest(std::string& mud_data)
             // Restarted by every read, not just the first: the timeout is how long the game has to fall quiet, so a
             // line trickling in, in pieces each sooner than that but slower overall, must not be broken up mid-way.
             // Capped, so a game that streams text without a newline still has it shown.
-            if (!mpPostingTimer->isActive() || mPartialLineHeldSince.elapsed() < std::max(10 * mTimeOut, 3000)) {
+            if (!mpPostingTimer->isActive() || mPartialLineHeldSince.elapsed() < partialLineHoldCap(mTimeOut)) {
                 mpPostingTimer->start();
             }
             mIsTimerPosting = true;
@@ -6076,6 +6082,12 @@ void cTelnet::slot_timerPosting()
     // The flush marker would commit a line held for server-wrap joining just as
     // the flush itself does, so it waits out the pause too:
     if (mpHost && mpHost->serverWrapLineHeldForClose()) {
+        mpPostingTimer->start();
+        return;
+    }
+    // A stall between two reads of a flood can let this run ahead of the read already queued with the
+    // rest of the line, splitting it - on every dispatcher but Windows', which serves that read first
+    if (mReadPending && (!mDeferredInput.isEmpty() || unreadBytes() > 0) && mPartialLineHeldSince.elapsed() < partialLineHoldCap(mTimeOut)) {
         mpPostingTimer->start();
         return;
     }
