@@ -458,6 +458,15 @@ private slots:
         pRoom->customLines[qsl("swim")] = {};
         const QImage emptyLine = drawn(false);
         QVERIFY2(hasDot(emptyLine), qPrintable(saved(emptyLine, qsl("special-exit-empty-line"))));
+
+        // Nor does one that never leaves the room, as addCustomLine() makes to a room straight above or below
+        pRoom->customLines[qsl("swim")] = {QPointF(pRoom->x(), pRoom->y())};
+        const QImage pointLine = drawn(false);
+        QVERIFY2(hasDot(pointLine), qPrintable(saved(pointLine, qsl("special-exit-point-line"))));
+        // Or one drawn by hand, off the grid, that stays within the room's own cell
+        pRoom->customLines[qsl("swim")] = {QPointF(pRoom->x() + 0.2, pRoom->y() - 0.2)};
+        const QImage inCellLine = drawn(false);
+        QVERIFY2(hasDot(inCellLine), qPrintable(saved(inCellLine, qsl("special-exit-in-cell-line"))));
     }
 
     // A special exit can be named like a normal one; where the room has that normal exit as well, a custom line by the
