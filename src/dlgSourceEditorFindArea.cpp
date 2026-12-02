@@ -188,7 +188,7 @@ bool dlgSourceEditorFindArea::eventFilter(QObject* obj, QEvent* event)
             }
         }
     } else if (auto* pButton = qobject_cast<QPushButton*>(obj); pButton && buttons().contains(pButton)) {
-        // A click would leave the accent hairline on the button, so the keyboard goes back to where it was: a player
+        // A click would leave the focus frame on the button, so the keyboard goes back to where it was: a player
         // typing in the code who clicks Find next types on in the code. The click itself still lands, as the press
         // reaches the button after its FocusIn
         if (event->type() == QEvent::FocusIn && static_cast<QFocusEvent*>(event)->reason() == Qt::MouseFocusReason) {

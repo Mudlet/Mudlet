@@ -505,8 +505,10 @@ there a button that keeps a click from leaving the focus frame behind is one the
 keyboard cannot reach. The find bar sets `Qt::StrongFocus` on its five buttons
 in code rather than leaving it to the style, and when a click gives one of them
 the keyboard (`Qt::MouseFocusReason`) it hands the keyboard straight back to
-whichever of its two fields last held it. The press reaches the button after
-that focus change, so the click still lands.
+wherever in the window it was - the code, for a player typing there who clicks
+Find next, or a field - and to the field last used when that place is gone or
+can no longer take it. The press reaches the button after that focus change, so
+the click still lands.
 
 Three kinds of button are left out on purpose:
 
@@ -2737,7 +2739,9 @@ editor at its narrowest, the bar stands inside the code pane, 8px off its
 trailing edge or the scroll bar there, rather than at its size hint. Each button
 is `Qt::StrongFocus` after the appearance's restyle, and a mouse click on one,
 made from either field, presses it once and leaves the keyboard in that field
-with no focus frame on the button. The card a few pixels inside the hairline reads
+with no focus frame on the button; made from the code, Find next selects the
+next match and the keyboard stays in the code, so what is typed next goes there;
+and with the place the keyboard was in gone, it goes to the field last used. The card a few pixels inside the hairline reads
 the appearance's `card` tone, which holds only while the editor's own restyle
 reaches the bar, and a LanguageChange sent to the bar puts back an accessible
 name and a tooltip that were cleared. The bar listens for no
