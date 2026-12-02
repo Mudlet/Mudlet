@@ -426,7 +426,7 @@ void dlgModuleManager::buildShell()
     mpEmptyState->setAlignment(Qt::AlignCenter);
     mpEmptyState->setAttribute(Qt::WA_TransparentForMouseEvents);
     //: Module manager - shown in the empty list of modules
-    mpEmptyState->setText(tr("This profile has no modules. Install adds one from a file."));
+    mpEmptyState->setText(tr("This profile has no modules yet. Click Install to add one from a file."));
     mpEmptyState->hide();
     auto* pEmptyStateLayout = new QVBoxLayout(moduleTable->viewport());
     pEmptyStateLayout->addWidget(mpEmptyState);
