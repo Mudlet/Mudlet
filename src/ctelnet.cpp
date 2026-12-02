@@ -61,6 +61,7 @@
 #include <QNetworkProxy>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QScopedValueRollback>
 #include <QScopeGuard>
 #include <QSettings>
 #include <QSignalBlocker>
@@ -135,6 +136,12 @@ constexpr size_t BUFFER_SIZE = 100000L;
 
 // buffer[from] must not be a byte this stops at: a zero-length run would leave the caller's loop on
 // the same byte forever, so both callers need a branch for each of them, even one that only appends it.
+// How long a partial line waits for its rest before it is shown anyway
+static int partialLineHoldCap(const int timeOut)
+{
+    return std::max(10 * timeOut, 3000);
+}
+
 static int textRunEnd(const char* buffer, const int from, const int to)
 {
     int i = from;
@@ -858,6 +865,7 @@ void cTelnet::connectIt(const QString& address, int port)
     // never cleared by a disconnection, and would pass this attempt's failure off as the user's doing
     mDontReconnect = false;
     mDisconnectRequested = false;
+    mTypedCommandNotSentReported = false;
     ++mConnectAttempts;
 
     // mpHost is a QPointer and can in principle be cleared if the Host is
@@ -909,6 +917,7 @@ void cTelnet::disconnectIt()
     mTimerFailedConnectionRetry->stop();
     mTimerConnectionUnanswered->stop();
     mFailedConnectionCount = 0;
+    mTypedCommandNotSentReported = false;
     const bool lookingUpHost = mHostLookupId != -1 || mTransportState == TransportState::Dialling;
     // There is no socket yet while the name lookup is outstanding, so without
     // this a Disconnect during the lookup is followed by the connection being
@@ -1117,6 +1126,7 @@ void cTelnet::handleFailedConnection()
     mPendingConnectionAttempts = 0;
     mTimerConnectionUnanswered->stop();
     ++mFailedConnectionCount;
+    mTypedCommandNotSentReported = false;
 
     if (!mpHost || mpHost->isClosingDown()) {
         return;
@@ -1503,6 +1513,7 @@ void cTelnet::noteConnectionMade()
 
 void cTelnet::announceConnection()
 {
+    mTypedCommandNotSentReported = false;
     mpHost->mLuaInterpreter.call(qsl("onConnect"), QString());
     mConnectionTimer.start();
     mTimerLogin->start(autoLoginDelay(qsl("autoLoginUsernameDelay"), AUTO_LOGIN_USERNAME_DELAY_MS));
@@ -1575,6 +1586,24 @@ void cTelnet::drainBeforeDisconnection()
     finishDisconnection();
 }
 
+void cTelnet::postDisconnectionMessage(const DisconnectionCause cause)
+{
+    switch (cause) {
+    case DisconnectionCause::Requested:
+        //: Shown when the connection to the game ended because the player (or one of their scripts) disconnected
+        postMessage(tr("[ INFO ]  - Disconnected, as requested."));
+        return;
+    case DisconnectionCause::GameClosed:
+        //: Shown when the game server closed the connection, e.g. after the player typed "quit"
+        postMessage(tr("[ ALERT ] - Disconnected - the game closed the connection."));
+        return;
+    case DisconnectionCause::Unknown:
+        //: Shown when the connection to the game ended and there is no reason to give for it
+        postMessage(tr("[ ALERT ] - Disconnected from the game."));
+        return;
+    }
+}
+
 // QTime cannot hold 24 hours or more, so whole days are counted apart from it
 QString cTelnet::connectionTimeText(const qint64 elapsedMs)
 {
@@ -1639,6 +1668,7 @@ void cTelnet::finishDisconnection()
     }
     emit signal_disconnected(mpHost);
 
+    const quint64 attemptsBeforeEvent = mConnectAttempts;
     // Double-check Host is still valid before raising event
     if (mpHost && !mpHost->isClosingDown()) {
         // A handler that reconnects clears this for its own attempt, but the end being reported was still the user's
@@ -1658,9 +1688,13 @@ void cTelnet::finishDisconnection()
     mNeedDecompression = false;
     reset();
 
+    // Taken before a refused certificate sets it as well
+    const bool requested = mDontReconnect;
+    bool announced = false;
     if (!mpHost->isClosingDown()) {
 #if !defined(QT_NO_SSL)
         if (mCurrent_sslTsl) {
+            announced = true;
             // We were connecting/ed securely - getSslErrors() returns stored
             // errors from slot_socketSslError() when mpSocket is null (i.e.
             // when the SSL handshake failed):
@@ -1681,9 +1715,7 @@ void cTelnet::finishDisconnection()
             sslerr = !sslErrors.isEmpty() && !mpHost->mSslIgnoreAll;
             QStringList reasons;
             if (mDontReconnect) {
-                /*: A reason why a connection to a game server ended, could be
- one of several to be listed. This text used in two places,
- ensure the same text is used in both.*/
+                //: A reason why a secure connection to a game server ended, listed with the certificate errors that also ended it
                 reasons.append(tr("User Disconnected"));
             } else if (handshakeFailedBeforeCertificate) {
                 //: A reason why a connection to a game server ended: the secure (TLS) handshake failed before the game sent a certificate.
@@ -1707,7 +1739,9 @@ void cTelnet::finishDisconnection()
                 }
             }
 
-            if (!reasons.isEmpty()) {
+            if (requested && reasons.count() == 1) {
+                postDisconnectionMessage(DisconnectionCause::Requested);
+            } else if (!reasons.isEmpty()) {
                 /*: This message is used when we have been trying to connect or
  we were connected securely, but the connection has been lost.
  It is possible with a secure connection that there is MORE
@@ -1718,34 +1752,24 @@ void cTelnet::finishDisconnection()
  should then be repeated in the corresponding situation for
  an "open" connection which is different in that it only ever
  has one "reason" to report.*/
-                postMessage(tr("[ ALERT ] - Socket got disconnected, for %n reason(s):\n"
+                postMessage(tr("[ ALERT ] - Disconnected from the game, for %n reason(s):\n"
                                "%1",
                                // Intentional comment to separate arguments
                                "",
                                reasons.count())
                                     .arg(reasons.join(QChar::LineFeed)));
             } else {
-                /*: This message is used when we have been trying to connect or
- we were connected securely or in an open manner, but the
- connection has been lost and we do not have any explaination
- to give to the user as to why. Anyhow, in this case we do not
- have anything more to say about it. This text used in two
- places, ensure the same translation is used in both of them.*/
-                postMessage(tr("[ ALERT ] - Socket got disconnected."));
+                postDisconnectionMessage(DisconnectionCause::Unknown);
             }
 
         } else if (adopted) {
 #else
         if (adopted) {
 #endif
+            announced = true;
             // We were not connecting securely
             QString reason;
-            if (mDontReconnect) {
-                /*: A reason why a connection to a game server ended, could be
- one of several to be listed. This text used in two places,
- ensure the same text is used in both.*/
-                reason = tr("User Disconnected");
-            } else if (mpSocket && QAbstractSocket::SslHandshakeFailedError == mpSocket->error()) {
+            if (mpSocket && QAbstractSocket::SslHandshakeFailedError == mpSocket->error()) {
                 //: A reason why a connection to a game server ended.
                 reason = tr("Secure connections not supported by this game on this port; try turning the option off");
             } else if (!mpSocket && !transportCloseReason.isEmpty()) {
@@ -1761,14 +1785,12 @@ void cTelnet::finishDisconnection()
                 reason = mpSocket->errorString();
             }
 
-            if (reason.isEmpty()) {
-                /*: This message is used when we have been trying to connect or
- we were connected securely or in an open manner, but the
- connection has been lost and we do not have any explaination
- to give to the user as to why. Anyhow, in this case we do not
- have anything more to say about it. This text used in two
- places, ensure the same translation is used in both of them.*/
-                postMessage(tr("[ ALERT ] - Socket got disconnected."));
+            if (requested) {
+                postDisconnectionMessage(DisconnectionCause::Requested);
+            } else if (mpSocket && mpSocket->error() == QAbstractSocket::RemoteHostClosedError && reason == mpSocket->errorString()) {
+                postDisconnectionMessage(DisconnectionCause::GameClosed);
+            } else if (reason.isEmpty()) {
+                postDisconnectionMessage(DisconnectionCause::Unknown);
             } else {
                 /*: This message is used when we have been trying to connect or
  we were connected in an open, insecure manner, but the
@@ -1778,7 +1800,7 @@ void cTelnet::finishDisconnection()
  reason" (%n==1) situation for locales such as English (with
  a distinct form for the singular) use for the secure type
  of connection.*/
-                postMessage(tr("[ ALERT ] - Socket got disconnected, for reason:\n"
+                postMessage(tr("[ ALERT ] - Disconnected from the game, for reason:\n"
                                "%1")
                                     .arg(reason));
             }
@@ -1787,6 +1809,14 @@ void cTelnet::finishDisconnection()
 
     // Always display the connection time:
     postMessage(msg);
+
+    const bool reconnecting = mRedialFollows || reconnectOnStack() || mConnectAttempts != attemptsBeforeEvent || (mAutoReconnect && !mDontReconnect && timeOffset >= 5000);
+    if (announced && !reconnecting && !mpHost->isClosingDown()) {
+        if (const QString hint = TAppFrontend::instance()->reconnectHint(); !hint.isEmpty()) {
+            //: Shown after the connection to the game has ended; %1 is a sentence saying how to connect again, e.g. "Use Games ▸ Reconnect (Alt+R) to connect."
+            postMessage(tr("[ INFO ]  - %1").arg(hint));
+        }
+    }
 
 #if !defined(QT_NO_SSL)
     if (sslerr) {
@@ -2364,6 +2394,28 @@ bool cTelnet::sendData(QString& data, const bool permitDataSendRequestEvent, con
         return sent;
     }
     return false;
+}
+
+void cTelnet::reportTypedCommandNotSent()
+{
+    if (mTypedCommandNotSentReported) {
+        return;
+    }
+    mTypedCommandNotSentReported = true;
+    const auto state = getConnectionState();
+    if (state == QAbstractSocket::HostLookupState || state == QAbstractSocket::ConnectingState) {
+        //: Shown once when the player types a command while Mudlet is still connecting to the game, so the command was not sent
+        postMessage(tr("[ INFO ]  - Still connecting - your command wasn't sent."));
+        return;
+    }
+    const QString hint = TAppFrontend::instance()->reconnectHint();
+    if (hint.isEmpty()) {
+        //: Shown once when the player types a command while the profile is not connected to a game
+        postMessage(tr("[ INFO ]  - Not connected - your command wasn't sent."));
+        return;
+    }
+    //: Shown once when the player types a command while the profile is not connected to a game; %1 is a sentence saying how to connect, e.g. "Use Games ▸ Reconnect (Alt+R) to connect."
+    postMessage(tr("[ INFO ]  - Not connected - your command wasn't sent. %1").arg(hint));
 }
 
 // Mirrors the order TEncodingHelper::encode() tries things in: Mudlet's own
@@ -3703,7 +3755,10 @@ void cTelnet::autoEnableTTYPEVersion()
         }
         postMessage(tr("[ INFO ]  - This game appears to use KaVir's protocol handler, which works best when Mudlet reports its version number during connection. Version reporting in terminal type "
                        "has been automatically enabled for improved color support. Reconnecting..."));
-        disconnectIt();
+        {
+            const QScopedValueRollback redialFollows(mRedialFollows, true);
+            disconnectIt();
+        }
         reconnect();
     });
 }
@@ -6056,7 +6111,7 @@ void cTelnet::gotRest(std::string& mud_data)
             // Restarted by every read, not just the first: the timeout is how long the game has to fall quiet, so a
             // line trickling in, in pieces each sooner than that but slower overall, must not be broken up mid-way.
             // Capped, so a game that streams text without a newline still has it shown.
-            if (!mpPostingTimer->isActive() || mPartialLineHeldSince.elapsed() < std::max(10 * mTimeOut, 3000)) {
+            if (!mpPostingTimer->isActive() || mPartialLineHeldSince.elapsed() < partialLineHoldCap(mTimeOut)) {
                 mpPostingTimer->start();
             }
             mIsTimerPosting = true;
@@ -6076,6 +6131,12 @@ void cTelnet::slot_timerPosting()
     // The flush marker would commit a line held for server-wrap joining just as
     // the flush itself does, so it waits out the pause too:
     if (mpHost && mpHost->serverWrapLineHeldForClose()) {
+        mpPostingTimer->start();
+        return;
+    }
+    // A stall between two reads of a flood can let this run ahead of the read already queued with the
+    // rest of the line, splitting it - on every dispatcher but Windows', which serves that read first
+    if (mReadPending && (!mDeferredInput.isEmpty() || unreadBytes() > 0) && mPartialLineHeldSince.elapsed() < partialLineHoldCap(mTimeOut)) {
         mpPostingTimer->start();
         return;
     }

@@ -2060,7 +2060,7 @@ void mudlet::init()
     mpShortcutsManager->registerShortcut(qsl("Disconnect"), tr("Disconnect"), &mKeySequenceDisconnect);
     mpShortcutsManager->registerShortcut(qsl("Reconnect"), tr("Reconnect"), &mKeySequenceReconnect);
     mpShortcutsManager->registerShortcut(qsl("Close profile"), tr("Close profile"), &mKeySequenceCloseProfile);
-    mpShortcutsManager->registerShortcut(qsl("Toggle Time Stamps"), tr("Toggle Time Stamps"), &mKeySequenceToggleTimeStamp);
+    mpShortcutsManager->registerShortcut(qsl("Toggle Time Stamps"), tr("Toggle Timestamps"), &mKeySequenceToggleTimeStamp);
     mpShortcutsManager->registerShortcut(qsl("Toggle Replay"), tr("Toggle Replay"), &mKeySequenceToggleReplay);
     mpShortcutsManager->registerShortcut(qsl("Toggle Logging"), tr("Toggle Logging"), &mKeySequenceToggleLogging);
     mpShortcutsManager->registerShortcut(qsl("Toggle Emergency Stop"), tr("Toggle Emergency Stop"), &mKeySequenceToggleEmergencyStop);
@@ -3686,6 +3686,24 @@ void mudlet::slot_telnetConnectionStateChanged()
             detachedWindow->updateWindowTitle();
         }
     }
+}
+
+QString mudlet::reconnectHint() const
+{
+    QString place;
+    if (mMenuBarVisibility & enums::visibleMaskNormally) {
+        //: How to reach a menu item, used in a sentence: %1 is a menu's name, %2 an item in it, e.g. "Games ▸ Reconnect"
+        place = tr("%1 ▸ %2").arg(menuGames->title(), dactionReconnect->text()).remove(QLatin1Char('&'));
+    } else {
+        //: Used in a sentence: %1 is the name of the toolbar button that connects to the game again
+        place = tr("the %1 button").arg(mpActionReconnect->text().remove(QLatin1Char('&')));
+    }
+    if (mKeySequenceReconnect.isEmpty()) {
+        //: Tells the player how to connect to the game again; %1 is where to click, e.g. "Games ▸ Reconnect"
+        return tr("Use %1 to connect.").arg(place);
+    }
+    //: Tells the player how to connect to the game again; %1 is where to click, e.g. "Games ▸ Reconnect", and %2 the keyboard shortcut for it, e.g. "Alt+R"
+    return tr("Use %1 (%2) to connect.").arg(place, keySequenceForProse(mKeySequenceReconnect));
 }
 
 // Renders a key sequence for use inside a sentence. NativeText produces the
@@ -6440,6 +6458,41 @@ void mudlet::showUiTour(const bool skipIntroStep)
     mpUiTour->start();
 }
 
+// Over a game's login the tour would take the keys of a name or password, and many games time a
+// login out, so it waits for the player's lines and then a lull in the game's text
+void mudlet::showUiTourOnceLoggedIn(Host* pHost)
+{
+    constexpr int linesBeforeTheTour = 3;
+    auto* pLull = new QTimer(pHost);
+    pLull->setSingleShot(true);
+    pLull->setInterval(4s);
+    auto linesSent = std::make_shared<int>(0);
+    auto showTour = [this, pHost, pLull]() {
+        pLull->deleteLater();
+        // It may have been shown already: by this running twice, the Help menu or another profile
+        if (!pHost->isClosingDown() && TUiTour::shouldShowOnFirstProfile()) {
+            showUiTour(false);
+        }
+    };
+    connect(pLull, &QTimer::timeout, this, showTour);
+    auto restartLullOnceLoggedIn = [pLull, linesSent]() {
+        if (*linesSent >= linesBeforeTheTour) {
+            pLull->start();
+        }
+    };
+    connect(pHost, &Host::signal_playerSentLine, pLull, [linesSent, restartLullOnceLoggedIn]() {
+        ++*linesSent;
+        restartLullOnceLoggedIn();
+    });
+    connect(pHost, &Host::signal_gameDataArrived, pLull, restartLullOnceLoggedIn);
+    // Offline now, so there is no login left to get in the way of
+    connect(&pHost->mTelnet, &cTelnet::signal_disconnected, pLull, showTour);
+    connect(&pHost->mTelnet, &cTelnet::signal_connectingCalledOff, pLull, showTour);
+    // A game that is never quiet, or a player who plays by keypad and macros, would otherwise hold the tour and
+    // mudlet.uiTourPending for the whole session; typing hands over to the input line by now anyway
+    QTimer::singleShot(90s, pLull, showTour);
+}
+
 // Covers every way the tour can go away: Finish, Skip and Esc all close it
 void mudlet::slot_uiTourClosed(const bool completed)
 {
@@ -7315,7 +7368,11 @@ void mudlet::slot_connectionDialogueFinished(const QString& profile, bool connec
         const bool skipIntroStep = pHost->runsMudletTutorial();
         // give the freshly opened profile a moment to finish laying out before
         // the tour starts highlighting parts of it
-        QTimer::singleShot(1s, this, [this, skipIntroStep]() {
+        QTimer::singleShot(1s, this, [this, skipIntroStep, pHost = QPointer<Host>(pHost)]() {
+            if (!skipIntroStep && pHost && pHost->mTelnet.getConnectionState() != QAbstractSocket::UnconnectedState) {
+                showUiTourOnceLoggedIn(pHost);
+                return;
+            }
             showUiTour(skipIntroStep);
         });
     }
@@ -7392,7 +7449,7 @@ void mudlet::slot_muteSet(const bool apiNotGame, const bool muted)
     }
 
     if (apiNotGame) {
-        toolbarAction->setText(muted ? tr("Unmute sounds from Mudlet (Triggers, Scripts, etc.)") : tr("Mute sounds from Mudlet (triggers, scripts, etc.)"));
+        toolbarAction->setText(muted ? tr("Unmute sounds from Mudlet (triggers, scripts, etc.)") : tr("Mute sounds from Mudlet (triggers, scripts, etc.)"));
     } else {
         toolbarAction->setText(muted ? tr("Unmute sounds from the game (MCMP, MSP)") : tr("Mute sounds from the game (MCMP, MSP)"));
     }

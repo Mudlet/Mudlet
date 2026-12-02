@@ -312,9 +312,8 @@ private:
         QString tightestName;
         for (int row = 0, rows = pList->count(); row < rows; ++row) {
             QListWidgetItem* pItem = pList->item(row);
-            // Divider rows have no name; the editor's Folders row hides while the
-            // profile lacks that view
-            if (pItem->text().isEmpty() || pItem->isHidden()) {
+            // Divider rows have no name
+            if (pItem->text().isEmpty()) {
                 continue;
             }
             option.text = pItem->text();
@@ -349,10 +348,9 @@ private:
         return pList->style()->subElementRect(QStyle::SE_ItemViewItemText, &option, pList).translated(pList->viewport()->mapTo(pList, QPoint(0, 0)));
     }
 
-    // Dividers have no name, the editor's Folders row hides while the profile
-    // lacks that view, and the support link at the foot of the settings is named
-    // but never selectable
-    static bool aChoosableNamedRow(const QListWidgetItem* pItem) { return !pItem->text().isEmpty() && !pItem->isHidden() && (pItem->flags() & Qt::ItemIsSelectable); }
+    // Dividers have no name, and the support link at the foot of the settings is
+    // named but never selectable
+    static bool aChoosableNamedRow(const QListWidgetItem* pItem) { return !pItem->text().isEmpty() && (pItem->flags() & Qt::ItemIsSelectable); }
 
     // The longest name shows a change of weight most
     static int longestNamedRow(const Sidebar& sidebar)

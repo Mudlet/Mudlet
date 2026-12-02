@@ -21,6 +21,7 @@
  ***************************************************************************/
 
 #include "TDebug.h"
+#include "TMainWindowInfo.h"
 
 #include <QColor>
 #include <QDateTime>
@@ -177,6 +178,9 @@ public:
     // profile opened or reset afterwards. Given again for a name, it replaces the earlier one; with no name or no
     // function it is refused. docs/headless.md lists the modules Mudlet itself requires.
     static void preloadLuaModule(const QByteArray& name, int (*open)(lua_State*));
+    // Whether the app draws a phone layout, leaving out the interface of each package whose config.lua does not
+    // declare mobile = [[yes]]. Every profile's scripts read it as getConfig("mobileLayout"); false unless set.
+    static void setMobileLayout(bool mobile);
     // Starts getting the built-in Lua files ready (docs/headless.md) on a thread of Qt's pool, the work the first
     // profile to load otherwise does: up to a few hundred milliseconds on a phone's first run after an install. For an
     // app with time to spare before a profile opens, once the application's name is set; a profile that loads
@@ -779,6 +783,16 @@ public:
     // less the borders. Empty with no profile open: read them at profileLoaded, then follow mainConsoleAreaChanged.
     QSize mainConsoleGrid() const;
     QRect mainConsoleTextRect() const;
+    // What the app knows of where it draws the main window, for an app that draws it other than Mudlet measures it,
+    // as one that scales it does: getMainWindowInfo() gives it with the main window's size over its pixelScale,
+    // Mudlet's pixels per logical pixel (dp, CSS pixel), and a change of it that changes a class raises
+    // sysMainWindowClassChanged. Kept for the session's later profiles, each given it before its scripts run.
+    // Refused where setApplicationActive() is, and for a ratio or scale that is not a finite number above 0.
+    bool setMainWindowDevice(const TMainWindowInfo::Device& device);
+    std::optional<TMainWindowInfo::Device> mainWindowDevice() const { return mMainWindowDevice; }
+    // Whether the profile's scripts lay out for a main window of any shape, from their setAdaptiveLayout(); false
+    // with no profile open. Read it at profileLoaded, then follow adaptiveLayoutChanged.
+    bool adaptiveLayout() const;
     // The colour of the border around the main console, the room the borders leave, as setBorderColor() set it:
     // black until a script sets one, as the GUI's. Invalid with no profile open: read it at profileLoaded, then
     // follow mainBorderColorChanged.
@@ -1266,6 +1280,13 @@ public:
         // The kind of its parent, as a scroll box may share its name with a user window or console; nothing with no
         // parent
         Kind parentKind = Kind::userWindow;
+        // The packages whose code made it, Geyser's work for them included, sorted: one, or each package with an
+        // item of the name the code ran under; none for the profile's own, code compiled from a string, a mapper and
+        // an MXP frame. A console's own command line is its console's.
+        QStringList packages;
+        // Whether it suits a phone's screen: made by none of the packages, or by one that packageMobile() says does,
+        // for an app on a small screen to leave out the others unless the player asks for them
+        bool mobile = true;
         // A command line's own Qt style sheet, as a script's setCmdLineStyleSheet() gave it, for the app to draw it
         // with: the GUI's TCommandLine takes it as its QPlainTextEdit's. Empty until a script sets one, and for the
         // other kinds. The main command line's, which is the app's own input line and no window here, is not one.
@@ -1302,6 +1323,16 @@ public:
     QList<ScriptWindow> scriptWindows() const;
     // The first of them with the name, or with the name and kind, as a console's own command line has its name
     std::optional<ScriptWindow> scriptWindow(const QString& name, std::optional<ScriptWindow::Kind> kind = std::nullopt) const;
+    // Whether a package's, or else a module's, details declare that its interface suits a phone's screen too: a
+    // config.lua's mobile = [[yes]] or mobile = true, or a "mobile" of "yes" or "true" in any case from
+    // setPackageInfo() or setModuleInfo(). False for a name that is neither, and with no profile open.
+    bool packageMobile(const QString& name) const;
+    // What a script sets for the whole profile rather than on a window of its own
+    enum class ProfileLook { borderTop, borderRight, borderBottom, borderLeft, backgroundImage, appStyleSheet, profileStyleSheet };
+    // The packages whose code set it last, as for ScriptWindow::packages: none for the profile, for what no script
+    // has set, and with no profile open. A main window background image counts from setBackgroundImage() and
+    // resetBackgroundImage() on the main console.
+    QStringList profileLookPackages(ProfileLook look) const;
     // What a label shows, for the app to draw it as the GUI's QLabel would. Its geometry, background and font are
     // its ScriptWindow's.
     struct LabelContent
@@ -1726,6 +1757,10 @@ signals:
     // What buttonBars() gives changed, by a script, a package or the profile's reset, for the app to read the bars
     // again. One for all the changes made before the event loop runs, from the event loop.
     void buttonsChanged(const QString& profile);
+    // What packageMobile() or profileLookPackages() gives may differ: a package or module installed, removed or given
+    // other details, or a profile look set by other code than before. One for all the changes made before the event
+    // loop runs, from the event loop. scriptWindowsChanged tells of the windows whose mobile it changed.
+    void packageUiChanged(const QString& profile);
     // A package was installed or removed, by the session, a script or the profile's own default packages, for the app
     // to read installedPackages() again. One for all the changes made before the event loop runs, from the event loop.
     void packagesChanged(const QString& profile);
@@ -1760,6 +1795,9 @@ signals:
     // differ from what was last sent or what they gave at profileLoaded, so a turn that changes them more than once
     // sends them once.
     void mainConsoleAreaChanged(const QString& profile, const QSize& grid, const QRect& textRect);
+    // adaptiveLayout() changed. From the event loop, and only when it differs from what it was at profileLoaded or
+    // the last of these.
+    void adaptiveLayoutChanged(const QString& profile, bool adaptive);
     // mainBorderColor() changed, by setBorderColor(). From the event loop, with it as it is then, and only when it
     // differs from what was last sent or what it gave at profileLoaded.
     void mainBorderColorChanged(const QString& profile, const QColor& color);
@@ -1994,6 +2032,8 @@ private:
     unsigned int mAddonCommandsQueuedRun = 0;
     // The same for buttonsChanged
     unsigned int mButtonsQueuedRun = 0;
+    // The same for packageUiChanged
+    unsigned int mPackageUiQueuedRun = 0;
     // The same for linesUpdated
     unsigned int mLineUpdatesQueuedRun = 0;
     // The lineIds lineShown sent while linesUpdated was connected, of lines the main console still holds
@@ -2059,6 +2099,8 @@ private:
     QString mDeliveredLatency;
     // What mainConsoleGrid() and mainConsoleTextRect() gave at profileLoaded, then each mainConsoleAreaChanged
     std::optional<std::pair<QSize, QRect>> mDeliveredMainConsoleArea;
+    std::optional<bool> mDeliveredAdaptiveLayout;
+    std::optional<TMainWindowInfo::Device> mMainWindowDevice;
     // The same for mainBorderColor()
     std::optional<QColor> mDeliveredMainBorderColor;
     // What scriptWindows(), each label's labelContent() and each text box's textBoxContent() gave at profileLoaded,

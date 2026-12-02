@@ -35,6 +35,7 @@
 #include "TBackgroundTask.h"
 #include "TConsoleModel.h"
 #include "TLuaInterpreter.h"
+#include "TMainWindowInfo.h"
 #include "TimerUnit.h"
 #include "TSpellChecker.h"
 #include "TWindowRegistry.h"
@@ -702,6 +703,8 @@ public:
     inline static const QString scmDefaultFontFamily = qsl("Bitstream Vera Sans Mono");
     // Far past any screen, and far short of the 65536px (49152pt at 96 DPI) where Qt drops the font's family
     static constexpr int scmMaxFontSize = 1000;
+    // The largest the Settings size box and the text zoom keys step up to; a script can set more
+    static constexpr int scmMaxDisplayFontSizeChoice = 40;
     struct FontFamilyResolution
     {
         QString family;       // family to actually use
@@ -735,6 +738,11 @@ public:
     // Every package or module that could own the code a Lua chunk came from, by
     // the "Script: name" style item names or a file's package folder; "" is the profile
     QSet<QString> packagesOwningChunk(const QString& chunkName);
+    // Whether a package's, or else a module's, details say its interface suits a phone's screen too: a mobile of
+    // "yes" or "true" in any case
+    bool packageDeclaresMobile(const QString& name) const;
+    // The packages a package's, or else a module's, details list as its dependencies
+    QStringList packageDependencies(const QString& name) const;
     // The script whose top-level code is running, so code it runs directly can
     // be told apart from another script of the same name in another package
     struct RunningScript
@@ -946,6 +954,17 @@ public:
     std::optional<QString> userWindowStyleSheet(const QString& name) const;
     std::optional<bool> windowVisible(const QString& name) const;
     std::optional<QSize> mainWindowSize() const;
+    // mainWindowSize() in logical pixels, with what the frontend gave with setMainWindowDevice(), else what Mudlet
+    // measures of where it draws the main window; {} without a main window
+    std::optional<TMainWindowInfo> mainWindowInfo() const;
+    // From a frontend that draws the main window other than Mudlet measures it, as one that scales it does
+    void setMainWindowDevice(const TMainWindowInfo::Device&);
+    // Raises sysMainWindowClassChanged if mainWindowInfo() is in other classes than scripts last had; call once
+    // the main window's sysWindowResizeEvent has been raised, so handlers see the borders it settled
+    void checkMainWindowClasses();
+    // Whether any of the profile's scripts has called setAdaptiveLayout(owner, true) and not taken it back
+    bool adaptiveLayout() const { return !mAdaptiveLayoutOwners.isEmpty(); }
+    void setAdaptiveLayout(const QString& owner, bool adaptive);
     // A name with no user window answers the main window's size.
     std::optional<QSize> userWindowSize(const QString& name) const;
     // Columns by rows of a console's text area; {} for no such console.
@@ -1553,6 +1572,9 @@ signals:
     // The font getEditorFont() answers with may have moved
     void signal_editorFontChanged(const QFont& font);
     void signal_passwordEntryWantedChanged(bool wanted);
+    // A line the player sent: from a command line, the password box or the auto-login's name
+    void signal_playerSentLine();
+    void signal_gameDataArrived();
     // The whole of the main command line once a script sets it or a send empties it, from a view with no
     // widget to show it
     void signal_commandLineTextRequested(const QString& text);
@@ -1576,6 +1598,7 @@ signals:
     void signal_consoleFontChanged(const QFont& font);
     // With no view: the main console's grid, or where its text goes, may have changed
     void signal_mainAreaLaidOut();
+    void signal_adaptiveLayoutChanged(bool adaptive);
     // With no view: setBorderColor() gave the border around the main console another colour
     void signal_borderColorChanged();
     // request counts the requests made, so an answer to one a newer one has replaced is known
@@ -1592,6 +1615,9 @@ signals:
     void signal_packageRemoved(const QString& packageName);
     // The buttons or bars a frontend draws, or a push-down button's state, changed; the GUI redraws its own.
     void signal_buttonsChanged();
+    // A package's or module's details changed, or who set one of TWindowRegistry's looks, for a frontend that leaves
+    // out the interface of a package not made for its screen
+    void signal_packageUiChanged();
     // The frontend owns the editor, notepad and IRC client it opens for a
     // profile. On close it closes them and lets go of them; on destruction it
     // deletes them there and then, while the units the editor references still
@@ -1970,6 +1996,10 @@ private:
     // Unset till a frontend gives an area or a border first takes from it, so till then it is the grid
     std::optional<QSize> mMainAreaCells;
     std::optional<QSize> mMainAreaPixels;
+    std::optional<TMainWindowInfo::Device> mGivenMainWindowDevice;
+    // What scripts last had of mainWindowInfo(), against which a change is measured; unset till they start
+    std::optional<TMainWindowInfo> mAnnouncedMainWindowInfo;
+    QSet<QString> mAdaptiveLayoutOwners;
     // What a script's setMainWindowSize() asked for that the frontend answered, till it gives an area of its own accord
     // or a script asks for another
     std::optional<QSize> mAnsweredMainWindowRequest;

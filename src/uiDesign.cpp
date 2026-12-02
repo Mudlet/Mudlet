@@ -419,20 +419,69 @@ QString highlightTextOf(const QWidget* pWidget)
     return keywords.isEmpty() ? text : qsl("%1 %2").arg(text, keywords);
 }
 
+namespace {
+bool writtenWithoutSpaces(const QString& needle)
+{
+    switch (needle.at(0).script()) {
+    case QChar::Script_Han:
+    case QChar::Script_Hiragana:
+    case QChar::Script_Katakana:
+    case QChar::Script_Hangul:
+        return true;
+    default:
+        return false;
+    }
+}
+
+// Only these alphabets reliably start a word after a space or punctuation: Arabic and Hebrew join "the",
+// "in" and the like onto the front of a word, so a short word there has to be found inside a longer one
+bool spaceSeparatedWord(const QString& needle)
+{
+    for (const QChar character : needle) {
+        switch (character.script()) {
+        case QChar::Script_Latin:
+        case QChar::Script_Greek:
+        case QChar::Script_Cyrillic:
+        case QChar::Script_Common:
+            break;
+        default:
+            return false;
+        }
+    }
+    return true;
+}
+} // namespace
+
 bool wordEnoughToSearch(const QStringList& needles)
 {
     for (const QString& needle : needles) {
-        if (needle.size() >= 2) {
+        if (needle.size() >= 2 || writtenWithoutSpaces(needle)) {
             return true;
         }
-        switch (needle.at(0).script()) {
-        case QChar::Script_Han:
-        case QChar::Script_Hiragana:
-        case QChar::Script_Katakana:
-        case QChar::Script_Hangul:
+    }
+    return false;
+}
+
+QStringList searchNeedles(const QString& query)
+{
+    const QStringList words = foldForSearch(query).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    QStringList needles;
+    for (const QString& word : words) {
+        if (word.size() >= 3 || !spaceSeparatedWord(word)) {
+            needles << word;
+        }
+    }
+    return needles.isEmpty() ? words : needles;
+}
+
+bool searchTextMatches(const QString& foldedText, const QString& needle)
+{
+    if (needle.size() >= 4 || !spaceSeparatedWord(needle)) {
+        return foldedText.contains(needle);
+    }
+    for (qsizetype from = foldedText.indexOf(needle); from >= 0; from = foldedText.indexOf(needle, from + 1)) {
+        if (from == 0 || !foldedText.at(from - 1).isLetterOrNumber()) {
             return true;
-        default:
-            break;
         }
     }
     return false;

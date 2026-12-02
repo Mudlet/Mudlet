@@ -782,10 +782,22 @@ bool TCommandLine::event(QEvent* event)
             return false;
 
         case Qt::Key_0:
+            // Ctrl+0 picks the tenth game's tab while there is one
+            if (mudlet::self()->mpTabBar->count() < 10 && handleTextSizeKey(ke)) {
+                return true;
+            }
             if (handleCtrlTabChange(ke, 10)) {
                 return true;
             }
             return false;
+
+        case Qt::Key_Equal:
+        case Qt::Key_Plus:
+        case Qt::Key_Minus:
+            if (handleTextSizeKey(ke)) {
+                return true;
+            }
+            [[fallthrough]];
 
         default:
             // Process as a possible key binding if there are ANY modifiers
@@ -1266,7 +1278,11 @@ void TCommandLine::enterCommand(QKeyEvent* event)
         if (mType != enums::MainCommandLine && mActionFunction) {
             mpHost->getLuaInterpreter()->callCmdLineAction(mActionFunction, command);
         } else {
+            const int notWrittenBefore = mpHost->mTelnet.gameCommandsNotWritten();
             mpHost->send(command);
+            if (mpHost->mTelnet.gameCommandsNotWritten() != notWrittenBefore) {
+                mpHost->mTelnet.reportTypedCommandNotSent();
+            }
             // A line handed to a Lua action is not the game's to answer
             mpHost->playerSentLineFromCommandLine();
         }
@@ -1539,6 +1555,33 @@ bool TCommandLine::handleCtrlTabChange(QKeyEvent* ke, int tabNumber)
 
     processNormalKey(ke);
     return false;
+}
+
+// Ctrl+= or Ctrl++ and Ctrl+- resize the text and Ctrl+0 resets it, as in a browser, unless the player bound the key
+bool TCommandLine::handleTextSizeKey(QKeyEvent* ke)
+{
+    // Shift is left out as some layouts need it for "+" or for the digits, and the keypad so its + and - work too
+    const Qt::KeyboardModifiers allExceptShiftAndKeypad = Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier | Qt::GroupSwitchModifier;
+    if ((ke->modifiers() & allExceptShiftAndKeypad) != Qt::ControlModifier) {
+        return false;
+    }
+
+    // As for the wheel, only the game window and user windows resize
+    if (!mpConsole || !(mpConsole->getType() & (TConsole::MainConsole | TConsole::UserWindow))) {
+        return false;
+    }
+
+    if (keybindingMatched(ke)) {
+        return true;
+    }
+
+    if (ke->key() == Qt::Key_0) {
+        mpConsole->resetTextSize();
+    } else {
+        mpConsole->stepTextSize(ke->key() == Qt::Key_Minus ? -1 : 1);
+    }
+    ke->accept();
+    return true;
 }
 
 void TCommandLine::recheckWholeLine()
