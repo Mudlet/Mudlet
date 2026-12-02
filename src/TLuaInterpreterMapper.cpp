@@ -334,7 +334,6 @@ int TLuaInterpreter::addAreaName(lua_State* L)
     lua_pushnumber(L, areaId);
 
     host.mpMap->announceAreaListChanged();
-    host.mpMap->mapViewsFrontend()->updateAllViews();
 
     host.mpMap->setUnsaved(__func__);
     host.mpMap->updateArea(areaId);
@@ -1379,11 +1378,10 @@ int TLuaInterpreter::deleteArea(lua_State* L)
 
     if (result && host.mpMap->mpRoomDB && host.mpMap->mpRoomDB->mapGeneration() == generation) {
         host.mpMap->announceAreaListChanged();
-        auto* viewManager = host.mpMap->mapViewsFrontend();
-        viewManager->updateAllViews();
-        viewManager->switchViewsShowingArea(deletedAreaId);
+        host.mpMap->mapViewsFrontend()->switchViewsShowingArea(deletedAreaId);
         host.mpMap->setUnsaved(__func__);
-        host.mpMap->updateArea(id);
+        // Every view, as one showing another area can lose exits into the rooms deleted
+        host.mpMap->updateArea(-1);
         host.mpMap->mMapGraphNeedsUpdate = true;
     }
     lua_pushboolean(L, result);
