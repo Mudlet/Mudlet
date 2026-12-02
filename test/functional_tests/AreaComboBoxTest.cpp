@@ -400,6 +400,44 @@ private slots:
         comboBox.hidePopup();
     }
 
+    void aLongNestedListShowsTwentyRowsAtTheBoxWithTheAreaOnShowInView()
+    {
+        QList<int> ids;
+        for (int number = 1; number <= 300; ++number) {
+            ids << roomDB()->addArea(qsl("Region %1").arg(number, 3, 10, QLatin1Char('0')));
+        }
+        // The last region holds the first five, so its branch is far down the list
+        for (int child = 0; child < 5; ++child) {
+            QCOMPARE(roomDB()->setAreaParent(ids.at(child), ids.constLast()), TRoomDB::AreaParentResult::Changed);
+        }
+        AreaComboBox comboBox;
+        comboBox.setAreas(*roomDB(), false);
+        comboBox.setCurrentText(qsl("Region 003"));
+        comboBox.show();
+        comboBox.showPopup();
+        QWidget* pList = comboBox.view()->parentWidget();
+        QVERIFY(pList);
+        const int rowHeight = comboBox.view()->sizeHintForRow(0);
+        const int openedHeight = pList->height();
+        const QRect box(comboBox.mapToGlobal(QPoint(0, 0)), comboBox.size());
+        const auto checkPlacement = [&]() {
+            // One rule for the height: the same before and after a branch opens, about twenty rows, less the scroll
+            // arrows that some styles show at either end
+            QCOMPARE(pList->height(), openedHeight);
+            const int rows = comboBox.view()->viewport()->height() / rowHeight;
+            QVERIFY2(rows >= AreaComboBox::scmMaxShownRows - 2 && rows <= AreaComboBox::scmMaxShownRows, qPrintable(QString::number(rows)));
+            QVERIFY2(pList->geometry().top() == box.bottom() + 1 || pList->geometry().bottom() == box.top() - 1,
+                     qPrintable(qsl("list %1..%2, box %3..%4").arg(pList->geometry().top()).arg(pList->geometry().bottom()).arg(box.top()).arg(box.bottom())));
+            QVERIFY(comboBox.view()->viewport()->rect().contains(comboBox.view()->visualRect(comboBox.view()->currentIndex())));
+        };
+        checkPlacement();
+
+        comboBox.setAreaExpanded(ids.at(250), true);
+        comboBox.setAreaExpanded(ids.constLast(), false);
+        checkPlacement();
+        comboBox.hidePopup();
+    }
+
     void theWidenedListFitsTheLongestNameWhateverTheStylePadsARowWith()
     {
         PaddedRowStyle style;
