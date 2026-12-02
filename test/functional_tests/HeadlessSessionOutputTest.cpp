@@ -28,6 +28,7 @@
 #include <QDir>
 #include <QFile>
 #include <QHash>
+#include <QMap>
 #include <QSet>
 #include <QSignalSpy>
 #include <QTcpServer>
@@ -954,6 +955,58 @@ end
 selectCurrentLine() replace("BEFORE") moveCursorEnd()
 )lua")));
         QVERIFY(!updated.wait(200));
+        QVERIFY(session.shutdown(false));
+    }
+
+    // An edit to a table row drops its block, whose cells' offsets would no longer hold; one to a heading's text keeps it
+    void test_anUpdatedLineCarriesItsMarkdownBlock()
+    {
+        const QString name = qsl("Headless Line Updates Markdown");
+        QVERIFY(writeProfile(name, QString()));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        using Block = THeadlessSession::MarkdownBlock;
+        QMap<Block::Kind, qint64> idOfKind;
+        connect(&session,
+                &THeadlessSession::lineShown,
+                &session,
+                [&idOfKind](const QString&, const QString&, bool, const QList<THeadlessSession::TextRun>&, qint64, bool, const QList<qint64>& lineIds, const Block& markdown) {
+                    if (!lineIds.isEmpty()) {
+                        idOfKind.insert(markdown.kind, lineIds.first());
+                    }
+                });
+        QSignalSpy updated(&session, &THeadlessSession::linesUpdated);
+        QVERIFY(session.runLua(qsl("feedTelnet('\\27]67;1\\27\\\\# SpecUpdHead\\n\\n| SpecUpdA |\\n|---|\\n| SpecUpdCell |\\n\\27]67;0\\27\\\\')")));
+        // No line feed follows the closing sequence, so cTelnet holds the table until its posting timer fires
+        QTRY_VERIFY_WITH_TIMEOUT(idOfKind.value(Block::Kind::tableRow) > 0, 5000);
+        QVERIFY(idOfKind.value(Block::Kind::heading) > 0);
+        QVERIFY(session.runLua(qsl(R"lua(
+for _, text in ipairs({"SpecUpdCell", "SpecUpdHead"}) do
+  for i = getLineCount(), 0, -1 do
+    moveCursor("main", 0, i)
+    if getCurrentLine():find(text, 1, true) then break end
+  end
+  selectString(text, 1) replace(text .. "Edited")
+end
+moveCursorEnd()
+)lua")));
+        QTRY_VERIFY_WITH_TIMEOUT(!updated.isEmpty(), 1000);
+        const QList<THeadlessSession::LineUpdate> got = takeUpdates(updated);
+        QCOMPARE(got.size(), 2);
+        const auto updateOf = [&got](const qint64 lineId) {
+            return std::find_if(got.cbegin(), got.cend(), [lineId](const THeadlessSession::LineUpdate& update) {
+                return update.lineId == lineId;
+            });
+        };
+        const auto row = updateOf(idOfKind.value(Block::Kind::tableRow));
+        QVERIFY(row != got.cend());
+        QVERIFY(row->text.contains(qsl("SpecUpdCellEdited")));
+        QCOMPARE(row->markdown.kind, Block::Kind::none);
+        const auto heading = updateOf(idOfKind.value(Block::Kind::heading));
+        QVERIFY(heading != got.cend());
+        QVERIFY(heading->text.endsWith(qsl("SpecUpdHeadEdited")));
+        QCOMPARE(heading->markdown.kind, Block::Kind::heading);
+        QCOMPARE(heading->text.mid(heading->markdown.contentStart), qsl("SpecUpdHeadEdited"));
         QVERIFY(session.shutdown(false));
     }
 
