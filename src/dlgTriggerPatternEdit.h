@@ -72,8 +72,6 @@ private:
     bool mDeleteButtonFocused = false;
 
     QPalette mDefaultPalette;
-    QPalette mDefaultPatternNumberPalette;
-    QPalette mDefaultPromptPalette;
     QPalette mDefaultComboPalette;
     QPalette mDefaultSpinPalette;
     QPalette mDefaultForegroundButtonPalette;

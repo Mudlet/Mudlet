@@ -487,7 +487,9 @@ void UpdateDialog::setupUpdateUi()
     }
 
     connect(mFeed, &Feed::downloadFinished, this, &UpdateDialog::handleDownloadFinished, Qt::UniqueConnection);
-    connect(mFeed, &Feed::downloadError, this, &UpdateDialog::handleDownloadError, Qt::UniqueConnection);
+    // Queued, so Feed and the network reply are done with a failed download before
+    // the error box's event loop runs, which can delete that reply or start another
+    connect(mFeed, &Feed::downloadError, this, &UpdateDialog::handleDownloadError, static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::UniqueConnection));
     connect(mFeed, &Feed::downloadProgress, this, &UpdateDialog::updateProgressBar, Qt::UniqueConnection);
 
     connect(mUi->buttonConfirm, &QPushButton::clicked, this, &UpdateDialog::accept);
