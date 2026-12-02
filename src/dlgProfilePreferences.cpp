@@ -165,6 +165,8 @@ using uiDesign::scmRadiusPanel;
 using uiDesign::scmRadiusProminentInput;
 using uiDesign::scrollBarGapStyleSheet;
 using uiDesign::scrollBarStyleSheet;
+using uiDesign::searchNeedles;
+using uiDesign::searchTextMatches;
 using uiDesign::setSearchMatch;
 using uiDesign::SettingsSnapshot;
 using uiDesign::SidebarItemDelegate;
@@ -1068,6 +1070,11 @@ void dlgProfilePreferences::buildMigrationBanner()
     if (MudletApp::getQSettings()->value(qsl("settingsRedesignBannerSeen"), false).toBool()) {
         return;
     }
+    // Marked seen, or a newcomer would get the banner once they had played long enough to count as experienced
+    if (!mudlet::self()->experiencedMudletPlayer()) {
+        MudletApp::getQSettings()->setValue(qsl("settingsRedesignBannerSeen"), true);
+        return;
+    }
 
     mpFrame_migrationBanner = new QFrame(this);
     mpFrame_migrationBanner->setObjectName(qsl("settingsMigrationBanner"));
@@ -1648,7 +1655,7 @@ void dlgProfilePreferences::setSearchKeywords()
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for showing the password as it is typed.
     synonyms.append({disable_password_masking_checkbox, tr("password, masking, hidden characters")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for telling the game that a screen reader is in use.
-    synonyms.append({checkBox_advertiseScreenReader, tr("screen reader, NVDA, JAWS, VoiceOver, Orca, accessibility")});
+    synonyms.append({checkBox_advertiseScreenReader, tr("screen reader, NVDA, JAWS, VoiceOver, Orca, accessibility, blind, low vision")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for reaching buttons in scripts and packages with the keyboard.
     synonyms.append({checkBox_accessibleLabels, tr("keyboard, tab, focus, buttons, labels, screen reader, accessibility")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for reading incoming text out loud.
@@ -1660,7 +1667,7 @@ void dlgProfilePreferences::setSearchKeywords()
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the format logs are written in.
     synonyms.append({mIsToLogInHtml, tr("transcript, HTML, plain text, log format")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for where long lines are broken.
-    synonyms.append({groupBox_wrapping, tr("wrap, word wrap, line length, columns, indent")});
+    synonyms.append({groupBox_wrapping, tr("wrap, word wrap, line length, columns, indent, long lines, line breaks")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for how much past text is kept.
     synonyms.append({groupBox_consoleBuffer, tr("scrollback, history, buffer, lines kept")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for fetching a map the game offers.
@@ -1682,7 +1689,7 @@ void dlgProfilePreferences::setSearchKeywords()
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the language Mudlet's own interface is in.
     synonyms.append({label_guiLanguage, tr("language, locale, translation, interface language")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the light or dark look of Mudlet.
-    synonyms.append({label_appearance, tr("dark mode, light mode, night mode, theme, colour scheme")});
+    synonyms.append({label_appearance, tr("dark mode, light mode, night mode, theme, colour scheme, color scheme")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for whether crash reports are sent.
     synonyms.append({label_crashReportPolicy, tr("crash, telemetry, diagnostics, error reports")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for what Discord is told about the game being played.
@@ -1691,6 +1698,12 @@ void dlgProfilePreferences::setSearchKeywords()
     synonyms.append({groupBox_MMCPOptions, tr("MMCP, chat, MudMaster, player to player")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the telnet protocols Mudlet negotiates with the game.
     synonyms.append({groupBox_protocols, tr("protocols, compression, MCCP, negotiation, telnet options")});
+    //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for letting the game play sounds and music, which is also how to silence them.
+    synonyms.append({acceptServerMedia, tr("sound, sounds, music, audio, mute, silence, quiet, volume")});
+    //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the input line the player types commands into.
+    synonyms.append({groupBox_input, tr("command line, input line, input box, typing, commands")});
+    //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for saving what the game shows to a file.
+    synonyms.append({groupBox_logOptions, tr("log, logs, logging, record, recording, transcript, save output")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for throwing away downloaded sounds and music.
     synonyms.append({groupBox_purgeMediaCache, tr("cache, sounds, music, downloaded media, clear")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the main window's keyboard shortcuts.
@@ -1698,11 +1711,11 @@ void dlgProfilePreferences::setSearchKeywords()
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for saving the profile when Mudlet is closed.
     synonyms.append({mFORCE_SAVE_ON_EXIT, tr("autosave, save on exit, backup")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the colours the game's text and background are drawn in.
-    synonyms.append({groupBox_displayColors, tr("colour, colours, palette, ANSI colours, background")});
+    synonyms.append({groupBox_displayColors, tr("colour, colours, palette, ANSI colours, background, text colour, text color, theme")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the colours the map is drawn in.
     synonyms.append({groupBox_mapperColors, tr("colour, colours, map colours, palette, background")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the font the game's text is drawn in.
-    synonyms.append({groupBox_font, tr("font, typeface, size, monospace, antialiasing")});
+    synonyms.append({groupBox_font, tr("font, typeface, size, monospace, antialiasing, text size, font size, bigger, smaller, larger, zoom, readable")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the font the script editor's code is written in.
     synonyms.append({groupBox_editorFont, tr("editor font, code font, script font, typeface, size, monospace")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for how long Mudlet waits for the game to answer.
@@ -3576,7 +3589,7 @@ void dlgProfilePreferences::queueSearch(const QString& query)
 
 void dlgProfilePreferences::runSearch(const QString& query)
 {
-    const QStringList needles = foldForSearch(query).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    const QStringList needles = searchNeedles(query);
     if (needles.isEmpty() || !wordEnoughToSearch(needles)) {
         exitSearchMode();
         return;
@@ -3620,7 +3633,7 @@ void dlgProfilePreferences::runSearch(const QString& query)
         }
         bool matched = true;
         for (const QString& needle : needles) {
-            if (!entry.text.contains(needle)) {
+            if (!searchTextMatches(entry.text, needle)) {
                 matched = false;
                 break;
             }
@@ -3773,7 +3786,7 @@ void dlgProfilePreferences::highlightMatches(QWidget* pCard, const QStringList& 
         const QString folded = foldForSearch(text);
         bool matched = false;
         for (const QString& needle : needles) {
-            if (folded.contains(needle)) {
+            if (searchTextMatches(folded, needle)) {
                 matched = true;
                 break;
             }
