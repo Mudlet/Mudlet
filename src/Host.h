@@ -1572,6 +1572,9 @@ signals:
     // The font getEditorFont() answers with may have moved
     void signal_editorFontChanged(const QFont& font);
     void signal_passwordEntryWantedChanged(bool wanted);
+    // A line the player sent: from a command line, the password box or the auto-login's name
+    void signal_playerSentLine();
+    void signal_gameDataArrived();
     // The whole of the main command line once a script sets it or a send empties it, from a view with no
     // widget to show it
     void signal_commandLineTextRequested(const QString& text);

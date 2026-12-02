@@ -632,6 +632,7 @@ private:
     bool startMCPServer(bool enabled, quint16 port, QString& error);
 #endif
     void showUiTour(const bool skipIntroStep);
+    void showUiTourOnceLoggedIn(Host* pHost);
     static bool needsCustomDarkTheme();
     void closeHost(const QString&);
     void goingDown() { mIsGoingDown = true; }

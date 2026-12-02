@@ -8825,6 +8825,7 @@ void Host::dismissPasswordEntry()
 
 void Host::playerSentLineFromCommandLine()
 {
+    emit signal_playerSentLine();
     if (mPasswordEntryDismissed) {
         mPasswordEntryDismissalEnding = true;
     }
@@ -8832,6 +8833,7 @@ void Host::playerSentLineFromCommandLine()
 
 void Host::gameDataArrived()
 {
+    emit signal_gameDataArrived();
     // Not on Enter itself: the box would flicker up, eat what is typed meanwhile
     // and be closed by the WONT that follows an accepted password
     if (!mPasswordEntryDismissalEnding) {
@@ -8869,6 +8871,9 @@ bool Host::sendPasswordEntry(QString&& text)
     // safety timeout as a command line's line does
     const bool sent = mTelnet.sendData(line, false, true);
     mTelnet.cancelLoginTimers();
+    if (sent) {
+        emit signal_playerSentLine();
+    }
     // Best effort: the encoder and the socket have made their own copies
     line.fill(QChar());
     return sent;
