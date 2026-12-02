@@ -778,6 +778,8 @@ registerAnonymousEventHandler("mapModeChangeEvent", function(_, mode)
   headlessModes = headlessModes .. mode .. (getMapZoom() and not headlessWithin and "(mapper);" or ";")
 end)
 registerAnonymousEventHandler("mapOpenEvent", function() headlessModes = headlessModes .. "open;" end)
+headlessNewNameModes = ""
+registerAnonymousEventHandler("sysMapModeChanged", function(_, mode) headlessNewNameModes = headlessNewNameModes .. mode .. ";" end)
 headlessArea = addAreaName("Headless Mode Area")
 headlessView = createMapView(headlessArea)
 )lua")));
@@ -786,6 +788,7 @@ headlessView = createMapView(headlessArea)
         QVERIFY(session.setMapViewOnly(true));
         QVERIFY(session.mapViewOnly());
         QCOMPARE(luaGlobalString(session.host(), "headlessModes"), qsl("editing;viewing;"));
+        QCOMPARE(luaGlobalString(session.host(), "headlessNewNameModes"), qsl("editing;viewing;"));
         QCOMPARE(switched.count(), 1);
         QVERIFY(session.runLua(qsl("createMapView(headlessArea)")));
         QCOMPARE(luaGlobalString(session.host(), "headlessModes"), qsl("editing;viewing;"));
@@ -943,6 +946,18 @@ end
         QCOMPARE(mapMouse(), qsl("3.0 2.0 4"));
         QVERIFY(session.runLua(qsl("deleteMap()")));
         QCOMPARE(mapMouse(), qsl("nil the mouse is not over the 2D map"));
+        QVERIFY(session.shutdown(false));
+    }
+
+    void test_deleteMapRaisesSysMapDeleted()
+    {
+        const QString name = qsl("Headless Delete Map Event");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(qsl("mapDeletedCount = 0; registerAnonymousEventHandler('sysMapDeleted', function() mapDeletedCount = mapDeletedCount + 1 end); addRoom(1)")));
+        QVERIFY(session.deleteMap());
+        QCOMPARE(luaGlobalString(session.host(), "mapDeletedCount"), qsl("1"));
         QVERIFY(session.shutdown(false));
     }
 

@@ -459,6 +459,8 @@ public:
 signals:
     void signal_setupVideoOutput(TMediaPlayer* player, bool& setupSucceeded);
     void signal_hideVideoOutput(TMediaPlayer* player);
+    // play() set a sound, music or video going, not a preload; apiNotGame for one a script played, else the game's
+    void signal_mediaStarted(bool apiNotGame);
 
 private slots:
     void slot_writeFile(QNetworkReply* reply);
