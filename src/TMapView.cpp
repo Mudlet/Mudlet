@@ -64,6 +64,7 @@ TMapView::TMapView(int viewId, Host* pHost, TMap* pMap, QWidget* parent)
         followMapperSettings();
     }
 
+    connect(mpMap, &TMap::signal_areaListChanged, this, &TMapView::updateAreaComboBox);
     connect(mpMap, &TMap::signal_areaChanged, this, [this](int areaId) {
         if (areaId == -1 || areaId == mp2dMap->getAreaId()) {
             mp2dMap->update();
@@ -307,6 +308,7 @@ void TMapView::setArea(int areaId)
         return;
     }
 
+    mpMap->deliverAreaListChange();
     const int index = mpAreaComboBox->findText(areaName);
     if (index != -1) {
         mpAreaComboBox->setCurrentIndex(index);
@@ -428,6 +430,9 @@ void TMapView::show3DView(const bool show)
         static_cast<QVBoxLayout*>(layout())->insertWidget(0, view);
         // Only the list follows: switching the 2D map now would recenter this view and end the flight
         connect(view, &ModernGLWidget::areaFlownInto, this, [this](const int areaId) {
+            if (mpMap) {
+                mpMap->deliverAreaListChange();
+            }
             const int index = mpAreaComboBox->findText(mpMap ? mpMap->mpRoomDB->getAreaNamesMap().value(areaId) : QString());
             if (index != -1) {
                 mpAreaComboBox->setCurrentIndex(index);

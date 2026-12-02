@@ -57,6 +57,7 @@
 #include <QSaveFile>
 #include <QScopeGuard>
 #include <QSizeF>
+#include <QTimer>
 #include <QtEndian>
 #include <QXmlStreamReader>
 #include <algorithm>
@@ -4338,7 +4339,17 @@ void TMap::requestMapperShown()
 
 void TMap::announceAreaListChanged()
 {
-    emit signal_areaListChanged();
+    if (std::exchange(mAreaListChangePending, true)) {
+        return;
+    }
+    QTimer::singleShot(0, this, &TMap::deliverAreaListChange);
+}
+
+void TMap::deliverAreaListChange()
+{
+    if (std::exchange(mAreaListChangePending, false)) {
+        emit signal_areaListChanged();
+    }
 }
 
 void TMap::announceAreaRenamed(const QString& oldName, const QString& newName)

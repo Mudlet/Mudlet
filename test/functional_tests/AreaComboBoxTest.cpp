@@ -27,7 +27,7 @@
 #include <QPainter>
 #include <QProxyStyle>
 #include <QScreen>
-#include <QStyledItemDelegate>
+#include <QStyleFactory>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -102,6 +102,8 @@ private:
         QCOMPARE(roomDB()->setAreaParent(mGamma, mZeta), TRoomDB::AreaParentResult::Changed);
         QCOMPARE(roomDB()->setAreaParent(mDelta, mBeta), TRoomDB::AreaParentResult::Changed);
     }
+
+    static QString delegateOf(const QComboBox& comboBox) { return QString::fromLatin1(comboBox.itemDelegate()->metaObject()->className()); }
 
     static QStringList listed(const AreaComboBox& comboBox)
     {
@@ -206,11 +208,6 @@ private slots:
 
         QVERIFY(!comboBox.isNested());
         QCOMPARE(shown(comboBox), (QStringList{qsl("Alpha"), qsl("beta"), qsl("delta"), qsl("Gamma"), qsl("zeta")}));
-        // No room set aside for an indent or an arrow
-        QStyleOptionViewItem option;
-        option.initFrom(comboBox.view());
-        const QModelIndex index = comboBox.model()->index(0, 0);
-        QCOMPARE(comboBox.itemDelegate()->sizeHint(option, index).width(), QStyledItemDelegate().sizeHint(option, index).width());
         comboBox.hidePopup();
     }
 
@@ -579,11 +576,77 @@ private slots:
         QSignalSpy areaListSpy(mpHost->mpMap.data(), &TMap::signal_areaListChanged);
 
         QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("setAreaParent(%1, %2)").arg(mAlpha).arg(mZeta)));
+        QCoreApplication::processEvents();
         QCOMPARE(areaListSpy.count(), 1);
 
         // Nothing changes, so nothing is redrawn
         QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("setAreaParent(%1, %2)").arg(mAlpha).arg(mZeta)));
+        QCoreApplication::processEvents();
         QCOMPARE(areaListSpy.count(), 1);
+    }
+
+    // Rebuilt once a script has run rather than on every call: on a large map, one rebuild a call froze the client
+    void aScriptThatNestsManyAreasRefreshesTheAreaSelectorsOnce()
+    {
+        QSignalSpy areaListSpy(mpHost->mpMap.data(), &TMap::signal_areaListChanged);
+
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("local parent = addAreaName('Batch') for i = 1, 50 do setAreaParent(addAreaName('Batch ' .. i), parent) end")));
+        QCoreApplication::processEvents();
+
+        QCOMPARE(areaListSpy.count(), 1);
+    }
+
+    void aMapThatNestsNothingKeepsTheStylesOwnRows_data()
+    {
+        QTest::addColumn<QString>("styleName");
+        // Fusion lists the areas as a menu, Windows as a plain list
+        QTest::newRow("Fusion") << qsl("Fusion");
+        QTest::newRow("Windows") << qsl("Windows");
+    }
+
+    void aMapThatNestsNothingKeepsTheStylesOwnRows()
+    {
+        QFETCH(QString, styleName);
+        for (const int areaId : {mBeta, mGamma, mDelta}) {
+            QCOMPARE(roomDB()->setAreaParent(areaId, std::nullopt), TRoomDB::AreaParentResult::Changed);
+        }
+        const std::unique_ptr<QStyle> style(QStyleFactory::create(styleName));
+        QVERIFY(style);
+        AreaComboBox comboBox;
+        comboBox.setStyle(style.get());
+        comboBox.setAreas(*roomDB(), false);
+        QComboBox plain;
+        plain.setStyle(style.get());
+        plain.addItems(listed(comboBox));
+
+        QCOMPARE(delegateOf(comboBox), delegateOf(plain));
+        QCOMPARE(comboBox.view()->sizeHintForRow(0), plain.view()->sizeHintForRow(0));
+    }
+
+    void theTreeRowsComeAndGoWithTheNestingInTheStyleOfTheDay()
+    {
+        const std::unique_ptr<QStyle> fusion(QStyleFactory::create(qsl("Fusion")));
+        const std::unique_ptr<QStyle> windows(QStyleFactory::create(qsl("Windows")));
+        AreaComboBox comboBox;
+        comboBox.setStyle(fusion.get());
+        comboBox.setAreas(*roomDB(), false);
+        QComboBox plain;
+        plain.setStyle(fusion.get());
+        QVERIFY(comboBox.isNested());
+        QVERIFY(delegateOf(comboBox) != delegateOf(plain));
+
+        comboBox.setStyle(windows.get());
+        plain.setStyle(windows.get());
+        for (const int areaId : {mBeta, mGamma, mDelta}) {
+            QCOMPARE(roomDB()->setAreaParent(areaId, std::nullopt), TRoomDB::AreaParentResult::Changed);
+        }
+        comboBox.setAreas(*roomDB(), false);
+        QVERIFY(!comboBox.isNested());
+        QCOMPARE(delegateOf(comboBox), delegateOf(plain));
+
+        QCOMPARE(roomDB()->setAreaParent(mBeta, mZeta), TRoomDB::AreaParentResult::Changed);
+        comboBox.setAreas(*roomDB(), false);
+        QVERIFY(delegateOf(comboBox) != delegateOf(plain));
     }
 };
 

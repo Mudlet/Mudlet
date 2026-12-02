@@ -48,10 +48,6 @@ public:
 
     void paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const override
     {
-        if (!mpComboBox->isNested()) {
-            QStyledItemDelegate::paint(painter, option, index);
-            return;
-        }
         const int indent = index.data(AreaComboBox::scmDepthRole).toInt() * AreaComboBox::scmIndentPerLevel;
         // The selection highlight spans the whole row, as in the plain list
         QStyleOptionViewItem background = option;
@@ -86,9 +82,7 @@ public:
     QSize sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const override
     {
         QSize size = QStyledItemDelegate::sizeHint(option, index);
-        if (mpComboBox->isNested()) {
-            size.rwidth() += index.data(AreaComboBox::scmDepthRole).toInt() * AreaComboBox::scmIndentPerLevel + AreaComboBox::scmBranchWidth;
-        }
+        size.rwidth() += index.data(AreaComboBox::scmDepthRole).toInt() * AreaComboBox::scmIndentPerLevel + AreaComboBox::scmBranchWidth;
         return size;
     }
 
@@ -99,8 +93,8 @@ private:
 
 AreaComboBox::AreaComboBox(QWidget* parent)
 : QComboBox(parent)
+, mpTreeDelegate(new AreaTreeDelegate(this))
 {
-    setItemDelegate(new AreaTreeDelegate(this));
     // Installed after QComboBox's own filters, so these see the list's clicks and keys first
     view()->installEventFilter(this);
     view()->viewport()->installEventFilter(this);
@@ -125,6 +119,7 @@ void AreaComboBox::setAreas(const TRoomDB& roomDB, const bool showDefaultArea)
         setItemData(row, entry.hasChildren, scmHasChildrenRole);
         mRowOfArea.insert(entry.areaId, row);
     }
+    useTreeDelegate(mNested);
     updateHiddenRows();
     updatePathToolTip();
 }
@@ -189,6 +184,32 @@ void AreaComboBox::paintEvent(QPaintEvent*)
     painter.drawComplexControl(QStyle::CC_ComboBox, option);
     option.currentText = displayedText();
     painter.drawControl(QStyle::CE_ComboBoxLabel, option);
+}
+
+// Set on the view, as QComboBox::setItemDelegate() may delete the delegate it replaces
+void AreaComboBox::useTreeDelegate(const bool tree)
+{
+    if (tree == (itemDelegate() == mpTreeDelegate)) {
+        return;
+    }
+    if (tree) {
+        mpStyleDelegate = itemDelegate();
+        view()->setItemDelegate(mpTreeDelegate);
+    } else if (mpStyleDelegate) {
+        view()->setItemDelegate(mpStyleDelegate);
+    }
+}
+
+void AreaComboBox::changeEvent(QEvent* event)
+{
+    // QComboBox picks the new style's delegate only in place of one it picked itself
+    if (event->type() == QEvent::StyleChange && itemDelegate() == mpTreeDelegate) {
+        useTreeDelegate(false);
+        QComboBox::changeEvent(event);
+        useTreeDelegate(true);
+        return;
+    }
+    QComboBox::changeEvent(event);
 }
 
 void AreaComboBox::setAreaExpanded(const int areaId, const bool expanded)

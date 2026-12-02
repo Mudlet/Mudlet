@@ -178,7 +178,10 @@ public:
     void announceMapLoaded(bool showPlayerArea);
     void requestMapperShown();
     // For changes the Lua API makes to the map or to the mapper's settings:
+    // Announced once the current event has been handled, however often a script changed the areas meanwhile
     void announceAreaListChanged();
+    // For whatever selects an area by name, which may be one a still running script has just made
+    void deliverAreaListChange();
     void announceAreaRenamed(const QString& oldName, const QString& newName);
     void requestPlayerAreaShown();
     void announceDefaultAreaVisibilitySet(bool wasShown);
@@ -679,6 +682,7 @@ private:
 
     // Used to flag whether the map auto-save needs to be done after the next interval:
     bool mUnsavedMap = false;
+    bool mAreaListChangePending = false;
     quint64 mRevision = 0;
     // Used to indicate that the last map save attempt failed:
     bool mSaveError = false;
