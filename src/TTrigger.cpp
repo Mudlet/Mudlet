@@ -740,6 +740,8 @@ bool TTrigger::setRegexCodeList(QStringList patterns, QList<int> patternKinds, b
     mPatternKinds.clear();
     mLuaConditionMap.clear();
     mColorPatternList.clear();
+    mPatternErrors.clear();
+    mPatternError.clear();
     mTriggerContainsPerlRegex = false;
 
     if (Q_UNLIKELY(patternKinds.size() != patterns.size())) {
@@ -764,7 +766,8 @@ bool TTrigger::setRegexCodeList(QStringList patterns, QList<int> patternKinds, b
     }
 
     if (existingTrigger && (patternKinds.empty()) && (!isFolder()) && (!mColorTrigger)) {
-        setError(tr("error: this trigger has no patterns defined"));
+        mPatternError = tr("error: this trigger has no patterns defined");
+        setError(mPatternError);
         mOK_init = false;
         // The old patterns' literals must go from the indexes too
         patternLiteralsChanged();
@@ -772,8 +775,6 @@ bool TTrigger::setRegexCodeList(QStringList patterns, QList<int> patternKinds, b
     }
 
     bool state = true;
-    // Collected, as setError() replaces the previous error
-    QStringList patternErrors;
 
     if (existingTrigger) {
         for (int i = 0; i < patterns.size(); i++) {
@@ -816,9 +817,10 @@ bool TTrigger::setRegexCodeList(QStringList patterns, QList<int> patternKinds, b
                         TDebug(Qt::white, Qt::red, TDebug::Category::Error, mName) << "REGEX ERROR: failed to compile, reason:\n" << error << "\n" >> mpHost;
                         TDebug(Qt::red, Qt::gray, TDebug::Category::Error, mName) << TDebug::csmContinue << R"(in: ")" << regexp.constData() << "\"\n" >> mpHost;
                     }
-                    patternErrors.append(qsl("<b>%1</b>")
-                                                 .arg(tr(R"(Error: in item %1, perl regex "%2" failed to compile, reason: "%3".)")
-                                                              .arg(QString::number(i + 1), QString(regexp.constData()).toHtmlEscaped(), QString(error).toHtmlEscaped())));
+                    mPatternErrors.insert(patternIndex,
+                                          qsl("<b>%1</b>")
+                                                  .arg(tr(R"(Error: in item %1, perl regex "%2" failed to compile, reason: "%3".)")
+                                                               .arg(QString::number(i + 1), QString(regexp.constData()).toHtmlEscaped(), QString(error).toHtmlEscaped())));
                     state = false;
                 } else {
                     // A (*NO_JIT) pattern compiles "successfully" to no JIT code, and pcre2_jit_match() then fails every subject
@@ -838,10 +840,11 @@ bool TTrigger::setRegexCodeList(QStringList patterns, QList<int> patternKinds, b
                 std::stringstream func;
                 func << "trigger" << mID << "condition" << i;
                 funcName = func.str();
-                const QString code = qsl("function %1() %2\nend").arg(funcName.c_str(), patterns[i]);
+                const QString conditionName = QString::fromStdString(funcName);
                 QString error;
-                if (!mpLua->compile(code, error, QString::fromStdString(funcName))) {
-                    patternErrors.append(
+                if (!mpLua->compileFunctionBody(conditionName, patterns[i], error, conditionName)) {
+                    mPatternErrors.insert(
+                            patternIndex,
                             qsl("<b>%1</b>")
                                     .arg(tr(R"(Error: in item %1, lua function "%2" failed to compile, reason: "%3".)").arg(QString::number(i + 1), patterns.at(i).toHtmlEscaped(), QString(error))));
                     state = false;
@@ -861,9 +864,10 @@ bool TTrigger::setRegexCodeList(QStringList patterns, QList<int> patternKinds, b
                 TTrigger::decodeColorPatternText(patterns.at(i), textAnsiFg, textAnsiBg);
 
                 if (textAnsiBg == scmIgnored && textAnsiFg == scmIgnored) {
-                    patternErrors.append(qsl("<b>%1</b>")
-                                                 .arg(tr("Error: in item %1, no colors to match were set - at least <i>one</i> of the foreground or background must not be <i>ignored</i>.")
-                                                              .arg(QString::number(i + 1))));
+                    mPatternErrors.insert(patternIndex,
+                                          qsl("<b>%1</b>")
+                                                  .arg(tr("Error: in item %1, no colors to match were set - at least <i>one</i> of the foreground or background must not be <i>ignored</i>.")
+                                                               .arg(QString::number(i + 1))));
                     state = false;
                     mColorPatternList.emplace_back(nullptr);
                     continue;
@@ -873,7 +877,8 @@ bool TTrigger::setRegexCodeList(QStringList patterns, QList<int> patternKinds, b
                 // TColorTable instance if it is successful:
                 if (!setupColorTrigger(textAnsiFg, textAnsiBg)) {
                     //: %1 is the number of the pattern in the trigger's list, %2 is the color pattern as saved
-                    patternErrors.append(
+                    mPatternErrors.insert(
+                            patternIndex,
                             qsl("<b>%1</b>").arg(tr(R"(Error: in item %1, color pattern "%2" names no color that can be matched.)").arg(QString::number(i + 1), patterns.at(i).toHtmlEscaped())));
                     mColorPatternList.emplace_back(nullptr);
                     state = false;
@@ -886,7 +891,9 @@ bool TTrigger::setRegexCodeList(QStringList patterns, QList<int> patternKinds, b
     }
 
     if (!state) {
-        setError(patternErrors.join(qsl("<br>")));
+        // Collected, as setError() replaces the previous error
+        mPatternError = mPatternErrors.values().join(qsl("<br>"));
+        setError(mPatternError);
     }
     mOK_init = state;
     patternLiteralsChanged();
@@ -2450,6 +2457,7 @@ bool TTrigger::setScript(const QString& script)
     if (script.isEmpty()) {
         mNeedsToBeCompiled = false;
         mOK_code = true;
+        mScriptError.clear();
     } else {
         mNeedsToBeCompiled = true;
         mOK_code = compileScript();
@@ -2460,14 +2468,15 @@ bool TTrigger::setScript(const QString& script)
 bool TTrigger::compileScript()
 {
     mFuncName = qsl("Trigger%1").arg(mID);
-    const QString code = qsl("function %1() %2\nend").arg(mFuncName, mScript);
     QString error;
-    if (mpLua->compile(code, error, qsl("Trigger: %1").arg(getName()))) {
+    if (mpLua->compileFunctionBody(mFuncName, mScript, error, qsl("Trigger: %1").arg(getName()))) {
         mNeedsToBeCompiled = false;
         mOK_code = true;
+        mScriptError.clear();
         return true;
     }
     mOK_code = false;
+    mScriptError = error;
     setError(error);
     return false;
 }

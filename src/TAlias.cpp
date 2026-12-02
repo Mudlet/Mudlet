@@ -36,6 +36,7 @@
 #include <QMap>
 #include <QMultiMap>
 #include <QPair>
+#include <QRegularExpression>
 #include <QSharedPointer>
 
 #include <cstdint>
@@ -309,8 +310,10 @@ void TAlias::compileRegex()
             TDebug(Qt::white, Qt::red, TDebug::Category::Error, mName) << "REGEX ERROR: failed to compile, reason:\n" << error << "\n" >> mpHost;
             TDebug(Qt::red, Qt::gray, TDebug::Category::Error, mName) << TDebug::csmContinue << R"(in: ")" << mRegexCode << "\"\n" >> mpHost;
         }
-        setError(qsl("<b>%1</b>").arg(tr(R"(Error: in "Pattern:", faulty regular expression, reason: "%1".)").arg(error)));
+        mRegexError = qsl("<b>%1</b>").arg(tr(R"(Error: in "Pattern:", faulty regular expression, reason: "%1".)").arg(error));
+        setError(mRegexError);
     } else {
+        mRegexError.clear();
         // A (*NO_JIT) pattern compiles "successfully" to no JIT code, and pcre2_jit_match() then fails every subject
         size_t jitSize = 0;
         mRegexJitCompiled = pcre2_jit_compile(re.data(), PCRE2_JIT_COMPLETE) == 0 && pcre2_pattern_info(re.data(), PCRE2_INFO_JITSIZE, &jitSize) == 0 && jitSize > 0;
@@ -366,17 +369,17 @@ bool TAlias::setScript(const QString& script)
 
 bool TAlias::compileScript()
 {
-    QString code = qsl("function Alias%1() %2\nend").arg(QString::number(mID), mScript);
-    QString aliasName = qsl("Alias: %1").arg(getName());
     mFuncName = qsl("Alias%1").arg(mID);
     QString error;
 
-    if (mpHost->mLuaInterpreter.compile(code, error, aliasName)) {
+    if (mpHost->mLuaInterpreter.compileFunctionBody(mFuncName, mScript, error, qsl("Alias: %1").arg(getName()))) {
         mNeedsToBeCompiled = false;
         mOK_code = true;
+        mScriptError.clear();
         return true;
     }
     mOK_code = false;
+    mScriptError = error;
     setError(error);
     return false;
 }
@@ -436,6 +439,18 @@ bool TAlias::checkIfNew()
 void TAlias::unmarkAsNew()
 {
     mIsNew = false;
+}
+
+bool TAlias::substitutionLoops(const QString& pattern, const QString& substitution)
+{
+    if (pattern.isEmpty() || substitution.isEmpty()) {
+        return false;
+    }
+    const QRegularExpression regex(pattern);
+    if (!regex.isValid()) {
+        return false;
+    }
+    return regex.match(substitution).capturedStart() != -1;
 }
 
 void TAlias::updateModuleMembership()

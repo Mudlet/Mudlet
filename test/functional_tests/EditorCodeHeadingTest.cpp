@@ -464,8 +464,8 @@ private slots:
         const int lines = static_cast<int>(controller()->textDocument()->lineCount());
         qInfo().noquote() << qsl("  the note reads \"%1\" and names line %2 of a document that has %3")
                                      .arg(compileMessage() ? compileMessage()->text() : QString(), QString::number(mpEditor->mEditorCompileErrorLine), QString::number(lines));
-        QVERIFY2(mpEditor->mEditorCompileErrorLine > lines,
-                 qPrintable(qsl("the compiler stopped on line %1 of a %2 line document, which is a line the reader can see - so this case is not the one past the end")
+        QVERIFY2(mpEditor->mEditorCompileErrorLine == lines,
+                 qPrintable(qsl("the note names line %1 of a %2 line document, rather than the last line the reader can see")
                                     .arg(QString::number(mpEditor->mEditorCompileErrorLine), QString::number(lines))));
 
         controller()->moveCaretToOffset(0, false);

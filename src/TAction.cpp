@@ -127,8 +127,7 @@ bool TAction::setScript(const QString& script)
 bool TAction::compileScript()
 {
     mFuncName = qsl("Action%1").arg(mID);
-    const QString code = qsl("function %1() %2\nend").arg(mFuncName, mScript);
-    if (QString error; mpHost->mLuaInterpreter.compile(code, error, qsl("Button: %1").arg(getName()))) {
+    if (QString error; mpHost->mLuaInterpreter.compileFunctionBody(mFuncName, mScript, error, qsl("Button: %1").arg(getName()))) {
         mNeedsToBeCompiled = false;
         mOK_code = true;
     } else {

@@ -19,13 +19,13 @@ local kParkZoom = 31
 
 -- The no-argument getMapZoom() reports the area the mapper is SHOWING, and only
 -- a repaint moves it onto the area a centring asked for, so waiting for it to
--- name a zoom is waiting for a paint of that area.
+-- name a zoom is waiting for a paint of that area. The wait is generous because
+-- a busy macOS runner can take seconds to get a paint in.
 local function waitForTheMapperToShow(zoom)
-  local waitedMs = 0
-  while getMapZoom() ~= zoom and waitedMs < 5000 do
+  local deadline = getEpoch() + 20
+  while getMapZoom() ~= zoom and getEpoch() < deadline do
     updateMap()
     pumpEvents(10)
-    waitedMs = waitedMs + 10
   end
   return getMapZoom() == zoom
 end
