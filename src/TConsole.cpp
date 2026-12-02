@@ -2406,7 +2406,8 @@ void TConsole::slot_searchBufferUp()
             if (documentShown()) {
                 mpDocument->revealRow(searchY);
             }
-            scrollTo(std::min(searchY + 3, buffer.getLastLineNumber()));
+            // Rows on the page can be any height, so those below a hit could push it off; there its own paragraph goes last
+            scrollTo(std::min(searchY + (documentShown() ? 1 : 3), buffer.getLastLineNumber()));
             mUpperPane->forceUpdate();
             if (documentShown()) {
                 mpDocument->forceUpdate();
@@ -2455,7 +2456,8 @@ void TConsole::slot_searchBufferDown()
             if (documentShown()) {
                 mpDocument->revealRow(searchY);
             }
-            scrollTo(std::min(searchY + 3, buffer.getLastLineNumber()));
+            // Rows on the page can be any height, so those below a hit could push it off; there its own paragraph goes last
+            scrollTo(std::min(searchY + (documentShown() ? 1 : 3), buffer.getLastLineNumber()));
             mUpperPane->forceUpdate();
             if (documentShown()) {
                 mpDocument->forceUpdate();

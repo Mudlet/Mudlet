@@ -38,6 +38,7 @@ class TConsole;
 class TDocumentSections;
 class TPaintPacer;
 class TParagraphLayout;
+class QTimer;
 class TLinkInteraction;
 class TTextSelection;
 
@@ -94,6 +95,8 @@ public:
 
     bool hasSelectedText() const;
     void clearSelection();
+    // Ends a drag whose release went elsewhere, so a press in the other view is not taken for its button still held
+    void stopDragScroll();
     // False with nothing to copy
     bool copySelection();
     void copySelectionAsHtml();
@@ -202,7 +205,7 @@ private:
     TBuffer& buffer() const;
     // Before anything reads the index: runs a rebuild asked for, follows rows trimmed off the top (which the buffer can
     // do while a packet is still being taken in), and rebuilds if rows went any other way. Rows added at the end wait
-    // for showNewLines().
+    // for indexNewRows().
     void catchUp();
     // A view that is not showing does no work for each change, and rebuilds once when it shows again
     bool deferredWhileHidden();
@@ -212,6 +215,8 @@ private:
     int rowOfLineId(qint64 lineId) const;
     void rebuild();
     void appendRows();
+    // catchUp() and then the rows added at the end; gives the row count before them
+    int indexNewRows();
     bool rowsWentInAboveTheEnd(int firstRow) const;
     // Puts the paragraph that holds the row back to an estimate, as its text or its rows changed
     void forgetParagraph(int row);
@@ -266,6 +271,9 @@ private:
     bool mMouseTracking = false;
     // The line of the summary a plain press landed on, which a release on it folds or unfolds; -1 for none
     qint64 mFoldPressLine = -1;
+    // Replays a move at mDragScrollPos while a drag in the upper view is held at its top or bottom edge
+    QTimer* mpDragScrollTimer = nullptr;
+    QPointF mDragScrollPos;
     bool mBlinkRegistered = false;
     // The message the caret was last in, so a mark's name is said once on arriving in it
     quint32 mCaretAnnouncedMessage = 0;

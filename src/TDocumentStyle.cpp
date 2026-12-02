@@ -154,6 +154,12 @@ QFont TDocumentStyle::heading(const int level) const
     static constexpr qreal scale[6] = {2.0, 1.5, 1.25, 1.0, 0.875, 0.85};
     QFont font = prose;
     font.setBold(true);
-    font.setPointSizeF(prose.pointSizeF() * scale[std::clamp(level, 1, 6) - 1]);
+    const qreal ratio = scale[std::clamp(level, 1, 6) - 1];
+    // A font set in pixels has a point size of -1, which Qt would refuse
+    if (prose.pixelSize() > 0) {
+        font.setPixelSize(qRound(prose.pixelSize() * ratio));
+    } else {
+        font.setPointSizeF(prose.pointSizeF() * ratio);
+    }
     return font;
 }
