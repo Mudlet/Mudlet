@@ -24,8 +24,10 @@
 #include <QComboBox>
 #include <QElapsedTimer>
 #include <QHash>
+#include <QPointer>
 #include <QSet>
 
+class QAbstractItemDelegate;
 class QKeyEvent;
 class TRoomDB;
 
@@ -53,7 +55,7 @@ public:
 
     // Replaces the items with the map's areas in TRoomDB::areasInListOrder(); the selection is left to the caller
     void setAreas(const TRoomDB&, bool showDefaultArea);
-    // Whether any area is nested; without, the list is drawn as a plain one, with no indent and no branch arrows
+    // Whether any area is nested; without, the list keeps the style's own rows, with no indent and no branch arrows
     bool isNested() const { return mNested; }
     bool isAreaExpanded(int areaId) const { return mExpandedAreaIds.contains(areaId); }
     void setAreaExpanded(int areaId, bool expanded);
@@ -64,8 +66,10 @@ public:
 
 protected:
     bool eventFilter(QObject*, QEvent*) override;
+    void changeEvent(QEvent*) override;
 
 private:
+    void useTreeDelegate(bool);
     void updateHiddenRows();
     void placePopup();
     bool isRowShown(int row) const;
@@ -77,6 +81,9 @@ private:
     void searchFor(const QString&);
 
     bool mNested = false;
+    QAbstractItemDelegate* mpTreeDelegate = nullptr;
+    // The one QComboBox chose for the style, put back when the map no longer nests anything
+    QPointer<QAbstractItemDelegate> mpStyleDelegate;
     // Only while the list is open: opening it starts again from the area on show
     QSet<int> mExpandedAreaIds;
     QHash<int, int> mRowOfArea;
