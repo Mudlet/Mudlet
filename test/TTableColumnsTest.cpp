@@ -37,6 +37,8 @@ private slots:
 
     void test_theLastSharedColumnTakesTheOddPixels() { QCOMPARE(TTableColumns::fit({500, 500, 500}, 100, 30), QList<int>({33, 33, 34})); }
 
+    void test_theOddPixelsDoNotTakeAColumnPastItsNaturalWidth() { QCOMPARE(TTableColumns::fit(QList<int>(8, 40), 319, 30), QList<int>({39, 40, 40, 40, 40, 40, 40, 40})); }
+
     void test_aColumnNarrowerThanTheMinimumKeepsItsWidth() { QCOMPARE(TTableColumns::fit({10, 500}, 100, 30), QList<int>({10, 90})); }
 
     void test_columnsBelowTheMinimumDoNotFit()
