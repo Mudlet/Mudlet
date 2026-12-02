@@ -134,6 +134,7 @@ class dlgTriggerEditor : public QMainWindow, private Ui::trigger_editor
     friend class dlgTriggerEditorUndoRedoTest;
     friend class EditorActivateActionTest;
     friend class EditorAddItemTest;
+    friend class EditorAliasAnchorNoticeTest;
     friend class EditorBannerViewSwitchTest;
     friend class EditorCaretReadingTest;
     friend class EditorChromeTest;
@@ -653,6 +654,10 @@ private:
     void showAliasLoopWarning(QTreeWidgetItem* pItem, const QString& name);
     void applyAliasState(QTreeWidgetItem* pItem, TAlias* pT, bool touchNotification = true, bool respectNewState = true);
     QString aliasNameForPattern(const TAlias* pT, const QString& typedName, const QString& pattern) const;
+    static bool aliasPatternIsPlainText(const QString& pattern);
+    const TAlias* currentAliasForNotice() const;
+    void showUnanchoredAliasNotice();
+    void anchorAliasPattern(int aliasID);
     void saveTimer();
     void saveKey();
     void saveScript();
