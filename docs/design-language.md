@@ -243,7 +243,7 @@ reading as part of the window.
 
 `inputStyleSheet(tokens, contentHeight, selectorPrefix)` draws everything a value is typed into
 or picked in - line edits, combo boxes, spin boxes - as one control: the `field`
-surface, a 1px border, `scmRadiusInput`, an accent frame on focus. Framing a
+surface, a 1px border, `scmRadiusInput`, the focus frame (below) on focus. Framing a
 `QComboBox` or a `QAbstractSpinBox` from a stylesheet removes the arrows the
 platform draws inside it, so the sheet claims those two only once it has tinted
 arrow PNGs cached to point at, and otherwise leaves them the platform's frame.
@@ -317,7 +317,10 @@ under the pointer and holds it while the button is down, and the stepper's own
 square lights the `hoverSoft` wash and then `accentSoft`. A segmented control
 follows the same reading - the one hairline its two halves share belongs to
 whichever of them is chosen, so the accent runs all the way round it, and the
-other half takes that pixel back as padding so nothing moves.
+other half takes that pixel back as padding so nothing moves. From the keyboard
+a half takes the focus frame instead of its hairline, its extra pixel out of
+its own padding; a half that is not chosen still leaves the middle edge to the
+chosen one.
 
 Scope it, never set it on a window: the editor sets it on each of its seven
 forms, the settings dialog passes `#settingsStack` so the rules stop at the
@@ -331,8 +334,9 @@ made on as one mark: a check box's box, a radio button's circle and the box a
 checkable card's title begins with. `scmChoiceIndicatorSize` across, the `field`
 surface inside, a 1px outline mixed from `card` towards `text`, and the corner
 that says which it is - `scmChoiceBoxRadius` for a box, half its own size for a
-circle. The hairline takes the accent under the pointer, on focus and once the
-choice is made; `accentSoft` washes the box while it is held down; an
+circle. The hairline takes the accent under the pointer and once the choice is
+made, and gives way to the focus frame from the keyboard, which keeps the mark
+and its picture their size; `accentSoft` washes the box while it is held down; an
 unavailable one drops to the same quiet border and let-down fill a disabled
 field takes. It also names the gap between the mark and the words, which a style
 would otherwise measure off the indicator it was going to draw itself - and so
@@ -369,9 +373,9 @@ settled by which was written last: the editor's segmented control gives its
 indicator no size at all, so the shared rules go first in that form's sheet and
 the segment's own follow.
 
-The accent on `:focus` is the keyboard's. A click does not focus a mark in
+The focus frame on `:focus` is the keyboard's. A click does not focus a mark in
 either window, so turning an option on and off again leaves nothing behind;
-tabbing onto it does, and that is what the ring is for.
+tabbing onto it does, and that is what the frame is for.
 `keepClickFocusOffControls(container)` says so outright - on the container the
 sheet was set on, after setting it - because otherwise the answer is the base
 style's rather than the design's. `QAbstractButton` reads
@@ -380,25 +384,26 @@ answered, and the base style under the app is replaced on every appearance
 change: `DarkTheme` over Fusion for the dark one, a plain `MudletProxyStyle`
 over Fusion for the light one (over the desktop's own style on Linux, or a
 style the player chose). Both answer `Qt::StrongFocus` on macOS with Qt 6.11, which is what
-left the accent sitting on a mark after a click; a platform whose style answered
+left the focus frame sitting on a mark after a click; a platform whose style answered
 `Qt::TabFocus` would have made the same code look correct. The helper reaches
 check boxes, radio buttons, push buttons and checkable cards, and leaves a
 control that asks for `Qt::NoFocus` where it is. `makeChevronRow()` calls it on
 the row it is given, since a search result's row is built long after the sheet
-naming its accent was set.
+naming its focus frame was set.
 
 ### Buttons
 
 `buttonStyleSheet(tokens, contentHeight, selectorPrefix)` draws the ordinary push button: the
 field's corner and content height on a face lifted off the card rather than sunk
 into it, since a button is pressed where a field is typed into. Accent hairline
-on hover and focus, `hoverSoft` then `accentSoft` behind it, and an unavailable
+on hover and the focus frame from the keyboard, `hoverSoft` then `accentSoft`
+behind it, and an unavailable
 one written in `disabledText` on nothing at all. A button carrying a menu says so
 with the same chevron a combo box drops its list under, cached by
 `themedArrowFile()` and only claimed once that file exists; no selector can ask
 whether a button has a menu, so the room the words are held clear by is what
-that rule's own width reserves through `PM_MenuButtonIndicator`. Its accent on
-focus is the keyboard's too, and `keepClickFocusOffControls()` is what keeps a
+that rule's own width reserves through `PM_MenuButtonIndicator`. Its focus
+frame is the keyboard's too, and `keepClickFocusOffControls()` is what keeps a
 click from leaving it behind - see the paragraph closing the section above.
 
 A button that has to stay a `QToolButton` - because the body of it acts and the
@@ -466,6 +471,55 @@ Three kinds of button are left out on purpose:
   them - the content height included.
 - **The editor's placeholders** (`uiDesign::PlaceholderButton`) are tool buttons
   painting their own dashed frame, so no `QPushButton` rule reaches them.
+
+### Keyboard focus is a frame of its own colour
+
+Every control the keyboard reaches shows the focus the one way: a frame
+`scmFocusBorderWidth` (2px) wide in `tokens.focus`, drawn where its hairline
+is. The colour is not the accent. The accent is the platform's highlight, and
+on macOS's light appearance that is `#a5cdff`, which reads at 1.48:1 on the page
+and 1.65:1 on a card; the dark theme's `#2a82da` reads at 2.57:1 on a card. A
+frame in either is found only by a reader who already knows where to look. So
+`themeTokens()` walks the accent towards black on a light page and towards white
+on a dark one until it reads at `scmQuietMinimumRatio` (3:1) on the page, the
+pane, a card and a field at once - a frame is read against the surface round it
+and the fill inside it - which on this Mac is `#6e88aa` on light and `#4e97e0`
+on dark. The hue stays the accent's. The button face and the code heading's
+strip are not among those four: a focused button's frame reads at 2.71:1 on its
+face on dark, and the compile note's at 2.61:1 on the strip on light.
+
+The frame is two pixels rather than one because colour alone is not enough. An
+unticked mark's resting outline already stands near 3:1, and the walked colour
+is 1.08:1 from it, so on a mark it is the width that sets the focus apart from
+rest.
+
+Nothing moves for the wider frame. Each rule takes the extra pixel back out of
+its padding - the fields', the buttons', the disclosure button's, the
+segments', and those of the window rules that pad a control of their own: the
+settings search field and its back buttons, the editor's search field, the
+About dialog's page buttons and its third-party toggle. Where the padding is
+nothing it goes below it: a chip's `padding: -1px` keeps the frame width its
+layout is placed inside, and a mark's keeps the box and the 13px picture in it
+their size. The editor's crosses that empty a field (`editorCrossStyleSheet()`)
+have no hairline at rest, only `scmEditorCrossInset` of padding, and the frame
+is drawn in that. What a sheet places off the padding rectangle is put back with
+`right`: a combo box's drop-down, a push button's menu chevron and a split
+button's menu half. A painted frame - `AboutLinkButton`, `SidebarToggle` and
+`PlaceholderButton`'s dashes - grows inwards from its hairline on the same arc.
+A window rule that wins the tie with a `:focus` rule and carries a border of its
+own - the connection dialog's error and read-only fields, the notepad's warning,
+the editor's listening key field, the About dialog's Copy while it shows that it
+copied - carries the field's padding too, or only the colour, since the focus
+rule's narrower padding would otherwise move the words. The tab strips' focus
+underline (`scmTabFocusUnderlineWidth`), the settings sidebar's ring and the
+settings notice keep their own widths and take the colour.
+
+Two keep a hairline. A primary button's rule comes after the focus rule and
+wins the tie, so a focused primary keeps its accent hairline, and that rule
+carries the button's padding so the focus rule's narrower one does not reach
+it. And a settings chevron row's arrow is a
+background image placed against the padding rectangle, which a stylesheet
+cannot offset, so its frame stays 1px, in the focus colour.
 
 ### A colour is shown apart from the buttons that change it
 
@@ -725,13 +779,13 @@ word has `scmTabPaddingTop` over it and `scmTabPaddingBottom` under it, which is
 `scmTabUnderlineAir` of air and the underline's own room.
 
 From the keyboard the chosen tab's underline thickens to
-`scmTabFocusUnderlineWidth`, growing up into that air, so neither the word nor
-the strip moves, and nothing else changes. Elsewhere the design shows the
-keyboard with an accent border, but a border round a word would push the first
-word off the content's line, and the underline is already the accent the eye
-goes to. Qt gives `:focus` only to the current tab, only while the bar holds the
-focus, and the bars take it by Tab alone (`Qt::TabFocus`), so a click leaves no
-thick underline behind. `QCommonStyle` also frames a focused tab's word with the
+`scmTabFocusUnderlineWidth` and takes the focus colour, growing up into that
+air, so neither the word nor the strip moves, and nothing else changes.
+Elsewhere the design shows the keyboard with the focus frame, but a frame round
+a word would push the first word off the content's line, and the underline is
+already the line the eye goes to. Qt gives `:focus` only to the current tab,
+only while the bar holds the focus, and the bars take it by Tab alone
+(`Qt::TabFocus`), so a click leaves no thick underline behind. `QCommonStyle` also frames a focused tab's word with the
 platform's focus rectangle, which the bar's `outline: none` takes away.
 
 Every tab is measured at the chosen weight, so choosing another tab moves no tab
@@ -881,8 +935,8 @@ walked against the page with `readableOn()` since every word on this strip stand
 on the page, at the chosen weight, on the accent underline under the tab's
 content: the indicator, the word and the cross. Under the pointer the word takes
 `accentText` and nothing else. The main window's bar takes no keyboard focus; a
-detached window's does, and there the underline thickens as it does on the
-sheet's strips.
+detached window's does, and there the underline thickens and takes the focus
+colour as it does on the sheet's strips.
 
 New output is how a profile behind another tab says it has text waiting, and the
 marks it puts on the tab are the ones it always had: bold for text from the game,
@@ -935,7 +989,7 @@ and `UnderlinedTabStripTest` reads every strip the sheet draws off a grab.
 The panel down the left is one component, not two that resemble each other.
 `sidebarStyleSheet(listName, separatorName, itemColor, metrics, tokens)` draws
 all of it: the pill per item, the hover wash, the chosen item's gradient and its
-accent bar, the ring that says the list holds the keyboard
+accent bar, the ring in the focus colour that says the list holds the keyboard
 (`[settingsFocused="true"]`), the collapsed variants (`[settingsRail="true"]`)
 and the divider rows. `setSidebarCollapsed(pane, list, separatorName, collapsed,
 metrics)` is the other half - the pane's width and margins, the `settingsRail`
@@ -2096,8 +2150,9 @@ window on every show.
 ...and one dynamic property, `notepadFieldState`, which the prefix field carries
 the value `"warning"` on while the reading below applies. It is drawn by a rule
 written after `inputStyleSheet()` so it wins the specificity tie against that
-recipe's `:focus` frame, the way the connection dialog's `"error"` rule does, and
-it needs `uiDesign::repolish()` after every change.
+recipe's `:focus` frame, the way the connection dialog's `"error"` rule does,
+with the field's own padding so the focus frame's narrower one does not move the
+words, and it needs `uiDesign::repolish()` after every change.
 
 The toolbar keeps the `.ui` file's own `toolBar` name, because `saveState()` and
 `restoreState()` find a bar by it and the window's layout is kept under
@@ -2577,8 +2632,8 @@ it does not; and choosing another tab moves neither the strip nor any tab's
 rectangle, while the underline follows the choice. The notepad's + is read
 standing on the hairline, its box ending where the line does; with the focus
 given to its strip from the keyboard the chosen underline reads four rows deep
-with the word where it was, and a click on a tab leaves the strip without the
-focus.
+in the focus colour with the word where it was, and a click on a tab leaves the
+strip without the focus.
 
 **The marks and the buttons** are measured off pixels rather than off palettes,
 since neither carries a word: `SettingsShellNavigationTest` reads a page's check
@@ -2596,6 +2651,23 @@ the primary's hover has to sit nearer the accent than its rest, its press apart
 from its hover, `accentText` has to clear `scmTextMinimumRatio` on the hover and
 `primaryPressedInk()` on the press, and the plain button's three states have to
 stay apart.
+
+**`test/functional_tests/FocusFrameContrastTest.cpp`** holds the focus frame
+to its reason. On the tokens alone, for macOS's pale blue on white, a pale
+yellow, a pale pink and the dark theme's palette, `focus` has to read at
+`scmQuietMinimumRatio` on the page, the pane, a card and a field, where the
+accent does not. Then, in both appearances - the light one with the pale blue
+set on the application, since the offscreen platform's own accent is already
+deep - the keyboard focus goes to the editor's name field, a pattern's type
+list, a check box unticked and ticked, both matching mode segments, an event
+chip and a push button on a page. Each takes a `StyleChange` while it holds
+the focus, so a box that differs from the resting one is laid out again, and
+then the grab is measured: the frame along the middle of its top edge has to be
+`tokens.focus`, `scmFocusBorderWidth` deep and wider than the hairline, at 3:1
+on what is outside it and on the fill inside it; the control, the frame and the
+nearest control beside it have to be where they were; and no pixel inside the
+frame may change but a field's caret. The push button's frame is held against
+the page round it alone, since its face is none of the four surfaces.
 
 **Adding a surface to the design language means adding it to both**: its files
 to `scannedFiles()` in the scan, and its window to the walk in the audit.

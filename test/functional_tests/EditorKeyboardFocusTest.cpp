@@ -121,7 +121,7 @@ private:
     const QString mTableVariableName = qsl("keyboardFocusTable");
     const QString mOffsetTimerName = qsl("keyboardFocusOffsetTimer");
 
-    // Room round a cross for its hairline, and the most a pixel of it may differ from the accent
+    // Room round a cross for its frame, and the most a pixel of it may differ from the focus colour
     static constexpr int scmShotMargin = 2;
     static constexpr int scmInkTolerance = 8;
 
@@ -1434,7 +1434,7 @@ private slots:
         }
     }
 
-    // The keyboard on a cross shows as the accent hairline, which neither moves anything nor comes with the pointer
+    // The keyboard on a cross shows as the focus frame, which neither moves anything nor comes with the pointer
     void test_theCrossesShowTheKeyboardOnThem()
     {
         const auto appearanceBefore = mudlet::self()->mAppearance;
@@ -1467,7 +1467,7 @@ private slots:
                                    {Section::Keys, mpEditor->mpButton_keyClear, mpEditor->mpKeysMainArea->lineEdit_key_name}};
         for (const auto& [appearanceName, appearance] : QList<QPair<QString, enums::Appearance>>{{qsl("dark"), enums::Appearance::dark}, {qsl("light"), enums::Appearance::light}}) {
             TestPixels::setAppearanceAndWait(appearance);
-            const QColor accent = uiDesign::themeTokens().accent;
+            const QColor focus = uiDesign::themeTokens().focus;
             for (const Cross& cross : crosses) {
                 show(cross.section);
                 if (cross.section == Section::Triggers) {
@@ -1480,7 +1480,7 @@ private slots:
                 cross.pAway->setFocus(Qt::TabFocusReason);
                 const QImage atRest = shotAround(cross.pCross);
                 const QList<QRect> restingRow = rowGeometry(cross.pCross);
-                QVERIFY2(pixelsOf(atRest, accent) == 0, qPrintable(qsl("%1: the accent is on the cross without the keyboard").arg(where)));
+                QVERIFY2(pixelsOf(atRest, focus) == 0, qPrintable(qsl("%1: the focus colour is on the cross without the keyboard").arg(where)));
 
                 // Set as Qt sets it when the pointer comes in: QTest::mouseMove() does not on every platform
                 cross.pCross->setAttribute(Qt::WA_UnderMouse, true);
@@ -1489,11 +1489,11 @@ private slots:
                 cross.pCross->setAttribute(Qt::WA_UnderMouse, false);
                 cross.pCross->update();
                 QVERIFY2(hovered != atRest, qPrintable(qsl("%1: the pointer's wash did not show, so the cross was not drawn as under it").arg(where)));
-                QVERIFY2(pixelsOf(hovered, accent) == 0, qPrintable(qsl("%1: the accent comes with the pointer").arg(where)));
+                QVERIFY2(pixelsOf(hovered, focus) == 0, qPrintable(qsl("%1: the focus colour comes with the pointer").arg(where)));
 
                 cross.pCross->setFocus(Qt::TabFocusReason);
                 const QImage focused = shotAround(cross.pCross);
-                QVERIFY2(pixelsOf(focused, accent) > 0, qPrintable(qsl("%1: nothing shows the keyboard on the cross").arg(where)));
+                QVERIFY2(pixelsOf(focused, focus) > 0, qPrintable(qsl("%1: nothing shows the keyboard on the cross").arg(where)));
                 QVERIFY2(rowGeometry(cross.pCross) == restingRow, qPrintable(qsl("%1: the keyboard on the cross moved its row").arg(where)));
                 cross.pAway->setFocus(Qt::TabFocusReason);
             }
