@@ -6800,6 +6800,34 @@ feedTriggers("%1\n%2\nabove\nlengthen the line above\nsplit at a line feed\nlast
         QCOMPARE(shown.at(head).at(1).toString().mid(block.contentStart), qsl("SpecEchoHead extra"));
     }
 
+    // The commit wraps the line at the echoed line feed after lineShown has read it, and that drops the split heading's tag
+    void test_aHeadingATriggerEchoesALineFeedOntoIsNoLongerABlock()
+    {
+        QVERIFY(writeProfile(qsl("Headless Shown Split Heading"), QString()));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = qsl("Headless Shown Split Heading"), .connect = false}), THeadlessSession::StartResult::started);
+        QSignalSpy shown(&session, &THeadlessSession::lineShown);
+        QVERIFY(session.runLua(qsl(R"lua(tempRegexTrigger("^SpecEchoHead$", [[echo(" extra\ntail")]]))lua")));
+        QVERIFY(session.runLua(feedMarkdown(qsl("# SpecEchoHead\\n"))));
+        const qsizetype head = outputTexts(shown).indexOf(qsl("SpecEchoHead extra\ntail"));
+        QVERIFY2(head >= 0, qPrintable(outputTexts(shown).join(QChar::LineFeed)));
+        QCOMPARE(markdownOf(shown, head, 7).kind, THeadlessSession::MarkdownBlock::Kind::none);
+        const TBuffer& buffer = session.host()->mainConsoleModel().buffer;
+        const auto rowOf = [&buffer](const QString& text) {
+            for (int row = static_cast<int>(buffer.lineBuffer.size()) - 1; row >= 0; --row) {
+                if (buffer.lineBuffer.at(row).endsWith(text)) {
+                    return row;
+                }
+            }
+            return -1;
+        };
+        const int headRow = rowOf(qsl("SpecEchoHead extra"));
+        const int tailRow = rowOf(qsl("tail"));
+        QVERIFY(headRow >= 0 && tailRow > headRow);
+        QVERIFY(!buffer.markdownBlock(headRow));
+        QVERIFY(!buffer.markdownBlock(tailRow));
+    }
+
     void test_linesATriggerFeedsAreNotBlocks()
     {
         QVERIFY(writeProfile(qsl("Headless Shown Fed"), QString()));

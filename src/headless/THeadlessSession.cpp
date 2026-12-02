@@ -3412,6 +3412,10 @@ THeadlessSession::ShownLine THeadlessSession::wholeLine(const TBuffer& buffer, c
         format.resize(text.size(), format.empty() ? TChar() : format.back());
     }
     ShownLine line{text, buffer.promptBuffer.at(first), textRuns(text, TLineFormat(std::move(format)), mpHost->mFgColor, mpHost->mBgColor), arrivalTime(buffer, first), false, lineIds};
+    // The commit wraps a line feed a trigger wrote only after lineShown, which drops the split line's tag
+    if (text.contains(QChar::LineFeed)) {
+        return line;
+    }
     line.markdown = markdownBlock(buffer, first);
     // The tag's offsets count past the first row's indent, which this text may keep, as when a trigger rewrapped the line
     if (const int shift = buffer.markdownHeadIndent(first) - firstPadding) {
