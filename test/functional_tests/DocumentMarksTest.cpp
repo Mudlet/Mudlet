@@ -938,6 +938,27 @@ private slots:
         QCOMPARE(pixelAt(image, gutterX(upper()), rowTop(upper(), row) + upper()->mIndex.height(row) / 2.0), colourOf(upper()->style(), TMarkdownMark::Kind::Ok).rgb());
     }
 
+    // Painting asks this of every paragraph on screen, with the view's heights, where a wrapped paragraph's rows take none
+    void test_theGutterBelowALongWrappedParagraphIsQuick()
+    {
+        mpConsole->buffer.setBufferSize(100000, 100);
+        send(marked(qsl("mark=ok"), QString(qsl("many words wrapping ")).repeated(40000) + qsl("\n- the item after it\n")));
+        paintSettled(upper());
+        const int item = buffer().paragraphHead(rowOf(qsl("the item after it")));
+        const int wrapped = item - buffer().paragraphHead(item - 1);
+        QVERIFY2(wrapped > 2000, qPrintable(qsl("the paragraph wrapped to only %1 rows").arg(wrapped)));
+        QElapsedTimer timer;
+        timer.start();
+        TMarkGutter gutter;
+        for (int pass = 0; pass < 10; ++pass) {
+            gutter = documentMarks::gutterFor(buffer(), item, buffer().paragraphLast(item), &upper()->mIndex);
+        }
+        const qint64 elapsed = timer.elapsed();
+        QCOMPARE(gutter.mark.kind, TMarkdownMark::Kind::Ok);
+        QVERIFY(!gutter.dot);
+        QVERIFY2(elapsed < 1000, qPrintable(qsl("%1 ms for ten gutters").arg(elapsed)));
+    }
+
     void test_aLongMarkedMessageIsJoinedAllAlongOrNotAtAll()
     {
         QStringList lines;

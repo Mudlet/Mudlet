@@ -93,9 +93,10 @@ TMarkGutter gutterFor(const TBuffer& buffer, const int head, const int last, con
     if (gutter.mark.kind == TMarkdownMark::Kind::None) {
         return gutter;
     }
-    int above = head - 1;
+    // A paragraph at a time, as rowAfter() goes: a wrapped paragraph's rows take no room, and messageOf() walks each back
+    int above = head > 0 ? buffer.paragraphHead(head - 1) : -1;
     while (above >= 0 && messageOf(buffer, above) == message && takesNoRoom(buffer, above, index)) {
-        --above;
+        above = above > 0 ? buffer.paragraphHead(above - 1) : -1;
     }
     const quint32 before = above >= 0 ? messageOf(buffer, above) : 0;
     gutter.dot = before != message && !takesNoRoom(buffer, head, index);
