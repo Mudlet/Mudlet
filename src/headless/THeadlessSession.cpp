@@ -3651,7 +3651,7 @@ void THeadlessSession::sendLineUpdates()
             ++last;
         }
         const ShownLine shown = wholeLine(buffer, first, last);
-        updates.append({buffer.lineIdBuffer.at(first), shown.text, shown.runs, shown.isPrompt, false});
+        updates.append({buffer.lineIdBuffer.at(first), shown.text, shown.runs, shown.isPrompt, false, shown.markdown});
     }
     if (updates.isEmpty()) {
         return;
