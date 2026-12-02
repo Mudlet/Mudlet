@@ -374,6 +374,44 @@ private slots:
         QVERIFY(buffer.buffer.at(row).at(9).isFound());
     }
 
+    // Rows below a hit can be any height on the page, so the hit's own paragraph is the one put at the bottom
+    void test_aSearchHitsOwnParagraphIsTheLastShown()
+    {
+        TBuffer& buffer = mpConsole->buffer;
+        QStringList lines = numbered(300);
+        lines[100] = qsl("A first needle in the text");
+        lines[200] = qsl("A second needle in the text");
+        feed(lines);
+        const int first = static_cast<int>(buffer.lineBuffer.indexOf(lines[100]));
+        const int second = static_cast<int>(buffer.lineBuffer.indexOf(lines[200]));
+        QVERIFY(first >= 0 && second > first);
+        mpConsole->mpBufferSearchBox->setText(qsl("needle"));
+        mpConsole->slot_searchBufferUp();
+        settle();
+        QCOMPARE(mpDocument->upper()->lastVisibleRow(), buffer.paragraphLast(second));
+        mpConsole->slot_searchBufferUp();
+        settle();
+        QCOMPARE(mpDocument->upper()->lastVisibleRow(), buffer.paragraphLast(first));
+        mpConsole->slot_searchBufferDown();
+        settle();
+        QCOMPARE(mpDocument->upper()->lastVisibleRow(), buffer.paragraphLast(second));
+    }
+
+    // A trigger runs before its packet's lines reach the view, so the view has to take them in to scroll to one
+    void test_aTriggerScrollsToALineOfItsOwnPacket()
+    {
+        TBuffer& buffer = mpConsole->buffer;
+        feed(numbered(300));
+        QVERIFY(lua()->compileAndExecuteScript(qsl("tempExactMatchTrigger('Scroll back', [[scrollTo(getLineNumber() - 9)]])")));
+        QStringList lines = numbered(100, qsl("More"));
+        lines[60] = qsl("Scroll back");
+        feed(lines);
+        const int row = static_cast<int>(buffer.lineBuffer.lastIndexOf(qsl("Scroll back")));
+        QVERIFY(row >= 0);
+        QVERIFY(split());
+        QCOMPARE(mpDocument->upper()->lastVisibleRow(), buffer.paragraphLast(row - 10));
+    }
+
     // A background profile's console is hidden, and its open split must catch up with what came in meanwhile
     void test_aHiddenConsoleCatchesUpWhenShown()
     {

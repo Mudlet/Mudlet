@@ -112,7 +112,7 @@ private:
     TBuffer& buffer() const;
     // Before anything reads the index: runs a rebuild asked for, follows rows trimmed off the top (which the buffer can
     // do while a packet is still being taken in), and rebuilds if rows went any other way. Rows added at the end wait
-    // for showNewLines().
+    // for indexNewRows().
     void catchUp();
     // A view that is not showing does no work for each change, and rebuilds once when it shows again
     bool deferredWhileHidden();
@@ -122,6 +122,8 @@ private:
     int rowOfLineId(qint64 lineId) const;
     void rebuild();
     void appendRows();
+    // catchUp() and then the rows added at the end; gives the row count before them
+    int indexNewRows();
     bool rowsWentInAboveTheEnd(int firstRow) const;
     // Puts the paragraph that holds the row back to an estimate, as its text or its rows changed
     void forgetParagraph(int row);
