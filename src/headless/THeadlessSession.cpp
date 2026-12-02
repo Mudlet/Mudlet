@@ -822,6 +822,14 @@ THeadlessSession::StartResult THeadlessSession::finishStart(const Options& optio
                 connect(&pNewHost->mainConsoleModel().mNotifier, &TConsoleModelNotifier::markdownMarkChanged, this, [this, pNewHost](const quint32 message) {
                     // Only the buffer's Markdown state sends it, so it is there to read
                     const QString mark = pNewHost->mainConsoleModel().buffer.markdown()->mMessages.mark(message).name();
+                    // Lines held for lineShown until an enclosing pass ends were read before this change, and are sent after it
+                    for (QList<ShownLine>& lines : mShownLinesOfPasses) {
+                        for (ShownLine& line : lines) {
+                            if (line.markdown.kind != MarkdownBlock::Kind::none && line.markdown.message == message) {
+                                line.markdown.mark = mark;
+                            }
+                        }
+                    }
                     const QString profile = mProfileName;
                     ++gSignalsBeingHandedOut;
                     emit markdownMarkChanged(profile, message, mark);

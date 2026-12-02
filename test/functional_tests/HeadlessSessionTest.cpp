@@ -2723,6 +2723,27 @@ end))lua");
         QCOMPARE(marks.at(0).at(2).toString(), qsl("ok"));
     }
 
+    // The fed line is held for lineShown until the trigger's own line is sent, which is after the mark changed
+    void test_aMarkChangeReachesALineHeldForLineShown()
+    {
+        const QString name = qsl("Headless Markdown Mark Held");
+        QVERIFY(writeProfile(name, QString()));
+        THeadlessSession session;
+        QSignalSpy shown(&session, &THeadlessSession::lineShown);
+        QSignalSpy marks(&session, &THeadlessSession::markdownMarkChanged);
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(qsl("tempRegexTrigger('^SpecHeldOuter$', [[feedTelnet('\\27]67;1;id=x:mark=busy\\27\\\\B\\n\\27]67;2;id=x:mark=ok\\27\\\\\\n')]])")));
+        QVERIFY(session.runLua(qsl(R"lua(feedTriggers("SpecHeldOuter\n"))lua")));
+        const qsizetype line = outputTexts(shown).indexOf(qsl("B"));
+        QVERIFY2(line >= 0, qPrintable(outputTexts(shown).join(QChar::LineFeed)));
+        QCOMPARE(marks.count(), 1);
+        QCOMPARE(marks.at(0).at(2).toString(), qsl("ok"));
+        const THeadlessSession::MarkdownBlock block = markdownOf(shown, line, 7);
+        QCOMPARE(block.id, qsl("x"));
+        QCOMPARE(block.message, marks.at(0).at(1).value<quint32>());
+        QCOMPARE(block.mark, qsl("ok"));
+    }
+
     // An app may still show the message though the console no longer holds its lines
     void test_aMarkChangeForAMessageWithNoLinesLeftStillArrives()
     {
