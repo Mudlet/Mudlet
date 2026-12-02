@@ -263,6 +263,9 @@ public:
     static int auditAreas(lua_State*);
     static int getAreaExits(lua_State*);
     static int getAreaGraph(lua_State*);
+    static int setAreaParent(lua_State*);
+    static int getAreaParent(lua_State*);
+    static int getAreaChildren(lua_State*);
     static int getAreaExploration(lua_State*);
     static int getAreaConnections(lua_State*);
     static int setMergeTables(lua_State*);

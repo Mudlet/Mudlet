@@ -2373,6 +2373,18 @@ shell, and none on the dialog.
 | `modulesNotice` | The `dlgSystemMessageArea` under the explanation, which `showImportStatus()` brings out in its warning reading and which stays until dismissed; `label_importStatus` is left hidden and unused |
 | `installButton`, `uninstallButton`, `helpButton` | The `.ui` file's buttons at the trailing end of the foot, carrying `packages-install-file.svg`, `editor-delete.svg` and `about-docs.svg` |
 
+...and the area properties dialog's, with an `areaProperties*` prefix. `dlgAreaProperties` is
+built in code, a form with the area's parent area, and
+`applyAreaPropertiesStyle()` sets one sheet on its shell - the page, the input and button
+recipes scoped to it, and the labels in the chrome tone - again on every appearance change.
+
+| Name | What it is |
+| --- | --- |
+| `areaPropertiesShell` | The runtime-built root widget the sheet is set on |
+| `areaPropertiesForm` | The form: the parent area |
+| `areaPropertiesParent` | The list choosing the area this one is nested in, or none for the top level; not there for the default area |
+| `areaPropertiesButtons` | OK and Cancel, or Close for the default area, which has no parent to choose. OK carries `uiDesign::scmProp_primaryButton` |
+
 Three of the `settings*` names are not the settings dialog's alone.
 `settingsRail` and `settingsFocused` are the contract `SidebarItemDelegate` and
 `sidebarStyleSheet()` are written against, and `settingsSurface` - which
