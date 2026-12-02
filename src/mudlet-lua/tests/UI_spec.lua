@@ -1731,6 +1731,50 @@ describe("Tests UI functions", function()
       assert.are.equal(250, mp.max)
     end)
 
+    -- the distinct values a line gives a stat, so a wrong one beside the right one still fails
+    local function readingsOf(hits, stat)
+      local found, seen = {}, {}
+      for _, hit in ipairs(hits) do
+        if hit.stat == stat then
+          local value = hit.percent and (hit.percent .. "%") or (hit.current .. "/" .. tostring(hit.max))
+          if not seen[value] then
+            seen[value] = true
+            found[#found + 1] = value
+          end
+        end
+      end
+      return found
+    end
+
+    describe("should give each stat its own numbers", function()
+      local cases = {
+        { "Hp 120/120 Mp 80/80 Mv 90/90 >", { hp = "120/120", mp = "80/80", mv = "90/90" } },
+        { "Hp 50/100 Mp 30/40 Mv 90/90 >", { hp = "50/100", mp = "30/40", mv = "90/90" } },
+        { "HP 120/120  MP 80/80", { hp = "120/120", mp = "80/80" } },
+        { "hp100/120 mp50/60", { hp = "100/120", mp = "50/60" } },
+        { "Hp 87% Mp 80%", { hp = "87%", mp = "80%" } },
+        { "<523/600hp 210/250m 80/100mv>", { hp = "523/600", mp = "210/250", mv = "80/100" } },
+        { "523/600 hp 400/500 mp", { hp = "523/600", mp = "400/500" } },
+        { "<100/120hp 50/60mana>", { hp = "100/120", mp = "50/60" } },
+        { "<87%hp 80%m>", { hp = "87%", mp = "80%" } },
+        { "HP: 523/600 MP: 210/250", { hp = "523/600", mp = "210/250" } },
+        { "HP: 523/600 MP:", { hp = "523/600" } },
+        { "Exp 45% <523/600hp 80/80m>", { hp = "523/600", mp = "80/80" } },
+        { "XP 45% 523/600 hp 80/80 mp >", { hp = "523/600", mp = "80/80" } },
+        { "HP: 523/600 80/100mv", { hp = "523/600", mv = "80/100" } },
+        { "<Hp:100/100 Mana:50/50 120/150mv>", { hp = "100/100", mp = "50/50", mv = "120/150" } },
+      }
+      for _, case in ipairs(cases) do
+        local line, expected = case[1], case[2]
+        it(line, function()
+          local hits = BaseUI.parseVitalsLine(line)
+          for _, stat in ipairs({ "hp", "mp", "mv" }) do
+            assert.are.same(expected[stat] and { expected[stat] } or {}, readingsOf(hits, stat), stat)
+          end
+        end)
+      end
+    end)
+
     it("should parse a Swedish LK/MP prompt with aligned numbers", function()
       local hits = BaseUI.parseVitalsLine("LK:  74/114  MP:   34/98")
       local hp = reading(hits, "hp", "curmax")
@@ -2394,6 +2438,326 @@ describe("Tests UI functions", function()
       BaseUI.onVitalsLine()
       assert.are.equal(1, #applied)
     end)
+
+    it("should give each stat of a label-first prompt its own numbers", function()
+      for _ = 1, 3 do
+        see("Hp 50/100 Mp 30/40 Mv 90/90 >")
+      end
+      -- a score row at the start of a line is read on first sight, so only the last pass has the gated stats
+      assert.are.same({ hp = { current = 50, max = 100 }, mp = { current = 30, max = 40 }, mv = { current = 90, max = 90 } },
+        applied[#applied])
+      for _, update in ipairs(applied) do
+        assert.is_true(update.mp == nil or update.mp.current == 30, "mp read from another stat's numbers")
+      end
+    end)
+  end)
+
+  describe("Test the starter UI's chat unread counts", function()
+    if not (type(BaseUI) == "table" and type(BaseUI.routeChatLine) == "function") then
+      it("needs the base UI package installed", function()
+        pending("BaseUI.routeChatLine is unavailable in this profile")
+      end)
+      return
+    end
+
+    local stubbed = { "unread", "activeChatTab", "refreshChatTabs", "chats", "build", "checkMapData", "dormant",
+      "lastChatLine", "gmcpChat", "recentCaptures" }
+    local globals = { "line", "getLineNumber", "selectCurrentLine", "copy", "deselect" }
+    local saved, savedGlobals, lineNumber
+
+    before_each(function()
+      saved, savedGlobals, lineNumber = {}, {}, 5000
+      for _, key in ipairs(stubbed) do
+        saved[key] = BaseUI[key]
+      end
+      for _, key in ipairs(globals) do
+        savedGlobals[key] = _G[key]
+      end
+      local pane = { appendBuffer = function() end, show = function() end, hide = function() end }
+      BaseUI.chats = { all = pane, tells = pane, channels = pane }
+      BaseUI.unread = { all = 0, tells = 0, channels = 0 }
+      BaseUI.refreshChatTabs = function() end
+      BaseUI.build = function() end
+      BaseUI.checkMapData = function() end
+      BaseUI.dormant = function() return false end
+      BaseUI.lastChatLine, BaseUI.gmcpChat, BaseUI.recentCaptures = nil, false, {}
+      _G.getLineNumber = function() return lineNumber end
+      _G.selectCurrentLine, _G.copy, _G.deselect = function() end, function() end, function() end
+    end)
+
+    after_each(function()
+      for _, key in ipairs(stubbed) do
+        BaseUI[key] = saved[key]
+      end
+      for _, key in ipairs(globals) do
+        _G[key] = savedGlobals[key]
+      end
+    end)
+
+    local function hear(text, family)
+      lineNumber = lineNumber + 1
+      _G.line = text
+      BaseUI.routeChatLine(family)
+    end
+
+    it("should not count what the player said themselves", function()
+      BaseUI.activeChatTab = "channels"
+      hear("You tell Bob, 'hello'", "tells")
+      hear("You say, 'hello'")
+      assert.are.same({ all = 0, tells = 0, channels = 0 }, BaseUI.unread)
+      hear("Bob tells you, 'hello'", "tells")
+      assert.are.same({ all = 1, tells = 1, channels = 0 }, BaseUI.unread)
+    end)
+
+    it("should not count lines the All tab is already showing", function()
+      BaseUI.activeChatTab = "all"
+      hear("Bob tells you, 'hello'", "tells")
+      hear("Ann gossips, 'copper pots?'", "channels")
+      assert.are.same({ all = 0, tells = 0, channels = 0 }, BaseUI.unread)
+    end)
+
+    it("should count lines for the All tab while another tab is showing", function()
+      BaseUI.activeChatTab = "tells"
+      hear("Ann gossips, 'copper pots?'", "channels")
+      assert.are.same({ all = 1, tells = 0, channels = 1 }, BaseUI.unread)
+    end)
+
+    it("should clear every count once the All tab is showing those lines", function()
+      BaseUI.activeChatTab = "channels"
+      hear("Bob tells you, 'hello'", "tells")
+      assert.are.same({ all = 1, tells = 1, channels = 0 }, BaseUI.unread)
+      BaseUI.selectChatTab("all")
+      assert.are.same({ all = 0, tells = 0, channels = 0 }, BaseUI.unread)
+    end)
+  end)
+
+  describe("Test the starter UI's map placeholder", function()
+    if not (type(BaseUI) == "table" and type(BaseUI.checkMapData) == "function") then
+      it("needs the base UI package installed", function()
+        pending("BaseUI.checkMapData is unavailable in this profile")
+      end)
+      return
+    end
+
+    local stubbed = { "container", "map", "mapInWindow", "laidOutCompact", "dockAwayForCompact",
+      "mapPlaceholder", "mapHasData", "dormant", "roomsThisConnection" }
+    local saved, savedGmcp, savedExpand, savedPackages, shown, expanded
+
+    before_each(function()
+      saved, shown, expanded = {}, {}, {}
+      for _, key in ipairs(stubbed) do
+        saved[key] = BaseUI[key]
+      end
+      savedGmcp, savedExpand, savedPackages = _G.gmcp, _G.expandAlias, _G.getPackages
+      BaseUI.roomsThisConnection = nil
+      _G.getPackages = function() return { "generic_mapper" } end
+      -- earlier specs can leave the map in its own window or the compact layout up,
+      -- and checkMapData() does nothing in either
+      BaseUI.container, BaseUI.map, BaseUI.mapInWindow = {}, nil, nil
+      BaseUI.laidOutCompact, BaseUI.dockAwayForCompact = nil, nil
+      BaseUI.mapPlaceholder = { echo = function(self, text)
+        self.message = text
+        shown[#shown + 1] = text
+      end }
+      BaseUI.mapHasData = function() return false end
+      BaseUI.dormant = function() return false end
+      _G.expandAlias = function(command) expanded[#expanded + 1] = command end
+    end)
+
+    after_each(function()
+      for _, key in ipairs(stubbed) do
+        BaseUI[key] = saved[key]
+      end
+      _G.gmcp, _G.expandAlias, _G.getPackages = savedGmcp, savedExpand, savedPackages
+    end)
+
+    it("should not send a game that sends its rooms into text-mapper setup", function()
+      _G.gmcp = { Room = { Info = { num = 1001, name = "Market Square", exits = { n = 1002 } } } }
+      BaseUI.checkMapData("gmcp.Room.Info")
+      assert.are.equal(1, #shown)
+      assert.is_nil(shown[1]:find("map basics", 1, true))
+      assert.is_truthy(shown[1]:find("mapping script", 1, true))
+      BaseUI.checkMapData("gmcp.Room.Info")
+      assert.are.equal(1, #shown)
+      BaseUI.mapPlaceholderClicked()
+      assert.are.same({}, expanded)
+    end)
+
+    it("should still send a game without rooms into text-mapper setup", function()
+      _G.gmcp = {}
+      BaseUI.mapPlaceholderClicked()
+      assert.are.same({ "map basics" }, expanded)
+    end)
+
+    it("should forget the last game's rooms once disconnected", function()
+      _G.gmcp = { Room = { Info = { num = 1001, exits = { n = 1002 } } } }
+      BaseUI.checkMapData("gmcp.Room.Info")
+      assert.is_true(BaseUI.gameSendsRooms())
+      BaseUI.roomsThisConnection = false
+      assert.is_false(BaseUI.gameSendsRooms())
+      BaseUI.mapPlaceholderClicked()
+      assert.are.same({ "map basics" }, expanded)
+    end)
+
+    it("should remember rooms sent while hidden and say so once shown", function()
+      _G.gmcp = { Room = { Info = { num = 1001, exits = { n = 1002 } } } }
+      BaseUI.roomsThisConnection = false
+      BaseUI.dormant = function() return true end
+      BaseUI.checkMapData("gmcp.Room.Info")
+      assert.are.same({}, shown)
+      BaseUI.dormant = function() return false end
+      BaseUI.checkMapData()
+      assert.are.equal(1, #shown)
+      assert.is_truthy(shown[1]:find("mapping script", 1, true))
+    end)
+
+    it("should not take a room with no number or exits for one it can map", function()
+      _G.gmcp = { Room = { Info = { name = "Market Square" } } }
+      BaseUI.checkMapData("gmcp.Room.Info")
+      assert.are.same({}, shown)
+    end)
+  end)
+
+  describe("Test the starter UI's main console wrap", function()
+    if not (type(BaseUI) == "table" and type(BaseUI.fitWrap) == "function") then
+      it("needs the base UI package installed", function()
+        pending("BaseUI.fitWrap is unavailable in this profile")
+      end)
+      return
+    end
+
+    -- restored by name: in a spec run of its own the dock is never built, and pairs()
+    -- over a saved nil container would leave this spec's stub behind for later ones
+    local stubbed = { "settings", "container", "dormant", "saveSettings", "fitDock" }
+    local globals = { "getWindowWrap", "setWindowWrap", "getColumnCount" }
+    local savedBase, savedGlobals, wrap, columns, saves, dormant
+
+    before_each(function()
+      savedBase, savedGlobals = {}, {}
+      for _, key in ipairs(stubbed) do
+        savedBase[key] = BaseUI[key]
+      end
+      for _, key in ipairs(globals) do
+        savedGlobals[key] = _G[key]
+      end
+      wrap, columns, saves, dormant = 100, 71, 0, false
+      BaseUI.settings, BaseUI.container = {}, { hidden = false }
+      BaseUI.dormant = function() return dormant end
+      BaseUI.saveSettings = function() saves = saves + 1 end
+      _G.getWindowWrap = function() return wrap end
+      _G.setWindowWrap = function(_, width) wrap = width end
+      _G.getColumnCount = function() return columns end
+    end)
+
+    after_each(function()
+      for _, key in ipairs(stubbed) do
+        BaseUI[key] = savedBase[key]
+      end
+      for _, key in ipairs(globals) do
+        _G[key] = savedGlobals[key]
+      end
+    end)
+
+    it("should wrap at the columns beside the dock and give the wrap back when it goes", function()
+      BaseUI.fitWrap()
+      assert.are.equal(70, wrap)
+      BaseUI.container.hidden = true
+      BaseUI.fitWrap()
+      assert.are.equal(100, wrap)
+      assert.is_nil(BaseUI.settings.fittedWrap)
+    end)
+
+    it("should give the wrap back while standing aside", function()
+      BaseUI.fitWrap()
+      dormant = true
+      BaseUI.fitWrap()
+      assert.are.equal(100, wrap)
+    end)
+
+    it("should widen a fitted wrap in the next session when the window is wider", function()
+      BaseUI.settings = { ownWrap = 100, fittedWrap = 70 }
+      wrap, columns = 70, 91
+      BaseUI.fitWrap()
+      assert.are.equal(90, wrap)
+      assert.are.equal(100, BaseUI.settings.ownWrap)
+    end)
+
+    it("should remember a wrap the player sets while the dock is up", function()
+      BaseUI.fitWrap()
+      wrap = 120
+      saves = 0
+      BaseUI.fitWrap()
+      assert.are.equal(70, wrap)
+      assert.are.equal(120, BaseUI.settings.ownWrap)
+      assert.is_true(saves > 0, "the player's wrap was not saved")
+      BaseUI.container.hidden = true
+      BaseUI.fitWrap()
+      assert.are.equal(120, wrap)
+    end)
+
+    it("should leave the wrap alone while the console cannot be measured", function()
+      columns = 0
+      BaseUI.fitWrap()
+      assert.are.equal(100, wrap)
+      BaseUI.settings = { ownWrap = 100, fittedWrap = 70 }
+      wrap = 70
+      BaseUI.fitWrap()
+      assert.are.equal(70, wrap)
+    end)
+
+    it("should neither change nor save a wrap that already fits", function()
+      wrap = 60
+      BaseUI.fitWrap()
+      saves = 0
+      BaseUI.fitWrap()
+      assert.are.equal(60, wrap)
+      assert.are.equal(0, saves)
+    end)
+
+    it("should fit the wrap when the window changes size class without a resize", function()
+      BaseUI.fitDock = function() end
+      raiseEvent("sysMainWindowClassChanged")
+      assert.are.equal(70, wrap)
+    end)
+  end)
+
+  describe("Test the starter UI's gauges across a disconnect", function()
+    if not (type(BaseUI) == "table" and type(BaseUI.handleDisconnect) == "function") then
+      it("needs the base UI package installed", function()
+        pending("BaseUI.handleDisconnect is unavailable in this profile")
+      end)
+      return
+    end
+
+    local stubbed = { "gauges", "renderVitals", "vitalsData", "armChatTriggers", "createVitalsTriggers",
+      "forgetTextEnemy", "conditionSightings", "vitalsLock", "shapeSightings", "scoreRequested", "scoreWindowUntil",
+      "sawGmcpVitals", "sawMsdpVitals", "msdpReady", "gmcpChat", "roomsThisConnection" }
+    local saved, painted
+
+    before_each(function()
+      saved, painted = {}, {}
+      for _, key in ipairs(stubbed) do
+        saved[key] = BaseUI[key]
+      end
+      local function gauge(key)
+        return { setValue = function(_, current, max, text) painted[key] = { current, max, text } end }
+      end
+      BaseUI.gauges = { hp = gauge("hp"), mp = gauge("mp"), enemy = gauge("enemy") }
+      local noop = function() end
+      BaseUI.renderVitals, BaseUI.armChatTriggers, BaseUI.createVitalsTriggers, BaseUI.forgetTextEnemy = noop, noop, noop, noop
+      BaseUI.vitalsData = { hp = { current = 120, max = 120 }, mp = { current = 80, max = 80 } }
+    end)
+
+    after_each(function()
+      for _, key in ipairs(stubbed) do
+        BaseUI[key] = saved[key]
+      end
+    end)
+
+    it("should stop showing the last session's numbers", function()
+      BaseUI.handleDisconnect()
+      assert.are.same({ hp = { 0, 1, "HP –" }, mp = { 0, 1, "MP –" } }, painted)
+    end)
   end)
 
   describe("Test the starter UI's enemy from fight sentences", function()
@@ -2895,6 +3259,7 @@ describe("Tests UI functions", function()
     end
 
     local savedSettings
+    local savedWrap
     local dockWasShowing
     local originalBorders
 
@@ -2905,6 +3270,7 @@ describe("Tests UI functions", function()
 
     before_each(function()
       savedSettings = table.deepcopy(BaseUI.settings)
+      savedWrap = getWindowWrap("main")
     end)
 
     after_each(function()
@@ -2919,6 +3285,9 @@ describe("Tests UI functions", function()
       if not dockWasShowing and BaseUI.onScreen() then
         BaseUI.putAway()
       end
+      -- BaseUI.show() also fits the main console's wrap to the dock, and the settings
+      -- put back above no longer record that wrap as fitted, so nothing would give it back
+      setWindowWrap("main", savedWrap)
     end)
 
     it("should stand aside when the game installs its own GUI", function()
@@ -3274,7 +3643,7 @@ describe("Tests UI functions", function()
 
     local specDirectory = debug.getinfo(1, "S").source:match("^@(.*)[/\\]")
     local image = specDirectory .. "/fixtures/images/solid-magenta-4x4.png"
-    local savedSettings, savedTheme, savedMain, savedMap, dockWasShowing, originalBorders
+    local savedSettings, savedTheme, savedMain, savedMap, savedWrap, dockWasShowing, originalBorders
 
     local function alpha(window)
       return select(4, getBackgroundColor(window))
@@ -3289,6 +3658,7 @@ describe("Tests UI functions", function()
       savedTheme = BaseUI.themeName
       savedMain = { getBackgroundColor("main") }
       savedMap = { getMapBackgroundColor() }
+      savedWrap = getWindowWrap("main")
       dockWasShowing = BaseUI.onScreen()
       originalBorders = getBorderSizes()
       BaseUI.settings.hidden, BaseUI.settings.standingAside = nil, nil
@@ -3306,6 +3676,8 @@ describe("Tests UI functions", function()
       if not dockWasShowing and BaseUI.onScreen() then
         BaseUI.putAway()
       end
+      -- the settings put back above no longer record the wrap the dock fitted
+      setWindowWrap("main", savedWrap)
       assert.are.same(originalBorders, getBorderSizes())
     end)
 
@@ -3500,7 +3872,7 @@ describe("Tests UI functions", function()
 
     local testMode = os.getenv("MUDLET_TEST_MODE") ~= nil
     local resizeRequired = os.getenv("MUDLET_TEST_REQUIRE_WINDOW_RESIZE") ~= nil
-    local savedSettings, savedTheme, savedMain, savedWidth, savedX, savedY, savedFitted, dockWasShowing, originalBorders
+    local savedSettings, savedTheme, savedMain, savedWrap, savedWidth, savedX, savedY, savedFitted, dockWasShowing, originalBorders
     local originalWidth, originalHeight
 
     -- runs the click callback as Mudlet would, minus the mouse event it adds
@@ -3568,6 +3940,7 @@ describe("Tests UI functions", function()
       savedSettings = table.deepcopy(BaseUI.settings)
       savedTheme = BaseUI.themeName
       savedMain = { getBackgroundColor("main") }
+      savedWrap = getWindowWrap("main")
       dockWasShowing = BaseUI.onScreen()
       originalBorders = getBorderSizes()
       BaseUI.settings.hidden, BaseUI.settings.standingAside = nil, nil
@@ -3608,6 +3981,8 @@ describe("Tests UI functions", function()
       else
         BaseUI.layoutDock()
       end
+      -- the settings put back above no longer record the wrap the dock fitted
+      setWindowWrap("main", savedWrap)
       assert.are.same(originalBorders, getBorderSizes())
     end)
 

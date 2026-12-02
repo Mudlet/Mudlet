@@ -17368,8 +17368,9 @@ void dlgTriggerEditor::updateEditorItemActionToolTips()
                                   .arg(mSaveItem->text(),
                                        QKeySequence(QKeySequence::Save).toString(QKeySequence::NativeText),
                                        //: Follows a heading that is the button's own wording - "Save Trigger", "Save Alias" and so on
-                                       tr("<p>Saving causes any changes to the item to take effect. It will not save to disk, "
-                                          "so changes will be lost in case of a computer/program crash (but Save Profile to the right will be secure.)</p>")));
+                                       tr("<p>Saving causes any changes to the item to take effect. It does not write to disk straight away: "
+                                          "the profile is autosaved every few minutes while this window is active, and Save Profile to the right "
+                                          "writes it to disk now.</p>")));
 }
 
 // Says what a click will do to the chosen row, so neither the bar nor the menu offers to switch on what is already on
