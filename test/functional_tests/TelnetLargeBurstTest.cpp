@@ -640,7 +640,7 @@ private slots:
         QVERIFY2(tailContains(qsl("GOODBYE FROM THE GAME"), 20),
                  qPrintable(qsl("the text sent before the close was cut short, at buffer line %1 of %2.").arg(mpHost->mainConsoleView()->buffer.getLastLineNumber()).arg(scmLastWordsLineCount)));
         const int goodbye = lastLineContaining(qsl("GOODBYE FROM THE GAME"));
-        const int alert = lastLineContaining(qsl("Socket got disconnected"));
+        const int alert = lastLineContaining(qsl("- Disconnected"));
         QVERIFY2(alert > goodbye, qPrintable(qsl("the disconnect message is at buffer line %1, ahead of the game's goodbye at %2.").arg(alert).arg(goodbye)));
         const int outOfPlace = firstBurstLineOutOfPlace(scmLastWordsLineCount);
         QVERIFY2(outOfPlace < 0, qPrintable(qsl("burst line %1 is missing, repeated or out of order.").arg(outOfPlace)));
@@ -715,6 +715,42 @@ private slots:
                  qPrintable(qsl("the event loop stood still for %1 lines of a flood, when one read is at most %2.").arg(smMostFloodLinesAheadOfAnEvent).arg(linesInOneRead())));
         // 1 MB is what slot_socketConnected() asks of Qt's read buffer
         QVERIFY2(smMostTextHeldByQt <= 1024 * 1024, qPrintable(qsl("Qt was holding %1 bytes of a flood.").arg(smMostTextHeldByQt)));
+    }
+
+    // A stall between two reads can let the posting timer run ahead of the read already queued with the
+    // rest of a line, so the timer is fired here at that moment
+    void aLineIsNotSplitWhenThePostingTimerBeatsAQueuedRead()
+    {
+        QVERIFY2(connectAgain(), "could not connect to the game again");
+        TBuffer& buffer = mpHost->mainConsoleView()->buffer;
+        buffer.clear();
+        cTelnet& telnet = mpHost->mTelnet;
+        constexpr int lineCount = 20000;
+        const QString lastLine = qsl("BURSTLINE %1 ").arg(lineCount - 1, 6, 10, QLatin1Char('0'));
+        mpServer->sendRaw(burstOf(lineCount));
+
+        bool timerFired = false;
+        QElapsedTimer timer;
+        timer.start();
+        while (timer.durationElapsed() < 15s && lastLineContaining(lastLine) < 0) {
+            QCoreApplication::processEvents();
+            if (!timerFired && telnet.mIsTimerPosting && !telnet.mMudData.empty() && telnet.mReadPending && telnet.unreadBytes() > 0) {
+                timerFired = true;
+                telnet.slot_timerPosting();
+            }
+        }
+        QVERIFY2(timerFired, "no read left part of a line with the rest waiting, so this proves nothing");
+        QVERIFY2(lastLineContaining(lastLine) >= 0, "the burst never finished arriving");
+
+        const int wholeLength = burstOf(1).trimmed().size();
+        for (int i = 0, last = buffer.getLastLineNumber(); i <= last; ++i) {
+            const QString& line = buffer.line(i);
+            // Every split leaves one half holding either "BURST" or the line's last word
+            if (line.contains(qsl("BURST")) || line.contains(qsl("read"))) {
+                QVERIFY2(line.startsWith(qsl("BURSTLINE ")) && line.size() == wholeLength, qPrintable(qsl("a line was split, leaving \"%1\" on a line of its own.").arg(line)));
+            }
+        }
+        QCOMPARE(firstBurstLineOutOfPlace(lineCount), -1);
     }
 
     // QSslSocket emits readyRead() for each record it decrypts, many in one turn, with nothing

@@ -801,12 +801,12 @@ private slots:
         const int x = contentOf(0).center().x();
         for (int row = bottom - uiDesign::scmTabFocusUnderlineWidth + 1; row <= bottom; ++row) {
             const QColor read = TestPixels::sampled(strip, QPoint(x, row));
-            QVERIFY2(TestPixels::readsAs(read, tokens.accent, scmInkTolerance),
-                     qPrintable(qsl("from the keyboard the chosen underline is not %1px deep: row %2 reads %3 rather than the accent %4")
-                                        .arg(QString::number(uiDesign::scmTabFocusUnderlineWidth), QString::number(row), saidAs(read), saidAs(tokens.accent))));
+            QVERIFY2(TestPixels::readsAs(read, tokens.focus, scmInkTolerance),
+                     qPrintable(qsl("from the keyboard the chosen underline is not %1px deep: row %2 reads %3 rather than the focus colour %4")
+                                        .arg(QString::number(uiDesign::scmTabFocusUnderlineWidth), QString::number(row), saidAs(read), saidAs(tokens.focus))));
         }
         const QColor overIt = TestPixels::sampled(strip, QPoint(x, bottom - uiDesign::scmTabFocusUnderlineWidth));
-        QVERIFY2(!TestPixels::readsAs(overIt, tokens.accent, scmInkTolerance), "from the keyboard the underline grows deeper than the design's four pixels");
+        QVERIFY2(!TestPixels::readsAs(overIt, tokens.focus, scmInkTolerance), "from the keyboard the underline grows deeper than the design's four pixels");
         QString why;
         QVERIFY2(carriesNoAccent(strip, *mpTabBar, 1, tokens, &why), qPrintable(qsl("with the focus on the bar a tab that is not chosen reads as chosen: %1").arg(why)));
         mpTabBar->clearFocus();

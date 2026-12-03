@@ -2257,6 +2257,25 @@ QString Host::getMmpMapLocation() const
     return mpMap->getMmpMapLocation();
 }
 
+void Host::downloadOfferedMapOnce()
+{
+    static const QString decidedItem = qsl("offeredMapDecided");
+    if (!hasConsoleView() || getMmpMapLocation().isEmpty() || mOfferedMapDecided || !readProfileData(decidedItem).isEmpty()) {
+        return;
+    }
+    // Left undecided, for a later offer, rather than have downloadMap() warn of the clash
+    if (mpMap->importRunning() || mpMap->mapOperationInProgress() || mpMap->hasActiveTransferProgress()) {
+        return;
+    }
+    if (mpMap->mpRoomDB->isEmpty() && !mpMap->downloadMap()) {
+        return;
+    }
+    mOfferedMapDecided = true;
+    if (const auto [saved, error] = writeProfileData(decidedItem, qsl("true")); !saved) {
+        qWarning() << "Host::downloadOfferedMapOnce() WARNING - could not record the decision for" << getName() << ":" << error;
+    }
+}
+
 // error and debug consoles inherit font of the main console
 void Host::updateConsolesFont()
 {
@@ -8882,6 +8901,7 @@ void Host::dismissPasswordEntry()
 
 void Host::playerSentLineFromCommandLine()
 {
+    emit signal_playerSentLine();
     if (mPasswordEntryDismissed) {
         mPasswordEntryDismissalEnding = true;
     }
@@ -8889,6 +8909,7 @@ void Host::playerSentLineFromCommandLine()
 
 void Host::gameDataArrived()
 {
+    emit signal_gameDataArrived();
     // Not on Enter itself: the box would flicker up, eat what is typed meanwhile
     // and be closed by the WONT that follows an accepted password
     if (!mPasswordEntryDismissalEnding) {
@@ -8926,6 +8947,9 @@ bool Host::sendPasswordEntry(QString&& text)
     // safety timeout as a command line's line does
     const bool sent = mTelnet.sendData(line, false, true);
     mTelnet.cancelLoginTimers();
+    if (sent) {
+        emit signal_playerSentLine();
+    }
     // Best effort: the encoder and the socket have made their own copies
     line.fill(QChar());
     return sent;

@@ -65,6 +65,8 @@ public:
     void removeHidden(TVar* var);
     void removeHidden(const QString& name);
     bool isSaved(TVar*);
+    // Whether a profile save writes a variable it has reached: a global, or a member of a table it writes
+    bool saveWrites(TVar*, bool insideSavedTable, bool rideAlongAllowed);
     void renameVariableBookkeeping(TVar*, const QString& oldFullName, const QString& newFullName);
     void addPointer(const void*);
     void clearPointers();
