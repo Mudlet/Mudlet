@@ -4760,6 +4760,8 @@ void dlgTriggerEditor::delete_action()
     mpHost->getActionUnit()->updateAllToolbars();
 }
 
+static void dropLeftOutUnder(VarUnit*, TVar*);
+
 void dlgTriggerEditor::delete_variable()
 {
     QList<QTreeWidgetItem*> selectedItems = treeWidget_variables->selectedItems();
@@ -4803,6 +4805,9 @@ void dlgTriggerEditor::delete_variable()
         TVar* var = treeWidget_variables->variableForRow(vu, pItem);
 
         if (var) {
+            // A member made again under this name is saved with its table
+            vu->removeLeftOut(var);
+            dropLeftOutUnder(vu, var);
             lI->deleteVar(var);
             TVar* parent = var->getParent();
             if (parent) {

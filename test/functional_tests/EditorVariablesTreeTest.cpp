@@ -2601,8 +2601,8 @@ private slots:
         QVERIFY2(misses.isEmpty(), qPrintable(qsl("once the tree was rebuilt with the renamed variables, %1").arg(misses)));
     }
 
-    // A delete keeps a left-out mark as it keeps a saved one, so a script that brings the member back finds it left out
-    void test_deletingALeftOutMemberKeepsItsMark()
+    // Deleting a member in the editor is the user's own act, so one made again under its name is saved with its table
+    void test_deletingALeftOutMemberDropsItsMark()
     {
         QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaDeleteOut = { a = 1, b = 2 }\n")), "the variables for this case could not be made");
         const QSet<QString> keptBefore = varUnit()->savedVars;
@@ -2628,11 +2628,11 @@ private slots:
         mpEditor->delete_variable();
         QCoreApplication::processEvents();
         QVERIFY2(memberRow(variableRow(qsl("qaDeleteOut")), qsl("a")) == nullptr, "the member deleted still has a row");
-        QVERIFY2(varUnit()->leftOutVars.contains(qsl("qaDeleteOut.a")), "deleting a left-out member dropped its mark");
+        QVERIFY2(!varUnit()->leftOutVars.contains(qsl("qaDeleteOut.a")), "deleting a left-out member kept its mark");
 
         QVERIFY(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaDeleteOut.a = 5\n")));
         openTheVariablesView();
-        QCOMPARE(writtenPaths(qsl("qaDeleteOut")), QStringList({qsl("qaDeleteOut"), qsl("qaDeleteOut.b")}));
+        QCOMPARE(writtenPaths(qsl("qaDeleteOut")), QStringList({qsl("qaDeleteOut"), qsl("qaDeleteOut.a"), qsl("qaDeleteOut.b")}));
         const QString misses = boxesAgainstTheSave(qsl("qaDeleteOut"));
         QVERIFY2(misses.isEmpty(), qPrintable(qsl("once the member was brought back, %1").arg(misses)));
     }
