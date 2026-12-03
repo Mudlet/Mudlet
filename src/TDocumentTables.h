@@ -38,8 +38,8 @@ public:
     const TTableColumns* columnsFor(const TBuffer& buffer, int head, qint64 lineId, const TDocumentStyle& style, int textWidth);
     // These rows' characters changed: a table row among them may now want a wider column
     void rowsChanged(const TBuffer& buffer, int firstRow, int lastRow, const TDocumentStyle& style);
-    // Lines before this id are gone: tables wholly above it are forgotten
-    void trimmedTo(qint64 lineId);
+    // Lines before this id are gone: tables wholly above it are forgotten, unless rows of one are still left
+    void trimmedTo(const TBuffer& buffer, qint64 lineId);
     // Rows went in or out above the end: each table keeps its widths and takes its lines in again as they are drawn,
     // rather than measuring again, which a gag would make happen on every packet
     void linesRenumbered();
