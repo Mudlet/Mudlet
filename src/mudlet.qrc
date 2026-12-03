@@ -129,6 +129,8 @@
         <file>icons/editor-options.svg</file>
         <file>icons/editor-paste.svg</file>
         <file>icons/editor-redo.svg</file>
+        <file>icons/editor-replace-all.svg</file>
+        <file>icons/editor-replace.svg</file>
         <file>icons/editor-save-item.svg</file>
         <file>icons/editor-save-profile.svg</file>
         <file>icons/editor-scripts.svg</file>

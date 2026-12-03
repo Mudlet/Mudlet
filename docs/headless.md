@@ -1660,6 +1660,21 @@ It is `refused` where `runLua()` is. An app
 that opens web links its own way, as one whose engine runs where it cannot start a browser, may keep them from
 it; they are then not marked visited.
 
+## Embedding it: a phone layout
+
+An app that draws a phone layout, and leaves out the interface of each package whose `config.lua`
+does not declare `mobile = [[yes]]`, says so before a session loads a profile:
+
+```cpp
+THeadlessSession::setMobileLayout(true);
+```
+
+Every profile's scripts then read `getConfig("mobileLayout")` as `true`, `false` unless the app set it,
+and `setConfig()` refuses it. The starter UI reads it so that it does not stand aside for a game's own
+interface the app leaves out, which would leave the player with none.
+A new profile for a game that brings its own interface, which the desktop does not give the starter
+UI, gets it too.
+
 ## Embedding it: calls that do not wait
 
 `start()`, `installPackage()`, `save()` and `shutdown()` return only once they are done, and run the

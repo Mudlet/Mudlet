@@ -211,6 +211,7 @@ public:
     bool isControlsVisible() const;
     bool isGoingDown() { return mIsGoingDown; }
     bool quitting() const override { return mIsGoingDown; }
+    QString reconnectHint() const override;
     bool closeHeldOffByEventPump(Host*) const;
     Host* loadProfile(const QString&, const bool, const QString& saveFileName = QString());
     bool loadWindowLayout() override;
@@ -632,6 +633,7 @@ private:
     bool startMCPServer(bool enabled, quint16 port, QString& error);
 #endif
     void showUiTour(const bool skipIntroStep);
+    void showUiTourOnceLoggedIn(Host* pHost);
     static bool needsCustomDarkTheme();
     void closeHost(const QString&);
     void goingDown() { mIsGoingDown = true; }
