@@ -42,6 +42,8 @@
 #include "Host.h"
 #include "HostManager.h"
 #include "MudletInstanceCoordinator.h"
+#include "TGameDetails.h"
+#include "TLuaInterpreter.h"
 #include "mudlet.h"
 #include "utils.h"
 
@@ -177,6 +179,39 @@ private slots:
     {
         QVERIFY(preinstallsFor(qsl("stickmud.com"), qsl("test"), false).contains(qsl(":/packages/mudlet-base-ui/mudlet-base-ui.mpackage")));
         QVERIFY(!preinstallsFor(qsl("icesus.org"), qsl("test"), false).contains(qsl(":/packages/mudlet-base-ui/mudlet-base-ui.mpackage")));
+    }
+
+    // An app drawing a phone layout leaves out a game's interface that does not declare it fits a phone, so these
+    // games get the starter UI there too; on the desktop their package set stays as it is.
+    void test_phoneLayoutPreinstallsTheStarterUiForGamesWithTheirOwn()
+    {
+        const QString starterUi = qsl(":/packages/mudlet-base-ui/mudlet-base-ui.mpackage");
+        const auto restore = qScopeGuard([]() {
+            TLuaInterpreter::setMobileLayout(false);
+        });
+        int games = 0;
+        for (const auto& game : TGameDetails::scmDefaultGames) {
+            if (game.ownUi == GameDetail::OwnUi::None) {
+                continue;
+            }
+            ++games;
+            const QString url = game.hostUrl.toLower();
+            TLuaInterpreter::setMobileLayout(false);
+            QStringList desktop = preinstallsFor(url, game.name);
+            QVERIFY2(!desktop.contains(starterUi), qPrintable(qsl("%1 gets the starter UI on the desktop").arg(game.name)));
+            TLuaInterpreter::setMobileLayout(true);
+            QStringList phone = preinstallsFor(url, game.name);
+            QVERIFY2(phone.removeAll(starterUi) == 1, qPrintable(qsl("%1 does not get the starter UI once in a phone layout").arg(game.name)));
+            desktop.sort();
+            phone.sort();
+            QCOMPARE(phone, desktop);
+        }
+        QVERIFY2(games > 0, "no game is flagged as installing its own interface, so this test proved nothing");
+
+        // A game whose interface the profile refuses already gets it, and still only once
+        TLuaInterpreter::setMobileLayout(true);
+        QCOMPARE(preinstallsFor(qsl("stickmud.com"), qsl("test"), false).count(starterUi), 1);
+        QCOMPARE(preinstallsFor(qsl("example.com")).count(starterUi), 1);
     }
 
     // Why mpkg cannot be in a test profile: see HostManager::defaultPackages() in
