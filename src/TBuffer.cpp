@@ -12093,7 +12093,8 @@ void TBuffer::placeMarkdownLinks(const QList<PlacedLink>& links)
             continue;
         }
         pManager->moveLink(link.id, runRow, runColumn);
-        if (link.concealed) {
+        // The manager's state, not link.concealed: what the line's triggers did, as a prompt one feeds, can have shown it since
+        if (pManager->isLinkConcealed(link.id)) {
             lineBuffer[runRow].replace(runColumn, runLength, QString(runLength, QChar::Space));
             if (mpModel) {
                 emit mpModel->mNotifier.linesChanged(runRow, runRow);
@@ -12194,7 +12195,7 @@ void TBuffer::endOpenMarkdownMessage()
 // the paragraph untagged; any other moves its links with the text, and drops a link it cuts into.
 void TBuffer::markdownLineEdited(const int y, const int x, const int removed, const int inserted)
 {
-    if (!mpMarkdown || y < 0 || y >= markdownBuffer.size()) {
+    if (!mpMarkdown || y < 0 || y >= markdownBuffer.size() || (!removed && !inserted)) {
         return;
     }
     int head = y;
