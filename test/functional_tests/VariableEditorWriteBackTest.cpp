@@ -970,7 +970,8 @@ private slots:
         QTest::mouseRelease(mpVariablesTree->viewport(), Qt::LeftButton, {}, corner);
 
         QCOMPARE(pC->checkState(0), Qt::Checked);
-        QCOMPARE(pB->checkState(0), Qt::Unchecked);
+        // b's box reads ticked too, as b goes into the save along with its table, but only the row pressed has an entry
+        QVERIFY2(!pVarUnit->savedVars.contains(qsl("tickHolder.b")), "the row that slid under the cursor was enrolled for saving");
         QVERIFY2(pVarUnit->savedVars.contains(qsl("tickHolder.c")), "the row ticked was not enrolled for saving");
 
         mpVariablesTree->setAnimated(wasAnimated);
@@ -985,7 +986,8 @@ private slots:
     {
         const bool wasAnimated = mpVariablesTree->isAnimated();
         mpVariablesTree->setAnimated(false);
-        execLua(qsl("dragHolder = {b = 'b', c = 'c', d = 'd'}"));
+        // The function keeps the other members out of the save, so each press shows on c's own box
+        execLua(qsl("dragHolder = {b = 'b', c = 'c', d = 'd', run = function() end}"));
         mpEditor->repopulateVars();
         VarUnit* pVarUnit = mpHost->getLuaInterface()->getVarUnit();
         pVarUnit->savedVars.clear();
@@ -1012,7 +1014,7 @@ private slots:
         QCOMPARE(pC->checkState(0), Qt::Checked);
         QCOMPARE(mpVariablesTree->selectedItems(), QList<QTreeWidgetItem*>{pC});
         QCOMPARE(mpEditor->mpVarsMainArea->lineEdit_var_name->text(), qsl("c"));
-        QCOMPARE(rowNames(pHolder), (QStringList{qsl("a0"), qsl("b"), qsl("c")}));
+        QCOMPARE(rowNames(pHolder), (QStringList{qsl("a0"), qsl("b"), qsl("c"), qsl("run")}));
 
         // The rename moved the rows, so the box is looked for again
         QSignalSpy clickSpy(mpVariablesTree, &QTreeWidget::itemClicked);
@@ -1028,7 +1030,7 @@ private slots:
         QCOMPARE(clickSpy.count(), 0);
         QCOMPARE(mpVariablesTree->selectedItems(), QList<QTreeWidgetItem*>{pC});
         QCOMPARE(mpVariablesTree->currentItem(), pC);
-        QCOMPARE(rowNames(pHolder), (QStringList{qsl("a0"), qsl("b"), qsl("c")}));
+        QCOMPARE(rowNames(pHolder), (QStringList{qsl("a0"), qsl("b"), qsl("c"), qsl("run")}));
 
         mpVariablesTree->setAnimated(wasAnimated);
         mpEditor->mpCurrentVarItem = nullptr;

@@ -9620,6 +9620,14 @@ void dlgTriggerEditor::slot_variableChanged(QTreeWidgetItem* pItem)
     treeWidget_variables->refreshKeptTables(vu, ancestors + rowAndMembers);
 }
 
+static QTreeWidgetItem* globalRowOf(QTreeWidgetItem* pItem, const QTreeWidgetItem* pBaseItem)
+{
+    while (pItem->parent() && pItem->parent() != pBaseItem) {
+        pItem = pItem->parent();
+    }
+    return pItem;
+}
+
 // VariableTreeDelegate makes the clicked row current before calling this, and
 // slot_variableSelected() sets the row's own box to what a profile save writes,
 // which need not be what it showed: a member riding along with a kept table, its
@@ -9656,7 +9664,10 @@ void dlgTriggerEditor::slot_toggleVariableKept(const Qt::CheckState keptWhenPres
             vu->addSavedVar(pVariable);
         }
     }
-    treeWidget_variables->refreshKeptTables(vu, members);
+    // The tick enrolled the tables above the row, and a save writes their other members along with them
+    mChangingVar = true;
+    treeWidget_variables->setRowsKeptAsSaved(vu, globalRowOf(pItem, mpVarBaseItem));
+    mChangingVar = false;
 }
 
 // A save writes every member of a table it keeps that is not hidden, and has no way to leave one out, so an untick
@@ -9665,13 +9676,21 @@ void dlgTriggerEditor::untickVariable(QTreeWidgetItem* pItem)
 {
     VarUnit* vu = mpHost->getLuaInterface()->getVarUnit();
     TVar* pVariable = treeWidget_variables->variableForRow(vu, pItem);
-    if (!pVariable || !pItem->parent() || pItem->parent() == mpVarBaseItem) {
+    if (!pVariable || !pItem->parent()) {
         pItem->setCheckState(0, Qt::Unchecked);
         return;
     }
-    QTreeWidgetItem* pGlobalRow = pItem;
-    while (pGlobalRow->parent() && pGlobalRow->parent() != mpVarBaseItem) {
-        pGlobalRow = pGlobalRow->parent();
+    QTreeWidgetItem* pGlobalRow = globalRowOf(pItem, mpVarBaseItem);
+    // A member that rode along has no entry for slot_variableChanged() to remove, so its table's dash is left to this
+    const auto redrawGlobal = [this, vu, pGlobalRow]() {
+        mChangingVar = true;
+        treeWidget_variables->setRowsKeptAsSaved(vu, pGlobalRow);
+        mChangingVar = false;
+    };
+    if (pItem == pGlobalRow) {
+        pItem->setCheckState(0, Qt::Unchecked);
+        redrawGlobal();
+        return;
     }
     QList<QTreeWidgetItem*> globalRows;
     recurseVariablesDown(pGlobalRow, globalRows);
@@ -9685,6 +9704,7 @@ void dlgTriggerEditor::untickVariable(QTreeWidgetItem* pItem)
 
     pItem->setCheckState(0, Qt::Unchecked);
     if (!treeWidget_variables->keptBySave(vu, pVariable)) {
+        redrawGlobal();
         return;
     }
     vu->savedVars = keptBefore;

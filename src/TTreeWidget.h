@@ -99,8 +99,7 @@ public:
     // Sets the row's own state to whether a profile save writes its variable, as a rebuild would, without
     // handing it on to the rows under it
     void setRowKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem, TVar* pVariable);
-    // Sets the boxes of the row and of every row under it as a rebuild would, after something other than a click
-    // on a box changed what a profile save writes
+    // Sets the boxes of the row and of every row under it as a rebuild would, once what a profile save writes changed
     void setRowsKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem);
     // For each row, after savedVars has changed under it: whether a profile save writes its variable,
     // with an entry of its own or along with its table, which is what gives a kept table its dash

@@ -546,6 +546,13 @@ void TTreeWidget::setRowsKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem)
 // Each member's tick as addVariableRows() works it out
 void TTreeWidget::setMemberRowsKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem, const bool tableWritten, const QString& globalName)
 {
+    if (!pItem->childCount()) {
+        return;
+    }
+    // Under an auto-tristate table each member's change is reported as a change to the table too, and handling those
+    // reports grows with the square of the table's size
+    const Qt::ItemFlags flags = pItem->flags();
+    pItem->setFlags(flags & ~Qt::ItemIsAutoTristate);
     for (int i = 0; i < pItem->childCount(); ++i) {
         QTreeWidgetItem* pMember = pItem->child(i);
         TVar* pVariable = variableForRow(pVarUnit, pMember);
@@ -560,6 +567,7 @@ void TTreeWidget::setMemberRowsKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* p
         }
         setMemberRowsKeptAsSaved(pVarUnit, pMember, kept && tableWritten, globalName);
     }
+    pItem->setFlags(flags);
 }
 
 void TTreeWidget::refreshKeptTables(VarUnit* pVarUnit, const QList<QTreeWidgetItem*>& rows)
@@ -646,7 +654,8 @@ bool TTreeWidget::memberRowsKeptWhereSaveable(VarUnit* pVarUnit, QTreeWidgetItem
         }
         const bool rideAlong = !tableWritten || pVarUnit->isSaved(pVariable) || rideAlongAllowed(pVarUnit, globalName);
         const bool kept = pVarUnit->saveWrites(pVariable, tableWritten, rideAlong);
-        // Ticking a member enrols its table, so its siblings go into the save while their boxes still read clear
+        // Boxes drawn before Lua changed can read clear for members the save writes, as when deleting a global's only
+        // function lets its other members ride along
         const bool shownKept = kept && (pMember->childCount() || pMember->checkState(0) == Qt::Checked);
         if (!shownKept && pVarUnit->shouldSave(pVariable)) {
             return false;
