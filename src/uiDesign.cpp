@@ -1840,7 +1840,9 @@ QString iconButtonStyleSheet(const QString& buttonSelector, const ThemeTokens& t
            + qsl(":hover { background-color: %1; }").arg(tokens.hoverSoft)
            // The frame's extra width comes out of the padding, so the glyph holds still
            + buttonSelector
-           + qsl(":focus { border: %1px solid %2; padding: %3px; }").arg(QString::number(scmFocusBorderWidth), tokens.focus.name(), QString::number(std::max(0, inset - scmFocusBorderWidth)));
+           + qsl(":focus { border: %1px solid %2; padding: %3px; }").arg(QString::number(scmFocusBorderWidth), tokens.focus.name(), QString::number(std::max(0, inset - scmFocusBorderWidth)))
+           // After :hover, so a switch that is on keeps its wash under the pointer; the glyph's QIcon::On ink is accentText
+           + buttonSelector + qsl(":checked { background-color: %1; }").arg(tokens.accentSoft);
 }
 
 namespace {

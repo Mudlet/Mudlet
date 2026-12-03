@@ -301,12 +301,17 @@ Adopted (styled through `uiDesign`, guarded by the tests below):
 - Debug filter bar `TDebugFilterBar`
 - The console's foot `TConsole` (main window, user windows and miniconsoles with a command
   line) - one 1px seam along its top mixed from the profile's command-line colours at
-  `scmConsoleFootSeamStrength`, no frame on the input; guarded by `ConsoleFootSeamTest`
+  `scmConsoleFootSeamStrength`, no frame on the input; guarded by `ConsoleFootSeamTest`. In the
+  main window the search field, its buttons and the four switches stand on the input line in
+  tokens mixed from the profile's two input line colours (`applyFootStyle()` in
+  `TConsoleFootStyle.cpp`): the input recipe, `iconButtonStyleSheet()` with its `:checked` wash, a
+  Match case switch in the field, the stop sign in `scmIdentity_delete`. The debug console's find
+  bar takes the same recipes in the application's tokens; guarded by `ConsoleFootDesignTest`
 
 Not yet adopted (platform or Fusion drawn; a new feature there still uses the recipes above
 for anything it adds, and adoption is one window per pull request):
 
-- Main window body: search field, bottom icon buttons, dock title bars
+- Main window body: dock title bars
 - Mapper dock `dlgMapper` and its map controls; `dlgRoomExits`, `dlgMapLabel`, and the room colour
   list `dlgRoomProperties` opens
   (whose three colours are already `uiDesign::AlphaColourWell`s, guarded by `MapLabelColourWellTest`)

@@ -36,7 +36,6 @@
 
 #include <QElapsedTimer>
 #include <QFont>
-#include <QIcon>
 #include <QPixmap>
 #include <QPointer>
 #include <QWidget>
@@ -133,6 +132,8 @@ public:
     void setCmdVisible(bool);
     int commandLineLayerHeight(const int commandLineHeight) const;
     void changeColors();
+    // The main console's foot in the input line's colours, the debug console's find bar in the application's
+    void applyFootStyle();
     // Whether a wheel turn that way is the console's: never with scrolling disabled; always while scrolled back, so it
     // keeps the wheel until back at its bottom; otherwise only up, with lines above the screen. False lets it go on to the parent
     bool usesWheel(bool up);
@@ -286,6 +287,8 @@ public:
     QPoint& mUserCursor;
     int& mWrapAt;
     QLineEdit* mpLineEdit_networkLatency = nullptr;
+    // Whether the readout shows timings, which get room for their longest form, or the shorter word for no connection
+    bool mLatencyTimed = false;
     QPoint& P_begin;
     QPoint& P_end;
     QString& mProfileName;
@@ -356,7 +359,6 @@ private:
     int upperPaneWidthFor(const int consoleWidth) const;
     int upperPaneHeightFor(const int consoleHeight) const;
     void syncHostScreenDimensions(const int paneWidthPx, const int paneHeightPx);
-    void createSearchOptionIcon();
     int textSize() const;
     void applyTextSize(int size, const QString& notice);
     void raiseFontChangeEvent();
@@ -378,8 +380,9 @@ private:
     // to measure cannot be a size the window never had
     mutable QSize mLastMeasuredSize;
     enums::BufferSearchOptions mSearchOptions = enums::BufferSearchOptionNone;
-    QAction* mpAction_searchOptions = nullptr;
-    QIcon mIcon_searchOptions;
+    // Mirrors mpAction_searchCaseSensitive at the search field's trailing edge
+    QToolButton* mpBufferSearchMatchCase = nullptr;
+    QAction* mpAction_searchGlyph = nullptr;
     bool& mScrollingEnabled;
     bool mF3SearchEnabled = false;
     QPointer<QShortcut> mpSearchNextShortcut;
