@@ -11744,10 +11744,16 @@ void TBuffer::commitMarkdownLines(QList<TMarkdownLine>&& lines)
         return ids;
     };
     // Rows the parser let go of are on no line until committed, and a trigger on an earlier one can sweep the link store
+    QSet<quint32> messages;
     for (const TMarkdownLine& line : std::as_const(lines)) {
         for (const int id : linksOn(line.format)) {
             ++mMarkdownLinksToCommit[id];
         }
+        messages.insert(line.block.message);
+    }
+    // A trigger on one row can delete it and end its message with fed text, before the rows after it are in
+    for (const quint32 message : std::as_const(messages)) {
+        mpMarkdown->mMessages.hold(message);
     }
     for (TMarkdownLine& line : lines) {
         for (const int id : linksOn(line.format)) {
@@ -11768,6 +11774,9 @@ void TBuffer::commitMarkdownLines(QList<TMarkdownLine>&& lines)
         if (!placements.isEmpty()) {
             placeMarkdownLinks(std::move(placements));
         }
+    }
+    for (const quint32 message : std::as_const(messages)) {
+        mpMarkdown->mMessages.release(message);
     }
 }
 
@@ -12192,15 +12201,13 @@ void TBuffer::applyWaitingLinkLooks(QString& text, const TLineFormat& chars)
     }
 }
 
-// Commits what the open message still holds, keeping its record while that happens, as a trigger on those lines can
-// delete or clear them
+// Commits what the open message still holds, then lets go of the hold it took when it opened
 void TBuffer::endOpenMarkdownMessage()
 {
     const quint32 message = std::exchange(mpMarkdown->mOpenMessage, 0);
     if (!message) {
         return;
     }
-    mpMarkdown->mMessages.hold(message);
     commitMarkdownLines(mpMarkdown->mParser.endMessage());
     mpMarkdown->mMessages.release(message);
 }
