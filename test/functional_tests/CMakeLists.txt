@@ -77,6 +77,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     TabDetachThresholdTest.cpp
     DetachedWindowDiscordButtonTest.cpp
     MainWindowSizeReportTest.cpp
+    MainCommandLinePlacementTest.cpp
     CommandLineScrollRangeTest.cpp
     CommandLineColorTest.cpp
     DetachedWindowOwnershipTest.cpp

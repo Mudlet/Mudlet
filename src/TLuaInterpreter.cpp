@@ -7791,6 +7791,9 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "resetCmdLineAction", TLuaInterpreter::resetCmdLineAction);
     lua_register(pGlobalLua, "setCmdLineStyleSheet", TLuaInterpreter::setCmdLineStyleSheet);
     lua_register(pGlobalLua, "getCmdLineStyleSheet", TLuaInterpreter::getCmdLineStyleSheet);
+    lua_register(pGlobalLua, "setMainCommandLineGeometry", TLuaInterpreter::setMainCommandLineGeometry);
+    lua_register(pGlobalLua, "resetMainCommandLineGeometry", TLuaInterpreter::resetMainCommandLineGeometry);
+    lua_register(pGlobalLua, "getMainCommandLineGeometry", TLuaInterpreter::getMainCommandLineGeometry);
     lua_register(pGlobalLua, "setLabelClickCallback", TLuaInterpreter::setLabelClickCallback);
     lua_register(pGlobalLua, "setLabelDoubleClickCallback", TLuaInterpreter::setLabelDoubleClickCallback);
     lua_register(pGlobalLua, "setLabelReleaseCallback", TLuaInterpreter::setLabelReleaseCallback);

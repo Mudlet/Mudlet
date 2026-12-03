@@ -81,6 +81,7 @@
 #include <algorithm>
 #include <utility>
 #include <chrono>
+#include <functional>
 #include <utility>
 
 namespace {
@@ -206,6 +207,53 @@ private:
 
     TMainConsole* mpConsole = nullptr;
     QPointer<QWidget> mpContainer;
+};
+
+// Watches the widgets a placed main command line sits in, up to its window, for a hide or a move that may have left
+// it out of sight, and its parent for being deleted, which happens before the line, a child, would be.
+class MainCommandLineWatcher : public QObject
+{
+public:
+    MainCommandLineWatcher(QObject* pOwner, QWidget* pParent, const QWidget* pStop, std::function<void()> onChange, std::function<void()> onParentDestroyed)
+    : QObject(pOwner)
+    , mOnChange(std::move(onChange))
+    {
+        for (QWidget* pWidget = pParent; pWidget && pWidget != pStop; pWidget = pWidget->parentWidget()) {
+            pWidget->installEventFilter(this);
+            mWatched.append(pWidget);
+            if (pWidget->isWindow()) {
+                break;
+            }
+        }
+        mParentDestroyed = connect(pParent, &QObject::destroyed, this, std::move(onParentDestroyed));
+    }
+
+    // Deleted later, as this can run from its own destroyed() handler
+    void stop()
+    {
+        for (const auto& pWidget : std::as_const(mWatched)) {
+            if (pWidget) {
+                pWidget->removeEventFilter(this);
+            }
+        }
+        mWatched.clear();
+        disconnect(mParentDestroyed);
+        mOnChange = nullptr;
+        deleteLater();
+    }
+
+    bool eventFilter(QObject*, QEvent* event) override
+    {
+        if (mOnChange && (event->type() == QEvent::HideToParent || event->type() == QEvent::ParentChange)) {
+            mOnChange();
+        }
+        return false;
+    }
+
+private:
+    std::function<void()> mOnChange;
+    QList<QPointer<QWidget>> mWatched;
+    QMetaObject::Connection mParentDestroyed;
 };
 
 // Qt gives a dock added beside visible ones only its minimum size along the
@@ -334,6 +382,13 @@ TMainConsole::~TMainConsole()
 #if defined(Q_OS_WINDOWS) || defined(Q_OS_LINUX)
     disconnect(qGuiApp, &QGuiApplication::focusWindowChanged, this, &TMainConsole::slot_focusWindowChanged);
 #endif
+
+    // Back to the footer, so a user window it was placed in cannot take it along, and the sweep below finds it
+    if (mMainCommandLinePlacement.mPlaced) {
+        bool windowActive = false;
+        takeMainCommandLineFocus(windowActive);
+        takeMainCommandLineBack();
+    }
 
     // These widgets' destroyed() handlers would write to maps already destroyed if they ran after this
     // console's members go but before ~QObject severs connections. Only our own children, deleted by
@@ -782,6 +837,9 @@ void TMainConsole::deregisterTextBox(TTextBox* pTextBox)
 
 void TMainConsole::resetMainConsole()
 {
+    // Before the windows it may have been placed in go
+    resetMainCommandLineGeometry();
+
     // Delete DockWidgets first — their child UserWindow TConsoles will be
     // cascade-deleted by Qt's parent-child ownership. Remove the corresponding
     // TConsole entries to avoid dangling pointers.
@@ -1465,6 +1523,7 @@ void TMainConsole::deleteLabel(const QString& name)
 
 void TMainConsole::deleteMiniConsole(const QString& name)
 {
+    releaseMainCommandLineFrom(mSubConsoleMap.value(name));
     auto pConsole = deregisterSubConsole(name);
     if (pConsole) {
         mpHost->windowRegistry().forgetUserWindowSize(name);
@@ -1564,6 +1623,7 @@ std::pair<bool, QString> TMainConsole::deleteScrollBox(const QString& name)
         return {false, QLatin1String("a scrollbox cannot have an empty string as its name")};
     }
 
+    releaseMainCommandLineFrom(mScrollBoxMap.value(name));
     auto pScrollBox = mScrollBoxMap.value(name);
     if (pScrollBox) {
         deregisterScrollBox(pScrollBox);
@@ -1990,7 +2050,7 @@ void TMainConsole::openPasswordEntry()
 {
     // A sibling, not a child: an ignored key event would bubble from a child
     // into TCommandLine::event()
-    mpPasswordEntry = new TPasswordEntry(mpHost, mpCommandLine, layerCommandLine);
+    mpPasswordEntry = new TPasswordEntry(mpHost, mpCommandLine, mpCommandLine->parentWidget());
     mpPasswordEntry->setGeometry(mpCommandLine->geometry());
     mpPasswordEntry->raise();
     mpPasswordEntry->show();
@@ -2186,6 +2246,296 @@ void TMainConsole::focusActiveCommandLine(const QWidget* pWindow)
     };
     QTimer::singleShot(10ms, pHost, retry);
     QTimer::singleShot(50ms, pHost, retry);
+}
+
+// Also a closed dock, which is a window of its own while floating. A profile tab switch hides only the main
+// console, where hiddenWithin() stops, so it does not count.
+static bool hiddenFromPlayer(const QWidget* pWidget, const QWidget* pMainConsole)
+{
+    if (hiddenWithin(pWidget, pMainConsole)) {
+        return true;
+    }
+    const QWidget* pWindow = pWidget->window();
+    return pWindow->isHidden() && qobject_cast<const QDockWidget*>(pWindow);
+}
+
+std::pair<bool, QString> TMainConsole::setMainCommandLineGeometry(const QString& windowname, const int x, const int y, const int width, const int height)
+{
+    using namespace std::chrono_literals;
+
+    if (mpHost->parentWindowMissing(windowname)) {
+        return {false, qsl("window '%1' not found").arg(windowname)};
+    }
+    const bool inMainWindow = windowname.isEmpty() || !windowname.compare(QLatin1String("main"), Qt::CaseInsensitive);
+    QWidget* pParent = inMainWindow ? mpMainFrame : parentWidgetFor(windowname);
+    if (!pParent || !mpCommandLine) {
+        return {false, qsl("window '%1' not found").arg(windowname)};
+    }
+    // It would only go straight back to the footer
+    if (!inMainWindow && hiddenFromPlayer(pParent, this)) {
+        return {false, qsl("window '%1' is hidden").arg(windowname)};
+    }
+
+    auto& placement = mMainCommandLinePlacement;
+    const bool wasPlaced = placement.mPlaced;
+    const QRect asked(x, y, width, height);
+    if (wasPlaced && mpCommandLine->parentWidget() == pParent && placement.mRect == asked) {
+        mpCommandLine->raise();
+        if (mpPasswordEntry) {
+            mpPasswordEntry->raise();
+        }
+        return {true, QString()};
+    }
+    // Before it leaves the footer, so the main window size reported as it goes already leaves the footer out
+    placement.mPlaced = true;
+    placement.mWindowName = inMainWindow ? qsl("main") : windowname;
+    placement.mRect = asked;
+
+    bool held = false;
+    bool windowActive = false;
+    if (mpCommandLine->parentWidget() != pParent) {
+        held = takeMainCommandLineFocus(windowActive);
+        stopWatchingMainCommandLineParent();
+        if (!wasPlaced) {
+            layoutLayer2->removeWidget(mpCommandLine);
+        }
+        mpCommandLine->setParent(pParent);
+        mpCommandLine->show();
+        if (mpPasswordEntry) {
+            mpPasswordEntry->setParent(pParent);
+            mpPasswordEntry->show();
+        }
+        if (!inMainWindow) {
+            watchMainCommandLineParent();
+        }
+    }
+    if (!wasPlaced) {
+        foot()->hide();
+    }
+
+    // The width first, as the rows adjustHeight() counts depend on it
+    mpCommandLine->setGeometry(placement.mRect);
+    mpCommandLine->adjustHeight();
+    // A hidden line wraps its text to a new width only once shown
+    QTimer::singleShot(0ms, mpCommandLine.data(), &TCommandLine::adjustHeight);
+    mpCommandLine->raise();
+    if (mpPasswordEntry) {
+        mpPasswordEntry->setGeometry(mpCommandLine->geometry());
+        mpPasswordEntry->raise();
+    }
+    if (held) {
+        giveMainCommandLineFocus(windowActive);
+    }
+    raiseMainCommandLineMovedEvent(qsl("placed"), !wasPlaced);
+    return {true, QString()};
+}
+
+bool TMainConsole::resetMainCommandLineGeometry()
+{
+    if (!mMainCommandLinePlacement.mPlaced) {
+        return false;
+    }
+    returnMainCommandLineToFoot();
+    return true;
+}
+
+std::optional<std::pair<QString, QRect>> TMainConsole::mainCommandLineGeometry() const
+{
+    if (!mMainCommandLinePlacement.mPlaced) {
+        return std::nullopt;
+    }
+    return std::make_pair(mMainCommandLinePlacement.mWindowName, mMainCommandLinePlacement.mRect);
+}
+
+void TMainConsole::fitPlacedCommandLine(const int wantedHeight)
+{
+    const QRect& asked = mMainCommandLinePlacement.mRect;
+    const int fittedHeight = std::max(asked.height(), wantedHeight);
+    const QRect fitted(asked.x(), asked.y() + asked.height() - fittedHeight, asked.width(), fittedHeight);
+    if (mpCommandLine->geometry() == fitted) {
+        return;
+    }
+    const bool grown = fittedHeight > mpCommandLine->height();
+    mpCommandLine->setGeometry(fitted);
+    // Over what it has grown into
+    if (grown) {
+        mpCommandLine->raise();
+        if (mpPasswordEntry) {
+            mpPasswordEntry->raise();
+        }
+    }
+}
+
+bool TMainConsole::takeMainCommandLineFocus(bool& windowActive)
+{
+    windowActive = false;
+    if (!mpCommandLine) {
+        return false;
+    }
+    QWidget* pWindow = mpCommandLine->window();
+    QWidget* pFocused = pWindow->focusWidget();
+    if (!pFocused || (pFocused != mpCommandLine && pFocused != mpPasswordEntry)) {
+        return false;
+    }
+    windowActive = pWindow->isActiveWindow();
+    pFocused->clearFocus();
+    return true;
+}
+
+void TMainConsole::giveMainCommandLineFocus(const bool windowActive)
+{
+    if (!mpCommandLine) {
+        return;
+    }
+    if (windowActive && !mpCommandLine->isActiveWindow()) {
+        mpCommandLine->activateWindow();
+    }
+    // Through the focus proxy to the password box while that is open
+    mpCommandLine->setFocus(Qt::OtherFocusReason);
+}
+
+void TMainConsole::watchMainCommandLineParent()
+{
+    using namespace std::chrono_literals;
+
+    stopWatchingMainCommandLineParent();
+    QWidget* pParent = mpCommandLine ? mpCommandLine->parentWidget() : nullptr;
+    if (!pParent || pParent == mpMainFrame) {
+        return;
+    }
+    // Checked once Qt has finished what hid or moved something: a dock being floated is hidden and shown again
+    const auto onChange = [this]() {
+        if (mMainCommandLinePlacement.mCheckPending) {
+            return;
+        }
+        mMainCommandLinePlacement.mCheckPending = true;
+        QTimer::singleShot(0ms, this, [this]() {
+            mMainCommandLinePlacement.mCheckPending = false;
+            checkMainCommandLineParent();
+        });
+    };
+    // From the parent's ~QWidget, which deletes the line next, so it is taken back now. What runs scripts waits.
+    const auto onParentDestroyed = [this]() {
+        bool windowActive = false;
+        const bool held = takeMainCommandLineFocus(windowActive);
+        takeMainCommandLineBack();
+        QTimer::singleShot(0ms, this, [this, held, windowActive]() {
+            if (mMainCommandLinePlacement.mPlaced) {
+                return;
+            }
+            settleMainCommandLineInFoot();
+            if (held) {
+                giveMainCommandLineFocus(windowActive);
+            }
+            raiseMainCommandLineMovedEvent(qsl("footer"), true);
+        });
+    };
+    mMainCommandLinePlacement.mpWatcher = new MainCommandLineWatcher(this, pParent, this, onChange, onParentDestroyed);
+}
+
+void TMainConsole::stopWatchingMainCommandLineParent()
+{
+    if (auto pWatcher = static_cast<MainCommandLineWatcher*>(mMainCommandLinePlacement.mpWatcher.data())) {
+        pWatcher->stop();
+    }
+    mMainCommandLinePlacement.mpWatcher = nullptr;
+}
+
+void TMainConsole::checkMainCommandLineParent()
+{
+    if (!mMainCommandLinePlacement.mPlaced || !mpCommandLine) {
+        return;
+    }
+    QWidget* pParent = mpCommandLine->parentWidget();
+    if (pParent == mpMainFrame) {
+        return;
+    }
+    if (pParent && !hiddenFromPlayer(pParent, this)) {
+        // An ancestor may have moved
+        watchMainCommandLineParent();
+        return;
+    }
+    returnMainCommandLineToFoot();
+}
+
+void TMainConsole::releaseMainCommandLineFrom(const QWidget* pWindow)
+{
+    if (mMainCommandLinePlacement.mPlaced && mpCommandLine && pWindow && pWindow->isAncestorOf(mpCommandLine)) {
+        returnMainCommandLineToFoot();
+    }
+}
+
+void TMainConsole::returnMainCommandLineToFoot()
+{
+    bool windowActive = false;
+    const bool held = takeMainCommandLineFocus(windowActive);
+    takeMainCommandLineBack();
+    settleMainCommandLineInFoot();
+    if (held) {
+        giveMainCommandLineFocus(windowActive);
+    }
+    raiseMainCommandLineMovedEvent(qsl("footer"), true);
+}
+
+void TMainConsole::takeMainCommandLineBack()
+{
+    auto& placement = mMainCommandLinePlacement;
+    placement.mPlaced = false;
+    placement.mWindowName.clear();
+    placement.mRect = QRect();
+    stopWatchingMainCommandLineParent();
+    if (!mpCommandLine) {
+        return;
+    }
+    mpCommandLine->setParent(layerCommandLine);
+    layoutLayer2->insertWidget(0, mpCommandLine);
+    mpCommandLine->show();
+    if (mpPasswordEntry) {
+        mpPasswordEntry->setParent(layerCommandLine);
+        mpPasswordEntry->show();
+    }
+    foot()->show();
+}
+
+void TMainConsole::settleMainCommandLineInFoot()
+{
+    using namespace std::chrono_literals;
+
+    if (!mpCommandLine) {
+        return;
+    }
+    // Now rather than when the posted layout requests arrive, so the console is measured with the footer back
+    layout()->activate();
+    layoutLayer2->activate();
+    mpCommandLine->adjustHeight();
+    QTimer::singleShot(0ms, mpCommandLine.data(), &TCommandLine::adjustHeight);
+    if (mpPasswordEntry) {
+        mpPasswordEntry->setGeometry(mpCommandLine->geometry());
+        mpPasswordEntry->raise();
+    }
+}
+
+// The new main window size is in the registry before this event and sysWindowResizeEvent comes after it, so
+// handlers of either find the line where its last event said. The other way round, Geyser repositioning on
+// sysWindowResizeEvent would place a line coming back to the footer again before its wrapper learnt of it.
+void TMainConsole::raiseMainCommandLineMovedEvent(const QString& where, const bool footerChanged)
+{
+    if (footerChanged) {
+        reportMainWindowSize();
+    }
+    const QPointer<TMainConsole> pSelf(this);
+    if (!mpHost->isClosingDown()) {
+        TEvent event{};
+        event.mArgumentList.append(qsl("sysMainCommandLineMoved"));
+        event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+        event.mArgumentList.append(where);
+        event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+        mpHost->raiseEvent(event);
+    }
+    // A handler that took the line into or out of the footer again has resized the console for that already
+    if (footerChanged && pSelf && mMainCommandLinePlacement.mPlaced == (where == QLatin1String("placed"))) {
+        resizeConsole();
+    }
 }
 
 TCommandLine* TMainConsole::commandLineNamed(const QString& name) const

@@ -438,6 +438,12 @@ bool TCommandLine::event(QEvent* event)
                 return true;
             }
 
+            // The search box is in the footer row, which goes while a script has the main command line placed
+            if (mpConsole->mainCommandLinePlaced()) {
+                ke->accept();
+                return true;
+            }
+
             if (mudlet::self()->dactionInputLine->isChecked()) {
                 // If hidden then reveal as if pressed Alt-L
                 mudlet::self()->dactionInputLine->setChecked(false);
@@ -930,6 +936,12 @@ void TCommandLine::adjustHeight()
     int _height = std::max((fontH + 1) * lines + marginH, heightForRows(lines));
     if (_height < mpHost->commandLineMinimumHeight) {
         _height = mpHost->commandLineMinimumHeight;
+    }
+    // A script placed it, so it leaves the footer row and the console's size alone
+    if (mType == enums::MainCommandLine && mpConsole->mainCommandLinePlaced()) {
+        static_cast<TMainConsole*>(mpConsole.data())->fitPlacedCommandLine(_height);
+        centerRows();
+        return;
     }
     if (_height > height() || _height < height()) {
         const int layerHeight = mpConsole->commandLineLayerHeight(_height);

@@ -968,6 +968,11 @@ if false then
   ---   end)
   ---   </pre>
   ---
+  --- <b><i>sysMainCommandLineMoved</i></b><br/>
+  --- Raised with "placed" when setMainCommandLineGeometry() places the main command line or moves it, and with
+  --- "footer" when it is back in the footer row: through resetMainCommandLineGeometry(), the compact input line
+  --- toggle, or the window it was placed in being hidden, closed or deleted.
+  ---
   --- <b><i>sysWindowMousePressEvent</i></b><br/>
   --- Raised when a mouse button is pressed down anywhere on the main window (note that a click is composed of a mouse
   --- press and mouse release). The button number and the x,y coordinates of the click are reported.
