@@ -78,10 +78,20 @@ void TDocumentTables::rowsChanged(const TBuffer& buffer, const int firstRow, con
     }
 }
 
-void TDocumentTables::trimmedTo(const qint64 lineId)
+void TDocumentTables::trimmedTo(const TBuffer& buffer, const qint64 lineId)
 {
-    std::erase_if(mTables, [lineId](const auto& entry) {
-        return entry.second.lastLineId < lineId;
+    // A table whose rows taken in are gone keeps its columns while later rows of it are left
+    quint32 continuing = 0;
+    const int rows = static_cast<int>(buffer.lineBuffer.size());
+    const int first = static_cast<int>(std::clamp<qint64>(lineId - buffer.linesTrimmedTotal(), 0, rows));
+    for (int row = first, steps = 0; row < rows && steps < csmRowsEachWay; row = buffer.paragraphLast(row) + 1, ++steps) {
+        if (const TMarkdownBlock* block = buffer.markdownBlock(row)) {
+            continuing = tableLine(block) ? block->table : 0;
+            break;
+        }
+    }
+    std::erase_if(mTables, [lineId, continuing](const auto& entry) {
+        return entry.second.lastLineId < lineId && entry.first != continuing;
     });
 }
 

@@ -425,10 +425,34 @@ private slots:
         const int last = nextHead(nextHead(nextHead(nextHead(header))));
         TDocumentTables tables;
         QVERIFY(columnsAt(tables, header));
-        tables.trimmedTo(lineIdOf(last) + 1);
+        tables.trimmedTo(mpConsole->buffer, lineIdOf(last) + 1);
         QVERIFY(columnsAt(tables, header));
         QCOMPARE(tables.measuredCount(), 2);
     }
+    void test_aTableTrimmedPastItsMeasuredRowsKeepsItsColumns()
+    {
+        QString text = qsl("| Name |\n|--:|\n");
+        for (int row = 0; row < TDocumentTables::csmRowsEachWay + 100; ++row) {
+            text.append(qsl("| r%1 |\n").arg(row));
+        }
+        feed(text);
+        const int last = rowContaining(qsl("r%1").arg(TDocumentTables::csmRowsEachWay + 99));
+        const int header = headerAbove(last);
+        QVERIFY(header >= 0);
+        TDocumentTables tables;
+        QCOMPARE(columnsAt(tables, header)->align.value(0), TMarkdownBlock::Align::Right);
+        const qint64 headerId = lineIdOf(header);
+        TBuffer& buffer = mpConsole->buffer;
+        buffer.setBufferSize(static_cast<int>(buffer.lineBuffer.size()), header + TDocumentTables::csmRowsEachWay + 50);
+        feed(qsl("SpecTrimmed\n"), false);
+        QVERIFY(buffer.linesTrimmedTotal() > headerId + TDocumentTables::csmRowsEachWay);
+        tables.trimmedTo(buffer, buffer.linesTrimmedTotal());
+        const int later = rowContaining(qsl("r%1").arg(TDocumentTables::csmRowsEachWay + 99));
+        QVERIFY(later >= 0);
+        QCOMPARE(columnsAt(tables, later)->align.value(0), TMarkdownBlock::Align::Right);
+        QCOMPARE(tables.measuredCount(), 1);
+    }
+
     void test_rowsBetweenTheMeasuredAndALaterOneAreTakenIn()
     {
         QVERIFY(connected());
