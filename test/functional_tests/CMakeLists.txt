@@ -257,7 +257,9 @@ set(EDITOR_GROUP_TEST_SOURCES
     EditorColumnFontTest.cpp
     EditorDefaultSizeTest.cpp
     EditorEventChipRowTest.cpp
+    EditorFindBarTest.cpp
     EditorFormShellTest.cpp
+    EditorGuidanceTest.cpp
     EditorGeometryWriteGuardTest.cpp
     EditorIconScaleTest.cpp
     EditorErrorLineLinkTest.cpp
@@ -266,6 +268,7 @@ set(EDITOR_GROUP_TEST_SOURCES
     ColorTriggerDialogTest.cpp
     EditorKeyCaptureTest.cpp
     EditorKeyGrabShortcutsTest.cpp
+    EditorKeyboardFocusTest.cpp
     EditorMinimumSizeTest.cpp
     EditorNoticeGlyphTest.cpp
     EditorNoticeSeamTest.cpp
@@ -288,6 +291,7 @@ set(EDITOR_GROUP_TEST_SOURCES
     PackageExporterTest.cpp
     EditorWindowPositionTest.cpp
     EventNamesTest.cpp
+    FocusFrameContrastTest.cpp
     LuaFunctionListLoadTest.cpp
     MissingEditorThemeTest.cpp
     ReadabilityAuditTest.cpp
@@ -314,6 +318,7 @@ set(MAP_GROUP_TEST_SOURCES
     MapLabelColourWellTest.cpp
     FloatingMapKeyBindingTest.cpp
     ExitAppearanceTest.cpp
+    MapAreaNestingTest.cpp
     MapAreaReassignmentTest.cpp
     MapAreaSelectionTest.cpp
     MapCloseDuringImportTest.cpp
@@ -402,6 +407,7 @@ set(STARTERUI_GROUP_TEST_SOURCES
     TutorialInvitationLayoutTest.cpp
     TutorialProfileTest.cpp
     UiTourKeyboardTest.cpp
+    UiTourLoginTest.cpp
 )
 
 # The settings dialog: its sidebar-and-cards shell, the deep links into it, how

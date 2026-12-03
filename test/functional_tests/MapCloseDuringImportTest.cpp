@@ -62,6 +62,7 @@
 #include "MudletApp.h"
 #include "MudletInstanceCoordinator.h"
 #include "TArea.h"
+#include "TLuaInterpreter.h"
 #include "TMap.h"
 #include "TRoomDB.h"
 #include "mudlet.h"
@@ -392,6 +393,8 @@ private slots:
     {
         QTest::addColumn<QString>("how");
         QTest::newRow("deleteArea") << qsl("deleteArea");
+        // A script's timer can run during a save; the area's children move up, which stops the export as well
+        QTest::newRow("Lua deleteArea of a parent") << qsl("luaDeleteArea");
         QTest::newRow("deleteMap") << qsl("deleteMap");
         // What restore() does to an area of the same id when createMapper() loads a map over one with no rooms
         QTest::newRow("replaceArea") << qsl("replaceArea");
@@ -408,6 +411,10 @@ private slots:
         }
         TMap* pMap = pHost->mpMap.data();
         const int firstAreaWithRooms = pMap->mpRoomDB->getRoom(1)->getArea();
+        if (how == qsl("luaDeleteArea")) {
+            const int child = pMap->mpRoomDB->addArea(qsl("Nested in the deleted area"));
+            QCOMPARE(pMap->mpRoomDB->setAreaParent(child, firstAreaWithRooms), TRoomDB::AreaParentResult::Changed);
+        }
 
         bool deleted = false;
         const QMetaObject::Connection deleteOnProgress = connect(pMap, &TMap::signal_mapProgressSetValue, pMap, [&](int roomsWritten) {
@@ -425,15 +432,19 @@ private slots:
                 pMap->mapClear();
             } else if (how == qsl("deleteArea")) {
                 QVERIFY(pMap->mpRoomDB->removeArea(firstAreaWithRooms));
+            } else if (how == qsl("luaDeleteArea")) {
+                QVERIFY(pHost->getLuaInterpreter()->compileAndExecuteScript(qsl("assert(deleteArea(%1) == true)").arg(firstAreaWithRooms)));
             } else {
                 pMap->mpRoomDB->restoreSingleArea(firstAreaWithRooms, new TArea(pMap, pMap->mpRoomDB.get()));
             }
         });
-        const auto [wrote, writeMessage] = pMap->writeJsonMapFile(qsl("%1/area-deleted-during-export.json").arg(mSaveDir.path()));
+        const QString path = qsl("%1/area-deleted-during-export-%2.json").arg(mSaveDir.path(), how);
+        const auto [wrote, writeMessage] = pMap->writeJsonMapFile(path);
         disconnect(deleteOnProgress);
 
         QVERIFY2(deleted, "the export never ran the event loop part way through an area");
         QVERIFY2(!wrote, "the export carried on over the area deleted under it");
+        QVERIFY2(!QFile::exists(path), "the export left a file behind");
         QCOMPARE(writeMessage, qsl("an area was deleted while the map was being exported"));
     }
 };

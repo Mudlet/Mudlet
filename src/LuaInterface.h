@@ -57,6 +57,10 @@ public:
     void iterateTable(lua_State*, int, TVar*, bool);
     void getVars(bool);
     void getSavedVars();
+    // getSavedVars() for the variables another unit keeps, into this interface's
+    // own tree as a profile save does, with what is saved and hidden taken from
+    // a copy of that unit's bookkeeping
+    void getSavedVarsOf(const VarUnit& liveUnit);
     // the saved variables the last getSavedVars() had to cut short, for the
     // caller to tell the user about - a save holds them as empty tables
     QStringList truncatedSavedTables() const { return mTruncatedSavedTables; }

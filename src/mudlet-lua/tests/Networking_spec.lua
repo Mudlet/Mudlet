@@ -4019,7 +4019,12 @@ describe("sending protocol data to a game server that has not negotiated", funct
     local function linesSince()
       return table.concat(getLines("main", mark, getLastLineNumber("main") + 1), "\n")
     end
-    assert.is_true(waitUntil(function() return contains(linesSince(), "User Disconnected") end, 2000),
+    -- Mudlet Web says "User Disconnected"
+    local function reportedAsTheUsers()
+      local lines = linesSince()
+      return contains(lines, "Disconnected, as requested") or contains(lines, "User Disconnected")
+    end
+    assert.is_true(waitUntil(reportedAsTheUsers, 2000),
                    "the disconnect was not reported as the user's, saw: " .. linesSince())
   end)
 end)
@@ -4098,8 +4103,9 @@ describe("MMCP chat with a profile that closes", function()
     end)
 
     -- a port of its own, so a server left over from another run is not called;
-    -- math.random is unseeded here and would give every run the same one
-    local port = 20000 + os.time() % 40000
+    -- math.random is unseeded here and would give every run the same one;
+    -- and under 32768, where Linux's ephemeral range starts, as a port lent to an outgoing socket cannot be listened on
+    local port = 20000 + os.time() % 12000
     lfs.mkdir(profileDirectory)
     io.open(fixtureMarker, "w"):close()
     lfs.mkdir(profileDirectory .. "/current")

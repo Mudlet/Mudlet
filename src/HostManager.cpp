@@ -355,9 +355,11 @@ QStringList HostManager::defaultPackages(const QString& address, const QString& 
     // instead - the starter UI stands aside when one installs.
     // A Client.GUI package only arrives if the profile lets it in, and a
     // profile copied with its settings can already refuse it.
+    // Not in an app drawing a phone layout, though: it leaves out an interface
+    // that does not declare it fits a phone, and the starter UI stays for that one.
     const auto ownUi = TGameDetails::gameOwnUi(gameUrl);
     const bool ownUiArrives = ownUi == GameDetail::OwnUi::BundledLoader || (ownUi == GameDetail::OwnUi::ClientGui && serverGuiAccepted);
-    if (!ownUiArrives) {
+    if (!ownUiArrives || TLuaInterpreter::mobileLayout()) {
         packages.append(qsl(":/packages/mudlet-base-ui/mudlet-base-ui.mpackage"));
     }
 
