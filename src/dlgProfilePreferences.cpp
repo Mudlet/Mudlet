@@ -165,6 +165,8 @@ using uiDesign::scmRadiusPanel;
 using uiDesign::scmRadiusProminentInput;
 using uiDesign::scrollBarGapStyleSheet;
 using uiDesign::scrollBarStyleSheet;
+using uiDesign::searchNeedles;
+using uiDesign::searchTextMatches;
 using uiDesign::setSearchMatch;
 using uiDesign::SettingsSnapshot;
 using uiDesign::SidebarItemDelegate;
@@ -219,6 +221,11 @@ static uiDesign::SidebarMetrics settingsSidebarMetrics(const int expandedWidth)
 // line inside the frame rather than a heading above it, how far in from the
 // frame the title starts as well
 static constexpr int scmCardPadding = 16;
+
+// Named, as the focus rules take the focus frame's extra width out of them
+static constexpr int scmSearchFieldPaddingLeading = 6;
+static constexpr int scmBackButtonPaddingVertical = 2;
+static constexpr int scmBackButtonPaddingHorizontal = 6;
 
 // ...which, with the property the rules select on and the two variants this
 // dialog has that the editor's column does not, is the whole of what its cards
@@ -1068,6 +1075,11 @@ void dlgProfilePreferences::buildMigrationBanner()
     if (MudletApp::getQSettings()->value(qsl("settingsRedesignBannerSeen"), false).toBool()) {
         return;
     }
+    // Marked seen, or a newcomer would get the banner once they had played long enough to count as experienced
+    if (!mudlet::self()->experiencedMudletPlayer()) {
+        MudletApp::getQSettings()->setValue(qsl("settingsRedesignBannerSeen"), true);
+        return;
+    }
 
     mpFrame_migrationBanner = new QFrame(this);
     mpFrame_migrationBanner->setObjectName(qsl("settingsMigrationBanner"));
@@ -1648,7 +1660,7 @@ void dlgProfilePreferences::setSearchKeywords()
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for showing the password as it is typed.
     synonyms.append({disable_password_masking_checkbox, tr("password, masking, hidden characters")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for telling the game that a screen reader is in use.
-    synonyms.append({checkBox_advertiseScreenReader, tr("screen reader, NVDA, JAWS, VoiceOver, Orca, accessibility")});
+    synonyms.append({checkBox_advertiseScreenReader, tr("screen reader, NVDA, JAWS, VoiceOver, Orca, accessibility, blind, low vision")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for reaching buttons in scripts and packages with the keyboard.
     synonyms.append({checkBox_accessibleLabels, tr("keyboard, tab, focus, buttons, labels, screen reader, accessibility")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for reading incoming text out loud.
@@ -1660,7 +1672,7 @@ void dlgProfilePreferences::setSearchKeywords()
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the format logs are written in.
     synonyms.append({mIsToLogInHtml, tr("transcript, HTML, plain text, log format")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for where long lines are broken.
-    synonyms.append({groupBox_wrapping, tr("wrap, word wrap, line length, columns, indent")});
+    synonyms.append({groupBox_wrapping, tr("wrap, word wrap, line length, columns, indent, long lines, line breaks")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for how much past text is kept.
     synonyms.append({groupBox_consoleBuffer, tr("scrollback, history, buffer, lines kept")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for fetching a map the game offers.
@@ -1686,7 +1698,7 @@ void dlgProfilePreferences::setSearchKeywords()
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the language Mudlet's own interface is in.
     synonyms.append({label_guiLanguage, tr("language, locale, translation, interface language")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the light or dark look of Mudlet.
-    synonyms.append({label_appearance, tr("dark mode, light mode, night mode, theme, colour scheme")});
+    synonyms.append({label_appearance, tr("dark mode, light mode, night mode, theme, colour scheme, color scheme")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for whether crash reports are sent.
     synonyms.append({label_crashReportPolicy, tr("crash, telemetry, diagnostics, error reports")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for what Discord is told about the game being played.
@@ -1695,6 +1707,12 @@ void dlgProfilePreferences::setSearchKeywords()
     synonyms.append({groupBox_MMCPOptions, tr("MMCP, chat, MudMaster, player to player")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the telnet protocols Mudlet negotiates with the game.
     synonyms.append({groupBox_protocols, tr("protocols, compression, MCCP, negotiation, telnet options")});
+    //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for letting the game play sounds and music, which is also how to silence them.
+    synonyms.append({acceptServerMedia, tr("sound, sounds, music, audio, mute, silence, quiet, volume")});
+    //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the input line the player types commands into.
+    synonyms.append({groupBox_input, tr("command line, input line, input box, typing, commands")});
+    //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for saving what the game shows to a file.
+    synonyms.append({groupBox_logOptions, tr("log, logs, logging, record, recording, transcript, save output")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for throwing away downloaded sounds and music.
     synonyms.append({groupBox_purgeMediaCache, tr("cache, sounds, music, downloaded media, clear")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the main window's keyboard shortcuts.
@@ -1702,11 +1720,11 @@ void dlgProfilePreferences::setSearchKeywords()
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for saving the profile when Mudlet is closed.
     synonyms.append({mFORCE_SAVE_ON_EXIT, tr("autosave, save on exit, backup")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the colours the game's text and background are drawn in.
-    synonyms.append({groupBox_displayColors, tr("colour, colours, palette, ANSI colours, background")});
+    synonyms.append({groupBox_displayColors, tr("colour, colours, palette, ANSI colours, background, text colour, text color, theme")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the colours the map is drawn in.
     synonyms.append({groupBox_mapperColors, tr("colour, colours, map colours, palette, background")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the font the game's text is drawn in.
-    synonyms.append({groupBox_font, tr("font, typeface, size, monospace, antialiasing")});
+    synonyms.append({groupBox_font, tr("font, typeface, size, monospace, antialiasing, text size, font size, bigger, smaller, larger, zoom, readable")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for the font the script editor's code is written in.
     synonyms.append({groupBox_editorFont, tr("editor font, code font, script font, typeface, size, monospace")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for how long Mudlet waits for the game to answer.
@@ -3584,7 +3602,7 @@ void dlgProfilePreferences::queueSearch(const QString& query)
 
 void dlgProfilePreferences::runSearch(const QString& query)
 {
-    const QStringList needles = foldForSearch(query).split(QLatin1Char(' '), Qt::SkipEmptyParts);
+    const QStringList needles = searchNeedles(query);
     if (needles.isEmpty() || !wordEnoughToSearch(needles)) {
         exitSearchMode();
         return;
@@ -3628,7 +3646,7 @@ void dlgProfilePreferences::runSearch(const QString& query)
         }
         bool matched = true;
         for (const QString& needle : needles) {
-            if (!entry.text.contains(needle)) {
+            if (!searchTextMatches(entry.text, needle)) {
                 matched = false;
                 break;
             }
@@ -3781,7 +3799,7 @@ void dlgProfilePreferences::highlightMatches(QWidget* pCard, const QStringList& 
         const QString folded = foldForSearch(text);
         bool matched = false;
         for (const QString& needle : needles) {
-            if (folded.contains(needle)) {
+            if (searchTextMatches(folded, needle)) {
                 matched = true;
                 break;
             }
@@ -4040,6 +4058,8 @@ void dlgProfilePreferences::applyShellStyle()
     const QColor fieldColor = tokens.field;
     const QColor textColor = tokens.text;
     const QColor accentColor = tokens.accent;
+    const QColor focusColor = tokens.focus;
+    const int focusExtra = uiDesign::scmFocusBorderWidth - uiDesign::scmInputBorderWidth;
     const bool darkPage = tokens.darkPage;
     const QColor pageColor = tokens.page;
     const QColor borderColor = tokens.border;
@@ -4102,11 +4122,14 @@ void dlgProfilePreferences::applyShellStyle()
                   "#settingsPageTitle { font-weight: bold; font-size: %7pt; }"
                   // Taller than the controls on a page and the one thing the
                   // panel it heads is worked from, so it takes a panel's corner
-                  "#settingsSearchField { border: 1px solid %2; border-radius: %4px; padding-left: 6px; background-color: %3; }"
-                  "#settingsSearchField:focus { border: 1px solid %5; }")
+                  "#settingsSearchField { border: 1px solid %2; border-radius: %4px; padding-left: %8px; background-color: %3; }"
+                  // The frame's extra width comes out of the padding, so the words hold still
+                  "#settingsSearchField:focus { border: %10px solid %5; padding: -%11px -%11px -%11px %9px; }")
                       // %3 is the surface the search box is sunk into, as
                       // against the card the rest of the shell is laid out on
-                      .arg(pageColor.name(), borderColor.name(), fieldColor.name(), QString::number(scmRadiusProminentInput), accentColor.name(), titleSize, displaySize)
+                      .arg(pageColor.name(), borderColor.name(), fieldColor.name(), QString::number(scmRadiusProminentInput), focusColor.name(), titleSize, displaySize)
+                      .arg(QString::number(scmSearchFieldPaddingLeading), QString::number(scmSearchFieldPaddingLeading - focusExtra))
+                      .arg(QString::number(uiDesign::scmFocusBorderWidth), QString::number(focusExtra))
             // The cards the pages are laid out in, drawn the one way the
             // editor's options column draws its own
             + cardStyleSheet(cardMetrics(cardTitleHeight), tokens)
@@ -4123,9 +4146,9 @@ void dlgProfilePreferences::applyShellStyle()
                   " { background-color: %6; border-radius: 3px; }"
                   "#settingsStack QGroupBox[searchMatch=\"true\"]::title { background-color: %6; border-radius: 3px; }"
                   // Drawn as a piece of the heading it sits beside, not a button
-                  "#settingsSearchBack, #settingsSubpageBack { border: 1px solid transparent; border-radius: 6px; padding: 2px 6px; color: %4; background: transparent; }"
+                  "#settingsSearchBack, #settingsSubpageBack { border: 1px solid transparent; border-radius: 6px; padding: %12px %13px; color: %4; background: transparent; }"
                   "#settingsSearchBack:hover, #settingsSubpageBack:hover { background-color: %7; }"
-                  "#settingsSearchBack:focus, #settingsSubpageBack:focus { border: 1px solid %8; }"
+                  "#settingsSearchBack:focus, #settingsSubpageBack:focus { border: %14px solid %11; padding: %15px %16px; }"
                   // Quieter than what they describe, and indented under it
                   "#settingsCardDescription { color: %5; }"
                   // An unavailable word in the design's own quiet tone rather
@@ -4147,7 +4170,9 @@ void dlgProfilePreferences::applyShellStyle()
                   " background-color: transparent; background-image: url(:/icons/arrow-right_grey-16x.png); background-repeat: no-repeat;"
                   " background-position: right center; background-origin: padding; }"
                   "#settingsStack QAbstractButton[settingsChevronRow=\"true\"]:hover { background-color: %7; border: 1px solid %2; }"
-                  "#settingsStack QAbstractButton[settingsChevronRow=\"true\"]:focus { border: 1px solid %8; }"
+                  // A hairline: the arrow is placed off the padding rectangle, which a wider frame would take in. The
+                  // padding again, as the shared button focus rule's is as specific as the row's own and written later
+                  "#settingsStack QAbstractButton[settingsChevronRow=\"true\"]:focus { border: 1px solid %11; padding: 8px 30px 8px 10px; }"
                   // Carries no setting, so tinted rather than framed like a card
                   "QGroupBox[settingsHero=\"true\"] { background-color: %1; border: 1px solid %8; }"
                   "#settingsHeroHeadline { font-weight: bold; font-size: %10pt; }"
@@ -4155,17 +4180,21 @@ void dlgProfilePreferences::applyShellStyle()
                       .arg(bannerFill, borderColor.name(), QString::number(scmRadiusPanel), textColor.name(), mutedText.name(), markerSoft, hoverSoft, accentColor.name())
                       .arg(tokens.disabledText.name())
                       .arg(titleSize)
+                      .arg(focusColor.name())
+                      .arg(QString::number(scmBackButtonPaddingVertical), QString::number(scmBackButtonPaddingHorizontal), QString::number(uiDesign::scmFocusBorderWidth))
+                      .arg(QString::number(scmBackButtonPaddingVertical - focusExtra), QString::number(scmBackButtonPaddingHorizontal - focusExtra))
             // A Tab stop, and the notice's own hairline is already the accent,
-            // so having the focus thickens it rather than recolouring it
+            // so having the focus widens it and takes it to the focus colour
             + uiDesign::noticeStyleSheet(qsl("#settingsNoProfileNotice"), tokens)
             + qsl("#settingsNoProfileNotice { color: %1; padding: %2px %3px; }"
-                  "#settingsNoProfileNotice:focus { border: 2px solid %4; padding: %5px %6px; }")
+                  "#settingsNoProfileNotice:focus { border: %7px solid %4; padding: %5px %6px; }")
                       .arg(mutedText.name(),
                            QString::number(uiDesign::scmNoticePaddingVertical),
                            QString::number(uiDesign::scmNoticePaddingHorizontal),
-                           accentColor.name(),
-                           QString::number(uiDesign::scmNoticePaddingVertical - 1),
-                           QString::number(uiDesign::scmNoticePaddingHorizontal - 1))
+                           focusColor.name(),
+                           QString::number(uiDesign::scmNoticePaddingVertical - focusExtra),
+                           QString::number(uiDesign::scmNoticePaddingHorizontal - focusExtra),
+                           QString::number(uiDesign::scmFocusBorderWidth))
             + cardIndicatorRules
             // A scroll area's bars answer only to a descendant selector
             + scrollBarStyleSheet(qsl("QScrollArea[settingsSurface=\"true\"]"), tokens) + scrollBarGapStyleSheet(qsl("QScrollArea[settingsSurface=\"true\"]"), layoutDirection())
