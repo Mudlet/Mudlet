@@ -9618,10 +9618,7 @@ void dlgTriggerEditor::slot_toggleVariableKept(const Qt::CheckState keptWhenPres
     if (!pItem || !(pItem->flags() & Qt::ItemIsUserCheckable)) {
         return;
     }
-    VarUnit* vu = mpHost->getLuaInterface()->getVarUnit();
-    // A kept table holding a member no save can write never reads ticked, so once everything else under it is kept
-    // its dash is as far as ticking goes, and a press unticks it
-    if (keptWhenPressed == Qt::Checked || (keptWhenPressed == Qt::PartiallyChecked && treeWidget_variables->keptWithAllItCanSave(vu, pItem))) {
+    if (keptWhenPressed == Qt::Checked) {
         untickVariable(pItem);
         return;
     }
@@ -9632,6 +9629,7 @@ void dlgTriggerEditor::slot_toggleVariableKept(const Qt::CheckState keptWhenPres
     slot_variableChanged(pItem);
     QList<QTreeWidgetItem*> members;
     treeWidget_variables->getAllChildren(pItem, members);
+    VarUnit* vu = mpHost->getLuaInterface()->getVarUnit();
     for (QTreeWidgetItem* pMember : members) {
         if (!treeWidget_variables->rowCanBeSaved(vu, pMember)) {
             pMember->setCheckState(0, Qt::Unchecked);
