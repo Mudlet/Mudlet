@@ -2169,12 +2169,14 @@ setRoomArea(%2, area)
         QSignalSpy openedWrites(pOpenedHost.data(), &Host::profileSaveStarted);
         QSignalSpy finished(&closingSession, &THeadlessSession::shutdownFinished);
 
-        // Its close waits for the reset, from the event loop the script below runs
-        QVERIFY(closingSession.runLua(qsl("resetProfile()")));
-        closingSession.shutdownAsync(save);
+        // Queue the deletion before the reset: queued after it, a timer of closingSession's close can run first
+        // and finish that close while the other session still shares the pool
         QTimer::singleShot(0, this, [&pDeleted]() {
             pDeleted.reset();
         });
+        // Its close waits for the reset, from the event loop the script below runs
+        QVERIFY(closingSession.runLua(qsl("resetProfile()")));
+        closingSession.shutdownAsync(save);
         const QString wait = qsl(R"lua(waitForEvent("headlessNever", 1000))lua");
         if (inOpened) {
             pOpenedHost->getLuaInterpreter()->compileAndExecuteScript(wait);
