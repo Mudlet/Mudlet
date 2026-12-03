@@ -591,6 +591,20 @@ describe("Markdown from the game", function()
     assert.are.equal("warn", getMarkdownBlock("main", row).mark)
   end)
 
+  it("keeps a held table's mark when its header's trigger deletes it and feeds a message of its own", function()
+    onLine("SpecNestDelHead", function()
+      deleteLine()
+      feedTelnet(ON .. "SpecNestDelFed\n")
+    end)
+    feed(ESC .. "]67;1;mark=warn" .. ESC .. "\\| SpecNestDelHead |\n|---|\n| SpecNestDelRow |\nSpecNestDelEnd\n" .. OFF)
+    local row = lastLine()
+    while row > 0 and not lineText(row):find("SpecNestDelRow", 1, true) do
+      row = row - 1
+    end
+    assert.is_true(row > 0, "the table's row was not shown")
+    assert.are.equal("warn", getMarkdownBlock("main", row).mark)
+  end)
+
   -- MXP is off on a Markdown line, so <details> and <https://…> are Markdown's, and back on for the game's next line
   it("keeps MXP off its lines and on for the lines after", function()
     local savedForceMxp = getConfig("specialForceMXPProcessorOn")

@@ -170,7 +170,9 @@ void TMarkdownMessages::lineRemoved(const quint32 message)
 
 void TMarkdownMessages::release(const quint32 message)
 {
-    mHeld.remove(message);
+    if (const auto it = mHeld.find(message); it != mHeld.end() && --it.value() <= 0) {
+        mHeld.erase(it);
+    }
     retireIfUnused(message);
 }
 
