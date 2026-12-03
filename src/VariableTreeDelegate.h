@@ -53,6 +53,7 @@ public:
     void initStyleOption(QStyleOptionViewItem* pOption, const QModelIndex& index) const override;
     void paint(QPainter* pPainter, const QStyleOptionViewItem& option, const QModelIndex& index) const override;
     bool helpEvent(QHelpEvent* pEvent, QAbstractItemView* pView, const QStyleOptionViewItem& option, const QModelIndex& index) override;
+    bool editorEvent(QEvent* pEvent, QAbstractItemModel* pModel, const QStyleOptionViewItem& option, const QModelIndex& index) override;
 
     // Drawn only: the row's own text stays the bare number, since the editor
     // finds the variable by it
@@ -64,7 +65,8 @@ public:
 signals:
     // The row is the tree's current item by now. The editor applies the toggle,
     // since VarUnit decides which of a table's members may be kept. The state is
-    // the box as it was pressed: making a kept table current redraws it as ticked.
+    // the box as it was pressed: making a row current sets its box to what a profile
+    // save writes, which need not be what it showed.
     void keptToggleRequested(Qt::CheckState keptWhenPressed);
 
 protected:

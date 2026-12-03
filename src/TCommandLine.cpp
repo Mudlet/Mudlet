@@ -1279,7 +1279,11 @@ void TCommandLine::enterCommand(QKeyEvent* event)
         if (mType != enums::MainCommandLine && mActionFunction) {
             mpHost->getLuaInterpreter()->callCmdLineAction(mActionFunction, command);
         } else {
+            const int notWrittenBefore = mpHost->mTelnet.gameCommandsNotWritten();
             mpHost->send(command);
+            if (mpHost->mTelnet.gameCommandsNotWritten() != notWrittenBefore) {
+                mpHost->mTelnet.reportTypedCommandNotSent();
+            }
             // A line handed to a Lua action is not the game's to answer
             mpHost->playerSentLineFromCommandLine();
         }

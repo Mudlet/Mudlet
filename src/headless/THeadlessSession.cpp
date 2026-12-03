@@ -427,6 +427,11 @@ void THeadlessSession::preloadLuaModule(const QByteArray& name, int (*open)(lua_
     TLuaInterpreter::preloadModule(name, open);
 }
 
+void THeadlessSession::setMobileLayout(const bool mobile)
+{
+    TLuaInterpreter::setMobileLayout(mobile);
+}
+
 void THeadlessSession::prepareBuiltinLua()
 {
     TLuaInterpreter::prepareBuiltinLua();
