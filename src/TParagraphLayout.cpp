@@ -594,9 +594,10 @@ QRectF TParagraphLayout::cellRect(const int row, const int column) const
     if (!line.isValid()) {
         line = mLayout.lineAt(mLayout.lineCount() - 1);
     }
-    const qreal left = line.cursorToX(position);
-    const qreal right = position < line.textStart() + line.textLength() ? line.cursorToX(position + 1) : left + 1;
-    return QRectF(left, line.y(), std::max<qreal>(1, right - left), line.height());
+    const qreal from = line.cursorToX(position);
+    const qreal to = position < line.textStart() + line.textLength() ? line.cursorToX(position + 1) : from + 1;
+    // The position after a right-to-left character is on its left
+    return QRectF(std::min(from, to), line.y(), std::max<qreal>(1, std::abs(to - from)), line.height());
 }
 
 int TParagraphLayout::estimatedHeight(const TBuffer& buffer, const int head, const TDocumentStyle& style, const int width)
