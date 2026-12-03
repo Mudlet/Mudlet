@@ -2272,6 +2272,44 @@ describe("Tests MCCP compressed streams", function()
     assert.is_truthy(shown:find("MCCPV1PLAINAFTER", 1, true), shown)
   end)
 
+  -- the refusal goes out on the wire, which a spec cannot see, but a refused
+  -- version also never starts decompressing, which it can
+  it("does not decompress a stream the game offers while compression is forced off", function()
+    local original = getConfig("specialForceCompressionOff")
+    finally(function() setConfig("specialForceCompressionOff", original) end)
+    assert.is_false(original)
+    setConfig("specialForceCompressionOff", true)
+
+    local mark = getLastLineNumber("main")
+    feed("<T_IAC><T_WILL><O_MCCP2>")
+    feed("<T_IAC><T_SB><O_MCCP2><T_IAC><T_SE>" .. escaped(COMPRESSED) .. "\r\n")
+    local shown = linesSince(mark)
+    assert.is_falsy(shown:find("MCCPDECOMPRESSEDOK", 1, true), "a stream was decompressed with compression forced off: " .. shown)
+
+    mark = getLastLineNumber("main")
+    feed("<T_IAC><T_WILL><O_MCCP>")
+    feed("<T_IAC><T_SB><O_MCCP><T_WILL><T_SE>" .. escaped(COMPRESSED_V1) .. "\r\n")
+    shown = linesSince(mark)
+    assert.is_falsy(shown:find("MCCPVERSIONONEOK", 1, true), "a v1 stream was decompressed with compression forced off: " .. shown)
+  end)
+
+  -- MCCP v1 must be refused once v2 is up (the MCCP spec), so its start
+  -- sequence is not the start of a stream
+  it("refuses MCCP v1 offered after MCCP v2 was accepted", function()
+    local mark = getLastLineNumber("main")
+    feed("<T_IAC><T_WILL><O_MCCP2>")
+    feed("<T_IAC><T_WILL><O_MCCP>")
+    feed("<T_IAC><T_SB><O_MCCP><T_WILL><T_SE>" .. escaped(COMPRESSED_V1) .. "\r\n")
+    local shown = linesSince(mark)
+    assert.is_falsy(shown:find("MCCPVERSIONONEOK", 1, true), "MCCP v1 was taken up alongside v2: " .. shown)
+
+    -- v2 itself is still up
+    mark = getLastLineNumber("main")
+    feed("<T_IAC><T_SB><O_MCCP2><T_IAC><T_SE>" .. escaped(COMPRESSED))
+    shown = linesSince(mark)
+    assert.is_truthy(shown:find("MCCPDECOMPRESSEDOK MCCPDECOMPRESSEDOK MCCPDECOMPRESSEDOK", 1, true), shown)
+  end)
+
   -- One read can inflate to more than the drain works through in one go: the
   -- rest has to be shown too, and what the game sends after it
   it("shows all of a stream that inflates past the depth of one drain", function()

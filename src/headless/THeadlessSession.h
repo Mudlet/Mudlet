@@ -226,6 +226,9 @@ public:
     // profile opened or reset afterwards. Given again for a name, it replaces the earlier one; with no name or no
     // function it is refused. docs/headless.md lists the modules Mudlet itself requires.
     static void preloadLuaModule(const QByteArray& name, int (*open)(lua_State*));
+    // Whether the app draws a phone layout, leaving out the interface of each package whose config.lua does not
+    // declare mobile = [[yes]]. Every profile's scripts read it as getConfig("mobileLayout"); false unless set.
+    static void setMobileLayout(bool mobile);
     // Starts getting the built-in Lua files ready (docs/headless.md) on a thread of Qt's pool, the work the first
     // profile to load otherwise does: up to a few hundred milliseconds on a phone's first run after an install. For an
     // app with time to spare before a profile opens, once the application's name is set; a profile that loads

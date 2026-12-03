@@ -1158,7 +1158,7 @@ void dlgPackageExporter::setModuleCreationMode(bool isModule)
                                                   "    more output        -- for code blocks\n\n"
                                                   "### See Also\n\n"
                                                   "Further reading material, e.g., links to documentation or forum posts.\n\n"
-                                                  "* https://wiki.mudlet.org/w/Manual:Modules"));
+                                                  "* https://wiki.mudlet.org/w/Manual:Mudlet_Packages"));
 
         // In this mode startOver() puts back the module template, not the package one
         mFreshDescription = ui->textEdit_description->toPlainText();
