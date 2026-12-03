@@ -103,6 +103,10 @@ public:
     // disk, in every Lua state made afterwards. The last one given for a name is the one found; one with
     // no name or no function is refused.
     static void preloadModule(const QByteArray& name, lua_CFunction open);
+    // Set by an app that draws a phone layout, which leaves out the interface of a package not declaring
+    // mobile = [[yes]]; every profile reads it with getConfig("mobileLayout")
+    static void setMobileLayout(bool mobile);
+    static bool mobileLayout();
     // See THeadlessSession::prepareBuiltinLua()
     static void prepareBuiltinLua();
     void abortAllDownloads();
@@ -119,7 +123,9 @@ public:
     void delete_luafunction(const QString& name);
     std::pair<bool, bool> callLuaFunctionReturnBool(int functionRef, const QString& itemName = QString());
     double condenseMapLoad();
-    bool compile(const QString& code, QString& error, const QString& name);
+    bool compile(const QString& code, QString& error, const QString& name, int lastScriptLine = 0);
+    bool compileFunctionBody(const QString& functionName, const QString& script, QString& error, const QString& name);
+    static QString pointSyntaxErrorAtScript(const QString& luaError, int lastScriptLine);
     static QString compileErrorAsPlainText(const QString& error);
     void setAtcpTable(const QString&, const QString&);
     void signalMXPEvent(const QString& type, const QMap<QString, QString>& attrs, const QStringList& actions, const QString& caption = QString());
@@ -257,6 +263,9 @@ public:
     static int auditAreas(lua_State*);
     static int getAreaExits(lua_State*);
     static int getAreaGraph(lua_State*);
+    static int setAreaParent(lua_State*);
+    static int getAreaParent(lua_State*);
+    static int getAreaChildren(lua_State*);
     static int getAreaExploration(lua_State*);
     static int getAreaConnections(lua_State*);
     static int setMergeTables(lua_State*);
