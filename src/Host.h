@@ -192,6 +192,8 @@ class Host : public QObject
     friend class HeadlessHostSmokeTest;
     // Allows the functional test to run a map autosave without waiting minutes for its timer:
     friend class MapAutosaveTest;
+    // Allows the functional test to offer a map to a profile that has decided on one:
+    friend class MapDownloadTest;
 
 public:
     Host(int port, const QString& mHostName, const QString& login, const QString& pass, int host_id);
@@ -678,6 +680,9 @@ public:
     void setMMCPShowSnoopInMainConsole(const bool);
     void setMmpMapLocation(const QString& data);
     QString getMmpMapLocation() const;
+    // As the first map a game offers in the profile's life comes, downloads it into a map with no rooms, so a map the
+    // player loaded, made or edited is never replaced. Only with a console view: a headless frontend decides for itself.
+    void downloadOfferedMapOnce();
     void setMediaLocationGMCP(const QString& mediaUrl);
     QString mediaLocationGMCP() const;
     void setMediaLocationMSP(const QString& mediaUrl);
@@ -1131,6 +1136,8 @@ private:
     TConsoleFrontend* mpConsoleFrontend = nullptr;
     // What consoleFrontend() hands out while mpConsole is not set.
     std::unique_ptr<TNullConsoleFrontend> mpNullConsoleFrontend;
+    // downloadOfferedMapOnce() has decided, kept here too in case the profile folder could not be written
+    bool mOfferedMapDecided = false;
     bool mExitEventOwed = true;
     bool mClosingWithNoView = false;
     bool mDeletionPending = false;
@@ -1575,6 +1582,9 @@ signals:
     // The font getEditorFont() answers with may have moved
     void signal_editorFontChanged(const QFont& font);
     void signal_passwordEntryWantedChanged(bool wanted);
+    // A line the player sent: from a command line, the password box or the auto-login's name
+    void signal_playerSentLine();
+    void signal_gameDataArrived();
     // The whole of the main command line once a script sets it or a send empties it, from a view with no
     // widget to show it
     void signal_commandLineTextRequested(const QString& text);
