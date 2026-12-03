@@ -25,6 +25,7 @@
 @interface SparkleUpdaterDelegate : NSObject <SPUUpdaterDelegate>
 
 @property(nonatomic, strong) SPUStandardUpdaterController* updaterController;
+@property(nonatomic, assign) SparkleUpdater* owner;
 
 @end
 
@@ -35,6 +36,23 @@
     NSLog(@"Sparkle updater failed to start with error: %@", error);
 }
 
+// Sparkle calls its delegate on the main thread, so these emit directly
+- (void)updater:(SPUUpdater*)updater didExtractUpdate:(SUAppcastItem*)item
+{
+    if (self.owner) {
+        emit self.owner->signal_updateReadyToInstall();
+    }
+}
+
+- (BOOL)updater:(SPUUpdater*)updater willInstallUpdateOnQuit:(SUAppcastItem*)item immediateInstallationBlock:(void (^)(void))immediateInstallHandler
+{
+    if (self.owner) {
+        emit self.owner->signal_updateReadyToInstall();
+    }
+    // NO leaves the install on quit, and any later reminder, to Sparkle
+    return NO;
+}
+
 @end
 
 SparkleUpdater::SparkleUpdater(QObject* parent)
@@ -42,13 +60,17 @@ SparkleUpdater::SparkleUpdater(QObject* parent)
 {
     @autoreleasepool {
         _updaterDelegate = [[SparkleUpdaterDelegate alloc] init];
+        _updaterDelegate.owner = this;
         _updaterDelegate.updaterController = [[SPUStandardUpdaterController alloc] initWithStartingUpdater:YES updaterDelegate:_updaterDelegate userDriverDelegate:nil];
         // necessary because we used -setFeedURL: in the past and now Sparkle wants us to migrate to setting the feed url in Info.plist
         [_updaterDelegate.updaterController.updater clearFeedURLFromUserDefaults];
     }
 }
 
-SparkleUpdater::~SparkleUpdater() {}
+SparkleUpdater::~SparkleUpdater()
+{
+    _updaterDelegate.owner = nullptr;
+}
 
 // Called when the user checks for updates
 void SparkleUpdater::checkForUpdates()

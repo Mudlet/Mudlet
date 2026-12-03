@@ -85,6 +85,8 @@ struct ThemeTokens
 {
     QColor text;
     QColor accent;
+    // Every keyboard-focus frame: the accent is the platform's, and can be a pastel that reads as no line at all
+    QColor focus;
     // Off the palette rather than MudletApp::darkMode(), so a dark system theme
     // under "follow the system" gets the dark treatment too
     bool darkPage = false;
@@ -127,6 +129,11 @@ inline constexpr qreal scmStateHue_update = 0.34;
 // mixed at, the orange side of it reads as tomato
 inline constexpr qreal scmStateHue_error = 0.01;
 QColor stateColor(const qreal hue, const bool darkPage);
+
+// The same green as scmStateHue_update today, but named apart so either can move without the other
+inline constexpr qreal scmHeadingHue = 0.34;
+// scmHeadingHue walked to scmTextMinimumRatio on surface
+QColor sectionHeadingInk(const ThemeTokens& tokens, const QColor& surface);
 
 // Walked off the separator, the darkest surface any error ink sits on; a caller on a lighter surface walks it on
 // with readableOn() against that surface.
@@ -332,6 +339,9 @@ inline constexpr int scmColourWellHeight = 22;
 inline constexpr int scmInputPaddingVertical = 2;
 inline constexpr int scmInputPaddingHorizontal = 6;
 inline constexpr int scmInputBorderWidth = 1;
+// Wider than the hairline: an unticked mark's outline already stands near 3:1, where the focus colour is walked to.
+// The extra width comes out of the padding, so nothing moves
+inline constexpr int scmFocusBorderWidth = 2;
 inline constexpr int scmInputHeight = scmInputContentHeight + 2 * (scmInputPaddingVertical + scmInputBorderWidth);
 // scmInputContentHeight, or the tallest line of pWidget's font and the fonts of the single-line controls under it
 // that are not held to a height of their own, so a larger font is not clipped
@@ -346,6 +356,15 @@ inline constexpr int scmInputStepperWidth = 16;
 // A window drawing its own split button pads its words clear of this itself: no selector can ask whether a button
 // carries a menu.
 inline constexpr int scmInputDropDownWidth = 18;
+
+inline constexpr int scmIconButtonGlyphSize = 16;
+// Puts the glyph in the middle of a square a field's height
+inline constexpr int scmIconButtonInset = (scmInputHeight - scmIconButtonGlyphSize) / 2;
+
+// A button that is a glyph and no word, drawn with no face: a frame round a glyph this small reads as a second
+// control. Focus draws the focus frame round it, out of the padding, so the glyph holds still. The caller fixes the
+// size and re-inks the glyph on every restyle.
+QString iconButtonStyleSheet(const QString& buttonSelector, const ThemeTokens& tokens, const int inset = scmIconButtonInset);
 
 // Spin boxes standing one above another and holding the same kind of number, an opacity or a diameter: one fixed
 // size for all of them, each value right-aligned so the suffixes line up down the column, and inset from the
@@ -417,6 +436,14 @@ QString highlightTextOf(const QWidget* pWidget);
 
 // One ideograph is a word, one Latin letter is not: a lone letter matches most of the dialog
 bool wordEnoughToSearch(const QStringList& needles);
+
+// The folded words of a query to match. A one- or two-letter Latin, Greek or Cyrillic word ("at", "to") is
+// dropped unless nothing longer is left: as a substring it matches inside most of the dialog's text.
+QStringList searchNeedles(const QString& query);
+
+// A Latin, Greek or Cyrillic needle under four letters matches only at the start of a word, so "top" does
+// not find "stop"; any other needle matches anywhere
+bool searchTextMatches(const QString& foldedText, const QString& needle);
 
 inline constexpr qreal scmGripDotDiameter = 2.0;
 inline constexpr qreal scmGripDotPitch = 3.0;
