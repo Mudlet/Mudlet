@@ -25,6 +25,9 @@
      <property name="alignment">
       <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
      </property>
+     <property name="buddy">
+      <cstring>lineEdit_key_name</cstring>
+     </property>
     </widget>
    </item>
    <item row="0" column="1" colspan="2">
@@ -91,6 +94,9 @@
      </property>
      <property name="alignment">
       <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
+     </property>
+     <property name="buddy">
+      <cstring>lineEdit_key_command</cstring>
      </property>
     </widget>
    </item>

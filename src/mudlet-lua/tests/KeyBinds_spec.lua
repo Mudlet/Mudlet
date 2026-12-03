@@ -555,7 +555,7 @@ describe("a key binding on a key Mudlet itself uses", function()
   it("is still made, and says nothing on the main console", function()
     local mark = getLastLineNumber("main")
 
-    -- Ctrl+Alt+T is Mudlet's "Toggle Time Stamps" on every platform
+    -- Ctrl+Alt+T is Mudlet's "Toggle Timestamps" on every platform
     local key = tempKey(mudlet.keymodifier.Control + mudlet.keymodifier.Alt, mudlet.key.T, [[echo("mine")]])
     local text = table.concat(getLines("main", mark, getLastLineNumber("main") + 1), "")
     killKey(key)
@@ -563,7 +563,7 @@ describe("a key binding on a key Mudlet itself uses", function()
     assert.is_number(key, "the binding should still be made")
     assert.is_nil(text:find("WARN", 1, true), "the clash was posted to the main console: " .. text)
     -- the console wraps long lines, so the action's name is looked for without spaces
-    assert.is_nil(text:gsub("%s", ""):find("ToggleTimeStamps", 1, true), "the clash was posted to the main console: " .. text)
+    assert.is_nil(text:gsub("%s", ""):find("ToggleTimestamps", 1, true), "the clash was posted to the main console: " .. text)
   end)
 
 end)
