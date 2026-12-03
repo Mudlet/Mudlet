@@ -141,8 +141,9 @@ public:
     void forgetIds();
     void lineStored(quint32 message) { ++mLines[message]; }
     void lineRemoved(quint32 message);
-    // While held, the message keeps its record whatever happens to its lines, as more are still being committed
-    void hold(quint32 message) { mHeld.insert(message); }
+    // While held, the message keeps its record whatever happens to its lines, as more are still being committed.
+    // Holds nest, as a trigger on a line being committed can commit others; each is released once.
+    void hold(quint32 message) { ++mHeld[message]; }
     void release(quint32 message);
 
     // For the Markdown tests
@@ -166,7 +167,7 @@ private:
     QHash<QString, quint32> mMessageById;
     QQueue<QString> mIdsInOrder;
     QHash<quint32, int> mLines;
-    QSet<quint32> mHeld;
+    QHash<quint32, int> mHeld;
 };
 
 // A finished line: its text with the grid's prefix, formats to match, and its tag
