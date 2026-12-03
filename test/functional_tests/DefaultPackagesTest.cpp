@@ -173,6 +173,14 @@ private slots:
         QVERIFY(!preinstallsFor(qsl("stickmud.com")).contains(qsl(":/packages/mudlet-base-ui/mudlet-base-ui.mpackage")));
     }
 
+    void test_retroMudBringsItsOwnMapper()
+    {
+        const QStringList packages = preinstallsFor(qsl("retromud.org"));
+        QVERIFY(packages.contains(qsl(":/packages/RetroBootstrap/RetroBootstrap.mpackage")));
+        QVERIFY(!packages.contains(qsl(":/packages/generic_mapper/generic_mapper.mpackage")));
+        QVERIFY(!packages.contains(qsl(":/packages/mudlet-base-ui/mudlet-base-ui.mpackage")));
+    }
+
     // A profile copied with its settings can refuse server GUIs or GMCP before the
     // preinstall runs; a Client.GUI game's interface then never arrives, while a
     // bundled loader fetches its own regardless.
