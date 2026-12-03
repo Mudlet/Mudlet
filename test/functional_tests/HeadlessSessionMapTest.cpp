@@ -1784,6 +1784,97 @@ registerAnonymousEventHandler("sysMapLoaded", function() headlessMapLoads = head
         QVERIFY(session.shutdown(false));
     }
 
+    void test_aLoadedXmlMapIsAnnouncedOnceBeforeSysMapLoaded()
+    {
+        const QString name = qsl("Headless Map Xml Announce");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(twoRoomsLua(qsl("Headless Xml Announce"))));
+        QTemporaryDir dir;
+        const QString xml = dir.filePath(qsl("announce.xml"));
+        QFile file(xml);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(R"(<?xml version="1.0" encoding="UTF-8"?>
+<map>
+ <areas>
+  <area id="1" name="Headless Xml Loaded"/>
+ </areas>
+ <rooms>
+  <room id="1" area="1" title="Entrance" environment="2">
+   <coord x="0" y="0" z="0"/>
+  </room>
+ </rooms>
+</map>
+)");
+        file.close();
+        QVERIFY(session.runLua(qsl(R"lua(
+headlessMapLoads = 0
+registerAnonymousEventHandler("sysMapLoaded", function() headlessMapLoads = headlessMapLoads + 1 end)
+)lua")));
+        // For each time the load is announced, whether it shows the player's area and how many sysMapLoaded events came before it
+        QStringList announced;
+        int showRequests = 0;
+        connect(session.host()->mpMap.data(), &TMap::signal_mapLoaded, this, [&announced, &session](const bool showPlayerArea) {
+            announced.append(qsl("%1 after %2").arg(showPlayerArea ? qsl("true") : qsl("false"), luaGlobalString(session.host(), "headlessMapLoads")));
+        });
+        connect(session.host()->mpMap.data(), &TMap::signal_mapperShowRequested, this, [&showRequests]() {
+            ++showRequests;
+        });
+        const bool loaded = session.loadMapFile(xml);
+        session.host()->mpMap->disconnect(this);
+        QVERIFY2(loaded, qPrintable(session.errorString()));
+        QCOMPARE(announced.join(QLatin1Char(',')), qsl("true after 0"));
+        QCOMPARE(showRequests, 1);
+        QCOMPARE(luaGlobalString(session.host(), "headlessMapLoads"), qsl("1"));
+        QVERIFY(session.shutdown(false));
+    }
+
+    // The import announces what it read before the damage stops it, and the previous map put back is announced after
+    void test_aDamagedXmlMapLeavesThePreviousMapAndAnnouncesItsReturn()
+    {
+        const QString name = qsl("Headless Map Xml Damaged");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(twoRoomsLua(qsl("Headless Xml Kept"))));
+        QTemporaryDir dir;
+        const QString xml = dir.filePath(qsl("damaged.xml"));
+        QFile file(xml);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(R"(<?xml version="1.0" encoding="UTF-8"?>
+<map>
+ <areas>
+  <area id="1" name="Headless Xml Damaged"/>
+ </rooms>
+</map>
+)");
+        file.close();
+        QVERIFY(session.runLua(qsl(R"lua(
+headlessMapLoads = 0
+registerAnonymousEventHandler("sysMapLoaded", function() headlessMapLoads = headlessMapLoads + 1 end)
+)lua")));
+        QStringList announced;
+        int showRequests = 0;
+        connect(session.host()->mpMap.data(), &TMap::signal_mapLoaded, this, [&announced, &session](const bool showPlayerArea) {
+            announced.append(qsl("%1 after %2").arg(showPlayerArea ? qsl("true") : qsl("false"), luaGlobalString(session.host(), "headlessMapLoads")));
+        });
+        connect(session.host()->mpMap.data(), &TMap::signal_mapperShowRequested, this, [&showRequests]() {
+            ++showRequests;
+        });
+        const bool loaded = session.loadMapFile(xml);
+        session.host()->mpMap->disconnect(this);
+        QVERIFY2(!loaded, "a map file with mismatched tags was loaded");
+        QCOMPARE(announced.join(QLatin1Char(',')), qsl("true after 0,false after 0"));
+        QCOMPARE(showRequests, 2);
+        QCOMPARE(luaGlobalString(session.host(), "headlessMapLoads"), qsl("0"));
+        QVERIFY(session.runLua(qsl(R"lua(
+headlessKept = tostring(roomExists(7) and roomExists(8) and getRoomArea(7) == headlessArea and getAreaTable()["Headless Xml Damaged"] == nil)
+)lua")));
+        QCOMPARE(luaGlobalString(session.host(), "headlessKept"), qsl("true"));
+        QVERIFY(session.shutdown(false));
+    }
+
     // As the GUI's map search, which flies there with the selection pruned and only the area list following
     void test_centringOnARoomOfAnotherAreaKeepsOnlyItsSelection()
     {

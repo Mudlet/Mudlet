@@ -350,12 +350,9 @@ private slots:
 
         QCOMPARE(areaListOf(mpMapper), QStringList{qsl("Imported Area")});
         QVERIFY2(!mpMapper->isHidden(), "importing a map did not show the mapper");
-        // XMLimport::importPackage() cues the mapper once it has read the <map>,
-        // and readXmlMapFile() cues it again with the import's outcome. Either
-        // pair alone would satisfy the checks above, so count both.
-        QCOMPARE(loaded.count(), 2);
+        QCOMPARE(loaded.count(), 1);
         QCOMPARE(loaded.last().at(0).toBool(), true);
-        QCOMPARE(showRequested.count(), 2);
+        QCOMPARE(showRequested.count(), 1);
     }
 
     // Only readXmlMapFile() knows the import failed, so this is the cue that
