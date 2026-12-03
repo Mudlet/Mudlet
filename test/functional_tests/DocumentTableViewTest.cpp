@@ -460,6 +460,24 @@ private slots:
         QVERIFY(text.contains(QChar(0x2502)));
     }
 
+    void test_aRightToLeftCharacterIsAsWideAsItsGlyph()
+    {
+        QVERIFY(connected());
+        const QString hebrew = qsl("\u05e9\u05dc\u05d5\u05dd");
+        feed({qsl("| %1 | b |").arg(hebrew), qsl("|---|---|"), qsl("| x | y |"), QString(), qsl("%1 %1").arg(hebrew)});
+        const int header = lastHeader();
+        QVERIFY(header >= 0);
+        const int paragraph = rowContaining(qsl("%1 %1").arg(hebrew));
+        QVERIFY(paragraph > header);
+        paintSettled();
+        for (const auto& [head, column] : {std::pair{header, cellStart(header, 0) + 1}, std::pair{paragraph, 1}}) {
+            const TParagraphLayout* layout = upper()->cachedLayout(head);
+            QVERIFY(layout);
+            const QRectF rect = layout->cellRect(0, column);
+            QVERIFY2(rect.width() > 2, qPrintable(qsl("row %1 column %2: %3 wide").arg(head).arg(column).arg(rect.width())));
+        }
+    }
+
     void test_aLinkInACellIsClicked()
     {
         QVERIFY(connected());
