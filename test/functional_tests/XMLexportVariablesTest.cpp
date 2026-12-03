@@ -25,7 +25,10 @@
  * so without a refresh at export time such variables silently vanish from
  * profile saves. Also covers members a script adds to a saved table at
  * runtime: they have no savedVars entry of their own but must be saved with
- * the table (issue #9517), while hidden and unsaveable members must not be.
+ * the table (issue #9517), while members the user left out, Mudlet's own
+ * hidden internals and unsaveable members must not be. Then the left-out list
+ * itself: how a save writes it, and how a load brings it back or, from a profile
+ * saved before the list existed, works it out.
  * Also covers a saved table that other globals reference, which must export in
  * full under every saved name that reaches it (issue #9755), and the boundary of
  * the fence that stops a table holding a function exporting in part (issue
@@ -37,6 +40,7 @@
  */
 
 #include <QFileInfo>
+#include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -263,11 +267,10 @@ private slots:
         QCOMPARE(luaL_dostring(L, "numericListTable = nil"), 0);
     }
 
-    // Design pin: un-ticking a single member in the Variables view only
-    // removes its name from savedVars, which cannot be told apart from a
-    // member added after the table was ticked. A saved table therefore
-    // exports its members as they exist at save time; to keep a member out
-    // of the profile, hide it, remove it, or stop saving the table.
+    // Design pin: a member whose savedVars entry is gone cannot be told apart
+    // from one a script added after the table was ticked, so it rides along. It
+    // is the left-out list that keeps a member out, which an untick in the
+    // Variables view puts it on as well (test_leftOutMemberOfSavedTableIsNotExported).
     void test_untickedMemberOfSavedTableStillExports()
     {
         LuaInterface* lI = mpHost->getLuaInterface();
@@ -278,14 +281,14 @@ private slots:
         vu->savedVars.insert(qsl("untickedMemberTable"));
         vu->savedVars.insert(qsl("untickedMemberTable.kept"));
         vu->savedVars.insert(qsl("untickedMemberTable.unticked"));
-        // ...and un-ticking one member only removes its name again
+        // ...and one member's name is taken out again, with no left-out mark
         vu->savedVars.remove(qsl("untickedMemberTable.unticked"));
         lI->getVars(false);
 
         const QString xml = exportProfileXml();
         QVERIFY(!xml.isEmpty());
         QVERIFY2(xml.contains(qsl("kept member value")), "a ticked member of a saved table must be exported");
-        QVERIFY2(xml.contains(qsl("unticked member value")), "a saved table exports members as they exist at save time, so an un-ticked member rides along");
+        QVERIFY2(xml.contains(qsl("unticked member value")), "a saved table exports members as they exist at save time, so a member without an entry or a left-out mark rides along");
 
         vu->savedVars.remove(qsl("untickedMemberTable"));
         vu->savedVars.remove(qsl("untickedMemberTable.kept"));
@@ -377,10 +380,10 @@ private slots:
         QCOMPARE(luaL_dostring(L, "unsavedTestTable = nil"), 0);
     }
 
-    // Hidden variables (Mudlet's internals, or ones the user hid) inside a
-    // saved table keep needing their own explicit save mark, so internals
-    // cannot leak into the profile XML through a saved parent.
-    void test_hiddenMemberOfSavedTableIsNotExported()
+    // Hiding a member is about the Variables view only, so one the user hid
+    // rides along with its saved table like any other. Mudlet's own hidden
+    // internals do not (test_internallyHiddenMemberOfSavedTableIsNotExported).
+    void test_userHiddenMemberOfSavedTableIsExported()
     {
         LuaInterface* lI = mpHost->getLuaInterface();
         VarUnit* vu = lI->getVarUnit();
@@ -393,15 +396,14 @@ private slots:
         const QString xml = exportProfileXml();
         QVERIFY(!xml.isEmpty());
         QVERIFY2(xml.contains(qsl("visible member value")), "a plain member of a saved table must be exported");
-        QVERIFY2(!xml.contains(qsl("secret member value")), "a hidden member must not ride along with its saved table");
+        QVERIFY2(xml.contains(qsl("secret member value")), "a member the user hid must ride along with its saved table");
 
         vu->savedVars.remove(qsl("hiddenMemberTable"));
         vu->removeHidden(qsl("hiddenMemberTable.secretMember"));
         QCOMPARE(luaL_dostring(L, "hiddenMemberTable = nil"), 0);
     }
 
-    // A hidden member the user explicitly ticked stays exported - hiding only
-    // blocks the ride-along, not an explicit save mark.
+    // A hidden member the user explicitly ticked stays exported.
     void test_explicitlySavedHiddenMemberIsExported()
     {
         LuaInterface* lI = mpHost->getLuaInterface();
@@ -481,6 +483,61 @@ private slots:
         vu->savedVars.remove(qsl("internalHiddenTable"));
         vu->hidden.remove(qsl("internalHiddenTable.internalMember"));
         QCOMPARE(luaL_dostring(L, "internalHiddenTable = nil"), 0);
+    }
+
+    // The left-out list is what keeps a member out of a table the save writes,
+    // hidden or not, and an entry of its own puts it back in
+    void test_leftOutMemberOfSavedTableIsNotExported()
+    {
+        LuaInterface* lI = mpHost->getLuaInterface();
+        VarUnit* vu = lI->getVarUnit();
+        lua_State* L = mpHost->mLuaInterpreter.getLuaGlobalState();
+        QCOMPARE(luaL_dostring(L, "leftOutTable = {plainMember = 'plain member value', outMember = 'left out member value', hiddenOutMember = 'hidden left out value'}"), 0);
+        vu->savedVars.insert(qsl("leftOutTable"));
+        vu->leftOutVars.insert(qsl("leftOutTable.outMember"));
+        vu->leftOutVars.insert(qsl("leftOutTable.hiddenOutMember"));
+        vu->addHidden(qsl("leftOutTable.hiddenOutMember"));
+
+        QString xml = exportProfileXml();
+        QVERIFY(!xml.isEmpty());
+        QVERIFY2(xml.contains(qsl("plain member value")), "a plain member of a saved table must be exported");
+        QVERIFY2(!xml.contains(qsl("left out member value")), "a member the user left out must not ride along with its saved table");
+        QVERIFY2(!xml.contains(qsl("hidden left out value")), "a hidden member the user left out must not ride along with its saved table");
+
+        vu->savedVars.insert(qsl("leftOutTable.outMember"));
+        xml = exportProfileXml();
+        QVERIFY2(xml.contains(qsl("left out member value")), "a member with an entry of its own must be exported whatever the left-out list says");
+
+        vu->savedVars.remove(qsl("leftOutTable"));
+        vu->savedVars.remove(qsl("leftOutTable.outMember"));
+        vu->leftOutVars.remove(qsl("leftOutTable.outMember"));
+        vu->leftOutVars.remove(qsl("leftOutTable.hiddenOutMember"));
+        vu->removeHidden(qsl("leftOutTable.hiddenOutMember"));
+        QCOMPARE(luaL_dostring(L, "leftOutTable = nil"), 0);
+    }
+
+    // A profile without the element is loaded as one saved before the list
+    // existed, so an empty list has to be written as an empty element
+    void test_leftOutVariablesAreWrittenEvenWhenEmpty()
+    {
+        VarUnit* vu = mpHost->getLuaInterface()->getVarUnit();
+        const QSet<QString> leftOutBefore = vu->leftOutVars;
+        vu->leftOutVars.clear();
+
+        QString xml = exportProfileXml();
+        QVERIFY(!xml.isEmpty());
+        QVERIFY2(xml.contains(QRegularExpression(qsl(R"(<LeftOutVariables\s*/>)"))), "an empty left-out list was not written as an empty element");
+
+        vu->leftOutVars = {qsl("leftOutWritten.first"), qsl("leftOutWritten.sub.second")};
+        xml = exportProfileXml();
+        const QRegularExpressionMatch list = QRegularExpression(qsl(R"(<LeftOutVariables>(.*?)</LeftOutVariables>)"), QRegularExpression::DotMatchesEverythingOption).match(xml);
+        QVERIFY2(list.hasMatch(), "the left-out list was not written");
+        QVERIFY2(list.captured(1).contains(qsl("<name>leftOutWritten.first</name>")) && list.captured(1).contains(qsl("<name>leftOutWritten.sub.second</name>")),
+                 qPrintable(qsl("the left-out list was written as: %1").arg(list.captured(1))));
+        const qsizetype hiddenAt = xml.indexOf(qsl("<HiddenVariables"));
+        QVERIFY2(hiddenAt != -1 && hiddenAt < xml.indexOf(qsl("<LeftOutVariables")), "the left-out list is not written after the hidden one");
+
+        vu->leftOutVars = leftOutBefore;
     }
 
     // A variable tree takes a Lua registry reference per reference-keyed entry.
@@ -1277,7 +1334,175 @@ private slots:
         QCOMPARE(luaL_dostring(L, "unreadableNumbers = nil"), 0);
     }
 
+    void test_leftOutVariablesSurviveAReload()
+    {
+        VarUnit* vu = mpHost->getLuaInterface()->getVarUnit();
+        lua_State* L = mpHost->mLuaInterpreter.getLuaGlobalState();
+        const QSet<QString> leftOutBefore = vu->leftOutVars;
+        QCOMPARE(luaL_dostring(L, "reloadLeftOut = {kept = 'reload kept value', out = 'reload left out value'}"), 0);
+        vu->savedVars.insert(qsl("reloadLeftOut"));
+        vu->leftOutVars.insert(qsl("reloadLeftOut.out"));
+
+        const QString xmlPath = MudletApp::getMudletPath(enums::profileHomePath, mHostname) + qsl("/left-out-reload-test.xml");
+        auto writer = std::make_shared<XMLexport>(mpHost);
+        QVERIFY2(writer->exportPackage(xmlPath, true, false), "the profile could not be exported");
+        vu->leftOutVars.remove(qsl("reloadLeftOut.out"));
+        QCOMPARE(luaL_dostring(L, "reloadLeftOut = nil"), 0);
+
+        QFile file(xmlPath);
+        QVERIFY2(file.open(QFile::ReadOnly | QFile::Text), qPrintable(file.errorString()));
+        XMLimport importer(mpHost);
+        auto [imported, importError] = importer.importPackage(&file);
+        file.close();
+        QFile::remove(xmlPath);
+        QVERIFY2(imported, qPrintable(importError));
+        QVERIFY2(vu->leftOutVars.contains(qsl("reloadLeftOut.out")), "the left-out list did not come back with the profile");
+
+        // A script that puts the member back finds it left out
+        QCOMPARE(luaL_dostring(L, "reloadLeftOut.out = 'reload left out value'"), 0);
+        const QString xml = exportProfileXml();
+        QVERIFY2(xml.contains(qsl("reload kept value")), "the saved table's member did not come back");
+        QVERIFY2(!xml.contains(qsl("reload left out value")), "the member left out before the reload was written after it");
+
+        vu->leftOutVars = leftOutBefore;
+        for (const auto& name : {qsl("reloadLeftOut"), qsl("reloadLeftOut.kept")}) {
+            vu->savedVars.remove(name);
+        }
+        QCOMPARE(luaL_dostring(L, "reloadLeftOut = nil"), 0);
+    }
+
+    // A profile saved before the left-out list existed kept a hidden member out of
+    // its table by giving it no entry, so a load of one takes every such member as
+    // left out; a member with an entry, and a hidden name under no saved table, was
+    // written or left out for other reasons and is not.
+    void test_aProfileSavedBeforeTheLeftOutListLeavesItsHiddenMembersOut()
+    {
+        VarUnit* vu = mpHost->getLuaInterface()->getVarUnit();
+        lua_State* L = mpHost->mLuaInterpreter.getLuaGlobalState();
+        const QSet<QString> leftOutBefore = vu->leftOutVars;
+        const QSet<QString> hiddenBefore = vu->hiddenByUser;
+        const auto restore = qScopeGuard([this, vu, leftOutBefore, hiddenBefore]() {
+            vu->leftOutVars = leftOutBefore;
+            vu->hiddenByUser = hiddenBefore;
+            for (const auto& name : {qsl("migrateTable"), qsl("migrateTable.kept"), qsl("migrateTable.pinned")}) {
+                vu->savedVars.remove(name);
+            }
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("migrateTable = nil\n"));
+        });
+
+        auto [imported, importError] = importVariables(migrationFixture(QString()));
+        QVERIFY2(imported, qPrintable(importError));
+        const QSet<QString> migrated = vu->leftOutVars - leftOutBefore;
+        QVERIFY2(migrated == (QSet<QString>{qsl("migrateTable.secret"), qsl("migrateTable.deep.inner")}),
+                 qPrintable(qsl("the load left out: %1").arg(QStringList(migrated.begin(), migrated.end()).join(qsl(", ")))));
+
+        // As that profile's scripts would bring them back
+        QCOMPARE(luaL_dostring(L, "migrateTable.secret = 'migrated secret value' migrateTable.newcomer = 'migrated newcomer value'"), 0);
+        const QString xml = exportProfileXml();
+        QVERIFY2(xml.contains(qsl("pinned value")), "a hidden member with an entry of its own was not written");
+        QVERIFY2(xml.contains(qsl("migrated newcomer value")), "a member added after the load did not go with its table");
+        QVERIFY2(!xml.contains(qsl("migrated secret value")), "a hidden member the old profile kept out was written");
+    }
+
+    // An empty list is one the profile saved, so nothing is worked out from the
+    // hidden names
+    void test_aProfileWithAnEmptyLeftOutListLeavesNothingOut()
+    {
+        VarUnit* vu = mpHost->getLuaInterface()->getVarUnit();
+        const QSet<QString> leftOutBefore = vu->leftOutVars;
+        const QSet<QString> hiddenBefore = vu->hiddenByUser;
+        const auto restore = qScopeGuard([this, vu, leftOutBefore, hiddenBefore]() {
+            vu->leftOutVars = leftOutBefore;
+            vu->hiddenByUser = hiddenBefore;
+            for (const auto& name : {qsl("migrateTable"), qsl("migrateTable.kept"), qsl("migrateTable.pinned")}) {
+                vu->savedVars.remove(name);
+            }
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("migrateTable = nil\n"));
+        });
+
+        auto [imported, importError] = importVariables(migrationFixture(qsl("<LeftOutVariables />\n")));
+        QVERIFY2(imported, qPrintable(importError));
+        const QSet<QString> added = vu->leftOutVars - leftOutBefore;
+        QVERIFY2(added.isEmpty(), qPrintable(qsl("the load left out: %1").arg(QStringList(added.begin(), added.end()).join(qsl(", ")))));
+    }
+
+    // A package's hidden names are its author's, not an older save of this
+    // profile, so a package without the list has nothing worked out from them;
+    // one with the list adds its names to the profile's
+    void test_aPackageImportOnlyAddsTheLeftOutNamesItHolds()
+    {
+        VarUnit* vu = mpHost->getLuaInterface()->getVarUnit();
+        const QSet<QString> leftOutBefore = vu->leftOutVars;
+        const QSet<QString> hiddenBefore = vu->hiddenByUser;
+        const auto restore = qScopeGuard([this, vu, leftOutBefore, hiddenBefore]() {
+            vu->leftOutVars = leftOutBefore;
+            vu->hiddenByUser = hiddenBefore;
+            for (const auto& name : {qsl("migrateTable"), qsl("migrateTable.kept"), qsl("migrateTable.pinned")}) {
+                vu->savedVars.remove(name);
+            }
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("migrateTable = nil\n"));
+        });
+        vu->leftOutVars.insert(qsl("profileOwn.member"));
+
+        auto [withoutList, withoutListError] = importVariables(migrationFixture(QString()), qsl("leftOutPackage"));
+        QVERIFY2(withoutList, qPrintable(withoutListError));
+        QSet<QString> added = vu->leftOutVars - leftOutBefore;
+        QVERIFY2(added == QSet<QString>{qsl("profileOwn.member")}, qPrintable(qsl("a package without the list left out: %1").arg(QStringList(added.begin(), added.end()).join(qsl(", ")))));
+
+        auto [withList, withListError] = importVariables(migrationFixture(qsl("<LeftOutVariables><name>migrateTable.fromPackage</name></LeftOutVariables>\n")), qsl("leftOutPackage"));
+        QVERIFY2(withList, qPrintable(withListError));
+        added = vu->leftOutVars - leftOutBefore;
+        QVERIFY2(added == (QSet<QString>{qsl("profileOwn.member"), qsl("migrateTable.fromPackage")}),
+                 qPrintable(qsl("a package with the list left the profile with: %1").arg(QStringList(added.begin(), added.end()).join(qsl(", ")))));
+    }
+
 private:
+    // A saved table with a hidden member that has an entry and two hidden members
+    // that have none, a hidden global, and a hidden member of a table nothing saves
+    static QByteArray migrationFixture(const QString& leftOutElement)
+    {
+        return qsl(R"(<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE MudletPackage>
+<MudletPackage version="1.001">
+<VariablePackage>
+<VariableGroup><name>migrateTable</name><keyType>4</keyType><value></value><valueType>5</valueType>
+<Variable><name>kept</name><keyType>4</keyType><value>kept value</value><valueType>4</valueType></Variable>
+<Variable><name>pinned</name><keyType>4</keyType><value>pinned value</value><valueType>4</valueType></Variable>
+</VariableGroup>
+<HiddenVariables>
+<name>migrateTable.secret</name>
+<name>migrateTable.pinned</name>
+<name>migrateTable.deep.inner</name>
+<name>migrateTopHidden</name>
+<name>migrateUnsaved.member</name>
+</HiddenVariables>
+%1</VariablePackage>
+</MudletPackage>
+)")
+                .arg(leftOutElement)
+                .toUtf8();
+    }
+
+    std::pair<bool, QString> importVariables(const QByteArray& xml, const QString& packageName = QString())
+    {
+        const QString xmlPath = MudletApp::getMudletPath(enums::profileHomePath, mHostname) + qsl("/left-out-import-test.xml");
+        QFile out(xmlPath);
+        if (!out.open(QFile::WriteOnly | QFile::Text)) {
+            return {false, out.errorString()};
+        }
+        out.write(xml);
+        out.close();
+        QFile file(xmlPath);
+        if (!file.open(QFile::ReadOnly | QFile::Text)) {
+            return {false, file.errorString()};
+        }
+        XMLimport importer(mpHost);
+        auto result = importer.importPackage(&file, packageName);
+        file.close();
+        QFile::remove(xmlPath);
+        return result;
+    }
+
     // Returns false rather than asserting: a QVERIFY here would only return from
     // this helper, leaving the caller to dereference a null editor.
     bool showEditorOnVariablesView()

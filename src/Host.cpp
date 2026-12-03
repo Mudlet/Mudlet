@@ -1847,9 +1847,11 @@ void Host::resetProfile_phase2()
     // carry it over - otherwise the first save after a reset silently drops all
     // of the user's saved variables from the profile:
     const QSet<QString> savedVars = mLuaInterface->getVarUnit()->savedVars;
+    const QSet<QString> leftOutVars = mLuaInterface->getVarUnit()->leftOutVars;
     const QSet<QString> hiddenByUserVars = mLuaInterface->getVarUnit()->hiddenByUser;
     mLuaInterface.reset(new LuaInterface(mLuaInterpreter.getLuaGlobalState(), &mLuaInterpreter));
     mLuaInterface->getVarUnit()->savedVars = savedVars;
+    mLuaInterface->getVarUnit()->leftOutVars = leftOutVars;
     mLuaInterface->getVarUnit()->hiddenByUser = hiddenByUserVars;
     mLuaInterpreter.loadGlobal();
     // Profile load hides Mudlet's own Lua API right after loadGlobal() (see

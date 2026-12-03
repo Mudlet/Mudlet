@@ -376,10 +376,10 @@ void TTreeWidget::addVariableRows(
     for (TVar* child : pVariable->getChildren(true)) {
         const bool hidden = pVarUnit->isHidden(child);
         const bool leftOut = !filter.showHidden && hidden;
-        // A kept member the user hid gets a row for its table's box to follow. One that is not kept gets
-        // none, and neither does one of Mudlet's own tables: ticking the table ticks every row under it,
-        // which would write a member the profile does not keep into it
-        if (leftOut && !(underATable && pVarUnit->isSaved(child) && pVarUnit->hiddenOnlyByUser(child))) {
+        // A member the user hid goes into a save with its table like any other, so it gets a row for its table's
+        // box to follow. One of Mudlet's own tables gets none: ticking the table ticks every row under it, which
+        // would write Mudlet's table into the profile
+        if (leftOut && !(underATable && pVarUnit->hiddenOnlyByUser(child))) {
             continue;
         }
         auto pItem = new VariableRow(QStringList() << child->getName());
@@ -667,7 +667,12 @@ bool TTreeWidget::memberRowsKeptWhereSaveable(VarUnit* pVarUnit, QTreeWidgetItem
     return true;
 }
 
-bool TTreeWidget::saveReachesMembersOf(VarUnit* pVarUnit, TVar* pTable)
+bool TTreeWidget::ridesAlongWithItsTable(VarUnit* pVarUnit, TVar* pVariable)
 {
-    return saveReachOf(pVarUnit, pTable).membersWritten;
+    TVar* pTable = pVariable ? pVariable->getParent() : nullptr;
+    if (!pTable || pTable == pVarUnit->getBase()) {
+        return false;
+    }
+    const SaveReach reach = saveReachOf(pVarUnit, pTable);
+    return reach.membersWritten && rideAlongAllowed(pVarUnit, reach.globalName) && pVarUnit->ridesAlong(pVariable);
 }

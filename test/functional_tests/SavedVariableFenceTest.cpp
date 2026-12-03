@@ -103,6 +103,7 @@ private:
     const QString mHostname = "SavedVarFence-Test";
     const QString mLocalhost = "localhost";
     QSet<QString> mSavedVarsBefore;
+    QSet<QString> mLeftOutVarsBefore;
     bool mHasImported = false;
 
     // An existing but empty table is what the "rebuild it if it is empty" guard
@@ -209,7 +210,11 @@ private slots:
         mSavedXdg.isNull() ? qunsetenv("XDG_CONFIG_HOME") : qputenv("XDG_CONFIG_HOME", mSavedXdg);
     }
 
-    void init() { mSavedVarsBefore = mpHost->getLuaInterface()->getVarUnit()->savedVars; }
+    void init()
+    {
+        mSavedVarsBefore = mpHost->getLuaInterface()->getVarUnit()->savedVars;
+        mLeftOutVarsBefore = mpHost->getLuaInterface()->getVarUnit()->leftOutVars;
+    }
 
     // QTest runs this after every test function and every data row, failed ones
     // included, so a row that fails part way cannot leave a global behind for the
@@ -217,6 +222,7 @@ private slots:
     void cleanup()
     {
         mpHost->getLuaInterface()->getVarUnit()->savedVars = mSavedVarsBefore;
+        mpHost->getLuaInterface()->getVarUnit()->leftOutVars = mLeftOutVarsBefore;
         // setting an existing field to nil mid-traversal is the one mutation
         // Lua's next() allows
         QCOMPARE(runLua(qsl("for name in pairs(_G) do if type(name) == 'string' and name:find('^qa') then _G[name] = nil end end")), QString());
@@ -338,6 +344,27 @@ private slots:
         // whichever of the two names for that one object pairs() reaches first is
         // the one written, so only its count is deterministic
         QCOMPARE(exportedMemberNames(xml, qsl("qaSharedMember")).size(), 1);
+    }
+
+    // A member the user left out stays out of a table the save writes, while one a
+    // script adds after that has no mark either way and goes with the table.
+    void test_aLeftOutMemberStaysOutWhileAMemberAddedLaterIsWritten()
+    {
+        QVERIFY2(!mHasImported, "a test that imports a profile was declared before the ones that must run without it");
+        VarUnit* vu = mpHost->getLuaInterface()->getVarUnit();
+        QCOMPARE(runLua(qsl("qaLeftOut = {kept = 1, out = 'left out member value', sub = {x = 'left out deep value'}}")), QString());
+        vu->savedVars.insert(qsl("qaLeftOut"));
+        vu->leftOutVars.insert(qsl("qaLeftOut.out"));
+        vu->leftOutVars.insert(qsl("qaLeftOut.sub.x"));
+        QCOMPARE(runLua(qsl("qaLeftOut.later = 2")), QString());
+
+        const QString xml = exportProfileXml();
+        QVERIFY(!xml.isEmpty());
+        QStringList members = exportedMemberNames(xml, qsl("qaLeftOut"));
+        members.sort();
+        QCOMPARE(members, (QStringList{qsl("kept"), qsl("later"), qsl("sub")}));
+        QVERIFY2(!xml.contains(qsl("left out member value")), "a member the user left out was written with its table");
+        QVERIFY2(!xml.contains(qsl("left out deep value")), "a member the user left out of a table inside the saved one was written");
     }
 
     // What the user is left with next session. Declared last: the import puts a

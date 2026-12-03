@@ -454,11 +454,12 @@ static void renameNameKeyedEntries(QSet<QString>& names, const QHash<QString, QS
 
 // Everything name-keyed this unit remembers about a variable it remembers by the
 // dotted name the tree gave it, so a rename has to take those memberships with
-// it. Left behind, a saved or hidden mark keeps answering for the old name, and
-// catches whichever unrelated variable is born under it next; the renamed
-// variable meanwhile loses the mark the user put on it. Renaming a table moves
-// what is remembered about its members as well - exactly its members, walked
-// from the tree, so an entry that merely reads like a member's path stays put.
+// it. Left behind, a saved, left-out or hidden mark keeps answering for the old
+// name, and catches whichever unrelated variable is born under it next; the
+// renamed variable meanwhile loses the mark the user put on it. Renaming a table
+// moves what is remembered about its members as well - exactly its members,
+// walked from the tree, so an entry that merely reads like a member's path stays
+// put.
 void VarUnit::renameVariableBookkeeping(TVar* var, const QString& oldFullName, const QString& newFullName)
 {
     if (!var || oldFullName == newFullName || oldFullName.isEmpty() || newFullName.isEmpty()) {
@@ -467,6 +468,7 @@ void VarUnit::renameVariableBookkeeping(TVar* var, const QString& oldFullName, c
     QHash<QString, QString> renames;
     collectRenamedPaths(var, oldFullName, newFullName, renames);
     renameNameKeyedEntries(savedVars, renames);
+    renameNameKeyedEntries(leftOutVars, renames);
     renameNameKeyedEntries(hidden, renames);
     renameNameKeyedEntries(hiddenByUser, renames);
     // Only the name has changed: the tables are the same tables, so their
@@ -518,18 +520,53 @@ bool VarUnit::isSaved(TVar* var)
     return (savedVars.contains(fullName) || var->saved);
 }
 
+// A global is written by an entry of its own or not at all, so only a member has
+// a table to be left out of. That also keeps a global whose own name looks like a
+// member's path from marking that member instead.
+static bool canBeLeftOut(TVar* var)
+{
+    TVar* pParent = var ? var->getParent() : nullptr;
+    return pParent && pParent->getName() != qsl("_G");
+}
+
+void VarUnit::addLeftOut(TVar* var)
+{
+    if (canBeLeftOut(var)) {
+        leftOutVars.insert(shortVarPath(var));
+    }
+}
+
+void VarUnit::removeLeftOut(TVar* var)
+{
+    if (canBeLeftOut(var)) {
+        leftOutVars.remove(shortVarPath(var));
+    }
+}
+
+bool VarUnit::isLeftOut(TVar* var)
+{
+    return canBeLeftOut(var) && leftOutVars.contains(shortVarPath(var));
+}
+
 // A member of a saved table is saved with it even without its own savedVars
 // entry: a missing entry cannot be told apart from a member a script added
 // after the table was marked saved, and those must not be silently dropped
-// (#9517). The ride-along skips hidden variables (Mudlet's internals and ones
-// the user hid) and unsaveable ones (functions, references, oversized tables),
-// and it is off altogether for a variable the save cannot carry whole, see
-// XMLexport::writeVariablePackage(). A variable with its own savedVars entry is
-// written either way. The Variables view's boxes come from this same test, so a
-// box and the save cannot differ over what the profile keeps.
+// (#9517). A member the user unticked is kept out by its name in leftOutVars
+// instead. The ride-along also skips Mudlet's own hidden internals and
+// unsaveable variables (functions, references, oversized tables), though not a
+// variable only the user hid, and it is off altogether for a variable the save
+// cannot carry whole, see XMLexport::writeVariablePackage(). A variable with its
+// own savedVars entry is written either way. The Variables view's boxes come
+// from this same test, so a box and the save cannot differ over what the
+// profile keeps.
 bool VarUnit::saveWrites(TVar* var, const bool insideSavedTable, const bool rideAlongAllowed)
 {
-    return isSaved(var) || (insideSavedTable && rideAlongAllowed && shouldSave(var) && !isHidden(var));
+    return isSaved(var) || (insideSavedTable && rideAlongAllowed && ridesAlong(var));
+}
+
+bool VarUnit::ridesAlong(TVar* var)
+{
+    return shouldSave(var) && !isLeftOut(var) && (!isHidden(var) || hiddenOnlyByUser(var));
 }
 
 bool VarUnit::varExists(TVar* var)

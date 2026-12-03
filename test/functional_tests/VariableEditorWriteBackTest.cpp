@@ -986,11 +986,11 @@ private slots:
     {
         const bool wasAnimated = mpVariablesTree->isAnimated();
         mpVariablesTree->setAnimated(false);
-        // The function keeps the other members out of the save, so each press shows on c's own box
-        execLua(qsl("dragHolder = {b = 'b', c = 'c', d = 'd', run = function() end}"));
+        execLua(qsl("dragHolder = {b = 'b', c = 'c', d = 'd'}"));
         mpEditor->repopulateVars();
         VarUnit* pVarUnit = mpHost->getLuaInterface()->getVarUnit();
         pVarUnit->savedVars.clear();
+        pVarUnit->leftOutVars.clear();
 
         QTreeWidgetItem* pHolder = findVariableItem({qsl("dragHolder")});
         QVERIFY2(pHolder, "the Variables view did not show the table holding the rows");
@@ -1014,7 +1014,7 @@ private slots:
         QCOMPARE(pC->checkState(0), Qt::Checked);
         QCOMPARE(mpVariablesTree->selectedItems(), QList<QTreeWidgetItem*>{pC});
         QCOMPARE(mpEditor->mpVarsMainArea->lineEdit_var_name->text(), qsl("c"));
-        QCOMPARE(rowNames(pHolder), (QStringList{qsl("a0"), qsl("b"), qsl("c"), qsl("run")}));
+        QCOMPARE(rowNames(pHolder), (QStringList{qsl("a0"), qsl("b"), qsl("c")}));
 
         // The rename moved the rows, so the box is looked for again
         QSignalSpy clickSpy(mpVariablesTree, &QTreeWidget::itemClicked);
@@ -1030,11 +1030,12 @@ private slots:
         QCOMPARE(clickSpy.count(), 0);
         QCOMPARE(mpVariablesTree->selectedItems(), QList<QTreeWidgetItem*>{pC});
         QCOMPARE(mpVariablesTree->currentItem(), pC);
-        QCOMPARE(rowNames(pHolder), (QStringList{qsl("a0"), qsl("b"), qsl("c"), qsl("run")}));
+        QCOMPARE(rowNames(pHolder), (QStringList{qsl("a0"), qsl("b"), qsl("c")}));
 
         mpVariablesTree->setAnimated(wasAnimated);
         mpEditor->mpCurrentVarItem = nullptr;
         pVarUnit->savedVars.clear();
+        pVarUnit->leftOutVars.clear();
         execLua(qsl("dragHolder = nil"));
         mpEditor->repopulateVars();
     }

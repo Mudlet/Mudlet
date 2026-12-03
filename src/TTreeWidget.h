@@ -101,7 +101,7 @@ public:
     void setRowKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem, TVar* pVariable);
     // Sets the boxes of the row and of every row under it as a rebuild would, once what a profile save writes changed
     void setRowsKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem);
-    // For each row, after savedVars has changed under it: whether a profile save writes its variable,
+    // For each row, after savedVars or leftOutVars has changed under it: whether a profile save writes its variable,
     // with an entry of its own or along with its table, which is what gives a kept table its dash
     void refreshKeptTables(VarUnit* pVarUnit, const QList<QTreeWidgetItem*>& rows);
     // Whether a profile save writes the variable, which is the tick a rebuild gives its row
@@ -109,9 +109,9 @@ public:
     // Whether a profile save writes the row's variable, and every row under it that could be saved, hidden ones
     // included, is written too and shown ticked
     bool keptWithAllItCanSave(VarUnit* pVarUnit, QTreeWidgetItem* pItem);
-    // Whether a profile save writes the table and goes on into its members, which a table ticked by an entry of
-    // its own under a table the save leaves out does not
-    bool saveReachesMembersOf(VarUnit* pVarUnit, TVar* pTable);
+    // Whether a profile save writes the member along with its table without an entry of its own, so that only
+    // leaving it out keeps it out of the save
+    bool ridesAlongWithItsTable(VarUnit* pVarUnit, TVar* pVariable);
 
 signals:
     void itemMoved(int itemID, int oldParentID, int newParentID, int oldPosition, int newPosition);

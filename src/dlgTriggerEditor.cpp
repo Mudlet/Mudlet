@@ -2974,17 +2974,6 @@ bool dlgTriggerEditor::handlePatternHandleEvent(QObject* watched, QEvent* event)
     return false;
 }
 
-// A variable under it that is hidden on its own keeps its entries, which the user chose apart from this hide
-static void removeSavedVarsHiddenWith(VarUnit* pVarUnit, TVar* pVariable)
-{
-    pVarUnit->removeSavedVar(pVariable);
-    for (TVar* pMember : pVariable->getChildren(false)) {
-        if (!pVarUnit->isHidden(pMember)) {
-            removeSavedVarsHiddenWith(pVarUnit, pMember);
-        }
-    }
-}
-
 void dlgTriggerEditor::slot_hideVariable(bool status)
 {
     LuaInterface* lI = mpHost->getLuaInterface();
@@ -2992,18 +2981,12 @@ void dlgTriggerEditor::slot_hideVariable(bool status)
     TVar* var = treeWidget_variables->variableForRow(vu, mpCurrentVarItem);
     if (var) {
         if (status) {
-            // A save writes a hidden variable that has an entry of its own, so a member the user hides in a table the
-            // save writes loses its entries, or it would stay in the profile out of sight
-            const bool inAWrittenTable = treeWidget_variables->saveReachesMembersOf(vu, var->getParent());
             vu->addHidden(var, 1);
-            if (inAWrittenTable) {
-                removeSavedVarsHiddenWith(vu, var);
-            }
         } else {
             vu->removeHidden(var);
         }
-        // The row stays in the tree until the variables are reread, so its hidden mark is updated here, as are the
-        // boxes of the rows the save writes or leaves out with it
+        // The row stays in the tree until the variables are reread, so its hidden mark is updated here. Showing one
+        // of Mudlet's own variables lets it go into the save with its table, so the boxes are drawn again too
         mChangingVar = true;
         refreshVariableRow(mpCurrentVarItem);
         treeWidget_variables->setRowsKeptAsSaved(vu, mpCurrentVarItem);
@@ -9628,6 +9611,23 @@ static QTreeWidgetItem* globalRowOf(QTreeWidgetItem* pItem, const QTreeWidgetIte
     return pItem;
 }
 
+static void dropLeftOutUnder(VarUnit* pVarUnit, TVar* pVariable)
+{
+    for (TVar* pMember : pVariable->getChildren(false)) {
+        pVarUnit->removeLeftOut(pMember);
+        dropLeftOutUnder(pVarUnit, pMember);
+    }
+}
+
+// A tick writes the variable whole, and the tables above it with it
+static void takeOffTheLeftOutList(VarUnit* pVarUnit, TVar* pVariable)
+{
+    for (TVar* pVar = pVariable; pVar; pVar = pVar->getParent()) {
+        pVarUnit->removeLeftOut(pVar);
+    }
+    dropLeftOutUnder(pVarUnit, pVariable);
+}
+
 // VariableTreeDelegate makes the clicked row current before calling this, and
 // slot_variableSelected() sets the row's own box to what a profile save writes,
 // which need not be what it showed: a member riding along with a kept table, its
@@ -9650,6 +9650,9 @@ void dlgTriggerEditor::slot_toggleVariableKept(const Qt::CheckState keptWhenPres
         untickVariable(pItem);
         return;
     }
+    if (TVar* pVariable = treeWidget_variables->variableForRow(vu, pItem)) {
+        takeOffTheLeftOutList(vu, pVariable);
+    }
     // A partly ticked table goes to ticked, as Qt does for a box that is not user-tristate
     pItem->setCheckState(0, Qt::Checked);
     // A table the save writes holds a ticked state of its own while its box shows a dash or nothing, and Qt
@@ -9670,8 +9673,8 @@ void dlgTriggerEditor::slot_toggleVariableKept(const Qt::CheckState keptWhenPres
     mChangingVar = false;
 }
 
-// A save writes every member of a table it keeps that is not hidden, and has no way to leave one out, so an untick
-// that leaves the member written puts back what slot_variableChanged() changed for it
+// A save writes a member of a table it writes even without an entry of its own, so unticking one that goes with its
+// table takes its entries away and puts it on the left-out list. Anywhere else an untick only takes entries away.
 void dlgTriggerEditor::untickVariable(QTreeWidgetItem* pItem)
 {
     VarUnit* vu = mpHost->getLuaInterface()->getVarUnit();
@@ -9681,41 +9684,29 @@ void dlgTriggerEditor::untickVariable(QTreeWidgetItem* pItem)
         return;
     }
     QTreeWidgetItem* pGlobalRow = globalRowOf(pItem, mpVarBaseItem);
-    // A member that rode along has no entry for slot_variableChanged() to remove, so its table's dash is left to this
-    const auto redrawGlobal = [this, vu, pGlobalRow]() {
-        mChangingVar = true;
-        treeWidget_variables->setRowsKeptAsSaved(vu, pGlobalRow);
-        mChangingVar = false;
-    };
-    if (pItem == pGlobalRow) {
+    if (pItem != pGlobalRow && treeWidget_variables->ridesAlongWithItsTable(vu, pVariable)) {
+        // Not through Qt's cascade, whose handler changes the entries of the tables above the row and of their
+        // other members
+        QList<QTreeWidgetItem*> rowAndMembers;
+        recurseVariablesDown(pItem, rowAndMembers);
+        for (QTreeWidgetItem* pRow : std::as_const(rowAndMembers)) {
+            if (TVar* pRowVariable = treeWidget_variables->variableForRow(vu, pRow)) {
+                vu->removeSavedVar(pRowVariable);
+            }
+        }
+        // Nothing under a table that is left out is written anyway
+        dropLeftOutUnder(vu, pVariable);
+        vu->addLeftOut(pVariable);
+    } else {
         pItem->setCheckState(0, Qt::Unchecked);
-        redrawGlobal();
-        return;
-    }
-    QList<QTreeWidgetItem*> globalRows;
-    recurseVariablesDown(pGlobalRow, globalRows);
-    QList<std::pair<TVar*, bool>> savedFlagsBefore;
-    for (QTreeWidgetItem* pRow : std::as_const(globalRows)) {
-        if (TVar* pRowVariable = treeWidget_variables->variableForRow(vu, pRow)) {
-            savedFlagsBefore.append({pRowVariable, pRowVariable->saved});
+        if (pItem == pGlobalRow) {
+            dropLeftOutUnder(vu, pVariable);
         }
     }
-    const QSet<QString> keptBefore = vu->savedVars;
-
-    pItem->setCheckState(0, Qt::Unchecked);
-    if (!treeWidget_variables->keptBySave(vu, pVariable)) {
-        redrawGlobal();
-        return;
-    }
-    vu->savedVars = keptBefore;
-    for (const auto& [pRowVariable, saved] : std::as_const(savedFlagsBefore)) {
-        pRowVariable->saved = saved;
-    }
+    // A member that rode along has no entry for slot_variableChanged() to remove, so its table's dash is left to this
     mChangingVar = true;
-    treeWidget_variables->setRowsKeptAsSaved(vu, pItem);
+    treeWidget_variables->setRowsKeptAsSaved(vu, pGlobalRow);
     mChangingVar = false;
-    //: Shown in the editor's Variables view when the user unticks a member of a table the profile keeps, which a profile save still writes along with that table. %1 is the member's name.
-    showInfo(tr("\"%1\" stays saved, as it goes into the profile along with its table. To leave it out, untick the table or mark \"%1\" hidden.").arg(pVariable->getName().toHtmlEscaped()));
 }
 
 void dlgTriggerEditor::slot_variableSelected(QTreeWidgetItem* pItem)

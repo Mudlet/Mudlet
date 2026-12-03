@@ -65,8 +65,13 @@ public:
     void removeHidden(TVar* var);
     void removeHidden(const QString& name);
     bool isSaved(TVar*);
+    void addLeftOut(TVar*);
+    void removeLeftOut(TVar*);
+    bool isLeftOut(TVar*);
     // Whether a profile save writes a variable it has reached: a global, or a member of a table it writes
     bool saveWrites(TVar*, bool insideSavedTable, bool rideAlongAllowed);
+    // Whether a member goes into a save with a table the save writes, without an entry of its own
+    bool ridesAlong(TVar*);
     void renameVariableBookkeeping(TVar*, const QString& oldFullName, const QString& newFullName);
     void addPointer(const void*);
     void clearPointers();
@@ -91,6 +96,9 @@ public:
     // shareHiddenTableAnchors().
     QSet<const void*> hiddenTables;
     QSet<QString> savedVars;
+    // Members the user unticked in a table a save writes. Without an entry here or in savedVars a member goes into
+    // the save with its table, as one a script added after the table was ticked has neither. Keyed like savedVars.
+    QSet<QString> leftOutVars;
 
 private:
     bool rootNameReadsAsAMemberPath(TVar*) const;
