@@ -135,6 +135,7 @@ private slots:
         QTest::newRow("icesus") << qsl("icesus.org");
         QTest::newRow("morgengrauen") << qsl("mg.mud.de");
         QTest::newRow("medievia") << qsl("medievia.com");
+        QTest::newRow("retromud") << qsl("retromud.org");
         QTest::newRow("an IRE game") << qsl("achaea.com");
         QTest::newRow("mudlet's own") << qsl("mudlet.org");
     }
