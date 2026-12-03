@@ -647,8 +647,11 @@ private slots:
             return chain.indexOf(pWidget);
         };
 
-        const int anySegment = at(mpEditor->mpRadioButton_matchAny);
-        const int allSegment = at(mpEditor->mpRadioButton_matchAll);
+        // The pair is one stop, the chosen segment, and the arrows move to the other
+        QRadioButton* pChosen = mpEditor->mpRadioButton_matchAny->isChecked() ? mpEditor->mpRadioButton_matchAny : mpEditor->mpRadioButton_matchAll;
+        QRadioButton* pOther = pChosen == mpEditor->mpRadioButton_matchAny ? mpEditor->mpRadioButton_matchAll : mpEditor->mpRadioButton_matchAny;
+        QVERIFY2(at(pOther) < 0, qPrintable(qsl("%1, which is not chosen, is in the tab chain").arg(pOther->text())));
+        const int chosenSegment = at(pChosen);
         const int within = at(mpEditor->mpSpinBox_matchWithinLines);
         const int everyOccurrence = at(form()->checkBox_perlSlashGOption);
         const int keepFiring = at(form()->spinBox_stayOpen);
@@ -670,8 +673,7 @@ private slots:
         qInfo().noquote() << qsl("  the chain from the command field reads: %1").arg(reading.join(qsl(" -> ")));
 
         const QList<QPair<QString, int>> ordered{{qsl("the Options button"), at(form()->toolButton_toggleExtraControls)},
-                                                 {qsl("Any pattern"), anySegment},
-                                                 {qsl("All patterns"), allSegment},
+                                                 {qsl("the chosen match mode"), chosenSegment},
                                                  {qsl("within lines"), within},
                                                  {qsl("Every occurrence"), everyOccurrence},
                                                  {qsl("Keep firing"), keepFiring},

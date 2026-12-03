@@ -36,6 +36,7 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QPointer>
+#include <QSettings>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -116,6 +117,10 @@ private slots:
         QVERIFY(QDir().mkpath(qsl("%1/mudlet/profiles").arg(mConfigDir.path())));
         mSavedXdg = qgetenv("XDG_CONFIG_HOME");
         qputenv("XDG_CONFIG_HOME", mConfigDir.path().toUtf8());
+        // Menu labels are read back, and a desktop locale would translate them
+        QSettings language(qsl("%1/mudlet/Mudlet.ini").arg(mConfigDir.path()), QSettings::IniFormat);
+        language.setValue(qsl("interfaceLanguage"), qsl("en_US"));
+        language.sync();
 
         mpServer = new TelnetServerStub(qApp);
         mpServer->start(mLocalhost, 0); // ephemeral OS-assigned port avoids collisions across concurrent test runs
@@ -318,6 +323,31 @@ private slots:
             emit pTabBar->customContextMenuRequested(pTabBar->tabRect(tabIndex).center());
         });
         verifyMenuNamesProfile(items, mSecondHostname, 1, qsl("a main window tab's menu"));
+    }
+
+    // A new player looking for the manual should find one name for it whichever
+    // window they are in, and the toolbar button's name is the one they see first
+    void test_theHelpMenuNamesTheManualAsTheToolbarDoes()
+    {
+        QVERIFY(mpDetachedWindow);
+        const mudlet* pMudlet = mudlet::self();
+        const auto* pToolbarAction = pMudlet->findChild<QAction*>(qsl("manual_action"));
+        QVERIFY2(pToolbarAction, "the main toolbar has no manual button");
+        const QString toolbarName = pToolbarAction->text();
+
+        QCOMPARE(shownText(pMudlet->dactionHelp->text()), toolbarName);
+
+        const QString helpMenuTitle = pMudlet->menuHelp->title();
+        const QMenu* pHelpMenu = nullptr;
+        const auto menuBarActions = mpDetachedWindow->menuBar()->actions();
+        for (const QAction* pMenuAction : menuBarActions) {
+            if (pMenuAction->menu() && shownText(pMenuAction->text()) == helpMenuTitle) {
+                pHelpMenu = pMenuAction->menu();
+            }
+        }
+        QVERIFY2(pHelpMenu, "the detached window has no Help menu");
+        QVERIFY(!pHelpMenu->actions().isEmpty());
+        QCOMPARE(shownText(pHelpMenu->actions().constFirst()->text()), toolbarName);
     }
 
     // The reported symptom, driven the way the user hit it. Last, since it leaves
