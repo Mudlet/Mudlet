@@ -186,7 +186,7 @@ void TDocumentView::catchUp()
         for (auto layout = mLayouts.begin(); layout != mLayouts.end();) {
             layout = layout->first < mTrimmedSeen ? mLayouts.erase(layout) : std::next(layout);
         }
-        mTables.trimmedTo(mTrimmedSeen);
+        mTables.trimmedTo(buffer(), mTrimmedSeen);
         // The buffer hands a trimmed head's tag to the row after it, which then heads a paragraph of its own
         forgetParagraph(0);
     }
