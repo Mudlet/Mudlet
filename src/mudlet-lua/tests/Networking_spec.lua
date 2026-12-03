@@ -3112,14 +3112,10 @@ describe("MMCP effects against a scripted chat peer", function()
       if peerUnavailable() then return end
       ensurePeer()
       local mark = captureSeq()
-      -- With nothing left to write the socket closes, and the event is raised, inside mmcp.disconnect()
-      local peerUpdated = false
-      local handlerId = registerAnonymousEventHandler("sysMMCPPeerUpdateEvent", function()
-        peerUpdated = true
+      collectEvents("sysMMCPPeerUpdateEvent", function(seen)
+        assert.is_true(mmcp.disconnect(PEER_NAME))
+        assert.is_true(waitUntil(function() return #seen > 0 end, 2000))
       end)
-      finally(function() killAnonymousEventHandler(handlerId) end)
-      assert.is_true(mmcp.disconnect(PEER_NAME))
-      assert.is_true(waitUntil(function() return peerUpdated end, 2000))
       assert.is_nil(mmcp.getClientList())
       assert.is_table(waitForPeerEvent(mark, function(event)
         return event.type == "disconnect"
