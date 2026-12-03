@@ -12177,7 +12177,7 @@ void TBuffer::endOpenMarkdownMessage()
 // the paragraph untagged; any other moves its links with the text, and drops a link it cuts into.
 void TBuffer::markdownLineEdited(const int y, const int x, const int removed, const int inserted)
 {
-    if (!mpMarkdown || y < 0 || y >= markdownBuffer.size()) {
+    if (!mpMarkdown || y < 0 || y >= markdownBuffer.size() || (!removed && !inserted)) {
         return;
     }
     int head = y;
