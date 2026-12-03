@@ -30,6 +30,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cmath>
 
 namespace {
 
@@ -225,9 +226,10 @@ QRectF TTableRowLayout::rectOf(const int position) const
     if (!line.isValid()) {
         line = layout.lineAt(layout.lineCount() - 1);
     }
-    const qreal left = line.cursorToX(inCell);
-    const qreal right = inCell < line.textStart() + line.textLength() ? line.cursorToX(inCell + 1) : left + 1;
-    return QRectF(left, line.y(), std::max<qreal>(1, right - left), line.height());
+    const qreal from = line.cursorToX(inCell);
+    const qreal to = inCell < line.textStart() + line.textLength() ? line.cursorToX(inCell + 1) : from + 1;
+    // The position after a right-to-left character is on its left
+    return QRectF(std::min(from, to), line.y(), std::max<qreal>(1, std::abs(to - from)), line.height());
 }
 
 qreal TTableRowLayout::firstBaseline() const
