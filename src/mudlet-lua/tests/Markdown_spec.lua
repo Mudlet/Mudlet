@@ -643,6 +643,52 @@ describe("Markdown from the game", function()
     assert.are.equal("warn", getMarkdownBlock("main", row).mark)
   end)
 
+  it("keeps a held table's mark when its header's trigger deletes it and feeds a message of its own", function()
+    onLine("SpecNestDelHead", function()
+      deleteLine()
+      feedTelnet(ON .. "SpecNestDelFed\n")
+    end)
+    feed(ESC .. "]67;1;mark=warn" .. ESC .. "\\| SpecNestDelHead |\n|---|\n| SpecNestDelRow |\nSpecNestDelEnd\n" .. OFF)
+    local row = lastLine()
+    while row > 0 and not lineText(row):find("SpecNestDelRow", 1, true) do
+      row = row - 1
+    end
+    assert.is_true(row > 0, "the table's row was not shown")
+    assert.are.equal("warn", getMarkdownBlock("main", row).mark)
+  end)
+
+  -- Box drawing is ambiguous in width; counted here as a terminal set to draw it wide would
+  local function wideColumns(text)
+    local columns = 0
+    for character in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
+      columns = columns + (#character == 1 and 1 or 2)
+    end
+    return columns
+  end
+
+  local function withWideGlyphs()
+    local saved = getConfig("ambiguousEAsianWidthCharacters")
+    setConfig("ambiguousEAsianWidthCharacters", "wide")
+    finally(function() setConfig("ambiguousEAsianWidthCharacters", saved) end)
+  end
+
+  it("keeps a table's rows one width where ambiguous glyphs are wide", function()
+    withWideGlyphs()
+    feed(ON .. "| SpecWideA | b |\n|---|---|\n| r | SpecWideB |\n" .. OFF)
+    assert.are.equal("tableDelimiter", getMarkdownBlock("main", lastLine(2)).kind)
+    assert.are.equal(wideColumns(lineText(lastLine())), wideColumns(lineText(lastLine(2))))
+  end)
+
+  it("fits a quoted rule on one row where ambiguous glyphs are wide", function()
+    withWideGlyphs()
+    local savedWrap = getWindowWrap("main")
+    setWindowWrap("main", 40)
+    finally(function() setWindowWrap("main", savedWrap) end)
+    feed(ON .. "# SpecWideRuleHead\n> ---\nSpecWideRuleAfter\n" .. OFF)
+    assert.are.equal("SpecWideRuleHead", lineText(lastLine(3)), "the rule took more than one row")
+    assert.is_true(wideColumns(lineText(lastLine(2))) <= 40)
+  end)
+
   -- MXP is off on a Markdown line, so <details> and <https://…> are Markdown's, and back on for the game's next line
   it("keeps MXP off its lines and on for the lines after", function()
     local savedForceMxp = getConfig("specialForceMXPProcessorOn")
