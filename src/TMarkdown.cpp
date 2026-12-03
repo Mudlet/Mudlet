@@ -170,7 +170,9 @@ void TMarkdownMessages::lineRemoved(const quint32 message)
 
 void TMarkdownMessages::release(const quint32 message)
 {
-    mHeld.remove(message);
+    if (const auto it = mHeld.find(message); it != mHeld.end() && --it.value() <= 0) {
+        mHeld.erase(it);
+    }
     retireIfUnused(message);
 }
 
@@ -518,7 +520,9 @@ QList<TMarkdownParser::Output> TMarkdownParser::addLine(const QString& sourceTex
     // Rule 9
     if (ruleLine(text, pos, end)) {
         mItems.clear();
-        out << make(TMarkdownBlock::Kind::Rule, quote, prefix + QString(std::max(3, mRuleWidth - static_cast<int>(prefix.size())), QChar(0x2500)), {});
+        // Box drawing is ambiguous in width, so may take two columns a glyph
+        const int glyphs = (mRuleWidth - columns(prefix)) / (mWideAmbiguous ? 2 : 1);
+        out << make(TMarkdownBlock::Kind::Rule, quote, prefix + QString(std::max(3, glyphs), QChar(0x2500)), {});
         return out;
     }
 
@@ -805,13 +809,18 @@ TMarkdownParser::Output TMarkdownParser::rowLine(const Row& row) const
         tableWidth += width;
     }
     const bool padded = tableWidth <= csmMaxPaddedTableWidth;
+    // Box drawing taking two columns a glyph would put the delimiter row out of line with the rest
     for (int column = 0; column < mAlign.size(); ++column) {
         if (column) {
-            append(row.kind == TMarkdownBlock::Kind::TableDelimiter ? qsl("─┼─") : qsl(" │ "), mPlain);
+            if (row.kind == TMarkdownBlock::Kind::TableDelimiter) {
+                append(mWideAmbiguous ? qsl("-+-") : qsl("─┼─"), mPlain);
+            } else {
+                append(mWideAmbiguous ? qsl(" | ") : qsl(" │ "), mPlain);
+            }
         }
         const int width = padded ? mWidths.value(column) : 3;
         if (row.kind == TMarkdownBlock::Kind::TableDelimiter) {
-            append(QString(width, QChar(0x2500)), mPlain);
+            append(QString(width, mWideAmbiguous ? QChar(u'-') : QChar(0x2500)), mPlain);
             continue;
         }
         const Text& cell = row.cells.at(column);
