@@ -217,7 +217,7 @@ private slots:
         auto* pMessage = pMessageArea ? pMessageArea->findChild<QLabel*>(qsl("notificationAreaMessageBox")) : nullptr;
         QVERIFY(pMessage);
         QVERIFY2(pMessageArea->isVisible(), "the editor opened with its message area hidden");
-        QVERIFY2(pMessage->text().contains(dlgTriggerEditor::tr("Alias react on user input.")), qPrintable(pMessage->text()));
+        QVERIFY2(pMessage->text().contains(dlgTriggerEditor::tr("Aliases react on user input.")), qPrintable(pMessage->text()));
     }
 
     // PR #9303: every editor show path called showNormal(), which forces a

@@ -400,7 +400,7 @@ private slots:
         Host* pHost = openProfile(profileName);
         QVERIFY2(pHost, "the profile did not load and connect");
 
-        // Ctrl+Alt+T is Mudlet's own Toggle Time Stamps on every platform
+        // Ctrl+Alt+T is Mudlet's own Toggle Timestamps on every platform
         QVERIFY(runLua(pHost, qsl("tempKey(mudlet.keymodifier.Control + mudlet.keymodifier.Alt, mudlet.key.T, [[echo('x')]])")).isNull());
         QTest::qWait(50ms);
         QVERIFY2(!HostDialogs::of(pHost).mpEditorDialog, "warning about the binding built the editor");
@@ -408,7 +408,7 @@ private slots:
         dlgTriggerEditor* pEditor = openEditor(pHost);
         QVERIFY2(pEditor && pEditor->isVisible(), "the Script Editor button did not open an editor");
         const QString text = bannerText(pEditor);
-        QVERIFY2(text.contains(qsl("Toggle Time Stamps")), qPrintable(qsl("the binding warning raised before the editor opened is not shown: \"%1\"").arg(text)));
+        QVERIFY2(text.contains(qsl("Toggle Timestamps")), qPrintable(qsl("the binding warning raised before the editor opened is not shown: \"%1\"").arg(text)));
         QVERIFY2(!pEditor->mpSystemMessageArea->notificationAreaIconLabelWarning->isHidden(), "the notice lost its warning icon");
 
         closeProfile(pHost, profileName);
@@ -430,7 +430,7 @@ private slots:
         dlgTriggerEditor* pEditor = openEditor(pHost);
         QVERIFY2(pEditor && pEditor->isVisible(), "the Script Editor button did not open an editor");
         const QString text = bannerText(pEditor);
-        QVERIFY2(!text.contains(qsl("Toggle Time Stamps")) && !text.contains(qsl("Toggle Logging")), qPrintable(qsl("a warning the reset cleared is shown: \"%1\"").arg(text)));
+        QVERIFY2(!text.contains(qsl("Toggle Timestamps")) && !text.contains(qsl("Toggle Logging")), qPrintable(qsl("a warning the reset cleared is shown: \"%1\"").arg(text)));
 
         closeProfile(pHost, profileName);
     }
@@ -452,8 +452,8 @@ private slots:
         const QString shownAtOpen = bannerText(pEditor);
         QTest::qWait(100ms);
         const QString text = bannerText(pEditor);
-        QVERIFY2(shownAtOpen.contains(qsl("Toggle Time Stamps")), qPrintable(qsl("the warning was not shown at all: \"%1\"").arg(shownAtOpen)));
-        QVERIFY2(!text.contains(qsl("Toggle Time Stamps")), qPrintable(qsl("the queued reset did not clear the warning: \"%1\"").arg(text)));
+        QVERIFY2(shownAtOpen.contains(qsl("Toggle Timestamps")), qPrintable(qsl("the warning was not shown at all: \"%1\"").arg(shownAtOpen)));
+        QVERIFY2(!text.contains(qsl("Toggle Timestamps")), qPrintable(qsl("the queued reset did not clear the warning: \"%1\"").arg(text)));
 
         closeProfile(pHost, profileName);
     }
@@ -544,7 +544,7 @@ private slots:
         const auto matchFlags = Qt::MatchCaseSensitive | Qt::MatchFixedString | Qt::MatchRecursive;
         QVERIFY(!pEditor->treeWidget_triggers->findItems(qsl("qaDetachedTrigger"), matchFlags, 0).isEmpty());
         const QString text = bannerText(pEditor);
-        QVERIFY2(text.contains(qsl("Toggle Time Stamps")), qPrintable(qsl("the binding warning raised before the editor opened is not shown: \"%1\"").arg(text)));
+        QVERIFY2(text.contains(qsl("Toggle Timestamps")), qPrintable(qsl("the binding warning raised before the editor opened is not shown: \"%1\"").arg(text)));
 
         mudlet::self()->slot_tabReattachRequested(detachedName);
         QTest::qWait(50ms);

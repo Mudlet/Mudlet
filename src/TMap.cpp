@@ -2359,6 +2359,9 @@ bool TMap::restore(QString location)
         }
 
         areasAboutToBeDeleted();
+        pNewRoomDB->dropParentsThatAreNoZone();
+        pNewRoomDB->repairAreaParents();
+        pNewRoomDB->updateAllIsZone();
         std::unique_ptr<TRoomDB> previousRoomDB = std::exchange(mpRoomDB, std::move(pNewRoomDB));
         mpRoomDB->continueGenerationOf(*previousRoomDB);
         previousRoomDB.reset();
@@ -4169,6 +4172,8 @@ std::pair<bool, QString> TMap::readJsonMapFile(const QString& source, const bool
     qDebug().nospace().noquote() << "TMap::readJsonMapFile(...) INFO - parsed a file (version: " << formatVersion << ") containing " << mProgressDialogRoomsCount << " rooms.";
 
     // This is it - the point at which the new map gets activated:
+    pNewRoomDB->repairAreaParents();
+    pNewRoomDB->updateAllIsZone();
     std::unique_ptr<TRoomDB> previousRoomDB = std::exchange(mpRoomDB, std::move(pNewRoomDB));
     mpRoomDB->continueGenerationOf(*previousRoomDB);
     previousRoomDB.reset();
