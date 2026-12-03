@@ -4693,10 +4693,36 @@ private slots:
     injectData(qsl("\x1b]67;1\x1b\\Seen one two three four ") +
                expireLink(qsl("reveal"), qsl("\"delay\":60000,\"expire\":{\"input\":true}")) +
                qsl("\x1b]67;0\x1b\\"));
+    QVERIFY2(console->buffer.lineBuffer.join(QString()).contains(qsl("SpecFed")), "the trigger fed no line");
     QVERIFY2(!console->buffer.lineBuffer.join(QString()).contains(qsl("Hint")), "the hidden link showed");
     console->getHyperlinkVisibilityManager().onUserInput();
     QVERIFY2(console->buffer.lineBuffer.join(QString()).contains(qsl("Hint")),
              "the link was not shown again where it wrapped to");
+  }
+
+  // A reveal that comes due while the line's triggers run, as a prompt one
+  // feeds can bring, here brought by input, is not undone where the link lands
+  void test_ALinkRevealedWhileItsMarkdownLineIsCommittedStaysShown() {
+    TMainConsole *console = mpHost->mainConsoleView();
+    const int savedWrap = console->buffer.mWrapAt;
+    console->buffer.setWrapAt(20);
+    const auto restoreWrap = qScopeGuard(
+        [console, savedWrap] { console->buffer.setWrapAt(savedWrap); });
+    auto &manager = console->getHyperlinkVisibilityManager();
+    const auto watch = connect(&mpHost->mainConsoleModel().mNotifier, &TConsoleModelNotifier::lineCommitted, this,
+                               [&manager](int) { manager.onUserInput(); });
+    const auto forget = qScopeGuard([watch] { disconnect(watch); });
+    injectData(qsl("\x1b]67;1\x1b\\Seen one two three four ") +
+               expireLink(qsl("reveal"), qsl("\"delay\":60000,\"expire\":{\"input\":true}")) +
+               qsl("\x1b]67;0\x1b\\"));
+    const QStringList &rows = console->buffer.lineBuffer;
+    int head = rows.size() - 1;
+    while (head > 0 && !rows.at(head).startsWith(qsl("Seen one"))) {
+      --head;
+    }
+    QVERIFY2(!rows.at(head).contains(qsl("Hint")), "the link did not wrap past the line's first row");
+    QVERIFY2(rows.mid(head + 1).join(QString()).contains(qsl("Hint")),
+             "the link shown as its line was committed was hidden again where it landed");
   }
 
   // Shown again where it was hidden: the columns are counted after the
