@@ -2601,6 +2601,50 @@ private slots:
         QVERIFY2(misses.isEmpty(), qPrintable(qsl("once the tree was rebuilt with the renamed variables, %1").arg(misses)));
     }
 
+    // A left-out member is not saved, so after a reload it has no row until a script makes it again; a rename of a
+    // table above it takes its mark along all the same
+    void test_aRenameCarriesTheMarkOfAMissingMember()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaGoneRename = { sub = { y = 1 } }\n")), "the variables for this case could not be made");
+        const QSet<QString> keptBefore = varUnit()->savedVars;
+        const QSet<QString> leftOutBefore = varUnit()->leftOutVars;
+        const auto restore = qScopeGuard([this, keptBefore, leftOutBefore]() {
+            mpEditor->mpCurrentVarItem = nullptr;
+            varUnit()->savedVars = keptBefore;
+            varUnit()->leftOutVars = leftOutBefore;
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaGoneRename = nil\nqaGoneRenamed = nil\n"));
+            openTheVariablesView();
+        });
+        varUnit()->savedVars.insert(qsl("qaGoneRename"));
+        varUnit()->leftOutVars.insert(qsl("qaGoneRename.sub.x"));
+        openTheVariablesView();
+        QTreeWidgetItem* pSub = memberRow(variableRow(qsl("qaGoneRename")), qsl("sub"));
+        QVERIFY(pSub);
+        QVERIFY(!memberRow(pSub, qsl("x")));
+
+        selectVariable(pSub);
+        mpEditor->mpVarsMainArea->lineEdit_var_name->setText(qsl("inner"));
+        mpEditor->saveVar();
+        QCoreApplication::processEvents();
+        QSet<QString> leftOut = leftOutBefore + QSet<QString>{qsl("qaGoneRename.inner.x")};
+        QVERIFY2(varUnit()->leftOutVars == leftOut, qPrintable(qsl("renaming sub did not take the missing member's mark along - %1").arg(keptChanges(leftOut, varUnit()->leftOutVars))));
+
+        QTreeWidgetItem* pGlobal = variableRow(qsl("qaGoneRename"));
+        QVERIFY(pGlobal);
+        selectVariable(pGlobal);
+        mpEditor->mpVarsMainArea->lineEdit_var_name->setText(qsl("qaGoneRenamed"));
+        mpEditor->saveVar();
+        QCoreApplication::processEvents();
+        leftOut = leftOutBefore + QSet<QString>{qsl("qaGoneRenamed.inner.x")};
+        QVERIFY2(varUnit()->leftOutVars == leftOut, qPrintable(qsl("renaming the global did not take the missing member's mark along - %1").arg(keptChanges(leftOut, varUnit()->leftOutVars))));
+
+        QVERIFY(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaGoneRenamed.inner.x = 5\n")));
+        openTheVariablesView();
+        QCOMPARE(writtenPaths(qsl("qaGoneRenamed")), QStringList({qsl("qaGoneRenamed"), qsl("qaGoneRenamed.inner"), qsl("qaGoneRenamed.inner.y")}));
+        const QString misses = boxesAgainstTheSave(qsl("qaGoneRenamed"));
+        QVERIFY2(misses.isEmpty(), qPrintable(qsl("once the member was made under the new names, %1").arg(misses)));
+    }
+
     // Deleting a member in the editor is the user's own act, so one made again under its name is saved with its table
     void test_deletingALeftOutMemberDropsItsMark()
     {
@@ -2635,6 +2679,40 @@ private slots:
         QCOMPARE(writtenPaths(qsl("qaDeleteOut")), QStringList({qsl("qaDeleteOut"), qsl("qaDeleteOut.a"), qsl("qaDeleteOut.b")}));
         const QString misses = boxesAgainstTheSave(qsl("qaDeleteOut"));
         QVERIFY2(misses.isEmpty(), qPrintable(qsl("once the member was brought back, %1").arg(misses)));
+    }
+
+    // Deleting a table takes everything under it off the left-out list, the marks of members that have no row since
+    // a reload included
+    void test_deletingATableDropsTheMarkOfAMissingMember()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaGoneDelete = { sub = { y = 1 } }\n")), "the variables for this case could not be made");
+        const QSet<QString> keptBefore = varUnit()->savedVars;
+        const QSet<QString> leftOutBefore = varUnit()->leftOutVars;
+        const auto restore = qScopeGuard([this, keptBefore, leftOutBefore]() {
+            mpEditor->mpCurrentVarItem = nullptr;
+            varUnit()->savedVars = keptBefore;
+            varUnit()->leftOutVars = leftOutBefore;
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaGoneDelete = nil\n"));
+            openTheVariablesView();
+        });
+        varUnit()->savedVars.insert(qsl("qaGoneDelete"));
+        varUnit()->leftOutVars.insert(qsl("qaGoneDelete.sub.x"));
+        openTheVariablesView();
+        QTreeWidgetItem* pSub = memberRow(variableRow(qsl("qaGoneDelete")), qsl("sub"));
+        QVERIFY(pSub);
+        QVERIFY(!memberRow(pSub, qsl("x")));
+
+        selectVariable(pSub);
+        mpEditor->delete_variable();
+        QCoreApplication::processEvents();
+        QVERIFY2(memberRow(variableRow(qsl("qaGoneDelete")), qsl("sub")) == nullptr, "the table deleted still has a row");
+        QVERIFY2(varUnit()->leftOutVars == leftOutBefore, qPrintable(qsl("deleting sub left names on the left-out list - %1").arg(keptChanges(leftOutBefore, varUnit()->leftOutVars))));
+
+        QVERIFY(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaGoneDelete.sub = { x = 5 }\n")));
+        openTheVariablesView();
+        QCOMPARE(writtenPaths(qsl("qaGoneDelete")), QStringList({qsl("qaGoneDelete"), qsl("qaGoneDelete.sub"), qsl("qaGoneDelete.sub.x")}));
+        const QString misses = boxesAgainstTheSave(qsl("qaGoneDelete"));
+        QVERIFY2(misses.isEmpty(), qPrintable(qsl("once sub was made again, %1").arg(misses)));
     }
 
     // The rebuild drops the row the form's edit belongs to, so the edit is saved first, as leaving the view saves it

@@ -452,6 +452,24 @@ static void renameNameKeyedEntries(QSet<QString>& names, const QHash<QString, QS
     }
 }
 
+// Inserted only once every name is read, so a new name that starts with the old
+// path is not renamed a second time
+static void renameByPrefix(QSet<QString>& names, const QString& oldPath, const QString& newPath)
+{
+    const QString oldPrefix = oldPath + QLatin1Char('.');
+    QStringList renamed;
+    names.removeIf([&oldPath, &oldPrefix, &newPath, &renamed](const QString& name) {
+        if (name != oldPath && !name.startsWith(oldPrefix)) {
+            return false;
+        }
+        renamed.append(newPath + name.mid(oldPath.size()));
+        return true;
+    });
+    for (const QString& name : std::as_const(renamed)) {
+        names.insert(name);
+    }
+}
+
 // Everything name-keyed this unit remembers about a variable it remembers by the
 // dotted name the tree gave it, so a rename has to take those memberships with
 // it. Left behind, a saved, left-out or hidden mark keeps answering for the old
@@ -459,7 +477,8 @@ static void renameNameKeyedEntries(QSet<QString>& names, const QHash<QString, QS
 // renamed variable meanwhile loses the mark the user put on it. Renaming a table
 // moves what is remembered about its members as well - exactly its members,
 // walked from the tree, so an entry that merely reads like a member's path stays
-// put.
+// put. The left-out list goes by prefix instead: a left-out member is not saved,
+// so after a reload it has no TVar to walk until a script makes it again.
 void VarUnit::renameVariableBookkeeping(TVar* var, const QString& oldFullName, const QString& newFullName)
 {
     if (!var || oldFullName == newFullName || oldFullName.isEmpty() || newFullName.isEmpty()) {
@@ -468,7 +487,7 @@ void VarUnit::renameVariableBookkeeping(TVar* var, const QString& oldFullName, c
     QHash<QString, QString> renames;
     collectRenamedPaths(var, oldFullName, newFullName, renames);
     renameNameKeyedEntries(savedVars, renames);
-    renameNameKeyedEntries(leftOutVars, renames);
+    renameByPrefix(leftOutVars, oldFullName, newFullName);
     renameNameKeyedEntries(hidden, renames);
     renameNameKeyedEntries(hiddenByUser, renames);
     // Only the name has changed: the tables are the same tables, so their
@@ -541,6 +560,17 @@ void VarUnit::removeLeftOut(TVar* var)
     if (canBeLeftOut(var)) {
         leftOutVars.remove(shortVarPath(var));
     }
+}
+
+void VarUnit::removeLeftOutUnder(TVar* var)
+{
+    if (!var) {
+        return;
+    }
+    const QString prefix = shortVarPath(var) + QLatin1Char('.');
+    leftOutVars.removeIf([&prefix](const QString& name) {
+        return name.startsWith(prefix);
+    });
 }
 
 bool VarUnit::isLeftOut(TVar* var)

@@ -67,6 +67,8 @@ public:
     bool isSaved(TVar*);
     void addLeftOut(TVar*);
     void removeLeftOut(TVar*);
+    // Every name under the variable, those of members that have had no TVar since a reload included
+    void removeLeftOutUnder(TVar*);
     bool isLeftOut(TVar*);
     // Whether a profile save writes a variable it has reached: a global, or a member of a table it writes
     bool saveWrites(TVar*, bool insideSavedTable, bool rideAlongAllowed);
