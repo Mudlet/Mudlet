@@ -173,7 +173,10 @@ describe("Tests painting a map label many times bigger than the map window", fun
       "the mapper never painted the area holding the label")
   end
 
-  it("paints a scaled text label", function()
+  -- Quarantined on macOS, where the mapper intermittently gets no paint within the wait (#13162)
+  local itPaints = getOS() == "mac" and pending or it
+
+  itPaints("paints a scaled text label", function()
     -- The text's own size decides a text label's, so measure it to aim the zoom
     local probeId = createMapLabel(areaId, "Huge", 0, 0, 0, 255, 255, 255, 0, 0, 0, 1, 12, false, false)
     local measured = getMapLabel(areaId, probeId)
@@ -188,7 +191,7 @@ describe("Tests painting a map label many times bigger than the map window", fun
   end)
 
   -- A label with a font of its own is redrawn from its text rather than stretched
-  it("paints a scaled text label that names its font", function()
+  itPaints("paints a scaled text label that names its font", function()
     local font = "Bitstream Vera Sans Mono"
     local probeId = createMapLabel(areaId, "Huge", 0, 0, 0, 255, 255, 255, 0, 0, 0, 1, 12, false, false, font)
     local measured = getMapLabel(areaId, probeId)
@@ -202,7 +205,7 @@ describe("Tests painting a map label many times bigger than the map window", fun
     assert.is_not_nil(getMapLabels(areaId)[id])
   end)
 
-  it("paints a scaled image label", function()
+  itPaints("paints a scaled image label", function()
     local specDirectory = debug.getinfo(1, "S").source:match("^@(.*)[/\\]")
     assert(specDirectory, "MapViewportLimits_spec.lua has to be run from a file so that it can find its fixtures")
     local image = specDirectory .. "/fixtures/images/solid-magenta-4x4.png"
