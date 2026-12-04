@@ -1183,14 +1183,14 @@ QString inputStyleSheet(const ThemeTokens& tokens, const int contentHeight, cons
                   " selection-background-color: %4; selection-color: %5; outline: none; }")
                       .arg(tokens.field.name(), tokens.text.name(), tokens.border.name(), tokens.accentSoft, tokens.accentText.name(), QString::number(scmInputBorderWidth))
                       .arg(QString::number(scmRadiusInput))
-            // Where the style drops a box's rows as menu items, they are painted from the box's own rule
-            + scoped({qsl("QComboBox")})
-            + qsl(" { selection-background-color: %1; selection-color: %2; }").arg(tokens.accentSoft, tokens.accentText.name())
             // Both of those hold a QLineEdit of their own, which the rules above
             // would otherwise draw as a second field inside the first, and hold to a field's height inside a box held
             // taller than one
             + scoped({qsl("QComboBox QLineEdit"), qsl("QAbstractSpinBox QLineEdit")})
-            + qsl(" { background: transparent; border: none; border-radius: 0px; padding: 0px; min-height: 0px; max-height: %1px; }").arg(QString::number(QWIDGETSIZE_MAX));
+            + qsl(" { background: transparent; border: none; border-radius: 0px; padding: 0px; min-height: 0px; max-height: %1px; }").arg(QString::number(QWIDGETSIZE_MAX))
+            // Where the style drops a box's rows as menu items, they are painted from the box's ::item rule; one on the box
+            // itself would reach the text selection of an editable box's own field
+            + scoped({qsl("QComboBox::item")}) + qsl(" { selection-background-color: %1; selection-color: %2; }").arg(tokens.accentSoft, tokens.accentText.name());
 
     if (arrowsAvailable) {
         rules += scoped({qsl("QComboBox::drop-down")})
@@ -2469,8 +2469,8 @@ protected:
     }
 };
 
-// Qt sizes a menu-style combo popup with the box's top padding as its margin, which the focus frame thins, but sets the
-// room above and below the list from it only on a StyleChange: a list dropped with the focus would lose a row to a scroller
+// Qt sizes a list dropped as menu items with the box's top padding as PM_MenuVMargin, which the focus frame thins, but its
+// updateTopBottomMargin() reads it only on a StyleChange: a list dropped with the focus would lose a row to a scroller
 void matchPopupMarginsToTheBox(QComboBox* pComboBox)
 {
     QAbstractItemView* pList = pComboBox->view();
@@ -2501,9 +2501,10 @@ protected:
         switch (pEvent->type()) {
         case QEvent::FocusIn:
         case QEvent::FocusOut:
-        // Closing hands the box its focus back while the popup still counts as visible
+        // The popup's: closing hands the box its focus back while the popup still counts as visible
         case QEvent::Hide:
-            // Cast each time: ~QWidget's clearFocus() sends a FocusOut after ~QComboBox has deleted the popup
+            // Cast each time: ~QWidget's clearFocus() sends a FocusOut after ~QComboBox has deleted the popup, and only the
+            // failed cast keeps view() from making a new one
             if (auto* pComboBox = qobject_cast<QComboBox*>(parent())) {
                 matchPopupMarginsToTheBox(pComboBox);
             }

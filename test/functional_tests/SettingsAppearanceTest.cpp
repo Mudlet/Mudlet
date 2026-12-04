@@ -867,7 +867,8 @@ private slots:
         }
     }
 
-    // A box that cannot be typed into drops menu rows painted from its own rule, an editable one a list's rows
+    // A box that cannot be typed into drops menu rows painted from its own rule where the style drops a menu, as Fusion
+    // does, and an editable one a list's rows
     void test_theHighlightedRowOfAComboBoxPopupReads_data()
     {
         QTest::addColumn<bool>("dark");
@@ -935,6 +936,25 @@ private slots:
         QVERIFY2(contrast >= uiDesign::scmTextMinimumRatio,
                  qPrintable(qsl("the highlighted row of %1 is written %2 on %3, %4:1 where words need %5:1")
                                     .arg(comboName, ink.name(), QColor(fill).name(), QString::number(contrast, 'f', 2), QString::number(uiDesign::scmTextMinimumRatio))));
+    }
+
+    // A rule on the box itself, rather than on the rows it drops, would reach an editable box's own field
+    void test_anEditableComboBoxSelectsTextAsAFieldDoes()
+    {
+        setAppearance(enums::Appearance::light);
+        mpPreferences->setTab(qsl("editor"));
+        auto* pCombo = mpPreferences->code_editor_theme_selection_combobox;
+        QVERIFY2(pCombo->isVisible() && pCombo->lineEdit(), "SETUP: the editor theme box is not on show as a box to type into");
+        QLineEdit* pField = mpPreferences->command_separator_lineedit;
+        pField->ensurePolished();
+        const QPalette inTheBox = pCombo->lineEdit()->palette();
+        const QPalette inAField = pField->palette();
+        QVERIFY2(inTheBox.color(QPalette::Highlight) == inAField.color(QPalette::Highlight) && inTheBox.color(QPalette::HighlightedText) == inAField.color(QPalette::HighlightedText),
+                 qPrintable(qsl("text chosen in the editor theme box is written %1 on %2, where a field writes it %3 on %4")
+                                    .arg(inTheBox.color(QPalette::HighlightedText).name(QColor::HexArgb),
+                                         inTheBox.color(QPalette::Highlight).name(QColor::HexArgb),
+                                         inAField.color(QPalette::HighlightedText).name(QColor::HexArgb),
+                                         inAField.color(QPalette::Highlight).name(QColor::HexArgb))));
     }
 
     // A box can already hold the focus when its window's style pass reaches it, and then no focus change comes first
