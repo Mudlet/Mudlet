@@ -438,6 +438,8 @@ private:
     // Under the display font's rows: why a script's sheet keeps the font chosen there off the main input line
     void buildInputLineFontNotice();
     void updateInputLineFontNotice();
+    // In the profile's script editor, at the line that set the sheet
+    void showInputLineFontOrigin();
     void showCategory(const QString& key, QWidget* pSpotlightTarget = nullptr);
     void spotlight(QWidget* pTarget);
     void applyShellStyle();

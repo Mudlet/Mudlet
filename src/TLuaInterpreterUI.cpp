@@ -138,13 +138,23 @@ static bool namesAFileOrItem(const char* source)
 // library, to the package that lists it in its dependencies. Code compiled from a string counts as the profile's, as
 // that is how a "lua" alias runs what the player types. Stops at the C++ that ran the script, so a handler, trigger or
 // alias stays its own package's whoever raised the event, fed the line or expanded the alias.
-static QStringList packagesOfCaller(lua_State* L, Host& host)
+// pOrigin is given the line of the frame the packages were taken from, or of the profile's own frame where the walk
+// stops at one before any package's; it is left empty for code compiled from a string.
+static QStringList packagesOfCaller(lua_State* L, Host& host, TWindowRegistry::ScriptOrigin* pOrigin = nullptr)
 {
     QSet<QString> callers;
     lua_Debug frame;
+    if (pOrigin) {
+        *pOrigin = {};
+    }
+    const auto noteOrigin = [pOrigin, &frame]() {
+        if (pOrigin) {
+            *pOrigin = {QString::fromUtf8(frame.source), frame.currentline};
+        }
+    };
     const int scriptLevels = host.getLuaInterpreter()->levelsOfRunningScript(L);
     for (int level = 1; level < scriptLevels && lua_getstack(L, level, &frame); ++level) {
-        if (!lua_getinfo(L, "S", &frame) || !frame.what || !frame.source || !std::strcmp(frame.what, "C") || !std::strcmp(frame.what, "tail")) {
+        if (!lua_getinfo(L, pOrigin ? "Sl" : "S", &frame) || !frame.what || !frame.source || !std::strcmp(frame.what, "C") || !std::strcmp(frame.what, "tail")) {
             continue;
         }
         const QSet<QString> owners = ownersOfFrame(L, host, level, frame);
@@ -155,10 +165,14 @@ static QStringList packagesOfCaller(lua_State* L, Host& host)
             break;
         }
         if (owners.contains(QString())) {
+            if (callers.isEmpty()) {
+                noteOrigin();
+            }
             break;
         }
         if (callers.isEmpty()) {
             callers = owners;
+            noteOrigin();
             continue;
         }
         if (callers.intersects(owners)) {
@@ -174,6 +188,7 @@ static QStringList packagesOfCaller(lua_State* L, Host& host)
             break;
         }
         callers = owners;
+        noteOrigin();
     }
     QStringList packages(callers.cbegin(), callers.cend());
     packages.sort();
@@ -3736,7 +3751,10 @@ int TLuaInterpreter::setCmdLineStyleSheet(lua_State* L)
         return warnArgumentValue(L, __func__, message);
     }
     if (isMain(name)) {
-        host.windowRegistry().setMainCommandLineStyleSheetSetters(styleSheet.isEmpty() ? QStringList() : packagesOfCaller(L, host));
+        TWindowRegistry::ScriptOrigin origin;
+        const QStringList setters = styleSheet.isEmpty() ? QStringList() : packagesOfCaller(L, host, &origin);
+        host.windowRegistry().setMainCommandLineStyleSheetSetters(setters);
+        host.windowRegistry().setMainCommandLineStyleSheetOrigin(origin);
         emit host.signal_mainCommandLineStyleSheetChanged();
     }
 

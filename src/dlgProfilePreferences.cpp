@@ -2574,9 +2574,11 @@ void dlgProfilePreferences::buildInputLineFontNotice()
     pLayout->addWidget(mpLabel_inputLineFontNoticeGlyph);
     mpLabel_inputLineFontNoticeText = new QLabel(mpFrame_inputLineFontNotice);
     mpLabel_inputLineFontNoticeText->setObjectName(qsl("settingsInputLineFontNoticeText"));
-    // Package names are file names, not markup
-    mpLabel_inputLineFontNoticeText->setTextFormat(Qt::PlainText);
+    // Rich for the link to the item that set the sheet; package, item and file names are escaped into it
+    mpLabel_inputLineFontNoticeText->setTextFormat(Qt::RichText);
+    mpLabel_inputLineFontNoticeText->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
     mpLabel_inputLineFontNoticeText->setWordWrap(true);
+    connect(mpLabel_inputLineFontNoticeText, &QLabel::linkActivated, this, &dlgProfilePreferences::showInputLineFontOrigin);
     pLayout->addWidget(mpLabel_inputLineFontNoticeText, 1);
 
     takeOutOfLayout(gridLayout_groupBox_font, {label_invalidFontError, label_variableWidthFontWarning});
@@ -2586,6 +2588,16 @@ void dlgProfilePreferences::buildInputLineFontNotice()
     for (auto* pWidget : rowsUnderTheFont) {
         gridLayout_groupBox_font->addWidget(pWidget, row++, 0, 1, gridLayout_groupBox_font->columnCount());
     }
+}
+
+// The item's name in a "Script: name" style chunk name, or the name of a file's without its folder
+static QString nameInChunk(const QString& chunkName)
+{
+    if (chunkName.startsWith(QLatin1Char('@'))) {
+        return QFileInfo(QDir::fromNativeSeparators(chunkName.mid(1))).fileName();
+    }
+    const qsizetype separator = chunkName.indexOf(qsl(": "));
+    return separator < 0 ? QString() : chunkName.mid(separator + 2);
 }
 
 void dlgProfilePreferences::updateInputLineFontNotice()
@@ -2625,9 +2637,58 @@ void dlgProfilePreferences::updateInputLineFontNotice()
             text = tr("A script in %1 sets the input line's font and text size, so the choices here do not change it.").arg(names);
         }
     }
-    mpLabel_inputLineFontNoticeText->setText(text);
+    QString richText = text.toHtmlEscaped();
+    const TWindowRegistry::ScriptOrigin origin = mpHost->windowRegistry().mainCommandLineStyleSheetOrigin();
+    if (const QString name = nameInChunk(origin.chunkName); !name.isEmpty() && origin.line > 0) {
+        //: Settings, Main display page, under the font choice: follows the sentence about a script setting the input line's font; %1 is the name of a script, trigger, alias, timer, key or button (shown as a link that opens it in the script editor) or the name of a Lua file; %2 is a line number
+        const QString where = tr("It is set in %1, line %2.");
+        const QString line = QString::number(origin.line);
+        // The item is looked up again when the link is followed, so the link carries nothing of it
+        const QString shownName = mpHost->itemOfChunk(origin.chunkName, packages) ? qsl("<a href=\"#origin\">%1</a>").arg(name.toHtmlEscaped()) : name.toHtmlEscaped();
+        text += QLatin1Char(' ') + where.arg(name, line);
+        // On a line of its own: a wrap could otherwise part "line" from its number, and a language written without
+        // spaces has none to join the sentences with
+        richText += qsl("<br>") + where.toHtmlEscaped().arg(shownName, line);
+    }
+    setLinkedText(mpLabel_inputLineFontNoticeText, richText);
     mpFrame_inputLineFontNotice->setAccessibleDescription(text);
     mpFrame_inputLineFontNotice->show();
+}
+
+void dlgProfilePreferences::showInputLineFontOrigin()
+{
+    if (!mpHost) {
+        return;
+    }
+    const TWindowRegistry& registry = mpHost->windowRegistry();
+    const TWindowRegistry::ScriptOrigin origin = registry.mainCommandLineStyleSheetOrigin();
+    const std::optional<Host::ChunkItem> item = mpHost->itemOfChunk(origin.chunkName, registry.mainCommandLineStyleSheetSetters());
+    if (!item) {
+        // Renamed or removed since the note was written, which then names it without a link
+        updateInputLineFontNotice();
+        return;
+    }
+    dlgTriggerEditor* pEditor = HostDialogs::editor(mpHost);
+    // Or closing the editor brings the main window up over this one, which is where the player came from. Taken
+    // before the editor has gone rather than a moment after, as the shared restoration does: in between, the window
+    // system hands the focus to the main window and shows it in front for a frame
+    disconnect(pEditor, &dlgTriggerEditor::editorClosing, nullptr, nullptr);
+    connect(pEditor, &dlgTriggerEditor::editorClosing, this, [this, profileName = mpHost->getName()]() {
+        if (!isVisible()) {
+            mudlet::restoreProfileFocus(profileName);
+            return;
+        }
+        raise();
+        activateWindow();
+    });
+    // Not showNormal(), which would take a maximized or full-screen editor out of that state
+    pEditor->setWindowState(pEditor->windowState() & ~Qt::WindowMinimized);
+    pEditor->show();
+    pEditor->raise();
+    // After the show, which builds the trees of an editor never shown before and lays out the code pane the caret is
+    // scrolled into
+    pEditor->showItemAtLine(item->view, item->id, origin.line);
+    pEditor->activateWindow();
 }
 
 // The .ui's grids sized every column by its longest member, which in German widened the Mapper page's cards far

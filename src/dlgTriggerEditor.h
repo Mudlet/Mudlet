@@ -181,6 +181,7 @@ class dlgTriggerEditor : public QMainWindow, private Ui::trigger_editor
     friend class HostWidgetDecouplingTest;
     friend class ReadabilityAuditTest;
     friend class ScriptEventHandlerLifetimeTest;
+    friend class SettingsInputLineFontNoticeTest;
     friend class SidebarToggleTest;
     friend class TreeWidgetItemMoveTest;
     friend class TriggerEditorDisclosureTest;
@@ -429,6 +430,9 @@ public:
     void setSearchOptions(const enums::EditorSearchOptions);
     void setEditorShowBidi(const bool);
     void showCurrentTriggerItem();
+    // Opens the item in its own view with the caret at the start of a line of its code, counted from one as Lua
+    // counts them; past the end is the last line. Saves what was being edited first, as choosing another item does.
+    void showItemAtLine(const EditorViewType view, const int id, const int line);
     void hideSystemMessageArea();
     void showIDLabels(const bool);
     void setEditorFont(const QFont&);
