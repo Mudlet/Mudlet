@@ -186,8 +186,7 @@ private:
         if (!pHost) {
             return nullptr;
         }
-        QSignalSpy connected(&(pHost->mTelnet), &cTelnet::signal_connected);
-        if (!connected.wait(3s)) {
+        if (!TestProfile::waitForConnection(pHost)) {
             return nullptr;
         }
         return pHost;
