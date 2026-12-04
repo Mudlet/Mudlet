@@ -69,6 +69,7 @@ private:
     const QString mUserWindowName = qsl("placementUserWindow");
     const QString mScrollBoxName = qsl("placementScrollBox");
     const QString mOtherLineName = qsl("placementOtherLine");
+    const QString mLabelName = qsl("placementLabel");
     QSize mWindowSize;
 
     TMainConsole* console() const { return mpHost->mainConsoleView(); }
@@ -1447,6 +1448,9 @@ private slots:
     void test_aLineNearTheTopOfItsWindowGrowsNoHigherThanItsTopEdge()
     {
         QVERIFY(openUserWindow());
+        // It opens docked and narrower than the line, which would be narrowed to fit
+        QVERIFY(runLua(qsl("resizeWindow('%1', 400, 300)").arg(mUserWindowName)));
+        TestPixels::settle();
         const QRect asked(5, 30, 200, 40);
         QCOMPARE(luaResults(qsl("setMainCommandLineGeometry('%1', 5, 30, 200, 40)").arg(mUserWindowName)), qsl("true"));
         TestPixels::settle();
@@ -1627,6 +1631,150 @@ private slots:
         }
         QCOMPARE(line()->toPlainText(), qsl("row0\nrow1\nrow2\nrow3\nrow4\nrow5"));
         QCOMPARE(line()->verticalScrollBar()->maximum(), 0);
+    }
+
+    // The window cuts off whatever lies outside it, which left the line out of sight
+    void test_aLineOutsideTheMainWindowIsShownInsideIt()
+    {
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry(-420, -60, 400, 40)")), qsl("true"));
+        TestPixels::settle();
+        QCOMPARE(line()->geometry(), QRect(0, 0, 400, 40));
+        QVERIFY(line()->isVisible());
+        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("-420|-60|400|40|main"));
+
+        const QSize frame = console()->mpMainFrame->size();
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry(%1, %2, 400, 40)").arg(frame.width() + 100).arg(frame.height() + 100)), qsl("true"));
+        TestPixels::settle();
+        QCOMPARE(line()->geometry(), QRect(frame.width() - 400, frame.height() - 40, 400, 40));
+        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("%1|%2|400|40|main").arg(frame.width() + 100).arg(frame.height() + 100));
+
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry(20, 40, %1, 40)").arg(frame.width() + 300)), qsl("true"));
+        TestPixels::settle();
+        QCOMPARE(line()->geometry(), QRect(0, 40, frame.width(), 40));
+        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("20|40|%1|40|main").arg(frame.width() + 300));
+        QCOMPARE(movesSeen(), qsl("placed,placed,placed"));
+    }
+
+    void test_aLineShownInsideItsWindowGrowsFromWhereItIsShown()
+    {
+        // Above the top edge: shown along it, with no room above to grow into
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry(20, -60, 400, 40)")), qsl("true"));
+        TestPixels::settle();
+        const QRect atTheTop(20, 0, 400, 40);
+        QCOMPARE(line()->geometry(), atTheTop);
+        for (int row = 0; row < 4; ++row) {
+            const QString outOfSight = typeRowInSight(row);
+            QVERIFY2(outOfSight.isEmpty(), qPrintable(outOfSight));
+            QCOMPARE(line()->geometry(), atTheTop);
+        }
+        QVERIFY2(line()->verticalScrollBar()->maximum() > 0, qPrintable(describeLine(line())));
+        QVERIFY(runLua(qsl("clearCmdLine('main')")));
+
+        // Below the bottom edge: shown along it, and growing up from there
+        const QSize frame = console()->mpMainFrame->size();
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry(20, %1, 400, 40)").arg(frame.height() + 100)), qsl("true"));
+        TestPixels::settle();
+        const QRect atTheBottom(20, frame.height() - 40, 400, 40);
+        QCOMPARE(line()->geometry(), atTheBottom);
+        for (int row = 0; row < 4; ++row) {
+            const QString outOfSight = typeRowInSight(row);
+            QVERIFY2(outOfSight.isEmpty(), qPrintable(outOfSight));
+            QCOMPARE(line()->geometry().bottom(), atTheBottom.bottom());
+        }
+        QVERIFY2(line()->height() > atTheBottom.height(), qPrintable(describeLine(line())));
+        QVERIFY(runLua(qsl("clearCmdLine('main')")));
+        TestPixels::settle();
+        QCOMPARE(line()->geometry(), atTheBottom);
+    }
+
+    void test_aPlacedLineStaysInsideTheMainWindowAsItShrinks()
+    {
+        const QSize windowSize = mudlet::self()->size();
+        const auto restoreTheWindow = qScopeGuard([windowSize]() {
+            mudlet::self()->resize(windowSize);
+            TestPixels::settle();
+        });
+        // Placed once first, so the main window has the footer row's room
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry(20, 40, 400, 40)")), qsl("true"));
+        TestPixels::settle();
+        const QSize frame = console()->mpMainFrame->size();
+        const QRect asked(frame.width() - 420, frame.height() - 60, 400, 40);
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry(%1, %2, 400, 40)").arg(asked.x()).arg(asked.y())), qsl("true"));
+        TestPixels::settle();
+        QCOMPARE(line()->geometry(), asked);
+        mpHost->setRemoteEchoingActive(true);
+        QTRY_VERIFY2(box(), "no box opened");
+
+        mudlet::self()->resize(windowSize - QSize(300, 200));
+        TestPixels::settle();
+        const QSize shrunk = console()->mpMainFrame->size();
+        QVERIFY2(shrunk.width() <= asked.right() && shrunk.height() <= asked.bottom(),
+                 qPrintable(qsl("the main window shrank to %1x%2, which leaves the line at %3 inside it anyway").arg(shrunk.width()).arg(shrunk.height()).arg(rectText(asked))));
+        QTRY_COMPARE(line()->geometry(), QRect(shrunk.width() - 400, shrunk.height() - 40, 400, 40));
+        QCOMPARE(box()->geometry(), line()->geometry());
+
+        mudlet::self()->resize(windowSize);
+        TestPixels::settle();
+        QCOMPARE(console()->mpMainFrame->size(), frame);
+        QTRY_COMPARE(line()->geometry(), asked);
+        QCOMPARE(box()->geometry(), line()->geometry());
+        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("%1|%2|400|40|main").arg(asked.x()).arg(asked.y()));
+        QCOMPARE(movesSeen(), qsl("placed,placed"));
+    }
+
+    void test_aPlacedLineStaysInsideItsUserWindowAsItShrinks()
+    {
+        QVERIFY(openUserWindow());
+        QVERIFY(runLua(qsl("resizeWindow('%1', 500, 400)").arg(mUserWindowName)));
+        TestPixels::settle();
+        QWidget* pWindow = userWindowDock()->widget();
+        const QSize size = pWindow->size();
+        const QRect asked(size.width() - 220, size.height() - 50, 200, 40);
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry('%1', %2, %3, 200, 40)").arg(mUserWindowName).arg(asked.x()).arg(asked.y())), qsl("true"));
+        TestPixels::settle();
+        QCOMPARE(line()->parentWidget(), pWindow);
+        QCOMPARE(line()->geometry(), asked);
+
+        QVERIFY(runLua(qsl("resizeWindow('%1', 300, 250)").arg(mUserWindowName)));
+        TestPixels::settle();
+        const QSize shrunk = pWindow->size();
+        QVERIFY2(shrunk.width() <= asked.right() && shrunk.height() <= asked.bottom(),
+                 qPrintable(qsl("the user window shrank to %1x%2, which leaves the line at %3 inside it anyway").arg(shrunk.width()).arg(shrunk.height()).arg(rectText(asked))));
+        QTRY_COMPARE(line()->geometry(), QRect(shrunk.width() - 200, shrunk.height() - 40, 200, 40));
+
+        QVERIFY(runLua(qsl("resizeWindow('%1', 500, 400)").arg(mUserWindowName)));
+        TestPixels::settle();
+        QCOMPARE(pWindow->size(), size);
+        QTRY_COMPARE(line()->geometry(), asked);
+
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry('%1', -30, -30, %2, 40)").arg(mUserWindowName).arg(size.width() + 100)), qsl("true"));
+        TestPixels::settle();
+        QCOMPARE(line()->geometry(), QRect(0, 0, size.width(), 40));
+        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("-30|-30|%1|40|%2").arg(QString::number(size.width() + 100), mUserWindowName));
+        QCOMPARE(movesSeen(), qsl("placed,placed"));
+    }
+
+    // A scroll box's content grows to the right and down to take in what it holds, so only above and to the left of
+    // it is outside
+    void test_aScrollBoxTakesInALinePlacedPastWhatItHolds()
+    {
+        QCOMPARE(luaResults(qsl("createScrollBox('%1', 10, 10, 300, 100)").arg(mScrollBoxName)), qsl("true"));
+        QCOMPARE(luaResults(qsl("createLabel('%1', '%2', 0, 0, 100, 100, 1)").arg(mScrollBoxName, mLabelName)), qsl("true"));
+        const auto deleteTheLabel = qScopeGuard([this]() {
+            runLua(qsl("deleteLabel('%1')").arg(mLabelName));
+        });
+        TestPixels::settle();
+
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry('%1', 0, 120, 400, 40)").arg(mScrollBoxName)), qsl("true"));
+        TestPixels::settle();
+        QCOMPARE(line()->geometry(), QRect(0, 120, 400, 40));
+        QVERIFY2(line()->parentWidget()->rect().contains(line()->geometry()),
+                 qPrintable(qsl("the scroll box content is %1, the line %2").arg(rectText(line()->parentWidget()->rect()), rectText(line()->geometry()))));
+
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry('%1', -50, -20, 200, 40)").arg(mScrollBoxName)), qsl("true"));
+        TestPixels::settle();
+        QCOMPARE(line()->geometry(), QRect(0, 0, 200, 40));
+        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("-50|-20|200|40|%1").arg(mScrollBoxName));
     }
 
     // Last: it opens a second profile and closes it

@@ -262,7 +262,8 @@ public:
     int mainCommandLineMaxHeight() const override { return mMainCommandLinePlacement.mMaxHeight; }
     bool mainCommandLinePlaced() const override { return mMainCommandLinePlacement.mPlaced; }
     // For TCommandLine::adjustHeight() while placed: as tall as its rows want, never shorter than the script asked,
-    // with the bottom edge where the script put it, up to its window's top edge or the maxHeight
+    // with the bottom edge where the script put it, moved inside its window, up to that window's top edge or the
+    // maxHeight
     void fitPlacedCommandLine(int wantedHeight);
     // Raises sysMainCommandLineHeightChanged when the line's height or the height its rows want has changed
     void announceMainCommandLineHeight();
@@ -509,6 +510,7 @@ private:
         // Watches the user window or scroll box it is in; none in the main window
         QPointer<QObject> mpWatcher;
         bool mCheckPending = false;
+        bool mFitPending = false;
         // The height and the wanted height last raised in sysMainCommandLineHeightChanged
         std::optional<std::pair<int, int>> mAnnouncedHeights;
         // While a handler of that event runs, or a placement is under way, so neither raises it from inside
@@ -519,6 +521,10 @@ private:
     // line out of its parent does not hand the keyboard on to the next widget
     bool takeMainCommandLineFocus(bool& windowActive);
     void giveMainCommandLineFocus(bool windowActive);
+    // The asked rectangle moved, and if need be narrowed or shortened, into the widget the line is in
+    QRect shownMainCommandLineRect() const;
+    // Posted, as a scroll box sizes its content to the line, which would otherwise resize it again from inside
+    void fitMainCommandLineSoon();
     void watchMainCommandLineParent();
     void stopWatchingMainCommandLineParent();
     void checkMainCommandLineParent();

@@ -56,6 +56,12 @@ describe("the main command line placed by a script", function()
     assert.are.same({"placed", "placed", "footer"}, moves)
   end)
 
+  -- The line itself is shown inside the window
+  it("takes and reports a geometry outside the main window as given", function()
+    assert.is_true(setMainCommandLineGeometry(-420, -60, 400, 40))
+    assert.are.same({-420, -60, 400, 40, "main"}, {getMainCommandLineGeometry()})
+  end)
+
   it("gives the footer row's room to the main window while it is placed", function()
     local width, height = getMainWindowSize()
     local resizes = {}
