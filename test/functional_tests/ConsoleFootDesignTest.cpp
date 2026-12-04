@@ -302,6 +302,27 @@ private slots:
         QCOMPARE(pConsole->mpBufferSearchBox->font().pointSize(), before.pointSize());
     }
 
+    void test_theRowGrowsWithALargeInputLineFont()
+    {
+        TMainConsole* pConsole = console();
+        const QFont before = pConsole->font();
+        QWidget* pRow = pConsole->findChild<QWidget*>(qsl("buttonLayer"));
+        QVERIFY(pRow);
+
+        QFont large = before;
+        large.setPointSize(before.pointSize() + 16);
+        pConsole->setFont(large, true);
+        TestPixels::settle();
+        for (QWidget* pControl : QList<QWidget*>{pConsole->mpBufferSearchBox, pConsole->emergencyStop}) {
+            QVERIFY2(pControl->height() > 31, "the font is not large enough to outgrow the row's old height");
+            const QRect inRow(pControl->mapTo(pRow, QPoint()), pControl->size());
+            QVERIFY2(pRow->rect().contains(inRow), qPrintable(qsl("%1 is %2 pixels tall in a row of %3").arg(pControl->objectName()).arg(pControl->height()).arg(pRow->height())));
+        }
+
+        pConsole->setFont(before, true);
+        TestPixels::settle();
+    }
+
     void test_theFieldAndButtonsStandLevelWithTheInputLine()
     {
         TMainConsole* pConsole = console();

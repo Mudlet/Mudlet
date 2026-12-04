@@ -826,9 +826,6 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
 
     buttonLayerSpacer->setMinimumHeight(0);
     buttonLayerSpacer->setMinimumWidth(100);
-    // A one-line input line's height at the default minimum, so the field and buttons stand in the middle of its row
-    buttonLayer->setMinimumHeight(30);
-    buttonLayer->setMaximumHeight(31);
     // The one fill under the foot: applyFootStyle()'s sheet cuts the widgets under it off from this palette
     mpButtonMainLayer->setAutoFillBackground(true);
     mpButtonMainLayer->setPalette(commandLinePalette);

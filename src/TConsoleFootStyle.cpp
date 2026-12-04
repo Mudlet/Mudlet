@@ -47,6 +47,9 @@ constexpr int scmSearchSideWidgets = 3;
 constexpr int scmLineEditTextMargin = 2;
 // Where Qt's stylesheet style puts a placeholder: the text colour at half its alpha
 constexpr qreal scmPlaceholderStrength = 0.5;
+// A one-line input line's height at the default minimum, so the field and buttons stand in the middle of its row
+constexpr int scmFootRowMinimumHeight = 30;
+constexpr int scmFootRowMaximumHeight = 31;
 
 // The foot stands on the input line, so its tones are mixed from the profile's two colours for it
 uiDesign::ThemeTokens footTokens(const QColor& background, const QColor& foreground)
@@ -133,6 +136,12 @@ void TConsole::applyFootStyle()
         pButton->setFixedSize(side, side);
     }
     if (mType == MainConsole) {
+        // The field takes the input line's font, and a large one makes the controls taller than a one-line input line at
+        // the default size
+        if (QWidget* pButtonLayer = mpButtonMainLayer->findChild<QWidget*>(qsl("buttonLayer"))) {
+            pButtonLayer->setMinimumHeight(std::max(scmFootRowMinimumHeight, side));
+            pButtonLayer->setMaximumHeight(std::max(scmFootRowMaximumHeight, side));
+        }
         const QString stopGlyph = qsl(":/icons/menu-emergency-stop.svg");
         // Its red as in the menu, walked for the input line's colours, unless the player asked for grey glyphs
         emergencyStop->setIcon(mudlet::self() && mudlet::self()->colouredIcons() ? uiDesign::identityIcon(stopGlyph, stopGlyph, uiDesign::scmIdentity_delete, tokens, tokens.disabledText)
