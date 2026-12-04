@@ -679,6 +679,29 @@ describe("Tests silenceLine", function()
     end
   end)
 
+  it("keeps continuous silencing on when the main console is cleared", function()
+    for _, name in ipairs({false, "main", ""}) do
+      silenceLine("on")
+      if name then
+        clearWindow(name)
+      else
+        clearWindow()
+      end
+      assert.is_true(getLineSilencing(), "clearWindow(" .. (name and ("%q"):format(name) or "") .. ") turned silencing off")
+    end
+    silenceLine("off")
+    clearWindow()
+    assert.is_false(getLineSilencing())
+  end)
+
+  it("keeps continuous silencing on when a trigger clears the main console", function()
+    local id = tempExactMatchTrigger("silenceLine spec clear", function() clearWindow() end)
+    silenceLine("on")
+    feedTriggers("silenceLine spec clear\n")
+    killTrigger(id)
+    assert.is_true(getLineSilencing())
+  end)
+
   it("rejects an invalid argument type", function()
     assertArgError(function() silenceLine(true) end, "string expected")
   end)
