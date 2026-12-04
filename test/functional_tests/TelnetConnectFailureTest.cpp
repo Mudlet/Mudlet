@@ -687,6 +687,34 @@ private slots:
         QVERIFY2(countLines(host, qsl("Games ▸ Reconnect")) == hintsBefore, "the player was told to reconnect while Mudlet already was");
     }
 
+    void test_aScriptReconnectingFromItsEventKeepsTheReasonAndIsNotDialledOver()
+    {
+        Host* host = startProfile();
+        QVERIFY(host);
+        host->mTelnet.setAutoReconnect(true);
+        QVERIFY(host->getLuaInterpreter()->compileAndExecuteScript(qsl("local handler\n"
+                                                                       "handler = registerAnonymousEventHandler(\"sysDisconnectionEvent\", function()\n"
+                                                                       "  killAnonymousEventHandler(handler)\n"
+                                                                       "  reconnect()\n"
+                                                                       "end)")));
+        QTest::qWait(5500ms);
+
+        QSignalSpy dials(&host->mTelnet, &cTelnet::signal_connecting);
+        const int connectionsBefore = mpServer->connectionCount();
+        const int closedBefore = countLines(host, qsl("Disconnected - the game closed the connection."));
+        mpServer->dropClient();
+        QVERIFY2(QTest::qWaitFor(
+                         [&]() {
+                             return mpServer->connectionCount() > connectionsBefore && host->mTelnet.getConnectionState() == QAbstractSocket::ConnectedState;
+                         },
+                         20s),
+                 "the script's own connection never reached the game");
+        host->mTelnet.setAutoReconnect(false);
+        QVERIFY2(countLines(host, qsl("Disconnected - the game closed the connection.")) == closedBefore + 1, qPrintable(lineContaining(host, qsl("- Disconnected"))));
+        QVERIFY2(!bufferContains(host, qsl("rejected by server")), "a connection of over five seconds was reported as a rejected login");
+        QCOMPARE(dials.count(), 1);
+    }
+
     // The failure path must stay out of the way of a disconnect the player asked for, which
     // already has its own messages.
     void test_aDisconnectTheUserAskedForIsNotReportedAsAFailureToConnect()
