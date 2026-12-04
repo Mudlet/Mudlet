@@ -21,6 +21,7 @@
 #include <QtTest/QtTest>
 
 #include <QElapsedTimer>
+#include <QThread>
 #include <QTimer>
 
 #include "EventLoopPump.h"
@@ -42,6 +43,7 @@ private slots:
     void stopsAsSoonAsTheConditionHolds();
     void stopsWithoutPumpingWhenTheConditionAlreadyHolds();
     void deliversATimerThatComesDueWhilePumping();
+    void deliversATimerThatCameDueWhileTheThreadWasStalled();
     void pumpingFromInsideATimerCallback();
 
 private:
@@ -114,6 +116,34 @@ void EventLoopPumpTest::deliversATimerThatComesDueWhilePumping()
     });
 
     QVERIFY(!EventLoopPump::pumpFor(300));
+    QVERIFY2(fired, "a timer that came due during the pump did not fire");
+}
+
+void EventLoopPumpTest::deliversATimerThatCameDueWhileTheThreadWasStalled()
+{
+    bool fired = false;
+    QTimer::singleShot(40ms, this, [&fired]() {
+        fired = true;
+    });
+
+    // The condition runs between a pass and the deadline check, where a descheduled CI runner loses its time;
+    // the queued marker holds the stall back until a pass has run
+    bool pumped = false;
+    QMetaObject::invokeMethod(
+            this,
+            [&pumped]() {
+                pumped = true;
+            },
+            Qt::QueuedConnection);
+    bool stalled = false;
+    QVERIFY(!EventLoopPump::pumpFor(100, [&pumped, &stalled]() {
+        if (pumped && !stalled) {
+            stalled = true;
+            QThread::sleep(300ms);
+        }
+        return false;
+    }));
+    QVERIFY(stalled);
     QVERIFY2(fired, "a timer that came due during the pump did not fire");
 }
 
