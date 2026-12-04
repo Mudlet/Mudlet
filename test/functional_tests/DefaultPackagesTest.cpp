@@ -135,6 +135,7 @@ private slots:
         QTest::newRow("icesus") << qsl("icesus.org");
         QTest::newRow("morgengrauen") << qsl("mg.mud.de");
         QTest::newRow("medievia") << qsl("medievia.com");
+        QTest::newRow("retromud") << qsl("retromud.org");
         QTest::newRow("an IRE game") << qsl("achaea.com");
         QTest::newRow("mudlet's own") << qsl("mudlet.org");
     }
@@ -170,6 +171,14 @@ private slots:
         // StickMUD has no loader - its Client.GUI only arrives after login, too
         // late for the starter UI to stand aside before building itself
         QVERIFY(!preinstallsFor(qsl("stickmud.com")).contains(qsl(":/packages/mudlet-base-ui/mudlet-base-ui.mpackage")));
+    }
+
+    void test_retroMudBringsItsOwnMapper()
+    {
+        const QStringList packages = preinstallsFor(qsl("retromud.org"));
+        QVERIFY(packages.contains(qsl(":/packages/RetroBootstrap/RetroBootstrap.mpackage")));
+        QVERIFY(!packages.contains(qsl(":/packages/generic_mapper/generic_mapper.mpackage")));
+        QVERIFY(!packages.contains(qsl(":/packages/mudlet-base-ui/mudlet-base-ui.mpackage")));
     }
 
     // A profile copied with its settings can refuse server GUIs or GMCP before the
