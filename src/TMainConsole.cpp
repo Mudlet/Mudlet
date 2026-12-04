@@ -3507,7 +3507,7 @@ void TMainConsole::slot_refreshLatencyBox()
         return;
     }
 
-    if (mpHost->mTelnet.mGA_Driver) {
+    if (mpHost->mTelnet.networkLatencyKnown()) {
         /*:
         The first argument 'N' represents the 'N'etwork latency; the second 'S' the
         'S'ystem (processing) time
@@ -3516,8 +3516,9 @@ void TMainConsole::slot_refreshLatencyBox()
     } else {
         /*:
         The argument 'S' represents the 'S'ystem (processing) time, in this situation
-        the Game Server is not sending \"GoAhead\" signals so we cannot deduce the
-        network latency...
+        the operating system has no round-trip time for the connection and the Game
+        Server is not sending \"GoAhead\" signals, so we cannot deduce the network
+        latency...
         */
         mpLineEdit_networkLatency->setText(tr("<no GA> S:%1").arg(mLatencyProcessT, 0, 'f', 3));
     }

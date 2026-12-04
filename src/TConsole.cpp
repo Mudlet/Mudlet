@@ -638,8 +638,9 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
         const QString dummyTextA = tr("N:%1 S:%2").arg(0.0, 0, 'f', 3).arg(0.0, 0, 'f', 3);
         /*:
         The argument 'S' represents the 'S'ystem (processing) time, in this situation
-        the Game Server is not sending "GoAhead" signals so we cannot deduce the
-        network latency...
+        the operating system has no round-trip time for the connection and the Game
+        Server is not sending "GoAhead" signals, so we cannot deduce the network
+        latency...
         */
         const QString dummyTextB = tr("<no GA> S:%1").arg(0.0, 0, 'f', 3);
         do {

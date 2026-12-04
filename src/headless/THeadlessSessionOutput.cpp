@@ -133,7 +133,7 @@ void THeadlessSession::sendLatency()
         return;
     }
     const cTelnet& telnet = mpHost->mTelnet;
-    const std::optional<double> network = telnet.mGA_Driver ? std::optional<double>(telnet.networkLatencyTime) : std::nullopt;
+    const std::optional<double> network = telnet.networkLatencyKnown() ? std::optional<double>(telnet.networkLatencyTime) : std::nullopt;
     const double processing = mpHost->mainConsoleModel().mIncomingTextSeconds;
     const QString shown = qsl("%1 %2").arg(network ? QString::number(*network, 'f', 3) : qsl("-"), QString::number(processing, 'f', 3));
     if (shown == mDeliveredLatency) {
