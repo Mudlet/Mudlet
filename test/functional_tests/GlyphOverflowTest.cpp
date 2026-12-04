@@ -809,8 +809,7 @@ private:
             QFAIL("No active host available for the test.");
         }
 
-        QSignalSpy spy2(&(mudlet::self()->getActiveHost()->mTelnet), &cTelnet::signal_connected);
-        if (!spy2.wait(2s)) {
+        if (!TestProfile::waitForConnection(mudlet::self()->getActiveHost())) {
             QFAIL("Could not connect with the host.");
         }
     }
