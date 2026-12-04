@@ -2423,7 +2423,7 @@ QSize TConsole::sizeComingBackTo() const
         return size();
     }
     mudlet* const app = mudlet::self();
-    return container->window() == app ? app->profileContainerSizeFor(mpHost->getName(), container->size()) : container->size();
+    return container->window() == app ? app->profileContainerSizeFor(mpHost->getName(), container->size(), minimumSizeHint()) : container->size();
 }
 
 QSize TConsole::getMainWindowSize() const
