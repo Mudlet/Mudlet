@@ -107,6 +107,7 @@ private:
     QListWidget* filesToShip() const { return mpDialog->findChild<QListWidget*>(qsl("listWidget_addedFiles")); }
     QString selectionTitle() const { return mpDialog->findChild<QGroupBox*>(qsl("groupBox_exportSelection"))->title(); }
     QPushButton* exportButton() const { return mpDialog->findChild<QDialogButtonBox*>(qsl("buttonBox"))->button(QDialogButtonBox::Apply); }
+    QPushButton* closeButton() const { return mpDialog->findChild<QDialogButtonBox*>(qsl("buttonBox"))->button(QDialogButtonBox::Close); }
 
     QTreeWidgetItem* folderRow() const
     {
@@ -196,7 +197,7 @@ private:
     // signal the dialog gives that all of it has finished
     bool waitForExportToSettle() const
     {
-        auto* pClose = mpDialog->findChild<QDialogButtonBox*>(qsl("buttonBox"))->button(QDialogButtonBox::Close);
+        auto* pClose = closeButton();
         const bool settled = QTest::qWaitFor(
                 [pClose]() {
                     return !pClose->isHidden();
@@ -255,6 +256,8 @@ private:
     // Real key presses, so whatever a widget does with Tab itself is part of the walk
     QList<QWidget*> tabWalkFrom(QWidget* pStart, const bool backwards)
     {
+        const Qt::Key key = backwards ? Qt::Key_Backtab : Qt::Key_Tab;
+        const Qt::KeyboardModifiers modifiers = backwards ? Qt::ShiftModifier : Qt::NoModifier;
         pStart->setFocus(backwards ? Qt::BacktabFocusReason : Qt::TabFocusReason);
         TestPixels::settle();
         QList<QWidget*> walk;
@@ -264,7 +267,7 @@ private:
                 break;
             }
             walk << pAt;
-            QTest::keyClick(pAt, backwards ? Qt::Key_Backtab : Qt::Key_Tab, backwards ? Qt::ShiftModifier : Qt::NoModifier);
+            QTest::keyClick(pAt, key, modifiers);
             TestPixels::settle();
         }
         return walk;
@@ -981,9 +984,9 @@ private slots:
         QCOMPARE(chips()->count(), 1);
 
         // Export and Close trade places between platforms
-        QList<QWidget*> footButtons{exportButton(), mpDialog->findChild<QDialogButtonBox*>(qsl("buttonBox"))->button(QDialogButtonBox::Close)};
-        std::sort(footButtons.begin(), footButtons.end(), [](const QWidget* pLeft, const QWidget* pRight) {
-            return pLeft->mapTo(pLeft->window(), QPoint()).x() < pRight->mapTo(pRight->window(), QPoint()).x();
+        QList<QWidget*> footButtons{exportButton(), closeButton()};
+        std::ranges::sort(footButtons, {}, [](const QWidget* pButton) {
+            return pButton->mapTo(pButton->window(), QPoint()).x();
         });
 
         QList<QWidget*> readingOrder{startOverButton(),
@@ -996,15 +999,13 @@ private slots:
                                      fieldNamed(qsl("lineEdit_helpUrl")),
                                      buttonNamed(qsl("pushButton_addIcon")),
                                      buttonNamed(qsl("pushButton_removeIcon"))};
-        readingOrder << chips()->tabStops();
-        readingOrder << phoneBox() << descriptionField() << filesToShip() << buttonNamed(qsl("addFiles")) << buttonNamed(qsl("pushButton_packageLocation")) << footButtons;
+        readingOrder << chips()->tabStops() << phoneBox() << descriptionField() << filesToShip() << buttonNamed(qsl("addFiles")) << buttonNamed(qsl("pushButton_packageLocation")) << footButtons;
 
         const QList<QWidget*> forwards = tabWalkFrom(readingOrder.first(), false);
         qInfo().noquote() << qsl("  Tab walks %1").arg(namesOf(forwards));
         QVERIFY2(forwards == readingOrder, qPrintable(qsl("Tab walks\n    %1\nwhere the window reads\n    %2").arg(namesOf(forwards), namesOf(readingOrder))));
 
-        QList<QWidget*> backwardsOrder = readingOrder;
-        std::reverse(backwardsOrder.begin(), backwardsOrder.end());
+        const QList<QWidget*> backwardsOrder(readingOrder.crbegin(), readingOrder.crend());
         const QList<QWidget*> backwards = tabWalkFrom(backwardsOrder.first(), true);
         QVERIFY2(backwards == backwardsOrder, qPrintable(qsl("Shift+Tab walks\n    %1\nwhere the window reads, from the end\n    %2").arg(namesOf(backwards), namesOf(backwardsOrder))));
     }

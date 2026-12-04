@@ -666,11 +666,9 @@ void dlgPackageExporter::buildFoot()
 void dlgPackageExporter::updateTabOrder()
 {
     QList<QWidget*> stops;
-    uiDesign::collectFocusableInLayoutOrder(ui->horizontalLayout_packageName, stops);
-    for (int column = 0, total = mpSplitter->count(); column < total; ++column) {
-        uiDesign::collectFocusableInLayoutOrder(mpSplitter->widget(column)->layout(), stops);
+    for (const QWidget* pPart : {ui->widget_newOrExistingPackageName, mpSelectionColumn, mpDetailsColumn, mpFoot}) {
+        uiDesign::collectFocusableInLayoutOrder(pPart->layout(), stops);
     }
-    uiDesign::collectFocusableInLayoutOrder(mpFoot->layout(), stops);
     for (int i = 1, total = stops.size(); i < total; ++i) {
         setTabOrder(stops.at(i - 1), stops.at(i));
     }
@@ -926,6 +924,8 @@ void dlgPackageExporter::applyPackageExporterShellStyle()
     const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
     const QString captionSize = QString::number(uiDesign::typeSize(uiDesign::TypeStep::Caption));
     const QString hairline = QString::number(uiDesign::scmInputBorderWidth);
+    // The focus frame's extra width comes out of the padding, so the rows inside it do not move
+    const QString focusExtra = QString::number(uiDesign::scmFocusBorderWidth - uiDesign::scmInputBorderWidth);
 
     const int topRowHeight = uiDesign::inputContentHeight(ui->widget_newOrExistingPackageName);
     ui->widget_newOrExistingPackageName->setStyleSheet(qsl("#widget_newOrExistingPackageName { background-color: %1; }").arg(tokens.page.name())
@@ -979,12 +979,7 @@ void dlgPackageExporter::applyPackageExporterShellStyle()
             + qsl("#Icon { background-color: %1; border: %2px dashed %3; border-radius: %4px; }").arg(tokens.card.name(), hairline, tokens.border.name(), QString::number(uiDesign::scmRadiusInput))
             + qsl("#Icon[%1=\"true\"] { background-color: %2; border-color: %3; }").arg(QLatin1String(scmProp_iconDropTarget), tokens.accentSoft, tokens.accent.name())
             + qsl("#exporterDetailsColumn QListWidget#listWidget_addedFiles { background-color: %1; color: %2; border: %3px dashed %4; border-radius: %5px; padding: %6px; }")
-                      .arg(tokens.field.name(),
-                           tokens.text.name(),
-                           hairline,
-                           tokens.border.name(),
-                           QString::number(uiDesign::scmRadiusInput),
-                           QString::number(uiDesign::scmFocusBorderWidth - uiDesign::scmInputBorderWidth))
+                      .arg(tokens.field.name(), tokens.text.name(), hairline, tokens.border.name(), QString::number(uiDesign::scmRadiusInput), focusExtra)
             // An empty list draws no current row, so without this the keyboard lands on it unseen
             + qsl("#exporterDetailsColumn QListWidget#listWidget_addedFiles:focus { border: %1px dashed %2; padding: 0px; }").arg(QString::number(uiDesign::scmFocusBorderWidth), tokens.focus.name())
             // A label, not a placeholder, so held to the text contrast floor
