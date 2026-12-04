@@ -124,6 +124,7 @@ protected:
     void keyPressEvent(QKeyEvent*) override;
 
 private:
+    void showAreaInComboBox(const QString& areaName);
     // Only the mapper TMap::mpMapper names acts on the map's cues, as other
     // mappers of the same profile (in a detached window, say) are not drawing it.
     bool drawsTheMap() const;
