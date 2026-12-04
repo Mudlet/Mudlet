@@ -263,7 +263,7 @@ Adopted (styled through `uiDesign`, guarded by the tests below):
   count, since the dialog's own test reads it there. The packages this one needs are a
   `uiDesign::ChipRow` over the hidden `comboBox_dependencies` the export actually writes into,
   and the files it ships are a drop zone - the one control on the form drawn with a dashed
-  hairline rather than by the input recipe, written in that column's sheet with a dashed focus frame.
+  hairline rather than by the input recipe, written in that column's sheet together with its dashed focus frame.
   `fitAssetsList()` gives that zone every file plus one empty line and takes the room off the
   description above it, keeping four lines of description and letting the zone scroll once it is
   down to those, never shorter than two lines. The

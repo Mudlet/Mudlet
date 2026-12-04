@@ -973,8 +973,8 @@ private slots:
     {
         openExporter();
         QVERIFY(activateExporter());
-        // Filled from an installed package, so the clear button, Export, a chip and the
-        // picture's cross are all on show; the chip is made long after the window was built
+        // None of these take Tab on an empty form: the package enables the clear button and Export and
+        // makes a chip, long after the window was built, and the picture shows its cross
         comboNamed(qsl("packageList"))->setCurrentIndex(rowOfThePackage());
         mpDialog->mPackageIconPath = qsl(":/icons/aardwolf_mud.png");
         mpDialog->showChosenIcon();
@@ -1027,7 +1027,7 @@ private slots:
         const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
         QVERIFY2(!TestPixels::readsAs(tokens.focus, tokens.border, scmFillTolerance), "SETUP: the focus colour and the resting edge read alike, so the frame cannot be told apart");
 
-        // Down the leading edge; dashes leave gaps, so any pixel of the frame will do
+        // Down the left edge; dashes leave gaps, so any pixel of the frame will do
         const auto focusPixelsOnTheEdge = [pFiles, &tokens]() {
             const QImage shot = TestPixels::shot(pFiles);
             int found = 0;

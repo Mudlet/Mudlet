@@ -220,8 +220,8 @@ dlgPackageExporter::dlgPackageExporter(QWidget* parent, Host* pHost)
 
 dlgPackageExporter::~dlgPackageExporter()
 {
-    // The files list's model and the chip row still emit while ~QWidget deletes the children,
-    // after this class is torn down, so their connections to member slots are cut here
+    // Both still emit after this class is torn down: the files list's model as ~QWidget deletes the children,
+    // and the chip row when ~QDialog hides the window and an open add field commits on losing the keyboard
     if (ui && ui->listWidget_addedFiles) {
         if (QAbstractItemModel* pModel = ui->listWidget_addedFiles->model()) {
             disconnect(pModel, nullptr, this, nullptr);
@@ -328,7 +328,7 @@ void dlgPackageExporter::buildShell()
 
     updateTabOrder();
     connect(mpChipRow_dependencies, &uiDesign::ChipRow::tabStopsChanged, this, &dlgPackageExporter::updateTabOrder);
-    // The chain starts on the top row, but the name is what the window opens to; QDialog also picks its default button from here
+    // The chain starts on the top row, but the window opens in the name
     ui->lineEdit_packageName->setFocus();
 
     showModeWords();
