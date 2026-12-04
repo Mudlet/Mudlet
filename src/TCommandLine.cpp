@@ -45,6 +45,7 @@
 #include <QAbstractTextDocumentLayout>
 #include <QFileInfo>
 #include <QKeyEvent>
+#include <QLineEdit>
 #include <QMimeData>
 #include <QResizeEvent>
 #include <QScrollBar>
