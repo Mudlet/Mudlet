@@ -27,7 +27,7 @@
  *
  * The cheaper surface - icons, tooltips, checked state, pulse, unknown ids -
  * is covered by AddonCommand_spec.lua instead, per the testing note in
- * CLAUDE.md: a spec costs ~30KB and no rebuild, a functional test ~290MB and
+ * AGENTS.md: a spec costs ~30KB and no rebuild, a functional test ~290MB and
  * a link step.
  *
  * Run with: ctest -R AddonControlsTest -V
@@ -596,7 +596,7 @@ private slots:
                  "the key binding could not be made");
         const QString tempText = editorSaid(pEditor);
         runLua(mpFirstHost, qsl("killKey(_ownClashKeyId)"));
-        QVERIFY2(tempText.contains(qsl("Toggle Time Stamps")), qPrintable(qsl("a temporary binding on one of Mudlet's own keys was not warned about: %1").arg(tempText)));
+        QVERIFY2(tempText.contains(qsl("Toggle Timestamps")), qPrintable(qsl("a temporary binding on one of Mudlet's own keys was not warned about: %1").arg(tempText)));
 
         pEditor->showInfo(QString());
         QVERIFY2(runLua(mpFirstHost, qsl("permKey('OwnClashPerm', '', mudlet.keymodifier.Control + mudlet.keymodifier.Alt, mudlet.key.L, [[echo('bound')]])")).isNull(),
@@ -651,7 +651,7 @@ private slots:
         pEditor->treeWidget_keys->setCurrentItem(pItem);
         pEditor->slot_deleteItemOrGroup();
         pEditor->mpUndoStack->clear();
-        QVERIFY2(text.contains(qsl("Toggle Time Stamps")), qPrintable(qsl("grabbing one of Mudlet's own keys was not warned about: %1").arg(text)));
+        QVERIFY2(text.contains(qsl("Toggle Timestamps")), qPrintable(qsl("grabbing one of Mudlet's own keys was not warned about: %1").arg(text)));
         // The player just pressed the key, so it is read out
         QVERIFY2(heard.contains(text), qPrintable(qsl("grabbing a taken key was not read out, heard: %1").arg(heard.join(qsl(" | ")))));
         QVERIFY2(takenDescription.contains(pEditor->descKeyTaken), qPrintable(qsl("a binding on a taken key does not say so to a screen reader: %1").arg(takenDescription)));
@@ -689,9 +689,9 @@ private slots:
             runLua(mpFirstHost, qsl("killKey(_readOutKeyId)"));
         }
 
-        QVERIFY2(closedText.contains(qsl("Toggle Time Stamps")), qPrintable(qsl("the closed editor was not given the warning: %1").arg(closedText)));
+        QVERIFY2(closedText.contains(qsl("Toggle Timestamps")), qPrintable(qsl("the closed editor was not given the warning: %1").arg(closedText)));
         QVERIFY2(!heardClosed.contains(closedText), qPrintable(qsl("a warning on the closed editor was read out: %1").arg(heardClosed.join(qsl(" | ")))));
-        QVERIFY2(openText.contains(qsl("Toggle Time Stamps")), qPrintable(qsl("the open editor did not show the warning: %1").arg(openText)));
+        QVERIFY2(openText.contains(qsl("Toggle Timestamps")), qPrintable(qsl("the open editor did not show the warning: %1").arg(openText)));
         QVERIFY2(heardOpen.contains(openText), qPrintable(qsl("a warning on the open editor was not read out, heard: %1").arg(heardOpen.join(qsl(" | ")))));
     }
 
@@ -743,7 +743,7 @@ private slots:
             pEditor->slot_deleteItemOrGroup();
         }
         pEditor->mpUndoStack->clear();
-        QVERIFY2(takenText.contains(qsl("Toggle Time Stamps")), qPrintable(qsl("selecting a binding on one of Mudlet's own keys did not warn about it: %1").arg(takenText)));
+        QVERIFY2(takenText.contains(qsl("Toggle Timestamps")), qPrintable(qsl("selecting a binding on one of Mudlet's own keys did not warn about it: %1").arg(takenText)));
         QVERIFY2(!freeText.contains(qsl("already used")), qPrintable(qsl("selecting a binding that fires warned about it: %1").arg(freeText)));
         // Arrowing through the bindings would be talked over at every taken
         // key, so selection leaves it to the item's own description
@@ -788,11 +788,11 @@ private slots:
 
         pEditor->slot_deleteItemOrGroup();
         pEditor->mpUndoStack->clear();
-        QVERIFY2(selectedText.contains(qsl("Toggle Time Stamps")), qPrintable(qsl("selecting a binding on one of Mudlet's own keys did not warn about it: %1").arg(selectedText)));
-        QVERIFY2(savedText.contains(qsl("Toggle Time Stamps")), qPrintable(qsl("saving a binding on one of Mudlet's own keys took its warning away: %1").arg(savedText)));
-        QVERIFY2(saveItemText.contains(qsl("Toggle Time Stamps")), qPrintable(qsl("the Save Item action took a taken key's warning away: %1").arg(saveItemText)));
+        QVERIFY2(selectedText.contains(qsl("Toggle Timestamps")), qPrintable(qsl("selecting a binding on one of Mudlet's own keys did not warn about it: %1").arg(selectedText)));
+        QVERIFY2(savedText.contains(qsl("Toggle Timestamps")), qPrintable(qsl("saving a binding on one of Mudlet's own keys took its warning away: %1").arg(savedText)));
+        QVERIFY2(saveItemText.contains(qsl("Toggle Timestamps")), qPrintable(qsl("the Save Item action took a taken key's warning away: %1").arg(saveItemText)));
         QVERIFY2(savedDescription.count(pEditor->descKeyTaken) == 1, qPrintable(qsl("a saved binding on a taken key should say so to a screen reader once: %1").arg(savedDescription)));
-        QVERIFY2(!otherViewText.contains(qsl("Toggle Time Stamps")), qPrintable(qsl("a binding's warning followed the player into another view: %1").arg(otherViewText)));
+        QVERIFY2(!otherViewText.contains(qsl("Toggle Timestamps")), qPrintable(qsl("a binding's warning followed the player into another view: %1").arg(otherViewText)));
     }
 
     // addCommand() turns down a key Mudlet holds, but the preferences will move
@@ -818,7 +818,7 @@ private slots:
         runLua(mpFirstHost, qsl("removeCommand(%1)").arg(commandId));
         pManager->setShortcut(qsl("Toggle Time Stamps"), &original);
         QVERIFY2(made, "the key binding could not be made");
-        QVERIFY2(text.contains(qsl("Toggle Time Stamps")) && text.contains(qsl("BothHoldBinding")), qPrintable(qsl("the warning does not name both holders of the key: %1").arg(text)));
+        QVERIFY2(text.contains(qsl("Toggle Timestamps")) && text.contains(qsl("BothHoldBinding")), qPrintable(qsl("the warning does not name both holders of the key: %1").arg(text)));
     }
 
     // The Shortcuts page warns about two of Mudlet's shortcuts on one key, and a

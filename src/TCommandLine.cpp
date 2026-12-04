@@ -72,6 +72,30 @@ QTextCursor cursorAtWordStart(QTextDocument* pDocument, const int position)
     cursor.setPosition(cursor.selectionStart());
     return cursor;
 }
+
+bool formatAlreadyApplied(const QTextCursor& cursor, const QTextCharFormat& format)
+{
+    const int start = cursor.selectionStart();
+    const int end = cursor.selectionEnd();
+    for (QTextBlock block = cursor.document()->findBlock(start); block.isValid() && block.position() < end; block = block.next()) {
+        for (auto it = block.begin(); !it.atEnd(); ++it) {
+            const QTextFragment fragment = it.fragment();
+            if (fragment.position() + fragment.length() > start && fragment.position() < end && fragment.charFormat() != format) {
+                return false;
+            }
+        }
+    }
+    return true;
+}
+
+// Every mark is an undo record, even an unchanged one, and the undo stack never shrinks
+void setSpellCheckFormat(QTextCursor& cursor, const QTextCharFormat& format)
+{
+    if (cursor.hasSelection() && formatAlreadyApplied(cursor, format)) {
+        return;
+    }
+    cursor.setCharFormat(format);
+}
 } // namespace
 
 TCommandLine::TCommandLine(Host* pHost, const QString& name, enums::CommandLineType type, TConsole* pConsole, QWidget* parent)
@@ -287,6 +311,7 @@ void TCommandLine::refreshAliasHighlight()
 
 TCommandLine::UserEditScope::UserEditScope(TCommandLine& line)
 : mLine(line)
+, mOuterEditInProgress(line.mUserEditInProgress)
 {
     const QTextCursor cursor = mLine.textCursor();
     const QString text = mLine.toPlainText();
@@ -296,7 +321,7 @@ TCommandLine::UserEditScope::UserEditScope(TCommandLine& line)
 
 TCommandLine::UserEditScope::~UserEditScope()
 {
-    mLine.mUserEditInProgress = false;
+    mLine.mUserEditInProgress = mOuterEditInProgress;
 }
 
 void TCommandLine::restorePlayerTypedLine(const QString& text)
@@ -366,14 +391,14 @@ void TCommandLine::pressClaimedControlTab([[maybe_unused]] QObject* receiver, [[
 #endif
 }
 
-void TCommandLine::processNormalKey(QEvent* event)
+void TCommandLine::processNormalKey(QKeyEvent* keyEvent)
 {
     const QString textBefore = toPlainText();
     const QTextCursor cursorBefore = textCursor();
-    {
-        const UserEditScope userEdit(*this);
-        QPlainTextEdit::event(event);
-    }
+    const QString keyText = keyEvent->text();
+    const bool printable = !keyText.isEmpty() && keyText.at(0).isPrint();
+    const bool typing = printable && !(keyEvent->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier));
+    editAndSpellCheck(keyEvent, typing ? KeyEdit::Typing : KeyEdit::Other);
     adjustHeight();
 
     mHistoryBuffer = 0;
@@ -384,8 +409,84 @@ void TCommandLine::processNormalKey(QEvent* event)
     if (mCompletion.lineEdited(text) && changed) {
         mCompletion.restartHistoryWalk();
     }
+}
 
-    spellCheck();
+void TCommandLine::editAndSpellCheck(QKeyEvent* keyEvent, const KeyEdit kind)
+{
+    const int key = keyEvent->key();
+    const bool modifierAlone = key == Qt::Key_Shift || key == Qt::Key_Control || key == Qt::Key_Alt || key == Qt::Key_AltGr || key == Qt::Key_Meta;
+    // Marking after these would put back a mark that Undo just took away, even after
+    // the bare Ctrl a Ctrl+Z starts with; closing a block after Undo or Redo would also
+    // split the step they land on
+    const bool leavesMarksAlone = modifierAlone || keyEvent->matches(QKeySequence::Undo) || keyEvent->matches(QKeySequence::Redo);
+    // The key and the mark it leads to are one undo step, or Undo would take back only the mark
+    const bool grouped = mpHost->getEnableSpellCheck() && !leavesMarksAlone;
+    // Outlives the edit block, as contentsChange waits for the block to close
+    const UserEditScope userEdit(*this);
+    // Undo returns the caret to where the cursor that opened the block was
+    QTextCursor editBlock = textCursor();
+    if (grouped) {
+        // A run of typing stays one step, as Qt makes it with spell check off
+        const bool continuesRun =
+                kind != KeyEdit::Other && kind == mLastKeyEdit && document()->revision() == mLastKeyEditRevision && editBlock.position() == mLastKeyEditPosition && !editBlock.hasSelection();
+        if (continuesRun) {
+            editBlock.joinPreviousEditBlock();
+        } else {
+            editBlock.beginEditBlock();
+        }
+        // However the caret got here, a mouse click or the menu's Undo included
+        keepMarkOffNextCharacter();
+    }
+    QPlainTextEdit::event(keyEvent);
+    if (!leavesMarksAlone) {
+        spellCheck();
+    }
+    if (grouped) {
+        editBlock.endEditBlock();
+        // A block edited inside an edit block is laid out only when its geometry is asked for,
+        // so without this adjustHeight() would read the line count from before the key
+        blockBoundingRect(textCursor().block());
+        mLastKeyEdit = kind;
+        mLastKeyEditRevision = document()->revision();
+        mLastKeyEditPosition = textCursor().position();
+    }
+}
+
+// Text from an input method, such as Chinese or Japanese, or a dead key, never arrives as a KeyPress
+void TCommandLine::processInputMethod(QEvent* event)
+{
+    const QString before = toPlainText();
+    {
+        // Outlives the edit block, as contentsChange waits for the block to close
+        const UserEditScope userEdit(*this);
+        // The committed text and the mark it leads to are one undo step, as for a typed key
+        const bool grouped = mpHost->getEnableSpellCheck();
+        QTextCursor editBlock = textCursor();
+        if (grouped) {
+            editBlock.beginEditBlock();
+        }
+        QPlainTextEdit::event(event);
+        if (toPlainText() != before) {
+            spellCheck();
+        }
+        if (grouped) {
+            editBlock.endEditBlock();
+            // A block edited inside an edit block is laid out only when its geometry is asked for
+            blockBoundingRect(textCursor().block());
+        }
+    }
+    // The text being composed is laid out in the line too, so it can wrap before it is committed
+    adjustHeight();
+
+    // The preedit is not in toPlainText(), so only an event that changed the committed text counts as an edit
+    const QString after = toPlainText();
+    if (after == before) {
+        return;
+    }
+    mHistoryBuffer = 0;
+    if (mCompletion.lineEdited(after)) {
+        mCompletion.restartHistoryWalk();
+    }
 }
 
 bool TCommandLine::keybindingMatched(QKeyEvent* keyEvent)
@@ -518,7 +619,10 @@ bool TCommandLine::event(QEvent* event)
                 mCompletion.reset();
                 mCompletion.resetHistoryWalk();
                 mHistoryBuffer = 0;
-                break;
+                // Part of the run of typing, so one Undo takes back several words
+                editAndSpellCheck(ke, KeyEdit::Typing);
+                adjustHeight();
+                return true;
             }
 
             if (keybindingMatched(ke)) {
@@ -588,13 +692,7 @@ bool TCommandLine::event(QEvent* event)
                 mHistoryBuffer = 0;
                 mCompletion.reset();
                 mCompletion.resetHistoryWalk();
-                {
-                    // This does the actual deletion of the character:
-                    const UserEditScope userEdit(*this);
-                    QPlainTextEdit::event(event);
-                }
-                // Recheck spelling of shortened word:
-                spellCheck();
+                editAndSpellCheck(ke, KeyEdit::Backspace);
                 adjustHeight();
                 return true;
             }
@@ -611,13 +709,7 @@ bool TCommandLine::event(QEvent* event)
                 mHistoryBuffer = 0;
                 mCompletion.reset();
                 mCompletion.resetHistoryWalk();
-                {
-                    // This does the actual deletion of the character:
-                    const UserEditScope userEdit(*this);
-                    QPlainTextEdit::event(event);
-                }
-                // Recheck spelling of shortened word:
-                spellCheck();
+                editAndSpellCheck(ke, KeyEdit::Delete);
                 adjustHeight();
                 return true;
             }
@@ -844,10 +936,22 @@ bool TCommandLine::event(QEvent* event)
             return false;
 
         case Qt::Key_0:
+            // Ctrl+0 picks the tenth game's tab while there is one
+            if (mudlet::self()->mpTabBar->count() < 10 && handleTextSizeKey(ke)) {
+                return true;
+            }
             if (handleCtrlTabChange(ke, 10)) {
                 return true;
             }
             return false;
+
+        case Qt::Key_Equal:
+        case Qt::Key_Plus:
+        case Qt::Key_Minus:
+            if (handleTextSizeKey(ke)) {
+                return true;
+            }
+            [[fallthrough]];
 
         default:
             // Process as a possible key binding if there are ANY modifiers
@@ -855,13 +959,17 @@ bool TCommandLine::event(QEvent* event)
                 return true;
             }
 
-            processNormalKey(event);
+            processNormalKey(ke);
             return false;
         }
     }
 
-    if (event->type() == QEvent::KeyPress || event->type() == QEvent::InputMethod) {
-        // Keys that fell through the switch, Space among them, and dead-key and IME composition
+    if (event->type() == QEvent::InputMethod) {
+        processInputMethod(event);
+        return true;
+    }
+    if (event->type() == QEvent::KeyPress) {
+        // Keys that fell through the switch, a modified Space among them
         const UserEditScope userEdit(*this);
         return QPlainTextEdit::event(event);
     }
@@ -1031,10 +1139,20 @@ void TCommandLine::spellCheck()
     QTextCursor oldCursor = textCursor();
     QTextCursor c = cursorAtWordStart(document(), oldCursor.position());
     spellCheckWord(c);
+    setTextCursor(oldCursor);
+    keepMarkOffNextCharacter();
+}
+
+void TCommandLine::keepMarkOffNextCharacter()
+{
+    // With a selection this would strip the marks from the selected words instead
+    if (textCursor().hasSelection()) {
+        return;
+    }
+    // Sets only what the next character typed gets, which is not an undo record
     QTextCharFormat f;
     f.setFontUnderline(false);
-    oldCursor.setCharFormat(f);
-    setTextCursor(oldCursor);
+    setCurrentCharFormat(f);
 }
 
 void TCommandLine::slot_popupMenu()
@@ -1318,7 +1436,11 @@ void TCommandLine::enterCommand(QKeyEvent* event)
         if (mType != enums::MainCommandLine && mActionFunction) {
             mpHost->getLuaInterpreter()->callCmdLineAction(mActionFunction, command);
         } else {
+            const int notWrittenBefore = mpHost->mTelnet.gameCommandsNotWritten();
             mpHost->send(command);
+            if (mpHost->mTelnet.gameCommandsNotWritten() != notWrittenBefore) {
+                mpHost->mTelnet.reportTypedCommandNotSent();
+            }
             // A line handed to a Lua action is not the game's to answer
             mpHost->playerSentLineFromCommandLine();
         }
@@ -1519,7 +1641,7 @@ void TCommandLine::spellCheckWord(QTextCursor& c)
         // We don't check when there is no dictionary or the word is too short,
         // but may need to undo any prior underline:
         f.setFontUnderline(false);
-        c.setCharFormat(f);
+        setSpellCheckFormat(c, f);
         return;
     }
 
@@ -1529,7 +1651,7 @@ void TCommandLine::spellCheckWord(QTextCursor& c)
     if (codecName.isEmpty()) {
         // If we don't know the encoding, we can't safely spell-check
         f.setFontUnderline(false);
-        c.setCharFormat(f);
+        setSpellCheckFormat(c, f);
         return;
     }
 
@@ -1561,7 +1683,7 @@ void TCommandLine::spellCheckWord(QTextCursor& c)
         // Word is spelt correctly
         f.setFontUnderline(false);
     }
-    c.setCharFormat(f);
+    setSpellCheckFormat(c, f);
 }
 
 bool TCommandLine::handleCtrlTabChange(QKeyEvent* ke, int tabNumber)
@@ -1593,6 +1715,33 @@ bool TCommandLine::handleCtrlTabChange(QKeyEvent* ke, int tabNumber)
     return false;
 }
 
+// Ctrl+= or Ctrl++ and Ctrl+- resize the text and Ctrl+0 resets it, as in a browser, unless the player bound the key
+bool TCommandLine::handleTextSizeKey(QKeyEvent* ke)
+{
+    // Shift is left out as some layouts need it for "+" or for the digits, and the keypad so its + and - work too
+    const Qt::KeyboardModifiers allExceptShiftAndKeypad = Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier | Qt::GroupSwitchModifier;
+    if ((ke->modifiers() & allExceptShiftAndKeypad) != Qt::ControlModifier) {
+        return false;
+    }
+
+    // As for the wheel, only the game window and user windows resize
+    if (!mpConsole || !(mpConsole->getType() & (TConsole::MainConsole | TConsole::UserWindow))) {
+        return false;
+    }
+
+    if (keybindingMatched(ke)) {
+        return true;
+    }
+
+    if (ke->key() == Qt::Key_0) {
+        mpConsole->resetTextSize();
+    } else {
+        mpConsole->stepTextSize(ke->key() == Qt::Key_Minus ? -1 : 1);
+    }
+    ke->accept();
+    return true;
+}
+
 void TCommandLine::recheckWholeLine()
 {
     if (!mpHost->getEnableSpellCheck()) {
@@ -1622,9 +1771,9 @@ void TCommandLine::clearMarksOnWholeLine()
     QTextCharFormat f;
     QTextCursor c(document());
     c.select(QTextCursor::Document);
-    c.setCharFormat(f);
+    setSpellCheckFormat(c, f);
     f.setFontUnderline(false);
-    oldCursor.setCharFormat(f);
+    setSpellCheckFormat(oldCursor, f);
     setTextCursor(oldCursor);
 }
 

@@ -30,9 +30,6 @@
 #include "MudletApp.h"
 #include "TLuaInterpreter.h"
 
-#include <QClipboard>
-#include <QGuiApplication>
-
 #include <iterator>
 
 #include "FontManager.h"
@@ -52,6 +49,7 @@
 #include "TTimer.h"
 #include "mapInfoContributorManager.h"
 
+#include <algorithm>
 #include <array>
 #include <cstring>
 #include <limits>
@@ -100,6 +98,106 @@ static bool validBorderSize(const double size)
 static QString badBorderSizeMessage(const double size, const int argument = 1)
 {
     return qsl("border size %1 (argument #%2) is out of range, it must be between %3 and %4").arg(size, 0, 'g', 14).arg(argument).arg(-Host::scmMaxBorderSize).arg(Host::scmMaxBorderSize);
+}
+
+// Of same-named items, the running script owns its body and what that body calls
+// directly - not what it reaches through a C function such as raiseEvent()
+static QSet<QString> ownersOfFrame(lua_State* L, Host& host, const int level, const lua_Debug& frame)
+{
+    const QString source = QString::fromUtf8(frame.source);
+    const bool fromRunningScript = source == host.mRunningScript.chunkName;
+    if (fromRunningScript && !std::strcmp(frame.what, "main")) {
+        return {host.mRunningScript.package};
+    }
+    const QSet<QString> owners = host.packagesOwningChunk(source);
+    if (owners.size() > 1 && fromRunningScript && owners.contains(host.mRunningScript.package)) {
+        lua_Debug caller;
+        for (int below = level + 1; lua_getstack(L, below, &caller) && lua_getinfo(L, "S", &caller); ++below) {
+            if (!caller.what || !caller.source || source != QString::fromUtf8(caller.source)) {
+                break;
+            }
+            if (!std::strcmp(caller.what, "main")) {
+                return {host.mRunningScript.package};
+            }
+        }
+    }
+    return owners;
+}
+
+// A file, or one of Mudlet's items, rather than a string compiled with loadstring()
+static bool namesAFileOrItem(const char* source)
+{
+    static const QStringList itemKinds{qsl("Script: "), qsl("Trigger: "), qsl("Alias: "), qsl("Timer: "), qsl("Key: "), qsl("Button: ")};
+    const QString name = QString::fromUtf8(source);
+    return name.startsWith(QLatin1Char('@')) || std::any_of(itemKinds.cbegin(), itemKinds.cend(), [&name](const QString& kind) {
+               return name.startsWith(kind);
+           });
+}
+
+// Passes over code no package owns, such as Geyser's, so what Geyser makes for a package is the package's; and over a
+// library, to the package that lists it in its dependencies. Code compiled from a string counts as the profile's, as
+// that is how a "lua" alias runs what the player types. Stops at the C++ that ran the script, so a handler, trigger or
+// alias stays its own package's whoever raised the event, fed the line or expanded the alias.
+static QStringList packagesOfCaller(lua_State* L, Host& host)
+{
+    QSet<QString> callers;
+    lua_Debug frame;
+    const int scriptLevels = host.getLuaInterpreter()->levelsOfRunningScript(L);
+    for (int level = 1; level < scriptLevels && lua_getstack(L, level, &frame); ++level) {
+        if (!lua_getinfo(L, "S", &frame) || !frame.what || !frame.source || !std::strcmp(frame.what, "C") || !std::strcmp(frame.what, "tail")) {
+            continue;
+        }
+        const QSet<QString> owners = ownersOfFrame(L, host, level, frame);
+        if (owners.isEmpty()) {
+            if (namesAFileOrItem(frame.source)) {
+                continue;
+            }
+            break;
+        }
+        if (owners.contains(QString())) {
+            break;
+        }
+        if (callers.isEmpty()) {
+            callers = owners;
+            continue;
+        }
+        if (callers.intersects(owners)) {
+            continue;
+        }
+        const bool aLibraryOfEach = std::all_of(owners.cbegin(), owners.cend(), [&host, &callers](const QString& owner) {
+            const QStringList dependencies = host.packageDependencies(owner);
+            return std::all_of(callers.cbegin(), callers.cend(), [&dependencies](const QString& caller) {
+                return dependencies.contains(caller);
+            });
+        });
+        if (!aLibraryOfEach) {
+            break;
+        }
+        callers = owners;
+    }
+    QStringList packages(callers.cbegin(), callers.cend());
+    packages.sort();
+    return packages;
+}
+
+// A window there before the call keeps the makers it had
+static void noteMakers(lua_State* L, Host& host, const TWindowRegistry::MadeKind kind, const QString& name, const bool existed)
+{
+    if (!existed && host.windowRegistry().hasWindow(kind, name)) {
+        host.windowRegistry().setMakers(kind, name, packagesOfCaller(L, host));
+    }
+}
+
+static void noteLookSetters(lua_State* L, Host& host, const QList<TWindowRegistry::Look>& looks)
+{
+    const QStringList packages = packagesOfCaller(L, host);
+    bool changed = false;
+    for (const TWindowRegistry::Look look : looks) {
+        changed = host.windowRegistry().setLookSetters(look, packages) || changed;
+    }
+    if (changed) {
+        emit host.signal_packageUiChanged();
+    }
 }
 
 // Only sub-consoles and labels have a background colour of their own; these widgets take theirs from a stylesheet.
@@ -352,8 +450,9 @@ int TLuaInterpreter::alert(lua_State* L)
     }
 
     const int milliseconds = qRound(luaAlertDuration * 1000.0);
-    TAppFrontend::instance()->alertUser(milliseconds);
-    emit getHostFromLua(L).signal_attentionRequested(milliseconds);
+    Host& host = getHostFromLua(L);
+    TAppFrontend::instance()->alertUser(host, milliseconds);
+    emit host.signal_attentionRequested(milliseconds);
 
     return 0;
 }
@@ -558,10 +657,12 @@ int TLuaInterpreter::createCommandLine(lua_State* L)
     }
     const QString commandLineName{lua_tostring(L, commandLineNamePos)};
 
-    const Host& host = getHostFromLua(L);
+    Host& host = getHostFromLua(L);
+    const bool existed = host.windowRegistry().hasCommandLine(commandLineName);
     if (auto [success, message] = host.consoleFrontend()->createCommandLine(windowName, commandLineName, x, y, width, height); !success) {
         return warnArgumentValue(L, __func__, message, true);
     }
+    noteMakers(L, host, TWindowRegistry::MadeKind::CommandLine, commandLineName, existed);
 
     lua_pushboolean(L, true);
     return 1;
@@ -574,11 +675,19 @@ int TLuaInterpreter::createLabel(lua_State* L)
         lua_pushfstring(L, "createLabel: bad argument #1 type (label or parent window name as string expected, got %s!)", luaL_typename(L, 1));
         return lua_error(L);
     }
+    // No QString may live in this frame across the calls, which can raise a Lua error
+    Host& host = getHostFromLua(L);
+    const int nameIndex = lua_type(L, 2) == LUA_TSTRING ? 2 : 1;
+    const bool existed = host.windowRegistry().hasLabel(QString::fromUtf8(lua_tostring(L, nameIndex)));
     if (lua_type(L, 2) == LUA_TSTRING) {
-        return createLabelUserWindow(L, lua_tostring(L, 1), lua_tostring(L, 2));
+        const int results = createLabelUserWindow(L, lua_tostring(L, 1), lua_tostring(L, 2));
+        noteMakers(L, host, TWindowRegistry::MadeKind::Label, QString::fromUtf8(lua_tostring(L, nameIndex)), existed);
+        return results;
     }
     if (lua_type(L, 2) == LUA_TNUMBER) {
-        return createLabelMainWindow(L, lua_tostring(L, 1));
+        const int results = createLabelMainWindow(L, lua_tostring(L, 1));
+        noteMakers(L, host, TWindowRegistry::MadeKind::Label, QString::fromUtf8(lua_tostring(L, nameIndex)), existed);
+        return results;
     }
 
     lua_pushfstring(L, "createLabel: bad argument #2 type (label name as string or label x-coordinate as number expected, got %s!)", luaL_typename(L, 2));
@@ -626,9 +735,11 @@ int TLuaInterpreter::createMiniConsole(lua_State* L)
     }
 
     Host& host = getHostFromLua(L);
+    const bool existed = host.windowRegistry().hasSubConsole(name);
     if (auto [success, message] = host.createMiniConsole(windowName, name, x, y, width, height); !success) {
         return warnArgumentValue(L, __func__, message, true);
     }
+    noteMakers(L, host, TWindowRegistry::MadeKind::SubConsole, name, existed);
 
     lua_pushboolean(L, true);
     return 1;
@@ -674,10 +785,12 @@ int TLuaInterpreter::createScrollBox(lua_State* L)
         name = lua_tostring(L, 1);
     }
 
-    const Host& host = getHostFromLua(L);
+    Host& host = getHostFromLua(L);
+    const bool existed = host.windowRegistry().hasScrollBox(name);
     if (auto [success, message] = host.createScrollBox(windowName, name, x, y, width, height); !success) {
         return warnArgumentValue(L, __func__, message, true);
     }
+    noteMakers(L, host, TWindowRegistry::MadeKind::ScrollBox, name, existed);
 
     lua_pushboolean(L, true);
     return 1;
@@ -775,10 +888,12 @@ int TLuaInterpreter::createTextEdit(lua_State* L)
     }
     const QString textEditName{lua_tostring(L, textEditNamePos)};
 
-    const Host& host = getHostFromLua(L);
+    Host& host = getHostFromLua(L);
+    const bool existed = host.windowRegistry().hasTextBox(textEditName);
     if (auto [success, message] = host.consoleFrontend()->createTextBox(windowName, textEditName, x, y, width, height); !success) {
         return warnArgumentValue(L, __func__, message, true);
     }
+    noteMakers(L, host, TWindowRegistry::MadeKind::TextBox, textEditName, existed);
 
     lua_pushboolean(L, true);
     return 1;
@@ -1533,8 +1648,7 @@ int TLuaInterpreter::getBorderColor(lua_State* L)
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getClipboardText
 int TLuaInterpreter::getClipboardText(lua_State* L)
 {
-    QClipboard* clipboard = QGuiApplication::clipboard();
-    lua_pushstring(L, clipboard->text().toUtf8().constData());
+    lua_pushstring(L, TAppFrontend::instance()->clipboardText().toUtf8().constData());
     return 1;
 }
 
@@ -1777,6 +1891,90 @@ int TLuaInterpreter::getLineNumber(lua_State* L)
     return 1;
 }
 
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#silenceLine
+int TLuaInterpreter::silenceLine(lua_State* L)
+{
+    const int argumentCount = lua_gettop(L);
+    if (argumentCount > 1) {
+        lua_pushfstring(L, "%s: at most one argument expected, got %d!", __func__, argumentCount);
+        return lua_error(L);
+    }
+
+    const bool hasMode = argumentCount == 1 && !lua_isnil(L, 1);
+    bool enabled = false;
+    if (hasMode) {
+        if (!checkStringArg(L, __func__, 1, "silencing mode")) {
+            return lua_error(L);
+        }
+        size_t modeLength = 0;
+        const char* modeBytes = lua_tolstring(L, 1, &modeLength);
+        const QLatin1StringView mode(modeBytes, static_cast<qsizetype>(modeLength));
+        if (mode != QLatin1StringView("on") && mode != QLatin1StringView("off")) {
+            return warnArgumentValue(L, __func__, "expected 'on' or 'off'");
+        }
+        enabled = mode == QLatin1StringView("on");
+    }
+
+    auto& host = getHostFromLua(L);
+    auto pModel = host.mainConsoleModelOrNull();
+    if (!pModel) {
+        return 0;
+    }
+
+    if (hasMode) {
+        pModel->buffer.setSilenceIncomingLines(enabled);
+        if (!enabled) {
+            return 0;
+        }
+    }
+
+    if (pModel->buffer.triggerPassUnderWay()) {
+        pModel->buffer.silenceCurrentTriggerLine();
+    } else {
+        pModel->buffer.silenceLine(pModel->mUserCursor.y());
+    }
+    return 0;
+}
+
+int TLuaInterpreter::getLineSilencing(lua_State* L)
+{
+    if (lua_gettop(L) != 0) {
+        lua_pushfstring(L, "%s: no arguments expected!", __func__);
+        return lua_error(L);
+    }
+
+    auto pModel = getHostFromLua(L).mainConsoleModelOrNull();
+    lua_pushboolean(L, pModel && pModel->buffer.getLineSilencing());
+    return 1;
+}
+
+int TLuaInterpreter::silenceText(lua_State* L)
+{
+    const int argumentCount = lua_gettop(L);
+    if (argumentCount != 1) {
+        lua_pushfstring(L, "%s: exactly one argument expected, got %d!", __func__, argumentCount);
+        return lua_error(L);
+    }
+    if (!checkStringArg(L, __func__, 1, "text")) {
+        return lua_error(L);
+    }
+
+    size_t textLength = 0;
+    const char* textBytes = lua_tolstring(L, 1, &textLength);
+    const QString text = QString::fromUtf8(textBytes, static_cast<qsizetype>(textLength));
+    auto pModel = getHostFromLua(L).mainConsoleModelOrNull();
+    if (!pModel) {
+        return 0;
+    }
+
+    if (pModel->buffer.triggerPassUnderWay()) {
+        pModel->buffer.silenceTextInCurrentTriggerLine(text);
+    } else {
+        pModel->buffer.silenceText(pModel->mUserCursor.y(), text);
+    }
+    return 0;
+}
+
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getMainConsoleWidth
 int TLuaInterpreter::getMainConsoleWidth(lua_State* L)
 {
@@ -1837,6 +2035,35 @@ int TLuaInterpreter::getProfileTabNumber(lua_State* L)
     }
 
     return warnArgumentValue(L, __func__, "could not retrieve the tab number");
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getMainWindowInfo
+int TLuaInterpreter::getMainWindowInfo(lua_State* L)
+{
+    const auto info = getHostFromLua(L).mainWindowInfo();
+    if (!info) {
+        return warnArgumentValue(L, __func__, no_main_window_value);
+    }
+    lua_createtable(L, 0, 9);
+    lua_pushnumber(L, info->size.width());
+    lua_setfield(L, -2, "width");
+    lua_pushnumber(L, info->size.height());
+    lua_setfield(L, -2, "height");
+    lua_pushstring(L, TMainWindowInfo::className(TMainWindowInfo::widthClass(info->size.width())));
+    lua_setfield(L, -2, "widthClass");
+    lua_pushstring(L, TMainWindowInfo::className(TMainWindowInfo::heightClass(info->size.height())));
+    lua_setfield(L, -2, "heightClass");
+    lua_pushstring(L, info->portrait() ? "portrait" : "landscape");
+    lua_setfield(L, -2, "orientation");
+    lua_pushstring(L, info->device.pointer == TMainWindowInfo::Pointer::coarse ? "coarse" : "fine");
+    lua_setfield(L, -2, "pointer");
+    lua_pushboolean(L, info->device.hover);
+    lua_setfield(L, -2, "hover");
+    lua_pushnumber(L, info->device.devicePixelRatio);
+    lua_setfield(L, -2, "devicePixelRatio");
+    lua_pushnumber(L, info->device.pixelScale);
+    lua_setfield(L, -2, "pixelScale");
+    return 1;
 }
 
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getMainWindowSize
@@ -2594,9 +2821,11 @@ int TLuaInterpreter::openUserWindow(lua_State* L)
     Host& host = getHostFromLua(L);
     //Don't create Userwindow if there is a Label with the same name already. It breaks the UserWindow
 
+    const bool existed = host.windowRegistry().hasSubConsole(name);
     if (auto [success, message] = host.openWindow(name, loadLayout, autoDock, area.toLower()); !success) {
         return warnArgumentValue(L, __func__, message);
     }
+    noteMakers(L, host, TWindowRegistry::MadeKind::SubConsole, name, existed);
     lua_pushboolean(L, true);
     return 1;
 }
@@ -2767,6 +2996,9 @@ int TLuaInterpreter::resetBackgroundImage(lua_State* L)
     Host* host = &getHostFromLua(L);
     if (!host->resetBackgroundImage(windowName, fullWindow)) {
         return warnArgumentValue(L, __func__, qsl("console '%1' not found").arg(windowName));
+    }
+    if (isMain(windowName)) {
+        noteLookSetters(L, *host, {TWindowRegistry::Look::BackgroundImage});
     }
     lua_pushboolean(L, true);
     return 1;
@@ -2981,6 +3213,21 @@ int TLuaInterpreter::setActiveProfile(lua_State* L)
     return 1;
 }
 
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setAdaptiveLayout
+int TLuaInterpreter::setAdaptiveLayout(lua_State* L)
+{
+    if (!checkStringArg(L, __func__, 1, "owner")) {
+        return lua_error(L);
+    }
+    if (!*lua_tostring(L, 1)) {
+        return warnArgumentValue(L, __func__, "owner must not be an empty string");
+    }
+    const bool adaptive = getVerifiedBool(L, __func__, 2, "adaptive");
+    getHostFromLua(L).setAdaptiveLayout(QString{lua_tostring(L, 1)}, adaptive);
+    lua_pushboolean(L, true);
+    return 1;
+}
+
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setAppStyleSheet
 int TLuaInterpreter::setAppStyleSheet(lua_State* L)
 {
@@ -3007,6 +3254,7 @@ int TLuaInterpreter::setAppStyleSheet(lua_State* L)
     event.mArgumentList.append(host.getName());
     event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
     TAppFrontend::instance()->setAppStyleSheet(styleSheet);
+    noteLookSetters(L, host, {TWindowRegistry::Look::AppStyleSheet});
     HostManager::self()->postInterHostEvent(nullptr, event, true);
     lua_pushboolean(L, true);
     return 1;
@@ -3131,6 +3379,9 @@ int TLuaInterpreter::setBackgroundImage(lua_State* L)
         }
         return warnArgumentValue(L, __func__, qsl("console or label '%1' not found, or '%2' could not be loaded as an image").arg(windowName, imgPath));
     }
+    if (isMain(windowName)) {
+        noteLookSetters(L, *host, {TWindowRegistry::Look::BackgroundImage});
+    }
 
     lua_pushboolean(L, true);
     return 1;
@@ -3225,6 +3476,7 @@ int TLuaInterpreter::setBorderBottom(lua_State* L)
     auto sizes = host.userBorders();
     sizes.setBottom(static_cast<int>(size));
     host.setUserBorders(sizes);
+    noteLookSetters(L, host, {TWindowRegistry::Look::BorderBottom});
     lua_pushboolean(L, true);
     return 1;
 }
@@ -3265,6 +3517,7 @@ int TLuaInterpreter::setBorderLeft(lua_State* L)
     auto sizes = host.userBorders();
     sizes.setLeft(static_cast<int>(size));
     host.setUserBorders(sizes);
+    noteLookSetters(L, host, {TWindowRegistry::Look::BorderLeft});
     lua_pushboolean(L, true);
     return 1;
 }
@@ -3280,6 +3533,7 @@ int TLuaInterpreter::setBorderRight(lua_State* L)
     auto sizes = host.userBorders();
     sizes.setRight(static_cast<int>(size));
     host.setUserBorders(sizes);
+    noteLookSetters(L, host, {TWindowRegistry::Look::BorderRight});
     lua_pushboolean(L, true);
     return 1;
 }
@@ -3321,7 +3575,9 @@ int TLuaInterpreter::setBorderSizes(lua_State* L)
         borders = {sizes[3], sizes[0], sizes[1], sizes[2]};
         break;
     }
-    getHostFromLua(L).setUserBorders(borders);
+    Host& host = getHostFromLua(L);
+    host.setUserBorders(borders);
+    noteLookSetters(L, host, {TWindowRegistry::Look::BorderTop, TWindowRegistry::Look::BorderRight, TWindowRegistry::Look::BorderBottom, TWindowRegistry::Look::BorderLeft});
     lua_pushboolean(L, true);
     return 1;
 }
@@ -3337,6 +3593,7 @@ int TLuaInterpreter::setBorderTop(lua_State* L)
     auto sizes = host.userBorders();
     sizes.setTop(static_cast<int>(size));
     host.setUserBorders(sizes);
+    noteLookSetters(L, host, {TWindowRegistry::Look::BorderTop});
     lua_pushboolean(L, true);
     return 1;
 }
@@ -3417,8 +3674,7 @@ int TLuaInterpreter::setButtonStyleSheet(lua_State* L)
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setClipboardText
 int TLuaInterpreter::setClipboardText(lua_State* L)
 {
-    QClipboard* clipboard = QGuiApplication::clipboard();
-    clipboard->setText(getVerifiedString(L, __func__, 1, "text"));
+    TAppFrontend::instance()->setClipboardText(getVerifiedString(L, __func__, 1, "text"));
     lua_pushboolean(L, true);
     return 1;
 }
@@ -3741,6 +3997,84 @@ int TLuaInterpreter::getLabelLiveRegion(lua_State* L)
     }
 
     return warnArgumentValue(L, __func__, qsl("label name '%1' not found").arg(labelName));
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setLabelAccessibleValue
+int TLuaInterpreter::setLabelAccessibleValue(lua_State* L)
+{
+    // The name is built after the last check that can raise: lua_error() longjmps past its destructor
+    if (!checkStringArg(L, __func__, 1, "label name")) {
+        return lua_error(L);
+    }
+    const double given = getVerifiedDouble(L, __func__, 2, "value");
+    // The range is optional: 0 to 100 without it
+    TLabelAccessibleValue value;
+    if (!lua_isnoneornil(L, 3)) {
+        value.min = getVerifiedDouble(L, __func__, 3, "minimum", true);
+    }
+    if (!lua_isnoneornil(L, 4)) {
+        value.max = getVerifiedDouble(L, __func__, 4, "maximum", true);
+    }
+    const QString labelName = lua_tostring(L, 1);
+    if (labelName.isEmpty()) {
+        return warnArgumentValue(L, __func__, "a label cannot have an empty string as its name");
+    }
+    if (!std::isfinite(given) || !std::isfinite(value.min) || !std::isfinite(value.max)) {
+        return warnArgumentValue(L, __func__, "the value, minimum and maximum must be finite numbers");
+    }
+    if (value.min >= value.max) {
+        return warnArgumentValue(L, __func__, qsl("the minimum (%1) must be less than the maximum (%2)").arg(value.min).arg(value.max));
+    }
+    // As a progress bar shows it: one past either end, as a gauge that is not strict may be, is at that end
+    value.value = std::clamp(given, value.min, value.max);
+
+    Host& host = getHostFromLua(L);
+    if (!host.setLabelAccessibleValue(labelName, value)) {
+        return warnArgumentValue(L, __func__, qsl("label name '%1' not found").arg(labelName));
+    }
+
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getLabelAccessibleValue
+int TLuaInterpreter::getLabelAccessibleValue(lua_State* L)
+{
+    const QString labelName = getVerifiedString(L, __func__, 1, "label name");
+    if (labelName.isEmpty()) {
+        return warnArgumentValue(L, __func__, "a label cannot have an empty string as its name");
+    }
+
+    const Host& host = getHostFromLua(L);
+    const std::optional<std::optional<TLabelAccessibleValue>> value = host.labelAccessibleValue(labelName);
+    if (!value) {
+        return warnArgumentValue(L, __func__, qsl("label name '%1' not found").arg(labelName));
+    }
+    if (!*value) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_pushnumber(L, (*value)->value);
+    lua_pushnumber(L, (*value)->min);
+    lua_pushnumber(L, (*value)->max);
+    return 3;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#clearLabelAccessibleValue
+int TLuaInterpreter::clearLabelAccessibleValue(lua_State* L)
+{
+    const QString labelName = getVerifiedString(L, __func__, 1, "label name");
+    if (labelName.isEmpty()) {
+        return warnArgumentValue(L, __func__, "a label cannot have an empty string as its name");
+    }
+
+    Host& host = getHostFromLua(L);
+    if (!host.setLabelAccessibleValue(labelName, std::nullopt)) {
+        return warnArgumentValue(L, __func__, qsl("label name '%1' not found").arg(labelName));
+    }
+
+    lua_pushboolean(L, true);
+    return 1;
 }
 
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getLabelAccessibleRole
@@ -4290,7 +4624,11 @@ int TLuaInterpreter::setProfileStyleSheet(lua_State* L)
 {
     const QString styleSheet = getVerifiedString(L, __func__, 1, "style sheet");
     Host& host = getHostFromLua(L);
-    lua_pushboolean(L, host.setProfileStyleSheet(styleSheet));
+    const bool applied = host.setProfileStyleSheet(styleSheet);
+    if (applied) {
+        noteLookSetters(L, host, {TWindowRegistry::Look::ProfileStyleSheet});
+    }
+    lua_pushboolean(L, applied);
     return 1;
 }
 
@@ -5109,29 +5447,11 @@ int TLuaInterpreter::movieFunc(lua_State* L, const char* funcName)
     return 1;
 }
 
-// Of same-named items, the running script owns its body and what that body calls
-// directly - not what it reaches through a C function such as raiseEvent()
 static QString packageOfFrame(lua_State* L, Host& host, const int level, const lua_Debug& frame)
 {
-    const QString source = QString::fromUtf8(frame.source);
-    const bool fromRunningScript = source == host.mRunningScript.chunkName;
-    if (fromRunningScript && !std::strcmp(frame.what, "main")) {
-        return host.mRunningScript.package;
-    }
-    const QSet<QString> owners = host.packagesOwningChunk(source);
+    const QSet<QString> owners = ownersOfFrame(L, host, level, frame);
     if (owners.size() == 1) {
         return *owners.constBegin();
-    }
-    if (fromRunningScript && owners.contains(host.mRunningScript.package)) {
-        lua_Debug caller;
-        for (int below = level + 1; lua_getstack(L, below, &caller) && lua_getinfo(L, "S", &caller); ++below) {
-            if (!caller.what || !caller.source || source != QString::fromUtf8(caller.source)) {
-                break;
-            }
-            if (!std::strcmp(caller.what, "main")) {
-                return host.mRunningScript.package;
-            }
-        }
     }
     if (owners.size() > 1 && TDebug::wants(TDebug::Category::LuaWarning)) {
         TDebug(Qt::black, Qt::yellow, TDebug::Category::LuaWarning) << "addCommand: the code that called it could belong to any of " << QStringList(owners.cbegin(), owners.cend()).join(qsl(", "))

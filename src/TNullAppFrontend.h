@@ -32,11 +32,13 @@
 #include <QSet>
 #include <QSize>
 
+class QUrl;
+
 // The application shell core code sees while there is no main window: before it is made, after it
 // has gone, and in a run with no GUI. Most queries have no value and most actions fail or do nothing,
-// and a file or folder dialog answers as if the player cancelled it. Profiles open and close through
-// HostManager::self(), quitting ends the application's exec(), and the window layout of profiles with
-// no main window is saved to and loaded from a file of its own.
+// and a file or folder dialog answers as if the player cancelled it, unless an app gave a picker.
+// Profiles open and close through HostManager::self(), quitting ends the application's exec(), and the
+// window layout of profiles with no main window is saved to and loaded from a file of its own.
 class TNullAppFrontend : public TAppFrontend
 {
 public:
@@ -58,7 +60,8 @@ public:
     void setCompactInputLineChecked(Host*, bool) override {}
     void armForceClose() override;
     void writeSettings() override;
-    // As the main window: hands the page to the platform, which an app can take with QDesktopServices::setUrlHandler()
+    // To setWebPageOpener()'s opener, else as the main window: to the platform, which an app can take with
+    // QDesktopServices::setUrlHandler()
     bool openWebPage(const QString& path) override;
     bool showNotification(const QString&, const QString&, std::optional<int>) override { return false; }
     bool drawUpperLowerLevels() const override { return mDrawUpperLowerLevels; }
@@ -66,7 +69,7 @@ public:
     void updateMapActionAvailability() override {}
     bool showTabConnectionIndicators() const override { return mShowTabConnectionIndicators; }
     void setShowTabConnectionIndicators(bool show) override { mShowTabConnectionIndicators = show; }
-    void alertUser(int) override {}
+    void alertUser(Host&, int) override {}
     std::optional<QSize> getImageSize(const QString& imageLocation) override;
     int profileTabIndex(const QString&) const override { return -1; }
     bool setActiveProfileTab(const QString& profileName) override;
@@ -86,14 +89,25 @@ public:
     void processEventLoopHack() override {}
     QObject* openComposer(Host*, const QString&, const QString&) override { return nullptr; }
     void closeComposer(QObject*) override {}
-    QString getOpenFileName(const QString&, const QString&) override { return QString(); }
-    QString getExistingDirectory(const QString&, const QString&) override { return QString(); }
+    // What setFilePicker() gave answers, else nothing, as a cancel, there being nobody to choose
+    QString getOpenFileName(const QString& title, const QString& location) override;
+    QString getExistingDirectory(const QString& title, const QString& location) override;
     // None, there being nobody to choose
     void getOpenFileNameAsync(const QString&, const QString&, QObject* context, std::function<void(const std::optional<QString>&)> done) override;
     void getExistingDirectoryAsync(const QString&, const QString&, QObject* context, std::function<void(const std::optional<QString>&)> done) override;
-    // The system's clipboard while there is a QGuiApplication, else text kept here
+    // The system's clipboard while there is a QGuiApplication, else text kept here, unless setClipboard() gave one
     void clipboardTextAsync(QObject* context, std::function<void(const std::optional<QString>&)> done) override;
+    QString clipboardText() override;
     void setClipboardText(const QString& text) override;
+    // The clipboard of an app that embeds the session, where this process may not use the system's: read answers
+    // clipboardText() and write takes setClipboardText()'s text from here on. Without both, back to its own.
+    void setClipboard(std::function<QString()> read, std::function<void(const QString&)> write);
+    // The file picker of an app that embeds the session: getOpenFileName() (folder false) and getExistingDirectory()
+    // (folder true) answer what pick returns, an empty string for a cancel, from here on. Empty, back to nothing.
+    void setFilePicker(std::function<QString(bool folder, const QString& title, const QString& location)> pick);
+    // How an app that embeds the session opens a web page: openWebPage() answers what open returns for a valid URL from
+    // here on, in place of QDesktopServices. Empty, back to QDesktopServices.
+    void setWebPageOpener(std::function<bool(const QUrl& url)> open);
     // Refuses what the main window refuses whatever its bars show, bar clashes with the main window's own shortcuts, and
     // keeps each command for a frontend to show and activate
     int addAddonCommand(const CommandRequest& request, Host* pHost, const QString& package, QString& error) override;
@@ -159,6 +173,10 @@ private:
     // with no saved settings, until a pool with no main window reads Mudlet.ini's.
     bool mDrawUpperLowerLevels = true;
     QString mClipboardText;
+    std::function<QString()> mClipboardRead;
+    std::function<void(const QString&)> mClipboardWrite;
+    std::function<QString(bool, const QString&, const QString&)> mFilePicker;
+    std::function<bool(const QUrl&)> mWebPageOpener;
     bool mShowTabConnectionIndicators = false;
     // A pointer, as the main window keeps it, so a profile opened again under the name is not in front
     QPointer<Host> mpActiveHost;

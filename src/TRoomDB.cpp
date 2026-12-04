@@ -25,6 +25,7 @@
 #include "Host.h"
 #include "TArea.h"
 #include "TAreaGraph.h"
+#include "TEvent.h"
 #include "TMap.h"
 
 #include <QDataStream>
@@ -33,6 +34,7 @@
 #include <QScopedValueRollback>
 #include <QVarLengthArray>
 
+#include <algorithm>
 #include <limits>
 
 const QString ROOM_UI_SHOWNAME = qsl("room.ui_showName");
@@ -353,17 +355,8 @@ bool TRoomDB::__removeRoom(int id)
 bool TRoomDB::removeRoom(int id)
 {
     if (rooms.contains(id) && id > 0) {
-        if (mpMap->mRoomIdHash.value(mpMap->mProfileName) == id) {
-            // Now we store mRoomId for each profile, we must remove any where
-            // this room was used
-            QList<QString> const profilesWithUserInThisRoom = mpMap->mRoomIdHash.keys(id);
-            for (const auto& key : profilesWithUserInThisRoom) {
-                mpMap->mRoomIdHash[key] = 0;
-            }
+        if (forgetLocationsInRooms({id})) {
             mpMap->updateArea(-1);
-        }
-        if (mpMap->mTargetID == id) {
-            mpMap->mTargetID = 0;
         }
         TRoom* pR = getRoom(id);
         if (pR) {
@@ -372,6 +365,22 @@ bool TRoomDB::removeRoom(int id)
         return true;
     }
     return false;
+}
+
+// A player or speedwalk target left on a deleted room ID would follow whichever room reuses it.
+// Returns whether this profile's player was in one of them; the caller announces the change.
+bool TRoomDB::forgetLocationsInRooms(const QSet<int>& ids)
+{
+    const bool playerRoomDeleted = ids.contains(mpMap->mRoomIdHash.value(mpMap->mProfileName));
+    for (int& playerRoomId : mpMap->mRoomIdHash) {
+        if (ids.contains(playerRoomId)) {
+            playerRoomId = 0;
+        }
+    }
+    if (ids.contains(mpMap->mTargetID)) {
+        mpMap->mTargetID = 0;
+    }
+    return playerRoomDeleted;
 }
 
 void TRoomDB::removeRoom(QSet<int>& ids)
@@ -409,6 +418,7 @@ void TRoomDB::removeRoom(QSet<int>& ids)
         }
     }
     deleteValuesFromEntranceMap(deletedRoomIds);
+    forgetLocationsInRooms(deletedRoomIds);
     mpTempRoomDeletionSet->clear();
     mpTempRoomDeletionSet = nullptr;
     qDebug() << "TRoomDB::removeRoom(QList<int>) run time for" << roomcount << "rooms:" << timer.nsecsElapsed() * 1.0e-9 << "sec.";
@@ -417,6 +427,8 @@ void TRoomDB::removeRoom(QSet<int>& ids)
 bool TRoomDB::removeArea(int id)
 {
     if (TArea* pA = areas.value(id)) {
+        const std::optional<int> parentId = getAreaParent(id);
+        const QList<int> movedChildren = reparentChildrenOf(id);
         mpMap->areasAboutToBeDeleted();
         mpMap->areaGraph()->forgetArea(id);
         if (!rooms.isEmpty()) {
@@ -438,12 +450,15 @@ bool TRoomDB::removeArea(int id)
         delete pA;
 
         mpMap->mMapGraphNeedsUpdate = true;
+        afterAreaRemoved(id, parentId, movedChildren);
         return true;
     }
     if (areaNamesMap.contains(id)) {
         // Handle corner case where the area name was created but not used
+        const QList<int> movedChildren = reparentChildrenOf(id);
         areaNamesMap.remove(id);
         mpMap->areaGraph()->forgetArea(id);
+        afterAreaRemoved(id, std::nullopt, movedChildren);
         return true;
     }
     return false;
@@ -581,6 +596,238 @@ QString TRoomDB::unusedUnnamedAreaName() const
         } while (hasAreaName(newAreaName));
     }
     return newAreaName;
+}
+
+std::optional<int> TRoomDB::getAreaParent(const int areaId) const
+{
+    const TArea* pA = areas.value(areaId);
+    if (!pA || pA->zoneAreaRef < 1 || !areaNamesMap.contains(pA->zoneAreaRef)) {
+        return std::nullopt;
+    }
+    return pA->zoneAreaRef;
+}
+
+TRoomDB::AreaParentResult TRoomDB::setAreaParent(const int areaId, const std::optional<int> parentId)
+{
+    if (!areaNamesMap.contains(areaId)) {
+        return AreaParentResult::NoSuchArea;
+    }
+    if (parentId.has_value()) {
+        if (areaId < 1) {
+            // It holds the rooms of no area, and belongs under none either
+            return AreaParentResult::DefaultAreaNested;
+        }
+        if (!areaNamesMap.contains(*parentId)) {
+            return AreaParentResult::NoSuchParent;
+        }
+        if (*parentId < 1) {
+            // zoneAreaRef keeps 0 for the top level, and nothing nests in the default area
+            return AreaParentResult::DefaultAreaAsParent;
+        }
+        if (*parentId == areaId) {
+            return AreaParentResult::OwnParent;
+        }
+        // Up from the new parent: meeting the area on the way means the parent is inside it. The seen set ends a
+        // loop a hand-edited map file might hold
+        QSet<int> seen;
+        for (std::optional<int> ancestor = parentId; ancestor.has_value() && !seen.contains(*ancestor); ancestor = getAreaParent(*ancestor)) {
+            if (*ancestor == areaId) {
+                return AreaParentResult::ParentInside;
+            }
+            seen.insert(*ancestor);
+        }
+    }
+
+    const std::optional<int> oldParentId = getAreaParent(areaId);
+    if (oldParentId == parentId) {
+        return AreaParentResult::Unchanged;
+    }
+    // An area named by setAreaName() has no TArea, so nowhere to keep its parent, or to be marked a zone, until it
+    // gets one here
+    for (const std::optional<int>& id : {std::optional<int>(areaId), parentId}) {
+        if (id.has_value() && !areas.contains(*id)) {
+            addArea(*id);
+        }
+    }
+    areas.value(areaId)->zoneAreaRef = parentId.value_or(0);
+    for (const std::optional<int>& id : {oldParentId, parentId}) {
+        if (id.has_value()) {
+            updateIsZone(*id);
+        }
+    }
+    mpMap->setUnsaved(__func__);
+    raiseAreaParentChanged(mpMap, areaId, oldParentId, parentId);
+    return AreaParentResult::Changed;
+}
+
+void TRoomDB::raiseAreaParentChanged(TMap* pMap, const int areaId, const std::optional<int> oldParentId, const std::optional<int> newParentId)
+{
+    if (!pMap->mpHost) {
+        return;
+    }
+    TEvent event{};
+    event.mArgumentList << qsl("sysAreaParentChanged") << QString::number(areaId);
+    event.mArgumentTypeList << ARGUMENT_TYPE_STRING << ARGUMENT_TYPE_NUMBER;
+    for (const std::optional<int>& id : {oldParentId, newParentId}) {
+        event.mArgumentList << (id.has_value() ? QString::number(*id) : QString());
+        event.mArgumentTypeList << (id.has_value() ? ARGUMENT_TYPE_NUMBER : ARGUMENT_TYPE_NIL);
+    }
+    pMap->mpHost->raiseEvent(event);
+}
+
+QList<int> TRoomDB::getAreaChildren(const std::optional<int> areaId, const bool recursive) const
+{
+    QList<int> children;
+    // areaNamesMap is ordered by ID, and holds the areas that so far have only a name as well
+    for (auto it = areaNamesMap.cbegin(); it != areaNamesMap.cend(); ++it) {
+        if (getAreaParent(it.key()) == areaId) {
+            children << it.key();
+        }
+    }
+    if (!recursive) {
+        return children;
+    }
+    // Every area's children in one pass, rather than a scan of all areas for each area in the subtree
+    QHash<int, QList<int>> childrenOf;
+    for (auto it = areaNamesMap.cbegin(); it != areaNamesMap.cend(); ++it) {
+        if (const std::optional<int> parentId = getAreaParent(it.key())) {
+            childrenOf[*parentId] << it.key();
+        }
+    }
+    QList<int> subtree;
+    QSet<int> listed;
+    if (areaId.has_value()) {
+        listed.insert(*areaId);
+    }
+    for (const int child : std::as_const(children)) {
+        appendAreaSubtree(child, childrenOf, subtree, listed);
+    }
+    return subtree;
+}
+
+void TRoomDB::appendAreaSubtree(const int areaId, const QHash<int, QList<int>>& childrenOf, QList<int>& subtree, QSet<int>& listed)
+{
+    // An explicit stack, as neither setAreaParent() nor a map file limits the depth; children are pushed last
+    // first, so that each is listed before its next sibling, with its own subtree in between
+    QList<int> pending{areaId};
+    while (!pending.isEmpty()) {
+        const int id = pending.takeLast();
+        // setAreaParent() refuses a loop, but a map file could still hold one: an area already listed ends it
+        if (listed.contains(id)) {
+            continue;
+        }
+        listed.insert(id);
+        subtree << id;
+        const QList<int> children = childrenOf.value(id);
+        for (auto it = children.crbegin(); it != children.crend(); ++it) {
+            pending << *it;
+        }
+    }
+}
+
+QList<int> TRoomDB::reparentChildrenOf(const int areaId)
+{
+    const std::optional<int> grandParentId = getAreaParent(areaId);
+    QList<int> movedChildren;
+    for (auto it = areas.cbegin(); it != areas.cend(); ++it) {
+        if (it.value() && it.value()->zoneAreaRef == areaId) {
+            it.value()->zoneAreaRef = grandParentId.value_or(0);
+            movedChildren << it.key();
+        }
+    }
+    std::sort(movedChildren.begin(), movedChildren.end());
+    return movedChildren;
+}
+
+void TRoomDB::afterAreaRemoved(const int areaId, const std::optional<int> parentId, const QList<int>& movedChildren)
+{
+    // Only now that the area is gone does its parent stop counting it as a child
+    if (parentId.has_value()) {
+        updateIsZone(*parentId);
+    }
+    // A handler may load another map, which deletes this database, or delete the map, which clears it: the loop reads
+    // only its own copies, and stops once either has happened, as the children it would report are no longer in the
+    // map. Both move the map's generation on, and a database loaded in place of this one carries it on.
+    TMap* pMap = mpMap;
+    const TRoomDB* pThisRoomDB = this;
+    const unsigned int generation = mMapGeneration;
+    for (const int childId : movedChildren) {
+        if (pMap->mpRoomDB.get() != pThisRoomDB || pMap->mpRoomDB->mapGeneration() != generation) {
+            return;
+        }
+        // A handler may have moved this child on already, and that move was reported by itself
+        const TArea* pChild = areas.value(childId);
+        if (!pChild || pChild->zoneAreaRef != parentId.value_or(0)) {
+            continue;
+        }
+        raiseAreaParentChanged(pMap, childId, areaId, parentId);
+    }
+}
+
+void TRoomDB::updateIsZone(const int areaId)
+{
+    if (TArea* pA = areas.value(areaId)) {
+        pA->isZone = std::any_of(areas.cbegin(), areas.cend(), [areaId](const TArea* pOther) {
+            return pOther && pOther->zoneAreaRef == areaId;
+        });
+    }
+}
+
+void TRoomDB::dropParentsThatAreNoZone()
+{
+    for (TArea* pA : std::as_const(areas)) {
+        if (!pA || pA->zoneAreaRef <= 0) {
+            continue;
+        }
+        const TArea* pParent = areas.value(pA->zoneAreaRef);
+        if (!pParent || !pParent->isZone) {
+            pA->zoneAreaRef = 0;
+        }
+    }
+}
+
+void TRoomDB::repairAreaParents()
+{
+    // Left as they are, an area later given a missing parent's ID would adopt the children, and the areas in a loop
+    // would be listed under no top level area
+    // The default area holds the rooms of no area, and setAreaParent() nests it nowhere; a file can still give it a parent
+    for (auto it = areas.cbegin(); it != areas.cend(); ++it) {
+        TArea* pA = it.value();
+        if (pA && pA->zoneAreaRef > 0 && (it.key() < 1 || !areaNamesMap.contains(pA->zoneAreaRef))) {
+            pA->zoneAreaRef = 0;
+        }
+    }
+    // By ID, so the same link of a loop is cut each time the map is read
+    for (auto it = areas.cbegin(); it != areas.cend(); ++it) {
+        QSet<int> seen{it.key()};
+        for (std::optional<int> ancestor = getAreaParent(it.key()); ancestor.has_value(); ancestor = getAreaParent(*ancestor)) {
+            if (*ancestor == it.key()) {
+                it.value()->zoneAreaRef = 0;
+                break;
+            }
+            // A loop above this area, cut when its own turn comes
+            if (seen.contains(*ancestor)) {
+                break;
+            }
+            seen.insert(*ancestor);
+        }
+    }
+}
+
+void TRoomDB::updateAllIsZone()
+{
+    for (TArea* pA : std::as_const(areas)) {
+        if (pA) {
+            pA->isZone = false;
+        }
+    }
+    for (const TArea* pA : std::as_const(areas)) {
+        if (pA && pA->zoneAreaRef > 0) {
+            if (TArea* pParent = areas.value(pA->zoneAreaRef)) {
+                pParent->isZone = true;
+            }
+        }
+    }
 }
 
 // Deliberately does not hand back an ID an area used to have but no longer

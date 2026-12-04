@@ -289,6 +289,7 @@ public:
     bool mSelecting = false;
     int mShownAreaId = 0;
     bool mShowing3D = false;
+    std::optional<MapPoint> mMousePosition;
     bool mOnScreen = true;
     bool mProgressShown = false;
     int mProgressMaximum = 0;
@@ -359,6 +360,12 @@ public:
         mCalls << call("setMapZoom", {number(zoom), QString::number(areaId)});
         return zoom < 1.0 ? std::pair{false, qsl("routed zoom refusal")} : std::pair{true, QString()};
     }
+    std::optional<MapPoint> mousePositionOnMap() const override
+    {
+        mCalls << call("mousePositionOnMap");
+        return mMousePosition;
+    }
+
     std::pair<bool, QString> centerViewOn(int roomId) override
     {
         mCalls << call("centerViewOn", {QString::number(roomId)});
@@ -848,6 +855,55 @@ assert(event == nil and waitError:find("shutting down", 1, true), tostring(waitE
         QVERIFY(!TAppFrontend::viewGone());
     }
 
+    // While a map is loaded or saved, a timer may run between areas being written: a parent changed then could be saved
+    // contradicting one already written, so it is refused until the operation is over
+    void test_anAreaParentCannotChangeWhileTheMapIsLoadedOrSaved()
+    {
+        TMap* pMap = mpHost->mpMap.data();
+        QCOMPARE(runLua(qsl("routingChild = addAreaName('RoutingNestedChild') routingParent = addAreaName('RoutingNestedParent')")), qsl("ok"));
+        {
+            const TMap::MapOperationScope operation(pMap);
+            QCOMPARE(runLua(qsl("local ok, message = setAreaParent(routingChild, routingParent) assert(ok == nil, 'accepted') assert(message:find('saved'), message)")), qsl("ok"));
+        }
+        QCOMPARE(runLua(qsl("assert(getAreaParent(routingChild) == nil) assert(setAreaParent(routingChild, routingParent) == true)")), qsl("ok"));
+        QCOMPARE(runLua(qsl("deleteArea('RoutingNestedChild') deleteArea('RoutingNestedParent')")), qsl("ok"));
+    }
+
+    // A script's timer can delete an area while the map is saved; an export the delete cuts into stops by itself
+    void test_anAreaCanBeDeletedWhileTheMapIsLoadedOrSaved()
+    {
+        TMap* pMap = mpHost->mpMap.data();
+        QCOMPARE(runLua(qsl("addAreaName('RoutingDeletedArea')")), qsl("ok"));
+        const TMap::MapOperationScope operation(pMap);
+        QCOMPARE(runLua(qsl("assert(deleteArea('RoutingDeletedArea') == true)")), qsl("ok"));
+    }
+
+    // A handler for a child moved up by the delete loads another map: the delete then leaves that map alone
+    void test_aDeleteWhoseHandlerLoadsAnotherMapLeavesThatMapAlone()
+    {
+        TMap* pMap = mpHost->mpMap.data();
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath(qsl("replaced.json"));
+        QCOMPARE(runLua(qsl("routingReplacedParent = addAreaName('RoutingReplacedParent') "
+                            "assert(setAreaParent(addAreaName('RoutingReplacedChild'), routingReplacedParent)) "
+                            "assert(saveJsonMap([[%1]])) routingReplacedLoaded = nil "
+                            "function onRoutingReplacedParent() if routingReplacedLoaded == nil then routingReplacedLoaded = loadJsonMap([[%1]]) end end")
+                                .arg(path)),
+                 qsl("ok"));
+        mpHost->registerAnonymousEventHandler(qsl("sysAreaParentChanged"), qsl("onRoutingReplacedParent"));
+        // What a load announces by itself, to tell it from what the delete goes on to announce
+        QSignalSpy areaListChanges(pMap, &TMap::signal_areaListChanged);
+        QCOMPARE(runLua(qsl("assert(loadJsonMap([[%1]]))").arg(path)), qsl("ok"));
+        const qsizetype announcedByALoad = areaListChanges.count();
+        areaListChanges.clear();
+
+        QCOMPARE(runLua(qsl("assert(deleteArea(routingReplacedParent)) assert(routingReplacedLoaded == true, tostring(routingReplacedLoaded))")), qsl("ok"));
+        QVERIFY2(areaListChanges.count() == announcedByALoad, "the delete went on as if the map loaded were the one it deleted from");
+
+        QCOMPARE(runLua(qsl("function onRoutingReplacedParent() end deleteArea('RoutingReplacedChild') deleteArea('RoutingReplacedParent')")), qsl("ok"));
+    }
+
     // A map file can hold a stub twice, or one beside the exit it was for: neither is a way out still to map
     void test_anAreasOpenExitsCountEachUnmappedWayOutOnce()
     {
@@ -879,6 +935,26 @@ assert(getMapZoom() == 4.25, "getMapZoom did not read the zoom of the area the v
                 call("shownAreaId"),
         };
         QCOMPARE(mMapView.mCalls.join(qsl("; ")), expected.join(qsl("; ")));
+    }
+
+    void test_mapMousePositionComesFromTheMapView()
+    {
+        mMapView.mMousePosition = TMapViewFrontend::MapPoint{2.5, -1.25, 3};
+        auto clear = qScopeGuard([this]() {
+            mMapView.mMousePosition.reset();
+        });
+        QCOMPARE(runLua(qsl(R"lua(
+local x, y, z = getMapMousePosition()
+assert(x == 2.5 and y == -1.25 and z == 3, "getMapMousePosition did not pass on where the view has the mouse")
+)lua")),
+                 qsl("ok"));
+        mMapView.mMousePosition.reset();
+        QCOMPARE(runLua(qsl(R"lua(
+local x, why = getMapMousePosition()
+assert(x == nil and why == "the mouse is not over the 2D map", "getMapMousePosition answered " .. tostring(x) .. ", " .. tostring(why))
+)lua")),
+                 qsl("ok"));
+        QCOMPARE(mMapView.mCalls.join(qsl("; ")), QStringList({call("mousePositionOnMap"), call("mousePositionOnMap")}).join(qsl("; ")));
     }
 
     // centerview(roomID, false) pans the view to the room and leaves the player's room alone

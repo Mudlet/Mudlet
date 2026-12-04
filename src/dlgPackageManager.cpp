@@ -56,7 +56,7 @@ using namespace std::chrono_literals;
 
 #include <algorithm>
 
-// The tab strip's pane inset, so the search field lines up with the first chip
+// The tab strip's pane inset, so the strip, the search field and the list start on one line inside it
 static constexpr int scmPackagesColumnInset = uiDesign::scmTabPaneInset;
 
 // Not the .ui file's 96px: the picture stands beside the name rather than over it
@@ -135,6 +135,9 @@ dlgPackageManager::dlgPackageManager(QWidget* parent, Host* pHost)
 
     applyPackageManagerShellStyle();
     connect(mudlet::self(), &mudlet::signal_appearanceChanged, this, &dlgPackageManager::slot_applyAppearance);
+    uiDesign::restyleOnInputHeightChange({leftPanel, rightPanel}, this, [this]() {
+        applyPackageManagerShellStyle();
+    });
 
     // Connected last: resetPackageList() dereferences mpNavigationGroup, made by setupNavigationButtons()
     connect(mpHost, &Host::signal_packageListChanged, this, &dlgPackageManager::resetPackageList);
@@ -186,11 +189,9 @@ void dlgPackageManager::buildShell()
     headerBar->hide();
     mpViewBar = new QTabBar(leftPanel);
     mpViewBar->setObjectName(qsl("packagesViewBar"));
-    mpViewBar->setExpanding(false);
-    mpViewBar->setDrawBase(false);
     mpViewBar->setFocusPolicy(Qt::TabFocus);
     uiDesign::markAsShellSurface(mpViewBar);
-    //: Package manager - what the row of Explore / Installed / Updates chips is, read out to a screen reader
+    //: Package manager - what the row of Explore / Installed / Updates tabs is, read out to a screen reader
     mpViewBar->setAccessibleName(tr("Packages to show"));
     {
         // The first addTab() emits currentChanged, which would click Explore before the view is chosen
@@ -201,10 +202,11 @@ void dlgPackageManager::buildShell()
             mpViewBar->setAccessibleTabName(index, pButton->text());
         }
     }
+    // Before prepareTabStrip(), so a script's sheet that takes the tabs finds them packed as they were before the design
+    mpViewBar->setExpanding(false);
     uiDesign::prepareTabStrip(mpViewBar);
-    // Aligned by the layout: the macOS style answers Qt::AlignCenter for tab placement,
-    // while Fusion, the dark appearance's base style, answers the leading edge
-    verticalLayout_left->insertWidget(0, mpViewBar, 0, Qt::AlignLeft);
+    // Across the whole column, so its hairline runs over the search field and the list under it
+    verticalLayout_left->insertWidget(0, mpViewBar);
     connect(mpViewBar, &QTabBar::currentChanged, this, [this](const int index) {
         QAbstractButton* pButton = mpNavigationGroup->button(index);
         if (pButton && !pButton->isChecked()) {
@@ -580,11 +582,8 @@ void dlgPackageManager::resetPackageList()
     mCurrentView = NavigationView::Installed;
     mpNavigationGroup->button(static_cast<int>(NavigationView::Installed))->setChecked(true);
     syncViewBar();
-    packageList->clear();
-
-    for (const QString& packageName : std::as_const(mpHost->mInstalledPackages)) {
-        packageList->addItem(installedPackageItem(packageName));
-    }
+    // The search box keeps its text through an install or removal, so the list keeps its filter
+    slot_searchTextChanged(lineEdit_searchBar->text());
 
     populatePackagesWithUpdates();
     updateUpdatesBadge();
@@ -1381,7 +1380,7 @@ void dlgPackageManager::updateUpdatesBadge()
         //: Package manager - navigation button for when there are no updates
         pushButton_updates->setText(tr("Updates"));
     }
-    // The hidden button is what slots and tests read; the chip is what the reader sees
+    // The hidden button is what slots and tests read; the tab is what the reader sees
     if (mpViewBar && mpViewBar->count() > static_cast<int>(NavigationView::Updates)) {
         const int updates = static_cast<int>(NavigationView::Updates);
         mpViewBar->setTabText(updates, pushButton_updates->text());
@@ -1395,9 +1394,13 @@ void dlgPackageManager::applyPackageManagerShellStyle()
 {
     const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
 
+    const int leftHeight = uiDesign::inputContentHeight(leftPanel);
+    const bool designedTabs = uiDesign::prepareTabStrip(mpViewBar);
     const QString leftRules = qsl("#leftPanel { background-color: %1; }").arg(tokens.pane.name())
-                              // Only its QTabBar rules apply; ::pane and ::tab-bar miss on a plain widget
-                              + uiDesign::tabBarStyleSheet(qsl("#leftPanel"), tokens) + uiDesign::inputStyleSheet(tokens, qsl("#leftPanel")) + uiDesign::buttonStyleSheet(tokens, qsl("#leftPanel"));
+                              // Only its QTabBar rules apply; ::pane and ::tab-bar miss on a plain widget, and the bar
+                              // draws its own hairline
+                              + (designedTabs ? uiDesign::tabBarStyleSheet(qsl("#leftPanel"), tokens, uiDesign::scmTabPaneInset, mpViewBar->layoutDirection()) : QString())
+                              + uiDesign::inputStyleSheet(tokens, leftHeight, qsl("#leftPanel")) + uiDesign::buttonStyleSheet(tokens, leftHeight, qsl("#leftPanel"));
     leftPanel->setStyleSheet(leftRules);
 
     packageList->setStyleSheet(uiDesign::itemRowStyleSheet(qsl("QListWidget#packageList"), tokens, tokens.pane, PackageItemDelegate::cRowGutter)
@@ -1415,8 +1418,10 @@ void dlgPackageManager::applyPackageManagerShellStyle()
     const int baselineLift = std::max(0, QFontMetrics(label_packageName->font()).descent() - QFontMetrics(label_version->font()).descent());
     label_version->setContentsMargins(0, 0, 0, baselineLift);
 
-    const QString rightRules = qsl("#rightPanel { background-color: %1; }").arg(tokens.page.name()) + uiDesign::inputStyleSheet(tokens, qsl("#rightPanel"))
-                               + uiDesign::buttonStyleSheet(tokens, qsl("#rightPanel")) + qsl("#label_packageName, #label_title { color: %1; background: transparent; }").arg(tokens.text.name())
+    const int rightHeight = uiDesign::inputContentHeight(rightPanel);
+    const QString rightRules = qsl("#rightPanel { background-color: %1; }").arg(tokens.page.name()) + uiDesign::inputStyleSheet(tokens, rightHeight, qsl("#rightPanel"))
+                               + uiDesign::buttonStyleSheet(tokens, rightHeight, qsl("#rightPanel"))
+                               + qsl("#label_packageName, #label_title { color: %1; background: transparent; }").arg(tokens.text.name())
                                + qsl("#label_author { color: %1; background: transparent; font-size: %2pt; font-weight: normal; }")
                                          .arg(tokens.mutedText.name(), QString::number(uiDesign::typeSize(uiDesign::TypeStep::Caption)))
                                + qsl("#label_version { color: %1; background: transparent; font-weight: normal; }").arg(versionInk.name())
@@ -1486,6 +1491,8 @@ void dlgPackageManager::applyPackageManagerShellStyle()
     uiDesign::keepClickFocusOffControls(rightPanel);
     uiDesign::letPopupsTakeTheFieldsCorner(leftPanel);
     uiDesign::letPopupsTakeTheFieldsCorner(rightPanel);
+    uiDesign::lineUpNumberBoxesWithFields(leftPanel);
+    uiDesign::lineUpNumberBoxesWithFields(rightPanel);
 }
 
 void dlgPackageManager::closeEvent(QCloseEvent* event)
@@ -1512,6 +1519,15 @@ void dlgPackageManager::showEvent(QShowEvent* event)
     }
     scheduleHeadlineFit();
     scheduleActionRowFit();
+}
+
+// A script's sheet comes or goes with a StyleChange, on the application or on this window
+void dlgPackageManager::changeEvent(QEvent* event)
+{
+    QDialog::changeEvent(event);
+    if (event->type() == QEvent::StyleChange && uiDesign::tabStripOutOfDate(mpViewBar)) {
+        applyPackageManagerShellStyle();
+    }
 }
 
 // Deferred: the layout settles the rows' new widths only after the resize event

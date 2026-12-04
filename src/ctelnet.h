@@ -241,10 +241,14 @@ public:
 #if !defined(QT_NO_SSL)
     QSslCertificate getPeerCertificate();
     QList<QSslError> getSslErrors();
+    // The errors the last secure connection ended for, those the profile does not let past; empty when it did not
+    // end for its certificate. Kept until the next connection is made.
+    QList<QSslError> refusedSslErrors() const { return mRefusedSslErrors; }
 #endif
     QByteArray decodeBytes(const char*);
     std::string encodeAndCookBytes(const std::string&);
     static std::string escapeIac(std::string data);
+    static std::string coreHelloMessage(const QString& buildSuffix);
 
     // Wraps a two-byte Aardwolf 102 subchannel payload in its subnegotiation
     static std::string buildChannel102Message(const std::string& payload);
@@ -267,6 +271,7 @@ public:
     QAbstractSocket::SocketState getConnectionState() const;
     // Game commands sendData() could not write, as with no connection, over the profile's life
     int gameCommandsNotWritten() const { return mGameCommandsNotWritten; }
+    void reportTypedCommandNotSent();
     std::tuple<QString, int, bool> getConnectionInfo() const;
     void setPostingTimeout(const int);
     int getPostingTimeout() const { return mTimeOut; }
@@ -307,6 +312,7 @@ public:
     }
     static bool isRawIPv4Address(const QString&);
     static bool isRawIPv6Address(const QString&);
+    static QString connectionTimeText(qint64 elapsedMs);
     QString assembleTelnetOptionsReport() const;
 
 
@@ -407,7 +413,7 @@ private:
     // Reads mAutoReconnect and the failed-connection retry timer, which have no public face
     friend class ConnectionDialogOpenProfileTest;
 
-    // Shorten mFailedConnectionRetryDelay and mNetworkLatencyTimeout rather than sitting them out
+    // Shorten mFailedConnectionRetryDelay, mConnectionUnansweredNoticeDelay and mNetworkLatencyTimeout rather than sitting them out
     friend class TelnetConnectFailureTest;
     friend class TelnetLatencyMeasurementTest;
 
@@ -524,6 +530,8 @@ private:
     bool connectionAdopted() const;
     qint64 unreadBytes() const;
     QString displayHostAddress() const;
+    QString connectionFailureAdvice(QAbstractSocket::SocketError error) const;
+    void reportConnectionStillUnanswered();
     bool transportInUse() const;
     bool connectionUnderway() const;
     void noteConnectionMade();
@@ -536,6 +544,8 @@ private:
     void transportReceived(const QByteArray& data);
     void transportClosed(const QString& reason);
     void drainBeforeDisconnection();
+    enum class DisconnectionCause { Requested, GameClosed, Unknown };
+    void postDisconnectionMessage(DisconnectionCause);
     void finishDisconnection();
     QString parseGUIVersionFromJSON(const QJsonObject& json);
     QString parseGUIUrlFromJSON(const QJsonObject& json);
@@ -575,6 +585,7 @@ private:
     // Stores the peer certificate from slot_socketSslError() so it can be
     // used by getPeerCertificate() when mpSocket is null:
     QSslCertificate mPeerCertificate;
+    QList<QSslError> mRefusedSslErrors;
     // Set by slot_socketError(), as a handshake that fails leaves mpSocket null
     // and so no socket for finishDisconnection() to ask about it
     bool mSslHandshakeFailed = false;
@@ -599,6 +610,9 @@ private:
     // IPv6 address ("2001:db8::1"):
     QString mHostUrl;
     int mHostPort = 0;
+    // The profile's own address was changed since the last dial, so reconnect() and the automatic reconnect go to
+    // it instead of where that dial went
+    bool mHostAddressChanged = false;
     bool mWaitingForResponse = false;
     // True between connectIt() and slot_socketHostFound, so
     // getConnectionState() reports HostLookupState during DNS lookup.
@@ -607,6 +621,10 @@ private:
     // How many of the connection attempts started for the current connect - one per address
     // family the lookup turned up - have yet to succeed or fail.
     int mPendingConnectionAttempts = 0;
+    // The failure the current connect is reported with: a refusal by either address family
+    // outranks the other's failing later, which is only how its route went
+    QAbstractSocket::SocketError mConnectError = QAbstractSocket::UnknownSocketError;
+    QString mConnectErrorString;
     // Connects that failed in a row, which is how long the wait before the next automatic retry
     // is. Reset by a connection being made and by the user connecting or disconnecting.
     int mFailedConnectionCount = 0;
@@ -725,6 +743,9 @@ private:
     // comes back at once, so without a wait here the retries are a tight loop. The
     // wait doubles with each failure in a row up to FAILED_CONNECTION_RETRY_MAX_DELAY.
     std::chrono::milliseconds mFailedConnectionRetryDelay = std::chrono::seconds(5);
+    // A host that drops connection attempts leaves the OS to time them out, which can take minutes
+    QTimer* mTimerConnectionUnanswered = nullptr;
+    std::chrono::milliseconds mConnectionUnansweredNoticeDelay = std::chrono::seconds(15);
     // A command the game never answers would otherwise leave the next unrelated
     // line it sends - minutes later - being timed as that command's reply, so a
     // measurement unanswered this long is abandoned and nothing is published for
@@ -797,6 +818,10 @@ private:
     // Same sort of thing if an encoder fails to be found/loaded:
     bool mEncoderFailureNoticeIssued = false;
     int mGameCommandsNotWritten = 0;
+    // Until the player next connects, tries to or disconnects, so a player typing on is told once
+    bool mTypedCommandNotSentReported = false;
+    // Set while disconnecting only to connect again straight after, so the player is not told how to reconnect
+    bool mRedialFollows = false;
 
     // Set if the current connection is via a proxy
     bool mConnectViaProxy = false;

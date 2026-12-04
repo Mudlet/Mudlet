@@ -76,7 +76,7 @@ public:
     virtual void updateMapActionAvailability() = 0;
     virtual bool showTabConnectionIndicators() const = 0;
     virtual void setShowTabConnectionIndicators(bool show) = 0;
-    virtual void alertUser(int milliseconds) = 0;
+    virtual void alertUser(Host& host, int milliseconds) = 0;
     virtual std::optional<QSize> getImageSize(const QString& imageLocation) = 0;
     // -1 for a profile with no tab
     virtual int profileTabIndex(const QString& profileName) const = 0;
@@ -102,6 +102,8 @@ public:
     // Once something written into the folder holding the profiles and Mudlet.ini is there; see "Keeping the profiles"
     // in docs/headless.md
     virtual void configWritten() {}
+    // A sentence telling the player how to connect the profile they are looking at again; empty with no window to do it from
+    virtual QString reconnectHint() const { return {}; }
     virtual bool quitting() const = 0;
     // Loads and starts the profile and, if connect, connects it; false if it could not be loaded.
     virtual bool openProfile(const QString& profileName, bool connect) = 0;
@@ -123,6 +125,8 @@ public:
     // The clipboard's text, told as those are, as a browser's clipboard answers only that way; none if it could
     // not be read, as when a browser refuses
     virtual void clipboardTextAsync(QObject* context, std::function<void(const std::optional<QString>&)> done) = 0;
+    // What a script's getClipboardText() reads, at once; empty if the clipboard holds no text or cannot be read
+    virtual QString clipboardText() = 0;
     virtual void setClipboardText(const QString& text) = 0;
 
     // Surfaces a command can be placed on. A client with different chrome maps

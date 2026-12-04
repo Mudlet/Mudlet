@@ -27,6 +27,7 @@
 #include <QMetaMethod>
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 bool THeadlessSession::setMainWindowSize(const QSize& pixels)
@@ -59,6 +60,31 @@ bool THeadlessSession::setMainWindowSize(const QSize& pixels)
     return true;
 }
 
+bool THeadlessSession::setMainWindowDevice(const TMainWindowInfo::Device& device)
+{
+    if (refused()) {
+        return false;
+    }
+    const auto positive = [](const double value) {
+        return std::isfinite(value) && value > 0;
+    };
+    if (!positive(device.devicePixelRatio) || !positive(device.pixelScale)) {
+        //: Error from a frontend with no window given what it knows of where it draws the main window, with a pixel ratio or scale that is zero, negative or not a number
+        mErrorString = tr("A main window's pixel ratio and scale must each be a number above 0.");
+        return false;
+    }
+    mMainWindowDevice = device;
+    if (mpHost && mpHost->mLoadedOk && !mpHost->closeStarted()) {
+        mpHost->setMainWindowDevice(device);
+    }
+    return true;
+}
+
+bool THeadlessSession::adaptiveLayout() const
+{
+    return mpHost && mpHost->adaptiveLayout();
+}
+
 QSize THeadlessSession::mainConsoleGrid() const
 {
     return mpHost ? QSize(mpHost->mScreenWidth, mpHost->mScreenHeight) : QSize();
@@ -69,9 +95,15 @@ QRect THeadlessSession::mainConsoleTextRect() const
     return mpHost ? mpHost->mainTextRectWithNoView() : QRect();
 }
 
+QColor THeadlessSession::mainBorderColor() const
+{
+    return mpHost ? mpHost->borderColor().value_or(QColor()) : QColor();
+}
+
 void THeadlessSession::connectAreaRelays(Host* pHost, const unsigned int run)
 {
     mDeliveredMainConsoleArea.reset();
+    mDeliveredMainBorderColor.reset();
     // Read at delivery, not as sent, so what a turn changed more than once is sent once
     connect(
             pHost,
@@ -88,6 +120,23 @@ void THeadlessSession::connectAreaRelays(Host* pHost, const unsigned int run)
                 mDeliveredMainConsoleArea = area;
                 const QString profile = mProfileName;
                 emit mainConsoleAreaChanged(profile, area.first, area.second);
+            },
+            Qt::QueuedConnection);
+    connect(
+            pHost,
+            &Host::signal_borderColorChanged,
+            this,
+            [this, run]() {
+                if (run != mRun || !mpHost || !mDeliveredMainBorderColor) {
+                    return;
+                }
+                const QColor color = mainBorderColor();
+                if (color == *mDeliveredMainBorderColor) {
+                    return;
+                }
+                mDeliveredMainBorderColor = color;
+                const QString profile = mProfileName;
+                emit mainBorderColorChanged(profile, color);
             },
             Qt::QueuedConnection);
     connect(
@@ -113,9 +162,29 @@ void THeadlessSession::connectAreaRelays(Host* pHost, const unsigned int run)
                 }
             },
             Qt::QueuedConnection);
+    mDeliveredAdaptiveLayout.reset();
+    connect(
+            pHost,
+            &Host::signal_adaptiveLayoutChanged,
+            this,
+            [this, run]() {
+                if (run != mRun || !mpHost || !mDeliveredAdaptiveLayout) {
+                    return;
+                }
+                const bool adaptive = mpHost->adaptiveLayout();
+                if (adaptive == *mDeliveredAdaptiveLayout) {
+                    return;
+                }
+                mDeliveredAdaptiveLayout = adaptive;
+                const QString profile = mProfileName;
+                emit adaptiveLayoutChanged(profile, adaptive);
+            },
+            Qt::QueuedConnection);
 }
 
 void THeadlessSession::noteAreaAtLoad()
 {
     mDeliveredMainConsoleArea = {mainConsoleGrid(), mainConsoleTextRect()};
+    mDeliveredAdaptiveLayout = adaptiveLayout();
+    mDeliveredMainBorderColor = mainBorderColor();
 }

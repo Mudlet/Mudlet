@@ -642,6 +642,71 @@ describe("Tests that functions sharing an implementation refuse under their own 
   end
 end)
 
+describe("Tests silenceLine", function()
+  it("is registered and accepts no arguments", function()
+    assert.is_true(pcall(silenceLine))
+  end)
+
+  it("accepts on and off", function()
+    local ok = pcall(silenceLine, "on")
+    local stopped = pcall(silenceLine, "off")
+    assert.is_true(ok)
+    assert.is_true(stopped)
+  end)
+
+  after_each(function()
+    silenceLine("off")
+  end)
+
+  it("accepts nil without changing continuous silencing", function()
+    for _, mode in ipairs({"off", "on"}) do
+      silenceLine(mode)
+      local enabled = getLineSilencing()
+      assert.equals(0, select("#", silenceLine(nil)))
+      assert.equals(enabled, getLineSilencing())
+    end
+  end)
+
+  it("returns nil and a reason for unknown modes without changing continuous silencing", function()
+    for _, mode in ipairs({"off", "on"}) do
+      silenceLine(mode)
+      local enabled = getLineSilencing()
+      for _, invalid in ipairs({"main", "of", "", "ON", "on ", "on\0"}) do
+        assert.equals(2, select("#", silenceLine(invalid)))
+        assertRefused("expected 'on' or 'off'", silenceLine(invalid))
+        assert.equals(enabled, getLineSilencing())
+      end
+    end
+  end)
+
+  it("rejects an invalid argument type", function()
+    assertArgError(function() silenceLine(true) end, "string expected")
+  end)
+
+  it("rejects extra arguments", function()
+    assertArgError(function() silenceLine("on", "off") end, "at most one argument expected")
+  end)
+end)
+
+describe("Tests silenceText", function()
+  it("accepts one string and returns no values", function()
+    assert.is_function(silenceText)
+    assert.equals(0, select("#", silenceText("hola feos")))
+    assert.equals(0, select("#", silenceText("")))
+  end)
+
+  it("rejects missing and extra arguments", function()
+    assertArgError(function() silenceText() end, "exactly one argument expected")
+    assertArgError(function() silenceText("hola", "feos") end, "exactly one argument expected")
+  end)
+
+  it("rejects nil, booleans and tables", function()
+    assertArgError(function() silenceText(nil) end, "string expected")
+    assertArgError(function() silenceText(true) end, "string expected")
+    assertArgError(function() silenceText({}) end, "string expected")
+  end)
+end)
+
 describe("Tests announce and showNotification", function()
 
   local processingKinds = {"importantall", "importantmostrecent", "all", "mostrecent", "currentthenmostrecent"}
@@ -1117,5 +1182,41 @@ describe("Tests that the window functions answer true for a window that exists",
 
   it("clearWindow answers nothing, so clearing from the command line prints nothing", function()
     assert.are.same({}, {clearWindow(window)})
+  end)
+end)
+
+describe("Tests that the item lookups refuse a numeric ID outside int's range", function()
+
+  local notAnId = "does not seem to be parseable as a positive integer"
+
+  local hostile = {
+    {"math.huge", math.huge},
+    {"-math.huge", -math.huge},
+    {"NaN", 0 / 0},
+    {"1e10", 1e10},
+    {"just past the largest int", 2147483647.5},
+  }
+
+  for _, case in ipairs(hostile) do
+    local label, id = case[1], case[2]
+
+    it("refuses " .. label .. " in exists, isActive and getKeyCode", function()
+      assertRefused(notAnId, exists(id, "trigger"))
+      assertRefused(notAnId, isActive(id, "trigger"))
+      assertRefused(notAnId, getKeyCode(id))
+    end)
+  end
+
+  it("still rounds a fractional ID to the nearest item", function()
+    local id = tempTrigger("fractionalIdLookupProbe", "")
+    finally(function() killTrigger(id) end)
+    -- truncating instead of rounding would turn id - 0.4 into id - 1 and id + 0.6 into id
+    assert.equals(1, exists(id - 0.4, "trigger"))
+    assert.equals(1, isActive(id - 0.4, "trigger"))
+    assert.equals(0, exists(id + 0.6, "trigger"))
+  end)
+
+  it("still accepts the largest int as an ID", function()
+    assert.equals(0, exists(2147483647, "trigger"))
   end)
 end)

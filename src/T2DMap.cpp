@@ -695,17 +695,59 @@ void T2DMap::slot_shiftRight()
     mMapCenterX++;
     update();
 }
+// The nearest levels above and below the one shown that hold rooms or labels of the area shown: a label on a level of
+// its own, such as a legend, is as much worth going to
+std::pair<std::optional<int>, std::optional<int>> T2DMap::roomLevelsBeside() const
+{
+    const TArea* pArea = mpMap && mpMap->mpRoomDB ? mpMap->mpRoomDB->getArea(mAreaID) : nullptr;
+    if (!pArea) {
+        return {};
+    }
+    std::optional<int> above;
+    std::optional<int> below;
+    const auto consider = [this, &above, &below](const int zLevel) {
+        if (zLevel < mMapCenterZ && (!below || zLevel > *below)) {
+            below = zLevel;
+        } else if (zLevel > mMapCenterZ && (!above || zLevel < *above)) {
+            above = zLevel;
+        }
+    };
+    for (const int zLevel : pArea->zLevels) {
+        consider(zLevel);
+    }
+    for (const TMapLabel& label : pArea->mMapLabels) {
+        consider(static_cast<int>(label.pos.z()));
+    }
+    return {above, below};
+}
+
 void T2DMap::slot_shiftZup()
 {
+    if (mMapViewOnly && !mStepsWith3DView) {
+        const std::optional<int> above = roomLevelsBeside().first;
+        if (!above) {
+            return;
+        }
+        mMapCenterZ = *above;
+    } else {
+        mMapCenterZ++;
+    }
     mShiftMode = true;
-    mMapCenterZ++;
     update();
 }
 
 void T2DMap::slot_shiftZdown()
 {
+    if (mMapViewOnly && !mStepsWith3DView) {
+        const std::optional<int> below = roomLevelsBeside().second;
+        if (!below) {
+            return;
+        }
+        mMapCenterZ = *below;
+    } else {
+        mMapCenterZ--;
+    }
     mShiftMode = true;
-    mMapCenterZ--;
     update();
 }
 
@@ -978,6 +1020,17 @@ void T2DMap::switchArea(int areaId)
     switchArea(areaName);
 }
 
+std::optional<QPointF> T2DMap::mapPointAt(const QPoint& pixel) const
+{
+    // A frame with no area to show returns before laying out, so the scale left behind would be an earlier map's. An
+    // area with no rooms yet is laid out like any other, so a script can place its first room or a label there.
+    // A map cleared or an area deleted since leaves that frame's scale and origin to an area that is gone
+    if (!mLastFrameLaidOut || !mpMap || !mpMap->mpRoomDB || !mpMap->mpRoomDB->getArea(mAreaID)) {
+        return std::nullopt;
+    }
+    return painterView().mapPointAt(pixel);
+}
+
 std::pair<bool, QString> T2DMap::centerview(int roomId)
 {
     if (!mpMap || !mpMap->mpRoomDB) {
@@ -1050,6 +1103,7 @@ TMapPainter::View T2DMap::painterView() const
     view.mpMap = mpMap;
     view.mpHost = mpHost;
     view.mSize = size();
+    view.mMapViewOnly = mMapViewOnly;
     view.mRoomWidth = mRoomWidth;
     view.mRoomHeight = mRoomHeight;
     view.mRX = mRX;
@@ -1178,6 +1232,8 @@ void T2DMap::applyPaintResult(const TMapPainter::View& before, const TMapPainter
 {
     const TMapPainter::View& after = result.view;
     applyPaintedView(before, after);
+    mLastFrameLaidOut = result.laidOut;
+    mLastFrameZLevel = result.view.mMapCenterZ;
     if (result.selectionPruned) {
         mMultiSelectionSet = after.mMultiSelectionSet;
         mMultiSelectionHighlightRoomId = after.mMultiSelectionHighlightRoomId;
@@ -1267,6 +1323,16 @@ void T2DMap::paintEvent(QPaintEvent* e)
 
         mpMap->mapper()->comboBox_showArea->setFont(_f);
     }
+
+    // Viewing, there is nowhere to go past the last level with rooms; a secondary view's own buttons follow the signal
+    const auto [above, below] = roomLevelsBeside();
+    const bool upEnabled = !mMapViewOnly || above.has_value();
+    const bool downEnabled = !mMapViewOnly || below.has_value();
+    if (!mIsSecondaryView && mpMap->mapper()) {
+        mpMap->mapper()->toolButton_shiftZup->setEnabled(upEnabled);
+        mpMap->mapper()->toolButton_shiftZdown->setEnabled(downEnabled);
+    }
+    emit signal_levelButtonsEnabled(upEnabled, downEnabled);
 
 
     if (result.areaChanged) {
@@ -1992,12 +2058,12 @@ void T2DMap::slot_setPlayerLocation()
         // No need to check it is a DIFFERENT room - that is taken care of by en/dis-abling the control
         mpMap->mRoomIdHash[mpMap->mProfileName] = _newRoomId;
         mpMap->mNewMove = true;
-        TEvent manualSetEvent{};
-        manualSetEvent.mArgumentList.append(QLatin1String("sysManualLocationSetEvent"));
-        manualSetEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
-        manualSetEvent.mArgumentList.append(QString::number(_newRoomId));
-        manualSetEvent.mArgumentTypeList.append(ARGUMENT_TYPE_NUMBER);
-        mpHost->raiseEvent(manualSetEvent);
+        TEvent locationSetEvent{};
+        locationSetEvent.mArgumentList.append(QLatin1String("sysMapLocationSet"));
+        locationSetEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+        locationSetEvent.mArgumentList.append(QString::number(_newRoomId));
+        locationSetEvent.mArgumentTypeList.append(ARGUMENT_TYPE_NUMBER);
+        mpHost->raiseEventWithOldName(locationSetEvent);
         mpMap->updatePlayerArea(areaId);
     }
 }
@@ -2013,11 +2079,11 @@ void T2DMap::slot_toggleMapViewOnly()
         // state matches the local copy (so it gets saved with the profile):
         mpHost->mMapViewOnly = mMapViewOnly;
         TEvent mapModeEvent{};
-        mapModeEvent.mArgumentList.append(QLatin1String("mapModeChangeEvent"));
+        mapModeEvent.mArgumentList.append(QLatin1String("sysMapModeChanged"));
         mapModeEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
         mapModeEvent.mArgumentList.append(mMapViewOnly ? qsl("viewing") : qsl("editing"));
         mapModeEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
-        mpHost->raiseEvent(mapModeEvent);
+        mpHost->raiseEventWithOldName(mapModeEvent);
 
         update();
     }
@@ -2257,8 +2323,12 @@ void T2DMap::slot_showPropertiesDialog()
         return;
     }
 
-    // No need to show if dialog is already shown
+    // The dialog is not modal and may be behind the main window, so asking for it again brings it back, still on the
+    // rooms it was opened on
     if (mpDlgRoomProperties) {
+        mpDlgRoomProperties->show();
+        mpDlgRoomProperties->raise();
+        mpDlgRoomProperties->activateWindow();
         return;
     }
 
@@ -3094,10 +3164,23 @@ void T2DMap::slot_configureAreas()
             }
         }
 
+        // As deleteArea() is refused then: its children move up a level, and an export between areas would save parents
+        // that never were the map's at one time. Checked after the question, which an export may have started under
+        if (mpMap->mapOperationInProgress()) {
+            //: Warning shown when deleting an area from the "Configure Areas" dialog while the map is being loaded or saved
+            QMessageBox::warning(dialog, tr("Delete failed"), tr("The map is being loaded or saved. Try again once that is done."));
+            return;
+        }
+        // A sysAreaParentChanged handler may load another map or delete this one while the area goes, as in deleteArea()
+        const unsigned int generation = mpMap->mpRoomDB->mapGeneration();
         const bool removed = mpMap->mpRoomDB->removeArea(areaId);
         if (!removed) {
             //: Warning message shown when trying to delete an area fails.
             QMessageBox::warning(dialog, tr("Delete failed"), tr("Unable to delete area."));
+            return;
+        }
+        if (!mpMap->mpRoomDB || mpMap->mpRoomDB->mapGeneration() != generation) {
+            repopulate();
             return;
         }
         mpMap->setUnsaved(__func__);

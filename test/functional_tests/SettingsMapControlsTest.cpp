@@ -31,6 +31,7 @@
 
 #include <QDir>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QLineEdit>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
@@ -50,6 +51,7 @@
 #include "Host.h"
 #include "MudletInstanceCoordinator.h"
 #include "T2DMap.h"
+#include "TLuaInterpreter.h"
 #include "TMainConsole.h"
 #include "TMap.h"
 #include "TMapView.h"
@@ -195,10 +197,10 @@ private slots:
         }
     }
 
-    // Resetting the map colours has to reach the buttons that stand for them,
-    // not only the profile: the buttons are the only thing in the dialog that
-    // says which colour the map will be drawn in (#1049).
-    void test_resettingTheMapColoursShowsThemOnTheButtons()
+    // Resetting the map colours has to reach the fields that show them, not
+    // only the profile: the fields are the only thing in the dialog that says
+    // which colour the map will be drawn in (#1049).
+    void test_resettingTheMapColoursShowsThemInTheFields()
     {
         const QColor priorBlack = mpHost->mBlack_2;
         const QColor priorWhite = mpHost->mLightWhite_2;
@@ -207,26 +209,27 @@ private slots:
             mpHost->mLightWhite_2 = priorWhite;
         });
 
-        // The dialog draws the buttons from the profile as it opens, so colours
+        // The dialog fills the fields from the profile as it opens, so colours
         // picked before it opens are the ones they come up showing. Two
-        // different ones, so a button drawn from the wrong field still shows.
+        // different ones, so a field filled from the wrong colour still shows.
         const QColor pickedBlack(17, 34, 51);
         const QColor pickedWhite(204, 187, 170);
         mpHost->mBlack_2 = pickedBlack;
         mpHost->mLightWhite_2 = pickedWhite;
         QVERIFY2(openPreferences(), "the settings dialog never appeared");
 
-        QPushButton* pBlack = mpPreferences->pushButton_black_2;
-        QPushButton* pWhite = mpPreferences->pushButton_Lwhite_2;
-        QVERIFY2(pBlack->styleSheet().contains(pickedBlack.name()), qPrintable(qsl("the map colour button does not show the colour the profile holds: '%1'").arg(pBlack->styleSheet())));
-        QVERIFY2(pWhite->styleSheet().contains(pickedWhite.name()), qPrintable(qsl("the map colour button does not show the colour the profile holds: '%1'").arg(pWhite->styleSheet())));
+        auto* pBlack = mpPreferences->findChild<QLineEdit*>(qsl("settingsColour_black_2"));
+        auto* pWhite = mpPreferences->findChild<QLineEdit*>(qsl("settingsColour_Lwhite_2"));
+        QVERIFY2(pBlack && pWhite, "the map's black and light white have no fields");
+        QCOMPARE(pBlack->text(), qsl("#112233"));
+        QCOMPARE(pWhite->text(), qsl("#CCBBAA"));
 
         mpPreferences->reset_colors_button_2->click();
 
         QCOMPARE(mpHost->mBlack_2, QColor(QColorConstants::Black));
         QCOMPARE(mpHost->mLightWhite_2, QColor(QColorConstants::White));
-        QVERIFY2(pBlack->styleSheet().contains(QColor(QColorConstants::Black).name()), qPrintable(qsl("the reset left the map colour button showing the old colour: '%1'").arg(pBlack->styleSheet())));
-        QVERIFY2(pWhite->styleSheet().contains(QColor(QColorConstants::White).name()), qPrintable(qsl("the reset left the map colour button showing the old colour: '%1'").arg(pWhite->styleSheet())));
+        QCOMPARE(pBlack->text(), qsl("#000000"));
+        QCOMPARE(pWhite->text(), qsl("#FFFFFF"));
     }
 
     // The map draws environments 257 to 272 from its own copy of the sixteen
@@ -404,6 +407,44 @@ private slots:
         QVERIFY2(QTest::qWaitFor(saysWhy, 5s), qPrintable(qsl("the console does not say why: '%1'").arg(shown())));
         // Spaces dropped, since a wrap can fall inside the path
         QVERIFY2(shown().remove(QChar::Space).contains(qsl("/%1\"").arg(name)), qPrintable(qsl("the console does not show the path as typed: '%1'").arg(shown())));
+    }
+
+    // The map re-centres on the player after any load, so a list left on the area shown before names the wrong one
+    void test_aJsonMapLoadedHereShowsThePlayersArea()
+    {
+        // Only when there is none: on an existing mapper this toggles it hidden
+        if (!mpHost->mpMap->mapper()) {
+            mpHost->showHideOrCreateMapper(true);
+        }
+        dlgMapper* pMapper = mpHost->mpMap->mapper();
+        QVERIFY2(pMapper, "there is no mapper to show the loaded map");
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString file = dir.filePath(qsl("two-areas.json"));
+        const QString script = qsl(R"(
+            local first = addAreaName("JsonLoadFirst")
+            local second = addAreaName("JsonLoadSecond")
+            addRoom(9001)
+            setRoomArea(9001, first)
+            addRoom(9002)
+            setRoomArea(9002, second)
+            centerview(9002)
+            saveJsonMap([[%1]])
+        )");
+        mpHost->getLuaInterpreter()->compileAndExecuteScript(script.arg(file));
+        QVERIFY2(QFileInfo::exists(file), "the map was not saved as JSON");
+        pMapper->updateAreaComboBox();
+        pMapper->comboBox_showArea->setCurrentText(qsl("JsonLoadFirst"));
+        QCOMPARE(pMapper->comboBox_showArea->currentText(), qsl("JsonLoadFirst"));
+
+        QVERIFY2(openPreferences(), "the settings dialog never appeared");
+        mpPreferences->loadMap(file);
+
+        // A paint is where the map moves to the player
+        pMapper->mp2dMap->grab();
+        QCOMPARE(mpHost->mpMap->mpRoomDB->getAreaNamesMap().value(pMapper->mp2dMap->mAreaID), qsl("JsonLoadSecond"));
+        QCOMPARE(pMapper->comboBox_showArea->currentText(), qsl("JsonLoadSecond"));
     }
 
     // Host::loadMapFile() audits what it loads, so the dialog must not audit it again

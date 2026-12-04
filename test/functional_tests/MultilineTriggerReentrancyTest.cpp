@@ -30,13 +30,10 @@
 #include "TMainConsole.h"
 #include "TriggerUnit.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgConnectionProfiles.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 // A multiline trigger's completed TMatchState used to stay in mConditionMap
 // while its script ran. Feeding text from that script re-enters trigger
@@ -46,7 +43,7 @@ using namespace std::chrono_literals;
 // takes the process down with SIGSEGV.
 //
 // Only the two crash cases live here. Everything else about multiline state is
-// specced in Trigger_spec.lua, per docs/ai-instructions.md; what keeps these two
+// specced in Trigger_spec.lua, per AGENTS.md; what keeps these two
 // out of it is crash isolation, not sanitiser coverage - a SIGSEGV takes the
 // whole shared spec run down with it, where a functional test loses only itself.
 //
@@ -176,8 +173,7 @@ private:
             QFAIL("No active host available for the test.");
         }
 
-        QSignalSpy spy2(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!spy2.wait(2s)) {
+        if (!TestProfile::waitForConnection(host)) {
             QFAIL("Could not connect with the host.");
         }
     }

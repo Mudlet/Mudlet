@@ -24,9 +24,11 @@
  */
 
 #include <QListWidget>
+#include <QMenu>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QToolBar>
+#include <QToolButton>
 #include <QTreeWidget>
 #include <QtTest/QtTest>
 #include <chrono>
@@ -42,7 +44,6 @@
 #include "PortableModeTestHelper.h"
 #include "ProfileTestHelper.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgActionMainArea.h"
 #include "dlgAliasMainArea.h"
 #include "dlgKeysMainArea.h"
@@ -160,8 +161,7 @@ private slots:
 
         mpHost = TestProfile::create(mProfileName, mLocalhost, QString::number(mpServer->serverPort()));
         QVERIFY2(mpHost, "No active host available for the test.");
-        QSignalSpy connectedSpy(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        QVERIFY2(connectedSpy.wait(1s), "Could not connect with the host.");
+        QVERIFY2(TestProfile::waitForConnection(mpHost), "Could not connect with the host.");
 
         QVERIFY(runLua(qsl(R"(
             permSubstringTrigger("qaCombat", "", {}, "")
@@ -223,14 +223,14 @@ private slots:
         QVERIFY(!mpHost->folderViewInEditor());
         QVERIFY(!mpEditor->mpViewFoldersAction->isVisible());
         QVERIFY(mpEditor->mpSidebarItem_folders);
-        QVERIFY2(mpEditor->mpSidebarItem_folders->isHidden(), "the sidebar offered the Folders view while its setting was off");
+        QVERIFY2(!mpEditor->mpSidebarItem_folders->listWidget(), "the sidebar offered the Folders view while its setting was off");
         mpEditor->slot_showFolders();
         QVERIFY2(!mpEditor->mFolderViewActive, "the Folders view opened while its setting was off");
         QVERIFY(mpEditor->mpFolderTree->isHidden());
 
         mpHost->setFolderViewInEditor(true);
         QVERIFY(mpEditor->mpViewFoldersAction->isVisible());
-        QVERIFY(!mpEditor->mpSidebarItem_folders->isHidden());
+        QCOMPARE(mpEditor->mpSidebarItem_folders->listWidget(), mpEditor->mpListWidget_editorSidebar);
     }
 
     void test_theFoldersRowFollowsVariablesInTheSidebar()
@@ -875,6 +875,13 @@ private slots:
         mpEditor->mpFolderTree->setCurrentItem(topLevelNamed(qsl("qaCombat")));
         QVERIFY(mpEditor->mpCurrentTriggerItem);
         QVERIFY2(!mpEditor->mpCreateModuleAction->isEnabled(), "Create Module would preselect the trigger the merged folder hides");
+        // Only Create Module: the button's arrow still opens the other package tools
+        auto* pButton = qobject_cast<QToolButton*>(mpEditor->toolBar->widgetForAction(mpEditor->mpCreateModuleAction));
+        QVERIFY(pButton && pButton->menu());
+        QVERIFY2(pButton->isEnabled(), "the disabled Create Module took the package tools' menu with it");
+        for (QAction* pTool : pButton->menu()->actions()) {
+            QVERIFY2(pTool->isEnabled(), qPrintable(qsl("%1 is off on a merged folder").arg(pTool->text())));
+        }
         mpEditor->mpFolderTree->setCurrentItem(pHit);
         QVERIFY(mpEditor->mpCreateModuleAction->isEnabled());
     }
@@ -1148,8 +1155,9 @@ private slots:
 
         QVERIFY(!mpEditor->mFolderViewActive);
         QVERIFY(!mpEditor->mpViewFoldersAction->isVisible());
-        QVERIFY(mpEditor->mpSidebarItem_folders->isHidden());
-        QVERIFY2(mpEditor->mpListWidget_editorSidebar->currentItem() != mpEditor->mpSidebarItem_folders, "the sidebar was left on a row it no longer shows");
+        QVERIFY(!mpEditor->mpSidebarItem_folders->listWidget());
+        QVERIFY2(mpEditor->mpListWidget_editorSidebar->currentItem() == mpEditor->mpListWidget_editorSidebar->findItems(dlgTriggerEditor::tr("Triggers"), Qt::MatchExactly).value(0),
+                 "the sidebar was not moved to the view the Folders view gave way to");
         QVERIFY(mpEditor->mpFolderTree->isHidden());
         QVERIFY(!mpEditor->treeWidget_triggers->isHidden());
     }

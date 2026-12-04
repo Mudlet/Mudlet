@@ -55,6 +55,7 @@ extern "C" {
 #endif
 }
 
+#include <functional>
 #include <list>
 #include <string>
 #include <vector>
@@ -102,6 +103,12 @@ public:
     // disk, in every Lua state made afterwards. The last one given for a name is the one found; one with
     // no name or no function is refused.
     static void preloadModule(const QByteArray& name, lua_CFunction open);
+    // Set by an app that draws a phone layout, which leaves out the interface of a package not declaring
+    // mobile = [[yes]]; every profile reads it with getConfig("mobileLayout")
+    static void setMobileLayout(bool mobile);
+    static bool mobileLayout();
+    // See THeadlessSession::prepareBuiltinLua()
+    static void prepareBuiltinLua();
     void abortAllDownloads();
     void initIndenterGlobals();
     lua_State* getLuaGlobalState();
@@ -116,7 +123,9 @@ public:
     void delete_luafunction(const QString& name);
     std::pair<bool, bool> callLuaFunctionReturnBool(int functionRef, const QString& itemName = QString());
     double condenseMapLoad();
-    bool compile(const QString& code, QString& error, const QString& name);
+    bool compile(const QString& code, QString& error, const QString& name, int lastScriptLine = 0);
+    bool compileFunctionBody(const QString& functionName, const QString& script, QString& error, const QString& name);
+    static QString pointSyntaxErrorAtScript(const QString& luaError, int lastScriptLine);
     static QString compileErrorAsPlainText(const QString& error);
     void setAtcpTable(const QString&, const QString&);
     void signalMXPEvent(const QString& type, const QMap<QString, QString>& attrs, const QStringList& actions, const QString& caption = QString());
@@ -182,6 +191,7 @@ public:
         ScriptCallerScope(TLuaInterpreter* lua, const bool aliasScript)
         : mpLua(lua)
         , mWasAliasScript(lua && std::exchange(lua->mRunningAliasScript, aliasScript))
+        , mWasLevelsBelowScript(lua ? std::exchange(lua->mLevelsBelowScript, stackLevels(lua->pGlobalLua)) : 0)
         {
             if (mpLua) {
                 ++mpLua->mScriptCallDepth;
@@ -195,6 +205,7 @@ public:
         {
             if (mpLua) {
                 mpLua->mRunningAliasScript = mWasAliasScript;
+                mpLua->mLevelsBelowScript = mWasLevelsBelowScript;
                 --mpLua->mScriptCallDepth;
             }
         }
@@ -204,7 +215,11 @@ public:
     private:
         TLuaInterpreter* mpLua;
         const bool mWasAliasScript;
+        const int mWasLevelsBelowScript;
     };
+    // How many of L's innermost stack levels are the script Mudlet last called into, below which is the C++ that ran
+    // it, such as raiseEvent() running another package's handler; all of a coroutine's
+    int levelsOfRunningScript(lua_State* L) const;
     bool callEventHandler(const QString& function, const TEvent& pE);
     bool callCmdLineAction(const int func, QString);
     bool callAnonymousFunction(const int func, QString name);
@@ -248,6 +263,9 @@ public:
     static int auditAreas(lua_State*);
     static int getAreaExits(lua_State*);
     static int getAreaGraph(lua_State*);
+    static int setAreaParent(lua_State*);
+    static int getAreaParent(lua_State*);
+    static int getAreaChildren(lua_State*);
     static int getAreaExploration(lua_State*);
     static int getAreaConnections(lua_State*);
     static int setMergeTables(lua_State*);
@@ -353,6 +371,7 @@ public:
     static int setCommandTooltip(lua_State*);
     static int setCommandPulse(lua_State*);
     static int showUnzipProgress(lua_State*);
+    static int setAdaptiveLayout(lua_State*);
     static int setAppStyleSheet(lua_State*);
     static int setProfileStyleSheet(lua_State*);
     static int setMainWindowSize(lua_State*);
@@ -501,6 +520,9 @@ public:
     static int killTrigger(lua_State*);
     static int getLineCount(lua_State*);
     static int getLineNumber(lua_State*);
+    static int silenceLine(lua_State*);
+    static int getLineSilencing(lua_State*);
+    static int silenceText(lua_State*);
     static int getColumnNumber(lua_State*);
     static int selectCaptureGroup(lua_State*);
     static int tempLineTrigger(lua_State*);
@@ -582,6 +604,9 @@ public:
     static int getLabelAccessibleRole(lua_State*);
     static int setLabelLiveRegion(lua_State*);
     static int getLabelLiveRegion(lua_State*);
+    static int setLabelAccessibleValue(lua_State*);
+    static int getLabelAccessibleValue(lua_State*);
+    static int clearLabelAccessibleValue(lua_State*);
     static int setLabelCursor(lua_State*);
     static int setLabelCustomCursor(lua_State*);
     static int moveWindow(lua_State*);
@@ -613,6 +638,7 @@ public:
     static int setLabelWheelCallback(lua_State*);
     static int setLabelOnEnter(lua_State*);
     static int setLabelOnLeave(lua_State*);
+    static int getMainWindowInfo(lua_State*);
     static int getMainWindowSize(lua_State*);
     static int getUserWindowSize(lua_State*);
     static int getWindowGeometry(lua_State*);
@@ -793,6 +819,8 @@ public:
     static int getServerEncoding(lua_State*);
     static int getServerEncodingsList(lua_State*);
     static int alert(lua_State*);
+    // See THeadlessSession::setScriptSpeech()
+    static void setScriptSpeech(std::function<bool(const QString&)> speak);
 #ifdef QT_TEXTTOSPEECH_LIB
     static int ttsSpeak(lua_State*);
     static int ttsSkip(lua_State*);
@@ -815,6 +843,8 @@ public:
     static int ttsGetState(lua_State*);
     static void ttsBuild();
     static void ttsStateChanged(QTextToSpeech::State state);
+    // Set, it answers whether the engine is still starting, in place of asking Android's engine
+    static std::optional<bool>& speechEngineStartingForTesting();
 #endif // QT_TEXTTOSPEECH_LIB
     static int tempPromptTrigger(lua_State*);
     static int permPromptTrigger(lua_State*);
@@ -850,6 +880,7 @@ public:
     static int resetDiscordData(lua_State*);
     static int getPlayerRoom(lua_State*);
     static int getMapSelection(lua_State*);
+    static int getMapMousePosition(lua_State*);
     static int addWordToDictionary(lua_State*);
     static int removeWordFromDictionary(lua_State*);
     static int spellCheckWord(lua_State*);
@@ -1181,6 +1212,8 @@ private:
     bool mGlobalsHandlersVerified = false;
     bool mGlobalsHandlersTrusted = false;
     int mScriptCallDepth = 0;
+    static int stackLevels(lua_State* L);
+    int mLevelsBelowScript = 0;
     // Once nothing is left out the handlers only cost every read of a global
     // that is not there a C call, so the next line takes them off. Not in the
     // guard itself, so that a getter hands the script the metatable as it was

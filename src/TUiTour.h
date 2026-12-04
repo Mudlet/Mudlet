@@ -26,6 +26,7 @@
 #include <vector>
 
 class QFrame;
+class QInputMethodQueryEvent;
 class QKeyEvent;
 class QLabel;
 class QPaintEvent;
@@ -50,7 +51,8 @@ public:
 signals:
     // Emitted on user-driven dismissal only, not when the widget goes down
     // with the application - handlers touch state that no longer exists then
-    void signal_tourFinished();
+    // completed: the player went through to the last step rather than skipping out
+    void signal_tourFinished(bool completed);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -73,8 +75,13 @@ private:
     };
 
     void buildSteps();
+    void finish(bool completed);
     void createCard();
     bool handleKey(const QKeyEvent* event);
+    static bool typesText(const QEvent* event);
+    bool handOverTyping(QEvent* event);
+    QWidget* typingTarget() const;
+    bool answerForTypingTarget(QWidget* pReceiver, QInputMethodQueryEvent* event) const;
     void setStep(int index, int direction);
     void updateCard();
     void positionCard();

@@ -148,10 +148,13 @@ class dlgTriggerEditor : public QMainWindow, private Ui::trigger_editor
     friend class EditorErrorLineLinkTest;
     friend class EditorFolderViewTest;
     friend class EditorFontTest;
+    friend class EditorFindBarTest;
     friend class EditorFormShellTest;
+    friend class EditorGuidanceTest;
     friend class EditorIconScaleTest;
     friend class EditorKeyCaptureTest;
     friend class EditorKeyGrabShortcutsTest;
+    friend class EditorKeyboardFocusTest;
     friend class EditorKeyboardMoveTest;
     friend class EditorLazyCreationTest;
     friend class EditorMinimumSizeTest;
@@ -174,6 +177,7 @@ class dlgTriggerEditor : public QMainWindow, private Ui::trigger_editor
     friend class EditorTriggerOptionsStripTest;
     friend class EditorVariablesFormTest;
     friend class EditorVariablesTreeTest;
+    friend class FocusFrameContrastTest;
     friend class HostWidgetDecouplingTest;
     friend class ReadabilityAuditTest;
     friend class ScriptEventHandlerLifetimeTest;
@@ -286,11 +290,17 @@ public:
     void clearCompileState();
     // Shown on the heading, never the banner: a banner repeated on each tree rebuild named whichever broken item came last
     void reportCompileError(const QString& error);
+    // The script's error goes to the code heading and the pattern's to the banner, each where the player looks for it
+    void reportItemError(const QString& scriptError, const QString& patternError);
+    void markFieldError(QWidget* pField, const QString& error);
+    // patternRows holds the row each of the trigger's patterns came from, in getPatternsList() order
+    void markPatternErrors(const TTrigger* pT, const QList<const dlgTriggerPatternEdit*>& patternRows);
     // Bracket a save: what reportCompileError() is given is held to the end and the heading written once, so a save
     // that passed clears the note a failed one left
     void beginSaveErrorCapture();
     void endSaveErrorCapture();
     void buildTriggerOptionsStrip();
+    void holdTriggerOptionsToOneControlHeight();
     void buildEditorFormHeadRows();
     void buildScriptEventRow();
     void buildTimerIntervalRow();
@@ -312,6 +322,7 @@ public:
     [[nodiscard]] QList<QLabel*> editorFormLeadLabels() const;
     void alignEditorFormLeadLabels();
     void fitEditorOptionsSpinBoxes();
+    void fitVariableSwitchGaps();
     void reflectTriggerMatchMode();
     // The one way the options strip is opened or closed on purpose
     void setTriggerOptionsShown(const bool shown);
@@ -341,6 +352,7 @@ public:
     void updateHiddenVariablesCount();
     void updateEditorSidebarToggle();
     void setEditorSidebarLabelsShown(const bool shown);
+    void setEditorSidebarFoldersRowShown(const bool shown);
     void syncEditorSidebarSelection();
     struct EditorSidebarWidths
     {
@@ -388,6 +400,7 @@ public:
     void changeView(EditorViewType);
     void recurseVariablesUp(QTreeWidgetItem* const, QList<QTreeWidgetItem*>&);
     void recurseVariablesDown(QTreeWidgetItem* const, QList<QTreeWidgetItem*>&);
+    void untickVariable(QTreeWidgetItem*);
     void show_vars();
     void setThemeAndOtherSettings(const QString&);
     // Helper to ensure the foreground color for a button is always
@@ -425,10 +438,11 @@ signals:
 
 public slots:
     void slot_toggleHiddenVariables(bool);
+    void slot_toggleFunctionVariables(bool);
     void slot_hideVariable(bool);
     void slot_variableSelected(QTreeWidgetItem*);
     void slot_variableChanged(QTreeWidgetItem*);
-    void slot_toggleVariableKept();
+    void slot_toggleVariableKept(Qt::CheckState keptWhenPressed);
     void slot_showVariables();
     void slot_viewErrorsAction();
     void slot_setupPatternControls(const int);
@@ -472,6 +486,7 @@ public slots:
     void slot_sourceFindNext();
     void slot_sourceFindTextChanges();
     void slot_sourceReplace();
+    void slot_sourceReplaceAll();
     void slot_saveEdits();
     void slot_copyXml();
     void slot_pasteXml();
@@ -649,7 +664,6 @@ private:
     void showAliasError(QTreeWidgetItem* pItem, const QString& name, const QString& error, bool touchNotification = true);
     void showAliasLoopWarning(QTreeWidgetItem* pItem, const QString& name);
     void applyAliasState(QTreeWidgetItem* pItem, TAlias* pT, bool touchNotification = true, bool respectNewState = true);
-    bool aliasSubstitutionLoops(const QString& regex, const QString& substitution) const;
     QString aliasNameForPattern(const TAlias* pT, const QString& typedName, const QString& pattern) const;
     void saveTimer();
     void saveKey();
@@ -720,6 +734,9 @@ private:
     void placePastedItems(EditorViewType itemType, const QList<int>& itemIDs);
 
     void clearDocument(edbee::TextEditorWidget* pEditorWidget, const QString& initialText = QString());
+    void followTextUndoStack(edbee::TextDocument* pDocument);
+    void setSearchMarksAsideForUndo();
+    void putSearchMarksBackAfterUndo();
 
     class SearchResultItem;
     void setAllSearchData(QTreeWidgetItem* pItem,
@@ -781,6 +798,8 @@ private:
     void searchTimers(const QString& text);
     void searchKeys(const QString& text);
     void searchVariables(const QString& text);
+    bool searchCoversVariables() const;
+    void searchAgainForVariables();
     void recursiveSearchTriggers(TTrigger*, const QString&);
     void recursiveSearchAlias(TAlias*, const QString& text);
     void recursiveSearchScripts(TScript*, const QString& text);
@@ -870,7 +889,10 @@ private:
     TTimer* getTimerFromTreeItem(QTreeWidgetItem* item);
     TKey* getKeyFromTreeItem(QTreeWidgetItem* item);
     TAction* getActionFromTreeItem(QTreeWidgetItem* item);
-    void updatePatternTabOrder();
+    [[nodiscard]] bool sidebarRowChosenByKeyboard() const;
+    void updateEditorTabOrder();
+    [[nodiscard]] QList<QWidget*> editorFormTabStops(const EditorViewType view) const;
+    [[nodiscard]] QWidget* firstScriptEventStop() const;
     QWidget* firstFocusablePatternWidget(const dlgTriggerPatternEdit* patternItem) const;
     bool focusNextPatternItem(const dlgTriggerPatternEdit* currentItem);
     bool focusPreviousPatternItem(const dlgTriggerPatternEdit* currentItem);
@@ -901,6 +923,9 @@ private:
     QList<uiDesign::EditorTreeDelegate*> mEditorTreeDelegates;
     uiDesign::VariableTreeDelegate* mpVariableTreeDelegate = nullptr;
     QPointer<QLabel> mpLabel_hiddenVariablesCount;
+    QPointer<QCheckBox> mpCheckBox_showFunctionVariables;
+    // Both switches' rows, whose gaps are set again on a change of view or of style
+    QPointer<QVBoxLayout> mpLayout_variableSwitches;
 
     // QPointer: the splitter handle owns the strip and can take it down on teardown while this window is still
     // asked about the heading
@@ -927,6 +952,9 @@ private:
     static constexpr int scmEditorSourcePaneFloor = 120;
 
     QLabel* mpLabel_optionsRow = nullptr;
+    // Each held to a field's height so they stand level on a line: the strip's groups, its lead word, the segments,
+    // the number box and the head row's toggle
+    QList<QPointer<QWidget>> mTriggerOptionsHeldToOneControlHeight;
     // As deep as a change inside the form goes: the column's measurement is invalidated from here
     QWidget* mpWidget_triggerOptionsRow = nullptr;
     // Never stored: the strip opens closed every time, so this only outlives an item or view switch
@@ -960,7 +988,14 @@ private:
     // Also what the Ctrl+1 to Ctrl+0 shortcuts are on, which a key grab takes off
     QList<QAction*> mEditorViewActions;
     QListWidgetItem* mpSidebarItem_folders = nullptr;
+    // The Folders row's owner while the Folders view is unavailable and the row is out of the list
+    std::unique_ptr<QListWidgetItem> mpSidebarItem_foldersOutOfList;
+    int mEditorSidebarFoldersRow = -1;
     bool mEditorSidebarActionInFlight = false;
+    // From a press on the sidebar to its release, so a row chosen then is told from one arrowed to
+    bool mEditorSidebarMouseDown = false;
+    // While a row reached from the keyboard opens its view, which would otherwise focus that view's tree
+    bool mEditorSidebarKeepsFocus = false;
     // Measuring walks every row, and a resize asks on every frame of a drag
     mutable EditorSidebarWidths mEditorSidebarWidths;
     mutable bool mEditorSidebarWidthsKnown = false;
@@ -982,6 +1017,7 @@ private:
         QRgb field = 0;
         QRgb text = 0;
         QRgb accent = 0;
+        int inputContentHeight = 0;
         bool operator==(const EditorShellStyleInputs&) const = default;
     };
     EditorShellStyleInputs mEditorShellStyleInputs;
@@ -991,6 +1027,7 @@ private:
     // Counting walks the whole tree, which a fillout would otherwise do per item added
     QTimer* mpTimer_statusCounts = nullptr;
     bool showHiddenVars = false;
+    bool mShowFunctionVariables = true;
 
     QTreeWidgetItem* mpActionBaseItem = nullptr;
     QTreeWidgetItem* mpAliasBaseItem = nullptr;
@@ -1114,6 +1151,9 @@ private:
     bool mFolderViewActive = false;
     bool mFolderTreeStale = true;
     QAction* mpCreateModuleAction = nullptr;
+    QAction* mpPackageExporterAction = nullptr;
+    QAction* mpPackageManagerAction = nullptr;
+    QAction* mpModuleManagerAction = nullptr;
 
     // Smart undo/redo actions (route based on focus):
     QAction* mpUndoAction = nullptr;
@@ -1124,6 +1164,7 @@ private:
 
     // Guarded pointer to text editor's undo stack (for safe signal connections):
     QPointer<edbee::TextUndoStack> mpTextUndoStack;
+    bool mSearchMarksSetAside = false;
 
     // Track whether auto-complete provider has been initialized
     static bool smAutoCompleteInitialized;
@@ -1249,6 +1290,8 @@ private:
     EditorViewType mLastDismissedBannerView = EditorViewType::cmUnknownView;
     QString mLastDismissedBannerContent;
     QString mCurrentBannerKey;
+    // The banner shows the open item's own error, which goes with the item rather than the view
+    bool mBannerShowsItemError = false;
 
     // The item whose script the error banner's line link points into
     EditorViewType mErrorLineView = EditorViewType::cmUnknownView;

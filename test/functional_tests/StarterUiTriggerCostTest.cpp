@@ -43,8 +43,6 @@
 
 #include "GroupedTest.h"
 
-using namespace std::chrono_literals;
-
 class StarterUiTriggerCostTest : public QObject
 {
     Q_OBJECT
@@ -241,7 +239,7 @@ private slots:
                 {qsl("You tell the formation you are ready."), qsl("tells")},
                 {qsl("Ann whispers to you, 'psst'"), qsl("tells")},
                 {qsl("Bob tells the group, 'incoming'"), qsl("tells")},
-                {qsl("You gossip, 'test!'"), qsl("tells")},
+                {qsl("You gossip, 'test!'"), qsl("channels")},
                 {qsl("Bob says, 'hello everyone'"), QString()},
                 {qsl("Bob asks, 'where is the bank?'"), QString()},
                 {qsl("Bob exclaims, 'at last!'"), QString()},
@@ -254,24 +252,25 @@ private slots:
                 {qsl("You shout, 'over here!'"), QString()},
                 {qsl("Bob chats, 'hello everyone'"), qsl("channels")},
                 {qsl("You chat, \"test.\""), qsl("channels")},
+                {qsl("Bob gossips 'anyone around?'"), qsl("channels")},
                 {qsl("[tell] Ann: are you there?"), qsl("tells")},
                 {qsl("[newbie] Ann: how do I get out of here?"), qsl("channels")},
                 {qsl("(gossip) Ann: anyone around?"), qsl("channels")},
                 {qsl("< chat | Ann: anyone around?"), qsl("channels")},
         };
 
-        QHash<QString, int> expectedUnread;
         for (const auto& [text, family] : corpus) {
+            if (!family.isEmpty()) {
+                QVERIFY(runLua(host, qsl("__starterUiFamilyLines = BaseUI.chats and getLineCount('BaseUI_chat_%1') or 0").arg(family)));
+            }
             feedLine(host, text);
-            // routeChatLine() records what it copied, and counts the active tab
-            // (All) as read, so this is what says the line reached the dock
+            // routeChatLine() records what it copied, so this is what says the line reached the dock
             QVERIFY2(luaTrue(host, qsl("BaseUI.recentCaptures[#BaseUI.recentCaptures] ~= nil and BaseUI.recentCaptures[#BaseUI.recentCaptures].text == %1").arg(luaLiteral(text))),
                      qPrintable(qsl("the chat tree did not route: %1").arg(text)));
             if (family.isEmpty()) {
                 continue;
             }
-            expectedUnread[family] += 1;
-            QVERIFY2(luaTrue(host, qsl("BaseUI.unread.%1 == %2").arg(family, QString::number(expectedUnread.value(family)))), qPrintable(qsl("did not reach the %1 tab: %2").arg(family, text)));
+            QVERIFY2(luaTrue(host, qsl("getLineCount('BaseUI_chat_%1') > __starterUiFamilyLines").arg(family)), qPrintable(qsl("did not reach the %1 tab: %2").arg(family, text)));
         }
 
         // BaseUI.chatChannelNames has the last word on a captured tag, so this
@@ -295,12 +294,11 @@ private slots:
         QVERIFY(runLua(host, qsl("__starterUiOneCapture = getLineCount('BaseUI_chat_tells') - __starterUiTellLines")));
         QVERIFY2(luaTrue(host, qsl("__starterUiOneCapture > 0")), "a line matching one chat shape did not reach the Tells tab, so the comparison below proves nothing");
 
-        const int tellsBefore = expectedUnread.value(qsl("tells")) + 1;
-        QVERIFY(runLua(host, qsl("__starterUi.routed = 0\n__starterUiTellLines = getLineCount('BaseUI_chat_tells')")));
+        QVERIFY(runLua(host, qsl("BaseUI.selectChatTab('channels')\n__starterUi.routed = 0\n__starterUiTellLines = getLineCount('BaseUI_chat_tells')")));
         feedLine(host, qsl("You tell the group, 'go now'"));
         QVERIFY2(luaTrue(host, qsl("__starterUi.routed == 2")), "the tree no longer fires twice on this line, so the dedup below is never reached and proves nothing");
         QVERIFY2(luaTrue(host, qsl("getLineCount('BaseUI_chat_tells') - __starterUiTellLines == __starterUiOneCapture")), "a line matching two chat shapes was copied into the Tells tab twice");
-        QVERIFY2(luaTrue(host, qsl("BaseUI.unread.tells == %1").arg(QString::number(tellsBefore + 1))), "a line matching two chat shapes counted twice against the Tells tab");
+        QVERIFY2(luaTrue(host, qsl("BaseUI.unread.tells == 0")), "the player's own line counted against the Tells tab");
 
         QVERIFY(runLua(host, chatShapeCoverageScript(corpus)));
         QVERIFY2(luaTrue(host, qsl("__starterUi.uncoveredShapes == 0")),
@@ -361,6 +359,8 @@ private slots:
         QVERIFY(host);
         feedLine(host, qsl("Bob tells you, 'hello there'"));
         QVERIFY2(luaTrue(host, qsl("BaseUI.chatTabLabels ~= nil and BaseUI.chatTabLabels.tells ~= nil")), "a captured chat line did not build the chat dock");
+        // the All tab shows every line and so counts none; from Tells, only All counts
+        QVERIFY(runLua(host, qsl("BaseUI.selectChatTab('tells')")));
         QVERIFY(runLua(host, chatTabRepaintCounterScript()));
 
         // Zero is also what wrappers that never took would report.
@@ -374,39 +374,39 @@ private slots:
 
         QVERIFY(runLua(host, qsl("__starterUi.echoes, __starterUi.styles = 0, 0")));
         feedLine(host, qsl("Ann whispers to you, 'psst'"));
-        QVERIFY2(luaTrue(host, qsl("BaseUI.unread.tells == 2")), "the second tell did not reach the Tells tab");
+        QVERIFY2(luaTrue(host, qsl("BaseUI.unread.all == 1")), "the tell did not reach the All tab");
         QVERIFY2(luaTrue(host, qsl("__starterUi.echoes == 1")), "a captured chat line repainted a tab besides the one whose unread count moved");
         QVERIFY2(luaTrue(host, qsl("__starterUi.styles == 0")), "a captured chat line restyled a tab, though which tab is active had not changed");
-        QVERIFY2(luaTrue(host, qsl("getLabelText('BaseUI_tab_tells'):find('Tells (2)', 1, true) ~= nil")), "the Tells tab is not showing the unread count it counted");
+        QVERIFY2(luaTrue(host, qsl("getLabelText('BaseUI_tab_all'):find('All (1)', 1, true) ~= nil")), "the All tab is not showing the unread count it counted");
 
         // A guard that skips the right calls can still leave the wrong thing on
         // screen, which only Qt's own copy shows. #4fc1e9 is theme.accent, the
         // underline marking the active tab; #e8eef4 is theme.text and #96a0ab
         // theme.textDim.
-        QVERIFY2(luaTrue(host, qsl("getLabelStyleSheet('BaseUI_tab_all'):find('#4fc1e9', 1, true) ~= nil")), "the active tab is not wearing the accent that marks it active");
-        QVERIFY2(luaTrue(host, qsl("getLabelStyleSheet('BaseUI_tab_tells'):find('#4fc1e9', 1, true) == nil")), "an inactive tab is wearing the active tab's accent");
-        QVERIFY2(luaTrue(host, qsl("getLabelText('BaseUI_tab_all'):find('#e8eef4', 1, true) ~= nil")), "the active tab is not wearing theme.text");
-        QVERIFY2(luaTrue(host, qsl("getLabelText('BaseUI_tab_tells'):find('#96a0ab', 1, true) ~= nil")), "an inactive tab is not wearing theme.textDim");
+        QVERIFY2(luaTrue(host, qsl("getLabelStyleSheet('BaseUI_tab_tells'):find('#4fc1e9', 1, true) ~= nil")), "the active tab is not wearing the accent that marks it active");
+        QVERIFY2(luaTrue(host, qsl("getLabelStyleSheet('BaseUI_tab_all'):find('#4fc1e9', 1, true) == nil")), "an inactive tab is wearing the active tab's accent");
+        QVERIFY2(luaTrue(host, qsl("getLabelText('BaseUI_tab_tells'):find('#e8eef4', 1, true) ~= nil")), "the active tab is not wearing theme.text");
+        QVERIFY2(luaTrue(host, qsl("getLabelText('BaseUI_tab_all'):find('#96a0ab', 1, true) ~= nil")), "an inactive tab is not wearing theme.textDim");
 
         // Two of the three, not all: the third was inactive and stays inactive.
         // The tab left behind keeps its text and only its colour moves, so the
         // colour clause is the one that has to fire for it.
-        QVERIFY(runLua(host, qsl("__starterUi.echoes, __starterUi.styles = 0, 0\nBaseUI.selectChatTab('tells')")));
+        QVERIFY(runLua(host, qsl("__starterUi.echoes, __starterUi.styles = 0, 0\nBaseUI.selectChatTab('channels')")));
         QVERIFY2(luaTrue(host, qsl("__starterUi.styles == 2")), "switching tabs did not restyle both the tab left behind and the tab taken up");
         QVERIFY2(luaTrue(host, qsl("__starterUi.echoes == 2")), "switching tabs did not re-echo both of them, so one kept the colour of the state it left");
-        QVERIFY2(luaTrue(host, qsl("BaseUI.chatTabLabels.tells.message == 'Tells'")), "the tab switched to kept its unread badge");
-        QVERIFY2(luaTrue(host, qsl("BaseUI.chatTabLabels.all.message == 'All'")), "the tab switched away from grew an unread badge it had not earned");
-        QVERIFY2(luaTrue(host, qsl("getLabelStyleSheet('BaseUI_tab_tells'):find('#4fc1e9', 1, true) ~= nil")), "the tab switched to did not take on the active tab's accent");
-        QVERIFY2(luaTrue(host, qsl("getLabelStyleSheet('BaseUI_tab_all'):find('#4fc1e9', 1, true) == nil")), "the tab switched away from kept the active tab's accent");
-        QVERIFY2(luaTrue(host, qsl("getLabelText('BaseUI_tab_tells'):find('#e8eef4', 1, true) ~= nil")), "the tab switched to did not take on theme.text");
-        QVERIFY2(luaTrue(host, qsl("getLabelText('BaseUI_tab_all'):find('#96a0ab', 1, true) ~= nil")), "the tab switched away from kept theme.text");
+        QVERIFY2(luaTrue(host, qsl("BaseUI.chatTabLabels.channels.message == 'Channels'")), "the tab switched to kept its unread badge");
+        QVERIFY2(luaTrue(host, qsl("BaseUI.chatTabLabels.tells.message == 'Tells'")), "the tab switched away from grew an unread badge it had not earned");
+        QVERIFY2(luaTrue(host, qsl("getLabelStyleSheet('BaseUI_tab_channels'):find('#4fc1e9', 1, true) ~= nil")), "the tab switched to did not take on the active tab's accent");
+        QVERIFY2(luaTrue(host, qsl("getLabelStyleSheet('BaseUI_tab_tells'):find('#4fc1e9', 1, true) == nil")), "the tab switched away from kept the active tab's accent");
+        QVERIFY2(luaTrue(host, qsl("getLabelText('BaseUI_tab_channels'):find('#e8eef4', 1, true) ~= nil")), "the tab switched to did not take on theme.text");
+        QVERIFY2(luaTrue(host, qsl("getLabelText('BaseUI_tab_tells'):find('#96a0ab', 1, true) ~= nil")), "the tab switched away from kept theme.text");
 
         // The guard reading a cache the previous refresh wrote.
         QVERIFY(runLua(host, qsl("__starterUi.echoes, __starterUi.styles = 0, 0")));
         feedLine(host, qsl("Bob says, 'hello everyone'"));
-        QVERIFY2(luaTrue(host, qsl("BaseUI.unread.all == 1")), "the line did not reach the All tab");
+        QVERIFY2(luaTrue(host, qsl("BaseUI.unread.all == 2")), "the line did not reach the All tab");
         QVERIFY2(luaTrue(host, qsl("__starterUi.echoes == 1 and __starterUi.styles == 0")), "a line arriving after a tab switch repainted more than the tab whose unread count moved");
-        QVERIFY2(luaTrue(host, qsl("getLabelText('BaseUI_tab_all'):find('All (1)', 1, true) ~= nil")), "the All tab is not showing the unread count it grew after the switch");
+        QVERIFY2(luaTrue(host, qsl("getLabelText('BaseUI_tab_all'):find('All (2)', 1, true) ~= nil")), "the All tab is not showing the unread count it grew after the switch");
     }
 
     // setLabelStyleSheet and echo reach these labels without telling Geyser, so
@@ -840,8 +840,7 @@ __starterUi.shapeCount = BaseUI.vitalsShapeCount()
         if (!host) {
             QFAIL("No active host available for the test.");
         }
-        QSignalSpy connected(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!connected.wait(3s)) {
+        if (!TestProfile::waitForConnection(host)) {
             QFAIL("Could not connect to the stub.");
         }
     }
@@ -868,10 +867,7 @@ __starterUi.shapeCount = BaseUI.vitalsShapeCount()
         return result;
     }
 
-    void deleteProfileDirectory(const QString& profileName)
-    {
-        TestProfile::removeProfileDirectory(profileName);
-    }
+    void deleteProfileDirectory(const QString& profileName) { TestProfile::removeProfileDirectory(profileName); }
 };
 
 #include "StarterUiTriggerCostTest.moc"

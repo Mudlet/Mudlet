@@ -29,8 +29,39 @@
 #include "VariableTreeDelegate.h"
 #include "utils.h"
 
+#include <QAccessible>
+#include <QScopedValueRollback>
 #include <QtEvents>
 #include <QToolTip>
+
+// Qt works a table's box out from its member rows alone, so a kept table none of whose member rows is ticked - one
+// of functions, say - would show as not kept while a profile save still writes it; its box carries a dash instead
+class TTreeWidget::VariableRow : public QTreeWidgetItem
+{
+public:
+    static constexpr int scmType = QTreeWidgetItem::UserType;
+
+    explicit VariableRow(const QStringList& strings)
+    : QTreeWidgetItem(strings, scmType)
+    {
+    }
+
+    QVariant data(const int column, const int role) const override
+    {
+        if (role != Qt::CheckStateRole || column != 0 || !mSaveWritesIt || !childCount()) {
+            return QTreeWidgetItem::data(column, role);
+        }
+        const QVariant state = QTreeWidgetItem::data(column, role);
+        const auto* pTree = static_cast<const TTreeWidget*>(treeWidget());
+        if ((pTree && !pTree->mKeptTablesDashed) || !state.isValid() || state.toInt() != Qt::Unchecked) {
+            return state;
+        }
+        return static_cast<int>(Qt::PartiallyChecked);
+    }
+
+    // Not a data role: setting one emits itemChanged, and slot_variableChanged() handles that as a click on the box
+    bool mSaveWritesIt = false;
+};
 
 TTreeWidget::TTreeWidget(QWidget* pW)
 : QTreeWidget(pW)
@@ -46,6 +77,15 @@ TTreeWidget::TTreeWidget(QWidget* pW)
     mIsDropAction = false;
     mpHost = nullptr;
     mOldParentID = 0;
+
+    // QAccessibleTree caches an interface per visual row and Qt clears that cache after an expand but not a collapse,
+    // so each row below a collapsed folder would reach a screen reader as the item that used to be there (Qt 6.11)
+    connect(this, &QTreeView::collapsed, this, [this]() {
+        if (QAccessible::isActive()) {
+            QAccessibleTableModelChangeEvent event(this, QAccessibleTableModelChangeEvent::ModelReset);
+            QAccessible::updateAccessibility(&event);
+        }
+    });
 }
 
 void TTreeWidget::setTreeType(TreeType type)
@@ -306,32 +346,51 @@ bool TTreeWidget::dropMimeData(QTreeWidgetItem* parent, int index, const QMimeDa
 struct TTreeWidget::VariableRowLook
 {
     QString saveToolTip;
+    // A row can only be hidden once it is in the tree, and the walk attaches each table after its members
+    QList<QTreeWidgetItem*> rowsToHide;
 };
 
-void TTreeWidget::buildVariableRows(VarUnit* pVarUnit, QTreeWidgetItem* pParent, TVar* pVariable, bool showHidden)
+void TTreeWidget::buildVariableRows(VarUnit* pVarUnit, QTreeWidgetItem* pParent, TVar* pVariable, const VariableRowFilter& filter)
 {
     // Old rows stand for variables this walk replaces, so drop them rather than re-validate by stamp
     clearVariableRows();
     mVariablesGeneration = pVarUnit->treeGeneration();
     //: Tooltip on a row in the editor's Variables view, offering to keep that variable between sessions
-    const VariableRowLook look{.saveToolTip = utils::richText(tr("Checked variables will be saved and loaded with your profile."))};
-    addVariableRows(pVarUnit, pParent, pVariable, showHidden, look);
+    VariableRowLook look{.saveToolTip = utils::richText(tr("Checked variables will be saved and loaded with your profile.")), .rowsToHide = {}};
+    // Lua may have changed since the last walk, and with it what the save can carry
+    mGlobalsWithoutRideAlong.reset();
+    addVariableRows(pVarUnit, pParent, pVariable, filter, look, false, QString());
+    for (QTreeWidgetItem* pRow : std::as_const(look.rowsToHide)) {
+        pRow->setHidden(true);
+    }
 }
 
-void TTreeWidget::addVariableRows(VarUnit* pVarUnit, QTreeWidgetItem* pParent, TVar* pVariable, bool showHidden, const VariableRowLook& look)
+// A row is ticked when a profile save writes its variable. tableWritten says whether the save writes the table
+// pVariable stands for, and globalName which global that table is or sits in.
+void TTreeWidget::addVariableRows(
+        VarUnit* pVarUnit, QTreeWidgetItem* pParent, TVar* pVariable, const VariableRowFilter& filter, VariableRowLook& look, const bool tableWritten, const QString& globalName)
 {
     QList<QTreeWidgetItem*> cList;
+    // The heading the globals sit under has no box to follow them
+    const bool underATable = pVariable != pVarUnit->getBase();
     for (TVar* child : pVariable->getChildren(true)) {
-        if (!showHidden && pVarUnit->isHidden(child)) {
+        const bool hidden = pVarUnit->isHidden(child);
+        const bool leftOut = !filter.showHidden && hidden;
+        // A kept member the user hid gets a row for its table's box to follow. One that is not kept gets
+        // none, and neither does one of Mudlet's own tables: ticking the table ticks every row under it,
+        // which would write a member the profile does not keep into it
+        if (leftOut && !(underATable && pVarUnit->isSaved(child) && pVarUnit->hiddenOnlyByUser(child))) {
             continue;
         }
-        auto pItem = new QTreeWidgetItem(QStringList() << child->getName());
+        auto pItem = new VariableRow(QStringList() << child->getName());
         pItem->setFlags(Qt::ItemIsEnabled | Qt::ItemIsSelectable | Qt::ItemIsDropEnabled | Qt::ItemIsDragEnabled | Qt::ItemIsAutoTristate | Qt::ItemIsUserCheckable);
         pItem->setToolTip(0, look.saveToolTip);
-        pItem->setCheckState(0, Qt::Unchecked);
-        if (pVarUnit->isSaved(child)) {
-            pItem->setCheckState(0, Qt::Checked);
-        }
+        const bool ownEntry = pVarUnit->isSaved(child);
+        // Asked only where it can matter, as the answer takes a walk of every saved global
+        const bool rideAlong = !tableWritten || ownEntry || rideAlongAllowed(pVarUnit, globalName);
+        const bool kept = pVarUnit->saveWrites(child, tableWritten, rideAlong);
+        pItem->setCheckState(0, kept ? Qt::Checked : Qt::Unchecked);
+        pItem->mSaveWritesIt = kept;
         if (!pVarUnit->shouldSave(child)) {
             // VariableTreeDelegate greys the row off this flag; a brush set here would keep the colour
             // of whichever theme the tree was built under
@@ -339,11 +398,20 @@ void TTreeWidget::addVariableRows(VarUnit* pVarUnit, QTreeWidgetItem* pParent, T
             const QString reason = pVarUnit->getUnsaveableReason(child);
             pItem->setToolTip(0, reason.isEmpty() ? QString() : utils::richText(reason));
         }
-        uiDesign::VariableTreeDelegate::setVariableRowData(pItem, child, pVarUnit->isHidden(child));
+        uiDesign::VariableTreeDelegate::setVariableRowData(pItem, child, hidden);
         mVariableForRow.insert(pItem, child);
         cList.append(pItem);
-        if (child->getValueType() == LUA_TTABLE) {
-            addVariableRows(pVarUnit, pItem, child, showHidden, look);
+        // Hidden, not left out: a table's box follows its member rows, so without them
+        // a table of functions could be ticked and saved, then read unticked once they are listed
+        if (leftOut || (!filter.showFunctions && child->getValueType() == LUA_TFUNCTION)) {
+            look.rowsToHide.append(pItem);
+        }
+        // A hidden table stands as one row: its box reads from its own entry, and rows below it would be
+        // built only to stay hidden
+        if (child->getValueType() == LUA_TTABLE && !leftOut) {
+            // A member with an entry of its own is ticked under a table the save leaves out, but not written
+            const bool written = kept && (tableWritten || !underATable);
+            addVariableRows(pVarUnit, pItem, child, filter, look, written, underATable ? globalName : child->getName());
         }
     }
     pParent->addChildren(cList);
@@ -427,4 +495,132 @@ bool TTreeWidget::rowCanBeSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem) const
     TVar* var = variableForRow(pVarUnit, pItem);
 
     return var && pVarUnit->shouldSave(var);
+}
+
+Qt::CheckState TTreeWidget::computedCheckState(QTreeWidgetItem* pItem)
+{
+    const QScopedValueRollback<bool> undashed(mKeptTablesDashed, false);
+    return pItem->checkState(0);
+}
+
+void TTreeWidget::setOwnCheckState(QTreeWidgetItem* pItem, const Qt::CheckState state)
+{
+    const Qt::ItemFlags flags = pItem->flags();
+    // Set on an auto-tristate row, the state goes to every row under it as well
+    const bool handedOn = pItem->childCount() && (flags & Qt::ItemIsAutoTristate);
+    if (handedOn) {
+        pItem->setFlags(flags & ~Qt::ItemIsAutoTristate);
+    }
+    pItem->setCheckState(0, state);
+    if (handedOn) {
+        pItem->setFlags(flags);
+    }
+}
+
+void TTreeWidget::setRowKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem, TVar* pVariable)
+{
+    setOwnCheckState(pItem, keptBySave(pVarUnit, pVariable) ? Qt::Checked : Qt::Unchecked);
+    refreshKeptTables(pVarUnit, {pItem});
+}
+
+void TTreeWidget::setRowsKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem)
+{
+    TVar* pVariable = variableForRow(pVarUnit, pItem);
+    if (!pVariable) {
+        return;
+    }
+    const SaveReach reach = saveReachOf(pVarUnit, pVariable);
+    setOwnCheckState(pItem, reach.kept ? Qt::Checked : Qt::Unchecked);
+    if (pItem->type() == VariableRow::scmType) {
+        static_cast<VariableRow*>(pItem)->mSaveWritesIt = reach.kept;
+    }
+    setMemberRowsKeptAsSaved(pVarUnit, pItem, reach.membersWritten, reach.globalName);
+    QList<QTreeWidgetItem*> ancestors;
+    for (QTreeWidgetItem* pAncestor = pItem->parent(); pAncestor; pAncestor = pAncestor->parent()) {
+        ancestors.append(pAncestor);
+    }
+    refreshKeptTables(pVarUnit, ancestors);
+    viewport()->update();
+}
+
+// Each member's tick as addVariableRows() works it out
+void TTreeWidget::setMemberRowsKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem, const bool tableWritten, const QString& globalName)
+{
+    for (int i = 0; i < pItem->childCount(); ++i) {
+        QTreeWidgetItem* pMember = pItem->child(i);
+        TVar* pVariable = variableForRow(pVarUnit, pMember);
+        if (!pVariable) {
+            continue;
+        }
+        const bool rideAlong = !tableWritten || pVarUnit->isSaved(pVariable) || rideAlongAllowed(pVarUnit, globalName);
+        const bool kept = pVarUnit->saveWrites(pVariable, tableWritten, rideAlong);
+        setOwnCheckState(pMember, kept ? Qt::Checked : Qt::Unchecked);
+        if (pMember->type() == VariableRow::scmType) {
+            static_cast<VariableRow*>(pMember)->mSaveWritesIt = kept;
+        }
+        setMemberRowsKeptAsSaved(pVarUnit, pMember, kept && tableWritten, globalName);
+    }
+}
+
+void TTreeWidget::refreshKeptTables(VarUnit* pVarUnit, const QList<QTreeWidgetItem*>& rows)
+{
+    bool changed = false;
+    for (QTreeWidgetItem* pItem : rows) {
+        // A row addVar() makes is a plain one, and only a row with member rows can carry the dash
+        if (!pItem || pItem->type() != VariableRow::scmType || !pItem->childCount()) {
+            continue;
+        }
+        auto* pRow = static_cast<VariableRow*>(pItem);
+        TVar* pVariable = variableForRow(pVarUnit, pItem);
+        const bool written = pVariable && keptBySave(pVarUnit, pVariable);
+        changed = changed || pRow->mSaveWritesIt != written;
+        pRow->mSaveWritesIt = written;
+    }
+    if (changed) {
+        // Qt is told of no change to the data, so nothing else repaints a dash this adds or takes away
+        viewport()->update();
+    }
+}
+
+// Taken from the walk a profile save makes (XMLexport::writeVariablePackage()) rather than from the rows: the
+// view's walk takes in a table two globals share under the first of them only, the save's walk under each
+bool TTreeWidget::rideAlongAllowed(VarUnit* pVarUnit, const QString& globalName)
+{
+    if (!mpHost) {
+        return true;
+    }
+    if (!mGlobalsWithoutRideAlong || mSavedVarsRideAlongWasFoundFor != pVarUnit->savedVars) {
+        LuaInterface saveTimeInterface(mpHost->getLuaInterface()->getState());
+        saveTimeInterface.getSavedVarsOf(*pVarUnit);
+        mGlobalsWithoutRideAlong = saveTimeInterface.savedRootsHoldingUnsaveableValues();
+        saveTimeInterface.releaseVariableReferences();
+        mSavedVarsRideAlongWasFoundFor = pVarUnit->savedVars;
+    }
+    return !mGlobalsWithoutRideAlong->contains(globalName);
+}
+
+// The tick a rebuild gives the variable's row, and whether the save writes its members along with it, worked out
+// down from its global as the save reaches it
+TTreeWidget::SaveReach TTreeWidget::saveReachOf(VarUnit* pVarUnit, TVar* pVariable)
+{
+    QList<TVar*> fromTheVariable;
+    for (TVar* pVar = pVariable; pVar && pVar != pVarUnit->getBase(); pVar = pVar->getParent()) {
+        fromTheVariable.append(pVar);
+    }
+    if (fromTheVariable.isEmpty()) {
+        return {};
+    }
+    SaveReach reach{.globalName = fromTheVariable.constLast()->getName()};
+    for (qsizetype i = fromTheVariable.size() - 1; i >= 0; --i) {
+        TVar* pVar = fromTheVariable.at(i);
+        const bool rideAlong = !reach.membersWritten || pVarUnit->isSaved(pVar) || rideAlongAllowed(pVarUnit, reach.globalName);
+        reach.kept = pVarUnit->saveWrites(pVar, reach.membersWritten, rideAlong);
+        reach.membersWritten = reach.kept && (reach.membersWritten || i == fromTheVariable.size() - 1);
+    }
+    return reach;
+}
+
+bool TTreeWidget::keptBySave(VarUnit* pVarUnit, TVar* pVariable)
+{
+    return saveReachOf(pVarUnit, pVariable).kept;
 }

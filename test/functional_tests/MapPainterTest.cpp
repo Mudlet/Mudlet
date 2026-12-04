@@ -36,6 +36,7 @@
 #include <QtTest/QtTest>
 
 #include <memory>
+#include <numbers>
 
 #include "ExitAppearance.h"
 #include "Host.h"
@@ -359,6 +360,101 @@ private slots:
         mpHost->mMapperShowRoomBorders = false;
     }
 
+    // A room with a special exit has a white dot on its top right corner: on a round room where its edge crosses the
+    // diagonal, so it stays on the room; and none with the markers turned off
+    void aSpecialExitIsADotOnTheRoomsCorner()
+    {
+        TRoom* pRoom = roomDB()->getRoom(scmWestRoom);
+        QVERIFY(pRoom);
+        pRoom->setSpecialExit(scmEastRoom, qsl("climb tree"));
+        const bool savedMarkers = mpHost->mMapperShowSpecialExitMarkers;
+        auto restore = qScopeGuard([this, savedMarkers]() {
+            mpHost->mMapperShowSpecialExitMarkers = savedMarkers;
+        });
+        const auto drawn = [&](const bool round) {
+            TMapPainter::View roomView = view();
+            roomView.mBubbleMode = round;
+            TMapPainter painter;
+            painter.setView(roomView);
+            QImage image = blankImage();
+            QPainter imagePainter(&image);
+            QFont roomIdFont;
+            QFont roomNameFont;
+            QPen pen;
+            const QPointF centre = onImage(QPointF(0, 0));
+            painter.drawRoom(imagePainter, roomIdFont, roomNameFont, pen, pRoom, false, false, false, -1, centre.x(), centre.y(), false);
+            return image;
+        };
+        // Half the default rSize of 0.5 is a quarter of the cell from the centre to the room's edge
+        const qreal halfRoom = scmRoomPixels / 4.0;
+        const QPointF centre = onImage(QPointF(0, 0));
+        const QPoint squareCorner = (centre + QPointF(halfRoom, -halfRoom)).toPoint();
+        const QPoint roundCorner = (centre + QPointF(halfRoom, -halfRoom) / std::numbers::sqrt2).toPoint();
+
+        mpHost->mMapperShowSpecialExitMarkers = true;
+        const QImage square = drawn(false);
+        QVERIFY2(square.pixelColor(squareCorner) == QColor(Qt::white), qPrintable(saved(square, qsl("special-exit-square"))));
+        const QImage round = drawn(true);
+        QVERIFY2(round.pixelColor(roundCorner) == QColor(Qt::white), qPrintable(saved(round, qsl("special-exit-round"))));
+        // Off the circle, where the square room's corner would be
+        QVERIFY2(round.pixelColor(squareCorner) != QColor(Qt::white), qPrintable(saved(round, qsl("special-exit-round"))));
+
+        mpHost->mMapperShowSpecialExitMarkers = false;
+        const QImage off = drawn(false);
+        QVERIFY2(off.pixelColor(squareCorner) != QColor(Qt::white), qPrintable(saved(off, qsl("special-exit-off"))));
+    }
+
+    // A round room in grid mode is drawn rSize of its cell like any other, though its square fills the cell, so its
+    // dot goes on the circle and not where the cell's corner would put it
+    void aRoundGridRoomsSpecialExitDotIsOnItsEdge()
+    {
+        TRoom* pRoom = roomDB()->getRoom(scmWestRoom);
+        QVERIFY(pRoom);
+        pRoom->setSpecialExit(scmEastRoom, qsl("climb tree"));
+        const bool savedMarkers = mpHost->mMapperShowSpecialExitMarkers;
+        auto restore = qScopeGuard([this, savedMarkers]() {
+            mpHost->mMapperShowSpecialExitMarkers = savedMarkers;
+        });
+        mpHost->mMapperShowSpecialExitMarkers = true;
+        TMapPainter::View roomView = view();
+        roomView.mBubbleMode = true;
+        TMapPainter painter;
+        painter.setView(roomView);
+        QImage image = blankImage();
+        {
+            QPainter imagePainter(&image);
+            QFont roomIdFont;
+            QFont roomNameFont;
+            QPen pen;
+            const QPointF centre = onImage(QPointF(0, 0));
+            painter.drawRoom(imagePainter, roomIdFont, roomNameFont, pen, pRoom, true, false, false, -1, centre.x(), centre.y(), false);
+        }
+        // Half the default rSize of 0.5 is a quarter of the cell from the centre to the room's edge, where the circle
+        // crosses the diagonal, with the same gap around it as outside grid mode
+        const qreal halfRoom = scmRoomPixels / 4.0;
+        const QPointF onCircle = onImage(QPointF(0, 0)) + QPointF(halfRoom, -halfRoom) / std::numbers::sqrt2;
+        // The dot is a few pixels across, so where it is centred tells more than whether one pixel is white
+        QPointF sum;
+        int whitePixels = 0;
+        for (int y = 0; y < image.height(); ++y) {
+            for (int x = 0; x < image.width(); ++x) {
+                if (image.pixelColor(x, y) == QColor(Qt::white)) {
+                    sum += QPointF(x + 0.5, y + 0.5);
+                    ++whitePixels;
+                }
+            }
+        }
+        QVERIFY2(whitePixels > 0, qPrintable(saved(image, qsl("special-exit-round-grid"))));
+        const QPointF dotCentre = sum / whitePixels;
+        QVERIFY2(QLineF(dotCentre, onCircle).length() < 1.0,
+                 qPrintable(qsl("the dot is centred at %1,%2, not on the circle at %3,%4: %5")
+                                    .arg(dotCentre.x())
+                                    .arg(dotCentre.y())
+                                    .arg(onCircle.x())
+                                    .arg(onCircle.y())
+                                    .arg(saved(image, qsl("special-exit-round-grid")))));
+    }
+
     // A room fills rSize of its cell, centred on its coordinates, in its environment's colour
     void aRoomIsFilledWithItsEnvironmentColour()
     {
@@ -385,6 +481,80 @@ private slots:
         const int quarterCell = qRound(scmRoomPixels / 4);
         QVERIFY2(image.pixelColor(westCentre + QPoint(quarterCell - 2, 0)) == QColor(Qt::red), qPrintable(saved(image, qsl("rooms"))));
         QVERIFY2(image.pixelColor(westCentre + QPoint(quarterCell + 2, 0)) == QColor(Qt::black), qPrintable(saved(image, qsl("rooms"))));
+    }
+
+    // A pixel reads back as the map coordinates a room there is drawn at, and nothing before rooms are laid out
+    void aPixelReadsBackAsTheMapCoordinatesDrawnThere()
+    {
+        const TMapPainter::View laidOut = view();
+        for (const QPointF& mapPoint : {QPointF(0, 0), QPointF(2, 0), QPointF(-1.5, 2.25)}) {
+            const std::optional<QPointF> read = laidOut.mapPointAt(onImage(mapPoint));
+            QVERIFY(read);
+            QCOMPARE(*read, mapPoint);
+        }
+        TMapPainter::View notLaidOut;
+        QVERIFY(!notLaidOut.mapPointAt(QPointF(10, 10)));
+    }
+
+    // Once the map is deleted the widget reads no coordinates, though its last frame's scale is still there
+    void aDeletedMapReadsNoCoordinates()
+    {
+        setUpPlayerView();
+        T2DMap mapperMap;
+        mapperMap.mpMap = map();
+        mapperMap.mpHost = mpHost;
+        mapperMap.init();
+        mapperMap.resize(scmImageWidth, scmImageHeight);
+        mapperMap.grab();
+        const QPoint westCentre = onImage(QPointF(0, 0)).toPoint();
+        QVERIFY(mapperMap.mapPointAt(westCentre));
+
+        map()->mapClear();
+        mapperMap.grab();
+        QVERIFY(!mapperMap.mapPointAt(westCentre));
+    }
+
+    // Before the next repaint the frame drawn is still the one under the mouse: its level is the one read, not one a
+    // level change has gone to, and an area deleted since reads nothing
+    void theCoordinatesAreOfTheFrameDrawn()
+    {
+        setUpPlayerView();
+        T2DMap mapperMap;
+        mapperMap.mpMap = map();
+        mapperMap.mpHost = mpHost;
+        mapperMap.init();
+        // Editing, so the level button steps onto level 1, which has no rooms
+        mapperMap.mMapViewOnly = false;
+        mapperMap.resize(scmImageWidth, scmImageHeight);
+        mapperMap.grab();
+        QCOMPARE(mapperMap.lastFrameZLevel(), 0);
+        mapperMap.slot_shiftZup();
+        QCOMPARE(mapperMap.getZLevel(), 1);
+        QCOMPARE(mapperMap.lastFrameZLevel(), 0);
+
+        const QPoint westCentre = onImage(QPointF(0, 0)).toPoint();
+        QVERIFY(mapperMap.mapPointAt(westCentre));
+        QVERIFY(roomDB()->removeArea(mAreaId));
+        QVERIFY(!mapperMap.mapPointAt(westCentre));
+    }
+
+    // An area with no rooms yet is drawn like any other, so the mouse reads coordinates there too, as it does in the
+    // frontend with no window: a script may place the area's first room or a label by them
+    void anAreaWithNoRoomsReadsCoordinates()
+    {
+        setUpPlayerView();
+        const int emptyAreaId = roomDB()->addArea(qsl("Empty area"));
+        QVERIFY(emptyAreaId > 0);
+        T2DMap mapperMap;
+        mapperMap.mpMap = map();
+        mapperMap.mpHost = mpHost;
+        mapperMap.init();
+        mapperMap.resize(scmImageWidth, scmImageHeight);
+        mapperMap.grab();
+        mapperMap.switchArea(emptyAreaId);
+        mapperMap.grab();
+        QCOMPARE(mapperMap.getAreaId(), emptyAreaId);
+        QVERIFY2(mapperMap.mapPointAt(QPoint(scmImageWidth / 2, scmImageHeight / 2)), "no coordinates in an area without rooms");
     }
 
     // A room whose environment has no colour of its own takes the default room colour, which unset is the map's red
@@ -556,6 +726,206 @@ private slots:
         QVERIFY2(!TMapPainter::returnExitHasCustomLine(*pWestRoom, exit), "a custom line stopping a room short of the west room stood in for its exit");
     }
 
+    // The west room's exits east and north both lead to the east room, whose one way back, west, pairs with the exit
+    // east: so the east room's custom line west stands in for that exit only, not for the one north as well
+    void aCustomLineBackStandsInOnlyForTheExitItPairsWith()
+    {
+        TRoom* pWestRoom = roomDB()->getRoom(scmWestRoom);
+        TRoom* pEastRoom = roomDB()->getRoom(scmEastRoom);
+        QVERIFY(map()->setExit(scmWestRoom, scmEastRoom, DIR_NORTH));
+        pEastRoom->customLines[qsl("w")] = {QPointF(1, 1), QPointF(0, 0)};
+        TMapPainter::ExitToPaint east;
+        east.destination = pEastRoom;
+        east.destinationId = scmEastRoom;
+        east.direction = DIR_EAST;
+        TMapPainter::ExitToPaint north = east;
+        north.direction = DIR_NORTH;
+
+        QVERIFY(TMapPainter::returnExitHasCustomLine(*pWestRoom, east));
+        QCOMPARE(TMapPainter::wayBack(*pWestRoom, north), 0);
+        QVERIFY2(!TMapPainter::returnExitHasCustomLine(*pWestRoom, north), "the custom line for the exit east hid the exit north");
+    }
+
+    // Each exit back pairs with one exit, and both rooms come to the same pairs: otherwise one room draws a two-way line
+    // the other draws again as a one-way arrow, or a pair both rooms could walk is left with two arrows
+    void bothRoomsComeToTheSamePairs()
+    {
+        TRoom* pWestRoom = roomDB()->getRoom(scmWestRoom);
+        TRoom* pEastRoom = roomDB()->getRoom(scmEastRoom);
+        const auto exitTo = [](TRoom* pDestination, const int direction) {
+            TMapPainter::ExitToPaint exit;
+            exit.destination = pDestination;
+            exit.destinationId = pDestination->getId();
+            exit.direction = direction;
+            return exit;
+        };
+        const auto checkPairs = [&](const QList<int>& westExits, const QList<int>& eastExits) {
+            for (const int direction : {DIR_NORTH, DIR_NORTHEAST, DIR_EAST, DIR_SOUTHEAST, DIR_SOUTH, DIR_SOUTHWEST, DIR_WEST, DIR_NORTHWEST}) {
+                QVERIFY(map()->setExit(scmWestRoom, westExits.contains(direction) ? scmEastRoom : -1, direction));
+                QVERIFY(map()->setExit(scmEastRoom, eastExits.contains(direction) ? scmWestRoom : -1, direction));
+            }
+            for (const int direction : westExits) {
+                const int back = TMapPainter::wayBack(*pWestRoom, exitTo(pEastRoom, direction));
+                QVERIFY2(back, qPrintable(qsl("west exit %1 has no pair").arg(direction)));
+                QCOMPARE(TMapPainter::wayBack(*pEastRoom, exitTo(pWestRoom, back)), direction);
+            }
+            for (const int direction : eastExits) {
+                const int back = TMapPainter::wayBack(*pEastRoom, exitTo(pWestRoom, direction));
+                QVERIFY2(back, qPrintable(qsl("east exit %1 has no pair").arg(direction)));
+                QCOMPARE(TMapPainter::wayBack(*pWestRoom, exitTo(pEastRoom, back)), direction);
+            }
+        };
+        checkPairs({DIR_NORTH, DIR_SOUTHWEST}, {DIR_NORTHEAST, DIR_NORTHWEST});
+        checkPairs({DIR_NORTH, DIR_EAST}, {DIR_NORTHEAST, DIR_NORTHWEST});
+    }
+
+    // An exit looping back into its own room is not its own way back: it keeps its arrow unless the reverse exit loops
+    // there too
+    void aLoopIsOneWayUnlessTheReverseExitLoopsToo()
+    {
+        TRoom* pWestRoom = roomDB()->getRoom(scmWestRoom);
+        QVERIFY(map()->setExit(scmWestRoom, scmWestRoom, DIR_NORTH));
+        TMapPainter::ExitToPaint north;
+        north.destination = pWestRoom;
+        north.destinationId = scmWestRoom;
+        north.direction = DIR_NORTH;
+
+        QVERIFY2(TMapPainter::exitIsOneWay(*pWestRoom, north, true), "a loop alone was drawn as two-way, with no arrow");
+        QVERIFY(map()->setExit(scmWestRoom, scmWestRoom, DIR_SOUTH));
+        QVERIFY(!TMapPainter::exitIsOneWay(*pWestRoom, north, true));
+        QCOMPARE(TMapPainter::wayBack(*pWestRoom, north), DIR_SOUTH);
+    }
+
+    // With several pairs between two rooms, each line goes in through the exit back it pairs with, so both lines of a
+    // pair take one path: the west room's exit east pairs with the east room's exit northwest, not its first exit back
+    void bothLinesOfAPairTakeOnePath()
+    {
+        TRoom* pWestRoom = roomDB()->getRoom(scmWestRoom);
+        TRoom* pEastRoom = roomDB()->getRoom(scmEastRoom);
+        QVERIFY(map()->setExit(scmWestRoom, scmEastRoom, DIR_NORTH));
+        QVERIFY(map()->setExit(scmEastRoom, -1, DIR_WEST));
+        QVERIFY(map()->setExit(scmEastRoom, scmWestRoom, DIR_NORTHEAST));
+        QVERIFY(map()->setExit(scmEastRoom, scmWestRoom, DIR_NORTHWEST));
+        TMapPainter::View pathView = view();
+        pathView.mDirectionalExitLines = true;
+        TMapPainter painter;
+        painter.setView(pathView);
+        TMapPainter::ExitToPaint east;
+        east.destination = pEastRoom;
+        east.destinationId = scmEastRoom;
+        east.direction = DIR_EAST;
+        TMapPainter::ExitToPaint northwest;
+        northwest.destination = pWestRoom;
+        northwest.destinationId = scmWestRoom;
+        northwest.direction = DIR_NORTHWEST;
+        QCOMPARE(TMapPainter::wayBack(*pWestRoom, east), DIR_NORTHWEST);
+        const QPointF westCentre = onImage(QPointF(0, 0));
+        const QPointF eastCentre = onImage(QPointF(2, 0));
+
+        const QVector<QPointF> eastPath = painter.exitLinePath(*pWestRoom, east, westCentre, eastCentre);
+        const QVector<QPointF> northwestPath = painter.exitLinePath(*pEastRoom, northwest, eastCentre, westCentre);
+
+        // Out of the west room's east stub and in through the east room's northwest stub, and the same path back
+        const QVector<QPointF> expected{westCentre, onImage(QPointF(0.5, 0)), onImage(QPointF(1.5, 0.5)), eastCentre};
+        QCOMPARE(eastPath, expected);
+        QCOMPARE(northwestPath, QVector<QPointF>(expected.crbegin(), expected.crend()));
+    }
+
+    // The map and its exported image decide one-way alike: with the east room's one way back, west, paired with the
+    // exit east, the exit north is one-way there too
+    void anExitNoExitBackPairsWithIsOneWay()
+    {
+        QVERIFY(map()->setExit(scmWestRoom, scmEastRoom, DIR_NORTH));
+        TMapPainter::ExitToPaint east;
+        east.destination = roomDB()->getRoom(scmEastRoom);
+        east.destinationId = scmEastRoom;
+        east.direction = DIR_EAST;
+        TMapPainter::ExitToPaint north = east;
+        north.direction = DIR_NORTH;
+        const TRoom& westRoom = *roomDB()->getRoom(scmWestRoom);
+
+        QVERIFY(!TMapPainter::exitIsOneWay(westRoom, east, true));
+        QVERIFY(TMapPainter::exitIsOneWay(westRoom, north, true));
+        QVERIFY(TMapPainter::exitIsOneWay(westRoom, north, false));
+    }
+
+    // The export's own drawing, not only the decision it shares: with the east room's one way back paired with the exit
+    // east, the exit north is one-way there, dashed, as the map draws it with an arrow
+    void anExportDrawsAnExitNoExitBackPairsWithAsOneWay()
+    {
+        QVERIFY(map()->setExit(scmWestRoom, scmEastRoom, DIR_NORTH));
+        TMapPainter::View exportView = view();
+        exportView.mDirectionalExitLines = true;
+        TMapPainter painter;
+        painter.setView(exportView);
+        QObject saveOwner;
+        const QString exportFile = qsl("%1/one-way-north.png").arg(mConfigDir.path());
+        const auto [started, message] = painter.exportArea(mAreaId, exportFile, 0, 1.0, false, &saveOwner);
+        QVERIFY2(started, qPrintable(message));
+        const QImage image = exported(&saveOwner, exportFile);
+        // Three rooms across at 50 pixels each, with two rooms' padding around: the west room's centre at 100,100 and
+        // the east room's at 200,100
+        QCOMPARE(image.size(), QSize(350, 250));
+        const QColor background = image.pixelColor(5, 5);
+        // The bent stretch from the west room's north stub to the east room's west stub, clear of both rooms
+        const QPointF from(100, 75);
+        const QPointF to(175, 100);
+        // Pixel by pixel along it: a dash's gap is only a few pixels long
+        int samples = 0;
+        int gaps = 0;
+        const int steps = qRound(QLineF(from, to).length() * 2);
+        for (int step = steps / 5; step <= steps * 4 / 5; ++step) {
+            const QPointF point = from + (to - from) * (static_cast<qreal>(step) / steps);
+            ++samples;
+            gaps += image.pixelColor(point.toPoint()) == background;
+        }
+        QVERIFY2(gaps < samples, qPrintable(qsl("the exit north was not drawn at all. %1").arg(saved(image, qsl("export-one-way")))));
+        QVERIFY2(gaps > samples / 10, qPrintable(qsl("the exit north was drawn solid, as two-way. %1").arg(saved(image, qsl("export-one-way")))));
+    }
+
+    // A line keeps the shape it had: unpaired, the exit north still bends into the east room through its exit back
+    void anUnpairedExitStillBendsInThroughAnExitBack()
+    {
+        QVERIFY(map()->setExit(scmWestRoom, scmEastRoom, DIR_NORTH));
+        TMapPainter::View pathView = view();
+        pathView.mDirectionalExitLines = true;
+        TMapPainter painter;
+        painter.setView(pathView);
+        TMapPainter::ExitToPaint north;
+        north.destination = roomDB()->getRoom(scmEastRoom);
+        north.destinationId = scmEastRoom;
+        north.direction = DIR_NORTH;
+        const QPointF from = onImage(QPointF(0, 0));
+        const QPointF to = onImage(QPointF(2, 0));
+
+        const QVector<QPointF> path = painter.exitLinePath(*roomDB()->getRoom(scmWestRoom), north, from, to);
+
+        // Out of the west room's north stub, in through the east room's west stub
+        QCOMPARE(path.size(), 4);
+        QCOMPARE(path.at(2), onImage(QPointF(1.5, 0)));
+    }
+
+    // The export decides alike: the exit north is drawn there, so the export with it differs from one without it
+    void anExportDrawsAnExitTheCustomLineBackDoesNotPairWith()
+    {
+        roomDB()->getRoom(scmEastRoom)->customLines[qsl("w")] = {QPointF(1, 1), QPointF(0, 0)};
+        const auto exportedMap = [this](const QString& name) {
+            TMapPainter::View exportView = view();
+            exportView.mDirectionalExitLines = true;
+            TMapPainter painter;
+            painter.setView(exportView);
+            QObject saveOwner;
+            const QString exportFile = qsl("%1/%2.png").arg(mConfigDir.path(), name);
+            const auto [started, message] = painter.exportArea(mAreaId, exportFile, 0, 1.0, false, &saveOwner);
+            return started ? exported(&saveOwner, exportFile) : QImage();
+        };
+        const QImage without = exportedMap(qsl("without-north"));
+        QVERIFY(map()->setExit(scmWestRoom, scmEastRoom, DIR_NORTH));
+        const QImage with = exportedMap(qsl("with-north"));
+        QVERIFY(!without.isNull() && !with.isNull());
+        QVERIFY2(with != without, qPrintable(qsl("the exit north was left out of the export: ") + saved(with, qsl("export-with-north"))));
+    }
+
     // Two rooms just left of the view, whose east exits lead to each other: their bent line runs through their east
     // stubs half a cell to the right, inside the view, though both rooms' centres are outside it
     void aBentLineFromRoomsJustOutsideTheViewIsDrawn()
@@ -588,7 +958,7 @@ private slots:
             painter.paintRoomExits(imagePainter, pen, exitList, pArea, 0, roomBounds, viewportRooms, exitWidth, areaExitsMap);
         }
 
-        // Along the stretch joining the two east stubs; dotted, as neither exit's reverse leads back
+        // Along the stretch joining the two east stubs, solid since each east exit is the other's way back
         const int stubX = originX + qRound(scmRoomPixels / 2);
         int drawn = 0;
         for (int y = scmOriginY + 10; y < scmOriginY + 2 * qRound(scmRoomPixels) - 10; ++y) {
@@ -597,6 +967,137 @@ private slots:
             }
         }
         QVERIFY2(drawn > 20, qPrintable(qsl("%1 pixels drawn. %2").arg(drawn).arg(saved(image, qsl("edge-bent")))));
+    }
+
+    // North from the west room leads to the east room, whose west exit leads back: walkable both ways, so with
+    // directional lines it is one solid line without an arrow, the way back drawing the same bent path. Straight
+    // lines keep calling it one-way, as the east room's south exit does not lead back.
+    void aWayBackThroughAnotherExitIsTwoWayWithDirectionalLines()
+    {
+        QVERIFY(map()->setExit(scmWestRoom, -1, DIR_EAST));
+        QVERIFY(map()->setExit(scmWestRoom, scmEastRoom, DIR_NORTH));
+        TArea* pArea = roomDB()->getArea(mAreaId);
+        QVERIFY(pArea);
+
+        const auto paintedExits = [&](const bool directional) {
+            TMapPainter::View exitsView = view();
+            exitsView.mDirectionalExitLines = directional;
+            TMapPainter painter;
+            painter.setView(exitsView);
+            QImage image = blankImage();
+            QPainter imagePainter(&image);
+            QPen pen(Qt::white);
+            const float exitWidth = 3.0f;
+            pen.setWidthF(exitWidth);
+            imagePainter.setPen(pen);
+            const QRect roomBounds = TMapPainter::viewportRoomBounds(scmOriginX, scmOriginY, scmRoomPixels, scmRoomPixels, scmImageWidth, scmImageHeight);
+            const QList<int> viewportRooms = pArea->getGridIndex().roomsInViewport(0, roomBounds.left(), roomBounds.right(), roomBounds.top(), roomBounds.bottom());
+            QList<TMapPainter::ExitToPaint> exitList;
+            QMap<int, QPointF> areaExitsMap;
+            painter.paintRoomExits(imagePainter, pen, exitList, pArea, 0, roomBounds, viewportRooms, exitWidth, areaExitsMap);
+            return image;
+        };
+        const auto arrowPixels = [](const QImage& image) {
+            int count = 0;
+            for (int y = 0; y < image.height(); ++y) {
+                for (int x = 0; x < image.width(); ++x) {
+                    count += image.pixelColor(x, y) == ExitAppearance::oneWayArrowColor();
+                }
+            }
+            return count;
+        };
+
+        const QImage straight = paintedExits(false);
+        QVERIFY2(arrowPixels(straight) > 0, qPrintable(saved(straight, qsl("way-back-straight"))));
+        const QImage bent = paintedExits(true);
+        QVERIFY2(arrowPixels(bent) == 0, qPrintable(saved(bent, qsl("way-back-bent"))));
+        // The west room's north stub, which only the bent line draws
+        QVERIFY2(bent.pixelColor(onImage(QPointF(0, 0.4)).toPoint()) == QColor(Qt::white), qPrintable(saved(bent, qsl("way-back-bent"))));
+
+        // With no way back at all it stays one-way either way
+        QVERIFY(map()->setExit(scmEastRoom, -1, DIR_WEST));
+        const QImage oneWay = paintedExits(true);
+        QVERIFY2(arrowPixels(oneWay) > 0, qPrintable(saved(oneWay, qsl("way-back-none"))));
+    }
+
+    // An exported ring sits outside the room's border, which the room is drawn with after its exits: a thick one
+    // would otherwise cover it
+    void anExportedRingClearsTheRoomsBorder()
+    {
+        QVERIFY(map()->setExit(scmWestRoom, scmWestRoom, DIR_EAST));
+        QVERIFY(map()->setExit(scmEastRoom, -1, DIR_WEST));
+        const QColor savedForeground = mpHost->mFgColor_2;
+        auto restore = qScopeGuard([this, savedForeground]() {
+            mpHost->mFgColor_2 = savedForeground;
+        });
+        mpHost->mFgColor_2 = lineColour();
+        TRoom* pWestRoom = roomDB()->getRoom(scmWestRoom);
+
+        const auto ringPixels = [&](const QString& name) {
+            TMapPainter painter;
+            painter.setView(view());
+            QObject saveOwner;
+            const QString exportFile = qsl("%1/ring-%2.png").arg(mConfigDir.path(), name);
+            const auto [started, message] = painter.exportArea(mAreaId, exportFile, 0, 4.0, false, &saveOwner);
+            if (!started) {
+                return -1;
+            }
+            const QImage image = exported(&saveOwner, exportFile);
+            int count = 0;
+            for (int y = 0; y < image.height(); ++y) {
+                for (int x = 0; x < image.width(); ++x) {
+                    count += image.pixelColor(x, y) == lineColour();
+                }
+            }
+            return count;
+        };
+
+        const int unbordered = ringPixels(qsl("unbordered"));
+        QVERIFY2(unbordered > 0, qPrintable(qsl("no ring exported (%1)").arg(unbordered)));
+        pWestRoom->mBorderColor = QColor(Qt::magenta);
+        pWestRoom->mBorderThickness = 20;
+        const int bordered = ringPixels(qsl("bordered"));
+        QVERIFY2(bordered * 10 >= unbordered * 9, qPrintable(qsl("the border covered the ring: %1 pixels of it shown, %2 without a border").arg(bordered).arg(unbordered)));
+    }
+
+    // An exit back into its own room is a hollow ring just outside the room on that side, with or without directional
+    // lines: a line from the room to itself has no length to show
+    void anExitBackIntoItsOwnRoomIsARing()
+    {
+        QVERIFY(map()->setExit(scmWestRoom, scmWestRoom, DIR_EAST));
+        QVERIFY(map()->setExit(scmEastRoom, -1, DIR_WEST));
+        TArea* pArea = roomDB()->getArea(mAreaId);
+        QVERIFY(pArea);
+
+        for (const bool directional : {false, true}) {
+            TMapPainter::View exitsView = view();
+            exitsView.mDirectionalExitLines = directional;
+            TMapPainter painter;
+            painter.setView(exitsView);
+            QImage image = blankImage();
+            {
+                QPainter imagePainter(&image);
+                QPen pen(Qt::white);
+                const float exitWidth = 2.0f;
+                pen.setWidthF(exitWidth);
+                imagePainter.setPen(pen);
+                const QRect roomBounds = TMapPainter::viewportRoomBounds(scmOriginX, scmOriginY, scmRoomPixels, scmRoomPixels, scmImageWidth, scmImageHeight);
+                const QList<int> viewportRooms = pArea->getGridIndex().roomsInViewport(0, roomBounds.left(), roomBounds.right(), roomBounds.top(), roomBounds.bottom());
+                QList<TMapPainter::ExitToPaint> exitList;
+                QMap<int, QPointF> areaExitsMap;
+                painter.paintRoomExits(imagePainter, pen, exitList, pArea, 0, roomBounds, viewportRooms, exitWidth, areaExitsMap);
+            }
+
+            // The room's edge is a quarter cell east of its centre at the default room size; the ring's radius is
+            // 0.15 of a cell, so its centre is 0.4 of a cell east and its far side 0.55
+            const QString where = saved(image, directional ? qsl("loop-bent") : qsl("loop-straight"));
+            QVERIFY2(image.pixelColor(onImage(QPointF(0.55, 0)).toPoint() - QPoint(1, 0)) == QColor(Qt::white), qPrintable(where));
+            QVERIFY2(image.pixelColor(onImage(QPointF(0.4, 0.15)).toPoint()) == QColor(Qt::white), qPrintable(where));
+            QVERIFY2(image.pixelColor(onImage(QPointF(0.4, 0)).toPoint()) == QColor(Qt::black), qPrintable(where));
+            // Nothing beyond the ring, nor on the room's other side
+            QVERIFY2(image.pixelColor(onImage(QPointF(0.7, 0)).toPoint()) == QColor(Qt::black), qPrintable(where));
+            QVERIFY2(image.pixelColor(onImage(QPointF(-0.4, 0)).toPoint()) == QColor(Qt::black), qPrintable(where));
+        }
     }
 
     // An image label is scaled to fill the rectangle it is given
@@ -1060,6 +1561,205 @@ private slots:
         QVERIFY2(failure.isEmpty(), qPrintable(failure + qsl("; ") + saved(image, qsl("mapper-widget"))));
         QCOMPARE(mapperMap.getAreaId(), mAreaId);
         QCOMPARE(mapperMap.getCenterRoomId(), scmWestRoom);
+    }
+
+    // Viewing, the map cannot be panned so far that no room is left in view; editing, it can go anywhere. Each view
+    // goes by its own mode, as map windows keep one apiece, whatever the profile's says.
+    void viewingKeepsTheMapsRoomsInView()
+    {
+        setUpPlayerView();
+        hideInfoBox();
+        const bool savedViewOnly = mpHost->mMapViewOnly;
+        auto restore = qScopeGuard([this, savedViewOnly]() {
+            mpHost->mMapViewOnly = savedViewOnly;
+        });
+        // Panned a hundred rooms east of the east room, the player's room still the one the view last followed
+        TMapPainter::View panned = playerView();
+        panned.mAreaID = mAreaId;
+        panned.mRoomID = scmWestRoom;
+        panned.mShiftMode = true;
+        panned.mMapCenterX = 102.0;
+        panned.mMapCenterY = 0.0;
+
+        for (const bool viewOnly : {true, false}) {
+            panned.mMapViewOnly = viewOnly;
+            mpHost->mMapViewOnly = !viewOnly;
+            // A pending move would centre on the player instead, whatever the pan
+            map()->mNewMove = false;
+            TMapPainter painter;
+            TMapPainter::PaintResult result;
+            const QImage image = paintedView(painter, panned, result);
+            if (viewOnly) {
+                // The east room, at x 2, is a room in from the view's west edge
+                QVERIFY2(result.view.mMapCenterX < 102.0, qPrintable(saved(image, qsl("pan-viewing"))));
+                const qreal westEdge = result.view.mMapCenterX - result.view.xspan / 2.0;
+                QVERIFY2(westEdge <= 1.0 + 1e-6, qPrintable(qsl("the view starts at x %1, past the east room. %2").arg(westEdge).arg(saved(image, qsl("pan-viewing")))));
+                QVERIFY2(holds(image, QColor(Qt::blue)), qPrintable(saved(image, qsl("pan-viewing"))));
+            } else {
+                QCOMPARE(result.view.mMapCenterX, 102.0);
+            }
+        }
+    }
+
+    // The same north and south. The rooms are moved off y 0, where a y bound with its sign flipped would be the same,
+    // to 3 north: the view's y runs south, so its rooms are at -3 there, and must stay a room inside either edge
+    void viewingKeepsTheMapsRoomsInViewNorthAndSouth()
+    {
+        setUpPlayerView();
+        hideInfoBox();
+        for (const int roomId : {scmWestRoom, scmEastRoom}) {
+            TRoom* pRoom = roomDB()->getRoom(roomId);
+            QVERIFY(map()->setRoomCoordinates(roomId, pRoom->x(), 3, 0));
+        }
+        TMapPainter::View panned = playerView();
+        panned.mAreaID = mAreaId;
+        panned.mRoomID = scmWestRoom;
+        panned.mShiftMode = true;
+        panned.mMapViewOnly = true;
+        panned.mMapCenterX = 1.0;
+
+        for (const qreal pannedTo : {100.0, -100.0}) {
+            panned.mMapCenterY = pannedTo;
+            map()->mNewMove = false;
+            TMapPainter painter;
+            TMapPainter::PaintResult result;
+            const QImage image = paintedView(painter, panned, result);
+            const qreal northEdge = result.view.mMapCenterY - result.view.yspan / 2.0;
+            const qreal southEdge = result.view.mMapCenterY + result.view.yspan / 2.0;
+            if (pannedTo > 0) {
+                QVERIFY2(northEdge <= -4.0 + 1e-6, qPrintable(qsl("panned south, the view starts at y %1, past the rooms at -3. %2").arg(northEdge).arg(saved(image, qsl("pan-south")))));
+            } else {
+                QVERIFY2(southEdge >= -2.0 - 1e-6, qPrintable(qsl("panned north, the view ends at y %1, short of the rooms at -3. %2").arg(southEdge).arg(saved(image, qsl("pan-north")))));
+            }
+            QVERIFY2(holds(image, QColor(Qt::blue)), qPrintable(saved(image, pannedTo > 0 ? qsl("pan-south") : qsl("pan-north"))));
+        }
+    }
+
+    // A label shows on a level of its own, such as a legend, and far off from the rooms, so it is as much worth reaching
+    void viewingAMapLabelIsAsMuchWorthReachingAsARoom()
+    {
+        setUpPlayerView();
+        hideInfoBox();
+        TArea* pArea = roomDB()->getArea(mAreaId);
+        QVERIFY(pArea);
+        const auto removeLabels = qScopeGuard([pArea]() {
+            pArea->mMapLabels.clear();
+        });
+        QVERIFY(map()->setRoomCoordinates(scmEastRoom, 2, 0, 5));
+        TMapLabel legend;
+        legend.pos = QVector3D(0, 0, 1);
+        legend.size = QSizeF(1, 1);
+        pArea->mMapLabels.insert(1, legend);
+        TMapLabel farOff;
+        farOff.pos = QVector3D(50, 0, 0);
+        farOff.size = QSizeF(2, 1);
+        pArea->mMapLabels.insert(2, farOff);
+
+        // The level buttons stop at the label's level
+        const bool savedViewOnly = mpHost->mMapViewOnly;
+        auto restore = qScopeGuard([this, savedViewOnly]() {
+            mpHost->mMapViewOnly = savedViewOnly;
+        });
+        mpHost->mMapViewOnly = true;
+        T2DMap mapperMap;
+        mapperMap.mpMap = map();
+        mapperMap.mpHost = mpHost;
+        mapperMap.init();
+        mapperMap.resize(scmImageWidth, scmImageHeight);
+        mapperMap.grab();
+        QCOMPARE(mapperMap.getZLevel(), 0);
+        mapperMap.slot_shiftZup();
+        QCOMPARE(mapperMap.getZLevel(), 1);
+
+        // and panning reaches the label far off on the rooms' level
+        TMapPainter::View panned = playerView();
+        panned.mAreaID = mAreaId;
+        panned.mRoomID = scmWestRoom;
+        panned.mShiftMode = true;
+        panned.mMapViewOnly = true;
+        panned.mMapCenterX = 51.0;
+        panned.mMapCenterY = 0.0;
+        map()->mNewMove = false;
+        TMapPainter painter;
+        TMapPainter::PaintResult result;
+        const QImage image = paintedView(painter, panned, result);
+        QVERIFY2(qFuzzyCompare(result.view.mMapCenterX, 51.0), qPrintable(qsl("panned to the label, the view was held at x %1. %2").arg(result.view.mMapCenterX).arg(saved(image, qsl("pan-label")))));
+    }
+
+    // A level with neither rooms nor labels, which a script can still show, is not held to the rooms of other levels
+    void viewingALevelWithNothingOnItIsNotHeldToOtherLevels()
+    {
+        setUpPlayerView();
+        hideInfoBox();
+        TMapPainter::View panned = playerView();
+        panned.mAreaID = mAreaId;
+        panned.mRoomID = scmWestRoom;
+        panned.mShiftMode = true;
+        panned.mMapViewOnly = true;
+        panned.mMapCenterZ = 3;
+        panned.mMapCenterX = 102.0;
+        panned.mMapCenterY = 0.0;
+        map()->mNewMove = false;
+        TMapPainter painter;
+        TMapPainter::PaintResult result;
+        const QImage image = paintedView(painter, panned, result);
+        QVERIFY2(qFuzzyCompare(result.view.mMapCenterX, 102.0),
+                 qPrintable(qsl("on an empty level the view was held at x %1. %2").arg(result.view.mMapCenterX).arg(saved(image, qsl("pan-empty-level")))));
+    }
+
+    // While the mapper's 3D view shows, its level buttons step it a level at a time, and the 2D map steps with it
+    void viewingTheLevelButtonsStepWithTheThreeDView()
+    {
+        setUpPlayerView();
+        hideInfoBox();
+        QVERIFY(map()->setRoomCoordinates(scmEastRoom, 2, 0, 5));
+        const bool savedViewOnly = mpHost->mMapViewOnly;
+        auto restore = qScopeGuard([this, savedViewOnly]() {
+            mpHost->mMapViewOnly = savedViewOnly;
+        });
+        mpHost->mMapViewOnly = true;
+        T2DMap mapperMap;
+        mapperMap.mpMap = map();
+        mapperMap.mpHost = mpHost;
+        mapperMap.init();
+        mapperMap.resize(scmImageWidth, scmImageHeight);
+        mapperMap.grab();
+        mapperMap.mStepsWith3DView = true;
+
+        mapperMap.slot_shiftZup();
+        QCOMPARE(mapperMap.getZLevel(), 1);
+    }
+
+    // Viewing, the level buttons go to the next level with rooms and no further; editing, a level at a time
+    void viewingTheLevelButtonsGoOnlyToLevelsWithRooms()
+    {
+        setUpPlayerView();
+        hideInfoBox();
+        QVERIFY(map()->setRoomCoordinates(scmEastRoom, 2, 0, 5));
+        const bool savedViewOnly = mpHost->mMapViewOnly;
+        auto restore = qScopeGuard([this, savedViewOnly]() {
+            mpHost->mMapViewOnly = savedViewOnly;
+        });
+        mpHost->mMapViewOnly = true;
+        T2DMap mapperMap;
+        mapperMap.mpMap = map();
+        mapperMap.mpHost = mpHost;
+        mapperMap.init();
+        mapperMap.resize(scmImageWidth, scmImageHeight);
+        mapperMap.grab();
+        QCOMPARE(mapperMap.getZLevel(), 0);
+
+        mapperMap.slot_shiftZdown();
+        QCOMPARE(mapperMap.getZLevel(), 0);
+        mapperMap.slot_shiftZup();
+        QCOMPARE(mapperMap.getZLevel(), 5);
+        mapperMap.slot_shiftZup();
+        QCOMPARE(mapperMap.getZLevel(), 5);
+
+        mpHost->mMapViewOnly = false;
+        mapperMap.mMapViewOnly = false;
+        mapperMap.slot_shiftZup();
+        QCOMPARE(mapperMap.getZLevel(), 6);
     }
 
     // centerview() pans the main mapper to a room as a drag would: the player stays where they are, and the view only

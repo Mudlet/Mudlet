@@ -91,6 +91,7 @@ THeadlessSession::ScriptWindow scriptWindowOf(const Record& record, const int st
     window.scrollBar = record.scrollBar;
     window.timeStamps = record.timeStamps;
     window.parentKind = kindOf(record.parentKind);
+    window.styleSheet = record.styleSheet;
     if (record.kind == Record::Kind::userWindow) {
         window.dock = THeadlessSession::ScriptWindow::Dock{record.autoDock, record.dockArea, record.floating, record.title};
     }
@@ -206,6 +207,57 @@ TLabelModel::Callback labelCallback(const THeadlessSession::WindowPointerEvent::
     Q_UNREACHABLE();
 }
 
+QStringList makersOf(const TWindowRegistry& registry, const THeadlessSession::ScriptWindow& window)
+{
+    using Kind = THeadlessSession::ScriptWindow::Kind;
+    using MadeKind = TWindowRegistry::MadeKind;
+    switch (window.kind) {
+    case Kind::label:
+        return registry.makers(MadeKind::Label, window.name);
+    case Kind::miniConsole:
+    case Kind::userWindow:
+        return registry.makers(MadeKind::SubConsole, window.name);
+    case Kind::commandLine:
+        // enableCommandLine() gives a console a command line of the console's name, inside it, which no maker is
+        // noted for
+        if (const QStringList makers = registry.makers(MadeKind::CommandLine, window.name); !makers.isEmpty() || window.parent != window.name) {
+            return makers;
+        }
+        return registry.makers(MadeKind::SubConsole, window.name);
+    case Kind::textBox:
+        return registry.makers(MadeKind::TextBox, window.name);
+    case Kind::scrollBox:
+        return registry.makers(MadeKind::ScrollBox, window.name);
+    case Kind::mapper:
+    case Kind::mxpFrame:
+        return {};
+    }
+    Q_UNREACHABLE();
+}
+
+TWindowRegistry::Look lookOf(const THeadlessSession::ProfileLook look)
+{
+    using ProfileLook = THeadlessSession::ProfileLook;
+    using Look = TWindowRegistry::Look;
+    switch (look) {
+    case ProfileLook::borderTop:
+        return Look::BorderTop;
+    case ProfileLook::borderRight:
+        return Look::BorderRight;
+    case ProfileLook::borderBottom:
+        return Look::BorderBottom;
+    case ProfileLook::borderLeft:
+        return Look::BorderLeft;
+    case ProfileLook::backgroundImage:
+        return Look::BackgroundImage;
+    case ProfileLook::appStyleSheet:
+        return Look::AppStyleSheet;
+    case ProfileLook::profileStyleSheet:
+        return Look::ProfileStyleSheet;
+    }
+    Q_UNREACHABLE();
+}
+
 // A console and its own command line share a name; this is the console
 const THeadlessSession::ScriptWindow* windowNamed(const QList<THeadlessSession::ScriptWindow>& windows, const QString& name)
 {
@@ -255,7 +307,36 @@ QList<THeadlessSession::ScriptWindow> THeadlessSession::scriptWindows() const
             windows.append(scriptWindowOf(records[i], 0));
         }
     }
+    for (ScriptWindow& window : windows) {
+        window.packages = makersOf(mpHost->windowRegistry(), window);
+        window.mobile = window.packages.isEmpty() || std::any_of(window.packages.cbegin(), window.packages.cend(), [this](const QString& package) {
+                            return mpHost->packageDeclaresMobile(package);
+                        });
+        if (window.kind != ScriptWindow::Kind::mxpFrame) {
+            continue;
+        }
+        if (const std::optional<TNullMxpFrameFrontend::Tabs> tabs = pView->nullMxpFrames().tabs(window.name)) {
+            // Not emplace(): clang judges FrameTabs not default-constructible while ScriptWindow is incomplete
+            window.frameTabs = ScriptWindow::FrameTabs{};
+            ScriptWindow::FrameTabs& frameTabs = *window.frameTabs;
+            for (const auto& [page, title] : tabs->pages) {
+                frameTabs.pages.append({page, title});
+            }
+            frameTabs.current = static_cast<int>(tabs->current);
+            frameTabs.shown = tabs->shown;
+        }
+    }
     return windows;
+}
+
+bool THeadlessSession::packageMobile(const QString& name) const
+{
+    return mpHost && mpHost->packageDeclaresMobile(name);
+}
+
+QStringList THeadlessSession::profileLookPackages(const ProfileLook look) const
+{
+    return mpHost ? mpHost->windowRegistry().lookSetters(lookOf(look)) : QStringList();
 }
 
 std::optional<THeadlessSession::ScriptWindow> THeadlessSession::scriptWindow(const QString& name, const std::optional<ScriptWindow::Kind> kind) const
@@ -278,6 +359,30 @@ void THeadlessSession::connectWindowRelays(Host* pHost, const unsigned int run)
     if (!pView) {
         return;
     }
+    connect(pHost, &Host::signal_packageUiChanged, this, [this, run]() {
+        auto* pView = mpHost ? dynamic_cast<TNullConsoleFrontend*>(mpHost->consoleFrontend()) : nullptr;
+        if (run != mRun || !pView) {
+            return;
+        }
+        // Each window's mobile may follow a package's details
+        pView->windowNotifier().note();
+        if (mPackageUiQueuedRun == run) {
+            return;
+        }
+        mPackageUiQueuedRun = run;
+        QMetaObject::invokeMethod(
+                this,
+                [this, run]() {
+                    if (mPackageUiQueuedRun == run) {
+                        mPackageUiQueuedRun = 0;
+                    }
+                    if (run == mRun) {
+                        const QString profile = mProfileName;
+                        emit packageUiChanged(profile);
+                    }
+                },
+                Qt::QueuedConnection);
+    });
     connect(
             &pView->windowNotifier(),
             &TWindowNotifier::windowsChanged,
@@ -483,6 +588,10 @@ std::optional<THeadlessSession::LabelContent> THeadlessSession::labelContent(con
     content.cursor = record->cursor;
     content.customCursor = record->customCursor;
     content.customCursorHotSpot = record->customCursorHotSpot;
+    // As TAccessibleLabel reads it: a button has no value
+    if (const std::optional<TLabelAccessibleValue>& value = pModel->mAccessibleValue; value && !pModel->actsAsButton()) {
+        content.accessibleValue = LabelContent::AccessibleValue{.value = value->value, .min = value->min, .max = value->max};
+    }
     content.clickThrough = pModel->mClickThrough;
     content.accessibleName = pModel->effectiveAccessibleName();
     content.accessibleButton = pModel->actsAsButton();
@@ -576,6 +685,34 @@ bool THeadlessSession::closeUserWindow(const QString& name)
     //: Error from a frontend with no window closing a user window the profile could not hide; %1 is its name
     mErrorString = tr("The user window \"%1\" could not be closed.").arg(name);
     return false;
+}
+
+bool THeadlessSession::selectFrameTab(const QString& page)
+{
+    if (!usable()) {
+        return false;
+    }
+    auto* pView = dynamic_cast<TNullConsoleFrontend*>(mpHost->consoleFrontend());
+    const std::optional<QString> header = pView ? pView->nullMxpFrames().headerOf(page) : std::nullopt;
+    if (!header) {
+        //: Error from a frontend with no window asked to bring forward a tab of an MXP frame (a window the game opened) that is no page of any frame's tab header; %1 is the name it gave
+        mErrorString = tr("No MXP frame has a tab called \"%1\".").arg(page);
+        return false;
+    }
+    TNullMxpFrameFrontend& frames = pView->nullMxpFrames();
+    const std::optional<TNullMxpFrameFrontend::Tabs> tabs = frames.tabs(*header);
+    if (!tabs) {
+        //: Error from a frontend with no window asked to bring forward a tab of an MXP frame (a window the game opened) whose own console a script moved out of the frame or deleted, so its tab header is not given to the frontend; %1 is the name of the frame the header is on
+        mErrorString = tr("A script moved the console of the MXP frame \"%1\" out of it or deleted it, so its tabs cannot be brought forward here.").arg(*header);
+        return false;
+    }
+    if (!tabs->shown) {
+        //: Error from a frontend with no window asked to bring forward a tab of an MXP frame (a window the game opened) whose tab header is hidden, as inside a hidden window, so a player could not click it; %1 is the name of the frame the header is on
+        mErrorString = tr("The tabs of the MXP frame \"%1\" are not shown, so none of them can be brought forward.").arg(*header);
+        return false;
+    }
+    frames.selectPage(*header, page);
+    return true;
 }
 
 bool THeadlessSession::pointer(const QString& window, const WindowPointerEvent& event)

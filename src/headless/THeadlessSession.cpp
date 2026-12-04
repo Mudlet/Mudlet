@@ -32,21 +32,29 @@
 #include "TEvent.h"
 #include "TGameDetails.h"
 #include "TGameTransport.h"
+#include "TKey.h"
 #include "TLuaInterpreter.h"
 #include "TMap.h"
 #include "TNullAppFrontend.h"
 #include "TNullConsoleFrontend.h"
 
+#include <QAbstractEventDispatcher>
 #include <QCoreApplication>
 #include <QDebug>
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontMetrics>
 #include <QKeyEvent>
 #include <QMetaMethod>
 #include <QScopeGuard>
+#if !defined(QT_NO_SSL)
+#include <QSslCertificate>
+#include <QSslError>
+#endif
 #include <QTimer>
+#include <QUrl>
 
 #include <algorithm>
 #include <functional>
@@ -117,29 +125,56 @@ bool resetPending(const HostManager& pool)
     return false;
 }
 
-// The pool of a session in its shutdown(), or of a deleted one, which holds HostManager::self() until it goes
+// The pool of the last session in its shutdown(), or of the last one deleted, which holds HostManager::self() until it goes
 HostManager* gpClosingPool = nullptr;
 
 // The signals being sent from inside the profile's code (a line's commit, a print, an error), which nothing
 // in the pool shows. One pool a process, so not a session's own: the pool of one deleted from a handler waits on it.
 int gSignalsBeingHandedOut = 0;
 
+// Those a session's save() is writing, from before the write starts until its last step has run
+QList<QPointer<Host>> gProfilesBeingSaved;
+
 // Closes the profiles, unsaved, once none of those signals is being sent, nothing in the pool is busy or waiting
 // to reset, no profile taken out of it is still being let go and, until savesUntil, no save the session asked for runs
-void deletePoolOnceIdle(HostManager* pPool, const std::optional<std::chrono::steady_clock::time_point> savesUntil = std::nullopt)
+void deletePoolOnceIdle(std::shared_ptr<HostManager> pPool, const std::optional<std::chrono::steady_clock::time_point> savesUntil = std::nullopt)
 {
-    gpClosingPool = pPool;
+    gpClosingPool = pPool.get();
     const bool saving = savesUntil && std::chrono::steady_clock::now() < *savesUntil && poolSaving(*pPool);
     if (gSignalsBeingHandedOut || poolBusy(*pPool, true) || saving || resetPending(*pPool) || HostManager::releasingProfile()) {
         pPool->markDeletionPending();
-        QTimer::singleShot(50ms, QCoreApplication::instance(), [pPool, savesUntil]() {
-            deletePoolOnceIdle(pPool, savesUntil);
+        // Moved on, so the reset below drops the last hold
+        QTimer::singleShot(50ms, QCoreApplication::instance(), [pPool = std::move(pPool), savesUntil]() mutable {
+            deletePoolOnceIdle(std::move(pPool), savesUntil);
         });
         return;
     }
     // Not before: the exit handlers it runs may run the event loop
-    delete pPool;
+    pPool.reset();
     gpClosingPool = nullptr;
+}
+
+// A deleted session's own profile, closed unsaved once nothing holds up its deletion, while other sessions go on
+// with the pool; another session's save writing it ends first. Held weakly: a pool that goes first takes the
+// profile with it, unsaved too.
+void deleteProfileOnceIdle(const std::weak_ptr<HostManager>& wpPool, const QPointer<Host>& pHost)
+{
+    std::shared_ptr<HostManager> pPool = wpPool.lock();
+    // A close already begun, as from a script or the session's shutdown(), saves as it was asked to
+    if (!pPool || !pHost || pHost->closeStarted() || pPool->getHost(pHost->getName()) != pHost.data()) {
+        return;
+    }
+    if (gSignalsBeingHandedOut || gConnectionsBeingChanged || pPool->loadingProfile() || pHost->deletionWouldWait() || pHost->profileResetInProgress() || gProfilesBeingSaved.contains(pHost)) {
+        QTimer::singleShot(50ms, QCoreApplication::instance(), [wpPool, pHost]() {
+            deleteProfileOnceIdle(wpPool, pHost);
+        });
+        return;
+    }
+    pPool->deleteHost(pHost->getName());
+    // Every session let go while its exit handlers ran
+    if (pPool.use_count() == 1) {
+        deletePoolOnceIdle(std::move(pPool));
+    }
 }
 
 // The connection dialog's TLS box
@@ -391,9 +426,55 @@ void THeadlessSession::preloadLuaModule(const QByteArray& name, int (*open)(lua_
     TLuaInterpreter::preloadModule(name, open);
 }
 
+void THeadlessSession::setMobileLayout(const bool mobile)
+{
+    TLuaInterpreter::setMobileLayout(mobile);
+}
+
+void THeadlessSession::prepareBuiltinLua()
+{
+    TLuaInterpreter::prepareBuiltinLua();
+}
+
 bool THeadlessSession::setDictionaryFolder(const QString& folder)
 {
     return MudletApp::setAppDictionaryFolder(folder);
+}
+
+bool THeadlessSession::setClientName(const QString& name)
+{
+    return MudletApp::setClientName(name);
+}
+
+void THeadlessSession::setMaxConsoleBufferSize(const int lines)
+{
+    TBuffer::setPlatformMaxBufferSize(lines);
+}
+
+void THeadlessSession::setClipboard(std::function<QString()> read, std::function<void(const QString&)> write)
+{
+    if (auto* pView = dynamic_cast<TNullAppFrontend*>(TAppFrontend::instance())) {
+        pView->setClipboard(std::move(read), std::move(write));
+    }
+}
+
+void THeadlessSession::setFilePicker(std::function<QString(bool folder, const QString& title, const QString& location)> pick)
+{
+    if (auto* pView = dynamic_cast<TNullAppFrontend*>(TAppFrontend::instance())) {
+        pView->setFilePicker(std::move(pick));
+    }
+}
+
+void THeadlessSession::setWebPageOpener(std::function<bool(const QUrl& url)> open)
+{
+    if (auto* pView = dynamic_cast<TNullAppFrontend*>(TAppFrontend::instance())) {
+        pView->setWebPageOpener(std::move(open));
+    }
+}
+
+void THeadlessSession::setScriptSpeech(std::function<bool(const QString& text)> speak)
+{
+    TLuaInterpreter::setScriptSpeech(std::move(speak));
 }
 
 THeadlessSession::THeadlessSession(QObject* parent)
@@ -411,10 +492,16 @@ THeadlessSession::THeadlessSession(QObject* parent)
     if (auto* pView = dynamic_cast<TNullAppFrontend*>(TAppFrontend::instance())) {
         connect(&pView->mNotifier, &TNullAppFrontendNotifier::configWritten, this, &THeadlessSession::noteConfigWritten);
     }
+    if (auto* pDispatcher = QAbstractEventDispatcher::instance(thread())) {
+        connect(pDispatcher, &QAbstractEventDispatcher::aboutToBlock, this, &THeadlessSession::checkKeyBindings);
+    }
+    smSessions.append(this);
 }
 
 THeadlessSession::~THeadlessSession()
 {
+    smSessions.removeAll(this);
+    askSavesAgain(std::exchange(mSaveJoiners, {}));
     closeDebugConsole();
     if (!mpPool) {
         return;
@@ -422,9 +509,50 @@ THeadlessSession::~THeadlessSession()
     detachFromHost();
     // The exit handlers of a pool deleted at once may run the event loop, where the frontend may call it
     mShuttingDown = true;
+    if (poolShared()) {
+        if (mpHost) {
+            mpHost->markDeletionPending();
+            deleteProfileOnceIdle(mpPool, mpHost);
+        }
+        mpPool.reset();
+        return;
+    }
     // Anything busy is waited for from a timer, not from an event loop run here as shutdown() does
     // A save asked for is waited for as the blocking save()'s wait would have been, giving up after as long
-    deletePoolOnceIdle(mpPool.release(), mSaving ? std::optional(std::chrono::steady_clock::now() + std::chrono::seconds(30)) : std::nullopt);
+    deletePoolOnceIdle(std::move(mpPool), mSaving ? std::optional(std::chrono::steady_clock::now() + std::chrono::seconds(30)) : std::nullopt);
+}
+
+// From the event loop, as the session whose save they waited on may be deleted inside a call of theirs
+void THeadlessSession::askSavesAgain(const QList<SaveJoiner>& joiners)
+{
+    for (const SaveJoiner& joiner : joiners) {
+        if (joiner.session) {
+            QTimer::singleShot(0ms, joiner.session.data(), [pSession = joiner.session, done = joiner.done, askedAfter = joiner.askedAfter]() {
+                pSession->mSaving = false;
+                pSession->mJoinedSave = false;
+                pSession->beginSave(done, askedAfter);
+            });
+        }
+    }
+}
+
+bool THeadlessSession::poolShared()
+{
+    return sessionsSharingPool().size() > 1;
+}
+
+QList<THeadlessSession*> THeadlessSession::sessionsSharingPool()
+{
+    QList<THeadlessSession*> sessions{this};
+    if (!mpPool) {
+        return sessions;
+    }
+    for (THeadlessSession* pSession : std::as_const(smSessions)) {
+        if (pSession != this && pSession->mpPool == mpPool) {
+            sessions.append(pSession);
+        }
+    }
+    return sessions;
 }
 
 THeadlessSession::StartResult THeadlessSession::start(const Options& asked)
@@ -490,12 +618,17 @@ void THeadlessSession::beginStart(const Options& asked, std::function<void(Start
     // apply them; a host of only spaces is then none, and a name with spaces round it finds the profile it names
     Options options = asked;
     options.password.clear();
+    options.proxyPassword.clear();
     // A copy of its own, taken before the event loop runs, where the caller may change or clear its own; and
     // cleared once the start is over, so that nothing kept shares the buffer the caller clears
-    const std::shared_ptr<QString> password(new QString(asked.password.constData(), asked.password.size()), [](QString* copy) {
-        SecureStringUtils::secureStringClear(*copy);
-        delete copy;
-    });
+    const auto ownCopy = [](const QString& secret) {
+        return std::shared_ptr<QString>(new QString(secret.constData(), secret.size()), [](QString* copy) {
+            SecureStringUtils::secureStringClear(*copy);
+            delete copy;
+        });
+    };
+    const std::shared_ptr<QString> password = ownCopy(asked.password);
+    const std::shared_ptr<QString> proxyPassword = ownCopy(asked.proxyPassword);
     std::optional<bool> tls;
     bool stalePasswords = false;
     if (const auto refusal = prepareStart(options, tls, stalePasswords)) {
@@ -503,13 +636,13 @@ void THeadlessSession::beginStart(const Options& asked, std::function<void(Start
         return;
     }
     if (!stalePasswords) {
-        done(finishStart(options, tls, *password));
+        done(finishStart(options, tls, *password, *proxyPassword));
         return;
     }
     // Calls meanwhile are refused as during the load, until the queued load begins: a shutdown() would take the
     // pool this is about to load into
     mRemovingStalePasswords = true;
-    removeStalePasswords(this, new CredentialManager(this), mProfileName, {qsl("character"), qsl("proxy")}, [this, options, tls, password, done](const QString& failure) {
+    removeStalePasswords(this, new CredentialManager(this), mProfileName, {qsl("character"), qsl("proxy")}, [this, options, tls, password, proxyPassword, done](const QString& failure) {
         if (!failure.isEmpty()) {
             mRemovingStalePasswords = false;
             mpPool.reset();
@@ -519,9 +652,9 @@ void THeadlessSession::beginStart(const Options& asked, std::function<void(Start
             return;
         }
         // From the event loop, not from inside the store's callback, as the load may delete the session and the store with it
-        QTimer::singleShot(0ms, this, [this, options, tls, password, done]() {
+        QTimer::singleShot(0ms, this, [this, options, tls, password, proxyPassword, done]() {
             mRemovingStalePasswords = false;
-            done(finishStart(options, tls, *password));
+            done(finishStart(options, tls, *password, *proxyPassword));
         });
     });
 }
@@ -536,12 +669,24 @@ std::optional<THeadlessSession::StartResult> THeadlessSession::prepareStart(Opti
         mErrorString = tr("The profiles closed earlier are still closing; try again once they have.");
         return StartResult::poolClosing;
     }
+    if (options.screenSize.width() > 65535 || options.screenSize.height() > 65535) {
+        //: Error from a frontend with no window given a screen size that cannot be sent to the game; %1 is the number of columns asked for, %2 the number of rows
+        mErrorString = tr("A screen of %1 columns by %2 rows cannot be sent to the game: each must be from 1 to 65535.").arg(options.screenSize.width()).arg(options.screenSize.height());
+        return StartResult::notOpened;
+    }
     // Before the pool is made, as a handler of that end may call shutdown() or start()
     if (!mpPool && !finishOpenProgress()) {
         return StartResult::notOpened;
     }
-    // One pool a process: profiles and Lua reach it through HostManager::self()
-    if (mpPool || HostManager::self()) {
+    // One pool a process, which profiles and Lua reach through HostManager::self(); another session's is joined
+    THeadlessSession* pPeer = nullptr;
+    for (THeadlessSession* pSession : std::as_const(smSessions)) {
+        if (pSession != this && pSession->mpPool) {
+            pPeer = pSession;
+            break;
+        }
+    }
+    if (mpPool || (HostManager::self() && (!pPeer || HostManager::self() != pPeer->mpPool.get()))) {
         //: Error from a frontend with no window that was asked to open a second set of profiles
         mErrorString = tr("A profile pool already exists in this process.");
         return StartResult::notOpened;
@@ -553,17 +698,29 @@ std::optional<THeadlessSession::StartResult> THeadlessSession::prepareStart(Opti
         return StartResult::invalidConfigDir;
     }
 
-    // Before the lookup, as making it settles the config root and reports profiles that the lookup cannot see
-    mpPool = std::make_unique<HostManager>(HostManager::ConfigRoot::settledHere, configDir);
-    // Every profile, a script's loadProfile() ones too, as one closed unsaved is lost all the same; the pool
-    // may outlive the session
-    mpPool->setProfileOpenedHook([self = QPointer<THeadlessSession>(this)](Host* pNewHost) {
-        if (self) {
-            connect(pNewHost, &Host::closeSaveFailed, self.data(), [self, name = pNewHost->getName()]() {
-                self->mUnsavedProfiles.append(name);
-            });
+    if (pPeer) {
+        mpPool = pPeer->mpPool;
+        // Refused as the other sessions' calls are, as the load runs the event loop for every profile of the pool
+        if (refused()) {
+            mpPool.reset();
+            return StartResult::notOpened;
         }
-    });
+        mApplicationActive = pPeer->mApplicationActive;
+    } else {
+        // Before the lookup, as making it settles the config root and reports profiles that the lookup cannot see
+        mpPool = std::make_shared<HostManager>(HostManager::ConfigRoot::settledHere, configDir);
+        // Every profile, a script's loadProfile() ones too, as one closed unsaved is lost all the same. Each
+        // session of the pool hears of it, as a close may come from any of them; the pool may outlive them all.
+        mpPool->setProfileOpenedHook([pPool = mpPool.get()](Host* pNewHost) {
+            connect(pNewHost, &Host::closeSaveFailed, pNewHost, [pPool, name = pNewHost->getName()]() {
+                for (THeadlessSession* pSession : std::as_const(smSessions)) {
+                    if (pSession->mpPool.get() == pPool) {
+                        pSession->mUnsavedProfiles.append(name);
+                    }
+                }
+            });
+        });
+    }
     mProfileName = MudletApp::getCanonicalProfileName(options.profile);
     if (mProfileName.isEmpty() && options.host.isEmpty()) {
         mpPool.reset();
@@ -591,6 +748,9 @@ std::optional<THeadlessSession::StartResult> THeadlessSession::prepareStart(Opti
         }
         mProfileName = name;
     }
+    if (profileOpenAlready()) {
+        return StartResult::notOpened;
+    }
     const bool newProfile = !QDir(MudletApp::getMudletPath(enums::profileHomePath, mProfileName)).exists();
     tls = options.tls;
     const bool detailsGiven = !options.host.isEmpty() || options.port || tls.has_value();
@@ -614,10 +774,14 @@ std::optional<THeadlessSession::StartResult> THeadlessSession::prepareStart(Opti
     return std::nullopt;
 }
 
-THeadlessSession::StartResult THeadlessSession::finishStart(const Options& options, const std::optional<bool> tls, const QString& password)
+THeadlessSession::StartResult THeadlessSession::finishStart(const Options& options, const std::optional<bool> tls, const QString& password, const QString& proxyPassword)
 {
     // The load runs the event loop, where the frontend may delete the session
     const QPointer<THeadlessSession> self(this);
+    // Again, as another session's start of the same new profile may have opened it while this one's stale passwords went
+    if (profileOpenAlready()) {
+        return StartResult::notOpened;
+    }
     if (!storeConnectionDetails(options, tls)) {
         mpPool.reset();
         return StartResult::notOpened;
@@ -635,18 +799,24 @@ THeadlessSession::StartResult THeadlessSession::finishStart(const Options& optio
     Host* pHost = mpPool->openProfile(
             profileName,
             options.connect,
-            [this, self, run, supplyTransport = options.supplyTransport, &password](Host* pNewHost) {
+            [this, self, run, supplyTransport = options.supplyTransport, &password, &proxyPassword](Host* pNewHost) {
                 if (!self) {
                     return;
                 }
                 mpHost = pNewHost;
+                if (mMainWindowDevice) {
+                    pNewHost->setMainWindowDevice(*mMainWindowDevice);
+                }
                 if (supplyTransport) {
                     pNewHost->mTelnet.setTransport(mpTransport);
                 }
                 mSecureConnectionOffered = false;
                 mMapOperationCancelable = false;
+                pNewHost->giveProxyPass(proxyPassword);
                 pNewHost->givePass(password);
                 mShownLinesOfPasses.clear();
+                mSentLineIds.clear();
+                mEditedLineIds.clear();
                 pNewHost->mainConsoleModel().mTriggerTextShownElsewhere = [self = QPointer<THeadlessSession>(this)]() {
                     return self && self->lineShownTaken();
                 };
@@ -664,10 +834,22 @@ THeadlessSession::StartResult THeadlessSession::finishStart(const Options& optio
                     }
                     --gSignalsBeingHandedOut;
                 });
+                connect(&pNewHost->mainConsoleModel().mNotifier, &TConsoleModelNotifier::linesChanged, this, [this, run](const int firstLine, const int lastLine) {
+                    if (run == mRun) {
+                        noteLinesEdited(firstLine, lastLine);
+                    }
+                });
+                connect(&pNewHost->mainConsoleModel().mNotifier, &TConsoleModelNotifier::linesRemoved, this, [this, run](const int firstLine, const int lastLine, const bool trimmed) {
+                    if (run == mRun) {
+                        noteLinesRemoved(firstLine, lastLine, trimmed);
+                    }
+                });
                 connect(&pNewHost->mainConsoleModel().mNotifier, &TConsoleModelNotifier::bufferCleared, this, [this, model = &pNewHost->mainConsoleModel()]() {
                     for (QList<ShownLine>& lines : mShownLinesOfPasses) {
                         lines.clear();
                     }
+                    mSentLineIds.clear();
+                    mEditedLineIds.clear();
                     // An app that hears the clear empties the open line, but the CLI's terminal keeps it
                     if (isSignalConnected(QMetaMethod::fromSignal(&THeadlessSession::mainConsoleCleared))) {
                         model->forgetPrintedLine();
@@ -714,10 +896,18 @@ THeadlessSession::StartResult THeadlessSession::finishStart(const Options& optio
                 connectAreaRelays(pNewHost, run);
                 connectLinkRelays(pNewHost, run);
                 connectWindowRelays(pNewHost, run);
+                connectPackageRelays(pNewHost, run);
                 connect(pNewHost, &Host::signal_errorConsolePrint, this, [this](const QString& text, const QColor& foreground, const QColor& background) {
                     const QString profile = mProfileName;
                     ++gSignalsBeingHandedOut;
                     emit errorConsoleText(profile, text, foreground, background);
+                    --gSignalsBeingHandedOut;
+                });
+                connect(pNewHost, &Host::signal_errorConsoleEntry, this, [this](const QString& object, const QString& function, const QString& event, const QString& message, const bool debug) {
+                    const ErrorConsoleEntry entry = errorConsoleEntryOf(object, function, event, message, debug);
+                    const QString profile = mProfileName;
+                    ++gSignalsBeingHandedOut;
+                    emit errorConsoleEntry(profile, entry);
                     --gSignalsBeingHandedOut;
                 });
                 // Held by the profile, which an exit handler may still be running once the session has gone
@@ -951,6 +1141,30 @@ THeadlessSession::StartResult THeadlessSession::finishStart(const Options& optio
                             }
                         },
                         Qt::QueuedConnection);
+                // After the close's own relay, so it follows mapProgressFinished
+                connect(
+                        pMap,
+                        &TMap::signal_mapDownloadFinished,
+                        &mMapProgressRelay,
+                        [this, run](const bool loaded, const QString& error) {
+                            if (run == mRun) {
+                                const QString profile = mProfileName;
+                                emit mapDownloadFinished(profile, loaded, error);
+                            }
+                        },
+                        Qt::QueuedConnection);
+                // Queued, as the game's message that offers it is being read
+                connect(
+                        pMap,
+                        &TMap::signal_mmpMapLocationChanged,
+                        this,
+                        [this, run]() {
+                            if (run == mRun) {
+                                const QString profile = mProfileName;
+                                emit offeredMapChanged(profile);
+                            }
+                        },
+                        Qt::QueuedConnection);
                 // After the start's own relay, so it follows mapProgressStarted
                 connect(
                         pMap,
@@ -1064,6 +1278,18 @@ THeadlessSession::StartResult THeadlessSession::finishStart(const Options& optio
                 if (options.port > 0) {
                     pNewHost->setPort(options.port);
                 }
+                // Laid out by startProfileScripts(), with the font and borders the save left
+                if (const QSize pixels = options.mainWindowSize; !pixels.isEmpty()) {
+                    const QFontMetrics metrics(pNewHost->displayFontWithNoView());
+                    const qint64 columns = pixels.width() / std::max(1, metrics.averageCharWidth());
+                    const qint64 rows = pixels.height() / std::max(1, metrics.height());
+                    if (columns >= 1 && columns <= 65535 && rows >= 1 && rows <= 65535) {
+                        pNewHost->setMainAreaPixels(pixels);
+                    }
+                } else if (const QSize cells = options.screenSize; !cells.isEmpty()) {
+                    // The GUI's main console never reports itself narrower
+                    pNewHost->setMainAreaCells(QSize(std::max(40, cells.width()), cells.height()));
+                }
             });
     // The GUI connects a profile whose save failed too, but there the player sees why it has no scripts. Unless
     // a script that did load ran the event loop for long enough, the address is still being looked up.
@@ -1108,6 +1334,7 @@ THeadlessSession::StartResult THeadlessSession::finishStart(const Options& optio
     noteOutputStateAtLoad();
     noteAreaAtLoad();
     noteWindowsAtLoad();
+    noteKeyBindingsAtLoad();
     // A copy, as a handler may delete the session while its argument is in use
     const QString profile = mProfileName;
     emit profileLoaded(profile);
@@ -1115,6 +1342,18 @@ THeadlessSession::StartResult THeadlessSession::finishStart(const Options& optio
 }
 
 // What the connection dialog writes as it is typed into, and Host reads as it is made
+// Checked before the details or passwords are stored, which would change those of the profile running
+bool THeadlessSession::profileOpenAlready()
+{
+    if (!mpPool->getHost(mProfileName)) {
+        return false;
+    }
+    mpPool.reset();
+    //: Error from a frontend with no window asked to open a profile that another of its sessions, or a script, has open already. %1 is the profile name
+    mErrorString = tr("The profile \"%1\" is open already.").arg(mProfileName);
+    return true;
+}
+
 bool THeadlessSession::storeConnectionDetails(const Options& options, const std::optional<bool> tls)
 {
     QList<std::pair<QString, QString>> items;
@@ -1136,13 +1375,21 @@ bool THeadlessSession::storeConnectionDetails(const Options& options, const std:
         items.append({qsl("login"), options.login});
     }
     for (const auto& [item, value] : items) {
-        if (const auto [stored, reason] = MudletApp::writeProfileData(mProfileName, item, value); !stored) {
-            //: %1 is the internal name of a profile setting, such as url or port, %2 a profile name, %3 the reason it could not be written
-            mErrorString = tr("The %1 of the profile \"%2\" could not be stored: %3").arg(item, mProfileName, reason);
+        if (!storeConnectionDetail(item, value)) {
             return false;
         }
     }
     return true;
+}
+
+bool THeadlessSession::storeConnectionDetail(const QString& item, const QString& value)
+{
+    const auto [stored, reason] = MudletApp::writeProfileData(mProfileName, item, value);
+    if (!stored) {
+        //: %1 is the internal name of a profile setting, such as url or port, %2 a profile name, %3 the reason it could not be written
+        mErrorString = tr("The %1 of the profile \"%2\" could not be stored: %3").arg(item, mProfileName, reason);
+    }
+    return stored;
 }
 
 Host* THeadlessSession::host() const
@@ -1280,6 +1527,107 @@ bool THeadlessSession::inputHidden(const bool sending)
         mErrorString = tr("Hidden input is not open: the game is not hiding what is typed.");
     }
     return false;
+}
+
+bool THeadlessSession::setLogin(const QString& login)
+{
+    const QString name = login.trimmed();
+    if (!usable() || !storeConnectionDetail(qsl("login"), name)) {
+        return false;
+    }
+    mpHost->changeLogin(name);
+    return true;
+}
+
+bool THeadlessSession::setPassword(const QString& password)
+{
+    if (!usable()) {
+        return false;
+    }
+    mpHost->changeGivenPass(password);
+    return true;
+}
+
+bool THeadlessSession::setAddress(const QString& host, const int port, const bool tls)
+{
+    if (!usable()) {
+        return false;
+    }
+    Options details;
+    details.host = host.trimmed();
+    details.port = port;
+    details.tls = tls;
+    if (const QString problem = MudletApp::connectionDetailsProblem(hostToConnectTo(mProfileName, details.host), port, tls); !problem.isEmpty()) {
+        mErrorString = problem;
+        return false;
+    }
+    if (!storeConnectionDetails(details, tls)) {
+        return false;
+    }
+    mpHost->changeAddress(details.host.isEmpty() ? mpHost->getUrl() : details.host, port > 0 ? port : mpHost->getPort(), tls);
+    return true;
+}
+
+bool THeadlessSession::setAutoReconnect(const bool reconnect)
+{
+    if (!usable() || !storeConnectionDetail(qsl("autoreconnect"), QString::number(reconnect ? Qt::Checked : Qt::Unchecked))) {
+        return false;
+    }
+    mpHost->setAutoReconnect(reconnect);
+    return true;
+}
+
+bool THeadlessSession::proxy(Proxy& proxy)
+{
+    if (!usable()) {
+        return false;
+    }
+    proxy.use = mpHost->mUseProxy;
+    proxy.address = mpHost->mProxyAddress;
+    proxy.port = mpHost->mProxyPort;
+    proxy.username = mpHost->mProxyUsername;
+    return true;
+}
+
+bool THeadlessSession::setProxy(const Proxy& proxy)
+{
+    if (!usable()) {
+        return false;
+    }
+    const QString address = proxy.address.trimmed();
+    if (proxy.port < 0 || proxy.port > 65535) {
+        //: Error from a frontend with no window that was given a proxy's port; %1 is that port number
+        mErrorString = tr("The port %1 is not one a proxy can be reached on; it must be from 0 to 65535.").arg(proxy.port);
+        return false;
+    }
+    if (!address.isEmpty()) {
+        QUrl check;
+        check.setHost(address);
+        if (!check.isValid()) {
+            //: Error from a frontend with no window; %1 is the proxy address given for a profile, %2 why it is not one
+            mErrorString = tr("\"%1\" is not the address of a proxy: %2").arg(address, check.errorString());
+            return false;
+        }
+    }
+    if (proxy.use && (address.isEmpty() || proxy.port == 0)) {
+        //: Error from a frontend with no window that was told to use a proxy for a profile without the proxy's address or port
+        mErrorString = tr("A proxy needs its address and its port to be used.");
+        return false;
+    }
+    mpHost->mUseProxy = proxy.use;
+    mpHost->mProxyAddress = address;
+    mpHost->mProxyPort = static_cast<quint16>(proxy.port);
+    mpHost->mProxyUsername = proxy.username;
+    return true;
+}
+
+bool THeadlessSession::setProxyPassword(const QString& password)
+{
+    if (!usable()) {
+        return false;
+    }
+    mpHost->changeGivenProxyPass(password);
+    return true;
 }
 
 bool THeadlessSession::runLua(const QString& code)
@@ -1600,6 +1948,163 @@ bool THeadlessSession::cancelMapOperation()
     return true;
 }
 
+std::optional<THeadlessSession::RefusedCertificate> THeadlessSession::refusedCertificate() const
+{
+#if !defined(QT_NO_SSL)
+    if (!mpHost) {
+        return std::nullopt;
+    }
+    cTelnet& telnet = mpHost->mTelnet;
+    const QList<QSslError> refused = telnet.refusedSslErrors();
+    if (refused.isEmpty()) {
+        return std::nullopt;
+    }
+    const QSslCertificate certificate = telnet.getPeerCertificate();
+    RefusedCertificate result;
+    result.issuedTo = certificate.subjectInfo(QSslCertificate::CommonName).join(QLatin1Char(','));
+    result.issuer = certificate.issuerInfo(QSslCertificate::CommonName).join(QLatin1Char(','));
+    result.expires = certificate.expiryDate();
+    result.serial = QString::fromLatin1(certificate.serialNumber());
+    for (const auto& error : refused) {
+        // As cTelnet::finishDisconnection(): the two settings let these past only for the game's own certificate
+        const bool own = error.certificate() == certificate;
+        if (own && error.error() == QSslError::CertificateExpired) {
+            result.expired = true;
+        } else if (own && error.error() == QSslError::SelfSignedCertificate) {
+            result.selfSigned = true;
+        } else {
+            result.others = true;
+        }
+        result.errors.append(error.errorString());
+    }
+    return result;
+#else
+    return std::nullopt;
+#endif
+}
+
+QString THeadlessSession::offeredMapUrl() const
+{
+    return mpHost ? mpHost->getMmpMapLocation() : QString();
+}
+
+bool THeadlessSession::downloadOfferedMap()
+{
+    if (!usable()) {
+        return false;
+    }
+    if (mpHost->getMmpMapLocation().isEmpty()) {
+        //: Error from a frontend with no window that was asked to download the map the game offers when the game has offered none
+        mErrorString = tr("The game has offered no map to download.");
+        return false;
+    }
+    if (!mpHost->mpMap->downloadMap()) {
+        //: Error from a frontend with no window that was asked to download the map the game offers while a map download, import or export runs
+        mErrorString = tr("A map download, import or export is running; wait for it to end.");
+        return false;
+    }
+    return true;
+}
+
+// What loadMapFile() and saveMapFile() refuse before touching the map, and the file's name, for their errors
+std::optional<QString> THeadlessSession::mapFileUsable(const QString& fileName)
+{
+    if (!usable()) {
+        return std::nullopt;
+    }
+    if (!QFileInfo(fileName).isAbsolute()) {
+        //: Error from a frontend with no window that was asked to load or save the map with a file that is not given by its whole path
+        mErrorString = tr("The map file must be given by its whole path.");
+        return std::nullopt;
+    }
+    if (mpHost->mpMap->importRunning() || mpHost->mpMap->hasActiveTransferProgress()) {
+        //: Error from a frontend with no window that was asked to load or save the map while a map download, import or export runs
+        mErrorString = tr("A map download, import or export is running; wait for it to end.");
+        return std::nullopt;
+    }
+    return QFileInfo(fileName).fileName();
+}
+
+bool THeadlessSession::loadMapFile(const QString& fileName)
+{
+    const std::optional<QString> name = mapFileUsable(fileName);
+    if (!name) {
+        return false;
+    }
+    bool loaded = false;
+    const bool xml = fileName.endsWith(qsl(".xml"), Qt::CaseInsensitive);
+    const bool json = fileName.endsWith(qsl(".json"), Qt::CaseInsensitive);
+    if (xml) {
+        loaded = mpHost->importMapFile(fileName);
+    } else if (json) {
+        auto [jsonLoaded, reason] = mpHost->mpMap->importJsonMapFile(fileName);
+        loaded = jsonLoaded;
+        if (!loaded) {
+            //: %1 is the file the map was being loaded from, %2 why it could not be
+            mpHost->postMessage(tr("[ ERROR ] - Unable to load JSON map file: %1\n"
+                                   "reason: %2.")
+                                        .arg(fileName, reason));
+        } else {
+            // As loadJsonMap() does, so the map is drawn again as for the other two
+            mpHost->mpMap->announceMapLoaded(true);
+        }
+    } else {
+        loaded = mpHost->loadMapFile(fileName);
+    }
+    if (!loaded) {
+        //: Error from a frontend with no window whose map file did not load; the main console says why. %1 is the file's name.
+        mErrorString = tr("Could not load map from %1.").arg(*name);
+        return false;
+    }
+    // Host::loadMapFile()'s audit ends by condensing the load's lines out of the console, so this one leaves an
+    // "[  OK  ]" there; importMapFile()'s audit of an XML map is not condensed
+    if (!xml && !json) {
+        mpHost->mpMap->audit();
+    }
+    return true;
+}
+
+bool THeadlessSession::saveMapFile(const QString& fileName)
+{
+    const std::optional<QString> name = mapFileUsable(fileName);
+    if (!name) {
+        return false;
+    }
+    bool saved = false;
+    if (!fileName.endsWith(qsl(".json"), Qt::CaseInsensitive)) {
+        saved = mpHost->saveMapFile(fileName, 0);
+    } else {
+        auto [jsonSaved, reason] = mpHost->mpMap->writeJsonMapFile(fileName);
+        saved = jsonSaved;
+        if (!saved) {
+            //: %1 is the file the map was being exported to, %2 why it could not be
+            mpHost->postMessage(tr("[ ERROR ] - Unable to save JSON map file: %1\n"
+                                   "reason: %2.")
+                                        .arg(fileName, reason));
+        }
+    }
+    if (!saved) {
+        //: Error from a frontend with no window whose map could not be saved to a file. %1 is the file's name.
+        mErrorString = tr("Could not save map to %1.").arg(*name);
+        return false;
+    }
+    return true;
+}
+
+bool THeadlessSession::deleteMap()
+{
+    if (!usable()) {
+        return false;
+    }
+    if (mpHost->mpMap->importRunning() || mpHost->mpMap->hasActiveTransferProgress()) {
+        //: Error from a frontend with no window that was asked to delete the map while a map download, import or export runs
+        mErrorString = tr("A map download, import or export is running; wait for it to end.");
+        return false;
+    }
+    mpHost->mpMap->deleteMap();
+    return true;
+}
+
 namespace {
 
 // The combinations TCommandLine::event() acts on without offering them to a binding, or for a keypad key, once
@@ -1788,6 +2293,46 @@ bool hiddenInputKeepsKey(const Host& host, const QKeyEvent& event, const QString
     return printable && (modifierKeys == Qt::NoModifier || layoutModifier);
 }
 
+// The bindings KeyUnit::firstMatch() can reach: each switched on, in folders switched on
+void appendMatchedKeys(Host& host, std::vector<int>& combinations)
+{
+    if (host.isClosingDown()) {
+        return;
+    }
+    const QMap<int, TKey*> keys = host.getKeyUnit()->getKeyList();
+    for (const TKey* pKey : keys) {
+        if (!pKey || pKey->isFolder() || !pKey->isActive()) {
+            continue;
+        }
+        bool reached = true;
+        for (const TKey* pFolder = pKey->getParent(); pFolder && reached; pFolder = pFolder->getParent()) {
+            reached = pFolder->isActive();
+        }
+        if (reached) {
+            combinations.push_back(QKeyCombination(pKey->getKeyModifiers(), pKey->getKeyCode()).toCombined());
+        }
+    }
+}
+
+// What keyBindings() follows from, cheaper to compare than it: the matching keys, hidden input and the caret-mode key
+void noteKeyBindingsState(Host& host, std::vector<int>& state)
+{
+    state.clear();
+    appendMatchedKeys(host, state);
+    state.push_back(host.passwordEntryWanted());
+    state.push_back(static_cast<int>(host.mCaretShortcut));
+}
+
+// Whether offerKey() offers the bindings a key given no text, ahead of the line's own keys or after them
+bool bindingsOffered(const Host& host, const QKeyCombination combination, const bool hiddenInput)
+{
+    const QKeyEvent event(QEvent::KeyPress, combination.key(), combination.keyboardModifiers());
+    if (hiddenInput) {
+        return !hiddenInputKeepsKey(host, event, nullptr);
+    }
+    return (combination.keyboardModifiers() & Qt::KeypadModifier) || !commandLineKeepsKey(host, event);
+}
+
 } // namespace
 
 THeadlessSession::KeyResult THeadlessSession::pressKey(const Qt::Key key, const Qt::KeyboardModifiers modifiers)
@@ -1856,6 +2401,62 @@ THeadlessSession::KeyResult THeadlessSession::offerKey(const Qt::Key key, const 
     return KeyResult::noBinding;
 }
 
+QList<QKeyCombination> THeadlessSession::keyBindings() const
+{
+    QList<QKeyCombination> result;
+    if (!mpHost) {
+        return result;
+    }
+    std::vector<int> combinations;
+    appendMatchedKeys(*mpHost, combinations);
+    std::sort(combinations.begin(), combinations.end());
+    combinations.erase(std::unique(combinations.begin(), combinations.end()), combinations.end());
+    const bool hiddenInput = mpHost->passwordEntryWanted();
+    for (const int combined : combinations) {
+        const QKeyCombination combination = QKeyCombination::fromCombined(combined);
+        if (bindingsOffered(*mpHost, combination, hiddenInput)) {
+            result.append(combination);
+        }
+    }
+    return result;
+}
+
+void THeadlessSession::noteKeyBindingsAtLoad()
+{
+    mKeyBindingsRun = mRun;
+    noteKeyBindingsState(*mpHost, mKeyBindingsMatched);
+    mKeyBindingsTold = keyBindings();
+}
+
+// A binding can change by a script, a package, the editor, a folder's switch or the emergency stop, and what is
+// offered by the game hiding input, and nothing tells of all of those, so what they come to is compared instead
+void THeadlessSession::checkKeyBindings()
+{
+    if (mKeyBindingsRun != mRun || !mpHost || mpHost->closeStarted()) {
+        return;
+    }
+    noteKeyBindingsState(*mpHost, mKeyBindingsMatchedNow);
+    if (mKeyBindingsMatchedNow == mKeyBindingsMatched) {
+        return;
+    }
+    std::swap(mKeyBindingsMatched, mKeyBindingsMatchedNow);
+    QList<QKeyCombination> bindings = keyBindings();
+    if (bindings == mKeyBindingsTold) {
+        return;
+    }
+    mKeyBindingsTold = std::move(bindings);
+    // Not as the loop is about to wait, which a handler that runs the event loop would make re-entrant
+    QMetaObject::invokeMethod(
+            this,
+            [this, run = mRun]() {
+                if (run == mRun) {
+                    const QString profile = mProfileName;
+                    emit keyBindingsChanged(profile);
+                }
+            },
+            Qt::QueuedConnection);
+}
+
 bool THeadlessSession::setCommandLineText(const QString& text, const CommandLineEdit edit)
 {
     if (!usable()) {
@@ -1892,6 +2493,39 @@ bool replayPlaysIn(Host* pHost, QString& errorString)
 }
 
 } // namespace
+
+bool THeadlessSession::playReplay(const QString& path)
+{
+    if (!usable()) {
+        return false;
+    }
+    if (mpHost->busyRunning()) {
+        //: Error from a frontend with no window that was asked to play a replay while a script of its profile is running
+        mErrorString = tr("The profile is running a script, so a replay cannot start until that has ended.");
+        return false;
+    }
+    MudletReplay* pReplay = MudletReplay::self();
+    if (!pReplay || pReplay->running()) {
+        //: Error from a frontend with no window that was asked to play a replay while one plays, in this profile or another
+        mErrorString = tr("A replay is playing already; stop it or wait until it has finished.");
+        return false;
+    }
+    // load() reads a relative path from the profile's log folder, which is not the file just checked
+    const QString filePath = QFileInfo(path).absoluteFilePath();
+    // Read here for the reason, as load() without an error string gives it only to the main console
+    if (QFile file(filePath); !file.open(QIODevice::ReadOnly)) {
+        //: Error from a frontend with no window that was asked to play a replay file it cannot read; %1 is the file's path, %2 the system's reason
+        mErrorString = tr("The replay file \"%1\" cannot be read: %2").arg(path, file.errorString());
+        return false;
+    }
+    // No error string, as the GUI's replay button calls it, so the replay plays as the player's and not a script's
+    if (!pReplay->load(mpHost, filePath)) {
+        //: Error from a frontend with no window that was asked to play a file that is not a replay Mudlet can read; %1 is the file's path
+        mErrorString = tr("The file \"%1\" is not a replay that can be played.").arg(path);
+        return false;
+    }
+    return true;
+}
 
 bool THeadlessSession::pauseReplay()
 {
@@ -2038,16 +2672,120 @@ void THeadlessSession::beginShutdown(const bool save, const std::shared_ptr<bool
         return;
     }
     mShuttingDown = true;
+    if (poolShared()) {
+        shutdownOwnProfile(save, saved, std::move(done));
+        return;
+    }
+    closeWholePool(save, saved, std::move(done));
+}
+
+void THeadlessSession::closeWholePool(const bool save, const std::shared_ptr<bool>& saved, std::function<void(bool)> done)
+{
     gpClosingPool = mpPool.get();
+    // Until the mark below, only the profile of a deleted session is marked
+    mProfilesLeftUnsaved.clear();
+    for (const auto& pHost : mpPool->hostList()) {
+        if (pHost->deletionPending()) {
+            mProfilesLeftUnsaved.append(pHost.data());
+        }
+    }
     mpPool->markDeletionPending();
     shutdownOnceResetsEnd(save, saved, std::move(done));
+}
+
+// Another session holds the pool, so this one's profile closes as its tab's close button would, and the pool stays
+void THeadlessSession::shutdownOwnProfile(const bool save, const std::shared_ptr<bool>& saved, std::function<void(bool)> done)
+{
+    // As deleteProfileOnceIdle() waits: a retry can fire inside the app's own event loop, run from a handler of a
+    // line the profile is still writing, and another session's save writing it would answer that it was not written
+    if (mpHost && !mpHost->closeStarted()
+        && (gSignalsBeingHandedOut || gConnectionsBeingChanged || mpPool->loadingProfile() || mpHost->deletionWouldWait() || mpHost->profileResetInProgress()
+            || gProfilesBeingSaved.contains(mpHost))) {
+        QTimer::singleShot(10ms, this, [this, save, saved, done]() {
+            shutdownOwnProfile(save, saved, done);
+        });
+        return;
+    }
+    const QPointer<THeadlessSession> self(this);
+    ++mRun;
+    if (mpHost && mpHost->mTelnet.isReplaying()) {
+        mpHost->mTelnet.endReplay(QString());
+    }
+    if (!finishOpenProgress()) {
+        return;
+    }
+    // One a script has begun to close already saves, or not, as it was asked to
+    if (mpHost && !mpHost->closeStarted() && mpPool->getHost(mProfileName) == mpHost.data()) {
+        if (save) {
+            *saved = true;
+        }
+        // One whose save did not load closes unsaved, keeping its last good save and map, as in shutdownOnceResetsEnd()
+        if (save && !mLoadFailed) {
+            mpPool->requestProfileClose(mProfileName);
+        } else {
+            mpPool->deleteHost(mProfileName);
+        }
+        if (!self) {
+            return;
+        }
+    }
+    shutdownOnceOwnProfileGone(save, saved, std::move(done));
+}
+
+// Once its save is written and it is out of the pool; the others may have let go of the pool meanwhile, which then
+// leaves the profiles their scripts opened for this one to close
+void THeadlessSession::shutdownOnceOwnProfileGone(const bool save, const std::shared_ptr<bool>& saved, std::function<void(bool)> done)
+{
+    if (mpHost && (mpPool->getHost(mProfileName) == mpHost.data() || mpHost->closeSaveInFlight())) {
+        QTimer::singleShot(10ms, this, [this, save, saved, done]() {
+            shutdownOnceOwnProfileGone(save, saved, done);
+        });
+        return;
+    }
+    if (!poolShared()) {
+        // The others let go meanwhile, one maybe deleted from inside a script, which deleting its profile would cut off
+        if (poolBusy(*mpPool, true)) {
+            QTimer::singleShot(10ms, this, [this, save, saved, done]() {
+                shutdownOnceOwnProfileGone(save, saved, done);
+            });
+            return;
+        }
+        closeWholePool(save, saved, std::move(done));
+        return;
+    }
+    if (!letGoOfPool()) {
+        return;
+    }
+    done(true);
+}
+
+bool THeadlessSession::letGoOfPool()
+{
+    const QPointer<THeadlessSession> self(this);
+    mpPool.reset();
+    detachFromHost();
+    mpHost.clear();
+    // Still shutting down, so its handler's calls are refused as during the rest of the shutdown
+    if (mConfigSavedPending) {
+        mConfigSavedPending = false;
+        emit configSaved();
+        if (!self) {
+            return false;
+        }
+    }
+    mShuttingDown = false;
+    return true;
 }
 
 // As for TNullAppFrontend's close, a reset asked for first ends first: run in the middle of the close, it would
 // rebuild the Lua state the exit handlers and the save are using
 void THeadlessSession::shutdownOnceResetsEnd(const bool save, const std::shared_ptr<bool>& saved, std::function<void(bool)> done)
 {
-    if (resetPending(*mpPool)) {
+    // Those go unsaved on their own, once nothing holds them up
+    const bool leftOpen = std::any_of(mProfilesLeftUnsaved.cbegin(), mProfilesLeftUnsaved.cend(), [this](const QPointer<Host>& pHost) {
+        return pHost && !pHost->closeStarted() && mpPool->getHost(pHost->getName()) == pHost.data();
+    });
+    if (resetPending(*mpPool) || leftOpen) {
         QTimer::singleShot(10ms, this, [this, save, saved, done]() {
             shutdownOnceResetsEnd(save, saved, done);
         });
@@ -2103,17 +2841,9 @@ void THeadlessSession::shutdownOnceReleased(const std::shared_ptr<bool>& saved, 
     if (!self) {
         return;
     }
-    detachFromHost();
-    mpHost.clear();
-    // Still shutting down, so its handler's calls are refused as during the rest of the shutdown
-    if (mConfigSavedPending) {
-        mConfigSavedPending = false;
-        emit configSaved();
-        if (!self) {
-            return;
-        }
+    if (!letGoOfPool()) {
+        return;
     }
-    mShuttingDown = false;
     done(true);
 }
 
@@ -2142,7 +2872,7 @@ void THeadlessSession::saveAsync()
     });
 }
 
-void THeadlessSession::beginSave(std::function<void(bool)> done)
+void THeadlessSession::beginSave(std::function<void(bool)> done, const std::optional<unsigned int> askedAfter)
 {
     if (mSaving) {
         qWarning() << "THeadlessSession: save() while another save has not answered is refused; call it once that has";
@@ -2168,6 +2898,15 @@ void THeadlessSession::beginSave(std::function<void(bool)> done)
         done(false);
         return;
     }
+    // That save writes every profile of the pool too, so this one waits for it rather than write them alongside
+    for (THeadlessSession* pSession : sessionsSharingPool()) {
+        if (pSession->mSaving && !pSession->mJoinedSave) {
+            mSaving = true;
+            mJoinedSave = true;
+            pSession->mSaveJoiners.append({this, std::move(done), askedAfter.value_or(smSavesBegun)});
+            return;
+        }
+    }
     QList<QPointer<Host>> profiles;
     for (const auto& pHost : mpPool->hostList()) {
         if (pHost->mLoadedOk) {
@@ -2175,8 +2914,26 @@ void THeadlessSession::beginSave(std::function<void(bool)> done)
         }
     }
     mSaving = true;
-    saveEach(profiles, mUnsavedProfiles.size(), {}, [this, done](const bool answer) {
+    const unsigned int begun = ++smSavesBegun;
+    saveEach(profiles, mUnsavedProfiles.size(), {}, [this, done, begun](const bool answer) {
         mSaving = false;
+        QList<SaveJoiner> askingAgain;
+        for (const SaveJoiner& joiner : std::exchange(mSaveJoiners, {})) {
+            if (!joiner.session) {
+                continue;
+            }
+            if (joiner.askedAfter >= begun) {
+                askingAgain.append(joiner);
+                continue;
+            }
+            joiner.session->mSaving = false;
+            joiner.session->mJoinedSave = false;
+            if (!answer) {
+                joiner.session->mErrorString = mErrorString;
+            }
+            joiner.done(answer);
+        }
+        askSavesAgain(askingAgain);
         done(answer);
     });
 }
@@ -2186,17 +2943,22 @@ void THeadlessSession::saveEach(QList<QPointer<Host>> profiles, const qsizetype 
 {
     while (!profiles.isEmpty()) {
         const QPointer<Host> pHost = profiles.takeFirst();
-        // A close begun meanwhile saves it, or not, as it was asked to
-        if (!pHost || pHost->closeStarted()) {
+        // A close begun meanwhile saves it, or not, as it was asked to, and a deleted session's closes unsaved
+        if (!pHost || pHost->closeStarted() || pHost->deletionPending()) {
             continue;
         }
         const QString name = pHost->getName();
+        gProfilesBeingSaved.removeIf([](const QPointer<Host>& pSaved) {
+            return pSaved.isNull();
+        });
+        gProfilesBeingSaved.append(pHost);
         // Dropped with a profile deleted under its save, which was then not written
         auto step = std::make_shared<StepOnce>(this, [this, name, profiles, closesUnsavedBefore, unsaved, done](const bool) mutable {
             unsaved.append(name);
             saveEach(profiles, closesUnsavedBefore, unsaved, done);
         });
         pHost->saveForClose([this, pHost, name, profiles, closesUnsavedBefore, unsaved, done, step](bool saved) mutable {
+            gProfilesBeingSaved.removeOne(pHost);
             if (!step->takeOver()) {
                 return;
             }
@@ -2432,6 +3194,7 @@ qint64 THeadlessSession::arrivalTime(const TBuffer& buffer, int line)
 
 void THeadlessSession::lineCommitted(const int lineIndex)
 {
+    keepLineIdsWhileFollowed();
     if (mShownLinesOfPasses.isEmpty()) {
         mLineShownLatched = lineShownWanted();
     }
@@ -2491,21 +3254,36 @@ THeadlessSession::ShownLine THeadlessSession::wholeLine(const TBuffer& buffer, c
     const TLineFormat& firstFormat = buffer.buffer.at(first);
     std::vector<TChar> format(firstFormat.begin() + std::min<qsizetype>(firstPadding, firstFormat.size()), firstFormat.end());
     format.resize(text.size(), format.empty() ? TChar() : format.back());
+    // Left for sendShownLines() to fill with 0s while no id is kept
+    const bool idsKept = buffer.lineIdsKept();
+    QList<qint64> lineIds;
+    if (idsKept) {
+        lineIds.append(buffer.lineIdBuffer.at(first));
+        // A line feed a script wrote into a row parts the text there too, into a line with no id of its own
+        lineIds.insert(lineIds.size(), text.count(QChar::LineFeed), 0);
+    }
     for (int y = first + 1; y <= last; ++y) {
         const QString& segment = buffer.lineBuffer.at(y);
         const bool wrapped = buffer.wrapsFromPreviousLine(y);
+        if (!wrapped && idsKept) {
+            lineIds.append(buffer.lineIdBuffer.at(y));
+        }
         const int padding = wrapped ? buffer.wrapIndentWidth(y) : std::min(buffer.wrapGapBefore(y), buffer.wrapIndentWidth(y));
         const QString joint = wrapped ? QString(buffer.wrapGapBefore(y), QChar::Space) : QString(QChar::LineFeed);
         text.append(joint);
         format.insert(format.end(), joint.size(), format.empty() ? TChar() : format.back());
         const TLineFormat& segmentFormat = buffer.buffer.at(y);
         const int from = std::min(padding, static_cast<int>(segment.size()));
-        text.append(QStringView(segment).mid(from));
+        const QStringView added = QStringView(segment).mid(from);
+        text.append(added);
+        if (idsKept) {
+            lineIds.insert(lineIds.size(), added.count(QChar::LineFeed), 0);
+        }
         const auto formatFrom = segmentFormat.begin() + std::min<qsizetype>(from, segmentFormat.size());
         format.insert(format.end(), formatFrom, segmentFormat.end());
         format.resize(text.size(), format.empty() ? TChar() : format.back());
     }
-    return {text, buffer.promptBuffer.at(first), textRuns(text, TLineFormat(std::move(format)), mpHost->mFgColor, mpHost->mBgColor), arrivalTime(buffer, first)};
+    return {text, buffer.promptBuffer.at(first), textRuns(text, TLineFormat(std::move(format)), mpHost->mFgColor, mpHost->mBgColor), arrivalTime(buffer, first), false, lineIds};
 }
 
 bool THeadlessSession::lineShownWanted() const
@@ -2533,7 +3311,13 @@ QList<THeadlessSession::ShownLine> THeadlessSession::takeTriggerWrites(const boo
     }
     const TBuffer& buffer = mpHost->mainConsoleModel().buffer;
     for (const TConsoleModel::TriggerWrite& write : writes) {
-        lines.append({write.text, false, textRuns(write.text, TLineFormat(write.format), mpHost->mFgColor, mpHost->mBgColor), arrivalTime(buffer, write.line), write.continuesLine});
+        lines.append({write.text,
+                      false,
+                      textRuns(write.text, TLineFormat(write.format), mpHost->mFgColor, mpHost->mBgColor),
+                      arrivalTime(buffer, write.line),
+                      write.continuesLine,
+                      // Drawn on the end of the line above, it is that line's, which only its own id updates
+                      {write.continuesLine ? 0 : shownLineId(buffer, write.line)}});
     }
     return lines;
 }
@@ -2542,18 +3326,200 @@ bool THeadlessSession::sendShownLines(const QList<ShownLine>& lines)
 {
     const QPointer<THeadlessSession> self(this);
     const QString profile = mProfileName;
+    const bool followed = isSignalConnected(QMetaMethod::fromSignal(&THeadlessSession::linesUpdated));
+    bool editedWhileHeld = false;
     for (const ShownLine& line : lines) {
+        QList<qint64> lineIds = line.lineIds;
+        lineIds.resize(line.text.count(QChar::LineFeed) + 1);
+        for (qint64& lineId : lineIds) {
+            // A trigger's echo onto a line already sent shares its line, which only that one is updated as
+            if (!followed || mSentLineIds.contains(lineId)) {
+                lineId = 0;
+            } else if (lineId) {
+                mSentLineIds.insert(lineId);
+                editedWhileHeld = editedWhileHeld || mEditedLineIds.contains(lineId);
+            }
+        }
         ++gSignalsBeingHandedOut;
-        emit lineShown(profile, line.text, line.isPrompt, line.runs, line.arrivalMSecs, line.continuesLine);
+        emit lineShown(profile, line.text, line.isPrompt, line.runs, line.arrivalMSecs, line.continuesLine, lineIds);
         --gSignalsBeingHandedOut;
         if (!self) {
             return false;
         }
     }
+    if (editedWhileHeld) {
+        queueLineUpdates();
+    }
     return true;
 }
 
-// A handler of outputLine, lineShown, mainConsoleCleared, localText, errorConsoleText, debugText, hiddenInputWanted or a ...Requested signal runs in the middle of a write,
+// A line fed from inside a pass waits for that pass to end before it is sent, as it stood then, so a change to it
+// meanwhile is sent after it
+bool THeadlessSession::lineIdHeld(const qint64 lineId) const
+{
+    if (!lineId || !isSignalConnected(QMetaMethod::fromSignal(&THeadlessSession::linesUpdated))) {
+        return false;
+    }
+    for (const QList<ShownLine>& lines : mShownLinesOfPasses) {
+        for (const ShownLine& line : lines) {
+            if (line.lineIds.contains(lineId)) {
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+bool THeadlessSession::lineIdsFollowed() const
+{
+    return !mSentLineIds.isEmpty() || (!mShownLinesOfPasses.isEmpty() && isSignalConnected(QMetaMethod::fromSignal(&THeadlessSession::linesUpdated)));
+}
+
+// Checked as each line comes, not in disconnectNotify(), which may not ask whether a receiver is left; let go only
+// between passes, as the lines they hold are sent with the ids they were given
+void THeadlessSession::keepLineIdsWhileFollowed()
+{
+    if (!mpHost) {
+        return;
+    }
+    TBuffer& buffer = mpHost->mainConsoleModel().buffer;
+    if (isSignalConnected(QMetaMethod::fromSignal(&THeadlessSession::linesUpdated))) {
+        buffer.keepLineIds();
+    } else if (buffer.lineIdsKept() && mShownLinesOfPasses.isEmpty()) {
+        buffer.dropLineIds();
+        mSentLineIds.clear();
+        mEditedLineIds.clear();
+    }
+}
+
+// The id of the line lineShown sent that line is part of: the first line of its paragraph, or of the part of one a
+// line it is wrapped from was sent as
+qint64 THeadlessSession::shownLineId(const TBuffer& buffer, int line) const
+{
+    if (line < 0 || line >= buffer.lineIdBuffer.size()) {
+        return 0;
+    }
+    while (buffer.wrapsFromPreviousLine(line) && !mSentLineIds.contains(buffer.lineIdBuffer.at(line))) {
+        --line;
+    }
+    return buffer.lineIdBuffer.at(line);
+}
+
+void THeadlessSession::noteLinesEdited(const int firstLine, const int lastLine)
+{
+    if (!lineIdsFollowed() || !mpHost) {
+        return;
+    }
+    const TBuffer& buffer = mpHost->mainConsoleModel().buffer;
+    const int last = std::min(lastLine, static_cast<int>(buffer.lineIdBuffer.size()) - 1);
+    bool edited = false;
+    for (int line = std::max(0, firstLine); line <= last; ++line) {
+        const qint64 lineId = shownLineId(buffer, line);
+        if (mSentLineIds.contains(lineId) || lineIdHeld(lineId)) {
+            mEditedLineIds.insert(lineId);
+            edited = true;
+        }
+    }
+    if (edited) {
+        queueLineUpdates();
+    }
+}
+
+// Before the lines go. A deleted line's id may live on in the line wrapped from it, so whether it went is only known
+// once they have.
+void THeadlessSession::noteLinesRemoved(const int firstLine, const int lastLine, const bool trimmed)
+{
+    if (!lineIdsFollowed() || !mpHost) {
+        return;
+    }
+    const TBuffer& buffer = mpHost->mainConsoleModel().buffer;
+    const int last = std::min(lastLine, static_cast<int>(buffer.lineIdBuffer.size()) - 1);
+    bool edited = false;
+    for (int line = std::max(0, firstLine); line <= last; ++line) {
+        if (trimmed) {
+            const qint64 lineId = buffer.lineIdBuffer.at(line);
+            mSentLineIds.remove(lineId);
+            mEditedLineIds.remove(lineId);
+            continue;
+        }
+        const qint64 lineId = shownLineId(buffer, line);
+        if (mSentLineIds.contains(lineId) || lineIdHeld(lineId)) {
+            mEditedLineIds.insert(lineId);
+            edited = true;
+        }
+    }
+    if (edited) {
+        queueLineUpdates();
+    }
+}
+
+void THeadlessSession::queueLineUpdates()
+{
+    const unsigned int run = mRun;
+    if (mLineUpdatesQueuedRun == run) {
+        return;
+    }
+    mLineUpdatesQueuedRun = run;
+    QMetaObject::invokeMethod(
+            this,
+            [this, run]() {
+                if (mLineUpdatesQueuedRun == run) {
+                    mLineUpdatesQueuedRun = 0;
+                }
+                if (run == mRun) {
+                    sendLineUpdates();
+                }
+            },
+            Qt::QueuedConnection);
+}
+
+void THeadlessSession::sendLineUpdates()
+{
+    if (mEditedLineIds.isEmpty() || !mpHost) {
+        return;
+    }
+    const TBuffer& buffer = mpHost->mainConsoleModel().buffer;
+    QList<int> lines;
+    QSet<qint64> missing;
+    QSet<qint64> held;
+    for (const qint64 lineId : std::as_const(mEditedLineIds)) {
+        if (mSentLineIds.contains(lineId)) {
+            missing.insert(lineId);
+        } else if (lineIdHeld(lineId)) {
+            held.insert(lineId);
+        }
+    }
+    mEditedLineIds = held;
+    for (int line = static_cast<int>(buffer.lineIdBuffer.size()) - 1; line >= 0 && !missing.isEmpty(); --line) {
+        if (missing.remove(buffer.lineIdBuffer.at(line))) {
+            lines.prepend(line);
+        }
+    }
+    QList<LineUpdate> updates;
+    for (const qint64 lineId : std::as_const(missing)) {
+        mSentLineIds.remove(lineId);
+        updates.append({lineId, {}, {}, false, true});
+    }
+    std::sort(updates.begin(), updates.end(), [](const LineUpdate& a, const LineUpdate& b) {
+        return a.lineId < b.lineId;
+    });
+    const int lastLine = static_cast<int>(buffer.lineIdBuffer.size()) - 1;
+    for (const int first : std::as_const(lines)) {
+        int last = first;
+        while (last < lastLine && buffer.wrapsFromPreviousLine(last + 1) && !mSentLineIds.contains(buffer.lineIdBuffer.at(last + 1))) {
+            ++last;
+        }
+        const ShownLine shown = wholeLine(buffer, first, last);
+        updates.append({buffer.lineIdBuffer.at(first), shown.text, shown.runs, shown.isPrompt, false});
+    }
+    if (updates.isEmpty()) {
+        return;
+    }
+    const QString profile = mProfileName;
+    emit linesUpdated(profile, updates);
+}
+
+// A handler of outputLine, lineShown, mainConsoleCleared, localText, errorConsoleText, errorConsoleEntry, debugText, hiddenInputWanted or a ...Requested signal runs in the middle of a write,
 // which a line it fed would cut into, and a load that runs the event loop has yet to start the profile's scripts
 bool THeadlessSession::refused(const bool duringLoad)
 {
@@ -2564,11 +3530,12 @@ bool THeadlessSession::refused(const bool duringLoad)
         return true;
     }
     if (mpPool && gSignalsBeingHandedOut) {
-        qWarning() << "THeadlessSession: called from an outputLine, lineShown, mainConsoleCleared, localText, errorConsoleText, debugText, hiddenInputWanted or ...Requested handler, which is "
+        qWarning() << "THeadlessSession: called from an outputLine, lineShown, mainConsoleCleared, localText, errorConsoleText, errorConsoleEntry, debugText, hiddenInputWanted or ...Requested "
+                      "handler, which is "
                       "refused; queue the call instead";
         //: Error from a frontend with no window that called it back from a handler of the game's lines, as sent or as shown, of the main console being cleared, of the text the profile printed, of its error console, of the Central Debug Console, of the game hiding what the player types, or of a request a script made, such as a notification. "...Requested" stands for the names of those signals, which all end in Requested, and is not translated.
-        mErrorString = tr("Refused from a handler of outputLine, lineShown, mainConsoleCleared, localText, errorConsoleText, debugText, hiddenInputWanted or a ...Requested signal; queue the call "
-                          "instead.");
+        mErrorString = tr("Refused from a handler of outputLine, lineShown, mainConsoleCleared, localText, errorConsoleText, errorConsoleEntry, debugText, hiddenInputWanted or a ...Requested "
+                          "signal; queue the call instead.");
         return true;
     }
     if (mRemovingStalePasswords || (!duringLoad && mpPool && mpPool->loadingProfile())) {

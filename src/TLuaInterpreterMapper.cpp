@@ -56,6 +56,8 @@
 #include <optional>
 #include <tuple>
 #include <math.h>
+#include <memory>
+#include <string>
 
 #include <QCollator>
 #include <QCoreApplication>
@@ -815,7 +817,12 @@ int TLuaInterpreter::centerview(lua_State* L)
     }
 
     if (!movePlayer) {
-        if (auto [centered, refusal] = host.mapViewFrontend()->centerViewOn(roomId); !centered) {
+        TMapViewFrontend* pView = host.mapViewFrontend();
+        // An app's own map counts as open but keeps its own centre
+        if (!pView) {
+            return warnArgumentValue(L, __func__, "you haven't opened a map yet");
+        }
+        if (auto [centered, refusal] = pView->centerViewOn(roomId); !centered) {
             return warnArgumentValue(L, __func__, refusal);
         }
         lua_pushboolean(L, true);
@@ -1360,6 +1367,9 @@ int TLuaInterpreter::deleteArea(lua_State* L)
     }
 
     const int deletedAreaId = id ? id : host.mpMap->mpRoomDB->getAreaNamesMap().key(name);
+    // A sysAreaParentChanged handler for a child moved up may load another map or delete this one, and what follows
+    // would then mark that map unsaved, or move the views off an area of the same ID in it
+    const unsigned int generation = host.mpMap->mpRoomDB->mapGeneration();
     bool result = false;
     if (!id) {
         result = host.mpMap->mpRoomDB->removeArea(name);
@@ -1367,7 +1377,7 @@ int TLuaInterpreter::deleteArea(lua_State* L)
         result = host.mpMap->mpRoomDB->removeArea(id);
     }
 
-    if (result) {
+    if (result && host.mpMap->mpRoomDB && host.mpMap->mpRoomDB->mapGeneration() == generation) {
         host.mpMap->announceAreaListChanged();
         auto* viewManager = host.mpMap->mapViewsFrontend();
         viewManager->updateAllViews();
@@ -1395,9 +1405,7 @@ int TLuaInterpreter::deleteMap(lua_State* L)
         return warnArgumentValue(L, __func__, csmMapInUseByCallback);
     }
 
-    host.mpMap->mapClear();
-
-    host.mpMap->updateArea(-1);
+    host.mpMap->deleteMap();
 
     lua_pushboolean(L, true);
     return 1;
@@ -1667,6 +1675,79 @@ int TLuaInterpreter::getAreaGraph(lua_State* L)
         lua_settable(L, -3);
     }
     lua_setfield(L, -2, "links");
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setAreaParent
+int TLuaInterpreter::setAreaParent(lua_State* L)
+{
+    const int areaId = getVerifiedInt(L, __func__, 1, "areaID");
+    std::optional<int> parentId;
+    if (!lua_isnoneornil(L, 2)) {
+        parentId = getVerifiedInt(L, __func__, 2, "parent areaID {nil for the top level}");
+    }
+    const Host& host = getHostFromLua(L);
+    // A JSON export runs timers between writing areas: a change then could save parents that contradict each other,
+    // such as a cycle that never existed in the map
+    if (host.mpMap->mapOperationInProgress()) {
+        return warnArgumentValue(L, __func__, "a map is being loaded or saved");
+    }
+    switch (host.mpMap->mpRoomDB->setAreaParent(areaId, parentId)) {
+    case TRoomDB::AreaParentResult::Changed:
+    case TRoomDB::AreaParentResult::Unchanged:
+        lua_pushboolean(L, true);
+        return 1;
+    case TRoomDB::AreaParentResult::NoSuchArea:
+        return warnArgumentValue(L, __func__, csmInvalidAreaID.arg(areaId));
+    case TRoomDB::AreaParentResult::NoSuchParent:
+        return warnArgumentValue(L, __func__, qsl("parent %1").arg(csmInvalidAreaID.arg(parentId.value_or(0))));
+    case TRoomDB::AreaParentResult::OwnParent:
+        return warnArgumentValue(L, __func__, "an area cannot be its own parent");
+    case TRoomDB::AreaParentResult::DefaultAreaAsParent:
+        return warnArgumentValue(L, __func__, "the default area cannot have other areas nested in it");
+    case TRoomDB::AreaParentResult::DefaultAreaNested:
+        return warnArgumentValue(L, __func__, "the default area cannot be nested in another area");
+    case TRoomDB::AreaParentResult::ParentInside:
+        return warnArgumentValue(L, __func__, qsl("area %1 is inside area %2, so it cannot be its parent").arg(QString::number(parentId.value_or(0)), QString::number(areaId)));
+    }
+    Q_UNREACHABLE();
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getAreaParent
+int TLuaInterpreter::getAreaParent(lua_State* L)
+{
+    const int areaId = getVerifiedInt(L, __func__, 1, "areaID");
+    const Host& host = getHostFromLua(L);
+    if (!host.mpMap->mpRoomDB->getAreaNamesMap().contains(areaId)) {
+        return warnArgumentValue(L, __func__, csmInvalidAreaID.arg(areaId));
+    }
+    const std::optional<int> parentId = host.mpMap->mpRoomDB->getAreaParent(areaId);
+    if (!parentId.has_value()) {
+        lua_pushnil(L);
+        return 1;
+    }
+    lua_pushnumber(L, *parentId);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getAreaChildren
+int TLuaInterpreter::getAreaChildren(lua_State* L)
+{
+    std::optional<int> areaId;
+    if (!lua_isnoneornil(L, 1)) {
+        areaId = getVerifiedInt(L, __func__, 1, "areaID {nil for the top level}");
+    }
+    const bool recursive = !lua_isnoneornil(L, 2) && getVerifiedBool(L, __func__, 2, "recursive", true);
+    const Host& host = getHostFromLua(L);
+    if (areaId.has_value() && !host.mpMap->mpRoomDB->getAreaNamesMap().contains(*areaId)) {
+        return warnArgumentValue(L, __func__, csmInvalidAreaID.arg(*areaId));
+    }
+    const QList<int> children = host.mpMap->mpRoomDB->getAreaChildren(areaId, recursive);
+    lua_createtable(L, children.size(), 0);
+    for (int i = 0; i < children.size(); ++i) {
+        lua_pushnumber(L, children.at(i));
+        lua_rawseti(L, -2, i + 1);
+    }
     return 1;
 }
 
@@ -2341,6 +2422,23 @@ int TLuaInterpreter::getHiddenMapMenuItems(lua_State* L)
         lua_rawseti(L, -2, ++index);
     }
     return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getMapMousePosition
+int TLuaInterpreter::getMapMousePosition(lua_State* L)
+{
+    const Host& host = getHostFromLua(L);
+    if (!host.mapOpen()) {
+        return warnArgumentValue(L, __func__, "no map present or loaded");
+    }
+    const std::optional<TMapViewFrontend::MapPoint> position = host.mapViewFrontend()->mousePositionOnMap();
+    if (!position) {
+        return warnArgumentValue(L, __func__, "the mouse is not over the 2D map");
+    }
+    lua_pushnumber(L, position->x);
+    lua_pushnumber(L, position->y);
+    lua_pushinteger(L, position->z);
+    return 3;
 }
 
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getMapSelection
@@ -3131,9 +3229,6 @@ int TLuaInterpreter::loadJsonMap(lua_State* L)
         return warnArgumentValue(L, __func__, message);
     }
 
-    pHost->mpMap->announceMapLoaded(true);
-    pHost->mpMap->requestMapperShown();
-
     lua_pushboolean(L, true);
     return 1;
 }
@@ -3304,6 +3399,9 @@ int TLuaInterpreter::registerMapInfo(lua_State* L)
     auto& host = getHostFromLua(L);
     // Host is non-copyable and the lambda copies its captures.
     auto* pHost = &host;
+    // Shared, as each paint calls a copy of the callback. Paints repeat, and views on different rooms take
+    // turns, so report each error text once; capped, saying so, for texts that change on every call
+    auto reportedErrors = std::make_shared<QSet<QString>>();
     // L may be a coroutine, which can be suspended or collected by the time the map paints
     lua_State* globalL = host.getLuaInterpreter()->getLuaGlobalState();
     host.mpMap->mMapInfoContributorManager->registerContributor(
@@ -3324,9 +3422,23 @@ int TLuaInterpreter::registerMapInfo(lua_State* L)
 
                 const int error = lua_pcall(L, 4, 6, 0);
                 if (error) {
-                    if (TDebug::wants(TDebug::Category::Map) && lua_isstring(L, -1)) {
-                        auto errorMessage = lua_tostring(L, -1);
-                        TDebug(QColor(Qt::white), QColor(Qt::red), TDebug::Category::Map) << "LUA ERROR: when running map info callback for '" << name << "\nreason: " << errorMessage << "\n" >> pHost;
+                    std::string errorMessage;
+                    if (lua_isstring(L, -1)) {
+                        errorMessage = lua_tostring(L, -1);
+                    } else {
+                        errorMessage.append("error object is a ").append(luaL_typename(L, -1)).append(" value");
+                    }
+                    constexpr qsizetype maxReportedErrors = 17;
+                    if (const QString text = QString::fromStdString(errorMessage); reportedErrors->size() < maxReportedErrors && !reportedErrors->contains(text)) {
+                        reportedErrors->insert(text);
+                        if (reportedErrors->size() == maxReportedErrors) {
+                            errorMessage.append(" (further errors from this map info are not shown until it is registered again)");
+                        }
+                        pHost->getLuaInterpreter()->logError(errorMessage, qsl("map info '%1'").arg(name), qsl("anonymous Lua function"));
+                    }
+                    if (TDebug::wants(TDebug::Category::Map)) {
+                        TDebug(QColor(Qt::white), QColor(Qt::red), TDebug::Category::Map) << "LUA ERROR: when running map info callback for '" << name << "\nreason: " << errorMessage.c_str() << "\n"
+                                >> pHost;
                     }
                     lua_settop(L, callerStackTop);
                     return MapInfoProperties{};

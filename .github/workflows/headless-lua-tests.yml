@@ -37,9 +37,10 @@ jobs:
     name: ubuntu / gcc / lua tests with no main window
     runs-on: ubuntu-22.04
     if: ${{ github.repository_owner == 'Mudlet' }}
-    # Per run outside pull requests: a group shared by every push cancels each queued push's job
+    # GitHub keeps one pending job per group, so in a burst of merges to development the commits queued behind
+    # the running build are skipped for the newest
     concurrency:
-      group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+      group: ${{ github.workflow }}-${{ github.event.pull_request.number || (github.event_name == 'push' && github.ref == 'refs/heads/development' && 'development-push') || github.run_id }}
       cancel-in-progress: ${{ github.event_name == 'pull_request' }}
     env:
       LUA_VERSION: '5.1.5'

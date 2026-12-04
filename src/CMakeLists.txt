@@ -225,9 +225,11 @@ set(mudlet_SRCS
 set(mudlet_app_SRCS
     ../3rdparty/qt-tags-widget/src/qtagedit.cpp
     AboutLinkButton.cpp
-    AlphaColourWell.cpp
     AboutSupporterBanner.cpp
+    AlphaColourWell.cpp
     ChipRow.cpp
+    ColourValue.cpp
+    ConsoleColourPreview.cpp
     ContentScrollArea.cpp
     CustomLineDrawContextMenuHandler.cpp
     CustomLineDrawHandler.cpp
@@ -275,6 +277,7 @@ set(mudlet_app_SRCS
     GripSplitter.cpp
     HostDialogs.cpp
     LabelInteractionHandler.cpp
+    MapColourPreview.cpp
     MiddleMousePanHandler.cpp
     mudlet.cpp
     MudletInstanceCoordinator.cpp
@@ -346,6 +349,16 @@ if(APPLE)
   list(APPEND mudlet_SRCS MacMicrophonePermission.mm)
   set_source_files_properties(
     MacMicrophonePermission.mm
+    PROPERTIES
+    LANGUAGE OBJCXX
+    COMPILE_OPTIONS "-fobjc-arc"
+  )
+
+  # The native menu bar's image visibility, a widgets file like sparkleupdater,
+  # so it goes with mudlet_app; its header is in the set(mudlet_app_HDRS ...) below
+  list(APPEND mudlet_app_SRCS MacMenuImageVisibility.mm)
+  set_source_files_properties(
+    MacMenuImageVisibility.mm
     PROPERTIES
     LANGUAGE OBJCXX
     COMPILE_OPTIONS "-fobjc-arc"
@@ -494,6 +507,7 @@ set(mudlet_HDRS
     TLabelModel.h
     TLinkStore.h
     TLuaInterpreter.h
+    TMainWindowInfo.h
     TMap.h
     TMapLabel.h
     TMapPainter.h
@@ -574,9 +588,11 @@ set(mudlet_HDRS
 set(mudlet_app_HDRS
     ../3rdparty/qt-tags-widget/include/QTagEdit/qtagedit.hpp
     AboutLinkButton.h
-    AlphaColourWell.h
     AboutSupporterBanner.h
+    AlphaColourWell.h
     ChipRow.h
+    ColourValue.h
+    ConsoleColourPreview.h
     ContentScrollArea.h
     CustomLineDrawContextMenuHandler.h
     CustomLineDrawHandler.h
@@ -624,6 +640,8 @@ set(mudlet_app_HDRS
     GripSplitter.h
     HostDialogs.h
     LabelInteractionHandler.h
+    MacMenuImageVisibility.h
+    MapColourPreview.h
     MiddleMousePanHandler.h
     mudlet.h
     MudletInstanceCoordinator.h
@@ -696,6 +714,12 @@ if(USE_UPDATER)
   list(APPEND mudlet_app_HDRS updater/UpdateDialog.h)
   list(APPEND mudlet_UIS updater/update_dialog.ui)
 endif(USE_UPDATER)
+
+# Distribution packages, which build without the updater, can replace the binary while it runs
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT USE_UPDATER)
+  list(APPEND mudlet_app_SRCS ReplacedBinaryWatcher.cpp)
+  list(APPEND mudlet_app_HDRS ReplacedBinaryWatcher.h)
+endif()
 
 if(USE_3DMAPPER)
   list(APPEND mudlet_app_SRCS glwidget.cpp)
@@ -927,8 +951,8 @@ add_library(${LIB_MUDLET_TARGET} STATIC
 )
 
 mudlet_precompile_headers(${LIB_MUDLET_TARGET})
-# Objective-C++ would need a precompiled header of its own for three files
-set_source_files_properties(AppleSpeechRecognizer.mm MacMicrophonePermission.mm sparkleupdater.mm
+# Objective-C++ would need a precompiled header of its own for four files
+set_source_files_properties(AppleSpeechRecognizer.mm MacMenuImageVisibility.mm MacMicrophonePermission.mm sparkleupdater.mm
   PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 if(USE_UPDATER)
   # Its own target, so it keeps plain ccache: the precompiled-header launcher
@@ -1342,10 +1366,18 @@ if(APPLE AND USE_GUI)
     target_link_libraries(${LIB_MUDLET_APP_TARGET} PUBLIC "-framework AppKit" Sparkle::Sparkle)
   endif(USE_UPDATER)
 
+  # Sparkle compares nothing past the first "-" of a version, so "5.1.0-ptb-<date>-<sha>"
+  # is 5.1.0 on every day and a PTB never sees a later one as newer. The PTB feed's
+  # sparkle:version in .github/workflows/create-github-release.yml has to match this.
+  set(MUDLET_BUNDLE_VERSION "${APP_VERSION}${APP_BUILD}")
+  if(APP_BUILD MATCHES "^-ptb-([0-9]+)-([0-9]+)-([0-9]+)-")
+    set(MUDLET_BUNDLE_VERSION "${APP_VERSION}.${CMAKE_MATCH_1}${CMAKE_MATCH_2}${CMAKE_MATCH_3}")
+  endif()
+
   set_target_properties(${EXE_MUDLET_TARGET} PROPERTIES
     MACOSX_BUNDLE ON
     MACOSX_BUNDLE_BUNDLE_NAME Mudlet
-    MACOSX_BUNDLE_BUNDLE_VERSION ${APP_VERSION}${APP_BUILD}
+    MACOSX_BUNDLE_BUNDLE_VERSION ${MUDLET_BUNDLE_VERSION}
     MACOSX_BUNDLE_GUI_IDENTIFIER org.mudlet.mudlet
     MACOSX_BUNDLE_SHORT_VERSION_STRING ${APP_VERSION}
     MACOSX_BUNDLE_INFO_PLIST "${CMAKE_CURRENT_SOURCE_DIR}/MacOSXBundleInfo.plist.in"

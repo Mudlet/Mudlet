@@ -51,6 +51,7 @@
 #include <QApplication>
 #include <QFile>
 #include <QFileInfo>
+#include <QFontInfo>
 #include <QFrame>
 #include <QHBoxLayout>
 #include <QLabel>
@@ -66,6 +67,7 @@
 #include <QSplitter>
 #include <QStyleOptionSlider>
 #include <QTextBoundaryFinder>
+#include <QToolTip>
 #include <QToolButton>
 #include <QVideoWidget>
 #include <chrono>
@@ -282,6 +284,7 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
     } else if (mType == MainConsole) {
         mBorders = mpHost->borders();
         mpHiddenSyncTimer = new QTimer(this);
+        mpHiddenSyncTimer->setObjectName(qsl("hiddenSyncTimer"));
         mpHiddenSyncTimer->setSingleShot(true);
         mpHiddenSyncTimer->setInterval(100ms);
         connect(mpHiddenSyncTimer, &QTimer::timeout, this, &TConsole::syncHiddenScreenDimensions);
@@ -950,6 +953,9 @@ void TConsole::raiseMudletSysWindowResizeEvent(const int overallWidth, const int
     mudletEvent.mArgumentTypeList.append(ARGUMENT_TYPE_NUMBER);
     mudletEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
     mpHost->raiseEvent(mudletEvent);
+    if (mType == MainConsole) {
+        mpHost->checkMainWindowClasses();
+    }
 }
 
 void TConsole::resizeEvent(QResizeEvent* event)
@@ -1050,24 +1056,37 @@ void TConsole::resizeEvent(QResizeEvent* event)
         if (preventLuaEvent) {
             return;
         }
-        TLuaInterpreter* pLua = mpHost->getLuaInterpreter();
-        const QString func = "handleWindowResizeEvent";
-        const QString n = "WindowResizeEvent";
-        pLua->call(func, n);
+    }
+    if (!(mType & (MainConsole | UserWindow))) {
+        return;
+    }
+    // QMainWindow::restoreState() resizes windows part way through rearranging the docks, and a
+    // handler that docks, floats, shows or hides one then leaves freed items in Qt's dock layout
+    if (mudlet* const app = mudlet::self(); app && app->restoringLayout()) {
+        // Dropped if the window has been resized since, as that resize reports the newer size
+        app->callAfterLayoutRestore(this, [this, x, y, heldSize = event->size()]() {
+            if (size() == heldSize) {
+                raiseResizeEvents(x, y);
+            }
+        });
+        return;
+    }
+    raiseResizeEvents(x, y);
+}
 
-        raiseMudletSysWindowResizeEvent(x, y);
+void TConsole::raiseResizeEvents(const int overallWidth, const int overallHeight)
+{
+    mpHost->getLuaInterpreter()->call(qsl("handleWindowResizeEvent"), qsl("WindowResizeEvent"));
+
+    if (mType & MainConsole) {
+        raiseMudletSysWindowResizeEvent(overallWidth, overallHeight);
     }
     //create the sysUserWindowResize Event for automatic resizing with Geyser
-    if (mType & (UserWindow)) {
-        TLuaInterpreter* pLua = mpHost->getLuaInterpreter();
-        const QString func = "handleWindowResizeEvent";
-        const QString n = "WindowResizeEvent";
-        pLua->call(func, n);
-
+    if (mType & UserWindow) {
         TEvent mudletEvent{};
         mudletEvent.mArgumentList.append(QLatin1String("sysUserWindowResizeEvent"));
-        mudletEvent.mArgumentList.append(QString::number(x));
-        mudletEvent.mArgumentList.append(QString::number(y));
+        mudletEvent.mArgumentList.append(QString::number(overallWidth));
+        mudletEvent.mArgumentList.append(QString::number(overallHeight));
         mudletEvent.mArgumentList.append(mConsoleName);
         mudletEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
         mudletEvent.mArgumentTypeList.append(ARGUMENT_TYPE_NUMBER);
@@ -1547,15 +1566,20 @@ void TConsole::showEvent(QShowEvent* event)
         mAlertOnNewData = false;
     }
     QWidget::showEvent(event); //FIXME-refac: might cause problems
+    if (mTimeStampReportPending) {
+        mTimeStampReportPending = false;
+        raiseMudletResizeEvent();
+    }
 }
 
 void TConsole::hideEvent(QHideEvent* event)
 {
     if (mType & (MainConsole | Buffer)) {
-        if (mudlet::self()->mWindowMinimized) {
-            if (mpHost->mAlertOnNewData) {
-                mAlertOnNewData = true;
-            }
+        mudlet* pMudlet = mudlet::self();
+        QWidget* pWindow = window();
+        const bool windowMinimized = (pWindow == pMudlet) ? pMudlet->mWindowMinimized : pWindow->isMinimized();
+        if (windowMinimized && mpHost->mAlertOnNewData) {
+            mAlertOnNewData = true;
         }
     }
     QWidget::hideEvent(event); //FIXME-refac: might cause problems
@@ -1589,6 +1613,76 @@ void TConsole::setFontSize(int size)
         mDisplayFontDetails.mPointSize = size;
         setFont(mDisplayFontDetails.makeFont(), true);
     }
+}
+
+int TConsole::textSize() const
+{
+    if (mType != MainConsole) {
+        return mDisplayFontDetails.mPointSize;
+    }
+    const QFont font = mpHost->getDisplayFont();
+    // A font given in pixels has no point size, so take the one Qt shows it at
+    return font.pointSize() > 0 ? font.pointSize() : QFontInfo(font).pointSize();
+}
+
+void TConsole::stepTextSize(const int steps)
+{
+    const int current = textSize();
+    if (steps > 0) {
+        // A size past what the Settings offer, set by a script, is kept rather than cut back by a step up
+        const int largest = std::max(current, Host::scmMaxDisplayFontSizeChoice);
+        const int size = std::min(current + steps, largest);
+        if (size == largest) {
+            //: Shown briefly over the text after Ctrl+= or Ctrl+wheel when it cannot get any bigger; %1 is the font size in points
+            applyTextSize(size, tr("Text size %1 (largest)").arg(size));
+        } else {
+            //: Shown briefly over the text after Ctrl+=, Ctrl+- or Ctrl+wheel changes its size; %1 is the font size in points
+            applyTextSize(size, tr("Text size %1").arg(size));
+        }
+        return;
+    }
+
+    QFont font = (mType == MainConsole) ? mpHost->getDisplayFont() : mDisplayFontDetails.makeFont();
+    // Some fonts have no width at all at the smallest sizes, which the panes cannot lay out
+    const auto usableAt = [&font](const int pointSize) {
+        font.setPointSize(pointSize);
+        return QFontMetrics(font).averageCharWidth() > 0;
+    };
+    int size = std::max(current + steps, 1);
+    while (size < current && !usableAt(size)) {
+        ++size;
+    }
+    if (size == 1 || !usableAt(size - 1)) {
+        //: Shown briefly over the text after Ctrl+- or Ctrl+wheel when it cannot get any smaller; %1 is the font size in points
+        applyTextSize(size, tr("Text size %1 (smallest)").arg(size));
+    } else {
+        //: Shown briefly over the text after Ctrl+=, Ctrl+- or Ctrl+wheel changes its size; %1 is the font size in points
+        applyTextSize(size, tr("Text size %1").arg(size));
+    }
+}
+
+void TConsole::resetTextSize()
+{
+    const int size = TFontAttributes().mPointSize;
+    //: Shown briefly over the text after Ctrl+0 puts it back to the default size; %1 is the font size in points
+    applyTextSize(size, tr("Text size %1 (default)").arg(size));
+}
+
+void TConsole::applyTextSize(const int size, const QString& notice)
+{
+    if (mType == MainConsole) {
+        if (size != textSize()) {
+            mpHost->setDisplayFontSize(size);
+            // Tell the game, as the Settings size box does
+            mpHost->mTelnet.sendInfoNewEnvironValue(qsl("FONT_SIZE"));
+        }
+    } else {
+        setFontSize(size);
+    }
+
+    const QPoint topMiddle(mUpperPane->width() / 2 - QFontMetrics(QToolTip::font()).horizontalAdvance(notice) / 2, 0);
+    QToolTip::showText(mUpperPane->mapToGlobal(topMiddle), notice, mUpperPane, QRect(), 1500);
+    mudlet::self()->announce(notice, QString(), true);
 }
 
 bool TConsole::setConsoleBackgroundImage(const QString& imgPath, int mode)
@@ -2942,6 +3036,14 @@ void TConsole::clearSplit()
 
 void TConsole::raiseMudletResizeEvent()
 {
+    // Held while Qt restores the layout, as in resizeEvent(), and measured when delivered
+    if (mudlet* const app = mudlet::self(); app && app->restoringLayout()) {
+        app->callAfterLayoutRestore(this, [this]() {
+            raiseMudletResizeEvent();
+        });
+        return;
+    }
+
     // Hiding the TConsole - particularly the main one, multiview is not active
     // and the profile is being switched away from causes a zero column count
     // even though the TConsole is not actually resized - so don't raise the
@@ -2955,11 +3057,14 @@ void TConsole::raiseMudletResizeEvent()
     // events - whilst the prior step will prevent this method from generating
     // and event for the hiding one the two successive showing ones will
     // still get to here - so we also need to check that there HAS been an
-    // actual change in the dimensions - and abort if there hasn't:
-    if (mDimensions == characterDimensions) {
+    // actual change in the dimensions or the columns the timestamps take - and
+    // abort if there hasn't:
+    const int timeStampWidth = showTimeStamps() ? TBuffer::smTimeStampFormat.size() : 0;
+    if (mDimensions == characterDimensions && mReportedTimeStampWidth == timeStampWidth) {
         return;
     }
     mDimensions = characterDimensions;
+    mReportedTimeStampWidth = timeStampWidth;
 
     TEvent mudletEvent{};
     mudletEvent.mArgumentList.append(qsl("sysConsoleSizeChanged"));
@@ -2970,7 +3075,7 @@ void TConsole::raiseMudletResizeEvent()
     mudletEvent.mArgumentTypeList.append(ARGUMENT_TYPE_NUMBER);
     mudletEvent.mArgumentList.append(QString::number(characterDimensions.height()));
     mudletEvent.mArgumentTypeList.append(ARGUMENT_TYPE_NUMBER);
-    mudletEvent.mArgumentList.append(QString::number(showTimeStamps() ? TBuffer::smTimeStampFormat.size() : 0));
+    mudletEvent.mArgumentList.append(QString::number(timeStampWidth));
     mudletEvent.mArgumentTypeList.append(ARGUMENT_TYPE_NUMBER);
     mpHost->raiseEvent(mudletEvent);
 }
@@ -3012,7 +3117,12 @@ void TConsole::applyTimeStamps()
     }
 
     if (mType & (TConsole::MainConsole | TConsole::UserWindow | TConsole::SubConsole)) {
-        raiseMudletResizeEvent();
+        // A hidden pane has yet to take any resize it is owed, so showEvent() reports instead
+        if (isVisible()) {
+            raiseMudletResizeEvent();
+        } else {
+            mTimeStampReportPending = true;
+        }
     }
 }
 

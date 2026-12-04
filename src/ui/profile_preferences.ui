@@ -1660,7 +1660,7 @@ you can use it but there could be issues with aligning columns of text</string>
           <item row="3" column="0" colspan="2">
            <widget class="QCheckBox" name="checkBox_showTabConnectionIndicators">
             <property name="toolTip">
-             <string>Display whenever a tab is connected or a disconnected</string>
+             <string>Display whenever a tab is connected or disconnected</string>
             </property>
             <property name="text">
              <string>Show connection status on tabs</string>
@@ -2921,6 +2921,22 @@ you can use it but there could be issues with aligning columns of text</string>
             </property>
            </widget>
           </item>
+          <item row="4" column="2">
+           <widget class="QCheckBox" name="checkBox_showSpecialExitMarkers">
+            <property name="toolTip">
+             <string>&lt;p&gt;Marks every room that has special exits with a dot in its top right corner.&lt;/p&gt;</string>
+            </property>
+            <property name="accessibleDescription">
+             <string>Marks every room that has special exits with a dot in its top right corner.</string>
+            </property>
+            <property name="text">
+             <string>Show a dot on rooms with special exits</string>
+            </property>
+            <property name="checked">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
           <item row="1" column="1">
            <widget class="QCheckBox" name="checkBox_largeAreaExitArrows">
             <property name="text">
@@ -3767,8 +3783,11 @@ you can use it but there could be issues with aligning columns of text</string>
             <property name="enabled">
              <bool>false</bool>
             </property>
-            <property name="text">
+            <property name="accessibleName">
              <string>Outer ring color</string>
+            </property>
+            <property name="text">
+             <string notr="true"/>
             </property>
            </widget>
           </item>
@@ -3777,8 +3796,11 @@ you can use it but there could be issues with aligning columns of text</string>
             <property name="enabled">
              <bool>false</bool>
             </property>
-            <property name="text">
+            <property name="accessibleName">
              <string>Inner ring color</string>
+            </property>
+            <property name="text">
+             <string notr="true"/>
             </property>
            </widget>
           </item>
@@ -3826,9 +3848,6 @@ you can use it but there could be issues with aligning columns of text</string>
             <property name="suffix">
              <string>%</string>
             </property>
-            <property name="prefix">
-             <string>Outer diameter: </string>
-            </property>
             <property name="minimum">
              <number>50</number>
             </property>
@@ -3856,9 +3875,6 @@ you can use it but there could be issues with aligning columns of text</string>
             </property>
             <property name="suffix">
              <string>%</string>
-            </property>
-            <property name="prefix">
-             <string>Inner diameter: </string>
             </property>
             <property name="maximum">
              <number>96</number>
@@ -4395,7 +4411,7 @@ you can use it but there could be issues with aligning columns of text</string>
              <string extracomment="Ignore all SSL/TLS errors - this negates the point of a secure connection, use carefully"/>
             </property>
             <property name="text">
-             <string>Accept all certificate errors       (unsecure)</string>
+             <string>Accept all certificate errors       (insecure)</string>
             </property>
            </widget>
           </item>
@@ -5509,22 +5525,6 @@ you can use it but there could be issues with aligning columns of text</string>
           <string>Other Special options</string>
          </property>
          <layout class="QGridLayout" name="gridLayout_groupBox_debug">
-          <item row="0" column="0">
-           <widget class="QCheckBox" name="checkBox_showIconsOnMenus">
-            <property name="text">
-             <string>Show icons on menus</string>
-            </property>
-            <property name="checkable">
-             <bool>true</bool>
-            </property>
-            <property name="checked">
-             <bool>false</bool>
-            </property>
-            <property name="tristate">
-             <bool>true</bool>
-            </property>
-           </widget>
-          </item>
           <item row="0" column="1">
            <widget class="QCheckBox" name="checkBox_expectCSpaceIdInColonLessMColorCode">
             <property name="toolTip">
@@ -5741,6 +5741,19 @@ you can use it but there could be issues with aligning columns of text</string>
             </property>
            </widget>
           </item>
+          <item row="8" column="0">
+           <widget class="QLabel" name="label_showIconsOnMenus">
+            <property name="text">
+             <string extracomment="Label in front of the dropdown on the General settings page where the player picks whether menus show an icon beside each entry.">Show icons on menus:</string>
+            </property>
+            <property name="buddy">
+             <cstring>comboBox_showIconsOnMenus</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="8" column="1">
+           <widget class="QComboBox" name="comboBox_showIconsOnMenus"/>
+          </item>
          </layout>
         </widget>
        </item>
@@ -5875,6 +5888,7 @@ you can use it but there could be issues with aligning columns of text</string>
   <tabstop>buttonDownloadMap</tabstop>
   <tabstop>mMapperUseAntiAlias</tabstop>
   <tabstop>checkbox_mMapperShowRoomBorders</tabstop>
+  <tabstop>checkBox_showSpecialExitMarkers</tabstop>
   <tabstop>checkBox_drawUpperLowerLevels</tabstop>
   <tabstop>checkBox_largeAreaExitArrows</tabstop>
   <tabstop>checkBox_invertMapZoom</tabstop>
@@ -5962,7 +5976,7 @@ you can use it but there could be issues with aligning columns of text</string>
   <tabstop>buttonPurgeMediaCache</tabstop>
   <tabstop>checkbox_noAutomaticUpdates</tabstop>
   <tabstop>search_engine_combobox</tabstop>
-  <tabstop>checkBox_showIconsOnMenus</tabstop>
+  <tabstop>comboBox_showIconsOnMenus</tabstop>
   <tabstop>checkBox_debugShowAllCodepointProblems</tabstop>
   <tabstop>checkBox_expectCSpaceIdInColonLessMColorCode</tabstop>
   <tabstop>comboBox_store_passwords_in</tabstop>

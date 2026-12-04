@@ -167,6 +167,9 @@ public:
     void markLinesDirty(int firstLine, int lastLine);
     void raiseMudletMousePressOrReleaseEvent(QMouseEvent*, const bool);
     void setFontSize(int);
+    // Ctrl+wheel and Ctrl+= / Ctrl+- / Ctrl+0: the game window steps the profile's display font, a user window its own
+    void stepTextSize(int steps);
+    void resetTextSize();
     bool setConsoleBackgroundImage(const QString&, int);
     bool resetConsoleBackgroundImage();
     bool setWindowBackgroundImage(const QString&, int);
@@ -354,7 +357,10 @@ private:
     int upperPaneHeightFor(const int consoleHeight) const;
     void syncHostScreenDimensions(const int paneWidthPx, const int paneHeightPx);
     void createSearchOptionIcon();
+    int textSize() const;
+    void applyTextSize(int size, const QString& notice);
     void raiseFontChangeEvent();
+    void raiseResizeEvents(const int overallWidth, const int overallHeight);
     void restoreCommandSearchSettings();
     void updateScrollBarStyle();
     void applyFootSeamColour();
@@ -380,6 +386,9 @@ private:
     QPointer<QShortcut> mpSearchPrevShortcut;
     // The size of the TConsole in (normal) "character" cells:
     QSize mDimensions;
+    int mReportedTimeStampWidth = 0;
+    // showEvent() reports only a toggle made while hidden: reporting every show would send a font change's grid
+    bool mTimeStampReportPending = false;
     // mpMainFrame's palette cannot hold this - it is rebuilt from scratch on every colour change
     QColor& mBorderColor;
     // latches the 'cover' scale failure so a resize drag does not repeat the warning

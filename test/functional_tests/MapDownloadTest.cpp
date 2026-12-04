@@ -149,6 +149,8 @@ public:
         // 200 with a Content-Length far larger than what is ever sent, so the
         // download stays in flight until the client gives up on it
         Stalled,
+        // 302 to the body, as the Location
+        Redirect,
     };
 
     explicit StubMapServer(QObject* parent = nullptr)
@@ -266,6 +268,11 @@ private:
             socket->write(route.body);
             socket->flush();
             return;
+        case Answer::Redirect:
+            socket->write("HTTP/1.1 302 Found\r\nLocation: " + route.body + "\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            socket->flush();
+            socket->disconnectFromHost();
+            return;
         }
     }
 
@@ -377,13 +384,23 @@ private:
 
     void watchMapDownloadEvent() const
     {
-        mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("mapDownloadsSeen = 0\n"
-                                                                 "registerAnonymousEventHandler('sysMapDownloadEvent', function() mapDownloadsSeen = mapDownloadsSeen + 1 end)"));
+        mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("mapDownloadEventsSeen = {}\n"
+                                                                 "for _, name in ipairs({'sysMapLoaded', 'sysMapDownloadEvent', 'sysMapDownloaded'}) do\n"
+                                                                 "  registerAnonymousEventHandler(name, function(event) mapDownloadEventsSeen[#mapDownloadEventsSeen + 1] = event end)\n"
+                                                                 "end"));
     }
 
-    void forgetMapDownloadEvents() const { mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("mapDownloadsSeen = 0")); }
+    void forgetMapDownloadEvents() const { mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("mapDownloadEventsSeen = {}")); }
 
-    bool mapDownloadEventCountIs(const int expected) const { return mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("assert(mapDownloadsSeen == %1)").arg(expected)); }
+    // Each download that loaded raises sysMapLoaded, then the old and the new name of the download event
+    bool mapDownloadEventCountIs(const int expected) const
+    {
+        QStringList events;
+        for (int i = 0; i < expected; ++i) {
+            events << qsl("sysMapLoaded,sysMapDownloadEvent,sysMapDownloaded");
+        }
+        return mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("assert(table.concat(mapDownloadEventsSeen, ',') == '%1')").arg(events.join(QLatin1Char(','))));
+    }
 
     // The parse that follows a download reports its own progress on the same
     // display, so the download's reports are the ones before the cancel button
@@ -958,6 +975,71 @@ private slots:
         QVERIFY2(runDownload(mpMapServer->url(qsl("/map.xml"))), "the download after a canceled one was refused, so the import flag was left set");
     }
 
+    // A frontend with no console of its own, such as an app over libmudlet, learns
+    // from signal_mapDownloadFinished() how each download it began ended, and from
+    // downloadMap()'s answer whether one began at all.
+    void test_eachDownloadEndsWithItsResult()
+    {
+        TMap* pMap = mpHost->mpMap.data();
+        QSignalSpy finishedSpy(pMap, &TMap::signal_mapDownloadFinished);
+        QSignalSpy closeSpy(pMap, &TMap::signal_mapProgressClose);
+        // After the progress closed, so a frontend has taken the progress down by then
+        QStringList order;
+        QObject orderContext;
+        connect(pMap, &TMap::signal_mapProgressClose, &orderContext, [&order]() {
+            order << qsl("close");
+        });
+        connect(pMap, &TMap::signal_mapDownloadFinished, &orderContext, [&order]() {
+            order << qsl("finished");
+        });
+        const auto closedFirst = [&order]() {
+            return order.size() >= 2 && order.last() == qsl("finished") && order.at(order.size() - 2) == qsl("close");
+        };
+
+        QVERIFY2(runDownload(mpMapServer->url(qsl("/map.xml"))), "the map download never finished");
+        QCOMPARE(finishedSpy.count(), 1);
+        QCOMPARE(finishedSpy.at(0).at(0).toBool(), true);
+        QCOMPARE(finishedSpy.at(0).at(1).toString(), QString());
+        QVERIFY2(closedFirst(), qPrintable(order.join(qsl(", "))));
+
+        finishedSpy.clear();
+        order.clear();
+        QVERIFY2(runDownload(mpMapServer->url(qsl("/nosuchmap.xml"))), "the failed map download never finished");
+        QCOMPARE(finishedSpy.count(), 1);
+        QCOMPARE(finishedSpy.at(0).at(0).toBool(), false);
+        QVERIFY2(finishedSpy.at(0).at(1).toString().contains(qsl("Map download encountered an error")), qPrintable(finishedSpy.at(0).at(1).toString()));
+        // Of the URL, which a game can fill with secrets, only its scheme and host
+        QVERIFY2(!finishedSpy.at(0).at(1).toString().contains(qsl("/nosuchmap.xml")), qPrintable(finishedSpy.at(0).at(1).toString()));
+        QVERIFY2(finishedSpy.at(0).at(1).toString().contains(mpMapServer->url(QString())), qPrintable(finishedSpy.at(0).at(1).toString()));
+        QVERIFY2(closedFirst(), qPrintable(order.join(qsl(", "))));
+
+        finishedSpy.clear();
+        pMap->downloadMap(qsl("%zz"));
+        QCOMPARE(finishedSpy.count(), 1);
+        QCOMPARE(finishedSpy.at(0).at(0).toBool(), false);
+        QVERIFY2(finishedSpy.at(0).at(1).toString().contains(qsl("invalid URL")), qPrintable(finishedSpy.at(0).at(1).toString()));
+
+        finishedSpy.clear();
+        closeSpy.clear();
+        order.clear();
+        QVERIFY(pMap->downloadMap(mpMapServer->url(qsl("/stalled.xml"))));
+        QVERIFY2(QTest::qWaitFor(
+                         [this]() {
+                             return mpMapServer->requestedPaths().contains(qsl("/stalled.xml"));
+                         },
+                         10s),
+                 "the download never reached the server");
+        // Refused, so no result of its own follows
+        QVERIFY(!pMap->downloadMap(mpMapServer->url(qsl("/map.xml"))));
+        QCOMPARE(finishedSpy.count(), 0);
+        pMap->slot_downloadCancel();
+        QCOMPARE(finishedSpy.count(), 1);
+        QCOMPARE(finishedSpy.at(0).at(0).toBool(), false);
+        QVERIFY2(finishedSpy.at(0).at(1).toString().contains(qsl("canceled, on user's request")), qPrintable(finishedSpy.at(0).at(1).toString()));
+        QCOMPARE(closeSpy.count(), 1);
+        QVERIFY2(closedFirst(), qPrintable(order.join(qsl(", "))));
+    }
+
     // Taking that exit is what leaves the profile's map where it was - in
     // memory and on disk. Writing the aborted reply's nothing over the
     // destination file and handing that to the reader, which clears the map
@@ -1100,6 +1182,89 @@ private slots:
         }
     }
 
+    // The first map the game offers over GMCP downloads by itself, but only into a map with no rooms and only once in
+    // the profile's life, whichever way that went
+    void test_theFirstMapAGameOffersDownloadsItselfIntoAnEmptyMapOnce()
+    {
+        TMap* pMap = mpHost->mpMap.data();
+        const QString decided = MudletApp::getMudletPath(enums::profileDataItemPath, mProfileName, qsl("offeredMapDecided"));
+        const auto forget = [this, decided]() {
+            QFile::remove(decided);
+            mpHost->mOfferedMapDecided = false;
+        };
+        forget();
+        const auto forgetAtEnd = qScopeGuard(forget);
+        mpHost->mEnableGMCP = true;
+        if (!mpHost->mTelnet.isGMCPEnabled()) {
+            mpTelnetServer->sendRaw(QByteArray("\xff\xfb\xc9"));
+            QVERIFY(QTest::qWaitFor(
+                    [this]() {
+                        return mpHost->mTelnet.isGMCPEnabled();
+                    },
+                    5s));
+        }
+        int offers = 0;
+        // A line after the offer, which arrives once the offer has been handled
+        const auto offer = [this, &offers](const QString& path) {
+            const QString line = qsl("offer %1 handled").arg(++offers);
+            mpTelnetServer->sendRaw(QByteArray("\xff\xfa\xc9") + qsl("Client.Map {\"url\": \"%1\"}").arg(mpMapServer->url(path)).toUtf8() + QByteArray("\xff\xf0") + line.toUtf8() + "\r\n");
+            return QTest::qWaitFor(
+                    [this, line]() {
+                        return consoleShows(line);
+                    },
+                    5s);
+        };
+
+        QVERIFY2(runDownload(mpMapServer->url(qsl("/map.xml"))), "the map download never finished");
+        QVERIFY(!pMap->mpRoomDB->isEmpty());
+        mpMapServer->forgetRequests();
+        QVERIFY2(offer(qsl("/mmp.xml")), "the game's offer was never handled");
+        QVERIFY2(!pMap->importRunning(), "an offer replaced a map that has rooms");
+        QVERIFY2(QFile::exists(decided), "an offer to a map with rooms was not taken as the profile's one chance");
+
+        pMap->mapClear();
+        QVERIFY2(offer(qsl("/map.xml")), "the game's next offer was never handled");
+        QVERIFY2(!pMap->importRunning(), "a later offer downloaded by itself after the first had been decided");
+        // As when the decision could not be saved
+        QFile::remove(decided);
+        QVERIFY2(offer(qsl("/mmp.xml")), "the game's next offer was never handled");
+        QVERIFY2(!pMap->importRunning(), "a later offer downloaded by itself once the saved decision was gone");
+
+        forget();
+        QVERIFY2(offer(qsl("/mmp.xml")), "the game's offer was never handled");
+        QVERIFY2(QTest::qWaitFor(
+                         [pMap]() {
+                             return !pMap->importRunning();
+                         },
+                         15s),
+                 "the offered map's download never finished");
+        QCOMPARE(mpMapServer->requestedPaths(), QStringList{qsl("/mmp.xml")});
+        QVERIFY2(consoleShows(qsl("map downloaded and stored")), qPrintable(consoleTextSinceMark()));
+        QCOMPARE(pMap->mpRoomDB->getAreaNamesMap().value(1), qsl("Downloaded Area"));
+        QVERIFY(QFile::exists(decided));
+
+        pMap->mapClear();
+        QVERIFY2(offer(qsl("/map.xml")), "the game's next offer was never handled");
+        QVERIFY2(!pMap->importRunning(), "the offered map downloaded by itself a second time");
+        QCOMPARE(mpMapServer->requestedPaths(), QStringList{qsl("/mmp.xml")});
+    }
+
+    // The URL a redirect leads to can be the one asked for and more, a token say, which is no more shown than that
+    void test_aRedirectsUrlIsShownAsItsHostToo()
+    {
+        TMap* pMap = mpHost->mpMap.data();
+        mpMapServer->serve(qsl("/redirected"), QByteArrayLiteral("/redirected.gone?token=SECRET"), StubMapServer::Answer::Redirect);
+        QSignalSpy finishedSpy(pMap, &TMap::signal_mapDownloadFinished);
+        QVERIFY2(runDownload(mpMapServer->url(qsl("/redirected"))), "the redirected download never finished");
+        QVERIFY2(mpMapServer->requestedPaths().contains(qsl("/redirected.gone?token=SECRET")), "the redirect was not followed");
+        QCOMPARE(finishedSpy.count(), 1);
+        const QString reason = finishedSpy.at(0).at(1).toString();
+        QVERIFY2(reason.contains(qsl("Map download encountered an error")), qPrintable(reason));
+        QVERIFY2(!reason.contains(qsl("SECRET")) && !reason.contains(qsl(".gone")), qPrintable(reason));
+        QVERIFY2(reason.contains(mpMapServer->url(QString())), qPrintable(reason));
+        QVERIFY2(!consoleShows(qsl("SECRET")), qPrintable(consoleTextSinceMark()));
+    }
+
     // A location TMap was given directly, past Host's check, is still not fetched
     void test_aStoredMapLocationNotOnTheWebIsNotDownloaded()
     {
@@ -1111,12 +1276,16 @@ private slots:
         file.close();
         pMap->setMmpMapLocation(QUrl::fromLocalFile(localMap).toString());
         QSignalSpy startSpy(pMap, &TMap::signal_mapTransferProgressStart);
+        QSignalSpy finishedSpy(pMap, &TMap::signal_mapDownloadFinished);
 
-        pMap->downloadMap();
+        QVERIFY(pMap->downloadMap());
 
         QVERIFY2(consoleShows(qsl("not at a web (http or https) address")), qPrintable(consoleTextSinceMark()));
         QVERIFY2(!consoleShows(localMap), qPrintable(consoleTextSinceMark()));
         QCOMPARE(startSpy.count(), 0);
+        QCOMPARE(finishedSpy.count(), 1);
+        QCOMPARE(finishedSpy.at(0).at(0).toBool(), false);
+        QVERIFY2(finishedSpy.at(0).at(1).toString().contains(qsl("not at a web (http or https) address")), qPrintable(finishedSpy.at(0).at(1).toString()));
         QVERIFY(!pMap->hasActiveTransferProgress());
         QVERIFY2(runDownload(mpMapServer->url(qsl("/map.xml"))), "the download after a refused location was refused, so the import flag was left set");
     }

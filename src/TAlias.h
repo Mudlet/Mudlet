@@ -65,12 +65,16 @@ public:
     bool setScript(const QString& script);
     QString getRegexCode() const { return mRegexCode; }
     void setRegexCode(const QString&);
+    const QString& regexError() const { return mRegexError; }
+    const QString& scriptError() const { return mScriptError; }
     void setCommand(const QString& command) { mCommand = command; }
     QString getCommand() const { return mCommand; }
     QString packageName(TAlias* pAlias);
     bool checkIfNew();
     void unmarkAsNew();
-
+    // Whether the substitution would match the pattern, so the alias would call itself forever. Neither an invalid
+    // pattern (its compile error says what is wrong) nor an empty substitution (it sends nothing) can loop.
+    static bool substitutionLoops(const QString& pattern, const QString& substitution);
 
     bool match(const QByteArray& haystack);
     // What match() would fire on, without running a script, touching Lua or writing to this alias
@@ -82,6 +86,8 @@ public:
     QString mName;
     QString mCommand;
     QString mRegexCode;
+    QString mRegexError;
+    QString mScriptError;
     QSharedPointer<pcre2_code> mpRegex;
     QSharedPointer<pcre2_match_data> mpMatchData;
     bool mRegexJitCompiled = false;

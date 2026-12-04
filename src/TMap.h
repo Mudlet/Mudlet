@@ -78,10 +78,11 @@ class TMap : public QObject
 
     // Allows the functional test to put recording map views in place of the GUI's:
     friend class FrontendRoutingContractTest;
+    friend class MapMouseInteractionTest;
 
 public:
     // Host settings the 2D map keeps a copy of to draw with, and those a 3D view sets itself up from
-    enum class MapperSetting { RoomSize, ExitSize, RoundRooms, ShowRoomIds, ShowGrid, Style, BackgroundColor };
+    enum class MapperSetting { RoomSize, ExitSize, BorderSize, RoundRooms, ShowRoomIds, ShowGrid, Style, BackgroundColor };
 
 signals:
     void signal_saveErrorChanged(bool hasError);
@@ -99,6 +100,12 @@ signals:
     void signal_mapLoaded(bool showPlayerArea);
     void signal_mapperShowRequested();
     void signal_mapDownloadEnded();
+    // A download that downloadMap() began has ended, once for each: loaded, or
+    // not, with the message the console was given saying why, which can be empty;
+    // after its progress has closed, where it had started. For a URL that is not
+    // valid or not a web address, or a map folder that cannot be made, it comes
+    // before downloadMap() returns.
+    void signal_mapDownloadFinished(bool loaded, const QString& reason);
     void signal_symbolCachesStale();
     void signal_playerRoomStyleChanged();
     void signal_areaListChanged();
@@ -133,6 +140,8 @@ public:
     TMap(Host*, const QString&);
     ~TMap();
     void mapClear();
+    // Empties the map for deleteMap() and the Delete map button, then raises sysMapDeleted
+    void deleteMap();
     void refreshMapperColours();
     // Returns the new label's id, -1 for an unknown area, or scmUnreadableImageLabel for an image that cannot be read.
     int createMapImageLabel(int area, QString filePath, float x, float y, float z, float width, float height, float zoom, bool showOnTop, bool temporary);
@@ -169,6 +178,8 @@ public:
     void refreshArea(int areaId);
     // For a whole map read in outside TMap, as XMLimport does:
     void announceMapLoaded(bool showPlayerArea);
+    // Last step of a load that succeeded, once the map views have caught up, so a handler's centerview() stays put
+    void raiseMapLoaded();
     void requestMapperShown();
     // For changes the Lua API makes to the map or to the mapper's settings:
     void announceAreaListChanged();
@@ -211,8 +222,10 @@ public:
     void pushErrorMessagesToFile(QString, bool isACleanup = false);
 
     // Downloads a map, then installs it via readXmlMapFile().
-    // Protected from running twice by 'mImportRunning' flag
-    void downloadMap(const QString& remoteUrl = QString(), const QString& localFileName = QString());
+    // Protected from running twice by 'mImportRunning' flag: false where it
+    // refused for that, or for an import or export running, which it says in the
+    // console; otherwise signal_mapDownloadFinished() follows.
+    bool downloadMap(const QString& remoteUrl = QString(), const QString& localFileName = QString());
 
     // like 'downloadMap' but for local files:
     bool importMap(QFile&, QString* errMsg = nullptr);
@@ -246,6 +259,8 @@ public:
     // and destroying this map's Host from there would free the operation's own
     // "this" (#9520). Whoever would do that has to wait for this to go false.
     bool mapOperationInProgress() const { return mMapOperationDepth > 0; }
+    // A map download or XML import is under way, which downloadMap() and importMap() refuse a second of
+    bool importRunning() const { return mImportRunning; }
     // Ask an operation that is in progress to stop at its next opportunity, so
     // that a caller waiting on the above does not wait for a whole map. Only the
     // JSON import and export poll this; an XML import or a download runs to its
@@ -447,6 +462,8 @@ public:
     heuristicScale mHeuristicScale;
     bool mMapGraphNeedsUpdate = true;
     bool mNewMove = true;
+    // mNewMove as a count, so each TNullMapView follows a move once although the first to see the flag clears it
+    quint64 mNewMoves = 0;
 
     // WARNING: Do not change this value without careful consideration - increasing
     // the default map format makes it difficult for players to share maps with
@@ -640,6 +657,9 @@ private:
     QString mLocalMapFileName;
     int mExpectedFileSize = 0;
     bool mImportRunning = false;
+    // Why the download running failed, as slot_downloadError() or
+    // slot_downloadCancel() said, for signal_mapDownloadFinished()
+    QString mDownloadFailure;
 
     // Engine-side mirror of the frontend-owned dialog, which the engine can't
     // read back. mMapProgressStandalone also serves as the "import/export already

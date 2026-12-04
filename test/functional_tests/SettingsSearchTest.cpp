@@ -34,7 +34,10 @@
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
+#include <tuple>
+
 #include <QBoxLayout>
+#include <QCheckBox>
 #include <QColorSpace>
 #include <QGroupBox>
 #include <QLabel>
@@ -247,6 +250,46 @@ private slots:
 
         QCOMPARE(mpPreferences->groupBox_editorFont->parentWidget(), resultsColumn());
         QVERIFY2(mpPreferences->groupBox_font->parentWidget() != resultsColumn(), "the display font's card answered a search for the editor's font");
+    }
+
+    // The ring colours and diameters are named by labels beside their controls, and the button choosing a ring's
+    // colour, which shows only a glyph, keeps the words it used to show in its tooltip
+    void test_thePlayerRoomMarkerIsFoundByItsRingsAndDiameters()
+    {
+        for (const QString& query : {qsl("outer ring"), qsl("inner ring"), qsl("diameter"), qsl("outer ring color"), qsl("inner ring color")}) {
+            search(query);
+            QVERIFY2(mpPreferences->groupBox_playerRoomStyle->parentWidget() == resultsColumn(), qPrintable(qsl("searching for '%1' did not find the Player room marker card").arg(query)));
+        }
+        search(QString());
+    }
+
+    // The light colours have no label of their own on the colour cards: the
+    // column heading and the row's name say it. A search for one still finds
+    // both cards and lights up that row's name and that column, and a plain
+    // colour lights up its own row.
+    void test_aConsoleColourIsFoundOnItsRow()
+    {
+        const auto lit = [](const QWidget* pWidget) {
+            return pWidget && pWidget->isVisible() && pWidget->property("searchMatch").toBool();
+        };
+        search(qsl("light red"));
+        QCOMPARE(mpPreferences->groupBox_displayColors->parentWidget(), resultsColumn());
+        QCOMPARE(mpPreferences->groupBox_mapperColors->parentWidget(), resultsColumn());
+        for (const QWidget* pWidget : {static_cast<QWidget*>(mpPreferences->label_red),
+                                       static_cast<QWidget*>(mpPreferences->label_42),
+                                       mpPreferences->findChild<QWidget*>(qsl("settingsDisplayColoursLight")),
+                                       mpPreferences->findChild<QWidget*>(qsl("settingsMapColoursLight"))}) {
+            QVERIFY2(lit(pWidget), qPrintable(qsl("searching for 'light red' did not light up '%1'").arg(pWidget ? pWidget->objectName() : qsl("a heading that is missing"))));
+        }
+        QVERIFY2(!lit(mpPreferences->label_green), "searching for 'light red' lit up the green row");
+
+        for (const auto& [query, pRowName, pMapRowName] :
+             {std::tuple{qsl("black"), mpPreferences->label_black, mpPreferences->label_17}, std::tuple{qsl("cyan"), mpPreferences->label_cyan, mpPreferences->label_46}}) {
+            search(query);
+            QCOMPARE(mpPreferences->groupBox_displayColors->parentWidget(), resultsColumn());
+            QVERIFY2(lit(pRowName) && lit(pMapRowName), qPrintable(qsl("searching for '%1' did not light up its rows").arg(query)));
+        }
+        search(QString());
     }
 
     // The protocol names only exist inside the menu that button pops up, where
@@ -500,6 +543,149 @@ private slots:
         search(qsl("nvda"));
         QCOMPARE(mpPreferences->groupBox_accessibility->parentWidget(), resultsColumn());
     }
+
+    // What someone new types for the common things they come looking for, and the card that answers it
+    void test_aNewcomersWordsFindTheSettingTheyMean_data()
+    {
+        QTest::addColumn<QString>("query");
+        QTest::addColumn<QString>("card");
+
+        for (const QString& query : {qsl("bigger"), qsl("smaller"), qsl("text size"), qsl("zoom"), qsl("font"), qsl("readable")}) {
+            QTest::newRow(qPrintable(query)) << query << qsl("groupBox_font");
+        }
+        for (const QString& query : {qsl("sound"), qsl("music"), qsl("audio"), qsl("mute"), qsl("volume")}) {
+            QTest::newRow(qPrintable(query)) << query << qsl("card_serverPermissions");
+        }
+        for (const QString& query : {qsl("dark mode"), qsl("theme"), qsl("color scheme")}) {
+            QTest::newRow(qPrintable(query)) << query << qsl("card_theme");
+        }
+        for (const QString& query : {qsl("colors"), qsl("text color")}) {
+            QTest::newRow(qPrintable(query)) << query << qsl("groupBox_displayColors");
+        }
+        for (const QString& query : {qsl("wrap"), qsl("long lines")}) {
+            QTest::newRow(qPrintable(query)) << query << qsl("groupBox_wrapping");
+        }
+        for (const QString& query : {qsl("screen reader"), qsl("blind")}) {
+            QTest::newRow(qPrintable(query)) << query << qsl("groupBox_accessibility");
+        }
+        for (const QString& query : {qsl("command line"), qsl("input line"), qsl("the input")}) {
+            QTest::newRow(qPrintable(query)) << query << qsl("groupBox_input");
+        }
+        QTest::newRow("map") << qsl("map") << qsl("groupBox_mapFiles");
+        for (const QString& query : {qsl("log"), qsl("logging"), qsl("record")}) {
+            QTest::newRow(qPrintable(query)) << query << qsl("groupBox_logOptions");
+        }
+    }
+
+    void test_aNewcomersWordsFindTheSettingTheyMean()
+    {
+        QFETCH(QString, query);
+        QFETCH(QString, card);
+
+        auto* pCard = mpPreferences->findChild<QGroupBox*>(card);
+        QVERIFY2(pCard, qPrintable(qsl("there is no card named %1").arg(card)));
+        search(query);
+        QVERIFY2(pCard->parentWidget() == resultsColumn(), qPrintable(qsl("searching for '%1' did not find %2").arg(query, card)));
+    }
+
+    // The switch that silences a game is on a card shared with another permission, so the switch itself is lit
+    void test_muteLightsUpTheSwitchThatSilencesTheGame()
+    {
+        // A checkbox too wide for its card hands its words, and so its highlight, to a wrapping label
+        const auto lit = [this](QCheckBox* pCheckBox) {
+            if (pCheckBox->property("searchMatch").toBool()) {
+                return true;
+            }
+            for (const auto* pLabel : mpPreferences->findChildren<QLabel*>()) {
+                if (pLabel->buddy() == pCheckBox && pLabel->property("searchMatch").toBool()) {
+                    return true;
+                }
+            }
+            return false;
+        };
+        search(qsl("mute"));
+
+        QVERIFY2(lit(mpPreferences->acceptServerMedia), "searching for 'mute' did not light up the switch that lets the game play sounds");
+        QVERIFY2(!lit(mpPreferences->acceptServerGUI), "searching for 'mute' lit up the other permission on the card");
+    }
+
+    // As substrings, "at" and "top" match inside "that" and "stop", and would draw in cards about neither
+    void test_shortWordsDoNotMatchInsideLongerOnes()
+    {
+        search(qsl("input at top"));
+
+        for (const QGroupBox* pCard : {mpPreferences->groupBox_displayOptions, mpPreferences->groupBox_specialOptions, mpPreferences->groupBox_main_window_shortcuts}) {
+            QVERIFY2(pCard->parentWidget() != resultsColumn(), qPrintable(qsl("'input at top' found %1 by the 'top' inside 'stop'").arg(pCard->objectName())));
+        }
+
+        search(qsl("input at"));
+        QCOMPARE(mpPreferences->groupBox_input->parentWidget(), resultsColumn());
+    }
+
+    // A newcomer never saw the settings this banner says were redesigned, and is not shown it later either,
+    // once they have played long enough to count as experienced
+    void test_aNewcomerIsNotToldTheSettingsHaveANewLook()
+    {
+        QVERIFY2(!mudlet::self()->experiencedMudletPlayer(), "this test's fresh config root was taken for a returning player's, so it says nothing about a newcomer");
+        delete mpPreferences;
+        MudletApp::getQSettings()->remove(qsl("settingsRedesignBannerSeen"));
+        openPreferences();
+
+        QVERIFY2(!mpPreferences->findChild<QFrame*>(qsl("settingsMigrationBanner")), "a newcomer was greeted with the 'Same settings, new look!' banner");
+        QVERIFY2(MudletApp::getQSettings()->value(qsl("settingsRedesignBannerSeen"), false).toBool(), "the banner was held back without being recorded as seen, so it would turn up months later");
+    }
+
+    // The matching rules on their own, including scripts that join short words onto the front of longer ones
+    void test_shortWordsAreMatchedAtWordStartsInSpaceSeparatedScriptsOnly_data()
+    {
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<QString>("needle");
+        QTest::addColumn<bool>("matches");
+
+        QTest::newRow("inside a word") << qsl("stop") << qsl("top") << false;
+        QTest::newRow("whole text") << qsl("top") << qsl("top") << true;
+        QTest::newRow("after a space") << qsl("a top") << qsl("top") << true;
+        QTest::newRow("after punctuation") << qsl("x-top") << qsl("top") << true;
+        QTest::newRow("after a digit") << qsl("1top") << qsl("top") << false;
+        QTest::newRow("a later word start") << qsl("stop top") << qsl("top") << true;
+        QTest::newRow("four letters anywhere") << qsl("colour") << qsl("olou") << true;
+        QTest::newRow("Han") << QString::fromUtf8("\xe6\x96\x87\xe5\xad\x97\xe9\xa2\x9c\xe8\x89\xb2") << QString::fromUtf8("\xe9\xa2\x9c") << true;
+        // "colour" with the article "al-" joined on, and Hebrew "colour" with "ha-"
+        QTest::newRow("Arabic prefix") << QString::fromUtf8("\xd8\xa7\xd9\x84\xd9\x84\xd9\x88\xd9\x86") << QString::fromUtf8("\xd9\x84\xd9\x88\xd9\x86") << true;
+        QTest::newRow("Hebrew prefix") << QString::fromUtf8("\xd7\x94\xd7\xa6\xd7\x91\xd7\xa2") << QString::fromUtf8("\xd7\xa6\xd7\x91\xd7\xa2") << true;
+    }
+
+    void test_shortWordsAreMatchedAtWordStartsInSpaceSeparatedScriptsOnly()
+    {
+        QFETCH(QString, text);
+        QFETCH(QString, needle);
+        QFETCH(bool, matches);
+
+        QCOMPARE(uiDesign::searchTextMatches(text, needle), matches);
+    }
+
+    void test_theWordsOfAQuery()
+    {
+        QCOMPARE(uiDesign::searchNeedles(qsl("Input at top")), QStringList({qsl("input"), qsl("top")}));
+        QCOMPARE(uiDesign::searchNeedles(qsl("at")), QStringList({qsl("at")}));
+        QCOMPARE(uiDesign::searchNeedles(qsl("a b")), QStringList({qsl("a"), qsl("b")}));
+        QVERIFY(!uiDesign::wordEnoughToSearch(uiDesign::searchNeedles(qsl("a b"))));
+        QCOMPARE(uiDesign::searchNeedles(QString::fromUtf8("\xe8\x89\xb2 at")), QStringList({QString::fromUtf8("\xe8\x89\xb2")}));
+        // Arabic "font", two letters, beside "big"
+        QCOMPARE(uiDesign::searchNeedles(QString::fromUtf8("\xd8\xae\xd8\xb7 \xd9\x83\xd8\xa8\xd9\x8a\xd8\xb1")).size(), 2);
+        QVERIFY(uiDesign::searchNeedles(QString()).isEmpty());
+    }
+
+#ifdef INCLUDE_MCPSERVER
+    // A query of nothing but short words is still a query
+    void test_aTwoLetterQueryOnItsOwnIsSearched()
+    {
+        auto* pCard = mpPreferences->findChild<QGroupBox*>(qsl("card_mcpAssistant"));
+        QVERIFY2(pCard, "there is no AI assistant card");
+        search(qsl("AI"));
+        QCOMPARE(pCard->parentWidget(), resultsColumn());
+    }
+#endif
 
     void test_theBritishSpellingFindsTheColourCards()
     {

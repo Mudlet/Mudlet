@@ -21,13 +21,16 @@
  ***************************************************************************/
 
 #include "TDebug.h"
+#include "TMainWindowInfo.h"
 
 #include <QColor>
+#include <QDateTime>
 #include <QFlags>
 #include <QFont>
 #include <QHash>
 #include <QKeySequence>
 #include <QList>
+#include <QMap>
 #include <QObject>
 #include <QPoint>
 #include <QPointF>
@@ -37,11 +40,14 @@
 #include <QSize>
 #include <QString>
 #include <QStringList>
+#include <QVariant>
 
+#include <array>
 #include <functional>
 #include <memory>
 #include <optional>
 #include <utility>
+#include <vector>
 
 struct lua_State;
 class Host;
@@ -49,9 +55,12 @@ class HostManager;
 class QPainter;
 class QSize;
 class QTimer;
+class QUrl;
 class TBuffer;
 class TConsoleModel;
 class TLineFormat;
+class TNullMapView;
+class TRoom;
 class QKeyEvent;
 class QMimeData;
 class QPoint;
@@ -83,6 +92,8 @@ public:
         QString login;
         // For this run only; nothing stores it
         QString password;
+        // The password of the profile's proxy (setProxy()), for this run only too; nothing stores it
+        QString proxyPassword;
         // An absolute path, made if need be: the folder that holds the profiles, Mudlet.ini and the passwords
         // stored for them, in place of the GUI's folder and the system's keychain, except in an Android app with
         // a Java VM registered with Qt (docs/headless.md), whose profile passwords go to the KeyStore unless
@@ -93,6 +104,13 @@ public:
         // asks for it with transportDialRequested, and never uses its own. Only for the session's profile, not
         // ones its scripts open. See "The game connection" in docs/headless.md
         bool supplyTransport = false;
+        // The main window's area as setMainWindowSize() gives it in pixels, or else as setScreenSize() gives it in
+        // characters, taken once the save has loaded and laid out with its font and borders before the first script
+        // runs, which then reads that size and is sent no sysWindowResizeEvent for it. Empty for none. A screen
+        // size of more than 65535 either way is refused; a main window that holds no character of the profile's
+        // font, or more than 65535, is not taken, and setMainWindowSize() refuses it once the profile has loaded.
+        QSize mainWindowSize;
+        QSize screenSize;
     };
 
     // How the game asked for a run of a line to be shown. Reverse is not applied to the colours: the GUI
@@ -133,11 +151,25 @@ public:
         bool operator==(const TextRun&) const = default;
     };
 
+    // A line lineShown sent, as the main console now holds it, or deleted
+    struct LineUpdate
+    {
+        // One of the lineIds lineShown sent it with
+        qint64 lineId = 0;
+        QString text;
+        QList<TextRun> runs;
+        bool isPrompt = false;
+        // Whereupon text and runs are empty, and the id is not used again
+        bool deleted = false;
+
+        bool operator==(const LineUpdate&) const = default;
+    };
+
     // invalidName, invalidConnectionDetails: a profile was to be made under a name, or given a host, port or
-    // TLS, that the connection dialog would not take; nothing is stored. poolClosing: the profiles of a
-    // session, this one or another, are still closing, from its shutdown() or, once it is deleted, from the
-    // event loop. invalidConfigDir: the configDir is not absolute, cannot be made or is not a folder, or
-    // is the GUI's, or another folder, the GUI's or one chosen, is in use; nothing is made.
+    // TLS, that the connection dialog would not take; nothing is stored. poolClosing: the pool is closing,
+    // from the last session's shutdown() or, once the last one is deleted, from the event loop.
+    // invalidConfigDir: the configDir is not absolute, cannot be made or is not a folder, or is the GUI's, or
+    // another folder, the GUI's or one chosen, is in use; nothing is made.
     enum class StartResult { started, noSuchProfile, invalidName, invalidConnectionDetails, notOpened, loadFailed, poolClosing, invalidConfigDir };
     Q_ENUM(StartResult)
 
@@ -146,10 +178,52 @@ public:
     // profile opened or reset afterwards. Given again for a name, it replaces the earlier one; with no name or no
     // function it is refused. docs/headless.md lists the modules Mudlet itself requires.
     static void preloadLuaModule(const QByteArray& name, int (*open)(lua_State*));
+    // Whether the app draws a phone layout, leaving out the interface of each package whose config.lua does not
+    // declare mobile = [[yes]]. Every profile's scripts read it as getConfig("mobileLayout"); false unless set.
+    static void setMobileLayout(bool mobile);
+    // Starts getting the built-in Lua files ready (docs/headless.md) on a thread of Qt's pool, the work the first
+    // profile to load otherwise does: up to a few hundred milliseconds on a phone's first run after an install. For an
+    // app with time to spare before a profile opens, once the application's name is set; a profile that loads
+    // meanwhile waits for it.
+    static void prepareBuiltinLua();
     // A real folder of <name>.aff/.dic Hunspell dictionaries the app carries, searched ahead of the system's and in place
     // of Mudlet's bundled ones by every dictionary opened afterwards. Refused (false) for a :/ or assets:/ path, which
     // Hunspell cannot read; empty forgets it.
     static bool setDictionaryFolder(const QString& folder);
+    // The name every session's game is told this client goes by, such as "Mudlet-Android", for an app that is not
+    // desktop Mudlet and whose games should tell the two apart; set before a session connects. As desktop's "Mudlet",
+    // TTYPE and NEW-ENVIRON send it in capitals and MSDP, GMCP, ATCP and MXP as given. Refused (false) unless, in
+    // capitals, it is a terminal name RFC 1010 allows; empty gives desktop's own again. MudletApp::setClientName().
+    static bool setClientName(const QString& name);
+    // What "use maximum lines possible" gives, and what a bigger buffer size set afterwards is clipped to, in place of
+    // the estimate from the machine's memory, for a platform that stops a process long before that is used up
+    // (Android). Below 100 it is 100; 0 or less goes back to the estimate.
+    static void setMaxConsoleBufferSize(int lines);
+    // The device's clipboard as the app reaches it, for a platform where this process may not use the system's (on
+    // Android only the app in front may read it): getClipboardText() in every session answers what read returns, and
+    // setClipboardText() hands its text to write, each called during the script's call, so neither may call a
+    // session or run the event loop. Without both, the clipboard is the system's again, or with no QGuiApplication
+    // text the session keeps.
+    static void setClipboard(std::function<QString()> read, std::function<void(const QString&)> write);
+    // The app's own file picker, for invokeFileDialog() in every session: pick gets whether a folder is wanted, the
+    // script's title and the folder the picker would open at, and returns the chosen path, or an empty string for a
+    // cancel, as the desktop's dialog does. It is called during the script's call, which waits for it as for the
+    // desktop's modal dialog; it may run the event loop while the player chooses. Empty, invokeFileDialog() answers
+    // an empty string at once.
+    static void setFilePicker(std::function<QString(bool folder, const QString& title, const QString& location)> pick);
+    // How the app opens a web page, for a platform where this process cannot start a browser itself (on Android the
+    // engine's service may not): openUrl() and openWebPage() in every session return what open returns for a valid
+    // URL, false when it did not open it, as the desktop's QDesktopServices::openUrl() does, and the page a game's
+    // sign-in asks for. It is called during the script's call or the game's data, so it may not call a session.
+    // Empty, QDesktopServices opens it again.
+    static void setWebPageOpener(std::function<bool(const QUrl& url)> open);
+    // Who says what scripts give ttsSpeak() and ttsQueue() in every session, for a platform whose screen reader
+    // should say it in the player's own voice and order rather than over it (Android's TalkBack): speak returns true
+    // when it took the text, which then counts as said at once (ttsSpeechStarted and ttsSpeechReady follow from the
+    // event loop), or false to have the text to speech engine say it once those of the texts it took are raised. It is
+    // called during the script's call, or for a queued line once the engine has finished what it was saying, so it may
+    // not call a session. Empty, the engine says everything.
+    static void setScriptSpeech(std::function<bool(const QString& text)> speak);
 
     // Names mudlet_core's own Qt resources (":/" images, translations and fonts), so a program linking it statically
     // keeps them; Qt registers them before main() runs
@@ -159,11 +233,15 @@ public:
     // frontend that never runs the event loop again then leaks them, and they never get their sysExitEvent. It
     // may be deleted from the frontend's own code, a script, or a handler of the session's signals, even
     // during one of its calls; from a handler of a signal of host() or of what it holds, use deleteLater(), as
-    // one sent with no script running would have its profile deleted under it.
+    // one sent with no script running would have its profile deleted under it. While another session shares
+    // the pool, only this session's profile closes, the same way, and the rest of the pool runs on.
     ~THeadlessSession() override;
 
-    // After the application's organisation and name are set, as it reads Mudlet.ini. Refused while a pool
-    // of profiles exists. A profile loaded for the first time gets its game's default packages, as in the GUI.
+    // After the application's organisation and name are set, as it reads Mudlet.ini. The first session to start
+    // makes the process's pool of profiles, and each later one opens its profile in that pool, as the GUI opens
+    // another tab, so long as its configDir is the one the pool settled; refused while a pool no session made
+    // exists, such as the GUI's, and while this session holds one already. A profile loaded for the first time
+    // gets its game's default packages, as in the GUI.
     // On loadFailed the profile stays open, its connect called off, for the frontend to close: it takes no
     // commands, Lua or packages, and shutdown() does not save it, so its last good save and map are kept.
     StartResult start(const Options&);
@@ -177,16 +255,16 @@ public:
     // follow consoleFontChanged
     QFont consoleFont() const;
     // For what the session does not cover, such as settings and the map. Null once the profile closes, so
-    // hold it in a QPointer. Not from a handler of outputLine, lineShown, mainConsoleCleared, localText, errorConsoleText, debugText,
-    // hiddenInputWanted or a ...Requested signal but quitRequested and mainWindowResizeRequested: a line it fed would be
+    // hold it in a QPointer. Not from a handler of outputLine, lineShown, mainConsoleCleared, localText, errorConsoleText,
+    // errorConsoleEntry, debugText, hiddenInputWanted or a ...Requested signal but quitRequested and mainWindowResizeRequested: a line it fed would be
     // committed in the middle of a write, which TBuffer does not allow.
     Host* host() const;
 
     // As typed on the command line: its aliases run, and what is sent while not connected is echoed and dropped
     // with nothing said, as in the GUI, so a frontend that types ahead waits for connected(). These, and
     // installPackage(), are refused while a profile loads or shutdown() runs, and from a handler of outputLine,
-    // lineShown, mainConsoleCleared, localText, errorConsoleText, debugText, hiddenInputWanted or a ...Requested
-    // signal but quitRequested and mainWindowResizeRequested, which run mid-write, and fail once a close of the
+    // lineShown, mainConsoleCleared, localText, errorConsoleText, errorConsoleEntry, debugText, hiddenInputWanted or a
+    // ...Requested signal but quitRequested and mainWindowResizeRequested, which run mid-write, and fail once a close of the
     // profile has begun; submit() checks each line of a paste as a call. It is the app's input line being sent: the
     // main command line holds the line while its aliases run, then is emptied or kept as the profile says, unless
     // something wrote to it meanwhile, which is left as written. A command from elsewhere, such as a button, goes
@@ -210,7 +288,50 @@ public:
     // dismissing it then lasts until the game stops hiding input. False while the box would not be open, and
     // where submit() is refused.
     bool dismissHiddenInput();
+    // The automatic login, changed in the running profile: used from the next login, this connection's too if it is
+    // still to come. setLogin() trims the name and stores it, as Options::login is (empty clears it); setPassword()
+    // is for this run only, as Options::password is (empty goes back to the stored one, if any).
+    // False where submit() is refused, and from setLogin() when the name could not be stored.
+    bool setLogin(const QString& login);
+    bool setPassword(const QString& password);
+    // Changed in the running profile and stored, as Options::host, port and tls are; an empty host or a port of 0
+    // keeps the profile's. Lua's reconnect(), the retry and the automatic reconnect go there from then on, every
+    // later connection takes the TLS choice, and an open one stays as it is. setAutoReconnect() is the connection
+    // dialog's "Reconnect automatically", stored too and counted from the next lost or failed connection; turning it
+    // off calls off a waiting retry.
+    // False where submit() is refused or a detail could not be stored; setAddress() also where start() would refuse it.
+    bool setAddress(const QString& host, int port, bool tls);
+    bool setAutoReconnect(bool reconnect);
+    // The profile preferences' proxy: whether the game is reached through a SOCKS5 proxy, and where that is.
+    // Its password is not part of it.
+    struct Proxy
+    {
+        bool use = false;
+        QString address;
+        // 0 is none
+        int port = 0;
+        QString username;
+    };
+    // The proxy as the running profile holds it. False where submit() is refused.
+    bool proxy(Proxy& proxy);
+    // As the profile preferences change it: written with the profile's next save, and used from the next connection,
+    // a download's too, while an open one stays as it is. The address is trimmed. Refused, changing nothing, for a
+    // port outside 0 to 65535, an address that is not a host's, or a proxy in use without its address or port,
+    // which the preferences would quietly connect around. False where submit() is refused as well.
+    bool setProxy(const Proxy& proxy);
+    // For this run only, as Options::proxyPassword is (empty goes back to the stored one, if any), and used from
+    // the next connection. False where submit() is refused.
+    bool setProxyPassword(const QString& password);
     bool runLua(const QString& code);
+    // The profile's settings named in keys, as Lua's getConfig() gives them, into values: a bool, a number or a
+    // string each, an option of several by its name (showSentText as "never", "always" or "script"). A key
+    // getConfig() does not know, or gives a table or nothing for, is left out. Mudlet's own getConfig() is called, not
+    // whatever a script has put in its place. False, reading nothing, where runLua() is refused.
+    bool settings(const QStringList& keys, QVariantMap& values);
+    // Changes them as Lua's setConfig() does, one key at a time, which keeps each change where the preferences
+    // dialog would. A key setConfig() refuses, or whose value is not a bool, a number or a string, goes into
+    // refused with why. False, changing nothing, where runLua() is refused.
+    bool setSettings(const QVariantMap& values, QMap<QString, QString>& refused);
     // As the GUI installs a package given on its command line, but quietly: a refusal is errorString()'s alone
     // to tell. It returns once the install's sysInstall handlers should have run: Qt fires zero timers in the
     // order set, though it does not promise to. installedWithErrors: it stays installed, as in the GUI, but a
@@ -219,6 +340,26 @@ public:
     enum class PackageResult { installed, installedWithErrors, alreadyInstalled, failed };
     Q_ENUM(PackageResult)
     PackageResult installPackage(const QString& path);
+    // A package the profile has installed, as the GUI's Package Manager lists it, by the details its config.lua gave:
+    // empty for one that gave none, such as a plain .xml package
+    struct InstalledPackage
+    {
+        QString name;
+        QString title;
+        QString author;
+        QString version;
+        // As the Package Manager shows it: Markdown, with $packagePath standing for the package's folder
+        QString description;
+        // The icon's file in the package's folder, for an app to read as a label's image; empty when it gave none or
+        // the file is not there
+        QString icon;
+    };
+    // In the order they were installed, as getPackages() gives them. Empty with no profile open.
+    QList<InstalledPackage> installedPackages() const;
+    // As the Package Manager's Remove: its items go, sysUninstall and sysUninstallPackage are raised, and the profile
+    // is saved. False for one not installed, while the profile is saving, as the Package Manager refuses it, and
+    // where submit() is refused.
+    bool uninstallPackage(const QString& name);
     // installPackage() without waiting: it returns at once, and packageInstallFinished() follows from the event loop.
     // A save running now is waited out from the event loop, not in this call. Failed while another install asked
     // for has not answered.
@@ -327,6 +468,21 @@ public:
     // The same for a link of that window, shown or hidden, as only the app knows what its pointer can reach;
     // unknown too for a name windowLines() refuses. What it changes of the link is windowTextChanged's to tell.
     LinkResult followWindowLink(const QString& window, int link, std::optional<int> item = std::nullopt);
+    // Follows a link in a label's rich text as a click on it does in the GUI, with TLabel's own handling: the link
+    // is marked visited where the label has a visited colour, which restyles labelContent().text, for an anchor
+    // TLabelModel::styleLinks() styles, and so names the label in scriptWindowsChanged; then a send: link's text
+    // goes to the game through the aliases, a prompt: link's text replaces the main command line's, as
+    // commandLineTextRequested tells, an http: or https: link opens through QDesktopServices, a javascript: link, or
+    // one of any other scheme that is not a Lua method call, such as mailto:, runs nothing and is noted in the Errors
+    // console, and anything else runs as Lua, all before this returns. ran, or failed where the Lua raised an error,
+    // the link was not run or nothing opened it, which errorString() gives; failed too, followed and marked not at
+    // all, for a prompt: link while the game hides input, whose text the GUI puts in its hidden-input box. unknown,
+    // with errorString() saying why, for a name that is not a label's, for an href that is not one of the label's
+    // links as its text holds them now, read as QLabel reads them, and for any while the label is click-through.
+    // Unlike the GUI's label, it also follows one while TLabelModel::containsAnchorTag() finds no anchor in its text,
+    // without marking it visited.
+    // refused: where submit() is.
+    LinkResult followLabelLink(const QString& label, const QString& href);
     // Whether the main console shows each line's time beside it, as the GUI's timestamp button says; false with
     // no profile open. A getter, so it may be called from any handler.
     bool timeStampsShown() const;
@@ -341,6 +497,27 @@ public:
     // taken back its secure port, and where submit() is refused. It may run the event loop, where shutdown() and
     // save() are refused and a session deleted waits for it to return before its profiles close.
     bool answerSecureConnectionOffer(bool accept);
+    // A secure connection's certificate that was refused for errors the profile does not let past, as the GUI's
+    // preferences show it after the connection ended: the certificate's common names, its expiry and serial
+    // number, and the errors. Kept until the next connection is made.
+    struct RefusedCertificate
+    {
+        QString issuedTo;
+        QString issuer;
+        QDateTime expires;
+        QString serial;
+        // The errors the GUI's "Accept expired certificates" and "Accept self-signed certificates" let past
+        bool expired = false;
+        bool selfSigned = false;
+        // Any other error, which only "Accept all certificate errors" lets past
+        bool others = false;
+        // Every error refused, in Qt's words, as the GUI lists them, those two included
+        QStringList errors;
+    };
+    // The certificate the profile's last secure connection was refused for; none when it was not refused for its
+    // certificate, as when "Accept all certificate errors" is on, the connection was not secure or it was made.
+    // Read from a handler of disconnected, it says why that connection ended.
+    std::optional<RefusedCertificate> refusedCertificate() const;
     // As the Cancel of the GUI's progress dialog: packageDownloadFinished follows. False with no download
     // running, and where submit() is refused.
     bool cancelPackageDownload();
@@ -350,6 +527,31 @@ public:
     // mapProgressCancelDisabled, and where submit() is refused, save that a JSON map that start() loads can be
     // aborted from a handler of its mapProgressStarted.
     bool cancelMapOperation();
+    // The map the game offers for download, as GMCP's Client.Map gives its URL, which may hold a user name and
+    // password; empty while it offers none, or with no profile open. offeredMapChanged follows each change.
+    QString offeredMapUrl() const;
+    // Downloads the map the game offers and loads it in place of the profile's, as the GUI's "Download from game"
+    // does: mapProgressStarted, mapProgressChanged and mapProgressFinished show it, cancelMapOperation() aborts it,
+    // and mapDownloadFinished says how it ended. False, with errorString() saying why, with no map offered, while a
+    // map download, import or export runs, and where submit() is refused.
+    bool downloadOfferedMap();
+    // Loads a map file in place of the profile's map, as the Mapper tab of the GUI's preferences does: a path that ends
+    // in .xml, in any case, as Mudlet's XML map, .json as its JSON map, and anything else as its binary map, each
+    // checked, said in the main console and shown as there. A JSON or XML map's progress is shown with
+    // mapProgressStarted, mapProgressChanged and mapProgressFinished while this runs, and a JSON one's is aborted by
+    // cancelMapOperation() from a handler of them, leaving the profile's map as it was, as a file that is not such a map
+    // does. False, with errorString() saying why, for a path that is not absolute, a map that did not load, an aborted
+    // JSON import, while a map download, import or export runs, and where submit() is refused.
+    bool loadMapFile(const QString& fileName);
+    // Saves the profile's map to a file, as that tab does: a path that ends in .json, in any case, as Mudlet's JSON map,
+    // with its progress as above, and anything else as its binary map in the format the profile saves its maps in.
+    // False, with errorString() saying why, as for loadMapFile(), and for a file that could not be written.
+    bool saveMapFile(const QString& fileName);
+    // Empties the profile's map, as the Mapper tab's "Delete map" does: no rooms or areas but the default one, the
+    // default colours, and no custom data, while the map files saved before stay. The map is drawn again as after a
+    // load. False, with errorString() saying why, while a map download, import or export runs, and where submit() is
+    // refused.
+    bool deleteMap();
     // A key pressed as on the GUI's input line, which offers it to the profile's key bindings where that line
     // would: the first that matches runs, or each one when the profile runs them all. The key and modifiers are
     // those of Qt's key event, which a binding must match exactly, so a key on the keypad carries
@@ -367,6 +569,13 @@ public:
     // With what the key typed, as QKeyEvent::text(), even if empty, by which the hidden-input box judges it as
     // the GUI's does
     KeyResult pressKey(Qt::Key key, Qt::KeyboardModifiers modifiers, const QString& text);
+    // The combinations of key and modifiers that pressKey() offers a binding of the profile now, for a frontend
+    // that must tell as the key goes down whether it is for its input line: those of each binding switched on in
+    // folders switched on, as KeyUnit matches them, less those the GUI's line, or while hidden input is wanted
+    // its box, keeps for itself, as pressKey() judges a key given no text. Each once, in the order of
+    // QKeyCombination::toCombined(). The shortcut of a command addonCommands() lists runs the command instead.
+    // Empty with no profile open. A getter, so it may be called from any handler.
+    QList<QKeyCombination> keyBindings() const;
     // typed: the player typed it. notTyped: the app set it itself, as the GUI's line does for a history recall
     // or Tab completion, or put back text from a script that it set aside while hidden input was wanted.
     enum class CommandLineEdit { typed, notTyped };
@@ -397,6 +606,12 @@ public:
     // returns. False as setWindowCommandLineText() is, and when the profile begins to close part-way; a line a
     // script deletes part-way takes no more commands.
     bool submitWindowCommandLine(const QString& commandLine, const QString& line);
+    // The GUI's replay button: plays the replay file at that path, a relative one from the working directory, in the
+    // session's profile, saying so in
+    // localText as the GUI says it in the main console, with replayStarted following from the event loop. False,
+    // with errorString() saying why, if a replay plays already in any profile, if the file cannot be read or is
+    // not a replay, and where pauseReplay() is refused but for a replay playing.
+    bool playReplay(const QString& path);
     // The GUI's replay toolbar, for a replay of the session's profile: pauseReplay() holds it where it is and
     // resumeReplay() lets it carry on, each false unless it is playing or held as it needs; stopReplay() ends it
     // as the toolbar's Stop does, saying so in localText. False with no replay of this profile playing, though one
@@ -435,7 +650,9 @@ public:
     // sysApplicationFocusChangeEvent with true or false in every profile that loaded and has not begun to close, and
     // the state it is in already raises nothing. It starts true, and before start() it is only kept. Refused while a
     // profile loads, during shutdown(), and from a handler of outputLine, localText, errorConsoleText,
-    // hiddenInputWanted or a ...Requested signal but quitRequested and mainWindowResizeRequested.
+    // hiddenInputWanted or a ...Requested signal but quitRequested and mainWindowResizeRequested. It is the app's,
+    // so the sessions sharing a pool share it: a change through one is the others' too and is raised once in each
+    // profile, and a session that joins a pool takes the pool's.
     bool setApplicationActive(bool active);
     bool applicationActive() const { return mApplicationActive; }
     // The main console's replay recording button: true records what the game sends into a new file in the
@@ -454,7 +671,7 @@ public:
     // which the GUI's console does not take. Refused where submit() is.
     bool dropOnMainConsole(const QMimeData& data, const QPoint& position);
     // The main window's mute buttons: sounds that scripts play, and sounds the game sends over GMCP or MSP. Muting
-    // is for every profile, as in the GUI: the session's own and those its scripts opened, and a change raises
+    // is for every profile of the pool, as in the GUI: every session's and those scripts opened, and a change raises
     // sysSettingChanged with muteMediaAPI or muteMediaGame in each. toggleAllSoundsMuted() is the button for
     // both: it unmutes both when both are muted, and otherwise mutes both. Refused where submit() is.
     enum class SoundSource { scripts, game };
@@ -566,6 +783,20 @@ public:
     // less the borders. Empty with no profile open: read them at profileLoaded, then follow mainConsoleAreaChanged.
     QSize mainConsoleGrid() const;
     QRect mainConsoleTextRect() const;
+    // What the app knows of where it draws the main window, for an app that draws it other than Mudlet measures it,
+    // as one that scales it does: getMainWindowInfo() gives it with the main window's size over its pixelScale,
+    // Mudlet's pixels per logical pixel (dp, CSS pixel), and a change of it that changes a class raises
+    // sysMainWindowClassChanged. Kept for the session's later profiles, each given it before its scripts run.
+    // Refused where setApplicationActive() is, and for a ratio or scale that is not a finite number above 0.
+    bool setMainWindowDevice(const TMainWindowInfo::Device& device);
+    std::optional<TMainWindowInfo::Device> mainWindowDevice() const { return mMainWindowDevice; }
+    // Whether the profile's scripts lay out for a main window of any shape, from their setAdaptiveLayout(); false
+    // with no profile open. Read it at profileLoaded, then follow adaptiveLayoutChanged.
+    bool adaptiveLayout() const;
+    // The colour of the border around the main console, the room the borders leave, as setBorderColor() set it:
+    // black until a script sets one, as the GUI's. Invalid with no profile open: read it at profileLoaded, then
+    // follow mainBorderColorChanged.
+    QColor mainBorderColor() const;
     // The words scripts gave the main command line for Tab to complete, with addCmdLineSuggestion(), and those
     // it is never to complete, with addCmdLineBlacklist(), each once and sorted. Empty with no profile open.
     // Read from anywhere.
@@ -599,7 +830,10 @@ public:
     // a draw that moves to another area raises sysMapAreaChanged. A script opens the map first, as with
     // openMapWidget(). The map info box runs the profile's Lua, so this is refused where submit() is. False, with
     // errorString() saying why, with no map open, a painter that is not active or a size under 10 by 10 pixels.
-    bool renderMap(QPainter& painter, const QSize& size);
+    // A layoutScale above 1 lays it out at size times that, drawn scaled down to size, for a window shown enlarged, as
+    // the outlines, line weights and border fading are in pixels; mapPointer(), moveMapView() and mapView() keep to
+    // size's pixels.
+    bool renderMap(QPainter& painter, const QSize& size, qreal layoutScale = 1.0);
     // The pointer, at a position in what renderMap() last drew
     struct MapPointerEvent
     {
@@ -635,10 +869,361 @@ public:
     // script opens in a profile saved as editing raises mapModeChangeEvent with "editing" before it is there, as the
     // GUI's does, with no mapViewOnlyChanged.
     bool setMapViewOnly(bool viewOnly);
+    // The app's own 2D map, for an app that shows the map whether or not a script opened one, as the GUI's main
+    // window always offers its mapper: apart from the script's, with its own centre and selection (the zoom is the
+    // area's, so shared), following the player as the GUI's does. Scripts do not hear of it: it raises neither
+    // sysMapAreaChanged nor sysMapWindowMousePressEvent, and getMapSelection() does not see its selection; a
+    // double-click on it speedwalks as on theirs. It is made on the first call that needs it and goes with the
+    // profile, or with closeAppMap(). Once made, scripts see the map as open (Host::mapOpen()), closed or not, as
+    // once the player opened the GUI's mapper: centerview() moves the player on it, and getPlayerRoom() answers.
+    // mapRepaintRequested is emitted for it as for the script's, and setMapViewOnly() switches it too, also while
+    // no script has opened a map.
+    // Draws it as renderMap() draws the script's. False, with errorString() saying why, where renderMap() is, and
+    // for a map with no rooms, where the GUI would say there are none: an app shows nothing in its place.
+    bool renderAppMap(QPainter& painter, const QSize& size);
+    // What mapPointer() does, on what renderAppMap() last drew; getMousePosition() does not follow it. False, with
+    // errorString() saying why, as mapPointer() is, and before renderAppMap() has drawn it.
+    bool appMapPointer(const MapPointerEvent& event);
+    // Centres the app's map on the room and selects it, as panning the GUI's map to it and clicking it does, until
+    // the player moves or a script centres the map; mapRepaintRequested follows. False, with errorString() saying
+    // why, for a room not in the map and where submit() is refused.
+    bool showRoomOnAppMap(int roomId);
+    // Centres the script's map on the room, as choosing it in the GUI's map search does, until the player moves or a
+    // script centres the map: the selection stays, less its rooms in other areas, and no event is raised;
+    // mapRepaintRequested follows. False, with errorString() saying why, before renderMap() has drawn a map a script
+    // opened, where submit() is refused, and for a room not in the map.
+    bool centreMapOnRoom(int roomId);
+    // Lets the app's map go, as for an app that no longer shows it; a later call makes it again
+    void closeAppMap();
+    // Which map a call acts on: the one a script opened (renderMap()), or the app's own (renderAppMap())
+    enum class MapTarget { script, app };
+    // A drag and a pinch on that map, as on a touch screen: what it last drew moved by pan, in its pixels, then zoomed
+    // by zoom (above 0; 2 shows the rooms twice as large) about the point about of it, as the pinch's middle stays
+    // under the fingers, from 3 rooms across the narrow side to MapView::maxZoom, as the area's zoom, which the
+    // next render draws. A move that leaves the view off the player stops it following the player, until the player
+    // moves to another room or followPlayerOnMap(); a zoom about the middle alone does not. mapRepaintRequested
+    // follows, also when nothing changed. False, with errorString() saying why, where the pointer calls are, and
+    // where the last render showed no area.
+    bool moveMapView(MapTarget map, const QPointF& pan, qreal zoom, const QPointF& about);
+    // Centres that map on the player's room and has it follow the player again; mapRepaintRequested follows. As the
+    // GUI's map does, the map's first room stands in for the player's while the player is in none. False, with
+    // errorString() saying why, as moveMapView() is, and for a map with no rooms.
+    bool followPlayerOnMap(MapTarget map);
+    // Shows that level of the area the map drew last, about the same point, as the GUI's level buttons do, until the
+    // player moves to another room or followPlayerOnMap(); mapRepaintRequested follows. False, with errorString()
+    // saying why, as moveMapView() is, and for a level the area has no rooms on.
+    bool showMapLevel(MapTarget map, int level);
+    // Shows that area on the map, as picking it in the GUI's area box does: following the player where they are in
+    // it, else about the room nearest the middle of its current level, or of its level with the most rooms where it
+    // has none on the current one, the script's map raising sysMapAreaChanged as the GUI's does; mapRepaintRequested
+    // follows. False, with errorString() saying why, where moveMapView() is but for a last draw that showed no area,
+    // and for an area not in the map or with no rooms.
+    bool showMapArea(MapTarget map, int areaId);
+    // Walks the player to the room, as a double-click on it on the GUI's map does, with the profile's doSpeedWalk()
+    // or else the shortest path by known exits. False, with errorString() saying why, for a room not in the map, with
+    // no room the player is in; a walk that finds no path says so in the console, as the double-click does.
+    bool walkToRoom(int roomId);
+    // A room a map's last render drew, at its middle in the frame's pixels
+    struct MapRoom
+    {
+        int id = 0;
+        QPointF position;
+        QString name;
+    };
+    // What a map's last render laid out, for an app to place what it draws over the map and to keep a gesture in
+    // step with it: the area and level drawn, the zoom (rooms across the narrow side) and the most moveMapView()
+    // zooms out to, whether it follows the player, the player's room as followPlayerOnMap() takes it, a room's cell
+    // in pixels, the rooms of that area and level it drew, at most 500, those nearest the middle where there were
+    // more, and the area's levels
+    struct MapView
+    {
+        int areaId = 0;
+        QString areaName;
+        int level = 0;
+        qreal zoom = 0.0;
+        qreal minZoom = 0.0;
+        qreal maxZoom = 0.0;
+        bool following = true;
+        int playerRoomId = 0;
+        qreal roomSize = 0.0;
+        QList<MapRoom> rooms;
+        // The levels of the area that have rooms, lowest first
+        QList<int> levels;
+    };
+    // None before that map has drawn an area, or with no such map
+    std::optional<MapView> mapView(MapTarget map) const;
+    // For an app that shows the map info box itself, in its own text: false has renderMap() and renderAppMap() leave
+    // the box out of what they draw from then on, and mapInfo() gives what it holds. The contributors run as before,
+    // so a script's still runs its Lua at each draw.
+    void setMapInfoPainted(bool painted) { mMapInfoPainted = painted; }
+    // One contributor's part of the map info box, as registerMapInfo() gives it; the colour is the map's own text
+    // colour, black or white against its background, where the contributor gave none
+    struct MapInfoLine
+    {
+        QString text;
+        bool bold = false;
+        bool italic = false;
+        QColor color;
+    };
+    // The map info box a map's last draw left out: the parts of the contributors the profile has enabled, in the
+    // box's order, and the box's background (setConfig("mapInfoColor")). No lines while the box is painted, before
+    // that map is drawn, with no such map, and where no contributor is enabled.
+    struct MapInfo
+    {
+        QList<MapInfoLine> lines;
+        QColor background;
+    };
+    MapInfo mapInfo(MapTarget map) const;
+    // A room findRooms() found
+    struct RoomMatch
+    {
+        int id = 0;
+        QString name;
+        int areaId = 0;
+        QString areaName;
+        // Whether it is in the area of the player's room
+        bool inPlayerArea = false;
+        // As RoomInfo::steps
+        int steps = -1;
+    };
+    // The rooms of the map whose name holds the text, ignoring case, as searchRoom() finds them, and the room whose
+    // id it is, in no order; none with no profile open or for empty text. A getter, so it may be called from any
+    // handler.
+    QList<RoomMatch> findRooms(const QString& text) const;
+    // A way out of a room: one of the twelve directions, as "n" to "out", or a special exit's command
+    struct RoomExit
+    {
+        QString direction;
+        int to = 0;
+        QString toName;
+        bool locked = false;
+    };
+    struct RoomInfo
+    {
+        int id = 0;
+        QString name;
+        int areaId = 0;
+        QString areaName;
+        int x = 0;
+        int y = 0;
+        int z = 0;
+        // The fewest exits from the player's room to it, by rooms and exits that are not locked, as the GUI's
+        // speedwalk goes: 0 for the player's room, -1 with no such way or no room the player is in
+        int steps = -1;
+        // The directions first, from north to out, then the special exits by command
+        QList<RoomExit> exits;
+        // As the GUI's room properties edit them: the symbol drawn on it, its environment and the colour that
+        // draws, its weight for the speedwalk and whether the speedwalk avoids it
+        QString symbol;
+        int env = -1;
+        QColor color;
+        int weight = 1;
+        bool locked = false;
+    };
+    // A room of the map, as the GUI's room properties show it; none for a room not in the map or with no profile
+    // open. A getter, so it may be called from any handler.
+    std::optional<RoomInfo> roomInfo(int roomId) const;
+    struct MapArea
+    {
+        int id = 0;
+        QString name;
+    };
+    // The areas of the map that have rooms, by name ignoring case, then id; none with no profile open. A getter, so
+    // it may be called from any handler.
+    QList<MapArea> mapAreas() const;
+    // Edits of the map, as the GUI's mapper makes them in its editing mode and its Lua API makes them in any: each
+    // marks the map unsaved and draws it again, and each is false, with errorString() saying why, where submit() is
+    // refused, for a room or area not in the map and for an edit given nothing it can take, changing nothing.
+    // What editRoom() sets of a room: each left empty is kept
+    struct RoomEdit
+    {
+        std::optional<QString> name;
+        // Empty clears it
+        std::optional<QString> symbol;
+        std::optional<int> env;
+        // From 1
+        std::optional<int> weight;
+        std::optional<bool> locked;
+        // Its place in its area: x, then y (north is up), then z, as setRoomCoordinates() takes them
+        std::optional<std::array<int, 3>> position;
+    };
+    bool editRoom(int roomId, const RoomEdit& edit);
+    // The room's exit that way, one of the twelve directions as RoomExit names them, set to lead to the room toRoomId,
+    // or removed for 0, as setExit() does; with bothWays the exit back from that room the other way too (in for
+    // out, up for down), and when removing, the exit back that led here. False also for a toRoomId not in the map.
+    bool setRoomExit(int roomId, const QString& direction, int toRoomId, bool bothWays);
+    // The room's exit that way locked, so the speedwalk avoids it, or unlocked, as lockExit() does. False also for
+    // a way the room has no exit.
+    bool lockRoomExit(int roomId, const QString& direction, bool locked);
+    // A new room, in the room's area one place from it that way, one of the ten directions other than in and out,
+    // with exits between the two both ways, as the GUI's room creation with exits drawn to it makes; its id, or 0,
+    // with errorString() saying why, as the edits above are and where a room of that area is already in that place.
+    int addRoomBeside(int roomId, const QString& direction);
+    // The room and its exits gone, as deleteRoom() does. False also while a script's map callback runs.
+    bool deleteRoom(int roomId);
+    // The player placed in the room, as centerview() does: the maps follow them there. False also while no map
+    // is open.
+    bool setPlayerRoom(int roomId);
+    // The area renamed, as setAreaName() does: false also for a name that is empty once trimmed or another area's.
+    bool renameArea(int areaId, const QString& name);
+    // An environment a room can be given, with the colour it draws rooms in
+    struct MapEnv
+    {
+        int env = 0;
+        QColor color;
+    };
+    // The environments the map gives a colour of its own, by number, as the GUI's room colour dialog lists them; none with no profile
+    // open. A getter, so it may be called from any handler.
+    QList<MapEnv> mapEnvs() const;
+    // The profile's triggers, aliases, scripts, timers, keys and buttons, as the GUI's script editor shows and edits
+    // them. Temporary items, which scripts make and the editor does not show, are left out of each, ids included.
+    enum class ScriptItemKind { trigger, alias, script, timer, key, button };
+    Q_ENUM(ScriptItemKind)
+    struct ScriptItemNode
+    {
+        int id = 0;
+        // 0 for the top level
+        int parent = 0;
+        QString name;
+        bool folder = false;
+        // Switched on, as the editor's checkbox shows it, whether or not it can run
+        bool enabled = false;
+        // Runs: switched on, compiled, and in folders that run; an offset timer, one inside another timer, when that
+        // timer does
+        bool active = false;
+        // The package or module it came with, its own or the nearest folder's above it; empty for the player's own
+        QString package;
+        // Why it cannot run, as plain text: a pattern or its Lua that did not compile, a timer with no time, a key
+        // with none chosen
+        QString error;
+        // What a list shows under the name, as plain text: a trigger's patterns and a script's event handlers, one a
+        // line, an alias's pattern, a timer's time as hh:mm:ss.zzz, a key's name as the editor writes it and the
+        // command a button sends; empty for a folder of timers, keys or buttons
+        QString summary;
+    };
+    // Each item of that kind, depth first, a folder before what is in it, in the editor's order; none with no profile
+    // open. A getter, so it may be called from any handler.
+    QList<ScriptItemNode> scriptItems(ScriptItemKind kind) const;
+    // All of an item's fields, by the names editScriptItem() takes, into item: those of ScriptItemNode, of which it
+    // takes only name and refuses the rest, its Lua as "script", and those of its kind (see "Embedding it: triggers,
+    // aliases and scripts" in docs/headless.md). False, with errorString() saying why, for an id not of that kind or
+    // temporary.
+    bool scriptItem(ScriptItemKind kind, int id, QVariantMap& item);
+    // The writes below are each false, with errorString() saying why and nothing changed, where submit() is refused,
+    // while a trigger, alias, timer, key, button or event handler runs (a script that waits on the event loop), for an
+    // id not of that kind or temporary, and for a parent that is not a folder.
+    // A new item or folder, as the editor's add makes one: named name, switched on but not running until its first
+    // editScriptItem() (a timer or a button switched off), at position among the folder parent's items shown (0 first;
+    // past the end appends), or at the top level for parent 0. Its id, or 0.
+    int addScriptItem(ScriptItemKind kind, int parent, int position, bool folder, const QString& name);
+    // Sets the fields given, keeping the rest, then saves the item as the editor's save does: the name trimmed, its
+    // patterns and Lua compiled, a new item set running if it compiled, and an item that did not compile stopped
+    // with its error kept. True for that too: scriptItem() then gives the error. False also for a field not of that
+    // kind, a value of the wrong type, an alias whose replacement matches its own pattern, which would call itself
+    // forever, and the folder a package's buttons came in, which Mudlet keeps as the package made it.
+    bool editScriptItem(ScriptItemKind kind, int id, const QVariantMap& fields);
+    // Switched on or off, as the editor's checkbox does: an item that cannot run is left off, false with its error.
+    // One already as asked is left as it is, so a running timer keeps its count, and false for one on with an error.
+    bool setScriptItemEnabled(ScriptItemKind kind, int id, bool enabled);
+    // Moved into the folder parent, or to the top level for 0, at position among the items shown there, as a drag in
+    // the editor moves it. False also for a move into itself or a folder inside it, and for the folder a module's
+    // items came in, which the editor keeps where the module put it.
+    bool moveScriptItem(ScriptItemKind kind, int id, int parent, int position);
+    // The item gone, and all in it for a folder, as the editor's delete does; false for a module's own folder, which
+    // goes with the module.
+    bool deleteScriptItem(ScriptItemKind kind, int id);
+    // Where in an item a search found its text, as the editor's search results name it: a push-down button's command
+    // is commandDown, another button's command; css is a button's style sheet
+    enum class ScriptSearchField { name, command, commandDown, commandUp, pattern, event, css, lua };
+    Q_ENUM(ScriptSearchField)
+    struct ScriptSearchMatch
+    {
+        ScriptItemKind kind = ScriptItemKind::trigger;
+        int id = 0;
+        QString name;
+        ScriptSearchField field = ScriptSearchField::name;
+        // Which of a trigger's patterns or a script's event handlers, or which line of the Lua or the style sheet,
+        // from 0; 0 for the rest
+        int index = 0;
+        // The field, or that line of it, as plain text, and where in it the match starts, from 0
+        QString text;
+        int start = 0;
+    };
+    // Each place text is found in the items scriptItems() gives, as the editor's search finds it: in their names,
+    // commands, patterns, event handlers, style sheets and Lua, every match of a line, the triggers first, then the
+    // aliases, scripts, buttons, timers and keys, each kind depth first. Whatever the case unless caseSensitive, and
+    // with wholeWord only where it is not part of a longer word. At most limit, with more set when there were others;
+    // none for empty text or with no profile open. A getter, so it may be called from any handler.
+    QList<ScriptSearchMatch> searchScriptItems(const QString& text, bool caseSensitive, bool wholeWord, int limit, bool& more) const;
+    // The Lua types the editor's Variables view tells apart; other is nil, userdata and threads, which it does not list
+    enum class VariableType { other, boolean, number, string, table, function };
+    Q_ENUM(VariableType)
+    // A member of a table, or a global: a table's or a function's key is named by a registry reference that changes
+    // with every read, as in the Variables view, so it cannot be asked for again
+    struct VariableKey
+    {
+        QString name;
+        VariableType keyType = VariableType::string;
+    };
+    struct Variable
+    {
+        VariableKey key;
+        VariableType type = VariableType::other;
+        // The whole of a string, number or boolean, as the Variables view edits it; empty for the rest
+        QString value;
+        bool hidden = false;
+        // A table's members, the hidden ones among them, and whether every one has a number for its key
+        int members = 0;
+        bool membersIndexed = false;
+    };
+    struct VariableListing
+    {
+        // False when the path names no table, or no profile is open, with errorString() saying why
+        bool found = false;
+        QList<Variable> variables;
+        // How many hidden ones were left out
+        int hiddenLeftOut = 0;
+    };
+    // The members of the table path names, from the globals down, or the globals for an empty path, read afresh and in
+    // the order the editor's Variables view lists them, leaving out what it leaves out (functions it holds for
+    // triggers, aliases, timers, keys and buttons, the package table, _G, a table already listed under another name,
+    // userdata and threads), and the hidden ones unless showHidden. One level, so that a frontend asks only for the
+    // tables the player opens.
+    VariableListing variables(const QList<VariableKey>& path, bool showHidden);
+    // What is wrong with Lua that does not compile: the line Lua names, from 1, or 0 where it names none, and its
+    // message without the chunk's name and line before it
+    struct LuaProblem
+    {
+        int line = 0;
+        QString message;
+    };
+    // Compiles code as Lua 5.1 as the save of an item of that kind would, a script's as it is and anything else's as the
+    // body of a function, without running it and in a state of its own, so that no profile need be open and none is
+    // touched: nothing for code that compiles, else what Lua says is wrong. For an editor to check Lua as it is typed.
+    static std::optional<LuaProblem> checkLua(ScriptItemKind kind, const QString& code);
+    // An entry of the editor's error console, as errorConsoleEntry sends it: a Lua error, a printError() or, for
+    // debug, a debugc(). What the console prints in green is in object and function, as Mudlet named them (an item's
+    // name and its Lua function, or what else ran the Lua), or in event for an event handler's error; for a
+    // printError(), function is its function info. Where that names one of the editor's items, or the message's chunk
+    // ("[string \"Trigger: name\"]:3:") names exactly one with Lua by its name, id is that item and kind its kind, else
+    // id is 0; line is then the line of the item's Lua the message names, from 1, or 0 for none or where the chunk's
+    // name is another item's too. msecs is when, since the epoch.
+    struct ErrorConsoleEntry
+    {
+        bool debug = false;
+        QString object;
+        QString function;
+        QString event;
+        QString message;
+        ScriptItemKind kind = ScriptItemKind::trigger;
+        int id = 0;
+        int line = 0;
+        qint64 msecs = 0;
+    };
     // A window the profile's scripts made, or the console of an MXP frame the game opened, as the GUI would show
     // it, for the app to draw: Mudlet draws none of them. A Geyser gauge, button or container is the labels and
     // windows it is made of. An MXP frame is a mini console in all but who made it: the same text, links, scroll
-    // and pointer. Its tab header is not told, only, in shown, whether its page is the one in front.
+    // and pointer. Its tab header, where it has one, is in frameTabs, and selectFrameTab() brings a page forward.
     struct ScriptWindow
     {
         enum class Kind { miniConsole, userWindow, label, commandLine, textBox, scrollBox, mapper, mxpFrame };
@@ -695,6 +1280,40 @@ public:
         // The kind of its parent, as a scroll box may share its name with a user window or console; nothing with no
         // parent
         Kind parentKind = Kind::userWindow;
+        // The packages whose code made it, Geyser's work for them included, sorted: one, or each package with an
+        // item of the name the code ran under; none for the profile's own, code compiled from a string, a mapper and
+        // an MXP frame. A console's own command line is its console's.
+        QStringList packages;
+        // Whether it suits a phone's screen: made by none of the packages, or by one that packageMobile() says does,
+        // for an app on a small screen to leave out the others unless the player asks for them
+        bool mobile = true;
+        // A command line's own Qt style sheet, as a script's setCmdLineStyleSheet() gave it, for the app to draw it
+        // with: the GUI's TCommandLine takes it as its QPlainTextEdit's. Empty until a script sets one, and for the
+        // other kinds. The main command line's, which is the app's own input line and no window here, is not one.
+        QString styleSheet;
+        // An MXP frame's tab header, drawn in the 30 pixels above its console: each page by the name of the MXP frame
+        // it shows and its tab's title, this frame's own console first, and the index of the one in front. None for
+        // an MXP frame without a header (no TITLE, FLOATING or EXTERNAL, laid out under 50 pixels tall unless sized in
+        // characters, or a page), for one whose own console a script moved out or deleted, and for the other kinds.
+        // A page whose console a script moved out or deleted keeps its tab.
+        struct FrameTabs
+        {
+            struct Page
+            {
+                QString name;
+                QString title;
+
+                bool operator==(const Page&) const = default;
+            };
+            QList<Page> pages;
+            int current = 0;
+            // Whether a player can see and click it: not inside a hidden EXTERNAL frame or on a page behind another
+            // tab. A script hiding the page in front, this frame's own console included, leaves the header drawn.
+            bool shown = false;
+
+            bool operator==(const FrameTabs&) const = default;
+        };
+        std::optional<FrameTabs> frameTabs;
 
         bool operator==(const ScriptWindow&) const = default;
     };
@@ -704,6 +1323,16 @@ public:
     QList<ScriptWindow> scriptWindows() const;
     // The first of them with the name, or with the name and kind, as a console's own command line has its name
     std::optional<ScriptWindow> scriptWindow(const QString& name, std::optional<ScriptWindow::Kind> kind = std::nullopt) const;
+    // Whether a package's, or else a module's, details declare that its interface suits a phone's screen too: a
+    // config.lua's mobile = [[yes]] or mobile = true, or a "mobile" of "yes" or "true" in any case from
+    // setPackageInfo() or setModuleInfo(). False for a name that is neither, and with no profile open.
+    bool packageMobile(const QString& name) const;
+    // What a script sets for the whole profile rather than on a window of its own
+    enum class ProfileLook { borderTop, borderRight, borderBottom, borderLeft, backgroundImage, appStyleSheet, profileStyleSheet };
+    // The packages whose code set it last, as for ScriptWindow::packages: none for the profile, for what no script
+    // has set, and with no profile open. A main window background image counts from setBackgroundImage() and
+    // resetBackgroundImage() on the main console.
+    QStringList profileLookPackages(ProfileLook look) const;
     // What a label shows, for the app to draw it as the GUI's QLabel would. Its geometry, background and font are
     // its ScriptWindow's.
     struct LabelContent
@@ -739,6 +1368,18 @@ public:
         QPoint customCursorHotSpot;
         // The pointer passes through it to what is under it
         bool clickThrough = false;
+        // What a screen reader reads it as, as a progress bar, as setLabelAccessibleValue() gave it: value, from min
+        // to max. Geyser gives a gauge's back label the gauge's value. None for a label without one or read as a
+        // button
+        struct AccessibleValue
+        {
+            double value = 0.0;
+            double min = 0.0;
+            double max = 100.0;
+
+            bool operator==(const AccessibleValue&) const = default;
+        };
+        std::optional<AccessibleValue> accessibleValue;
         // What a screen reader says for it, and whether it is told it is a button
         QString accessibleName;
         bool accessibleButton = false;
@@ -813,6 +1454,14 @@ public:
     bool setUserWindowGeometry(const QString& name, const QRect& geometry, bool floating);
     // The dock's close button: hides the user window, as hideWindow() does. Refused as setUserWindowGeometry() is.
     bool closeUserWindow(const QString& name);
+    // Brings the MXP frame page forward in the tab header it is a page of, as the player's click on its tab in the GUI
+    // does: it comes to the front, and the page that was in front no longer shows (its console stays shown if a script
+    // moved it out), nor do the frames opened in it. scriptWindowsChanged names the header's frame and the pages, and
+    // frames in them, whose shown changes; that raises no event in the GUI, so none here. False for a name that is no page
+    // of a header, for a header whose frameTabs is not shown, whichever page is asked for, for a header that has no
+    // frameTabs, its frame's own console being moved out or deleted, and where runLua() is refused; else true, changing
+    // nothing for the page already in front.
+    bool selectFrameTab(const QString& page);
     // What the app's mouse did over one of the windows, for pointer(); mapPointer() takes a MapPointerEvent
     struct WindowPointerEvent
     {
@@ -864,28 +1513,34 @@ public:
     void transportClosed(quint64 connection, const QString& reason = QString());
 
     // sysExitEvent and, if asked, a save for every profile that loaded, then the pool goes. Meanwhile no profile
-    // opens, and none dials the game or logs in, a live connection staying for the exit handlers. Refused while a
-    // profile loads, reconnects or runs a script, nested event loop or map operation, and during another
-    // shutdown(). It may run the event loop; a session the frontend deletes there returns at once, false if the
-    // save asked for was not yet made.
+    // opens, and none dials the game or logs in, a live connection staying for the exit handlers. While another
+    // session shares the pool, only this session's profile closes, as its tab's close button would, and the
+    // other sessions' profiles and those scripts opened run on, until the last session's shutdown() closes them
+    // as above; a deleted session's profile closes unsaved even then.
+    // Refused while a profile of the pool loads, reconnects or runs a script, nested event loop or map
+    // operation, and during another shutdown() of this session. It may run the event loop; a session the
+    // frontend deletes there returns at once, false if the save asked for was not yet made.
     bool shutdown(bool save);
     // shutdown() without waiting: sysExitEvent runs in this call, and shutdownFinished() follows from the event
-    // loop once the saves are written and the pool has gone. A session deleted meanwhile tells nothing.
+    // loop once the saves are written and the pool, or the profile it closed alone, has gone. A session deleted
+    // meanwhile tells nothing.
     void shutdownAsync(bool save);
-    // The save shutdown(true) makes, with the profiles left running: every profile that loaded, the session's own
-    // and ones its scripts opened, writes its save, synced modules, map and profile.ini, and the window layout is written,
-    // with no sysExitEvent, so a frontend the system may stop without warning, such as a phone app sent to the
+    // The save shutdown(true) makes, with the profiles left running: every profile of the pool that loaded, every
+    // session's and ones scripts opened, but not a deleted session's, writes its save, synced modules, map and
+    // profile.ini, and the window layout is written, with no sysExitEvent, so a frontend the system may stop without warning, such as a phone app sent to the
     // background, loses nothing. It returns once they are on disk, running the event loop as it waits, and refuses
     // as shutdown() does, though not for a reconnect. A profile whose save could not be loaded is left as it is,
     // keeping its last good save and map. False if a profile was not saved, a close a script began meanwhile
     // included, or the layout was not, errorString() saying which; a session the frontend deletes in the event
-    // loop returns at once, false.
+    // loop returns at once, false. Every profile of the pool is written, so one asked for while another session
+    // of the pool saves waits for that save and then writes them again, as that one may have written a profile
+    // before a change made since.
     bool save();
     // save() without waiting: saveFinished() follows from the event loop once the profiles are written. Failed
     // while another save asked for has not answered.
     void saveAsync();
-    // The profiles, the session's own or ones its scripts opened, that a close from a script or shutdown()
-    // could not save, in the order it failed to
+    // The profiles of the pool, the session's own, another session's or ones scripts opened, that a close from a
+    // script or shutdown() could not save since this session's start(), in the order it failed to
     QStringList unsavedProfiles() const { return mUnsavedProfiles; }
     bool saveFailed() const { return !mUnsavedProfiles.isEmpty(); }
 
@@ -922,6 +1577,10 @@ signals:
     // With the colours the editor's error console prints the piece in; a handler that takes only the first two
     // arguments may be connected
     void errorConsoleText(const QString& profile, const QString& text, const QColor& foreground, const QColor& background);
+    // Each Lua error, printError() and debugc() the error console prints, whole, after its errorConsoleText pieces,
+    // for a frontend that lists them with the item that raised each; the mapper's own "[MAP ERROR:]" lines, a label's
+    // link note and the session's own warnings come only as errorConsoleText. Sent as written, as errorConsoleText is.
+    void errorConsoleEntry(const QString& profile, const THeadlessSession::ErrorConsoleEntry& entry);
     // A line of outputLine's as the main console shows it once its triggers have run: with what they replaced,
     // recoloured or wrote into it, which may hold line feeds, and not at all if they deleted it. Lines a trigger
     // feeds follow the line it ran on, as they are shown, and so does what it wrote anywhere else (an echo()
@@ -930,8 +1589,17 @@ signals:
     // change to it. Sent mid-write, as outputLine is, with the same arguments; a line a trigger wrote has the time
     // of the console line it went into, which is when it was written for a line of its own. continuesLine is for
     // text the console draws on the end of the line sent before it, not as a line below: an echo() after
-    // deleteLine(). A handler that takes fewer arguments may be connected.
-    void lineShown(const QString& profile, const QString& text, bool isPrompt, const QList<THeadlessSession::TextRun>& runs, qint64 arrivalMSecs, bool continuesLine);
+    // deleteLine(). lineIds has an id for each line of text, as its line feeds part it, which linesUpdated names
+    // the line by, and 0 for one it does not follow. A handler that takes fewer arguments may be connected.
+    void lineShown(const QString& profile, const QString& text, bool isPrompt, const QList<THeadlessSession::TextRun>& runs, qint64 arrivalMSecs, bool continuesLine, const QList<qint64>& lineIds);
+    // Lines lineShown sent while this was connected that a script has since changed where they stand (replace(),
+    // setFgColor(), setLink(), insertText() on a line it moved the cursor to) or deleted, each named by its
+    // lineIds entry: those deleted first, then the others in the order they stand. From the event loop, once for
+    // all a turn changed; not for the line lineShown is still to send, for a line trimmed off the top as the
+    // console outgrows its limit, after mainConsoleCleared for the lines before it, nor for those before a line that
+    // came while this was not connected. A line a script's wrapLine() or insertText() of a line feed split keeps
+    // only the first of its parts, and the change of a link's state, which linksChanged tells of, is not one.
+    void linesUpdated(const QString& profile, const QList<THeadlessSession::LineUpdate>& updates);
     // A script emptied the main console, as clearWindow() does; lines from before it that lineShown has yet to
     // send are dropped. Sent mid-write, as outputLine is, so a handler may neither call the session nor run the
     // event loop.
@@ -1026,6 +1694,13 @@ signals:
     // The map operation can no longer be aborted, as the GUI's dialog then drops its Abort: at once for an XML
     // import, and for an export writing its file or a download that has arrived
     void mapProgressCancelDisabled(const QString& profile);
+    // offeredMapUrl() changed, as the game offered a map; from the event loop
+    void offeredMapChanged(const QString& profile);
+    // A map download, whichever began it, ended: loaded, its rooms now the profile's map, or not, with error being
+    // the message the console was given, which can be empty and names no more of the map's URL than its scheme and
+    // host. From the event loop, after its mapProgressFinished where its progress had started, so long as shutdown()
+    // or a later start() has not let the profile go.
+    void mapDownloadFinished(const QString& profile, bool loaded, const QString& error);
     // The map opened with no mapping script installed, where the GUI suggests one: the first time it opens
     // once the profile has loaded, as the GUI asks. The profile marks it asked then, whether or not anything
     // listens, and a save keeps that, so it never comes again for that profile. From the event loop, even once
@@ -1071,6 +1746,10 @@ signals:
     // Not for a profile, as muting is for all of them, but no longer sent once the session's own profile has closed.
     // From the event loop.
     void soundsMutedChanged(THeadlessSession::SoundSource source, bool muted);
+    // The session's profile set a sound, music or video going, from a script or from the game, each time it does, as
+    // the GUI raises sysMediaStarted, so an app can show its mute button once there is something to mute. Not for
+    // a preload, which plays nothing, nor a paused one resumed, which was told as it began. From the event loop.
+    void soundStarted(THeadlessSession::SoundSource source);
     // A command of the profile was added, removed or changed in what addonCommands() gives, by a script, a click, a
     // package's removal or the profile's reset, for the app to read them again. One for all the changes made before the event
     // loop runs, from the event loop.
@@ -1078,6 +1757,19 @@ signals:
     // What buttonBars() gives changed, by a script, a package or the profile's reset, for the app to read the bars
     // again. One for all the changes made before the event loop runs, from the event loop.
     void buttonsChanged(const QString& profile);
+    // What packageMobile() or profileLookPackages() gives may differ: a package or module installed, removed or given
+    // other details, or a profile look set by other code than before. One for all the changes made before the event
+    // loop runs, from the event loop. scriptWindowsChanged tells of the windows whose mobile it changed.
+    void packageUiChanged(const QString& profile);
+    // A package was installed or removed, by the session, a script or the profile's own default packages, for the app
+    // to read installedPackages() again. One for all the changes made before the event loop runs, from the event loop.
+    void packagesChanged(const QString& profile);
+
+    // What keyBindings() gives differs from what it gave as profileLoaded was sent, or at the last of these: a
+    // binding added, removed, edited or switched on or off, by a script, a package, the editor or the emergency
+    // stop, hidden input wanted or no longer, or the caret-mode key changed. From the event loop, which checks
+    // each time it is about to wait.
+    void keyBindingsChanged(const QString& profile);
     // With Options::supplyTransport, the profile wants a connection to host:port, as it starts, reconnects or a script
     // connects: answer with transportConnected(), or transportClosed() if it cannot be made, passing connection, its
     // id. tlsRequested is the profile's secure connection setting, for the app to honour as it can; the profile calls
@@ -1095,20 +1787,26 @@ signals:
     void connected(const QString& profile);
     // The connection ended, or could not be made, or was called off while connecting; from the event loop
     void disconnected(const QString& profile);
-    // The session's profile closed; any other profile its scripts opened runs on until shutdown(). Not sent once
-    // shutdown() has been called, even for a close a script made before it
+    // The session's profile closed; any other profile its scripts opened runs on until the last session's
+    // shutdown(). Not sent once shutdown() has been called, even for a close a script made before it
     void quitRequested();
     // mainConsoleGrid() or mainConsoleTextRect() changed, from a border a script or MXP set, a font change,
     // setMainWindowSize() or setScreenSize(). From the event loop, with both as they are then, and only when they
     // differ from what was last sent or what they gave at profileLoaded, so a turn that changes them more than once
     // sends them once.
     void mainConsoleAreaChanged(const QString& profile, const QSize& grid, const QRect& textRect);
+    // adaptiveLayout() changed. From the event loop, and only when it differs from what it was at profileLoaded or
+    // the last of these.
+    void adaptiveLayoutChanged(const QString& profile, bool adaptive);
+    // mainBorderColor() changed, by setBorderColor(). From the event loop, with it as it is then, and only when it
+    // differs from what was last sent or what it gave at profileLoaded.
+    void mainBorderColorChanged(const QString& profile, const QColor& color);
     // What scriptWindows() gives for these names differs from what it gave at profileLoaded or the last of these:
     // a window made, deleted (and so gone from it), moved, resized, shown, hidden, put in another window, raised,
-    // lowered or given another background or font, a console scrolled, by a script, pointer()'s wheel, a clear or a
-    // trim of its oldest rows, or whose grid, scroll bar or timestamps changed, a label whose labelContent() differs,
-    // a text box whose textBoxContent() does, by a script, and those whose place among their parent's windows moved
-    // with it.
+    // lowered or given another background, font or command line sheet, a console scrolled, by a script, pointer()'s
+    // wheel, a clear or a trim of its oldest rows, or whose grid, scroll bar or timestamps changed, a label whose
+    // labelContent() differs, a text box whose textBoxContent() does, by a script, and those whose place among their
+    // parent's windows moved with it.
     // From the event loop, sorted, once however many calls in a turn changed them, and not for calls that changed
     // nothing.
     void scriptWindowsChanged(const QString& profile, const QStringList& names);
@@ -1129,21 +1827,34 @@ signals:
     void mainWindowResizeRequested(const QString& profile, const QSize& pixels);
 
 private:
+    ErrorConsoleEntry errorConsoleEntryOf(const QString& object, const QString& function, const QString& event, const QString& message, bool debug) const;
     void tellLater(std::function<void()> tell);
     void noteConfigWritten();
     void tellConfigSaved();
     void beginStart(const Options&, std::function<void(StartResult)> done);
     std::optional<StartResult> prepareStart(Options&, std::optional<bool>& tls, bool& stalePasswords);
-    StartResult finishStart(const Options&, std::optional<bool> tls, const QString& password);
+    StartResult finishStart(const Options&, std::optional<bool> tls, const QString& password, const QString& proxyPassword);
+    bool profileOpenAlready();
     void beginInstallPackage(const QString& path, std::function<void(PackageResult)> done);
     void finishInstallPackage(const QString& path, std::function<void(PackageResult)> done);
     // saved is set once the closes that save have begun, for a session deleted after that
     void beginShutdown(bool save, const std::shared_ptr<bool>& saved, std::function<void(bool)> done);
     void shutdownOnceResetsEnd(bool save, const std::shared_ptr<bool>& saved, std::function<void(bool)> done);
     void shutdownOnceReleased(const std::shared_ptr<bool>& saved, std::function<void(bool)> done);
-    void beginSave(std::function<void(bool)> done);
+    void shutdownOwnProfile(bool save, const std::shared_ptr<bool>& saved, std::function<void(bool)> done);
+    void shutdownOnceOwnProfileGone(bool save, const std::shared_ptr<bool>& saved, std::function<void(bool)> done);
+    void closeWholePool(bool save, const std::shared_ptr<bool>& saved, std::function<void(bool)> done);
+    // False if a handler of configSaved deleted the session
+    bool letGoOfPool();
+    // This session and every other that holds the same pool
+    QList<THeadlessSession*> sessionsSharingPool();
+    // Counted by session, as a profile's deletion under way holds the pool too
+    bool poolShared();
+    // askedAfter: smSavesBegun when the save was first asked for, for one asked again
+    void beginSave(std::function<void(bool)> done, std::optional<unsigned int> askedAfter = std::nullopt);
     void saveEach(QList<QPointer<Host>> profiles, qsizetype closesUnsavedBefore, QStringList unsaved, std::function<void(bool)> done);
     bool storeConnectionDetails(const Options&, std::optional<bool> tls);
+    bool storeConnectionDetail(const QString& item, const QString& value);
     void detachFromHost();
     void connectInputRelays(unsigned int run);
     void connectCommandRelays(unsigned int run);
@@ -1169,6 +1880,14 @@ private:
     QList<ShownLine> takeTriggerWrites(bool taken);
     // False if a handler deleted the session
     bool sendShownLines(const QList<ShownLine>& lines);
+    qint64 shownLineId(const TBuffer& buffer, int line) const;
+    bool lineIdHeld(qint64 lineId) const;
+    bool lineIdsFollowed() const;
+    void keepLineIdsWhileFollowed();
+    void noteLinesEdited(int firstLine, int lastLine);
+    void noteLinesRemoved(int firstLine, int lastLine, bool trimmed);
+    void queueLineUpdates();
+    void sendLineUpdates();
     void closeDebugConsole();
     // The relays of how the main console is drawn, in THeadlessSessionOutput.cpp
     void connectOutputRelays(Host*, unsigned int run);
@@ -1180,7 +1899,10 @@ private:
     void connectLinkRelays(Host*, unsigned int run);
     void sendLinksChanged(unsigned int run);
     void connectWindowRelays(Host*, unsigned int run);
+    void connectPackageRelays(Host*, unsigned int run);
     void noteWindowsAtLoad();
+    void noteKeyBindingsAtLoad();
+    void checkKeyBindings();
     struct WindowsTold;
     WindowsTold windowsNow() const;
     // pWindow is null for the main console; pressedOnText is the grab's, where one has the event. False where the
@@ -1215,6 +1937,9 @@ private:
     // duringLoad takes a call while a profile loads, which only one that cannot reach the pool may do
     bool refused(bool duringLoad = false);
     bool usable(bool duringLoad = false);
+    // usable() for loadMapFile() and saveMapFile(), which also refuse a path that is not absolute and a map download,
+    // import or export under way: the file's name, for their errors, or none, with mErrorString saying why
+    std::optional<QString> mapFileUsable(const QString& fileName);
     // Lua's own message, out of what the GUI's error console shows of it
     static QString luaErrorOf(const QString& consoleText);
     static QList<TextRun> textRuns(const QString& text, const TLineFormat& format, const QColor& consoleForeground, const QColor& consoleBackground);
@@ -1232,9 +1957,23 @@ private:
     // pointer() on the mapper's window
     bool pointMapper(const ScriptWindow& mapper, const WindowPointerEvent& event);
     void noteMapPointer(const QPointF& position);
+    // What pointMap() does on a map view; scriptMap for the script's, whose getMousePosition() it moves
+    bool pointView(TNullMapView& view, const MapPointerEvent& event, Qt::MouseButtons buttons, const std::optional<QSize>& windowSize, bool scriptMap);
+    // The app's map, made for the open profile if there is none; null with no profile open
+    TNullMapView* appMap();
+    // The script's or the app's map that has been drawn, as the pointer calls take it; null, with errorString()
+    // saying why, otherwise
+    TNullMapView* drawnMap(MapTarget map);
+    // The room an edit of the map acts on; null, with errorString() saying why, where the edits are refused for it
+    TRoom* editableRoom(int roomId);
+    // Whether the script item writes may run now; false, with errorString() saying why, otherwise
+    bool scriptItemsWritable();
 
     QPointer<Host> mpHost;
     QString mProfileName;
+    // The app's map, which the profile holds
+    QPointer<TNullMapView> mpAppMap;
+    bool mMapInfoPainted = true;
     QString mErrorString;
     // A local: link that followWindowLink() last followed without an item, which opened its menu and changed its
     // selection: its console's notifier, as one made again under the name starts with no menu open, and the issue
@@ -1250,6 +1989,8 @@ private:
     bool mLoadFailed = false;
     bool mRemovingStalePasswords = false;
     bool mInstallingPackage = false;
+    // The run a packagesChanged is queued for, so a burst of changes sends one
+    unsigned int mPackagesQueuedRun = 0;
     bool mSaving = false;
     bool mConfigSavedPending = false;
     bool mSecureConnectionOffered = false;
@@ -1291,7 +2032,44 @@ private:
     unsigned int mAddonCommandsQueuedRun = 0;
     // The same for buttonsChanged
     unsigned int mButtonsQueuedRun = 0;
-    std::unique_ptr<HostManager> mpPool;
+    // The same for packageUiChanged
+    unsigned int mPackageUiQueuedRun = 0;
+    // The same for linesUpdated
+    unsigned int mLineUpdatesQueuedRun = 0;
+    // The lineIds lineShown sent while linesUpdated was connected, of lines the main console still holds
+    QSet<qint64> mSentLineIds;
+    // Those of them a script changed or deleted since linesUpdated was last sent
+    QSet<qint64> mEditedLineIds;
+    // The run whose keyBindings() checkKeyBindings() compares, from its profileLoaded on; 0 for none
+    unsigned int mKeyBindingsRun = 0;
+    // What it compares first, as the event loop is about to wait each time: the combined key and modifiers of the
+    // bindings that match, by their ids, then the hidden input and caret-mode key, which keyBindings()
+    // depends on too; keyBindings() is worked out only when this changes.
+    std::vector<int> mKeyBindingsMatched;
+    // Each check's, kept so the check at every wait allocates nothing
+    std::vector<int> mKeyBindingsMatchedNow;
+    QList<QKeyCombination> mKeyBindingsTold;
+    // Shared by every session of the process, so the pool goes with the last one to let it go
+    std::shared_ptr<HostManager> mpPool;
+    // A save() another session of the pool asked for while this one's ran. One asked for after this one began asks
+    // again once it ends, as this one may have written a profile before a change made since; one asked for before
+    // takes its answer.
+    struct SaveJoiner
+    {
+        QPointer<THeadlessSession> session;
+        std::function<void(bool)> done;
+        unsigned int askedAfter = 0;
+    };
+    QList<SaveJoiner> mSaveJoiners;
+    static void askSavesAgain(const QList<SaveJoiner>& joiners);
+    // Waiting on another session's save rather than running its own
+    bool mJoinedSave = false;
+    // The saves the process's sessions have begun, numbering each
+    inline static unsigned int smSavesBegun = 0;
+    // The profiles deleted sessions left in the pool to close unsaved, which closing the whole pool waits for
+    // rather than save
+    QList<QPointer<Host>> mProfilesLeftUnsaved;
+    inline static QList<THeadlessSession*> smSessions;
     struct ShownLine
     {
         QString text;
@@ -1299,6 +2077,7 @@ private:
         QList<TextRun> runs;
         qint64 arrivalMSecs = -1;
         bool continuesLine = false;
+        QList<qint64> lineIds;
     };
     // For each trigger pass under way, outermost first, the lines that passes nested in it have shown
     QList<QList<ShownLine>> mShownLinesOfPasses;
@@ -1320,6 +2099,10 @@ private:
     QString mDeliveredLatency;
     // What mainConsoleGrid() and mainConsoleTextRect() gave at profileLoaded, then each mainConsoleAreaChanged
     std::optional<std::pair<QSize, QRect>> mDeliveredMainConsoleArea;
+    std::optional<bool> mDeliveredAdaptiveLayout;
+    std::optional<TMainWindowInfo::Device> mMainWindowDevice;
+    // The same for mainBorderColor()
+    std::optional<QColor> mDeliveredMainBorderColor;
     // What scriptWindows(), each label's labelContent() and each text box's textBoxContent() gave at profileLoaded,
     // then as each scriptWindowsChanged was sent, and a text box's text as setTextBoxText() set it
     struct WindowsTold

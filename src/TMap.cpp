@@ -73,6 +73,36 @@
 using namespace std::chrono_literals;
 
 namespace {
+// A map's URL as the console and the debug log show it: its scheme and host. A game can put a user name and
+// password in the rest, or a token in its path or query.
+QString shownUrl(const QUrl& url)
+{
+    return url.adjusted(QUrl::RemoveUserInfo | QUrl::RemovePath | QUrl::RemoveQuery | QUrl::RemoveFragment).toString();
+}
+
+// A reply's error text names its URL, which it shows as shownUrl() does
+QString withShownUrl(QString text, const QNetworkReply& reply)
+{
+    QList<std::pair<QString, QString>> forms;
+    for (const QUrl& url : {reply.request().url(), reply.url()}) {
+        const QString shown = shownUrl(url);
+        for (const QString& form : {url.toString(), url.toString(QUrl::FullyEncoded), url.toDisplayString()}) {
+            // An empty one would be replaced between every character
+            if (!form.isEmpty() && form != shown) {
+                forms.append({form, shown});
+            }
+        }
+    }
+    // Longest first: a redirect can add to the URL asked for, whose replacement would leave what it added behind
+    std::sort(forms.begin(), forms.end(), [](const std::pair<QString, QString>& a, const std::pair<QString, QString>& b) {
+        return a.first.size() > b.first.size();
+    });
+    for (const auto& [form, shown] : forms) {
+        text.replace(form, shown);
+    }
+    return text;
+}
+
 // An image label is painted scaled from its pixmap, so past this many pixels a
 // bigger one only costs memory: at 30000 pixels square it is gigabytes.
 constexpr qreal cMaxImageLabelPixels = 4096.0 * 4096.0;
@@ -301,6 +331,21 @@ void TMap::mapClear()
     // Must also reset the mapper area selection control to reflect that it now
     // only has the "Default Area" after TRoomDB::clearMapDB() has been run.
     emit signal_mapCleared();
+}
+
+void TMap::deleteMap()
+{
+    mapClear();
+    updateArea(-1);
+
+    Host* pHost = mpHost;
+    if (!pHost) {
+        return;
+    }
+    TEvent event{};
+    event.mArgumentList.append(qsl("sysMapDeleted"));
+    event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    pHost->raiseEvent(event);
 }
 
 void TMap::clearRoutes()
@@ -2314,6 +2359,9 @@ bool TMap::restore(QString location)
         }
 
         areasAboutToBeDeleted();
+        pNewRoomDB->dropParentsThatAreNoZone();
+        pNewRoomDB->repairAreaParents();
+        pNewRoomDB->updateAllIsZone();
         std::unique_ptr<TRoomDB> previousRoomDB = std::exchange(mpRoomDB, std::move(pNewRoomDB));
         mpRoomDB->continueGenerationOf(*previousRoomDB);
         previousRoomDB.reset();
@@ -2915,12 +2963,12 @@ void TMap::pushErrorMessagesToFile(const QString title, const bool isACleanup)
     mIsFileViewingRecommended = false;
 }
 
-void TMap::downloadMap(const QString& remoteUrl, const QString& localFileName)
+bool TMap::downloadMap(const QString& remoteUrl, const QString& localFileName)
 {
     const MapOperationScope operationScope(this);
     Host* pHost = mpHost;
     if (!pHost) {
-        return;
+        return false;
     }
 
     // Incidentally this should address: https://bugs.launchpad.net/mudlet/+bug/852861
@@ -2929,7 +2977,7 @@ void TMap::downloadMap(const QString& remoteUrl, const QString& localFileName)
                                    "requested or is being imported from a local file - wait for that\n"
                                    "operation to complete (if it cannot be canceled) before retrying!");
         postMessage(warnMsg);
-        return;
+        return false;
     }
 
     if (mMapProgressStandalone) {
@@ -2938,10 +2986,11 @@ void TMap::downloadMap(const QString& remoteUrl, const QString& localFileName)
                                    "export is already in progress - wait for that operation to complete\n"
                                    "before retrying!");
         postMessage(warnMsg);
-        return;
+        return false;
     }
     mImportRunning = true;
     // MUST clear this flag when done under ALL circumstances
+    mDownloadFailure.clear();
 
     QUrl url;
     if (remoteUrl.isEmpty()) {
@@ -2949,9 +2998,11 @@ void TMap::downloadMap(const QString& remoteUrl, const QString& localFileName)
             url = mmpMapUrl(getMmpMapLocation());
             if (url.isEmpty()) {
                 //: Shown in the main console when the map the game offered is not downloaded
-                postMessage(tr("[ WARN ]  - The map the game offered is not at a web (http or https) address, so it was not downloaded."));
+                const QString warnMsg = tr("[ WARN ]  - The map the game offered is not at a web (http or https) address, so it was not downloaded.");
+                postMessage(warnMsg);
                 mImportRunning = false;
-                return;
+                emit signal_mapDownloadFinished(false, warnMsg);
+                return true;
             }
         } else {
             url = QUrl::fromUserInput(qsl("https://www.%1/maps/map.xml").arg(pHost->mUrl));
@@ -2965,10 +3016,11 @@ void TMap::downloadMap(const QString& remoteUrl, const QString& localFileName)
                                   "%1\n"
                                   "and the error message (may contain technical details) was:"
                                   "\"%2\".")
-                                       .arg(url.toString(), url.errorString());
+                                       .arg(shownUrl(url), url.errorString());
         postMessage(errMsg);
         mImportRunning = false;
-        return;
+        emit signal_mapDownloadFinished(false, errMsg);
+        return true;
     }
 
     // Check to ensure we have a map directory to save the map files to.
@@ -2982,7 +3034,8 @@ void TMap::downloadMap(const QString& remoteUrl, const QString& localFileName)
                                        .arg(toProfileDirPathString);
         pHost->postMessage(errMsg);
         mImportRunning = false;
-        return;
+        emit signal_mapDownloadFinished(false, errMsg);
+        return true;
     }
 
     if (localFileName.isEmpty()) {
@@ -3012,6 +3065,7 @@ void TMap::downloadMap(const QString& remoteUrl, const QString& localFileName)
 
     connect(mpNetworkReply, &QNetworkReply::downloadProgress, this, &TMap::slot_setDownloadProgress);
     connect(mpNetworkReply, &QNetworkReply::errorOccurred, this, &TMap::slot_downloadError);
+    return true;
 }
 
 // Called from TLuaInterpreter::loadFile() or dlgProfilePreferences's "loadMap"
@@ -3188,6 +3242,7 @@ void TMap::slot_downloadCancel()
 {
     const QString alertMsg = tr("[ ALERT ] - Map download was canceled, on user's request.");
     postMessage(alertMsg);
+    mDownloadFailure = alertMsg;
     clearTransferProgress();
     if (mpNetworkReply) {
         mpNetworkReply->abort(); // Will indirectly cause error() AND replyFinished signals to be sent
@@ -3202,14 +3257,16 @@ void TMap::slot_downloadError(QNetworkReply::NetworkError error)
 
     if (error != QNetworkReply::OperationCanceledError) {
         // No point in reporting Cancel as that is handled elsewhere
-        const QString errMsg = tr("[ ERROR ] - Map download encountered an error:\n%1").arg(mpNetworkReply->errorString());
+        //: %1 is the network's description of the error, naming no more of the map's URL than its scheme and host
+        const QString errMsg = tr("[ ERROR ] - Map download encountered an error:\n%1").arg(withShownUrl(mpNetworkReply->errorString(), *mpNetworkReply));
         postMessage(errMsg);
+        mDownloadFailure = errMsg;
     }
 }
 
 void TMap::slot_replyFinished(QNetworkReply* reply)
 {
-    auto cleanup = [this, reply]() {
+    auto finish = [this, reply](const bool loaded, const QString& reason) {
         reply->deleteLater();
         mpNetworkReply = nullptr;
 
@@ -3221,6 +3278,8 @@ void TMap::slot_replyFinished(QNetworkReply* reply)
         mExpectedFileSize = 0;
         // We have finished with the XMLimporter so must clear the flag
         mImportRunning = false;
+        mDownloadFailure.clear();
+        emit signal_mapDownloadFinished(loaded, reason);
     };
 
 
@@ -3233,7 +3292,7 @@ void TMap::slot_replyFinished(QNetworkReply* reply)
         // for a failure, and slot_downloadCancel() for a cancel. Either way the
         // reply has nothing to give, and writing that over the destination file
         // and handing it to the map reader would cost the loaded map.
-        cleanup();
+        finish(false, mDownloadFailure.isEmpty() ? withShownUrl(reply->errorString(), *reply) : mDownloadFailure);
         return;
     }
     if (mpHost) {
@@ -3245,7 +3304,7 @@ void TMap::slot_replyFinished(QNetworkReply* reply)
     if (!writeFile.open(QFile::WriteOnly)) {
         const QString alertMsg = tr("[ ALERT ] - Map download failed, unable to open destination file:\n%1.").arg(mLocalMapFileName);
         postMessage(alertMsg);
-        cleanup();
+        finish(false, alertMsg);
         return;
     }
     // The QNetworkReply is Ok here:
@@ -3253,20 +3312,20 @@ void TMap::slot_replyFinished(QNetworkReply* reply)
     if (const QByteArray downloaded = reply->readAll(); writeFile.write(downloaded) != downloaded.size()) {
         const QString alertMsg = tr("[ ALERT ] - Map download failed, unable to write destination file:\n%1.").arg(mLocalMapFileName);
         postMessage(alertMsg);
-        cleanup();
+        finish(false, alertMsg);
         return;
     }
     if (!writeFile.commit()) {
         const QString alertMsg = tr("[ ALERT ] - Map download failed, unable to save destination file:\n%1\nreason: %2").arg(mLocalMapFileName, writeFile.errorString());
         postMessage(alertMsg);
-        cleanup();
+        finish(false, alertMsg);
         return;
     }
 
     Host* pHost = mpHost;
     if (!pHost) {
         qWarning() << "TMap::slot_replyFinished( QNetworkReply * ) ERROR - NULL Host pointer - something is really wrong!";
-        cleanup();
+        finish(false, QString());
         return;
     }
 
@@ -3288,7 +3347,7 @@ void TMap::slot_replyFinished(QNetworkReply* reply)
         if (!readFile.open(QFile::OpenMode(QFile::ReadOnly | QFile::Text))) {
             const QString alertMsg = tr("[ ERROR ] - Map download problem, unable to read destination file:\n%1.").arg(parsingFileName);
             postMessage(alertMsg);
-            cleanup();
+            finish(false, alertMsg);
             return;
         }
 
@@ -3297,20 +3356,26 @@ void TMap::slot_replyFinished(QNetworkReply* reply)
         // direct importation of a local copy of a map file.
         parsingWasSuccessful = readXmlMapFile(readFile);
         readFile.close();
+        // The binary branch's loadMapFile() raises it itself
+        if (parsingWasSuccessful) {
+            raiseMapLoaded();
+        }
     }
 
+    QString failure;
     if (parsingWasSuccessful) {
-        TEvent mapDownloadEvent{};
-        mapDownloadEvent.mArgumentList.append(qsl("sysMapDownloadEvent"));
-        mapDownloadEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
-        pHost->raiseEvent(mapDownloadEvent);
+        TEvent mapDownloadedEvent{};
+        mapDownloadedEvent.mArgumentList.append(qsl("sysMapDownloaded"));
+        mapDownloadedEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+        pHost->raiseEventWithOldName(mapDownloadedEvent);
     } else {
         // Failure in parse file...
-        const QString alertMsg = tr("[ ERROR ] - Map download problem, failure in parsing destination file:\n%1.").arg(parsingFileName);
-        postMessage(alertMsg);
+        //: %1 is the path of the file the downloaded map was saved to
+        failure = tr("[ ERROR ] - Map download problem, failure in parsing destination file:\n%1.").arg(parsingFileName);
+        postMessage(failure);
     }
     emit signal_mapDownloadEnded();
-    cleanup();
+    finish(parsingWasSuccessful, failure);
 }
 
 void TMap::reportStringToProgressDialog(const QString text)
@@ -3484,7 +3549,7 @@ void TMap::setMmpMapLocation(const QString& location)
     }
     mMmpMapLocation = location;
 
-    qDebug() << "MMP map registered at" << mMmpMapLocation;
+    qDebug() << "MMP map registered at" << shownUrl(QUrl(mMmpMapLocation));
     emit signal_mmpMapLocationChanged();
 }
 
@@ -3836,8 +3901,8 @@ std::pair<bool, QString> TMap::writeJsonMapFile(const QString& dest)
     return {true, QString()};
 }
 
-// readJsonMapFile() is also how restore() loads a JSON file, whose caller files
-// the report; an import on its own has to audit the map and file one itself
+// readJsonMapFile() is also how restore() loads a JSON file, whose caller does
+// the rest; an import on its own has to audit and show the map and file a report
 std::pair<bool, QString> TMap::importJsonMapFile(const QString& source)
 {
     //: Title of a report in the map error log file, holding anything left over from before a JSON map import.
@@ -3849,6 +3914,11 @@ std::pair<bool, QString> TMap::importJsonMapFile(const QString& source)
     }
     //: Title of a report in the map error log file. %1 is the JSON map file, %2 the date and time the import started.
     pushErrorMessagesToFile(tr(R"(Importing JSON map "%1" at %2 report)").arg(source, now.toString(Qt::ISODate)), true);
+    if (result.first) {
+        announceMapLoaded(true);
+        requestMapperShown();
+        raiseMapLoaded();
+    }
     return result;
 }
 
@@ -4102,6 +4172,8 @@ std::pair<bool, QString> TMap::readJsonMapFile(const QString& source, const bool
     qDebug().nospace().noquote() << "TMap::readJsonMapFile(...) INFO - parsed a file (version: " << formatVersion << ") containing " << mProgressDialogRoomsCount << " rooms.";
 
     // This is it - the point at which the new map gets activated:
+    pNewRoomDB->repairAreaParents();
+    pNewRoomDB->updateAllIsZone();
     std::unique_ptr<TRoomDB> previousRoomDB = std::exchange(mpRoomDB, std::move(pNewRoomDB));
     mpRoomDB->continueGenerationOf(*previousRoomDB);
     previousRoomDB.reset();
@@ -4282,6 +4354,18 @@ void TMap::announceMapLoaded(const bool showPlayerArea)
 {
     ++mRevision;
     emit signal_mapLoaded(showPlayerArea);
+}
+
+void TMap::raiseMapLoaded()
+{
+    Host* pHost = mpHost;
+    if (!pHost) {
+        return;
+    }
+    TEvent event{};
+    event.mArgumentList.append(qsl("sysMapLoaded"));
+    event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    pHost->raiseEvent(event);
 }
 
 void TMap::requestMapperShown()

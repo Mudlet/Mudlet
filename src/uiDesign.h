@@ -33,6 +33,8 @@
 #include <QStringList>
 #include <QVariant>
 
+#include <functional>
+
 class QAbstractButton;
 class QAbstractScrollArea;
 class QAction;
@@ -42,10 +44,12 @@ class QLabel;
 class QLayout;
 class QLineEdit;
 class QListWidget;
+class QMenu;
 class QObject;
 class QPainter;
 class QPalette;
 class QRect;
+class QSpinBox;
 class QTabBar;
 class QTimer;
 class QWidget;
@@ -71,6 +75,9 @@ inline constexpr char scmProp_aboutCardPlain[] = "aboutCardPlain";
 inline constexpr char scmProp_menuButton[] = "uiMenuButton";
 // Opt-in, and never on two buttons of one window: two lit buttons tell the reader nothing
 inline constexpr char scmProp_primaryButton[] = "uiPrimaryButton";
+// On a menu entry whose switched-on pictures carry the outline that marks it, which MudletProxyStyle then has Fusion and
+// the Windows styles draw with no sunken panel behind it
+inline constexpr char scmProp_outlinedMenuGlyph[] = "uiOutlinedMenuGlyph";
 
 // Every surface is mixed from the palette, so a theme change moves them all together; the depth model is
 // "Three tones of depth" in docs/design-language.md.
@@ -78,6 +85,8 @@ struct ThemeTokens
 {
     QColor text;
     QColor accent;
+    // Every keyboard-focus frame: the accent is the platform's, and can be a pastel that reads as no line at all
+    QColor focus;
     // Off the palette rather than MudletApp::darkMode(), so a dark system theme
     // under "follow the system" gets the dark treatment too
     bool darkPage = false;
@@ -121,6 +130,11 @@ inline constexpr qreal scmStateHue_update = 0.34;
 inline constexpr qreal scmStateHue_error = 0.01;
 QColor stateColor(const qreal hue, const bool darkPage);
 
+// The same green as scmStateHue_update today, but named apart so either can move without the other
+inline constexpr qreal scmHeadingHue = 0.34;
+// scmHeadingHue walked to scmTextMinimumRatio on surface
+QColor sectionHeadingInk(const ThemeTokens& tokens, const QColor& surface);
+
 // Walked off the separator, the darkest surface any error ink sits on; a caller on a lighter surface walks it on
 // with readableOn() against that surface.
 QColor errorInk(const ThemeTokens& tokens);
@@ -136,8 +150,17 @@ inline constexpr qreal scmHoverWashStrength = 0.07;
 // A console is drawn in the profile's colours, not the theme's, so this mixes its command-line colours
 inline constexpr qreal scmConsoleFootSeamStrength = 0.20;
 
+// Named so the bar a sheet draws and the room a window keeps for it in its own margins are one number
+inline constexpr int scmScrollBarThickness = 12;
+// A bar against the cards' edge reads as part of them
+inline constexpr int scmScrollBarGap = 8;
+
 // A scroll area's own bars answer only to a descendant selector, hence the prefix. An invalid surface means the page.
 QString scrollBarStyleSheet(const QString& selectorPrefix, const ThemeTokens& tokens, const QColor& surface = QColor());
+
+// The gap is part of the bar's width, so room kept for the bar keeps the gap too. Pass the window's direction: Qt
+// moves the bar to the left right to left, but leaves a style sheet margin where it was.
+QString scrollBarGapStyleSheet(const QString& scrollAreaSelector, const Qt::LayoutDirection direction);
 
 // The vertical bar's width is taken from the viewport at all times and only the bar comes and goes, so what the
 // area shows keeps one width whether or not it scrolls
@@ -194,8 +217,10 @@ inline constexpr int scmRadiusPanel = 8;
 inline constexpr int scmRadiusProminentInput = scmRadiusPanel;
 
 // Set on a form rather than a window, so a code pane keeps the field it paints itself; a window with no form
-// passes the container's selector as selectorPrefix.
-QString inputStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix = QString());
+// passes the container's selector as selectorPrefix. Every single-line field, combo box and spin box is held to
+// contentHeight inside its frame, which is inputContentHeight() of the widget the sheet is set on; one that has to
+// be taller keeps its own height with holdHeight().
+QString inputStyleSheet(const ThemeTokens& tokens, const int contentHeight, const QString& selectorPrefix = QString());
 
 // Exported for a read-only field, which is let down the same way without being disabled
 QColor disabledFieldColour(const ThemeTokens& tokens);
@@ -210,7 +235,8 @@ inline constexpr int scmChoiceIndicatorSize = 13;
 inline constexpr int scmChoiceGlyphSize = scmChoiceIndicatorSize - 4;
 inline constexpr int scmChoiceDotDiameter = 6;
 
-QString buttonStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix = QString());
+// contentHeight is the input sheet's, so a button stands as tall as the fields beside it
+QString buttonStyleSheet(const ThemeTokens& tokens, const int contentHeight, const QString& selectorPrefix = QString());
 
 // cornerRadius must be the button's own, or a lit half pokes square corners out of it. Empty when the chevron
 // could not be cached.
@@ -230,6 +256,14 @@ QString disclosureButtonStyleSheet(const QString& buttonSelector, const ThemeTok
 
 // Follow with letPopupsTakeTheFieldsCorner() on the same container; a menu built on demand gets both before exec().
 QString menuStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix = QString());
+// menuStyleSheet()'s wash behind a switched-on entry's glyph alone, for menus whose rows a script's sheet draws. Its
+// outline is walked to read on the rows as menuRowFill() reads them, at rest and under the pointer
+QString menuIconWashStyleSheet(const ThemeTokens& tokens, const QColor& rowFill, const QColor& chosenRowFill);
+// That outline alone, for a script's sheet with an icon rule for every entry, which would wash none of them or all
+QString menuIconOutlineStyleSheet(const ThemeTokens& tokens, const QColor& rowFill, const QColor& chosenRowFill);
+// What the menu's style fills a row with, under the pointer when chosen. Qt has no way to read what a script's sheet
+// gives QMenu::item, so a blank row is drawn and read
+QColor menuRowFill(QMenu* pMenu, const bool chosen);
 
 inline constexpr int scmNoticeGlyphSize = 20;
 inline constexpr int scmNoticePaddingHorizontal = 10;
@@ -245,23 +279,48 @@ QPixmap noticeGlyph(const NoticeKind kind, const ThemeTokens& tokens, const qrea
 // Fixed to the glyph's square, or the label keeps the height the .ui file's 64px bitmap needed
 void applyNoticeGlyph(QLabel* pLabel, const NoticeKind kind, const ThemeTokens& tokens);
 
-// Call prepareTabStrip() on the bar too. A crowded strip's scroll buttons are left alone: their arrows belong to a
-// QToolButton the bar makes, and a face without them is a blank square.
-QString tabBarStyleSheet(const QString& tabWidgetSelector, const ThemeTokens& tokens);
-
-// Safe before or after the bar holds tabs
-void prepareTabStrip(QTabBar* pTabBar);
-
 inline constexpr int scmTabPaneInset = 4;
 
-// Public because TTabBar paints the profile strip's chips from these same numbers
-inline constexpr int scmMenuItemPaddingVertical = 4;
-inline constexpr int scmTabPaddingVertical = scmMenuItemPaddingVertical;
-inline constexpr int scmTabPaddingHorizontal = 10;
-inline constexpr int scmTabGap = 2;
+// Public because TTabBar paints the profile strip from these same numbers
+inline constexpr int scmTabPaddingTop = 5;
+inline constexpr int scmTabUnderlineWidth = 2;
+// Grown up into the air under the word, so neither the word nor the strip moves for it
+inline constexpr int scmTabFocusUnderlineWidth = 4;
+inline constexpr int scmTabUnderlineAir = 6;
+inline constexpr int scmTabPaddingBottom = scmTabUnderlineAir + scmTabUnderlineWidth;
+// Trailing, so the first word starts on the edge of what is under the strip
+inline constexpr int scmTabGap = 18;
+// A profile tab leads with this much of the gap, which puts the first name where it has always stood
 inline constexpr int scmTabStripInset = scmTabPaneInset;
 inline constexpr int scmTabCloseBoxSize = 14;
 inline constexpr int scmTabCloseGlyphSize = 8;
+// What QTabBar::tabSizeHint() adds for a tab button, so the cross stands this far after the word
+inline constexpr int scmTabCloseGap = 4;
+inline constexpr QFont::Weight scmTabChosenWeight = QFont::DemiBold;
+
+// Call prepareTabStrip() on the bar too, and leave these rules out of every sheet that reaches it while that answers
+// false. paneInset is the pane's margin at its sides and foot, and where the strip starts: 0 where nothing under the
+// strip needs keeping off a window's edge. direction is the bar's layoutDirection(): Qt never mirrors a sheet's
+// margins, so the gap after each tab is written on its trailing side. A crowded strip's scroll buttons are left alone:
+// their arrows belong to a QToolButton the bar makes, and a face without them is a blank square.
+QString tabBarStyleSheet(const QString& tabWidgetSelector, const ThemeTokens& tokens, const int paneInset = scmTabPaneInset, const Qt::LayoutDirection direction = Qt::LeftToRight);
+
+// A script's sheet that names QTabBar takes a strip's tabs whole: the application's, or the one on pScriptSheetHolder,
+// the widget a profile's sheet is set on. Mudlet's own sheets never go on that widget, or their rules would count.
+bool scriptSheetTakesTheTabs(const QWidget* pScriptSheetHolder);
+
+// Answers whether the design draws the strip; false while a script's sheet takes the tabs, and the bar is then put
+// back as it was. Qt carries a sheet into a window from every widget above it, so that sheet is looked for on the
+// bar's window and all its ancestors: Mudlet's own tab rules go inside the window, never on it or above it.
+// Safe to repeat, with or without tabs. The bar's QTabWidget then hints the size its pages, strip and pane need.
+bool prepareTabStrip(QTabBar* pTabBar);
+
+// True once a script's sheet has come or gone since prepareTabStrip() last ran: ask on the window's StyleChange, which
+// a sheet set above the window sends too, and restyle then. The restyle sends the window no StyleChange back.
+bool tabStripOutOfDate(const QTabBar* pTabBar);
+
+// Along the bottom row of base, the row a chosen tab's underline is drawn over
+void paintTabStripHairline(QPainter* pPainter, const QRect& base, const ThemeTokens& tokens);
 
 // QAbstractButton reads SH_Button_FocusPolicy once, in its constructor, and the base style swaps with the
 // appearance; both answer Qt::StrongFocus, so a click leaves the focus accent on the control. Call after setting
@@ -274,14 +333,51 @@ void keepClickFocusOffControls(QWidget* pRoot);
 void letPopupsTakeTheFieldsCorner(QWidget* pRoot);
 
 inline constexpr int scmInputContentHeight = 22;
+// A colour well beside a form's controls shows a value rather than taking one in, so it is smaller than a field
+inline constexpr int scmColourWellWidth = 40;
+inline constexpr int scmColourWellHeight = 22;
 inline constexpr int scmInputPaddingVertical = 2;
 inline constexpr int scmInputPaddingHorizontal = 6;
 inline constexpr int scmInputBorderWidth = 1;
+// Wider than the hairline: an unticked mark's outline already stands near 3:1, where the focus colour is walked to.
+// The extra width comes out of the padding, so nothing moves
+inline constexpr int scmFocusBorderWidth = 2;
 inline constexpr int scmInputHeight = scmInputContentHeight + 2 * (scmInputPaddingVertical + scmInputBorderWidth);
+// scmInputContentHeight, or the tallest line of pWidget's font and the fonts of the single-line controls under it
+// that are not held to a height of their own, so a larger font is not clipped
+int inputContentHeight(const QWidget* pWidget);
+// ...with the frame round it: what a single-line control under pWidget's input sheet measures top to bottom
+int inputHeight(const QWidget* pWidget);
+// Runs restyle again, queued, after a polish, font change or style change on one of sheetTargets moves its
+// inputContentHeight() from the one measured at the last run: a stylesheet's font reaches a widget only when it is
+// polished, after the window first wrote its sheets. Call once, after that first restyle.
+void restyleOnInputHeightChange(const QList<QWidget*>& sheetTargets, QObject* pOwner, const std::function<void()>& restyle);
 inline constexpr int scmInputStepperWidth = 16;
 // A window drawing its own split button pads its words clear of this itself: no selector can ask whether a button
 // carries a menu.
 inline constexpr int scmInputDropDownWidth = 18;
+
+inline constexpr int scmIconButtonGlyphSize = 16;
+// Puts the glyph in the middle of a square a field's height
+inline constexpr int scmIconButtonInset = (scmInputHeight - scmIconButtonGlyphSize) / 2;
+
+// A button that is a glyph and no word, drawn with no face: a frame round a glyph this small reads as a second
+// control. Focus draws the focus frame round it, out of the padding, so the glyph holds still. The caller fixes the
+// size and re-inks the glyph on every restyle.
+QString iconButtonStyleSheet(const QString& buttonSelector, const ThemeTokens& tokens, const int inset = scmIconButtonInset);
+
+// Spin boxes standing one above another and holding the same kind of number, an opacity or a diameter: one fixed
+// size for all of them, each value right-aligned so the suffixes line up down the column, and inset from the
+// trailing edge so the widest value any of them can hold sits in the middle. Kept so across font and style changes.
+// Call once per group.
+void fitNumberBoxes(const QList<QSpinBox*>& boxes);
+// A spin box's value starting where a field's text does, mirrored right to left; a box fitNumberBoxes() looks after
+// and a centred or trailing value are left alone. Call after setting inputStyleSheet(), and again wherever a spin box
+// is built after that pass; re-running is harmless.
+void lineUpNumberBoxesWithFields(QWidget* pRoot);
+// The input and button recipes set a styled field's or button's height limits again at every polish; this puts the
+// widget back to a height of its own after each, for a control that has to be taller than a field
+void holdHeight(QWidget* pWidget, const int height);
 
 qreal contrastRatio(const QColor& first, const QColor& second);
 
@@ -341,6 +437,14 @@ QString highlightTextOf(const QWidget* pWidget);
 // One ideograph is a word, one Latin letter is not: a lone letter matches most of the dialog
 bool wordEnoughToSearch(const QStringList& needles);
 
+// The folded words of a query to match. A one- or two-letter Latin, Greek or Cyrillic word ("at", "to") is
+// dropped unless nothing longer is left: as a substring it matches inside most of the dialog's text.
+QStringList searchNeedles(const QString& query);
+
+// A Latin, Greek or Cyrillic needle under four letters matches only at the start of a word, so "top" does
+// not find "stop"; any other needle matches anywhere
+bool searchTextMatches(const QString& foldedText, const QString& needle);
+
 inline constexpr qreal scmGripDotDiameter = 2.0;
 inline constexpr qreal scmGripDotPitch = 3.0;
 inline constexpr int scmGripDotsAcross = 2;
@@ -384,6 +488,9 @@ void paintAccentBar(QPainter* pPainter, const QRect& row, const QColor& accent, 
 
 // Fills through the alpha channel, keeping antialiased edges that recolouring pixels would harden
 QPixmap tintedGlyph(const QPixmap& source, const QColor& color);
+
+// What a colour that may be see-through is painted over, so its transparency shows the board through it
+QPixmap checkerboardTile(const qreal devicePixelRatio);
 
 // Lucide authors at 2, which reads heavy at toolbar and editor sizes; the glyphs ship as SVG so the weight is set
 // here.
@@ -472,6 +579,15 @@ void restyleActionGlyphs(const QList<ActionGlyph>& glyphs, const ThemeTokens& to
 // For actions on a toolbar: unavailable, the glyph takes disabledBarText as the bar's words do. Coloured, a glyph with
 // an identity colour keeps it at rest, under the pointer and switched on.
 void restyleToolBarGlyphs(const QList<ActionGlyph>& glyphs, const ThemeTokens& tokens, const bool coloured = false);
+// A native menu bar draws its own tick beside an entry's picture and a script's sheet draws the outline
+// menuIconWashStyleSheet() or menuIconOutlineStyleSheet() gives it; a base style draws neither
+enum class MenuDrawnBy { NativeMenuBar, BaseStyle, ScriptSheet };
+// For actions in a menu: unavailable, disabledText; under the pointer, the menu palette's HighlightedText walked to read
+// on its Highlight, or as at rest under a script's sheet. On a base style's menu a switched-on entry's picture carries
+// the outline itself: the accent over its wash at rest, the glyph's own ink under the pointer and unavailable.
+void restyleMenuGlyphs(const QList<ActionGlyph>& glyphs, const ThemeTokens& tokens, const bool coloured, const MenuDrawnBy drawnBy);
+// The glyph as that outline holds it: smaller, about its centre, on a picture of its own size
+QPixmap glyphInsideOutline(const QPixmap& glyph);
 
 struct CardMetrics
 {
@@ -533,6 +649,12 @@ public:
     // For one control whose list was rebuilt while the dialog is showing
     void take(const QObject* pControl);
     bool dirty(const QObject* pControl) const;
+    // dirty() and the half-typed field it leaves out, which is still an edit nothing may overwrite
+    bool edited(const QObject* pControl) const;
+    // Also covering the widgets inside the control that carry a value of their own, such as the line edit in a
+    // font list or a spin box, which the snapshot holds apart
+    void takeWithParts(const QWidget* pControl);
+    bool editedWithParts(const QWidget* pControl) const;
     bool anyDirty(const QList<const QObject*>& controls) const;
     bool shortcutsDirty() const;
     bool shortcutDirty(const QString& key) const;

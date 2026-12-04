@@ -25,6 +25,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QSet>
 
 #include <zip.h>
@@ -203,4 +204,74 @@ bool utils::unzip(const QString& archivePath, const QString& destination, const 
     }
 
     return true;
+}
+
+static QChar charAt(const QString& text, const qsizetype index)
+{
+    return index < text.size() ? text.at(index) : QChar();
+}
+
+// The zone tells nothing in the list of saves, and formatting it looks the zone up for every entry - on Windows
+// through ICU, which has crashed there (#12984). Any unquoted run of t's is a zone field, the offset as well as the name.
+QString utils::dateTimeFormatWithoutZone(const QString& format)
+{
+    QString result;
+    result.reserve(format.size());
+    bool quoted = false;
+    for (qsizetype i = 0; i < format.size(); ++i) {
+        const QChar c = format.at(i);
+        if (c == u'\'') {
+            quoted = !quoted;
+        }
+        if (quoted || c != u't') {
+            result.append(c);
+            continue;
+        }
+
+        while (charAt(format, i + 1) == u't') {
+            ++i;
+        }
+        const QChar after = charAt(format, i + 1);
+        const bool bracketed = (result.endsWith(u'(') || result.endsWith(u'[')) && (after == u')' || after == u']');
+        if (bracketed) {
+            result.chop(1);
+            ++i;
+        }
+        while (!result.isEmpty() && result.back().isSpace()) {
+            result.chop(1);
+        }
+        if (result.endsWith(u',')) {
+            result.chop(1);
+        }
+        if (result.isEmpty()) {
+            while (charAt(format, i + 1).isSpace()) {
+                ++i;
+            }
+        }
+    }
+    return result;
+}
+
+QRegularExpression utils::wholeWordSearch(const QString& needle, const bool caseSensitive)
+{
+    QRegularExpression::PatternOptions options = QRegularExpression::UseUnicodePropertiesOption;
+    if (!caseSensitive) {
+        options |= QRegularExpression::CaseInsensitiveOption;
+    }
+    static const QString wordChar = qsl("[\\w\\p{M}]");
+    static const QRegularExpression startsWithWordChar(qsl("^%1").arg(wordChar), QRegularExpression::UseUnicodePropertiesOption);
+    static const QRegularExpression endsWithWordChar(qsl("%1$").arg(wordChar), QRegularExpression::UseUnicodePropertiesOption);
+    const QString leading = startsWithWordChar.match(needle).hasMatch() ? qsl("(?<!%1)").arg(wordChar) : QString();
+    const QString trailing = endsWithWordChar.match(needle).hasMatch() ? qsl("(?!%1)").arg(wordChar) : QString();
+    return QRegularExpression(leading + QRegularExpression::escape(needle) + trailing, options);
+}
+
+int utils::wholeWordSearchMatch(const QRegularExpression& regex, const QString& haystack, int from)
+{
+    // Callers resume one code unit on, which can land inside a surrogate pair where PCRE2 finds nothing
+    if (from > 0 && from < haystack.size() && haystack.at(from).isLowSurrogate()) {
+        ++from;
+    }
+    const QRegularExpressionMatch match = regex.match(haystack, from);
+    return match.hasMatch() ? match.capturedStart() : -1;
 }

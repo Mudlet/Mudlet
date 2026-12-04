@@ -37,6 +37,7 @@
 #include <QPlainTextEdit>
 #include <QPushButton>
 #include <QScrollArea>
+#include <QTextEdit>
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QtTest/QtTest>
@@ -49,6 +50,9 @@
 #include "PixelTestHelper.h"
 #include "ProfileSessionTestHelper.h"
 #include "ScriptUnit.h"
+#include "TMap.h"
+#include "TRoom.h"
+#include "TRoomDB.h"
 #include "TScript.h"
 #include "TTrigger.h"
 #include "TriggerUnit.h"
@@ -56,11 +60,14 @@
 #include "dlgKeysMainArea.h"
 #include "dlgAboutDialog.h"
 #include "dlgConnectionProfiles.h"
+#include "dlgModuleManager.h"
 #include "dlgNotepad.h"
 #include "dlgPackageExporter.h"
 #include "dlgPackageManager.h"
 #include "dlgProfilePreferences.h"
+#include "dlgRoomProperties.h"
 #include "dlgScriptsMainArea.h"
+#include "dlgSourceEditorFindArea.h"
 #include "dlgTimersMainArea.h"
 #include "dlgTriggerEditor.h"
 #include "dlgTriggerPatternEdit.h"
@@ -84,6 +91,8 @@ private:
     dlgNotepad* mpNotepad = nullptr;
     dlgPackageManager* mpPackages = nullptr;
     dlgPackageExporter* mpExporter = nullptr;
+    dlgRoomProperties* mpRoomProperties = nullptr;
+    dlgModuleManager* mpModules = nullptr;
     Host* mpHost = nullptr;
     QTreeWidgetItem* mpKeyItem = nullptr;
     QTreeWidgetItem* mpTimerItem = nullptr;
@@ -117,6 +126,8 @@ private:
     static constexpr int scmLeastAuditedOnTheTimersForm = 12;
     static constexpr int scmLeastAuditedOnTheVariablesForm = 6;
     static constexpr int scmLeastAuditedOnTheButtonsForm = 6;
+    // Measured at 2: the term in the find field and the replace field's placeholder; its buttons carry no words
+    static constexpr int scmLeastAuditedOnTheFindBar = 2;
     static constexpr int scmLeastAuditedInTheAbout = 28;
     // Measured at 7 and 5: on the Options tab the character name and password
     // have no placeholder, and with no saved sessions the history picker is empty
@@ -138,6 +149,13 @@ private:
     static constexpr int scmLeastAuditedOnTheExporterSelection = 3;
     static constexpr int scmLeastAuditedOnTheExporterDetails = 18;
     static constexpr int scmLeastAuditedOnTheExporterFoot = 3;
+    // Measured at 20, 7 and 2; the colour boxes and their buttons count as wells, which this walk skips
+    static constexpr int scmLeastAuditedOnTheRoomTab = 17;
+    static constexpr int scmLeastAuditedOnTheScriptDataTab = 6;
+    static constexpr int scmLeastAuditedUnderTheRoomTabs = 2;
+    static constexpr int scmAuditedRoom = 4711;
+    // Measured at 6, the explanation and an import failure among them; Module Help is disabled with no module chosen
+    static constexpr int scmLeastAuditedInTheModuleManager = 5;
 
     // A colour well's fill is a value rather than a surface, and its words are
     // chosen against that fill by generateButtonStyleSheet(), so it is not audited
@@ -294,6 +312,48 @@ private:
         QVERIFY2(mpExporter->findChild<QWidget*>(qsl("exporterFoot")), "the package exporter built no foot, so there is nothing to walk");
     }
 
+    // A room with a name and script data, one row chosen, so both tabs have words on show to read
+    void openRoomProperties()
+    {
+        TMap* pMap = mpHost->mpMap.data();
+        const int area = pMap->mpRoomDB->addArea(qsl("Readability audit area"));
+        QVERIFY2(area > 0, "the room this walks has no area to be made in");
+        QVERIFY2(pMap->addRoom(scmAuditedRoom), "the room this walks could not be made");
+        QVERIFY(pMap->setRoomArea(scmAuditedRoom, area));
+        TRoom* pRoom = pMap->mpRoomDB->getRoom(scmAuditedRoom);
+        pRoom->name = qsl("An audited room");
+        pRoom->userData = {{qsl("description"), qsl("A room the audit reads.")}, {qsl("ferry rooms"), qsl("[1204,1377]")}};
+
+        QHash<QString, int> names{{pRoom->name, 1}};
+        QHash<int, int> colours{{pRoom->environment, 1}};
+        QHash<QString, int> symbols{{pRoom->mSymbol, 1}};
+        QHash<int, int> weights{{pRoom->getWeight(), 1}};
+        QHash<bool, int> locks{{pRoom->isLocked, 1}};
+        mpRoomProperties = new dlgRoomProperties(mpHost);
+        mpRoomProperties->init(names, colours, symbols, weights, locks, 0, {scmAuditedRoom});
+        mpRoomProperties->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mpRoomProperties));
+        mpRoomProperties->tableWidget_userData->setCurrentCell(1, 1);
+        QVERIFY2(!mpRoomProperties->roomPropertiesValueBox->toPlainText().isEmpty(), "no row of the script data is chosen, so the value box has nothing to read");
+    }
+
+    void openModuleManager()
+    {
+        mpModules = new dlgModuleManager(nullptr, mpHost);
+        QVERIFY2(mpModules, "the module manager did not open at all");
+        mpModules->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mpModules));
+        QCoreApplication::processEvents();
+        QVERIFY2(mpModules->findChild<QWidget*>(qsl("modulesShell")), "the module manager built no shell, so there is nothing to walk");
+        // A failed import is the notice's only words, and it stays up until dismissed
+        QWidget* pNotice = mpModules->findChild<QWidget*>(qsl("modulesNotice"));
+        auto* pNoticeWords = pNotice ? pNotice->findChild<QLabel*>(qsl("notificationAreaMessageBox")) : nullptr;
+        QVERIFY2(pNoticeWords, "the module manager has no notice to show an import failure in");
+        pNoticeWords->setText(qsl("Failed to import: ReadabilityAuditTest.mpackage"));
+        pNotice->show();
+        QCoreApplication::processEvents();
+    }
+
     // Through the settings dialog's control, the path a player takes; each window
     // restyles off the mudlet::signal_appearanceChanged it sets off. Painting
     // settles a widget's palette, and offscreen nothing paints unless grabbed.
@@ -317,6 +377,12 @@ private:
         }
         if (mpExporter) {
             mpExporter->grab();
+        }
+        if (mpRoomProperties) {
+            mpRoomProperties->grab();
+        }
+        if (mpModules) {
+            mpModules->grab();
         }
     }
 
@@ -380,6 +446,9 @@ private:
         if (const auto* pField = qobject_cast<const QLineEdit*>(pWidget)) {
             return pField->text();
         }
+        if (const auto* pDocument = qobject_cast<const QTextEdit*>(pWidget)) {
+            return pDocument->toPlainText();
+        }
         return QString();
     }
 
@@ -413,6 +482,11 @@ private:
             return readings;
         }
 
+        if (const auto* pDocument = qobject_cast<const QTextEdit*>(pWidget)) {
+            const QWidget* pViewport = pDocument->viewport();
+            return pDocument->toPlainText().isEmpty() ? QList<Reading>{} : QList<Reading>{{qsl("its words"), pDocument->palette().color(group, QPalette::Text), floor, pViewport, pViewport->rect()}};
+        }
+
         if (const auto* pField = qobject_cast<const QLineEdit*>(pWidget); pField && pField->text().isEmpty()) {
             // A placeholder is not text yet, so it is held to the quiet floor
             return pField->placeholderText().isEmpty() ? QList<Reading>{} : QList<Reading>{{qsl("its placeholder"), pField->palette().color(group, QPalette::PlaceholderText), scmQuietFloor}};
@@ -432,7 +506,7 @@ private:
             return true;
         }
         return qobject_cast<const QLabel*>(pWidget) || qobject_cast<const QAbstractButton*>(pWidget) || qobject_cast<const QComboBox*>(pWidget) || qobject_cast<const QLineEdit*>(pWidget)
-               || qobject_cast<const QGroupBox*>(pWidget);
+               || qobject_cast<const QGroupBox*>(pWidget) || qobject_cast<const QTextEdit*>(pWidget);
     }
 
     // A push button keeps the platform's bevel, whose disabled grey is within
@@ -440,10 +514,14 @@ private:
     static bool aDisabledPushButton(const QWidget* pWidget) { return !pWidget->isEnabled() && (qobject_cast<const QPushButton*>(pWidget) || qobject_cast<const QToolButton*>(pWidget)); }
 
     // Edbee draws itself from a syntax theme with a background of its own, so
-    // neither the ink nor the surface here is the design's
+    // neither the ink nor the surface here is the design's. The find bar standing
+    // over it is a card of the design's own.
     static bool insideTheCodePane(const QWidget* pWidget)
     {
         for (const QWidget* pAncestor = pWidget; pAncestor; pAncestor = pAncestor->parentWidget()) {
+            if (pAncestor->objectName() == qsl("editorFindBar")) {
+                return false;
+            }
             if (QString::fromLatin1(pAncestor->metaObject()->className()).contains(qsl("edbee"), Qt::CaseInsensitive)) {
                 return true;
             }
@@ -545,8 +623,25 @@ private:
             mStatusRead.insert(appearance, pLabel->palette().color(pLabel->foregroundRole()));
         }
         auditWindowFor(qsl("windows"), mpEditor, qsl("the editor"), appearance, scmLeastAuditedInTheEditor);
+        auditTheFindBar(appearance);
         auditWindowFor(qsl("windows"), mpPreferences, qsl("the settings dialog"), appearance, scmLeastAuditedInTheSettings);
         auditWindowFor(qsl("windows"), mpAbout, qsl("the About dialog"), appearance, scmLeastAuditedInTheAbout);
+    }
+
+    // Hidden until asked for, so it is opened over the trigger's code for its own walk and closed again
+    void auditTheFindBar(const QString& appearance)
+    {
+        mpEditor->slot_openSourceFind();
+        mpEditor->mpSourceEditorFindArea->lineEdit_findText->setText(qsl("local"));
+        QCoreApplication::processEvents();
+        if (!mpEditor->mpSourceEditorFindArea->isVisible()) {
+            mCases[qsl("windows")].setupFailure = qsl("the find bar did not open over the trigger's code, so its fields were not read");
+        } else {
+            mpEditor->grab();
+            auditWithinFor(qsl("windows"), mpEditor, mpEditor->mpSourceEditorFindArea, qsl("the editor's find bar"), appearance, scmLeastAuditedOnTheFindBar);
+        }
+        mpEditor->mpSourceEditorFindArea->lineEdit_findText->clear();
+        mpEditor->slot_closeSourceFind();
     }
 
     // Grabbed once shown, so its palette settles before it is read
@@ -648,6 +743,21 @@ private:
             auditWithinFor(qsl("exporter"), mpExporter, pSelection, qsl("the package exporter's selection column"), appearance, scmLeastAuditedOnTheExporterSelection);
             auditWithinFor(qsl("exporter"), mpExporter, pDetails, qsl("the package exporter's details column"), appearance, scmLeastAuditedOnTheExporterDetails);
             auditWithinFor(qsl("exporter"), mpExporter, pFoot, qsl("the package exporter's foot"), appearance, scmLeastAuditedOnTheExporterFoot);
+        }
+
+        // A tab at a time, each with it on show, and the buttons under them
+        for (const auto& tab : QList<QPair<QWidget*, int>>{{mpRoomProperties->tab_general, scmLeastAuditedOnTheRoomTab}, {mpRoomProperties->tab_userData, scmLeastAuditedOnTheScriptDataTab}}) {
+            mpRoomProperties->tabWidget_room->setCurrentWidget(tab.first);
+            QCoreApplication::processEvents();
+            mpRoomProperties->grab();
+            auditWithinFor(qsl("roomProperties"), mpRoomProperties, tab.first, qsl("the room properties dialog's %1 tab").arg(tab.first->objectName()), appearance, tab.second);
+        }
+        auditWithinFor(qsl("roomProperties"), mpRoomProperties, mpRoomProperties->dialogButtonBox, qsl("the room properties dialog's buttons"), appearance, scmLeastAuditedUnderTheRoomTabs);
+
+        if (QWidget* pModulesShell = mpModules->findChild<QWidget*>(qsl("modulesShell"))) {
+            auditWithinFor(qsl("modules"), mpModules, pModulesShell, qsl("the module manager"), appearance, scmLeastAuditedInTheModuleManager);
+        } else {
+            mCases[qsl("modules")].setupFailure = qsl("the module manager's shell is not there to walk");
         }
 
         if (showForm(
@@ -783,6 +893,8 @@ private slots:
         openNotepad();
         openPackageManager();
         openPackageExporter();
+        openRoomProperties();
+        openModuleManager();
 
         // A failed compile puts up the code pane's note: the editor's one word in
         // a state colour rather than the shell's ink
@@ -798,6 +910,10 @@ private slots:
     void cleanupTestCase()
     {
         mpNotepad = nullptr;
+        delete mpRoomProperties;
+        mpRoomProperties = nullptr;
+        delete mpModules;
+        mpModules = nullptr;
         delete mpExporter;
         mpExporter = nullptr;
         delete mpPackages;
@@ -857,7 +973,11 @@ private slots:
 
     void test_thePackageExporterIsReadableInBothAppearances() { report(qsl("exporter")); }
 
+    void test_theModuleManagerIsReadableInBothAppearances() { report(qsl("modules")); }
+
     void test_theButtonsFormIsReadableInBothAppearances() { report(qsl("buttons")); }
+
+    void test_theRoomPropertiesDialogIsReadableInBothAppearances() { report(qsl("roomProperties")); }
 };
 
 #include "ReadabilityAuditTest.moc"

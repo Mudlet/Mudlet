@@ -38,7 +38,6 @@
 #include <QFileInfo>
 #include <QFutureWatcher>
 #include <QPixmap>
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QtTest/QtTest>
@@ -56,7 +55,6 @@
 #include "TRoom.h"
 #include "TRoomDB.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgMapper.h"
 #include "mudlet.h"
 
@@ -321,8 +319,7 @@ private slots:
 
         mpHost = TestProfile::create(mProfileName, mLocalhost, mPort);
         QVERIFY(mpHost);
-        QSignalSpy connected(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        QVERIFY2(connected.wait(3s), "could not connect to the telnet stub");
+        QVERIFY2(TestProfile::waitForConnection(mpHost), "could not connect to the telnet stub");
     }
 
     void cleanupTestCase()
@@ -882,6 +879,12 @@ private slots:
 
         T2DMap* p2dMap = showAreaAtTheOrigin(areaId);
         QVERIFY(p2dMap);
+        // Straight lines only: bent, room 3412's west exit back makes room 3411's north-east exit two-way, and its
+        // custom line then draws that connection
+        const bool directionalExitLines = std::exchange(p2dMap->mDirectionalExitLines, false);
+        const auto restore = qScopeGuard([p2dMap, directionalExitLines]() {
+            p2dMap->mDirectionalExitLines = directionalExitLines;
+        });
         removeCustomLine(pOtherEnd, qsl("w"));
         const Frame withoutLine = renderMapFrame(p2dMap);
         // Running straight back to room 3401, though the exit it is for leads to room 3403; drawn with no

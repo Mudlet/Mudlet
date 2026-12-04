@@ -451,7 +451,7 @@
         </property>
         <property name="maximumSize">
          <size>
-          <width>300</width>
+          <width>328</width>
           <height>16777215</height>
          </size>
         </property>
@@ -648,7 +648,7 @@
              <item row="0" column="1">
               <widget class="QLineEdit" name="login_entry">
                <property name="toolTip">
-                <string>The characters name</string>
+                <string>The character's name</string>
                </property>
                <property name="accessibleName">
                 <string>Character name</string>
@@ -674,7 +674,7 @@
              <item row="1" column="1">
               <widget class="QLineEdit" name="character_password_entry">
                <property name="toolTip">
-                <string>Characters password. Note that the password isn't encrypted in storage</string>
+                <string>The character's password. Note that the password isn't encrypted in storage</string>
                </property>
                <property name="accessibleName">
                 <string>Password</string>
