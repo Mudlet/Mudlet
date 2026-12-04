@@ -73,6 +73,25 @@ describe("A console's cached screen", function()
 
     assert.is_true(grown < limitMb, ("showing %dpx of a %dx%d console grew the process by %d MB"):format(sliver, width, height, grown))
   end)
+
+  it("stays the size of the strip that shows of a tall console", function()
+    local name = "specStripPane" .. suffix
+    assert.is_true(createMiniConsole(name, 0, 0, 100, 100))
+    finally(function() deleteMiniConsole(name) end)
+    local cellWidth, cellHeight = calcFontSize(name, true)
+    local _, mainHeight = getMainWindowSize()
+    local strip = math.floor(cellHeight / 2)
+    local width = 40 * cellWidth
+    -- Tall enough that caching all of it would exceed the limit many times over
+    local height = math.ceil(8 * limitMb * 1024 * 1024 / (width * 2 * 4))
+
+    local grown = growthMb(function()
+      assert.is_true(moveWindow(name, 0, mainHeight - strip))
+      assert.is_true(resizeWindow(name, width, height))
+    end)
+
+    assert.is_true(grown < limitMb, ("showing %dpx of a %dx%d console grew the process by %d MB"):format(strip, width, height, grown))
+  end)
 end)
 
 end
