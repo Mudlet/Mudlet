@@ -842,6 +842,15 @@ void XMLexport::writeVariablePackage(Host* pHost, pugi::xml_node& mudletPackage)
             hiddenVariables.append_child("name").text().set(variableName.toUtf8().constData());
         }
     }
+    // Written when empty too: a profile without it is loaded as one saved before the list existed, its list worked out
+    // from the hidden variables (see XMLimport::readVariablePackage())
+    {
+        auto leftOutVariables = variablePackage.append_child("LeftOutVariables");
+        QSetIterator<QString> itLeftOutVariableName(vu->leftOutVars);
+        while (itLeftOutVariableName.hasNext()) {
+            leftOutVariables.append_child("name").text().set(itLeftOutVariableName.next().toUtf8().constData());
+        }
+    }
 
     // Into a throwaway tree rather than the live one: the Variables editor's
     // QTreeWidgetItems point into the live tree, so rebuilding it here would

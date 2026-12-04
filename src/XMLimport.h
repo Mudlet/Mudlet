@@ -113,6 +113,7 @@ private:
     int readKey(TKey*);
     void readVariable(TVar*);
     void readHiddenVariables();
+    void readLeftOutVariables();
 
     void readStringList(QStringList&, const QString&);
     void readIntegerList(QList<int>&, const QString& parentName, const QString& whatIsParent);

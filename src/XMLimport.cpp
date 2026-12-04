@@ -366,12 +366,53 @@ void XMLimport::readHiddenVariables()
     }
 }
 
+void XMLimport::readLeftOutVariables()
+{
+    LuaInterface* lI = mpHost->getLuaInterface();
+    VarUnit* vu = lI->getVarUnit();
+
+    while (!atEnd()) {
+        readNext();
+        if (isEndElement()) {
+            break;
+        }
+
+        if (isStartElement()) {
+            if (name() == qsl("name")) {
+                vu->leftOutVars.insert(readElementText());
+                gotOtherContent = true;
+                continue;
+            }
+        }
+    }
+}
+
+// A profile saved before the left-out list existed held a member the user hid only if the member had an entry of its
+// own. Such a member goes into a save with its table otherwise, so the ones that profile left out go on the list to
+// stay out. Names alone are enough: readVariable() gives every variable the file holds an entry, so a hidden member
+// under a saved table with none is one the file does not hold.
+static void leaveOutHiddenMembersOfSavedTables(VarUnit* pVarUnit)
+{
+    for (const QString& name : std::as_const(pVarUnit->hiddenByUser)) {
+        if (pVarUnit->savedVars.contains(name)) {
+            continue;
+        }
+        for (qsizetype dot = name.indexOf(QLatin1Char('.')); dot != -1; dot = name.indexOf(QLatin1Char('.'), dot + 1)) {
+            if (dot && pVarUnit->savedVars.contains(name.left(dot))) {
+                pVarUnit->leftOutVars.insert(name);
+                break;
+            }
+        }
+    }
+}
+
 void XMLimport::readVariablePackage()
 {
     LuaInterface* lI = mpHost->getLuaInterface();
     VarUnit* vu = lI->getVarUnit();
 
     mpVar = vu->getBase();
+    bool gotLeftOutVariables = false;
     while (!atEnd()) {
         readNext();
         if (isStartElement()) {
@@ -379,10 +420,17 @@ void XMLimport::readVariablePackage()
                 readVariable(mpVar);
             } else if (name() == qsl("HiddenVariables")) {
                 readHiddenVariables();
+            } else if (name() == qsl("LeftOutVariables")) {
+                gotLeftOutVariables = true;
+                readLeftOutVariables();
             } else {
                 readUnknownElement(qsl("VariablePackage"));
             }
         }
+    }
+    // Only on a profile load: a package's hidden names come from its author, not from an older save of this profile
+    if (!gotLeftOutVariables && mPackageName.isEmpty()) {
+        leaveOutHiddenMembersOfSavedTables(vu);
     }
 }
 
