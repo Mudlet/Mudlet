@@ -276,8 +276,7 @@ private:
         if (!pHost) {
             QFAIL("No active host available for the test.");
         }
-        QSignalSpy connectionSpy(&(pHost->mTelnet), &cTelnet::signal_connected);
-        if (!connectionSpy.wait(2s)) {
+        if (!TestProfile::waitForConnection(pHost)) {
             QFAIL("Could not connect with the host.");
         }
     }

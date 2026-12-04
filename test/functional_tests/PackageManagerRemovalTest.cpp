@@ -220,8 +220,7 @@ private:
         if (!host) {
             return nullptr;
         }
-        QSignalSpy connected(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!connected.wait(2s)) {
+        if (!TestProfile::waitForConnection(host)) {
             return nullptr;
         }
         return mudlet::self()->getActiveHost();

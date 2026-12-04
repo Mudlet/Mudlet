@@ -178,8 +178,7 @@ private:
             QTest::qFail("No active host available for the test.", __FILE__, __LINE__);
             return nullptr;
         }
-        QSignalSpy spy(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!spy.wait(2s)) {
+        if (!TestProfile::waitForConnection(host)) {
             QTest::qFail("Could not connect with the host.", __FILE__, __LINE__);
             return nullptr;
         }

@@ -842,8 +842,7 @@ __starterUi.shapeCount = BaseUI.vitalsShapeCount()
         if (!host) {
             QFAIL("No active host available for the test.");
         }
-        QSignalSpy connected(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!connected.wait(3s)) {
+        if (!TestProfile::waitForConnection(host)) {
             QFAIL("Could not connect to the stub.");
         }
     }

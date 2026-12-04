@@ -689,8 +689,7 @@ private:
             return false;
         }
 
-        QSignalSpy spy2(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!spy2.wait(2s)) {
+        if (!TestProfile::waitForConnection(host)) {
             qWarning() << "Could not connect with the host.";
             return false;
         }
