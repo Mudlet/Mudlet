@@ -19,34 +19,47 @@
 
 /*
  * Guards VariableTreeDelegate: the variables tree keeps the six item trees' row
- * grammar, and its kept square, type mark and value preview behave.
+ * grammar, and its kept check box, type mark and value preview behave. Also the
+ * two switches over the tree, the one for functions among them.
  *
  * Run with: ctest -R EditorVariablesTreeTest -V
  */
 
+#include <QApplication>
 #include <QCheckBox>
+#include <QComboBox>
+#include <QFile>
 #include <QIcon>
 #include <QImage>
 #include <QLabel>
+#include <QPainter>
 #include <QPalette>
 #include <QPixmap>
 #include <QScopeGuard>
+#include <QStyleOptionButton>
 #include <QStyleOptionViewItem>
 #include <QTreeWidget>
+#include <QXmlStreamReader>
 #include <QtTest/QtTest>
+#include <algorithm>
+#include <memory>
 
 #include "EditorTreeRowMetrics.h"
 #include "Host.h"
 #include "HostDialogs.h"
 #include "LuaInterface.h"
+#include "MudletApp.h"
 #include "PixelTestHelper.h"
 #include "ProfileSessionTestHelper.h"
+#include "SearchResultDelegate.h"
 #include "TLuaInterpreter.h"
 #include "TTreeWidget.h"
 #include "TVar.h"
 #include "VarUnit.h"
 #include "VariableTreeDelegate.h"
+#include "XMLexport.h"
 #include "dlgSourceEditorArea.h"
+#include "dlgSystemMessageArea.h"
 #include "dlgTriggerEditor.h"
 #include "dlgVarsMainArea.h"
 #include "mudlet.h"
@@ -83,6 +96,14 @@ private:
     // Antialiasing blends a stroke's edge into the background; only its middle
     // lands on the colour itself
     static constexpr int scmInkTolerance = 24;
+    // Per channel: an antialiased edge drawn onto nothing and then laid over the row rounds a step or two
+    // away from the same edge drawn straight onto the row
+    static constexpr int scmBoxMatchTolerance = 6;
+    // Tick, dash and empty box have to differ by far more than that rounding
+    static constexpr int scmBoxStatesApart = 40;
+    // Between the wrapped lines of an option row on the editor's forms and the stacked check boxes on a settings card;
+    // written out for the same reason as the mark's size
+    static constexpr int scmStackedChoiceGap = 8;
 
     uiDesign::VariableTreeDelegate* delegate() const { return mpEditor->mpVariableTreeDelegate; }
 
@@ -143,6 +164,236 @@ private:
     }
 
     QString previewOf(QTreeWidgetItem* pItem) const { return pItem ? pItem->data(0, uiDesign::scmRole_variablePreview).toString() : QString(); }
+
+    QRect switchBoxInWindow(QCheckBox* pSwitch) const
+    {
+        pSwitch->ensurePolished();
+        QStyleOptionButton option;
+        option.initFrom(pSwitch);
+        const QRect indicator = pSwitch->style()->subElementRect(QStyle::SE_CheckBoxIndicator, &option, pSwitch);
+        return QRect(pSwitch->mapTo(mpEditor, indicator.topLeft()), indicator.size());
+    }
+
+    static QRect inDevicePixels(const QRect& logical, const QImage& shot)
+    {
+        const qreal ratio = shot.devicePixelRatio();
+        return QRect(QPoint(qRound(logical.left() * ratio), qRound(logical.top() * ratio)), QPoint(qRound((logical.right() + 1) * ratio) - 1, qRound((logical.bottom() + 1) * ratio) - 1))
+                .intersected(shot.rect());
+    }
+
+    // A real check box on a form, choiceStyleSheet() and all, rendered onto the surface the mark under test sits
+    // on and cut down to its indicator
+    static QImage formCheckBoxIndicator(const Qt::CheckState state, const QColor& surface, const qreal ratio, const bool onAChosenRow = false)
+    {
+        QCheckBox box;
+        box.setStyleSheet(uiDesign::choiceStyleSheet(uiDesign::themeTokens()));
+        box.setTristate(true);
+        box.setCheckState(state);
+        box.ensurePolished();
+        box.resize(box.sizeHint());
+        QStyleOptionButton option;
+        option.initFrom(&box);
+        const QRect indicator = box.style()->subElementRect(QStyle::SE_CheckBoxIndicator, &option, &box);
+
+        QImage rendered(box.size() * ratio, QImage::Format_ARGB32_Premultiplied);
+        rendered.setDevicePixelRatio(ratio);
+        rendered.fill(onAChosenRow ? QColor(Qt::transparent) : surface);
+        box.render(&rendered, QPoint(), QRegion(), QWidget::DrawChildren);
+        QImage cut = rendered.copy(inDevicePixels(indicator, rendered));
+        cut.setDevicePixelRatio(ratio);
+        if (!onAChosenRow) {
+            return cut;
+        }
+
+        // A row's decoration carries no Selected picture of its own, so a chosen row's every mark is drawn
+        // through the tint QIcon has the application style generate for one
+        QStyleOption tintOption;
+        tintOption.palette = QGuiApplication::palette();
+        const QPixmap tinted = QApplication::style()->generatedIconPixmap(QIcon::Selected, QPixmap::fromImage(cut), &tintOption);
+        QImage onTheRow(cut.size(), QImage::Format_ARGB32);
+        onTheRow.setDevicePixelRatio(ratio);
+        onTheRow.fill(surface);
+        QPainter painter(&onTheRow);
+        painter.drawImage(QPoint(0, 0), tinted.toImage());
+        painter.end();
+        return onTheRow;
+    }
+
+    // The largest difference in any channel at whichever place inside searched, in the grab's pixels, the
+    // two agree best: the slack round a mark covers where a half pixel of centring rounds to
+    static int worstDifferenceAtTheBestFit(const QImage& shot, const QRect& searched, const QImage& wanted)
+    {
+        int best = 255;
+        for (int top = searched.top(); top + wanted.height() <= searched.bottom() + 1; ++top) {
+            for (int left = searched.left(); left + wanted.width() <= searched.right() + 1; ++left) {
+                int worst = 0;
+                for (int y = 0; y < wanted.height() && worst < best; ++y) {
+                    for (int x = 0; x < wanted.width() && worst < best; ++x) {
+                        const QColor read = shot.pixelColor(left + x, top + y);
+                        const QColor drawn = wanted.pixelColor(x, y);
+                        worst = std::max({worst, std::abs(read.red() - drawn.red()), std::abs(read.green() - drawn.green()), std::abs(read.blue() - drawn.blue())});
+                    }
+                }
+                best = std::min(best, worst);
+            }
+        }
+        return best;
+    }
+
+    // Guards the comparison itself: a reference the platform drew would match a tree the platform drew
+    static QStringList notTheDesignsBox(const QImage& empty, const QImage& ticked, const QColor& surface)
+    {
+        const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+        QStringList misses;
+        const QColor centre = empty.pixelColor(empty.width() / 2, empty.height() / 2);
+        if (!TestPixels::readsAs(centre, tokens.field, 2)) {
+            misses << qsl("the reference box is filled %1 rather than the field tone %2").arg(centre.name(), tokens.field.name());
+        }
+        const QColor tickedEdge = ticked.pixelColor(ticked.width() / 2, 0);
+        if (!TestPixels::readsAs(tickedEdge, tokens.accent, 8)) {
+            misses << qsl("a ticked reference box is outlined %1 rather than in the accent %2").arg(tickedEdge.name(), tokens.accent.name());
+        }
+        const QColor corner = empty.pixelColor(0, 0);
+        const QColor edge = empty.pixelColor(empty.width() / 2, 0);
+        if (TestPixels::distance(corner, surface) >= TestPixels::distance(edge, surface)) {
+            misses << qsl("the reference box's corner %1 is drawn as fully as its edge %2, so it is not rounded").arg(corner.name(), edge.name());
+        }
+        return misses;
+    }
+
+    // Every row on show under the heading by its dotted path, and the ones standing for a function among them
+    static void collectRows(QTreeWidgetItem* pParent, const QString& prefix, QStringList& paths, QStringList& functions)
+    {
+        for (int i = 0; pParent && i < pParent->childCount(); ++i) {
+            QTreeWidgetItem* pRow = pParent->child(i);
+            if (pRow->isHidden()) {
+                continue;
+            }
+            const QString path = prefix.isEmpty() ? pRow->text(0) : qsl("%1.%2").arg(prefix, pRow->text(0));
+            paths << path;
+            if (pRow->data(0, Qt::UserRole).toInt() == LUA_TFUNCTION) {
+                functions << path;
+            }
+            collectRows(pRow, path, paths, functions);
+        }
+    }
+
+    // The heading of each item the search found, which for a variable is the expression that reaches it
+    QStringList searchResultTitles(const QString& term)
+    {
+        QComboBox* pTerms = mpEditor->comboBox_searchTerms;
+        pTerms->clear();
+        pTerms->addItem(term);
+        mpEditor->slot_searchMudletItems(0);
+        QCoreApplication::processEvents();
+        return currentSearchResultTitles();
+    }
+
+    QStringList currentSearchResultTitles() const
+    {
+        QStringList titles;
+        const QTreeWidget* pResults = mpEditor->treeWidget_searchResults;
+        for (int i = 0; i < pResults->topLevelItemCount(); ++i) {
+            titles << pResults->topLevelItem(i)->data(0, uiDesign::SearchResultDelegate::TitleRole).toString();
+        }
+        return titles;
+    }
+
+    static QStringList mentioning(const QStringList& titles, const QString& name)
+    {
+        QStringList found;
+        for (const QString& title : titles) {
+            if (title.contains(name)) {
+                found << title;
+            }
+        }
+        return found;
+    }
+
+    // What choosing rows added to what the profile keeps, and took from it
+    static QString keptChanges(const QSet<QString>& before, const QSet<QString>& after)
+    {
+        QStringList added = (after - before).values();
+        QStringList dropped = (before - after).values();
+        added.sort();
+        dropped.sort();
+        return qsl("added: %1; dropped: %2").arg(added.isEmpty() ? qsl("nothing") : added.join(qsl(", ")), dropped.isEmpty() ? qsl("nothing") : dropped.join(qsl(", ")));
+    }
+
+    // The dotted path of each variable in or under the global that a profile save writes, read back from the file
+    QStringList writtenPaths(const QString& global) const
+    {
+        const QString xmlPath = MudletApp::getMudletPath(enums::profileHomePath, mProfileName) + qsl("/variables-written.xml");
+        if (!std::make_shared<XMLexport>(mpHost)->exportPackage(xmlPath, true, false)) {
+            return {qsl("<the export failed>")};
+        }
+        QFile file(xmlPath);
+        if (!file.open(QIODevice::ReadOnly)) {
+            return {qsl("<the export could not be read>")};
+        }
+        QXmlStreamReader reader(&file);
+        QStringList paths;
+        QStringList names;
+        bool inPackage = false;
+        while (!reader.atEnd()) {
+            reader.readNext();
+            const QStringView tag = reader.name();
+            const bool variableTag = tag == u"VariableGroup" || tag == u"Variable";
+            if (reader.isStartElement()) {
+                if (tag == u"VariablePackage") {
+                    inPackage = true;
+                } else if (inPackage && variableTag) {
+                    names.append(QString());
+                } else if (inPackage && tag == u"name" && !names.isEmpty() && names.constLast().isEmpty()) {
+                    names.last() = reader.readElementText();
+                    const QString path = names.join(qsl("."));
+                    if (names.constFirst() == global) {
+                        paths << path;
+                    }
+                }
+            } else if (reader.isEndElement()) {
+                if (tag == u"VariablePackage") {
+                    inPackage = false;
+                } else if (inPackage && variableTag && !names.isEmpty()) {
+                    names.removeLast();
+                }
+            }
+        }
+        file.close();
+        QFile::remove(xmlPath);
+        paths.sort();
+        return paths;
+    }
+
+    // Each row from pRow down whose box says other than the save does: a box that is not empty - for a table, one
+    // with a dash or partly ticked as well - for a variable the save writes, and an empty one for any other
+    static void boxesAgainstTheSave(QTreeWidgetItem* pRow, const QString& path, const QStringList& written, QStringList& misses)
+    {
+        const Qt::CheckState state = pRow->checkState(0);
+        const bool shownKept = pRow->childCount() ? state != Qt::Unchecked : state == Qt::Checked;
+        if (shownKept != written.contains(path)) {
+            misses << qsl("%1 is %2 but the save %3")
+                              .arg(path,
+                                   state == Qt::Checked     ? qsl("ticked")
+                                   : state == Qt::Unchecked ? qsl("clear")
+                                                            : qsl("dashed"),
+                                   written.contains(path) ? qsl("writes it") : qsl("leaves it out"));
+        }
+        for (int i = 0; i < pRow->childCount(); ++i) {
+            boxesAgainstTheSave(pRow->child(i), qsl("%1.%2").arg(path, pRow->child(i)->text(0)), written, misses);
+        }
+    }
+
+    QString boxesAgainstTheSave(const QString& global) const
+    {
+        QTreeWidgetItem* pRow = variableRow(global);
+        if (!pRow) {
+            return qsl("%1 has no row").arg(global);
+        }
+        QStringList misses;
+        boxesAgainstTheSave(pRow, global, writtenPaths(global), misses);
+        return misses.join(qsl("; "));
+    }
 
     // Mirrors updateHiddenVariablesCount(), so a case knows the expected count
     // without reading the label it checks
@@ -218,6 +469,18 @@ private slots:
         mSession.stop();
     }
 
+    // First of the cases: a change of appearance restyles both switches, which would cover for one the editor opened
+    // without its rules
+    void test_theFunctionsSwitchOpensWithTheHiddenSwitchsRules()
+    {
+        QCheckBox* pHiddenSwitch = mpEditor->checkBox_displayAllVariables;
+        QCheckBox* pFunctionsSwitch = mpEditor->mpCheckBox_showFunctionVariables;
+        QVERIFY2(pFunctionsSwitch != nullptr, "the Variables view has no switch for functions");
+        QVERIFY2(!pHiddenSwitch->styleSheet().isEmpty(), "the switch for hidden variables opens with no rules of its own, so this case says nothing");
+        QVERIFY2(pFunctionsSwitch->styleSheet() == pHiddenSwitch->styleSheet(), "the switch for functions opens without the check box rules the switch above it carries");
+        QCOMPARE(pFunctionsSwitch->focusPolicy(), pHiddenSwitch->focusPolicy());
+    }
+
     void test_everyRowIsTheHeightAnItemTreesRowIs()
     {
         QVERIFY2(qobject_cast<uiDesign::VariableTreeDelegate*>(mpVariablesTree->itemDelegateForIndex(QModelIndex())) != nullptr,
@@ -251,28 +514,28 @@ private slots:
         QVERIFY2(uneven.isEmpty(), qPrintable(qsl("the variables tree is not on the item trees' row grammar: %1").arg(uneven.join(qsl("; ")))));
     }
 
-    void test_clickingTheKeptSquareKeepsTheVariable()
+    void test_clickingTheKeptBoxKeepsTheVariable()
     {
         openTheVariablesView();
         QTreeWidgetItem* pString = variableRow(qsl("myString"));
         QVERIFY(pString);
 
-        const QRect square = keptRectOf(pString);
-        QVERIFY2(!square.isEmpty(), "a variable's row reports no square to click");
+        const QRect box = keptRectOf(pString);
+        QVERIFY2(!box.isEmpty(), "a variable's row reports no box to click");
 
-        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, square.center());
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, box.center());
         QCoreApplication::processEvents();
         QCOMPARE(pString->checkState(0), Qt::Checked);
-        QVERIFY2(varUnit()->savedVars.contains(qsl("myString")), "clicking the square did not put the variable among the ones the profile keeps");
+        QVERIFY2(varUnit()->savedVars.contains(qsl("myString")), "clicking the box did not put the variable among the ones the profile keeps");
 
         QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pString).center());
         QCoreApplication::processEvents();
         QCOMPARE(pString->checkState(0), Qt::Unchecked);
-        QVERIFY2(!varUnit()->savedVars.contains(qsl("myString")), "clicking the square a second time did not stop the profile keeping the variable");
+        QVERIFY2(!varUnit()->savedVars.contains(qsl("myString")), "clicking the box a second time did not stop the profile keeping the variable");
 
         const QRect row = mpVariablesTree->visualItemRect(pString);
         const QPoint onTheName(row.right() - 8, row.center().y());
-        QVERIFY2(!keptRectOf(pString).contains(onTheName), "the point this case clicks has to be clear of the square");
+        QVERIFY2(!keptRectOf(pString).contains(onTheName), "the point this case clicks has to be clear of the box");
         QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, onTheName);
         QCoreApplication::processEvents();
         QCOMPARE(mpVariablesTree->currentItem(), pString);
@@ -280,7 +543,7 @@ private slots:
     }
 
     // Qt's tristate cascade ticks every member, and each tick is what enrols it
-    void test_clickingATablesSquareKeepsItsMembers()
+    void test_clickingATablesBoxKeepsItsMembers()
     {
         openTheVariablesView();
         QTreeWidgetItem* pTable = variableRow(qsl("myNested"));
@@ -302,27 +565,262 @@ private slots:
         QCOMPARE(pTable->checkState(0), Qt::Unchecked);
     }
 
+    // A dash goes to a tick, as a box that is not user-tristate does, and keeps the members that were left out
+    void test_clickingAPartlyKeptTablesBoxKeepsTheRest()
+    {
+        openTheVariablesView();
+        QTreeWidgetItem* pTable = variableRow(qsl("myKeyed"));
+        QTreeWidgetItem* pAlpha = memberRow(pTable, qsl("alpha"));
+        QTreeWidgetItem* pBeta = memberRow(pTable, qsl("beta"));
+        QVERIFY(pTable && pAlpha && pBeta);
+        const auto restore = qScopeGuard([this]() {
+            for (const QString& name : {qsl("myKeyed"), qsl("myKeyed.alpha"), qsl("myKeyed.beta")}) {
+                varUnit()->savedVars.remove(name);
+            }
+            openTheVariablesView();
+        });
+        const QSet<QString>& kept = varUnit()->savedVars;
+
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pAlpha).center());
+        QCoreApplication::processEvents();
+        QCOMPARE(pTable->checkState(0), Qt::PartiallyChecked);
+        QVERIFY2(!kept.contains(qsl("myKeyed.beta")), "the member this case leaves out is kept already");
+
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pTable).center());
+        QCoreApplication::processEvents();
+        QCOMPARE(pTable->checkState(0), Qt::Checked);
+        QCOMPARE(pBeta->checkState(0), Qt::Checked);
+        QVERIFY2(kept.contains(qsl("myKeyed")) && kept.contains(qsl("myKeyed.alpha")) && kept.contains(qsl("myKeyed.beta")),
+                 qPrintable(qsl("a click on a partly kept table did not keep all of it; what is kept is: %1").arg(QStringList(kept.begin(), kept.end()).join(qsl(", ")))));
+
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pTable).center());
+        QCoreApplication::processEvents();
+        QCOMPARE(pTable->checkState(0), Qt::Unchecked);
+        QVERIFY2(!kept.contains(qsl("myKeyed")) && !kept.contains(qsl("myKeyed.alpha")) && !kept.contains(qsl("myKeyed.beta")), "a click on a fully kept table did not stop the profile keeping it");
+    }
+
     // The profile cannot save a Lua function
-    void test_aFunctionsRowHasNoSquareToClick()
+    void test_aFunctionsRowHasNoBoxToClick()
     {
         openTheVariablesView();
         QTreeWidgetItem* pFunction = variableRow(qsl("myFunction"));
         QTreeWidgetItem* pString = variableRow(qsl("myString"));
         QVERIFY(pFunction && pString);
 
-        QVERIFY2(delegate()->dotHitRect(delegate()->rowOption(indexOf(pFunction)), indexOf(pFunction)).isNull(), "a variable the profile cannot keep still reports a square to click");
+        QVERIFY2(delegate()->dotHitRect(delegate()->rowOption(indexOf(pFunction)), indexOf(pFunction)).isNull(), "a variable the profile cannot keep still reports a box to click");
 
-        const QRect square = keptRectOf(pString);
+        const QRect box = keptRectOf(pString);
         mpVariablesTree->scrollToItem(pFunction);
         QCoreApplication::processEvents();
         const QRect row = mpVariablesTree->visualItemRect(pFunction);
-        const QPoint whereTheSquareWouldBe(square.center().x(), row.center().y());
+        const QPoint whereTheBoxWouldBe(box.center().x(), row.center().y());
 
-        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, whereTheSquareWouldBe);
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, whereTheBoxWouldBe);
         QCoreApplication::processEvents();
 
         QCOMPARE(pFunction->checkState(0), Qt::Unchecked);
-        QVERIFY2(!varUnit()->savedVars.contains(qsl("myFunction")), "a click where the square would be enrolled a variable the profile cannot keep");
+        QVERIFY2(!varUnit()->savedVars.contains(qsl("myFunction")), "a click where the box would be enrolled a variable the profile cannot keep");
+    }
+
+    // A dot or a square in the running dot's blue read as a switch left behind in a tree that has none
+    void test_eachKeptStateIsTheFormsCheckBox()
+    {
+        openTheVariablesView();
+        QTreeWidgetItem* pString = variableRow(qsl("myString"));
+        QTreeWidgetItem* pNumber = variableRow(qsl("myNumber"));
+        QTreeWidgetItem* pKeyed = variableRow(qsl("myKeyed"));
+        QTreeWidgetItem* pAlpha = memberRow(pKeyed, qsl("alpha"));
+        QVERIFY(pString && pNumber && pKeyed && pAlpha);
+
+        const auto appearanceBefore = mudlet::self()->mAppearance;
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pString).center());
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pAlpha).center());
+        QCoreApplication::processEvents();
+        // Put back, so the cases after this one start where this one did
+        const auto restore = qScopeGuard([this, appearanceBefore, pString, pAlpha]() {
+            mudlet::self()->setAppearance(appearanceBefore);
+            for (QTreeWidgetItem* pRow : {pString, pAlpha}) {
+                if (pRow->checkState(0) == Qt::Checked) {
+                    QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pRow).center());
+                }
+            }
+            QCoreApplication::processEvents();
+        });
+        QCOMPARE(pString->checkState(0), Qt::Checked);
+        QCOMPARE(pNumber->checkState(0), Qt::Unchecked);
+        QCOMPARE(pKeyed->checkState(0), Qt::PartiallyChecked);
+
+        struct Mark
+        {
+            QString name;
+            QTreeWidgetItem* pRow = nullptr;
+            Qt::CheckState state = Qt::Unchecked;
+            bool chosen = false;
+        };
+        // The chosen row last, since choosing it moves the selection's wash onto it
+        const QList<Mark> marks{{qsl("kept"), pString, Qt::Checked, false},
+                                {qsl("part kept"), pKeyed, Qt::PartiallyChecked, false},
+                                {qsl("not kept"), pNumber, Qt::Unchecked, false},
+                                {qsl("kept on the chosen row"), pString, Qt::Checked, true}};
+
+        QStringList misses;
+        QStringList measured;
+        for (const auto& appearance : QList<QPair<QString, enums::Appearance>>{{qsl("dark"), enums::Appearance::dark}, {qsl("light"), enums::Appearance::light}}) {
+            TestPixels::setAppearanceAndWait(appearance.second, mpEditor);
+            // Otherwise a run that never switched would measure one appearance twice and pass
+            QCOMPARE(uiDesign::themeTokens().darkPage, appearance.second == enums::Appearance::dark);
+            mpVariablesTree->setCurrentItem(headingRow());
+            QCoreApplication::processEvents();
+
+            for (const Mark& mark : marks) {
+                if (mark.chosen) {
+                    mpVariablesTree->setCurrentItem(mark.pRow);
+                    QCoreApplication::processEvents();
+                }
+                const QRect hit = keptRectOf(mark.pRow);
+                QVERIFY2(!hit.isEmpty(), qPrintable(qsl("%1: the %2 row reports no box").arg(appearance.first, mark.name)));
+                const QImage shot = TestPixels::shot(viewport());
+                // Just before the box is the row's own surface: a table's chevron stands a step further out
+                const QColor surface = TestPixels::sampled(shot, QPoint(hit.left(), hit.center().y()));
+                const QImage wanted = formCheckBoxIndicator(mark.state, surface, shot.devicePixelRatio(), mark.chosen);
+                const int worst = worstDifferenceAtTheBestFit(shot, inDevicePixels(hit, shot), wanted);
+                measured << qsl("%1 %2 on %3: %4 apart at the best fit").arg(appearance.first, mark.name, surface.name(), QString::number(worst));
+                if (worst > scmBoxMatchTolerance) {
+                    misses << qsl("%1: the %2 row's mark is %3 apart in some channel from a form's %4px check box in that state")
+                                      .arg(appearance.first, mark.name, QString::number(worst), QString::number(qRound(wanted.width() / wanted.devicePixelRatio())));
+                }
+            }
+
+            const QColor pane = uiDesign::themeTokens().pane;
+            const QImage empty = formCheckBoxIndicator(Qt::Unchecked, pane, 1.0);
+            const QImage dashed = formCheckBoxIndicator(Qt::PartiallyChecked, pane, 1.0);
+            const QImage ticked = formCheckBoxIndicator(Qt::Checked, pane, 1.0);
+            for (const QString& miss : notTheDesignsBox(empty, ticked, pane)) {
+                misses << qsl("%1: %2").arg(appearance.first, miss);
+            }
+            const int emptyFromDashed = worstDifferenceAtTheBestFit(empty, empty.rect(), dashed);
+            const int dashedFromTicked = worstDifferenceAtTheBestFit(dashed, dashed.rect(), ticked);
+            const int emptyFromTicked = worstDifferenceAtTheBestFit(empty, empty.rect(), ticked);
+            if (std::min({emptyFromDashed, dashedFromTicked, emptyFromTicked}) <= scmBoxStatesApart) {
+                misses << qsl("%1: the three states are not told apart: empty and dash %2 apart, dash and tick %3, empty and tick %4")
+                                  .arg(appearance.first, QString::number(emptyFromDashed), QString::number(dashedFromTicked), QString::number(emptyFromTicked));
+            }
+        }
+        qInfo().noquote() << qsl("  %1").arg(measured.join(qsl("\n  ")));
+        QVERIFY2(misses.isEmpty(), qPrintable(qsl("\n  %1").arg(misses.join(qsl("\n  ")))));
+    }
+
+    // Platform drawn, the switch's box was square and unlike every other box in the window
+    void test_bothSwitchesCarryTheFormsCheckBox()
+    {
+        openTheVariablesView();
+        QCheckBox* pHiddenSwitch = mpEditor->checkBox_displayAllVariables;
+        QCheckBox* pFunctionsSwitch = mpEditor->mpCheckBox_showFunctionVariables;
+        QCheckBox* pFormBox = mpEditor->mpVarsMainArea->checkBox_variable_hidden;
+        QVERIFY2(pHiddenSwitch->isVisible(), "the Variables view is not offering the switch that shows hidden variables");
+        QVERIFY2(pFunctionsSwitch && pFunctionsSwitch->isVisible(), "the Variables view is not offering the switch that shows functions");
+        const QList<QPair<QString, QCheckBox*>> switches{{qsl("hidden variables"), pHiddenSwitch}, {qsl("functions"), pFunctionsSwitch}};
+        QCOMPARE(pFunctionsSwitch->mapTo(mpEditor, QPoint()).x(), pHiddenSwitch->mapTo(mpEditor, QPoint()).x());
+        QVERIFY2(pFunctionsSwitch->mapTo(mpEditor, QPoint()).y() > pHiddenSwitch->mapTo(mpEditor, QPoint()).y(), "the switch for functions is not on a row under the one for hidden variables");
+        QCOMPARE(pFunctionsSwitch->focusPolicy(), pHiddenSwitch->focusPolicy());
+        const auto appearanceBefore = mudlet::self()->mAppearance;
+        const auto restore = qScopeGuard([appearanceBefore]() {
+            mudlet::self()->setAppearance(appearanceBefore);
+            QCoreApplication::processEvents();
+        });
+
+        const auto indicatorAndGap = [](QCheckBox* pBox) {
+            pBox->ensurePolished();
+            QStyleOptionButton option;
+            option.initFrom(pBox);
+            const QRect indicator = pBox->style()->subElementRect(QStyle::SE_CheckBoxIndicator, &option, pBox);
+            const QRect contents = pBox->style()->subElementRect(QStyle::SE_CheckBoxContents, &option, pBox);
+            return qMakePair(indicator, contents.left() - indicator.right() - 1);
+        };
+
+        QStringList misses;
+        QStringList measured;
+        for (const auto& appearance : QList<QPair<QString, enums::Appearance>>{{qsl("dark"), enums::Appearance::dark}, {qsl("light"), enums::Appearance::light}}) {
+            TestPixels::setAppearanceAndWait(appearance.second, mpEditor);
+            QCOMPARE(uiDesign::themeTokens().darkPage, appearance.second == enums::Appearance::dark);
+
+            for (const auto& [name, pSwitch] : switches) {
+                const QString which = qsl("%1, the %2 switch").arg(appearance.first, name);
+                const auto [indicator, gap] = indicatorAndGap(pSwitch);
+                const auto [formIndicator, formGap] = indicatorAndGap(pFormBox);
+                const QImage shot = TestPixels::shot(mpEditor);
+                const QRect inWindow(pSwitch->mapTo(mpEditor, indicator.topLeft()), indicator.size());
+                const QColor surface = TestPixels::sampled(shot, QPoint(inWindow.left() - 2, inWindow.center().y()));
+                const QImage wanted = formCheckBoxIndicator(pSwitch->checkState(), surface, shot.devicePixelRatio());
+                const int slack = uiDesign::scmTreeMarkHitSlack;
+                const int worst = worstDifferenceAtTheBestFit(shot, inDevicePixels(inWindow.adjusted(-slack, -slack, slack, slack), shot), wanted);
+                const QColor ink = pSwitch->palette().color(QPalette::Active, pSwitch->foregroundRole());
+                const QColor formInk = pFormBox->palette().color(QPalette::Active, pFormBox->foregroundRole());
+                measured << qsl("%1: a %2x%3 box on %4, %5 apart from a form's at the best fit, its words %6px after it in %7; a form's %8px after it in %9")
+                                    .arg(which, QString::number(indicator.width()), QString::number(indicator.height()), surface.name(), QString::number(worst))
+                                    .arg(QString::number(gap), ink.name(), QString::number(formGap), formInk.name());
+
+                if (indicator.size() != formIndicator.size()) {
+                    misses << qsl("%1: the switch's box is %2x%3 where a form's is %4x%5")
+                                      .arg(which)
+                                      .arg(indicator.width())
+                                      .arg(indicator.height())
+                                      .arg(formIndicator.width())
+                                      .arg(formIndicator.height());
+                }
+                if (worst > scmBoxMatchTolerance) {
+                    misses << qsl("%1: the switch's box is %2 apart in some channel from a form's check box").arg(which, QString::number(worst));
+                }
+                if (gap != formGap) {
+                    misses << qsl("%1: the switch's words stand %2px after its box where a form's stand %3px after theirs").arg(which, QString::number(gap), QString::number(formGap));
+                }
+                if (ink != formInk) {
+                    misses << qsl("%1: the switch's words are %2 where a form's check box's are %3").arg(which, ink.name(), formInk.name());
+                }
+            }
+        }
+        qInfo().noquote() << qsl("  %1").arg(measured.join(qsl("\n  ")));
+        QVERIFY2(misses.isEmpty(), qPrintable(qsl("\n  %1").arg(misses.join(qsl("\n  ")))));
+    }
+
+    // Touching, the two boxes read as one control; and nearer the search field than the tree, or the other way round,
+    // the pair reads as belonging to one of them
+    void test_theSwitchesStandApartAsOneBlock()
+    {
+        openTheVariablesView();
+        QCheckBox* pHiddenSwitch = mpEditor->checkBox_displayAllVariables;
+        QCheckBox* pFunctionsSwitch = mpEditor->mpCheckBox_showFunctionVariables;
+        QVERIFY2(pHiddenSwitch->isVisible() && pFunctionsSwitch && pFunctionsSwitch->isVisible(), "the Variables view is not offering both switches");
+
+        QWidget* pField = mpEditor->comboBox_searchTerms;
+        const int fieldBottom = pField->mapTo(mpEditor, QPoint(0, pField->height() - 1)).y();
+        const QRect upper = switchBoxInWindow(pHiddenSwitch);
+        const QRect lower = switchBoxInWindow(pFunctionsSwitch);
+        // The tree draws no frame, so the first thing on show in it is its first row, at the top of the viewport
+        const int treeTop = viewport()->mapTo(mpEditor, QPoint()).y();
+        const int aboveTheBlock = upper.top() - fieldBottom - 1;
+        const int inTheBlock = lower.top() - upper.bottom() - 1;
+        const int underTheBlock = treeTop - lower.bottom() - 1;
+        qInfo().noquote() << qsl("  search field to the first box %1px, box to box %2px, second box to the tree %3px")
+                                     .arg(QString::number(aboveTheBlock), QString::number(inTheBlock), QString::number(underTheBlock));
+
+        QVERIFY2(inTheBlock >= scmStackedChoiceGap,
+                 qPrintable(qsl("the two switches' boxes stand %1px apart where stacked check boxes stand at least %2px").arg(QString::number(inTheBlock), QString::number(scmStackedChoiceGap))));
+        // A pixel either way: a box is centred in a switch that its words can make taller than the box
+        QVERIFY2(std::abs(aboveTheBlock - underTheBlock) <= 1,
+                 qPrintable(qsl("the switches stand %1px under the search field but %2px over the tree").arg(QString::number(aboveTheBlock), QString::number(underTheBlock))));
+        QVERIFY2(std::min(aboveTheBlock, underTheBlock) > inTheBlock,
+                 qPrintable(qsl("the switches stand %1px from each other and no further from what is round them, so they do not read as one block").arg(QString::number(inTheBlock))));
+
+        // The gaps belong to the switches: hidden, they must not push the other views' trees down
+        const auto backToVariables = qScopeGuard([this]() {
+            openTheVariablesView();
+        });
+        mpEditor->slot_showTriggers();
+        QCoreApplication::processEvents();
+        QVERIFY2(!pHiddenSwitch->isVisible() && !pFunctionsSwitch->isVisible(), "the switches are still showing outside the Variables view");
+        QVERIFY2(mpEditor->mpLayout_variableSwitches->geometry().height() == 0,
+                 qPrintable(qsl("outside the Variables view the hidden switches still take %1px over the tree").arg(QString::number(mpEditor->mpLayout_variableSwitches->geometry().height()))));
     }
 
     void test_theTrailingEdgeSaysWhatTheValueIs()
@@ -518,7 +1016,7 @@ private slots:
     }
 
     // Grayscale icons, as in colour the braces take the old picture's colour rather than the chrome's tone
-    void test_theHeadingRowCarriesTheBracesAndNoSquare()
+    void test_theHeadingRowCarriesTheBracesAndNoBox()
     {
         mudlet::self()->setColouredIcons(false);
         const auto restore = qScopeGuard([]() {
@@ -529,7 +1027,7 @@ private slots:
         QVERIFY(pHeading);
         QCOMPARE(pHeading->text(0), qsl("Variables"));
 
-        QVERIFY2(delegate()->dotHitRect(delegate()->rowOption(indexOf(pHeading)), indexOf(pHeading)).isNull(), "the tree's own heading row reports a square the profile could keep it by");
+        QVERIFY2(delegate()->dotHitRect(delegate()->rowOption(indexOf(pHeading)), indexOf(pHeading)).isNull(), "the tree's own heading row reports a box the profile could keep it by");
         QVERIFY2(delegate()->typeGlyphFile(indexOf(pHeading)).isEmpty(), "the tree's own heading row is marked as though it held a Lua value");
 
         // Read from initStyleOption() rather than the item: the heading is the
@@ -546,6 +1044,715 @@ private slots:
         const QImage wanted = TestPixels::drawnAt(QIcon(uiDesign::tintedGlyph(uiDesign::glyphPixmap(qsl(":/icons/editor-variables.svg")), tokens.mutedText)), scmMarkSize);
         QVERIFY2(!onTheHeading.isNull(), "the tree's heading row carries no picture at all");
         QVERIFY2(onTheHeading == wanted, "the tree's heading row does not carry the braces its sidebar row carries, inked in the tone the editor's chrome is");
+    }
+
+    // A function as a global and as a table's member, since a walk of the globals alone would pass a filter that
+    // skips only globals
+    void test_theFunctionsSwitchLeavesFunctionsOutAtEveryDepth()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaToolbox = { qaToolboxRun = function() return 2 end, qaToolboxLabel = \"tools\" }\n"
+                                                                     "qaToolboxCall = function() return 3 end\n")),
+                 "the variables this case reads could not be made");
+        QCheckBox* pSwitch = mpEditor->mpCheckBox_showFunctionVariables;
+        QVERIFY2(pSwitch != nullptr, "the Variables view has no switch for functions");
+        const auto restore = qScopeGuard([this, pSwitch]() {
+            pSwitch->setChecked(true);
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaToolbox = nil\nqaToolboxCall = nil\n"));
+            openTheVariablesView();
+        });
+        openTheVariablesView();
+        QVERIFY2(pSwitch->isVisible(), "the Variables view is not offering the switch for functions");
+        QVERIFY2(pSwitch->isChecked(), "functions are left out of the Variables view before anybody asked for that");
+
+        QStringList everyRow;
+        QStringList functionRows;
+        collectRows(headingRow(), QString(), everyRow, functionRows);
+        for (const QString& function : {qsl("myFunction"), qsl("qaToolboxCall"), qsl("qaToolbox.qaToolboxRun")}) {
+            QVERIFY2(functionRows.contains(function), qPrintable(qsl("%1 is not listed as a function with the switch on, so this case says nothing about it").arg(function)));
+        }
+        const QSet<QString> keptBefore = varUnit()->savedVars;
+
+        pSwitch->setChecked(false);
+        QCoreApplication::processEvents();
+        QStringList rowsWithout;
+        QStringList functionsWithout;
+        collectRows(headingRow(), QString(), rowsWithout, functionsWithout);
+        qInfo().noquote() << qsl("  %1 rows with functions shown, %2 of them functions; %3 rows without")
+                                     .arg(QString::number(everyRow.size()), QString::number(functionRows.size()), QString::number(rowsWithout.size()));
+        QVERIFY2(functionsWithout.isEmpty(), qPrintable(qsl("with the switch off these functions are still listed: %1").arg(functionsWithout.join(qsl(", ")))));
+        QStringList expected = everyRow;
+        for (const QString& function : std::as_const(functionRows)) {
+            expected.removeAll(function);
+        }
+        QCOMPARE(rowsWithout, expected);
+        QVERIFY2(varUnit()->savedVars == keptBefore, "leaving the functions out changed what the profile keeps");
+        QCOMPARE(mpVariablesTree->currentItem(), headingRow());
+
+        pSwitch->setChecked(true);
+        QCoreApplication::processEvents();
+        QStringList rowsAgain;
+        QStringList functionsAgain;
+        collectRows(headingRow(), QString(), rowsAgain, functionsAgain);
+        QCOMPARE(rowsAgain, everyRow);
+        QVERIFY2(varUnit()->savedVars == keptBefore, "listing the functions again changed what the profile keeps");
+
+        mpEditor->slot_showTriggers();
+        QCoreApplication::processEvents();
+        QVERIFY2(!pSwitch->isVisible(), "the switch for functions is still showing outside the Variables view");
+    }
+
+    // A table's box follows its member rows, so the function rows have to be there, hidden, for the
+    // box and what the profile keeps to agree whichever way the switch stands
+    void test_aTablesBoxReadsTheSameWithFunctionsLeftOut()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaOnlyFunctions = { run = function() return 2 end }\n"
+                                                                     "qaMixed = { run = function() return 3 end, label = \"tools\" }\n")),
+                 "the variables this case reads could not be made");
+        QCheckBox* pSwitch = mpEditor->mpCheckBox_showFunctionVariables;
+        QVERIFY(pSwitch);
+        const auto restore = qScopeGuard([this, pSwitch]() {
+            pSwitch->setChecked(true);
+            varUnit()->savedVars.remove(qsl("qaOnlyFunctions"));
+            varUnit()->savedVars.remove(qsl("qaMixed"));
+            varUnit()->savedVars.remove(qsl("qaMixed.label"));
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaOnlyFunctions = nil\nqaMixed = nil\n"));
+            openTheVariablesView();
+        });
+        openTheVariablesView();
+        pSwitch->setChecked(false);
+        QCoreApplication::processEvents();
+        mpVariablesTree->expandAll();
+        QCoreApplication::processEvents();
+
+        QTreeWidgetItem* pOnlyFunctions = variableRow(qsl("qaOnlyFunctions"));
+        QTreeWidgetItem* pMixed = variableRow(qsl("qaMixed"));
+        QVERIFY(pOnlyFunctions && pMixed);
+        QTreeWidgetItem* pRun = memberRow(pOnlyFunctions, qsl("run"));
+        QVERIFY2(pRun != nullptr, "with functions left out the table has no row for its function, so its box cannot follow it");
+        QVERIFY2(pRun->isHidden(), "the function's row is on show with the switch off");
+        QVERIFY2(delegate()->chevronHitRect(delegate()->rowOption(indexOf(pOnlyFunctions)), indexOf(pOnlyFunctions)).isEmpty(), "a table whose members are all hidden still offers to unfold");
+        QVERIFY2(!delegate()->chevronHitRect(delegate()->rowOption(indexOf(pMixed)), indexOf(pMixed)).isEmpty(), "a table with a member on show cannot be unfolded");
+
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pOnlyFunctions).center());
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pMixed).center());
+        QCoreApplication::processEvents();
+        const Qt::CheckState onlyFunctionsBox = pOnlyFunctions->checkState(0);
+        const Qt::CheckState mixedBox = pMixed->checkState(0);
+        const QSet<QString> kept = varUnit()->savedVars;
+        QCOMPARE(onlyFunctionsBox != Qt::Unchecked, kept.contains(qsl("qaOnlyFunctions")));
+        QCOMPARE(mixedBox, Qt::PartiallyChecked);
+        QVERIFY2(kept.contains(qsl("qaMixed")) && kept.contains(qsl("qaMixed.label")), "ticking a table with functions left out did not keep it and its other member");
+
+        pSwitch->setChecked(true);
+        QCoreApplication::processEvents();
+        pOnlyFunctions = variableRow(qsl("qaOnlyFunctions"));
+        pMixed = variableRow(qsl("qaMixed"));
+        QVERIFY(pOnlyFunctions && pMixed);
+        QCOMPARE(pOnlyFunctions->checkState(0), onlyFunctionsBox);
+        QCOMPARE(pMixed->checkState(0), mixedBox);
+        QVERIFY2(varUnit()->savedVars == kept, "listing the functions again changed what the profile keeps");
+    }
+
+    // A kept member the user hid has a row, hidden, so the table's box and what the profile keeps agree
+    // whichever way the switch stands
+    void test_aTablesBoxReadsTheSameWithHiddenMembersLeftOut()
+    {
+        const QStringList names{qsl("qaAllHidden"), qsl("qaAllHidden.a"), qsl("qaPartHidden"), qsl("qaPartHidden.a"), qsl("qaPartHidden.b")};
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaAllHidden = { a = { x = 1, y = 2 } }\nqaPartHidden = { a = 1, b = 2 }\n")), "the variables this case reads could not be made");
+        QCheckBox* pShowHidden = mpEditor->checkBox_displayAllVariables;
+        QCheckBox* pHide = mpEditor->mpVarsMainArea->checkBox_variable_hidden;
+        const auto restore = qScopeGuard([this, pShowHidden, names]() {
+            pShowHidden->setChecked(false);
+            for (const QString& name : names + QStringList{qsl("qaAllHidden.a.x"), qsl("qaAllHidden.a.y")}) {
+                varUnit()->savedVars.remove(name);
+                varUnit()->removeHidden(name);
+            }
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaAllHidden = nil\nqaPartHidden = nil\n"));
+            openTheVariablesView();
+        });
+        openTheVariablesView();
+        QVERIFY(!pShowHidden->isChecked());
+        for (const QString& table : {qsl("qaAllHidden"), qsl("qaPartHidden")}) {
+            QTreeWidgetItem* pTable = variableRow(table);
+            QVERIFY(pTable);
+            QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pTable).center());
+            QCoreApplication::processEvents();
+            QTreeWidgetItem* pMember = memberRow(variableRow(table), qsl("a"));
+            QVERIFY(pMember);
+            selectVariable(pMember);
+            pHide->click();
+            QCoreApplication::processEvents();
+        }
+        const QSet<QString> kept = varUnit()->savedVars;
+        for (const QString& name : names) {
+            QVERIFY2(kept.contains(name), qPrintable(qsl("ticking the table and hiding its member did not leave %1 kept").arg(name)));
+        }
+        openTheVariablesView();
+
+        QTreeWidgetItem* pAllHidden = variableRow(qsl("qaAllHidden"));
+        QTreeWidgetItem* pPartHidden = variableRow(qsl("qaPartHidden"));
+        QVERIFY(pAllHidden && pPartHidden);
+        QTreeWidgetItem* pHiddenMember = memberRow(pAllHidden, qsl("a"));
+        QVERIFY2(pHiddenMember != nullptr, "with hidden variables left out the table has no row for its kept hidden member, so its box cannot follow it");
+        QVERIFY2(pHiddenMember->isHidden() && memberRow(pPartHidden, qsl("a"))->isHidden(), "a hidden member's row is on show with the switch off");
+        QCOMPARE(pHiddenMember->childCount(), 0);
+        QVERIFY2(delegate()->chevronHitRect(delegate()->rowOption(indexOf(pAllHidden)), indexOf(pAllHidden)).isEmpty(), "a table whose members are all hidden still offers to unfold");
+        QCOMPARE(pAllHidden->checkState(0), Qt::Checked);
+        QCOMPARE(pPartHidden->checkState(0), Qt::Checked);
+
+        pShowHidden->setChecked(true);
+        QCoreApplication::processEvents();
+        pAllHidden = variableRow(qsl("qaAllHidden"));
+        pPartHidden = variableRow(qsl("qaPartHidden"));
+        QVERIFY(pAllHidden && pPartHidden);
+        QCOMPARE(pAllHidden->checkState(0), Qt::Checked);
+        QCOMPARE(pPartHidden->checkState(0), Qt::Checked);
+        QVERIFY2(varUnit()->savedVars == kept, "listing the hidden variables again changed what the profile keeps");
+    }
+
+    // Ticking a table ticks every row under it, so a row for a hidden member the profile does not keep
+    // would write the member into the save; with the row left out, choosing the table keeps it as it was
+    void test_aHiddenMemberThatIsNotKeptGetsNoRow()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaOnlyHidden = { h = 1 }\nqaWithHidden = { h = 1, plain = 2 }\n")), "the variables this case reads could not be made");
+        QCheckBox* pHide = mpEditor->mpVarsMainArea->checkBox_variable_hidden;
+        const auto restore = qScopeGuard([this]() {
+            for (const QString& name : {qsl("qaOnlyHidden"), qsl("qaOnlyHidden.h"), qsl("qaWithHidden"), qsl("qaWithHidden.h"), qsl("qaWithHidden.plain")}) {
+                varUnit()->savedVars.remove(name);
+                varUnit()->removeHidden(name);
+            }
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaOnlyHidden = nil\nqaWithHidden = nil\n"));
+            openTheVariablesView();
+        });
+        openTheVariablesView();
+        QVERIFY(!mpEditor->checkBox_displayAllVariables->isChecked());
+        for (const QString& table : {qsl("qaOnlyHidden"), qsl("qaWithHidden")}) {
+            QTreeWidgetItem* pMember = memberRow(variableRow(table), qsl("h"));
+            QVERIFY(pMember);
+            selectVariable(pMember);
+            pHide->click();
+            QCoreApplication::processEvents();
+        }
+        // As a profile holds them that kept the tables while the hidden members had no row
+        varUnit()->savedVars.unite({qsl("qaOnlyHidden"), qsl("qaWithHidden"), qsl("qaWithHidden.plain")});
+        QVERIFY(!varUnit()->savedVars.contains(qsl("qaOnlyHidden.h")) && !varUnit()->savedVars.contains(qsl("qaWithHidden.h")));
+        openTheVariablesView();
+
+        QTreeWidgetItem* pOnlyHidden = variableRow(qsl("qaOnlyHidden"));
+        QTreeWidgetItem* pWithHidden = variableRow(qsl("qaWithHidden"));
+        QVERIFY(pOnlyHidden && pWithHidden);
+        QVERIFY2(memberRow(pOnlyHidden, qsl("h")) == nullptr && memberRow(pWithHidden, qsl("h")) == nullptr, "a hidden member the profile does not keep has a row with hidden variables left out");
+        QCOMPARE(pOnlyHidden->checkState(0), Qt::Checked);
+        QCOMPARE(pWithHidden->checkState(0), Qt::Checked);
+
+        selectVariable(pOnlyHidden);
+        QVERIFY2(varUnit()->savedVars.contains(qsl("qaOnlyHidden")), "selecting a kept table dropped it from what the profile keeps");
+
+        selectVariable(pWithHidden);
+        selectVariable(pOnlyHidden);
+        selectVariable(pWithHidden);
+        QVERIFY2(varUnit()->savedVars.contains(qsl("qaWithHidden")), "selecting a kept table twice dropped it from what the profile keeps");
+        QVERIFY2(!varUnit()->savedVars.contains(qsl("qaWithHidden.h")), "selecting a kept table twice wrote its hidden member into what the profile keeps");
+    }
+
+    // A row is ticked along with its table, and a tick on one of Mudlet's own tables writes all of it into the profile
+    void test_aHiddenTableOfMudletsOwnGetsNoRowUnderAUsersTable()
+    {
+        const QSet<QString> hiddenBefore = varUnit()->hidden;
+        const QSet<const void*> hiddenTablesBefore = varUnit()->hiddenTables;
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaInternalApi = { field = 1 }\n")), "the variables this case reads could not be made");
+        // The hiding half of what Host::hideMudletsVariables() does at profile load
+        mpHost->getLuaInterface()->getVars(true);
+        // Dropped as a global, so the walk first meets the table under the user's name whatever order it takes
+        QVERIFY(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaApiHolder = { plain = 1, api = qaInternalApi }\nqaInternalApi = nil\n")));
+        const auto restore = qScopeGuard([this, hiddenBefore, hiddenTablesBefore]() {
+            for (const QString& name : {qsl("qaApiHolder"), qsl("qaApiHolder.plain"), qsl("qaApiHolder.api"), qsl("qaApiHolder.api.field")}) {
+                varUnit()->savedVars.remove(name);
+            }
+            varUnit()->hidden = hiddenBefore;
+            varUnit()->hiddenTables = hiddenTablesBefore;
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaApiHolder = nil\nqaInternalApi = nil\n"));
+            openTheVariablesView();
+        });
+        openTheVariablesView();
+        QVERIFY(!mpEditor->checkBox_displayAllVariables->isChecked());
+
+        QTreeWidgetItem* pHolder = variableRow(qsl("qaApiHolder"));
+        QVERIFY2(pHolder != nullptr, "the table this case ticks is not listed");
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pHolder).center());
+        QCoreApplication::processEvents();
+        QVERIFY2(varUnit()->savedVars.contains(qsl("qaApiHolder")) && varUnit()->savedVars.contains(qsl("qaApiHolder.plain")), "ticking the table did not keep it and its plain member");
+
+        // Only a kept table's second name for another table is read at all, so the member is first there to give a row to now
+        openTheVariablesView();
+        pHolder = variableRow(qsl("qaApiHolder"));
+        QVERIFY(pHolder);
+        bool memberWasRead = false;
+        if (TVar* pHolderVariable = mpVariablesTree->variableForRow(varUnit(), pHolder)) {
+            for (TVar* pMember : pHolderVariable->getChildren(false)) {
+                memberWasRead = memberWasRead || (pMember->getName() == qsl("api") && varUnit()->isHidden(pMember));
+            }
+        }
+        QVERIFY2(memberWasRead, "Mudlet's table was not read as a hidden member of the user's table, so this case says nothing about its row");
+        QVERIFY2(memberRow(pHolder, qsl("plain")) != nullptr, "the table's plain member is not listed");
+        QVERIFY2(memberRow(pHolder, qsl("api")) == nullptr, "one of Mudlet's own tables has a row under the user's table, where a tick on the table reaches it");
+
+        // Off and on again, which hands the tick to every row under the table
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pHolder).center());
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pHolder).center());
+        QCoreApplication::processEvents();
+        QVERIFY2(varUnit()->savedVars.contains(qsl("qaApiHolder")), "ticking the table again did not keep it");
+        QVERIFY2(!varUnit()->savedVars.contains(qsl("qaApiHolder.api")) && !varUnit()->savedVars.contains(qsl("qaApiHolder.api.field")), "ticking the table enrolled one of Mudlet's own tables");
+    }
+
+    // With hidden variables shown, a kept table's hidden member that is not kept has a row. The save leaves
+    // that member out, so its box is clear, and choosing rows changes nothing the profile keeps
+    void test_choosingAKeptTableLeavesItsUnkeptHiddenMemberOut()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaShownHidden = { h = 1, plain = 2 }\n")), "the variables this case reads could not be made");
+        QCheckBox* pShowHidden = mpEditor->checkBox_displayAllVariables;
+        const QSet<QString> keptBefore = varUnit()->savedVars;
+        const auto restore = qScopeGuard([this, pShowHidden, keptBefore]() {
+            pShowHidden->setChecked(false);
+            varUnit()->savedVars = keptBefore;
+            varUnit()->removeHidden(qsl("qaShownHidden.h"));
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaShownHidden = nil\n"));
+            openTheVariablesView();
+        });
+        openTheVariablesView();
+        varUnit()->addHidden(qsl("qaShownHidden.h"));
+        varUnit()->savedVars.unite({qsl("qaShownHidden"), qsl("qaShownHidden.plain")});
+        pShowHidden->setChecked(true);
+        QCoreApplication::processEvents();
+        openTheVariablesView();
+
+        QTreeWidgetItem* pTable = variableRow(qsl("qaShownHidden"));
+        QVERIFY(pTable);
+        QTreeWidgetItem* pHidden = memberRow(pTable, qsl("h"));
+        QTreeWidgetItem* pPlain = memberRow(pTable, qsl("plain"));
+        QVERIFY2(pHidden && !pHidden->isHidden(), "with hidden variables shown the table's hidden member is not on show, so this case says nothing");
+        QVERIFY(pPlain);
+        QCOMPARE(pHidden->checkState(0), Qt::Unchecked);
+        QCOMPARE(pPlain->checkState(0), Qt::Checked);
+        QVERIFY2(pTable->checkState(0) != Qt::Unchecked, "a table the profile keeps shows as not kept");
+        const QSet<QString> kept = varUnit()->savedVars;
+
+        selectVariable(pTable);
+        QVERIFY2(varUnit()->savedVars.contains(qsl("qaShownHidden")), "choosing a kept table dropped it from what the profile keeps");
+
+        selectVariable(pPlain);
+        selectVariable(pTable);
+        QVERIFY2(!varUnit()->savedVars.contains(qsl("qaShownHidden.h")), "choosing a kept table, another row and the table again wrote its hidden member into what the profile keeps");
+        QVERIFY2(varUnit()->savedVars == kept, qPrintable(qsl("choosing rows changed what the profile keeps - %1").arg(keptChanges(kept, varUnit()->savedVars))));
+        QCOMPARE(pHidden->checkState(0), Qt::Unchecked);
+        QCOMPARE(pPlain->checkState(0), Qt::Checked);
+    }
+
+    // Members of a kept table go into the save with it without entries of their own, so their boxes are ticked
+    void test_membersRidingAlongWithAKeptTableAreTicked()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaRideAlong = { a = 1, b = 2 }\n")), "the variables this case reads could not be made");
+        const QSet<QString> keptBefore = varUnit()->savedVars;
+        const auto restore = qScopeGuard([this, keptBefore]() {
+            varUnit()->savedVars = keptBefore;
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaRideAlong = nil\n"));
+            openTheVariablesView();
+        });
+        varUnit()->savedVars.insert(qsl("qaRideAlong"));
+        openTheVariablesView();
+
+        QTreeWidgetItem* pTable = variableRow(qsl("qaRideAlong"));
+        QVERIFY(pTable);
+        QTreeWidgetItem* pA = memberRow(pTable, qsl("a"));
+        QTreeWidgetItem* pB = memberRow(pTable, qsl("b"));
+        QVERIFY(pA && pB);
+        QCOMPARE(pA->checkState(0), Qt::Checked);
+        QCOMPARE(pB->checkState(0), Qt::Checked);
+        QCOMPARE(pTable->checkState(0), Qt::Checked);
+        const QSet<QString> kept = varUnit()->savedVars;
+
+        selectVariable(pTable);
+        selectVariable(pA);
+        selectVariable(pTable);
+        QVERIFY2(varUnit()->savedVars == kept, qPrintable(qsl("choosing rows changed what the profile keeps - %1").arg(keptChanges(kept, varUnit()->savedVars))));
+        QCOMPARE(pA->checkState(0), Qt::Checked);
+        QCOMPARE(pB->checkState(0), Qt::Checked);
+        QCOMPARE(pTable->checkState(0), Qt::Checked);
+    }
+
+    // The save writes a kept table of functions as an empty table, so its box carries a dash rather than
+    // the empty box Qt works out from the function rows
+    void test_aKeptTableWithNothingTickedUnderItShowsADash()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaOnlyRun = { run = function() return 1 end }\n")), "the variables this case reads could not be made");
+        const QSet<QString> keptBefore = varUnit()->savedVars;
+        const auto restore = qScopeGuard([this, keptBefore]() {
+            varUnit()->savedVars = keptBefore;
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaOnlyRun = nil\n"));
+            openTheVariablesView();
+        });
+        varUnit()->savedVars.insert(qsl("qaOnlyRun"));
+        openTheVariablesView();
+
+        QTreeWidgetItem* pTable = variableRow(qsl("qaOnlyRun"));
+        QVERIFY(pTable);
+        QTreeWidgetItem* pRun = memberRow(pTable, qsl("run"));
+        QVERIFY2(pRun != nullptr, "the table's function has no row, so the table's box has nothing to follow and this case says nothing");
+        QCOMPARE(pRun->checkState(0), Qt::Unchecked);
+        QCOMPARE(pTable->checkState(0), Qt::PartiallyChecked);
+        const QSet<QString> kept = varUnit()->savedVars;
+
+        selectVariable(pTable);
+        selectVariable(pRun);
+        selectVariable(pTable);
+        QVERIFY2(varUnit()->savedVars == kept, qPrintable(qsl("choosing rows changed what the profile keeps - %1").arg(keptChanges(kept, varUnit()->savedVars))));
+        QCOMPARE(pRun->checkState(0), Qt::Unchecked);
+        QCOMPARE(pTable->checkState(0), Qt::PartiallyChecked);
+    }
+
+    // A table inside a kept table goes into the save with it, as an empty table when its only member is hidden
+    void test_aTableRidingAlongWithNothingTickedUnderItShowsADash()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaOuter = { sub = { h = 1 } }\n")), "the variables this case reads could not be made");
+        QCheckBox* pShowHidden = mpEditor->checkBox_displayAllVariables;
+        const QSet<QString> keptBefore = varUnit()->savedVars;
+        const auto restore = qScopeGuard([this, pShowHidden, keptBefore]() {
+            pShowHidden->setChecked(false);
+            varUnit()->savedVars = keptBefore;
+            varUnit()->removeHidden(qsl("qaOuter.sub.h"));
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaOuter = nil\n"));
+            openTheVariablesView();
+        });
+        openTheVariablesView();
+        varUnit()->addHidden(qsl("qaOuter.sub.h"));
+        varUnit()->savedVars.insert(qsl("qaOuter"));
+        pShowHidden->setChecked(true);
+        QCoreApplication::processEvents();
+        openTheVariablesView();
+
+        QTreeWidgetItem* pOuter = variableRow(qsl("qaOuter"));
+        QTreeWidgetItem* pSub = memberRow(pOuter, qsl("sub"));
+        QVERIFY(pOuter && pSub);
+        QTreeWidgetItem* pHidden = memberRow(pSub, qsl("h"));
+        QVERIFY2(pHidden && !pHidden->isHidden(), "with hidden variables shown the inner table's hidden member is not on show, so this case says nothing");
+        QCOMPARE(pHidden->checkState(0), Qt::Unchecked);
+        QCOMPARE(pSub->checkState(0), Qt::PartiallyChecked);
+        QCOMPARE(pOuter->checkState(0), Qt::PartiallyChecked);
+        const QSet<QString> kept = varUnit()->savedVars;
+
+        selectVariable(pSub);
+        selectVariable(pHidden);
+        selectVariable(pSub);
+        QVERIFY2(varUnit()->savedVars == kept, qPrintable(qsl("choosing rows changed what the profile keeps - %1").arg(keptChanges(kept, varUnit()->savedVars))));
+        QCOMPARE(pSub->checkState(0), Qt::PartiallyChecked);
+    }
+
+    // A global holding a value no save can carry is written with only the members that have entries of
+    // their own, so a member without one has a clear box
+    void test_noMemberRidesAlongWithAGlobalHoldingAFunction()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaFenced = { f = function() return 1 end, plain = 1 }\n")), "the variables this case reads could not be made");
+        const QSet<QString> keptBefore = varUnit()->savedVars;
+        const auto restore = qScopeGuard([this, keptBefore]() {
+            varUnit()->savedVars = keptBefore;
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaFenced = nil\n"));
+            openTheVariablesView();
+        });
+        varUnit()->savedVars.insert(qsl("qaFenced"));
+        openTheVariablesView();
+
+        QTreeWidgetItem* pTable = variableRow(qsl("qaFenced"));
+        QVERIFY(pTable);
+        QTreeWidgetItem* pPlain = memberRow(pTable, qsl("plain"));
+        QTreeWidgetItem* pFunction = memberRow(pTable, qsl("f"));
+        QVERIFY(pPlain && pFunction);
+        QCOMPARE(pPlain->checkState(0), Qt::Unchecked);
+        QCOMPARE(pFunction->checkState(0), Qt::Unchecked);
+        QVERIFY2(pTable->checkState(0) != Qt::Unchecked, "a table the profile keeps shows as not kept");
+        const QSet<QString> kept = varUnit()->savedVars;
+
+        selectVariable(pTable);
+        selectVariable(pPlain);
+        selectVariable(pTable);
+        QVERIFY2(varUnit()->savedVars == kept, qPrintable(qsl("choosing rows changed what the profile keeps - %1").arg(keptChanges(kept, varUnit()->savedVars))));
+        QCOMPARE(pPlain->checkState(0), Qt::Unchecked);
+        QVERIFY(pTable->checkState(0) != Qt::Unchecked);
+    }
+
+    // Choosing a row is not a click on its box
+    void test_choosingAVariableLeavesWhatIsKeptAlone()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaKeptLeaf = \"kept\"\nqaFreeLeaf = 7\n")), "the variables this case reads could not be made");
+        const QSet<QString> keptBefore = varUnit()->savedVars;
+        const auto restore = qScopeGuard([this, keptBefore]() {
+            varUnit()->savedVars = keptBefore;
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaKeptLeaf = nil\nqaFreeLeaf = nil\n"));
+            openTheVariablesView();
+        });
+        varUnit()->savedVars.insert(qsl("qaKeptLeaf"));
+        openTheVariablesView();
+
+        QTreeWidgetItem* pKept = variableRow(qsl("qaKeptLeaf"));
+        QTreeWidgetItem* pFree = variableRow(qsl("qaFreeLeaf"));
+        QVERIFY(pKept && pFree);
+        QCOMPARE(pKept->checkState(0), Qt::Checked);
+        QCOMPARE(pFree->checkState(0), Qt::Unchecked);
+        const QSet<QString> kept = varUnit()->savedVars;
+
+        selectVariable(pKept);
+        selectVariable(pFree);
+        selectVariable(pKept);
+        selectVariable(pFree);
+        QVERIFY2(varUnit()->savedVars == kept, qPrintable(qsl("choosing rows changed what the profile keeps - %1").arg(keptChanges(kept, varUnit()->savedVars))));
+        QCOMPARE(pKept->checkState(0), Qt::Checked);
+        QCOMPARE(pFree->checkState(0), Qt::Unchecked);
+    }
+
+    // A hidden member goes into the save only with an entry of its own, so hiding one that goes with its table
+    // takes it out, and its box and those of the rows under it go with it
+    void test_hidingAMemberSavedWithItsTableLeavesItOut()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaHideRide = { a = 1, b = 2, c = 3, t = { x = 1 } }\n")), "the variables this case reads could not be made");
+        QCheckBox* pHide = mpEditor->mpVarsMainArea->checkBox_variable_hidden;
+        const QSet<QString> keptBefore = varUnit()->savedVars;
+        const auto restore = qScopeGuard([this, keptBefore]() {
+            varUnit()->savedVars = keptBefore;
+            varUnit()->removeHidden(qsl("qaHideRide.c"));
+            varUnit()->removeHidden(qsl("qaHideRide.t"));
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaHideRide = nil\n"));
+            openTheVariablesView();
+        });
+        varUnit()->savedVars.insert(qsl("qaHideRide"));
+        varUnit()->savedVars.insert(qsl("qaHideRide.a"));
+        openTheVariablesView();
+        QCOMPARE(writtenPaths(qsl("qaHideRide")), QStringList({qsl("qaHideRide"), qsl("qaHideRide.a"), qsl("qaHideRide.b"), qsl("qaHideRide.c"), qsl("qaHideRide.t"), qsl("qaHideRide.t.x")}));
+        const QSet<QString> kept = varUnit()->savedVars;
+
+        for (const QString& member : {qsl("c"), qsl("t")}) {
+            QTreeWidgetItem* pMember = memberRow(variableRow(qsl("qaHideRide")), member);
+            QVERIFY(pMember);
+            selectVariable(pMember);
+            QVERIFY(!pHide->isChecked());
+            pHide->click();
+            QCoreApplication::processEvents();
+        }
+        QVERIFY2(varUnit()->savedVars == kept, qPrintable(qsl("hiding members changed what the profile keeps - %1").arg(keptChanges(kept, varUnit()->savedVars))));
+        const QStringList withoutHidden{qsl("qaHideRide"), qsl("qaHideRide.a"), qsl("qaHideRide.b")};
+        QCOMPARE(writtenPaths(qsl("qaHideRide")), withoutHidden);
+        QString misses = boxesAgainstTheSave(qsl("qaHideRide"));
+        QVERIFY2(misses.isEmpty(), qPrintable(qsl("with members hidden, %1").arg(misses)));
+
+        QTreeWidgetItem* pTable = variableRow(qsl("qaHideRide"));
+        selectVariable(memberRow(pTable, qsl("a")));
+        selectVariable(memberRow(pTable, qsl("t")));
+        selectVariable(pTable);
+        QVERIFY2(varUnit()->savedVars == kept, qPrintable(qsl("choosing rows changed what the profile keeps - %1").arg(keptChanges(kept, varUnit()->savedVars))));
+        QCOMPARE(writtenPaths(qsl("qaHideRide")), withoutHidden);
+        misses = boxesAgainstTheSave(qsl("qaHideRide"));
+        QVERIFY2(misses.isEmpty(), qPrintable(qsl("once rows were chosen, %1").arg(misses)));
+
+        selectVariable(memberRow(pTable, qsl("c")));
+        QVERIFY(pHide->isChecked());
+        pHide->click();
+        QCoreApplication::processEvents();
+        QVERIFY2(varUnit()->savedVars == kept, qPrintable(qsl("showing a member again changed what the profile keeps - %1").arg(keptChanges(kept, varUnit()->savedVars))));
+        QCOMPARE(writtenPaths(qsl("qaHideRide")), QStringList({qsl("qaHideRide"), qsl("qaHideRide.a"), qsl("qaHideRide.b"), qsl("qaHideRide.c")}));
+        misses = boxesAgainstTheSave(qsl("qaHideRide"));
+        QVERIFY2(misses.isEmpty(), qPrintable(qsl("with a member shown again, %1").arg(misses)));
+    }
+
+    // The save writes every member of a table it keeps that is not hidden, so unticking one cannot take it out;
+    // what the profile keeps and the box stay as they were
+    void test_untickingAMemberOfAKeptTableLeavesItTicked()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaUntickRide = { a = 1, b = 2, c = 3 }\n")), "the variables this case reads could not be made");
+        const QSet<QString> keptBefore = varUnit()->savedVars;
+        const auto restore = qScopeGuard([this, keptBefore]() {
+            varUnit()->savedVars = keptBefore;
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaUntickRide = nil\n"));
+            openTheVariablesView();
+        });
+        varUnit()->savedVars.insert(qsl("qaUntickRide"));
+        varUnit()->savedVars.insert(qsl("qaUntickRide.a"));
+        openTheVariablesView();
+        const QStringList everything{qsl("qaUntickRide"), qsl("qaUntickRide.a"), qsl("qaUntickRide.b"), qsl("qaUntickRide.c")};
+        QCOMPARE(writtenPaths(qsl("qaUntickRide")), everything);
+        const QSet<QString> kept = varUnit()->savedVars;
+
+        // One with an entry of its own, and one that goes with the table without one
+        for (const QString& member : {qsl("a"), qsl("c")}) {
+            QTreeWidgetItem* pMember = memberRow(variableRow(qsl("qaUntickRide")), member);
+            QVERIFY(pMember);
+            QCOMPARE(pMember->checkState(0), Qt::Checked);
+            QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pMember).center());
+            QCoreApplication::processEvents();
+            QVERIFY2(varUnit()->savedVars == kept, qPrintable(qsl("unticking %1 changed what the profile keeps - %2").arg(member, keptChanges(kept, varUnit()->savedVars))));
+            QCOMPARE(writtenPaths(qsl("qaUntickRide")), everything);
+            QCOMPARE(pMember->checkState(0), Qt::Checked);
+            const QString misses = boxesAgainstTheSave(qsl("qaUntickRide"));
+            QVERIFY2(misses.isEmpty(), qPrintable(qsl("once %1 was unticked, %2").arg(member, misses)));
+            QVERIFY2(!mpEditor->mpSystemMessageArea->isHidden() && mpEditor->systemMessage().contains(qsl("\"%1\"").arg(member)),
+                     qPrintable(qsl("nothing said why the box of %1 stayed ticked; the editor says \"%2\"").arg(member, mpEditor->systemMessage())));
+        }
+
+        QTreeWidgetItem* pTable = variableRow(qsl("qaUntickRide"));
+        selectVariable(memberRow(pTable, qsl("b")));
+        selectVariable(pTable);
+        QVERIFY2(varUnit()->savedVars == kept, qPrintable(qsl("choosing rows changed what the profile keeps - %1").arg(keptChanges(kept, varUnit()->savedVars))));
+        const QString misses = boxesAgainstTheSave(qsl("qaUntickRide"));
+        QVERIFY2(misses.isEmpty(), qPrintable(qsl("once rows were chosen, %1").arg(misses)));
+    }
+
+    // Space on the chosen row's box does what a click on it does
+    void test_spaceOnABoxDoesWhatAClickDoes()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaSpaceRide = { a = 1, b = 2, c = 3 }\nqaSpaceTable = { x = 1, y = 2 }\n")), "the variables this case reads could not be made");
+        const QSet<QString> keptBefore = varUnit()->savedVars;
+        const auto restore = qScopeGuard([this, keptBefore]() {
+            varUnit()->savedVars = keptBefore;
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaSpaceRide = nil\nqaSpaceTable = nil\n"));
+            openTheVariablesView();
+        });
+        varUnit()->savedVars.insert(qsl("qaSpaceRide"));
+        varUnit()->savedVars.insert(qsl("qaSpaceRide.a"));
+        openTheVariablesView();
+        const QStringList everything{qsl("qaSpaceRide"), qsl("qaSpaceRide.a"), qsl("qaSpaceRide.b"), qsl("qaSpaceRide.c")};
+        QCOMPARE(writtenPaths(qsl("qaSpaceRide")), everything);
+        const QSet<QString> kept = varUnit()->savedVars;
+
+        mpVariablesTree->setFocus();
+        for (const QString& member : {qsl("a"), qsl("c")}) {
+            QTreeWidgetItem* pMember = memberRow(variableRow(qsl("qaSpaceRide")), member);
+            QVERIFY(pMember);
+            selectVariable(pMember);
+            QTest::keyClick(mpVariablesTree, Qt::Key_Space);
+            QCoreApplication::processEvents();
+            QVERIFY2(varUnit()->savedVars == kept, qPrintable(qsl("Space on %1 changed what the profile keeps - %2").arg(member, keptChanges(kept, varUnit()->savedVars))));
+            QCOMPARE(writtenPaths(qsl("qaSpaceRide")), everything);
+            const QString misses = boxesAgainstTheSave(qsl("qaSpaceRide"));
+            QVERIFY2(misses.isEmpty(), qPrintable(qsl("once Space was pressed on %1, %2").arg(member, misses)));
+        }
+
+        // A click on a table's box keeps each of its members, as Space has to
+        QTreeWidgetItem* pTable = variableRow(qsl("qaSpaceTable"));
+        QVERIFY(pTable);
+        selectVariable(pTable);
+        QTest::keyClick(mpVariablesTree, Qt::Key_Space);
+        QCoreApplication::processEvents();
+        for (const QString& name : {qsl("qaSpaceTable"), qsl("qaSpaceTable.x"), qsl("qaSpaceTable.y")}) {
+            QVERIFY2(varUnit()->savedVars.contains(name), qPrintable(qsl("Space on the table's box did not keep %1").arg(name)));
+        }
+        QTest::keyClick(mpVariablesTree, Qt::Key_Space);
+        QCoreApplication::processEvents();
+        QCOMPARE(writtenPaths(qsl("qaSpaceTable")), QStringList());
+        const QString misses = boxesAgainstTheSave(qsl("qaSpaceTable"));
+        QVERIFY2(misses.isEmpty(), qPrintable(qsl("once Space was pressed twice on a table, %1").arg(misses)));
+    }
+
+    // A member the save can leave out still goes when it is unticked: the last ticked member of a table takes the
+    // table with it, and a member of a global holding a function, which only members with entries go with, goes alone
+    void test_untickingAMemberTheSaveCanLeaveOutTakesItOut()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaUntickLast = { only = 1 }\nqaUntickFenced = { a = 1, b = 2, run = function() return 1 end }\n")),
+                 "the variables this case reads could not be made");
+        const QSet<QString> keptBefore = varUnit()->savedVars;
+        const auto restore = qScopeGuard([this, keptBefore]() {
+            varUnit()->savedVars = keptBefore;
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaUntickLast = nil\nqaUntickFenced = nil\n"));
+            openTheVariablesView();
+        });
+        for (const QString& name : {qsl("qaUntickLast"), qsl("qaUntickFenced"), qsl("qaUntickFenced.a"), qsl("qaUntickFenced.b")}) {
+            varUnit()->savedVars.insert(name);
+        }
+        openTheVariablesView();
+        QCOMPARE(writtenPaths(qsl("qaUntickLast")), QStringList({qsl("qaUntickLast"), qsl("qaUntickLast.only")}));
+        QCOMPARE(writtenPaths(qsl("qaUntickFenced")), QStringList({qsl("qaUntickFenced"), qsl("qaUntickFenced.a"), qsl("qaUntickFenced.b")}));
+
+        QTreeWidgetItem* pOnly = memberRow(variableRow(qsl("qaUntickLast")), qsl("only"));
+        QVERIFY(pOnly);
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pOnly).center());
+        QCoreApplication::processEvents();
+        QVERIFY2(!varUnit()->savedVars.contains(qsl("qaUntickLast")), "unticking a table's last ticked member left the table kept");
+        QCOMPARE(writtenPaths(qsl("qaUntickLast")), QStringList());
+        QString misses = boxesAgainstTheSave(qsl("qaUntickLast"));
+        QVERIFY2(misses.isEmpty(), qPrintable(qsl("once the last member was unticked, %1").arg(misses)));
+
+        QTreeWidgetItem* pFencedA = memberRow(variableRow(qsl("qaUntickFenced")), qsl("a"));
+        QVERIFY(pFencedA);
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pFencedA).center());
+        QCoreApplication::processEvents();
+        QVERIFY2(!varUnit()->savedVars.contains(qsl("qaUntickFenced.a")), "unticking a member of a global holding a function left it kept");
+        QCOMPARE(writtenPaths(qsl("qaUntickFenced")), QStringList({qsl("qaUntickFenced"), qsl("qaUntickFenced.b")}));
+        QCOMPARE(pFencedA->checkState(0), Qt::Unchecked);
+        misses = boxesAgainstTheSave(qsl("qaUntickFenced"));
+        QVERIFY2(misses.isEmpty(), qPrintable(qsl("once a member of a global holding a function was unticked, %1").arg(misses)));
+        QVERIFY2(mpEditor->mpSystemMessageArea->isHidden() || !mpEditor->systemMessage().contains(qsl("\"a\"")),
+                 qPrintable(qsl("the editor says an untick that took the member out did not: \"%1\"").arg(mpEditor->systemMessage())));
+    }
+
+    // The rebuild drops the row the form's edit belongs to, so the edit is saved first, as leaving the view saves it
+    void test_eitherSwitchSavesTheEditOnShowBeforeItRebuildsTheTree()
+    {
+        const auto restore = qScopeGuard([this]() {
+            mpEditor->mpCheckBox_showFunctionVariables->setChecked(true);
+            mpEditor->checkBox_displayAllVariables->setChecked(false);
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("myString = \"north\"\n"));
+            openTheVariablesView();
+        });
+        const QList<QPair<QCheckBox*, QString>> switches{{mpEditor->mpCheckBox_showFunctionVariables.data(), qsl("south")}, {mpEditor->checkBox_displayAllVariables, qsl("west")}};
+        for (const auto& [pSwitch, typed] : switches) {
+            openTheVariablesView();
+            QTreeWidgetItem* pString = variableRow(qsl("myString"));
+            QVERIFY(pString);
+            selectVariable(pString);
+            mpEditor->mpSourceEditorEdbeeDocument->setText(typed);
+
+            pSwitch->click();
+            QCoreApplication::processEvents();
+
+            QVERIFY2(previewOf(variableRow(qsl("myString"))).contains(typed),
+                     qPrintable(qsl("\"%1\" was typed and \"%2\" turned, and the variable now reads \"%3\"").arg(typed, pSwitch->text(), previewOf(variableRow(qsl("myString"))))));
+        }
+    }
+
+    // The search walks Lua's tree, not the rows, so it leaves functions out by a test of its own
+    void test_theSearchLeavesFunctionsOutWhileTheSwitchIsOff()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaToolbox = { qaToolboxRun = function() return 2 end, qaToolboxLabel = \"tools\" }\n"
+                                                                     "qaToolboxCall = function() return 3 end\n")),
+                 "the variables this case searches for could not be made");
+        QCheckBox* pSwitch = mpEditor->mpCheckBox_showFunctionVariables;
+        const enums::EditorSearchOptions optionsBefore = mpEditor->mSearchOptions;
+        const auto restore = qScopeGuard([this, pSwitch, optionsBefore]() {
+            mpEditor->slot_clearSearchResults();
+            mpEditor->setSearchOptions(optionsBefore);
+            pSwitch->setChecked(true);
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaToolbox = nil\nqaToolboxCall = nil\n"));
+            openTheVariablesView();
+        });
+        openTheVariablesView();
+        // Off, as the Variables view searches variables, and searches them again, whatever the option says
+        mpEditor->setSearchOptions(enums::EditorSearchOptionNone);
+
+        const QStringList shown = searchResultTitles(qsl("qaToolbox"));
+        qInfo().noquote() << qsl("  with functions shown the search finds: %1").arg(shown.join(qsl(", ")));
+        QVERIFY2(!mentioning(shown, qsl("qaToolboxRun")).isEmpty() && !mentioning(shown, qsl("qaToolboxCall")).isEmpty(),
+                 "the search does not find the functions even with the switch on, so this case says nothing");
+
+        // Results on show are searched for again, as one for a function would open nothing once its row is gone
+        pSwitch->setChecked(false);
+        QCoreApplication::processEvents();
+        const QStringList leftOnShow = currentSearchResultTitles();
+        const QStringList functionsLeftOnShow = mentioning(leftOnShow, qsl("qaToolboxRun")) + mentioning(leftOnShow, qsl("qaToolboxCall"));
+        QVERIFY2(functionsLeftOnShow.isEmpty(), qPrintable(qsl("turning the switch off left these results on show: %1").arg(functionsLeftOnShow.join(qsl(", ")))));
+        QVERIFY2(!mentioning(leftOnShow, qsl("qaToolboxLabel")).isEmpty(), "turning the switch off lost the result for a member that is not a function");
+
+        mpEditor->slot_clearSearchResults();
+        const QStringList hidden = searchResultTitles(qsl("qaToolbox"));
+        qInfo().noquote() << qsl("  with functions left out the search finds: %1").arg(hidden.join(qsl(", ")));
+        const QStringList functionsFound = mentioning(hidden, qsl("qaToolboxRun")) + mentioning(hidden, qsl("qaToolboxCall"));
+        QVERIFY2(functionsFound.isEmpty(), qPrintable(qsl("with the switch off the search still finds: %1").arg(functionsFound.join(qsl(", ")))));
+        QVERIFY2(!mentioning(hidden, qsl("qaToolboxLabel")).isEmpty(), "with the switch off the search lost a member that is not a function");
     }
 };
 

@@ -25,11 +25,13 @@
 
 #include <QMap>
 #include <QPointer>
+#include <QSet>
 #include <QStyleOptionViewItem>
 #include <QTreeWidget>
 
 #include <map>
 #include <memory>
+#include <optional>
 
 class Host;
 class TVar;
@@ -73,8 +75,15 @@ public:
     // view from telling a screen reader where its focus went
     void reportCurrentRow();
 
+    // Which variables get a row; the defaults are the switches over the Variables tree as they start
+    struct VariableRowFilter
+    {
+        bool showHidden = false;
+        bool showFunctions = true;
+    };
+
     // Variables view rows. They are this widget's children, so the bookkeeping dies with them.
-    void buildVariableRows(VarUnit* pVarUnit, QTreeWidgetItem* pParent, TVar* pVariable, bool showHidden);
+    void buildVariableRows(VarUnit* pVarUnit, QTreeWidgetItem* pParent, TVar* pVariable, const VariableRowFilter& filter);
     void clearVariableRows();
     TVar* variableForRow(VarUnit* pVarUnit, QTreeWidgetItem* pItem) const;
     TVar* newVariableForRow(VarUnit* pVarUnit, QTreeWidgetItem* pItem) const;
@@ -84,6 +93,20 @@ public:
     // Gives up the row's unsaved variable without deleting it, for when the variable tree adopts it
     void forgetNewVariableForRow(QTreeWidgetItem* pItem);
     bool rowCanBeSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem) const;
+    // The state Qt works out for a row's box from its member rows, without the dash a kept table carries
+    // while none of them is ticked
+    Qt::CheckState computedCheckState(QTreeWidgetItem* pItem);
+    // Sets the row's own state to whether a profile save writes its variable, as a rebuild would, without
+    // handing it on to the rows under it
+    void setRowKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem, TVar* pVariable);
+    // Sets the boxes of the row and of every row under it as a rebuild would, after something other than a click
+    // on a box changed what a profile save writes
+    void setRowsKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem);
+    // For each row, after savedVars has changed under it: whether a profile save writes its variable,
+    // with an entry of its own or along with its table, which is what gives a kept table its dash
+    void refreshKeptTables(VarUnit* pVarUnit, const QList<QTreeWidgetItem*>& rows);
+    // Whether a profile save writes the variable, which is the tick a rebuild gives its row
+    bool keptBySave(VarUnit* pVarUnit, TVar* pVariable);
 
 signals:
     void itemMoved(int itemID, int oldParentID, int newParentID, int oldPosition, int newPosition);
@@ -98,10 +121,21 @@ private:
         int oldPosition;
     };
 
+    class VariableRow;
     struct VariableRowLook;
-    void addVariableRows(VarUnit* pVarUnit, QTreeWidgetItem* pParent, TVar* pVariable, bool showHidden, const VariableRowLook& look);
+    void addVariableRows(VarUnit* pVarUnit, QTreeWidgetItem* pParent, TVar* pVariable, const VariableRowFilter& filter, VariableRowLook& look, bool tableWritten, const QString& globalName);
     bool rowsStandForCurrentVariables(VarUnit* pVarUnit) const;
     void adoptVariableTree(VarUnit* pVarUnit);
+    struct SaveReach
+    {
+        bool kept = false;
+        bool membersWritten = false;
+        QString globalName;
+    };
+    bool rideAlongAllowed(VarUnit* pVarUnit, const QString& globalName);
+    SaveReach saveReachOf(VarUnit* pVarUnit, TVar* pVariable);
+    static void setOwnCheckState(QTreeWidgetItem* pItem, Qt::CheckState state);
+    void setMemberRowsKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem, bool tableWritten, const QString& globalName);
 
     bool mIsDropAction;
     QPointer<Host> mpHost;
@@ -114,6 +148,12 @@ private:
     // An unsaved new variable is in no table yet, so its row's entry is the only owner it has
     std::map<QTreeWidgetItem*, std::unique_ptr<TVar>> mNewVariableForRow;
     quint64 mVariablesGeneration = 0;
+    // Off only inside computedCheckState()
+    bool mKeptTablesDashed = true;
+    // The saved globals a profile save writes no member of without an entry of its own
+    // (LuaInterface::savedRootsHoldingUnsaveableValues()), and the savedVars they were found for
+    std::optional<QSet<QString>> mGlobalsWithoutRideAlong;
+    QSet<QString> mSavedVarsRideAlongWasFoundFor;
 };
 
 #endif // MUDLET_TTREEWIDGET_H

@@ -73,6 +73,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     MainConsoleSelectionTest.cpp
     MainToolBarGlyphTest.cpp
     MainToolBarStyleTest.cpp
+    MenuBarGlyphTest.cpp
     TabDetachThresholdTest.cpp
     DetachedWindowDiscordButtonTest.cpp
     MainWindowSizeReportTest.cpp
@@ -121,6 +122,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     ScrollLostOnPartialRepaintTest.cpp
     ScrollUpShortBufferTest.cpp
     HorizontalWheelScrollTest.cpp
+    TextZoomTest.cpp
     ScrollBarContrastTest.cpp
     ScriptFileDialogTest.cpp
     OpaqueConsolePaintTest.cpp
@@ -203,6 +205,7 @@ set(TELNET_GROUP_TEST_SOURCES
     TelnetReconnectStateTest.cpp
     TelnetStringSequenceRecoveryTest.cpp
     TelnetTerminalTypeCycleTest.cpp
+    TelnetClientNameTest.cpp
     TelnetTlsPromptTest.cpp
     TOscTest.cpp
     MirrorToStdOutTest.cpp
@@ -254,7 +257,9 @@ set(EDITOR_GROUP_TEST_SOURCES
     EditorColumnFontTest.cpp
     EditorDefaultSizeTest.cpp
     EditorEventChipRowTest.cpp
+    EditorFindBarTest.cpp
     EditorFormShellTest.cpp
+    EditorGuidanceTest.cpp
     EditorGeometryWriteGuardTest.cpp
     EditorIconScaleTest.cpp
     EditorErrorLineLinkTest.cpp
@@ -263,6 +268,7 @@ set(EDITOR_GROUP_TEST_SOURCES
     ColorTriggerDialogTest.cpp
     EditorKeyCaptureTest.cpp
     EditorKeyGrabShortcutsTest.cpp
+    EditorKeyboardFocusTest.cpp
     EditorMinimumSizeTest.cpp
     EditorNoticeGlyphTest.cpp
     EditorNoticeSeamTest.cpp
@@ -285,6 +291,7 @@ set(EDITOR_GROUP_TEST_SOURCES
     PackageExporterTest.cpp
     EditorWindowPositionTest.cpp
     EventNamesTest.cpp
+    FocusFrameContrastTest.cpp
     LuaFunctionListLoadTest.cpp
     MissingEditorThemeTest.cpp
     ReadabilityAuditTest.cpp
@@ -311,6 +318,7 @@ set(MAP_GROUP_TEST_SOURCES
     MapLabelColourWellTest.cpp
     FloatingMapKeyBindingTest.cpp
     ExitAppearanceTest.cpp
+    MapAreaNestingTest.cpp
     MapAreaReassignmentTest.cpp
     MapAreaSelectionTest.cpp
     MapCloseDuringImportTest.cpp
@@ -397,7 +405,9 @@ set(STARTERUI_GROUP_TEST_SOURCES
     TutorialInvitationFocusTest.cpp
     TutorialInvitationGateTest.cpp
     TutorialInvitationLayoutTest.cpp
+    TutorialProfileTest.cpp
     UiTourKeyboardTest.cpp
+    UiTourLoginTest.cpp
 )
 
 # The settings dialog: its sidebar-and-cards shell, the deep links into it, how
@@ -439,13 +449,16 @@ set(TEARDOWN_GROUP_TEST_SOURCES
 )
 if(USE_HEADLESS)
     list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessSessionInputTest.cpp)
+    list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessSessionPlatformTest.cpp)
     list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessSessionCommandsTest.cpp)
     list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessRunnerTest.cpp HeadlessSessionTest.cpp HeadlessSessionMapTest.cpp)
     list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessSessionOutputTest.cpp)
     list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessSessionAreaTest.cpp)
     list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessSessionCompletionTest.cpp)
+    list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessSessionScriptsTest.cpp)
     list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessSessionLinksTest.cpp)
     list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessSessionWindowsTest.cpp)
+    list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessSessionPackageUiTest.cpp)
     list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessSessionWindowTextTest.cpp)
     list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessSessionTransportTest.cpp)
     list(APPEND TEARDOWN_GROUP_TEST_SOURCES BuiltinMudletLuaTest.cpp)
@@ -898,11 +911,11 @@ set_tests_properties(GlyphOverflowTest PROPERTIES TIMEOUT 600)
 # also reconnects, so it needs a longer timeout
 set_tests_properties(TelnetCharsetNegotiationTest PROPERTIES TIMEOUT 300)
 
-# TelnetNewEnvironTest, TelnetOptionsReportTest, TelnetAtcpMspTest and
-# TelnetPasswordMaskTimeoutTest each boot a full profile, which is nearly all of
-# their runtime and the part a sanitizer and a loaded runner stretch, so they get
-# the same headroom as their neighbours
-set_tests_properties(TelnetNewEnvironTest TelnetOptionsReportTest TelnetAtcpMspTest TelnetPasswordMaskTimeoutTest PROPERTIES TIMEOUT 300)
+# TelnetNewEnvironTest, TelnetOptionsReportTest, TelnetAtcpMspTest,
+# TelnetPasswordMaskTimeoutTest and TelnetClientNameTest each boot a full profile,
+# which is nearly all of their runtime and the part a sanitizer and a loaded runner
+# stretch, so they get the same headroom as their neighbours
+set_tests_properties(TelnetNewEnvironTest TelnetOptionsReportTest TelnetAtcpMspTest TelnetPasswordMaskTimeoutTest TelnetClientNameTest PROPERTIES TIMEOUT 300)
 
 # ProfileLifecycleTest opens and closes several profiles, and every open is a
 # full profile load and every close a full save, so it needs a longer timeout
@@ -997,7 +1010,7 @@ set_tests_properties(ConsoleModelExtractionTest PROPERTIES TIMEOUT 600)
 
 # The macOS runner runs ctest at twice its 3 cores beside the Lua suite, which takes
 # these from a ~35s median there to the 60s default or near it
-set_tests_properties(ReadabilityAuditTest PROPERTIES TIMEOUT 300)
+set_tests_properties(ReadabilityAuditTest EditorChromeTest PROPERTIES TIMEOUT 300)
 if(USE_3DMAPPER)
     set_tests_properties(ModernMapperSceneTest Map3DViewEditingTest Map3DViewInteractionTest PROPERTIES TIMEOUT 300)
 endif()

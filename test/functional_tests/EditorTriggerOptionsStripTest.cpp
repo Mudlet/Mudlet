@@ -103,6 +103,8 @@ private:
     static constexpr int scmStripLineGap = 8;
     // A centre mapped into the window lands on a whole pixel, so level controls can read a pixel apart
     static constexpr int scmCentreSlack = 1;
+    // A line a few pixels past a field's content, which a control held to a field's height would clip
+    static constexpr int scmLargerFontLine = uiDesign::scmInputContentHeight + 4;
     // What stands left of the form is measured, not named, so the strip width can be out by this
     static constexpr int scmStripWidthSlack = 2;
     // Ink distance summed over R, G and B. A hairline is drawn flat, so this is only slack; the
@@ -645,8 +647,11 @@ private slots:
             return chain.indexOf(pWidget);
         };
 
-        const int anySegment = at(mpEditor->mpRadioButton_matchAny);
-        const int allSegment = at(mpEditor->mpRadioButton_matchAll);
+        // The pair is one stop, the chosen segment, and the arrows move to the other
+        QRadioButton* pChosen = mpEditor->mpRadioButton_matchAny->isChecked() ? mpEditor->mpRadioButton_matchAny : mpEditor->mpRadioButton_matchAll;
+        QRadioButton* pOther = pChosen == mpEditor->mpRadioButton_matchAny ? mpEditor->mpRadioButton_matchAll : mpEditor->mpRadioButton_matchAny;
+        QVERIFY2(at(pOther) < 0, qPrintable(qsl("%1, which is not chosen, is in the tab chain").arg(pOther->text())));
+        const int chosenSegment = at(pChosen);
         const int within = at(mpEditor->mpSpinBox_matchWithinLines);
         const int everyOccurrence = at(form()->checkBox_perlSlashGOption);
         const int keepFiring = at(form()->spinBox_stayOpen);
@@ -668,8 +673,7 @@ private slots:
         qInfo().noquote() << qsl("  the chain from the command field reads: %1").arg(reading.join(qsl(" -> ")));
 
         const QList<QPair<QString, int>> ordered{{qsl("the Options button"), at(form()->toolButton_toggleExtraControls)},
-                                                 {qsl("Any pattern"), anySegment},
-                                                 {qsl("All patterns"), allSegment},
+                                                 {qsl("the chosen match mode"), chosenSegment},
                                                  {qsl("within lines"), within},
                                                  {qsl("Every occurrence"), everyOccurrence},
                                                  {qsl("Keep firing"), keepFiring},
@@ -964,6 +968,55 @@ private slots:
         pBox->setFocus(Qt::TabFocusReason);
         settle();
         QVERIFY2(mpEditor->focusWidget() == pBox, "the Tab key cannot reach the option, so a keyboard user has nothing to see the accent on");
+    }
+
+    // A font whose line is taller than a field's takes the head row, the strip and the pattern rows up with it: no
+    // field or number box clips its words, and every item on the strip stays the one height its line is
+    void test_aLargerFontTakesTheStripAndThePatternRowsUpWithIt()
+    {
+        chooseTrigger(mpThreePatternRow);
+        resizeToStripWidth(scmWideStrip, scmTallEditor);
+        const QFont priorFont = QApplication::font();
+        auto restore = qScopeGuard([priorFont]() {
+            QApplication::setFont(priorFont);
+            settle();
+        });
+        QApplication::setFont(TestPixels::fontWithLineOfAtLeast(priorFont, scmLargerFontLine));
+        QTRY_VERIFY2(uiDesign::inputHeight(mpEditor) > uiDesign::scmInputHeight && form()->spinBox_stayOpen->height() == uiDesign::inputHeight(mpEditor),
+                     qPrintable(qsl("the strip's number box is %1px where the editor's font asks for %2px").arg(form()->spinBox_stayOpen->height()).arg(uiDesign::inputHeight(mpEditor))));
+        settle();
+
+        const int expected = uiDesign::inputHeight(mpEditor);
+        const int frame = uiDesign::scmInputHeight - uiDesign::scmInputContentHeight;
+        QStringList misfits;
+        const auto fitsItsLine = [&misfits, frame](const QWidget* pControl) {
+            if (pControl->height() - frame < pControl->fontMetrics().height()) {
+                misfits << qsl("%1 clips its %2px line at %3px").arg(pControl->objectName()).arg(pControl->fontMetrics().height()).arg(pControl->height());
+            }
+        };
+        for (QWidget* pControl : {static_cast<QWidget*>(form()->lineEdit_trigger_name),
+                                  static_cast<QWidget*>(form()->spinBox_stayOpen),
+                                  static_cast<QWidget*>(mpEditor->mpSpinBox_matchWithinLines),
+                                  static_cast<QWidget*>(form()->lineEdit_soundFile)}) {
+            fitsItsLine(pControl);
+            if (pControl->height() != expected) {
+                misfits << qsl("%1 is %2px, not %3px").arg(pControl->objectName()).arg(pControl->height()).arg(expected);
+            }
+        }
+        for (QWidget* pItem : std::as_const(mpEditor->mTriggerOptionsHeldToOneControlHeight)) {
+            if (pItem && pItem->height() != expected) {
+                misfits << qsl("the strip's %1 '%2' is %3px, not %4px").arg(QString::fromLatin1(pItem->metaObject()->className()), pItem->objectName()).arg(pItem->height()).arg(expected);
+            }
+        }
+        for (dlgTriggerPatternEdit* pRow : std::as_const(mpEditor->mTriggerPatternEdit)) {
+            if (pRow->isVisible()) {
+                fitsItsLine(pRow->comboBox_patternType);
+            }
+        }
+        for (const QString& misfit : std::as_const(misfits)) {
+            qWarning().noquote() << misfit;
+        }
+        QVERIFY2(misfits.isEmpty(), qPrintable(qsl("%1 controls clip their words or stand at another height - listed above").arg(misfits.size())));
     }
 };
 

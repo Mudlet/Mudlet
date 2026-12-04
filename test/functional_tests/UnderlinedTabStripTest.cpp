@@ -1152,11 +1152,12 @@ private slots:
         QVERIFY2(focusedFirst == restingFirst && focusedLast == restingLast && pBar->tabRect(0) == restingTab, "the chosen word or its tab moved when the strip took the focus");
         for (int row = underlineRow - uiDesign::scmTabFocusUnderlineWidth + 1; row <= underlineRow; ++row) {
             const QColor read = TestPixels::sampled(focused, QPoint((focusedFirst + focusedLast) / 2, row));
-            QVERIFY2(TestPixels::readsAs(read, tokens.accent, scmInkTolerance),
-                     qPrintable(qsl("from the keyboard the underline is not %1px deep: row %2 reads %3").arg(QString::number(uiDesign::scmTabFocusUnderlineWidth), QString::number(row), read.name())));
+            QVERIFY2(TestPixels::readsAs(read, tokens.focus, scmInkTolerance),
+                     qPrintable(qsl("from the keyboard the underline is not %1px deep in the focus colour %2: row %3 reads %4")
+                                        .arg(QString::number(uiDesign::scmTabFocusUnderlineWidth), tokens.focus.name(), QString::number(row), read.name())));
         }
         const QColor overIt = TestPixels::sampled(focused, QPoint((focusedFirst + focusedLast) / 2, underlineRow - uiDesign::scmTabFocusUnderlineWidth));
-        QVERIFY2(!TestPixels::readsAs(overIt, tokens.accent, scmInkTolerance), "from the keyboard the underline grows deeper than the design's four pixels");
+        QVERIFY2(!TestPixels::readsAs(overIt, tokens.focus, scmInkTolerance), "from the keyboard the underline grows deeper than the design's four pixels");
         const QColor restingRow = TestPixels::sampled(resting, QPoint((restingFirst + restingLast) / 2, underlineRow - uiDesign::scmTabUnderlineWidth));
         QVERIFY2(!TestPixels::readsAs(restingRow, tokens.accent, scmInkTolerance), "the underline is already thicker than two pixels with no focus on the strip");
 

@@ -126,7 +126,9 @@ private slots:
         QVERIFY(runLua(host, measureSections()));
         // the bands a dock with all three sections in it hands out
         QVERIFY2(luaTrue(host, qsl("math.abs(__ui.map.top) <= 1 and math.abs(__ui.map.bottom - 37) <= 1")), "the map section no longer occupies the top 37% of the dock");
-        QVERIFY2(luaTrue(host, qsl("math.abs(__ui.chat.top - 38.5) <= 1 and math.abs(__ui.chat.bottom - 76) <= 1")), "the chat section no longer occupies 38.5% to 76% of the dock");
+        // the chat section ends where the vitals header starts, 20px above the bars
+        QVERIFY2(luaTrue(host, qsl("math.abs(__ui.chat.top - 38.5) <= 1 and math.abs(__ui.chat.bottom - %1) <= 1").arg(headerTop())),
+                 "the chat section no longer occupies 38.5% of the dock down to the vitals header");
         // the vitals panel's header row hangs up into the gap above it, so its
         // bars start at 78% of the dock rather than a header row lower down
         QVERIFY(runLua(host,
@@ -224,7 +226,7 @@ private slots:
                                + qsl("\n") + measureSections()));
         QVERIFY2(luaTrue(host, qsl("BaseUI.sectionFloating('chat')")), "the chat section did not come out of the dock");
         QVERIFY2(luaTrue(host, qsl("__ui.map.bottom > __docked.map.bottom + 10")), "the map did not grow into the space the chat window left");
-        QVERIFY2(luaTrue(host, qsl("math.abs(__ui.map.bottom - 76.5) <= 1")), "the map grew into the chat window's space by the wrong amount");
+        QVERIFY2(luaTrue(host, qsl("math.abs(__ui.map.bottom - %1) <= 1").arg(headerTop())), "the map grew into the chat window's space by the wrong amount");
         QVERIFY2(luaTrue(host, qsl("math.abs(__ui.vitals.top - __docked.vitals.top) <= 1")), "the bars moved when the chat window left, which they had no space to gain");
 
         // everything back, then only the bars leave: the map and the chat window
@@ -234,11 +236,9 @@ private slots:
         QVERIFY2(luaTrue(host, qsl("__ui.map.bottom > __docked.map.bottom + 5 and __ui.chat.bottom > __docked.chat.bottom + 5")),
                  "neither the map nor the chat window grew into the space the bars left");
         QVERIFY2(luaTrue(host, qsl("math.abs(__ui.chat.bottom - 98) <= 1")), "the sections did not fill the dock once the bars had left it");
-        // in the ratio they have when everything is docked
-        QVERIFY(runLua(host,
-                       qsl("__ui.ratio = (__ui.map.bottom - __ui.map.top) / (__ui.chat.bottom - __ui.chat.top)\n"
-                           "__ui.dockedRatio = (__docked.map.bottom - __docked.map.top) / (__docked.chat.bottom - __docked.chat.top)")));
-        QVERIFY2(luaTrue(host, qsl("math.abs(__ui.ratio - __ui.dockedRatio) <= 0.01")), "the map and the chat window did not share the space the bars left in the ratio they had");
+        // in the ratio of their shares of the dock, 37 to 37.5
+        QVERIFY(runLua(host, qsl("__ui.ratio = (__ui.map.bottom - __ui.map.top) / (__ui.chat.bottom - __ui.chat.top)")));
+        QVERIFY2(luaTrue(host, qsl("math.abs(__ui.ratio - 0.37 / 0.375) <= 0.01")), "the map and the chat window did not share the space the bars left in the ratio of their shares");
 
         // with only the bars left there is nothing to expand into, so they sit at
         // the top of the dock rather than at 78% of it
@@ -349,7 +349,8 @@ private slots:
         QVERIFY2(luaTrue(host, qsl("BaseUI.sections.vitals.hidden")), "an empty vitals panel is on screen with nothing in it");
         QVERIFY(runLua(host, measureSections()));
         QVERIFY2(luaTrue(host, qsl("math.abs(__ui.map.top) <= 1 and math.abs(__ui.map.bottom - 37) <= 1")), "a dock with no bars does not give the map its usual band");
-        QVERIFY2(luaTrue(host, qsl("math.abs(__ui.chat.top - 38.5) <= 1 and math.abs(__ui.chat.bottom - 76) <= 1")), "a dock with no bars does not give the chat window its usual band");
+        QVERIFY2(luaTrue(host, qsl("math.abs(__ui.chat.top - 38.5) <= 1 and math.abs(__ui.chat.bottom - %1) <= 1").arg(headerTop())),
+                 "a dock with no bars does not give the chat window its usual band");
         // a height read off the far edge would make the panel nearly as tall as
         // the whole dock rather than an empty header row
         QVERIFY(runLua(host, qsl("__ui.panel = BaseUI.sections.vitals:get_height()")));
@@ -366,7 +367,8 @@ private slots:
         QVERIFY2(luaTrue(host, qsl("BaseUI.sectionFloating('chat')")), "the chat section did not come out of the dock");
         QVERIFY2(luaTrue(host, qsl("BaseUI.chats.all.container == BaseUI.sections.chat.Inside and BaseUI.chatTabLabels.tells.container == BaseUI.sections.chat.Inside")),
                  "the chat window's consoles or tabs stayed behind in the dock");
-        QVERIFY(runLua(host, qsl("__ui = { before = BaseUI.unread.tells }")));
+        // the All tab shows every line, so only another tab counts a tell as unread
+        QVERIFY(runLua(host, qsl("BaseUI.selectChatTab('channels')\n__ui = { before = BaseUI.unread.tells }")));
 
         feedLine(host, qsl("Ithilwen tells you: the dock is lighter without me"));
         QVERIFY2(luaTrue(host, qsl("BaseUI.unread.tells == __ui.before + 1")), "a tell arriving while the chat window floated was not counted as unread");
@@ -809,7 +811,8 @@ private slots:
         feedLine(host, qsl("Health:   3600/3600     Mana:     3400/3400"));
         // an interface that has not introduced itself is one that took the tour
         // branch, which is the only thing that registers that handler
-        QVERIFY2(luaTrue(host, qsl("BaseUI.container ~= nil and not BaseUI.settings.announced")), "the dock was not built with its introduction held back for the tour, so there is no handler to leak");
+        QVERIFY2(luaTrue(host, qsl("BaseUI.container ~= nil and not BaseUI.settings.announced")),
+                 "the dock was not built with its introduction held back for the tour, so there is no handler to leak");
 
         QVERIFY2(host->uninstallPackage(qsl("mudlet-base-ui"), enums::PackageModuleType::Package), "the starter UI package would not uninstall");
         QVERIFY2(luaTrue(host, qsl("BaseUI == nil")), "the uninstall left the interface's state behind");
@@ -838,6 +841,9 @@ private:
                    "  }\n"
                    "end");
     }
+
+    // where the vitals header starts, in the percentages measureSections() reports
+    static QString headerTop() { return qsl("(78 - 2000 / BaseUI.container.Inside:get_height())"); }
 
     Host* startProfileWithDock()
     {
@@ -917,10 +923,7 @@ private:
         return result;
     }
 
-    void deleteProfileDirectory(const QString& profileName)
-    {
-        TestProfile::removeProfileDirectory(profileName);
-    }
+    void deleteProfileDirectory(const QString& profileName) { TestProfile::removeProfileDirectory(profileName); }
 };
 
 #include "StarterUiSectionsTest.moc"
