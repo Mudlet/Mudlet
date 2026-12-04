@@ -761,6 +761,16 @@ void MudletApp::migrateBundledEditorTheme(QString& themeName, QString& themeFile
     }
 }
 
+void MudletApp::unmigrateBundledEditorTheme(QString& themeName, QString& themeFile)
+{
+    if (!themeName.compare(scmEditorThemeNameLight, Qt::CaseSensitive)) {
+        themeName = scmEditorThemeNameLegacy;
+    }
+    if (!themeFile.compare(scmEditorThemeFileLight, Qt::CaseSensitive)) {
+        themeFile = scmEditorThemeFileLegacy;
+    }
+}
+
 bool MudletApp::editorThemeResolves(const QString& themeFile)
 {
     if (themeFile.isEmpty()) {
