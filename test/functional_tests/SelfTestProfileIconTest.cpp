@@ -308,16 +308,17 @@ private slots:
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
     }
 
-    void test_theSelfTestEntryGivenAnIconMovesTheNextOneAlong_data()
+    void test_theSelfTestEntryGivenAnIconGetsACellOfItsOwn_data()
     {
         QTest::addColumn<bool>("byRenaming");
         QTest::newRow("custom color") << false;
         QTest::newRow("renamed") << true;
     }
 
-    // an icon-mode list resizes an item whose icon changes where it stands, so the entry that took
-    // no room would be drawn over the one after it until something else laid the list out again
-    void test_theSelfTestEntryGivenAnIconMovesTheNextOneAlong()
+    // An icon-mode list resizes an item whose icon changes where it stands, so the entry that took no
+    // room would be drawn over the one after it. A rename can be committed by clicking that next game,
+    // so it must not move from under the pointer either
+    void test_theSelfTestEntryGivenAnIconGetsACellOfItsOwn()
     {
         QFETCH(bool, byRenaming);
         const QString profileName = qsl("Test-GridIconGiven");
@@ -346,6 +347,7 @@ private slots:
         QVERIFY2(pList->row(pSelfTestItem) < pList->row(listedItem(pDialog, profileName)), "SETUP: the self-test entry is listed after the profile, so it has nothing to land on");
         pList->setCurrentItem(pSelfTestItem);
         QVERIFY2(pList->visualRect(pList->indexFromItem(pSelfTestItem)).isEmpty(), "SETUP: the self-test entry already takes room, so there is nothing for an icon to change");
+        const QRect profileRectBefore = pList->visualRect(pList->indexFromItem(listedItem(pDialog, profileName)));
 
         QString shownName = mSelfTest;
         if (byRenaming) {
@@ -362,16 +364,28 @@ private slots:
         QVERIFY2(pGivenItem, qPrintable(qsl("'%1' is not listed under 'My games' at all").arg(shownName)));
         QVERIFY(pProfileItem);
         QVERIFY2(!pGivenItem->icon().isNull(), "SETUP: the entry was not given an icon");
+        QCOMPARE(pList->currentItem(), pGivenItem);
         const QRect givenRect = pList->visualRect(pList->indexFromItem(pGivenItem));
         const QRect profileRect = pList->visualRect(pList->indexFromItem(pProfileItem));
-        QVERIFY2(givenRect.size() == profileRect.size() && givenRect.top() == profileRect.top() && profileRect.left() == givenRect.right() + 1,
-                 qPrintable(qsl("'%1' at %2,%3 is not given a cell of its own before '%4' at %5,%6")
+        QVERIFY2(givenRect.size() == profileRect.size() && !givenRect.intersects(profileRect),
+                 qPrintable(qsl("'%1' at %2,%3 is not given a cell of its own beside '%4' at %5,%6")
                                     .arg(shownName)
                                     .arg(givenRect.left())
                                     .arg(givenRect.top())
                                     .arg(profileName)
                                     .arg(profileRect.left())
                                     .arg(profileRect.top())));
+        if (byRenaming) {
+            QVERIFY2(profileRect == profileRectBefore,
+                     qPrintable(qsl("renaming the self-test entry moved '%1' from %2,%3 to %4,%5, from under a click that commits the rename")
+                                        .arg(profileName)
+                                        .arg(profileRectBefore.left())
+                                        .arg(profileRectBefore.top())
+                                        .arg(profileRect.left())
+                                        .arg(profileRect.top())));
+        } else {
+            QVERIFY2(profileRect.top() == givenRect.top() && profileRect.left() == givenRect.right() + 1, qPrintable(qsl("'%1' was not moved along to make way for '%2'").arg(profileName, shownName)));
+        }
 
         pDialog->deleteLater();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);

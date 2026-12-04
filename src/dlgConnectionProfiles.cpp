@@ -1378,6 +1378,15 @@ void dlgConnectionProfiles::continueProfileSave(QListWidgetItem* pItem, const QS
         slot_itemClicked(pRestoredItems.first());
     } else {
         setItemName(pItem, newProfileName);
+        if (pItem->icon().isNull()) {
+            // A click on another game commits the rename before that click is placed, so an entry that took no
+            // room goes last to get its plate, where no game moves from under the pointer to make way for it.
+            // Blocked, as taking the current entry makes its neighbour current, which would fill the form mid-rename.
+            const QSignalBlocker blocker(listWidget_profiles);
+            listWidget_profiles->takeItem(listWidget_profiles->row(pItem));
+            listWidget_profiles->addItem(pItem);
+            listWidget_profiles->setCurrentItem(pItem);
+        }
         setListedIcon(pItem, customIcon(newProfileName, std::nullopt));
     }
 }
