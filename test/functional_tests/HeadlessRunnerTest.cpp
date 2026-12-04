@@ -2361,7 +2361,7 @@ registerAnonymousEventHandler("sysWindowResizeEvent", function() record("resized
     {
         const QString name = qsl("Headless Runner Terminal Load Request");
         QString recordPath;
-        QVERIFY(writeRecordingProfile(name, qsl(R"lua(record(tostring(setMainWindowSize(1280, 800))) pumpEvents(100))lua"), recordPath));
+        QVERIFY(writeRecordingProfile(name, qsl(R"lua(record(tostring(setMainWindowSize(1280, 800))) record(tostring(pumpEvents(100))))lua"), recordPath));
         const int terminal = ::posix_openpt(O_RDWR | O_NOCTTY);
         QVERIFY(terminal >= 0);
         const auto closeTerminal = qScopeGuard([terminal]() {
@@ -2386,12 +2386,14 @@ registerAnonymousEventHandler("sysWindowResizeEvent", function() record("resized
         child.setChildProcessModifier([output]() {
             ::dup2(output, STDOUT_FILENO);
         });
-        startChild(child, {qsl("-p"), name, qsl("--offline"), qsl("--no-stdin"), qsl("-e"), qsl(R"lua(record(getColumnCount() .. "x" .. getRowCount()) closeMudlet())lua")});
+        // Once the event loop has run, as a request delivered after the runner listens is answered by then
+        startChild(child,
+                   {qsl("-p"), name, qsl("--offline"), qsl("--no-stdin"), qsl("-e"), qsl(R"lua(tempTimer(0.5, function() record(getColumnCount() .. "x" .. getRowCount()) closeMudlet() end))lua")});
         ::close(output);
         QTRY_COMPARE_WITH_TIMEOUT((drain(), child.state()), QProcess::NotRunning, scmFinishTimeoutMs);
         const QString standardError = textOf(child.readAllStandardError());
         QVERIFY2(child.exitCode() == 0, qPrintable(qsl("exit code %1, stderr: %2").arg(child.exitCode()).arg(standardError)));
-        QCOMPARE(readFile(recordPath), qsl("true\n80x30\nsysExitEvent\n"));
+        QCOMPARE(readFile(recordPath), qsl("true\ntrue\n80x30\nsysExitEvent\n"));
     }
 
     // SIGWINCH is caught only once the profile has loaded, so a resize while it loads is read then
@@ -2405,7 +2407,7 @@ registerAnonymousEventHandler("sysWindowResizeEvent", function() record("resized
 registerAnonymousEventHandler("sysWindowResizeEvent", function() record("resized " .. getColumnCount() .. "x" .. getRowCount()) end)
 local started, file = os.time()
 repeat file = io.open([[%1]]) until file or os.time() - started > 30
-if file then file:close() end)lua")
+if file then file:close() else record("gave up waiting") end)lua")
                                               .arg(goPath),
                                       recordPath));
         const int terminal = ::posix_openpt(O_RDWR | O_NOCTTY);
