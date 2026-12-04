@@ -148,10 +148,11 @@ QRect ProfileChipDelegate::chipRect(const QListView* pView, const QModelIndex& i
 
 QSize ProfileChipDelegate::sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const
 {
-    // An entry without artwork, such as the self-test one, is meant to be invisible, so it must
-    // not hold a chip-sized blank slot in the grid either
+    Q_UNUSED(option)
+    // An entry without artwork, such as the self-test one, is invisible, so it takes no width either - not
+    // even a style sheet's padding. It keeps a row's height: the list scrolls by its first item's height
     if (index.data(Qt::DecorationRole).value<QIcon>().isNull()) {
-        return QStyledItemDelegate::sizeHint(option, index);
+        return {0, scmChipCellSize.height()};
     }
     return scmChipCellSize;
 }
@@ -1367,7 +1368,7 @@ void dlgConnectionProfiles::continueProfileSave(QListWidgetItem* pItem, const QS
         slot_itemClicked(pRestoredItems.first());
     } else {
         setItemName(pItem, newProfileName);
-        pItem->setIcon(customIcon(newProfileName, std::nullopt));
+        setIconOfListedProfile(newProfileName, customIcon(newProfileName, std::nullopt));
     }
 }
 
@@ -1434,7 +1435,7 @@ void dlgConnectionProfiles::slot_addProfile()
         return;
     }
     setItemName(pItem, newname);
-    // without an icon the item is an invisible blank in the list
+    // without an icon the item is invisible and takes no room in the list
     pItem->setIcon(customIcon(newname, std::nullopt));
 
     // insert the new entry at the top of the list - appending would bury it
@@ -2393,7 +2394,13 @@ void dlgConnectionProfiles::setIconOfListedProfile(const QString& profileName, c
     if (pItems.isEmpty()) {
         return;
     }
-    pItems.first()->setIcon(icon);
+    auto* pItem = pItems.first();
+    const bool tookNoRoom = pItem->icon().isNull();
+    pItem->setIcon(icon);
+    // An icon-mode list resizes a changed item where it stands, which would draw it over the next one
+    if (tookNoRoom) {
+        listWidget_profiles->doItemsLayout();
+    }
 }
 
 // Empty when nothing is selected. The context-menu actions re-check rather than
@@ -3359,7 +3366,7 @@ void dlgConnectionProfiles::setupMudProfile(QListWidgetItem* pItem, const QStrin
 
     listWidget_profiles->addItem(pItem);
     // Only the "Mudlet self-test" entry has no catalog artwork, and it is deliberately kept out of
-    // players' way (https://github.com/Mudlet/Mudlet/issues/6443), so a blank row is fine. Named
+    // players' way (https://github.com/Mudlet/Mudlet/issues/6443), so leaving it invisible is fine. Named
     // artwork that won't load gets a name plate and a warning, as nothing else would show it is broken
     bool iconLoaded = true;
     if (hasCustomIcon(mudServer)) {
