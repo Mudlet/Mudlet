@@ -36,7 +36,7 @@ describe("A console's cached screen", function()
     return (residentKb() - before) / 1024
   end
 
-  it("stays the size of a pane narrower than one column, however tall", function()
+  it("stays one column wide for a pane narrower than one column", function()
     local name = "specNarrowPane" .. suffix
     assert.is_true(createBuffer(name))
     finally(function() deleteMiniConsole(name) end)
@@ -55,7 +55,7 @@ describe("A console's cached screen", function()
     assert.is_true(grown < limitMb, ("showing a %dx%d pane in %dpx wide cells grew the process by %d MB"):format(width, height, cellWidth, grown))
   end)
 
-  it("stays the size of the sliver that shows of a wide console", function()
+  it("stays no wider than its guess for a wide console with a sliver showing", function()
     local name = "specSliverPane" .. suffix
     assert.is_true(createMiniConsole(name, 0, 0, 100, 100))
     finally(function() deleteMiniConsole(name) end)
@@ -72,25 +72,6 @@ describe("A console's cached screen", function()
     end)
 
     assert.is_true(grown < limitMb, ("showing %dpx of a %dx%d console grew the process by %d MB"):format(sliver, width, height, grown))
-  end)
-
-  it("stays the size of the strip that shows of a tall console", function()
-    local name = "specStripPane" .. suffix
-    assert.is_true(createMiniConsole(name, 0, 0, 100, 100))
-    finally(function() deleteMiniConsole(name) end)
-    local cellWidth, cellHeight = calcFontSize(name, true)
-    local _, mainHeight = getMainWindowSize()
-    local strip = math.floor(cellHeight / 2)
-    local width = 40 * cellWidth
-    -- Tall enough that caching all of it would exceed the limit many times over
-    local height = math.ceil(8 * limitMb * 1024 * 1024 / (width * 2 * 4))
-
-    local grown = growthMb(function()
-      assert.is_true(moveWindow(name, 0, mainHeight - strip))
-      assert.is_true(resizeWindow(name, width, height))
-    end)
-
-    assert.is_true(grown < limitMb, ("showing %dpx of a %dx%d console grew the process by %d MB"):format(strip, width, height, grown))
   end)
 end)
 

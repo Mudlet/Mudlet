@@ -32,8 +32,6 @@
 
 #include "GroupedTest.h"
 
-using namespace std::chrono_literals;
-
 // Unnamed namespace: other tests in the same grouped binary have a PaintCounter of their own
 namespace {
 class PaintCounter : public QObject
@@ -96,47 +94,57 @@ private slots:
 
     void test_aConsolePaintedAsASliverDrawsEveryColumnOnceMovedIntoView()
     {
-        if (!TestProfile::create(mHostname, mLocalhost, mPort)) {
-            QFAIL("No active host available for the test.");
-        }
-        Host* host = mudlet::self()->getActiveHost();
+        Host* host = startProfile();
         QVERIFY(host);
         mudlet::self()->resize(1000, 700);
         QApplication::processEvents();
 
-        const int columns = 40;
-        runLua(host, qsl("local width = getMainWindowSize() createMiniConsole('sliver', width - 3, 0, 400, 200)"));
-        TConsole* mini = host->mainConsoleView()->subConsoleWidget(qsl("sliver"));
+        TConsole* mini = placeSliver(host);
         QVERIFY(mini);
-        TTextEdit* pane = mini->mUpperPane;
-        const int cellWidth = QFontMetrics(pane->font()).averageCharWidth();
-        const int cellHeight = QFontMetrics(pane->font()).height();
-        QVERIFY2(cellWidth > 3, "a cell this narrow leaves no sliver less than a column wide");
-        QVERIFY2(400 / cellWidth >= columns, "the console is too narrow for the line this checks");
-
-        PaintCounter paints;
-        pane->installEventFilter(&paints);
-        runLua(host, qsl("echo('sliver', string.rep('W', %1) .. '\\n')").arg(columns));
-        QTRY_VERIFY_WITH_TIMEOUT(paints.count > 0, 5000);
+        const int cell = cellWidth(mini);
+        const int columns = 40;
+        runLua(host, qsl("resizeWindow('sliver', %1, 200)").arg(columns * cell));
+        QVERIFY(paintLine(host, mini, columns));
 
         runLua(host, qsl("moveWindow('sliver', 0, 0)"));
         QApplication::processEvents();
+        const int reach = rightmostInk(mini);
+        QVERIFY2(reach >= (columns - 1) * cell, qPrintable(qsl("the line of %1 columns drew no further than pixel %2 of %3 once moved into view").arg(columns).arg(reach).arg(columns * cell)));
+    }
 
-        QImage rendered(pane->size(), QImage::Format_ARGB32_Premultiplied);
-        const QColor background = mini->getConsoleBgColor();
-        rendered.fill(background);
-        pane->render(&rendered, QPoint(), QRegion(), QWidget::DrawChildren);
-        int rightmostInk = -1;
-        for (int y = 0; y < cellHeight && y < rendered.height(); ++y) {
-            for (int x = rendered.width() - 1; x > rightmostInk; --x) {
-                if (rendered.pixelColor(x, y) != background) {
-                    rightmostInk = x;
-                    break;
-                }
-            }
+    void test_aConsolePaintedAsASliverDrawsEveryColumnOnceItsWindowGrows()
+    {
+        Host* host = startProfile();
+        QVERIFY(host);
+        mudlet::self()->resize(100, 700);
+        QApplication::processEvents();
+        const int narrowest = mudlet::self()->width();
+        const int desktop = mudlet::self()->screen()->virtualSize().width();
+
+        TConsole* mini = placeSliver(host);
+        QVERIFY(mini);
+        const int cell = cellWidth(mini);
+        // More columns than the window it is first painted in shows, but no more than a
+        // window as wide as the desktop shows, nor than the 100 the console is guessed to have
+        const int columns = std::min(desktop / cell - 1, 100);
+        if (columns <= narrowest / cell + 1) {
+            QSKIP("the desktop is barely wider than the narrowest main window, so a window that grows shows no more columns");
         }
-        QVERIFY2(rightmostInk >= (columns - 1) * cellWidth,
-                 qPrintable(qsl("the line of %1 columns drew no further than pixel %2 of %3 once moved into view").arg(columns).arg(rightmostInk).arg(columns * cellWidth)));
+        runLua(host, qsl("resizeWindow('sliver', %1, 200)").arg(columns * cell));
+        QVERIFY(paintLine(host, mini, columns));
+
+        mudlet::self()->resize(desktop, 700);
+        QApplication::processEvents();
+        runLua(host, qsl("moveWindow('sliver', 0, 0)"));
+        QApplication::processEvents();
+        const int reach = rightmostInk(mini);
+        QVERIFY2(reach >= (columns - 1) * cell,
+                 qPrintable(qsl("first painted in a %1px window, the line of %2 columns drew no further than pixel %3 of %4 once the window grew to %5px")
+                                    .arg(narrowest)
+                                    .arg(columns)
+                                    .arg(reach)
+                                    .arg(columns * cell)
+                                    .arg(desktop)));
     }
 
     void cleanup()
@@ -152,6 +160,59 @@ private slots:
 
 private:
     void runLua(Host* host, const QString& script) { QVERIFY2(host->getLuaInterpreter()->compileAndExecuteScript(script), qPrintable(qsl("Lua script failed: %1").arg(script))); }
+
+    Host* startProfile()
+    {
+        if (!TestProfile::create(mHostname, mLocalhost, mPort)) {
+            return nullptr;
+        }
+        return mudlet::self()->getActiveHost();
+    }
+
+    static int cellWidth(TConsole* console) { return QFontMetrics(console->mUpperPane->font()).averageCharWidth(); }
+
+    // A console with 3px of it showing at the right of the main window
+    TConsole* placeSliver(Host* host)
+    {
+        runLua(host, qsl("local mainWidth = getMainWindowSize() createMiniConsole('sliver', mainWidth - 3, 0, 100, 200)"));
+        TConsole* mini = host->mainConsoleView()->subConsoleWidget(qsl("sliver"));
+        return mini && cellWidth(mini) > 3 ? mini : nullptr;
+    }
+
+    bool paintLine(Host* host, TConsole* console, int columns)
+    {
+        PaintCounter paints;
+        console->mUpperPane->installEventFilter(&paints);
+        runLua(host, qsl("echo('sliver', string.rep('W', %1) .. '\\n')").arg(columns));
+        const bool painted = QTest::qWaitFor(
+                [&paints]() {
+                    return paints.count > 0;
+                },
+                5000);
+        console->mUpperPane->removeEventFilter(&paints);
+        return painted;
+    }
+
+    // The furthest pixel along the first row that the pane paints something other than its background
+    static int rightmostInk(TConsole* console)
+    {
+        TTextEdit* pane = console->mUpperPane;
+        const QColor background = console->getConsoleBgColor();
+        QImage rendered(pane->size(), QImage::Format_ARGB32_Premultiplied);
+        rendered.fill(background);
+        pane->render(&rendered, QPoint(), QRegion(), QWidget::DrawChildren);
+        const int cellHeight = QFontMetrics(pane->font()).height();
+        int rightmost = -1;
+        for (int y = 0; y < cellHeight && y < rendered.height(); ++y) {
+            for (int x = rendered.width() - 1; x > rightmost; --x) {
+                if (rendered.pixelColor(x, y) != background) {
+                    rightmost = x;
+                    break;
+                }
+            }
+        }
+        return rightmost;
+    }
 
     static void deleteDirectory(const QString& path)
     {
