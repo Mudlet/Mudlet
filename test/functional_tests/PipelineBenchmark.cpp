@@ -1833,8 +1833,7 @@ private:
             qWarning("No active host");
             return nullptr;
         }
-        QSignalSpy connected(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!connected.wait(3s)) {
+        if (!TestProfile::waitForConnection(host)) {
             qWarning("Could not connect to the stub");
             return nullptr;
         }
