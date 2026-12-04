@@ -2244,7 +2244,9 @@ bool TConsole::findBarShown() const
 }
 
 // Not in a layout, so it must follow its corner by hand: the bottom right of the text, clear of the scroll bars,
-// which are how the user reaches what is searched for.
+// which are how the user reaches what is searched for. Sized here too: to what it holds while the text has room, the
+// field giving up width down to its least in narrower text, and in text narrower still the bar keeps its right edge
+// and buttons in the text while the start of the field goes out of view.
 void TConsole::positionFindBar()
 {
     if (mpFindBar.isNull()) {
@@ -2260,6 +2262,9 @@ void TConsole::positionFindBar()
     if (!mpHScrollBar->isHidden()) {
         area.setBottom(area.bottom() - mpHScrollBar->height());
     }
+    // No layout holds it to its least size, below which its controls would overrun it
+    const QSize hint = mpFindBar->sizeHint();
+    mpFindBar->resize(qMax(mpFindBar->minimumSizeHint().width(), qMin(area.width() - 2 * margin, hint.width())), hint.height());
     QRect bar(QPoint(), mpFindBar->size());
     bar.moveBottomRight(area.bottomRight() - QPoint(margin, margin));
     // Above a command line a script has placed in that corner, while there is room for it there
@@ -2269,7 +2274,7 @@ void TConsole::positionFindBar()
             bar.moveBottom(line.top() - margin - 1);
         }
     }
-    mpFindBar->move(qMax(area.left(), bar.left()), qMax(area.top(), bar.top()));
+    mpFindBar->move(bar.left(), qMax(area.top(), bar.top()));
 }
 
 void TConsole::showSearchBar()
@@ -2284,13 +2289,19 @@ void TConsole::showSearchBar()
     if (mpFindBar.isNull()) {
         return;
     }
-    mpFindBar->resize(mpFindBar->sizeHint());
     positionFindBar();
     mpFindBar->show();
     mpFindBar->raise();
-    // The keyboard goes to the bar, so retries of an earlier hand-off to the command line stand down, as for caret mode
-    if (mType == MainConsole && !mpHost.isNull()) {
-        ++mpHost->mKeyboardHandOffs;
+    if (mType == MainConsole) {
+        // The keyboard goes to the bar, so retries of an earlier hand-off to the command line stand down, as for caret mode
+        if (!mpHost.isNull()) {
+            ++mpHost->mKeyboardHandOffs;
+        }
+        // From a command line placed in a user window floating on its own: focus set in a window that is not active
+        // waits for that window to be activated, and the keyboard stays where it was
+        if (!mpBufferSearchBox->isActiveWindow()) {
+            mpBufferSearchBox->activateWindow();
+        }
     }
     mpBufferSearchBox->setFocus();
     mpBufferSearchBox->selectAll();

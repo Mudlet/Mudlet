@@ -1542,7 +1542,10 @@ bar and the debug console's bar, so the three cannot drift apart.
 
 - A button in the bar is a square of the bar's own input height, not the foot's.
 - The bar stays inside the text, clear of the scroll bars, and stands above a
-  placed input line that sits in the same corner.
+  placed input line that sits in the same corner. In narrower text the field
+  gives up width down to its least, the buttons none; in text narrower than
+  that, the bar keeps its right edge and buttons in the text and the start of
+  the field goes out of view.
 - Escape, the close cross and Find pressed in the field put the bar away and clear
   the search marks. Tab and Shift+Tab give the keyboard to the input line and leave
   the bar and the marks, and Find from the input line goes back to the field.

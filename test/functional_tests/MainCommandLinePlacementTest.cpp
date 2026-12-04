@@ -26,8 +26,10 @@
  */
 
 #include <QApplication>
+#include <QDockWidget>
 #include <QLayout>
 #include <QLineEdit>
+#include <QMargins>
 #include <QPointer>
 #include <QScopeGuard>
 #include <QScrollBar>
@@ -308,6 +310,50 @@ private:
 
     QRect lineInConsole() const { return QRect(line()->mapTo(console(), QPoint()), line()->size()); }
 
+    // The part of the text the find bar keeps to, clear of the scroll bars
+    QRect textBesideTheScrollBars() const
+    {
+        QRect text = textArea();
+        if (!console()->mpScrollBar->isHidden()) {
+            text.setRight(text.right() - console()->mpScrollBar->width());
+        }
+        if (!console()->mpHScrollBar->isHidden()) {
+            text.setBottom(text.bottom() - console()->mpHScrollBar->height());
+        }
+        return text;
+    }
+
+    // A script's left border leaves the text this many pixels wide beside the scroll bars
+    void narrowTheTextTo(const int width)
+    {
+        const int left = mpHost->userBorders().left() + textBesideTheScrollBars().width() - width;
+        QCOMPARE(luaResults(qsl("setBorderLeft(%1)").arg(left)), qsl("true"));
+        TestPixels::settle();
+        QCOMPARE(textBesideTheScrollBars().width(), width);
+    }
+
+    // The earlier, later and close buttons on show at their size, each whole inside the find bar and the text, and
+    // clear of the field and of one another
+    void verifyTheFindBarButtonsShow(const QSize& size)
+    {
+        QWidget* pBar = findBar();
+        const QRect text = textBesideTheScrollBars();
+        const QList<QToolButton*> buttons{console()->mpBufferSearchUp, console()->mpBufferSearchDown, pBar->findChild<QToolButton*>(qsl("consoleFindBarClose"))};
+        QWidget* pBefore = searchField();
+        for (QToolButton* pButton : buttons) {
+            QVERIFY(pButton);
+            QVERIFY2(pButton->isVisible(), qPrintable(qsl("%1 is not on show").arg(pButton->objectName())));
+            QCOMPARE(pButton->size(), size);
+            const QRect inBar(pButton->mapTo(pBar, QPoint()), pButton->size());
+            QVERIFY2(pBar->rect().contains(inBar), qPrintable(qsl("%1 at %2 is not whole inside the find bar of %3").arg(pButton->objectName(), rectText(inBar), TestPixels::describe(pBar->size()))));
+            const QRect before(pBefore->mapTo(pBar, QPoint()), pBefore->size());
+            QVERIFY2(before.right() < inBar.left(), qPrintable(qsl("%1 at %2 runs into %3 at %4").arg(pBefore->objectName(), rectText(before), pButton->objectName(), rectText(inBar))));
+            const QRect inConsole(pButton->mapTo(console(), QPoint()), pButton->size());
+            QVERIFY2(text.contains(inConsole), qPrintable(qsl("%1 at %2 is not whole inside the text at %3").arg(pButton->objectName(), rectText(inConsole), rectText(text))));
+            pBefore = pButton;
+        }
+    }
+
     int markedLines() const
     {
         int lines = 0;
@@ -465,6 +511,39 @@ private:
         QTest::keyClick(line(), key, modifiers);
         QCOMPARE(line()->toPlainText(), word);
         QCOMPARE(movesSeen(), qsl("placed"));
+    }
+
+    // Find from the input line placed in a user window floating as a window of its own, which has the keyboard: the
+    // find bar comes up in the main window, which is activated so that the field has the keyboard
+    void findFromAFloatingWindow()
+    {
+        activateMainWindow();
+        QVERIFY(runLua(qsl("openUserWindow('%1', false, false, 'f')").arg(mUserWindowName)));
+        TestPixels::settle();
+        QDockWidget* pDock = userWindowDock();
+        QVERIFY2(pDock && pDock->isFloating(), "SETUP: the user window is not floating");
+        QVERIFY2(QTest::qWaitForWindowExposed(pDock), "SETUP: the floating user window never came up");
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry('%1', 5, 5, 200, 40)").arg(mUserWindowName)), qsl("true"));
+        TestPixels::settle();
+        QVERIFY2(line()->window() == pDock, "SETUP: the input line is not in the floating user window");
+        pDock->activateWindow();
+        QVERIFY2(QTest::qWaitForWindowActive(pDock), "SETUP: the floating user window never became active");
+        line()->setFocus(Qt::MouseFocusReason);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(line()));
+        QVERIFY2(QApplication::activeWindow() != console()->window(), "SETUP: the main window is still the active one");
+
+        QTest::keyClick(line(), Qt::Key_F, Qt::ControlModifier);
+        TestPixels::settle();
+        QVERIFY2(findBar() && !findBar()->isHidden(), "Find from the floating window brought no find bar up");
+        QTRY_COMPARE(QApplication::activeWindow(), console()->window());
+        QTRY_VERIFY2(QApplication::focusWidget() == searchField(), qPrintable(qsl("the keyboard is in %1").arg(widgetName(QApplication::focusWidget()))));
+    }
+
+    // Where the find bar hands the keyboard back to: the input line, in its floating window, active again
+    void verifyTheFloatingLineHasTheKeyboard()
+    {
+        QTRY_COMPARE(QApplication::activeWindow(), static_cast<QWidget*>(userWindowDock()));
+        QTRY_VERIFY2(QApplication::focusWidget() == line(), qPrintable(qsl("the keyboard is in %1").arg(widgetName(QApplication::focusWidget()))));
     }
 
 private slots:
@@ -910,6 +989,60 @@ private slots:
         verifyTheFindBarWentAway();
     }
 
+    void test_findFromAFloatingWindowGivesTheFindBarTheKeyboard()
+    {
+        const auto forget = qScopeGuard([this]() {
+            forgetSearch();
+        });
+        findFromAFloatingWindow();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
+        QTest::keyClick(searchField(), Qt::Key_Tab);
+        verifyTheFloatingLineHasTheKeyboard();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QVERIFY2(!findBar()->isHidden(), "Tab put the find bar away");
+
+        // Back to the bar that is still open
+        QTest::keyClick(line(), Qt::Key_F, Qt::ControlModifier);
+        QTRY_COMPARE(QApplication::activeWindow(), console()->window());
+        QTRY_VERIFY2(QApplication::focusWidget() == searchField(), qPrintable(qsl("the keyboard is in %1").arg(widgetName(QApplication::focusWidget()))));
+        QCOMPARE(movesSeen(), qsl("placed"));
+    }
+
+    void test_theFindBarGivesTheKeyboardBackToAFloatingWindow()
+    {
+        const auto forget = qScopeGuard([this]() {
+            forgetSearch();
+        });
+        findFromAFloatingWindow();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
+        QTest::keyClick(searchField(), Qt::Key_Escape);
+        QVERIFY2(findBar()->isHidden(), "Escape left the find bar up");
+        verifyTheFloatingLineHasTheKeyboard();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
+        QTest::keyClick(line(), Qt::Key_F, Qt::ControlModifier);
+        QTRY_VERIFY2(QApplication::focusWidget() == searchField(), qPrintable(qsl("the keyboard is in %1").arg(widgetName(QApplication::focusWidget()))));
+        auto* pClose = findBar()->findChild<QToolButton*>(qsl("consoleFindBarClose"));
+        QVERIFY(pClose);
+        QTest::mouseClick(pClose, Qt::LeftButton);
+        QVERIFY2(findBar()->isHidden(), "the close button left the find bar up");
+        verifyTheFloatingLineHasTheKeyboard();
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QCOMPARE(movesSeen(), qsl("placed"));
+    }
+
     void test_theSearchGoesBackToTheFooterWithTheLine()
     {
         const auto forget = qScopeGuard([this]() {
@@ -1004,6 +1137,72 @@ private slots:
         QCOMPARE(luaResults(qsl("setMainCommandLineGeometry(20, 40, 400, 40)")), qsl("true"));
         TestPixels::settle();
         QCOMPARE(offset(), cornerOffset);
+    }
+
+    // A script's borders can leave the text narrower than the bar: the field gives up width and the buttons none, and
+    // where the field at its least does not fit either, the buttons stay in the text and the start of the field goes
+    void test_theFindBarFitsNarrowText()
+    {
+        const int leftBefore = mpHost->userBorders().left();
+        const auto restore = qScopeGuard([this, leftBefore]() {
+            runLua(qsl("setBorderLeft(%1)").arg(leftBefore));
+            forgetSearch();
+            TestPixels::settle();
+        });
+        findWhilePlaced(qsl("20, 40, 400, 40"));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QWidget* pBar = findBar();
+        const QRect barBefore = pBar->geometry();
+        const int fieldBefore = searchField()->width();
+        const int fieldLeast = searchField()->minimumWidth();
+        const QSize buttonSize = console()->mpBufferSearchUp->size();
+        const QPoint cornerOffset = textBesideTheScrollBars().bottomRight() - barBefore.bottomRight();
+        QVERIFY2(fieldBefore > fieldLeast, "SETUP: the field has no width to give up");
+        QVERIFY2(textBesideTheScrollBars().contains(barBefore), "SETUP: the find bar is not inside the text to begin with");
+        // The bar with the field at its least
+        const int barLeast = barBefore.width() - (fieldBefore - fieldLeast);
+
+        // Room for more than the least bar and less than the whole one
+        narrowTheTextTo((barLeast + barBefore.width()) / 2 + 2 * cornerOffset.x());
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QVERIFY2(!pBar->isHidden(), "narrowing the text put the find bar away");
+        QRect text = textBesideTheScrollBars();
+        QVERIFY2(text.contains(pBar->geometry()), qPrintable(qsl("the find bar at %1 is not inside the text at %2").arg(rectText(pBar->geometry()), rectText(text))));
+        QCOMPARE(text.bottomRight() - pBar->geometry().bottomRight(), cornerOffset);
+        // The field gives up as much as the bar needs, no more
+        QCOMPARE(pBar->x() - text.left(), cornerOffset.x());
+        QVERIFY2(searchField()->width() < fieldBefore, qPrintable(qsl("the field kept its width of %1").arg(fieldBefore)));
+        QVERIFY2(searchField()->width() >= fieldLeast, qPrintable(qsl("the field is %1 wide, below its least of %2").arg(searchField()->width()).arg(fieldLeast)));
+        verifyTheFindBarButtonsShow(buttonSize);
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
+        // Room for the buttons and half the field at its least
+        narrowTheTextTo(barLeast - fieldLeast / 2 + 2 * cornerOffset.x());
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        text = textBesideTheScrollBars();
+        QCOMPARE(pBar->width(), barLeast);
+        QVERIFY2(searchField()->width() >= fieldLeast, qPrintable(qsl("the field is %1 wide, below its least of %2").arg(searchField()->width()).arg(fieldLeast)));
+        QCOMPARE(text.bottomRight() - pBar->geometry().bottomRight(), cornerOffset);
+        verifyTheFindBarButtonsShow(buttonSize);
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QVERIFY2(pBar->x() < text.left(), qPrintable(qsl("the find bar at %1 is whole inside the text at %2, too narrow for it").arg(rectText(pBar->geometry()), rectText(text))));
+
+        // With the room back, so is the bar as it was
+        QCOMPARE(luaResults(qsl("setBorderLeft(%1)").arg(leftBefore)), qsl("true"));
+        TestPixels::settle();
+        QCOMPARE(pBar->geometry(), barBefore);
+        QCOMPARE(searchField()->width(), fieldBefore);
+        verifyTheFindBarButtonsShow(buttonSize);
     }
 
     // No script can set these colours; import and the settings dialog write the two members and restyle the main

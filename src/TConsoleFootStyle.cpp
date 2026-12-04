@@ -224,7 +224,6 @@ void TConsole::applyFootStyle()
     // Sized to what it holds, which the sheet and the sizes above change; the main console's whenever it is open, in the
     // profile in front or not
     if (mType == CentralDebugConsole ? mpFindBar->isVisible() : findBarShown()) {
-        mpFindBar->resize(mpFindBar->sizeHint());
         positionFindBar();
     }
 }
