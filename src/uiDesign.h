@@ -329,7 +329,7 @@ void keepClickFocusOffControls(QWidget* pRoot);
 
 // The platform reads WA_TranslucentBackground only when it first creates a popup's surface, so call this before a
 // combo box or menu is first shown, including ones built later. Only where menuStyleSheet() reaches: a menu with
-// nothing painting its surface turns see-through all over.
+// nothing painting its surface turns see-through all over. A combo box's popup also keeps room for every row.
 void letPopupsTakeTheFieldsCorner(QWidget* pRoot);
 
 inline constexpr int scmInputContentHeight = 22;

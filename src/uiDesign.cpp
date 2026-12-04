@@ -1179,8 +1179,11 @@ QString inputStyleSheet(const ThemeTokens& tokens, const int contentHeight, cons
             + scoped({qsl("QComboBox QFrame")}) + qsl(" { border: none; margin: 0px; padding: 0px; background: transparent; }") + scoped({qsl("QComboBox QAbstractItemView")})
             + qsl(" { background-color: %1; color: %2; border: %6px solid %3; border-radius: %7px; padding: 2px;"
                   " selection-background-color: %4; selection-color: %5; outline: none; }")
-                      .arg(tokens.field.name(), tokens.text.name(), tokens.border.name(), tokens.accent.name(), tokens.accentText.name(), QString::number(scmInputBorderWidth))
+                      .arg(tokens.field.name(), tokens.text.name(), tokens.border.name(), tokens.accentSoft, tokens.accentText.name(), QString::number(scmInputBorderWidth))
                       .arg(QString::number(scmRadiusInput))
+            // A box that cannot be typed into drops its rows as menu items, painted from the box's own rule
+            + scoped({qsl("QComboBox")})
+            + qsl(" { selection-background-color: %1; selection-color: %2; }").arg(tokens.accentSoft, tokens.accentText.name())
             // Both of those hold a QLineEdit of their own, which the rules above
             // would otherwise draw as a second field inside the first, and hold to a field's height inside a box held
             // taller than one
@@ -2463,6 +2466,36 @@ protected:
         return QObject::eventFilter(pWatched, pEvent);
     }
 };
+
+// Qt sizes a combo box's popup with the box's top padding as its menu margin, which the focus frame thins, but sets the
+// room above and below the list from it only on a StyleChange: a box clicked open would lose its last row to a scroller
+class PopupMarginKeeper : public QObject
+{
+public:
+    static constexpr char scmName[] = "uiDesignPopupMarginKeeper";
+
+    explicit PopupMarginKeeper(QComboBox* pComboBox)
+    : QObject(pComboBox)
+    {
+        setObjectName(QLatin1StringView(scmName));
+    }
+
+protected:
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override
+    {
+        if (pEvent->type() == QEvent::FocusIn || pEvent->type() == QEvent::FocusOut) {
+            auto* pComboBox = qobject_cast<QComboBox*>(pWatched);
+            QAbstractItemView* pList = pComboBox ? pComboBox->view() : nullptr;
+            QWidget* pPopup = pList ? pList->window() : nullptr;
+            // Opening takes the box's focus, and the margins have to stay those the open popup was sized with
+            if (pPopup && pPopup != pComboBox->window() && !pPopup->isVisible()) {
+                QEvent styleChange(QEvent::StyleChange);
+                QCoreApplication::sendEvent(pPopup, &styleChange);
+            }
+        }
+        return QObject::eventFilter(pWatched, pEvent);
+    }
+};
 } // namespace
 
 void letPopupsTakeTheFieldsCorner(QWidget* pRoot)
@@ -2486,6 +2519,9 @@ void letPopupsTakeTheFieldsCorner(QWidget* pRoot)
         namePopupSurfaceAsNothing(pPopup);
         if (!pPopup->findChild<QObject*>(QLatin1StringView(PopupSurfaceKeeper::scmName), Qt::FindDirectChildrenOnly)) {
             pPopup->installEventFilter(new PopupSurfaceKeeper(pPopup));
+        }
+        if (!pComboBox->findChild<QObject*>(QLatin1StringView(PopupMarginKeeper::scmName), Qt::FindDirectChildrenOnly)) {
+            pComboBox->installEventFilter(new PopupMarginKeeper(pComboBox));
         }
     };
     const auto openTheMenusCorner = [](QMenu* pMenu) {
