@@ -316,9 +316,8 @@ private slots:
         QTest::newRow("renamed by clicking the next game") << qsl("click");
     }
 
-    // An icon-mode list resizes an item whose icon changes where it stands, so the entry that took no
-    // room would be drawn over the one after it. A click on that next game can commit a rename, and
-    // must still land on it
+    // An icon-mode list resizes an item whose icon changes where it stands, over the one after it; and
+    // a click on that next game can commit a rename, which must still land on that game
     void test_theSelfTestEntryGivenAnIconGetsACellOfItsOwn()
     {
         QFETCH(QString, how);
