@@ -26,7 +26,6 @@
  */
 
 #include <QMovie>
-#include <QSignalSpy>
 #include <QStringConverter>
 #include <QSvgRenderer>
 #include <QTemporaryDir>
@@ -42,7 +41,6 @@
 #include "TLuaInterpreter.h"
 #include "TMainConsole.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"

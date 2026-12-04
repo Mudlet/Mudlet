@@ -45,8 +45,6 @@
 
 #include "GroupedTest.h"
 
-using namespace std::chrono_literals;
-
 class StarterUiGaugePanelTest : public QObject
 {
     Q_OBJECT

@@ -17,7 +17,6 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 #include <chrono>
@@ -31,7 +30,6 @@
 #include "TLuaInterpreter.h"
 #include "TMainConsole.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"

@@ -39,12 +39,10 @@
 #include <QPointer>
 #include <QRhiWidget>
 #include <QScopeGuard>
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QVBoxLayout>
 #include <QWindow>
 #include <QtTest/QtTest>
-#include <chrono>
 
 #include "MudletApp.h"
 #include "PortableModeTestHelper.h"
@@ -55,7 +53,6 @@
 #include "TMap.h"
 #include "TRoomDB.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgConnectionProfiles.h"
 #include "dlgMapper.h"
 #if defined(INCLUDE_3DMAPPER)
@@ -64,8 +61,6 @@
 #include "mudlet.h"
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 class EmbeddedMapperCreationTest : public QObject
 {

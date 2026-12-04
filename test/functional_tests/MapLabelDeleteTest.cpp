@@ -35,13 +35,10 @@
 #include "TLuaInterpreter.h"
 #include "TMap.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgMapLabel.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 namespace {
 class RecordingDebugSink : public TDebug::Sink

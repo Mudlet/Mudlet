@@ -19,7 +19,6 @@
 
 #include <QAction>
 #include <QFileInfo>
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -31,12 +30,9 @@
 #include "TDetachedWindow.h"
 #include "TTabBar.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 // Muting is application-wide, so a detached window's mute items have to show
 // what is held, whichever window or script changed it, or clicking one does

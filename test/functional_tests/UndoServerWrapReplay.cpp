@@ -43,7 +43,6 @@
 #include "MudletInstanceCoordinator.h"
 #include "TMainConsole.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgConnectionProfiles.h"
 #include "mudlet.h"
 

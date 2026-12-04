@@ -47,15 +47,12 @@
 #include "VarUnit.h"
 #include "XMLexport.h"
 #include "XMLimport.h"
-#include "ctelnet.h"
 #include "dlgConnectionProfiles.h"
 #include "mudlet.h"
 
 #include <QXmlStreamReader>
 
 #include <optional>
-
-using namespace std::chrono_literals;
 
 extern "C" {
 #if defined(INCLUDE_VERSIONED_LUA_HEADERS)

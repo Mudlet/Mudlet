@@ -19,7 +19,6 @@
 
 #include <QFileInfo>
 #include <QScopeGuard>
-#include <QSignalSpy>
 #include <QTabWidget>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
@@ -40,7 +39,6 @@
 #include "TTabBar.h"
 #include "TTextEdit.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgConnectionProfiles.h"
 #include "mudlet.h"
 

@@ -36,7 +36,6 @@
 #include "TMainConsole.h"
 #include "TToolBar.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgConnectionProfiles.h"
 #include "mudlet.h"
 

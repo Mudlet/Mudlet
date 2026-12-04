@@ -30,12 +30,9 @@
 #include "TConsole.h"
 #include "TMainConsole.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 /*
  * Dropping a variable whose structure markers do not balance is only worth

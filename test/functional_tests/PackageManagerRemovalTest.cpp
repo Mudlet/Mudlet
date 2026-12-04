@@ -26,7 +26,6 @@
 #include "ProfileTestHelper.h"
 #include "TLuaInterpreter.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgPackageManager.h"
 #include "mudlet.h"
 

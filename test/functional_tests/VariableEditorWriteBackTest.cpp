@@ -46,7 +46,6 @@
 #include "VarUnit.h"
 #include "VariableTreeDelegate.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgConnectionProfiles.h"
 #include "dlgSystemMessageArea.h"
 #include "dlgTriggerEditor.h"

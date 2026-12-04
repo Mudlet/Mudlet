@@ -32,10 +32,8 @@
  * reports a link's command, hint or state, and only clearVisitedLinks() sets it.
  */
 
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
-#include <chrono>
 
 #include "MudletApp.h"
 #include "PortableModeTestHelper.h"
@@ -46,12 +44,9 @@
 #include "TConsole.h"
 #include "TMainConsole.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 class PastedLinkStateTest : public QObject
 {
@@ -93,8 +88,7 @@ private slots:
 
         auto host = TestProfile::create(mHostname, mLocalhost, mPort);
         QVERIFY2(host, "no active host available for the test");
-        QSignalSpy connectionSpy(&(host->mTelnet), &cTelnet::signal_connected);
-        QVERIFY2(connectionSpy.wait(2s), "could not connect with the host");
+        QVERIFY2(TestProfile::waitForConnection(host), "could not connect with the host");
 
         mpHost = HostManager::self()->getHost(mHostname);
         QVERIFY(mpHost);

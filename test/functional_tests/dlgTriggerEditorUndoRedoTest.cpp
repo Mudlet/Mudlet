@@ -39,7 +39,6 @@
 #include "TTreeWidget.h"
 #include "TTrigger.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgActionMainArea.h"
 #include "dlgAliasMainArea.h"
 #include "dlgConnectionProfiles.h"

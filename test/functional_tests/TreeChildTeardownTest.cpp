@@ -55,12 +55,9 @@
 #include "TelnetServerStub.h"
 #include "TimerUnit.h"
 #include "TriggerUnit.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 // A child that records, as its destruction begins, whether its parent is still a whole ParentType.
 // The parent is kept as a Tree<ParentType>* taken while it was alive, so reading its dynamic type

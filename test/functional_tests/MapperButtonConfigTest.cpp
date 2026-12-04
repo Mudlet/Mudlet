@@ -30,7 +30,6 @@
  */
 
 #include <QDockWidget>
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -42,13 +41,10 @@
 #include "TMainConsole.h"
 #include "TMap.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgMapper.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 class MapperButtonConfigTest : public QObject
 {

@@ -52,7 +52,6 @@
 #include "VarUnit.h"
 #include "XMLexport.h"
 #include "XMLimport.h"
-#include "ctelnet.h"
 #include "dlgConnectionProfiles.h"
 #include "dlgTriggerEditor.h"
 #include "mudlet.h"

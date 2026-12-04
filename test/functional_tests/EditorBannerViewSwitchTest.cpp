@@ -40,7 +40,6 @@
 #include "HostDialogs.h"
 #include "MudletInstanceCoordinator.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgConnectionProfiles.h"
 #include "dlgSystemMessageArea.h"
 #include "dlgTriggerEditor.h"

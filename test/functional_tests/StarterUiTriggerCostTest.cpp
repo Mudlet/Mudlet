@@ -43,8 +43,6 @@
 
 #include "GroupedTest.h"
 
-using namespace std::chrono_literals;
-
 class StarterUiTriggerCostTest : public QObject
 {
     Q_OBJECT

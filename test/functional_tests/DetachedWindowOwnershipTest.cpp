@@ -42,7 +42,6 @@
 #include <QFileInfo>
 #include <QMessageBox>
 #include <QMimeData>
-#include <QSignalSpy>
 #include <QTabBar>
 #include <QTimer>
 #include <QTemporaryDir>
@@ -66,7 +65,6 @@
 #include "TTabBar.h"
 #include "TelnetServerStub.h"
 #include "dlgTriggerEditor.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 #include "uiDesign.h"
 

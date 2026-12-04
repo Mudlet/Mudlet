@@ -35,7 +35,6 @@
  */
 
 #include <QFileInfo>
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QDesktopServices>
 #include <QPointer>
@@ -50,12 +49,9 @@
 #include "TDetachedWindow.h"
 #include "TLuaInterpreter.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 // Stands in for the web browser: openWebPage() ends in QDesktopServices::openUrl(),
 // which would otherwise launch one on the test machine

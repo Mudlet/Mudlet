@@ -40,7 +40,6 @@
 #include "TTextEdit.h"
 #include "TToolBar.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"

@@ -30,7 +30,6 @@
 #include "ProfileTestHelper.h"
 #include "TMainConsole.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgModuleManager.h"
 #include "mudlet.h"
 

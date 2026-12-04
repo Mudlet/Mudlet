@@ -45,7 +45,6 @@
 #include "TimerUnit.h"
 #include "TriggerUnit.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 using namespace std::chrono_literals;

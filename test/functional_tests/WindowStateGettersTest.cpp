@@ -25,10 +25,8 @@
  */
 
 #include <QFileInfo>
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
-#include <chrono>
 
 #include "MudletApp.h"
 #include "PortableModeTestHelper.h"
@@ -39,13 +37,10 @@
 #include "TMainConsole.h"
 #include "TTextEdit.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgConnectionProfiles.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 class WindowStateGettersTest : public QObject
 {

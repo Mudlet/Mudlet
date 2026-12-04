@@ -35,7 +35,6 @@
 #include "TScript.h"
 #include "TTreeWidget.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgConnectionProfiles.h"
 #include "dlgScriptsMainArea.h"
 #include "dlgTriggerEditor.h"

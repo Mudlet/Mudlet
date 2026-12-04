@@ -18,7 +18,6 @@
  ***************************************************************************/
 
 #include <QClipboard>
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 #include <chrono>
@@ -35,7 +34,6 @@
 #include "TMxpFrameWidgets.h"
 #include "TTextEdit.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"

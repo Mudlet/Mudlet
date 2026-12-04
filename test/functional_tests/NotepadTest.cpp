@@ -43,7 +43,6 @@
 #include "MudletInstanceCoordinator.h"
 #include "dlgConnectionProfiles.h"
 #include "dlgNotepad.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 #include "uiDesign.h"
 

@@ -32,7 +32,6 @@
  */
 
 #include <QFileInfo>
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QToolBar>
 #include <QToolButton>
@@ -44,12 +43,9 @@
 #include "MudletInstanceCoordinator.h"
 #include "TDetachedWindow.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 class DetachedWindowToolBarIconSizeTest : public QObject
 {

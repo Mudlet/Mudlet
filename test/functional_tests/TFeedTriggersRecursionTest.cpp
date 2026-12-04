@@ -20,7 +20,6 @@
 #include <QFileInfo>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
-#include <chrono>
 
 #include "MudletApp.h"
 #include "PortableModeTestHelper.h"
@@ -36,8 +35,6 @@
 #include "mudlet.h"
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 // Validates the guards that stop a self-feeding trigger (one whose action calls
 // feedTriggers() or feedTelnet() with text that re-matches it) from recursing the

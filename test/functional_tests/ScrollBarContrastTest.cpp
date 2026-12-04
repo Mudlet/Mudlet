@@ -21,7 +21,6 @@
 #include <QProxyStyle>
 #include <QScopeGuard>
 #include <QScrollBar>
-#include <QSignalSpy>
 #include <QStyleFactory>
 #include <QStyleOptionSlider>
 #include <QTemporaryDir>
@@ -36,7 +35,6 @@
 #include "TLuaInterpreter.h"
 #include "TMainConsole.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
