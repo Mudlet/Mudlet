@@ -321,6 +321,59 @@ private slots:
         mudlet::self()->setAppearance(enums::Appearance::systemSetting);
     }
 
+    void test_aComboBoxOpensWithEveryItemInView_data()
+    {
+        QTest::addColumn<int>("appearance");
+        QTest::newRow("light") << static_cast<int>(enums::Appearance::light);
+        QTest::newRow("dark") << static_cast<int>(enums::Appearance::dark);
+    }
+
+    // A short list fits without a scroll arrow, and the item under the pointer reads
+    void test_aComboBoxOpensWithEveryItemInView()
+    {
+        QFETCH(int, appearance);
+        setAppearance(static_cast<enums::Appearance>(appearance));
+        QComboBox* pComboBox = mpPreferences->comboBox_toolBarVisibility;
+        QWidget* pPage = pComboBox;
+        while (pPage->parentWidget() && !qobject_cast<QStackedWidget*>(pPage->parentWidget())) {
+            pPage = pPage->parentWidget();
+        }
+        auto* pStack = qobject_cast<QStackedWidget*>(pPage->parentWidget());
+        QVERIFY2(pStack, "SETUP: the toolbar choice is not on a page of the settings stack");
+        pStack->setCurrentWidget(pPage);
+        QTRY_VERIFY_WITH_TIMEOUT(pComboBox->isVisible(), 2000);
+        const int itemCount = pComboBox->count();
+        QVERIFY2(itemCount > 1 && itemCount <= pComboBox->maxVisibleItems(), "SETUP: the list is meant to fit without scrolling");
+
+        for (int opening = 1; opening <= 2; ++opening) {
+            QTest::mouseClick(pComboBox, Qt::LeftButton, Qt::NoModifier, pComboBox->rect().center());
+            QAbstractItemView* pList = pComboBox->view();
+            QTRY_VERIFY_WITH_TIMEOUT(pList->isVisible(), 2000);
+            QVERIFY2(pList->verticalScrollBar()->maximum() == 0,
+                     qPrintable(qsl("opening %1: the list of %2 scrolls by %3px").arg(QString::number(opening), QString::number(itemCount), QString::number(pList->verticalScrollBar()->maximum()))));
+            const QRect lastRow = pList->visualRect(pList->model()->index(itemCount - 1, 0));
+            QVERIFY2(lastRow.bottom() <= pList->viewport()->rect().bottom(),
+                     qPrintable(qsl("opening %1: the last item (%2) is cut off by the list's viewport (%3)")
+                                        .arg(QString::number(opening), QDebug::toString(lastRow), QDebug::toString(pList->viewport()->rect()))));
+            if (opening == 1) {
+                const QModelIndex chosen = pList->model()->index(1, 0);
+                pList->setCurrentIndex(chosen);
+                QWidget* pPopup = pList->window();
+                const QImage shot = pPopup->grab().toImage();
+                // At the viewport's trailing edge, past the words: a row's rectangle runs on past the viewport
+                const QRect row = pList->visualRect(chosen);
+                const QPoint inRow = pList->viewport()->mapTo(pPopup, QPoint(pList->viewport()->width() - 6, row.center().y()));
+                const QColor fill = shot.pixelColor(inRow * shot.devicePixelRatio());
+                // A popup draws its items as menu items, from the box's own palette
+                const QColor ink = pComboBox->palette().color(QPalette::HighlightedText);
+                const qreal ratio = uiDesign::contrastRatio(ink, fill);
+                QVERIFY2(ratio >= uiDesign::scmTextMinimumRatio, qPrintable(qsl("the highlighted item is %1 on %2, %3:1").arg(ink.name(), fill.name(), QString::number(ratio, 'f', 2))));
+            }
+            pComboBox->hidePopup();
+            QTRY_VERIFY_WITH_TIMEOUT(!pList->isVisible(), 2000);
+        }
+    }
+
     // The dialog opens in one theme and is asked for the other while it is
     // still on screen. Nothing here reads a colour this test chose: the shell
     // is only required to end up on the same side of the light/dark line as

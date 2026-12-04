@@ -331,6 +331,17 @@ pass and again wherever a window builds a combo box after that pass, the way
 `keepClickFocusOffControls()` does. The list's own 2px padding is what keeps its
 square viewport inside the arc, so nothing else needs clipping.
 
+The same call keeps the popup's height right. Where the style opens the list
+over the field, Qt gives it a margin above and below that a stylesheet takes
+from the field's top padding, and the focus frame takes a pixel of that padding.
+Qt lays those margins out once but sizes the popup at each opening, after the
+click has focused the box, so it came out two pixels short and a scroll arrow
+took the last item away. The popup is told its style changed whenever the box
+gains or loses the focus while it is closed, which lays the margins out again.
+Its highlighted item is drawn from the box's own selection colours, not the
+list's, so both rules take the same accent wash that `accentText` is walked to
+read on.
+
 A menu is a popup too, and takes the same corner from the same call - said on
 the menu itself, which *is* its own window rather than a list living inside
 one. Every `QMenu` under the container is opened up, and the container when it
