@@ -37,7 +37,8 @@
  * name, a tooltip line saying why, and a warning in the log.
  *
  * So this test pins both halves: no plate where artwork was never offered, a
- * plate where it was offered and would not load.
+ * plate where it was offered and would not load. It also checks the blank entry
+ * takes no room in the grid, so it cannot show up as a gap.
  *
  * A spec cannot reach this: the connection dialog is C++ only, with no Lua way
  * to open it or to read its list.
@@ -52,6 +53,7 @@
 #include <QtTest/QtTest>
 
 #include <QListWidget>
+#include <QScopeGuard>
 #include <QTabBar>
 
 #include "MudletInstanceCoordinator.h"
@@ -63,6 +65,8 @@
 #include "uiDesign.h"
 
 #include "GroupedTest.h"
+
+using namespace std::chrono_literals;
 
 class SelfTestProfileIconTest : public QObject
 {
@@ -193,6 +197,73 @@ private slots:
         pTabBar->setCurrentIndex(1); // "All games"
         pDialog->fillout_form();
         verifyEntryIsListedWithoutArtwork(pDialog, mSelfTest, qsl("'All games'"));
+
+        pDialog->deleteLater();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
+
+    // Drawn as nothing, the entry has to take up no room either: given a chip-sized cell it left a
+    // blank first cell in "My games", pushing a profile and its copies along and the last onto a new row
+    void test_theSelfTestEntryLeavesNoGapInTheGrid()
+    {
+        const QString profileName = qsl("Test-GridPacking");
+        const QStringList profiles{profileName, profileName + qsl("1"), profileName + qsl("2")};
+        const auto removeFolders = qScopeGuard([this, profiles]() {
+            for (const QString& name : profiles) {
+                QDir(MudletApp::getMudletPath(enums::profileHomePath, name)).removeRecursively();
+            }
+            QDir(MudletApp::getMudletPath(enums::profileHomePath, mSelfTest)).removeRecursively();
+        });
+        QVERIFY(QDir().mkpath(MudletApp::getMudletPath(enums::profileHomePath, profileName)));
+        // on disk, so "My games" lists it in a release build as well
+        QVERIFY(QDir().mkpath(MudletApp::getMudletPath(enums::profileHomePath, mSelfTest)));
+
+        auto* pDialog = new dlgConnectionProfiles();
+        pDialog->show();
+        QVERIFY(QTest::qWaitForWindowExposed(pDialog));
+        auto* pTabBar = pDialog->findChild<QTabBar*>(qsl("gamesTabBar"));
+        QVERIFY(pTabBar);
+        pTabBar->setCurrentIndex(0); // "My games"
+        pDialog->fillout_form();
+        QListWidget* pList = pDialog->listWidget_profiles;
+
+        QListWidgetItem* pSelfTestItem = listedItem(pDialog, mSelfTest);
+        QListWidgetItem* pProfileItem = listedItem(pDialog, profileName);
+        QVERIFY(pSelfTestItem);
+        QVERIFY(pProfileItem);
+        QVERIFY2(pList->row(pSelfTestItem) < pList->row(pProfileItem), "SETUP: the self-test entry is listed after the profile, so it has nothing to push along");
+
+        pList->setCurrentItem(pProfileItem);
+        for (int copy = 0; copy < 2; ++copy) {
+            pDialog->slot_copyProfile();
+            QVERIFY(QTest::qWaitFor(
+                    [pDialog]() {
+                        return !pDialog->mCopyingProfile;
+                    },
+                    10s));
+        }
+
+        QList<QRect> rects;
+        for (const QString& name : profiles) {
+            QListWidgetItem* pItem = listedItem(pDialog, name);
+            QVERIFY2(pItem, qPrintable(qsl("'%1' is not listed under 'My games' at all").arg(name)));
+            rects << pList->visualRect(pList->indexFromItem(pItem));
+        }
+        const int cellWidth = rects.first().width();
+        const QRect selfTestRect = pList->visualRect(pList->indexFromItem(pSelfTestItem));
+        QVERIFY2(selfTestRect.width() < cellWidth / 2, qPrintable(qsl("the self-test entry draws nothing yet is %1 pixels wide, against %2 for a profile").arg(selfTestRect.width()).arg(cellWidth)));
+        QVERIFY2(rects.first().left() < cellWidth, qPrintable(qsl("'%1' starts %2 pixels in, so a blank cell sits before it").arg(profileName).arg(rects.first().left())));
+        // the list is kept three cells wide, so the three profiles share one row
+        for (int i = 1; i < rects.size(); ++i) {
+            QVERIFY2(rects.at(i).top() == rects.at(i - 1).top() && rects.at(i).left() == rects.at(i - 1).right() + 1,
+                     qPrintable(qsl("'%1' at %2,%3 does not sit right after '%4' at %5,%6")
+                                        .arg(profiles.at(i))
+                                        .arg(rects.at(i).left())
+                                        .arg(rects.at(i).top())
+                                        .arg(profiles.at(i - 1))
+                                        .arg(rects.at(i - 1).left())
+                                        .arg(rects.at(i - 1).top())));
+        }
 
         pDialog->deleteLater();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);

@@ -126,6 +126,7 @@ QColor ProfileChipDelegate::chosenInk() const
 }
 
 static constexpr int scmChipHaloRoom = ProfileChipDelegate::scmChipHaloGap + ProfileChipDelegate::scmChipHaloWidth;
+static constexpr QSize scmChipCellSize{scmProfileChipWidth + 2 * scmChipHaloRoom, scmProfileChipHeight + 2 * scmChipHaloRoom};
 
 // Not the style's decoration rectangle: that lays the picture against the top of a
 // taller row, leaving no room under it for the halo
@@ -147,9 +148,12 @@ QRect ProfileChipDelegate::chipRect(const QListView* pView, const QModelIndex& i
 
 QSize ProfileChipDelegate::sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const
 {
-    Q_UNUSED(option)
-    Q_UNUSED(index)
-    return {scmProfileChipWidth + 2 * scmChipHaloRoom, scmProfileChipHeight + 2 * scmChipHaloRoom};
+    // An entry without artwork, such as the self-test one, is meant to be invisible, so it must
+    // not hold a chip-sized blank slot in the grid either
+    if (index.data(Qt::DecorationRole).value<QIcon>().isNull()) {
+        return QStyledItemDelegate::sizeHint(option, index);
+    }
+    return scmChipCellSize;
 }
 
 void ProfileChipDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const
@@ -2250,8 +2254,7 @@ void dlgConnectionProfiles::fitGamesListToItsColumns()
     QScrollBar* pScrollBar = pList->verticalScrollBar();
     const int wrapRoom = pStyle->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, pScrollBar) + 1;
     const int scrollBarRoom = qMax(wrapRoom, pScrollBar->sizeHint().width());
-    const int cellWidth = mpProfileChipDelegate->sizeHint(QStyleOptionViewItem(), QModelIndex()).width();
-    pList->setMinimumWidth(columns * cellWidth + 2 * pList->frameWidth() + scrollBarRoom + frameAroundContents);
+    pList->setMinimumWidth(columns * scmChipCellSize.width() + 2 * pList->frameWidth() + scrollBarRoom + frameAroundContents);
 }
 
 // A QTextBrowser reports the same size hint whatever it holds, so shrinking the
