@@ -1819,6 +1819,14 @@ void TTextEdit::paintNothing(const QRect& r)
     update();
 }
 
+// For a pane whose last layout measured no columns or rows. The cached screen is
+// built this many columns wide, so a guess costs a tall pane narrower than one
+// column many times its own size; such a pane still shows part of a column.
+int TTextEdit::measuredScreenWidth() const
+{
+    return std::max(mpConsole->getType() == TConsole::MainConsole ? 40 : 1, drawnColumnCount());
+}
+
 void TTextEdit::paintEvent(QPaintEvent* e)
 {
     mSincePaint.restart();
@@ -1842,7 +1850,7 @@ void TTextEdit::paintEvent(QPaintEvent* e)
 
     if (mScreenHeight <= 0 || mScreenWidth <= 0) {
         mScreenHeight = height() / mFontHeight;
-        mScreenWidth = 100;
+        mScreenWidth = measuredScreenWidth();
         if (mScreenHeight <= 0) {
             paintNothing(rect);
             return;
@@ -2718,7 +2726,7 @@ bool TTextEdit::establishSelectedText()
 
     if (mScreenHeight <= 0 || mScreenWidth <= 0) {
         mScreenHeight = height() / mFontHeight;
-        mScreenWidth = 100;
+        mScreenWidth = measuredScreenWidth();
         if (mScreenHeight <= 0) {
             qWarning().nospace() << "TTextEdit::establishSelectedText() ERROR - pane is only " << height() << "px high, too short for a line of text";
             return false;

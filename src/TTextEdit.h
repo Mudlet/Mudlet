@@ -228,6 +228,7 @@ private:
     void slideScreenWindow(int deviceRows);
     bool backgroundIsOpaque() const;
     void paintNothing(const QRect&);
+    int measuredScreenWidth() const;
     // Coalescing replacement for update() on the paths that new output drives.
     // Those paints run inside the receive loop, so one per network packet
     // delays the next packet; capping them at one per paintPaceMs() lets a
