@@ -310,17 +310,18 @@ private slots:
 
     void test_theSelfTestEntryGivenAnIconGetsACellOfItsOwn_data()
     {
-        QTest::addColumn<bool>("byRenaming");
-        QTest::newRow("custom color") << false;
-        QTest::newRow("renamed") << true;
+        QTest::addColumn<QString>("how");
+        QTest::newRow("custom color") << qsl("color");
+        QTest::newRow("renamed from the keyboard") << qsl("keyboard");
+        QTest::newRow("renamed by clicking the next game") << qsl("click");
     }
 
     // An icon-mode list resizes an item whose icon changes where it stands, so the entry that took no
-    // room would be drawn over the one after it. A rename can be committed by clicking that next game,
-    // so it must not move from under the pointer either
+    // room would be drawn over the one after it. A click on that next game can commit a rename, and
+    // must still land on it
     void test_theSelfTestEntryGivenAnIconGetsACellOfItsOwn()
     {
-        QFETCH(bool, byRenaming);
+        QFETCH(QString, how);
         const QString profileName = qsl("Test-GridIconGiven");
         const QString renamed = qsl("Test-RenamedSelfTest");
         const auto restore = qScopeGuard([this, profileName, renamed]() {
@@ -349,13 +350,25 @@ private slots:
         QVERIFY2(pList->visualRect(pList->indexFromItem(pSelfTestItem)).isEmpty(), "SETUP: the self-test entry already takes room, so there is nothing for an icon to change");
         const QRect profileRectBefore = pList->visualRect(pList->indexFromItem(listedItem(pDialog, profileName)));
 
-        QString shownName = mSelfTest;
-        if (byRenaming) {
-            pDialog->profile_name_entry->setText(renamed);
-            pDialog->slot_saveName();
-            shownName = renamed;
-        } else {
+        const QString shownName = how == qsl("color") ? mSelfTest : renamed;
+        if (how == qsl("color")) {
             pDialog->setIconOfListedProfile(mSelfTest, pDialog->customIcon(mSelfTest, QColor(Qt::red)));
+        } else {
+            pDialog->activateWindow();
+            QVERIFY(QTest::qWaitForWindowActive(pDialog));
+            pDialog->profile_name_entry->setFocus();
+            QVERIFY(QTest::qWaitFor(
+                    [pDialog]() {
+                        return pDialog->profile_name_entry->hasFocus();
+                    },
+                    5s));
+            pDialog->profile_name_entry->setText(renamed);
+            if (how == qsl("keyboard")) {
+                QTest::keyClick(pDialog->profile_name_entry, Qt::Key_Tab);
+            } else {
+                QTest::mouseClick(pList->viewport(), Qt::LeftButton, Qt::NoModifier, profileRectBefore.center());
+            }
+            QVERIFY2(!pDialog->profile_name_entry->hasFocus(), "SETUP: the name field kept the focus, so the rename was never committed");
         }
         QCoreApplication::processEvents();
 
@@ -364,7 +377,6 @@ private slots:
         QVERIFY2(pGivenItem, qPrintable(qsl("'%1' is not listed under 'My games' at all").arg(shownName)));
         QVERIFY(pProfileItem);
         QVERIFY2(!pGivenItem->icon().isNull(), "SETUP: the entry was not given an icon");
-        QCOMPARE(pList->currentItem(), pGivenItem);
         const QRect givenRect = pList->visualRect(pList->indexFromItem(pGivenItem));
         const QRect profileRect = pList->visualRect(pList->indexFromItem(pProfileItem));
         QVERIFY2(givenRect.size() == profileRect.size() && !givenRect.intersects(profileRect),
@@ -375,16 +387,14 @@ private slots:
                                     .arg(profileName)
                                     .arg(profileRect.left())
                                     .arg(profileRect.top())));
-        if (byRenaming) {
-            QVERIFY2(profileRect == profileRectBefore,
-                     qPrintable(qsl("renaming the self-test entry moved '%1' from %2,%3 to %4,%5, from under a click that commits the rename")
-                                        .arg(profileName)
-                                        .arg(profileRectBefore.left())
-                                        .arg(profileRectBefore.top())
-                                        .arg(profileRect.left())
-                                        .arg(profileRect.top())));
+        if (how == qsl("click")) {
+            QVERIFY2(pList->currentItem() == pProfileItem, qPrintable(qsl("the click that committed the rename did not pick '%1', the game it was aimed at").arg(profileName)));
+            QVERIFY2(profileRect == profileRectBefore, qPrintable(qsl("committing the rename moved '%1' from under the click").arg(profileName)));
         } else {
-            QVERIFY2(profileRect.top() == givenRect.top() && profileRect.left() == givenRect.right() + 1, qPrintable(qsl("'%1' was not moved along to make way for '%2'").arg(profileName, shownName)));
+            // where the selection already is, so it stays in view
+            QVERIFY2(pList->currentItem() == pGivenItem, qPrintable(qsl("'%1' is no longer the current entry").arg(shownName)));
+            QVERIFY2(profileRect.top() == givenRect.top() && profileRect.left() == givenRect.right() + 1,
+                     qPrintable(qsl("'%1' did not get its cell where it was listed, before '%2'").arg(shownName, profileName)));
         }
 
         pDialog->deleteLater();
