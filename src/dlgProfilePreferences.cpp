@@ -2673,13 +2673,15 @@ void dlgProfilePreferences::showInputLineFontOrigin()
     // before the editor has gone rather than a moment after, as the shared restoration does: in between, the window
     // system hands the focus to the main window and shows it in front for a frame
     disconnect(pEditor, &dlgTriggerEditor::editorClosing, nullptr, nullptr);
-    connect(pEditor, &dlgTriggerEditor::editorClosing, this, [this, profileName = mpHost->getName()]() {
-        if (!isVisible()) {
+    // The editor's to keep: this window deletes itself as it closes, and a handler that went with it would leave an
+    // editor still open with nowhere to hand the focus
+    connect(pEditor, &dlgTriggerEditor::editorClosing, pEditor, [pSettings = QPointer<dlgProfilePreferences>(this), profileName = mpHost->getName()]() {
+        if (!pSettings || !pSettings->isVisible()) {
             mudlet::restoreProfileFocus(profileName);
             return;
         }
-        raise();
-        activateWindow();
+        pSettings->raise();
+        pSettings->activateWindow();
     });
     // Not showNormal(), which would take a maximized or full-screen editor out of that state
     pEditor->setWindowState(pEditor->windowState() & ~Qt::WindowMinimized);

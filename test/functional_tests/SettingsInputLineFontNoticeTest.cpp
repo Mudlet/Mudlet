@@ -786,6 +786,23 @@ private slots:
         QVERIFY2(!mainWindowTookFocus, "the main window was given the focus between the editor and the settings");
     }
 
+    // The settings delete themselves as they close, which must not take the editor's way back to the profile with them
+    void test_closingTheEditorAfterTheSettingsComesBackToTheProfile()
+    {
+        openPreferences();
+        QVERIFY(runLua(qsl("noticeProfileSheet([[%1]])").arg(sizeSheet())));
+        followTheLink();
+        dlgTriggerEditor* pEditor = editor();
+        QVERIFY(pEditor);
+        TestPixels::settle();
+        delete mpPreferences;
+        mpPreferences = nullptr;
+        pEditor->activateWindow();
+        QTRY_COMPARE(QApplication::activeWindow(), pEditor);
+        pEditor->close();
+        QTRY_COMPARE(QApplication::activeWindow(), mudlet::self());
+    }
+
     // The second sentence takes one line of its own and no more, the card grows by the note alone, and a note that goes
     // gives all of its room back
     void test_theSecondSentenceTakesOneLineOfItsOwn()
