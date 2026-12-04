@@ -554,9 +554,17 @@ private slots:
         QVERIFY2(pFiles, "there is no 'listWidget_addedFiles'");
         const QPoint edge(pFiles->width() / 2, 0);
         const QColor resting = TestPixels::sampled(pFiles->grab().toImage(), edge);
+        const QRect restingViewport = pFiles->viewport()->geometry();
         pFiles->setFocus(Qt::TabFocusReason);
         QTRY_VERIFY2(pFiles->hasFocus(), "the file list never took the focus");
         TestPixels::settle();
+        QVERIFY2(pFiles->viewport()->geometry() == restingViewport,
+                 qPrintable(qsl("the file list's contents moved from %1 to %2 when it took the focus, so the file names shift")
+                                    .arg(TestPixels::describe(restingViewport), TestPixels::describe(pFiles->viewport()->geometry()))));
+        // Qt does not lay the list out again for :focus, so the wider border's room has to be there at rest
+        QVERIFY2(restingViewport.top() >= uiDesign::scmFocusBorderWidth && restingViewport.left() >= uiDesign::scmFocusBorderWidth,
+                 qPrintable(qsl("the file list's contents start at %1, inside its %2px focus border, so the files paint over the ring")
+                                    .arg(TestPixels::describe(restingViewport), QString::number(uiDesign::scmFocusBorderWidth))));
         // Both ends of the dash pattern's step, so a gap at the middle cannot hide the ink
         const QImage focusedList = pFiles->grab().toImage();
         const QColor focus = uiDesign::themeTokens().focus;

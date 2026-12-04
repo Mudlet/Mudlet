@@ -972,10 +972,16 @@ void dlgPackageExporter::applyPackageExporterShellStyle()
             // Dashed, not the input recipe's solid hairline: the dashed edge says it takes a drop
             + qsl("#Icon { background-color: %1; border: %2px dashed %3; border-radius: %4px; }").arg(tokens.card.name(), hairline, tokens.border.name(), QString::number(uiDesign::scmRadiusInput))
             + qsl("#Icon[%1=\"true\"] { background-color: %2; border-color: %3; }").arg(QLatin1String(scmProp_iconDropTarget), tokens.accentSoft, tokens.accent.name())
-            + qsl("#exporterDetailsColumn QListWidget#listWidget_addedFiles { background-color: %1; color: %2; border: %3px dashed %4; border-radius: %5px; }")
-                      .arg(tokens.field.name(), tokens.text.name(), hairline, tokens.border.name(), QString::number(uiDesign::scmRadiusInput))
+            // The padding is the focus border's extra width, given back on focus so the file names stay put
+            + qsl("#exporterDetailsColumn QListWidget#listWidget_addedFiles { background-color: %1; color: %2; border: %3px dashed %4; border-radius: %5px; padding: %6px; }")
+                      .arg(tokens.field.name(),
+                           tokens.text.name(),
+                           hairline,
+                           tokens.border.name(),
+                           QString::number(uiDesign::scmRadiusInput),
+                           QString::number(uiDesign::scmFocusBorderWidth - uiDesign::scmInputBorderWidth))
             // Still dashed: it is a drop zone with the focus, and Delete takes a file off it
-            + qsl("#exporterDetailsColumn QListWidget#listWidget_addedFiles:focus { border: %1px dashed %2; }").arg(QString::number(uiDesign::scmFocusBorderWidth), tokens.focus.name())
+            + qsl("#exporterDetailsColumn QListWidget#listWidget_addedFiles:focus { border: %1px dashed %2; padding: 0px; }").arg(QString::number(uiDesign::scmFocusBorderWidth), tokens.focus.name())
             // A label, not a placeholder, so held to the text contrast floor
             + qsl("#exporterAssetsEmpty { color: %1; background: transparent; }").arg(uiDesign::readableOn(tokens.field, tokens.disabledText, tokens.text, uiDesign::scmTextMinimumRatio).name())
             + uiDesign::scrollBarStyleSheet(qsl("#textEdit_description"), tokens, tokens.field)
