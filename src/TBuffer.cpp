@@ -3080,6 +3080,8 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch)
     }
     const bool printedLineEnded = mpModel && mpModel->mPrintedLineEnded;
     const bool passCommittedLines = mpModel && mpModel->mPassCommittedLines;
+    const QPoint userCursorBeforePass = mpModel ? mpModel->mUserCursor : QPoint();
+    const int engineCursorBeforePass = mpModel ? mpModel->mEngineCursor : 0;
     if (Q_LIKELY(mpModel)) {
         mpModel->endPrintedLine();
         ++mpModel->mLinesCommitted;
@@ -3184,6 +3186,11 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch)
     const int lastLine = static_cast<int>(lineBuffer.size()) - 1;
     const bool dropEmptyPrompt = emptyPrompt && !fillsPassLine && !passLineTaken && linkLooksLine >= 0 && linkLooksLine == lastLine && linkLooksLastLine == linkLooksLine
                                  && (!belowOpenText || linkLooksLine == lineIndex) && lineBuffer.at(lastLine) == emptyPromptText;
+    // An empty prompt is not copied as it arrives, so for one that stays on screen the text left open above it
+    // is ended here, and what triggers wrote onto it goes out as its line
+    if (emptyPrompt && !dropEmptyPrompt && Q_UNLIKELY(MudletApp::smMirrorToStdOut) && Q_LIKELY(mpModel)) {
+        mpModel->mirrorKeptEmptyPrompt((linkLooksLine >= 0 && !passLineTaken && !fillsPassLine) ? linkLooksLine : -1, emptyPromptText);
+    }
     if (Q_LIKELY(mpModel) && Q_UNLIKELY(mpModel->mNotifier.lineShownConnected())) {
         const bool shown = (passRan ? shownFirst >= 0 : mCommitLineIndices.last() >= 0) && !passLineTaken && !dropEmptyPrompt;
         emit mpModel->mNotifier.lineShown(shown ? shownFirst : -1, shown ? shownLast : -1);
@@ -3231,6 +3238,17 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch)
             wrapGapBuffer.pop_back();
             if (mLineIdsKept) {
                 lineIdBuffer.pop_back();
+            }
+            // A cursor still on the removed line is set back to its place from before the prompt; not clamped, as
+            // isPrompt() depends on the cursors being past the end for an enclosing trigger whose own line was deleted
+            if (Q_LIKELY(mpModel)) {
+                const int lastKeptLine = static_cast<int>(lineBuffer.size()) - 1;
+                if (mpModel->mUserCursor.y() > lastKeptLine) {
+                    mpModel->mUserCursor = userCursorBeforePass;
+                }
+                if (mpModel->mEngineCursor > lastKeptLine) {
+                    mpModel->mEngineCursor = engineCursorBeforePass;
+                }
             }
         } else {
             lineBuffer.back().clear();

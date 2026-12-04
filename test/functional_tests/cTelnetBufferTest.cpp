@@ -783,6 +783,63 @@ private slots:
         QVERIFY2(mpHost->mainConsoleView()->buffer.promptBuffer.at(lineIndexOf(qsl("ECHOED_Q"))), "the empty prompt a trigger echoed into lost its prompt mark");
     }
 
+    void emptyPromptBelowOpenScriptTextLeavesTheCursorsWhereTheyWere_data()
+    {
+        QTest::addColumn<char>("marker");
+        QTest::newRow("EOR") << TN_EOR;
+        QTest::newRow("GA") << TN_GA;
+    }
+
+    // The row an empty prompt adds below script text left open is removed again, so the trigger pass's
+    // cursors on it go back to where they were and a script can still write at them
+    void emptyPromptBelowOpenScriptTextLeavesTheCursorsWhereTheyWere()
+    {
+        QFETCH(char, marker);
+        TLuaInterpreter* lua = mpHost->getLuaInterpreter();
+        feedRead("\r\n");
+        feedRead("TEXT_O\r\n");
+        QVERIFY(lua->compileAndExecuteScript(qsl("echo(\"OPEN_O\") cursorBeforeMarker = getLineNumber()")));
+        QByteArray data;
+        data += TN_IAC;
+        data += marker;
+
+        feedRead(data);
+
+        QCOMPARE(linesFrom(qsl("TEXT_O")), (QStringList{qsl("TEXT_O"), qsl("OPEN_O")}));
+        QVERIFY(lua->compileAndExecuteScript(qsl("cursorAfterMarker, lastLineAfterMarker = getLineNumber(), getLastLineNumber()")));
+        QCOMPARE(luaInteger("cursorAfterMarker"), luaInteger("cursorBeforeMarker"));
+        QVERIFY(luaInteger("cursorAfterMarker") <= luaInteger("lastLineAfterMarker"));
+        QVERIFY(mpHost->mainConsoleModel().mEngineCursor <= luaInteger("lastLineAfterMarker"));
+        QVERIFY(lua->compileAndExecuteScript(qsl("insertLink(\"LINK_O\", \"\", \"\") echo(\"\\n\")")));
+        QCOMPARE(linesFrom(qsl("TEXT_O")), (QStringList{qsl("LINK_OTEXT_O"), qsl("OPEN_O"), QString()}));
+    }
+
+    // An empty prompt a trigger feeds goes again from below the trigger's line, and the cursors stay where the
+    // trigger had them: on its line, or past the end once it deleted that line, which isPrompt() goes by
+    void emptyPromptATriggerFeedsLeavesTheTriggersCursorsAsTheyWere()
+    {
+        TLuaInterpreter* lua = mpHost->getLuaInterpreter();
+        feedRead("\r\n");
+        QVERIFY(lua->compileAndExecuteScript(qsl("feedingLineTrigger = tempRegexTrigger([[^TEXT_K$]], function() feedTriggers('\\255') feedingLineCursor = getLineNumber() end)\n"
+                                                 "gaggingPromptTrigger = tempRegexTrigger([[^PROMPT_K> $]], function() deleteLine() feedTriggers('\\255') gaggedPromptWasPrompt = isPrompt() end)")));
+        auto killTriggers = qScopeGuard([lua]() {
+            lua->compileAndExecuteScript(qsl("killTrigger(feedingLineTrigger) killTrigger(gaggingPromptTrigger)"));
+        });
+        QSignalSpy committed(&mpHost->mainConsoleModel().mNotifier, &TConsoleModelNotifier::lineCommitted);
+        QByteArray data("TEXT_K\r\nPROMPT_K> ");
+        data += TN_IAC;
+        data += TN_GA;
+        data += "AFTER_K\r\n";
+
+        feedRead(data);
+
+        // The three lines sent and the two empty prompts fed
+        QCOMPARE(committed.count(), 5);
+        QCOMPARE(luaInteger("feedingLineCursor"), lineIndexOf(qsl("TEXT_K")));
+        QVERIFY2(luaBoolean("gaggedPromptWasPrompt"), "isPrompt() was false in a trigger that gagged its prompt and then fed an empty one");
+        QCOMPARE(linesFrom(qsl("TEXT_K")), (QStringList{qsl("TEXT_K"), qsl("AFTER_K"), QString()}));
+    }
+
     void promptWithTextIsKept()
     {
         feedRead("\r\n");
