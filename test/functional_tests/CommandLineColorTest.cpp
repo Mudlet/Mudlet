@@ -176,6 +176,27 @@ private slots:
         QTest::qWait(50ms);
         QCOMPARE(paintedBackground(), QColor(200, 100, 0));
     }
+
+    void test_aliasTintFollowsNewColors()
+    {
+        mpHost->mHighlightAliasesInInput = true;
+        runLua(qsl("tintProbeAlias = tempAlias([[^look]], [[]])"));
+        applyColors(Qt::white, QColor(20, 20, 20));
+        commandLine()->setPlainText(qsl("look"));
+        QTest::qWait(50ms);
+        QCOMPARE(commandLine()->extraSelections().size(), 1);
+        const QColor darkTint = commandLine()->extraSelections().first().format.background().color();
+
+        applyColors(Qt::black, QColor(240, 240, 240));
+        QFocusEvent focusIn(QEvent::FocusIn);
+        QApplication::sendEvent(commandLine(), &focusIn);
+        QTest::qWait(50ms);
+        QCOMPARE(commandLine()->extraSelections().size(), 1);
+        QVERIFY(commandLine()->extraSelections().first().format.background().color() != darkTint);
+
+        commandLine()->clear();
+        runLua(qsl("killAlias(tintProbeAlias)"));
+    }
 };
 
 #include "CommandLineColorTest.moc"
