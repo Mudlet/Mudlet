@@ -26,6 +26,10 @@ Geyser.MainCommandLine.parent = Geyser.Window
 -- resizes the main window, and Geyser repositions every window from that event.
 local ownCall
 
+-- The instance whose last placement went through, while the line is still where it put it. Only it puts the
+-- line back: placing the line where it is already raises no event that would tell the one before to let go.
+local owner
+
 -- From its bottom edge up to the top of its container, or what setMaxHeight() gave; nil, for no limit, in Geyser's root
 local function maxHeightFor(self, y, height)
   if self.maxHeight then
@@ -48,11 +52,21 @@ local function placeLine(self)
   if not ok then
     error(placed, 2)
   end
+  if placed then
+    if owner and owner ~= self then
+      owner.placed = false
+    end
+    owner = self
+  end
   return placed, err
 end
 
 local function releaseLine(self)
   self.placed = false
+  if owner ~= self then
+    return
+  end
+  owner = nil
   local outerCall = ownCall
   ownCall = self
   local ok, err = pcall(resetMainCommandLineGeometry)
@@ -114,11 +128,9 @@ function Geyser.MainCommandLine:reposition(skipChildren)
   end
 end
 
---- Puts the main command line back in the footer row, if this window placed it
+--- Puts the main command line back in the footer row, if this window holds it
 function Geyser.MainCommandLine:hide_impl()
-  if self.placed then
-    releaseLine(self)
-  end
+  releaseLine(self)
 end
 
 --- Places the main command line where this window is
@@ -127,15 +139,13 @@ function Geyser.MainCommandLine:show_impl()
   placeLine(self)
 end
 
---- Puts the main command line back in the footer row, if this window placed it, and stops following its moves
+--- Puts the main command line back in the footer row, if this window holds it, and stops following its moves
 function Geyser.MainCommandLine:type_delete()
   if self.movedHandler then
     killAnonymousEventHandler(self.movedHandler)
     self.movedHandler = nil
   end
-  if self.placed then
-    releaseLine(self)
-  end
+  releaseLine(self)
 end
 
 --- Constructor. Unlike Geyser.CommandLine it creates no command line: it places the one there is.
@@ -161,6 +171,9 @@ function Geyser.MainCommandLine:new(cons, container)
   me.movedHandler = registerAnonymousEventHandler("sysMainCommandLineMoved", function()
     if ownCall ~= me then
       me.placed = false
+      if owner == me then
+        owner = nil
+      end
     end
   end)
 

@@ -284,6 +284,49 @@ describe("the main command line placed by a script", function()
       assert.is_nil(getMainCommandLineGeometry())
     end)
 
+    -- Placing the line where it is already raises no sysMainCommandLineMoved for the first to let go on
+    it("leaves the line with a second one of the same geometry when the first is hidden", function()
+      local first = Geyser.MainCommandLine:new({name = "mclGeyserSameHidden" .. suffix, x = 0, y = 100, width = 300, height = 40}, container)
+      local second = Geyser.MainCommandLine:new({name = "mclGeyserSameHolder" .. suffix, x = 0, y = 100, width = 300, height = 40}, container)
+      local placedAt = {100, 150, 300, 40, "main", 140}
+      assert.are.same(placedAt, {getMainCommandLineGeometry()})
+
+      -- It let go, so moving it does not take the line back
+      first:move(0, 120)
+      assert.are.same(placedAt, {getMainCommandLineGeometry()})
+      first:hide()
+      assert.are.same(placedAt, {getMainCommandLineGeometry()})
+      second:hide()
+      assert.is_nil(getMainCommandLineGeometry())
+    end)
+
+    it("leaves the line with a second one of the same geometry when the first is deleted", function()
+      local first = Geyser.MainCommandLine:new({name = "mclGeyserSameDeleted" .. suffix, x = 0, y = 100, width = 300, height = 40}, container)
+      local second = Geyser.MainCommandLine:new({name = "mclGeyserSameKeeper" .. suffix, x = 0, y = 100, width = 300, height = 40}, container)
+      local placedAt = {100, 150, 300, 40, "main", 140}
+
+      first:delete()
+      assert.are.same(placedAt, {getMainCommandLineGeometry()})
+      second:hide()
+      assert.is_nil(getMainCommandLineGeometry())
+    end)
+
+    it("leaves the line where another put it when a refused one is hidden or deleted", function()
+      local holder = Geyser.MainCommandLine:new({name = "mclGeyserHolder" .. suffix, x = 0, y = 100, width = 300, height = 40}, container)
+      local placedAt = {100, 150, 300, 40, "main", 140}
+      local narrow = Geyser.MainCommandLine:new({name = "mclGeyserNarrow" .. suffix, x = 0, y = 0, width = 20, height = 40}, container)
+      assert.are.same(placedAt, {getMainCommandLineGeometry()})
+
+      narrow:hide()
+      assert.are.same(placedAt, {getMainCommandLineGeometry()})
+      narrow:show()
+      assert.are.same(placedAt, {getMainCommandLineGeometry()})
+      narrow:delete()
+      assert.are.same(placedAt, {getMainCommandLineGeometry()})
+      holder:hide()
+      assert.is_nil(getMainCommandLineGeometry())
+    end)
+
     it("grows no higher than the top of its container, unless given a maximum height", function()
       local heights = {}
       local heightHandler = registerAnonymousEventHandler("sysMainCommandLineHeightChanged", function(_, height, wanted)
