@@ -1819,12 +1819,11 @@ void TTextEdit::paintNothing(const QRect& r)
     update();
 }
 
-// For a pane whose last layout measured no columns or rows. The cached screen is
-// built this many columns wide, so a guess costs a tall pane narrower than one
-// column many times its own size; such a pane still shows part of a column.
+// Counted across the part of the pane that shows, as updateScreenView() counts them,
+// since the cached screen is built this many columns wide; a sliver still shows part of one.
 int TTextEdit::measuredScreenWidth() const
 {
-    return std::max(mpConsole->getType() == TConsole::MainConsole ? 40 : 1, drawnColumnCount());
+    return std::max(mpConsole->getType() == TConsole::MainConsole ? 40 : 1, drawableSize().width() / mFontWidth);
 }
 
 void TTextEdit::paintEvent(QPaintEvent* e)
