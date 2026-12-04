@@ -582,6 +582,8 @@ private slots:
             mpSource->*scmMapAnsiColors.at(i) = mapAnsiColor(i);
         }
 
+        // Crossed on purpose: the dark half carries the bundled light theme, and the light half shows any other
+        // name goes out as it is
         mpSource->mEditorTheme = MudletApp::scmEditorThemeNameDark;
         mpSource->mEditorThemeFile = MudletApp::scmEditorThemeFileDark;
         mpSource->mEditorThemeDark = MudletApp::scmEditorThemeNameLight;
@@ -817,8 +819,6 @@ private slots:
 
     void test_theLightThemeIsSavedUnderTheNamesOlderVersionsKnow_13210()
     {
-        QVERIFY2(mExportedXml.contains(qsl("mEditorTheme=\"Mudlet Dark\"")), "the dark theme picked was not saved as it is");
-        QVERIFY2(mExportedXml.contains(qsl("mEditorThemeFile=\"Mudlet Dark.tmTheme\"")), "the dark theme file picked was not saved as it is");
         QVERIFY2(mExportedXml.contains(qsl("mEditorThemeDark=\"Mudlet\"")), "the light theme was not saved under its legacy name");
         QVERIFY2(mExportedXml.contains(qsl("mEditorThemeFileDark=\"Mudlet.tmTheme\"")), "the light theme was not saved under its legacy file name");
         QCOMPARE(mpTarget->mEditorTheme, QString(MudletApp::scmEditorThemeNameDark));

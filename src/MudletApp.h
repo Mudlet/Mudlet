@@ -279,7 +279,8 @@ public:
     static constexpr QLatin1String scmEditorThemeNameLegacy{"Mudlet"};
     static constexpr QLatin1String scmEditorThemeFileLegacy{"Mudlet.tmTheme"};
     static void migrateBundledEditorTheme(QString& themeName, QString& themeFile);
-    static void unmigrateBundledEditorTheme(QString& themeName, QString& themeFile);
+    static QString savedEditorThemeName(const QString& themeName);
+    static QString savedEditorThemeFile(const QString& themeFile);
     static bool editorThemeResolves(const QString& themeFile);
 
 private:

@@ -631,10 +631,10 @@ QString MudletApp::getMudletPath(const enums::mudletPathType mode, const QString
     case enums::editorWidgetThemePathFile:
         // Takes one extra argument (theme file name). The legacy file name resolves too, for
         // a value that has not been through migrateBundledEditorTheme().
-        if (!extra1.compare(scmEditorThemeFileLight, Qt::CaseSensitive) || !extra1.compare(scmEditorThemeFileLegacy, Qt::CaseSensitive)) {
+        if (extra1 == scmEditorThemeFileLight || extra1 == scmEditorThemeFileLegacy) {
             return qsl(":/edbee_defaults/%1").arg(scmEditorThemeFileLight);
         }
-        if (!extra1.compare(scmEditorThemeFileDark, Qt::CaseSensitive)) {
+        if (extra1 == scmEditorThemeFileDark) {
             return qsl(":/edbee_defaults/%1").arg(scmEditorThemeFileDark);
         }
         return qsl("%1/edbee/Colorsublime-Themes-master/themes/%2").arg(confPath, extra1);
@@ -761,14 +761,20 @@ void MudletApp::migrateBundledEditorTheme(QString& themeName, QString& themeFile
     }
 }
 
-void MudletApp::unmigrateBundledEditorTheme(QString& themeName, QString& themeFile)
+QString MudletApp::savedEditorThemeName(const QString& themeName)
 {
     if (themeName == scmEditorThemeNameLight) {
-        themeName = scmEditorThemeNameLegacy;
+        return scmEditorThemeNameLegacy;
     }
+    return themeName;
+}
+
+QString MudletApp::savedEditorThemeFile(const QString& themeFile)
+{
     if (themeFile == scmEditorThemeFileLight) {
-        themeFile = scmEditorThemeFileLegacy;
+        return scmEditorThemeFileLegacy;
     }
+    return themeFile;
 }
 
 bool MudletApp::editorThemeResolves(const QString& themeFile)

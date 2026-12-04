@@ -15,6 +15,7 @@ describe("Tests the script editor theme a profile is saved with", function()
   -- test mode can pump the event loop to wait for it
   it("saves the bundled light theme under the names older Mudlets know", function()
     if not testMode then
+      pending("only test mode can pump the event loop to wait for the save")
       return
     end
     local folder = getMudletHomeDir() .. "/editortheme-spec"
