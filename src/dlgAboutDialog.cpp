@@ -69,7 +69,6 @@ constexpr int scmNarrowArtColumnPadding = 14;
 constexpr int scmNarrowBelowWidth = 1000;
 constexpr int scmWidenAboveWidth = 1060;
 constexpr int scmLinkColumns = 3;
-constexpr int scmNarrowLinkColumns = 2;
 
 constexpr int scmMinimumWidth = 900;
 constexpr int scmMinimumHeight = 560;
@@ -85,6 +84,9 @@ constexpr int scmPageMarginBottom = 24;
 inline constexpr char scmProp_aboutRichText[] = "aboutRichText";
 
 constexpr int scmChipSpacing = 5;
+// Named, as the focus rule takes the focus frame's extra width out of them
+constexpr int scmChipPaddingVertical = 1;
+constexpr int scmChipPaddingHorizontal = 7;
 constexpr int scmChipGlyphSize = 18;
 // This window's own: a notice elsewhere is uiDesign's shared control, at its own size
 constexpr int scmAboutLicenceGlyphSize = 18;
@@ -108,6 +110,22 @@ int artworkWidth(const bool narrow)
 {
     return (narrow ? scmNarrowArtColumnWidth : scmArtColumnWidth) - 2 * (narrow ? scmNarrowArtColumnPadding : scmArtColumnPadding);
 }
+
+// QLabel takes a Tab with no link selected and shows no focus; only the next Tab reaches the link
+class LinkLabel : public QLabel
+{
+public:
+    using QLabel::QLabel;
+
+protected:
+    void focusInEvent(QFocusEvent* pEvent) override
+    {
+        QLabel::focusInEvent(pEvent);
+        if (pEvent->reason() == Qt::TabFocusReason || pEvent->reason() == Qt::BacktabFocusReason) {
+            focusNextPrevChild(pEvent->reason() == Qt::TabFocusReason);
+        }
+    }
+};
 
 // At the application's size, so the stylesheet's percentage is relative to it
 QFont fixedPitchFont()
@@ -247,7 +265,7 @@ QWidget* dlgAboutDialog::buildArtColumn()
 
     pColumn->addStretch(1);
 
-    auto* pFooter = new QLabel(mpWidget_artColumn);
+    auto* pFooter = new LinkLabel(mpWidget_artColumn);
     pFooter->setObjectName(qsl("aboutFooter"));
     pFooter->setWordWrap(true);
     pFooter->setOpenExternalLinks(false);
@@ -388,7 +406,7 @@ QWidget* dlgAboutDialog::createSeparatorLine(QWidget* pParent)
 
 QLabel* dlgAboutDialog::createParagraph(const QString& text, QWidget* pParent)
 {
-    auto* pLabel = new QLabel(pParent);
+    auto* pLabel = new LinkLabel(pParent);
     pLabel->setWordWrap(true);
     pLabel->setOpenExternalLinks(true);
     setRichText(pLabel, text);
@@ -398,7 +416,8 @@ QLabel* dlgAboutDialog::createParagraph(const QString& text, QWidget* pParent)
 void dlgAboutDialog::setRichText(QLabel* pLabel, const QString& text)
 {
     pLabel->setTextFormat(Qt::RichText);
-    pLabel->setTextInteractionFlags(Qt::TextBrowserInteraction);
+    // Keyboard access makes a label a Tab stop, and one with no link to take the focus shows none
+    pLabel->setTextInteractionFlags(text.contains(qsl("<a ")) ? Qt::TextBrowserInteraction : Qt::TextSelectableByMouse);
     // text() will carry a colour in every anchor; the original is kept to re-ink from
     pLabel->setProperty(scmProp_aboutRichText, text);
     pLabel->setText(uiDesign::withLinkColour(text, mInkedLinkColour));
@@ -443,17 +462,25 @@ QWidget* dlgAboutDialog::createContactChips(const aboutMaker& maker, QWidget* pP
     rowPolicy.setHeightForWidth(true);
     pRow->setSizePolicy(rowPolicy);
 
-    const QList<QPair<QString, QString>> contacts{{qsl(":/icons/about-github.png"), maker.github}, {qsl(":/icons/toolbar-discord.png"), maker.discord}, {qsl(":/icons/about-mail.svg"), maker.email}};
-    for (const auto& contact : contacts) {
-        if (contact.second.isEmpty()) {
+    // A Discord name has no address to open, so that chip is only text to copy
+    const QList<ContactChip> contacts{{nullptr, qsl(":/icons/about-github.png"), maker.github, qsl("https://github.com/%1").arg(maker.github)},
+                                      {nullptr, qsl(":/icons/toolbar-discord.png"), maker.discord, QString()},
+                                      {nullptr, qsl(":/icons/about-mail.svg"), maker.email, qsl("mailto:%1").arg(maker.email)}};
+    for (const ContactChip& contact : contacts) {
+        if (contact.text.isEmpty()) {
             continue;
         }
-        auto* pChip = new QLabel(pRow);
+        auto* pChip = new LinkLabel(pRow);
         pChip->setObjectName(qsl("aboutContactChip"));
         pChip->setProperty("aboutChip", true);
         pChip->setTextFormat(Qt::RichText);
-        pChip->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        mContactChips.append({pChip, contact.first, contact.second});
+        if (contact.url.isEmpty()) {
+            pChip->setTextInteractionFlags(Qt::TextSelectableByMouse);
+        } else {
+            pChip->setTextInteractionFlags(Qt::TextBrowserInteraction);
+            pChip->setOpenExternalLinks(true);
+        }
+        mContactChips.append({pChip, contact.glyphFile, contact.text, contact.url});
         pLayout->addWidget(pChip);
     }
     if (pLayout->count() == 0) {
@@ -540,6 +567,8 @@ QWidget* dlgAboutDialog::buildMudletPage()
         mLinkButtons.append(pButton);
     }
     layOutLinkButtons(scmLinkColumns);
+    // Watched, not the dialog: the page's scroll bar and the art column both take from its width
+    pLinks->installEventFilter(this);
     pColumnLayout->addWidget(pLinks);
 
     //: Title of the card on the About dialog holding the version, OS and Qt version
@@ -684,7 +713,7 @@ QWidget* dlgAboutDialog::buildSupportersPage()
                                                   : tr(R"(
                             These formidable folks will be fondly remembered forever<br>for their generous financial support on <a href="https://www.patreon.com/mudlet">Mudlet's patreon</a>:
                             )");
-    auto* pIntro = new QLabel(pColumn);
+    auto* pIntro = new LinkLabel(pColumn);
     pIntro->setObjectName(qsl("aboutSupportersIntro"));
     pIntro->setWordWrap(true);
     pIntro->setAlignment(Qt::AlignHCenter);
@@ -809,7 +838,7 @@ QWidget* dlgAboutDialog::buildThirdPartyPage()
     QWidget* pColumn = pPage->widget();
     auto* pColumnLayout = qobject_cast<QVBoxLayout*>(pColumn->layout());
 
-    auto* pIntro = new QLabel(pColumn);
+    auto* pIntro = new LinkLabel(pColumn);
     pIntro->setObjectName(qsl("aboutThirdPartyIntro"));
     pIntro->setWordWrap(true);
     setRichText(
@@ -858,7 +887,7 @@ QWidget* dlgAboutDialog::buildThirdPartyPage()
         mThirdPartyToggles.append(pToggle);
         pHeadLayout->addWidget(pToggle);
 
-        auto* pCopyright = new QLabel(pHead);
+        auto* pCopyright = new LinkLabel(pHead);
         pCopyright->setObjectName(qsl("aboutThirdPartyCopyright"));
         pCopyright->setWordWrap(true);
         pCopyright->setOpenExternalLinks(true);
@@ -871,7 +900,7 @@ QWidget* dlgAboutDialog::buildThirdPartyPage()
         pHeadLayout->addWidget(pKind, 0, Qt::AlignRight | Qt::AlignVCenter);
         pRowLayout->addWidget(pHead);
 
-        auto* pBody = new QLabel(pRow);
+        auto* pBody = new LinkLabel(pRow);
         pBody->setObjectName(qsl("aboutThirdPartyBody"));
         pBody->setWordWrap(true);
         pBody->setOpenExternalLinks(true);
@@ -1003,11 +1032,38 @@ bool dlgAboutDialog::event(QEvent* pEvent)
     return QDialog::event(pEvent);
 }
 
+bool dlgAboutDialog::eventFilter(QObject* pWatched, QEvent* pEvent)
+{
+    if (pEvent->type() == QEvent::Resize && mpLayout_links && pWatched == mpLayout_links->parentWidget()) {
+        if (const int columns = linkColumnsThatFit(static_cast<QResizeEvent*>(pEvent)->size().width()); columns != mLinkColumns) {
+            layOutLinkButtons(columns);
+        }
+    }
+    return QDialog::eventFilter(pWatched, pEvent);
+}
+
+// The most columns, up to three, in which every card shows its whole name and address
+int dlgAboutDialog::linkColumnsThatFit(const int width) const
+{
+    int widest = 0;
+    for (const uiDesign::AboutLinkButton* pButton : mLinkButtons) {
+        widest = std::max(widest, pButton->sizeHint().width());
+    }
+    const int spacing = mpLayout_links->horizontalSpacing();
+    for (int columns = scmLinkColumns; columns > 1; --columns) {
+        if (width - (columns - 1) * spacing >= columns * widest) {
+            return columns;
+        }
+    }
+    return 1;
+}
+
 void dlgAboutDialog::layOutLinkButtons(const int columns)
 {
     if (!mpLayout_links) {
         return;
     }
+    mLinkColumns = columns;
     for (int index = 0; index < mLinkButtons.size(); ++index) {
         mpLayout_links->addWidget(mLinkButtons.at(index), index / columns, index % columns);
     }
@@ -1034,8 +1090,6 @@ void dlgAboutDialog::updateArtColumnWidth()
     mpWidget_artColumn->setFixedWidth(narrow ? scmNarrowArtColumnWidth : scmArtColumnWidth);
     mpWidget_artColumn->layout()->setContentsMargins(padding, padding, padding, padding);
     restyleArtwork(themeTokens());
-
-    layOutLinkButtons(narrow ? scmNarrowLinkColumns : scmLinkColumns);
 }
 
 void dlgAboutDialog::restyleArtwork(const ThemeTokens& tokens)
@@ -1084,7 +1138,13 @@ void dlgAboutDialog::restyleContactChips(const ThemeTokens& tokens)
         if (glyph == inlined.constEnd()) {
             glyph = inlined.insert(chip.glyphFile, inlineGlyph(glyphAt(chip.glyphFile, scmChipGlyphSize, ratio, tokens.mutedText)));
         }
-        chip.pLabel->setText(qsl("%1 %2").arg(glyph.value(), chip.text.toHtmlEscaped()));
+        const QString words = qsl("%1 %2").arg(glyph.value(), chip.text.toHtmlEscaped());
+        if (chip.url.isEmpty()) {
+            chip.pLabel->setText(words);
+        } else {
+            // In the chip's own ink: an accent anchor would make it read as a different control
+            chip.pLabel->setText(qsl("<a href=\"%1\" style=\"color: %2; text-decoration: none\">%3</a>").arg(chip.url.toHtmlEscaped(), tokens.mutedText.name(), words));
+        }
     }
 }
 
@@ -1120,8 +1180,10 @@ void dlgAboutDialog::applyShellStyle()
                                       "#aboutFooter { font-size: %6pt; color: %4; }"
                                       "#textBrowser_license { background-color: %1; border: none; }")
                                           .arg(tokens.page.name(), tokens.pane.name(), tokens.separator.name(), tokens.mutedText.name(), titleSize, captionSize)
-                                  + qsl("QLabel[aboutChip=\"true\"] { border: 1px solid %1; border-radius: %2px; padding: 1px 7px; font-size: %9pt; color: %3; }"
+                                  + qsl("QLabel[aboutChip=\"true\"] { border: 1px solid %1; border-radius: %2px; padding: %17px %18px; font-size: %9pt; color: %3; }"
                                         "QLabel[aboutChipLit=\"true\"] { background-color: %4; color: %5; border: 1px solid transparent; }"
+                                        // A contact chip is a link: the ring marks it as the nav buttons are marked, and the padding gives way so it holds still
+                                        "QLabel[aboutChip=\"true\"]:focus { border: %12px solid %8; padding: %15px %16px; }"
                                         "#aboutNav { border-bottom: 1px solid %1; }"
                                         "#aboutNav QToolButton { border: 1px solid transparent; border-radius: 6px; padding: %10px %11px; color: %3; background-color: transparent; }"
                                         "#aboutNav QToolButton:hover { background-color: %6; color: %7; }"
@@ -1139,6 +1201,8 @@ void dlgAboutDialog::applyShellStyle()
                                                  captionSize)
                                             .arg(QString::number(scmNavPaddingVertical), QString::number(scmNavPaddingHorizontal), QString::number(scmFocusBorderWidth))
                                             .arg(QString::number(scmNavPaddingVertical - focusExtra), QString::number(scmNavPaddingHorizontal - focusExtra))
+                                            .arg(QString::number(scmChipPaddingVertical - focusExtra), QString::number(scmChipPaddingHorizontal - focusExtra))
+                                            .arg(QString::number(scmChipPaddingVertical), QString::number(scmChipPaddingHorizontal))
                                   + cardStyleSheet(cardMetrics, tokens) + cardIndicatorRules
                                   + qsl("#aboutSectionTitle { font-size: %6pt; font-weight: bold; }"
                                         "#aboutSectionNote { font-size: %7pt; color: %1; }"
