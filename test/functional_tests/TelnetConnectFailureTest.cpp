@@ -702,6 +702,13 @@ private slots:
         QSignalSpy dials(&host->mTelnet, &cTelnet::signal_connecting);
         const int connectionsBefore = mpServer->connectionCount();
         const int closedBefore = countLines(host, qsl("Disconnected - the game closed the connection."));
+        const int endingsBefore = countLines(host, qsl("Connection time:"));
+        // The handler runs before the connection time is shown and an automatic reconnect after it
+        bool dialledByTheScript = false;
+        QObject dialWatch;
+        connect(&host->mTelnet, &cTelnet::signal_connecting, &dialWatch, [&]() {
+            dialledByTheScript = countLines(host, qsl("Connection time:")) == endingsBefore;
+        });
         mpServer->dropClient();
         QVERIFY2(QTest::qWaitFor(
                          [&]() {
@@ -713,6 +720,7 @@ private slots:
         QVERIFY2(countLines(host, qsl("Disconnected - the game closed the connection.")) == closedBefore + 1, qPrintable(lineContaining(host, qsl("- Disconnected"))));
         QVERIFY2(!bufferContains(host, qsl("rejected by server")), "a connection of over five seconds was reported as a rejected login");
         QCOMPARE(dials.count(), 1);
+        QVERIFY2(dialledByTheScript, "the one dial was the automatic reconnect, not the script's");
     }
 
     // The failure path must stay out of the way of a disconnect the player asked for, which
