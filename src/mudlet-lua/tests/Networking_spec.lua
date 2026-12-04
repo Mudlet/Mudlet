@@ -4030,7 +4030,6 @@ describe("sending protocol data to a game server that has not negotiated", funct
                    "the disconnect was not reported as the user's, saw: " .. linesSince())
   end)
 
-  -- Under five seconds also names the disconnect a rejected login, so a time lost to the handler's dial misreports why
   it("reports how long the connection lasted when a sysDisconnectionEvent handler reconnects", function()
     if serverUnavailable() then return end
     connectToServer("127.0.0.1", serverPort())

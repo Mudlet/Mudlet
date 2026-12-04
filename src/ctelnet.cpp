@@ -1636,7 +1636,6 @@ void cTelnet::finishDisconnection()
     // then shows instead of the connection that ended, and which invalidates the connection timer
     const bool adopted = connectionAdopted();
     const QString transportCloseReason = mTransportCloseReason;
-    // If mConnectionTimer has never been started then its ::elapsed() is NOT usable:
     const auto timeOffset = mConnectionTimer.isValid() ? mConnectionTimer.elapsed() : 0;
     const quint64 attemptsBefore = mConnectAttempts;
 

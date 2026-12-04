@@ -703,7 +703,7 @@ private slots:
         const int connectionsBefore = mpServer->connectionCount();
         const int closedBefore = countLines(host, qsl("Disconnected - the game closed the connection."));
         const int endingsBefore = countLines(host, qsl("Connection time:"));
-        // The handler runs before the connection time is shown and an automatic reconnect after it
+        // A dial made before the connection time is shown is the handler's; the automatic reconnect comes after it
         bool dialledByTheScript = false;
         QObject dialWatch;
         connect(&host->mTelnet, &cTelnet::signal_connecting, &dialWatch, [&]() {
