@@ -1528,6 +1528,28 @@ the splitter handle's grip.
   and the row is held to the height of a one-line input line, so the field and
   the buttons stand level with it.
 
+While a script has the main input line placed (`setMainCommandLineGeometry()`), the
+foot is hidden and the search field with it. Find then brings up `consoleFindBar`,
+a card over the bottom right of the text: `showSearchBar()` moves the field and
+the two buttons out of `consoleSearchGroup` into it and adds a close cross.
+`applyFootStyle()` gives the bar a sheet of its own, since the foot's sheet does
+not reach widgets that have left the foot: the card rule (`card` inside the
+`border` hairline at `scmRadiusPanel`), then the same input and button recipes,
+placeholder rule and Match case rules as the foot, in the same tokens from the
+profile's input line colours. `searchControlsStyleSheet()` and
+`findBarCardStyleSheet()` in `TConsoleFootStyle.cpp` are shared by the foot, this
+bar and the debug console's bar, so the three cannot drift apart.
+
+- A button in the bar is a square of the bar's own input height, not the foot's.
+- The bar stays inside the text, clear of the scroll bars, and stands above a
+  placed input line that sits in the same corner.
+- Escape, the close cross and Find pressed in the field put the bar away and clear
+  the search marks. Tab and Shift+Tab give the keyboard to the input line and leave
+  the bar and the marks, and Find from the input line goes back to the field.
+- When the input line returns to the foot, the widgets go back into
+  `consoleSearchGroup` and the foot is restyled; guarded by
+  `MainCommandLinePlacementTest`.
+
 The pass runs from `changeColors()`, on `signal_appearanceChanged`, on
 `signal_colouredIconsChanged` and through `restyleOnInputHeightChange()`. The
 debug console's find bar takes the same recipes in the application's tokens, on
@@ -2482,8 +2504,10 @@ shell, and none on the dialog.
 | `installButton`, `uninstallButton`, `helpButton` | The `.ui` file's buttons at the trailing end of the foot, carrying `packages-install-file.svg`, `editor-delete.svg` and `about-docs.svg` |
 
 ...and the console foot's, with a `console*` prefix, built in the `TConsole` constructor.
-`applyFootStyle()` sets one sheet: on `consoleFootSplitter` in the main window, on
-`debugFindBar` in the debug console. See "The console's foot".
+`applyFootStyle()` sets one sheet on `consoleFootSplitter` in the main window, and
+one on `debugFindBar` in the debug console. The main window's `consoleFindBar`
+gets a sheet of its own once the first Find with the input line placed has made
+it. See "The console's foot".
 
 | Name | What it is |
 | --- | --- |
@@ -2497,6 +2521,7 @@ shell, and none on the dialog.
 | `consoleTimeStamps`, `consoleReplay`, `consoleLog`, `consoleEmergencyStop` | The four switches |
 | `consoleLatency` | The latency readout: monospace at `typeSize(Caption)` in `mutedText`, no fill, its words starting one glyph gap after the stop glyph. With no connection it reads "Disconnected" and is only as wide as that word, so the group moves over; timings keep the width of their longer form so the buttons hold still as the digits change |
 | `debugFindBar`, `debugFindBarClose` | The debug console's floating find bar and its close cross |
+| `consoleFindBar`, `consoleFindBarClose` | The main console's floating find bar and its close cross, on show only while a script has the input line placed. A `QFrame` child of the console, made by the first Find in that state; `consoleSearchField`, `consoleSearchEarlier` and `consoleSearchLater` are its children while it is open and `consoleSearchGroup`'s otherwise |
 
 Three of the `settings*` names are not the settings dialog's alone.
 `settingsRail` and `settingsFocused` are the contract `SidebarItemDelegate` and
