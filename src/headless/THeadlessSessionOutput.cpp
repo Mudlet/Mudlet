@@ -90,7 +90,7 @@ void THeadlessSession::connectOutputRelays(Host* pHost, const unsigned int run)
                 emit consoleColorsChanged(profile, colors.first, colors.second);
             },
             Qt::QueuedConnection);
-    connect(&pHost->mainConsoleModel().mNotifier, &TConsoleModelNotifier::incomingTextProcessed, this, [this, run]() {
+    const auto paceLatency = [this, run]() {
         if (!mpLatencyPacer) {
             mpLatencyPacer = new QTimer(this);
             mpLatencyPacer->setSingleShot(true);
@@ -101,7 +101,10 @@ void THeadlessSession::connectOutputRelays(Host* pHost, const unsigned int run)
             mLatencyPaceRun = run;
             mpLatencyPacer->start();
         }
-    });
+    };
+    connect(&pHost->mainConsoleModel().mNotifier, &TConsoleModelNotifier::incomingTextProcessed, this, paceLatency);
+    // A game that sends nothing until the player types would otherwise leave latencyChanged unsent
+    connect(&pHost->mTelnet, &cTelnet::signal_networkLatencyKnown, this, paceLatency);
     connect(
             &pHost->mTelnet,
             &cTelnet::signal_connecting,

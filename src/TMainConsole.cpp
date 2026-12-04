@@ -310,6 +310,12 @@ TMainConsole::TMainConsole(Host* pH, QWidget* parent)
     mpLatencyBoxPacer->setSingleShot(true);
     mpLatencyBoxPacer->setInterval(csmLatencyBoxPaceMs);
     connect(mpLatencyBoxPacer, &QTimer::timeout, this, &TMainConsole::slot_refreshLatencyBox);
+    // A game that sends nothing until the player types would otherwise leave the box as the last connection left it
+    connect(&pH->mTelnet, &cTelnet::signal_networkLatencyKnown, this, [this]() {
+        if (!mpLatencyBoxPacer->isActive()) {
+            mpLatencyBoxPacer->start();
+        }
+    });
 
     connect(pH, &Host::signal_passwordEntryWantedChanged, this, &TMainConsole::slot_passwordEntryWanted, Qt::UniqueConnection);
     slot_passwordEntryWanted(pH->passwordEntryWanted());

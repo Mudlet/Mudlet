@@ -1476,6 +1476,9 @@ void cTelnet::slot_socketConnected()
     // system's settings
     mNetworkLatencyFromKernel =
             mKernelNetworkLatencyAllowed && !mConnectViaProxy && tcpSocketConnectedTo(mpSocket->socketDescriptor(), mpSocket->peerAddress(), mpSocket->peerPort()) && readKernelNetworkLatency();
+    if (mNetworkLatencyFromKernel) {
+        emit signal_networkLatencyKnown();
+    }
 
 #if !defined(QT_NO_SSL)
     if (mCurrent_sslTsl) {

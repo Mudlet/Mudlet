@@ -46,6 +46,7 @@
 
 #include <QEventLoop>
 #include <QLineEdit>
+#include <QRegularExpression>
 #include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QThread>
@@ -230,7 +231,7 @@ private slots:
     void reportsTheKernelsRoundTripForAGameWithoutGoAhead()
     {
         QVERIFY(connectAfresh(true, false));
-        QVERIFY2(mpHost->mTelnet.mNetworkLatencyFromKernel, "The operating system gave no round-trip time for a direct loopback connection");
+        QVERIFY2(mpHost->mTelnet.mNetworkLatencyFromKernel, "The operating system had no round-trip time for a direct loopback connection");
         QVERIFY(!mpHost->mTelnet.mGA_Driver);
         QVERIFY(mpHost->mTelnet.networkLatencyKnown());
 
@@ -244,6 +245,34 @@ private slots:
         QVERIFY2(latency() >= 0.0 && latency() < 0.35, qPrintable(qsl("A loopback round trip was reported as %1s").arg(latency())));
         QCOMPARE(latency(), kernelRoundTrip());
         QTRY_VERIFY2_WITH_TIMEOUT(latencyBoxText().startsWith(qsl("N:")), qPrintable(latencyBoxText()), 5000);
+    }
+
+    // A game that sends nothing until the player types still has its round trip
+    // in the latency box, rather than what the box held before the connection
+    void theLatencyBoxShowsTheKernelsRoundTripBeforeTheGameSendsAnything()
+    {
+        const auto restoreWelcome = qScopeGuard([this]() {
+            mpServer->setSendsWelcome(true);
+        });
+        mpServer->setSendsWelcome(false);
+        mpHost->mTelnet.mKernelNetworkLatencyAllowed = true;
+        mpHost->mTelnet.disconnectIt();
+        QVERIFY(QTest::qWaitFor(
+                [this]() {
+                    return mpHost->mTelnet.getConnectionState() == QAbstractSocket::UnconnectedState;
+                },
+                5s));
+        // The disconnect posts what was left of the old connection's text, which refreshes the box too, so that
+        // refresh has to be over before the box is cleared
+        runEventLoop(300ms);
+        mpHost->mainConsoleView()->mpLineEdit_networkLatency->clear();
+
+        QSignalSpy connectedSpy(&(mpHost->mTelnet), &cTelnet::signal_connected);
+        mpHost->mTelnet.connectIt(mLocalhost, mPort.toInt());
+        QVERIFY2(connectedSpy.wait(5s), "The profile did not reconnect to the stub");
+        QVERIFY2(mpHost->mTelnet.mNetworkLatencyFromKernel, "The operating system had no round-trip time for a direct loopback connection");
+        static const QRegularExpression boxText(qsl(R"(^N:\d+\.\d{3} S:\d+\.\d{3}$)"));
+        QTRY_VERIFY2_WITH_TIMEOUT(boxText.match(latencyBoxText()).hasMatch(), qPrintable(latencyBoxText()), 5000);
     }
 
     // The time a game takes to answer is the game's, not the network's: the

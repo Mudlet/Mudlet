@@ -113,7 +113,7 @@ private slots:
 
         const auto roundTrip = tcpRoundTripTime(client.socketDescriptor());
 #if defined(Q_OS_LINUX) || defined(Q_OS_FREEBSD) || defined(Q_OS_DARWIN) || defined(Q_OS_WINDOWS)
-        QVERIFY2(roundTrip, "The operating system gave no round-trip time for a connected loopback socket");
+        QVERIFY2(roundTrip, "The operating system had no round-trip time for a connected loopback socket");
         QVERIFY2(*roundTrip >= 0us && *roundTrip < 100ms, qPrintable(qsl("A loopback round trip took %1us").arg(roundTrip->count())));
 #else
         QVERIFY(!roundTrip);
