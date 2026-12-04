@@ -310,12 +310,12 @@ window builds a spin box after that pass.
 
 The list a combo box drops down is the field opened up: the same surface, the
 same hairline and the same `scmRadiusInput` corner as the box it came out of,
-with `accentSoft` behind `accentText` on the chosen row. A box that cannot be
-typed into drops its rows as menu items, which Qt paints from the box's own
-rule rather than the list's, so the box carries the same selection colours. It
-was the card once, and on a card -
-which is where every settings combo box sits - that opened a list in the card's
-own grey, lifted off nothing. The frame the platform draws round that list is a
+with `accentSoft` behind `accentText` on the row under the pointer. Where the
+style drops a box that cannot be typed into as a list of menu items, Qt paints
+those rows from the box's own rule rather than the list's, so the box carries
+the same selection colours. The list was the card once, and on a card - which
+is where every settings combo box sits - that opened a list in the card's own
+grey, lifted off nothing. The frame the platform draws round that list is a
 `QFrame` of its own, named away by the same rule, since its bevel is the one
 part of a field nothing else reaches. On macOS the light appearance drops a
 menu-style list instead, which the platform draws; the rule is there for the
@@ -334,13 +334,15 @@ pass and again wherever a window builds a combo box after that pass, the way
 `keepClickFocusOffControls()` does. The list's own 2px padding is what keeps its
 square viewport inside the arc, so nothing else needs clipping.
 
-The same call keeps the list as tall as its rows. Qt sizes a menu-style popup
-with the box's top padding as its margin, and the focus frame takes a pixel out
-of that padding - but Qt sets the room above and below the list from it only
-on a StyleChange. A box clicked open has just taken the focus, so the popup
-came up two pixels short, which is enough for a scroller to take a row's room.
-Each time the box takes or loses the focus while its popup is closed, the
-popup is sent a StyleChange so the two agree.
+The same call keeps the room above and below such a list in step with the
+focus frame. Qt sizes that popup with the box's top padding as its margin, and
+the focus frame takes its extra width out of that padding - but Qt sets the
+room above and below the list from it only on a StyleChange, never when the
+focus moves. A box opened with the focus, as a click or the keyboard leaves
+it, would come up short by twice that width, enough for a scroller to take a
+row's room. So the popup is sent a StyleChange when the call is made, as it
+closes - Qt hands the box its focus back while the popup still counts as open -
+and whenever the box takes or loses the focus while its popup is closed.
 
 A menu is a popup too, and takes the same corner from the same call - said on
 the menu itself, which *is* its own window rather than a list living inside
