@@ -358,6 +358,13 @@ TMainConsole::TMainConsole(Host* pH, QWidget* parent)
     mpLatencyBoxPacer->setSingleShot(true);
     mpLatencyBoxPacer->setInterval(csmLatencyBoxPaceMs);
     connect(mpLatencyBoxPacer, &QTimer::timeout, this, &TMainConsole::slot_refreshLatencyBox);
+    slot_refreshLatencyBox();
+    // The readout is as wide as the word it now shows
+    applyFootStyle();
+    connect(&pH->mTelnet, &cTelnet::signal_disconnected, this, &TMainConsole::slot_refreshLatencyBox);
+    connect(&pH->mTelnet, &cTelnet::signal_replayEnded, this, &TMainConsole::slot_refreshLatencyBox);
+    // Nothing is timed until the game's first text is in
+    connect(&pH->mTelnet, &cTelnet::signal_connected, mpLineEdit_networkLatency, &QLineEdit::clear);
 
     connect(pH, &Host::signal_passwordEntryWantedChanged, this, &TMainConsole::slot_passwordEntryWanted, Qt::UniqueConnection);
     slot_passwordEntryWanted(pH->passwordEntryWanted());
@@ -3925,6 +3932,18 @@ void TMainConsole::slot_refreshLatencyBox()
         return;
     }
 
+    // Messages and echoes still pass through here with no connection, and would show timings with nothing to time; a
+    // replay is timed as it plays
+    if (mpHost->mTelnet.getConnectionState() != QAbstractSocket::ConnectedState && !mpHost->mTelnet.isReplaying()) {
+        //: Shown where the network latency and processing time otherwise are, under the main window, while the profile has no connection to the game. Keep it short, the space is narrow
+        mpLineEdit_networkLatency->setText(tr("Disconnected"));
+        if (mLatencyTimed) {
+            mLatencyTimed = false;
+            applyFootStyle();
+        }
+        return;
+    }
+
     if (mpHost->mTelnet.mGA_Driver) {
         /*:
         The first argument 'N' represents the 'N'etwork latency; the second 'S' the
@@ -3938,6 +3957,10 @@ void TMainConsole::slot_refreshLatencyBox()
         network latency...
         */
         mpLineEdit_networkLatency->setText(tr("<no GA> S:%1").arg(mLatencyProcessT, 0, 'f', 3));
+    }
+    if (!mLatencyTimed) {
+        mLatencyTimed = true;
+        applyFootStyle();
     }
 }
 

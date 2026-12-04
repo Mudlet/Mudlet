@@ -199,7 +199,7 @@ public:
     // converting the QPointer this returns wants the complete type
     QDockWidget* getMainWindowDockWidget(const QString& mapKey) const;
     // The profile container's size once profileName is in front, from its size now
-    QSize profileContainerSizeFor(const QString& profileName, QSize containerSize) const;
+    QSize profileContainerSizeFor(const QString& profileName, QSize containerSize, QSize consoleLeastSize) const;
     // Profiles hidden by a tab switch get no resize events of their own
     void syncHiddenProfilesSoon();
     // After a resizeDocks() on the main window, from which Qt keeps each dock side's depth

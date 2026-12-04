@@ -36,7 +36,6 @@
 
 #include <QElapsedTimer>
 #include <QFont>
-#include <QIcon>
 #include <QPixmap>
 #include <QPointer>
 #include <QWidget>
@@ -135,6 +134,8 @@ public:
     virtual bool mainCommandLinePlaced() const { return false; }
     int commandLineLayerHeight(const int commandLineHeight) const;
     void changeColors();
+    // The main console's foot and find bar in the input line's colours, the debug console's find bar in the application's
+    void applyFootStyle();
     // Whether a wheel turn that way is the console's: never with scrolling disabled; always while scrolled back, so it
     // keeps the wheel until back at its bottom; otherwise only up, with lines above the screen. False lets it go on to the parent
     bool usesWheel(bool up);
@@ -293,6 +294,8 @@ public:
     QPoint& mUserCursor;
     int& mWrapAt;
     QLineEdit* mpLineEdit_networkLatency = nullptr;
+    // Whether the readout shows timings, which get room for their longest form, or the shorter word for no connection
+    bool mLatencyTimed = false;
     QPoint& P_begin;
     QPoint& P_end;
     QString& mProfileName;
@@ -365,14 +368,12 @@ private:
     void createFindBar();
     // The main console's: made the first time it is needed, as the search widgets stay in the footer row until then
     void moveSearchWidgetsIntoFindBar();
-    void applyFindBarAppearance();
     bool findBarShown() const;
     // MainConsole only: subtract the profile's main window borders. The height spans a
     // scrollback split as well, since that is what the game is told.
     int upperPaneWidthFor(const int consoleWidth) const;
     int upperPaneHeightFor(const int consoleHeight) const;
     void syncHostScreenDimensions(const int paneWidthPx, const int paneHeightPx);
-    void createSearchOptionIcon();
     int textSize() const;
     void applyTextSize(int size, const QString& notice);
     void raiseFontChangeEvent();
@@ -396,8 +397,9 @@ private:
     // to measure cannot be a size the window never had
     mutable QSize mLastMeasuredSize;
     enums::BufferSearchOptions mSearchOptions = enums::BufferSearchOptionNone;
-    QAction* mpAction_searchOptions = nullptr;
-    QIcon mIcon_searchOptions;
+    // Mirrors mpAction_searchCaseSensitive at the search field's trailing edge
+    QToolButton* mpBufferSearchMatchCase = nullptr;
+    QAction* mpAction_searchGlyph = nullptr;
     bool& mScrollingEnabled;
     bool mF3SearchEnabled = false;
     QPointer<QShortcut> mpSearchNextShortcut;
@@ -414,7 +416,7 @@ private:
     // In the main console the search box shares commandSplitter, so the seam must span mpFoot
     QWidget* mpFootSeam = nullptr;
     QWidget* mpFoot = nullptr;
-    // The main console's row in the footer holding the search widgets, then its buttons
+    // The main console's consoleSearchGroup in the footer: the search field, then its earlier and later buttons
     QHBoxLayout* mpFootSearchRow = nullptr;
     // What the search field is allowed in the footer row, kept while the find bar caps it
     int mSearchFieldFootMaximumWidth = QWIDGETSIZE_MAX;

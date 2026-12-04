@@ -40,6 +40,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     AsciiLineBreakTest.cpp
     BringWindowToFrontTest.cpp
     ConsoleFootSeamTest.cpp
+    ConsoleFootDesignTest.cpp
     BlinkRowRepaintTest.cpp
     ConsoleModelExtractionTest.cpp
     ConsoleTextStyleTest.cpp

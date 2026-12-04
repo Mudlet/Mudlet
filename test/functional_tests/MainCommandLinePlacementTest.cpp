@@ -26,9 +26,8 @@
  */
 
 #include <QApplication>
-#include <QHBoxLayout>
+#include <QLayout>
 #include <QLineEdit>
-#include <QMenu>
 #include <QPointer>
 #include <QScopeGuard>
 #include <QScrollBar>
@@ -242,16 +241,62 @@ private:
     QWidget* findBar() const { return console()->findChild<QWidget*>(qsl("consoleFindBar")); }
     QLineEdit* searchField() const { return console()->mpBufferSearchBox; }
     QList<QWidget*> searchWidgets() const { return {console()->mpBufferSearchBox, console()->mpBufferSearchUp, console()->mpBufferSearchDown}; }
-    QHBoxLayout* footSearchRow() const { return console()->findChild<QHBoxLayout*>(qsl("layoutButtonLayer")); }
+    QToolButton* matchCaseSwitch() const { return console()->findChild<QToolButton*>(qsl("consoleSearchMatchCase")); }
+    // The container in the footer the search widgets stand in while the line is there
+    QWidget* footSearchGroup() const { return console()->findChild<QWidget*>(qsl("consoleSearchGroup")); }
 
-    // Where the field, the earlier and the later button stand in the footer row, -1 for one not in it
+    // Where the field, the earlier and the later button stand in the footer's search group, -1 for one not in it
     QString footSearchPlaces() const
     {
         QStringList places;
         for (QWidget* pWidget : searchWidgets()) {
-            places << QString::number(footSearchRow()->indexOf(pWidget));
+            places << QString::number(footSearchGroup()->layout()->indexOf(pWidget));
         }
         return places.join(QLatin1Char(','));
+    }
+
+    // The sizes the foot's restyle gives the search widgets and the foot, and the sheet it sets there
+    QString footLook() const
+    {
+        TMainConsole* pConsole = console();
+        QStringList look{qsl("field %1, narrowest %2, widest %3")
+                                 .arg(TestPixels::describe(searchField()->size()), QString::number(searchField()->minimumWidth()), QString::number(searchField()->maximumWidth()))};
+        for (const QString& name : {qsl("consoleSearchEarlier"), qsl("consoleSearchLater"), qsl("consoleTimeStamps"), qsl("consoleEmergencyStop")}) {
+            const QToolButton* pButton = pConsole->findChild<QToolButton*>(name);
+            look << qsl("%1 %2").arg(name, pButton ? TestPixels::describe(pButton->size()) : qsl("missing"));
+        }
+        const QWidget* pButtonLayer = pConsole->findChild<QWidget*>(qsl("buttonLayer"));
+        look << qsl("row %1 to %2").arg(QString::number(pButtonLayer->minimumHeight()), QString::number(pButtonLayer->maximumHeight()));
+        look << qsl("pane narrowest %1").arg(QString::number(pConsole->mpButtonMainLayer->minimumWidth()));
+        look << qsl("sheet %1").arg(QString::number(qHash(pConsole->findChild<QWidget*>(qsl("consoleFootSplitter"))->styleSheet())));
+        return look.join(qsl("; "));
+    }
+
+    // The part of a console grab under pWidget
+    QImage grabUnder(QWidget* pWidget) const
+    {
+        const QImage shot = TestPixels::shot(console());
+        const qreal ratio = shot.devicePixelRatio();
+        QImage part = shot.copy(QRect(pWidget->mapTo(console(), QPoint()) * ratio, pWidget->size() * ratio));
+        part.setDevicePixelRatio(ratio);
+        return part;
+    }
+
+    // What the field's sheet paints at its top edge, between its border and its words
+    QColor fieldFill() const { return TestPixels::sampled(grabUnder(searchField()), QPoint(searchField()->width() / 2, 3)); }
+
+    static QSet<QRgb> solidInks(const QIcon& icon)
+    {
+        const QImage glyph = icon.pixmap(QSize(16, 16), 2.0).toImage().convertToFormat(QImage::Format_ARGB32);
+        QSet<QRgb> inks;
+        for (int y = 0; y < glyph.height(); ++y) {
+            for (int x = 0; x < glyph.width(); ++x) {
+                if (qAlpha(glyph.pixel(x, y)) == 255) {
+                    inks.insert(glyph.pixel(x, y));
+                }
+            }
+        }
+        return inks;
     }
 
     QRect textArea() const
@@ -318,14 +363,14 @@ private:
         QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(searchField()));
     }
 
-    // What putting the bar away must leave: the search widgets back in the footer row in their old places, the
-    // keyboard back on the input line, and nothing left marked
+    // What putting the bar away must leave: the search widgets back in the footer's search group in their old places,
+    // the keyboard back on the input line, and nothing left marked
     void verifyTheFindBarWentAway()
     {
         QVERIFY2(findBar()->isHidden(), "the find bar stayed up");
         QCOMPARE(footSearchPlaces(), qsl("0,1,2"));
         for (QWidget* pWidget : searchWidgets()) {
-            QCOMPARE(pWidget->parentWidget(), footSearchRow()->parentWidget());
+            QCOMPARE(pWidget->parentWidget(), footSearchGroup());
         }
         QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(line()));
         QCOMPARE(markedLines(), 0);
@@ -659,6 +704,7 @@ private slots:
             forgetSearch();
         });
         const int fieldWidthBefore = searchField()->maximumWidth();
+        const QString lookBefore = footLook();
         findWhilePlaced(qsl("20, 40, 400, 40"));
         if (QTest::currentTestFailed()) {
             return;
@@ -679,13 +725,14 @@ private slots:
             QVERIFY2(pWidget->isVisible(), qPrintable(qsl("%1 is not on show in the footer").arg(QString::fromLatin1(pWidget->metaObject()->className()))));
         }
         QCOMPARE(searchField()->maximumWidth(), fieldWidthBefore);
+        // As the foot's restyle leaves it, with the field under its sheet again
+        QCOMPARE(footLook(), lookBefore);
         QCOMPARE(searchField()->text(), qsl("qzxfooterword"));
         QVERIFY2(console()->mpAction_searchCaseSensitive->isChecked(), "the case option was lost on the way back");
-        bool caseOptionOnField = false;
-        for (QAction* pAction : searchField()->actions()) {
-            caseOptionOnField |= pAction->menu() && pAction->menu()->actions().contains(console()->mpAction_searchCaseSensitive);
-        }
-        QVERIFY2(caseOptionOnField, "the search field came back without its options menu");
+        QToolButton* pMatchCase = matchCaseSwitch();
+        QVERIFY(pMatchCase);
+        QVERIFY2(searchField()->isAncestorOf(pMatchCase) && pMatchCase->isVisible(), "the search field came back without its Match case switch");
+        QVERIFY2(pMatchCase->isChecked(), "the Match case switch came back off");
         // It had the keyboard in the bar, so it keeps it rather than the input line taking it
         QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(searchField()));
         QCOMPARE(movesSeen(), qsl("placed,footer"));
@@ -791,6 +838,190 @@ private slots:
         QVERIFY2(cardAfter != cardBefore, "the new colours make the old card, so nothing is tested");
         QVERIFY2(!pBar->isHidden(), "changing the colours put the find bar away");
         verifyTheCard(cardAfter);
+    }
+
+    // The foot's sheet does not reach the search widgets in the bar, so the bar carries the same recipes in the same
+    // tokens: the field, its Match case switch and the buttons look there as they do in the foot
+    void test_theFindBarDrawsItsControlsAsTheFootDoes()
+    {
+        const QColor priorBackground = mpHost->mCommandLineBgColor;
+        const QColor priorText = mpHost->mCommandLineFgColor;
+        const auto restore = qScopeGuard([this, priorBackground, priorText]() {
+            mpHost->mCommandLineBgColor = priorBackground;
+            mpHost->mCommandLineFgColor = priorText;
+            mpHost->applyMainConsoleColors();
+            forgetSearch();
+            TestPixels::settle();
+        });
+        // Far from the application's own colours, so a control the recipes miss stands out
+        mpHost->mCommandLineBgColor = QColor(250, 240, 220);
+        mpHost->mCommandLineFgColor = QColor(20, 40, 120);
+        mpHost->applyMainConsoleColors();
+        console()->clearSelection();
+        forgetSearch();
+        QToolButton* pMatchCase = matchCaseSwitch();
+        QVERIFY(pMatchCase);
+        QToolButton* pEarlier = console()->mpBufferSearchUp;
+        QToolButton* pLater = console()->mpBufferSearchDown;
+        QList<QToolButton*> buttons{pEarlier, pLater, pMatchCase};
+        // The pointer rests wherever it was when the window came up, and a button under it is washed
+        const auto awayFromThePointer = [&buttons]() {
+            for (QToolButton* pButton : std::as_const(buttons)) {
+                pButton->setAttribute(Qt::WA_UnderMouse, false);
+            }
+        };
+        awayFromThePointer();
+        TestPixels::settle();
+        const QColor footFill = fieldFill();
+        const QColor footWords = searchField()->palette().color(QPalette::Text);
+        const QColor footPlaceholder = searchField()->palette().color(QPalette::PlaceholderText);
+        const int footHeight = searchField()->height();
+        const QImage footSwitch = grabUnder(pMatchCase);
+        const QSet<QRgb> footInks = solidInks(pEarlier->icon());
+        QCOMPARE(footInks.size(), 1);
+
+        findWhilePlaced(qsl("20, 40, 400, 40"));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QWidget* pBar = findBar();
+        auto* pClose = pBar->findChild<QToolButton*>(qsl("consoleFindBarClose"));
+        QVERIFY(pClose);
+        buttons << pClose;
+        // Off the field, so neither its focus frame nor its caret is in the pictures
+        line()->setFocus(Qt::OtherFocusReason);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(line()));
+        awayFromThePointer();
+        TestPixels::settle();
+        QVERIFY2(!pBar->isHidden(), "moving the keyboard to the input line put the find bar away");
+        QCOMPARE(searchField()->parentWidget(), pBar);
+
+        const QColor barFill = fieldFill();
+        QVERIFY2(TestPixels::readsAs(barFill, footFill, 2), qPrintable(qsl("the field is filled %1 in the bar, %2 in the foot").arg(barFill.name(), footFill.name())));
+        QCOMPARE(searchField()->palette().color(QPalette::Text), footWords);
+        QCOMPARE(searchField()->palette().color(QPalette::PlaceholderText), footPlaceholder);
+        QCOMPARE(searchField()->height(), footHeight);
+        QVERIFY2(grabUnder(pMatchCase) == footSwitch, "the Match case switch is drawn otherwise in the bar than in the foot");
+
+        // Flat at rest, so the bar's card shows above each glyph, and each glyph in the foot's one ink
+        const QColor card = inputLineCard(mpHost->mCommandLineBgColor, mpHost->mCommandLineFgColor);
+        for (QToolButton* pButton : {pEarlier, pLater, pClose}) {
+            QCOMPARE(pButton->size(), QSize(footHeight, footHeight));
+            const QColor rest = TestPixels::sampled(grabUnder(pButton), QPoint(pButton->width() / 2, 3));
+            QVERIFY2(TestPixels::readsAs(rest, card, 2), qPrintable(qsl("%1 is painted %2 above its glyph at rest, not the bar's card %3").arg(pButton->objectName(), rest.name(), card.name())));
+            QCOMPARE(solidInks(pButton->icon()), footInks);
+        }
+    }
+
+    // The foot's restyle gives the field the input line's font wherever it stands, so the bar grows round it
+    void test_theFieldInTheFindBarIsSetInTheInputLinesFont()
+    {
+        const QFont before = console()->font();
+        const auto restore = qScopeGuard([this, before]() {
+            console()->setCmdLineStyleSheet(qsl("main"), QString());
+            console()->setFont(before, true);
+            forgetSearch();
+            TestPixels::settle();
+        });
+        findWhilePlaced(qsl("20, 40, 400, 40"));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QWidget* pBar = findBar();
+        auto* pClose = pBar->findChild<QToolButton*>(qsl("consoleFindBarClose"));
+        QVERIFY(pClose);
+        // In the input line's font, every control whole inside the bar and every button a square of the field's height
+        const auto verifyTheBar = [this, pBar, pClose](const int points) {
+            QCOMPARE(line()->font().pointSize(), points);
+            QCOMPARE(searchField()->font().family(), line()->font().family());
+            QCOMPARE(searchField()->font().pointSize(), points);
+            QVERIFY2(!pBar->isHidden(), "the font change put the find bar away");
+            const int side = searchField()->height();
+            QList<QWidget*> widgets = searchWidgets();
+            widgets << pClose;
+            for (QWidget* pWidget : std::as_const(widgets)) {
+                const QRect inBar(pWidget->mapTo(pBar, QPoint()), pWidget->size());
+                QVERIFY2(pBar->rect().contains(inBar),
+                         qPrintable(qsl("%1 at %2 is not whole inside the find bar of %3").arg(pWidget->objectName(), rectText(inBar), TestPixels::describe(pBar->size()))));
+                if (pWidget != searchField()) {
+                    QCOMPARE(pWidget->size(), QSize(side, side));
+                }
+            }
+            QVERIFY2(textArea().contains(pBar->geometry()), qPrintable(qsl("the find bar at %1 is not inside the text at %2").arg(rectText(pBar->geometry()), rectText(textArea()))));
+        };
+        verifyTheBar(before.pointSize());
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        const int fieldHeight = searchField()->height();
+
+        QFont larger = before;
+        larger.setPointSize(before.pointSize() + 12);
+        console()->setFont(larger, true);
+        TestPixels::settle();
+        verifyTheBar(before.pointSize() + 12);
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QVERIFY2(searchField()->height() > fieldHeight, "the font is not large enough to make the field taller");
+
+        console()->setFont(before, true);
+        TestPixels::settle();
+        verifyTheBar(before.pointSize());
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
+        // A script's sheet gives the input line a font with no setFont() call to follow, and none for the console round it
+        QVERIFY(console()->setCmdLineStyleSheet(qsl("main"), qsl("QPlainTextEdit { font-size: %1pt; }").arg(before.pointSize() + 12)).first);
+        TestPixels::settle();
+        verifyTheBar(before.pointSize() + 12);
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
+        // Back in the foot, which was measured without the field while it stood in the bar, the field and every button
+        // are one height again
+        QCOMPARE(luaResults(qsl("resetMainCommandLineGeometry()")), qsl("true"));
+        TestPixels::settle();
+        QCOMPARE(searchField()->parentWidget(), footSearchGroup());
+        QCOMPARE(searchField()->font().pointSize(), before.pointSize() + 12);
+        const int footSide = searchField()->height();
+        QVERIFY2(footSide > fieldHeight, "the field in the foot is no taller than at the console's own font");
+        for (const QString& name : {qsl("consoleSearchEarlier"), qsl("consoleSearchLater"), qsl("consoleTimeStamps"), qsl("consoleEmergencyStop")}) {
+            const QToolButton* pButton = console()->findChild<QToolButton*>(name);
+            QVERIFY(pButton);
+            QVERIFY2(pButton->size() == QSize(footSide, footSide), qPrintable(qsl("%1 is %2 beside a field %3 tall").arg(name, TestPixels::describe(pButton->size()), QString::number(footSide))));
+        }
+    }
+
+    // A profile's sheet can give the search field a font of its own, which reaches it in the bar with nothing under the
+    // foot changing, so the bar measures its own height again, as the foot does
+    void test_theFindBarGrowsWithAFontASheetGivesTheField()
+    {
+        const auto restore = qScopeGuard([this]() {
+            mpHost->setProfileStyleSheet(QString());
+            forgetSearch();
+            TestPixels::settle();
+        });
+        findWhilePlaced(qsl("20, 40, 400, 40"));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QWidget* pBar = findBar();
+        const int heightBefore = searchField()->height();
+        QVERIFY(mpHost->setProfileStyleSheet(qsl("QLineEdit#consoleSearchField { font-size: %1pt; }").arg(line()->font().pointSize() + 12)));
+        TestPixels::settle();
+        QVERIFY2(!pBar->isHidden(), "the profile's sheet put the find bar away");
+        const int fieldLine = searchField()->fontMetrics().height();
+        QVERIFY2(fieldLine > uiDesign::scmInputContentHeight, "the sheet's font is not large enough to need a taller field");
+        // The field's words have their whole line inside its frame and padding
+        QVERIFY2(searchField()->height() >= fieldLine + 2 * (uiDesign::scmInputPaddingVertical + uiDesign::scmInputBorderWidth),
+                 qPrintable(qsl("the field is %1 pixels tall for a line of %2").arg(QString::number(searchField()->height()), QString::number(fieldLine))));
+        QVERIFY(searchField()->height() > heightBefore);
+        const QRect fieldInBar(searchField()->mapTo(pBar, QPoint()), searchField()->size());
+        QVERIFY2(pBar->rect().contains(fieldInBar), qPrintable(qsl("the field at %1 is not whole inside the find bar of %2").arg(rectText(fieldInBar), TestPixels::describe(pBar->size()))));
+        QCOMPARE(console()->mpBufferSearchUp->size(), QSize(searchField()->height(), searchField()->height()));
     }
 
     void test_findWithTheLineInTheFooterBringsNoFindBar()
