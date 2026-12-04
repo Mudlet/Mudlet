@@ -126,25 +126,17 @@ void EventLoopPumpTest::deliversATimerThatCameDueWhileTheThreadWasStalled()
         fired = true;
     });
 
-    // The condition runs between a pass and the deadline check, where a descheduled CI runner loses its time;
-    // the queued marker holds the stall back until a pass has run
-    bool pumped = false;
-    QMetaObject::invokeMethod(
-            this,
-            [&pumped]() {
-                pumped = true;
-            },
-            Qt::QueuedConnection);
-    bool stalled = false;
-    QVERIFY(!EventLoopPump::pumpFor(100, [&pumped, &stalled]() {
-        if (pumped && !stalled) {
-            stalled = true;
+    // Stall between a pass and the loop's exit test, where a descheduled CI runner loses its time;
+    // the first call comes before any pass, so stall on the second
+    int calls = 0;
+    QVERIFY(!EventLoopPump::pumpFor(100, [&calls]() {
+        if (++calls == 2) {
             QThread::sleep(300ms);
         }
         return false;
     }));
-    QVERIFY(stalled);
-    QVERIFY2(fired, "a timer that came due during the pump did not fire");
+    QVERIFY(calls >= 2);
+    QVERIFY2(fired, "a timer that came due while the thread was stalled did not fire");
 }
 
 void EventLoopPumpTest::pumpingFromInsideATimerCallback()

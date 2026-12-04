@@ -56,8 +56,8 @@ bool EventLoopPump::pumpFor(const int timeoutMs, const std::function<bool()>& st
 
     QElapsedTimer pass;
     while (true) {
-        // Read before the pass, so the last one starts after the deadline: a thread descheduled between a pass and
-        // the check would otherwise give up on a timer that came due in the window without ever dispatching it
+        // Read before the pass so the last one starts after the deadline; a stall between a pass and the check
+        // would otherwise skip a timer that came due meanwhile
         const bool lastPass = deadline.hasExpired();
         pass.start();
         const int pumpsBeforePass = pumpsStarted;
