@@ -88,6 +88,7 @@ public:
 protected:
     void resizeEvent(QResizeEvent* pEvent) override;
     bool event(QEvent* pEvent) override;
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override;
 
 private slots:
     void showPage(const QString& key);

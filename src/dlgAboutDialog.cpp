@@ -132,6 +132,21 @@ class LinkLabel : public QLabel
 public:
     using QLabel::QLabel;
 
+    // setText() drops the chosen link, which would leave a focused label showing nothing
+    void setTextKeepingChosenLink(const QString& text)
+    {
+        const int chosen = hasFocus() && hasSelectedText() ? selectionStart() : -1;
+        setText(text);
+        if (chosen < 0) {
+            return;
+        }
+        // The new text only replaces the old at the next paint, which takes the chosen link with it; setSelection() replaces it now
+        setSelection(0, 0);
+        // Nothing public chooses a link, so it is stepped back to as Tab does
+        while (hasFocus() && selectionStart() < chosen && QLabel::focusNextPrevChild(true)) {
+        }
+    }
+
 protected:
     void focusInEvent(QFocusEvent* pEvent) override
     {
@@ -141,6 +156,15 @@ protected:
         }
     }
 };
+
+void setLinkText(QLabel* pLabel, const QString& text)
+{
+    if (auto* pLinkLabel = dynamic_cast<LinkLabel*>(pLabel); pLinkLabel) {
+        pLinkLabel->setTextKeepingChosenLink(text);
+        return;
+    }
+    pLabel->setText(text);
+}
 
 } // namespace
 
@@ -429,7 +453,7 @@ void dlgAboutDialog::restyleRichText(const ThemeTokens& tokens)
     for (QLabel* pLabel : mpWidget_shell->findChildren<QLabel*>()) {
         const QVariant raw = pLabel->property(scmProp_aboutRichText);
         if (raw.isValid()) {
-            pLabel->setText(uiDesign::withLinkColour(raw.toString(), tokens.accentText));
+            setLinkText(pLabel, uiDesign::withLinkColour(raw.toString(), tokens.accentText));
         }
     }
     mInkedLinkColour = tokens.accentText;
@@ -543,6 +567,7 @@ QWidget* dlgAboutDialog::buildMudletPage()
     pLinks->setObjectName(qsl("aboutLinks"));
     markAsShellSurface(pLinks);
     mpLayout_links = new QGridLayout(pLinks);
+    pLinks->installEventFilter(this);
     mpLayout_links->setContentsMargins(0, 0, 0, 0);
     mpLayout_links->setSpacing(10);
 
@@ -1027,6 +1052,15 @@ bool dlgAboutDialog::event(QEvent* pEvent)
     return QDialog::event(pEvent);
 }
 
+bool dlgAboutDialog::eventFilter(QObject* pWatched, QEvent* pEvent)
+{
+    // A card's size hint follows its font, which a script's stylesheet can change while the window is open
+    if (pEvent->type() == QEvent::LayoutRequest && mpLayout_links && pWatched == mpLayout_links->parentWidget()) {
+        updateLinkColumns();
+    }
+    return QDialog::eventFilter(pWatched, pEvent);
+}
+
 void dlgAboutDialog::layOutLinkButtons(const int columns)
 {
     if (!mpLayout_links) {
@@ -1129,7 +1163,7 @@ void dlgAboutDialog::restyleContactChips(const ThemeTokens& tokens)
         }
         const QString words =
                 chip.url.isEmpty() ? chip.text.toHtmlEscaped() : uiDesign::withLinkColour(qsl("<a href=\"%1\">%2</a>").arg(chip.url.toHtmlEscaped(), chip.text.toHtmlEscaped()), tokens.accentText);
-        chip.pLabel->setText(qsl("%1 %2").arg(glyph.value(), words));
+        setLinkText(chip.pLabel, qsl("%1 %2").arg(glyph.value(), words));
     }
 }
 
@@ -1231,7 +1265,6 @@ void dlgAboutDialog::applyShellStyle()
     for (uiDesign::AboutLinkButton* pLink : mLinkButtons) {
         pLink->applyTokens(tokens);
     }
-    updateLinkColumns();
     for (uiDesign::AboutSupporterBanner* pBanner : mBanners) {
         pBanner->applyTokens(tokens);
     }
