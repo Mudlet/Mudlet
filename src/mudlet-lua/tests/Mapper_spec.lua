@@ -4872,12 +4872,22 @@ describe("Tests the open and closed states of the map widget", function()
 
     -- the console's minimum width is all that holds the map narrower than its size hint
     local function squeezeMap(windowWidth, atMost, atLeast)
-      setMainWindowSize(windowWidth, 900)
-      pumpEvents(200)
-      waitUntil(function()
-        return mapWidth() <= atMost
-      end)
-      local width = mapWidth()
+      -- The console's minimum follows its font and the foot's controls, so no one window width leaves the map between
+      -- the two on every platform: come down to it in steps smaller than the room between them
+      local width
+      for wider = atLeast and 320 or 0, 0, -40 do
+        setMainWindowSize(windowWidth + wider, 900)
+        pumpEvents(200)
+        if wider == 0 then
+          waitUntil(function()
+            return mapWidth() <= atMost
+          end)
+        end
+        width = mapWidth()
+        if width <= atMost then
+          break
+        end
+      end
       if width > atMost then
         cannotSqueeze("the console left the map " .. width .. " pixels in a narrow window, so it cannot be squeezed")
         return nil
