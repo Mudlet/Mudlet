@@ -695,10 +695,15 @@ describe("Tests silenceLine", function()
   end)
 
   it("keeps continuous silencing on when a trigger clears the main console", function()
-    local id = tempExactMatchTrigger("silenceLine spec clear", function() clearWindow() end)
+    local fired = false
+    local id = tempExactMatchTrigger("silenceLine spec clear", function()
+      fired = true
+      clearWindow()
+    end)
     silenceLine("on")
     feedTriggers("silenceLine spec clear\n")
     killTrigger(id)
+    assert.is_true(fired)
     assert.is_true(getLineSilencing())
   end)
 
