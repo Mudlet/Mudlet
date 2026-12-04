@@ -1633,9 +1633,11 @@ void cTelnet::finishDisconnection()
     bool sslerr = false;
 #endif
     // Taken before any trigger or handler below runs: one that reconnects starts a dial, which the transport's state
-    // then shows instead of the connection that ended
+    // then shows instead of the connection that ended, and which invalidates the connection timer
     const bool adopted = connectionAdopted();
     const QString transportCloseReason = mTransportCloseReason;
+    // If mConnectionTimer has never been started then its ::elapsed() is NOT usable:
+    const auto timeOffset = mConnectionTimer.isValid() ? mConnectionTimer.elapsed() : 0;
 
     // A drain's deferred input was read before the connection closed, and no
     // later read will come to take it in
@@ -1681,8 +1683,6 @@ void cTelnet::finishDisconnection()
         }
     }
 
-    // If mConnectionTimer has never been started then its ::elapsed() is NOT usable:
-    const auto timeOffset = mConnectionTimer.isValid() ? mConnectionTimer.elapsed() : 0;
     const QString msg = tr("[ INFO ]  - Connection time: %1.").arg(connectionTimeText(timeOffset));
     inflateEnd(&mZstream);
     mNeedDecompression = false;
