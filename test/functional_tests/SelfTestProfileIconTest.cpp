@@ -29,8 +29,8 @@
  * rather than a game - it runs on Busted, which players do not have installed -
  * so it is listed and can be selected, yet is given no artwork of its own and
  * so is not put in front of players; a developer reaches it with
- * --profile="Mudlet self-test" or from the extra "My games" entry a debug build
- * offers. See https://github.com/Mudlet/Mudlet/issues/6443.
+ * --profile="Mudlet self-test" or, with the keyboard, from the extra "My games"
+ * entry a debug build offers. See https://github.com/Mudlet/Mudlet/issues/6443.
  *
  * Artwork that is named but cannot be read is a different matter: that entry
  * would vanish because something is broken, so it is given a plate carrying its
@@ -232,7 +232,7 @@ private slots:
         QListWidgetItem* pProfileItem = listedItem(pDialog, profileName);
         QVERIFY(pSelfTestItem);
         QVERIFY(pProfileItem);
-        QVERIFY2(pList->row(pSelfTestItem) < pList->row(pProfileItem), "SETUP: the self-test entry is listed after the profile, so it has nothing to push along");
+        QVERIFY2(pList->row(pSelfTestItem) == 0, "SETUP: the self-test entry is not listed first, so it has nothing to push along");
 
         pList->setCurrentItem(pProfileItem);
         for (int copy = 0; copy < 2; ++copy) {
@@ -364,9 +364,54 @@ private slots:
         QVERIFY2(!pGivenItem->icon().isNull(), "SETUP: the entry was not given an icon");
         const QRect givenRect = pList->visualRect(pList->indexFromItem(pGivenItem));
         const QRect profileRect = pList->visualRect(pList->indexFromItem(pProfileItem));
-        QVERIFY2(
-                !givenRect.intersects(profileRect),
-                qPrintable(qsl("'%1' at %2,%3 is drawn over '%4' at %5,%6").arg(shownName).arg(givenRect.left()).arg(givenRect.top()).arg(profileName).arg(profileRect.left()).arg(profileRect.top())));
+        QVERIFY2(givenRect.size() == profileRect.size() && givenRect.top() == profileRect.top() && profileRect.left() == givenRect.right() + 1,
+                 qPrintable(qsl("'%1' at %2,%3 is not given a cell of its own before '%4' at %5,%6")
+                                    .arg(shownName)
+                                    .arg(givenRect.left())
+                                    .arg(givenRect.top())
+                                    .arg(profileName)
+                                    .arg(profileRect.left())
+                                    .arg(profileRect.top())));
+
+        pDialog->deleteLater();
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
+
+    // "All games" lists a game with no folder yet under the same name a profile can be renamed to,
+    // so the renamed entry has to be the one given the new plate
+    void test_aProfileRenamedAfterAListedGameGetsThePlate()
+    {
+        const QString profileName = qsl("Test-RenamedOntoGame");
+        const QString gameName = qsl("Achaea");
+        const auto restore = qScopeGuard([profileName, gameName]() {
+            QDir(MudletApp::getMudletPath(enums::profileHomePath, profileName)).removeRecursively();
+            QDir(MudletApp::getMudletPath(enums::profileHomePath, gameName)).removeRecursively();
+        });
+        QVERIFY2(TGameDetails::keys().contains(gameName), "SETUP: the game is no longer in the catalog");
+        QVERIFY2(!QDir(MudletApp::getMudletPath(enums::profileHomePath, gameName)).exists(), "SETUP: the game has a folder, so its name is refused");
+        QVERIFY(QDir().mkpath(MudletApp::getMudletPath(enums::profileHomePath, profileName)));
+
+        auto* pDialog = new dlgConnectionProfiles();
+        pDialog->show();
+        auto* pTabBar = pDialog->findChild<QTabBar*>(qsl("gamesTabBar"));
+        QVERIFY(pTabBar);
+        pTabBar->setCurrentIndex(1); // "All games"
+        pDialog->fillout_form();
+        QListWidget* pList = pDialog->listWidget_profiles;
+
+        const int gameRow = pList->row(listedItem(pDialog, gameName));
+        const int profileRow = pList->row(listedItem(pDialog, profileName));
+        QVERIFY2(gameRow >= 0 && gameRow < profileRow, "SETUP: the game is not listed ahead of the profile, so a look-up by name finds the profile anyway");
+        const QImage gameArtwork = pList->item(gameRow)->icon().pixmap(QSize(120, 30)).toImage();
+        const QImage oldPlate = pList->item(profileRow)->icon().pixmap(QSize(120, 30)).toImage();
+
+        pList->setCurrentRow(profileRow);
+        pDialog->profile_name_entry->setText(gameName);
+        pDialog->slot_saveName();
+        QCOMPARE(pList->item(profileRow)->data(dlgConnectionProfiles::csmNameRole).toString(), gameName);
+
+        QVERIFY2(pList->item(gameRow)->icon().pixmap(QSize(120, 30)).toImage() == gameArtwork, qPrintable(qsl("renaming a profile to '%1' redrew that game's own entry").arg(gameName)));
+        QVERIFY2(pList->item(profileRow)->icon().pixmap(QSize(120, 30)).toImage() != oldPlate, "the renamed profile still shows the plate with its old name");
 
         pDialog->deleteLater();
         QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);

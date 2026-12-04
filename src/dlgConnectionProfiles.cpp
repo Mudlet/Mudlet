@@ -149,7 +149,7 @@ QRect ProfileChipDelegate::chipRect(const QListView* pView, const QModelIndex& i
 QSize ProfileChipDelegate::sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const
 {
     Q_UNUSED(option)
-    // An entry without artwork, such as the self-test one, is invisible, so it takes no width either - not
+    // An entry with no icon, such as the self-test one, is invisible, so it takes no width either - not
     // even a style sheet's padding. It keeps a row's height: the list scrolls by its first item's height
     if (index.data(Qt::DecorationRole).value<QIcon>().isNull()) {
         return {0, scmChipCellSize.height()};
@@ -1302,6 +1302,16 @@ void dlgConnectionProfiles::slot_saveName()
     continueProfileSave(pItem, newProfileName, newProfileHost, newProfilePort, newProfileSslTsl);
 }
 
+// An icon-mode list resizes a changed item where it stands, which would draw an entry that took no room over the next one
+static void setListedIcon(QListWidgetItem* pItem, const QIcon& icon)
+{
+    const bool tookNoRoom = pItem->icon().isNull();
+    pItem->setIcon(icon);
+    if (tookNoRoom && pItem->listWidget()) {
+        pItem->listWidget()->doItemsLayout();
+    }
+}
+
 void dlgConnectionProfiles::continueProfileSave(QListWidgetItem* pItem, const QString& newProfileName, const QString& newProfileHost, const QString& newProfilePort, const int newProfileSslTsl)
 {
     const QString currentProfileEditName = pItem->data(csmNameRole).toString();
@@ -1368,7 +1378,7 @@ void dlgConnectionProfiles::continueProfileSave(QListWidgetItem* pItem, const QS
         slot_itemClicked(pRestoredItems.first());
     } else {
         setItemName(pItem, newProfileName);
-        setIconOfListedProfile(newProfileName, customIcon(newProfileName, std::nullopt));
+        setListedIcon(pItem, customIcon(newProfileName, std::nullopt));
     }
 }
 
@@ -2394,13 +2404,7 @@ void dlgConnectionProfiles::setIconOfListedProfile(const QString& profileName, c
     if (pItems.isEmpty()) {
         return;
     }
-    auto* pItem = pItems.first();
-    const bool tookNoRoom = pItem->icon().isNull();
-    pItem->setIcon(icon);
-    // An icon-mode list resizes a changed item where it stands, which would draw it over the next one
-    if (tookNoRoom) {
-        listWidget_profiles->doItemsLayout();
-    }
+    setListedIcon(pItems.first(), icon);
 }
 
 // Empty when nothing is selected. The context-menu actions re-check rather than
