@@ -2248,13 +2248,16 @@ tempTimer(0, function() feedTriggers("headless ready\n") end))lua"),
         QCOMPARE(readFile(recordPath), qsl("sysExitEvent\n"));
     }
 
-    // The terminal standard output goes to is the main console's size, as the GUI's main window is, and a resize
-    // of it is passed on
+    // The terminal standard output goes to is the main console's size from the first script on, as the GUI's main
+    // window is, and a resize of it is passed on
     void test_theGameIsToldTheTerminalsSize()
     {
         const QString name = qsl("Headless Runner Terminal Size");
         QString recordPath;
-        QVERIFY(writeRecordingProfile(name, qsl(R"lua(registerAnonymousEventHandler("sysWindowResizeEvent", function() record("resized") end))lua"), recordPath));
+        QVERIFY(writeRecordingProfile(name,
+                                      qsl(R"lua(record(getColumnCount() .. "x" .. getRowCount())
+registerAnonymousEventHandler("sysWindowResizeEvent", function() record("resized " .. getColumnCount() .. "x" .. getRowCount()) end))lua"),
+                                      recordPath));
         TelnetServerStub server;
         server.start(qsl("127.0.0.1"));
         QVERIFY(server.isListening());
@@ -2305,7 +2308,23 @@ tempTimer(0, function() feedTriggers("headless ready\n") end))lua"),
         QTRY_COMPARE_WITH_TIMEOUT((drain(), child.state()), QProcess::NotRunning, scmFinishTimeoutMs);
         const QString standardError = textOf(child.readAllStandardError());
         QVERIFY2(child.exitCode() == 128 + SIGTERM, qPrintable(qsl("exit code %1, stderr: %2").arg(child.exitCode()).arg(standardError)));
-        QCOMPARE(readFile(recordPath), qsl("resized\nresized\nsysExitEvent\n"));
+        QCOMPARE(readFile(recordPath), qsl("80x30\nresized 70x20\nsysExitEvent\n"));
+    }
+
+    void test_outputToAPipeHasTheDefaultSize()
+    {
+        const QString name = qsl("Headless Runner Pipe Size");
+        QString recordPath;
+        QVERIFY(writeRecordingProfile(name,
+                                      qsl(R"lua(record(getColumnCount() .. "x" .. getRowCount())
+registerAnonymousEventHandler("sysWindowResizeEvent", function() record("resized") end))lua"),
+                                      recordPath));
+        QProcess child;
+        startChild(child, {qsl("-p"), name, qsl("--offline"), qsl("--no-stdin"), qsl("-e"), qsl("closeMudlet()")});
+        QTRY_COMPARE_WITH_TIMEOUT(child.state(), QProcess::NotRunning, scmFinishTimeoutMs);
+        const QString standardError = textOf(child.readAllStandardError());
+        QVERIFY2(child.exitCode() == 0, qPrintable(qsl("exit code %1, stderr: %2").arg(child.exitCode()).arg(standardError)));
+        QCOMPARE(readFile(recordPath), qsl("90x25\nsysExitEvent\n"));
     }
 
     // A script cannot resize the terminal, so the runner gives the terminal's size again and the game is told no other
@@ -2430,16 +2449,17 @@ end))lua"),
         // IAC DO NAWS; a loop would regrid the main console each turn, and NAWS waits 0.3s for it to settle
         server.sendRaw(QByteArray("\xff\xfd\x1f", 3));
         QTRY_VERIFY_WITH_TIMEOUT((drain(), server.nawsUpdates().contains(QSize(80, 30))), 5000);
-        // The terminal's size, the script's and the terminal's again
+        // The terminal's size was the main window's before the script ran
         server.sendRaw(QByteArray("headless count\r\n"));
-        QTRY_COMPARE_WITH_TIMEOUT((drain(), readFile(recordPath)), qsl("3 80x30\n"), scmFinishTimeoutMs);
+        QTRY_COMPARE_WITH_TIMEOUT((drain(), readFile(recordPath)), qsl("0 80x30\n"), scmFinishTimeoutMs);
 
         size.ws_col = 100;
         QVERIFY(::ioctl(terminal, TIOCSWINSZ, &size) == 0);
         QVERIFY(::kill(static_cast<pid_t>(child.processId()), SIGWINCH) == 0);
         QTRY_VERIFY_WITH_TIMEOUT((drain(), server.nawsUpdates().contains(QSize(100, 30))), 5000);
+        // The terminal's size, the script's and the terminal's again
         server.sendRaw(QByteArray("headless count\r\n"));
-        QTRY_COMPARE_WITH_TIMEOUT((drain(), readFile(recordPath)), qsl("3 80x30\n6 100x30\n"), scmFinishTimeoutMs);
+        QTRY_COMPARE_WITH_TIMEOUT((drain(), readFile(recordPath)), qsl("0 80x30\n3 100x30\n"), scmFinishTimeoutMs);
 
         QVERIFY(::kill(static_cast<pid_t>(child.processId()), SIGTERM) == 0);
         QTRY_COMPARE_WITH_TIMEOUT((drain(), child.state()), QProcess::NotRunning, scmFinishTimeoutMs);

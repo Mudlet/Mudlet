@@ -1182,6 +1182,14 @@ int run(int argc, char* argv[])
 
     bool luaFailed = false;
     bool packageFailed = false;
+#if !defined(Q_OS_WINDOWS)
+    // Given to start(), so scripts read it from their first line rather than 90 by 25 till the load is over
+    if (outputIsTerminal()) {
+        if (const std::optional<QSize> size = terminalSize()) {
+            options.screenSize = *size;
+        }
+    }
+#endif
     const THeadlessSession::StartResult started = session->start(options);
     SecureStringUtils::secureStringClear(options.password);
     if (started == THeadlessSession::StartResult::started) {
@@ -1209,6 +1217,7 @@ int run(int argc, char* argv[])
             // A script's setMainWindowSize() cannot resize the terminal, so the game is told the terminal's size again;
             // given from the handler, so the session takes it as its answer and a script asking again settles
             QObject::connect(session.get(), &THeadlessSession::mainWindowResizeRequested, app, followTerminal);
+            // For a resize during the load, before SIGWINCH was caught, or a script's setMainWindowSize() then
             followTerminal();
         }
 #endif
