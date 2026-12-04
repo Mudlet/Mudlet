@@ -3181,10 +3181,12 @@ end
 -- A widget the hidden dock hid along with itself comes out hidden by its parent;
 -- show(true) clears just that, so a bar or a pane hidden on purpose stays hidden
 local function moveInto(widget, container)
-  if widget.container ~= container then
-    widget:changeContainer(container)
-    widget:show(true)
+  if widget.container == container then
+    return false
   end
+  widget:changeContainer(container)
+  widget:show(true)
+  return true
 end
 
 -- Two bars to a row with the window upright and all of them in one row on its side,
@@ -3205,7 +3207,11 @@ local function layoutVitalsBar(scale, upright)
   for _, stat in ipairs(vitalsStats) do
     local gauge = BaseUI.gauges[stat.key]
     if gauge then
-      moveInto(gauge, bar.Inside)
+      -- changeContainer keeps a widget's place in the stack, and a bar made before
+      -- the strip would stay under the strip's own label
+      if moveInto(gauge, bar.Inside) then
+        gauge:raiseAll()
+      end
       local column, row = index % columns, math.floor(index / columns)
       gauge:move(math.floor(padding + column * (width + gap)), math.floor(padding + row * height))
       gauge:resize(math.floor(width), math.floor(height))
@@ -3313,13 +3319,15 @@ function BaseUI.leaveCompact()
   local dockBack = BaseUI.dockAwayForCompact and not BaseUI.dormant()
   BaseUI.dockAwayForCompact = nil
   BaseUI.openChat = nil
+  -- the Inside containers, under the header rows: changeContainer skips the
+  -- redirect a section's constructor-time children go through
   for _, gauge in pairs(BaseUI.gauges) do
-    gauge:changeContainer(BaseUI.sections.vitals)
+    gauge:changeContainer(BaseUI.sections.vitals.Inside)
   end
   local belowTabs = layout.tabs + layout.tabGap
   for _, tab in ipairs(chatTabs) do
     local pane = BaseUI.chats[tab.key]
-    pane:changeContainer(BaseUI.sections.chat)
+    pane:changeContainer(BaseUI.sections.chat.Inside)
     pane:move("0%", belowTabs)
     pane:resize("100%", "100%-" .. belowTabs)
   end
