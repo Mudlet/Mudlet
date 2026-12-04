@@ -5734,7 +5734,10 @@ void cTelnet::slot_tlsUpgradeResponse(const bool accepted)
             qWarning() << "cTelnet::slot_tlsUpgradeResponse() WARNING - the connection that advertised a secure port has been replaced, so there is no port to move to; discarding the user's answer.";
             return;
         }
-        disconnectIt();
+        {
+            const QScopedValueRollback redialFollows(mRedialFollows, true);
+            disconnectIt();
+        }
         mHostPort = securePort;
         mpHost->setPort(mHostPort);
         mpHost->mSslTsl = true;
@@ -5742,7 +5745,10 @@ void cTelnet::slot_tlsUpgradeResponse(const bool accepted)
         mpHost->writeProfileData(QLatin1String("ssl_tsl"), QString::number(Qt::Checked));
         connectIt(mpHost->getUrl(), mHostPort);
     } else {
-        disconnectIt();
+        {
+            const QScopedValueRollback redialFollows(mRedialFollows, true);
+            disconnectIt();
+        }
         mpHost->mAskTlsAvailable = false; // Don't ask next time
         reconnect();                      // A no-op (;) is desired, but read buffer does not flush
     }
