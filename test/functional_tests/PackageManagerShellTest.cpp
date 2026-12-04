@@ -430,6 +430,47 @@ private slots:
                  qPrintable(qsl("the chosen row's leading gutter reads %1 where the accent is %2 - the bar that says which row is chosen is not being painted").arg(bar.name(), accent.name())));
     }
 
+    void test_theRowTheKeyboardIsOnIsFramedFromTheKeyboardAlone()
+    {
+        showView(NavigationView::Installed);
+        mpDialog->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(mpDialog));
+        QListWidget* pList = mpDialog->packageList;
+        pList->setCurrentRow(0);
+        // Ctrl+Down's move: the keyboard's row apart from the chosen one, which nothing else marks
+        pList->setCurrentRow(1, QItemSelectionModel::NoUpdate);
+        QListWidgetItem* pRow = pList->item(1);
+        const QColor focus = uiDesign::themeTokens().focus;
+        const auto topEdge = [pList, pRow]() {
+            TestPixels::settle();
+            const QRect row = pList->visualItemRect(pRow);
+            return TestPixels::sampled(pList->viewport()->grab().toImage(), QPoint(row.center().x(), row.top()));
+        };
+
+        pList->setFocus(Qt::TabFocusReason);
+        QVERIFY(QTest::qWaitFor(
+                [pList]() {
+                    return pList->hasFocus();
+                },
+                2000));
+        const QColor tabbed = topEdge();
+        pList->clearFocus();
+        QTest::mouseClick(pList->viewport(), Qt::LeftButton, Qt::NoModifier, pList->visualItemRect(pRow).center());
+        QVERIFY(QTest::qWaitFor(
+                [pList]() {
+                    return pList->hasFocus();
+                },
+                2000));
+        const QColor clicked = topEdge();
+        pList->clearFocus();
+        pList->setCurrentRow(0);
+
+        qInfo().noquote() << qsl("  the current row's top edge reads %1 tabbed into and %2 clicked, against a focus colour of %3").arg(tabbed.name(), clicked.name(), focus.name());
+        QVERIFY2(TestPixels::readsAs(tabbed, focus, scmFillTolerance),
+                 qPrintable(qsl("tabbed into, the list's current row reads %1 along its top edge where the focus frame is %2 - nothing shows where the keyboard is").arg(tabbed.name(), focus.name())));
+        QVERIFY2(!TestPixels::readsAs(clicked, focus, scmFillTolerance), qPrintable(qsl("a click left the focus frame %1 on the row it chose").arg(clicked.name())));
+    }
+
     void test_theNoticeIsTheSharedOneAndIsQuietAtRest()
     {
         auto* pNotice = mpDialog->findChild<dlgSystemMessageArea*>(qsl("packagesNotice"));

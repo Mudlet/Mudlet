@@ -471,6 +471,43 @@ private slots:
         QVERIFY2(TestPixels::readsAs(pane, tokens.pane, scmFillTolerance), qPrintable(qsl("an unchosen row reads %1 where the column it is on is %2").arg(pane.name(), tokens.pane.name())));
     }
 
+    void test_theRowTheKeyboardIsOnIsFramedFromTheKeyboardAlone()
+    {
+        openExporter();
+        mpDialog->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(mpDialog));
+        QTreeWidgetItem* pRow = tree()->topLevelItem(1);
+        QVERIFY2(pRow, "the tree has no second row to put the keyboard on");
+        tree()->setCurrentItem(pRow, 0, QItemSelectionModel::NoUpdate);
+        const QColor focus = uiDesign::themeTokens().focus;
+        const auto topEdge = [this, pRow]() {
+            TestPixels::settle();
+            const QRect row = tree()->visualItemRect(pRow);
+            return TestPixels::sampled(tree()->viewport()->grab().toImage(), QPoint(row.center().x(), row.top()));
+        };
+
+        tree()->setFocus(Qt::TabFocusReason);
+        QVERIFY(QTest::qWaitFor(
+                [this]() {
+                    return tree()->hasFocus();
+                },
+                2000));
+        const QColor tabbed = topEdge();
+        tree()->clearFocus();
+        QTest::mouseClick(tree()->viewport(), Qt::LeftButton, Qt::NoModifier, tree()->visualItemRect(pRow).center());
+        QVERIFY(QTest::qWaitFor(
+                [this]() {
+                    return tree()->hasFocus();
+                },
+                2000));
+        const QColor clicked = topEdge();
+
+        qInfo().noquote() << qsl("  the current row's top edge reads %1 tabbed into and %2 clicked, against a focus colour of %3").arg(tabbed.name(), clicked.name(), focus.name());
+        QVERIFY2(TestPixels::readsAs(tabbed, focus, scmFillTolerance),
+                 qPrintable(qsl("tabbed into, the tree's current row reads %1 along its top edge where the focus frame is %2 - nothing shows where the keyboard is").arg(tabbed.name(), focus.name())));
+        QVERIFY2(!TestPixels::readsAs(clicked, focus, scmFillTolerance), qPrintable(qsl("a click left the focus frame %1 on the row it chose").arg(clicked.name())));
+    }
+
     void test_theExportButtonIsThePrimaryOne()
     {
         openExporter();

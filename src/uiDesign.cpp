@@ -40,6 +40,7 @@
 #include <QEvent>
 #include <QFile>
 #include <QFileInfo>
+#include <QFocusEvent>
 #include <QFontComboBox>
 #include <QFontDatabase>
 #include <QFontInfo>
@@ -48,6 +49,7 @@
 #include <QGridLayout>
 #include <QGroupBox>
 #include <QIconEngine>
+#include <QKeyEvent>
 #include <QLabel>
 #include <QLayout>
 #include <QLineEdit>
@@ -796,6 +798,72 @@ protected:
 private:
     QScrollBar* mpBar = nullptr;
 };
+
+class RowFocusFromKeyboard : public QObject
+{
+public:
+    explicit RowFocusFromKeyboard(QAbstractItemView* pView)
+    : QObject(pView)
+    , mpView(pView)
+    {
+        pView->installEventFilter(this);
+        pView->viewport()->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override
+    {
+        switch (pEvent->type()) {
+        case QEvent::FocusIn:
+            if (pWatched == mpView) {
+                switch (static_cast<QFocusEvent*>(pEvent)->reason()) {
+                case Qt::TabFocusReason:
+                case Qt::BacktabFocusReason:
+                case Qt::ShortcutFocusReason:
+                    setShown(true);
+                    break;
+                case Qt::MouseFocusReason:
+                // A window handing a view the keyboard from code mostly does so after a click, and a key brings it back
+                case Qt::OtherFocusReason:
+                    setShown(false);
+                    break;
+                default:
+                    // Coming back from another window or a menu keeps what was shown before
+                    break;
+                }
+            }
+            break;
+        case QEvent::KeyPress:
+            if (pWatched == mpView && !modifierOnly(static_cast<QKeyEvent*>(pEvent)->key())) {
+                setShown(true);
+            }
+            break;
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonDblClick:
+            if (pWatched == mpView->viewport()) {
+                setShown(false);
+            }
+            break;
+        default:
+            break;
+        }
+        return QObject::eventFilter(pWatched, pEvent);
+    }
+
+private:
+    static bool modifierOnly(const int key) { return key == Qt::Key_Shift || key == Qt::Key_Control || key == Qt::Key_Meta || key == Qt::Key_Alt || key == Qt::Key_AltGr || key == Qt::Key_CapsLock; }
+
+    void setShown(const bool shown)
+    {
+        if (mpView->property(scmProp_keyboardFocus).toBool() == shown) {
+            return;
+        }
+        mpView->setProperty(scmProp_keyboardFocus, shown);
+        repolish(mpView);
+    }
+
+    QAbstractItemView* mpView = nullptr;
+};
 } // namespace
 
 void keepRoomForVerticalScrollBar(QAbstractScrollArea* pArea)
@@ -814,15 +882,25 @@ void keepRoomForVerticalScrollBar(QAbstractScrollArea* pArea)
     pBar->setVisible(pBar->maximum() > pBar->minimum());
 }
 
+void showRowFocusFromKeyboard(QAbstractItemView* pView)
+{
+    new RowFocusFromKeyboard(pView);
+}
+
 QString itemRowStyleSheet(const QString& viewSelector, const ThemeTokens& tokens, const QColor& surface, const int rowGutter)
 {
     const QColor selectedRow = blend(surface, tokens.accent, scmAccentWashStrength);
     const QString row = viewSelector + qsl("::item");
+    // The frame's width comes back out of the padding on every side, so a row's contents stay put as it takes the focus
     return viewSelector + qsl(" { background-color: %1; border: none; outline: none; show-decoration-selected: 1; }").arg(surface.name()) + row
            + qsl(" { border-radius: %1px; border-left: %2px solid transparent; padding: %3px %4px %3px %5px; }")
                      .arg(QString::number(scmRadiusPanel), QString::number(scmAccentBarWidth), QString::number(scmItemRowPaddingVertical))
                      .arg(QString::number(scmItemRowPaddingTrailing), QString::number(rowGutter - scmAccentBarWidth))
-           + row + qsl(":hover { background-color: %1; }").arg(tokens.hoverSoft) + row + qsl(":selected { color: %1; background-color: %2; }").arg(tokens.accentText.name(), selectedRow.name());
+           + row + qsl(":hover { background-color: %1; }").arg(tokens.hoverSoft) + row + qsl(":selected { color: %1; background-color: %2; }").arg(tokens.accentText.name(), selectedRow.name())
+           + viewSelector
+           + qsl("[%1=\"true\"]::item:focus { border: %2px solid %3; padding: %4px %5px %4px %6px; }")
+                     .arg(QLatin1StringView(scmProp_keyboardFocus), QString::number(scmFocusBorderWidth), tokens.focus.name(), QString::number(scmItemRowPaddingVertical - scmFocusBorderWidth))
+                     .arg(QString::number(scmItemRowPaddingTrailing - scmFocusBorderWidth), QString::number(rowGutter - scmFocusBorderWidth));
 }
 
 QString sidebarStyleSheet(const QString& listName, const QString& separatorName, const QColor& itemColor, const SidebarMetrics& metrics, const ThemeTokens& tokens)

@@ -565,6 +565,16 @@ rule's narrower padding would otherwise move the words. The tab strips' focus
 underline (`scmTabFocusUnderlineWidth`), the settings sidebar's ring and the
 settings notice keep their own widths and take the colour.
 
+A list or a tree on `itemRowStyleSheet()` frames the row the keyboard is on
+(`::item:focus`), its width given back out of the row's padding on every side,
+and a chosen row's accent bar is painted over the frame's leading edge. Every
+click gives a view the keyboard too, and a frame left by each would read as a
+second selection, so it shows only while the keyboard drives the view:
+`showRowFocusFromKeyboard()`, called once where the view is built, sets
+`uiKeyboardFocus` on it when Tab, Shift+Tab or a mnemonic brings the keyboard
+there or a key is pressed in it, and clears it on a click on its rows and when
+the window's own code hands it the keyboard, which mostly follows a click.
+
 Two keep a hairline. A primary button's rule comes after the focus rule and
 wins the tie, so a focused primary keeps its accent hairline, and that rule
 carries the button's padding so the focus rule's narrower one does not reach
@@ -2170,6 +2180,7 @@ Stylesheets select on these; setting one after the widget is shown needs an
 | `settingsChevronRow` | A button that reads as a navigation row into a subpage |
 | `settingsRail` | The sidebar is collapsed to icons only |
 | `settingsFocused` | The category list has keyboard focus |
+| `uiKeyboardFocus` | Shared, not this window's: a view on `itemRowStyleSheet()` that the keyboard rather than a click is driving, set by `showRowFocusFromKeyboard()` - see "Keyboard focus is a frame of its own colour" |
 | `searchMatch` | Marker-pen highlight on a search hit |
 | `searchKeywords` | Comma-separated synonyms fed into the search index |
 | `settingsRichText` | The text a label was given, before the colour of any link in it was written in - see `withLinkColour()` |
@@ -2852,15 +2863,19 @@ accent does not. Then, in both appearances - the light one with the pale blue
 set on the application, since the offscreen platform's own accent is already
 deep - the keyboard focus goes to the editor's name field, a pattern's type
 list, a check box unticked and ticked, both matching mode segments, an event
-chip, the find bar's field and one of its glyph buttons, and a push button on a
-page. Each takes a `StyleChange` while it holds
+chip, the find bar's field and one of its glyph buttons, a push button on a
+page, the trigger tree's chosen row and a search result's row. Each takes a `StyleChange` while it holds
 the focus, so a box that differs from the resting one is laid out again, and
 then the grab is measured: the frame along the middle of its top edge has to be
 `tokens.focus`, `scmFocusBorderWidth` deep and wider than the hairline, at 3:1
 on what is outside it and on the fill inside it; the control, the frame and the
 nearest control beside it have to be where they were; and no pixel inside the
 frame may change but a field's caret. The push button's frame is held against
-the page round it alone, since its face is none of the four surfaces.
+the page round it alone, since its face is none of the four surfaces, and the
+chosen row's against the pane alone, since its wash is not one either. A click on
+a tree's row leaves no frame on it, nor does the keyboard handed to the tree from
+code, while a key pressed in it brings the frame back; the package exporter's and
+package manager's shell tests hold their own views to the same.
 
 **Adding a surface to the design language means adding it to both**: its files
 to `scannedFiles()` in the scan, and its window to the walk in the audit.

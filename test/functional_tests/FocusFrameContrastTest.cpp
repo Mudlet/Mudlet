@@ -38,6 +38,7 @@
 #include <QPushButton>
 #include <QRadioButton>
 #include <QStyleOptionButton>
+#include <QTreeWidget>
 #include <QtTest/QtTest>
 #include <functional>
 #include <limits>
@@ -88,6 +89,8 @@ private:
     static constexpr int scmSameInk = 24;
     // A rounded frame's corner arc reaches further in than its straight edges
     static constexpr int scmCornerSkip = 6;
+    // A row is cut to the panel's radius, whose inner arc reaches past a quarter of the row's height
+    static constexpr int scmRowCornerSkip = uiDesign::scmRadiusPanel - uiDesign::scmFocusBorderWidth + 1;
     // A caret is a device pixel or two wide
     static constexpr int scmCaretWidth = 3;
 
@@ -170,7 +173,7 @@ private:
     }
 
     // The pixels inside the frame that differ, by count and the box round them
-    static QRect changedInside(const Look& rest, const Look& focused, int& count)
+    static QRect changedInside(const Look& rest, const Look& focused, int& count, const int cornerSkip)
     {
         count = 0;
         QRect changed;
@@ -180,7 +183,7 @@ private:
         }
         const int inset = uiDesign::scmFocusBorderWidth;
         const QRect device = toDevice(focused.frame.adjusted(inset, inset, -inset, -inset), focused.ratio).intersected(focused.image.rect());
-        const int corner = qRound(std::min(scmCornerSkip, focused.frame.height() / 4) * focused.ratio);
+        const int corner = qRound((cornerSkip > 0 ? cornerSkip : std::min(scmCornerSkip, focused.frame.height() / 4)) * focused.ratio);
         for (int y = device.top(); y <= device.bottom(); ++y) {
             for (int x = device.left(); x <= device.right(); ++x) {
                 const bool nearSide = x < device.left() + corner || x > device.right() - corner;
@@ -269,6 +272,36 @@ private:
         };
     }
 
+    static std::function<QRect()> rowOf(QTreeWidget* pTree, QTreeWidgetItem* pItem)
+    {
+        return [pTree, pItem]() {
+            return inWindow(pTree->viewport(), pTree->visualItemRect(pItem));
+        };
+    }
+
+    // Along the middle of the row's top edge, where the frame's top stands
+    static QColor topEdgeOf(QTreeWidget* pTree, QTreeWidgetItem* pItem)
+    {
+        TestPixels::settle();
+        const QRect row = pTree->visualItemRect(pItem);
+        return TestPixels::sampled(pTree->viewport()->grab().toImage(), QPoint(row.center().x(), row.top()));
+    }
+
+    void searchFor(const QString& term)
+    {
+        mpEditor->comboBox_searchTerms->clear();
+        mpEditor->comboBox_searchTerms->addItem(term);
+        mpEditor->slot_searchMudletItems(0);
+        TestPixels::settle();
+    }
+
+    void clearSearch()
+    {
+        mpEditor->comboBox_searchTerms->clear();
+        mpEditor->setSearchResultsShown(false);
+        TestPixels::settle();
+    }
+
     static Look lookAt(QWidget* pControl, const std::function<QRect()>& frameOf, const QWidget* pNeighbour)
     {
         TestPixels::settle();
@@ -302,7 +335,13 @@ private:
 
     // What one control draws for the focus, measured against its resting look; inside is what the frame's inner edge
     // reads against. Every failure is added to failures, so a run shows them all at once.
-    Edge checkFrame(QStringList& failures, const QString& name, QWidget* pControl, const std::function<QRect()>& frameOf, const uiDesign::ThemeTokens& tokens, const bool readInside = true)
+    Edge checkFrame(QStringList& failures,
+                    const QString& name,
+                    QWidget* pControl,
+                    const std::function<QRect()>& frameOf,
+                    const uiDesign::ThemeTokens& tokens,
+                    const bool readInside = true,
+                    const int cornerSkip = 0)
     {
         if (!pControl || !pControl->isVisible()) {
             failures << qsl("SETUP: %1 is not on show").arg(name);
@@ -364,7 +403,7 @@ private:
             failures << qsl("the control beside %1 moved from %2 to %3 with the focus").arg(name, TestPixels::describe(rest.neighbour), TestPixels::describe(focused.neighbour));
         }
         int changed = 0;
-        const QRect where = changedInside(rest, focused, changed);
+        const QRect where = changedInside(rest, focused, changed, cornerSkip);
         // A field shows its caret inside the frame, and nothing else may change there
         const bool caretOnly = qobject_cast<QLineEdit*>(pControl) && where.width() <= qRound(scmCaretWidth * focused.ratio);
         // A glyph button draws its glyph in accentText with the focus, as a toolbar does, but may not move it
@@ -548,6 +587,8 @@ private slots:
 
         // The face inside a button is none of the four surfaces the focus colour is walked against
         checkFrame(failures, qsl("a push button"), mpButton, wholeOf(mpButton), tokens, false);
+        // Nor is a chosen row's wash
+        checkFrame(failures, qsl("the trigger tree's chosen row"), mpEditor->treeWidget_triggers, rowOf(mpEditor->treeWidget_triggers, mpTriggerItem), tokens, false, scmRowCornerSkip);
 
         showTheScript();
         QWidget* pChip = mpEditor->mpChipRow_scriptEvents && mpEditor->mpChipRow_scriptEvents->count() > 0 ? mpEditor->mpChipRow_scriptEvents->chipAt(0) : nullptr;
@@ -560,6 +601,18 @@ private slots:
         mpEditor->slot_closeSourceFind();
         showTheTrigger();
 
+        searchFor(qsl("focus frame"));
+        QTreeWidget* pResults = mpEditor->treeWidget_searchResults;
+        if (QTreeWidgetItem* pHeading = pResults->topLevelItem(0)) {
+            // Current but not chosen, so what is inside the frame is the pane
+            pResults->selectionModel()->setCurrentIndex(pResults->model()->index(0, 0), QItemSelectionModel::NoUpdate);
+            checkFrame(failures, qsl("a search result's row"), pResults, rowOf(pResults, pHeading), tokens, true, scmRowCornerSkip);
+        } else {
+            failures << qsl("SETUP: searching for the trigger's name found nothing");
+        }
+        clearSearch();
+        showTheTrigger();
+
         for (const QString& failure : std::as_const(failures)) {
             qWarning().noquote() << failure;
         }
@@ -569,6 +622,64 @@ private slots:
             QApplication::setPalette(mPaletteBefore);
             TestPixels::settle();
         }
+    }
+
+    // A click gives the tree the keyboard too, but leaves no frame behind; a key pressed in it brings the frame back
+    void test_aClickedRowShowsNoFrameUntilAKeyIsPressed()
+    {
+        TestPixels::setAppearanceAndWait(enums::Appearance::dark, mpEditor);
+        const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+        showTheTrigger();
+        QTreeWidget* pTree = mpEditor->treeWidget_triggers;
+        mpEditor->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(mpEditor));
+        // Showing the view hands the tree the keyboard, and a widget already holding it is sent no FocusIn
+        moveFocusAway();
+
+        pTree->setFocus(Qt::TabFocusReason);
+        QVERIFY(QTest::qWaitFor(
+                [pTree]() {
+                    return pTree->hasFocus();
+                },
+                2000));
+        const QColor tabbed = topEdgeOf(pTree, mpTriggerItem);
+        moveFocusAway();
+        // As the editor's own code hands a tree the keyboard after a click on the sidebar
+        pTree->setFocus(Qt::OtherFocusReason);
+        const QColor handed = topEdgeOf(pTree, mpTriggerItem);
+        pTree->setFocus(Qt::TabFocusReason);
+        moveFocusAway();
+
+        QTest::mouseClick(pTree->viewport(), Qt::LeftButton, Qt::NoModifier, pTree->visualItemRect(mpTriggerItem).center());
+        QVERIFY2(QTest::qWaitFor(
+                         [pTree]() {
+                             return pTree->hasFocus();
+                         },
+                         2000),
+                 "SETUP: a click on the trigger's row did not give the tree the focus");
+        QCOMPARE(pTree->currentItem(), mpTriggerItem);
+        const QColor clicked = topEdgeOf(pTree, mpTriggerItem);
+
+        QTest::keyClick(pTree, Qt::Key_End);
+        QTreeWidgetItem* pCurrent = pTree->currentItem();
+        QVERIFY2(pCurrent, "SETUP: End left the trigger tree with no current row");
+        const QColor keyed = topEdgeOf(pTree, pCurrent);
+        // The usual way back to the mouse: the tree keeps the keyboard, so no focus change says so
+        QTest::mouseClick(pTree->viewport(), Qt::LeftButton, Qt::NoModifier, pTree->visualItemRect(pCurrent).center());
+        const QColor clickedAfterKeys = topEdgeOf(pTree, pCurrent);
+        moveFocusAway();
+        showTheTrigger();
+
+        qInfo().noquote() << qsl("  the row's top edge reads %1 tabbed into, %2 handed the keyboard from code, %3 clicked, %4 after End and %5 clicked again, against a focus colour of %6")
+                                     .arg(tabbed.name(), handed.name(), clicked.name(), keyed.name(), clickedAfterKeys.name(), tokens.focus.name());
+        QVERIFY2(TestPixels::distance(tabbed, tokens.focus) <= scmSameInk,
+                 qPrintable(qsl("tabbed into, the current row's top edge reads %1 rather than the focus colour %2").arg(tabbed.name(), tokens.focus.name())));
+        QVERIFY2(TestPixels::distance(handed, tokens.focus) > scmSameInk, qPrintable(qsl("handed the keyboard from code, the row shows the focus frame %1").arg(handed.name())));
+        QVERIFY2(TestPixels::distance(clicked, tokens.focus) > scmSameInk, qPrintable(qsl("a click left the focus frame %1 on the row it chose").arg(clicked.name())));
+        QVERIFY2(TestPixels::distance(keyed, tokens.focus) <= scmSameInk,
+                 qPrintable(qsl("after End the current row's top edge reads %1 rather than the focus colour %2").arg(keyed.name(), tokens.focus.name())));
+        QVERIFY2(TestPixels::distance(clickedAfterKeys, tokens.focus) > scmSameInk,
+                 qPrintable(qsl("a click on the row the keyboard was on left the focus frame %1 on it").arg(clickedAfterKeys.name())));
     }
 };
 
