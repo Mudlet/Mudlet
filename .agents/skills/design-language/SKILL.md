@@ -305,7 +305,8 @@ Adopted (styled through `uiDesign`, guarded by the tests below):
   main window the search field, its buttons and the four switches stand on the input line in
   tokens mixed from the profile's two input line colours (`applyFootStyle()` in
   `TConsoleFootStyle.cpp`): the input recipe, `iconButtonStyleSheet()` with its `:checked` wash, a
-  Match case switch in the field, the stop sign in `scmIdentity_delete`. The debug console's find
+  Match case switch in the field, the stop sign grey at rest and in `scmIdentity_delete` only
+  while it is on. The debug console's find
   bar takes the same recipes in the application's tokens; guarded by `ConsoleFootDesignTest`
 
 Not yet adopted (platform or Fusion drawn; a new feature there still uses the recipes above

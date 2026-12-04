@@ -142,10 +142,23 @@ void TConsole::applyFootStyle()
             pButtonLayer->setMinimumHeight(std::max(scmFootRowMinimumHeight, side));
             pButtonLayer->setMaximumHeight(std::max(scmFootRowMaximumHeight, side));
         }
+        // Grey at rest like the glyphs beside it. Its red as in the menu, walked for the input line's colours, shows only
+        // while every script is stopped, unless the player asked for grey glyphs
         const QString stopGlyph = qsl(":/icons/menu-emergency-stop.svg");
-        // Its red as in the menu, walked for the input line's colours, unless the player asked for grey glyphs
-        emergencyStop->setIcon(mudlet::self() && mudlet::self()->colouredIcons() ? uiDesign::identityIcon(stopGlyph, stopGlyph, uiDesign::scmIdentity_delete, tokens, tokens.disabledText)
-                                                                                 : uiDesign::tintedIcon(stopGlyph, tokens));
+        const QPixmap stopSource = uiDesign::glyphPixmap(stopGlyph);
+        const QPixmap stopAccent = uiDesign::tintedGlyph(stopSource, tokens.accentText);
+        const QPixmap stopOn = mudlet::self() && mudlet::self()->colouredIcons() ? uiDesign::identityGlyph(stopGlyph, uiDesign::scmIdentity_delete, tokens) : stopAccent;
+        const QPixmap stopDisabled = uiDesign::tintedGlyph(stopSource, tokens.disabledText);
+        QIcon stopIcon;
+        stopIcon.addPixmap(uiDesign::tintedGlyph(stopSource, tokens.mutedText), QIcon::Normal, QIcon::Off);
+        stopIcon.addPixmap(stopAccent, QIcon::Active, QIcon::Off);
+        stopIcon.addPixmap(stopAccent, QIcon::Selected, QIcon::Off);
+        for (const QIcon::Mode mode : {QIcon::Normal, QIcon::Active, QIcon::Selected}) {
+            stopIcon.addPixmap(stopOn, mode, QIcon::On);
+        }
+        stopIcon.addPixmap(stopDisabled, QIcon::Disabled, QIcon::Off);
+        stopIcon.addPixmap(stopDisabled, QIcon::Disabled, QIcon::On);
+        emergencyStop->setIcon(stopIcon);
         emergencyStop->setIconSize(glyphSize);
         emergencyStop->setFixedSize(side, side);
     }

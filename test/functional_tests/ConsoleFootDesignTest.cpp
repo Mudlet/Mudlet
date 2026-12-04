@@ -149,12 +149,21 @@ private slots:
             QCOMPARE(pButton->iconSize(), QSize(uiDesign::scmIconButtonGlyphSize, uiDesign::scmIconButtonGlyphSize));
             const QImage glyph = glyphOf(pButton);
             QVERIFY2(glyph != bitmapOf(bitmap), qPrintable(qsl("%1 still draws %2").arg(name, bitmap)));
-            // The stop sign keeps its red and white, as it has in the menu
-            if (name != qsl("consoleEmergencyStop")) {
-                const QSet<QRgb> inks = solidInks(glyph);
-                QVERIFY2(inks.size() == 1, qPrintable(qsl("%1 is drawn in %2 solid colours, not one ink").arg(name).arg(inks.size())));
-            }
+            const QSet<QRgb> inks = solidInks(glyph);
+            QVERIFY2(inks.size() == 1, qPrintable(qsl("%1 is drawn in %2 solid colours, not one ink").arg(name).arg(inks.size())));
         }
+
+        // The stop sign is grey at rest like its neighbours, and takes its red, as it has in the menu, while it is on
+        QToolButton* pStop = buttonNamed(qsl("consoleEmergencyStop"));
+        QCOMPARE(solidInks(glyphOf(pStop)), solidInks(glyphOf(buttonNamed(qsl("consoleLog")))));
+        QVERIFY(mudlet::self()->colouredIcons());
+        const QSet<QRgb> stoppedInks = solidInks(glyphOf(pStop, QIcon::Normal, QIcon::On));
+        QVERIFY2(!stoppedInks.isEmpty(), "the stop sign has no solid ink while it is on");
+        const bool red = std::any_of(stoppedInks.cbegin(), stoppedInks.cend(), [](const QRgb ink) {
+            const QColor colour = QColor::fromRgb(ink);
+            return colour.hsvSaturationF() > 0.4 && (colour.hsvHueF() < 0.05 || colour.hsvHueF() > 0.95);
+        });
+        QVERIFY2(red, "the stop sign is not red while it is on");
 
         QToolButton* pMatchCase = buttonNamed(qsl("consoleSearchMatchCase"));
         QVERIFY2(pMatchCase, "the search field has no Match case switch");
