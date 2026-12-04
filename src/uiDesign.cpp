@@ -40,6 +40,7 @@
 #include <QEvent>
 #include <QFile>
 #include <QFileInfo>
+#include <QFocusEvent>
 #include <QFontComboBox>
 #include <QFontDatabase>
 #include <QFontInfo>
@@ -814,6 +815,75 @@ void keepRoomForVerticalScrollBar(QAbstractScrollArea* pArea)
     pBar->setVisible(pBar->maximum() > pBar->minimum());
 }
 
+namespace {
+class KeyboardFocusMarker : public QObject
+{
+public:
+    static constexpr char scmName[] = "uiDesignKeyboardFocusMarker";
+    explicit KeyboardFocusMarker(QAbstractItemView* pView)
+    : QObject(pView)
+    , mpView(pView)
+    {
+        setObjectName(QLatin1StringView(scmName));
+        pView->installEventFilter(this);
+        // A click lands on the viewport, not the view
+        pView->viewport()->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override
+    {
+        switch (pEvent->type()) {
+        case QEvent::FocusIn:
+            if (pWatched == mpView) {
+                const Qt::FocusReason reason = static_cast<QFocusEvent*>(pEvent)->reason();
+                if (reason == Qt::TabFocusReason || reason == Qt::BacktabFocusReason) {
+                    mark(true);
+                } else if (reason == Qt::MouseFocusReason) {
+                    mark(false);
+                }
+            }
+            break;
+        case QEvent::KeyPress:
+            if (pWatched == mpView) {
+                mark(true);
+            }
+            break;
+        case QEvent::MouseButtonPress:
+        case QEvent::MouseButtonDblClick:
+            if (pWatched == mpView->viewport()) {
+                mark(false);
+            }
+            break;
+        default:
+            break;
+        }
+        return QObject::eventFilter(pWatched, pEvent);
+    }
+
+private:
+    void mark(const bool fromKeyboard)
+    {
+        if (mpView->property(scmProp_keyboardFocus).toBool() == fromKeyboard) {
+            return;
+        }
+        mpView->setProperty(scmProp_keyboardFocus, fromKeyboard);
+        // Polish only, as the sidebar does: the property selector is read when the sheet is applied
+        mpView->style()->polish(mpView);
+        mpView->viewport()->update();
+    }
+
+    QAbstractItemView* mpView;
+};
+} // namespace
+
+void ringCurrentRowAfterKeyboardUse(QAbstractItemView* pView)
+{
+    if (pView && !pView->findChild<QObject*>(QLatin1StringView(KeyboardFocusMarker::scmName), Qt::FindDirectChildrenOnly)) {
+        new KeyboardFocusMarker(pView);
+    }
+}
+
 QString itemRowStyleSheet(const QString& viewSelector, const ThemeTokens& tokens, const QColor& surface, const int rowGutter)
 {
     const QColor selectedRow = blend(surface, tokens.accent, scmAccentWashStrength);
@@ -822,7 +892,14 @@ QString itemRowStyleSheet(const QString& viewSelector, const ThemeTokens& tokens
            + qsl(" { border-radius: %1px; border-left: %2px solid transparent; padding: %3px %4px %3px %5px; }")
                      .arg(QString::number(scmRadiusPanel), QString::number(scmAccentBarWidth), QString::number(scmItemRowPaddingVertical))
                      .arg(QString::number(scmItemRowPaddingTrailing), QString::number(rowGutter - scmAccentBarWidth))
-           + row + qsl(":hover { background-color: %1; }").arg(tokens.hoverSoft) + row + qsl(":selected { color: %1; background-color: %2; }").arg(tokens.accentText.name(), selectedRow.name());
+           + row + qsl(":hover { background-color: %1; }").arg(tokens.hoverSoft) + row
+           + qsl(":selected { color: %1; background-color: %2; }").arg(tokens.accentText.name(), selectedRow.name())
+           // The view's outline is off, so this ring is the only mark of the row keyboard keys act on. The padding gives way
+           // to the ring's width, so the row's words hold still
+           + viewSelector + qsl("[%1=\"true\"]::item").arg(QLatin1StringView(scmProp_keyboardFocus))
+           + qsl(":focus { border: %1px solid %2; border-left: %3px solid %2; padding: %4px %5px %4px %6px; }")
+                     .arg(QString::number(scmFocusBorderWidth), tokens.focus.name(), QString::number(scmAccentBarWidth), QString::number(scmItemRowPaddingVertical - scmFocusBorderWidth))
+                     .arg(QString::number(scmItemRowPaddingTrailing - scmFocusBorderWidth), QString::number(rowGutter - scmAccentBarWidth));
 }
 
 QString sidebarStyleSheet(const QString& listName, const QString& separatorName, const QColor& itemColor, const SidebarMetrics& metrics, const ThemeTokens& tokens)

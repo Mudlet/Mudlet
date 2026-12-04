@@ -369,6 +369,30 @@ private slots:
                                         .arg(describe(measured, tokens), QString::number(uiDesign::scmAccentWashStrength, 'f', 2), wanted.name())));
         }
     }
+
+    // Last: it leaves the tree marked as reached by the keyboard. A row clicked with the mouse keeps the plain pill the
+    // cases above measure, so only Tab brings the ring
+    void test_theChosenRowIsRingedOnceTabReachesTheTree()
+    {
+        const QColor focus = uiDesign::themeTokens().focus;
+        const auto topEdge = [this]() {
+            const QRect row = tree()->visualItemRect(mpInnerGroup);
+            return TestPixels::shot(mpEditor).pixelColor(inViewport(QPoint(row.center().x(), row.top())));
+        };
+        tree()->setCurrentItem(mpInnerGroup);
+        const QColor clicked = topEdge();
+
+        tree()->clearFocus();
+        tree()->setFocus(Qt::TabFocusReason);
+        QCoreApplication::processEvents();
+        QVERIFY2(tree()->hasFocus(), "the tree did not take the focus back, so the reading below is of an unfocused tree");
+        const QColor tabbed = topEdge();
+
+        qInfo().noquote() << qsl("  the chosen row's top edge reads %1 before Tab and %2 after it, against a focus ink of %3").arg(clicked.name(), tabbed.name(), focus.name());
+        QVERIFY2(!TestPixels::readsAs(clicked, focus, scmChannelSlack), qPrintable(qsl("the chosen row is ringed (%1) before the keyboard ever reached the tree").arg(clicked.name())));
+        QVERIFY2(TestPixels::readsAs(tabbed, focus, scmChannelSlack),
+                 qPrintable(qsl("the chosen row's top edge reads %1 after Tab, not the focus ink %2 - a keyboard user cannot see which row the keys act on").arg(tabbed.name(), focus.name())));
+    }
 };
 
 #include "EditorTreeSelectionPillTest.moc"

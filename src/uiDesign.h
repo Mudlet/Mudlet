@@ -36,6 +36,7 @@
 #include <functional>
 
 class QAbstractButton;
+class QAbstractItemView;
 class QAbstractScrollArea;
 class QAction;
 class QBoxLayout;
@@ -64,6 +65,8 @@ inline constexpr char scmProp_searchKeywords[] = "searchKeywords";
 inline constexpr char scmProp_rail[] = "settingsRail";
 // A QSS ::item rule cannot ask whether its list holds the keyboard focus
 inline constexpr char scmProp_focused[] = "settingsFocused";
+// Set by ringCurrentRowAfterKeyboardUse(): the view was last reached or driven from the keyboard
+inline constexpr char scmProp_keyboardFocus[] = "uiDesignKeyboardFocus";
 // A stylesheet fills the editor's columns and the palette knows nothing of it, so a splitter handle reads each
 // neighbour's tone from this
 inline constexpr char scmProp_paneTone[] = "uiPaneTone";
@@ -169,6 +172,9 @@ void keepRoomForVerticalScrollBar(QAbstractScrollArea* pArea);
 // The view's delegate must paint the accent bar with paintAccentBar(): a coloured border-left bends into an arc at
 // the corner radius, so the border here is only a transparent gutter. rowGutter includes the bar's width.
 QString itemRowStyleSheet(const QString& viewSelector, const ThemeTokens& tokens, const QColor& surface, const int rowGutter);
+// itemRowStyleSheet() rings the current row only on a view given this, and only once the keyboard reached or moved it,
+// so a row clicked with the mouse keeps its plain pill
+void ringCurrentRowAfterKeyboardUse(QAbstractItemView* pView);
 
 // Separate from choiceStyleSheet() only because a view's indicator is a sub-control of the view
 QString itemCheckMarkStyleSheet(const QString& viewSelector, const ThemeTokens& tokens);

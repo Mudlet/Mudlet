@@ -1405,6 +1405,7 @@ void dlgPackageManager::applyPackageManagerShellStyle()
 
     packageList->setStyleSheet(uiDesign::itemRowStyleSheet(qsl("QListWidget#packageList"), tokens, tokens.pane, PackageItemDelegate::cRowGutter)
                                + uiDesign::scrollBarStyleSheet(qsl("QListWidget#packageList"), tokens, tokens.pane));
+    uiDesign::ringCurrentRowAfterKeyboardUse(packageList);
     // Mirrored in the palette, which is what a view is asked for its row inks; the
     // platform's answers white on the accent's wash
     QPalette rowInks = packageList->palette();

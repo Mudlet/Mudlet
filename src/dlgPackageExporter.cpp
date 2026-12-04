@@ -326,6 +326,21 @@ void dlgPackageExporter::buildShell()
     showModeWords();
     showSelectionCount(0);
     slot_updateLocationPlaceholder();
+
+    updateTabOrder();
+    connect(mpChipRow_dependencies, &uiDesign::ChipRow::tabStopsChanged, this, &dlgPackageExporter::updateTabOrder);
+}
+
+// The shell is laid out after setupUi(), so without this Tab follows the order the .ui file made the widgets in
+void dlgPackageExporter::updateTabOrder()
+{
+    QList<QWidget*> chain;
+    for (const QWidget* pPart : {ui->widget_newOrExistingPackageName, mpSelectionColumn, mpDetailsColumn, mpFoot}) {
+        uiDesign::collectFocusableInLayoutOrder(pPart->layout(), chain);
+    }
+    for (int i = 1, total = chain.size(); i < total; ++i) {
+        setTabOrder(chain.at(i - 1), chain.at(i));
+    }
 }
 
 void dlgPackageExporter::buildSelectionColumn()
@@ -924,6 +939,7 @@ void dlgPackageExporter::applyPackageExporterShellStyle()
     const QString treeSelector = qsl("QTreeWidget#treeWidget_exportSelection");
     ui->treeWidget_exportSelection->setStyleSheet(uiDesign::itemRowStyleSheet(treeSelector, tokens, tokens.pane, scmExporterRowGutter) + uiDesign::itemCheckMarkStyleSheet(treeSelector, tokens)
                                                   + uiDesign::treeBranchStyleSheet(treeSelector, tokens, tokens.pane) + uiDesign::scrollBarStyleSheet(treeSelector, tokens, tokens.pane));
+    uiDesign::ringCurrentRowAfterKeyboardUse(ui->treeWidget_exportSelection);
     // In the palette too: the view draws row text from it, and the platform's
     // answers white on the accent's wash
     QPalette rowInks = ui->treeWidget_exportSelection->palette();
@@ -958,6 +974,8 @@ void dlgPackageExporter::applyPackageExporterShellStyle()
             + qsl("#Icon[%1=\"true\"] { background-color: %2; border-color: %3; }").arg(QLatin1String(scmProp_iconDropTarget), tokens.accentSoft, tokens.accent.name())
             + qsl("#exporterDetailsColumn QListWidget#listWidget_addedFiles { background-color: %1; color: %2; border: %3px dashed %4; border-radius: %5px; }")
                       .arg(tokens.field.name(), tokens.text.name(), hairline, tokens.border.name(), QString::number(uiDesign::scmRadiusInput))
+            // Still dashed: it is a drop zone with the focus, and Delete takes a file off it
+            + qsl("#exporterDetailsColumn QListWidget#listWidget_addedFiles:focus { border: %1px dashed %2; }").arg(QString::number(uiDesign::scmFocusBorderWidth), tokens.focus.name())
             // A label, not a placeholder, so held to the text contrast floor
             + qsl("#exporterAssetsEmpty { color: %1; background: transparent; }").arg(uiDesign::readableOn(tokens.field, tokens.disabledText, tokens.text, uiDesign::scmTextMinimumRatio).name())
             + uiDesign::scrollBarStyleSheet(qsl("#textEdit_description"), tokens, tokens.field)
