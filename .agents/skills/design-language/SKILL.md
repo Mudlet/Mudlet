@@ -263,7 +263,7 @@ Adopted (styled through `uiDesign`, guarded by the tests below):
   count, since the dialog's own test reads it there. The packages this one needs are a
   `uiDesign::ChipRow` over the hidden `comboBox_dependencies` the export actually writes into,
   and the files it ships are a drop zone - the one control on the form drawn with a dashed
-  hairline rather than by the input recipe, written as a single rule in that column's sheet.
+  hairline rather than by the input recipe, written in that column's sheet with a dashed focus frame.
   `fitAssetsList()` gives that zone every file plus one empty line and takes the room off the
   description above it, keeping four lines of description and letting the zone scroll once it is
   down to those, never shorter than two lines. The
@@ -334,7 +334,8 @@ field), rather than screens laid out side by side to scroll around.
 1. Screenshot it first, both appearances, with the harness recipe under "Seeing the result".
 2. Build the shell at runtime over the existing `.ui` (rule 9). Name every new widget with
    the window's prefix; put `markAsShellSurface()` on scaffolding a profile stylesheet must not
-   paint.
+   paint. Moving widgets into new layouts leaves Tab in the `.ui` file's creation order, so
+   chain the new layouts with `collectFocusableInLayoutOrder()` and `setTabOrder()`.
 3. In one `apply<Window>ShellStyle()` compose the sheet from the recipes: page/pane surfaces,
    `cardStyleSheet` if it has cards, `inputStyleSheet` / `choiceStyleSheet` /
    `buttonStyleSheet` scoped to the content container, `scrollBarStyleSheet` per scroll area

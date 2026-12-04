@@ -20,7 +20,8 @@
 /*
  * Guards the package exporter's design-language shell: sheets on its own
  * containers, chips and count kept in step with the hidden .ui widgets other
- * exporter tests drive, folder ticks, and Start over asking before typed words go.
+ * exporter tests drive, folder ticks, Start over asking before typed words go,
+ * and Tab walking the window in the order it reads.
  *
  * Run with: ctest -R PackageExporterShellTest -V
  */
@@ -46,6 +47,7 @@
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QtTest/QtTest>
+#include <algorithm>
 
 
 #include "ChipRow.h"
@@ -241,6 +243,37 @@ private:
             return QString();
         }
         return QString::fromUtf8(config.readAll());
+    }
+
+    // Real key presses, so whatever a widget does with Tab itself is part of the walk
+    QList<QWidget*> tabWalkFrom(QWidget* pStart, const bool backwards)
+    {
+        pStart->setFocus(backwards ? Qt::BacktabFocusReason : Qt::TabFocusReason);
+        TestPixels::settle();
+        QList<QWidget*> walk;
+        for (int step = 0; step < 60; ++step) {
+            QWidget* pAt = QApplication::focusWidget();
+            if (!pAt || walk.contains(pAt)) {
+                break;
+            }
+            walk << pAt;
+            QTest::keyClick(pAt, backwards ? Qt::Key_Backtab : Qt::Key_Tab, backwards ? Qt::ShiftModifier : Qt::NoModifier);
+            TestPixels::settle();
+        }
+        return walk;
+    }
+
+    static QString namesOf(const QList<QWidget*>& widgets)
+    {
+        QStringList names;
+        for (const QWidget* pWidget : widgets) {
+            QString name = pWidget->objectName().isEmpty() ? QString::fromLatin1(pWidget->metaObject()->className()) : pWidget->objectName();
+            if (!pWidget->isVisible()) {
+                name.append(qsl(" (hidden)"));
+            }
+            names << name;
+        }
+        return names.join(qsl(", "));
     }
 
     bool countChipReads(const QString& wanted) const
@@ -906,6 +939,109 @@ private slots:
                          },
                          2s),
                  qPrintable(qsl("the description is left at %1px after the files went, rather than back at the %2px it opened with").arg(pDescription->height()).arg(descriptionHeight0)));
+    }
+
+    // An open field commits or closes when it loses the keyboard, which deleting the window makes it do
+    void test_deletingTheWindowWithTheAddFieldOpenIsSafe()
+    {
+        openExporter();
+        mpDialog->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(mpDialog));
+        chips()->beginAdd();
+        TestPixels::settle();
+        QWidget* pFocused = QApplication::focusWidget();
+        QVERIFY2(pFocused && chips()->isAncestorOf(pFocused), "SETUP: the field a required package is typed into never took the keyboard");
+
+        delete mpDialog;
+        mpDialog = nullptr;
+        TestPixels::settle();
+    }
+
+    void test_tabFollowsTheWindowTopToBottom()
+    {
+        openExporter();
+        // Filled from an installed package, so the clear button, Export, a chip and the
+        // picture's cross are all on show; the chip is made long after the window was built
+        comboNamed(qsl("packageList"))->setCurrentIndex(rowOfThePackage());
+        mpDialog->mPackageIconPath = qsl(":/icons/aardwolf_mud.png");
+        mpDialog->showChosenIcon();
+        TestPixels::settle();
+        QVERIFY2(startOverButton()->isEnabled() && exportButton()->isEnabled(), "SETUP: the clear button or Export is unavailable on a filled-in form");
+        QVERIFY2(!buttonNamed(qsl("pushButton_removeIcon"))->isHidden(), "SETUP: the picture never took, so its cross is not on show");
+        QCOMPARE(chips()->count(), 1);
+
+        // Export and Close trade places between platforms
+        QList<QWidget*> footButtons{exportButton(), mpDialog->findChild<QDialogButtonBox*>(qsl("buttonBox"))->button(QDialogButtonBox::Close)};
+        std::sort(footButtons.begin(), footButtons.end(), [](const QWidget* pLeft, const QWidget* pRight) {
+            return pLeft->mapTo(pLeft->window(), QPoint()).x() < pRight->mapTo(pRight->window(), QPoint()).x();
+        });
+
+        QList<QWidget*> readingOrder{startOverButton(),
+                                     comboNamed(qsl("packageList")),
+                                     tree(),
+                                     fieldNamed(qsl("lineEdit_packageName")),
+                                     fieldNamed(qsl("lineEdit_author")),
+                                     fieldNamed(qsl("lineEdit_version")),
+                                     fieldNamed(qsl("lineEdit_title")),
+                                     fieldNamed(qsl("lineEdit_helpUrl")),
+                                     buttonNamed(qsl("pushButton_addIcon")),
+                                     buttonNamed(qsl("pushButton_removeIcon"))};
+        readingOrder << chips()->tabStops();
+        readingOrder << phoneBox() << descriptionField() << filesToShip() << buttonNamed(qsl("addFiles")) << buttonNamed(qsl("pushButton_packageLocation")) << footButtons;
+
+        const QList<QWidget*> forwards = tabWalkFrom(readingOrder.first(), false);
+        qInfo().noquote() << qsl("  Tab walks %1").arg(namesOf(forwards));
+        QVERIFY2(forwards == readingOrder, qPrintable(qsl("Tab walks\n    %1\nwhere the window reads\n    %2").arg(namesOf(forwards), namesOf(readingOrder))));
+
+        QList<QWidget*> backwardsOrder = readingOrder;
+        std::reverse(backwardsOrder.begin(), backwardsOrder.end());
+        const QList<QWidget*> backwards = tabWalkFrom(backwardsOrder.first(), true);
+        QVERIFY2(backwards == backwardsOrder, qPrintable(qsl("Shift+Tab walks\n    %1\nwhere the window reads, from the end\n    %2").arg(namesOf(backwards), namesOf(backwardsOrder))));
+    }
+
+    void test_theWindowOpensWithTheKeyboardInTheName()
+    {
+        openExporter();
+        mpDialog->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(mpDialog));
+        TestPixels::settle();
+        QWidget* pFocused = QApplication::focusWidget();
+        QVERIFY2(pFocused == fieldNamed(qsl("lineEdit_packageName")),
+                 qPrintable(qsl("the window opens with the keyboard on %1 rather than in the name field").arg(pFocused ? namesOf({pFocused}) : qsl("nothing"))));
+    }
+
+    void test_theEmptyDropZoneShowsTheKeyboard()
+    {
+        openExporter();
+        QListWidget* pFiles = filesToShip();
+        QCOMPARE(pFiles->count(), 0);
+        const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+        QVERIFY2(!TestPixels::readsAs(tokens.focus, tokens.border, scmFillTolerance), "SETUP: the focus colour and the resting edge read alike, so the frame cannot be told apart");
+
+        // Down the leading edge; dashes leave gaps, so any pixel of the frame will do
+        const auto focusPixelsOnTheEdge = [pFiles, &tokens]() {
+            const QImage shot = TestPixels::shot(pFiles);
+            int found = 0;
+            for (int y = pFiles->height() / 4; y < pFiles->height() * 3 / 4; ++y) {
+                if (TestPixels::readsAs(TestPixels::sampled(shot, QPoint(0, y)), tokens.focus, scmFillTolerance)) {
+                    ++found;
+                }
+            }
+            return found;
+        };
+
+        fieldNamed(qsl("lineEdit_helpUrl"))->setFocus(Qt::TabFocusReason);
+        TestPixels::settle();
+        QCOMPARE(focusPixelsOnTheEdge(), 0);
+
+        pFiles->setFocus(Qt::TabFocusReason);
+        TestPixels::settle();
+        QVERIFY2(QApplication::focusWidget() == pFiles, "SETUP: the drop zone never took the keyboard");
+        QVERIFY2(focusPixelsOnTheEdge() > 0, qPrintable(qsl("the empty drop zone holds the keyboard with no %1 frame on its edge, so a Tab onto it shows nothing").arg(tokens.focus.name())));
+        // Rows are drawn in the viewport, so one starting inside the frame would paint over its inner pixel
+        const QRect rows = pFiles->viewport()->geometry();
+        QVERIFY2(rows.left() >= uiDesign::scmFocusBorderWidth && rows.top() >= uiDesign::scmFocusBorderWidth,
+                 qPrintable(qsl("the list's rows start at %1, inside the %2px frame").arg(TestPixels::describe(rows)).arg(uiDesign::scmFocusBorderWidth)));
     }
 };
 

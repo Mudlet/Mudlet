@@ -548,8 +548,9 @@ Nothing moves for the wider frame. Each rule takes the extra pixel back out of
 its padding - the fields', the buttons', the disclosure button's, the
 segments', and those of the window rules that pad a control of their own: the
 settings search field and its back buttons, the editor's search field, the
-About dialog's page buttons and its third-party toggle. Where the padding is
-nothing it goes below it: a chip's `padding: -1px` keeps the frame width its
+About dialog's page buttons and its third-party toggle, and the package
+exporter's drop zone. Where the padding is nothing it goes below it: a chip's
+`padding: -1px` keeps the frame width its
 layout is placed inside, and a mark's keeps the box and the 13px picture in it
 their size. The editor's crosses that empty a field (`editorCrossStyleSheet()`)
 have no hairline at rest, only `scmEditorCrossInset` of padding, and the frame
@@ -2382,6 +2383,10 @@ none of the other shells' go on their window. The `.ui` file's vertical fold is 
 disclosure button and the two splitters it opened are hidden with their contents pulled out,
 so the package's details are always on show rather than behind a button most readers never
 pressed.
+Tab walks the window as it is laid out - the top row, the tree, the form and then the foot -
+since `updateTabOrder()` chains the shell's own layouts rather than the `.ui` file's creation
+order, and again whenever the chip row makes a chip. The window still opens in
+`lineEdit_packageName`.
 
 | Name | What it is |
 | --- | --- |
@@ -2399,7 +2404,7 @@ pressed.
 | `pushButton_removeIcon` | ...and the cross that takes that picture off again, `editor-clear.svg` at the field's own height, with its words on its accessible name and its tooltip. On show only while there is a picture to take off |
 | `exporterDependencies` | The packages this one needs, as a `uiDesign::ChipRow` offering the installed ones - and the modules as well while a module is being made. It is a view over `comboBox_dependencies`, which is what the export writes into the package and stays the one record of what it needs; that box, `DependencyList` and the two buttons beside them are hidden but alive and connected, since `PackageExporterDialogTest` and `PackageExporterTest` drive them by name |
 | `exporterDescriptionHint`, `exporterAssetsHint`, `exporterAssetsDropHint` | The captions beside Description, Files and Add files |
-| `listWidget_addedFiles` | The files shipped with the package, drawn as a zone they are dropped on: the field tone, a 1px **dashed** hairline and `scmRadiusInput`. The one rule on this form that is not the input recipe's, and written in the column's own sheet for that reason - a dashed edge is the whole of what says a box takes a drop, and the recipe draws one solid hairline for every field. Its height is `fitAssetsList()`: every file plus one empty line, which is where the next drop lands and what says the list would take another, and the room for it comes off `textEdit_description` above - the two of them are the only rows of this column that flex, so what they hold between them is all there is to share. The description keeps four lines of its own font whatever the list wants; once it is down to those the list stops growing and scrolls instead. The zone is never shorter than two lines, so an empty one still reads as somewhere to drop something. Measured off the rows and the edges rather than written down: a row's height is `sizeHintForRow(0)`, and the stylesheet's dashed edge is read as the difference between the control and its viewport, since `frameWidth()` does not answer for a styled border. `widget_assets` is `QSizePolicy::Fixed` vertically for the same rule - the `.ui` file let it grow, which took a share of the column's spare room and let the zone grow without the description giving anything up |
+| `listWidget_addedFiles` | The files shipped with the package, drawn as a zone they are dropped on: the field tone, a 1px **dashed** hairline and `scmRadiusInput`, and from the keyboard the focus frame, dashed as well, its extra pixel out of the 1px padding the zone keeps at rest. An empty list draws no current row, so that frame is all that says a Tab landed on it. The one control on this form that is not the input recipe's, and written in the column's own sheet for that reason - a dashed edge is the whole of what says a box takes a drop, and the recipe draws one solid hairline for every field. Its height is `fitAssetsList()`: every file plus one empty line, which is where the next drop lands and what says the list would take another, and the room for it comes off `textEdit_description` above - the two of them are the only rows of this column that flex, so what they hold between them is all there is to share. The description keeps four lines of its own font whatever the list wants; once it is down to those the list stops growing and scrolls instead. The zone is never shorter than two lines, so an empty one still reads as somewhere to drop something. Measured off the rows and the edges rather than written down: a row's height is `sizeHintForRow(0)`, and the stylesheet's dashed edge is read as the difference between the control and its viewport, since `frameWidth()` does not answer for a styled border. `widget_assets` is `QSizePolicy::Fixed` vertically for the same rule - the `.ui` file let it grow, which took a share of the column's spare room and let the zone grow without the description giving anything up |
 | `exporterAssetsEmpty` | ...and the prompt over that zone while it is empty, laid on the list's own viewport and taken away the moment a file arrives, in `readableOn(field, disabledText, text, scmTextMinimumRatio)` |
 | `exporterFoot` | The row across the foot, on the page with a 1px `separator` on its top edge |
 | `exporterSaveCaption`, `exporterSavePath` | "Saves to" and the path the package is written to, at `fixedPitchFont()` a shade smaller and elided from its leading end to the room the row leaves it, with the whole of it on the tooltip. `lineEdit_filePath` keeps its placeholder and is hidden |
