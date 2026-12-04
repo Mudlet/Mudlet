@@ -584,6 +584,44 @@ private slots:
         QVERIFY2(labelsReached > 0, "twelve Tabs after Copy never reached a label, so the credits' links cannot be reached");
     }
 
+    // Shift+Tab into a label of several links must land on its last one and step back through the rest, or a reader
+    // going backwards meets the same unseen stop
+    void test_shiftTabEntersALabelAtItsLastLink()
+    {
+        navButtons(mpDialog).at(0)->click();
+        mpDialog->activateWindow();
+        TestPixels::settle();
+
+        QLabel* pParagraph = nullptr;
+        for (QLabel* pLabel : mpDialog->findChildren<QLabel*>(qsl("aboutThanksParagraph"))) {
+            if (pLabel->text().count(qsl("<a ")) >= 2) {
+                pParagraph = pLabel;
+            }
+        }
+        QVERIFY2(pParagraph, "no thanks paragraph holds two links, so there is nothing to walk back through");
+
+        // The stop after it, found as Tab would find it, so Shift+Tab from there comes back into the paragraph
+        QWidget* pAfter = pParagraph->nextInFocusChain();
+        while (pAfter && pAfter != pParagraph && !((pAfter->focusPolicy() & Qt::TabFocus) && pAfter->isVisible() && pAfter->isEnabled())) {
+            pAfter = pAfter->nextInFocusChain();
+        }
+        QVERIFY2(pAfter && pAfter != pParagraph, "nothing takes the Tab focus after the last thanks paragraph");
+        pAfter->setFocus(Qt::TabFocusReason);
+        QTRY_VERIFY2(pAfter->hasFocus(), "the stop after the paragraph never took the focus");
+
+        QStringList selected;
+        for (int step = 0; step < 2; ++step) {
+            QTest::keyClick(QApplication::focusWidget(), Qt::Key_Backtab, Qt::ShiftModifier);
+            QVERIFY2(QApplication::focusWidget() == pParagraph,
+                     qPrintable(qsl("Shift+Tab %1 left the paragraph for '%2' before reaching both its links")
+                                        .arg(QString::number(step + 1), QApplication::focusWidget() ? QApplication::focusWidget()->objectName() : qsl("nothing"))));
+            selected << pParagraph->selectedText();
+        }
+        qInfo().noquote() << qsl("  Shift+Tab into the paragraph selects \"%1\", then \"%2\"").arg(selected.at(0), selected.at(1));
+        QVERIFY2(selected.at(0) == qsl("Contributors"), qPrintable(qsl("Shift+Tab entered the paragraph on \"%1\", not its last link \"Contributors\"").arg(selected.at(0))));
+        QVERIFY2(selected.at(1) == qsl("Mudlet Makers"), qPrintable(qsl("the second Shift+Tab rests on \"%1\", not the link before it, \"Mudlet Makers\"").arg(selected.at(1))));
+    }
+
     // QLabel bakes link colours into its document at setText() from the palette
     // of that moment, leaving anchors Qt blue (2.4:1 on dark); the readability
     // audit reads palettes and cannot see it
