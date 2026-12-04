@@ -950,6 +950,7 @@ private:
     void centerViewOn(const QVector3D& point);
     // Once zoomed in all the way through a handover, the zoom levels go by the area shown alone, zooming back out too
     void settleZoomHandover();
+    bool navigationEnabledFor(const QKeyEvent* event) const;
     void panByRooms(int right, int up);
     void selectRoom(int roomId, Qt::KeyboardModifiers modifiers);
     bool editingMap() const;

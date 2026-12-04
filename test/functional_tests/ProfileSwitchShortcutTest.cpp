@@ -29,6 +29,7 @@
  */
 
 #include <QFileInfo>
+#include <QLineEdit>
 #include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
@@ -48,9 +49,16 @@
 #include "TelnetServerStub.h"
 #include "ctelnet.h"
 #include "dlgConnectionProfiles.h"
+#include "dlgTriggerEditor.h"
 #include "mudlet.h"
+#if defined(Q_OS_MACOS)
+#include "modern_glwidget.h"
+#endif
 
 #include <QShortcut>
+#if defined(MUDLET_TEST_NATIVE_SHORTCUT)
+#include <qpa/qwindowsysteminterface.h>
+#endif
 
 extern "C" {
 #if defined(INCLUDE_VERSIONED_LUA_HEADERS)
@@ -124,6 +132,16 @@ private:
         }
         return false;
     }
+
+#if defined(MUDLET_TEST_NATIVE_SHORTCUT)
+    static void deliverNativeRightArrow(QWindow* pWindow, Qt::KeyboardModifiers flags, quint32 virtualKey)
+    {
+        if (!QWindowSystemInterface::handleShortcutEvent(pWindow, 0, Qt::Key_Right, flags, 0, virtualKey, 0)) {
+            QWindowSystemInterface::handleExtendedKeyEvent(pWindow, QEvent::KeyPress, Qt::Key_Right, flags, 0, virtualKey, 0);
+            QWindowSystemInterface::flushWindowSystemEvents();
+        }
+    }
+#endif
 
     // Alt+E on Linux and Windows, Ctrl+E on macOS
     std::pair<int, Qt::KeyboardModifiers> scriptEditorShortcut() const
@@ -361,6 +379,208 @@ private slots:
 
         QVERIFY2(!overrideClaimed(key, modifiers), "A key binding claimed the script editor shortcut, which is outside the profile switching set");
     }
+
+#if defined(Q_OS_MACOS)
+    void test_arrowBindingBeatsAnInstalledProfileShortcut()
+    {
+#if !defined(MUDLET_TEST_NATIVE_SHORTCUT)
+        QSKIP("Qt GuiPrivate headers are needed to deliver native shortcut events");
+#else
+        auto* pMudlet = mudlet::self();
+        const QString secondProfile = qsl("ProfileSwitchShortcut-Second");
+        QVERIFY(QDir().mkpath(MudletApp::getMudletPath(enums::profileHomePath, secondProfile)));
+        pMudlet->doAutoLogin(secondProfile, true);
+        auto* pSecond = pMudlet->getActiveHost();
+        QVERIFY(pSecond && pSecond->getName() == secondProfile);
+        pMudlet->activateProfile(mpHost);
+        const auto modifiers = Qt::AltModifier | Qt::MetaModifier;
+        const auto keypadModifiers = modifiers | Qt::KeypadModifier;
+        auto* pNext = pMudlet->shortcutsManager()->getSequence(qsl("Next profile"));
+        QVERIFY(pNext);
+        const QKeySequence saved = *pNext;
+        const auto restore = qScopeGuard([this, pMudlet, pNext, saved] {
+            *pNext = saved;
+            pMudlet->activateProfile(mpHost);
+            QMetaObject::invokeMethod(pMudlet, "slot_assignShortcutsFromProfile", Q_ARG(Host*, nullptr));
+        });
+        const QKeySequence sequence(QKeyCombination(modifiers, Qt::Key_Right));
+        *pNext = sequence;
+        QVERIFY(QMetaObject::invokeMethod(pMudlet, "slot_assignShortcutsFromProfile", Q_ARG(Host*, nullptr)));
+        QVERIFY(shortcutInstalledFor(sequence));
+        pMudlet->show();
+        pMudlet->activateWindow();
+        commandLine()->setFocus();
+        QTRY_COMPARE(QApplication::focusWidget(), commandLine());
+        QVERIFY(pMudlet->windowHandle());
+
+        const auto deliver = [pMudlet](Qt::KeyboardModifiers flags, quint32 virtualKey) {
+            deliverNativeRightArrow(pMudlet->windowHandle(), flags, virtualKey);
+        };
+        // Prove the shortcut really switches profiles before testing the binding that takes precedence.
+        deliver(modifiers, 0x7c);
+        QTRY_COMPARE(pMudlet->getActiveHost(), pSecond);
+        pMudlet->activateProfile(mpHost);
+        *pNext = sequence;
+        QVERIFY(QMetaObject::invokeMethod(pMudlet, "slot_assignShortcutsFromProfile", Q_ARG(Host*, nullptr)));
+        QVERIFY(shortcutInstalledFor(sequence));
+        commandLine()->setFocus();
+
+        const int bindingId = createCountingKey(qsl("Keypad arrow"), Qt::Key_Right, keypadModifiers.toInt(), qsl("_testKeypadArrow"));
+        QVERIFY(bindingId > 0);
+        deliver(keypadModifiers, 0x7c);
+        QCOMPARE(luaCounter(qsl("_testKeypadArrow")), 1);
+        deliver(modifiers, 0x7c);
+        QCOMPARE(luaCounter(qsl("_testKeypadArrow")), 2);
+        QCOMPARE(pMudlet->getActiveHost(), mpHost);
+
+        QVERIFY(createCountingKey(qsl("Exact arrow"), Qt::Key_Right, modifiers.toInt(), qsl("_testExactArrow")) > 0);
+        deliver(modifiers, 0x7c);
+        QCOMPARE(luaCounter(qsl("_testExactArrow")), 1);
+        QCOMPARE(luaCounter(qsl("_testKeypadArrow")), 2);
+        QVERIFY(mpHost->getKeyUnit()->disableKey(qsl("Exact arrow")));
+        deliver(modifiers, 0);
+        QTRY_COMPARE(pMudlet->getActiveHost(), pSecond);
+        QCOMPARE(luaCounter(qsl("_testKeypadArrow")), 2);
+
+        pMudlet->activateProfile(mpHost);
+        *pNext = saved;
+        QVERIFY(QMetaObject::invokeMethod(pMudlet, "slot_assignShortcutsFromProfile", Q_ARG(Host*, nullptr)));
+        commandLine()->setFocus();
+        QShortcut unrelated(sequence, pMudlet);
+        QSignalSpy unrelatedActivated(&unrelated, &QShortcut::activated);
+        auto* pEditorShortcut = pMudlet->shortcutsManager()->getSequence(qsl("Script editor"));
+        QVERIFY(pEditorShortcut);
+        const auto savedEditorShortcut = *pEditorShortcut;
+        const auto restoreEditorShortcut = qScopeGuard([pEditorShortcut, savedEditorShortcut] {
+            *pEditorShortcut = savedEditorShortcut;
+        });
+        *pEditorShortcut = unrelated.key();
+
+        deliver(modifiers, 0x7c);
+        QCOMPARE(unrelatedActivated.count(), 1);
+        deliver(keypadModifiers, 0x7c);
+        QCOMPARE(unrelatedActivated.count(), 2);
+        QCOMPARE(luaCounter(qsl("_testKeypadArrow")), 2);
+        QCOMPARE(pMudlet->getActiveHost(), mpHost);
+
+        const QString warning = dlgTriggerEditor::takenKeyWarning(mpHost, mpHost->getKeyUnit()->getKey(bindingId));
+        QVERIFY2(warning.contains(qsl("may prevent this key binding from firing")), qPrintable(warning));
+#endif
+    }
+
+    void test_mapperArrowBindingAndProfileShortcut_data()
+    {
+        QTest::addColumn<Qt::FocusReason>("focusReason");
+        QTest::addColumn<Qt::KeyboardModifiers>("flags");
+        QTest::addColumn<bool>("hasExactBinding");
+        QTest::addColumn<bool>("searching");
+        const auto modified = Qt::AltModifier | Qt::MetaModifier;
+        const auto flagged = modified | Qt::KeypadModifier;
+        QTest::newRow("click-missing-keypad") << Qt::MouseFocusReason << modified << false << false;
+        QTest::newRow("tab-missing-keypad") << Qt::TabFocusReason << modified << false << false;
+        QTest::newRow("click-with-keypad") << Qt::MouseFocusReason << flagged << false << false;
+        QTest::newRow("tab-with-keypad") << Qt::TabFocusReason << flagged << false << false;
+        QTest::newRow("tab-exact-before-fallback") << Qt::TabFocusReason << modified << true << false;
+        QTest::newRow("tab-plain-missing-keypad") << Qt::TabFocusReason << Qt::KeyboardModifiers(Qt::NoModifier) << false << false;
+        QTest::newRow("tab-plain-with-keypad") << Qt::TabFocusReason << Qt::KeyboardModifiers(Qt::KeypadModifier) << false << false;
+        QTest::newRow("search-missing-keypad") << Qt::TabFocusReason << Qt::KeyboardModifiers(Qt::NoModifier) << false << true;
+        QTest::newRow("search-with-keypad") << Qt::TabFocusReason << Qt::KeyboardModifiers(Qt::KeypadModifier) << false << true;
+    }
+
+    void test_mapperArrowBindingAndProfileShortcut()
+    {
+#if !defined(MUDLET_TEST_NATIVE_SHORTCUT)
+        QSKIP("Qt GuiPrivate headers are needed to deliver native shortcut events");
+#else
+        QFETCH(Qt::FocusReason, focusReason);
+        QFETCH(Qt::KeyboardModifiers, flags);
+        QFETCH(bool, hasExactBinding);
+        QFETCH(bool, searching);
+        const auto modifiers = flags & ~Qt::KeypadModifier;
+        const QKeySequence sequence(QKeyCombination(modifiers, Qt::Key_Right));
+        auto* pMudlet = mudlet::self();
+        const QString secondProfile = qsl("ProfileSwitchShortcut-Second");
+        QVERIFY(QDir().mkpath(MudletApp::getMudletPath(enums::profileHomePath, secondProfile)));
+        pMudlet->doAutoLogin(secondProfile, true);
+        pMudlet->activateProfile(mpHost);
+        auto* pNext = pMudlet->shortcutsManager()->getSequence(qsl("Next profile"));
+        QVERIFY(pNext);
+        const QKeySequence saved = *pNext;
+        const auto restore = qScopeGuard([this, pMudlet, pNext, saved] {
+            *pNext = saved;
+            pMudlet->activateProfile(mpHost);
+            QMetaObject::invokeMethod(pMudlet, "slot_assignShortcutsFromProfile", Q_ARG(Host*, nullptr));
+        });
+        *pNext = sequence;
+        QVERIFY(QMetaObject::invokeMethod(pMudlet, "slot_assignShortcutsFromProfile", Q_ARG(Host*, nullptr)));
+        QVERIFY(shortcutInstalledFor(sequence));
+
+        QVERIFY(mpHost->mpMap);
+        ModernGLWidget mapper(mpHost->mpMap.data(), mpHost, pMudlet);
+        mapper.resize(400, 300);
+        pMudlet->show();
+        mapper.show();
+        pMudlet->activateWindow();
+        QTRY_COMPARE(QApplication::activeWindow(), pMudlet);
+        commandLine()->setFocus();
+        QTRY_COMPARE(QApplication::focusWidget(), commandLine());
+        mapper.setFocus(focusReason);
+        QTRY_COMPARE(QApplication::focusWidget(), &mapper);
+        QVERIFY(pMudlet->windowHandle());
+
+        const QString keypadCounter = qsl("_testMapperKeypadArrow");
+        const QString exactCounter = qsl("_testMapperExactArrow");
+        const int keypadHits = luaCounter(keypadCounter);
+        const int exactHits = luaCounter(exactCounter);
+        QVERIFY(createCountingKey(qsl("Mapper keypad arrow"), Qt::Key_Right, (modifiers | Qt::KeypadModifier).toInt(), keypadCounter) > 0);
+        if (hasExactBinding) {
+            QVERIFY(createCountingKey(qsl("Mapper exact arrow"), Qt::Key_Right, modifiers.toInt(), exactCounter) > 0);
+        }
+
+        constexpr quint32 nativeRight = 0x7c;
+        if (searching) {
+            mapper.openSearch();
+            QTRY_VERIFY(mapper.isAncestorOf(QApplication::focusWidget()));
+            auto* pSearch = qobject_cast<QLineEdit*>(QApplication::focusWidget());
+            QVERIFY(pSearch);
+            pSearch->setText(qsl("a room"));
+            pSearch->setCursorPosition(0);
+            QKeyEvent probe(QEvent::ShortcutOverride, Qt::Key_Right, flags, 0, nativeRight, 0);
+            probe.ignore();
+            QApplication::sendEvent(&mapper, &probe);
+            QVERIFY(!probe.isAccepted());
+            deliverNativeRightArrow(pMudlet->windowHandle(), flags, nativeRight);
+            QCOMPARE(pSearch->cursorPosition(), 1);
+            QCOMPARE(pMudlet->getActiveHost(), mpHost);
+        } else if (modifiers == Qt::NoModifier) {
+            const bool wouldNeedFallback = !flags.testFlag(Qt::KeypadModifier);
+            if (wouldNeedFallback) {
+                *pNext = QKeySequence();
+                QVERIFY(QMetaObject::invokeMethod(pMudlet, "slot_assignShortcutsFromProfile", Q_ARG(Host*, nullptr)));
+            }
+            const auto center = mapper.viewCenter();
+            deliverNativeRightArrow(pMudlet->windowHandle(), flags, nativeRight);
+            QCOMPARE(pMudlet->getActiveHost(), mpHost);
+            QCOMPARE(QApplication::focusWidget(), &mapper);
+            QVERIFY(mapper.viewCenter() != center);
+            if (wouldNeedFallback) {
+                // A fallback binding must leave the profile shortcut free to intercept an arrow reserved for panning.
+                *pNext = sequence;
+                QVERIFY(QMetaObject::invokeMethod(pMudlet, "slot_assignShortcutsFromProfile", Q_ARG(Host*, nullptr)));
+                deliverNativeRightArrow(pMudlet->windowHandle(), flags, nativeRight);
+                QCOMPARE(pMudlet->getActiveHost()->getName(), secondProfile);
+            }
+        } else {
+            deliverNativeRightArrow(pMudlet->windowHandle(), flags, nativeRight);
+            QCOMPARE(pMudlet->getActiveHost()->getName(), mpHost->getName());
+            QCOMPARE(QApplication::focusWidget(), commandLine());
+        }
+        const bool forwarded = !searching && modifiers != Qt::NoModifier;
+        QCOMPARE(luaCounter(keypadCounter), keypadHits + (forwarded && !hasExactBinding));
+        QCOMPARE(luaCounter(exactCounter), exactHits + (forwarded && hasExactBinding));
+#endif
+    }
+#endif
 
     // These keys build non-empty candidate sequences, which cannot compare equal
     // to a cleared shortcut whether or not profileSwitchShortcutMatches() guards
