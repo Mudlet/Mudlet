@@ -254,7 +254,7 @@ private:
     }
 
     // Real key presses, so whatever a widget does with Tab itself is part of the walk
-    QList<QWidget*> tabWalkFrom(QWidget* pStart, const bool backwards)
+    static QList<QWidget*> tabWalkFrom(QWidget* pStart, const bool backwards)
     {
         const Qt::Key key = backwards ? Qt::Key_Backtab : Qt::Key_Tab;
         const Qt::KeyboardModifiers modifiers = backwards ? Qt::ShiftModifier : Qt::NoModifier;
@@ -985,9 +985,7 @@ private slots:
 
         // Export and Close trade places between platforms
         QList<QWidget*> footButtons{exportButton(), closeButton()};
-        std::ranges::sort(footButtons, {}, [](const QWidget* pButton) {
-            return pButton->mapTo(pButton->window(), QPoint()).x();
-        });
+        std::ranges::sort(footButtons, {}, &QWidget::x);
 
         QList<QWidget*> readingOrder{startOverButton(),
                                      comboNamed(qsl("packageList")),
