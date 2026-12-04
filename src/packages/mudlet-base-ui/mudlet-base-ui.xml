@@ -3207,8 +3207,8 @@ local function layoutVitalsBar(scale, upright)
   for _, stat in ipairs(vitalsStats) do
     local gauge = BaseUI.gauges[stat.key]
     if gauge then
-      -- changeContainer keeps a widget's place in the stack, and a bar made before
-      -- the strip would stay under the strip's own label
+      -- changeContainer within one window leaves a widget where it was in the
+      -- window's stacking order, so a bar older than the strip stays under its label
       if moveInto(gauge, bar.Inside) then
         gauge:raiseAll()
       end
@@ -3319,8 +3319,8 @@ function BaseUI.leaveCompact()
   local dockBack = BaseUI.dockAwayForCompact and not BaseUI.dormant()
   BaseUI.dockAwayForCompact = nil
   BaseUI.openChat = nil
-  -- the Inside containers, under the header rows: changeContainer skips the
-  -- redirect a section's constructor-time children go through
+  -- Inside, below the header rows: changeContainer adds through add2, which skips
+  -- the Adjustable.Container:add that put them there in the first place
   for _, gauge in pairs(BaseUI.gauges) do
     gauge:changeContainer(BaseUI.sections.vitals.Inside)
   end
