@@ -576,15 +576,16 @@ private slots:
         mpSource->setWideAmbiguousEAsianGlyphs(Qt::Checked);
         mpSource->setLargeAreaExitArrows(true);
         QVERIFY(mpSource->setMapStyle(qsl("blueprint")));
-        mpSource->mEditorTheme = MudletApp::scmEditorThemeNameLight;
-        mpSource->mEditorThemeFile = MudletApp::scmEditorThemeFileLight;
-        mpSource->mEditorThemeDark = MudletApp::scmEditorThemeNameDark;
-        mpSource->mEditorThemeFileDark = MudletApp::scmEditorThemeFileDark;
         const auto [experimentSet, experimentError] = mpSource->setExperimentEnabled(scmExperiment, true);
         QVERIFY2(experimentSet, qPrintable(experimentError));
         for (int i = 0; i < scmMapAnsiColors.size(); ++i) {
             mpSource->*scmMapAnsiColors.at(i) = mapAnsiColor(i);
         }
+
+        mpSource->mEditorTheme = MudletApp::scmEditorThemeNameDark;
+        mpSource->mEditorThemeFile = MudletApp::scmEditorThemeFileDark;
+        mpSource->mEditorThemeDark = MudletApp::scmEditorThemeNameLight;
+        mpSource->mEditorThemeFileDark = MudletApp::scmEditorThemeFileLight;
 
         const int runningWatch = mpSource->createStopWatch(scmRunningStopWatch).first;
         const int stoppedWatch = mpSource->createStopWatch(scmStoppedStopWatch).first;
@@ -814,6 +815,18 @@ private slots:
         QVERIFY2(!mExportedXml.contains(qsl("#2dc89664")), "alpha must not be folded into a combined ARGB hex color");
     }
 
+    void test_theLightThemeIsSavedUnderTheNamesOlderVersionsKnow_13210()
+    {
+        QVERIFY2(mExportedXml.contains(qsl("mEditorTheme=\"Mudlet Dark\"")), "the dark theme picked was not saved as it is");
+        QVERIFY2(mExportedXml.contains(qsl("mEditorThemeFile=\"Mudlet Dark.tmTheme\"")), "the dark theme file picked was not saved as it is");
+        QVERIFY2(mExportedXml.contains(qsl("mEditorThemeDark=\"Mudlet\"")), "the light theme was not saved under its legacy name");
+        QVERIFY2(mExportedXml.contains(qsl("mEditorThemeFileDark=\"Mudlet.tmTheme\"")), "the light theme was not saved under its legacy file name");
+        QCOMPARE(mpTarget->mEditorTheme, QString(MudletApp::scmEditorThemeNameDark));
+        QCOMPARE(mpTarget->mEditorThemeFile, QString(MudletApp::scmEditorThemeFileDark));
+        QCOMPARE(mpTarget->mEditorThemeDark, QString(MudletApp::scmEditorThemeNameLight));
+        QCOMPARE(mpTarget->mEditorThemeFileDark, QString(MudletApp::scmEditorThemeFileLight));
+    }
+
     // A profile exported by a Mudlet version that predates the "alpha"
     // attribute on these two elements must still import as fully opaque,
     // not as invisible: readHostColorElement()'s hasAttribute() guard is the
@@ -826,20 +839,6 @@ private slots:
         QCOMPARE(mpLegacyTarget->mEditorThemeFile, QString(MudletApp::scmEditorThemeFileLight));
         QCOMPARE(mpLegacyTarget->mEditorThemeDark, QString(MudletApp::scmEditorThemeNameLight));
         QCOMPARE(mpLegacyTarget->mEditorThemeFileDark, QString(MudletApp::scmEditorThemeFileLight));
-    }
-
-    // 5.1 and older resolve only the legacy names to their bundled theme and draw scripts uncoloured
-    // under any other, so the light theme goes out under those while a theme they lack goes out as it is
-    void test_theLightThemeIsSavedUnderTheNamesOlderVersionsKnow_13210()
-    {
-        QVERIFY2(mExportedXml.contains(qsl("mEditorTheme=\"Mudlet\"")), "the light theme was not saved under its legacy name");
-        QVERIFY2(mExportedXml.contains(qsl("mEditorThemeFile=\"Mudlet.tmTheme\"")), "the light theme was not saved under its legacy file name");
-        QVERIFY2(mExportedXml.contains(qsl("mEditorThemeDark=\"Mudlet Dark\"")), "the dark theme picked was not saved as it is");
-        QVERIFY2(mExportedXml.contains(qsl("mEditorThemeFileDark=\"Mudlet Dark.tmTheme\"")), "the dark theme file picked was not saved as it is");
-        QCOMPARE(mpTarget->mEditorTheme, QString(MudletApp::scmEditorThemeNameLight));
-        QCOMPARE(mpTarget->mEditorThemeFile, QString(MudletApp::scmEditorThemeFileLight));
-        QCOMPARE(mpTarget->mEditorThemeDark, QString(MudletApp::scmEditorThemeNameDark));
-        QCOMPARE(mpTarget->mEditorThemeFileDark, QString(MudletApp::scmEditorThemeFileDark));
     }
 
     void test_legacyProfileWithoutAlphaAttributeDefaultsToOpaque()

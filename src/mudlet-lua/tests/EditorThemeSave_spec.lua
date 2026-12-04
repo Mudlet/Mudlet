@@ -10,8 +10,6 @@ end
 
 local testMode = os.getenv("MUDLET_TEST_MODE")
 
--- 5.1 and older know the bundled light theme only as "Mudlet" in "Mudlet.tmTheme", and draw the
--- scripts of a profile saved under any other name for it uncoloured (#13210)
 describe("Tests the script editor theme a profile is saved with", function()
   -- The write runs on a pool thread, so the file turns up after saveProfile() has answered, and only
   -- test mode can pump the event loop to wait for it

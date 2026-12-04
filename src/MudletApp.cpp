@@ -630,7 +630,7 @@ QString MudletApp::getMudletPath(const enums::mudletPathType mode, const QString
         return qsl("%1/profiles/%2/log/errors.txt").arg(confPath, extra1);
     case enums::editorWidgetThemePathFile:
         // Takes one extra argument (theme file name). The legacy file name resolves too, for
-        // a profile whose stored value has not been migrated yet.
+        // a value that has not been through migrateBundledEditorTheme().
         if (!extra1.compare(scmEditorThemeFileLight, Qt::CaseSensitive) || !extra1.compare(scmEditorThemeFileLegacy, Qt::CaseSensitive)) {
             return qsl(":/edbee_defaults/%1").arg(scmEditorThemeFileLight);
         }
@@ -753,20 +753,20 @@ QString MudletApp::getMudletPath(const enums::mudletPathType mode, const QString
 // showing no theme at all
 void MudletApp::migrateBundledEditorTheme(QString& themeName, QString& themeFile)
 {
-    if (!themeName.compare(scmEditorThemeNameLegacy, Qt::CaseSensitive)) {
+    if (themeName == scmEditorThemeNameLegacy) {
         themeName = scmEditorThemeNameLight;
     }
-    if (!themeFile.compare(scmEditorThemeFileLegacy, Qt::CaseSensitive)) {
+    if (themeFile == scmEditorThemeFileLegacy) {
         themeFile = scmEditorThemeFileLight;
     }
 }
 
 void MudletApp::unmigrateBundledEditorTheme(QString& themeName, QString& themeFile)
 {
-    if (!themeName.compare(scmEditorThemeNameLight, Qt::CaseSensitive)) {
+    if (themeName == scmEditorThemeNameLight) {
         themeName = scmEditorThemeNameLegacy;
     }
-    if (!themeFile.compare(scmEditorThemeFileLight, Qt::CaseSensitive)) {
+    if (themeFile == scmEditorThemeFileLight) {
         themeFile = scmEditorThemeFileLegacy;
     }
 }
