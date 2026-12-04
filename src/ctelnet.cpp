@@ -34,7 +34,6 @@
 #include "MudletApp.h"
 #include "TBuffer.h"
 #include "TMxpProcessor.h"
-#include "TConsoleFrontend.h"
 #include "TConsoleModel.h"
 #include "TDebug.h"
 #include "TEvent.h"
@@ -6687,8 +6686,7 @@ void cTelnet::endReplay(const QString& message)
         postMessage(message);
     }
     if (mpHost && !mpHost->isClosingDown()) {
-        // The latency readout shows timings while a replay plays, and nothing else refreshes it once the last chunk is in
-        mpHost->consoleFrontend()->finishIncomingText(false);
+        emit signal_replayEnded();
     }
     if (auto* replay = MudletReplay::self()) {
         replay->over();

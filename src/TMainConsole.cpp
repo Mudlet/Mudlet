@@ -314,6 +314,7 @@ TMainConsole::TMainConsole(Host* pH, QWidget* parent)
     // The readout is as wide as the word it now shows
     applyFootStyle();
     connect(&pH->mTelnet, &cTelnet::signal_disconnected, this, &TMainConsole::slot_refreshLatencyBox);
+    connect(&pH->mTelnet, &cTelnet::signal_replayEnded, this, &TMainConsole::slot_refreshLatencyBox);
     // Nothing is timed until the game's first text is in
     connect(&pH->mTelnet, &cTelnet::signal_connected, mpLineEdit_networkLatency, &QLineEdit::clear);
 
