@@ -940,6 +940,8 @@ void XMLimport::readHost(Host* pHost)
 
     pHost->set_USE_IRE_DRIVER_BUGFIX(attributes().value(qsl("USE_IRE_DRIVER_BUGFIX")) == YES);
     pHost->mHighlightHistory = readDefaultTrueBool(qsl("HighlightHistory"));
+    // Off for profiles saved before the setting existed, so only new profiles get it
+    pHost->mHighlightAliasesInInput = attributes().value(qsl("HighlightAliasesInInput")) == YES;
     pHost->mLogDir = attributes().value(qsl("logDirectory")).toString();
     pHost->mFORCE_SAVE_ON_EXIT = readDefaultTrueBool(qsl("mFORCE_SAVE_ON_EXIT"));
     const bool enableUserDictionary = attributes().value(qsl("mEnableUserDictionary")) == YES;
