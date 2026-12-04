@@ -279,8 +279,7 @@ private slots:
     QVERIFY2(mpHost, "Could not create the test profile - see the warning above "
                      "for the step that timed out.");
 
-    QSignalSpy spy2(&(mpHost->mTelnet), &cTelnet::signal_connected);
-    if (!spy2.wait(5s)) {
+    if (!TestProfile::waitForConnection(mpHost)) {
       QFAIL("Could not connect with the host.");
     }
   }
