@@ -337,9 +337,10 @@ public:
     bool setCommandLineVisible(const QString& name, bool visible) override;
     bool setWindowCommandLineVisible(const QString& name, bool visible) override;
     // With no window there is no footer row to take the main command line out of
-    std::pair<bool, QString> setMainCommandLineGeometry(const QString&, int, int, int, int) override { return noView(); }
+    std::pair<bool, QString> setMainCommandLineGeometry(const QString&, int, int, int, int, int) override { return noView(); }
     bool resetMainCommandLineGeometry() override { return false; }
     std::optional<std::pair<QString, QRect>> mainCommandLineGeometry() const override { return std::nullopt; }
+    int mainCommandLineMaxHeight() const override { return 0; }
     void setCommandLinePlaceholderText(const QString&) override {}
     void updateCommandLineSpellCheck(bool) override {}
     void setCommandLineText(const QString& text) override;

@@ -28,9 +28,13 @@
 #include <QApplication>
 #include <QPointer>
 #include <QScopeGuard>
+#include <QScrollBar>
+#include <QTextBlock>
+#include <QtMath>
 #include <QtTest/QtTest>
 
 #include <chrono>
+#include <tuple>
 
 #include "Host.h"
 #include "HostManager.h"
@@ -124,6 +128,109 @@ private:
 
     static void runDeferredDeletes() { QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete); }
 
+    // A row at a time, as a player starts a new one with Shift+Return
+    void typeRows(const int from, const int to)
+    {
+        for (int row = from; row < to; ++row) {
+            if (row) {
+                QTest::keyClick(line(), Qt::Key_Return, Qt::ShiftModifier);
+            }
+            QTest::keyClicks(line(), qsl("row%1").arg(row));
+        }
+    }
+
+    // Ctrl+Up and Ctrl+Down move the caret a row, plain Up and Down walk the history; macOS marks arrow keys as keypad keys
+    static Qt::KeyboardModifiers caretRowKeys()
+    {
+#if defined(Q_OS_MACOS)
+        return Qt::ControlModifier | Qt::KeypadModifier;
+#else
+        return Qt::ControlModifier;
+#endif
+    }
+
+    static int rowsIn(const TCommandLine* pLine) { return static_cast<int>(pLine->document()->size().height()); }
+
+    static bool caretShows(const TCommandLine* pLine)
+    {
+        const QRect caret = pLine->cursorRect();
+        return caret.top() >= 0 && caret.bottom() < pLine->viewport()->height();
+    }
+
+    // How much shows of the row the bottom edge of the viewport runs through
+    static int cutRowShown(const TCommandLine* pLine)
+    {
+        const int bottom = pLine->viewport()->height();
+        for (QTextBlock block = pLine->document()->firstBlock(); block.isValid(); block = block.next()) {
+            const QRect row = pLine->cursorRect(QTextCursor(block));
+            if (row.top() < bottom && row.bottom() >= bottom) {
+                return bottom - row.top();
+            }
+        }
+        return 0;
+    }
+
+    // QPlainTextEdit scrolls whole rows, but keeps the document margins and heightForRows() a pixel more
+    static int cutRowAllowed(const TCommandLine* pLine) { return qCeil(2 * pLine->document()->documentMargin()) + 1; }
+
+    static QString describeLine(const TCommandLine* pLine)
+    {
+        return qsl("%1 rows in %2, viewport %3px from %4px, caret %5, scrolled %6 of %7, %8px of a cut row showing")
+                .arg(QString::number(rowsIn(pLine)),
+                     rectText(pLine->geometry()),
+                     QString::number(pLine->viewport()->height()),
+                     QString::number(pLine->viewport()->y()),
+                     rectText(pLine->cursorRect()),
+                     QString::number(pLine->verticalScrollBar()->value()),
+                     QString::number(pLine->verticalScrollBar()->maximum()),
+                     QString::number(cutRowShown(pLine)));
+    }
+
+    // One more row, with Shift+Return before it; what went wrong if the caret went out of sight, else nothing
+    QString typeRowInSight(const int row)
+    {
+        if (row) {
+            QTest::keyClick(line(), Qt::Key_Return, Qt::ShiftModifier);
+            if (!caretShows(line())) {
+                return qsl("Shift+Return started row %1 out of sight: %2").arg(QString::number(row), describeLine(line()));
+            }
+        }
+        QTest::keyClicks(line(), qsl("row%1").arg(row));
+        return caretShows(line()) ? QString() : qsl("row %1 was typed out of sight: %2").arg(QString::number(row), describeLine(line()));
+    }
+
+    // Every row reachable and in view as the caret goes up to the first one; what went wrong, else nothing
+    QString walkTheCaretToTheFirstRow()
+    {
+        for (int keys = 0; line()->textCursor().blockNumber() > 0 && keys < 20; ++keys) {
+            QTest::keyClick(line(), Qt::Key_Up, caretRowKeys());
+            if (!caretShows(line()) || cutRowShown(line()) > cutRowAllowed(line())) {
+                return qsl("on the way up: %1").arg(describeLine(line()));
+            }
+        }
+        if (line()->textCursor().blockNumber() != 0 || line()->verticalScrollBar()->value() != 0) {
+            return qsl("not at the first row: %1").arg(describeLine(line()));
+        }
+        return QString();
+    }
+
+    // sysMainCommandLineMoved and sysMainCommandLineHeightChanged, in the order they came, as "where" and "height:wanted"
+    void recordHeights()
+    {
+        QVERIFY(runLua(
+                qsl("mclHeights = {}\n"
+                    "mclHeightHandler = registerAnonymousEventHandler('sysMainCommandLineHeightChanged', function(_, height, wanted) mclHeights[#mclHeights + 1] = height .. ':' .. wanted end)\n"
+                    "mclMovedToo = registerAnonymousEventHandler('sysMainCommandLineMoved', function(_, where) mclHeights[#mclHeights + 1] = where end)")));
+    }
+
+    QStringList heightsSeen() { return luaResults(qsl("table.concat(mclHeights, ',')")).split(QLatin1Char(','), Qt::SkipEmptyParts); }
+
+    static std::pair<int, int> heightPair(const QString& seen)
+    {
+        const QStringList parts = seen.split(QLatin1Char(':'));
+        return parts.size() == 2 ? std::pair{parts.at(0).toInt(), parts.at(1).toInt()} : std::pair{-1, -1};
+    }
+
 private slots:
     void initTestCase()
     {
@@ -167,6 +274,8 @@ private slots:
         console()->resetMainCommandLineGeometry();
         mpHost->setRemoteEchoingActive(false);
         runLua(qsl("killAnonymousEventHandler(mclHandler)\n"
+                   "for _, handler in ipairs({mclHeightHandler, mclMovedToo}) do killAnonymousEventHandler(handler) end\n"
+                   "mclHeightHandler, mclMovedToo = nil, nil\n"
                    "deleteMiniConsole('%1')\n"
                    "deleteScrollBox('%2')\n"
                    "deleteCommandLine('%3')\n"
@@ -461,6 +570,191 @@ private slots:
         QVERIFY2(placedWhileHidden, "hiding the main console put the line back in the footer");
         QVERIFY(console()->mainCommandLinePlaced());
         QCOMPARE(movesSeen(), qsl("placed"));
+    }
+
+    void test_aLineNearTheTopOfItsWindowGrowsNoHigherThanItsTopEdge()
+    {
+        QVERIFY(openUserWindow());
+        const QRect asked(5, 30, 200, 40);
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry('%1', 5, 30, 200, 40)").arg(mUserWindowName)), qsl("true"));
+        TestPixels::settle();
+        QCOMPARE(line()->geometry(), asked);
+
+        for (int row = 0; row < 8; ++row) {
+            const QString outOfSight = typeRowInSight(row);
+            QVERIFY2(outOfSight.isEmpty(), qPrintable(outOfSight));
+            const QRect grown = line()->geometry();
+            QVERIFY2(grown.top() >= 0, qPrintable(qsl("row %1 took the line above its window: %2").arg(QString::number(row), describeLine(line()))));
+            QCOMPARE(grown.bottom(), asked.bottom());
+            QVERIFY2(cutRowShown(line()) <= cutRowAllowed(line()), qPrintable(describeLine(line())));
+        }
+        QCOMPARE(rowsIn(line()), 8);
+        QVERIFY2(line()->height() > asked.height(), qPrintable(describeLine(line())));
+        QVERIFY2(line()->verticalScrollBar()->maximum() > 0, qPrintable(qsl("nothing to scroll, so nothing was measured: %1").arg(describeLine(line()))));
+
+        const QString walk = walkTheCaretToTheFirstRow();
+        QVERIFY2(walk.isEmpty(), qPrintable(walk));
+        for (int keys = 0; line()->textCursor().blockNumber() < 7 && keys < 20; ++keys) {
+            QTest::keyClick(line(), Qt::Key_Down, caretRowKeys());
+            QVERIFY2(caretShows(line()), qPrintable(qsl("the caret went out of sight on its way down: %1").arg(describeLine(line()))));
+        }
+        QCOMPARE(line()->verticalScrollBar()->value(), line()->verticalScrollBar()->maximum());
+
+        QVERIFY(runLua(qsl("printCmdLine('main', 'one\\ntwo')")));
+        TestPixels::settle();
+        QCOMPARE(line()->geometry().bottom(), asked.bottom());
+        QCOMPARE(line()->verticalScrollBar()->maximum(), 0);
+        QCOMPARE(line()->verticalScrollBar()->value(), 0);
+        QVERIFY(runLua(qsl("clearCmdLine('main')")));
+        TestPixels::settle();
+        QCOMPARE(line()->geometry(), asked);
+    }
+
+    void test_aMaximumHeightHoldsTheLineDown()
+    {
+        const QRect asked(30, 300, 300, 40);
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry(30, 300, 300, 40, 90)")), qsl("true"));
+        TestPixels::settle();
+        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("30|300|300|40|main|90"));
+
+        for (int row = 0; row < 8; ++row) {
+            const QString outOfSight = typeRowInSight(row);
+            QVERIFY2(outOfSight.isEmpty(), qPrintable(outOfSight));
+            QVERIFY2(line()->height() <= 90, qPrintable(describeLine(line())));
+            QCOMPARE(line()->geometry().bottom(), asked.bottom());
+            QVERIFY2(cutRowShown(line()) <= cutRowAllowed(line()), qPrintable(describeLine(line())));
+        }
+        QVERIFY2(line()->height() > asked.height(), qPrintable(describeLine(line())));
+        QVERIFY2(line()->verticalScrollBar()->maximum() > 0, qPrintable(describeLine(line())));
+        const QString walk = walkTheCaretToTheFirstRow();
+        QVERIFY2(walk.isEmpty(), qPrintable(walk));
+
+        // The maximum height alone changes
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry(30, 300, 300, 40, 300)")), qsl("true"));
+        TestPixels::settle();
+        QVERIFY2(line()->height() > 90, qPrintable(describeLine(line())));
+        QCOMPARE(line()->geometry().bottom(), asked.bottom());
+        QCOMPARE(line()->verticalScrollBar()->maximum(), 0);
+        QCOMPARE(movesSeen(), qsl("placed,placed"));
+
+        QVERIFY(runLua(qsl("clearCmdLine('main')")));
+        TestPixels::settle();
+        QCOMPARE(line()->geometry(), asked);
+    }
+
+    void test_aMaximumHeightShortOfAnotherRowLeavesTheLineAtItsHeight()
+    {
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry(30, 300, 300, 40)")), qsl("true"));
+        TestPixels::settle();
+        const int oneRow = line()->heightForRows(1);
+        const int twoRows = line()->heightForRows(2);
+        const int height = oneRow + (twoRows - oneRow) / 2;
+        const int maxHeight = twoRows - 1;
+        QVERIFY2(maxHeight > height, qPrintable(qsl("rows %1px apart leave no room between them").arg(twoRows - oneRow)));
+        const QRect asked(30, 300, 300, height);
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry(30, 300, 300, %1, %2)").arg(QString::number(height), QString::number(maxHeight))), qsl("true"));
+        TestPixels::settle();
+
+        for (int row = 0; row < 4; ++row) {
+            const QString outOfSight = typeRowInSight(row);
+            QVERIFY2(outOfSight.isEmpty(), qPrintable(outOfSight));
+        }
+        QCOMPARE(line()->geometry(), asked);
+        QVERIFY2(cutRowShown(line()) <= cutRowAllowed(line()), qPrintable(describeLine(line())));
+        QVERIFY2(line()->verticalScrollBar()->maximum() > 0, qPrintable(describeLine(line())));
+        const QString walk = walkTheCaretToTheFirstRow();
+        QVERIFY2(walk.isEmpty(), qPrintable(walk));
+    }
+
+    void test_theLineAnnouncesItsHeightOnlyWhilePlaced()
+    {
+        recordHeights();
+        typeRows(0, 3);
+        QCOMPARE(heightsSeen(), QStringList());
+        QVERIFY(runLua(qsl("clearCmdLine('main')")));
+
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry(30, 300, 300, 40)")), qsl("true"));
+        QStringList seen = heightsSeen();
+        QCOMPARE(seen.size(), 2);
+        QCOMPARE(seen.at(0), qsl("placed"));
+        int height = 0;
+        int wanted = 0;
+        std::tie(height, wanted) = heightPair(seen.at(1));
+        QCOMPARE(height, line()->height());
+        QCOMPARE(height, 40);
+        QVERIFY2(wanted > 0 && wanted <= 40, qPrintable(seen.at(1)));
+
+        QTest::keyClicks(line(), qsl("row0"));
+        QCOMPARE(heightsSeen().size(), 2);
+        int lastWanted = wanted;
+        for (int row = 1; row < 6; ++row) {
+            typeRows(row, row + 1);
+            seen = heightsSeen();
+            QCOMPARE(seen.size(), row + 2);
+            std::tie(height, wanted) = heightPair(seen.constLast());
+            QCOMPARE(height, line()->height());
+            QCOMPARE(height, std::max(40, wanted));
+            QVERIFY2(wanted > lastWanted, qPrintable(seen.join(QLatin1Char(','))));
+            lastWanted = wanted;
+        }
+
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry(30, 300, 300, 40, 60)")), qsl("true"));
+        seen = heightsSeen();
+        QCOMPARE(seen.at(seen.size() - 2), qsl("placed"));
+        std::tie(height, wanted) = heightPair(seen.constLast());
+        const QString capped = seen.constLast();
+        QCOMPARE(height, line()->height());
+        QVERIFY2(height <= 60 && wanted > height, qPrintable(capped));
+        QCOMPARE(wanted, lastWanted);
+
+        // Held at its height, it still says what its rows want
+        typeRows(6, 7);
+        seen = heightsSeen();
+        std::tie(height, wanted) = heightPair(seen.constLast());
+        QCOMPARE(height, line()->height());
+        QVERIFY2(wanted > lastWanted, qPrintable(seen.join(QLatin1Char(','))));
+        QVERIFY(runLua(qsl("printCmdLine('main', 'row0\\nrow1\\nrow2\\nrow3\\nrow4\\nrow5')")));
+        QCOMPARE(heightsSeen().constLast(), capped);
+
+        QCOMPARE(luaResults(qsl("resetMainCommandLineGeometry()")), qsl("true"));
+        QCOMPARE(heightsSeen().constLast(), qsl("footer"));
+        typeRows(6, 7);
+        QCOMPARE(heightsSeen().constLast(), qsl("footer"));
+        QVERIFY(runLua(qsl("printCmdLine('main', 'row0\\nrow1\\nrow2\\nrow3\\nrow4\\nrow5')")));
+
+        // Placed afresh, it announces its height even where it is the same as before it went back to the footer
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry(30, 300, 300, 40, 60)")), qsl("true"));
+        seen = heightsSeen();
+        QCOMPARE(seen.mid(seen.size() - 3), (QStringList{qsl("footer"), qsl("placed"), capped}));
+
+        for (int entry = 1; entry < seen.size(); ++entry) {
+            QVERIFY2(seen.at(entry) != seen.at(entry - 1), qPrintable(qsl("the same twice in a row: %1").arg(seen.join(QLatin1Char(',')))));
+        }
+    }
+
+    // As the player types, from inside the key press
+    void test_aHeightHandlerCanMakeRoomForTheRows()
+    {
+        QVERIFY(runLua(qsl("mclHeights = {}\n"
+                           "mclHeightHandler = registerAnonymousEventHandler('sysMainCommandLineHeightChanged', function(_, height, wanted)\n"
+                           "  mclHeights[#mclHeights + 1] = height .. ':' .. wanted\n"
+                           "  if wanted > height then setMainCommandLineGeometry(30, 300, 300, 40, wanted) end\n"
+                           "end)")));
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry(30, 300, 300, 40, 40)")), qsl("true"));
+        TestPixels::settle();
+
+        for (int row = 0; row < 6; ++row) {
+            typeRows(row, row + 1);
+            const QStringList seen = heightsSeen();
+            QVERIFY2(seen.size() <= 2 * row + 2, qPrintable(seen.join(QLatin1Char(','))));
+            const auto [height, wanted] = heightPair(seen.constLast());
+            QCOMPARE(line()->height(), height);
+            QCOMPARE(height, std::max(40, wanted));
+            QCOMPARE(line()->geometry().bottom(), 339);
+            QVERIFY2(caretShows(line()), qPrintable(describeLine(line())));
+        }
+        QCOMPARE(line()->toPlainText(), qsl("row0\nrow1\nrow2\nrow3\nrow4\nrow5"));
+        QCOMPARE(line()->verticalScrollBar()->maximum(), 0);
     }
 
     // Last: it opens a second profile and closes it

@@ -3770,7 +3770,8 @@ int TLuaInterpreter::setMainCommandLineGeometry(lua_State* L)
 
     int counter = 1;
     const char* windowName = "";
-    if (lua_gettop(L) > 4) {
+    // Both the first and the last argument are optional, so the count cannot tell them apart
+    if (lua_type(L, 1) == LUA_TSTRING) {
         windowName = WINDOW_NAME(L, counter);
         counter++;
     }
@@ -3781,6 +3782,9 @@ int TLuaInterpreter::setMainCommandLineGeometry(lua_State* L)
     const int width = getVerifiedGeometry(L, __func__, counter, "width");
     counter++;
     const int height = getVerifiedGeometry(L, __func__, counter, "height");
+    counter++;
+    const bool hasMaxHeight = lua_gettop(L) >= counter && !lua_isnil(L, counter);
+    const int maxHeight = hasMaxHeight ? getVerifiedGeometry(L, __func__, counter, "maximum height") : 0;
 
     if (width < minimumWidth) {
         return warnArgumentValue(L, __func__, qsl("width %1 is too narrow, it must be at least %2").arg(QString::number(width), QString::number(minimumWidth)));
@@ -3788,9 +3792,12 @@ int TLuaInterpreter::setMainCommandLineGeometry(lua_State* L)
     if (height < minimumHeight) {
         return warnArgumentValue(L, __func__, qsl("height %1 is too short, it must be at least %2").arg(QString::number(height), QString::number(minimumHeight)));
     }
+    if (hasMaxHeight && maxHeight < height) {
+        return warnArgumentValue(L, __func__, qsl("maximum height %1 is less than the height %2").arg(QString::number(maxHeight), QString::number(height)));
+    }
 
     Host& host = getHostFromLua(L);
-    if (auto [success, message] = host.consoleFrontend()->setMainCommandLineGeometry(QString::fromUtf8(windowName), x, y, width, height); !success) {
+    if (auto [success, message] = host.consoleFrontend()->setMainCommandLineGeometry(QString::fromUtf8(windowName), x, y, width, height, maxHeight); !success) {
         return warnArgumentValue(L, __func__, message);
     }
     lua_pushboolean(L, true);
@@ -3821,6 +3828,10 @@ int TLuaInterpreter::getMainCommandLineGeometry(lua_State* L)
     lua_pushnumber(L, geometry.width());
     lua_pushnumber(L, geometry.height());
     lua_pushstring(L, windowName.toUtf8().constData());
+    if (const int maxHeight = host.consoleFrontend()->mainCommandLineMaxHeight()) {
+        lua_pushnumber(L, maxHeight);
+        return 6;
+    }
     return 5;
 }
 

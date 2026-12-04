@@ -939,8 +939,12 @@ void TCommandLine::adjustHeight()
     }
     // A script placed it, so it leaves the footer row and the console's size alone
     if (mType == enums::MainCommandLine && mpConsole->mainCommandLinePlaced()) {
-        static_cast<TMainConsole*>(mpConsole.data())->fitPlacedCommandLine(_height);
+        auto pMainConsole = static_cast<TMainConsole*>(mpConsole.data());
+        pMainConsole->fitPlacedCommandLine(_height);
         centerRows();
+        // Held shorter than its rows, it scrolls; a row added without a key QPlainTextEdit handles is not scrolled to
+        ensureCursorVisible();
+        pMainConsole->announceMainCommandLineHeight();
         return;
     }
     if (_height > height() || _height < height()) {
@@ -960,7 +964,23 @@ void TCommandLine::adjustHeight()
 void TCommandLine::centerRows()
 {
     const int rows = std::max(1, static_cast<int>(document()->size().height()));
-    const int slack = std::max(0, height() - heightForRows(rows));
+    const int needed = heightForRows(rows);
+    int slack = std::max(0, height() - needed);
+    // A placed main command line held shorter than its rows scrolls through them a whole row at a time, so the part
+    // of a row that would show cut off at the bottom is left out of the viewport as well
+    if (needed > height() && rows > 1 && mType == enums::MainCommandLine && mpConsole->mainCommandLinePlaced()) {
+        int shown = 1;
+        int tooMany = rows;
+        while (tooMany - shown > 1) {
+            const int middle = (shown + tooMany) / 2;
+            if (heightForRows(middle) <= height()) {
+                shown = middle;
+            } else {
+                tooMany = middle;
+            }
+        }
+        slack = std::max(0, height() - heightForRows(shown));
+    }
     const int top = std::min(slack, slack / 2 + 1);
     const QMargins margins(0, top, 0, slack - top);
     if (viewportMargins() != margins) {

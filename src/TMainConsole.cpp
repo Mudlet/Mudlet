@@ -2259,7 +2259,7 @@ static bool hiddenFromPlayer(const QWidget* pWidget, const QWidget* pMainConsole
     return pWindow->isHidden() && qobject_cast<const QDockWidget*>(pWindow);
 }
 
-std::pair<bool, QString> TMainConsole::setMainCommandLineGeometry(const QString& windowname, const int x, const int y, const int width, const int height)
+std::pair<bool, QString> TMainConsole::setMainCommandLineGeometry(const QString& windowname, const int x, const int y, const int width, const int height, const int maxHeight)
 {
     using namespace std::chrono_literals;
 
@@ -2279,7 +2279,7 @@ std::pair<bool, QString> TMainConsole::setMainCommandLineGeometry(const QString&
     auto& placement = mMainCommandLinePlacement;
     const bool wasPlaced = placement.mPlaced;
     const QRect asked(x, y, width, height);
-    if (wasPlaced && mpCommandLine->parentWidget() == pParent && placement.mRect == asked) {
+    if (wasPlaced && mpCommandLine->parentWidget() == pParent && placement.mRect == asked && placement.mMaxHeight == maxHeight) {
         mpCommandLine->raise();
         if (mpPasswordEntry) {
             mpPasswordEntry->raise();
@@ -2290,6 +2290,9 @@ std::pair<bool, QString> TMainConsole::setMainCommandLineGeometry(const QString&
     placement.mPlaced = true;
     placement.mWindowName = inMainWindow ? qsl("main") : windowname;
     placement.mRect = asked;
+    placement.mMaxHeight = maxHeight;
+    // Its new height goes out after "placed"
+    const bool heightsHeld = std::exchange(placement.mHeightsHeld, true);
 
     bool held = false;
     bool windowActive = false;
@@ -2326,7 +2329,12 @@ std::pair<bool, QString> TMainConsole::setMainCommandLineGeometry(const QString&
     if (held) {
         giveMainCommandLineFocus(windowActive);
     }
+    placement.mHeightsHeld = heightsHeld;
+    const QPointer<TMainConsole> pSelf(this);
     raiseMainCommandLineMovedEvent(qsl("placed"), !wasPlaced);
+    if (pSelf) {
+        announceMainCommandLineHeight();
+    }
     return {true, QString()};
 }
 
@@ -2349,8 +2357,24 @@ std::optional<std::pair<QString, QRect>> TMainConsole::mainCommandLineGeometry()
 
 void TMainConsole::fitPlacedCommandLine(const int wantedHeight)
 {
-    const QRect& asked = mMainCommandLinePlacement.mRect;
-    const int fittedHeight = std::max(asked.height(), wantedHeight);
+    auto& placement = mMainCommandLinePlacement;
+    placement.mWantedHeight = wantedHeight;
+    const QRect& asked = placement.mRect;
+    // Not above its window's top edge: the window would cut those rows off, out of reach of scrolling
+    int tallest = std::max(asked.height(), asked.y() + asked.height());
+    if (placement.mMaxHeight) {
+        tallest = std::min(tallest, placement.mMaxHeight);
+    }
+    int fittedHeight = wantedHeight;
+    if (wantedHeight > tallest) {
+        // It scrolls, a whole row at a time, so room for part of another row would only show that part cut off
+        int rows = 1;
+        while (rows < 10 && mpCommandLine->heightForRows(rows + 1) <= tallest) {
+            ++rows;
+        }
+        fittedHeight = std::min(tallest, mpCommandLine->heightForRows(rows));
+    }
+    fittedHeight = std::max(asked.height(), fittedHeight);
     const QRect fitted(asked.x(), asked.y() + asked.height() - fittedHeight, asked.width(), fittedHeight);
     if (mpCommandLine->geometry() == fitted) {
         return;
@@ -2363,6 +2387,39 @@ void TMainConsole::fitPlacedCommandLine(const int wantedHeight)
         if (mpPasswordEntry) {
             mpPasswordEntry->raise();
         }
+    }
+}
+
+void TMainConsole::announceMainCommandLineHeight()
+{
+    auto& placement = mMainCommandLinePlacement;
+    if (placement.mHeightsHeld) {
+        return;
+    }
+    const QPointer<TMainConsole> pSelf(this);
+    placement.mHeightsHeld = true;
+    // A handler may place the line again, which is announced once it returns; a few rounds bound a handler that
+    // never settles
+    for (int round = 0; round < 3; ++round) {
+        if (!pSelf || !placement.mPlaced || !mpCommandLine || mpHost->isClosingDown()) {
+            break;
+        }
+        const std::pair<int, int> heights{mpCommandLine->height(), placement.mWantedHeight};
+        if (placement.mAnnouncedHeights == heights) {
+            break;
+        }
+        placement.mAnnouncedHeights = heights;
+        TEvent event{};
+        event.mArgumentList.append(qsl("sysMainCommandLineHeightChanged"));
+        event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+        event.mArgumentList.append(QString::number(heights.first));
+        event.mArgumentTypeList.append(ARGUMENT_TYPE_NUMBER);
+        event.mArgumentList.append(QString::number(heights.second));
+        event.mArgumentTypeList.append(ARGUMENT_TYPE_NUMBER);
+        mpHost->raiseEvent(event);
+    }
+    if (pSelf) {
+        placement.mHeightsHeld = false;
     }
 }
 
@@ -2483,6 +2540,9 @@ void TMainConsole::takeMainCommandLineBack()
     placement.mPlaced = false;
     placement.mWindowName.clear();
     placement.mRect = QRect();
+    placement.mMaxHeight = 0;
+    placement.mWantedHeight = 0;
+    placement.mAnnouncedHeights.reset();
     stopWatchingMainCommandLineParent();
     if (!mpCommandLine) {
         return;

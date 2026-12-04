@@ -256,13 +256,16 @@ public:
     std::optional<std::pair<bool, QString>> setWindowFontFamily(const QString& name, const QString& family, QFont::Weight weight) override;
     bool setWindowFontSize(const QString& name, int size) override;
     bool setWindowCommandLineVisible(const QString& name, bool visible) override;
-    std::pair<bool, QString> setMainCommandLineGeometry(const QString& windowname, int x, int y, int width, int height) override;
+    std::pair<bool, QString> setMainCommandLineGeometry(const QString& windowname, int x, int y, int width, int height, int maxHeight) override;
     bool resetMainCommandLineGeometry() override;
     std::optional<std::pair<QString, QRect>> mainCommandLineGeometry() const override;
+    int mainCommandLineMaxHeight() const override { return mMainCommandLinePlacement.mMaxHeight; }
     bool mainCommandLinePlaced() const override { return mMainCommandLinePlacement.mPlaced; }
     // For TCommandLine::adjustHeight() while placed: as tall as its rows want, never shorter than the script asked,
-    // with the bottom edge where the script put it
+    // with the bottom edge where the script put it, up to its window's top edge or the maxHeight
     void fitPlacedCommandLine(int wantedHeight);
+    // Raises sysMainCommandLineHeightChanged when the line's height or the height its rows want has changed
+    void announceMainCommandLineHeight();
     TTextBox* textBoxWidget(const QString& name) const { return mTextBoxMap.value(name); }
     bool setTextBoxText(const QString& name, const QString& text) override;
     bool clearTextBox(const QString& name) override;
@@ -499,9 +502,17 @@ private:
         // "main" for the main window
         QString mWindowName;
         QRect mRect;
+        // 0 for none
+        int mMaxHeight = 0;
+        // As TCommandLine::adjustHeight() last measured the rows
+        int mWantedHeight = 0;
         // Watches the user window or scroll box it is in; none in the main window
         QPointer<QObject> mpWatcher;
         bool mCheckPending = false;
+        // The height and the wanted height last raised in sysMainCommandLineHeightChanged
+        std::optional<std::pair<int, int>> mAnnouncedHeights;
+        // While a handler of that event runs, or a placement is under way, so neither raises it from inside
+        bool mHeightsHeld = false;
     };
     MainCommandLinePlacement mMainCommandLinePlacement;
     // Whether the line or its password box has the keyboard in its window, which is then cleared so that taking the

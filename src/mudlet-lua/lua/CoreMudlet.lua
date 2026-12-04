@@ -973,6 +973,19 @@ if false then
   --- "footer" when it is back in the footer row: through resetMainCommandLineGeometry(), the compact input line
   --- toggle, or the window it was placed in being hidden, closed or deleted.
   ---
+  --- <b><i>sysMainCommandLineHeightChanged</i></b><br/>
+  --- Raised while setMainCommandLineGeometry() has the main command line placed, with its height in pixels and the
+  --- height its rows want (up to ten rows), whenever either changes. The second is larger while the line's
+  --- maxHeight or the top of its window holds it shorter, so a handler can give it more room: resize what holds it
+  --- and place it again, with a larger maxHeight if it has one. Not raised as it goes back to the footer.
+  ---   <pre>
+  ---   registerAnonymousEventHandler("sysMainCommandLineHeightChanged", function(_, height, wantedHeight)
+  ---     if wantedHeight ~= height then
+  ---       myUI.fitInputLine(wantedHeight)
+  ---     end
+  ---   end)
+  ---   </pre>
+  ---
   --- <b><i>sysWindowMousePressEvent</i></b><br/>
   --- Raised when a mouse button is pressed down anywhere on the main window (note that a click is composed of a mouse
   --- press and mouse release). The button number and the x,y coordinates of the click are reported.

@@ -5,6 +5,11 @@
 -- showing it places the line again. When something else puts the line back in the footer (the
 -- compact input line toggle, resetMainCommandLineGeometry(), or the user window or scroll box it
 -- was in being hidden or closed), it stays there until show() is called again.
+-- As its text grows past one row the line grows upward, but not above the top of its container
+-- (for an Adjustable.Container, the area under its title bar); past that it scrolls. A maxHeight
+-- given to the constructor or to setMaxHeight() sets that limit instead. To make the container
+-- grow with the line, resize the container from a sysMainCommandLineHeightChanged handler: the
+-- container repositions this window, which works the limit out again, so the line takes the room.
 -- <br/>See also: <a href="https://wiki.mudlet.org/w/Manual:Geyser#Geyser.MainCommandLine">Mudlet Manual</a>
 -- @module Geyser.MainCommandLine
 
@@ -21,10 +26,24 @@ Geyser.MainCommandLine.parent = Geyser.Window
 -- resizes the main window, and Geyser repositions every window from that event.
 local ownCall
 
+-- From its bottom edge up to the top of its container, or what setMaxHeight() gave; nil, for no limit, in Geyser's root
+local function maxHeightFor(self, y, height)
+  if self.maxHeight then
+    return math.max(height, self.maxHeight)
+  end
+  local container = self.container
+  if not container or container == Geyser then
+    return nil
+  end
+  local _, top = container:pixel_geometry()
+  return math.max(height, y + height - top)
+end
+
 local function placeLine(self)
+  local x, y, width, height = self:pixel_geometry()
   local outerCall = ownCall
   ownCall = self
-  local ok, placed, err = pcall(setMainCommandLineGeometry, self.windowname, self:pixel_geometry())
+  local ok, placed, err = pcall(setMainCommandLineGeometry, self.windowname, x, y, width, height, maxHeightFor(self, y, height))
   ownCall = outerCall
   if not ok then
     error(placed, 2)
@@ -80,6 +99,13 @@ function Geyser.MainCommandLine:setStyleSheet(css)
   self.stylesheet = css
 end
 
+--- Sets the tallest the main command line grows to, in pixels, in place of the top of the container.
+-- @param pixels the height, or nil to go back to the top of the container
+function Geyser.MainCommandLine:setMaxHeight(pixels)
+  self.maxHeight = pixels
+  self:reposition()
+end
+
 --- Places the main command line where this window is, as long as this window has placed it and is shown.
 -- @param skipChildren unused, this window holds no others
 function Geyser.MainCommandLine:reposition(skipChildren)
@@ -114,7 +140,8 @@ end
 
 --- Constructor. Unlike Geyser.CommandLine it creates no command line: it places the one there is.
 -- Created shown, it places the main command line straight away.
--- @param cons table of Geyser window options such as x, y, width and height; the name defaults to "MainCommandLine"
+-- @param cons table of Geyser window options such as x, y, width and height; the name defaults to "MainCommandLine".
+-- cons.maxHeight, in pixels, is the tallest the line grows to, in place of the top of the container.
 -- @param container the container to place it in
 function Geyser.MainCommandLine:new(cons, container)
   cons = cons or {}

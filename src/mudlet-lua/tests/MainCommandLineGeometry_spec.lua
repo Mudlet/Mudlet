@@ -112,6 +112,75 @@ describe("the main command line placed by a script", function()
     assert.are.same({"placed"}, moves)
   end)
 
+  it("refuses a maximum height below the height", function()
+    assert.are.same({nil, "maximum height 30 is less than the height 40"}, {setMainCommandLineGeometry(20, 40, 400, 40, 30)})
+    assert.are.same({nil, "maximum height 30 is less than the height 40"}, {setMainCommandLineGeometry("main", 20, 40, 400, 40, 30)})
+    assert.is_nil(getMainCommandLineGeometry())
+    assert.are.same({}, moves)
+  end)
+
+  it("takes a maximum height last, with or without a window name, and reports it sixth", function()
+    assert.is_true(setMainCommandLineGeometry(20, 40, 400, 40, 120))
+    assert.are.same({20, 40, 400, 40, "main", 120}, {getMainCommandLineGeometry()})
+    assert.is_true(setMainCommandLineGeometry("main", 20, 40, 400, 40, 100))
+    assert.are.same({20, 40, 400, 40, "main", 100}, {getMainCommandLineGeometry()})
+    assert.is_true(setMainCommandLineGeometry("main", 20, 40, 400, 40, 40))
+    assert.are.same({20, 40, 400, 40, "main", 40}, {getMainCommandLineGeometry()})
+
+    assert.is_true(setMainCommandLineGeometry(20, 40, 400, 40))
+    assert.equals(5, select("#", getMainCommandLineGeometry()))
+    assert.is_true(setMainCommandLineGeometry(20, 40, 400, 40, 90))
+    assert.is_true(setMainCommandLineGeometry("main", 20, 40, 400, 40, nil))
+    assert.are.same({20, 40, 400, 40, "main"}, {getMainCommandLineGeometry()})
+    assert.equals(5, select("#", getMainCommandLineGeometry()))
+    assert.are.same({"placed", "placed", "placed", "placed", "placed", "placed"}, moves)
+  end)
+
+  describe("sysMainCommandLineHeightChanged", function()
+    local heights, heightHandler
+
+    before_each(function()
+      heights = {}
+    end)
+
+    after_each(function()
+      killAnonymousEventHandler(heightHandler)
+    end)
+
+    it("lets a handler raise the maximum height to what the rows want", function()
+      heightHandler = registerAnonymousEventHandler("sysMainCommandLineHeightChanged", function(_, height, wanted)
+        heights[#heights + 1] = {height, wanted}
+        if wanted > height then
+          setMainCommandLineGeometry(20, 300, 400, 40, wanted)
+        end
+      end)
+      assert.is_true(setMainCommandLineGeometry(20, 300, 400, 40, 40))
+      assert.equals(1, #heights)
+      assert.equals(40, heights[1][1])
+
+      printCmdLine("main", "one\ntwo\nthree\nfour\nfive")
+      local height, wanted = unpack(heights[#heights])
+      assert.is_true(wanted > 40, ("five rows want %d pixels"):format(wanted))
+      assert.equals(wanted, height)
+      assert.are.same({20, 300, 400, 40, "main", wanted}, {getMainCommandLineGeometry()})
+      assert.is_true(#heights <= 3, ("%d events for one change"):format(#heights))
+    end)
+
+    it("stops raising it for a handler that never lets the line settle", function()
+      local tall = false
+      heightHandler = registerAnonymousEventHandler("sysMainCommandLineHeightChanged", function(_, height, wanted)
+        heights[#heights + 1] = {height, wanted}
+        tall = not tall
+        setMainCommandLineGeometry(20, 300, 400, 40, tall and 200 or 40)
+      end)
+      assert.is_true(setMainCommandLineGeometry(20, 300, 400, 40, 40))
+      heights = {}
+      printCmdLine("main", "one\ntwo\nthree\nfour\nfive")
+      assert.is_true(#heights > 1)
+      assert.is_true(#heights <= 3, ("%d events for one change"):format(#heights))
+    end)
+  end)
+
   it("goes into a user window, and back to the footer when that is hidden", function()
     needsPumpEvents()
     local window = "mclUserWindow" .. suffix
@@ -174,19 +243,20 @@ describe("the main command line placed by a script", function()
       container:delete()
     end)
 
+    -- The sixth value, the maximum height, runs from the line's bottom edge up to the top of the container
     it("places the main command line where it is and follows its container", function()
       local line = Geyser.MainCommandLine:new({name = "mclGeyser" .. suffix, x = 10, y = "50%", width = "50%", height = 40}, container)
-      assert.are.same({110, 150, 200, 40, "main"}, {getMainCommandLineGeometry()})
+      assert.are.same({110, 150, 200, 40, "main", 140}, {getMainCommandLineGeometry()})
 
       container:move(120, 60)
-      assert.are.same({130, 160, 200, 40, "main"}, {getMainCommandLineGeometry()})
+      assert.are.same({130, 160, 200, 40, "main", 140}, {getMainCommandLineGeometry()})
       container:resize(600, 200)
-      assert.are.same({130, 160, 300, 40, "main"}, {getMainCommandLineGeometry()})
+      assert.are.same({130, 160, 300, 40, "main", 140}, {getMainCommandLineGeometry()})
 
       line:hide()
       assert.is_nil(getMainCommandLineGeometry())
       line:show()
-      assert.are.same({130, 160, 300, 40, "main"}, {getMainCommandLineGeometry()})
+      assert.are.same({130, 160, 300, 40, "main", 140}, {getMainCommandLineGeometry()})
     end)
 
     it("lets the line go when something else moves it, until it is shown again", function()
@@ -196,22 +266,95 @@ describe("the main command line placed by a script", function()
       assert.is_nil(getMainCommandLineGeometry())
 
       line:show()
-      assert.are.same({150, 80, 300, 40, "main"}, {getMainCommandLineGeometry()})
+      assert.are.same({150, 80, 300, 40, "main", 40}, {getMainCommandLineGeometry()})
     end)
 
     it("hands the line to a second one made after it", function()
       local first = Geyser.MainCommandLine:new({name = "mclGeyserFirst" .. suffix, x = 0, y = 0, width = 300, height = 40}, container)
       local second = Geyser.MainCommandLine:new({name = "mclGeyserSecond" .. suffix, x = 0, y = 100, width = 200, height = 50}, container)
-      assert.are.same({100, 150, 200, 50, "main"}, {getMainCommandLineGeometry()})
+      assert.are.same({100, 150, 200, 50, "main", 150}, {getMainCommandLineGeometry()})
       assert.is_false(first.placed)
 
       container:move(120, 60)
-      assert.are.same({120, 160, 200, 50, "main"}, {getMainCommandLineGeometry()})
+      assert.are.same({120, 160, 200, 50, "main", 150}, {getMainCommandLineGeometry()})
       -- Hiding the one without the line leaves it where the other put it
       first:hide()
-      assert.are.same({120, 160, 200, 50, "main"}, {getMainCommandLineGeometry()})
+      assert.are.same({120, 160, 200, 50, "main", 150}, {getMainCommandLineGeometry()})
       second:hide()
       assert.is_nil(getMainCommandLineGeometry())
+    end)
+
+    it("grows no higher than the top of its container, unless given a maximum height", function()
+      local heights = {}
+      local heightHandler = registerAnonymousEventHandler("sysMainCommandLineHeightChanged", function(_, height, wanted)
+        heights[#heights + 1] = {height, wanted}
+      end)
+      finally(function()
+        killAnonymousEventHandler(heightHandler)
+      end)
+      local line = Geyser.MainCommandLine:new({name = "mclGeyserTall" .. suffix, x = 0, y = 40, width = 300, height = 40}, container)
+      assert.are.same({100, 90, 300, 40, "main", 80}, {getMainCommandLineGeometry()})
+
+      printCmdLine("main", ("row\n"):rep(9) .. "row")
+      local height, wanted = unpack(heights[#heights])
+      assert.is_true(wanted > 80, ("ten rows want only %d pixels"):format(wanted))
+      assert.is_true(height <= 80, ("the line grew %d pixels high, above its container"):format(height))
+
+      line:setMaxHeight(60)
+      assert.are.same({100, 90, 300, 40, "main", 60}, {getMainCommandLineGeometry()})
+      height = unpack(heights[#heights])
+      assert.is_true(height <= 60, ("the line grew %d pixels high"):format(height))
+      container:move(100, 70)
+      assert.are.same({100, 110, 300, 40, "main", 60}, {getMainCommandLineGeometry()})
+      line:setMaxHeight(nil)
+      assert.are.same({100, 110, 300, 40, "main", 80}, {getMainCommandLineGeometry()})
+    end)
+
+    it("takes a maximum height from its constructor", function()
+      Geyser.MainCommandLine:new({name = "mclGeyserMax" .. suffix, x = 0, y = 40, width = 300, height = 40, maxHeight = 200}, container)
+      assert.are.same({100, 90, 300, 40, "main", 200}, {getMainCommandLineGeometry()})
+    end)
+
+    it("has no maximum height outside a container", function()
+      local line = Geyser.MainCommandLine:new({name = "mclGeyserRoot" .. suffix, x = 20, y = 300, width = 300, height = 40})
+      finally(function()
+        line:delete()
+      end)
+      assert.are.same({20, 300, 300, 40, "main"}, {getMainCommandLineGeometry()})
+    end)
+
+    it("lets a sysMainCommandLineHeightChanged handler grow the container with the line", function()
+      container:move(100, 300)
+      container:resize(400, 40)
+      local line = Geyser.MainCommandLine:new({name = "mclGeyserGrowing" .. suffix, x = 0, y = 0, width = "100%", height = "100%"}, container)
+      local heights = {}
+      local heightHandler = registerAnonymousEventHandler("sysMainCommandLineHeightChanged", function(_, height, wanted)
+        heights[#heights + 1] = {height, wanted}
+        local fit = math.max(40, wanted)
+        if fit ~= container:get_height() then
+          container:move(nil, 340 - fit)
+          container:resize(nil, fit)
+        end
+      end)
+      finally(function()
+        killAnonymousEventHandler(heightHandler)
+      end)
+
+      printCmdLine("main", "one\ntwo\nthree\nfour\nfive")
+      local height, wanted = unpack(heights[#heights])
+      assert.is_true(wanted > 40, ("five rows want %d pixels"):format(wanted))
+      assert.equals(wanted, height)
+      assert.are.same({100, 340 - wanted, 400, wanted, "main", wanted}, {getMainCommandLineGeometry()})
+      assert.is_true(#heights <= 2, ("%d events for one change"):format(#heights))
+
+      heights = {}
+      clearCmdLine("main")
+      height = unpack(heights[#heights])
+      assert.equals(40, height)
+      assert.equals(40, container:get_height())
+      assert.are.same({100, 300, 400, 40, "main", 40}, {getMainCommandLineGeometry()})
+      assert.is_true(#heights <= 2, ("%d events for one change"):format(#heights))
+      line:hide()
     end)
 
     it("puts the line back in the footer as it is deleted", function()
