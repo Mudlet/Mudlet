@@ -2327,6 +2327,68 @@ registerAnonymousEventHandler("sysWindowResizeEvent", function() record("resized
         QCOMPARE(readFile(recordPath), qsl("90x25\nsysExitEvent\n"));
     }
 
+    // SIGWINCH is caught only once the profile has loaded, so a resize while it loads is read then
+    void test_aResizeDuringTheLoadIsFollowed()
+    {
+        const QString name = qsl("Headless Runner Terminal Load Resize");
+        const QString goPath = qsl("%1/%2.go").arg(mSandbox.path(), name);
+        QString recordPath;
+        QVERIFY(writeRecordingProfile(name,
+                                      qsl(R"lua(record(getColumnCount() .. "x" .. getRowCount())
+registerAnonymousEventHandler("sysWindowResizeEvent", function() record("resized " .. getColumnCount() .. "x" .. getRowCount()) end)
+local started, file = os.time()
+repeat file = io.open([[%1]]) until file or os.time() - started > 30
+if file then file:close() end)lua")
+                                              .arg(goPath),
+                                      recordPath));
+        const int terminal = ::posix_openpt(O_RDWR | O_NOCTTY);
+        QVERIFY(terminal >= 0);
+        QVERIFY(::grantpt(terminal) == 0 && ::unlockpt(terminal) == 0);
+        const int output = ::open(::ptsname(terminal), O_RDWR | O_NOCTTY);
+        QVERIFY(output >= 0);
+        winsize size{};
+        size.ws_col = 80;
+        size.ws_row = 30;
+        QVERIFY(::ioctl(output, TIOCSWINSZ, &size) == 0);
+        QVERIFY(::fcntl(terminal, F_SETFD, FD_CLOEXEC) == 0 && ::fcntl(output, F_SETFD, FD_CLOEXEC) == 0);
+        QVERIFY(::fcntl(terminal, F_SETFL, O_NONBLOCK) == 0);
+        const auto closeTerminal = qScopeGuard([terminal]() {
+            ::close(terminal);
+        });
+        const auto drain = [terminal]() {
+            char buffer[4096];
+            while (::read(terminal, buffer, sizeof(buffer)) > 0) {
+            }
+        };
+
+        QProcess child;
+        child.setChildProcessModifier([output]() {
+            ::dup2(output, STDOUT_FILENO);
+        });
+        startChild(child, {qsl("-p"), name, qsl("--offline"), qsl("--no-stdin")});
+        ::close(output);
+        const auto stopChild = qScopeGuard([&child]() {
+            if (child.state() != QProcess::NotRunning) {
+                child.kill();
+                child.waitForFinished(scmFinishTimeoutMs);
+            }
+        });
+        QVERIFY(child.waitForStarted(scmFinishTimeoutMs));
+        QTRY_COMPARE_WITH_TIMEOUT((drain(), readFile(recordPath)), qsl("80x30\n"), scmFinishTimeoutMs);
+        size.ws_col = 70;
+        size.ws_row = 20;
+        QVERIFY(::ioctl(terminal, TIOCSWINSZ, &size) == 0);
+        QFile go(goPath);
+        QVERIFY(go.open(QIODevice::WriteOnly));
+        go.close();
+        QTRY_COMPARE_WITH_TIMEOUT((drain(), readFile(recordPath)), qsl("80x30\nresized 70x20\n"), scmFinishTimeoutMs);
+
+        QVERIFY(::kill(static_cast<pid_t>(child.processId()), SIGTERM) == 0);
+        QTRY_COMPARE_WITH_TIMEOUT((drain(), child.state()), QProcess::NotRunning, scmFinishTimeoutMs);
+        const QString standardError = textOf(child.readAllStandardError());
+        QVERIFY2(child.exitCode() == 128 + SIGTERM, qPrintable(qsl("exit code %1, stderr: %2").arg(child.exitCode()).arg(standardError)));
+    }
+
     // A script cannot resize the terminal, so the runner gives the terminal's size again and the game is told no other
     void test_aScriptLeavesTheTerminalItsSize()
     {
