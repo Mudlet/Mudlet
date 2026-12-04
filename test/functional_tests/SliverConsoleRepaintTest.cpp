@@ -50,9 +50,8 @@ protected:
 };
 } // namespace
 
-// A console laid out with less than a column of it showing has its columns
-// counted again when it is painted, and nothing counts them again when it is
-// only moved, so that count has to cover the columns it shows once moved.
+// Moving a console, or growing its window, re-measures nothing, so the columns
+// guessed while only a sliver of it showed must cover every column it later shows.
 class SliverConsoleRepaintTest : public QObject
 {
     Q_OBJECT
@@ -61,9 +60,9 @@ private:
     QTemporaryDir mConfigDir;
     QByteArray mSavedXdg;
     TelnetServerStub* mpServer = nullptr;
-    const QString mHostname = "Test-SliverRepaint";
+    const QString mHostname = qsl("Test-SliverRepaint");
     QString mPort;
-    const QString mLocalhost = "localhost";
+    const QString mLocalhost = qsl("localhost");
 
 private slots:
     void initTestCase()
@@ -89,7 +88,7 @@ private slots:
         mudlet::self()->takeOwnershipOfInstanceCoordinator(std::make_unique<MudletInstanceCoordinator>("MudletInstanceCoordinator"));
         mudlet::self()->init();
         mudlet::self()->setStorePasswordsSecurely(false);
-        deleteDirectory(MudletApp::getMudletPath(enums::profileHomePath, mHostname));
+        TestProfile::removeProfileDirectory(mHostname);
     }
 
     void test_aConsolePaintedAsASliverDrawsEveryColumnOnceMovedIntoView()
@@ -105,6 +104,8 @@ private slots:
         const int columns = 40;
         runLua(host, qsl("resizeWindow('sliver', %1, 200)").arg(columns * cell));
         QVERIFY(paintLine(host, mini, columns));
+        QCOMPARE(mini->mUpperPane->width(), columns * cell);
+        QVERIFY(mini->mUpperPane->visibleRegion().boundingRect().width() < cell);
 
         runLua(host, qsl("moveWindow('sliver', 0, 0)"));
         QApplication::processEvents();
@@ -125,13 +126,15 @@ private slots:
         QVERIFY(mini);
         const int cell = cellWidth(mini);
         // More columns than the window it is first painted in shows, but no more than a
-        // window as wide as the desktop shows, nor than the 100 the console is guessed to have
+        // window as wide as the desktop shows, nor than the 100 the guess is capped at
         const int columns = std::min(desktop / cell - 1, 100);
         if (columns <= narrowest / cell + 1) {
             QSKIP("the desktop is barely wider than the narrowest main window, so a window that grows shows no more columns");
         }
         runLua(host, qsl("resizeWindow('sliver', %1, 200)").arg(columns * cell));
         QVERIFY(paintLine(host, mini, columns));
+        QCOMPARE(mini->mUpperPane->width(), columns * cell);
+        QVERIFY(mini->mUpperPane->visibleRegion().boundingRect().width() < cell);
 
         mudlet::self()->resize(desktop, 700);
         QApplication::processEvents();
@@ -149,11 +152,10 @@ private slots:
 
     void cleanup()
     {
-        const QString profilePath = MudletApp::getMudletPath(enums::profileHomePath, mHostname);
         delete mudlet::self();
         delete mpServer;
         mpServer = nullptr;
-        deleteDirectory(profilePath);
+        TestProfile::removeProfileDirectory(mHostname);
     }
 
     void cleanupTestCase() { mSavedXdg.isNull() ? qunsetenv("XDG_CONFIG_HOME") : qputenv("XDG_CONFIG_HOME", mSavedXdg); }
@@ -171,7 +173,7 @@ private:
 
     static int cellWidth(TConsole* console) { return QFontMetrics(console->mUpperPane->font()).averageCharWidth(); }
 
-    // A console with 3px of it showing at the right of the main window
+    // Less than a column of it showing at the right of the main window, or nullptr if a cell is no wider than the 3px shown
     TConsole* placeSliver(Host* host)
     {
         runLua(host, qsl("local mainWidth = getMainWindowSize() createMiniConsole('sliver', mainWidth - 3, 0, 100, 200)"));
@@ -193,7 +195,7 @@ private:
         return painted;
     }
 
-    // The furthest pixel along the first row that the pane paints something other than its background
+    // The furthest pixel along the first line of text that the pane paints something other than its background, or -1 if none
     static int rightmostInk(TConsole* console)
     {
         TTextEdit* pane = console->mUpperPane;
@@ -212,14 +214,6 @@ private:
             }
         }
         return rightmost;
-    }
-
-    static void deleteDirectory(const QString& path)
-    {
-        QDir dir(path);
-        if (dir.exists()) {
-            dir.removeRecursively();
-        }
     }
 };
 

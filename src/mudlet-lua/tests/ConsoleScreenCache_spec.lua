@@ -43,8 +43,8 @@ describe("A console's cached screen", function()
     assert.is_true(setMiniConsoleFontSize(name, 104))
     local cellWidth = calcFontSize(name, true)
     local width = math.floor(cellWidth / 2)
-    -- Tall enough that a cache of more than about a dozen columns, two screens
-    -- tall at 4 bytes a pixel, exceeds the limit
+    -- Tall enough that a cache more than about a dozen columns wide exceeds the
+    -- limit: it is twice the pane's height, at 4 bytes a pixel
     local height = math.ceil(limitMb * 1024 * 1024 / (12 * cellWidth * 2 * 4))
 
     local grown = growthMb(function()
@@ -63,7 +63,7 @@ describe("A console's cached screen", function()
     local mainWidth = getMainWindowSize()
     local sliver = math.floor(cellWidth / 2)
     local height = 10 * cellHeight
-    -- Wide enough that caching all of it would exceed the limit many times over
+    -- Wide enough that caching all of it would exceed the limit eight times over
     local width = math.ceil(8 * limitMb * 1024 * 1024 / (height * 2 * 4))
 
     local grown = growthMb(function()
