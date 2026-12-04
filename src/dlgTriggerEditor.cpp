@@ -13192,6 +13192,7 @@ void dlgTriggerEditor::slot_nextSection()
     }
 }
 
+// The trees take Qt::ShortcutFocusReason here too, for the same reason as in slot_nextSection()
 void dlgTriggerEditor::slot_previousSection()
 {
     if (!mFolderGroupKey.isEmpty()) {
@@ -14066,6 +14067,9 @@ void dlgTriggerEditor::placePastedItems(EditorViewType itemType, const QList<int
 
 void dlgTriggerEditor::slot_pasteXml()
 {
+    // The tree of what was pasted takes the keyboard the way the tree it was pasted from held it
+    const QWidget* pFocus = QApplication::focusWidget();
+    const QScopedValueRollback focusReason(mPanelTreeFocusReason, pFocus && pFocus->property(uiDesign::scmProp_keyboardFocus).toBool() ? Qt::ShortcutFocusReason : Qt::OtherFocusReason);
     XMLimport reader(mpHost);
 
     switch (resolveCurrentView()) {

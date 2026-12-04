@@ -575,17 +575,22 @@ cannot offset, so its frame stays 1px, in the focus colour.
 A list or a tree on `itemRowStyleSheet()` frames the row the keyboard is on
 (`::item:focus`). Border and padding together keep their width on every side,
 the frame taking the transparent gutter's place on the leading one, and a
-chosen row's accent bar is painted over the frame's leading edge. Every click
+chosen row's accent bar is painted over the frame's leading edge. A view whose
+own sheet pads `::item` - the editor's search results - keeps that padding,
+which outranks the rule, and its delegate lays the row out from its rectangle. Every click
 gives a view the keyboard too, and a frame left by each would read as a second
 selection, so it shows only while the keyboard drives the view:
 `showRowFocusFromKeyboard()`, called once where the view is built, sets
 `uiKeyboardFocus` on it when the keyboard arrives with a Tab, Shift+Tab or
-shortcut reason or a key is pressed in it, and clears it on any press on its
+shortcut reason or a key is pressed while it holds the keyboard - a shortcut's
+`ShortcutOverride` counts, as the shortcut takes the key press itself - other
+than a modifier or the Windows key, and clears it on any press on its
 viewport and when code hands it the keyboard for no reason given
 (`Qt::OtherFocusReason`), since that mostly follows a click. Code acting on a
 shortcut says so: the script editor's next and previous section and its
-Ctrl+number views pass `Qt::ShortcutFocusReason`, and a view reached by a click
-on the sidebar does not.
+Ctrl+number views pass `Qt::ShortcutFocusReason`, a view reached by a click on
+the sidebar does not, and a paste opens the view of what was pasted with the
+shortcut's reason only when the tree it was pasted from showed the frame.
 
 ### A colour is shown apart from the buttons that change it
 
@@ -2880,8 +2885,12 @@ frame may change but a field's caret. The push button's frame is held against
 the page round it alone, since its face is none of the four surfaces, and the
 chosen row's against the pane alone, since its wash is not one either. A click on
 a tree's row leaves no frame on it, nor does the keyboard handed to the tree from
-code, while a key pressed in it, the next section and Ctrl+1 bring it back; the
-row inks the editor gave the tree survive the frame's style passes. The package
+code, a click on the sidebar or the Windows key, while a key pressed in it, the
+next section and Ctrl+1 - from another view, or its own with the tree holding the
+keyboard - bring it back; the row inks the editor gave the tree survive the
+frame's style passes. An alias pasted from the trigger tree opens the aliases
+with the frame when the keyboard was driving the trigger tree, and without it
+after a click there. The package
 exporter's and package manager's shell tests check that Tab frames their view's
 current row, that a click does not, and that their row inks survive both.
 

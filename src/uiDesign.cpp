@@ -833,6 +833,8 @@ protected:
                 }
             }
             break;
+        // A shortcut is taken before its key press reaches the view, and may hand the view the keyboard it already has
+        case QEvent::ShortcutOverride:
         case QEvent::KeyPress:
             if (pWatched == mpView && !modifierOnly(static_cast<QKeyEvent*>(pEvent)->key())) {
                 setShown(true);
@@ -851,7 +853,27 @@ protected:
     }
 
 private:
-    static bool modifierOnly(const int key) { return key == Qt::Key_Shift || key == Qt::Key_Control || key == Qt::Key_Meta || key == Qt::Key_Alt || key == Qt::Key_AltGr || key == Qt::Key_CapsLock; }
+    static bool modifierOnly(const int key)
+    {
+        switch (key) {
+        case Qt::Key_Shift:
+        case Qt::Key_Control:
+        case Qt::Key_Meta:
+        case Qt::Key_Alt:
+        case Qt::Key_AltGr:
+        case Qt::Key_CapsLock:
+        case Qt::Key_NumLock:
+        case Qt::Key_ScrollLock:
+        // The Windows key, on X11 and Wayland
+        case Qt::Key_Super_L:
+        case Qt::Key_Super_R:
+        case Qt::Key_Hyper_L:
+        case Qt::Key_Hyper_R:
+            return true;
+        default:
+            return false;
+        }
+    }
 
     void setShown(const bool shown)
     {
@@ -894,7 +916,8 @@ QString itemRowStyleSheet(const QString& viewSelector, const ThemeTokens& tokens
 {
     const QColor selectedRow = blend(surface, tokens.accent, scmAccentWashStrength);
     const QString row = viewSelector + qsl("::item");
-    // Border and padding keep their width on every side, so a row's contents stay put as it takes the focus
+    // Border and padding keep their width on every side, so a row's contents stay put as it takes the focus; a view's
+    // own ::item padding outranks this rule, and its delegate then lays the row out from its rectangle
     return viewSelector + qsl(" { background-color: %1; border: none; outline: none; show-decoration-selected: 1; }").arg(surface.name()) + row
            + qsl(" { border-radius: %1px; border-left: %2px solid transparent; padding: %3px %4px %3px %5px; }")
                      .arg(QString::number(scmRadiusPanel), QString::number(scmAccentBarWidth), QString::number(scmItemRowPaddingVertical))
