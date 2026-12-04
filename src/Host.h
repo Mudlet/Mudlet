@@ -1604,6 +1604,9 @@ signals:
     void signal_packageListChanged();
     void signal_profileStyleSheetChanged(const QString& styleSheet);
     void signal_consoleFontChanged(const QFont& font);
+    // A script set or cleared the main command line's sheet. Emitted on every call, as the packages that set it can
+    // change while the sheet stays the same
+    void signal_mainCommandLineStyleSheetChanged();
     // With no view: the main console's grid, or where its text goes, may have changed
     void signal_mainAreaLaidOut();
     void signal_adaptiveLayoutChanged(bool adaptive);

@@ -452,6 +452,26 @@ std::pair<bool, QString> TMainConsole::setCmdLineStyleSheet(const QString& name,
     return {false, qsl("command-line name '%1' not found").arg(name)};
 }
 
+TMainConsole::CommandLineFontHold TMainConsole::commandLineFontHeldBySheet() const
+{
+    if (!mpCommandLine || mpCommandLine->styleSheet().isEmpty()) {
+        return CommandLineFontHold::None;
+    }
+    mpCommandLine->ensurePolished();
+    const QFont shown = mpCommandLine->font();
+    const QFont chosen = font();
+    const bool family = shown.family() != chosen.family();
+    // A size in px leaves the point size at -1
+    const bool size = !qFuzzyCompare(shown.pointSizeF(), chosen.pointSizeF()) || shown.pixelSize() != chosen.pixelSize();
+    if (family && size) {
+        return CommandLineFontHold::FamilyAndSize;
+    }
+    if (family) {
+        return CommandLineFontHold::Family;
+    }
+    return size ? CommandLineFontHold::Size : CommandLineFontHold::None;
+}
+
 // The lifecycle itself is core (TConsoleModel::toggleLogging): this keeps the
 // entry point the toolbar button and the Lua subsystem already call.
 void TMainConsole::toggleLogging(bool isMessageEnabled)

@@ -420,6 +420,7 @@ set(SETTINGS_GROUP_TEST_SOURCES
     SettingsDirtyApplyTest.cpp
     SettingsExperimentsTest.cpp
     SettingsHostLifecycleTest.cpp
+    SettingsInputLineFontNoticeTest.cpp
     SettingsInstantApplyTest.cpp
     SettingsLiveSyncTest.cpp
     SettingsMapControlsTest.cpp
@@ -976,6 +977,7 @@ set_tests_properties(SettingsBannerTest
                      SettingsDeepLinkTest
                      SettingsDirtyApplyTest
                      SettingsHostLifecycleTest
+                     SettingsInputLineFontNoticeTest
                      SettingsInstantApplyTest
                      SettingsLiveSyncTest
                      SettingsMapControlsTest

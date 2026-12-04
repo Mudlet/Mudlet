@@ -3730,10 +3730,14 @@ int TLuaInterpreter::setCmdLineStyleSheet(lua_State* L)
 
     const QString name = (n > 1) ? QString{lua_tostring(L, 1)} : qsl("main");
     const QString styleSheet{lua_tostring(L, styleSheetIndex)};
-    const Host& host = getHostFromLua(L);
+    Host& host = getHostFromLua(L);
 
     if (auto [success, message] = host.consoleFrontend()->setCmdLineStyleSheet(name, styleSheet); !success) {
         return warnArgumentValue(L, __func__, message);
+    }
+    if (isMain(name)) {
+        host.windowRegistry().setMainCommandLineStyleSheetSetters(styleSheet.isEmpty() ? QStringList() : packagesOfCaller(L, host));
+        emit host.signal_mainCommandLineStyleSheetChanged();
     }
 
     lua_pushboolean(L, true);
