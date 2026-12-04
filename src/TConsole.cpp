@@ -2207,6 +2207,24 @@ void TConsole::createFindBar()
         uiDesign::restyleOnInputHeightChange({pFindBar}, pFindBar, [this]() {
             applyFootStyle();
         });
+        // Find from inside the bar puts it away as Escape does. Scoped to the bar: from the input line Find goes through
+        // openSearch(), which brings the keyboard back to the open bar, and in the footer row the key goes to the field
+        // as before.
+        auto* pShortcut_hideOnFind = new QShortcut(QKeySequence::Find, pFindBar);
+        pShortcut_hideOnFind->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pShortcut_hideOnFind, &QShortcut::activated, this, &TConsole::hideSearchBar);
+        // Tab and Shift+Tab go straight to the input line rather than along the window's Tab order, with the bar, its
+        // text and its marks left as they are, so Find from the line comes back to the same search. showSearchBar()
+        // stands down the hand-off's retries, so a quick Find still lands in the field. The shortcut consumes the
+        // press, so it never reaches the line as a Tab to complete with. Shift+Tab arrives as Backtab, which
+        // QShortcutMap matches against Shift+Tab.
+        for (const QKeySequence& keys : {QKeySequence(Qt::Key_Tab), QKeySequence(Qt::SHIFT | Qt::Key_Tab)}) {
+            auto* pShortcut_toInputLine = new QShortcut(keys, pFindBar);
+            pShortcut_toInputLine->setContext(Qt::WidgetWithChildrenShortcut);
+            connect(pShortcut_toInputLine, &QShortcut::activated, this, [this]() {
+                static_cast<TMainConsole*>(this)->focusActiveCommandLine();
+            });
+        }
     } else {
         //: Tooltip for the button that puts the Central Debug Console's find bar away
         pButton_closeFindBar->setToolTip(utils::richText(tr("Hide the find bar (Escape).")));

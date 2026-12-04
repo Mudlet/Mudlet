@@ -378,6 +378,94 @@ private:
         QVERIFY(foot()->isHidden());
     }
 
+    // Counts the presses of one key that reach a widget, past any shortcut
+    class KeyPressCounter : public QObject
+    {
+    public:
+        explicit KeyPressCounter(const Qt::Key key)
+        : mKey(key)
+        {
+        }
+
+        int mCount = 0;
+
+    protected:
+        bool eventFilter(QObject* watched, QEvent* event) override
+        {
+            if (event->type() == QEvent::KeyPress && static_cast<QKeyEvent*>(event)->key() == mKey) {
+                ++mCount;
+            }
+            return QObject::eventFilter(watched, event);
+        }
+
+    private:
+        Qt::Key mKey;
+    };
+
+    static QString widgetName(const QWidget* pWidget) { return pWidget ? qsl("%1 %2").arg(QString::fromLatin1(pWidget->metaObject()->className()), pWidget->objectName()) : qsl("nothing"); }
+
+    // A script's command line in the main window, put in the window's Tab order just after the search field, or just
+    // before it, so that walking that order from the field reaches it rather than the input line
+    TCommandLine* otherLineBesideTheField(const bool after)
+    {
+        TCommandLine* pOther = console()->subCommandLineWidget(mOtherLineName);
+        if (!pOther && luaResults(qsl("createCommandLine('%1', 600, 300, 200, 30)").arg(mOtherLineName)) == qsl("true")) {
+            pOther = console()->subCommandLineWidget(mOtherLineName);
+        }
+        if (!pOther) {
+            return nullptr;
+        }
+        if (after) {
+            QWidget::setTabOrder(searchField(), pOther);
+        } else {
+            QWidget::setTabOrder(pOther, searchField());
+        }
+        return pOther;
+    }
+
+    // Tab or Shift+Tab in the find bar's field, with the start of a word of the console's in the input line, which the
+    // same key would complete there
+    void tabOutOfTheFindBar(const Qt::Key key, const Qt::KeyboardModifiers modifiers, const QString& word)
+    {
+        const QString typed = word.left(7);
+        console()->clearSelection();
+        console()->print(qsl("%1\n").arg(word));
+        activateMainWindow();
+        QTest::keyClicks(line(), typed);
+        findWhilePlaced(qsl("20, 40, 400, 40"));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QTest::keyClicks(searchField(), word);
+        QTest::keyClick(searchField(), Qt::Key_Return);
+        const int marked = markedLines();
+        QVERIFY2(marked > 0, "the search marked nothing, so keeping the marks would prove nothing");
+        TCommandLine* pOther = otherLineBesideTheField(key == Qt::Key_Tab);
+        QVERIFY(pOther);
+        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(searchField()));
+
+        QTest::keyClick(searchField(), key, modifiers);
+        QTRY_VERIFY2(QApplication::focusWidget() == line(), qPrintable(qsl("the keyboard went to %1").arg(widgetName(QApplication::focusWidget()))));
+        QVERIFY2(!findBar()->isHidden(), "the key put the find bar away");
+        for (QWidget* pWidget : searchWidgets()) {
+            QCOMPARE(pWidget->parentWidget(), findBar());
+        }
+        QCOMPARE(searchField()->text(), word);
+        QCOMPARE(markedLines(), marked);
+        QCOMPARE(line()->toPlainText(), typed);
+        QVERIFY(console()->mainCommandLinePlaced());
+        // Past the retries of the hand-off to the line
+        QTest::qWait(100);
+        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(line()));
+        QVERIFY(!findBar()->isHidden());
+
+        // In the line the same key completes the word, so a press that reached it from the field would have changed the
+        // text checked above
+        QTest::keyClick(line(), key, modifiers);
+        QCOMPARE(line()->toPlainText(), word);
+        QCOMPARE(movesSeen(), qsl("placed"));
+    }
+
 private slots:
     void initTestCase()
     {
@@ -672,6 +760,129 @@ private slots:
         QTest::keyClick(searchField(), Qt::Key_Escape);
         TestPixels::settle();
         verifyTheFindBarWentAway();
+        QCOMPARE(movesSeen(), qsl("placed"));
+    }
+
+    void test_findInTheFindBarPutsItAway()
+    {
+        const auto forget = qScopeGuard([this]() {
+            forgetSearch();
+        });
+        console()->print(qsl("qzxfindagainword\n"));
+        findWhilePlaced(qsl("20, 40, 400, 40"));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QTest::keyClicks(searchField(), qsl("qzxfindagainword"));
+        QTest::keyClick(searchField(), Qt::Key_Return);
+        QVERIFY2(markedLines() > 0, "the search marked nothing, so clearing it would prove nothing");
+
+        QTest::keyClick(searchField(), Qt::Key_F, Qt::ControlModifier);
+        TestPixels::settle();
+        verifyTheFindBarWentAway();
+        QCOMPARE(movesSeen(), qsl("placed"));
+    }
+
+    // The player clicked back into the input line with the bar still up
+    void test_findFromTheLineGoesBackToTheOpenFindBar()
+    {
+        const auto forget = qScopeGuard([this]() {
+            console()->clearSelection();
+            forgetSearch();
+        });
+        console()->clear();
+        // Selected before the line ends, so the selection stops at the word and leaves out the split screen's notice
+        // that the search can print below it
+        console()->print(qsl("qzxbacktothebarword"));
+        console()->mUpperPane->slot_selectAll();
+        QVERIFY(!console()->mUpperPane->mSelectedRegion.isEmpty());
+        console()->print(qsl("\n"));
+        findWhilePlaced(qsl("20, 40, 400, 40"));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QTest::keyClicks(searchField(), qsl("qzxbacktothebar"));
+        QTest::keyClick(searchField(), Qt::Key_Return);
+        const int marked = markedLines();
+        QVERIFY2(marked > 0, "the search marked nothing, so keeping the marks would prove nothing");
+        line()->setFocus(Qt::MouseFocusReason);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(line()));
+        QVERIFY(!findBar()->isHidden());
+        QCOMPARE(searchField()->text(), qsl("qzxbacktothebar"));
+
+        QTest::keyClick(line(), Qt::Key_F, Qt::ControlModifier);
+        TestPixels::settle();
+        QVERIFY2(!findBar()->isHidden(), "Find from the input line put the open find bar away");
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(searchField()));
+        for (QWidget* pWidget : searchWidgets()) {
+            QCOMPARE(pWidget->parentWidget(), findBar());
+        }
+        // The console's selection, as Find with the bar down brings it
+        QCOMPARE(searchField()->text(), qsl("qzxbacktothebarword"));
+        QCOMPARE(searchField()->selectedText(), qsl("qzxbacktothebarword"));
+        QVERIFY2(markedLines() == marked, "the marks went, as they do when the bar is put away");
+        QVERIFY(console()->mainCommandLinePlaced());
+        QVERIFY(foot()->isHidden());
+        QCOMPARE(movesSeen(), qsl("placed"));
+    }
+
+    void test_tabInTheFindBarGoesToTheInputLine()
+    {
+        const auto forget = qScopeGuard([this]() {
+            forgetSearch();
+        });
+        tabOutOfTheFindBar(Qt::Key_Tab, Qt::NoModifier, qsl("qzxtabinbarword"));
+    }
+
+    void test_shiftTabInTheFindBarGoesToTheInputLine()
+    {
+        const auto forget = qScopeGuard([this]() {
+            forgetSearch();
+        });
+        tabOutOfTheFindBar(Qt::Key_Backtab, Qt::ShiftModifier, qsl("qzxshifttabinbarword"));
+    }
+
+    void test_findAfterTabComesBackToTheSameSearch()
+    {
+        const auto forget = qScopeGuard([this]() {
+            forgetSearch();
+        });
+        const QString word = qsl("qzxtabandbackword");
+        console()->clearSelection();
+        console()->clear();
+        console()->print(qsl("%1\nqzxbetweenword\n%1\n").arg(word));
+        QList<int> lines;
+        const QStringList& text = console()->buffer.lineBuffer;
+        for (int i = 0; i < static_cast<int>(text.size()); ++i) {
+            if (text.at(i).contains(word)) {
+                lines << i;
+            }
+        }
+        QCOMPARE(lines.size(), 2);
+        findWhilePlaced(qsl("20, 40, 400, 40"));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QTest::keyClicks(searchField(), word);
+        QTest::keyClick(searchField(), Qt::Key_Return);
+        QCOMPARE(console()->mCurrentSearchResult, lines.last());
+        QCOMPARE(markedLines(), 1);
+        QVERIFY(otherLineBesideTheField(true));
+        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(searchField()));
+
+        QTest::keyClick(searchField(), Qt::Key_Tab);
+        QTRY_VERIFY2(QApplication::focusWidget() == line(), qPrintable(qsl("the keyboard went to %1").arg(widgetName(QApplication::focusWidget()))));
+        // At once, while the hand-off to the line may still try again
+        QTest::keyClick(line(), Qt::Key_F, Qt::ControlModifier);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(searchField()));
+        QTest::qWait(100);
+        QVERIFY2(QApplication::focusWidget() == searchField(), qPrintable(qsl("the keyboard went on to %1 after Find brought it to the field").arg(widgetName(QApplication::focusWidget()))));
+        QVERIFY(!findBar()->isHidden());
+        QCOMPARE(searchField()->selectedText(), word);
+
+        QTest::keyClick(searchField(), Qt::Key_Return);
+        QCOMPARE(console()->mCurrentSearchResult, lines.first());
+        QCOMPARE(markedLines(), 2);
         QCOMPARE(movesSeen(), qsl("placed"));
     }
 
@@ -1049,6 +1260,80 @@ private slots:
         QTest::keyClick(searchField(), Qt::Key_Escape);
         QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(line()));
         QCOMPARE(footSearchPlaces(), qsl("0,1,2"));
+        QCOMPARE(movesSeen(), QString());
+    }
+
+    // Find there did nothing before the find bar, and still does
+    void test_findInTheFootersFieldLeavesItAsItWas()
+    {
+        const auto forget = qScopeGuard([this]() {
+            console()->clearSelection();
+            forgetSearch();
+            line()->setFocus(Qt::OtherFocusReason);
+        });
+        activateMainWindow();
+        const bool barBefore = findBar();
+        QVERIFY(searchField()->isVisible());
+        // What Find from the input line copies into the field
+        console()->clear();
+        console()->print(qsl("qzxfooterselectionword\n"));
+        console()->mUpperPane->slot_selectAll();
+        QVERIFY(!console()->mUpperPane->mSelectedRegion.isEmpty());
+        searchField()->setFocus(Qt::MouseFocusReason);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(searchField()));
+        searchField()->setText(qsl("qzxfooterkept"));
+        searchField()->setCursorPosition(4);
+        KeyPressCounter presses(Qt::Key_F);
+        searchField()->installEventFilter(&presses);
+
+        QTest::keyClick(searchField(), Qt::Key_F, Qt::ControlModifier);
+        TestPixels::settle();
+        searchField()->removeEventFilter(&presses);
+        QCOMPARE(static_cast<bool>(findBar()), barBefore);
+        QVERIFY2(!findBar() || findBar()->isHidden(), "Find in the footer's search field brought the find bar up");
+        QCOMPARE(footSearchPlaces(), qsl("0,1,2"));
+        QVERIFY(!foot()->isHidden());
+        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(searchField()));
+        QCOMPARE(searchField()->text(), qsl("qzxfooterkept"));
+        QCOMPARE(searchField()->selectedText(), QString());
+        QCOMPARE(searchField()->cursorPosition(), 4);
+        QVERIFY2(presses.mCount == 1, "Find in the footer's search field went to a shortcut rather than on to the field");
+        QCOMPARE(movesSeen(), QString());
+    }
+
+    // Tab in the footer's field walks the window's Tab order, as it did before the find bar
+    void test_tabInTheFootersFieldKeepsTheTabOrder()
+    {
+        const auto backToTheLine = qScopeGuard([this]() {
+            forgetSearch();
+            line()->setFocus(Qt::OtherFocusReason);
+        });
+        activateMainWindow();
+        QVERIFY(searchField()->isVisible());
+        QTest::keyClicks(line(), qsl("qzxfoot"));
+        searchField()->setText(qsl("qzxfooterfieldtab"));
+
+        for (const bool forwards : {true, false}) {
+            TCommandLine* pOther = otherLineBesideTheField(forwards);
+            QVERIFY(pOther);
+            searchField()->setFocus(Qt::MouseFocusReason);
+            QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(searchField()));
+            const quint64 handOffsBefore = mpHost->mKeyboardHandOffs;
+
+            if (forwards) {
+                QTest::keyClick(searchField(), Qt::Key_Tab);
+            } else {
+                QTest::keyClick(searchField(), Qt::Key_Backtab, Qt::ShiftModifier);
+            }
+            TestPixels::settle();
+            QVERIFY2(QApplication::focusWidget() == pOther,
+                     qPrintable(qsl("%1 went to %2, not along the Tab order").arg(forwards ? qsl("Tab") : qsl("Shift+Tab"), widgetName(QApplication::focusWidget()))));
+            QCOMPARE(mpHost->mKeyboardHandOffs, handOffsBefore);
+            QCOMPARE(searchField()->text(), qsl("qzxfooterfieldtab"));
+            QCOMPARE(line()->toPlainText(), qsl("qzxfoot"));
+            QVERIFY2(!findBar() || findBar()->isHidden(), "Tab in the footer's search field brought the find bar up");
+            QCOMPARE(footSearchPlaces(), qsl("0,1,2"));
+        }
         QCOMPARE(movesSeen(), QString());
     }
 
