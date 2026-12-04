@@ -866,10 +866,14 @@ private slots:
     }
 
     // Lua's setAppStyleSheet() can change the cards' font while the window is open, on any of its pages
-    void test_everyLinkCardShowsItsWholeAddressInAScriptsFont()
+    void test_linkCardsAreMeasuredAgainForAScriptsFont()
     {
         const QList<uiDesign::AboutLinkButton*> links = mpDialog->findChildren<uiDesign::AboutLinkButton*>(qsl("aboutLinkButton"));
         QCOMPARE(links.size(), 6);
+        // Sizes the cards are not already set at, so each change reaches them
+        const int ownSize = qRound(links.at(0)->font().pointSizeF());
+        const QString firstSize = QString::number(ownSize + 1);
+        const QString largeSize = QString::number(std::max(15, ownSize + 4));
         const QString before = qApp->styleSheet();
         auto restore = qScopeGuard([this, before]() {
             mudlet::self()->setAppStyleSheet(before);
@@ -891,10 +895,10 @@ private slots:
             if (elsewhere) {
                 navButtons(mpDialog).at(2)->click();
                 // Only the first change on a page not showing reaches its layout
-                mudlet::self()->setAppStyleSheet(qsl("QWidget { font-size: 9pt; }"));
+                mudlet::self()->setAppStyleSheet(qsl("QWidget { font-size: %1pt; }").arg(firstSize));
                 TestPixels::settle();
             }
-            mudlet::self()->setAppStyleSheet(qsl("QWidget { font-size: 15pt; }"));
+            mudlet::self()->setAppStyleSheet(qsl("QWidget { font-size: %1pt; }").arg(largeSize));
             TestPixels::settle();
             navButtons(mpDialog).at(0)->click();
             TestPixels::settle();
@@ -905,8 +909,8 @@ private slots:
                     cut << qsl("'%1' is %2px of %3px").arg(pLink->text(), QString::number(pLink->width()), QString::number(pLink->sizeHint().width()));
                 }
             }
-            QVERIFY2(cut.isEmpty(), qPrintable(qsl("after a script's stylesheet set a 15pt font %1, cards are cut off: %2").arg(where, cut.join(qsl(", ")))));
-            QVERIFY2(!threeToARow(), qPrintable(qsl("after a script's stylesheet set a 15pt font %1 the cards are still three to a row, so the font never reached them").arg(where)));
+            QVERIFY2(cut.isEmpty(), qPrintable(qsl("after a script's stylesheet set a %1pt font %2, cards are cut off: %3").arg(largeSize, where, cut.join(qsl(", ")))));
+            QVERIFY2(!threeToARow(), qPrintable(qsl("after a script's stylesheet set a %1pt font %2 the cards are still three to a row, so the font never reached them").arg(largeSize, where)));
         }
     }
 };

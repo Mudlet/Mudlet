@@ -1930,14 +1930,14 @@ QVector<aboutMaker> dlgAboutDialog::makers()
     aboutMakers.append({false, qsl("Carter Dewey"), QString(), QString(), qsl("eldarerathis@gmail.com"),
                         //: about:Carter Dewey
                         tr("Contributed to the Lua API.")});
-    aboutMakers.append({false, qsl("Erik Pettis"), qsl("Etomyutikos#9266"), qsl("Oneymus"), QString(),
+    aboutMakers.append({false, qsl("Erik Pettis"), qsl("Etomyutikos#9266"), qsl("Etomyutikos"), QString(),
                         //: about:Oneymus
                         tr("Developed the Vyzor GUI Manager for Mudlet.")});
     aboutMakers.append({false, qsl("Harrison"), QString(), qsl("Harrison-Teeg"), qsl("harrison.martin@gmail.com"),
                         //: about:Harrison
                         tr("Brought the 3D mapper back to life with camera controls, lighting and proper geometry "
                            "for z-squished rooms, and has fixed a number of console and command line annoyances.")});
-    aboutMakers.append({false, qsl("ItsTheFae"), qsl("TheFae#9971"), qsl("Kae"), QString(),
+    aboutMakers.append({false, qsl("ItsTheFae"), qsl("TheFae#9971"), qsl("itsTheFae"), QString(),
                         //: about:TheFae
                         tr("Worked wonders in rejuvenating our Website in 2017 but who prefers a little anonymity - "
                            "if you are a <i>SpamBot</i> you will not get onto our Fora now. They have also made some useful "
@@ -1956,7 +1956,7 @@ QVector<aboutMaker> dlgAboutDialog::makers()
                         //: about:John McKisson
                         tr("Implemented MMCP, so Mudlet can join MudMaster chat networks, and has contributed "
                            "a range of console and Lua API fixes.")});
-    aboutMakers.append({false, qsl("Karsten Bock"), QString(), qsl("Beliaar"), QString(),
+    aboutMakers.append({false, qsl("Karsten Bock"), QString(), qsl("Beliar83"), QString(),
                         //: about:Beliaar
                         tr("Contributed several improvements and new features for Geyser.")});
     aboutMakers.append({false, qsl("Leigh Stillard"), QString(), QString(), qsl("leigh.stillard@gmail.com"),
