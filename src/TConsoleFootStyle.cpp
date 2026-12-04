@@ -30,6 +30,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QFontMetrics>
+#include <QLayout>
 #include <QLineEdit>
 #include <QSplitter>
 #include <QToolButton>
@@ -164,8 +165,14 @@ void TConsole::applyFootStyle()
         const QString dummyTextB = tr("<no GA> S:%1").arg(0.0, 0, 'f', 3);
         const QFontMetrics metrics(latencyFont);
         // Timings keep one width so the buttons do not shift with every digit; the word for no connection takes only its own
-        const int words = mLatencyTimed ? std::max(metrics.horizontalAdvance(dummyTextA), metrics.horizontalAdvance(dummyTextB)) : metrics.horizontalAdvance(mpLineEdit_networkLatency->text());
+        const int timedWords = std::max(metrics.horizontalAdvance(dummyTextA), metrics.horizontalAdvance(dummyTextB));
+        const int words = mLatencyTimed ? timedWords : metrics.horizontalAdvance(mpLineEdit_networkLatency->text());
         mpLineEdit_networkLatency->setFixedWidth(words + latencyLead + scmLatencyPadding + 2 * scmLineEditTextMargin + 1);
+        // The pane's least width must not follow the readout: mudlet works out a hidden profile's room from the least size
+        // of the profile in front, so every profile's foot needs the same floor whether it is connected or not
+        if (const QWidget* pButtonLayer = mpButtonMainLayer->findChild<QWidget*>(qsl("buttonLayer")); pButtonLayer && pButtonLayer->layout()) {
+            mpButtonMainLayer->setMinimumWidth(pButtonLayer->layout()->minimumSize().width() + std::max(0, timedWords - words));
+        }
     }
 
     if (mType == CentralDebugConsole && mpFindBar->isVisible()) {
