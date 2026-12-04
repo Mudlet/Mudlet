@@ -210,13 +210,16 @@ private:
 };
 
 // Watches the widgets a placed main command line sits in, up to its window, for a hide or a move that may have left
-// it out of sight, and its parent for being deleted, which happens before the line, a child, would be.
+// it out of sight, and its parent for a resize that may have left it outside, and for being deleted, which happens
+// before the line, a child, would be.
 class MainCommandLineWatcher : public QObject
 {
 public:
-    MainCommandLineWatcher(QObject* pOwner, QWidget* pParent, const QWidget* pStop, std::function<void()> onChange, std::function<void()> onParentDestroyed)
+    MainCommandLineWatcher(QObject* pOwner, QWidget* pParent, const QWidget* pStop, std::function<void()> onChange, std::function<void()> onParentResized, std::function<void()> onParentDestroyed)
     : QObject(pOwner)
     , mOnChange(std::move(onChange))
+    , mOnParentResized(std::move(onParentResized))
+    , mpParent(pParent)
     {
         for (QWidget* pWidget = pParent; pWidget && pWidget != pStop; pWidget = pWidget->parentWidget()) {
             pWidget->installEventFilter(this);
@@ -239,19 +242,25 @@ public:
         mWatched.clear();
         disconnect(mParentDestroyed);
         mOnChange = nullptr;
+        mOnParentResized = nullptr;
         deleteLater();
     }
 
-    bool eventFilter(QObject*, QEvent* event) override
+    bool eventFilter(QObject* watched, QEvent* event) override
     {
         if (mOnChange && (event->type() == QEvent::HideToParent || event->type() == QEvent::ParentChange)) {
             mOnChange();
+        }
+        if (mOnParentResized && watched == mpParent && event->type() == QEvent::Resize) {
+            mOnParentResized();
         }
         return false;
     }
 
 private:
     std::function<void()> mOnChange;
+    std::function<void()> mOnParentResized;
+    QPointer<QWidget> mpParent;
     QList<QPointer<QWidget>> mWatched;
     QMetaObject::Connection mParentDestroyed;
 };
@@ -2138,6 +2147,9 @@ bool TMainConsole::eventFilter(QObject* watched, QEvent* event)
             }
         });
     }
+    if (watched == mpMainFrame && event->type() == QEvent::Resize && mpCommandLine && mpCommandLine->parentWidget() == mpMainFrame) {
+        fitMainCommandLineSoon();
+    }
     if (mpPasswordEntry && watched == mpCommandLine && (event->type() == QEvent::Resize || event->type() == QEvent::Move)) {
         mpPasswordEntry->setGeometry(mpCommandLine->geometry());
     }
@@ -2317,7 +2329,7 @@ std::pair<bool, QString> TMainConsole::setMainCommandLineGeometry(const QString&
     }
 
     // The width first, as the rows adjustHeight() counts depend on it
-    mpCommandLine->setGeometry(placement.mRect);
+    mpCommandLine->setGeometry(shownMainCommandLineRect());
     mpCommandLine->adjustHeight();
     // A hidden line wraps its text to a new width only once shown
     QTimer::singleShot(0ms, mpCommandLine.data(), &TCommandLine::adjustHeight);
@@ -2355,13 +2367,56 @@ std::optional<std::pair<QString, QRect>> TMainConsole::mainCommandLineGeometry()
     return std::make_pair(mMainCommandLinePlacement.mWindowName, mMainCommandLinePlacement.mRect);
 }
 
+// The widget clips off whatever lies outside it. The asked rectangle stays the stored one, so the line goes back
+// toward it as the widget grows; one with no size yet, not laid out, leaves it as asked until its first resize.
+QRect TMainConsole::shownMainCommandLineRect() const
+{
+    const QRect& asked = mMainCommandLinePlacement.mRect;
+    const QWidget* pParent = mpCommandLine ? mpCommandLine->parentWidget() : nullptr;
+    if (!pParent) {
+        return asked;
+    }
+    // A scroll box's content grows to the right and down to take in its children, but not up or to the left
+    if (qobject_cast<const TScrollBoxWidget*>(pParent)) {
+        return {std::max(0, asked.x()), std::max(0, asked.y()), asked.width(), asked.height()};
+    }
+    if (pParent->width() <= 0 || pParent->height() <= 0) {
+        return asked;
+    }
+    const int width = std::clamp(std::min(asked.width(), pParent->width()), mpCommandLine->minimumWidth(), mpCommandLine->maximumWidth());
+    const int height = std::clamp(std::min(asked.height(), pParent->height()), mpCommandLine->minimumHeight(), mpCommandLine->maximumHeight());
+    const int x = std::max(0, std::min(asked.x(), pParent->width() - width));
+    const int y = std::max(0, std::min(asked.y(), pParent->height() - height));
+    return {x, y, width, height};
+}
+
+void TMainConsole::fitMainCommandLineSoon()
+{
+    using namespace std::chrono_literals;
+
+    auto& placement = mMainCommandLinePlacement;
+    if (!placement.mPlaced || placement.mFitPending) {
+        return;
+    }
+    placement.mFitPending = true;
+    QTimer::singleShot(0ms, this, [this]() {
+        mMainCommandLinePlacement.mFitPending = false;
+        if (!mMainCommandLinePlacement.mPlaced || !mpCommandLine) {
+            return;
+        }
+        // The width first, as the rows adjustHeight() counts depend on it
+        mpCommandLine->resize(shownMainCommandLineRect().width(), mpCommandLine->height());
+        mpCommandLine->adjustHeight();
+    });
+}
+
 void TMainConsole::fitPlacedCommandLine(const int wantedHeight)
 {
     auto& placement = mMainCommandLinePlacement;
     placement.mWantedHeight = wantedHeight;
-    const QRect& asked = placement.mRect;
+    const QRect shown = shownMainCommandLineRect();
     // Not above its window's top edge: the window would cut those rows off, out of reach of scrolling
-    int tallest = std::max(asked.height(), asked.y() + asked.height());
+    int tallest = std::max(shown.height(), shown.y() + shown.height());
     if (placement.mMaxHeight) {
         tallest = std::min(tallest, placement.mMaxHeight);
     }
@@ -2374,8 +2429,8 @@ void TMainConsole::fitPlacedCommandLine(const int wantedHeight)
         }
         fittedHeight = std::min(tallest, mpCommandLine->heightForRows(rows));
     }
-    fittedHeight = std::max(asked.height(), fittedHeight);
-    const QRect fitted(asked.x(), asked.y() + asked.height() - fittedHeight, asked.width(), fittedHeight);
+    fittedHeight = std::max(shown.height(), fittedHeight);
+    const QRect fitted(shown.x(), shown.y() + shown.height() - fittedHeight, shown.width(), fittedHeight);
     if (mpCommandLine->geometry() == fitted) {
         return;
     }
@@ -2487,7 +2542,10 @@ void TMainConsole::watchMainCommandLineParent()
             raiseMainCommandLineMovedEvent(qsl("footer"), true);
         });
     };
-    mMainCommandLinePlacement.mpWatcher = new MainCommandLineWatcher(this, pParent, this, onChange, onParentDestroyed);
+    const auto onParentResized = [this]() {
+        fitMainCommandLineSoon();
+    };
+    mMainCommandLinePlacement.mpWatcher = new MainCommandLineWatcher(this, pParent, this, onChange, onParentResized, onParentDestroyed);
 }
 
 void TMainConsole::stopWatchingMainCommandLineParent()

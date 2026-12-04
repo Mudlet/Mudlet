@@ -117,7 +117,9 @@ public:
     // This console's own command line, taken out of the footer row, which then goes, and placed in the main window
     // (an empty name or "main"), a user window or a scroll box; placing it again moves it. It grows upward from the
     // bottom edge given when it holds more rows than fit, never above the window's top edge nor, unless maxHeight is
-    // 0, taller than maxHeight. Fails for a window that is missing or hidden.
+    // 0, taller than maxHeight. Where the rectangle lies outside the window, the line is shown moved, and if need be
+    // narrowed or shortened, into it. A scroll box grows to the right and down to take it in. Fails for a window that
+    // is missing or hidden.
     virtual std::pair<bool, QString> setMainCommandLineGeometry(const QString& windowname, int x, int y, int width, int height, int maxHeight) = 0;
     // Back into the footer row; false when it was there already
     virtual bool resetMainCommandLineGeometry() = 0;
