@@ -2333,17 +2333,65 @@ registerAnonymousEventHandler("sysWindowResizeEvent", function() record("resized
         size.ws_row = 30;
         QVERIFY(::ioctl(input, TIOCSWINSZ, &size) == 0);
         QVERIFY(::fcntl(terminal, F_SETFD, FD_CLOEXEC) == 0 && ::fcntl(input, F_SETFD, FD_CLOEXEC) == 0);
+        QVERIFY(::fcntl(terminal, F_SETFL, O_NONBLOCK) == 0);
+        QByteArray standardError;
+        const auto drain = [terminal, &standardError]() {
+            char buffer[4096];
+            ssize_t got = 0;
+            while ((got = ::read(terminal, buffer, sizeof(buffer))) > 0) {
+                standardError.append(buffer, got);
+            }
+        };
 
         QProcess child;
         child.setChildProcessModifier([input]() {
             ::dup2(input, STDIN_FILENO);
+            ::dup2(input, STDERR_FILENO);
         });
         startChild(child, {qsl("-p"), name, qsl("--offline"), qsl("--no-stdin"), qsl("-e"), qsl("closeMudlet()")});
         ::close(input);
-        QTRY_COMPARE_WITH_TIMEOUT(child.state(), QProcess::NotRunning, scmFinishTimeoutMs);
+        QTRY_COMPARE_WITH_TIMEOUT((drain(), child.state()), QProcess::NotRunning, scmFinishTimeoutMs);
+        drain();
+        QVERIFY2(child.exitCode() == 0, qPrintable(qsl("exit code %1, stderr: %2").arg(child.exitCode()).arg(textOf(standardError))));
+        QCOMPARE(readFile(recordPath), qsl("90x25\nsysExitEvent\n"));
+    }
+
+    // A load that runs the event loop delivers a script's setMainWindowSize() request before the runner listens for it
+    void test_aSizeAskedForDuringTheLoadGivesWayToTheTerminal()
+    {
+        const QString name = qsl("Headless Runner Terminal Load Request");
+        QString recordPath;
+        QVERIFY(writeRecordingProfile(name, qsl(R"lua(record(tostring(setMainWindowSize(1280, 800))) pumpEvents(100))lua"), recordPath));
+        const int terminal = ::posix_openpt(O_RDWR | O_NOCTTY);
+        QVERIFY(terminal >= 0);
+        const auto closeTerminal = qScopeGuard([terminal]() {
+            ::close(terminal);
+        });
+        QVERIFY(::grantpt(terminal) == 0 && ::unlockpt(terminal) == 0);
+        const int output = ::open(::ptsname(terminal), O_RDWR | O_NOCTTY);
+        QVERIFY(output >= 0);
+        winsize size{};
+        size.ws_col = 80;
+        size.ws_row = 30;
+        QVERIFY(::ioctl(output, TIOCSWINSZ, &size) == 0);
+        QVERIFY(::fcntl(terminal, F_SETFD, FD_CLOEXEC) == 0 && ::fcntl(output, F_SETFD, FD_CLOEXEC) == 0);
+        QVERIFY(::fcntl(terminal, F_SETFL, O_NONBLOCK) == 0);
+        const auto drain = [terminal]() {
+            char buffer[4096];
+            while (::read(terminal, buffer, sizeof(buffer)) > 0) {
+            }
+        };
+
+        QProcess child;
+        child.setChildProcessModifier([output]() {
+            ::dup2(output, STDOUT_FILENO);
+        });
+        startChild(child, {qsl("-p"), name, qsl("--offline"), qsl("--no-stdin"), qsl("-e"), qsl(R"lua(record(getColumnCount() .. "x" .. getRowCount()) closeMudlet())lua")});
+        ::close(output);
+        QTRY_COMPARE_WITH_TIMEOUT((drain(), child.state()), QProcess::NotRunning, scmFinishTimeoutMs);
         const QString standardError = textOf(child.readAllStandardError());
         QVERIFY2(child.exitCode() == 0, qPrintable(qsl("exit code %1, stderr: %2").arg(child.exitCode()).arg(standardError)));
-        QCOMPARE(readFile(recordPath), qsl("90x25\nsysExitEvent\n"));
+        QCOMPARE(readFile(recordPath), qsl("true\n80x30\nsysExitEvent\n"));
     }
 
     // SIGWINCH is caught only once the profile has loaded, so a resize while it loads is read then
