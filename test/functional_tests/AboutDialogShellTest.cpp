@@ -20,8 +20,9 @@
 /*
  * Guards the About dialog's widget shell: nothing painted onto the splash, the
  * Copy button, third-party rows held against the bundled data, no Patreon
- * button on Steam builds, and the Patreon button drawn by the shared primary
- * button recipe.
+ * button on Steam builds, the Patreon button drawn by the shared primary
+ * button recipe, a Tab stop only where there is a link to show, and every
+ * link card's whole address.
  *
  * Run with: ctest -R AboutDialogShellTest -V
  */
@@ -40,10 +41,12 @@
 #include <QStackedWidget>
 #include <QStyleOptionButton>
 #include <QTextBrowser>
+#include <QTextDocumentFragment>
 #include <QTimer>
 #include <QToolButton>
 #include <QtTest/QtTest>
 
+#include "AboutLinkButton.h"
 #include "AboutSupporterBanner.h"
 #include "Host.h"
 #include "MudletApp.h"
@@ -72,6 +75,9 @@ private:
 
     // Summed over the three channels, as TestPixels::distance() measures
     static constexpr int scmStatesApart = 12;
+
+    // Far more than the page has, so a chain that never comes back round fails rather than hangs
+    static constexpr int scmMostTabStops = 400;
 
     // The way mudlet::slot_showAboutDialog() opens it
     dlgAboutDialog* openDialog()
@@ -532,6 +538,96 @@ private slots:
                  qPrintable(qsl("the footer's link is not inked %1 on the light appearance - an appearance change did not re-ink it: \"%2\"").arg(onLight, footerOnLight)));
         // QTextDocument does not ink anchors with the licence head's anchor rule
         QVERIFY2(licenceHtml.contains(onLight, Qt::CaseInsensitive), qPrintable(qsl("the licence text's links do not carry the accent %1").arg(onLight)));
+    }
+
+    // A label taking Tab focus with no link chosen is a stop that shows nothing, which is how every
+    // credit paragraph read; through the window, as a real key press arrives
+    void test_everyTabStopOnTheMudletPageShowsWhereItIs()
+    {
+        auto* pPage = mpDialog->findChild<QScrollArea*>(qsl("aboutPage_mudlet"));
+        QVERIFY2(pPage, "there is no 'aboutPage_mudlet'");
+        QToolButton* pStart = navButtons(mpDialog).at(0);
+        pStart->click();
+        mpDialog->resize(1080, 680);
+        mpDialog->activateWindow();
+        QVERIFY2(QTest::qWaitForWindowActive(mpDialog), "the About dialog never became the active window, so no key reaches it");
+
+        const QList<QLabel*> chips = pPage->findChildren<QLabel*>(qsl("aboutContactChip"));
+        const auto linked = [](const QLabel* pChip) {
+            return pChip->text().contains(qsl("<a "));
+        };
+        const auto words = [](const QLabel* pLabel) {
+            return QTextDocumentFragment::fromHtml(pLabel->text()).toPlainText().trimmed().left(80);
+        };
+        QVERIFY2(std::any_of(chips.cbegin(), chips.cend(), linked), "no contact chip carries a link, so nothing below can reach one");
+        QVERIFY2(!std::all_of(chips.cbegin(), chips.cend(), linked), "every contact chip carries a link, so the Discord handles that have none are not checked");
+
+        for (const bool forwards : {true, false}) {
+            const QString direction = forwards ? qsl("Tab") : qsl("Shift+Tab");
+            pStart->setFocus(Qt::OtherFocusReason);
+            QSet<QLabel*> chipsReached;
+            int labelStops = 0;
+            bool backAtTheStart = false;
+            for (int step = 0; step < scmMostTabStops && !backAtTheStart; ++step) {
+                QTest::keyClick(mpDialog->windowHandle(), Qt::Key_Tab, forwards ? Qt::NoModifier : Qt::ShiftModifier);
+                QWidget* pFocus = QApplication::focusWidget();
+                QVERIFY2(pFocus, qPrintable(qsl("%1 step %2 left nothing focused").arg(direction, QString::number(step + 1))));
+                backAtTheStart = pFocus == pStart;
+                auto* pLabel = qobject_cast<QLabel*>(pFocus);
+                if (!pLabel) {
+                    continue;
+                }
+                ++labelStops;
+                QVERIFY2(pLabel->hasSelectedText(),
+                         qPrintable(qsl("%1 step %2 stopped on '%3' with no link chosen, so nothing shows where the focus is: \"%4\"")
+                                            .arg(direction, QString::number(step + 1), pLabel->objectName(), words(pLabel))));
+                if (chips.contains(pLabel)) {
+                    chipsReached.insert(pLabel);
+                }
+            }
+            QVERIFY2(backAtTheStart, qPrintable(qsl("%1 never came back round to the Mudlet button in %2 steps").arg(direction, QString::number(scmMostTabStops))));
+            qInfo().noquote() << qsl("  %1 stopped on %2 links in labels, %3 of them contact chips").arg(direction, QString::number(labelStops), QString::number(chipsReached.size()));
+            for (QLabel* pChip : chips) {
+                QVERIFY2(chipsReached.contains(pChip) == linked(pChip),
+                         qPrintable(linked(pChip) ? qsl("%1 never reached the contact link \"%2\"").arg(direction, words(pChip))
+                                                  : qsl("%1 stopped on a contact chip with nothing to open: \"%2\"").arg(direction, words(pChip))));
+            }
+        }
+    }
+
+    // The bug tracker's card read "github.com/Mudlet/Mudlet/issu..." at the window's opening size
+    void test_everyLinkCardShowsItsWholeAddress()
+    {
+        navButtons(mpDialog).at(0)->click();
+        const QList<uiDesign::AboutLinkButton*> links = mpDialog->findChildren<uiDesign::AboutLinkButton*>(qsl("aboutLinkButton"));
+        QCOMPARE(links.size(), 6);
+
+        for (const auto appearance : {enums::Appearance::light, enums::Appearance::dark}) {
+            mudlet::self()->setAppearance(appearance);
+            QCoreApplication::processEvents();
+            const QString named = appearance == enums::Appearance::light ? qsl("light") : qsl("dark");
+            int widest = 0;
+            for (const uiDesign::AboutLinkButton* pLink : links) {
+                widest = std::max(widest, pLink->sizeHint().width());
+            }
+            // The art column, the page's margins and scroll bar, three cards and their two gaps, and room to spare
+            const int roomyWidth = 304 + 2 * 20 + uiDesign::scmScrollBarThickness + 3 * widest + 2 * 10 + 40;
+            for (const QSize& size : QList<QSize>{QSize(900, 560), QSize(1080, 680), QSize(roomyWidth, 680)}) {
+                mpDialog->resize(size);
+                TestPixels::settle();
+                for (const uiDesign::AboutLinkButton* pLink : links) {
+                    QVERIFY2(pLink->width() >= pLink->sizeHint().width(),
+                             qPrintable(qsl("on %1 at %2x%3 the '%4' card is %5px wide, short of the %6px its whole address and name need, so they are cut off")
+                                                .arg(named, QString::number(size.width()), QString::number(size.height()), pLink->text())
+                                                .arg(QString::number(pLink->width()), QString::number(pLink->sizeHint().width()))));
+                }
+            }
+            QVERIFY2(links.at(0)->y() == links.at(2)->y(),
+                     qPrintable(qsl("on %1 at %2px wide, room for three cards to a row, the third card is on a row of its own").arg(named, QString::number(mpDialog->width()))));
+        }
+        mudlet::self()->setAppearance(enums::Appearance::systemSetting);
+        QCoreApplication::processEvents();
+        mpDialog->resize(1080, 680);
     }
 };
 
