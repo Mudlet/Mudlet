@@ -60,6 +60,7 @@
 #include "PortableModeTestHelper.h"
 #include "ProfileTestHelper.h"
 #include "MudletInstanceCoordinator.h"
+#include "TConsoleModel.h"
 #include "TMainConsole.h"
 #include "TelnetServerStub.h"
 #include "ctelnet.h"
@@ -163,6 +164,29 @@ private:
             }
         }
         return lines;
+    }
+
+    // One read, handed over as the socket hands it over
+    void feedRead(QByteArray read) { mpHost->mTelnet.processSocketData(read.data(), static_cast<int>(read.size()), true); }
+
+    int lineIndexOf(const QString& text) const { return static_cast<int>(mpHost->mainConsoleView()->buffer.lineBuffer.indexOf(text)); }
+
+    int luaInteger(const char* name) const
+    {
+        lua_State* L = mpHost->getLuaInterpreter()->getLuaGlobalState();
+        lua_getglobal(L, name);
+        const int value = static_cast<int>(lua_tointeger(L, -1));
+        lua_pop(L, 1);
+        return value;
+    }
+
+    bool luaBoolean(const char* name) const
+    {
+        lua_State* L = mpHost->getLuaInterpreter()->getLuaGlobalState();
+        lua_getglobal(L, name);
+        const bool value = lua_toboolean(L, -1);
+        lua_pop(L, 1);
+        return value;
     }
 
     // Stages a chunk in loadBuffer the way loadReplayChunk() does and runs the
@@ -478,7 +502,7 @@ private slots:
         QCOMPARE(prompts.count(), 2);
     }
 
-    // A game sending only GA ends a prompt with each one, even an empty one
+    // A game sending only GA ends a prompt with each one, even an empty one, which adds no line
     void gaRepeatedEndsAPromptEachTime()
     {
         QSignalSpy prompts(&mpHost->mTelnet, &cTelnet::signal_promptReceived);
@@ -491,11 +515,11 @@ private slots:
 
         mpHost->mTelnet.processSocketData(data.data(), data.size(), true);
 
-        QCOMPARE(linesFrom(qsl("PROMPT_E")), (QStringList{qsl("PROMPT_E> "), QString(), qsl("AFTER_E"), QString()}));
+        QCOMPARE(linesFrom(qsl("PROMPT_E")), (QStringList{qsl("PROMPT_E> "), qsl("AFTER_E"), QString()}));
         QCOMPARE(prompts.count(), 2);
     }
 
-    // A pair with nothing before it is an empty prompt of its own
+    // A pair with nothing before it is an empty prompt of its own, which adds no line
     void eorThenGaAfterAPromptEndAnEmptyPrompt()
     {
         QSignalSpy prompts(&mpHost->mTelnet, &cTelnet::signal_promptReceived);
@@ -510,7 +534,7 @@ private slots:
 
         mpHost->mTelnet.processSocketData(data.data(), data.size(), true);
 
-        QCOMPARE(linesFrom(qsl("PROMPT_I")), (QStringList{qsl("PROMPT_I> "), QString(), qsl("AFTER_I"), QString()}));
+        QCOMPARE(linesFrom(qsl("PROMPT_I")), (QStringList{qsl("PROMPT_I> "), qsl("AFTER_I"), QString()}));
         QCOMPARE(prompts.count(), 2);
     }
 
@@ -641,6 +665,269 @@ private slots:
         QCOMPARE(prompts.count(), 2);
         QVERIFY2(textPostedFirst, "a forced-off replayed prompt counted before its text was posted");
         QVERIFY2(!mpHost->mTelnet.mGA_Driver, "a forced-off GA in a replay made the game a GA driver");
+    }
+
+    void markerRightAfterALineEndingAddsNoLine_data()
+    {
+        QTest::addColumn<char>("marker");
+        QTest::newRow("EOR") << TN_EOR;
+        QTest::newRow("GA") << TN_GA;
+    }
+
+    // A game whose prompt is turned off still ends its output with GA or EOR, which with no text
+    // since the line ending ends an empty prompt
+    void markerRightAfterALineEndingAddsNoLine()
+    {
+        QFETCH(char, marker);
+        feedRead("\r\n");
+        QSignalSpy prompts(&mpHost->mTelnet, &cTelnet::signal_promptReceived);
+        QByteArray data("TEXT_L\r\n");
+        data += TN_IAC;
+        data += marker;
+        data += "AFTER_L\r\n";
+
+        feedRead(data);
+
+        QCOMPARE(linesFrom(qsl("TEXT_L")), (QStringList{qsl("TEXT_L"), qsl("AFTER_L"), QString()}));
+        QCOMPARE(prompts.count(), 1);
+    }
+
+    void bareEorsInARowAddNoLines()
+    {
+        feedRead("\r\n");
+        QSignalSpy prompts(&mpHost->mTelnet, &cTelnet::signal_promptReceived);
+        QByteArray data("TEXT_M\r\n");
+        for (int i = 0; i < 3; ++i) {
+            data += TN_IAC;
+            data += TN_EOR;
+        }
+
+        feedRead(data);
+        QCOMPARE(linesFrom(qsl("TEXT_M")), (QStringList{qsl("TEXT_M"), QString()}));
+        feedRead("AFTER_M\r\n");
+
+        QCOMPARE(linesFrom(qsl("TEXT_M")), (QStringList{qsl("TEXT_M"), qsl("AFTER_M"), QString()}));
+        QCOMPARE(prompts.count(), 3);
+    }
+
+    void blankLineTheGameSentBeforeAnEmptyPromptStays()
+    {
+        feedRead("\r\n");
+        QByteArray data("TEXT_N\r\n\r\n");
+        data += TN_IAC;
+        data += TN_EOR;
+        data += "AFTER_N\r\n";
+
+        feedRead(data);
+
+        QCOMPARE(linesFrom(qsl("TEXT_N")), (QStringList{qsl("TEXT_N"), QString(), qsl("AFTER_N"), QString()}));
+    }
+
+    // An escape sequence is no text, so the prompt it comes in is still empty, and what it set holds after it
+    void colorResetBeforeAMarkerAddsNoLine()
+    {
+        feedRead("\r\n");
+        QByteArray data("\x1b[31mTEXT_C\r\n\x1b[0m");
+        data += TN_IAC;
+        data += TN_EOR;
+        data += "AFTER_C\r\n";
+
+        feedRead(data);
+
+        QCOMPARE(linesFrom(qsl("TEXT_C")), (QStringList{qsl("TEXT_C"), qsl("AFTER_C"), QString()}));
+        const TBuffer& buffer = mpHost->mainConsoleView()->buffer;
+        QVERIFY(buffer.buffer.at(lineIndexOf(qsl("TEXT_C"))).front().foreground() != mpHost->mFgColor);
+        QCOMPARE(buffer.buffer.at(lineIndexOf(qsl("AFTER_C"))).front().foreground(), mpHost->mFgColor);
+    }
+
+    void triggersStillRunOnAnEmptyPrompt()
+    {
+        TLuaInterpreter* lua = mpHost->getLuaInterpreter();
+        feedRead("\r\n");
+        QVERIFY(lua->compileAndExecuteScript(qsl("emptyPromptHits, emptyLineHits, emptyPromptWasPrompt, emptyLineWasPrompt = 0, 0, false, false\n"
+                                                 "emptyPromptTrigger = tempPromptTrigger(function() emptyPromptHits = emptyPromptHits + 1 emptyPromptWasPrompt = isPrompt() end)\n"
+                                                 "emptyLineTrigger = tempRegexTrigger([[^$]], function() emptyLineHits = emptyLineHits + 1 emptyLineWasPrompt = isPrompt() end)")));
+        auto killTriggers = qScopeGuard([lua]() {
+            lua->compileAndExecuteScript(qsl("killTrigger(emptyPromptTrigger) killTrigger(emptyLineTrigger)"));
+        });
+        QByteArray data("TEXT_P\r\n");
+        data += TN_IAC;
+        data += TN_EOR;
+        data += "AFTER_P\r\n";
+
+        feedRead(data);
+
+        QCOMPARE(luaInteger("emptyPromptHits"), 1);
+        QCOMPARE(luaInteger("emptyLineHits"), 1);
+        QVERIFY2(luaBoolean("emptyPromptWasPrompt"), "isPrompt() was false in a prompt trigger on an empty prompt");
+        QVERIFY2(luaBoolean("emptyLineWasPrompt"), "isPrompt() was false in a regex trigger on an empty prompt");
+        QCOMPARE(linesFrom(qsl("TEXT_P")), (QStringList{qsl("TEXT_P"), qsl("AFTER_P"), QString()}));
+    }
+
+    void emptyPromptATriggerEchoesIntoIsKeptAsAPrompt()
+    {
+        TLuaInterpreter* lua = mpHost->getLuaInterpreter();
+        feedRead("\r\n");
+        QVERIFY(lua->compileAndExecuteScript(qsl("echoingPromptTrigger = tempPromptTrigger(function() echo(\"ECHOED_Q\") end)")));
+        auto killTrigger = qScopeGuard([lua]() {
+            lua->compileAndExecuteScript(qsl("killTrigger(echoingPromptTrigger)"));
+        });
+        QByteArray data("TEXT_Q\r\n");
+        data += TN_IAC;
+        data += TN_EOR;
+        data += "AFTER_Q\r\n";
+
+        feedRead(data);
+
+        QCOMPARE(linesFrom(qsl("TEXT_Q")), (QStringList{qsl("TEXT_Q"), qsl("ECHOED_Q"), qsl("AFTER_Q"), QString()}));
+        QVERIFY2(mpHost->mainConsoleView()->buffer.promptBuffer.at(lineIndexOf(qsl("ECHOED_Q"))), "the empty prompt a trigger echoed into lost its prompt mark");
+    }
+
+    void promptWithTextIsKept()
+    {
+        feedRead("\r\n");
+        QSignalSpy prompts(&mpHost->mTelnet, &cTelnet::signal_promptReceived);
+        QByteArray data("PROMPT_U> ");
+        data += TN_IAC;
+        data += TN_EOR;
+        data += "AFTER_U\r\n";
+
+        feedRead(data);
+
+        QCOMPARE(linesFrom(qsl("PROMPT_U")), (QStringList{qsl("PROMPT_U> "), qsl("AFTER_U"), QString()}));
+        QVERIFY(mpHost->mainConsoleView()->buffer.promptBuffer.at(lineIndexOf(qsl("PROMPT_U> "))));
+        QCOMPARE(prompts.count(), 1);
+    }
+
+    // The space stands in for a blank line the game sent, not for an empty prompt
+    void emptyPromptAddsNoLineWhenBlankLinesAreReplacedWithASpace()
+    {
+        const Host::BlankLineBehaviour savedBehaviour = mpHost->mBlankLineBehaviour;
+        auto restoreBehaviour = qScopeGuard([this, savedBehaviour]() {
+            mpHost->mBlankLineBehaviour = savedBehaviour;
+        });
+        mpHost->mBlankLineBehaviour = Host::BlankLineBehaviour::ReplaceWithSpace;
+        feedRead("\r\n");
+        QByteArray data("TEXT_V\r\n");
+        data += TN_IAC;
+        data += TN_EOR;
+        data += "\r\nAFTER_V\r\n";
+
+        feedRead(data);
+
+        QCOMPARE(linesFrom(qsl("TEXT_V")), (QStringList{qsl("TEXT_V"), qsl(" "), qsl("AFTER_V"), QString()}));
+    }
+
+    void emptyPromptAddsNoLineWhenBlankLinesAreHidden()
+    {
+        const Host::BlankLineBehaviour savedBehaviour = mpHost->mBlankLineBehaviour;
+        auto restoreBehaviour = qScopeGuard([this, savedBehaviour]() {
+            mpHost->mBlankLineBehaviour = savedBehaviour;
+        });
+        mpHost->mBlankLineBehaviour = Host::BlankLineBehaviour::Hide;
+        feedRead("\r\n");
+        QByteArray data("TEXT_W\r\n");
+        data += TN_IAC;
+        data += TN_EOR;
+        data += "\r\nAFTER_W\r\n";
+
+        feedRead(data);
+
+        QCOMPARE(linesFrom(qsl("TEXT_W")), (QStringList{qsl("TEXT_W"), qsl("AFTER_W"), QString()}));
+    }
+
+    void markerInAReadOfItsOwnAddsNoLine()
+    {
+        feedRead("\r\n");
+        QSignalSpy prompts(&mpHost->mTelnet, &cTelnet::signal_promptReceived);
+        QByteArray marker;
+        marker += TN_IAC;
+        marker += TN_EOR;
+
+        feedRead("TEXT_X\r\n");
+        feedRead(marker);
+        feedRead("AFTER_X\r\n");
+
+        QCOMPARE(linesFrom(qsl("TEXT_X")), (QStringList{qsl("TEXT_X"), qsl("AFTER_X"), QString()}));
+        QCOMPARE(prompts.count(), 1);
+    }
+
+    void replayedEmptyPromptAddsNoLine()
+    {
+        QSignalSpy prompts(&mpHost->mTelnet, &cTelnet::signal_promptReceived);
+        QByteArray chunk("\r\nTEXT_RR\r\n");
+        chunk += TN_IAC;
+        chunk += TN_GA;
+        chunk += "AFTER_RR\r\n";
+
+        feedReplayChunk(chunk);
+
+        QCOMPARE(linesFrom(qsl("TEXT_RR")), (QStringList{qsl("TEXT_RR"), qsl("AFTER_RR"), QString()}));
+        QCOMPARE(prompts.count(), 1);
+    }
+
+    // outputLine, which follows lineCommitted, has each prompt as the game sent it; lineShown, which follows
+    // the console, names no line for an empty one
+    void emptyPromptIsCommittedButShowsNoLine()
+    {
+        feedRead("\r\n");
+        TConsoleModelNotifier& notifier = mpHost->mainConsoleModel().mNotifier;
+        QSignalSpy committed(&notifier, &TConsoleModelNotifier::lineCommitted);
+        QSignalSpy shown(&notifier, &TConsoleModelNotifier::lineShown);
+        QByteArray data("TEXT_Y\r\n");
+        data += TN_IAC;
+        data += TN_EOR;
+        data += "AFTER_Y\r\n";
+
+        feedRead(data);
+
+        const int text = lineIndexOf(qsl("TEXT_Y"));
+        QCOMPARE(lineIndexOf(qsl("AFTER_Y")), text + 1);
+        QCOMPARE(committed.count(), 3);
+        QCOMPARE(committed.at(0).at(0).toInt(), text);
+        QCOMPARE(committed.at(1).at(0).toInt(), text + 1);
+        QCOMPARE(committed.at(2).at(0).toInt(), text + 1);
+        QCOMPARE(shown.count(), 3);
+        QCOMPARE(shown.at(0), (QVariantList{text, text}));
+        QCOMPARE(shown.at(1), (QVariantList{-1, -1}));
+        QCOMPARE(shown.at(2), (QVariantList{text + 1, text + 1}));
+    }
+
+    void emptyPromptAddsNoLineToTheLog()
+    {
+        TConsoleModel& model = mpHost->mainConsoleModel();
+        QVERIFY(!model.mLogToLogFile);
+        const bool savedHtml = mpHost->mIsNextLogFileInHtmlFormat;
+        const bool savedTimestamps = mpHost->mIsLoggingTimestamps;
+        QString logFileName;
+        auto stopLogging = qScopeGuard([this, &model, &logFileName, savedHtml, savedTimestamps]() {
+            if (model.mLogToLogFile) {
+                model.toggleLogging(false);
+            }
+            mpHost->mIsNextLogFileInHtmlFormat = savedHtml;
+            mpHost->mIsLoggingTimestamps = savedTimestamps;
+            if (!logFileName.isEmpty()) {
+                QFile::remove(logFileName);
+            }
+        });
+        mpHost->mIsNextLogFileInHtmlFormat = false;
+        mpHost->mIsLoggingTimestamps = false;
+        feedRead("\r\n");
+        model.toggleLogging(false);
+        QVERIFY(model.mLogToLogFile);
+        logFileName = model.mLogFileName;
+        QByteArray data("TEXT_Z\r\n");
+        data += TN_IAC;
+        data += TN_EOR;
+        data += "AFTER_Z\r\nLAST_Z\r\n";
+
+        feedRead(data);
+        model.toggleLogging(false);
+
+        QFile log(logFileName);
+        QVERIFY(log.open(QIODevice::ReadOnly | QIODevice::Text));
+        const QString contents = QString::fromUtf8(log.readAll());
+        QVERIFY2(contents.contains(qsl("TEXT_Z\nAFTER_Z\nLAST_Z\n")), qPrintable(contents));
     }
 
     // The production route from Lua: feedTelnet() -> loopbackTest() ->

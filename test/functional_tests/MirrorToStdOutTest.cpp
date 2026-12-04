@@ -921,6 +921,33 @@ private slots:
         QCOMPARE(mirroredLines(), QStringList({qsl("HP:70 MP:20 > "), qsl("look below"), qsl("still open")}));
         QCOMPARE(shownLines(), QStringList({qsl("HP:70 MP:20 > look below"), qsl("still open")}));
     }
+
+    // A GA straight after a line ending ends an empty prompt, which is no line on screen
+    void test_anEmptyPromptIsNotMirrored()
+    {
+        QByteArray data("before an empty prompt\r\n");
+        data.append(static_cast<char>(0xFF)); // TN_IAC
+        data.append(static_cast<char>(0xF9)); // TN_GA
+        feedFromServer(data, 50);
+        feedLineFromServer("after an empty prompt");
+
+        QCOMPARE(mirroredLines(), QStringList({qsl("before an empty prompt"), qsl("after an empty prompt")}));
+        QCOMPARE(mirroredLines(), shownLines());
+    }
+
+    // What a trigger writes into an empty prompt is a line on screen, copied as trigger text is
+    void test_textATriggerEchoesIntoAnEmptyPromptIsMirroredOnce()
+    {
+        QVERIFY(runLua(qsl("mirrorTrigger = tempPromptTrigger([[echo(\"into an empty prompt\")]])")));
+        QByteArray data("before an echoed prompt\r\n");
+        data.append(static_cast<char>(0xFF)); // TN_IAC
+        data.append(static_cast<char>(0xF9)); // TN_GA
+        feedFromServer(data, 50);
+        QVERIFY(runLua(qsl("killTrigger(mirrorTrigger)")));
+
+        QCOMPARE(mirroredLines(), QStringList({qsl("before an echoed prompt"), qsl("into an empty prompt")}));
+        QCOMPARE(mirroredLines(), shownLines());
+    }
 };
 
 #include "MirrorToStdOutTest.moc"

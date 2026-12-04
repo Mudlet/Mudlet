@@ -2988,6 +2988,8 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch)
     if (line.isEmpty() && ch == '\r') {
         return;
     }
+    // A GA or EOR with no text since the last line ending; decided before the blank-line setting fills the line
+    const bool emptyPrompt = line.isEmpty() && ch == '\xff';
     // Qt struggles to report blank lines on Windows to screen readers, this is a workaround
     // https://bugreports.qt.io/browse/QTBUG-105035
     if (Q_UNLIKELY(line.isEmpty())) {
@@ -3009,7 +3011,12 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch)
     if (lineBuffer.isEmpty()) {
         appendEmptyLine();
     }
-    if (!lineBuffer.back().isEmpty()) {
+    // Kept so that an empty prompt nothing is written into can put the buffer back as it found it
+    const QString emptyPromptText = emptyPrompt ? line : QString();
+    const bool belowOpenText = !lineBuffer.back().isEmpty();
+    const bool fillsPassLine = emptyPrompt && !belowOpenText && triggerPassRunningOn(static_cast<int>(lineBuffer.size()) - 1);
+    const qint64 openLineTime = timeBuffer.back();
+    if (belowOpenText) {
         if (!line.isEmpty()) {
             lineBuffer << std::move(line);
         } else {
@@ -3052,8 +3059,9 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch)
     // keeps arrival order, so script output in response follows it, but lines that triggers gag or rewrite
     // are still mirrored as sent; what triggers write into them is held and follows as lines of its own,
     // ahead of any later output. Mirroring at log() below would trade the other way and copy wrapLine()'s
-    // fragments instead of the line as sent.
-    if (Q_UNLIKELY(MudletApp::smMirrorToStdOut)) {
+    // fragments instead of the line as sent. An empty prompt carries no text of the game's to copy; what
+    // triggers write into it is held as for any line.
+    if (Q_UNLIKELY(MudletApp::smMirrorToStdOut) && !emptyPrompt) {
         if (Q_LIKELY(mpModel)) {
             // Read back out of the buffer rather than from line, which every
             // path above has moved from by now
@@ -3070,6 +3078,8 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch)
     if (auto* pHyperlinkManager = hyperlinkVisibilityManagerOrNull()) {
         pHyperlinkManager->anchorLinksAwaitingTheirLine(lineIndex);
     }
+    const bool printedLineEnded = mpModel && mpModel->mPrintedLineEnded;
+    const bool passCommittedLines = mpModel && mpModel->mPassCommittedLines;
     if (Q_LIKELY(mpModel)) {
         mpModel->endPrintedLine();
         ++mpModel->mLinesCommitted;
@@ -3093,6 +3103,7 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch)
     int shownLast = lineIndex;
     bool passRan = false;
     bool passLineTaken = false;
+    bool printedInPass = false;
     if (!mSkipTriggerProcessing) {
         // Color triggers match the colors as received, so a line recolored earlier in the pass keeps its
         // originals; materialisePreTriggerPassLine() copies them lazily as most lines are never touched.
@@ -3126,6 +3137,8 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch)
         if (mSilenceIncomingLines) {
             silenceCurrentTriggerLine();
         }
+        // Text printed during the pass clears the flag the commit set
+        printedInPass = mpModel && !mpModel->mPrintedLineEnded;
 #ifndef QT_NO_DEBUG
         // A write bypassing materialisePreTriggerPassLine() fails silently (color triggers match the
         // recolored text), so catch it here, wherever earlier triggers moved the line to:
@@ -3165,8 +3178,14 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch)
             }
         }
     }
+    // An empty prompt the triggers wrote nothing into, deleted or put a line below ends no line of text, so it
+    // leaves the buffer as it found it: the open line it filled stays open, or the line it added below text a
+    // script left open goes again
+    const int lastLine = static_cast<int>(lineBuffer.size()) - 1;
+    const bool dropEmptyPrompt = emptyPrompt && !fillsPassLine && !passLineTaken && linkLooksLine >= 0 && linkLooksLine == lastLine && linkLooksLastLine == linkLooksLine
+                                 && (!belowOpenText || linkLooksLine == lineIndex) && lineBuffer.at(lastLine) == emptyPromptText;
     if (Q_LIKELY(mpModel) && Q_UNLIKELY(mpModel->mNotifier.lineShownConnected())) {
-        const bool shown = (passRan ? shownFirst >= 0 : mCommitLineIndices.last() >= 0) && !passLineTaken;
+        const bool shown = (passRan ? shownFirst >= 0 : mCommitLineIndices.last() >= 0) && !passLineTaken && !dropEmptyPrompt;
         emit mpModel->mNotifier.lineShown(shown ? shownFirst : -1, shown ? shownLast : -1);
     }
 
@@ -3184,9 +3203,9 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch)
                           && fitsUnwrapped(lineBuffer.at(wrapStartLine), wrapsFromPreviousLine(wrapStartLine) ? mWrapAt : mWrapAt - clampedWrapIndent(mWrapIndent, mWrapAt), mpHost);
     // The lines below it are those nested commits saved the looks of, which the wrap below rewraps too
     const int linesBelowLinkLooks = lastValidLine - linkLooksLastLine;
-    const int addedLines = fitsAsIs ? 0 : wrapLine(wrapStartLine, mWrapAt, mWrapIndent, mWrapHangingIndent);
+    const int addedLines = (fitsAsIs || dropEmptyPrompt) ? 0 : wrapLine(wrapStartLine, mWrapAt, mWrapIndent, mWrapHangingIndent);
     // Not for a line the triggers deleted, nor one a nested commit took over and saved the looks of itself
-    if (linkLooksLine >= 0 && linkLooksLine == wrapStartLine && !passLineTaken) {
+    if (linkLooksLine >= 0 && linkLooksLine == wrapStartLine && !passLineTaken && !dropEmptyPrompt) {
         saveLinkLooks(linkLooksLine, static_cast<int>(buffer.size()) - 1 - linesBelowLinkLooks);
     }
     // The line feed ended this line, so an empty wrapped line left by the
@@ -3195,17 +3214,42 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch)
         timeBuffer.back() = csmNoTimeStamp;
     }
 
-    // Skip logging if a trigger deleted the line that was being committed;
-    // deleteLines() has already adjusted the deferred logging state
-    if (mCommitLineIndices.takeLast() >= 0) {
+    // Skip logging if a trigger deleted the line that was being committed, or it was an empty prompt that
+    // adds none; deleteLines() has already adjusted the deferred logging state
+    if (mCommitLineIndices.takeLast() >= 0 && !dropEmptyPrompt) {
         log(lineBuffer.size() - 1, lineBuffer.size() - 1);
     } else {
         logTextAppendedBehindPendingLine();
     }
 
+    if (dropEmptyPrompt) {
+        if (belowOpenText) {
+            buffer.pop_back();
+            lineBuffer.pop_back();
+            timeBuffer.pop_back();
+            promptBuffer.pop_back();
+            wrapGapBuffer.pop_back();
+            if (mLineIdsKept) {
+                lineIdBuffer.pop_back();
+            }
+        } else {
+            lineBuffer.back().clear();
+            buffer.back().clear();
+            timeBuffer.back() = openLineTime;
+            promptBuffer.back() = false;
+        }
+        // What is printed next carries on as it would have without the prompt
+        if (Q_LIKELY(mpModel)) {
+            mpModel->mPassCommittedLines = passCommittedLines;
+            if (!printedInPass) {
+                mpModel->mPrintedLineEnded = printedLineEnded;
+            }
+        }
+    }
+
     // Suppress new empty line IFF echoes already created a new empty line
     // i.e. add newline if no added lines or the lastline isn't empty
-    if (addedLines == 0 || !lineBuffer.back().isEmpty()) {
+    if (!dropEmptyPrompt && (addedLines == 0 || !lineBuffer.back().isEmpty())) {
         buffer.emplace_back();
         lineBuffer.push_back(QString());
         timeBuffer.push_back(csmNoTimeStamp);
