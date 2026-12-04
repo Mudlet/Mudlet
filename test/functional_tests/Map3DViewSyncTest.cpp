@@ -48,7 +48,6 @@
 #include "TMapViewManager.h"
 #include "TRoomDB.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgMapper.h"
 #include "glwidget.h"
 #include "glwidget_integration.h"
@@ -66,8 +65,6 @@ extern "C" {
 }
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 class Map3DViewSyncTest : public QObject
 {
@@ -193,8 +190,7 @@ private slots:
 
         mpHost = TestProfile::create(mProfileName, mLocalhost, mPort);
         QVERIFY(mpHost);
-        QSignalSpy connected(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        QVERIFY2(connected.wait(3s), "could not connect to the telnet stub");
+        QVERIFY2(TestProfile::waitForConnection(mpHost), "could not connect to the telnet stub");
         QVERIFY(mpHost->setExperimentEnabled(qsl("experiment.3dmap.modernmapper"), true).first);
 
         mPlayerAreaId = map()->mpRoomDB->addArea(qsl("Player Area"));

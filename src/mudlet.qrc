@@ -8,6 +8,7 @@
         <file>packages/echo/echo.mpackage</file>
         <file>packages/mpkg/mpkg.mpackage</file>
         <file>packages/MedBootstrap/MedBootstrap.mpackage</file>
+        <file>packages/RetroBootstrap/RetroBootstrap.mpackage</file>
         <file>edbee_defaults/Lua.tmLanguage</file>
         <file>edbee_defaults/Mudlet Dark.tmTheme</file>
         <file>edbee_defaults/Mudlet Light.tmTheme</file>
@@ -235,6 +236,7 @@
         <file>icons/profile-close.png</file>
         <file>icons/rating.png</file>
         <file>icons/realmofmagic_480x120.png</file>
+        <file>icons/retromud_480x120.png</file>
         <file>icons/red-bomb.png</file>
         <file>icons/reinosdeleyenda_mud.png</file>
         <file>icons/run-build-clean.png</file>
