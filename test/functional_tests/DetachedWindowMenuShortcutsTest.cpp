@@ -37,7 +37,6 @@
 #include <QMenuBar>
 #include <QPointer>
 #include <QSettings>
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QtTest/QtTest>
@@ -54,7 +53,6 @@
 #include "TDetachedWindow.h"
 #include "TTabBar.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
@@ -580,8 +578,7 @@ private:
             QFAIL("No active host available for the test.");
         }
 
-        QSignalSpy connectionSpy(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!connectionSpy.wait(2s)) {
+        if (!TestProfile::waitForConnection(host)) {
             QFAIL("Could not connect with the host.");
         }
     }

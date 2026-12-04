@@ -33,7 +33,6 @@
 #include "TMainConsole.h"
 #include "TTextEdit.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
@@ -62,8 +61,7 @@ private:
             return nullptr;
         }
         mpHost = host;
-        QSignalSpy spy(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!spy.wait(2s)) {
+        if (!TestProfile::waitForConnection(host)) {
             return nullptr;
         }
         mudlet::self()->resize(1200, 800);
