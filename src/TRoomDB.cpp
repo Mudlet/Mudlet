@@ -253,12 +253,12 @@ bool TRoomDB::__removeRoom(int id)
             }
             TRoom* r = getRoom(enteringRoomId);
             if (r) {
-                // Made a stub before its extras go: removeExitExtras() keeps a door and a lock only on a stub
+                // Extras go before the stub is made, as removeExitExtras() keeps a door and a lock on a stub
                 const auto dropExitExtras = [r, exitsBecomeStubs](const int direction) {
+                    r->removeExitExtras(direction);
                     if (exitsBecomeStubs) {
                         r->setExitStub(direction, true);
                     }
-                    r->removeExitExtras(direction);
                 };
                 if (r->getNorth() == id) {
                     r->setNorth(-1);
