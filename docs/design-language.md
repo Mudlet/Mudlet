@@ -565,22 +565,27 @@ rule's narrower padding would otherwise move the words. The tab strips' focus
 underline (`scmTabFocusUnderlineWidth`), the settings sidebar's ring and the
 settings notice keep their own widths and take the colour.
 
-A list or a tree on `itemRowStyleSheet()` frames the row the keyboard is on
-(`::item:focus`), its width given back out of the row's padding on every side,
-and a chosen row's accent bar is painted over the frame's leading edge. Every
-click gives a view the keyboard too, and a frame left by each would read as a
-second selection, so it shows only while the keyboard drives the view:
-`showRowFocusFromKeyboard()`, called once where the view is built, sets
-`uiKeyboardFocus` on it when Tab, Shift+Tab or a mnemonic brings the keyboard
-there or a key is pressed in it, and clears it on a click on its rows and when
-the window's own code hands it the keyboard, which mostly follows a click.
-
 Two keep a hairline. A primary button's rule comes after the focus rule and
 wins the tie, so a focused primary keeps its accent hairline, and that rule
 carries the button's padding so the focus rule's narrower one does not reach
 it. And a settings chevron row's arrow is a
 background image placed against the padding rectangle, which a stylesheet
 cannot offset, so its frame stays 1px, in the focus colour.
+
+A list or a tree on `itemRowStyleSheet()` frames the row the keyboard is on
+(`::item:focus`). Border and padding together keep their width on every side,
+the frame taking the transparent gutter's place on the leading one, and a
+chosen row's accent bar is painted over the frame's leading edge. Every click
+gives a view the keyboard too, and a frame left by each would read as a second
+selection, so it shows only while the keyboard drives the view:
+`showRowFocusFromKeyboard()`, called once where the view is built, sets
+`uiKeyboardFocus` on it when the keyboard arrives with a Tab, Shift+Tab or
+shortcut reason or a key is pressed in it, and clears it on any press on its
+viewport and when code hands it the keyboard for no reason given
+(`Qt::OtherFocusReason`), since that mostly follows a click. Code acting on a
+shortcut says so: the script editor's next and previous section and its
+Ctrl+number views pass `Qt::ShortcutFocusReason`, and a view reached by a click
+on the sidebar does not.
 
 ### A colour is shown apart from the buttons that change it
 
@@ -1130,7 +1135,8 @@ inward at both ends until the bar is pinched to nothing.
 `EditorTreeDelegate::paint()` fills the rectangle itself, over the pill the style
 has just drawn - the full height of the row, so the two ends are square, where
 the sidebar's is clipped by its own pill and rounds off. The transparent
-`border-left` stays on every row, never coloured, because it is what holds the
+`border-left` stays on every row, coloured only where the keyboard's focus
+frame takes its place, because it is what holds the
 gutter the bar stands in - the row's padding gives back what it takes, so nothing
 steps sideways when a row is chosen and the delegate's dot, chevron and mark stay
 where they were.
@@ -2180,7 +2186,6 @@ Stylesheets select on these; setting one after the widget is shown needs an
 | `settingsChevronRow` | A button that reads as a navigation row into a subpage |
 | `settingsRail` | The sidebar is collapsed to icons only |
 | `settingsFocused` | The category list has keyboard focus |
-| `uiKeyboardFocus` | Shared, not this window's: a view on `itemRowStyleSheet()` that the keyboard rather than a click is driving, set by `showRowFocusFromKeyboard()` - see "Keyboard focus is a frame of its own colour" |
 | `searchMatch` | Marker-pen highlight on a search hit |
 | `searchKeywords` | Comma-separated synonyms fed into the search index |
 | `settingsRichText` | The text a label was given, before the colour of any link in it was written in - see `withLinkColour()` |
@@ -2508,6 +2513,7 @@ The editor's forms add these, which its tests reach it by:
 | `editorSegmentSide` | Which end of that pair it is, `first` or `last`, and so which corners it rounds |
 | `editorChipSystem` | A chip holding an event Mudlet raises itself, read in the quiet ink |
 | `editorListening` | The key binding field while it waits for a keystroke |
+| `uiKeyboardFocus` | Shared, not this window's: on each of the trees, as on the package exporter's tree and the package manager's list, while the keyboard rather than a click is driving it, set by `showRowFocusFromKeyboard()` - see "Keyboard focus is a frame of its own colour" |
 
 ## 4. Search over a widget tree
 
@@ -2874,8 +2880,10 @@ frame may change but a field's caret. The push button's frame is held against
 the page round it alone, since its face is none of the four surfaces, and the
 chosen row's against the pane alone, since its wash is not one either. A click on
 a tree's row leaves no frame on it, nor does the keyboard handed to the tree from
-code, while a key pressed in it brings the frame back; the package exporter's and
-package manager's shell tests hold their own views to the same.
+code, while a key pressed in it, the next section and Ctrl+1 bring it back; the
+row inks the editor gave the tree survive the frame's style passes. The package
+exporter's and package manager's shell tests check that Tab frames their view's
+current row, that a click does not, and that their row inks survive both.
 
 **Adding a surface to the design language means adding it to both**: its files
 to `scannedFiles()` in the scan, and its window to the walk in the audit.

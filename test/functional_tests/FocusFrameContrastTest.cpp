@@ -89,7 +89,7 @@ private:
     static constexpr int scmSameInk = 24;
     // A rounded frame's corner arc reaches further in than its straight edges
     static constexpr int scmCornerSkip = 6;
-    // A row is cut to the panel's radius, whose inner arc reaches past a quarter of the row's height
+    // A row is cut to the panel's radius, whose frame's inner arc reaches further in than either cap on the default
     static constexpr int scmRowCornerSkip = uiDesign::scmRadiusPanel - uiDesign::scmFocusBorderWidth + 1;
     // A caret is a device pixel or two wide
     static constexpr int scmCaretWidth = 3;
@@ -635,6 +635,8 @@ private slots:
         QVERIFY(QTest::qWaitForWindowActive(mpEditor));
         // Showing the view hands the tree the keyboard, and a widget already holding it is sent no FocusIn
         moveFocusAway();
+        const QColor inkBefore = pTree->palette().color(QPalette::Text);
+        const QColor chosenInkBefore = pTree->palette().color(QPalette::HighlightedText);
 
         pTree->setFocus(Qt::TabFocusReason);
         QVERIFY(QTest::qWaitFor(
@@ -647,6 +649,8 @@ private slots:
         // As the editor's own code hands a tree the keyboard after a click on the sidebar
         pTree->setFocus(Qt::OtherFocusReason);
         const QColor handed = topEdgeOf(pTree, mpTriggerItem);
+        // The frame back on before the click, or the click would have nothing to take away
+        moveFocusAway();
         pTree->setFocus(Qt::TabFocusReason);
         moveFocusAway();
 
@@ -667,11 +671,29 @@ private slots:
         // The usual way back to the mouse: the tree keeps the keyboard, so no focus change says so
         QTest::mouseClick(pTree->viewport(), Qt::LeftButton, Qt::NoModifier, pTree->visualItemRect(pCurrent).center());
         const QColor clickedAfterKeys = topEdgeOf(pTree, pCurrent);
+        const QColor inkAfter = pTree->palette().color(QPalette::Text);
+        const QColor chosenInkAfter = pTree->palette().color(QPalette::HighlightedText);
+
+        // The editor's own ways into a tree from the keyboard: the next section from the code (Ctrl+Tab, Control+Tab on
+        // macOS), and a view's Ctrl+number
+        mpEditor->mpSourceEditorEdbee->setFocus();
+        TestPixels::settle();
+        mpEditor->slot_nextSection();
+        const bool sectionReachedTheTree = pTree->hasFocus();
+        const QColor sectioned = topEdgeOf(pTree, pTree->currentItem());
+        QTest::mouseClick(pTree->viewport(), Qt::LeftButton, Qt::NoModifier, pTree->visualItemRect(pTree->currentItem()).center());
+        mpEditor->slot_showScripts();
+        mpEditor->mpSourceEditorEdbee->setFocus();
+        TestPixels::settle();
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_1, Qt::ControlModifier);
+        const bool viewShortcutReachedTheTree = pTree->hasFocus();
+        const QColor viewed = topEdgeOf(pTree, pTree->currentItem());
         moveFocusAway();
         showTheTrigger();
 
-        qInfo().noquote() << qsl("  the row's top edge reads %1 tabbed into, %2 handed the keyboard from code, %3 clicked, %4 after End and %5 clicked again, against a focus colour of %6")
-                                     .arg(tabbed.name(), handed.name(), clicked.name(), keyed.name(), clickedAfterKeys.name(), tokens.focus.name());
+        qInfo().noquote() << qsl("  the row's top edge reads %1 tabbed into, %2 handed the keyboard from code, %3 clicked, %4 after End, %5 clicked again, %6 after the next section and "
+                                 "%7 after Ctrl+1, against a focus colour of %8")
+                                     .arg(tabbed.name(), handed.name(), clicked.name(), keyed.name(), clickedAfterKeys.name(), sectioned.name(), viewed.name(), tokens.focus.name());
         QVERIFY2(TestPixels::distance(tabbed, tokens.focus) <= scmSameInk,
                  qPrintable(qsl("tabbed into, the current row's top edge reads %1 rather than the focus colour %2").arg(tabbed.name(), tokens.focus.name())));
         QVERIFY2(TestPixels::distance(handed, tokens.focus) > scmSameInk, qPrintable(qsl("handed the keyboard from code, the row shows the focus frame %1").arg(handed.name())));
@@ -680,6 +702,16 @@ private slots:
                  qPrintable(qsl("after End the current row's top edge reads %1 rather than the focus colour %2").arg(keyed.name(), tokens.focus.name())));
         QVERIFY2(TestPixels::distance(clickedAfterKeys, tokens.focus) > scmSameInk,
                  qPrintable(qsl("a click on the row the keyboard was on left the focus frame %1 on it").arg(clickedAfterKeys.name())));
+        // The frame's style pass may not take the inks the editor gave the tree after its sheet
+        QVERIFY2(inkAfter == inkBefore && chosenInkAfter == chosenInkBefore,
+                 qPrintable(
+                         qsl("the tree's row inks went from %1 and %2 to %3 and %4 as the frame came and went").arg(inkBefore.name(), chosenInkBefore.name(), inkAfter.name(), chosenInkAfter.name())));
+        QVERIFY2(sectionReachedTheTree, "SETUP: the next section from the code is not the trigger tree");
+        QVERIFY2(TestPixels::distance(sectioned, tokens.focus) <= scmSameInk,
+                 qPrintable(qsl("after the next section from the code the current row's top edge reads %1 rather than the focus colour %2").arg(sectioned.name(), tokens.focus.name())));
+        QVERIFY2(viewShortcutReachedTheTree, "SETUP: Ctrl+1 from the scripts' code did not reach the trigger tree");
+        QVERIFY2(TestPixels::distance(viewed, tokens.focus) <= scmSameInk,
+                 qPrintable(qsl("after Ctrl+1 the current row's top edge reads %1 rather than the focus colour %2").arg(viewed.name(), tokens.focus.name())));
     }
 };
 

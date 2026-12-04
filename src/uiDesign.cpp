@@ -859,7 +859,10 @@ private:
             return;
         }
         mpView->setProperty(scmProp_keyboardFocus, shown);
+        // Unpolishing hands the view back the palette it had before its sheet, and the windows ink their rows after it
+        const QPalette inks = mpView->palette();
         repolish(mpView);
+        mpView->setPalette(inks);
     }
 
     QAbstractItemView* mpView = nullptr;
@@ -891,7 +894,7 @@ QString itemRowStyleSheet(const QString& viewSelector, const ThemeTokens& tokens
 {
     const QColor selectedRow = blend(surface, tokens.accent, scmAccentWashStrength);
     const QString row = viewSelector + qsl("::item");
-    // The frame's width comes back out of the padding on every side, so a row's contents stay put as it takes the focus
+    // Border and padding keep their width on every side, so a row's contents stay put as it takes the focus
     return viewSelector + qsl(" { background-color: %1; border: none; outline: none; show-decoration-selected: 1; }").arg(surface.name()) + row
            + qsl(" { border-radius: %1px; border-left: %2px solid transparent; padding: %3px %4px %3px %5px; }")
                      .arg(QString::number(scmRadiusPanel), QString::number(scmAccentBarWidth), QString::number(scmItemRowPaddingVertical))
