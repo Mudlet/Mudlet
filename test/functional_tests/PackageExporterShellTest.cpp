@@ -130,6 +130,13 @@ private:
         TestPixels::settle();
     }
 
+    // Focus goes nowhere in an inactive window, and not every platform activates one on show
+    bool activateExporter()
+    {
+        mpDialog->activateWindow();
+        return QTest::qWaitForWindowActive(mpDialog);
+    }
+
     // QMessageBox::exec() spins its own event loop, so the answer comes from a
     // timer armed before the call; boxes answered are counted, since a prompt
     // that stopped appearing would leave every case that presses Yes passing
@@ -941,25 +948,28 @@ private slots:
                  qPrintable(qsl("the description is left at %1px after the files went, rather than back at the %2px it opened with").arg(pDescription->height()).arg(descriptionHeight0)));
     }
 
-    // An open field commits or closes when it loses the keyboard, which deleting the window makes it do
+    // An open field commits what was typed in it when it loses the keyboard, which deleting the window makes it do
     void test_deletingTheWindowWithTheAddFieldOpenIsSafe()
     {
         openExporter();
-        mpDialog->activateWindow();
-        QVERIFY(QTest::qWaitForWindowActive(mpDialog));
+        QVERIFY(activateExporter());
         chips()->beginAdd();
         TestPixels::settle();
-        QWidget* pFocused = QApplication::focusWidget();
-        QVERIFY2(pFocused && chips()->isAncestorOf(pFocused), "SETUP: the field a required package is typed into never took the keyboard");
+        auto* pField = qobject_cast<QLineEdit*>(QApplication::focusWidget());
+        QVERIFY2(pField && chips()->isAncestorOf(pField), "SETUP: the field a required package is typed into never took the keyboard");
+        pField->setText(qsl("half-typed"));
+        QSignalSpy committed(chips(), &uiDesign::ChipRow::itemsChanged);
 
         delete mpDialog;
         mpDialog = nullptr;
         TestPixels::settle();
+        QVERIFY2(committed.count() == 1, "SETUP: deleting the window never committed the half-typed name, so nothing reached the dialog while it was torn down");
     }
 
     void test_tabFollowsTheWindowTopToBottom()
     {
         openExporter();
+        QVERIFY(activateExporter());
         // Filled from an installed package, so the clear button, Export, a chip and the
         // picture's cross are all on show; the chip is made long after the window was built
         comboNamed(qsl("packageList"))->setCurrentIndex(rowOfThePackage());
@@ -1002,8 +1012,7 @@ private slots:
     void test_theWindowOpensWithTheKeyboardInTheName()
     {
         openExporter();
-        mpDialog->activateWindow();
-        QVERIFY(QTest::qWaitForWindowActive(mpDialog));
+        QVERIFY(activateExporter());
         TestPixels::settle();
         QWidget* pFocused = QApplication::focusWidget();
         QVERIFY2(pFocused == fieldNamed(qsl("lineEdit_packageName")),
@@ -1013,6 +1022,7 @@ private slots:
     void test_theEmptyDropZoneShowsTheKeyboard()
     {
         openExporter();
+        QVERIFY(activateExporter());
         QListWidget* pFiles = filesToShip();
         QCOMPARE(pFiles->count(), 0);
         const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
