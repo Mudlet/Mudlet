@@ -582,8 +582,8 @@ private slots:
             mpSource->*scmMapAnsiColors.at(i) = mapAnsiColor(i);
         }
 
-        // Crossed on purpose: the dark half carries the bundled light theme, and the light half shows any other
-        // name goes out as it is
+        // Crossed on purpose: the dark half carries the bundled light theme, and the light half shows that any other
+        // name is saved unchanged
         mpSource->mEditorTheme = MudletApp::scmEditorThemeNameDark;
         mpSource->mEditorThemeFile = MudletApp::scmEditorThemeFileDark;
         mpSource->mEditorThemeDark = MudletApp::scmEditorThemeNameLight;
