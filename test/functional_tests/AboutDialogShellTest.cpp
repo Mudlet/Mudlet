@@ -694,7 +694,8 @@ private slots:
         }
     }
 
-    // Every link's colour is set again on an appearance change, which drops the link a label had chosen
+    // The appearance is changed from the settings window, so with the About window not the active one, and it
+    // re-inks every link through setText(), which on its own drops the link a label has chosen
     void test_aChosenLinkStaysChosenThroughAnAppearanceChange()
     {
         auto* pPage = mpDialog->findChild<QScrollArea*>(qsl("aboutPage_mudlet"));
@@ -702,6 +703,8 @@ private slots:
         navButtons(mpDialog).at(0)->click();
         mpDialog->activateWindow();
         QVERIFY2(QTest::qWaitForWindowActive(mpDialog), "the About dialog never became the active window, so no key reaches it");
+        QWidget elsewhere;
+        elsewhere.resize(200, 100);
         auto restore = qScopeGuard([]() {
             mudlet::self()->setAppearance(enums::Appearance::systemSetting);
             QCoreApplication::processEvents();
@@ -726,17 +729,72 @@ private slots:
             }
             const QString chosen = pLabel->selectedText();
             QVERIFY2(pLabel->hasFocus() && !chosen.isEmpty(), qPrintable(qsl("'%1' took no link from the keyboard, so there is nothing to keep").arg(pLabel->objectName())));
-            for (const auto appearance : {enums::Appearance::dark, enums::Appearance::light}) {
-                mudlet::self()->setAppearance(appearance);
+            for (const bool fromElsewhere : {true, false}) {
+                if (fromElsewhere) {
+                    elsewhere.show();
+                    elsewhere.activateWindow();
+                    QVERIFY2(QTest::qWaitForWindowActive(&elsewhere) && !mpDialog->isActiveWindow(), "another window could not be made the active one, so the About window was never left");
+                }
+                const QString inkedBefore = pLabel->text();
+                mudlet::self()->setAppearance(fromElsewhere ? enums::Appearance::dark : enums::Appearance::light);
                 QCoreApplication::processEvents();
+                mpDialog->activateWindow();
+                QVERIFY2(QTest::qWaitForWindowActive(mpDialog), "the About dialog could not be made the active window again");
+                QCoreApplication::processEvents();
+                QVERIFY2(pLabel->text() != inkedBefore, qPrintable(qsl("'%1' was not re-inked by the appearance change, so nothing below is tested").arg(pLabel->objectName())));
                 const QString shown = pLabel->selectedText();
-                QVERIFY2(pLabel->hasFocus() && shown == chosen,
-                         qPrintable(qsl("after the appearance changed, '%1' %2 \"%3\" chosen rather than \"%4\"")
-                                            .arg(pLabel->objectName(), pLabel->hasFocus() ? qsl("shows") : qsl("lost the focus and shows"), shown, chosen)));
-                // Inked here rather than by setRichText(), so the footer's check does not reach it
+                const QString where = fromElsewhere ? qsl("from another window") : qsl("with the About window active");
+                QVERIFY2(QApplication::focusWidget() == pLabel && shown == chosen,
+                         qPrintable(qsl("after the appearance changed %1, '%2' %3 \"%4\" chosen rather than \"%5\"")
+                                            .arg(where, pLabel->objectName(), QApplication::focusWidget() == pLabel ? qsl("shows") : qsl("lost the focus and shows"), shown, chosen)));
+                // A chip is inked by restyleContactChips(), which the footer's test does not reach
                 const QString accent = uiDesign::themeTokens().accentText.name();
                 QVERIFY2(pLabel->text().contains(qsl("color: %1").arg(accent)), qPrintable(qsl("'%1' has its link not inked %2: \"%3\"").arg(pLabel->objectName(), accent, plainWords(pLabel))));
             }
+        }
+    }
+
+    // Words picked out with the mouse are no chosen link, so an appearance change keeping them must not move the focus
+    void test_aMouseSelectionKeepsTheFocusThroughAnAppearanceChange()
+    {
+        auto* pPage = mpDialog->findChild<QScrollArea*>(qsl("aboutPage_mudlet"));
+        QVERIFY2(pPage, "there is no 'aboutPage_mudlet'");
+        navButtons(mpDialog).at(0)->click();
+        mpDialog->activateWindow();
+        QVERIFY2(QTest::qWaitForWindowActive(mpDialog), "the About dialog never became the active window");
+        QWidget elsewhere;
+        elsewhere.resize(200, 100);
+        auto restore = qScopeGuard([]() {
+            mudlet::self()->setAppearance(enums::Appearance::systemSetting);
+            QCoreApplication::processEvents();
+        });
+        const QList<QLabel*> paragraphs = pPage->findChildren<QLabel*>(qsl("aboutThanksParagraph"));
+        const auto twoLinks = std::find_if(paragraphs.cbegin(), paragraphs.cend(), [](const QLabel* pLabel) {
+            return linkWords(pLabel).size() >= 2;
+        });
+        QVERIFY2(twoLinks != paragraphs.cend(), "no thanks paragraph carries two links");
+        QLabel* pLabel = *twoLinks;
+        // The words after its last link, where stepping through the links runs out of them
+        const int pastTheLinks = QTextDocumentFragment::fromHtml(pLabel->text()).toPlainText().size() - 8;
+
+        for (const bool fromElsewhere : {false, true}) {
+            pLabel->setFocus(Qt::MouseFocusReason);
+            pLabel->setSelection(pastTheLinks, 6);
+            QVERIFY2(pLabel->hasSelectedText(), "the paragraph took no selection");
+            if (fromElsewhere) {
+                elsewhere.show();
+                elsewhere.activateWindow();
+                QVERIFY2(QTest::qWaitForWindowActive(&elsewhere) && !mpDialog->isActiveWindow(), "another window could not be made the active one, so the About window was never left");
+            }
+            mudlet::self()->setAppearance(fromElsewhere ? enums::Appearance::light : enums::Appearance::dark);
+            QCoreApplication::processEvents();
+            mpDialog->activateWindow();
+            QVERIFY2(QTest::qWaitForWindowActive(mpDialog), "the About dialog could not be made the active window again");
+            QCoreApplication::processEvents();
+            QWidget* pFocus = QApplication::focusWidget();
+            QVERIFY2(pFocus == pLabel,
+                     qPrintable(qsl("an appearance change %1 moved the focus from the paragraph holding a mouse selection to '%2'")
+                                        .arg(fromElsewhere ? qsl("from another window") : qsl("with the About window active"), pFocus ? pFocus->objectName() : qsl("nothing"))));
         }
     }
 
@@ -747,7 +805,8 @@ private slots:
         QCOMPARE(links.size(), 6);
         auto* pLinks = mpDialog->findChild<QWidget*>(qsl("aboutLinks"));
         auto* pArtColumn = mpDialog->findChild<QWidget*>(qsl("aboutArtColumn"));
-        QVERIFY2(pLinks && pArtColumn, "the dialog has no 'aboutLinks' or no 'aboutArtColumn'");
+        auto* pPage = mpDialog->findChild<QScrollArea*>(qsl("aboutPage_mudlet"));
+        QVERIFY2(pLinks && pArtColumn && pPage, "the dialog has no 'aboutLinks', 'aboutArtColumn' or 'aboutPage_mudlet'");
         const int gap = qobject_cast<QGridLayout*>(pLinks->layout())->horizontalSpacing();
         auto restore = qScopeGuard([this]() {
             mudlet::self()->setAppearance(enums::Appearance::systemSetting);
@@ -781,7 +840,8 @@ private slots:
             QVERIFY2(threeToARow(), qPrintable(qsl("on %1 at 1400px wide the cards are not three to a row").arg(named)));
             const int wideArtColumn = pArtColumn->width();
             const QImage roomy = widest->grab().toImage();
-            // Everything across the window that is not the cards: measured, as the scroll bar's room is kept whether it shows or not
+            // Measured while the page scrolls, so it takes in the scroll bar that the column choice always counts
+            QVERIFY2(pPage->verticalScrollBar()->isVisible(), qPrintable(qsl("on %1 at 1400x680 the Mudlet page does not scroll, so the room beside the cards is measured short").arg(named)));
             const int besideTheCards = mpDialog->width() - pLinks->width();
             const int threeJustFit = besideTheCards + 3 * widest->sizeHint().width() + 2 * gap;
 
@@ -791,9 +851,9 @@ private slots:
                 const QString where = qsl("on %1 at %2px wide").arg(named, QString::number(width));
                 const QString cut = cardsCutOff(where);
                 QVERIFY2(cut.isEmpty(), qPrintable(cut));
-                if (width == threeJustFit && pArtColumn->width() == wideArtColumn) {
+                if (width == threeJustFit) {
+                    QVERIFY2(pArtColumn->width() == wideArtColumn, qPrintable(qsl("%1 the art column has narrowed, so where three cards just fit cannot be checked").arg(where)));
                     QVERIFY2(threeToARow(), qPrintable(qsl("%1, just room for three cards to a row, they are two").arg(where)));
-                    // Clear of the frame's corners and trailing edge, which move with the width
                     const QRect words(0, scmCardCornerClearance, widest->width() - scmCardCornerClearance, widest->height() - 2 * scmCardCornerClearance);
                     QVERIFY2(widest->grab().toImage().copy(words) == roomy.copy(words),
                              qPrintable(qsl("%1 the '%2' card, at the width its size hint asks for, draws its words differently from a roomy card - cut short").arg(where, widest->text())));
@@ -805,31 +865,49 @@ private slots:
         }
     }
 
-    // Lua's setAppStyleSheet() can change the cards' font while the window is open
+    // Lua's setAppStyleSheet() can change the cards' font while the window is open, on any of its pages
     void test_everyLinkCardShowsItsWholeAddressInAScriptsFont()
     {
-        navButtons(mpDialog).at(0)->click();
         const QList<uiDesign::AboutLinkButton*> links = mpDialog->findChildren<uiDesign::AboutLinkButton*>(qsl("aboutLinkButton"));
         QCOMPARE(links.size(), 6);
         const QString before = qApp->styleSheet();
         auto restore = qScopeGuard([this, before]() {
             mudlet::self()->setAppStyleSheet(before);
+            navButtons(mpDialog).at(0)->click();
             TestPixels::settle();
             mpDialog->resize(1080, 680);
         });
-        mpDialog->resize(1400, 680);
-        TestPixels::settle();
-        QVERIFY2(links.at(0)->y() == links.at(2)->y(), "the cards are not three to a row at 1400px wide, so a larger font cannot be seen to move them");
+        const auto threeToARow = [&links]() {
+            return links.at(0)->y() == links.at(2)->y();
+        };
 
-        mudlet::self()->setAppStyleSheet(qsl("QWidget { font-size: 15pt; }"));
-        TestPixels::settle();
-        QStringList cut;
-        for (const uiDesign::AboutLinkButton* pLink : links) {
-            if (pLink->width() < pLink->sizeHint().width()) {
-                cut << qsl("'%1' is %2px of %3px").arg(pLink->text(), QString::number(pLink->width()), QString::number(pLink->sizeHint().width()));
+        for (const bool elsewhere : {false, true}) {
+            const QString where = elsewhere ? qsl("while another page showed") : qsl("while the Mudlet page showed");
+            mudlet::self()->setAppStyleSheet(before);
+            navButtons(mpDialog).at(0)->click();
+            mpDialog->resize(1400, 680);
+            TestPixels::settle();
+            QVERIFY2(threeToARow(), "the cards are not three to a row at 1400px wide, so a larger font cannot be seen to move them");
+            if (elsewhere) {
+                navButtons(mpDialog).at(2)->click();
+                // Only the first change on a page not showing reaches its layout
+                mudlet::self()->setAppStyleSheet(qsl("QWidget { font-size: 9pt; }"));
+                TestPixels::settle();
             }
+            mudlet::self()->setAppStyleSheet(qsl("QWidget { font-size: 15pt; }"));
+            TestPixels::settle();
+            navButtons(mpDialog).at(0)->click();
+            TestPixels::settle();
+
+            QStringList cut;
+            for (const uiDesign::AboutLinkButton* pLink : links) {
+                if (pLink->width() < pLink->sizeHint().width()) {
+                    cut << qsl("'%1' is %2px of %3px").arg(pLink->text(), QString::number(pLink->width()), QString::number(pLink->sizeHint().width()));
+                }
+            }
+            QVERIFY2(cut.isEmpty(), qPrintable(qsl("after a script's stylesheet set a 15pt font %1, cards are cut off: %2").arg(where, cut.join(qsl(", ")))));
+            QVERIFY2(!threeToARow(), qPrintable(qsl("after a script's stylesheet set a 15pt font %1 the cards are still three to a row, so the font never reached them").arg(where)));
         }
-        QVERIFY2(cut.isEmpty(), qPrintable(qsl("after a script's stylesheet set a 15pt font, cards are cut off: %1").arg(cut.join(qsl(", ")))));
     }
 };
 

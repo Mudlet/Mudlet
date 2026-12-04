@@ -53,7 +53,9 @@
 #include <QScrollBar>
 #include <QStackedWidget>
 #include <QSysInfo>
+#include <QTextBlock>
 #include <QTextBrowser>
+#include <QTextDocument>
 #include <QTimer>
 #include <QToolButton>
 #include <QUrl>
@@ -135,15 +137,19 @@ public:
     // setText() drops the chosen link, which would leave a focused label showing nothing
     void setTextKeepingChosenLink(const QString& text)
     {
-        const int chosen = hasFocus() && hasSelectedText() ? selectionStart() : -1;
+        // The window's focus widget rather than hasFocus(): the appearance is changed from another window.
+        // A selection made with the mouse starts at no link, and is let go as setText() always did.
+        const int start = window()->focusWidget() == this ? selectionStart() : -1;
+        const int link = start < 0 ? -1 : linkStarts(text).indexOf(start);
         setText(text);
-        if (chosen < 0) {
+        if (link < 0) {
             return;
         }
-        // The new text only replaces the old at the next paint, which takes the chosen link with it; setSelection() replaces it now
+        // The new text replaces the old lazily, at the next paint, taking the chosen link with it; setSelection() replaces it now
         setSelection(0, 0);
-        // Nothing public chooses a link, so it is stepped back to as Tab does
-        while (hasFocus() && selectionStart() < chosen && QLabel::focusNextPrevChild(true)) {
+        // setSelection() would only highlight the link's words, so Tab's own step is taken up to it
+        for (int step = 0; step <= link; ++step) {
+            QLabel::focusNextPrevChild(true);
         }
     }
 
@@ -154,6 +160,26 @@ protected:
         if (pEvent->reason() == Qt::TabFocusReason || pEvent->reason() == Qt::BacktabFocusReason) {
             QLabel::focusNextPrevChild(pEvent->reason() == Qt::TabFocusReason);
         }
+    }
+
+private:
+    // Where each link starts, counted as Tab steps through them: a link with formatting inside it is several fragments
+    static QList<int> linkStarts(const QString& text)
+    {
+        QTextDocument document;
+        document.setHtml(text);
+        QList<int> starts;
+        for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {
+            QString previousHref;
+            for (auto it = block.begin(); !it.atEnd(); ++it) {
+                const QString href = it.fragment().charFormat().anchorHref();
+                if (!href.isEmpty() && href != previousHref) {
+                    starts << it.fragment().position();
+                }
+                previousHref = href;
+            }
+        }
+        return starts;
     }
 };
 
@@ -1054,8 +1080,10 @@ bool dlgAboutDialog::event(QEvent* pEvent)
 
 bool dlgAboutDialog::eventFilter(QObject* pWatched, QEvent* pEvent)
 {
-    // A card's size hint follows its font, which a script's stylesheet can change while the window is open
-    if (pEvent->type() == QEvent::LayoutRequest && mpLayout_links && pWatched == mpLayout_links->parentWidget()) {
+    // A card's size hint follows its font, which a script's stylesheet can change while the window is open;
+    // a layout on a page not showing asks again only once it is shown
+    const bool remeasure = pEvent->type() == QEvent::LayoutRequest || pEvent->type() == QEvent::Show;
+    if (remeasure && mpLayout_links && pWatched == mpLayout_links->parentWidget()) {
         updateLinkColumns();
     }
     return QDialog::eventFilter(pWatched, pEvent);
