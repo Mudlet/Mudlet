@@ -2326,6 +2326,7 @@ std::pair<bool, QString> TMainConsole::setMainCommandLineGeometry(const QString&
         mpPasswordEntry->setGeometry(mpCommandLine->geometry());
         mpPasswordEntry->raise();
     }
+    positionFindBar();
     if (held) {
         giveMainCommandLineFocus(windowActive);
     }
@@ -2388,6 +2389,7 @@ void TMainConsole::fitPlacedCommandLine(const int wantedHeight)
             mpPasswordEntry->raise();
         }
     }
+    positionFindBar();
 }
 
 void TMainConsole::announceMainCommandLineHeight()
@@ -2544,6 +2546,8 @@ void TMainConsole::takeMainCommandLineBack()
     placement.mWantedHeight = 0;
     placement.mAnnouncedHeights.reset();
     stopWatchingMainCommandLineParent();
+    // The find bar stood in for the footer, so the search goes back with the line, marks and all
+    const bool searching = returnSearchWidgetsToFoot();
     if (!mpCommandLine) {
         return;
     }
@@ -2555,6 +2559,10 @@ void TMainConsole::takeMainCommandLineBack()
         mpPasswordEntry->show();
     }
     foot()->show();
+    // Not into a field the Compact input line keeps out of sight
+    if (searching && mpBufferSearchBox->isVisibleTo(this)) {
+        mpBufferSearchBox->setFocus(Qt::OtherFocusReason);
+    }
 }
 
 void TMainConsole::settleMainCommandLineInFoot()

@@ -26,13 +26,18 @@
  */
 
 #include <QApplication>
+#include <QHBoxLayout>
+#include <QLineEdit>
+#include <QMenu>
 #include <QPointer>
 #include <QScopeGuard>
 #include <QScrollBar>
 #include <QTextBlock>
+#include <QToolButton>
 #include <QtMath>
 #include <QtTest/QtTest>
 
+#include <algorithm>
 #include <chrono>
 #include <tuple>
 
@@ -45,7 +50,9 @@
 #include "TLuaInterpreter.h"
 #include "TMainConsole.h"
 #include "TPasswordEntry.h"
+#include "TTextEdit.h"
 #include "mudlet.h"
+#include "uiDesign.h"
 
 #include "GroupedTest.h"
 
@@ -229,6 +236,101 @@ private:
     {
         const QStringList parts = seen.split(QLatin1Char(':'));
         return parts.size() == 2 ? std::pair{parts.at(0).toInt(), parts.at(1).toInt()} : std::pair{-1, -1};
+    }
+
+    // Made the first time it is needed, so null until a case has opened it
+    QWidget* findBar() const { return console()->findChild<QWidget*>(qsl("consoleFindBar")); }
+    QLineEdit* searchField() const { return console()->mpBufferSearchBox; }
+    QList<QWidget*> searchWidgets() const { return {console()->mpBufferSearchBox, console()->mpBufferSearchUp, console()->mpBufferSearchDown}; }
+    QHBoxLayout* footSearchRow() const { return console()->findChild<QHBoxLayout*>(qsl("layoutButtonLayer")); }
+
+    // Where the field, the earlier and the later button stand in the footer row, -1 for one not in it
+    QString footSearchPlaces() const
+    {
+        QStringList places;
+        for (QWidget* pWidget : searchWidgets()) {
+            places << QString::number(footSearchRow()->indexOf(pWidget));
+        }
+        return places.join(QLatin1Char(','));
+    }
+
+    QRect textArea() const
+    {
+        const QWidget* pDisplay = console()->mpMainDisplay;
+        return QRect(pDisplay->mapTo(console(), QPoint()), pDisplay->size());
+    }
+
+    QRect lineInConsole() const { return QRect(line()->mapTo(console(), QPoint()), line()->size()); }
+
+    int markedLines() const
+    {
+        int lines = 0;
+        for (const auto& row : console()->buffer.buffer) {
+            lines += std::any_of(row.cbegin(), row.cend(), [](const TChar& character) {
+                return character.isFound();
+            });
+        }
+        return lines;
+    }
+
+    // What a case searched for stays out of the next one's way
+    void forgetSearch()
+    {
+        console()->buffer.clearSearchHighlights();
+        searchField()->clear();
+        if (console()->mpAction_searchCaseSensitive->isChecked()) {
+            console()->mpAction_searchCaseSensitive->trigger();
+        }
+    }
+
+    // The card a theme made of the profile's input line colours gives, which the main console's find bar is drawn as
+    static QColor inputLineCard(const QColor& background, const QColor& text)
+    {
+        QPalette palette = QApplication::palette();
+        palette.setColor(QPalette::Window, background);
+        palette.setColor(QPalette::Base, background);
+        palette.setColor(QPalette::WindowText, text);
+        palette.setColor(QPalette::Text, text);
+        return uiDesign::themeTokens(palette).card;
+    }
+
+    static QWidget* topChildWidget(const QWidget* pParent)
+    {
+        const QObjectList& children = pParent->children();
+        for (auto it = children.crbegin(); it != children.crend(); ++it) {
+            if (auto pWidget = qobject_cast<QWidget*>(*it)) {
+                return pWidget;
+            }
+        }
+        return nullptr;
+    }
+
+    // Find from the input line, placed where asked in the main window
+    void findWhilePlaced(const QString& placement)
+    {
+        activateMainWindow();
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry(%1)").arg(placement)), qsl("true"));
+        TestPixels::settle();
+        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(line()));
+        QTest::keyClick(line(), Qt::Key_F, Qt::ControlModifier);
+        TestPixels::settle();
+        QVERIFY2(findBar() && !findBar()->isHidden(), "Find with the input line placed brought no find bar up");
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(searchField()));
+    }
+
+    // What putting the bar away must leave: the search widgets back in the footer row in their old places, the
+    // keyboard back on the input line, and nothing left marked
+    void verifyTheFindBarWentAway()
+    {
+        QVERIFY2(findBar()->isHidden(), "the find bar stayed up");
+        QCOMPARE(footSearchPlaces(), qsl("0,1,2"));
+        for (QWidget* pWidget : searchWidgets()) {
+            QCOMPARE(pWidget->parentWidget(), footSearchRow()->parentWidget());
+        }
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(line()));
+        QCOMPARE(markedLines(), 0);
+        QVERIFY2(console()->mainCommandLinePlaced(), "putting the find bar away put the input line back in the footer");
+        QVERIFY(foot()->isHidden());
     }
 
 private slots:
@@ -440,7 +542,7 @@ private slots:
         QVERIFY(!recordedOtherLine());
     }
 
-    void test_findWhilePlacedLeavesTheFooterAndKeyboardAlone()
+    void test_findWhilePlacedLeavesTheFooterAndCompactModeAlone()
     {
         activateMainWindow();
         const bool compactBefore = mpHost->getCompactInputLine();
@@ -461,8 +563,262 @@ private slots:
         QVERIFY2(foot()->isHidden(), "Find brought the footer back");
         QVERIFY2(mpHost->getCompactInputLine(), "Find switched the compact input line off");
         QVERIFY(mudlet::self()->dactionInputLine->isChecked());
-        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(line()));
+        QVERIFY2(findBar() && !findBar()->isHidden(), "Find brought no find bar up");
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(searchField()));
         QCOMPARE(movesSeen(), qsl("placed"));
+    }
+
+    void test_findWhilePlacedShowsTheFindBarOverTheText()
+    {
+        const auto forget = qScopeGuard([this]() {
+            console()->clearSelection();
+            forgetSearch();
+        });
+        activateMainWindow();
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry(20, 40, 400, 40)")), qsl("true"));
+        TestPixels::settle();
+        console()->clear();
+        console()->print(qsl("qzxfindbarword\n"));
+        console()->mUpperPane->slot_selectAll();
+        QVERIFY(!console()->mUpperPane->mSelectedRegion.isEmpty());
+        QVERIFY2(!findBar() || findBar()->isHidden(), "the find bar was up before Find");
+
+        QTest::keyClick(line(), Qt::Key_F, Qt::ControlModifier);
+        TestPixels::settle();
+        QWidget* pBar = findBar();
+        QVERIFY2(pBar && !pBar->isHidden(), "Find with the input line placed brought no find bar up");
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(searchField()));
+        QCOMPARE(pBar->parentWidget(), static_cast<QWidget*>(console()));
+        QCOMPARE(topChildWidget(console()), pBar);
+        QVERIFY(pBar->isVisible());
+        QVERIFY(pBar->findChild<QToolButton*>(qsl("consoleFindBarClose")));
+        for (QWidget* pWidget : searchWidgets()) {
+            QCOMPARE(pWidget->parentWidget(), pBar);
+            QVERIFY(pWidget->isVisible());
+        }
+        QCOMPARE(footSearchPlaces(), qsl("-1,-1,-1"));
+
+        const QRect text = textArea();
+        const QRect bar = pBar->geometry();
+        QVERIFY2(text.contains(bar), qPrintable(qsl("the find bar at %1 is not inside the text at %2").arg(rectText(bar), rectText(text))));
+        QVERIFY2(bar.center().x() > text.center().x() && bar.center().y() > text.center().y(),
+                 qPrintable(qsl("the find bar at %1 is not in the lower right of the text at %2").arg(rectText(bar), rectText(text))));
+
+        QCOMPARE(searchField()->text(), qsl("qzxfindbarword"));
+        QCOMPARE(searchField()->selectedText(), qsl("qzxfindbarword"));
+        QVERIFY(foot()->isHidden());
+        QCOMPARE(movesSeen(), qsl("placed"));
+    }
+
+    void test_escapeInTheFindBarPutsItAway()
+    {
+        const auto forget = qScopeGuard([this]() {
+            forgetSearch();
+        });
+        console()->print(qsl("qzxescapeword\n"));
+        findWhilePlaced(qsl("20, 40, 400, 40"));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QTest::keyClicks(searchField(), qsl("qzxescapeword"));
+        QTest::keyClick(searchField(), Qt::Key_Return);
+        QVERIFY2(markedLines() > 0, "the search marked nothing, so clearing it would prove nothing");
+
+        QTest::keyClick(searchField(), Qt::Key_Escape);
+        TestPixels::settle();
+        verifyTheFindBarWentAway();
+        QCOMPARE(movesSeen(), qsl("placed"));
+    }
+
+    void test_theCloseButtonPutsTheFindBarAway()
+    {
+        const auto forget = qScopeGuard([this]() {
+            forgetSearch();
+        });
+        console()->print(qsl("qzxcloseword\n"));
+        findWhilePlaced(qsl("20, 40, 400, 40"));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        searchField()->setText(qsl("qzxcloseword"));
+        console()->slot_searchBufferUp();
+        QVERIFY2(markedLines() > 0, "the search marked nothing, so clearing it would prove nothing");
+
+        auto* pClose = findBar()->findChild<QToolButton*>(qsl("consoleFindBarClose"));
+        QVERIFY(pClose);
+        QVERIFY(!pClose->accessibleName().isEmpty());
+        QVERIFY(pClose->toolTip().contains(QKeySequence(Qt::Key_Escape).toString(QKeySequence::NativeText)));
+        QTest::mouseClick(pClose, Qt::LeftButton);
+        TestPixels::settle();
+        verifyTheFindBarWentAway();
+    }
+
+    void test_theSearchGoesBackToTheFooterWithTheLine()
+    {
+        const auto forget = qScopeGuard([this]() {
+            forgetSearch();
+        });
+        const int fieldWidthBefore = searchField()->maximumWidth();
+        findWhilePlaced(qsl("20, 40, 400, 40"));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QVERIFY2(searchField()->maximumWidth() != fieldWidthBefore,
+                 "the field had the same width limit before Find as in the bar: the bar did not cap it, or an earlier trip back to the footer kept the cap");
+        QTest::keyClicks(searchField(), qsl("qzxfooterword"));
+        console()->mpAction_searchCaseSensitive->trigger();
+        QVERIFY(console()->mpAction_searchCaseSensitive->isChecked());
+
+        QCOMPARE(luaResults(qsl("resetMainCommandLineGeometry()")), qsl("true"));
+        TestPixels::settle();
+        QVERIFY(!console()->mainCommandLinePlaced());
+        QVERIFY2(findBar()->isHidden(), "the find bar stayed up with the input line back in the footer");
+        QVERIFY(!foot()->isHidden());
+        QCOMPARE(footSearchPlaces(), qsl("0,1,2"));
+        for (QWidget* pWidget : searchWidgets()) {
+            QVERIFY2(pWidget->isVisible(), qPrintable(qsl("%1 is not on show in the footer").arg(QString::fromLatin1(pWidget->metaObject()->className()))));
+        }
+        QCOMPARE(searchField()->maximumWidth(), fieldWidthBefore);
+        QCOMPARE(searchField()->text(), qsl("qzxfooterword"));
+        QVERIFY2(console()->mpAction_searchCaseSensitive->isChecked(), "the case option was lost on the way back");
+        bool caseOptionOnField = false;
+        for (QAction* pAction : searchField()->actions()) {
+            caseOptionOnField |= pAction->menu() && pAction->menu()->actions().contains(console()->mpAction_searchCaseSensitive);
+        }
+        QVERIFY2(caseOptionOnField, "the search field came back without its options menu");
+        // It had the keyboard in the bar, so it keeps it rather than the input line taking it
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(searchField()));
+        QCOMPARE(movesSeen(), qsl("placed,footer"));
+
+        console()->print(qsl("qzxfooterword\n"));
+        console()->slot_searchBufferUp();
+        QCOMPARE(markedLines(), 1);
+    }
+
+    void test_theFindBarFollowsTheTextAndKeepsOffThePlacedLine()
+    {
+        const QSize windowBefore = mudlet::self()->size();
+        const auto restore = qScopeGuard([windowBefore]() {
+            mudlet::self()->resize(windowBefore);
+            TestPixels::settle();
+        });
+        findWhilePlaced(qsl("20, 40, 400, 40"));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QWidget* pBar = findBar();
+        // From the text's lower right corner, which the bar hangs off
+        const auto offset = [this, pBar]() {
+            return textArea().bottomRight() - pBar->geometry().bottomRight();
+        };
+        const QPoint cornerOffset = offset();
+        const QRect barBefore = pBar->geometry();
+        mudlet::self()->resize(windowBefore.width() - 200, windowBefore.height() - 150);
+        TestPixels::settle();
+        QVERIFY2(pBar->geometry() != barBefore, "the find bar stayed where it was as the window shrank round it");
+        QCOMPARE(offset(), cornerOffset);
+        QVERIFY(textArea().contains(pBar->geometry()));
+
+        // Across the bar's corner, from the text's right edge to well past the bar's left one
+        const QRect text = console()->mpMainDisplay->geometry();
+        const int width = pBar->width() + 200;
+        const int x = text.right() + 1 - width;
+        const int y = text.bottom() + 1 - 50;
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry(%1, %2, %3, 40)").arg(QString::number(x), QString::number(y), QString::number(width))), qsl("true"));
+        TestPixels::settle();
+        QVERIFY2(!pBar->isHidden(), "moving the placed line put the find bar away");
+        QVERIFY2(!pBar->geometry().intersects(lineInConsole()), qPrintable(qsl("the find bar at %1 covers the line at %2").arg(rectText(pBar->geometry()), rectText(lineInConsole()))));
+        QCOMPARE(pBar->geometry().bottom() + 1 + 6, lineInConsole().top());
+        // Straight up, not along
+        QCOMPARE(offset().x(), cornerOffset.x());
+
+        // Growing upward from its bottom edge, the line pushes the bar up with it
+        QVERIFY(runLua(qsl("printCmdLine('main', 'one\\ntwo\\nthree\\nfour')")));
+        TestPixels::settle();
+        QVERIFY(line()->height() > 40);
+        QVERIFY2(!pBar->geometry().intersects(lineInConsole()), qPrintable(qsl("the find bar at %1 covers the grown line at %2").arg(rectText(pBar->geometry()), rectText(lineInConsole()))));
+        QCOMPARE(pBar->geometry().bottom() + 1 + 6, lineInConsole().top());
+        QVERIFY(runLua(qsl("clearCmdLine('main')")));
+        TestPixels::settle();
+
+        // Out of the bar's way again, the bar goes back to its corner
+        QCOMPARE(luaResults(qsl("setMainCommandLineGeometry(20, 40, 400, 40)")), qsl("true"));
+        TestPixels::settle();
+        QCOMPARE(offset(), cornerOffset);
+    }
+
+    // No script can set these colours; import and the settings dialog write the two members and restyle the main
+    // console, which has to carry the change to the bar over its text
+    void test_theFindBarTakesItsTonesFromTheInputLineColours()
+    {
+        const QColor priorBackground = mpHost->mCommandLineBgColor;
+        const QColor priorText = mpHost->mCommandLineFgColor;
+        const auto restore = qScopeGuard([this, priorBackground, priorText]() {
+            mpHost->mCommandLineBgColor = priorBackground;
+            mpHost->mCommandLineFgColor = priorText;
+            mpHost->applyMainConsoleColors();
+            forgetSearch();
+            TestPixels::settle();
+        });
+        findWhilePlaced(qsl("20, 40, 400, 40"));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QWidget* pBar = findBar();
+        // Inside the hairline, left of the search field
+        const auto cardShown = [this, pBar]() {
+            return TestPixels::sampled(TestPixels::shot(console()), pBar->mapTo(console(), QPoint(3, pBar->height() / 2)));
+        };
+        const auto verifyTheCard = [pBar, &cardShown](const QColor& card) {
+            QVERIFY2(pBar->styleSheet().contains(qsl("background-color: %1;").arg(card.name())),
+                     qPrintable(qsl("the find bar's sheet does not have the card %1: %2").arg(card.name(), pBar->styleSheet())));
+            const QColor shown = cardShown();
+            QVERIFY2(TestPixels::readsAs(shown, card, 2), qPrintable(qsl("the find bar is painted %1, not its card %2").arg(shown.name(), card.name())));
+        };
+
+        const QColor cardBefore = inputLineCard(priorBackground, priorText);
+        QVERIFY2(cardBefore != uiDesign::themeTokens().card, "the profile's input line colours make the app's own card, so the case proves nothing");
+        verifyTheCard(cardBefore);
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+
+        mpHost->mCommandLineBgColor = QColor(250, 240, 220);
+        mpHost->mCommandLineFgColor = QColor(20, 40, 120);
+        mpHost->applyMainConsoleColors();
+        TestPixels::settle();
+        const QColor cardAfter = inputLineCard(mpHost->mCommandLineBgColor, mpHost->mCommandLineFgColor);
+        QVERIFY2(cardAfter != cardBefore, "the new colours make the old card, so nothing is tested");
+        QVERIFY2(!pBar->isHidden(), "changing the colours put the find bar away");
+        verifyTheCard(cardAfter);
+    }
+
+    void test_findWithTheLineInTheFooterBringsNoFindBar()
+    {
+        activateMainWindow();
+        const bool barBefore = findBar();
+        const bool compactBefore = mpHost->getCompactInputLine();
+        const auto restore = qScopeGuard([this, compactBefore]() {
+            mpHost->setCompactInputLine(compactBefore);
+            mudlet::self()->dactionInputLine->setChecked(compactBefore);
+        });
+        mpHost->setCompactInputLine(true);
+        mudlet::self()->dactionInputLine->setChecked(true);
+
+        QTest::keyClick(line(), Qt::Key_F, Qt::ControlModifier);
+        TestPixels::settle();
+        QCOMPARE(static_cast<bool>(findBar()), barBefore);
+        QVERIFY2(!findBar() || findBar()->isHidden(), "Find with the input line in the footer brought the find bar up");
+        QCOMPARE(footSearchPlaces(), qsl("0,1,2"));
+        QVERIFY2(!mpHost->getCompactInputLine(), "Find left the compact input line on, hiding the search field it went to");
+        QVERIFY(!mudlet::self()->dactionInputLine->isChecked());
+        QVERIFY(searchField()->isVisible());
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(searchField()));
+
+        QTest::keyClick(searchField(), Qt::Key_Escape);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(line()));
+        QCOMPARE(footSearchPlaces(), qsl("0,1,2"));
+        QCOMPARE(movesSeen(), QString());
     }
 
     void test_theCompactToggleOnlyBringsAPlacedLineBack()
