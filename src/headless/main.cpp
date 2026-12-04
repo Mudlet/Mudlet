@@ -1217,7 +1217,8 @@ int run(int argc, char* argv[])
             // A script's setMainWindowSize() cannot resize the terminal, so the game is told the terminal's size again;
             // given from the handler, so the session takes it as its answer and a script asking again settles
             QObject::connect(session.get(), &THeadlessSession::mainWindowResizeRequested, app, followTerminal);
-            // For a resize during the load, before SIGWINCH was caught
+            // For a resize during the load, before SIGWINCH was caught, and a script's setMainWindowSize() then whose
+            // request came while nothing was connected to hear it
             followTerminal();
         }
 #endif

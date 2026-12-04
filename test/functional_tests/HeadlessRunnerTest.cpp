@@ -2311,6 +2311,7 @@ registerAnonymousEventHandler("sysWindowResizeEvent", function() record("resized
         QCOMPARE(readFile(recordPath), qsl("80x30\nresized 70x20\nsysExitEvent\n"));
     }
 
+    // Only standard output's terminal counts, as for output piped to a file from a terminal
     void test_outputToAPipeHasTheDefaultSize()
     {
         const QString name = qsl("Headless Runner Pipe Size");
@@ -2319,8 +2320,26 @@ registerAnonymousEventHandler("sysWindowResizeEvent", function() record("resized
                                       qsl(R"lua(record(getColumnCount() .. "x" .. getRowCount())
 registerAnonymousEventHandler("sysWindowResizeEvent", function() record("resized") end))lua"),
                                       recordPath));
+        const int terminal = ::posix_openpt(O_RDWR | O_NOCTTY);
+        QVERIFY(terminal >= 0);
+        const auto closeTerminal = qScopeGuard([terminal]() {
+            ::close(terminal);
+        });
+        QVERIFY(::grantpt(terminal) == 0 && ::unlockpt(terminal) == 0);
+        const int input = ::open(::ptsname(terminal), O_RDWR | O_NOCTTY);
+        QVERIFY(input >= 0);
+        winsize size{};
+        size.ws_col = 80;
+        size.ws_row = 30;
+        QVERIFY(::ioctl(input, TIOCSWINSZ, &size) == 0);
+        QVERIFY(::fcntl(terminal, F_SETFD, FD_CLOEXEC) == 0 && ::fcntl(input, F_SETFD, FD_CLOEXEC) == 0);
+
         QProcess child;
+        child.setChildProcessModifier([input]() {
+            ::dup2(input, STDIN_FILENO);
+        });
         startChild(child, {qsl("-p"), name, qsl("--offline"), qsl("--no-stdin"), qsl("-e"), qsl("closeMudlet()")});
+        ::close(input);
         QTRY_COMPARE_WITH_TIMEOUT(child.state(), QProcess::NotRunning, scmFinishTimeoutMs);
         const QString standardError = textOf(child.readAllStandardError());
         QVERIFY2(child.exitCode() == 0, qPrintable(qsl("exit code %1, stderr: %2").arg(child.exitCode()).arg(standardError)));
@@ -2374,16 +2393,21 @@ if file then file:close() end)lua")
             }
         });
         QVERIFY(child.waitForStarted(scmFinishTimeoutMs));
+        // Taken now, as processId() of a child that has ended is 0, which kill() takes for this process's group
+        const auto pid = static_cast<pid_t>(child.processId());
+        QVERIFY(pid > 0);
         QTRY_COMPARE_WITH_TIMEOUT((drain(), readFile(recordPath)), qsl("80x30\n"), scmFinishTimeoutMs);
         size.ws_col = 70;
         size.ws_row = 20;
         QVERIFY(::ioctl(terminal, TIOCSWINSZ, &size) == 0);
+        // As the terminal would send it, were it the child's controlling one
+        QVERIFY(::kill(pid, SIGWINCH) == 0);
         QFile go(goPath);
         QVERIFY(go.open(QIODevice::WriteOnly));
         go.close();
         QTRY_COMPARE_WITH_TIMEOUT((drain(), readFile(recordPath)), qsl("80x30\nresized 70x20\n"), scmFinishTimeoutMs);
 
-        QVERIFY(::kill(static_cast<pid_t>(child.processId()), SIGTERM) == 0);
+        QVERIFY(::kill(pid, SIGTERM) == 0);
         QTRY_COMPARE_WITH_TIMEOUT((drain(), child.state()), QProcess::NotRunning, scmFinishTimeoutMs);
         const QString standardError = textOf(child.readAllStandardError());
         QVERIFY2(child.exitCode() == 128 + SIGTERM, qPrintable(qsl("exit code %1, stderr: %2").arg(child.exitCode()).arg(standardError)));
@@ -2508,7 +2532,7 @@ end))lua"),
         });
         QVERIFY(child.waitForStarted(scmFinishTimeoutMs));
         QTRY_VERIFY_WITH_TIMEOUT((drain(), server.clientConnected()), scmFinishTimeoutMs);
-        // IAC DO NAWS; a loop would regrid the main console each turn, and NAWS waits 0.3s for it to settle
+        // IAC DO NAWS
         server.sendRaw(QByteArray("\xff\xfd\x1f", 3));
         QTRY_VERIFY_WITH_TIMEOUT((drain(), server.nawsUpdates().contains(QSize(80, 30))), 5000);
         // The terminal's size was the main window's before the script ran
@@ -2518,6 +2542,7 @@ end))lua"),
         size.ws_col = 100;
         QVERIFY(::ioctl(terminal, TIOCSWINSZ, &size) == 0);
         QVERIFY(::kill(static_cast<pid_t>(child.processId()), SIGWINCH) == 0);
+        // A loop would regrid the main console each turn, and NAWS waits 0.3s for it to settle
         QTRY_VERIFY_WITH_TIMEOUT((drain(), server.nawsUpdates().contains(QSize(100, 30))), 5000);
         // The terminal's size, the script's and the terminal's again
         server.sendRaw(QByteArray("headless count\r\n"));
