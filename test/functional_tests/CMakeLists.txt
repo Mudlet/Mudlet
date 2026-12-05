@@ -802,6 +802,10 @@ set_tests_properties(ProfileSwitchMiniconsoleTest PROPERTIES TIMEOUT 300)
 # ActionBarPlacementTest takes 36 to 60s on the macOS arm64 CI runners, around the default 60s
 set_tests_properties(ActionBarPlacementTest PROPERTIES TIMEOUT 300)
 
+# AboutDialogShellTest changes the appearance about a dozen times, each restyling the whole application:
+# 23s on a fast machine, past the default 60s on the macOS arm64 CI runners
+set_tests_properties(AboutDialogShellTest PROPERTIES TIMEOUT 300)
+
 # NawsWidthReportTest ran out of the default 60s on a Windows CI runner with every case so far passing
 set_tests_properties(NawsWidthReportTest PROPERTIES TIMEOUT 300)
 
