@@ -861,7 +861,7 @@ private slots:
             QCoreApplication::processEvents();
             const QString cutOff = howTheDroppedListIsCutOff(pCombo);
             QStringList alsoShown;
-            for (QWidget* pChild : pList->window()->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
+            for (QWidget* pChild : pList->window()->findChildren<QWidget*>(Qt::FindDirectChildrenOnly)) {
                 if (pChild != pList && pChild->isVisible()) {
                     alsoShown << QLatin1StringView(pChild->metaObject()->className());
                 }
