@@ -53,6 +53,7 @@
 
 #include <algorithm>
 #include <memory>
+#include <optional>
 
 XMLimport::XMLimport(Host* pH)
 : mpHost(pH)
@@ -815,6 +816,21 @@ void XMLimport::readHost(Host* pHost)
         pHost->setAccessibleLabels(attributes().value(qsl("accessibleLabels")) == YES);
     }
     setBoolAttributeWithDefault(qsl("enableOSC8Hyperlinks"), pHost->mEnableOSC8Hyperlinks, true);
+    // Applied once the rest of the host is read, through the setter: turning it off commits what Markdown holds, and
+    // a package's host section is read into a live profile
+    std::optional<bool> enableMarkdown;
+    if (attributes().hasAttribute(qsl("enableMarkdown"))) {
+        enableMarkdown = attributes().value(qsl("enableMarkdown")) == YES;
+    }
+    // Set before it, so the main window's view is chosen once, from all three
+    std::optional<bool> pageLayout;
+    if (attributes().hasAttribute(qsl("pageLayout"))) {
+        pageLayout = attributes().value(qsl("pageLayout")) == YES;
+    }
+    std::optional<bool> formattedTextSeen;
+    if (attributes().hasAttribute(qsl("formattedTextSeen"))) {
+        formattedTextSeen = attributes().value(qsl("formattedTextSeen")) == YES;
+    }
     setBoolAttributeWithDefault(qsl("enableClosedCaption"), pHost->mEnableClosedCaption, false);
     setBoolAttributeWithDefault(qsl("mEnableMTTS"), pHost->mEnableMTTS, true);
     setBoolAttributeWithDefault(qsl("mEnableMNES"), pHost->mEnableMNES, false);
@@ -1343,6 +1359,17 @@ void XMLimport::readHost(Host* pHost)
         model.setWrapAt(pHost->mWrapAt);
         model.setIndentCount(pHost->mWrapIndentCount);
         model.setHangingIndentCount(pHost->mWrapHangingIndentCount);
+    }
+    if (formattedTextSeen) {
+        pHost->mFormattedTextSeen = *formattedTextSeen;
+    }
+    if (pageLayout) {
+        pHost->mPageLayoutEnabled = *pageLayout;
+    }
+    if (enableMarkdown && *enableMarkdown != pHost->mEnableMarkdown) {
+        pHost->setEnableMarkdown(*enableMarkdown);
+    } else if (pageLayout || formattedTextSeen) {
+        pHost->updateMainWindowView();
     }
 }
 
