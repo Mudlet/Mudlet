@@ -450,20 +450,15 @@ private slots:
 
         const QColor inkBefore = pList->palette().color(QPalette::Text);
         const QColor chosenInkBefore = pList->palette().color(QPalette::HighlightedText);
+        const auto focused = [pList]() {
+            return pList->hasFocus();
+        };
         pList->setFocus(Qt::TabFocusReason);
-        QVERIFY(QTest::qWaitFor(
-                [pList]() {
-                    return pList->hasFocus();
-                },
-                2000));
+        QVERIFY(QTest::qWaitFor(focused, 2000));
         const QColor tabbed = topEdge();
         pList->clearFocus();
         QTest::mouseClick(pList->viewport(), Qt::LeftButton, Qt::NoModifier, pList->visualItemRect(pRow).center());
-        QVERIFY(QTest::qWaitFor(
-                [pList]() {
-                    return pList->hasFocus();
-                },
-                2000));
+        QVERIFY(QTest::qWaitFor(focused, 2000));
         const QColor clicked = topEdge();
         const QColor inkAfter = pList->palette().color(QPalette::Text);
         const QColor chosenInkAfter = pList->palette().color(QPalette::HighlightedText);

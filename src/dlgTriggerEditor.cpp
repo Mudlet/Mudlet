@@ -973,55 +973,43 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
         });
     }
 
+    const auto showViewFromAction = [this](void (dlgTriggerEditor::*showView)()) {
+        return [this, showView]() {
+            const QScopedValueRollback focusReason(mPanelTreeFocusReason, viewActionFocusReason());
+            leaveFolderView();
+            (this->*showView)();
+        };
+    };
+
     QAction* viewTriggerAction = new QAction(QIcon(qsl(":/icons/tools-wizard.png")), tr("Triggers"), this);
     viewTriggerAction->setStatusTip(tr("Show Triggers"));
     viewTriggerAction->setToolTip(qsl("%1 (%2)").arg(tr("Show Triggers"), QKeySequence(Qt::CTRL | Qt::Key_1).toString(QKeySequence::NativeText)));
     viewTriggerAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_1));
-    connect(viewTriggerAction, &QAction::triggered, this, [this]() {
-        const QScopedValueRollback focusReason(mPanelTreeFocusReason, viewActionFocusReason());
-        leaveFolderView();
-        slot_showTriggers();
-    });
+    connect(viewTriggerAction, &QAction::triggered, this, showViewFromAction(&dlgTriggerEditor::slot_showTriggers));
 
     QAction* viewAliasAction = new QAction(QIcon(qsl(":/icons/system-users.png")), tr("Aliases"), this);
     viewAliasAction->setStatusTip(tr("Show Aliases"));
     viewAliasAction->setToolTip(qsl("%1 (%2)").arg(tr("Show Aliases"), QKeySequence(Qt::CTRL | Qt::Key_2).toString(QKeySequence::NativeText)));
     viewAliasAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_2));
-    connect(viewAliasAction, &QAction::triggered, this, [this]() {
-        const QScopedValueRollback focusReason(mPanelTreeFocusReason, viewActionFocusReason());
-        leaveFolderView();
-        slot_showAliases();
-    });
+    connect(viewAliasAction, &QAction::triggered, this, showViewFromAction(&dlgTriggerEditor::slot_showAliases));
 
     QAction* viewScriptsAction = new QAction(QIcon(qsl(":/icons/document-properties.png")), tr("Scripts"), this);
     viewScriptsAction->setStatusTip(tr("Show Scripts"));
     viewScriptsAction->setToolTip(qsl("%1 (%2)").arg(tr("Show Scripts"), QKeySequence(Qt::CTRL | Qt::Key_3).toString(QKeySequence::NativeText)));
     viewScriptsAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_3));
-    connect(viewScriptsAction, &QAction::triggered, this, [this]() {
-        const QScopedValueRollback focusReason(mPanelTreeFocusReason, viewActionFocusReason());
-        leaveFolderView();
-        slot_showScripts();
-    });
+    connect(viewScriptsAction, &QAction::triggered, this, showViewFromAction(&dlgTriggerEditor::slot_showScripts));
 
     QAction* showTimersAction = new QAction(QIcon(qsl(":/icons/chronometer.png")), tr("Timers"), this);
     showTimersAction->setStatusTip(tr("Show Timers"));
     showTimersAction->setToolTip(qsl("%1 (%2)").arg(tr("Show Timers"), QKeySequence(Qt::CTRL | Qt::Key_4).toString(QKeySequence::NativeText)));
     showTimersAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_4));
-    connect(showTimersAction, &QAction::triggered, this, [this]() {
-        const QScopedValueRollback focusReason(mPanelTreeFocusReason, viewActionFocusReason());
-        leaveFolderView();
-        slot_showTimers();
-    });
+    connect(showTimersAction, &QAction::triggered, this, showViewFromAction(&dlgTriggerEditor::slot_showTimers));
 
     QAction* viewKeysAction = new QAction(QIcon(qsl(":/icons/preferences-desktop-keyboard.png")), tr("Keys"), this);
     viewKeysAction->setStatusTip(tr("Show Keybindings"));
     viewKeysAction->setToolTip(qsl("%1 (%2)").arg(tr("Show Keybindings"), QKeySequence(Qt::CTRL | Qt::Key_5).toString(QKeySequence::NativeText)));
     viewKeysAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_5));
-    connect(viewKeysAction, &QAction::triggered, this, [this]() {
-        const QScopedValueRollback focusReason(mPanelTreeFocusReason, viewActionFocusReason());
-        leaveFolderView();
-        slot_showKeys();
-    });
+    connect(viewKeysAction, &QAction::triggered, this, showViewFromAction(&dlgTriggerEditor::slot_showKeys));
 
     QAction* viewVarsAction = new QAction(QIcon(qsl(":/icons/variables.png")), tr("Variables"), this);
     viewVarsAction->setStatusTip(tr("Show Variables"));
@@ -1036,11 +1024,7 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     viewActionAction->setStatusTip(tr("Show Buttons"));
     viewActionAction->setToolTip(qsl("%1 (%2)").arg(tr("Show Buttons"), QKeySequence(Qt::CTRL | Qt::Key_7).toString(QKeySequence::NativeText)));
     viewActionAction->setShortcut(QKeySequence(Qt::CTRL | Qt::Key_7));
-    connect(viewActionAction, &QAction::triggered, this, [this]() {
-        const QScopedValueRollback focusReason(mPanelTreeFocusReason, viewActionFocusReason());
-        leaveFolderView();
-        slot_showActions();
-    });
+    connect(viewActionAction, &QAction::triggered, this, showViewFromAction(&dlgTriggerEditor::slot_showActions));
 
     //: Row of the editor's sidebar that shows every item type together, grouped by folder
     mpViewFoldersAction = new QAction(tr("Folders"), this);

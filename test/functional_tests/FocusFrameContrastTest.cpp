@@ -630,6 +630,9 @@ private slots:
     {
         TestPixels::setAppearanceAndWait(enums::Appearance::dark, mpEditor);
         const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+        const auto framed = [&tokens](const QColor& edge) {
+            return TestPixels::distance(edge, tokens.focus) <= scmSameInk;
+        };
         showTheTrigger();
         QTreeWidget* pTree = mpEditor->treeWidget_triggers;
         mpEditor->activateWindow();
@@ -639,12 +642,11 @@ private slots:
         const QColor inkBefore = pTree->palette().color(QPalette::Text);
         const QColor chosenInkBefore = pTree->palette().color(QPalette::HighlightedText);
 
+        const auto focused = [pTree]() {
+            return pTree->hasFocus();
+        };
         pTree->setFocus(Qt::TabFocusReason);
-        QVERIFY(QTest::qWaitFor(
-                [pTree]() {
-                    return pTree->hasFocus();
-                },
-                2000));
+        QVERIFY(QTest::qWaitFor(focused, 2000));
         const QColor tabbed = topEdgeOf(pTree, mpTriggerItem);
         moveFocusAway();
         // As the editor's own code hands a tree the keyboard after a click on the sidebar
@@ -657,12 +659,7 @@ private slots:
         moveFocusAway();
 
         QTest::mouseClick(pTree->viewport(), Qt::LeftButton, Qt::NoModifier, pTree->visualItemRect(mpTriggerItem).center());
-        QVERIFY2(QTest::qWaitFor(
-                         [pTree]() {
-                             return pTree->hasFocus();
-                         },
-                         2000),
-                 "SETUP: a click on the trigger's row did not give the tree the focus");
+        QVERIFY2(QTest::qWaitFor(focused, 2000), "SETUP: a click on the trigger's row did not give the tree the focus");
         QCOMPARE(pTree->currentItem(), mpTriggerItem);
         const QColor clicked = topEdgeOf(pTree, mpTriggerItem);
 
@@ -717,30 +714,26 @@ private slots:
                        "%7 after Ctrl+1 on its own view, %8 after the next section, %9 after Ctrl+1 from another view")
                            .arg(tabbed.name(), handed.name(), clicked.name(), keyed.name(), clickedAfterKeys.name(), afterSuper.name(), sameViewShortcut.name(), sectioned.name(), viewed.name())
                 << qsl("and %1 chosen on the sidebar, against a focus colour of %2").arg(sidebarChosen.name(), tokens.focus.name());
-        QVERIFY2(TestPixels::distance(tabbed, tokens.focus) <= scmSameInk,
-                 qPrintable(qsl("tabbed into, the current row's top edge reads %1 rather than the focus colour %2").arg(tabbed.name(), tokens.focus.name())));
-        QVERIFY2(TestPixels::distance(handed, tokens.focus) > scmSameInk, qPrintable(qsl("handed the keyboard from code, the row shows the focus frame %1").arg(handed.name())));
-        QVERIFY2(TestPixels::distance(clicked, tokens.focus) > scmSameInk, qPrintable(qsl("a click left the focus frame %1 on the row it chose").arg(clicked.name())));
-        QVERIFY2(TestPixels::distance(keyed, tokens.focus) <= scmSameInk,
-                 qPrintable(qsl("after End the current row's top edge reads %1 rather than the focus colour %2").arg(keyed.name(), tokens.focus.name())));
-        QVERIFY2(TestPixels::distance(clickedAfterKeys, tokens.focus) > scmSameInk,
-                 qPrintable(qsl("a click on the row the keyboard was on left the focus frame %1 on it").arg(clickedAfterKeys.name())));
+        QVERIFY2(framed(tabbed), qPrintable(qsl("tabbed into, the current row's top edge reads %1 rather than the focus colour %2").arg(tabbed.name(), tokens.focus.name())));
+        QVERIFY2(!framed(handed), qPrintable(qsl("handed the keyboard from code, the row shows the focus frame %1").arg(handed.name())));
+        QVERIFY2(!framed(clicked), qPrintable(qsl("a click left the focus frame %1 on the row it chose").arg(clicked.name())));
+        QVERIFY2(framed(keyed), qPrintable(qsl("after End the current row's top edge reads %1 rather than the focus colour %2").arg(keyed.name(), tokens.focus.name())));
+        QVERIFY2(!framed(clickedAfterKeys), qPrintable(qsl("a click on the row the keyboard was on left the focus frame %1 on it").arg(clickedAfterKeys.name())));
         // The frame's style pass may not take the inks the editor gave the tree after its sheet
         QVERIFY2(inkAfter == inkBefore && chosenInkAfter == chosenInkBefore,
                  qPrintable(
                          qsl("the tree's row inks went from %1 and %2 to %3 and %4 as the frame came and went").arg(inkBefore.name(), chosenInkBefore.name(), inkAfter.name(), chosenInkAfter.name())));
-        QVERIFY2(TestPixels::distance(afterSuper, tokens.focus) > scmSameInk, qPrintable(qsl("the Windows key put the focus frame %1 on the clicked row").arg(afterSuper.name())));
-        QVERIFY2(TestPixels::distance(sameViewShortcut, tokens.focus) <= scmSameInk,
+        QVERIFY2(!framed(afterSuper), qPrintable(qsl("the Windows key put the focus frame %1 on the clicked row").arg(afterSuper.name())));
+        QVERIFY2(framed(sameViewShortcut),
                  qPrintable(
                          qsl("after Ctrl+1 with the tree holding the keyboard the current row's top edge reads %1 rather than the focus colour %2").arg(sameViewShortcut.name(), tokens.focus.name())));
         QVERIFY2(sectionReachedTheTree, "SETUP: the next section from the code is not the trigger tree");
-        QVERIFY2(TestPixels::distance(sectioned, tokens.focus) <= scmSameInk,
+        QVERIFY2(framed(sectioned),
                  qPrintable(qsl("after the next section from the code the current row's top edge reads %1 rather than the focus colour %2").arg(sectioned.name(), tokens.focus.name())));
         QVERIFY2(viewShortcutReachedTheTree, "SETUP: Ctrl+1 from the scripts' code did not reach the trigger tree");
-        QVERIFY2(TestPixels::distance(viewed, tokens.focus) <= scmSameInk,
-                 qPrintable(qsl("after Ctrl+1 the current row's top edge reads %1 rather than the focus colour %2").arg(viewed.name(), tokens.focus.name())));
+        QVERIFY2(framed(viewed), qPrintable(qsl("after Ctrl+1 the current row's top edge reads %1 rather than the focus colour %2").arg(viewed.name(), tokens.focus.name())));
         QVERIFY2(sidebarReachedTheTree, "SETUP: a click on the sidebar's Triggers row did not give the trigger tree the keyboard");
-        QVERIFY2(TestPixels::distance(sidebarChosen, tokens.focus) > scmSameInk, qPrintable(qsl("a click on the sidebar put the focus frame %1 on the tree it opened").arg(sidebarChosen.name())));
+        QVERIFY2(!framed(sidebarChosen), qPrintable(qsl("a click on the sidebar put the focus frame %1 on the tree it opened").arg(sidebarChosen.name())));
     }
 
     // A paste opens the view of what was pasted, and the keyboard's frame goes along only if the keyboard did
@@ -748,6 +741,9 @@ private slots:
     {
         TestPixels::setAppearanceAndWait(enums::Appearance::dark, mpEditor);
         const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+        const auto framed = [&tokens](const QColor& edge) {
+            return TestPixels::distance(edge, tokens.focus) <= scmSameInk;
+        };
         mpEditor->activateWindow();
         QVERIFY(QTest::qWaitForWindowActive(mpEditor));
         QTreeWidget* pTriggers = mpEditor->treeWidget_triggers;
@@ -790,9 +786,8 @@ private slots:
         qInfo().noquote() << qsl("  the pasted alias's row reads %1 pasted with Ctrl+V and %2 pasted by mouse into a tree just clicked, against a focus colour of %3")
                                      .arg(keyedPaste.name(), clickedPaste.name(), tokens.focus.name());
         QVERIFY2(keyedPasteOpenedTheAliases && clickedPasteOpenedTheAliases, "SETUP: pasting an alias from the trigger tree did not hand the aliases the keyboard");
-        QVERIFY2(TestPixels::distance(keyedPaste, tokens.focus) <= scmSameInk,
-                 qPrintable(qsl("pasted from the keyboard, the alias's row reads %1 rather than the focus colour %2").arg(keyedPaste.name(), tokens.focus.name())));
-        QVERIFY2(TestPixels::distance(clickedPaste, tokens.focus) > scmSameInk, qPrintable(qsl("pasted into a tree just clicked, the alias's row shows the focus frame %1").arg(clickedPaste.name())));
+        QVERIFY2(framed(keyedPaste), qPrintable(qsl("pasted from the keyboard, the alias's row reads %1 rather than the focus colour %2").arg(keyedPaste.name(), tokens.focus.name())));
+        QVERIFY2(!framed(clickedPaste), qPrintable(qsl("pasted into a tree just clicked, the alias's row shows the focus frame %1").arg(clickedPaste.name())));
     }
 };
 

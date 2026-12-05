@@ -816,21 +816,7 @@ protected:
         switch (pEvent->type()) {
         case QEvent::FocusIn:
             if (pWatched == mpView) {
-                switch (static_cast<QFocusEvent*>(pEvent)->reason()) {
-                case Qt::TabFocusReason:
-                case Qt::BacktabFocusReason:
-                case Qt::ShortcutFocusReason:
-                    setShown(true);
-                    break;
-                case Qt::MouseFocusReason:
-                // A window handing a view the keyboard from code mostly does so after a click, and a key brings it back
-                case Qt::OtherFocusReason:
-                    setShown(false);
-                    break;
-                default:
-                    // Coming back from another window or a menu keeps what was shown before
-                    break;
-                }
+                followFocusReason(static_cast<QFocusEvent*>(pEvent)->reason());
             }
             break;
         // A shortcut is taken before its key press reaches the view, and may hand the view the keyboard it already has
@@ -853,6 +839,25 @@ protected:
     }
 
 private:
+    void followFocusReason(const Qt::FocusReason reason)
+    {
+        switch (reason) {
+        case Qt::TabFocusReason:
+        case Qt::BacktabFocusReason:
+        case Qt::ShortcutFocusReason:
+            setShown(true);
+            return;
+        case Qt::MouseFocusReason:
+        // A window handing a view the keyboard from code mostly does so after a click, and a key brings it back
+        case Qt::OtherFocusReason:
+            setShown(false);
+            return;
+        default:
+            // Coming back from another window or a menu keeps what was shown before
+            return;
+        }
+    }
+
     static bool modifierOnly(const int key)
     {
         switch (key) {
@@ -916,13 +921,14 @@ QString itemRowStyleSheet(const QString& viewSelector, const ThemeTokens& tokens
 {
     const QColor selectedRow = blend(surface, tokens.accent, scmAccentWashStrength);
     const QString row = viewSelector + qsl("::item");
-    // Border and padding keep their width on every side, so a row's contents stay put as it takes the focus; a view's
-    // own ::item padding outranks this rule, and its delegate then lays the row out from its rectangle
     return viewSelector + qsl(" { background-color: %1; border: none; outline: none; show-decoration-selected: 1; }").arg(surface.name()) + row
            + qsl(" { border-radius: %1px; border-left: %2px solid transparent; padding: %3px %4px %3px %5px; }")
                      .arg(QString::number(scmRadiusPanel), QString::number(scmAccentBarWidth), QString::number(scmItemRowPaddingVertical))
                      .arg(QString::number(scmItemRowPaddingTrailing), QString::number(rowGutter - scmAccentBarWidth))
-           + row + qsl(":hover { background-color: %1; }").arg(tokens.hoverSoft) + row + qsl(":selected { color: %1; background-color: %2; }").arg(tokens.accentText.name(), selectedRow.name())
+           + row + qsl(":hover { background-color: %1; }").arg(tokens.hoverSoft) + row
+           + qsl(":selected { color: %1; background-color: %2; }").arg(tokens.accentText.name(), selectedRow.name())
+           // Border and padding keep their width on every side, so a row's contents stay put as it takes the focus; a
+           // view's own ::item padding outranks this rule, and its delegate then lays the row out from its rectangle
            + viewSelector
            + qsl("[%1=\"true\"]::item:focus { border: %2px solid %3; padding: %4px %5px %4px %6px; }")
                      .arg(QLatin1StringView(scmProp_keyboardFocus), QString::number(scmFocusBorderWidth), tokens.focus.name(), QString::number(scmItemRowPaddingVertical - scmFocusBorderWidth))
