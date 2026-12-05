@@ -951,14 +951,14 @@ private slots:
         QVERIFY2(pCombo->isVisible() && pCombo->lineEdit(), "SETUP: the editor theme box is not on show as a box to type into");
         QLineEdit* pField = mpPreferences->command_separator_lineedit;
         pField->ensurePolished();
-        const QPalette inTheBox = pCombo->lineEdit()->palette();
-        const QPalette inAField = pField->palette();
-        QVERIFY2(inTheBox.color(QPalette::Highlight) == inAField.color(QPalette::Highlight) && inTheBox.color(QPalette::HighlightedText) == inAField.color(QPalette::HighlightedText),
-                 qPrintable(qsl("text chosen in the editor theme box is written %1 on %2, where a field writes it %3 on %4")
-                                    .arg(inTheBox.color(QPalette::HighlightedText).name(QColor::HexArgb),
-                                         inTheBox.color(QPalette::Highlight).name(QColor::HexArgb),
-                                         inAField.color(QPalette::HighlightedText).name(QColor::HexArgb),
-                                         inAField.color(QPalette::Highlight).name(QColor::HexArgb))));
+        const QColor boxHighlight = pCombo->lineEdit()->palette().color(QPalette::Highlight);
+        const QColor boxHighlightedText = pCombo->lineEdit()->palette().color(QPalette::HighlightedText);
+        const QColor fieldHighlight = pField->palette().color(QPalette::Highlight);
+        const QColor fieldHighlightedText = pField->palette().color(QPalette::HighlightedText);
+        QVERIFY2(boxHighlight == fieldHighlight && boxHighlightedText == fieldHighlightedText,
+                 qPrintable(
+                         qsl("text chosen in the editor theme box is written %1 on %2, where a field writes it %3 on %4")
+                                 .arg(boxHighlightedText.name(QColor::HexArgb), boxHighlight.name(QColor::HexArgb), fieldHighlightedText.name(QColor::HexArgb), fieldHighlight.name(QColor::HexArgb))));
     }
 
     // A box can already hold the focus when its window's style pass reaches it, and then no focus change comes first
@@ -1036,20 +1036,24 @@ private slots:
     {
         QTest::addColumn<QString>("base");
         QTest::addColumn<QString>("window");
-        QTest::newRow("a field whiter than the page") << qsl("#ffffff") << qsl("#efefef");
-        QTest::newRow("a field greyer than the page") << qsl("#d8d8d8") << qsl("#ffffff");
+        QTest::addColumn<QString>("highlight");
+        QTest::newRow("a field whiter than the page") << qsl("#ffffff") << qsl("#efefef") << qsl("#308cc6");
+        QTest::newRow("a field greyer than the page") << qsl("#d8d8d8") << qsl("#ffffff") << qsl("#308cc6");
+        // Its soft wash comes out darker than the deeper one the ink is otherwise walked against
+        QTest::newRow("a pale highlight over a grey field") << qsl("#a0a0a0") << qsl("#ffffff") << qsl("#ffff80");
     }
 
     void test_theHighlightedRowInkReadsOverTheField()
     {
         QFETCH(QString, base);
         QFETCH(QString, window);
+        QFETCH(QString, highlight);
         QPalette palette = QApplication::palette();
         palette.setColor(QPalette::Window, QColor(window));
         palette.setColor(QPalette::Base, QColor(base));
-        palette.setColor(QPalette::WindowText, QColor(Qt::black));
-        palette.setColor(QPalette::Text, QColor(Qt::black));
-        palette.setColor(QPalette::Highlight, QColor(qsl("#308cc6")));
+        palette.setColor(QPalette::WindowText, Qt::black);
+        palette.setColor(QPalette::Text, Qt::black);
+        palette.setColor(QPalette::Highlight, QColor(highlight));
         const uiDesign::ThemeTokens tokens = uiDesign::themeTokens(palette);
         QVERIFY2(!tokens.darkPage, "SETUP: the palette came out dark, so this is not the light page it describes");
         const QColor highlightedRow = uiDesign::blend(tokens.field, tokens.accent, tokens.accentWash.alphaF());

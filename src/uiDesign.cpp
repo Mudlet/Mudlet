@@ -707,6 +707,8 @@ ThemeTokens themeTokens(const QPalette& themePalette)
         for (const QColor& surface : {tokens.page, tokens.pane, tokens.card, tokens.field}) {
             washes << blend(surface, tokens.accent, scmAccentWashStrength);
         }
+        // A dropped list highlights its row with the soft wash, which over a pale accent can be the darker one
+        washes << blend(tokens.field, tokens.accent, scmSoftWashStrength);
         tokens.accentText = walkedToReadOn(washes, started, limit);
     }
     // Against every surface a focused control stands on or is filled with, since a frame is read against both
@@ -1178,18 +1180,16 @@ QString inputStyleSheet(const ThemeTokens& tokens, const int contentHeight, cons
             // window's square corner is opened by letPopupsTakeTheFieldsCorner(). The 2px padding keeps the viewport inside
             // the arc.
             + scoped({qsl("QComboBox QFrame")}) + qsl(" { border: none; margin: 0px; padding: 0px; background: transparent; }") + scoped({qsl("QComboBox QAbstractItemView")})
-            + qsl(" { background-color: %1; color: %2; border: %6px solid %3; border-radius: %7px; padding: 2px;"
-                  " selection-background-color: %4; selection-color: %5; outline: none; }")
-                      .arg(tokens.field.name(), tokens.text.name(), tokens.border.name(), tokens.accentSoft, tokens.accentText.name(), QString::number(scmInputBorderWidth))
-                      .arg(QString::number(scmRadiusInput))
+            + qsl(" { background-color: %1; color: %2; border: %4px solid %3; border-radius: %5px; padding: 2px; outline: none; }")
+                      .arg(tokens.field.name(), tokens.text.name(), tokens.border.name(), QString::number(scmInputBorderWidth), QString::number(scmRadiusInput))
             // Both of those hold a QLineEdit of their own, which the rules above
             // would otherwise draw as a second field inside the first, and hold to a field's height inside a box held
             // taller than one
             + scoped({qsl("QComboBox QLineEdit"), qsl("QAbstractSpinBox QLineEdit")})
             + qsl(" { background: transparent; border: none; border-radius: 0px; padding: 0px; min-height: 0px; max-height: %1px; }").arg(QString::number(QWIDGETSIZE_MAX))
-            // Where the style drops a box's rows as menu items, they are painted from the box's ::item rule; one on the box
-            // itself would reach the text selection of an editable box's own field
-            + scoped({qsl("QComboBox::item")}) + qsl(" { selection-background-color: %1; selection-color: %2; }").arg(tokens.accentSoft, tokens.accentText.name());
+            // Where the style drops a box's rows as menu items, they are painted from the box's ::item rule rather than the
+            // list's; one on the box itself would reach the text selection of an editable box's own field
+            + scoped({qsl("QComboBox QAbstractItemView"), qsl("QComboBox::item")}) + qsl(" { selection-background-color: %1; selection-color: %2; }").arg(tokens.accentSoft, tokens.accentText.name());
 
     if (arrowsAvailable) {
         rules += scoped({qsl("QComboBox::drop-down")})
