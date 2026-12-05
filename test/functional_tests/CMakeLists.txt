@@ -50,6 +50,24 @@ set(WINDOW_GROUP_TEST_SOURCES
     DebugFilterBarGlyphTest.cpp
     FrontendRefreshSeamTest.cpp
     CommandLineKeyHandlingTest.cpp
+    PaintPacerTest.cpp
+    TextSelectionTest.cpp
+    LinkInteractionTest.cpp
+    ConsoleAnnouncementsTest.cpp
+    DocumentStyleTest.cpp
+    ParagraphLayoutTest.cpp
+    DocumentViewTest.cpp
+    DocumentPanesTest.cpp
+    DocumentSelectionTest.cpp
+    DocumentLinksTest.cpp
+    DocumentTablesTest.cpp
+    DocumentTableViewTest.cpp
+    DocumentCaretTest.cpp
+    DocumentAccessibleTextTest.cpp
+    DocumentAnnouncementsTest.cpp
+    DocumentMarksTest.cpp
+    DocumentSectionsTest.cpp
+    MainWindowViewTest.cpp
     PasswordEntryTest.cpp
     DetachedWindowMenuShortcutsTest.cpp
     FramePacingTest.cpp
@@ -70,6 +88,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     CommandLineSpellCheckTest.cpp
     LabelSvgBackgroundTest.cpp
     CaretNavigationTest.cpp
+    CaretPaneTest.cpp
     MainConsoleSelectionTest.cpp
     MainToolBarGlyphTest.cpp
     MainToolBarStyleTest.cpp
@@ -802,6 +821,12 @@ set_tests_properties(ProfileSwitchMiniconsoleTest PROPERTIES TIMEOUT 300)
 
 # ActionBarPlacementTest takes 36 to 60s on the macOS arm64 CI runners, around the default 60s
 set_tests_properties(ActionBarPlacementTest PROPERTIES TIMEOUT 300)
+
+# DocumentMarksTest starts a profile for each case: 46s locally, and past the default 60s on the macOS arm64 CI runners
+set_tests_properties(DocumentMarksTest PROPERTIES TIMEOUT 300)
+
+# DocumentSectionsTest starts a profile for each of about a hundred cases: over the default 60s locally
+set_tests_properties(DocumentSectionsTest PROPERTIES TIMEOUT 300)
 
 # NawsWidthReportTest ran out of the default 60s on a Windows CI runner with every case so far passing
 set_tests_properties(NawsWidthReportTest PROPERTIES TIMEOUT 300)

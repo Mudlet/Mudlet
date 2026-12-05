@@ -164,6 +164,8 @@ set(mudlet_SRCS
     TMap.cpp
     TMapLabel.cpp
     TMapPainter.cpp
+    TMarkdown.cpp
+    TMarkdownInline.cpp
     TMedia.cpp
     TMediaVoice.cpp
     TMediaPlaylist.cpp
@@ -298,8 +300,20 @@ set(mudlet_app_SRCS
     TAccessibleLabel.cpp
     TAccessibleTextEdit.cpp
     TCommandLine.cpp
+    TPaintPacer.cpp
+    TParagraphIndex.cpp
+    TParagraphLayout.cpp
+    TDocumentMarks.cpp
+    TDocumentSections.cpp
+    TDocumentTables.cpp
+    TTableColumns.cpp
+    TTableRowLayout.cpp
     TPasswordEntry.cpp
     TConsole.cpp
+    TConsoleAnnouncements.cpp
+    TDocumentPanes.cpp
+    TDocumentStyle.cpp
+    TDocumentView.cpp
     TDebugFilterBar.cpp
     TDetachedWindow.cpp
     TDockWidget.cpp
@@ -308,6 +322,7 @@ set(mudlet_app_SRCS
     TFlipButton.cpp
     TKeySequenceEdit.cpp
     TLabel.cpp
+    TLinkInteraction.cpp
     TMainConsole.cpp
     TMapView.cpp
     TMapViewManager.cpp
@@ -320,6 +335,8 @@ set(mudlet_app_SRCS
     TTabBar.cpp
     TTextBox.cpp
     TTextEdit.cpp
+    TTextSelection.cpp
+    TCaretNavigation.cpp
     ToolBarOverflow.cpp
     TToolBar.cpp
     TTreeWidget.cpp
@@ -514,6 +531,8 @@ set(mudlet_HDRS
     TMapPainter.h
     TMapViewFrontend.h
     TMapViewsFrontend.h
+    TMarkdown.h
+    TMarkdownInline.h
     TMatchState.h
     TMedia.h
     TMediaVoice.h
@@ -664,8 +683,20 @@ set(mudlet_app_HDRS
     TAccessibleLabel.h
     TAccessibleTextEdit.h
     TCommandLine.h
+    TPaintPacer.h
+    TParagraphIndex.h
+    TParagraphLayout.h
+    TDocumentMarks.h
+    TDocumentSections.h
+    TDocumentTables.h
+    TTableColumns.h
+    TTableRowLayout.h
     TPasswordEntry.h
     TConsole.h
+    TConsoleAnnouncements.h
+    TDocumentPanes.h
+    TDocumentStyle.h
+    TDocumentView.h
     TDebugFilterBar.h
     TDetachedWindow.h
     TDockWidget.h
@@ -674,6 +705,7 @@ set(mudlet_app_HDRS
     TFlipButton.h
     TKeySequenceEdit.h
     TLabel.h
+    TLinkInteraction.h
     TMainConsole.h
     TMapView.h
     TMapViewManager.h
@@ -686,6 +718,9 @@ set(mudlet_app_HDRS
     TTabBar.h
     TTextBox.h
     TTextEdit.h
+    TTextSelection.h
+    TCaretNavigation.h
+    TCaretPane.h
     ToolBarOverflow.h
     TToolBar.h
     TTreeWidget.h

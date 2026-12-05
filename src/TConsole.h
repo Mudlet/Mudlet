@@ -45,6 +45,7 @@
 #include <memory>
 #include <vector>
 
+class TCaretPane;
 class QCloseEvent;
 class QHBoxLayout;
 class QLineEdit;
@@ -59,6 +60,7 @@ class dlgMapper;
 class Host;
 class TTextEdit;
 class TCommandLine;
+class TDocumentPanes;
 class TDockWidget;
 class TLabel;
 class TScrollBox;
@@ -136,6 +138,11 @@ public:
     // Whether a wheel turn that way is the console's: never with scrolling disabled; always while scrolled back, so it
     // keeps the wheel until back at its bottom; otherwise only up, with lines above the screen. False lets it go on to the parent
     bool usesWheel(bool up);
+    // Whether the document view shows in place of the grid panes
+    bool documentShown() const;
+    void setDocumentShown(bool shown);
+    // Lines a page key scrolls by
+    int pageRows() const;
     // Return what usesWheel() did before the scroll; scrollUp() also does nothing when that was false
     bool scrollDown(int lines);
     bool scrollUp(int lines);
@@ -165,6 +172,8 @@ public:
     void markSelectionDirty();
     // Repaint the given buffer lines in both panes.
     void markLinesDirty(int firstLine, int lastLine);
+    // A screen reader hears the task on this row with its new state: the box changing is seen, not heard
+    void announceTaskChange(int row);
     void raiseMudletMousePressOrReleaseEvent(QMouseEvent*, const bool);
     void setFontSize(int);
     // Ctrl+wheel and Ctrl+= / Ctrl+- / Ctrl+0: the game window steps the profile's display font, a user window its own
@@ -197,6 +206,8 @@ public:
     ConsoleType getType() const { return mType; }
     virtual void setProfileName(const QString&);
     void setCaretMode(bool enabled);
+    // The view caret mode works in: the document view's upper pane while it shows, else the grid's
+    TCaretPane* caretPane() const;
     void setSearchOptions(const enums::BufferSearchOptions);
     void setF3SearchEnabled(const bool enabled);
     void setProxyForFocus(TCommandLine*);
@@ -238,6 +249,8 @@ public:
     TBuffer& buffer;
     std::unique_ptr<TGlyphCache> mpGlyphCache;
     TTextEdit* mUpperPane = nullptr;
+    // The document view, made only for a main console and only when TDocumentPanes::wanted()
+    TDocumentPanes* mpDocument = nullptr;
     TTextEdit* mLowerPane = nullptr;
 
     QToolButton* emergencyStop = nullptr;

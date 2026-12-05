@@ -30,6 +30,8 @@
 #include "Host.h"
 #include "TBuffer.h"
 #include "TCommandLine.h"
+#include "TCaretNavigation.h"
+#include "TConsoleAnnouncements.h"
 #include "TConsole.h"
 #include "TDebug.h"
 #include "TDebugFilterBar.h"
@@ -37,8 +39,10 @@
 #include "TEvent.h"
 #include "TGlyphCache.h"
 #include "mudlet.h"
-#include "MudletApp.h"
 #include "TMainConsole.h"
+#include "TLinkInteraction.h"
+#include "TPaintPacer.h"
+#include "TTextSelection.h"
 #include "TSplitter.h"
 #include "utils.h"
 #include "widechar_width.h"
@@ -68,11 +72,9 @@
 #include <QStringRef>
 #include <QTextBoundaryFinder>
 #include <QTextBrowser>
-#include <QLabel>
 #include <QLineEdit>
 #include <QToolTip>
 #include <QVBoxLayout>
-#include <QWidgetAction>
 #include <QVersionNumber>
 #include <optional>
 
@@ -144,23 +146,18 @@ TTextEdit::TTextEdit(TConsole* pC, QWidget* pW, TBuffer* pB, Host* pH, bool isLo
         mouseMoveEvent(&move);
     });
 
-    mpPaintPacer = new QTimer(this);
-    mpPaintPacer->setSingleShot(true);
-    connect(mpPaintPacer, &QTimer::timeout, this, [this]() {
-        // Armed at the normal pace by the line that began a flood, so stretched to the flood pace -
-        // once and by no more than the paces differ, as a paint under an overlay restarts mSincePaint.
-        const qint64 sincePaint = mSincePaint.isValid() ? mSincePaint.elapsed() : csmFloodPaintPaceMs;
-        if (!mPaintPacerStretched && !mPendingPaintRegion.isEmpty() && sincePaint < csmFloodPaintPaceMs && paintPaceMs() == csmFloodPaintPaceMs) {
-            mPaintPacerStretched = true;
-            mpPaintPacer->start(std::min(csmFloodPaintPaceMs - csmPaintPaceMs, csmFloodPaintPaceMs - static_cast<int>(sincePaint)));
-            return;
-        }
-        applyPendingScrollBarUpdate();
-        if (!mPendingPaintRegion.isEmpty()) {
-            update(mPendingPaintRegion);
-            mPendingPaintRegion = QRegion();
-        }
+    mpPacer = new TPaintPacer(*mpBuffer, this);
+    mpSelection = std::make_unique<TTextSelection>(*mpBuffer, mpHost);
+    mpPacer->setScreenRows([this]() {
+        return mScreenHeight;
     });
+    connect(mpPacer, &TPaintPacer::paintWanted, this, [this](const QRegion& region) {
+        update(region);
+    });
+    connect(mpPacer, &TPaintPacer::scrollBarWanted, this, &TTextEdit::applyPendingScrollBarUpdate);
+
+    mpLinks = new TLinkInteraction(*mpBuffer, mpConsole->model(), this);
+    mpCaret = std::make_unique<TCaretNavigation>(*this, mpHost.data());
 
     showNewLines();
     setMouseTracking(true); // test fix for MAC
@@ -190,46 +187,7 @@ void TTextEdit::forceUpdate()
 
 void TTextEdit::scheduleUpdate(const QRect& rect)
 {
-    if (mWholePaneRequested) {
-        // A script echoing in a loop lands here on every line; the scrollbar
-        // catches up once the event loop runs, as the paint itself will.
-        if (mScrollBarUpdatePending && !mpPaintPacer->isActive()) {
-            mpPaintPacer->start(0);
-        }
-        return;
-    }
-    const QRect area = rect.isValid() ? rect : QWidget::rect();
-    const bool nothingHeldBack = mPendingPaintRegion.isEmpty();
-    mPendingPaintRegion += area;
-    const int pace = paintPaceMs();
-    const qint64 sincePaint = mSincePaint.isValid() ? mSincePaint.elapsed() : pace;
-
-    // Nothing painted recently, so this frame's window is open: Qt still merges
-    // whatever else arrives before the event loop gets around to painting.
-    if (sincePaint >= pace) {
-        applyPendingScrollBarUpdate();
-        update(mPendingPaintRegion);
-        mWholePaneRequested = area.contains(QWidget::rect());
-        mPendingPaintRegion = QRegion();
-        mPaintPacerMoved = false;
-        return;
-    }
-
-    // A timer still running with nothing held back is due on the last frame's clock. Moved once a
-    // frame, as paints covering the pane can outpace it and only its firing moves the scrollbar.
-    const bool leftRunning = mpPaintPacer->isActive();
-    if (!leftRunning || (nothingHeldBack && !mPaintPacerMoved)) {
-        mPaintPacerMoved = leftRunning;
-        mPaintPacerStretched = pace == csmFloodPaintPaceMs;
-        mpPaintPacer->start(pace - static_cast<int>(sincePaint));
-    }
-}
-
-// Nobody reads lines that scroll past between two frames, and a frame costs as much as
-// taking in hundreds of them, so a flood gets fewer frames and finishes sooner.
-int TTextEdit::paintPaceMs() const
-{
-    return mpBuffer->linesAddedTotal() - mLinesAddedAtPaint > mScreenHeight ? csmFloodPaintPaceMs : csmPaintPaceMs;
+    mpPacer->schedule(rect.isValid() ? rect : QWidget::rect(), QWidget::rect());
 }
 
 void TTextEdit::markLinesDirty(const int firstLine, const int lastLine)
@@ -301,36 +259,14 @@ void TTextEdit::needUpdate(int y1, int y2)
 
 void TTextEdit::focusInEvent(QFocusEvent* event)
 {
-#if defined(Q_OS_WINDOWS) || defined(Q_OS_LINUX)
-    // The central debug console's and the error console's menus never took the grab from the profile's own console
-    const bool borrowsCaretMode = mpConsole && (mpConsole->getType() & (TConsole::CentralDebugConsole | TConsole::ErrorConsole));
-    if (!borrowsCaretMode && mpHost->caretEnabled() && event->reason() == Qt::PopupFocusReason) {
-        grabKeyboard();
-    }
-#endif
+    mpCaret->focusIn(event);
     update();
     QWidget::focusInEvent(event);
 }
 
 void TTextEdit::focusOutEvent(QFocusEvent* event)
 {
-    // Avoid disabling caret mode when the window is merely deactivated
-    // (e.g., user Alt+Tabs away). This preserves focus for screen reader
-    // users like NVDA so returning to Mudlet restores the original widget
-    // rather than forcing focus to the command line. This pane's own menus only
-    // borrow the focus and hand it back on closing, so caret mode stays on; a menu bar's may open a dialog.
-    const QWidget* popup = QApplication::activePopupWidget();
-    // The central debug console and the error console share their Host's caret mode without driving it.
-    const bool borrowsCaretMode = mpConsole && (mpConsole->getType() & (TConsole::CentralDebugConsole | TConsole::ErrorConsole));
-    if (event->reason() == Qt::PopupFocusReason && popup && popup->parentWidget() == this) {
-#if defined(Q_OS_WINDOWS) || defined(Q_OS_LINUX)
-        // Caret mode's keyboard grab would otherwise beat the popup to every key
-        releaseKeyboard();
-#endif
-    } else if (!borrowsCaretMode && mpHost->caretEnabled() && event->reason() != Qt::ActiveWindowFocusReason) {
-        mpHost->setCaretEnabled(false);
-    }
-
+    mpCaret->focusOut(event);
     QWidget::focusOutEvent(event);
 }
 // debug using gammaray to see which events are raised
@@ -357,7 +293,7 @@ void TTextEdit::slot_scrollBarMoved(int line)
 void TTextEdit::updateScrollBar(int line)
 {
     Q_ASSERT_X(!mIsLowerPane, "updateScrollBar(...)", "called on LOWER pane when it should only be used on upper one!");
-    mScrollBarUpdatePending = false;
+    mpPacer->setScrollBarUpdatePending(false);
     int screenHeight{mScreenHeight};
     // The upper pane is built first, and shows the lines a model already holds
     // before the lower pane exists
@@ -376,7 +312,11 @@ void TTextEdit::updateScrollBar(int line)
 
 void TTextEdit::applyPendingScrollBarUpdate()
 {
-    if (mScrollBarUpdatePending) {
+    // The document view drives the shared scroll bar while it shows
+    if (mpConsole && mpConsole->documentShown()) {
+        return;
+    }
+    if (mpPacer->scrollBarUpdatePending()) {
         updateScrollBar(mpBuffer->mCursorY);
     }
 }
@@ -543,66 +483,20 @@ void TTextEdit::showNewLines()
     if (!mIsLowerPane) {
         // This is ONLY for the upper pane
         if (mpConsole->mpScrollBar && mOldScrollPos > 0) {
-            mScrollBarUpdatePending = true;
+            mpPacer->setScrollBarUpdatePending(true);
         }
     }
     scheduleUpdate();
 
-
-    if (QAccessible::isActive() && mpConsole->getType() == TConsole::MainConsole && mpHost->mAnnounceIncomingText && mudlet::self()->getActiveHost() == mpHost) {
-        QString newLines;
-
-        // content has been deleted
-        if (previousOldScrollPos > mOldScrollPos) {
-            QAccessibleTextInterface* ti = QAccessible::queryAccessibleInterface(this)->textInterface();
-            if (!ti) {
-                return;
-            }
-            auto totalCharacterCount = ti->characterCount();
-            ti->setCursorPosition(totalCharacterCount);
-            QAccessibleTextRemoveEvent event(this, totalCharacterCount, QString());
-            QAccessible::updateAccessibility(&event);
-            return;
-        }
-
-        // content has been added
-        for (int i = previousOldScrollPos; i < mOldScrollPos; i++) {
-            const QString& lineText = mpBuffer->line(i);
-            const auto lineStart = newLines.size();
-            const TLineFormat* format = i >= 0 && i < static_cast<int>(mpBuffer->buffer.size()) ? &mpBuffer->buffer.at(i) : nullptr;
-            if (!format) {
-                newLines.append(lineText);
-            } else if (format->uniform() && format->size() >= static_cast<size_t>(lineText.size())) {
-                if (!format->front().isSilenced()) {
-                    newLines.append(lineText);
-                }
-            } else {
-                const QStringView text(lineText);
-                const auto formattedLength = std::min(lineText.size(), static_cast<qsizetype>(format->size()));
-                auto attribute = format->cbegin();
-                qsizetype audibleStart = 0;
-                for (qsizetype column = 0; column < formattedLength; ++column, ++attribute) {
-                    if (attribute->isSilenced()) {
-                        if (column > audibleStart) {
-                            newLines.append(text.sliced(audibleStart, column - audibleStart));
-                        }
-                        audibleStart = column + 1;
-                    }
-                }
-                newLines.append(text.sliced(audibleStart));
-            }
-            if (lineText.isEmpty() || newLines.size() > lineStart) {
-                newLines.append('\n');
-            }
-        }
-
-        newLines = newLines.trimmed();
-        if (newLines.isEmpty()) {
-            return;
-        }
-
-        mudlet::self()->announce(newLines, QString(), true);
+    if (consoleAnnouncements::wanted(*mpHost, mpConsole->getType() == TConsole::MainConsole)) {
+        consoleAnnouncements::announceNewLines(this, *mpBuffer, previousOldScrollPos, mOldScrollPos);
     }
+}
+
+void TTextEdit::skipUnannouncedLines()
+{
+    mOldScrollPos = mpBuffer->getLastLineNumber();
+    mLinesTrimmedAtOldScrollPos = mpBuffer->linesTrimmedTotal();
 }
 
 void TTextEdit::scrollTo(int line)
@@ -732,7 +626,7 @@ void TTextEdit::layoutLine(int lineNumber, int lineOfScreen, const TChar& timeSt
     }
 
     // If caret mode is enabled and the line is empty, still draw the caret.
-    if (mpHost->caretEnabled() && mCaretLine == lineNumber && lineText.isEmpty()) {
+    if (mpHost->caretEnabled() && mpCaret->mCaretLine == lineNumber && lineText.isEmpty()) {
         GraphemeRun caretRun;
         caretRun.textRect = QRect(0, mFontHeight * lineOfScreen, mFontWidth, mFontHeight);
         caretRun.bgColor = mCaretColor;
@@ -1102,7 +996,7 @@ int TTextEdit::layoutGrapheme(LineLayout& layout, const QPoint& cursor, QStringV
     if (charWidth > 0) {
         run.textRect = QRect(mFontWidth * cursor.x(), mFontHeight * cursor.y(), mFontWidth * charWidth, mFontHeight);
     }
-    const bool caretIsHere = mpHost->caretEnabled() && mCaretLine == line && mCaretColumn == column;
+    const bool caretIsHere = mpHost->caretEnabled() && mpCaret->mCaretLine == line && mpCaret->mCaretColumn == column;
     resolveRunColors(run, charStyle, caretIsHere);
     if (Q_UNLIKELY(charStyle.hasSplitFormat()) && charWidth == 2) {
         run.halfRect = QRect(run.textRect.x(), run.textRect.y(), mFontWidth, mFontHeight);
@@ -1821,18 +1715,7 @@ void TTextEdit::paintNothing(const QRect& r)
 
 void TTextEdit::paintEvent(QPaintEvent* e)
 {
-    mSincePaint.restart();
-    mLinesAddedAtPaint = mpBuffer->linesAddedTotal();
-    mWholePaneRequested = false;
-    if (!mPendingPaintRegion.isEmpty()) {
-        // Whatever this paint covers is current now, so a deferred repaint of it
-        // would be redundant. Only the remainder - if a partial expose left one -
-        // and a pending scrollbar update still need the pacer.
-        mPendingPaintRegion -= e->region();
-        if (mPendingPaintRegion.isEmpty() && !mScrollBarUpdatePending) {
-            mpPaintPacer->stop();
-        }
-    }
+    mpPacer->paintStarted(e->region());
     const QRect& rect = e->rect();
 
     if (mFontWidth <= 0 || mFontHeight <= 0) {
@@ -1885,52 +1768,45 @@ void TTextEdit::highlightSelection()
     }
     QRegion newRegion;
 
-    int lineDelta = abs(mPA.y() - mPB.y()) - 1;
+    int lineDelta = abs(mpSelection->mPA.y() - mpSelection->mPB.y()) - 1;
     if (lineDelta > 0) {
-        QRect rectFirstLine(mPA.x() * mFontWidth, (mPA.y() - imageTopLine()) * mFontHeight, mScreenWidth * mFontWidth, mFontHeight);
+        QRect rectFirstLine(mpSelection->mPA.x() * mFontWidth, (mpSelection->mPA.y() - imageTopLine()) * mFontHeight, mScreenWidth * mFontWidth, mFontHeight);
         newRegion += rectFirstLine;
 
-        QRect rectMiddlePart(0, (mPA.y() + 1 - imageTopLine()) * mFontHeight, mScreenWidth * mFontWidth, lineDelta * mFontHeight);
+        QRect rectMiddlePart(0, (mpSelection->mPA.y() + 1 - imageTopLine()) * mFontHeight, mScreenWidth * mFontWidth, lineDelta * mFontHeight);
         newRegion += rectMiddlePart;
 
-        QRect rectLastLine(0, (mPB.y() - imageTopLine()) * mFontHeight, mPB.x() * mFontWidth, mFontHeight);
+        QRect rectLastLine(0, (mpSelection->mPB.y() - imageTopLine()) * mFontHeight, mpSelection->mPB.x() * mFontWidth, mFontHeight);
         newRegion += rectLastLine;
     }
 
     if (lineDelta == 0) {
-        QRect rectFirstLine(mPA.x() * mFontWidth, (mPA.y() - imageTopLine()) * mFontHeight, mScreenWidth * mFontWidth, mFontHeight);
+        QRect rectFirstLine(mpSelection->mPA.x() * mFontWidth, (mpSelection->mPA.y() - imageTopLine()) * mFontHeight, mScreenWidth * mFontWidth, mFontHeight);
         newRegion += rectFirstLine;
 
-        QRect rectLastLine(0, (mPB.y() - imageTopLine()) * mFontHeight, mPB.x() * mFontWidth, mFontHeight);
+        QRect rectLastLine(0, (mpSelection->mPB.y() - imageTopLine()) * mFontHeight, mpSelection->mPB.x() * mFontWidth, mFontHeight);
         newRegion += rectLastLine;
     }
 
     if (lineDelta < 0) {
-        QRect rectFirstLine(mPA.x() * mFontWidth, (mPA.y() - imageTopLine()) * mFontHeight, std::max(mPB.x() - mPA.x(), 1) * mFontWidth, mFontHeight);
+        QRect rectFirstLine(
+                mpSelection->mPA.x() * mFontWidth, (mpSelection->mPA.y() - imageTopLine()) * mFontHeight, std::max(mpSelection->mPB.x() - mpSelection->mPA.x(), 1) * mFontWidth, mFontHeight);
         newRegion += rectFirstLine;
     }
 
-    QRect _r = mSelectedRegion.boundingRect();
+    QRect _r = mpSelection->mSelectedRegion.boundingRect();
     if (lineDelta < 0) {
         _r.setWidth(mScreenWidth * mFontWidth);
     }
     update(_r);
 
-    mSelectedRegion = mSelectedRegion.subtracted(newRegion);
+    mpSelection->mSelectedRegion = mpSelection->mSelectedRegion.subtracted(newRegion);
 
-    for (int y = std::max(0, mPA.y()), endY = std::min((mPB.y() + 1), static_cast<int>(mpBuffer->buffer.size())); y < endY; ++y) {
-        TLineFormat& line = mpBuffer->buffer.at(y);
-        const int lineSize = static_cast<int>(line.size());
-        const int startX = (y == mPA.y()) ? std::clamp(mPA.x(), 0, lineSize) : 0;
-        const int endX = (y == mPB.y()) ? std::min(mPB.x() + 1, lineSize) : lineSize;
-        if (startX < endX) {
-            line.select(startX, endX);
-        }
-    }
+    mpSelection->markLines();
 
-    update(mSelectedRegion.boundingRect());
+    update(mpSelection->mSelectedRegion.boundingRect());
     update(newRegion);
-    mSelectedRegion = newRegion;
+    mpSelection->mSelectedRegion = newRegion;
 
     QClipboard* clipboard = QApplication::clipboard();
     if (clipboard->supportsSelection()) {
@@ -1947,68 +1823,17 @@ void TTextEdit::highlightSelection()
 
 void TTextEdit::unHighlight()
 {
-    for (int yIndex = mPA.y(), total = mPB.y(); yIndex <= total; ++yIndex) {
-        if (yIndex >= static_cast<int>(mpBuffer->buffer.size()) || yIndex < 0) {
-            // Abort if we are considering a line not in the buffer:
-            break;
-        }
-
-        mpBuffer->buffer.at(yIndex).deselect();
-    }
-    mPBTakingNewline = QPoint(-1, -1);
+    mpSelection->unmarkLines();
     if (QAccessible::isActive()) {
         QAccessibleTextSelectionEvent event(this, -1, -1);
         QAccessible::updateAccessibility(&event);
     }
 }
 
-// ensure that mPA is top-left and mPB is bottom-right
 void TTextEdit::normaliseSelection()
 {
-    if (mDragStart.y() < mDragSelectionEnd.y() || ((mDragStart.y() == mDragSelectionEnd.y()) && (mDragStart.x() < mDragSelectionEnd.x()))) {
-        mPA = mDragStart;
-        mPB = mDragSelectionEnd;
-    } else {
-        mPA = mDragSelectionEnd;
-        mPB = mDragStart;
-    }
+    mpSelection->normalise();
 }
-
-void TTextEdit::expandSelectionToWords()
-{
-    int yind = mPA.y();
-    int xind = mPA.x();
-
-    // Check if yind is within the valid range of lineBuffer
-    if (yind >= 0 && yind < static_cast<int>(mpBuffer->lineBuffer.size())) {
-        for (; xind >= 0; --xind) {
-            // Ensure xind is within the valid range for the current line
-            if (xind >= static_cast<int>(mpBuffer->lineBuffer.at(yind).size())) {
-                break; // xind is out of bounds, break the loop
-            }
-            const QChar currentChar = mpBuffer->lineBuffer.at(yind).at(xind);
-            if (currentChar == QChar::Space || mpHost->mDoubleClickIgnore.contains(currentChar)) {
-                break;
-            }
-        }
-    }
-    mPA.setX(xind + 1);
-
-    yind = mPB.y();
-    xind = mPB.x();
-
-    // Repeat the check for yind and xind for the second part
-    if (yind >= 0 && yind < static_cast<int>(mpBuffer->lineBuffer.size())) {
-        for (; xind < static_cast<int>(mpBuffer->lineBuffer.at(yind).size()); ++xind) {
-            const QChar currentChar = mpBuffer->lineBuffer.at(yind).at(xind);
-            if (currentChar == QChar::Space || mpHost->mDoubleClickIgnore.contains(currentChar)) {
-                break;
-            }
-        }
-    }
-    mPB.setX(xind - 1);
-}
-
 
 void TTextEdit::expandSelectionToLine(int y)
 {
@@ -2016,11 +1841,7 @@ void TTextEdit::expandSelectionToLine(int y)
         return;
     }
     unHighlight();
-    mDragStart.setX(0);
-    mDragStart.setY(y);
-    mDragSelectionEnd.setX(mpBuffer->buffer[y].size());
-    mDragSelectionEnd.setY(y);
-    normaliseSelection();
+    mpSelection->selectLines(y, y);
     highlightSelection();
     mMouseTracking = true;
 }
@@ -2071,117 +1892,33 @@ void TTextEdit::mouseMoveEvent(QMouseEvent* event)
         return;
     }
 
-    // A script can clear or delete lines while the button is held, taking the line the drag started on
-    if (mDragStart.y() >= static_cast<int>(mpBuffer->buffer.size())) {
+    switch (mpSelection->dragTo(QPoint(tCharIndex, lineIndex))) {
+    case TTextSelection::Drag::ended:
         mMouseTracking = false;
         return;
-    }
-
-    QPoint cursorLocation(tCharIndex, lineIndex);
-
-    // A plain left-drag must not register a selection until the pointer has
-    // actually moved to a different character cell than where the button went
-    // down. Without this, the sub-pixel jitter of an ordinary focus-gaining
-    // click produces a one-character selection that then hijacks Ctrl+C away
-    // from the command line (see #3922). Only the very first move off the press
-    // cell is suppressed (mDragSelectionEnd still equals mDragStart): once a
-    // drag has genuinely started we keep processing even when the pointer comes
-    // back to the origin cell, so the selection collapses down again instead of
-    // freezing at its last extent. Multi-click (word/line) and Ctrl selections
-    // establish their selection in mousePressEvent and so are left untouched here.
-    if (!mCtrlSelecting && mMouseTrackLevel < 2 && cursorLocation == mDragStart && mDragSelectionEnd == mDragStart) {
+    case TTextSelection::Drag::none:
+        return;
+    case TTextSelection::Drag::moved:
+        highlightSelection();
+        forceUpdate();
         return;
     }
-
-    if ((mDragSelectionEnd.y() < cursorLocation.y() || (mDragSelectionEnd.y() == cursorLocation.y() && mDragSelectionEnd.x() < cursorLocation.x()))) {
-        mPA = mDragSelectionEnd;
-        mPB = cursorLocation;
-    } else {
-        mPA = cursorLocation;
-        mPB = mDragSelectionEnd;
-    }
-
-    for (int yIndex = mPA.y(), total = mPB.y(); yIndex <= total; ++yIndex) {
-        if (yIndex >= static_cast<int>(mpBuffer->buffer.size()) || yIndex < 0) {
-            // Abort if we are considering a line not in the buffer:
-            break;
-        }
-
-        mpBuffer->buffer.at(yIndex).deselect();
-    }
-
-    const bool anchorFirst = mDragStart.y() < cursorLocation.y() || (mDragStart.y() == cursorLocation.y() && mDragStart.x() < cursorLocation.x());
-    if (anchorFirst) {
-        mPA = mDragStart;
-        mPB = cursorLocation;
-    } else {
-        mPA = cursorLocation;
-        mPB = mDragStart;
-    }
-    if (mMouseTrackLevel == 2) {
-        expandSelectionToWords();
-        // Anchored on a separator, the selection starts at the nearest word, past any separators beside it
-        QPoint& anchoredEnd = anchorFirst ? mPA : mPB;
-        const QString& anchoredLine = mpBuffer->lineBuffer.at(anchoredEnd.y());
-        const int step = anchorFirst ? 1 : -1;
-        while (anchoredEnd.x() >= 0 && anchoredEnd.x() < static_cast<int>(anchoredLine.size())
-               && (anchoredLine.at(anchoredEnd.x()) == QChar::Space || mpHost->mDoubleClickIgnore.contains(anchoredLine.at(anchoredEnd.x())))) {
-            anchoredEnd.rx() += step;
-        }
-    }
-    if (mCtrlSelecting || mMouseTrackLevel == 3) {
-        mPA.setX(0);
-        mPB.setX(mpBuffer->buffer.at(mPB.y()).size());
-    }
-
-    highlightSelection();
-    mDragSelectionEnd = cursorLocation;
-    forceUpdate();
 }
 
 void TTextEdit::updateTextCursor(const QMouseEvent* event, int lineIndex, int tCharIndex, bool isOutOfbounds)
 {
     const int lineCount = static_cast<int>(mpBuffer->buffer.size());
     const int charCount = lineIndex < lineCount ? static_cast<int>(mpBuffer->buffer.at(lineIndex).size()) : 0;
-    if (lineIndex < lineCount && tCharIndex < charCount && mpBuffer->buffer.at(lineIndex).at(tCharIndex).linkIndex() && !isOutOfbounds) {
-        int linkIndex = mpBuffer->buffer.at(lineIndex).at(tCharIndex).linkIndex();
-
-        setCursor(mpBuffer->linkIsNote(linkIndex) ? Qt::IBeamCursor : Qt::PointingHandCursor);
-        // The server chooses this text and QToolTip renders anything
-        // Qt::mightBeRichText() accepts as HTML, so escape it and wrap it
-        // in an explicit document rather than letting that guess decide
-        // whether the markup is live. white-space:pre keeps the line
-        // breaks the plain-text path used to give.
-        // An empty string is how QToolTip is told to hide, so it has to
-        // stay empty rather than becoming an empty document.
-        const QString tooltipText = mpBuffer->mLinkStore.tooltip(linkIndex);
-        const QString tooltipMarkup = tooltipText.isEmpty() ? QString() : qsl("<html><body style='white-space:pre'>%1</body></html>").arg(tooltipText.toHtmlEscaped());
-        QToolTip::showText(event->globalPosition().toPoint(), tooltipMarkup);
-
-        // Update hover state for CSS pseudo-class support
-        // Don't set hover state for disabled links - they should stay disabled
-        // Also don't set hover if this link was just clicked - wait for mouse to leave first
-        if (mpBuffer->getHoveredLink() != linkIndex) {
-            auto currentState = mpBuffer->getLinkState(linkIndex);
-            if (currentState != Mudlet::HyperlinkStyling::StateDisabled && linkIndex != mpBuffer->getLastClickedLinkIndex()) {
-                mpBuffer->setHoveredLink(linkIndex);
-                forceUpdate(); // Trigger re-render with new hover state
-            }
-        }
+    const int linkIndex = (lineIndex < lineCount && tCharIndex < charCount && !isOutOfbounds) ? mpBuffer->buffer.at(lineIndex).at(tCharIndex).linkIndex() : 0;
+    if (linkIndex) {
+        setCursor(mpLinks->cursorFor(linkIndex));
+        QToolTip::showText(event->globalPosition().toPoint(), mpLinks->tooltipMarkup(linkIndex));
     } else {
         setCursor(Qt::IBeamCursor);
         QToolTip::hideText();
-
-        // Clear hover state if we're not over a link
-        if (mpBuffer->getHoveredLink() != 0) {
-            mpBuffer->setHoveredLink(0);
-            forceUpdate(); // Trigger re-render
-        }
-
-        // Clear last clicked link when mouse leaves - allows hover to work again
-        if (mpBuffer->getLastClickedLinkIndex() != 0) {
-            mpBuffer->clearLastClickedLinkIndex();
-        }
+    }
+    if (mpLinks->hoverAt(linkIndex)) {
+        forceUpdate();
     }
 }
 
@@ -2189,8 +1926,7 @@ void TTextEdit::updateTextCursor(const QMouseEvent* event, int lineIndex, int tC
 // this a link left by moving off the pane keeps its hover style
 void TTextEdit::leaveEvent(QEvent* event)
 {
-    if (mpBuffer->getHoveredLink() != 0) {
-        mpBuffer->setHoveredLink(0);
+    if (mpLinks->leave()) {
         forceUpdate();
         // The panes share the buffer, so the other one may be drawing the link too
         if (mIsLowerPane) {
@@ -2199,7 +1935,6 @@ void TTextEdit::leaveEvent(QEvent* event)
             mpConsole->mLowerPane->forceUpdate();
         }
     }
-    mpBuffer->clearLastClickedLinkIndex();
     QWidget::leaveEvent(event);
 }
 
@@ -2355,30 +2090,6 @@ void TTextEdit::contextMenuEvent(QContextMenuEvent* event)
     event->accept();
 }
 
-void TTextEdit::slot_popupMenu()
-{
-    auto* pA = qobject_cast<QAction*>(sender());
-    if (!pA) {
-        return;
-    }
-    // index is set to be greater than zero for every possible sender():
-    const int index = pA->data().toInt();
-    if (index && mPopupLinkIndex > 0 && mpConsole) {
-#if defined(Q_OS_WINDOWS) || defined(Q_OS_LINUX)
-        // The item may open a dialog, whose keys caret mode's keyboard grab would keep for this pane
-        releaseKeyboard();
-#endif
-        mpConsole->model().runMenuPick(mPopupLinkIndex, mPopupLinkIssue, index - 1, mPopupLinkAlreadyActivated);
-#if defined(Q_OS_WINDOWS) || defined(Q_OS_LINUX)
-        const bool borrowsCaretMode = mpConsole && (mpConsole->getType() & (TConsole::CentralDebugConsole | TConsole::ErrorConsole));
-        if (!borrowsCaretMode && mpHost->caretEnabled() && hasFocus()) {
-            grabKeyboard();
-        }
-#endif
-    }
-    mPopupLinkIndex = 0;
-}
-
 void TTextEdit::stopDragScroll()
 {
     mpDragScrollTimer->stop();
@@ -2410,22 +2121,22 @@ void TTextEdit::mousePressEvent(QMouseEvent* event)
         y = std::max(y, 0);
 
         // Set either way: a release lost elsewhere leaves the last drag's value behind
-        mCtrlSelecting = event->modifiers().testFlag(Qt::ControlModifier);
+        mpSelection->mCtrlSelecting = event->modifiers().testFlag(Qt::ControlModifier);
 
         bool isOutOfbounds = false;
-        if (!mCtrlSelecting && mpConsole->showTimeStamps()) {
+        if (!mpSelection->mCtrlSelecting && mpConsole->showTimeStamps()) {
             bool isOverTimeStamp = false;
             x = convertMouseXToBufferX(eventPos.x(), y, &isOutOfbounds, &isOverTimeStamp);
             if (isOverTimeStamp) {
                 // If we have clicked on the timestamp then emulate the effect
                 // of control clicking - i.e. select the WHOLE line:
-                mCtrlSelecting = true;
+                mpSelection->mCtrlSelecting = true;
             }
         } else {
             x = convertMouseXToBufferX(eventPos.x(), y, &isOutOfbounds);
         }
 
-        if (mCtrlSelecting) {
+        if (mpSelection->mCtrlSelecting) {
             expandSelectionToLine(y);
             event->accept();
             return;
@@ -2433,31 +2144,17 @@ void TTextEdit::mousePressEvent(QMouseEvent* event)
 
         if (y < static_cast<int>(mpBuffer->buffer.size())) {
             if (x < static_cast<int>(mpBuffer->buffer[y].size()) && !isOutOfbounds) {
-                if (mpBuffer->buffer.at(y).at(x).linkIndex()) {
-                    int linkIndex = mpBuffer->buffer.at(y).at(x).linkIndex();
-                    QStringList command = mpBuffer->mLinkStore.getLinks(linkIndex);
-                    // A note has nothing for a click to do, so the press selects text as it would anywhere else
-                    if (!command.empty() && mpHost && mpConsole && !mpBuffer->linkIsNote(linkIndex)) {
-                        mpBuffer->setActiveLink(linkIndex);
-                        if (mpConsole->model().linkMayRun(linkIndex) != TConsoleModel::LinkFollowed::ran) {
-                            forceUpdate();
-                            return;
-                        }
-
-                        // Clear hover to show selection immediately; mouse move will restore it
-                        mpBuffer->setHoveredLink(0);
-
-                        // Remember this link was just clicked - suppress hover until mouse leaves
-                        mpBuffer->setLastClickedLinkIndex(linkIndex);
-
+                if (const int linkIndex = mpBuffer->buffer.at(y).at(x).linkIndex(); linkIndex && mpHost && mpConsole) {
+                    switch (mpLinks->press(linkIndex)) {
+                    case TLinkInteraction::Press::text:
+                        break;
+                    case TLinkInteraction::Press::redraw:
+                    case TLinkInteraction::Press::ran:
                         forceUpdate();
-
-                        mpConsole->model().runLink(linkIndex, 0, false);
-                        if (mpBuffer->linkOpensItsMenu(linkIndex)) {
-                            // The popup takes the release, which is what would have ended the active state
-                            mpBuffer->setActiveLink(0);
-                            showLinkMenuAt(linkIndex, event->globalPosition().toPoint(), true);
-                        }
+                        return;
+                    case TLinkInteraction::Press::menu:
+                        forceUpdate();
+                        showLinkMenuAt(linkIndex, event->globalPosition().toPoint(), true);
                         return;
                     }
                 }
@@ -2478,58 +2175,18 @@ void TTextEdit::mousePressEvent(QMouseEvent* event)
             // We are the upper pane and the lower one is not showing
             forceUpdate();
         }
-        mSelectedRegion = QRegion(0, 0, 0, 0);
-        // Invalid until the first click, so an early click isn't taken as a double-click's second half:
-        if (mLastClickTimer.isValid() && mLastClickTimer.durationElapsed() < 300ms) {
-            mMouseTracking = true;
-            mMouseTrackLevel++;
-            if (mMouseTrackLevel > 3) {
-                mMouseTrackLevel = 3;
-            }
-
-            if (mMouseTrackLevel == 3) {
-                expandSelectionToLine(y);
-                event->accept();
-                return;
-            }
-
-            if (y >= mpBuffer->lineBuffer.size()) {
-                return;
-            }
-            if (x >= mpBuffer->lineBuffer[y].size()) {
-                return;
-            }
-
-            mDragStart.setX(x);
-            mDragStart.setY(y);
-            mDragSelectionEnd.setX(x);
-            mDragSelectionEnd.setY(y);
-            normaliseSelection();
-            if (mMouseTrackLevel == 2) {
-                expandSelectionToWords();
-                // On a separator the bounds cross, and the drag stays anchored to the clicked cell
-                if (mPA.x() <= mPB.x()) {
-                    mDragStart = mPA;
-                    mDragSelectionEnd = mPB;
-                }
-            } else {
-                mPA.setX(0);
-                mPB.setX(mpBuffer->buffer.at(mPB.y()).size());
-            }
-            mLastClickTimer.start();
-            highlightSelection();
-            event->accept();
-            return;
-        }
-        mLastClickTimer.start();
+        mpSelection->mSelectedRegion = QRegion(0, 0, 0, 0);
         mMouseTracking = true;
-        mMouseTrackLevel = 1;
-        if (y >= mpBuffer->size()) {
-            return;
+        switch (mpSelection->pressAt(QPoint(x, y))) {
+        case TTextSelection::Press::line:
+            expandSelectionToLine(y);
+            break;
+        case TTextSelection::Press::highlight:
+            highlightSelection();
+            break;
+        case TTextSelection::Press::armed:
+            break;
         }
-        mDragStart.setX(x);
-        mDragStart.setY(y);
-        mDragSelectionEnd = mDragStart;
         event->accept();
         return;
     }
@@ -2545,10 +2202,7 @@ void TTextEdit::mousePressEvent(QMouseEvent* event)
 
 void TTextEdit::slot_selectAll()
 {
-    mDragStart = QPoint(0, 0);
-    mDragSelectionEnd = mpBuffer->getEndPos();
-    // need this to convert the above to mPA and mPB:
-    normaliseSelection();
+    mpSelection->selectAll();
 
     highlightSelection();
     // Ensure BOTH panes are updated if the lower one is showing
@@ -2615,74 +2269,10 @@ void TTextEdit::slot_copySelectionToClipboardHTML()
     fontsList << qsl("Courier");
     fontsList.removeDuplicates(); // In case the actual one is one of the defaults here
 
-    QString text = "<!DOCTYPE HTML PUBLIC '-//W3C//DTD HTML 4.01//EN' 'http://www.w3.org/TR/html4/strict.dtd'>\n";
-    text.append("<html>\n");
-    text.append(" <head>\n");
-    text.append("  <meta http-equiv='content-type' content='text/html; charset=utf-8'>");
-    // put the charset as early as possible as the parser MUST restart when it
-    // switches away from the ASCII default
-    text.append("  <meta name='generator' content='Mudlet MUD Client version: ");
-    text.append(APP_VERSION);
-    text.append(MudletApp::buildSuffix());
-    text.append("'>\n");
-    // Nice to identify what made the file!
-    text.append("  <title>");
-    text.append(title);
-    text.append("</title>\n");
-    // Web-page title
-    text.append("  <style type='text/css'>\n");
-    text.append("   <!-- body { font-family: '");
-    text.append(fontsList.join("', '"));
-    text.append("'; font-size: 100%; line-height: 1.125em; white-space: nowrap; color:rgb(255,255,255); background-color:rgb(");
-    // Line height, I think, should be equal to 18 point for a 16 point default
-    // font size by default but this seems to work even when the size is not 16
-    // Use a "%age" for a IE compatible font size, 16 point is the default for
-    // web-pages, but 14 seems to produce a more reasonable size but that could
-    // just be the browsers I tested it on! - Slysven
-    text.append(QString::number(mpHost->mBgColor.red()));
-    text.append(",");
-    text.append(QString::number(mpHost->mBgColor.green()));
-    text.append(",");
-    text.append(QString::number(mpHost->mBgColor.blue()));
-    text.append(");}\n");
-    text.append("        span { white-space: pre-wrap; }\n");
-
-    if (mEnableBlinkText) {
-        text.append("        @keyframes blink-slow { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }\n");
-        text.append("        @keyframes blink-fast { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }\n");
-        text.append("        .blink-slow { animation: blink-slow 2s ease-in-out infinite; }\n");
-        text.append("        .blink-fast { animation: blink-fast 1s ease-in-out infinite; }\n");
+    QString text;
+    if (!mpSelection->htmlDocument(text, title, fontsList, mpHost->mBgColor, mpConsole->showTimeStamps(), mEnableBlinkText)) {
+        return;
     }
-
-    text.append("     -->\n");
-    text.append("  </style>\n");
-    text.append("  </head>\n");
-    text.append("  <body><div>");
-    // <div></div> tags required around outside of the body <span></spans> for
-    // strict HTML 4 as we do not use <p></p>s or anything else
-
-    // Is this a single line then we do NOT need to pad the first (and thus
-    // only) line to the right:
-    bool isSingleLine = (mPA.y() == mPB.y());
-    for (int y = mPA.y(), total = mPB.y(); y <= total; ++y) {
-        if (y >= static_cast<int>(mpBuffer->buffer.size())) {
-            return;
-        }
-        if (y == mPA.y()) { // First line of selection
-            if (isSingleLine) {
-                text.append(mpBuffer->bufferToHtml(mpConsole->showTimeStamps(), y, mPB.x() + 1, mPA.x(), 0));
-            } else { // Not single line
-                text.append(mpBuffer->bufferToHtml(mpConsole->showTimeStamps(), y, -1, mPA.x(), mPA.x()));
-            }
-        } else if (y == mPB.y()) { // Last line of selection
-            text.append(mpBuffer->bufferToHtml(mpConsole->showTimeStamps(), y, mPB.x() + 1));
-        } else { // inside lines of selection
-            text.append(mpBuffer->bufferToHtml(mpConsole->showTimeStamps(), y));
-        }
-    }
-    text.append(qsl(" </div></body>\n"
-                    "</html>"));
-    // The last two of these tags were missing and meant the HTML was not terminated properly
     QClipboard* clipboard = QApplication::clipboard();
     clipboard->setText(text);
     // Deliberately leave mSelectedRegion intact (unlike the now-removed clear
@@ -2696,10 +2286,7 @@ void TTextEdit::slot_copySelectionToClipboardHTML()
 // size) hold for any console the user can right-click on.
 bool TTextEdit::hasSelectedText() const
 {
-    // A double-click on a word separator highlights nothing, yet leaves a
-    // region behind and mPA past mPB
-    const bool endpointsCrossed = mPA.y() > mPB.y() || (mPA.y() == mPB.y() && mPA.x() > mPB.x());
-    return !mpBuffer->lineBuffer.isEmpty() && !mSelectedRegion.isEmpty() && !endpointsCrossed;
+    return mpSelection->hasSelection();
 }
 
 // Only checks that there is a selection to read. mPA and mPB stay as the
@@ -2766,18 +2353,18 @@ void TTextEdit::slot_copySelectionToClipboardImage()
     // Unlike Copy and Copy HTML, "as image" has an obvious default when nothing
     // is selected: a picture of what the user is looking at (#9715).
     bool copyingSelection = establishSelectedText();
-    if (copyingSelection && mPB.y() > lastBufferLine) {
+    if (copyingSelection && mpSelection->mPB.y() > lastBufferLine) {
         // Lines lost off the front of a buffer that reached its limit shift every
-        // remaining index down; getSelectedText() compensates the same way. mPA
+        // remaining index down; TTextSelection::text() compensates the same way. mPA
         // and mPB move rather than a copy of them, so that the deselect below
         // still finds the characters that are about to be drawn.
         const int shift = mpBuffer->mBatchDeleteSize;
-        if (mPA.y() - shift >= 0 && mPB.y() - shift <= lastBufferLine) {
-            const bool takesNewline = mPB == mPBTakingNewline;
-            mPA.ry() -= shift;
-            mPB.ry() -= shift;
+        if (mpSelection->mPA.y() - shift >= 0 && mpSelection->mPB.y() - shift <= lastBufferLine) {
+            const bool takesNewline = mpSelection->mPB == mpSelection->mPBTakingNewline;
+            mpSelection->mPA.ry() -= shift;
+            mpSelection->mPB.ry() -= shift;
             if (takesNewline) {
-                mPBTakingNewline = mPB;
+                mpSelection->mPBTakingNewline = mpSelection->mPB;
             }
         } else {
             // The selected lines are gone for good, so copy the visible area
@@ -2786,8 +2373,8 @@ void TTextEdit::slot_copySelectionToClipboardImage()
         }
     }
 
-    int firstLine = mPA.y();
-    int lastLine = mPB.y();
+    int firstLine = mpSelection->mPA.y();
+    int lastLine = mpSelection->mPB.y();
     if (!copyingSelection) {
         const auto [firstVisible, lastVisible] = visibleLines();
         firstLine = firstVisible;
@@ -2852,17 +2439,17 @@ void TTextEdit::slot_copySelectionToClipboardImage()
     }
 
     // unHighlight() forgets that the selection takes in a newline, but the same selection is put back below
-    const QPoint takingNewline = mPBTakingNewline;
+    const QPoint takingNewline = mpSelection->mPBTakingNewline;
     if (copyingSelection) {
         // deselect to prevent inverted colours in image
         unHighlight();
-        mSelectedRegion = QRegion(0, 0, 0, 0);
+        mpSelection->mSelectedRegion = QRegion(0, 0, 0, 0);
     }
 
     auto result = drawTextForClipboard(painter, rect, lineOffset);
 
     if (copyingSelection) {
-        mPBTakingNewline = takingNewline;
+        mpSelection->mPBTakingNewline = takingNewline;
         highlightSelection();
     }
     // the pixmap cannot be read back while a painter is still active on it
@@ -2970,75 +2557,7 @@ void TTextEdit::slot_copySelectionToSearchBar()
 
 QString TTextEdit::getSelectedText(const QChar& newlineChar, const bool showTimestamps)
 {
-    // mPA QPoint where selection started
-    // mPB QPoint where selection ended
-    // try to prevent crash if buffer is batch deleted
-    if (const int trimmed = selectionLinesTrimmed()) {
-        const bool takesNewline = mPB == mPBTakingNewline;
-        mPA.ry() -= trimmed;
-        mPB.ry() -= trimmed;
-        if (takesNewline) {
-            mPBTakingNewline = mPB;
-        }
-    }
-    qsizetype startLine = std::max(0, mPA.y());
-    qsizetype endLine = std::min<qsizetype>(mPB.y(), (mpBuffer->lineBuffer.size() - 1));
-    // The batch-delete step above can push a selection left on lines a clearWindow() removed off the top
-    if (endLine < startLine) {
-        return {};
-    }
-    qsizetype offset = endLine - startLine;
-    qsizetype startPos = std::max(0, mPA.x());
-    qsizetype endPos = std::min<qsizetype>(mPB.x(), (mpBuffer->lineBuffer.at(endLine).size() - 1));
-    QStringList textLines = mpBuffer->lineBuffer.mid(startLine, endLine - startLine + 1);
-    if (textLines.isEmpty()) {
-        return {};
-    }
-
-    if (mPA.y() == mPB.y()) {
-        // Is a single line, so trim characters off the beginning and end
-        // according to startPos and endPos:
-        if (!textLines.at(0).isEmpty()) {
-            textLines[0] = textLines.at(0).mid(startPos, endPos - startPos + 1);
-        }
-    } else {
-        // trim characters off the front of the first line according to startPos:
-        if (!textLines.at(0).isEmpty()) {
-            textLines[0] = textLines.at(0).mid(startPos);
-        }
-        // and chop off the required number of QChars from the end of the last
-        // line:
-        if (!textLines.at(offset).isEmpty()) {
-            textLines[offset] = textLines.at(offset).left(1 + endPos);
-        }
-    }
-
-    // A line that word wrapping split off goes back on the end of the one
-    // before, as the game sent it, rather than being copied as a line of its own
-    QString text;
-    for (qsizetype i = 0; i < textLines.size(); ++i) {
-        const int y = static_cast<int>(startLine + i);
-        QStringView line = textLines.at(i);
-        if (mpBuffer->wrapsFromPreviousLine(y)) {
-            const qsizetype columnsNotSelected = (i == 0) ? startPos : 0;
-            line = line.sliced(std::clamp<qsizetype>(mpBuffer->wrapIndentWidth(y) - columnsNotSelected, 0, line.size()));
-            if (i > 0) {
-                text.append(QString(mpBuffer->wrapGapBefore(y), QChar::Space));
-            }
-        } else {
-            if (i > 0) {
-                text.append(newlineChar);
-            }
-            if (showTimestamps) {
-                text.append(mpBuffer->timeStampText(y));
-            }
-        }
-        text.append(line);
-    }
-    if (mPB == mPBTakingNewline && !mpBuffer->wrapsFromPreviousLine(static_cast<int>(endLine) + 1)) {
-        text.append(newlineChar);
-    }
-    return text;
+    return mpSelection->text(newlineChar, showTimestamps);
 }
 
 void TTextEdit::mouseReleaseEvent(QMouseEvent* event)
@@ -3048,7 +2567,7 @@ void TTextEdit::mouseReleaseEvent(QMouseEvent* event)
     if (event->button() == Qt::LeftButton) {
         mMouseTracking = false;
         mpDragScrollTimer->stop();
-        mCtrlSelecting = false;
+        mpSelection->mCtrlSelecting = false;
 
         // Clear active state on mouse release
         if (mpBuffer->getActiveLink() != 0) {
@@ -3064,86 +2583,19 @@ void TTextEdit::mouseReleaseEvent(QMouseEvent* event)
 
         if (y < static_cast<int>(mpBuffer->buffer.size())) {
             if (x < static_cast<int>(mpBuffer->buffer.at(static_cast<size_t>(y)).size()) && !isOutOfbounds) {
-                const int cellLinkIndex = mpBuffer->buffer.at(static_cast<size_t>(y)).at(static_cast<size_t>(x)).linkIndex();
-                // A note gets the menu any other text would
-                if (cellLinkIndex && !mpBuffer->linkIsNote(cellLinkIndex)) {
-                    int linkIndex = cellLinkIndex;
-
-                    // Check if link is disabled - disabled links don't show context menus
-                    Mudlet::HyperlinkStyling hyperlinkStyling = mpBuffer->getEffectiveHyperlinkStyling(linkIndex);
-
-                    // Handle spoiler revealing first (even for disabled links)
-                    if (hyperlinkStyling.isSpoiler && mpBuffer->isSpoilerUnrevealed(linkIndex)) {
-                        mpBuffer->revealSpoilerLink(linkIndex);
+                if (const int linkIndex = mpBuffer->buffer.at(static_cast<size_t>(y)).at(static_cast<size_t>(x)).linkIndex()) {
+                    switch (mpLinks->rightClick(linkIndex)) {
+                    case TLinkInteraction::RightClick::text:
+                        break;
+                    case TLinkInteraction::RightClick::revealed:
                         forceUpdate();
                         mIsCommandPopup = false;
                         return;
-                    }
-
-                    if (hyperlinkStyling.selection.disabled) {
-#if defined(DEBUG_OSC_PROCESSING)
-                        qDebug() << "TTextEdit::mouseReleaseEvent - Right-click on disabled link" << linkIndex << ", blocking context menu";
-#endif
+                    case TLinkInteraction::RightClick::blocked:
                         mIsCommandPopup = false;
                         return;
-                    }
-
-                    if (mpBuffer->mLinkStore.opensMenu(linkIndex)) {
-                        auto popup = new QMenu(this);
-                        popup->setAttribute(Qt::WA_DeleteOnClose);
-                        popup->setFont(font());
-
-                        if (!hyperlinkStyling.menuTitle.isEmpty()) {
-                            auto titleLabel = new QLabel(hyperlinkStyling.menuTitle, popup);
-                            // The server picks this text and QLabel defaults to Qt::AutoText,
-                            // which would render markup in it.
-                            titleLabel->setTextFormat(Qt::PlainText);
-                            titleLabel->setFont(font());
-
-                            // Build stylesheet from title style properties
-                            QStringList styleProps;
-                            styleProps << qsl("padding: 4px 20px");
-
-                            if (hyperlinkStyling.menuTitleStyle.hasForegroundColor) {
-                                styleProps << qsl("color: %1").arg(hyperlinkStyling.menuTitleStyle.foregroundColor.name());
-                            } else {
-                                styleProps << qsl("color: #5fbdaf"); // Default teal
-                            }
-
-                            if (hyperlinkStyling.menuTitleStyle.hasBackgroundColor) {
-                                styleProps << qsl("background-color: %1").arg(hyperlinkStyling.menuTitleStyle.backgroundColor.name());
-                            }
-
-                            if (hyperlinkStyling.menuTitleStyle.isBold) {
-                                styleProps << qsl("font-weight: bold");
-                            }
-
-                            if (hyperlinkStyling.menuTitleStyle.isItalic) {
-                                styleProps << qsl("font-style: italic");
-                            }
-
-                            titleLabel->setStyleSheet(styleProps.join(qsl("; ")));
-                            auto titleWidgetAction = new QWidgetAction(popup);
-                            titleWidgetAction->setDefaultWidget(titleLabel);
-                            popup->addAction(titleWidgetAction);
-                            popup->addSeparator();
-                        }
-
-                        mPopupLinkIndex = linkIndex;
-                        mPopupLinkAlreadyActivated = false;
-                        mPopupLinkIssue = mpBuffer->mLinkStore.issueOf(linkIndex);
-                        const QList<TLinkStore::MenuItem> items = mpBuffer->mLinkStore.menuItems(linkIndex);
-                        for (int i = 0, total = items.size(); i < total; ++i) {
-                            QAction* pA = items.at(i).separator ? popup->addSeparator() : popup->addAction(items.at(i).label);
-                            // The item's index, offset by one so that the first one is NOT zero:
-                            pA->setData(i + 1);
-                            if (items.at(i).enabled) {
-                                connect(pA, &QAction::triggered, this, &TTextEdit::slot_popupMenu);
-                            } else {
-                                pA->setEnabled(false);
-                            }
-                        }
-                        popup->popup(eventGlobalPos);
+                    case TLinkInteraction::RightClick::menu:
+                        showLinkMenuAt(linkIndex, eventGlobalPos, false);
                         mIsCommandPopup = true;
                         return;
                     }
@@ -3409,6 +2861,11 @@ void TTextEdit::wheelEvent(QWheelEvent* e)
     }
 
     e->setAccepted(used);
+}
+
+bool TTextEdit::readOut(const int row) const
+{
+    return row < mOldScrollPos - static_cast<int>(mpBuffer->linesTrimmedTotal() - mLinesTrimmedAtOldScrollPos);
 }
 
 int TTextEdit::imageTopLine()
@@ -3764,7 +3221,7 @@ void TTextEdit::slot_showSelectionAnalysis()
         return;
     }
     // In the text rather than a label beside it, so a screen reader reads it with the table
-    if (mPA.y() != mPB.y()) {
+    if (mpSelection->mPA.y() != mpSelection->mPB.y()) {
         //: Note above the table in the window opened by the console context menu's "Analyse characters" entry, shown when more than one line was selected
         analysis.prepend(qsl("<p>%1</p>").arg(tr("Only the first line of the selection is analyzed.")));
     }
@@ -3804,7 +3261,7 @@ QString TTextEdit::selectionAnalysisHtml()
 
     // Get the smallest of the two lines in the range, but clamp it to the first
     // line which is zero and then the maximum line in existence:
-    int line = qMin(qMax(qMin(mPA.y(), mPB.y()) - selectionLinesTrimmed(), 0), (mpBuffer->lineBuffer.size() - 1));
+    int line = qMin(qMax(qMin(mpSelection->mPA.y(), mpSelection->mPB.y()) - selectionLinesTrimmed(), 0), (mpBuffer->lineBuffer.size() - 1));
 
     int startColumn = -1;
     int endColumn = -1;
@@ -3833,10 +3290,10 @@ QString TTextEdit::selectionAnalysisHtml()
     char utf8Bytes[5];
 
     int total = 0;
-    startColumn = mPA.x();
-    if (mPA.y() == mPB.y()) {
+    startColumn = mpSelection->mPA.x();
+    if (mpSelection->mPA.y() == mpSelection->mPB.y()) {
         // The selection is from mPA.x() to mPB.x()
-        endColumn = mPB.x();
+        endColumn = mpSelection->mPB.x();
         if (endColumn == -1) {
             // Handle the special case where -1 is used to mean "to the end of
             // the line":
@@ -3844,7 +3301,7 @@ QString TTextEdit::selectionAnalysisHtml()
         }
 
     } else {
-        startColumn = mPA.x();
+        startColumn = mpSelection->mPA.x();
         endColumn = lineLength - 1;
     }
     // total is now (that we only show the selected part of the first line and
@@ -4217,7 +3674,7 @@ void TTextEdit::slot_mouseAction(const QString& uniqueName)
 
     // mPA and mPB outlive a dropped selection, so without one the handler gets nils rather than old coordinates
     const bool selected = hasSelectedText();
-    for (const int coordinate : {mPA.x(), mPA.y(), mPB.x(), mPB.y()}) {
+    for (const int coordinate : {mpSelection->mPA.x(), mpSelection->mPA.y(), mpSelection->mPB.x(), mpSelection->mPB.y()}) {
         event.mArgumentList.append(selected ? QString::number(coordinate) : QString());
         event.mArgumentTypeList.append(selected ? ARGUMENT_TYPE_NUMBER : ARGUMENT_TYPE_NIL);
     }
@@ -4267,55 +3724,17 @@ void TTextEdit::reportCodepointErrors()
 
 void TTextEdit::moveCaretToLink(bool first)
 {
-    int line = 0;
-    int column = 0;
-    if (!mpBuffer || !mpBuffer->findNextLink(0, -1, line, column)) {
-        return;
-    }
-    // Walked forward rather than searched back from the end, which would skip a link the end sits on
-    int nextLine = line;
-    int nextColumn = column;
-    bool wrapped = false;
-    while (!first && mpBuffer->findNextLink(line, column, nextLine, nextColumn, &wrapped) && !wrapped) {
-        line = nextLine;
-        column = nextColumn;
-    }
-    setCaretPosition(line, column);
+    mpCaret->moveToLink(first);
 }
 
 void TTextEdit::setCaretPosition(int line, int column)
 {
-    mCaretLine = line;
-    mCaretColumn = column;
-
-    if (!mpHost->caretEnabled() || !mpBuffer) {
-        return;
-    }
-
-    int linkIndex = mpBuffer->getLinkIndexAt(line, column);
-    int previousFocusedLink = mpBuffer->getFocusedLink();
-
-    if (linkIndex > 0) {
-        if (previousFocusedLink != linkIndex) {
-            mpBuffer->setFocusedLink(linkIndex);
-            announceLinkFocus(linkIndex);
-        }
-    } else {
-        if (previousFocusedLink != 0) {
-            mpBuffer->setFocusedLink(0);
-        }
-    }
-
-    updateCaret();
+    mpCaret->setPosition(line, column);
 }
 
 void TTextEdit::initializeCaret()
 {
-    if (!mpBuffer) {
-        return;
-    }
-    const int line = qMax(0, static_cast<int>(mpBuffer->lineBuffer.length()) - 2);
-    setCaretPosition(line, 0);
+    mpCaret->initialize();
 }
 
 void TTextEdit::updateCaret()
@@ -4323,15 +3742,15 @@ void TTextEdit::updateCaret()
     int lineOffset = imageTopLine();
 
     if (!mIsLowerPane) {
-        if (mCaretLine < lineOffset) {
-            scrollTo(mCaretLine + 1);
-        } else if (mCaretLine >= lineOffset + mScreenHeight) {
+        if (mpCaret->mCaretLine < lineOffset) {
+            scrollTo(mpCaret->mCaretLine + 1);
+        } else if (mpCaret->mCaretLine >= lineOffset + mScreenHeight) {
             // Turning caret mode on calls this before moving a caret that deleteLine() may have left on an emptied buffer
             const int emptyLastLine = !mpBuffer->lineBuffer.isEmpty() && mpBuffer->lineBuffer.last().isEmpty();
-            if (mCaretLine == mpBuffer->lineBuffer.length() - 1 - emptyLastLine) {
-                scrollTo(mCaretLine + 2);
+            if (mpCaret->mCaretLine == mpBuffer->lineBuffer.length() - 1 - emptyLastLine) {
+                scrollTo(mpCaret->mCaretLine + 2);
             } else {
-                scrollTo(mCaretLine + 1);
+                scrollTo(mpCaret->mCaretLine + 1);
             }
         }
     }
@@ -4351,196 +3770,65 @@ void TTextEdit::updateCaret()
     }
 }
 
-void TTextEdit::announceLinkFocus(int linkIndex)
-{
-    if (!QAccessible::isActive() || linkIndex <= 0) {
-        return;
-    }
-    if (!mpBuffer) {
-        return;
-    }
-
-    if (auto* pMudlet = mudlet::self()) {
-        pMudlet->announce(linkAnnouncement(linkIndex), QString(), true);
-    }
-}
-
 QString TTextEdit::linkAnnouncement(const int linkIndex) const
 {
-    const QString tooltip = mpBuffer->getLinkTooltip(linkIndex);
-    const QStringList commands = mpBuffer->mLinkStore.getLinksConst(linkIndex);
-    const Mudlet::HyperlinkStyling styling = mpBuffer->getEffectiveHyperlinkStyling(linkIndex);
-    const bool selected = mpBuffer->isLinkSelected(linkIndex);
-
-    // A link is announced by what it does, which its appearance need not show
-    QString role;
-    if (mpBuffer->linkIsNote(linkIndex)) {
-        //: Screen reader role for marked-up text from the game that does nothing when activated, such as text that only carries a tooltip
-        role = tr("note");
-    } else if (styling.isSpoiler && mpBuffer->isSpoilerUnrevealed(linkIndex)) {
-        //: Screen reader role for a game's hidden text that activating the link reveals
-        role = tr("button");
-    } else if (styling.selection.hasSelectionSettings && styling.selection.exclusive) {
-        if (selected) {
-            //: Screen reader role for the selected link of a group where only one can be selected
-            role = tr("radio button, checked");
-        } else {
-            //: Screen reader role for an unselected link of a group where only one can be selected
-            role = tr("radio button, not checked");
-        }
-    } else if (styling.selection.hasSelectionSettings) {
-        if (selected) {
-            //: Screen reader role for a selected link that can be selected independently of any others
-            role = tr("checkbox, checked");
-        } else {
-            //: Screen reader role for an unselected link that can be selected independently of any others
-            role = tr("checkbox, not checked");
-        }
-    } else {
-        //: Screen reader role for an ordinary link, announced after its tooltip or command, or alone when it has neither
-        role = tr("link");
-    }
-
-    QString announcement;
-    if (!tooltip.isEmpty()) {
-        announcement = qsl("%1, %2").arg(tooltip, role);
-    } else if (!commands.isEmpty() && !commands.first().isEmpty()) {
-        announcement = qsl("%1, %2").arg(commands.first(), role);
-    } else {
-        announcement = role;
-    }
-
-    if (mpBuffer->isLinkVisited(linkIndex)) {
-        //: Appended to link announcement when the link has been previously visited
-        announcement += tr(", visited");
-    }
-    if (mpBuffer->getLinkState(linkIndex) == Mudlet::HyperlinkStyling::StateDisabled) {
-        //: Appended to link announcement when the link is disabled
-        announcement += tr(", disabled");
-    }
-
-    if (commands.size() > 1 || mpBuffer->mLinkStore.getHintsConst(linkIndex).size() > commands.size()) {
-        //: Appended to link announcement when the link opens a menu
-        announcement += tr(", has menu");
-    }
-    return announcement;
+    return mpLinks->announcement(linkIndex);
 }
 
 void TTextEdit::showKeyboardContextMenu()
 {
-    if (!mpBuffer) {
-        return;
-    }
-
-    int focusedLink = mpBuffer->getFocusedLink();
-    // A note takes no keys, so the Menu key on one opens what it would on any other text
-    if (focusedLink <= 0 || mpBuffer->linkIsNote(focusedLink)) {
-        // The central debug console builds its own menu in contextMenuEvent()
-        if (!(mpConsole && mpConsole->getType() == TConsole::CentralDebugConsole)) {
-            showContextMenu(caretGlobalPosition());
-        }
-        return;
-    }
-
-    Mudlet::HyperlinkStyling hyperlinkStyling = mpBuffer->getEffectiveHyperlinkStyling(focusedLink);
-
-    // Handle spoiler revealing first (even for disabled links)
-    if (hyperlinkStyling.isSpoiler && mpBuffer->isSpoilerUnrevealed(focusedLink)) {
-        mpBuffer->revealSpoilerLink(focusedLink);
-        forceUpdate();
-        return;
-    }
-
-    if (hyperlinkStyling.selection.disabled) {
-        return;
-    }
-
-    if (mpBuffer->mLinkStore.getLinksConst(focusedLink).isEmpty() || !mpConsole) {
-        return;
-    }
-
-    if (!mpBuffer->mLinkStore.opensMenu(focusedLink)) {
-        // No menu needed: one command and no extra hints means direct activation
-        mpConsole->model().runLink(focusedLink, 0, false);
-        return;
-    }
-
-    // Show popup at caret position (not mouse position) since this is keyboard-driven
-    showLinkMenuAt(focusedLink, caretGlobalPosition());
+    mpCaret->showKeyboardContextMenu();
 }
 
 void TTextEdit::showLinkMenuAt(const int linkIndex, const QPoint& globalPosition, const bool alreadyActivated)
 {
-    mPopupLinkAlreadyActivated = alreadyActivated;
-    const Mudlet::HyperlinkStyling hyperlinkStyling = mpBuffer->getEffectiveHyperlinkStyling(linkIndex);
-    auto popup = new QMenu(this);
-    popup->setAttribute(Qt::WA_DeleteOnClose);
-    popup->setFont(font());
+    mpLinks->buildMenu(linkIndex, this, font(), alreadyActivated)->popup(globalPosition);
+}
 
-    if (!hyperlinkStyling.menuTitle.isEmpty()) {
-        auto titleLabel = new QLabel(hyperlinkStyling.menuTitle, popup);
-        // The server picks this text and QLabel defaults to Qt::AutoText,
-        // which would render markup in it.
-        titleLabel->setTextFormat(Qt::PlainText);
-        titleLabel->setFont(font());
+TConsole* TTextEdit::console() const
+{
+    return mpConsole;
+}
 
-        QStringList styleProps;
-        styleProps << qsl("padding: 4px 20px");
-
-        if (hyperlinkStyling.menuTitleStyle.hasForegroundColor) {
-            styleProps << qsl("color: %1").arg(hyperlinkStyling.menuTitleStyle.foregroundColor.name());
-        } else {
-            styleProps << qsl("color: #5fbdaf");
-        }
-
-        if (hyperlinkStyling.menuTitleStyle.hasBackgroundColor) {
-            styleProps << qsl("background-color: %1").arg(hyperlinkStyling.menuTitleStyle.backgroundColor.name());
-        }
-
-        if (hyperlinkStyling.menuTitleStyle.isBold) {
-            styleProps << qsl("font-weight: bold");
-        }
-
-        if (hyperlinkStyling.menuTitleStyle.isItalic) {
-            styleProps << qsl("font-style: italic");
-        }
-
-        titleLabel->setStyleSheet(styleProps.join(qsl("; ")));
-        auto titleWidgetAction = new QWidgetAction(popup);
-        titleWidgetAction->setDefaultWidget(titleLabel);
-        popup->addAction(titleWidgetAction);
-        popup->addSeparator();
+void TTextEdit::paneCopySelection(const bool asHtml)
+{
+    if (asHtml) {
+        slot_copySelectionToClipboardHTML();
+    } else {
+        slot_copySelectionToClipboard();
     }
+}
 
-    mPopupLinkIndex = linkIndex;
-    mPopupLinkIssue = mpBuffer->mLinkStore.issueOf(linkIndex);
-    const QList<TLinkStore::MenuItem> items = mpBuffer->mLinkStore.menuItems(linkIndex);
-    for (int i = 0, total = items.size(); i < total; ++i) {
-        QAction* pA = items.at(i).separator ? popup->addSeparator() : popup->addAction(items.at(i).label);
-        pA->setData(i + 1);
-        if (items.at(i).enabled) {
-            connect(pA, &QAction::triggered, this, &TTextEdit::slot_popupMenu);
-        } else {
-            pA->setEnabled(false);
-        }
+bool TTextEdit::lineVisible(const int line)
+{
+    const int topLine = imageTopLine();
+    return line >= topLine && line < topLine + mScreenHeight;
+}
+
+QRect TTextEdit::cellRectOnScreen(const int line, const int column)
+{
+    if (!lineVisible(line)) {
+        return QRect();
     }
+    return QRect(mapToGlobal(QPoint(column * mFontWidth, (line - imageTopLine()) * mFontHeight)), QSize(mFontWidth, mFontHeight));
+}
 
-    popup->popup(globalPosition);
+QPoint TTextEdit::cellAtScreenPoint(const QPoint& globalPoint)
+{
+    const QPoint local = mapFromGlobal(globalPoint);
+    return QPoint(local.x() / mFontWidth, imageTopLine() + local.y() / mFontHeight);
 }
 
 QPoint TTextEdit::caretGlobalPosition()
 {
     const int lineOffset = imageTopLine();
-    const int visibleLine = qBound(lineOffset, mCaretLine, lineOffset + mScreenHeight - 1);
-    return mapToGlobal(QPoint(mCaretColumn * mFontWidth, (visibleLine - lineOffset + 1) * mFontHeight));
+    const int visibleLine = qBound(lineOffset, mpCaret->mCaretLine, lineOffset + mScreenHeight - 1);
+    return mapToGlobal(QPoint(mpCaret->mCaretColumn * mFontWidth, (visibleLine - lineOffset + 1) * mFontHeight));
 }
 
 bool TTextEdit::focusNextPrevChild(bool next)
 {
-    Q_UNUSED(next)
-    // In caret mode, prevent Qt from intercepting Tab/Backtab for focus
-    // traversal so they reach keyPressEvent for link navigation
-    if (mpHost->caretEnabled()) {
+    if (mpCaret->keepsTabKeys()) {
         return false;
     }
     return QWidget::focusNextPrevChild(next);
@@ -4548,466 +3836,35 @@ bool TTextEdit::focusNextPrevChild(bool next)
 
 bool TTextEdit::event(QEvent* event)
 {
-    if (event->type() == QEvent::ShortcutOverride) {
-        auto* ke = static_cast<QKeyEvent*>(event);
-        // While caret mode is active its shortcut (Tab, Ctrl+Tab or F6) must
-        // beat any application-wide QShortcut - the profile-switching ones
-        // use Ctrl+Tab by default and all of them can be remapped onto these
-        // keys - so claim it here, and on macOS post the KeyPress Cocoa
-        // withholds, for the caret-toggling code in keyPressEvent():
-        if (mpHost->caretEnabled() && mpHost->caretShortcutMatches(ke)) {
-            ke->accept();
-            TCommandLine::pressClaimedControlTab(this, ke);
-            return true;
-        }
+    if (event->type() == QEvent::ShortcutOverride && mpCaret->shortcutOverride(static_cast<QKeyEvent*>(event))) {
+        return true;
     }
     return QWidget::event(event);
 }
 
 void TTextEdit::keyPressEvent(QKeyEvent* event)
 {
-    if (!mpHost->caretEnabled()) {
+    if (!mpCaret->keyPress(event)) {
         QWidget::keyPressEvent(event);
-        return;
     }
-
-    if (mpHost->caretShortcutMatches(event)) {
-        mpHost->setCaretEnabled(false);
-        // Not passed to QWidget, which would ignore it and send a Tab up the
-        // parents' focus chain - onto the main toolbar when it is shown
-        if (mpConsole && mpConsole->mpCommandLine) {
-            mpHost->setFocusOnHostActiveCommandLine();
-            return;
-        }
-        QWidget::keyPressEvent(event);
-        return;
-    }
-
-    // #7933 Auto-reditect focus to command line from output window when press alpha-numeric characters
-    // skips ctrl,alt, etc. This improves experiencie and makes fast switch to screenreader users focusing on output
-    // Space on a focused link is an activation, handled with Return below. The focus is only
-    // refreshed when the caret moves, so deleteLine() or a buffer trim can leave it naming a
-    // link that is no longer under the caret.
-    const int focusedLinkIndex = mpBuffer->getFocusedLink();
-    const bool activatesFocusedLink = event->key() == Qt::Key_Space && focusedLinkIndex > 0 && !mpBuffer->linkIsNote(focusedLinkIndex)
-                                      && mpBuffer->getLinkIndexAt(mCaretLine, mCaretColumn) == focusedLinkIndex && !mpBuffer->mLinkStore.getLinksConst(focusedLinkIndex).isEmpty();
-    if (!activatesFocusedLink && !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) && !event->text().isEmpty() && event->text().front().isPrint()) {
-        if (mpConsole && mpConsole->mpCommandLine) {
-            mpHost->setCaretEnabled(false);
-            mpHost->setFocusOnHostActiveCommandLine();
-            QKeyEvent newEvent(event->type(), event->key(), event->modifiers(), event->text(), event->isAutoRepeat(), event->count());
-            qApp->sendEvent(mpConsole->mpCommandLine, &newEvent);
-            return;
-        }
-        // if not command line ignore
-    }
-
-    // deleteLine() can empty the buffer, or shorten it past the caret, without moving the caret
-    if (mpBuffer->lineBuffer.isEmpty()) {
-        switch (event->key()) {
-        case Qt::Key_Up:
-        case Qt::Key_Down:
-        case Qt::Key_Left:
-        case Qt::Key_Right:
-        case Qt::Key_Home:
-        case Qt::Key_End:
-        case Qt::Key_PageUp:
-        case Qt::Key_PageDown:
-            return;
-        default:
-            break;
-        }
-    } else if (mCaretLine >= mpBuffer->lineBuffer.size()) {
-        initializeCaret();
-    }
-
-    qsizetype newCaretLine = -1;
-    qsizetype newCaretColumn = -1;
-
-    auto adjustCaretColumn = [&]() {
-        // If the new line is shorter, we need to adjust the column.
-        qsizetype newLineLength = mpBuffer->line(newCaretLine).length();
-        if (mCaretColumn >= newLineLength) {
-            newCaretColumn = newLineLength == 0 ? 0 : newLineLength - 1;
-
-            // Don't overwrite a previously saved old column value. We will want
-            // to return to the original column that was selected by the user.
-            if (mOldCaretColumn == 0) {
-                mOldCaretColumn = mCaretColumn;
-            }
-        } else if (mOldCaretColumn != 0) {
-            if (mOldCaretColumn < newLineLength) {
-                // Now that the line is long enough again, restore the old column value.
-                newCaretColumn = mOldCaretColumn;
-                mOldCaretColumn = 0;
-            } else {
-                newCaretColumn = newLineLength - 1;
-            }
-        }
-    };
-
-    // True when it handed the focus on to the script buttons, which the key press then belongs to
-    auto navigateToLink = [&](bool forward) -> bool {
-        if (!mpBuffer) {
-            return false;
-        }
-        int outLine = 0;
-        int outCol = 0;
-        bool wrapped = false;
-        const bool found = forward ? mpBuffer->findNextLink(mCaretLine, mCaretColumn, outLine, outCol, &wrapped) : mpBuffer->findPreviousLink(mCaretLine, mCaretColumn, outLine, outCol, &wrapped);
-        // Past either end of the links, or with none, the focus goes on to the script buttons instead of wrapping,
-        // as a web page's controls follow its links
-        if ((!found || wrapped) && mpHost->mainConsoleView() && mpHost->mainConsoleView()->focusKeyboardButton(forward)) {
-            return true;
-        }
-        if (!found) {
-            return false;
-        }
-        newCaretLine = outLine;
-        newCaretColumn = outCol;
-        if (wrapped) {
-            if (auto* pMudlet = mudlet::self()) {
-                QString message;
-                if (forward) {
-                    //: Screen-reader announcement when forward link navigation (Tab / Ctrl+]) wraps past the last link back to the first
-                    message = tr("Wrapping to first link");
-                } else {
-                    //: Screen-reader announcement when backward link navigation (Shift+Tab / Ctrl+[) wraps past the first link back to the last
-                    message = tr("Wrapping to last link");
-                }
-                pMudlet->announce(message, QString(), true);
-            }
-        }
-        return false;
-    };
-
-    auto updateSelection = [&](bool useNewColumn) {
-        if (QGuiApplication::keyboardModifiers().testFlag(Qt::ShiftModifier) && !mShiftSelection) {
-            mShiftSelection = true;
-            mDragStart.setY(mCaretLine);
-            mDragStart.setX(mCaretColumn);
-            mDragSelectionEnd.setY(newCaretLine);
-            // Anchor the moving end at the new caret position (mirroring the
-            // continuation branch below). Using the old column here made the
-            // first Shift+Arrow press produce a zero-width selection, so the
-            // selection lagged one character/word behind the caret and an
-            // immediate Ctrl+C copied nothing. Guard against the sentinel
-            // newCaretColumn (-1) that Shift+Left leaves when the caret is
-            // already at the top-left (0, 0), keeping the safe fallback.
-            mDragSelectionEnd.setX(useNewColumn && newCaretColumn >= 0 ? newCaretColumn : mCaretColumn);
-            unHighlight();
-            normaliseSelection();
-            highlightSelection();
-        } else if (mShiftSelection) {
-            if (!QGuiApplication::keyboardModifiers().testFlag(Qt::ShiftModifier)) {
-                mShiftSelection = false;
-                unHighlight();
-                mSelectedRegion = QRegion(0, 0, 0, 0);
-
-                // keep cursor position as-is because it is only the selection that should be cleared
-                newCaretLine = mCaretLine;
-                newCaretColumn = mCaretColumn;
-                return;
-            }
-            mDragSelectionEnd.setY(newCaretLine);
-            mDragSelectionEnd.setX(useNewColumn ? newCaretColumn : mCaretColumn);
-
-            unHighlight();
-            normaliseSelection();
-            highlightSelection();
-        }
-    };
-
-    switch (event->key()) {
-    case Qt::Key_Up: {
-        if (mCaretLine == 0) {
-            newCaretLine = mCaretLine;
-            newCaretColumn = 0;
-        } else {
-            newCaretLine = mCaretLine - 1;
-            newCaretColumn = mCaretColumn;
-        }
-
-        adjustCaretColumn();
-        updateSelection(true);
-    } break;
-    case Qt::Key_Down: {
-        int emptyLastLine = mpBuffer->lineBuffer.last().isEmpty();
-        if (mCaretLine >= mpBuffer->lineBuffer.length() - 1 - emptyLastLine) {
-            newCaretLine = mCaretLine;
-            newCaretColumn = mpBuffer->line(mCaretLine).length() - 1;
-        } else {
-            newCaretLine = mCaretLine + 1;
-            newCaretColumn = mCaretColumn;
-        }
-
-        adjustCaretColumn();
-        updateSelection(true);
-    } break;
-    case Qt::Key_Left: {
-        bool jumpedLines = false;
-        if (mCaretColumn > 0) {
-            if (QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier)) {
-                const auto& line = mpBuffer->line(mCaretLine);
-                QTextBoundaryFinder finder(QTextBoundaryFinder::Word, line);
-                finder.setPosition(mCaretColumn);
-                int nextBoundary{};
-                QString currentLetter{};
-
-                do {
-                    nextBoundary = finder.toPreviousBoundary();
-                    currentLetter = line.mid(nextBoundary, 1);
-                } while (nextBoundary != 0 && mCtrlSelectionIgnores.contains(currentLetter));
-
-                newCaretLine = mCaretLine;
-                newCaretColumn = nextBoundary;
-            } else {
-                newCaretLine = mCaretLine;
-                newCaretColumn = mCaretColumn - 1;
-            }
-        } else if (mCaretLine > 0) {
-            newCaretLine = mCaretLine - 1;
-            newCaretColumn = mpBuffer->lineBuffer.at(newCaretLine).length() - 1;
-            jumpedLines = true;
-        }
-
-        // use newCaretColumn if we jumped lines or the selection extends to the left of the cursor
-        const bool selectionBehindCursor = newCaretColumn < mCaretColumn;
-
-        updateSelection(jumpedLines || selectionBehindCursor);
-    } break;
-    case Qt::Key_Right: {
-        bool jumpedLines = false;
-        if (mCaretColumn < (mpBuffer->lineBuffer.at(mCaretLine).length() - 1)) {
-            if (QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier)) {
-                const auto& line = mpBuffer->line(mCaretLine);
-                QTextBoundaryFinder finder(QTextBoundaryFinder::Word, line);
-                finder.setPosition(mCaretColumn);
-                int nextBoundary{};
-                QString currentLetter{};
-
-                do {
-                    nextBoundary = finder.toNextBoundary();
-                    currentLetter = line.mid(nextBoundary, 1);
-                } while (nextBoundary != line.length() && mCtrlSelectionIgnores.contains(currentLetter));
-
-                nextBoundary = std::min<qsizetype>(nextBoundary, line.length() - 1);
-                newCaretColumn = nextBoundary;
-                newCaretLine = mCaretLine;
-            } else {
-                newCaretColumn = mCaretColumn + 1;
-                newCaretLine = mCaretLine;
-            }
-            // last line of the buffer is empty, so we need to check for that:
-        } else if (mCaretLine < (mpBuffer->lineBuffer.length() - 2)) {
-            newCaretLine = mCaretLine + 1;
-            newCaretColumn = 0;
-            jumpedLines = true;
-        } else {
-            // last line, last character in the buffer
-            newCaretLine = mCaretLine;
-            newCaretColumn = mCaretColumn;
-        }
-
-        // use newCaretColumn if we jumped lines or the selection extends to the right of the cursor
-        const bool selectionBehindCursor = newCaretColumn > mCaretColumn;
-
-        updateSelection(jumpedLines || selectionBehindCursor);
-    } break;
-    case Qt::Key_Home:
-        if (QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier)) {
-            newCaretLine = 0;
-            newCaretColumn = 0;
-            if (auto* app = mudlet::self()) {
-                //: Screen-reader announcement when the user presses Ctrl+Home in caret mode to jump to the start of the buffer
-                app->announce(tr("Jumped to start of buffer."), QString(), true);
-            }
-        } else {
-            newCaretColumn = 0;
-        }
-        newCaretColumn = 0;
-        break;
-    case Qt::Key_End:
-        if (QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier)) {
-            const int emptyLastLine = mpBuffer->lineBuffer.last().isEmpty() ? 1 : 0;
-            // A cleared buffer holds a single empty line, which is both the first and the trailing one
-            newCaretLine = std::max(0, static_cast<int>(mpBuffer->lineBuffer.length()) - 1 - emptyLastLine);
-            newCaretColumn = std::max(0, static_cast<int>(mpBuffer->lineBuffer[newCaretLine].length()) - 1);
-            if (auto* app = mudlet::self()) {
-                //: Screen-reader announcement when the user presses Ctrl+End in caret mode to jump to the latest (most recent) content in the buffer
-                app->announce(tr("Jumped to latest content."), QString(), true);
-            }
-        } else {
-            newCaretColumn = mpBuffer->lineBuffer.at(mCaretLine).length() - 1;
-        }
-        break;
-    case Qt::Key_PageUp:
-        newCaretLine = std::max(mCaretLine - mScreenHeight, 0);
-        break;
-    case Qt::Key_PageDown:
-        newCaretLine = std::min<qsizetype>(mCaretLine + mScreenHeight, mpBuffer->lineBuffer.length() - 2);
-        break;
-    case Qt::Key_Return:
-    case Qt::Key_Enter:
-    case Qt::Key_Space: {
-        int focusedLink = mpBuffer->getFocusedLink();
-        if (focusedLink > 0 && mpConsole && !mpBuffer->linkIsNote(focusedLink)) {
-            const TConsoleModel::LinkFollowed mayRun = mpConsole->model().linkMayRun(focusedLink);
-            if (mayRun == TConsoleModel::LinkFollowed::revealedSpoiler || mayRun == TConsoleModel::LinkFollowed::disabled) {
-                forceUpdate();
-                return;
-            }
-
-            if (mpBuffer->mLinkStore.getLinksConst(focusedLink).isEmpty()) {
-                QWidget::keyPressEvent(event);
-                return;
-            }
-
-            mpConsole->model().runLink(focusedLink, 0, false);
-            if (mpBuffer->linkOpensItsMenu(focusedLink)) {
-                showLinkMenuAt(focusedLink, caretGlobalPosition(), true);
-            }
-            return;
-        }
-        break;
-    }
-    case Qt::Key_C:
-        if (QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier)) {
-            if (!QGuiApplication::keyboardModifiers().testFlag(Qt::ShiftModifier)) {
-                slot_copySelectionToClipboard();
-            } else {
-                slot_copySelectionToClipboardHTML();
-            }
-        }
-        break;
-    case Qt::Key_Tab: {
-        if (!(event->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier))) {
-            if (navigateToLink(true)) {
-                event->accept();
-                return;
-            }
-        }
-        break;
-    }
-    case Qt::Key_Backtab: {
-        if (navigateToLink(false)) {
-            event->accept();
-            return;
-        }
-        break;
-    }
-    // Alternate forward/backward link navigation for cases where Tab or
-    // Shift+Tab is consumed by the caret-mode toggle or reassigned by the user.
-    case Qt::Key_BracketRight: {
-        if (event->modifiers().testFlag(Qt::ControlModifier)) {
-            if (navigateToLink(true)) {
-                event->accept();
-                return;
-            }
-        }
-        break;
-    }
-    case Qt::Key_BracketLeft: {
-        if (event->modifiers().testFlag(Qt::ControlModifier)) {
-            if (navigateToLink(false)) {
-                event->accept();
-                return;
-            }
-        }
-        break;
-    }
-    case Qt::Key_Menu: {
-        showKeyboardContextMenu();
-        return;
-    }
-
-    case Qt::Key_F10: {
-        // Shift+F10 opens context menu on focused link (standard accessibility shortcut)
-        if (event->modifiers() & Qt::ShiftModifier) {
-            showKeyboardContextMenu();
-            return;
-        }
-        break;
-    }
-    }
-
-    // Did the key press change the caret position?
-    if (newCaretLine == -1 && newCaretColumn == -1) {
-        QWidget::keyPressEvent(event);
-        return;
-    }
-
-    if (newCaretLine == -1) {
-        newCaretLine = mCaretLine;
-    }
-
-    if (newCaretColumn == -1) {
-        newCaretColumn = mCaretColumn;
-    }
-
-    setCaretPosition(newCaretLine, newCaretColumn);
 }
 
 int TTextEdit::offsetForPosition(int line, int column) const
 {
-    int ret = 0;
-
-    for (int i = 0; i < line; i++) {
-        // The text() method adds a '\n' to the end of every line, so account
-        // for it with the '+ 1' below.
-        ret += mpBuffer->line(i).length() + 1;
-    }
-
-    ret += column;
-
-    return ret;
+    return mpSelection->offsetOf(line, column);
 }
 
-// Lines lost off the front of a buffer at its limit shift every index down, while mPA and mPB
-// stay on the old indexes until getSelectedText() catches them up
 int TTextEdit::selectionLinesTrimmed() const
 {
-    const qsizetype lastLine = mpBuffer->lineBuffer.size() - 1;
-    return (mPA.y() > lastLine || mPB.y() > lastLine) ? mpBuffer->mBatchDeleteSize : 0;
+    return mpSelection->linesTrimmed();
 }
 
-// The characters of the accessible text the selection covers, 0 for none: a double-click on a
-// space or a triple-click on an empty line leaves a region but no cells. mPB is the last selected
-// cell, and a whole-line selection leaves it on the newline cell (x == line length), which counts
-// only when mPBTakingNewline says so. Walks just the selected lines, so it stays cheap however
-// long the buffer is.
 int TTextEdit::accessibleSelectionLength() const
 {
-    if (mSelectedRegion.isEmpty()) {
-        return 0;
-    }
-    const int trimmed = selectionLinesTrimmed();
-    const int firstLine = mPA.y() - trimmed;
-    const int lastLine = mPB.y() - trimmed;
-    const int lineCount = static_cast<int>(std::min(mpBuffer->lineBuffer.size(), static_cast<qsizetype>(mpBuffer->buffer.size())));
-    if (firstLine < 0 || firstLine > lastLine || lastLine >= lineCount) {
-        return 0;
-    }
-    const bool takesNewline = mPB == mPBTakingNewline;
-    // the text has no newline after its last line
-    if (takesNewline && lastLine == lineCount - 1) {
-        return 0;
-    }
-    const int lastLineLength = static_cast<int>(mpBuffer->buffer.at(lastLine).size());
-    int length = (takesNewline ? lastLineLength + 1 : std::min(mPB.x() + 1, lastLineLength)) - mPA.x();
-    for (int y = firstLine; y < lastLine; ++y) {
-        length += mpBuffer->line(y).length() + 1;
-    }
-    return std::max(length, 0);
+    return mpSelection->accessibleLength();
 }
 
-// Start and one past the end, as the accessible text counts them, or (0, 0) for no selection
 std::pair<int, int> TTextEdit::accessibleSelection() const
 {
-    const int length = accessibleSelectionLength();
-    if (length == 0) {
-        return {0, 0};
-    }
-    const int start = offsetForPosition(mPA.y() - selectionLinesTrimmed(), mPA.x());
-    return {start, start + length};
+    return mpSelection->accessibleRange();
 }

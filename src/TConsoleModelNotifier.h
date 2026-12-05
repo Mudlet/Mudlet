@@ -59,6 +59,12 @@ signals:
     // A line that may have been wrapped by the game is being held back for its
     // continuation, which may never come.
     void serverWrapLineHeld();
+    // The game turned Markdown on for a message
+    void markdownStarted();
+    // The mark of a Markdown message changed; no line's text did
+    void markdownMarkChanged(quint32 message);
+    // The game ticked or cleared the task whose box is on this row; linesChanged() is raised for the row as well
+    void markdownTaskChanged(int row);
     void linkCharactersChanged();
     // These lines were restyled or written into where they stand.
     void linesChanged(int firstLine, int lastLine);

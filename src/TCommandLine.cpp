@@ -26,6 +26,7 @@
 
 #include "MudletApp.h"
 #include "TCommandHistory.h"
+#include "TDocumentPanes.h"
 #include "TEncodingHelper.h"
 #include "Host.h"
 #include "HostManager.h"
@@ -33,6 +34,7 @@
 #include "TMainConsole.h"
 #include "TTabBar.h"
 #include "TTextEdit.h"
+#include "TTextSelection.h"
 #include "TEvent.h"
 #include "mudlet.h"
 #include "AliasUnit.h"
@@ -598,7 +600,11 @@ bool TCommandLine::event(QEvent* event)
                 mudlet::self()->mpCurrentActiveHost->setCompactInputLine(false);
             }
 
-            mpConsole->mUpperPane->slot_copySelectionToSearchBar();
+            if (mpConsole->documentShown()) {
+                mpConsole->mpDocument->copySelectionToSearchBar();
+            } else {
+                mpConsole->mUpperPane->slot_copySelectionToSearchBar();
+            }
             mpConsole->mpBufferSearchBox->setFocus();
             mpConsole->mpBufferSearchBox->selectAll();
 
@@ -857,7 +863,7 @@ bool TCommandLine::event(QEvent* event)
             if ((ke->modifiers() & allModifiers) == Qt::NoModifier) {
                 mpConsole->scrollUp(0);
                 QTimer::singleShot(0ms, this, [this]() {
-                    mpConsole->scrollUp(mpConsole->mUpperPane->getScreenHeight());
+                    mpConsole->scrollUp(mpConsole->pageRows());
                 });
                 ke->accept();
                 return true;
@@ -871,7 +877,7 @@ bool TCommandLine::event(QEvent* event)
 
         case Qt::Key_PageDown:
             if ((ke->modifiers() & allModifiers) == Qt::NoModifier) {
-                mpConsole->scrollDown(mpConsole->mUpperPane->getScreenHeight());
+                mpConsole->scrollDown(mpConsole->pageRows());
                 ke->accept();
                 return true;
             }
@@ -1593,10 +1599,14 @@ void TCommandLine::slot_clearSelection(bool yes)
     }
     mpConsole->clearSelection();
     // The line's own text is now the latest selection, wherever the last one was made
-    if (TMainConsole* pMainConsole = mpHost->mainConsoleView(); pMainConsole && pMainConsole->mpLastSelectedPane) {
+    TMainConsole* pMainConsole = mpHost->mainConsoleView();
+    if (pMainConsole && pMainConsole->mpDocument) {
+        pMainConsole->mpDocument->clearSelection();
+    }
+    if (pMainConsole && pMainConsole->mpLastSelectedPane) {
         TTextEdit* pPane = pMainConsole->mpLastSelectedPane;
         pPane->unHighlight();
-        pPane->mSelectedRegion = QRegion(0, 0, 0, 0);
+        pPane->mpSelection->mSelectedRegion = QRegion(0, 0, 0, 0);
         pPane->forceUpdate();
     }
 }
@@ -2013,7 +2023,16 @@ bool TCommandLine::copyConsoleSelection()
     if (pLastSelected && !pLastSelected->isVisible()) {
         pLastSelected = nullptr;
     }
-    for (TTextEdit* pPane : {pLastSelected, mpConsole ? mpConsole->mUpperPane : nullptr, mpConsole ? mpConsole->mLowerPane : nullptr}) {
+    if (pLastSelected && pLastSelected->hasSelectedText()) {
+        pLastSelected->slot_copySelectionToClipboard();
+        return true;
+    }
+    // Through pMainConsole, not mpConsole: only the main console has a document view, and a user window's command line
+    // copies from it too
+    if (pMainConsole && pMainConsole->documentShown() && pMainConsole->mpDocument->copySelection()) {
+        return true;
+    }
+    for (TTextEdit* pPane : {mpConsole ? mpConsole->mUpperPane : nullptr, mpConsole ? mpConsole->mLowerPane : nullptr}) {
         if (pPane && pPane->hasSelectedText()) {
             pPane->slot_copySelectionToClipboard();
             return true;
