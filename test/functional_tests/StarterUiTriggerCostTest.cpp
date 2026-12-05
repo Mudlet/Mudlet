@@ -236,9 +236,9 @@ private slots:
         const QList<QPair<QString, QString>> corpus = {
                 {qsl("Bob tells you, 'hello there'"), qsl("tells")},
                 {qsl("You tell Ann, 'on my way'"), qsl("tells")},
-                {qsl("You tell the formation you are ready."), qsl("tells")},
+                {qsl("You tell the formation you are ready."), qsl("channels")},
                 {qsl("Ann whispers to you, 'psst'"), qsl("tells")},
-                {qsl("Bob tells the group, 'incoming'"), qsl("tells")},
+                {qsl("Bob tells the group, 'incoming'"), qsl("channels")},
                 {qsl("You gossip, 'test!'"), qsl("channels")},
                 {qsl("Bob says, 'hello everyone'"), QString()},
                 {qsl("Bob asks, 'where is the bank?'"), QString()},
@@ -283,22 +283,26 @@ private slots:
 
         // No line above matches two shapes, so none of them trips routeChatLine's
         // dedup on lastChatLine. "You tell the group, 'go now'" matches both the
-        // "You tell <someone>" and the "You tell the group" shapes. A copied
-        // line need not be one line in the tab, so the yardstick is measured
-        // rather than assumed, and the two lines are the same length so wrapping
-        // cannot separate them.
+        // "You tell the group" and the "You tell <someone>" shapes, and the group
+        // shape comes first so the line is a channel's. A copied line need not be
+        // one line in the tab, so the yardstick is measured rather than assumed,
+        // and the two lines are the same length so wrapping cannot separate them.
         QVERIFY(runLua(host, routeChatLineCounterScript()));
-        QVERIFY(runLua(host, qsl("__starterUi.routed = 0\n__starterUiTellLines = getLineCount('BaseUI_chat_tells')")));
-        feedLine(host, qsl("Bob tells you, 'go now dude'"));
+        QVERIFY(runLua(host, qsl("__starterUi.routed = 0\n__starterUiChannelLines = getLineCount('BaseUI_chat_channels')")));
+        feedLine(host, qsl("Bo tells the group, 'go now'"));
         QVERIFY2(luaTrue(host, qsl("__starterUi.routed == 1")), "the one-shape line matched more than one shape, so it is no yardstick for a line that does");
-        QVERIFY(runLua(host, qsl("__starterUiOneCapture = getLineCount('BaseUI_chat_tells') - __starterUiTellLines")));
-        QVERIFY2(luaTrue(host, qsl("__starterUiOneCapture > 0")), "a line matching one chat shape did not reach the Tells tab, so the comparison below proves nothing");
+        QVERIFY(runLua(host, qsl("__starterUiOneCapture = getLineCount('BaseUI_chat_channels') - __starterUiChannelLines")));
+        QVERIFY2(luaTrue(host, qsl("__starterUiOneCapture > 0")), "a line matching one chat shape did not reach the Channels tab, so the comparison below proves nothing");
 
-        QVERIFY(runLua(host, qsl("BaseUI.selectChatTab('channels')\n__starterUi.routed = 0\n__starterUiTellLines = getLineCount('BaseUI_chat_tells')")));
+        QVERIFY(runLua(host,
+                       qsl("BaseUI.selectChatTab('tells')\nBaseUI.unread.channels = 0\n__starterUi.routed = 0\n__starterUiChannelLines = getLineCount('BaseUI_chat_channels')\n__starterUiTellLines = "
+                           "getLineCount('BaseUI_chat_tells')")));
         feedLine(host, qsl("You tell the group, 'go now'"));
         QVERIFY2(luaTrue(host, qsl("__starterUi.routed == 2")), "the tree no longer fires twice on this line, so the dedup below is never reached and proves nothing");
-        QVERIFY2(luaTrue(host, qsl("getLineCount('BaseUI_chat_tells') - __starterUiTellLines == __starterUiOneCapture")), "a line matching two chat shapes was copied into the Tells tab twice");
-        QVERIFY2(luaTrue(host, qsl("BaseUI.unread.tells == 0")), "the player's own line counted against the Tells tab");
+        QVERIFY2(luaTrue(host, qsl("getLineCount('BaseUI_chat_channels') - __starterUiChannelLines == __starterUiOneCapture")),
+                 "a line matching two chat shapes was copied into the Channels tab twice");
+        QVERIFY2(luaTrue(host, qsl("getLineCount('BaseUI_chat_tells') == __starterUiTellLines")), "a line told to the group reached the Tells tab");
+        QVERIFY2(luaTrue(host, qsl("BaseUI.unread.channels == 0")), "the player's own line counted against the Channels tab");
 
         QVERIFY(runLua(host, chatShapeCoverageScript(corpus)));
         QVERIFY2(luaTrue(host, qsl("__starterUi.uncoveredShapes == 0")),
