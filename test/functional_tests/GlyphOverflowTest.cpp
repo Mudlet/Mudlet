@@ -546,12 +546,8 @@ private slots:
                  qPrintable(qsl("the strike-out is %1 rather than %2, so the glyph was drawn over it").arg(rendered.pixelColor(x, top + cellHeight / 2).name(), strikeOut.name())));
     }
 
-    // Block elements are used to draw pictures a cell at a time, half a cell in
-    // the foreground color and half in the background, so the two halves have to
-    // share the cell's edges exactly. Font glyphs reach past the cell and are
-    // placed by the font's advance, leaving a blended column beside some halves.
-    // Block elements have ambiguous East Asian width, so a profile that counts
-    // those as wide gives each one two columns, and it has to fill both.
+    // Pictures drawn in half blocks need each half to meet its cell's background
+    // exactly; a profile counting ambiguous width as wide gives a block two columns.
     void test_blockElementsFillExactlyTheirPartOfTheCell_data()
     {
         QTest::addColumn<QString>("ambiguousWidth");
@@ -572,30 +568,30 @@ private slots:
         const QColor ink(255, 0, 0);
         const QColor paper(0, 0, 255);
 
-        // Each block as the parts of its cell it covers, in eighths: left, top, right, bottom.
-        // Unicode gives U+2580-258F and U+2592-2595 ambiguous East Asian width,
-        // but U+2590-2591 and the quadrants U+2596-259F narrow, so only some widen.
+        // The parts of its cell each block covers, in eighths, in the order of
+        // TTextEdit.cpp's CellPart. Unicode makes U+2590-2591 and the quadrants narrow.
+        struct Part
+        {
+            int left, right, top, bottom;
+        };
         struct Block
         {
             QChar character;
             bool ambiguous;
-            QVector<QRect> eighths;
-        };
-        const auto part = [](int left, int top, int right, int bottom) {
-            return QRect(QPoint(left, top), QPoint(right, bottom));
+            QVector<Part> eighths;
         };
         const QVector<Block> blocks = {
-                {QChar(0x2580), true, {part(0, 0, 8, 4)}},
-                {QChar(0x2584), true, {part(0, 4, 8, 8)}},
-                {QChar(0x258C), true, {part(0, 0, 4, 8)}},
-                {QChar(0x2590), false, {part(4, 0, 8, 8)}},
-                {QChar(0x259A), false, {part(0, 0, 4, 4), part(4, 4, 8, 8)}},
-                {QChar(0x259F), false, {part(4, 0, 8, 4), part(0, 4, 8, 8)}},
-                {QChar(0x2594), true, {part(0, 0, 8, 1)}},
-                {QChar(0x2595), true, {part(7, 0, 8, 8)}},
-                {QChar(0x2582), true, {part(0, 6, 8, 8)}},
-                {QChar(0x258E), true, {part(0, 0, 2, 8)}},
-                {QChar(0x2588), true, {part(0, 0, 8, 8)}},
+                {QChar(0x2580), true, {{0, 8, 0, 4}}},
+                {QChar(0x2584), true, {{0, 8, 4, 8}}},
+                {QChar(0x258C), true, {{0, 4, 0, 8}}},
+                {QChar(0x2590), false, {{4, 8, 0, 8}}},
+                {QChar(0x259A), false, {{0, 4, 0, 4}, {4, 8, 4, 8}}},
+                {QChar(0x259F), false, {{4, 8, 0, 4}, {0, 8, 4, 8}}},
+                {QChar(0x2594), true, {{0, 8, 0, 1}}},
+                {QChar(0x2595), true, {{7, 8, 0, 8}}},
+                {QChar(0x2582), true, {{0, 8, 6, 8}}},
+                {QChar(0x258E), true, {{0, 2, 0, 8}}},
+                {QChar(0x2588), true, {{0, 8, 0, 8}}},
         };
         QString text;
         for (const Block& block : blocks) {
@@ -610,39 +606,108 @@ private slots:
             pane->forceUpdate();
             QApplication::processEvents();
 
-            const QImage rendered = renderPane(host);
+            const QImage rendered = renderPaneAtDeviceScale(host);
             const int columnWidth = cellWidthOf(pane);
             const int cellHeight = cellHeightOf(pane);
             const int top = (line - pane->imageTopLine()) * cellHeight;
-            // Where an eighth of the way along a side falls, on a whole pixel at this scale
-            const auto edge = [](int start, int length, int eighths) {
-                return start + qRound(length * eighths / 8.0);
+            // The device pixel an eighth of the way along a side starts at: Qt rounds
+            // the edges of an unantialiased fill, the cell's background fill included
+            const qreal scale = rendered.devicePixelRatio();
+            const auto edge = [scale](int start, int length, int eighths) {
+                return qRound((start + length * eighths / 8.0) * scale);
             };
             int left = 0;
             for (const Block& block : blocks) {
                 const int cellWidth = columnWidth * (block.ambiguous ? columnsPerBlock : 1);
-                for (int y = top; y < top + cellHeight; ++y) {
-                    for (int x = left; x < left + cellWidth; ++x) {
+                for (int y = edge(top, cellHeight, 0); y < edge(top, cellHeight, 8); ++y) {
+                    for (int x = edge(left, cellWidth, 0); x < edge(left, cellWidth, 8); ++x) {
                         bool covered = false;
-                        for (const QRect& eighths : block.eighths) {
+                        for (const Part& eighths : block.eighths) {
                             covered = covered
-                                      || (x >= edge(left, cellWidth, eighths.left()) && x < edge(left, cellWidth, eighths.right()) && y >= edge(top, cellHeight, eighths.top())
-                                          && y < edge(top, cellHeight, eighths.bottom()));
+                                      || (x >= edge(left, cellWidth, eighths.left) && x < edge(left, cellWidth, eighths.right) && y >= edge(top, cellHeight, eighths.top)
+                                          && y < edge(top, cellHeight, eighths.bottom));
                         }
                         const QColor expected = covered ? ink : paper;
                         const QColor actual = rendered.pixelColor(x, y);
                         QVERIFY2(actual == expected,
-                                 qPrintable(qsl("%1pt, %9 ambiguous width: U+%2 at pixel (%3, %4) of its %5x%6 cell is %7, expected %8")
+                                 qPrintable(qsl("%1pt at %10x, %9 ambiguous width: U+%2 at device pixel (%3, %4) of its %5x%6 cell is %7, expected %8")
                                                     .arg(size)
                                                     .arg(static_cast<uint>(block.character.unicode()), 4, 16, QLatin1Char('0'))
-                                                    .arg(x - left)
-                                                    .arg(y - top)
+                                                    .arg(x - edge(left, cellWidth, 0))
+                                                    .arg(y - edge(top, cellHeight, 0))
                                                     .arg(cellWidth)
                                                     .arg(cellHeight)
-                                                    .arg(actual.name(), expected.name(), ambiguousWidth)));
+                                                    .arg(actual.name(), expected.name(), ambiguousWidth)
+                                                    .arg(scale)));
                     }
                 }
                 left += cellWidth;
+            }
+        }
+    }
+
+    // A decorated block is filled like any other, with only its line drawn over the fill
+    void test_decoratedBlockElementsAreFilledToo_data()
+    {
+        QTest::addColumn<QString>("setter");
+        QTest::addColumn<bool>("lineAtBottom");
+        QTest::addColumn<bool>("lineAtTop");
+        QTest::addColumn<bool>("lineInMiddle");
+        QTest::newRow("underline") << qsl("setUnderline") << true << false << false;
+        QTest::newRow("overline") << qsl("setOverline") << false << true << false;
+        QTest::newRow("strike-out") << qsl("setStrikeOut") << false << false << true;
+    }
+
+    void test_decoratedBlockElementsAreFilledToo()
+    {
+        QFETCH(QString, setter);
+        QFETCH(bool, lineAtBottom);
+        QFETCH(bool, lineAtTop);
+        QFETCH(bool, lineInMiddle);
+        Host* host = startOfflineProfile();
+        QVERIFY2(host, "Could not start an offline profile");
+        TTextEdit* pane = host->mainConsoleView()->mUpperPane;
+        QVERIFY2(pane, "No upper pane available");
+        const QColor ink(255, 0, 0);
+        const QString plain = qsl("▀▄▌▐▚█");
+        const QString decorated = plain + QChar(0x2595);
+
+        for (int size = kFirstSize; size <= kLastSize; ++size) {
+            applyFont(host, kTestFamilies.first(), size);
+            runLua(host,
+                   qsl("clearWindow() setFgColor(255, 0, 0) setBgColor(0, 0, 255) echo('%1') resetFormat() echo('\\n') "
+                       "setFgColor(255, 0, 0) setBgColor(0, 0, 255) %2(true) echo('%3') resetFormat() echo('\\n')")
+                           .arg(plain, setter, decorated));
+            const int plainLine = findLine(host, plain);
+            const int decoratedLine = findLine(host, decorated);
+            QVERIFY2(plainLine >= 0 && decoratedLine >= 0, "could not find the two lines of block elements in the buffer");
+            pane->forceUpdate();
+            QApplication::processEvents();
+
+            const QImage rendered = renderPane(host);
+            const int cellWidth = cellWidthOf(pane);
+            const int cellHeight = cellHeightOf(pane);
+            const int plainTop = (plainLine - pane->imageTopLine()) * cellHeight;
+            const int decoratedTop = (decoratedLine - pane->imageTopLine()) * cellHeight;
+            // Where drawCustomDecorations() puts each line
+            const auto onLine = [&](int y) {
+                return (lineAtBottom && y == cellHeight - 2) || (lineAtTop && y == 1) || (lineInMiddle && y == cellHeight / 2);
+            };
+            for (int y = 0; y < cellHeight; ++y) {
+                for (int x = 0; x < plain.size() * cellWidth; ++x) {
+                    const QColor expected = onLine(y) ? ink : rendered.pixelColor(x, plainTop + y);
+                    const QColor actual = rendered.pixelColor(x, decoratedTop + y);
+                    QVERIFY2(actual == expected,
+                             qPrintable(qsl("%1pt, %2: the decorated U+%3 at pixel (%4, %5) of its %6x%7 cell is %8, expected %9")
+                                                .arg(size)
+                                                .arg(setter)
+                                                .arg(static_cast<uint>(plain.at(x / cellWidth).unicode()), 4, 16, QLatin1Char('0'))
+                                                .arg(x % cellWidth)
+                                                .arg(y)
+                                                .arg(cellWidth)
+                                                .arg(cellHeight)
+                                                .arg(actual.name(), expected.name())));
+                }
             }
         }
     }
@@ -666,6 +731,18 @@ private:
     {
         TTextEdit* pane = host->mainConsoleView()->mUpperPane;
         QImage image(pane->size(), QImage::Format_ARGB32_Premultiplied);
+        image.fill(host->mainConsoleView()->getConsoleBgColor());
+        pane->render(&image, QPoint(), QRegion(), QWidget::DrawChildren);
+        return image;
+    }
+
+    // At the pane's own device pixel ratio, as the screen shows it, rather than at 1
+    static QImage renderPaneAtDeviceScale(Host* host)
+    {
+        TTextEdit* pane = host->mainConsoleView()->mUpperPane;
+        const qreal scale = pane->devicePixelRatioF();
+        QImage image(QSize(qCeil(pane->width() * scale), qCeil(pane->height() * scale)), QImage::Format_ARGB32_Premultiplied);
+        image.setDevicePixelRatio(scale);
         image.fill(host->mainConsoleView()->getConsoleBgColor());
         pane->render(&image, QPoint(), QRegion(), QWidget::DrawChildren);
         return image;
