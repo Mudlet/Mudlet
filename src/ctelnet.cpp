@@ -6685,6 +6685,9 @@ void cTelnet::endReplay(const QString& message)
     if (!message.isEmpty()) {
         postMessage(message);
     }
+    if (mpHost && !mpHost->isClosingDown()) {
+        emit signal_replayEnded();
+    }
     if (auto* replay = MudletReplay::self()) {
         replay->over();
     }

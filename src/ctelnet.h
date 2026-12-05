@@ -364,6 +364,8 @@ signals:
     // Signal when GA (Go Ahead) or EOR (End of Record) telnet codes are received
     // Used by hyperlink visibility manager to trigger expire actions
     void signal_promptReceived();
+    // However a replay ends; the latency readout shows timings while one plays and nothing else refreshes it afterwards
+    void signal_replayEnded();
 
     void signal_bell();
     // Whether this player still needs telling is the frontend's call; it answers

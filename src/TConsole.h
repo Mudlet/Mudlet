@@ -36,7 +36,6 @@
 
 #include <QElapsedTimer>
 #include <QFont>
-#include <QIcon>
 #include <QPixmap>
 #include <QPointer>
 #include <QWidget>
@@ -131,8 +130,12 @@ public:
     THyperlinkVisibilityManager& getHyperlinkVisibilityManager() { return mpModel->mHyperlinkVisibilityManager; }
 
     void setCmdVisible(bool);
+    // Whether a script has taken the main command line out of the footer row; only a main console ever answers true
+    virtual bool mainCommandLinePlaced() const { return false; }
     int commandLineLayerHeight(const int commandLineHeight) const;
     void changeColors();
+    // The main console's foot and find bar in the input line's colours, the debug console's find bar in the application's
+    void applyFootStyle();
     // Whether a wheel turn that way is the console's: never with scrolling disabled; always while scrolled back, so it
     // keeps the wheel until back at its bottom; otherwise only up, with lines above the screen. False lets it go on to the parent
     bool usesWheel(bool up);
@@ -149,8 +152,12 @@ public:
     // showCommandEcho() for whatever TConsoleModel::printCommand() did.
     void showNewLines();
     void showCommandEcho(const TConsoleModel::CommandEcho&);
-    // The Central Debug Console's find bar is hidden until Ctrl+F or its context menu calls this.
+    // A find bar is hidden until this is called: the Central Debug Console's from Ctrl+F or its context menu, the main
+    // console's from openSearch() while a script has the main command line placed.
     void showSearchBar();
+    // Find from a command line: the selection, if any, and the keyboard into the search field, in the footer row or,
+    // while a script has the main command line out of that row, in the find bar.
+    void openSearch();
     void printFormatted(const QString& text, const std::vector<TChar>& formatting, const TLinkStore& sourceLinkStore) override;
     void printDebugLine(const QString& text, const QColor& foreground, const QColor& background, qint64 arrivalMSecs) override;
     void discardAll() override;
@@ -228,7 +235,8 @@ public:
     // Only assigned a value for user windows:
     QPointer<TDockWidget> mpDockWidget;
     QPointer<TCommandLine> mpCommandLine;
-    // The Central Debug Console's find bar, floating over its bottom right.
+    // Floating over the bottom right of the text: the Central Debug Console's, and the main console's once a placed
+    // command line has needed one.
     QPointer<QWidget> mpFindBar;
 
     // Empty for the main console, whose model is its Host's, as Host runs triggers through it; other consoles own theirs.
@@ -286,6 +294,8 @@ public:
     QPoint& mUserCursor;
     int& mWrapAt;
     QLineEdit* mpLineEdit_networkLatency = nullptr;
+    // Whether the readout shows timings, which get room for their longest form, or the shorter word for no connection
+    bool mLatencyTimed = false;
     QPoint& P_begin;
     QPoint& P_end;
     QString& mProfileName;
@@ -333,6 +343,12 @@ signals:
 protected:
     // For a console with a command line, which the output area is laid out above
     void layoutMainDisplay();
+    // The row holding the main console's command line and the search box; null for other consoles
+    QWidget* foot() const { return mpFoot; }
+    void positionFindBar();
+    // The main console's find bar put away and its search widgets back in their places in the footer row; true when
+    // the search field had the keyboard, which the move takes from it
+    bool returnSearchWidgetsToFoot();
     void dragEnterEvent(QDragEnterEvent*) override;
     void dragMoveEvent(QDragMoveEvent*) override;
     void dropEvent(QDropEvent*) override;
@@ -350,13 +366,14 @@ private slots:
 
 private:
     void createFindBar();
-    void positionFindBar();
+    // The main console's: made the first time it is needed, as the search widgets stay in the footer row until then
+    void moveSearchWidgetsIntoFindBar();
+    bool findBarShown() const;
     // MainConsole only: subtract the profile's main window borders. The height spans a
     // scrollback split as well, since that is what the game is told.
     int upperPaneWidthFor(const int consoleWidth) const;
     int upperPaneHeightFor(const int consoleHeight) const;
     void syncHostScreenDimensions(const int paneWidthPx, const int paneHeightPx);
-    void createSearchOptionIcon();
     int textSize() const;
     void applyTextSize(int size, const QString& notice);
     void raiseFontChangeEvent();
@@ -365,6 +382,8 @@ private:
     void updateScrollBarStyle();
     void applyFootSeamColour();
     int footSeamHeightShown() const;
+    // The height the command line at the foot takes off the console, with or without the seam above it
+    int footHeight(const bool withSeam) const;
     // Returns whether the lower pane was hidden
     bool showLowerPane();
 
@@ -378,8 +397,9 @@ private:
     // to measure cannot be a size the window never had
     mutable QSize mLastMeasuredSize;
     enums::BufferSearchOptions mSearchOptions = enums::BufferSearchOptionNone;
-    QAction* mpAction_searchOptions = nullptr;
-    QIcon mIcon_searchOptions;
+    // Mirrors mpAction_searchCaseSensitive at the search field's trailing edge
+    QToolButton* mpBufferSearchMatchCase = nullptr;
+    QAction* mpAction_searchGlyph = nullptr;
     bool& mScrollingEnabled;
     bool mF3SearchEnabled = false;
     QPointer<QShortcut> mpSearchNextShortcut;
@@ -396,6 +416,10 @@ private:
     // In the main console the search box shares commandSplitter, so the seam must span mpFoot
     QWidget* mpFootSeam = nullptr;
     QWidget* mpFoot = nullptr;
+    // The main console's consoleSearchGroup in the footer: the search field, then its earlier and later buttons
+    QHBoxLayout* mpFootSearchRow = nullptr;
+    // What the search field is allowed in the footer row, kept while the find bar caps it
+    int mSearchFieldFootMaximumWidth = QWIDGETSIZE_MAX;
 };
 
 Q_DECLARE_OPERATORS_FOR_FLAGS(TConsole::ConsoleType)
