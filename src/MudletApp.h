@@ -274,10 +274,13 @@ public:
     static constexpr QLatin1String scmEditorThemeFileLight{"Mudlet Light.tmTheme"};
     static constexpr QLatin1String scmEditorThemeNameDark{"Mudlet Dark"};
     static constexpr QLatin1String scmEditorThemeFileDark{"Mudlet Dark.tmTheme"};
-    // The light theme's names before the pair existed; profiles saved then still carry them
+    // The light theme's names before the pair existed, and still the ones a profile is saved with:
+    // 5.1 and older resolve no other name to their bundled theme
     static constexpr QLatin1String scmEditorThemeNameLegacy{"Mudlet"};
     static constexpr QLatin1String scmEditorThemeFileLegacy{"Mudlet.tmTheme"};
     static void migrateBundledEditorTheme(QString& themeName, QString& themeFile);
+    static QString savedEditorThemeName(const QString& themeName);
+    static QString savedEditorThemeFile(const QString& themeFile);
     static bool editorThemeResolves(const QString& themeFile);
 
 private:

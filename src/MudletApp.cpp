@@ -630,11 +630,11 @@ QString MudletApp::getMudletPath(const enums::mudletPathType mode, const QString
         return qsl("%1/profiles/%2/log/errors.txt").arg(confPath, extra1);
     case enums::editorWidgetThemePathFile:
         // Takes one extra argument (theme file name). The legacy file name resolves too, for
-        // a profile whose stored value has not been migrated yet.
-        if (!extra1.compare(scmEditorThemeFileLight, Qt::CaseSensitive) || !extra1.compare(scmEditorThemeFileLegacy, Qt::CaseSensitive)) {
+        // a value that has not been through migrateBundledEditorTheme().
+        if (extra1 == scmEditorThemeFileLight || extra1 == scmEditorThemeFileLegacy) {
             return qsl(":/edbee_defaults/%1").arg(scmEditorThemeFileLight);
         }
-        if (!extra1.compare(scmEditorThemeFileDark, Qt::CaseSensitive)) {
+        if (extra1 == scmEditorThemeFileDark) {
             return qsl(":/edbee_defaults/%1").arg(scmEditorThemeFileDark);
         }
         return qsl("%1/edbee/Colorsublime-Themes-master/themes/%2").arg(confPath, extra1);
@@ -753,12 +753,28 @@ QString MudletApp::getMudletPath(const enums::mudletPathType mode, const QString
 // showing no theme at all
 void MudletApp::migrateBundledEditorTheme(QString& themeName, QString& themeFile)
 {
-    if (!themeName.compare(scmEditorThemeNameLegacy, Qt::CaseSensitive)) {
+    if (themeName == scmEditorThemeNameLegacy) {
         themeName = scmEditorThemeNameLight;
     }
-    if (!themeFile.compare(scmEditorThemeFileLegacy, Qt::CaseSensitive)) {
+    if (themeFile == scmEditorThemeFileLegacy) {
         themeFile = scmEditorThemeFileLight;
     }
+}
+
+QString MudletApp::savedEditorThemeName(const QString& themeName)
+{
+    if (themeName == scmEditorThemeNameLight) {
+        return scmEditorThemeNameLegacy;
+    }
+    return themeName;
+}
+
+QString MudletApp::savedEditorThemeFile(const QString& themeFile)
+{
+    if (themeFile == scmEditorThemeFileLight) {
+        return scmEditorThemeFileLegacy;
+    }
+    return themeFile;
 }
 
 bool MudletApp::editorThemeResolves(const QString& themeFile)

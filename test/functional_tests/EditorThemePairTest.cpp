@@ -140,8 +140,8 @@ private slots:
         QCoreApplication::processEvents();
     }
 
-    // The legacy file name has to resolve too, or a profile whose stored name was
-    // not migrated gets a path into a cache directory that has no such file
+    // The legacy file name has to resolve too, or a value that skipped migrateBundledEditorTheme()
+    // gets a path into a cache directory that has no such file
     void test_bothBundledThemesResolveToTheResourceFile()
     {
         QCOMPARE(MudletApp::getMudletPath(enums::editorWidgetThemePathFile, MudletApp::scmEditorThemeFileLight), qsl(":/edbee_defaults/Mudlet Light.tmTheme"));
