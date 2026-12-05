@@ -431,6 +431,48 @@ private slots:
         delete manager;
     }
 
+    // With the sideways scroll bar gone, a long name must not push the other columns out of the table
+    void test_aLongNameLeavesTheOtherColumnsInView()
+    {
+        auto* host = startProfile();
+        QVERIFY2(host, "Could not start the profile");
+        seedOrderModules(host);
+        const QString longName = qsl("a_module_whose_name_runs_on_") + QString(100, QLatin1Char('n'));
+        host->mInstalledModules[longName] = QStringList{qsl("%1/long.xml").arg(MudletApp::getMudletPath(enums::profileHomePath, mpHostname)), qsl("0")};
+        host->mModulePriorities[longName] = 0;
+
+        auto* manager = new dlgModuleManager(nullptr, host);
+        manager->resize(900, 481);
+        manager->show();
+        QVERIFY(QTest::qWaitForWindowExposed(manager));
+        manager->layoutModules();
+        QTableWidget* table = manager->moduleTable;
+        QHeaderView* header = table->horizontalHeader();
+        QVERIFY2(table->fontMetrics().horizontalAdvance(longName) > table->viewport()->width(), "SETUP: the long name fits in the table, so it could not push anything out");
+
+        // Narrowed after the fill too, as a player can
+        for (const int width : {900, 600}) {
+            manager->resize(width, 481);
+            QCoreApplication::processEvents();
+            const int viewportWidth = table->viewport()->width();
+            for (int section = 1; section < header->count(); ++section) {
+                QVERIFY2(header->sectionViewportPosition(section) + header->sectionSize(section) <= viewportWidth,
+                         qPrintable(qsl("at %1px column %2 ends at %3px of a %4px table")
+                                            .arg(QString::number(width),
+                                                 QString::number(section),
+                                                 QString::number(header->sectionViewportPosition(section) + header->sectionSize(section)),
+                                                 QString::number(viewportWidth))));
+            }
+            QVERIFY2(header->sectionSize(3) >= viewportWidth / 4,
+                     qPrintable(qsl("at %1px the location column is only %2px wide").arg(QString::number(width), QString::number(header->sectionSize(3)))));
+        }
+
+        const auto matches = table->findItems(longName, Qt::MatchExactly);
+        QVERIFY2(!matches.isEmpty() && matches.first()->column() == 0, "the long name is not in the table");
+        QVERIFY2(matches.first()->toolTip().contains(longName), "a shortened name has no tooltip with the whole name");
+        delete manager;
+    }
+
     // An import asked for while the profile is saving still says why it failed,
     // not just in the console behind this window once the save is over
     void test_aFailedImportDuringASaveSaysWhy()

@@ -174,6 +174,7 @@ void dlgModuleManager::layoutModules()
 
         const QString moduleName = pModule;
         itemEntry->setText(moduleName);
+        itemEntry->setToolTip(utils::richText(moduleName.toHtmlEscaped()));
         itemEntry->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled);
         itemLocation->setText(moduleInfo[0]);
         itemLocation->setToolTip(utils::richText(moduleInfo[0]));         // show the full path in a tooltip, in case it doesn't fit in the table
@@ -186,6 +187,26 @@ void dlgModuleManager::layoutModules()
         moduleTable->setItem(row, scmLocationColumn, itemLocation);
     }
     moduleTable->setSortingEnabled(true);
+    fitNameColumn();
+}
+
+// As wide as the longest name, but never more than a third of the table, so a long name cannot push the other
+// columns out of a table that does not scroll sideways
+void dlgModuleManager::fitNameColumn()
+{
+    moduleTable->resizeColumnToContents(scmNameColumn);
+    const int cap = moduleTable->viewport()->width() / 3;
+    if (moduleTable->horizontalHeader()->sectionSize(scmNameColumn) > cap) {
+        moduleTable->horizontalHeader()->resizeSection(scmNameColumn, cap);
+    }
+}
+
+bool dlgModuleManager::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == moduleTable->viewport() && event->type() == QEvent::Resize) {
+        fitNameColumn();
+    }
+    return QDialog::eventFilter(watched, event);
 }
 
 void dlgModuleManager::showModuleSync(const QString& module, const bool sync)
@@ -452,7 +473,9 @@ void dlgModuleManager::buildShell()
     moduleTable->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     QHeaderView* pHeader = moduleTable->horizontalHeader();
     pHeader->setSectionResizeMode(QHeaderView::ResizeToContents);
+    pHeader->setSectionResizeMode(scmNameColumn, QHeaderView::Fixed);
     pHeader->setSectionResizeMode(scmLocationColumn, QHeaderView::Stretch);
+    moduleTable->viewport()->installEventFilter(this);
     pHeader->setDefaultAlignment(Qt::AlignLeading | Qt::AlignVCenter);
     // Or every heading turns bold while a row is chosen, and the header shifts as the choice comes and goes
     pHeader->setHighlightSections(false);
