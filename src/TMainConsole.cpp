@@ -310,6 +310,12 @@ TMainConsole::TMainConsole(Host* pH, QWidget* parent)
     mpLatencyBoxPacer->setSingleShot(true);
     mpLatencyBoxPacer->setInterval(csmLatencyBoxPaceMs);
     connect(mpLatencyBoxPacer, &QTimer::timeout, this, &TMainConsole::slot_refreshLatencyBox);
+    // A game that sends nothing until the player types would otherwise leave the box as the last connection left it
+    connect(&pH->mTelnet, &cTelnet::signal_networkLatencyKnown, this, [this]() {
+        if (!mpLatencyBoxPacer->isActive()) {
+            mpLatencyBoxPacer->start();
+        }
+    });
 
     connect(pH, &Host::signal_passwordEntryWantedChanged, this, &TMainConsole::slot_passwordEntryWanted, Qt::UniqueConnection);
     slot_passwordEntryWanted(pH->passwordEntryWanted());
@@ -3507,7 +3513,7 @@ void TMainConsole::slot_refreshLatencyBox()
         return;
     }
 
-    if (mpHost->mTelnet.mGA_Driver) {
+    if (mpHost->mTelnet.networkLatencyKnown()) {
         /*:
         The first argument 'N' represents the 'N'etwork latency; the second 'S' the
         'S'ystem (processing) time
@@ -3516,8 +3522,9 @@ void TMainConsole::slot_refreshLatencyBox()
     } else {
         /*:
         The argument 'S' represents the 'S'ystem (processing) time, in this situation
-        the Game Server is not sending \"GoAhead\" signals so we cannot deduce the
-        network latency...
+        the operating system has no round-trip time for the connection and the Game
+        Server is not sending \"GoAhead\" signals, so we cannot deduce the network
+        latency...
         */
         mpLineEdit_networkLatency->setText(tr("<no GA> S:%1").arg(mLatencyProcessT, 0, 'f', 3));
     }
