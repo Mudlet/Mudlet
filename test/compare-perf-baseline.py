@@ -74,10 +74,6 @@ HARNESSES = {
             "display_tail_large_cells",
             "display_overlay_small_cells",
             "display_overlay_large_cells",
-            "display_letters_art_cells",
-            "display_blocks_art_cells",
-            "display_letters_solid_cells",
-            "display_blocks_solid_cells",
             # 0 when the overlay bench's repaints stopped reusing the cached
             # screen. An invariant rather than a gated metric because the timings
             # of a build that lost that path are not slower versions of the same

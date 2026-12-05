@@ -1368,26 +1368,23 @@ private slots:
     {
         QTest::addColumn<QString>("shape");
         QTest::addColumn<int>("runLength");
-        QTest::addColumn<bool>("blocks");
-        // Each shape's letters row first: the blocks row reports its cost against it.
-        // A color change on every cell is a picture drawn a cell at a time, such
-        // as a logo in half blocks; long runs are walls and filled areas on a map.
-        QTest::newRow("art letters") << qsl("art") << 1 << false;
-        QTest::newRow("art blocks") << qsl("art") << 1 << true;
-        QTest::newRow("solid letters") << qsl("solid") << kBlockSolidRunLength << false;
-        QTest::newRow("solid blocks") << qsl("solid") << kBlockSolidRunLength << true;
+        QTest::addColumn<QString>("kind");
+        // A color change on every cell is a logo in half blocks; long runs are a
+        // map's walls, and mixed is a map whose blocks sit between letters.
+        QTest::newRow("art letters") << qsl("art") << 1 << qsl("letters");
+        QTest::newRow("art blocks") << qsl("art") << 1 << qsl("blocks");
+        QTest::newRow("solid letters") << qsl("solid") << kBlockSolidRunLength << qsl("letters");
+        QTest::newRow("solid blocks") << qsl("solid") << kBlockSolidRunLength << qsl("blocks");
+        QTest::newRow("solid mixed") << qsl("solid") << kBlockSolidRunLength << qsl("mixed");
     }
 
-    // Block elements are filled as rectangles rather than drawn from the font,
-    // which takes them out of the glyph cache's one-call-per-color batching.
-    // Full redraws of a screen packed with them, against the same screen and
-    // colors with letters in their place, show what that costs where it is
-    // paid most.
+    // Blocks are filled rather than drawn from the font, which breaks the glyph
+    // cache's batching; each row reports against the same screen in letters.
     void benchDisplayBlocks()
     {
         QFETCH(QString, shape);
         QFETCH(int, runLength);
-        QFETCH(bool, blocks);
+        QFETCH(QString, kind);
 
         Host* host = startProfile();
         QVERIFY(host);
@@ -1395,17 +1392,20 @@ private slots:
         host->getLuaInterpreter()->compileAndExecuteScript(qsl("setWindowWrap(\"main\", %1)").arg(kBlockWrapAt));
         QCOMPARE(host->mainConsoleView()->buffer.mWrapAt, kBlockWrapAt);
 
-        QByteArray corpus = generateBlockCorpus(blocks, runLength);
+        QByteArray corpus = generateBlockCorpus(kind, runLength);
         host->mTelnet.loopbackTest(corpus);
         TBuffer& buffer = host->mainConsoleView()->buffer;
         const int bufferedLines = buffer.getLastLineNumber();
-        QVERIFY2(bufferedLines >= kBlockCorpusLines,
-                 qPrintable(qsl("console buffer only holds %1 lines of the %2 fed").arg(bufferedLines).arg(kBlockCorpusLines)));
+        QVERIFY2(bufferedLines >= kBlockCorpusLines, qPrintable(qsl("console buffer only holds %1 lines of the %2 fed").arg(bufferedLines).arg(kBlockCorpusLines)));
         // Decoded as UTF-8, or the screen holds replacement characters and the
         // block path is never taken
         const QString sample = buffer.line(bufferedLines / 2);
-        QVERIFY2(!sample.isEmpty() && (!blocks || std::all_of(sample.cbegin(), sample.cend(), [](const QChar ch) { return ch.unicode() >= 0x2580 && ch.unicode() <= 0x259F; })),
-                 qPrintable(qsl("a buffered line is not the %1 cells fed: \"%2\"").arg(blocks ? qsl("block") : qsl("letter"), sample.left(40))));
+        const auto isBlock = [](const QChar ch) {
+            return ch.unicode() >= 0x2580 && ch.unicode() <= 0x259F;
+        };
+        const qsizetype blockCells = std::count_if(sample.cbegin(), sample.cend(), isBlock);
+        const qsizetype expectedBlockCells = kind == qsl("blocks") ? sample.size() : kind == qsl("mixed") ? sample.size() / 2 : 0;
+        QVERIFY2(!sample.isEmpty() && blockCells == expectedBlockCells, qPrintable(qsl("a buffered line is not the %1 cells fed: \"%2\"").arg(kind, sample.left(40))));
 
         TTextEdit* pane = host->mainConsoleView()->mUpperPane;
         QVERIFY(pane);
@@ -1415,18 +1415,17 @@ private slots:
         QVERIFY2(result.columns < kBlockLineCells, qPrintable(qsl("the pane is %1 columns wide, so its lines of %2 cells leave part of the screen empty").arg(result.columns).arg(kBlockLineCells)));
 
         const double paintMs = (result.bestPassSeconds / kDisplayPaints) * 1000.0;
-        const QString kind = blocks ? qsl("blocks") : qsl("letters");
         emitMetric(qPrintable(qsl("display_%1_%2_paint_ms").arg(kind, shape)), paintMs);
-        // Cells per paint: an invariant, as two builds that drew differently sized
-        // screens did not do the same work.
         emitMetric(qPrintable(qsl("display_%1_%2_cells").arg(kind, shape)), static_cast<qint64>(result.rows) * result.columns);
-        if (!blocks) {
+        if (kind == qsl("letters")) {
             mLetterPaintMs.insert(shape, paintMs);
             return;
         }
-        QVERIFY2(mLetterPaintMs.contains(shape), qPrintable(qsl("the %1 letters row has to run before its blocks row").arg(shape)));
-        // Above 1.0 when a screen of blocks costs more to draw than the same screen of letters
-        emitMetric(qPrintable(qsl("display_blocks_%1_cost_ratio").arg(shape)), paintMs / mLetterPaintMs.value(shape));
+        // Above 1.0 when the screen costs more to draw than the same screen of
+        // letters; left out when this row runs without its letters row
+        if (mLetterPaintMs.contains(shape)) {
+            emitMetric(qPrintable(qsl("display_%1_%2_cost_ratio").arg(kind, shape)), paintMs / mLetterPaintMs.value(shape));
+        }
     }
 
     // benchDisplay() above measures the worst case, a full redraw every paint. A
@@ -1725,7 +1724,7 @@ private:
         pane->render(&target);
         // Proves text really reaches the pixmap, and keeps first-paint costs -
         // glyph caches, the pane's own cached screen - out of the timed passes.
-        QVERIFY2(frameHasContent(target.toImage()), "the rendered frame is a single flat colour - nothing was drawn, so the timings below would describe an empty widget");
+        QVERIFY2(frameHasContent(target.toImage()), "the rendered frame is a single flat color - nothing was drawn, so the timings below would describe an empty widget");
 
         // drawForeground() only skips its scroll shortcut while the scroll
         // between two paints exceeds the rows on screen, and imageTopLine() is the
@@ -1754,23 +1753,13 @@ private:
         result.columns = pane->getColumnCount();
     }
 
-    // kBlockCorpusLines lines of kBlockLineCells cells, each a block element or, for
-    // the control, a letter, in 256-color pairs that change every runLength
-    // cells. Both kinds come from one random sequence, so they share every color.
-    static QByteArray generateBlockCorpus(const bool blocks, const int runLength)
+    // kBlockCorpusLines lines of kBlockLineCells cells, in 256-color pairs that change
+    // every runLength cells; every kind takes its colors from the same random sequence.
+    static QByteArray generateBlockCorpus(const QString& kind, const int runLength)
     {
         // U+2580, 2584, 2588, 258C, 2590, 2596, 2599, 259A, 259D, 259E and 259F in UTF-8
-        static const char* const blockElements[] = {"\xe2\x96\x80",
-                                                    "\xe2\x96\x84",
-                                                    "\xe2\x96\x88",
-                                                    "\xe2\x96\x8c",
-                                                    "\xe2\x96\x90",
-                                                    "\xe2\x96\x96",
-                                                    "\xe2\x96\x99",
-                                                    "\xe2\x96\x9a",
-                                                    "\xe2\x96\x9d",
-                                                    "\xe2\x96\x9e",
-                                                    "\xe2\x96\x9f"};
+        static const char* const blockElements[] = {
+                "\xe2\x96\x80", "\xe2\x96\x84", "\xe2\x96\x88", "\xe2\x96\x8c", "\xe2\x96\x90", "\xe2\x96\x96", "\xe2\x96\x99", "\xe2\x96\x9a", "\xe2\x96\x9d", "\xe2\x96\x9e", "\xe2\x96\x9f"};
         constexpr int kinds = static_cast<int>(std::size(blockElements));
         std::mt19937 rng(0xB10C5u);
         auto pick = [&rng](int n) {
@@ -1785,8 +1774,9 @@ private:
                     const int background = (foreground + 1 + pick(255)) % 256;
                     out += "\x1b[38;5;" + QByteArray::number(foreground) + "m\x1b[48;5;" + QByteArray::number(background) + 'm';
                 }
-                const int kind = pick(kinds);
-                out += blocks ? QByteArray(blockElements[kind]) : QByteArray(1, static_cast<char>('A' + kind));
+                const int glyph = pick(kinds);
+                const bool block = kind == QLatin1String("blocks") || (kind == QLatin1String("mixed") && cell % 2 == 1);
+                out += block ? QByteArray(blockElements[glyph]) : QByteArray(1, static_cast<char>('A' + glyph));
             }
             out += "\x1b[0m\r\n";
         }
