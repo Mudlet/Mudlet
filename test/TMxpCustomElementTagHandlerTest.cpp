@@ -1,6 +1,6 @@
 /***************************************************************************
  *   Copyright (C) 2020 by Gustavo Sousa - gustavocms@gmail.com            *
- *   Copyright (C) 2020 by Stephen Lyons - slysven@virginmedia.com         *
+ *   Copyright (C) 2020 by Stephen Lyons - slysven1@pm.me                  *
  *   Copyright (C) 2023 by Michael Weller - michael.weller@t-online.de     *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
