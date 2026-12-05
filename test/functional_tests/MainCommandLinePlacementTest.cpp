@@ -135,6 +135,21 @@ private:
         QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(line()));
     }
 
+    // Puts the keyboard in the footer's search field as a click does, once nothing is left to take it away again.
+    // TMainConsole::focusActiveCommandLine() tries twice more, 10 and 50 ms after it handed the keyboard to the
+    // input line, and a test before this one can have ended on such a hand-off: the field would then lose the
+    // keyboard part way through the test, on the platforms whose timers come due in that order
+    void focusFootSearchField()
+    {
+        quint64 handOffsSeen = 0;
+        do {
+            handOffsSeen = mpHost->mKeyboardHandOffs;
+            QTest::qWait(60);
+        } while (mpHost->mKeyboardHandOffs != handOffsSeen);
+        searchField()->setFocus(Qt::MouseFocusReason);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(searchField()));
+    }
+
     static void runDeferredDeletes() { QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete); }
 
     // A row at a time, as a player starts a new one with Shift+Return
@@ -1479,8 +1494,8 @@ private slots:
         console()->print(qsl("qzxfooterselectionword\n"));
         console()->mUpperPane->slot_selectAll();
         QVERIFY(!console()->mUpperPane->mSelectedRegion.isEmpty());
-        searchField()->setFocus(Qt::MouseFocusReason);
-        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(searchField()));
+        focusFootSearchField();
+        QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(searchField()));
         searchField()->setText(qsl("qzxfooterkept"));
         searchField()->setCursorPosition(4);
         KeyPressCounter presses(Qt::Key_F);
@@ -1517,8 +1532,8 @@ private slots:
 
         for (const bool forwards : {true, false}) {
             const Qt::Key key = forwards ? Qt::Key_Tab : Qt::Key_Backtab;
-            searchField()->setFocus(Qt::MouseFocusReason);
-            QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(searchField()));
+            focusFootSearchField();
+            QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(searchField()));
             KeyPressCounter presses(key);
             searchField()->installEventFilter(&presses);
 
