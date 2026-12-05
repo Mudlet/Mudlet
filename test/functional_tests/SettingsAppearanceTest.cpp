@@ -802,14 +802,31 @@ private slots:
     static bool platformDrawsTheList(QComboBox* pCombo)
     {
 #if defined(Q_OS_MACOS)
+        if (pCombo->isEditable()) {
+            return false;
+        }
         QStyleOptionComboBox option;
         option.initFrom(pCombo);
-        option.editable = pCombo->isEditable();
-        return !pCombo->isEditable() && pCombo->style()->styleHint(QStyle::SH_ComboBox_UseNativePopup, &option, pCombo);
+        return pCombo->style()->styleHint(QStyle::SH_ComboBox_UseNativePopup, &option, pCombo);
 #else
         Q_UNUSED(pCombo)
         return false;
 #endif
+    }
+
+    // Empty when every row of the dropped list shows, otherwise how it is cut off
+    static QString howTheDroppedListIsCutOff(QComboBox* pCombo)
+    {
+        const QAbstractItemView* pList = pCombo->view();
+        const QScrollBar* pBar = pList->verticalScrollBar();
+        const int scrollRange = pBar->maximum() - pBar->minimum();
+        const int lastRowBottom = pList->visualRect(pCombo->model()->index(pCombo->count() - 1, pCombo->modelColumn())).bottom();
+        const int viewportHeight = pList->viewport()->height();
+        if (scrollRange == 0 && lastRowBottom < viewportHeight) {
+            return {};
+        }
+        return qsl("the list of %1 rows scrolls by %2px and its last row ends at %3 in a %4px tall list")
+                .arg(QString::number(pCombo->count()), QString::number(scrollRange), QString::number(lastRowBottom), QString::number(viewportHeight));
     }
 
     void test_aShortComboBoxPopupShowsEveryRow_data()
@@ -837,21 +854,12 @@ private slots:
 
         // Twice: the second drop starts from the focus the first one handed back
         for (int drop = 1; drop <= 2; ++drop) {
-            QVERIFY2(QTest::qWaitFor([pCombo]() {
-                         return pCombo->hasFocus();
-                     }),
-                     qPrintable(qsl("SETUP: the box does not have the focus before drop %1").arg(QString::number(drop))));
+            QTRY_VERIFY2(pCombo->hasFocus(), qPrintable(qsl("SETUP: the box does not have the focus before drop %1").arg(QString::number(drop))));
             pCombo->showPopup();
             QAbstractItemView* pList = pCombo->view();
-            QVERIFY2(QTest::qWaitFor([pList]() {
-                         return pList->isVisible();
-                     }),
-                     "SETUP: the list did not drop");
+            QTRY_VERIFY2(pList->isVisible(), "SETUP: the list did not drop");
             QCoreApplication::processEvents();
-            const QScrollBar* pBar = pList->verticalScrollBar();
-            const int scrollRange = pBar->maximum() - pBar->minimum();
-            const int lastRowBottom = pList->visualRect(pCombo->model()->index(pCombo->count() - 1, pCombo->modelColumn())).bottom();
-            const int viewportHeight = pList->viewport()->height();
+            const QString cutOff = howTheDroppedListIsCutOff(pCombo);
             QStringList alsoShown;
             for (QWidget* pChild : pList->window()->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly)) {
                 if (pChild != pList && pChild->isVisible()) {
@@ -860,9 +868,7 @@ private slots:
             }
             pCombo->hidePopup();
             QCoreApplication::processEvents();
-            QVERIFY2(scrollRange == 0 && lastRowBottom < viewportHeight,
-                     qPrintable(qsl("drop %1: the list of %2 rows scrolls by %3px and its last row ends at %4 in a %5px tall list, so it is cut off")
-                                        .arg(QString::number(drop), QString::number(pCombo->count()), QString::number(scrollRange), QString::number(lastRowBottom), QString::number(viewportHeight))));
+            QVERIFY2(cutOff.isEmpty(), qPrintable(qsl("drop %1: ").arg(QString::number(drop)) + cutOff));
             QVERIFY2(alsoShown.isEmpty(), qPrintable(qsl("drop %1: the popup shows %2 beside a list with nothing to scroll").arg(QString::number(drop), alsoShown.join(qsl(", ")))));
         }
     }
@@ -895,10 +901,7 @@ private slots:
 
         pCombo->showPopup();
         QAbstractItemView* pList = pCombo->view();
-        QVERIFY2(QTest::qWaitFor([pList]() {
-                     return pList->isVisible();
-                 }),
-                 "SETUP: the list did not drop");
+        QTRY_VERIFY2(pList->isVisible(), "SETUP: the list did not drop");
         // Not the box's own value, which a menu row may mark in a way of its own
         const QModelIndex index = pCombo->model()->index((pCombo->currentIndex() + 1) % pCombo->count(), pCombo->modelColumn());
         pList->setCurrentIndex(index);
@@ -915,27 +918,28 @@ private slots:
                 ++counts[shot.pixel(x, y)];
             }
         }
-        QRgb fill = 0;
+        QRgb mostCommon = 0;
         int most = 0;
-        for (auto it = counts.cbegin(); it != counts.cend(); ++it) {
-            if (it.value() > most) {
-                most = it.value();
-                fill = it.key();
+        for (const auto& [pixel, count] : counts.asKeyValueRange()) {
+            if (count > most) {
+                most = count;
+                mostCommon = pixel;
             }
         }
+        const QColor fill(mostCommon);
         const QColor field = uiDesign::themeTokens().field;
-        QVERIFY2(fill != field.rgb(), qPrintable(qsl("the highlighted row of %1 is the list's own %2, so nothing marks it").arg(comboName, field.name())));
+        QVERIFY2(fill.rgb() != field.rgb(), qPrintable(qsl("the highlighted row of %1 is the list's own %2, so nothing marks it").arg(comboName, field.name())));
         QColor ink;
         qreal contrast = 0.0;
-        for (auto it = counts.cbegin(); it != counts.cend(); ++it) {
-            if (const qreal pixelContrast = uiDesign::contrastRatio(QColor(fill), QColor(it.key())); pixelContrast > contrast) {
+        for (const QRgb pixel : counts.keys()) {
+            if (const qreal pixelContrast = uiDesign::contrastRatio(fill, QColor(pixel)); pixelContrast > contrast) {
                 contrast = pixelContrast;
-                ink = QColor(it.key());
+                ink = QColor(pixel);
             }
         }
         QVERIFY2(contrast >= uiDesign::scmTextMinimumRatio,
                  qPrintable(qsl("the highlighted row of %1 is written %2 on %3, %4:1 where words need %5:1")
-                                    .arg(comboName, ink.name(), QColor(fill).name(), QString::number(contrast, 'f', 2), QString::number(uiDesign::scmTextMinimumRatio))));
+                                    .arg(comboName, ink.name(), fill.name(), QString::number(contrast, 'f', 2), QString::number(uiDesign::scmTextMinimumRatio))));
     }
 
     // A rule on the box itself, rather than on the rows it drops, would reach an editable box's own field
@@ -978,34 +982,20 @@ private slots:
         holder.activateWindow();
         QVERIFY2(QTest::qWaitForWindowActive(&holder), "SETUP: the throwaway window could not be made active, so nothing in it takes the focus");
         pField->setFocus(Qt::TabFocusReason);
-        QVERIFY2(QTest::qWaitFor([pField]() {
-                     return pField->hasFocus();
-                 }),
-                 "SETUP: the field did not take the focus");
+        QTRY_VERIFY2(pField->hasFocus(), "SETUP: the field did not take the focus");
         // Its popup is made while the box is unfocused, and keeps that box's margins
         pCombo->view();
         pCombo->setFocus(Qt::TabFocusReason);
-        QVERIFY2(QTest::qWaitFor([pCombo]() {
-                     return pCombo->hasFocus();
-                 }),
-                 "SETUP: the box did not take the focus");
+        QTRY_VERIFY2(pCombo->hasFocus(), "SETUP: the box did not take the focus");
 
         uiDesign::letPopupsTakeTheFieldsCorner(&holder);
         pCombo->showPopup();
         QAbstractItemView* pList = pCombo->view();
-        QVERIFY2(QTest::qWaitFor([pList]() {
-                     return pList->isVisible();
-                 }),
-                 "SETUP: the list did not drop");
+        QTRY_VERIFY2(pList->isVisible(), "SETUP: the list did not drop");
         QCoreApplication::processEvents();
-        const QScrollBar* pBar = pList->verticalScrollBar();
-        const int scrollRange = pBar->maximum() - pBar->minimum();
-        const int lastRowBottom = pList->visualRect(pCombo->model()->index(pCombo->count() - 1, pCombo->modelColumn())).bottom();
-        const int viewportHeight = pList->viewport()->height();
+        const QString cutOff = howTheDroppedListIsCutOff(pCombo);
         pCombo->hidePopup();
-        QVERIFY2(scrollRange == 0 && lastRowBottom < viewportHeight,
-                 qPrintable(qsl("the list of %1 rows scrolls by %2px and its last row ends at %3 in a %4px tall list, so it is cut off")
-                                    .arg(QString::number(pCombo->count()), QString::number(scrollRange), QString::number(lastRowBottom), QString::number(viewportHeight))));
+        QVERIFY2(cutOff.isEmpty(), qPrintable(cutOff));
     }
 
     // A restyle while the list is open re-reads the margins with the focus in the list, and closing gives it back
@@ -1021,16 +1011,10 @@ private slots:
         mpPreferences->activateWindow();
         QVERIFY2(QTest::qWaitForWindowActive(mpPreferences), "SETUP: the dialog could not be made active, so nothing in it takes the focus");
         pCombo->setFocus(Qt::TabFocusReason);
-        QVERIFY2(QTest::qWaitFor([pCombo]() {
-                     return pCombo->hasFocus();
-                 }),
-                 "SETUP: the box did not take the focus");
+        QTRY_VERIFY2(pCombo->hasFocus(), "SETUP: the box did not take the focus");
         pCombo->showPopup();
         QAbstractItemView* pList = pCombo->view();
-        QVERIFY2(QTest::qWaitFor([pList]() {
-                     return pList->isVisible();
-                 }),
-                 "SETUP: the list did not drop");
+        QTRY_VERIFY2(pList->isVisible(), "SETUP: the list did not drop");
 
         QWidget* pShell = shell();
         pShell->setStyleSheet(pShell->styleSheet() + QLatin1Char(' '));
@@ -1040,19 +1024,11 @@ private slots:
         QVERIFY2(pCombo->hasFocus(), "SETUP: closing the list did not give the box its focus back");
 
         pCombo->showPopup();
-        QVERIFY2(QTest::qWaitFor([pList]() {
-                     return pList->isVisible();
-                 }),
-                 "SETUP: the list did not drop again");
+        QTRY_VERIFY2(pList->isVisible(), "SETUP: the list did not drop again");
         QCoreApplication::processEvents();
-        const QScrollBar* pBar = pList->verticalScrollBar();
-        const int scrollRange = pBar->maximum() - pBar->minimum();
-        const int lastRowBottom = pList->visualRect(pCombo->model()->index(pCombo->count() - 1, pCombo->modelColumn())).bottom();
-        const int viewportHeight = pList->viewport()->height();
+        const QString cutOff = howTheDroppedListIsCutOff(pCombo);
         pCombo->hidePopup();
-        QVERIFY2(scrollRange == 0 && lastRowBottom < viewportHeight,
-                 qPrintable(qsl("after a restyle while it was open, the list of %1 rows scrolls by %2px and its last row ends at %3 in a %4px tall list")
-                                    .arg(QString::number(pCombo->count()), QString::number(scrollRange), QString::number(lastRowBottom), QString::number(viewportHeight))));
+        QVERIFY2(cutOff.isEmpty(), qPrintable(qsl("after a restyle while it was open, ") + cutOff));
     }
 
     // accentText is walked against the accent's wash over each surface; a dropped list is the field's

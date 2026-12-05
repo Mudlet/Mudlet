@@ -703,12 +703,11 @@ ThemeTokens themeTokens(const QPalette& themePalette)
     {
         const QColor limit = lightnessLimit(tokens.darkPage);
         const QColor started = blend(tokens.accent, limit, tokens.darkPage ? scmAccentTextLiftOnDark : scmAccentTextDropOnLight);
-        tokens.accentText = walkedToReadOn({blend(tokens.page, tokens.accent, scmAccentWashStrength),
-                                            blend(tokens.pane, tokens.accent, scmAccentWashStrength),
-                                            blend(tokens.card, tokens.accent, scmAccentWashStrength),
-                                            blend(tokens.field, tokens.accent, scmAccentWashStrength)},
-                                           started,
-                                           limit);
+        QList<QColor> washes;
+        for (const QColor& surface : {tokens.page, tokens.pane, tokens.card, tokens.field}) {
+            washes << blend(surface, tokens.accent, scmAccentWashStrength);
+        }
+        tokens.accentText = walkedToReadOn(washes, started, limit);
     }
     // Against every surface a focused control stands on or is filled with, since a frame is read against both
     tokens.focus = walkedToReadOn({tokens.page, tokens.pane, tokens.card, tokens.field}, tokens.accent, lightnessLimit(tokens.darkPage), scmQuietMinimumRatio);
@@ -2471,12 +2470,10 @@ protected:
 
 // Qt sizes a list dropped as menu items with the box's top padding as PM_MenuVMargin, which the focus frame thins, but its
 // updateTopBottomMargin() reads it only on a StyleChange: a list dropped with the focus would lose a row to a scroller
-void matchPopupMarginsToTheBox(QComboBox* pComboBox)
+void matchPopupMarginsToTheBox(QWidget* pPopup)
 {
-    QAbstractItemView* pList = pComboBox->view();
-    QWidget* pPopup = pList ? pList->window() : nullptr;
     // An open popup has moved the focus off the box, and keeps the margins it was sized with
-    if (pPopup && pPopup != pComboBox->window() && !pPopup->isVisible()) {
+    if (!pPopup->isVisible()) {
         QEvent styleChange(QEvent::StyleChange);
         QCoreApplication::sendEvent(pPopup, &styleChange);
     }
@@ -2489,6 +2486,7 @@ public:
 
     PopupMarginKeeper(QComboBox* pComboBox, QWidget* pPopup)
     : QObject(pComboBox)
+    , mpPopup(pPopup)
     {
         setObjectName(QLatin1StringView(scmName));
         pComboBox->installEventFilter(this);
@@ -2503,10 +2501,8 @@ protected:
         case QEvent::FocusOut:
         // The popup's: closing hands the box its focus back while the popup still counts as visible
         case QEvent::Hide:
-            // Cast each time: ~QWidget's clearFocus() sends a FocusOut after ~QComboBox has deleted the popup, and only the
-            // failed cast keeps view() from making a new one
-            if (auto* pComboBox = qobject_cast<QComboBox*>(parent())) {
-                matchPopupMarginsToTheBox(pComboBox);
+            if (mpPopup) {
+                matchPopupMarginsToTheBox(mpPopup);
             }
             break;
         default:
@@ -2514,6 +2510,10 @@ protected:
         }
         return QObject::eventFilter(pWatched, pEvent);
     }
+
+private:
+    // ~QComboBox deletes the popup before ~QWidget's clearFocus() sends a FocusOut
+    QPointer<QWidget> mpPopup;
 };
 } // namespace
 
@@ -2543,7 +2543,7 @@ void letPopupsTakeTheFieldsCorner(QWidget* pRoot)
             new PopupMarginKeeper(pComboBox, pPopup);
         }
         // The box may hold the focus already, with no focus change to come before it drops
-        matchPopupMarginsToTheBox(pComboBox);
+        matchPopupMarginsToTheBox(pPopup);
     };
     const auto openTheMenusCorner = [](QMenu* pMenu) {
         pMenu->setAttribute(Qt::WA_TranslucentBackground);
