@@ -1215,6 +1215,22 @@ int TLuaInterpreter::disableTimeStamps(lua_State* L)
     return 1;
 }
 
+int TLuaInterpreter::silentEcho(lua_State* L)
+{
+    const int argumentCount = lua_gettop(L);
+    if (argumentCount != 1) {
+        lua_pushfstring(L, "%s: exactly one argument expected, got %d!", __func__, argumentCount);
+        return lua_error(L);
+    }
+    if (!checkStringArg(L, __func__, 1, "text to display")) {
+        return lua_error(L);
+    }
+
+    getHostFromLua(L).echoMainConsole(QString{lua_tostring(L, 1)}, true);
+    lua_pushboolean(L, true);
+    return 1;
+}
+
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#echo
 int TLuaInterpreter::echo(lua_State* L)
 {
