@@ -50,6 +50,16 @@ set(WINDOW_GROUP_TEST_SOURCES
     DebugFilterBarGlyphTest.cpp
     FrontendRefreshSeamTest.cpp
     CommandLineKeyHandlingTest.cpp
+    PaintPacerTest.cpp
+    TextSelectionTest.cpp
+    LinkInteractionTest.cpp
+    ConsoleAnnouncementsTest.cpp
+    DocumentStyleTest.cpp
+    ParagraphLayoutTest.cpp
+    DocumentViewTest.cpp
+    DocumentPanesTest.cpp
+    DocumentSelectionTest.cpp
+    DocumentLinksTest.cpp
     PasswordEntryTest.cpp
     DetachedWindowMenuShortcutsTest.cpp
     FramePacingTest.cpp

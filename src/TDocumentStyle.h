@@ -1,0 +1,65 @@
+#ifndef MUDLET_TDOCUMENTSTYLE_H
+#define MUDLET_TDOCUMENTSTYLE_H
+
+/***************************************************************************
+ *   Copyright (C) 2026 by Mike Conley - mike.conley@stickmud.com          *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *                                                                         *
+ *   This program is distributed in the hope that it will be useful,       *
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
+ *   GNU General Public License for more details.                          *
+ *                                                                         *
+ *   You should have received a copy of the GNU General Public License     *
+ *   along with this program; if not, write to the                         *
+ *   Free Software Foundation, Inc.,                                       *
+ *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
+ ***************************************************************************/
+
+#include <QColor>
+#include <QFont>
+
+// The fonts, tints and measures a document view draws with, worked out from the profile's display font and colours and
+// the application's font for prose, and made again when any of them changes
+struct TDocumentStyle
+{
+    static TDocumentStyle make(const QFont& displayFont, const QFont& proseFont, const QColor& foreground, const QColor& background);
+    // Bold prose, scaled by the design language's type steps: level 1 Display, level 2 Title, 3 to 6 Body
+    QFont heading(int level) const;
+
+    QFont mono;
+    QFont prose;
+    QColor foreground;
+    QColor background;
+    QColor codePanel;
+    QColor quoteBar;
+    QColor rule;
+    QColor timeStamp;
+    QColor foundForeground;
+    QColor foundBackground;
+    int bodyLineHeight = 0;
+    // One cell of the display font, as the grid measures it: what the console reports to the game and to scripts
+    int monoCellWidth = 0;
+    int monoCellHeight = 0;
+    int blankHeight = 0;
+    int ruleHeight = 0;
+    // Per level of list or of quote
+    int listIndent = 0;
+    int quoteIndent = 0;
+    int quoteBarWidth = 3;
+    // Left and right of the text
+    int sideMargin = 0;
+    int timeStampWidth = 0;
+    // Line spacing and average character width of the display font and of the headings (levels 1, 2, then 3 to 6),
+    // so a paragraph's height can be estimated without measuring its font each time
+    int monoLineSpacing = 0;
+    int proseAverageWidth = 0;
+    int headingLineSpacing[3] = {};
+    int headingAverageWidth[3] = {};
+};
+
+#endif // MUDLET_TDOCUMENTSTYLE_H
