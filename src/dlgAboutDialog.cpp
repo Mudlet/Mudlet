@@ -33,6 +33,8 @@
 #include "mudlet.h"
 #include "MudletApp.h"
 
+#include <algorithm>
+
 #include <QApplication>
 #include <QClipboard>
 #include <QDesktopServices>
@@ -51,7 +53,9 @@
 #include <QScrollBar>
 #include <QStackedWidget>
 #include <QSysInfo>
+#include <QTextBlock>
 #include <QTextBrowser>
+#include <QTextDocument>
 #include <QTimer>
 #include <QToolButton>
 #include <QUrl>
@@ -70,6 +74,7 @@ constexpr int scmNarrowBelowWidth = 1000;
 constexpr int scmWidenAboveWidth = 1060;
 constexpr int scmLinkColumns = 3;
 constexpr int scmNarrowLinkColumns = 2;
+constexpr int scmLinkColumnsHysteresis = 8;
 
 constexpr int scmMinimumWidth = 900;
 constexpr int scmMinimumHeight = 560;
@@ -121,6 +126,70 @@ QPixmap glyphAt(const QString& file, const int size, const qreal ratio, const QC
     QPixmap glyph = uiDesign::glyphPixmap(file).scaled(qRound(size * ratio), qRound(size * ratio), Qt::KeepAspectRatio, Qt::SmoothTransformation);
     glyph.setDevicePixelRatio(ratio);
     return uiDesign::tintedGlyph(glyph, colour);
+}
+
+// QLabel takes Tab focus with no link chosen, a stop that shows nothing until the next Tab
+class LinkLabel : public QLabel
+{
+public:
+    using QLabel::QLabel;
+
+    // setText() drops the chosen link, which would leave a focused label showing nothing
+    void setTextKeepingChosenLink(const QString& text)
+    {
+        // The window's focus widget rather than hasFocus(): the appearance is changed from another window.
+        // A selection made with the mouse starts at no link, and is let go as setText() always did.
+        const int start = window()->focusWidget() == this ? selectionStart() : -1;
+        const int link = start < 0 ? -1 : linkStarts(text).indexOf(start);
+        setText(text);
+        if (link < 0) {
+            return;
+        }
+        // The new text replaces the old lazily, at the next paint, taking the chosen link with it; setSelection() replaces it now
+        setSelection(0, 0);
+        // setSelection() would only highlight the link's words, so Tab's own step is taken up to it
+        for (int step = 0; step <= link; ++step) {
+            QLabel::focusNextPrevChild(true);
+        }
+    }
+
+protected:
+    void focusInEvent(QFocusEvent* pEvent) override
+    {
+        QLabel::focusInEvent(pEvent);
+        if (pEvent->reason() == Qt::TabFocusReason || pEvent->reason() == Qt::BacktabFocusReason) {
+            QLabel::focusNextPrevChild(pEvent->reason() == Qt::TabFocusReason);
+        }
+    }
+
+private:
+    // Where each link starts, counted as Tab steps through them: a link with formatting inside it is several fragments
+    static QList<int> linkStarts(const QString& text)
+    {
+        QTextDocument document;
+        document.setHtml(text);
+        QList<int> starts;
+        for (QTextBlock block = document.begin(); block.isValid(); block = block.next()) {
+            QString previousHref;
+            for (auto it = block.begin(); !it.atEnd(); ++it) {
+                const QString href = it.fragment().charFormat().anchorHref();
+                if (!href.isEmpty() && href != previousHref) {
+                    starts << it.fragment().position();
+                }
+                previousHref = href;
+            }
+        }
+        return starts;
+    }
+};
+
+void setLinkText(QLabel* pLabel, const QString& text)
+{
+    if (auto* pLinkLabel = dynamic_cast<LinkLabel*>(pLabel); pLinkLabel) {
+        pLinkLabel->setTextKeepingChosenLink(text);
+        return;
+    }
+    pLabel->setText(text);
 }
 
 } // namespace
@@ -247,7 +316,7 @@ QWidget* dlgAboutDialog::buildArtColumn()
 
     pColumn->addStretch(1);
 
-    auto* pFooter = new QLabel(mpWidget_artColumn);
+    auto* pFooter = new LinkLabel(mpWidget_artColumn);
     pFooter->setObjectName(qsl("aboutFooter"));
     pFooter->setWordWrap(true);
     pFooter->setOpenExternalLinks(false);
@@ -388,7 +457,7 @@ QWidget* dlgAboutDialog::createSeparatorLine(QWidget* pParent)
 
 QLabel* dlgAboutDialog::createParagraph(const QString& text, QWidget* pParent)
 {
-    auto* pLabel = new QLabel(pParent);
+    auto* pLabel = new LinkLabel(pParent);
     pLabel->setWordWrap(true);
     pLabel->setOpenExternalLinks(true);
     setRichText(pLabel, text);
@@ -398,7 +467,8 @@ QLabel* dlgAboutDialog::createParagraph(const QString& text, QWidget* pParent)
 void dlgAboutDialog::setRichText(QLabel* pLabel, const QString& text)
 {
     pLabel->setTextFormat(Qt::RichText);
-    pLabel->setTextInteractionFlags(Qt::TextBrowserInteraction);
+    // Keyboard access makes a label a Tab stop, which without a link to land on shows nothing
+    pLabel->setTextInteractionFlags(text.contains(qsl("<a ")) ? Qt::TextBrowserInteraction : Qt::TextSelectableByMouse);
     // text() will carry a colour in every anchor; the original is kept to re-ink from
     pLabel->setProperty(scmProp_aboutRichText, text);
     pLabel->setText(uiDesign::withLinkColour(text, mInkedLinkColour));
@@ -409,7 +479,7 @@ void dlgAboutDialog::restyleRichText(const ThemeTokens& tokens)
     for (QLabel* pLabel : mpWidget_shell->findChildren<QLabel*>()) {
         const QVariant raw = pLabel->property(scmProp_aboutRichText);
         if (raw.isValid()) {
-            pLabel->setText(uiDesign::withLinkColour(raw.toString(), tokens.accentText));
+            setLinkText(pLabel, uiDesign::withLinkColour(raw.toString(), tokens.accentText));
         }
     }
     mInkedLinkColour = tokens.accentText;
@@ -443,17 +513,21 @@ QWidget* dlgAboutDialog::createContactChips(const aboutMaker& maker, QWidget* pP
     rowPolicy.setHeightForWidth(true);
     pRow->setSizePolicy(rowPolicy);
 
-    const QList<QPair<QString, QString>> contacts{{qsl(":/icons/about-github.png"), maker.github}, {qsl(":/icons/toolbar-discord.png"), maker.discord}, {qsl(":/icons/about-mail.svg"), maker.email}};
-    for (const auto& contact : contacts) {
-        if (contact.second.isEmpty()) {
+    // A Discord handle has no address to open
+    const QList<ContactChip> contacts{{nullptr, qsl(":/icons/about-github.png"), maker.github, qsl("https://github.com/%1").arg(maker.github)},
+                                      {nullptr, qsl(":/icons/toolbar-discord.png"), maker.discord, QString()},
+                                      {nullptr, qsl(":/icons/about-mail.svg"), maker.email, qsl("mailto:%1").arg(maker.email)}};
+    for (const ContactChip& contact : contacts) {
+        if (contact.text.isEmpty()) {
             continue;
         }
-        auto* pChip = new QLabel(pRow);
+        auto* pChip = new LinkLabel(pRow);
         pChip->setObjectName(qsl("aboutContactChip"));
         pChip->setProperty("aboutChip", true);
         pChip->setTextFormat(Qt::RichText);
-        pChip->setTextInteractionFlags(Qt::TextSelectableByMouse);
-        mContactChips.append({pChip, contact.first, contact.second});
+        pChip->setTextInteractionFlags(contact.url.isEmpty() ? Qt::TextSelectableByMouse : Qt::TextBrowserInteraction);
+        pChip->setOpenExternalLinks(true);
+        mContactChips.append({pChip, contact.glyphFile, contact.text, contact.url});
         pLayout->addWidget(pChip);
     }
     if (pLayout->count() == 0) {
@@ -519,6 +593,7 @@ QWidget* dlgAboutDialog::buildMudletPage()
     pLinks->setObjectName(qsl("aboutLinks"));
     markAsShellSurface(pLinks);
     mpLayout_links = new QGridLayout(pLinks);
+    pLinks->installEventFilter(this);
     mpLayout_links->setContentsMargins(0, 0, 0, 0);
     mpLayout_links->setSpacing(10);
 
@@ -684,7 +759,7 @@ QWidget* dlgAboutDialog::buildSupportersPage()
                                                   : tr(R"(
                             These formidable folks will be fondly remembered forever<br>for their generous financial support on <a href="https://www.patreon.com/mudlet">Mudlet's patreon</a>:
                             )");
-    auto* pIntro = new QLabel(pColumn);
+    auto* pIntro = new LinkLabel(pColumn);
     pIntro->setObjectName(qsl("aboutSupportersIntro"));
     pIntro->setWordWrap(true);
     pIntro->setAlignment(Qt::AlignHCenter);
@@ -809,7 +884,7 @@ QWidget* dlgAboutDialog::buildThirdPartyPage()
     QWidget* pColumn = pPage->widget();
     auto* pColumnLayout = qobject_cast<QVBoxLayout*>(pColumn->layout());
 
-    auto* pIntro = new QLabel(pColumn);
+    auto* pIntro = new LinkLabel(pColumn);
     pIntro->setObjectName(qsl("aboutThirdPartyIntro"));
     pIntro->setWordWrap(true);
     setRichText(
@@ -858,7 +933,7 @@ QWidget* dlgAboutDialog::buildThirdPartyPage()
         mThirdPartyToggles.append(pToggle);
         pHeadLayout->addWidget(pToggle);
 
-        auto* pCopyright = new QLabel(pHead);
+        auto* pCopyright = new LinkLabel(pHead);
         pCopyright->setObjectName(qsl("aboutThirdPartyCopyright"));
         pCopyright->setWordWrap(true);
         pCopyright->setOpenExternalLinks(true);
@@ -871,7 +946,7 @@ QWidget* dlgAboutDialog::buildThirdPartyPage()
         pHeadLayout->addWidget(pKind, 0, Qt::AlignRight | Qt::AlignVCenter);
         pRowLayout->addWidget(pHead);
 
-        auto* pBody = new QLabel(pRow);
+        auto* pBody = new LinkLabel(pRow);
         pBody->setObjectName(qsl("aboutThirdPartyBody"));
         pBody->setWordWrap(true);
         pBody->setOpenExternalLinks(true);
@@ -1003,6 +1078,17 @@ bool dlgAboutDialog::event(QEvent* pEvent)
     return QDialog::event(pEvent);
 }
 
+bool dlgAboutDialog::eventFilter(QObject* pWatched, QEvent* pEvent)
+{
+    // A card's size hint follows its font, which a script's stylesheet can change while the window is open;
+    // a layout on a page not showing asks again only once it is shown
+    const bool remeasure = pEvent->type() == QEvent::LayoutRequest || pEvent->type() == QEvent::Show;
+    if (remeasure && mpLayout_links && pWatched == mpLayout_links->parentWidget()) {
+        updateLinkColumns();
+    }
+    return QDialog::eventFilter(pWatched, pEvent);
+}
+
 void dlgAboutDialog::layOutLinkButtons(const int columns)
 {
     if (!mpLayout_links) {
@@ -1023,19 +1109,38 @@ void dlgAboutDialog::updateArtColumnWidth()
     }
     const bool narrow = mNarrow ? width() < scmWidenAboveWidth : width() < scmNarrowBelowWidth;
     // A flag rather than testing the label for a picture: a splash that failed to
-    // load would re-grid the cards on every resize
-    if (narrow == mNarrow && mArtColumnPlaced) {
+    // load would redraw the artwork on every resize
+    if (narrow != mNarrow || !mArtColumnPlaced) {
+        mNarrow = narrow;
+        mArtColumnPlaced = true;
+
+        const int padding = narrow ? scmNarrowArtColumnPadding : scmArtColumnPadding;
+        mpWidget_artColumn->setFixedWidth(narrow ? scmNarrowArtColumnWidth : scmArtColumnWidth);
+        mpWidget_artColumn->layout()->setContentsMargins(padding, padding, padding, padding);
+        restyleArtwork(themeTokens());
+    }
+    updateLinkColumns();
+}
+
+void dlgAboutDialog::updateLinkColumns()
+{
+    if (!mpLayout_links) {
         return;
     }
-    mNarrow = narrow;
-    mArtColumnPlaced = true;
-
-    const int padding = narrow ? scmNarrowArtColumnPadding : scmArtColumnPadding;
-    mpWidget_artColumn->setFixedWidth(narrow ? scmNarrowArtColumnWidth : scmArtColumnWidth);
-    mpWidget_artColumn->layout()->setContentsMargins(padding, padding, padding, padding);
-    restyleArtwork(themeTokens());
-
-    layOutLinkButtons(narrow ? scmNarrowLinkColumns : scmLinkColumns);
+    // Three to a row only where every card shows its whole address and name, in whatever language and font
+    int widest = 0;
+    for (const uiDesign::AboutLinkButton* pLink : std::as_const(mLinkButtons)) {
+        widest = std::max(widest, pLink->sizeHint().width());
+    }
+    // Room kept for the page's scroll bar whether it is showing or not
+    const int room = width() - (mNarrow ? scmNarrowArtColumnWidth : scmArtColumnWidth) - 2 * scmPageMarginSide - scmScrollBarThickness;
+    const int needed = scmLinkColumns * widest + (scmLinkColumns - 1) * mpLayout_links->horizontalSpacing();
+    const int restoreMargin = mLinkColumns == scmLinkColumns ? 0 : scmLinkColumnsHysteresis;
+    const int columns = !mNarrow && room >= needed + restoreMargin ? scmLinkColumns : scmNarrowLinkColumns;
+    if (columns != mLinkColumns) {
+        mLinkColumns = columns;
+        layOutLinkButtons(columns);
+    }
 }
 
 void dlgAboutDialog::restyleArtwork(const ThemeTokens& tokens)
@@ -1084,7 +1189,9 @@ void dlgAboutDialog::restyleContactChips(const ThemeTokens& tokens)
         if (glyph == inlined.constEnd()) {
             glyph = inlined.insert(chip.glyphFile, inlineGlyph(glyphAt(chip.glyphFile, scmChipGlyphSize, ratio, tokens.mutedText)));
         }
-        chip.pLabel->setText(qsl("%1 %2").arg(glyph.value(), chip.text.toHtmlEscaped()));
+        const QString words =
+                chip.url.isEmpty() ? chip.text.toHtmlEscaped() : uiDesign::withLinkColour(qsl("<a href=\"%1\">%2</a>").arg(chip.url.toHtmlEscaped(), chip.text.toHtmlEscaped()), tokens.accentText);
+        setLinkText(chip.pLabel, qsl("%1 %2").arg(glyph.value(), words));
     }
 }
 
@@ -1823,14 +1930,14 @@ QVector<aboutMaker> dlgAboutDialog::makers()
     aboutMakers.append({false, qsl("Carter Dewey"), QString(), QString(), qsl("eldarerathis@gmail.com"),
                         //: about:Carter Dewey
                         tr("Contributed to the Lua API.")});
-    aboutMakers.append({false, qsl("Erik Pettis"), qsl("Etomyutikos#9266"), qsl("Oneymus"), QString(),
+    aboutMakers.append({false, qsl("Erik Pettis"), qsl("Etomyutikos#9266"), qsl("Etomyutikos"), QString(),
                         //: about:Oneymus
                         tr("Developed the Vyzor GUI Manager for Mudlet.")});
     aboutMakers.append({false, qsl("Harrison"), QString(), qsl("Harrison-Teeg"), qsl("harrison.martin@gmail.com"),
                         //: about:Harrison
                         tr("Brought the 3D mapper back to life with camera controls, lighting and proper geometry "
                            "for z-squished rooms, and has fixed a number of console and command line annoyances.")});
-    aboutMakers.append({false, qsl("ItsTheFae"), qsl("TheFae#9971"), qsl("Kae"), QString(),
+    aboutMakers.append({false, qsl("ItsTheFae"), qsl("TheFae#9971"), qsl("itsTheFae"), QString(),
                         //: about:TheFae
                         tr("Worked wonders in rejuvenating our Website in 2017 but who prefers a little anonymity - "
                            "if you are a <i>SpamBot</i> you will not get onto our Fora now. They have also made some useful "
@@ -1849,7 +1956,7 @@ QVector<aboutMaker> dlgAboutDialog::makers()
                         //: about:John McKisson
                         tr("Implemented MMCP, so Mudlet can join MudMaster chat networks, and has contributed "
                            "a range of console and Lua API fixes.")});
-    aboutMakers.append({false, qsl("Karsten Bock"), QString(), qsl("Beliaar"), QString(),
+    aboutMakers.append({false, qsl("Karsten Bock"), QString(), qsl("Beliar83"), QString(),
                         //: about:Beliaar
                         tr("Contributed several improvements and new features for Geyser.")});
     aboutMakers.append({false, qsl("Leigh Stillard"), QString(), QString(), qsl("leigh.stillard@gmail.com"),
