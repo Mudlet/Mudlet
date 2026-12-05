@@ -174,9 +174,8 @@ void keepRoomForVerticalScrollBar(QAbstractScrollArea* pArea);
 // width. The frame round the current row shows only once showRowFocusFromKeyboard() has been called on the view.
 QString itemRowStyleSheet(const QString& viewSelector, const ThemeTokens& tokens, const QColor& surface, const int rowGutter);
 
-// Every click gives a view the keyboard too, and a frame left behind by each would read as a second selection, so
-// the frame shows from a Tab, a shortcut or a key pressed while the view has the keyboard until a press on the view,
-// or code giving it the keyboard with no reason, hides it again. Call once, when the view is built.
+// A click gives a view the keyboard too, and a frame left by each would read as a second selection, so a Tab, a
+// shortcut or a key shows it and a press or a plain setFocus() hides it. Call once, when the view is built.
 void showRowFocusFromKeyboard(QAbstractItemView* pView);
 
 // Separate from choiceStyleSheet() only because a view's indicator is a sub-control of the view
