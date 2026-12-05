@@ -459,7 +459,7 @@ private slots:
         QVERIFY(pCommandLine);
         QTest::keyClicks(pCommandLine, qsl("look at the very long line of text that wraps onto the next row of this line"));
         QTest::keyClick(pCommandLine, Qt::Key_Left);
-        QVERIFY2(pCommandLine->verticalScrollBar()->value() > 0, "the line did not scroll, so Qt never looks for the caret");
+        QVERIFY2(pCommandLine->verticalScrollBar()->value() > 0, "the line did not scroll, so Qt never tries to bring the caret into view");
 
         if (edit == qsl("key")) {
             QTest::keyClicks(pCommandLine, qsl("x"));
