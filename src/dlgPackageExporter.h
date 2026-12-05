@@ -164,6 +164,7 @@ private:
     void buildSelectionColumn();
     void buildDetailsColumn();
     void buildFoot();
+    void updateTabOrder();
     void buildIconRow();
     void buildAssetsRow();
     void applyPackageExporterShellStyle();

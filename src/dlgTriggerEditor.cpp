@@ -17986,12 +17986,15 @@ void dlgTriggerEditor::applyEditorShellStyle()
     const QList<QTreeWidget*> panelTrees{treeWidget_triggers, treeWidget_aliases, treeWidget_timers, treeWidget_scripts, treeWidget_actions, treeWidget_keys, mpFolderTree};
     for (QTreeWidget* pTreeWidget : panelTrees) {
         pTreeWidget->setStyleSheet(treeRules);
+        uiDesign::ringCurrentRowAfterKeyboardUse(pTreeWidget);
     }
     // VariableTreeDelegate draws its kept box from this rule, so it is the check box the forms carry
     treeWidget_variables->setStyleSheet(treeRules + uiDesign::itemCheckMarkStyleSheet(qsl("QTreeWidget"), tokens));
+    uiDesign::ringCurrentRowAfterKeyboardUse(treeWidget_variables);
 
     // The branch column is left to the style here: its arrow is what says a heading can be folded away
     treeWidget_searchResults->setStyleSheet(treeRules + qsl("QTreeWidget#editorSearchResults::item { padding: 0px 2px; }"));
+    uiDesign::ringCurrentRowAfterKeyboardUse(treeWidget_searchResults);
     inkEditorTrees();
 
     for (uiDesign::EditorTreeDelegate* pDelegate : std::as_const(mEditorTreeDelegates)) {

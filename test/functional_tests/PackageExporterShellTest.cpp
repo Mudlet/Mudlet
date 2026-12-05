@@ -26,8 +26,8 @@
  */
 
 #include <QAbstractButton>
-#include <QComboBox>
 #include <QCheckBox>
+#include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
 #include <QFileInfo>
@@ -469,6 +469,111 @@ private slots:
         const QRect plain = tree()->visualItemRect(tree()->topLevelItem(1));
         const QColor pane = TestPixels::sampled(shot, QPoint(plain.right() - 3, plain.center().y()));
         QVERIFY2(TestPixels::readsAs(pane, tokens.pane, scmFillTolerance), qPrintable(qsl("an unchosen row reads %1 where the column it is on is %2").arg(pane.name(), tokens.pane.name())));
+    }
+
+    // The view's outline is off, so without a ring of its own the row the arrow keys act on looks like any other. A row
+    // clicked with the mouse keeps the plain pill: the ring is for whoever came by the keyboard
+    void test_theCurrentRowWearsTheFocusRingAfterKeyboardUse()
+    {
+        openExporter();
+        mpDialog->activateWindow();
+        tree()->setCurrentItem(tree()->topLevelItem(1));
+        tree()->setFocus(Qt::TabFocusReason);
+        QTRY_VERIFY2(tree()->hasFocus(), "the export tree never took the focus");
+        TestPixels::settle();
+
+        const QColor focus = uiDesign::themeTokens().focus;
+        // The top edge, half way along: clear of the accent bar and of the row's rounded corners
+        const auto topEdgeOf = [this](const int row) {
+            const QRect rect = tree()->visualItemRect(tree()->topLevelItem(row));
+            return TestPixels::sampled(tree()->viewport()->grab().toImage(), QPoint(rect.center().x(), rect.top()));
+        };
+        const QColor tabbedIn = topEdgeOf(1);
+
+        const QRect second = tree()->visualItemRect(tree()->topLevelItem(2));
+        QTest::mouseClick(tree()->viewport(), Qt::LeftButton, Qt::NoModifier, QPoint(second.right() - 10, second.center().y()));
+        TestPixels::settle();
+        QVERIFY2(tree()->currentItem() == tree()->topLevelItem(2), "the click did not make the row under it the current one, so the reading below is of the wrong row");
+        const QColor clicked = topEdgeOf(2);
+
+        QTest::keyClick(tree(), Qt::Key_Down);
+        TestPixels::settle();
+        QVERIFY2(tree()->currentItem() == tree()->topLevelItem(3), "Down did not move to the next row, so the reading below is of the wrong row");
+        const QColor arrowed = topEdgeOf(3);
+
+        qInfo().noquote() << qsl("  the current row's top edge reads %1 after Tab, %2 after a click and %3 after Down, against a focus ink of %4")
+                                     .arg(tabbedIn.name(), clicked.name(), arrowed.name(), focus.name());
+        QVERIFY2(TestPixels::readsAs(tabbedIn, focus, scmFillTolerance),
+                 qPrintable(
+                         qsl("the current row's top edge reads %1 after Tab brought the focus in, not the focus ink %2 - nothing shows which row the keys act on").arg(tabbedIn.name(), focus.name())));
+        QVERIFY2(!TestPixels::readsAs(clicked, focus, scmFillTolerance), qPrintable(qsl("a row clicked with the mouse is ringed (%1), where the design keeps the plain pill").arg(clicked.name())));
+        QVERIFY2(TestPixels::readsAs(arrowed, focus, scmFillTolerance), qPrintable(qsl("the ring does not come back when an arrow key moves the row (%1)").arg(arrowed.name())));
+    }
+
+    // Built in code after setupUi(), so without an order of its own Tab follows the order the .ui file made things in
+    void test_tabFollowsTheLayout()
+    {
+        openExporter();
+        mpDialog->activateWindow();
+        auto* pStart = mpDialog->findChild<QComboBox*>(qsl("packageList"));
+        QVERIFY2(pStart, "there is no 'packageList' to start the Tab walk from");
+        pStart->setFocus(Qt::TabFocusReason);
+        QTRY_VERIFY2(pStart->hasFocus(), "the Start from box never took the focus");
+
+        QStringList walk;
+        for (int step = 0; step < 40; ++step) {
+            QTest::keyClick(QApplication::focusWidget(), Qt::Key_Tab);
+            QWidget* pFocus = QApplication::focusWidget();
+            if (!pFocus || pFocus == pStart) {
+                break;
+            }
+            walk << (pFocus->objectName().isEmpty() ? QString::fromLatin1(pFocus->metaObject()->className()) : pFocus->objectName());
+        }
+        qInfo().noquote() << qsl("  Tab from Start from: %1").arg(walk.join(qsl(" > ")));
+
+        // In the order they stand: the tree on the left, then the form down its column, then the foot
+        const QStringList onScreen{qsl("treeWidget_exportSelection"),
+                                   qsl("lineEdit_packageName"),
+                                   qsl("lineEdit_author"),
+                                   qsl("lineEdit_version"),
+                                   qsl("lineEdit_title"),
+                                   qsl("lineEdit_helpUrl"),
+                                   qsl("pushButton_addIcon"),
+                                   qsl("exporterMobile"),
+                                   qsl("addFiles"),
+                                   qsl("pushButton_packageLocation")};
+        int last = -1;
+        for (const QString& name : onScreen) {
+            const int at = walk.indexOf(name, last + 1);
+            QVERIFY2(at > last, qPrintable(qsl("Tab does not reach '%1' after '%2': %3").arg(name, last < 0 ? qsl("Start from") : walk.at(last), walk.join(qsl(" > ")))));
+            last = at;
+        }
+
+        // Delete takes a file off the list, so it is a stop: its edge has to show it
+        auto* pFiles = mpDialog->findChild<QListWidget*>(qsl("listWidget_addedFiles"));
+        QVERIFY2(pFiles, "there is no 'listWidget_addedFiles'");
+        const QPoint edge(pFiles->width() / 2, 0);
+        const QColor resting = TestPixels::sampled(pFiles->grab().toImage(), edge);
+        const QRect restingViewport = pFiles->viewport()->geometry();
+        pFiles->setFocus(Qt::TabFocusReason);
+        QTRY_VERIFY2(pFiles->hasFocus(), "the file list never took the focus");
+        TestPixels::settle();
+        QVERIFY2(pFiles->viewport()->geometry() == restingViewport,
+                 qPrintable(qsl("the file list's contents moved from %1 to %2 when it took the focus, so the file names shift")
+                                    .arg(TestPixels::describe(restingViewport), TestPixels::describe(pFiles->viewport()->geometry()))));
+        // Qt does not lay the list out again for :focus, so the wider border's room has to be there at rest
+        QVERIFY2(restingViewport.top() >= uiDesign::scmFocusBorderWidth && restingViewport.left() >= uiDesign::scmFocusBorderWidth,
+                 qPrintable(qsl("the file list's contents start at %1, inside its %2px focus border, so the files paint over the ring")
+                                    .arg(TestPixels::describe(restingViewport), QString::number(uiDesign::scmFocusBorderWidth))));
+        // Both ends of the dash pattern's step, so a gap at the middle cannot hide the ink
+        const QImage focusedList = pFiles->grab().toImage();
+        const QColor focus = uiDesign::themeTokens().focus;
+        bool inked = false;
+        for (int x = edge.x() - 4; x <= edge.x() + 4; ++x) {
+            inked = inked || TestPixels::readsAs(TestPixels::sampled(focusedList, QPoint(x, 0)), focus, scmFillTolerance);
+        }
+        qInfo().noquote() << qsl("  the file list's top edge reads %1 at rest; focus ink %2 %3 near it with the focus").arg(resting.name(), focus.name(), inked ? qsl("found") : qsl("not found"));
+        QVERIFY2(inked, qPrintable(qsl("the file list's edge shows no %1 while it has the focus, so Tab rests on it with nothing to see").arg(focus.name())));
     }
 
     void test_theExportButtonIsThePrimaryOne()
