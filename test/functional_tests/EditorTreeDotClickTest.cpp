@@ -320,6 +320,26 @@ private slots:
         QCOMPARE(tree()->currentItem(), pChosen);
     }
 
+    void testClickJustPastTheChevronsStepFoldsRatherThanSwitches()
+    {
+        QTreeWidgetItem* pGroup = aGroupHoldingATrigger();
+        QVERIFY2(pGroup && pGroup->childCount() == 1 && pGroup->isExpanded(), "The open group this case folds was not made");
+
+        const QRect chevron = chevronRect(pGroup);
+        QVERIFY2(!chevron.isEmpty(), "A group with something inside it should report a chevron to click");
+        // The view's indentation is the style's and the delegate zeroes it, so it is read off two levels' dots
+        const int step = dotRect(pGroup->child(0)).left() - dotRect(pGroup).left();
+        QVERIFY2(step > 0, "A row one level down should carry its dot one indentation step further right");
+
+        const QPoint justPastTheStep(chevron.left() + step, chevron.center().y());
+        ToggleCounter toggles(dotDelegate(), tree());
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, justPastTheStep);
+        QCoreApplication::processEvents();
+
+        QCOMPARE(toggles.count(), 0);
+        QVERIFY2(!pGroup->isExpanded(), "A click on the first pixel right of the chevron's indentation step did not fold the group");
+    }
+
     // Guards the delegate's viewport event filter: it eats some pointer events,
     // and a key has to pass straight through it
     void testArrowKeysStillFoldTheRow()
