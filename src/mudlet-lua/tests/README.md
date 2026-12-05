@@ -56,7 +56,9 @@ runTests <full path>/src/mudlet-lua/tests/StringUtils_spec.lua
 
 ## Running tests headlessly (and in parallel)
 
-The suite can also be run without touching the GUI, which is how CI runs it:
+`.agents/skills/verify-mudlet/scripts/verify-mudlet.sh specs` does all of the below, with CI's
+fixtures, on Linux, macOS and Windows. By hand, the whole suite can be run in one Mudlet process
+without touching the GUI (CI runs each spec file in a process of its own, below):
 
 ```sh
 AUTORUN_BUSTED_TESTS=true \
