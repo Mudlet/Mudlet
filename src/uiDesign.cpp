@@ -2469,7 +2469,8 @@ protected:
 };
 
 // Qt sizes a list dropped as menu items with the box's top padding as PM_MenuVMargin, which the focus frame thins, but its
-// updateTopBottomMargin() reads it only on a StyleChange: a list dropped with the focus would lose a row to a scroller
+// updateTopBottomMargin() reads it when the popup is built or restyled, never on a focus change: a list dropped with the
+// focus would lose a row to a scroller
 void matchPopupMarginsToTheBox(QWidget* pPopup)
 {
     // An open popup has moved the focus off the box, and keeps the margins it was sized with

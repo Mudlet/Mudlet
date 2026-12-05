@@ -1031,7 +1031,7 @@ private slots:
         QVERIFY2(cutOff.isEmpty(), qPrintable(qsl("after a restyle while it was open, ") + cutOff));
     }
 
-    // accentText is walked against the accent's wash over each surface; a dropped list is the field's
+    // A dropped list highlights its row with accentSoft over the field, which accentText must read on
     void test_theHighlightedRowInkReadsOverTheField_data()
     {
         QTest::addColumn<QString>("base");
