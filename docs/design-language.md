@@ -1501,6 +1501,39 @@ towards its text colour at `scmConsoleFootSeamStrength` (20%), with no frame on
 the input or on the password box laid over it, so a border a profile sets with
 `setCmdLineStyleSheet()` is the only one drawn there (`ConsoleFootSeamTest`).
 
+In the main window the search field and the buttons beside it stand on the input
+line, not on the window. `TConsole::applyFootStyle()`, in `TConsoleFootStyle.cpp`
+so `DesignColourLiteralTest` scans it, mixes the tokens from a palette whose
+Window and Base are the profile's command-line background, whose WindowText and
+Text are its text colour, and whose Highlight is the application's. It walks
+`text` and `mutedText` to `scmTextMinimumRatio` on that background and on the
+field, since a profile can pick a dim pair such as the default grey on black.
+One sheet, on `consoleFootSplitter`, carries the input recipe scoped to
+`#consoleSearchGroup`, `iconButtonStyleSheet()` for the buttons, the hairline and
+the splitter handle's grip.
+
+- The field leads with the search glyph and ends with Qt's clear cross, re-inked
+  with `editor-clear.svg` and on show only while there is text, then the Match case
+  switch. That switch replaces the options menu the field used to open and moves
+  with `mpAction_searchCaseSensitive` both ways.
+- The placeholder is written with `placeholder-text-color`: `blend()` halfway from
+  the field to the text, walked to `scmQuietMinimumRatio`. Qt's own placeholder,
+  the text at half its alpha, measured 1.9:1 on the default pair.
+- The four switches are flat at rest, `hoverSoft` under the pointer, and
+  `accentSoft` behind an `accentText` glyph while on, from the `:checked` rule
+  `iconButtonStyleSheet()` writes after `:hover`. The emergency stop keeps
+  `scmIdentity_delete` (see "Colored icons"), and is grey while "Grayscale icons"
+  is on.
+- Every button is an `inputHeight()` square with an `scmIconButtonGlyphSize` glyph,
+  and the row is held to the height of a one-line input line, so the field and
+  the buttons stand level with it.
+
+The pass runs from `changeColors()`, on `signal_appearanceChanged`, on
+`signal_colouredIconsChanged` and through `restyleOnInputHeightChange()`. The
+debug console's find bar takes the same recipes in the application's tokens, on
+the card tone with a `border` hairline at `scmRadiusPanel`
+(`ConsoleFootDesignTest`).
+
 ### What scrolls keeps its width
 
 A view that starts to scroll takes its vertical bar's width out of its
@@ -2447,6 +2480,23 @@ shell, and none on the dialog.
 | `modulesShell` | Everything on the window, on the page tone, carrying the button recipe, the table's ticks and scroll bars, and the explanation under the table as `mutedText` with no box round it and the scroll bar recipe. The table's rows and headings are still platform-drawn |
 | `modulesNotice` | The `dlgSystemMessageArea` under the explanation, which `showImportStatus()` brings out in its warning reading and which stays until dismissed; `label_importStatus` is left hidden and unused |
 | `installButton`, `uninstallButton`, `helpButton` | The `.ui` file's buttons at the trailing end of the foot, carrying `packages-install-file.svg`, `editor-delete.svg` and `about-docs.svg` |
+
+...and the console foot's, with a `console*` prefix, built in the `TConsole` constructor.
+`applyFootStyle()` sets one sheet: on `consoleFootSplitter` in the main window, on
+`debugFindBar` in the debug console. See "The console's foot".
+
+| Name | What it is |
+| --- | --- |
+| `consoleFoot`, `consoleFootSeam` | The foot under the text and the 1px seam along its top |
+| `consoleFootSplitter` | The splitter between the input line and the group beside it, which carries the sheet. Its handle is the grip glyph on the input line's background, `GripSplitter::scmHandleThickness` wide, set after `restoreCommandSearchSettings()` since `QSplitter::restoreState()` puts the saved width back |
+| `consoleSearchGroup` | The field and the two buttons after it, in a container of their own so the input recipe reaches the field and not the latency readout |
+| `consoleSearchField` | The search field: the search glyph at its leading edge, the clear cross and the Match case switch at its trailing one. It is set in the input line's font, a script's `setCmdLineStyleSheet()` font included, and its narrowest width is measured from that font so the placeholder always fits; the pane beside the input line takes its least width from what is in it, measured with the readout at its timed width whatever it shows, because `mudlet::profileContainerSizeFor()` works out a hidden profile's room from the least size of the profile in front |
+| `consoleSearchMatchCase` | The Aa switch, `console-match-case.svg`, checkable, mirroring `mpAction_searchCaseSensitive` |
+| `consoleSearchEarlier`, `consoleSearchLater` | Earlier and later result, chevron up and down |
+| `consoleFootHairline` | A 1px `border` line as tall as a glyph between the search group and the switches |
+| `consoleTimeStamps`, `consoleReplay`, `consoleLog`, `consoleEmergencyStop` | The four switches |
+| `consoleLatency` | The latency readout: monospace at `typeSize(Caption)` in `mutedText`, no fill, its words starting one glyph gap after the stop glyph. With no connection it reads "Disconnected" and is only as wide as that word, so the group moves over; timings keep the width of their longer form so the buttons hold still as the digits change |
+| `debugFindBar`, `debugFindBarClose` | The debug console's floating find bar and its close cross |
 
 Three of the `settings*` names are not the settings dialog's alone.
 `settingsRail` and `settingsFocused` are the contract `SidebarItemDelegate` and
