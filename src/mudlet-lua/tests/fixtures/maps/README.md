@@ -77,8 +77,7 @@ are made again with a desktop build that has the change; made again once
 `mMaxVersion` is back at the default, the pair is removed.
 
 Any intended change to what `loadMap()` restores or `saveJsonMap()` writes also
-needs the files remade; the golden records weight 900 for the symbol font until
-Mudlet issue #12913 is fixed. The JSON files hold the translated names of the
+needs the files remade. The JSON files hold the translated names of the
 default and unnamed areas, so the specs leave these tests pending in any language
 but `en_US`, and the files are made in it, from the repository root:
 
