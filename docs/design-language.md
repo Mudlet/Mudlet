@@ -1293,6 +1293,20 @@ direction: right to left, Qt puts the bar on the area's left but does not mirror
 a style sheet margin with it, so the builder writes `margin-right` there and the
 window builds its sheet again on `QEvent::LayoutDirectionChange`.
 
+### Tables
+
+A table is drawn by `tableStyleSheet(viewSelector, tokens)`: the field's surface, hairline
+and corner, the header in `mutedText` at the caption step over a `separator` line with the same line
+between its headings, no grid,
+and the chosen row in `accentSoft` behind `accentText`. Its window turns the grid, striped
+rows and `QHeaderView::setHighlightSections()` off in code, since those are view properties
+rather than stylesheet ones. A table that sorts shows the order with the shared chevron at the
+trailing end of the sorted heading, pointing up for ascending; every section keeps room for
+it, so the chevron never stands against the next heading and no heading moves when the sorted
+column changes. A column that holds a path loses the path's middle (`Qt::ElideMiddle`, word
+wrap off) so the file name stays in view, and takes whatever width the other columns leave:
+the table never scrolls sideways.
+
 ### Human copy
 
 Controls state what happens in words a player understands. A card may carry a
@@ -2433,7 +2447,7 @@ and the `StyleChange` such a sheet comes or goes with builds it again. OK carrie
 | `roomPropertiesWeightCaption` | "Paths prefer a lower weight. 1 is the default." beside `spinBox_weight`, which is drawn four digits wide (measured as `QAbstractSpinBox` measures itself) with its 1 to 2147483647 range kept, as the dialog saves the weight it shows. The colour boxes, the symbol field and `spinBox_borderThickness` share one width in `alignValueBoxes()`, the widest any of them asks for, so they stand in a column |
 | `roomPropertiesScriptDataPane` | The pane between `tab_userData` and its column. Its words wrap, and a `QWidgetItem` asks a widget whose contents wrap for the height they want at a width whatever its size policy says, so the pane answers that it has no height-for-width and the tab stays out of the window's height |
 | `roomPropertiesScriptData` | The Script data column: the caption `label_userDataInstructions`, `tableWidget_userData`, the value label and box, the JSON warning, Add and Remove, and `label_userDataWarning`. `fitScriptData()` shares its height between the table and the box: each as tall as it needs while that fits, then the table gives way down to four rows, keeping the chosen one in view, and only then the box scrolls |
-| `tableWidget_userData` | Every key the rooms hold but the map's own `room.ui_` ones, `description` among them. It has no recipe of its own: the field's surface, hairline and corner, the header in `mutedText` at the caption step, and the chosen row in `accentSoft` behind `accentText`. A value cell shows the first line of its value, elided, and is never edited in place; only an added row's key is. The key column opens fitted to its keys up to 45% of the table and is dragged at the header; Return or a double-click on a row goes to the value box, and so does Tab after a new key. The vertical scroll bar stands on the frame, under the header and clear of the rounded corners: `holdTheBarInsideTheFramesEnds()` heads and foots its column with `scmScrollBarCornerClearance` (the corner's radius less its hairline), since the groove paints over whatever of the arc it covers |
+| `tableWidget_userData` | Every key the rooms hold but the map's own `room.ui_` ones, `description` among them. Drawn by `tableStyleSheet()`. A value cell shows the first line of its value, elided, and is never edited in place; only an added row's key is. The key column opens fitted to its keys up to 45% of the table and is dragged at the header; Return or a double-click on a row goes to the value box, and so does Tab after a new key. The vertical scroll bar stands on the frame, under the header and clear of the rounded corners: `holdTheBarInsideTheFramesEnds()` heads and foots its column with `scmScrollBarCornerClearance` (the corner's radius less its hairline), since the groove paints over whatever of the arc it covers |
 | `roomPropertiesHeaderLine` | The header's hairline in `separator`, drawn once from the table's one inner edge to the other over the sections' own: `QTableView` makes the header only as wide as the viewport while the bar's column runs the frame's whole height, and right to left `QHeaderView` paints each section a pixel past its place. It follows the header's geometry, and a spacer of the header's height heads the bar's column so the bar starts under it |
 | `roomPropertiesScriptDataEmpty` | The line over the empty table saying no script has kept anything with the room, in `disabledText` walked to `scmTextMinimumRatio` against the field |
 | `roomPropertiesValueLabel`, `roomPropertiesValueBox` | "Value of `key`" over a `QPlainTextEdit` that shows the chosen row's whole value and is the one place it is edited, three lines at rest and taller as the value needs. A JSON list or table stored with nothing between its entries is shown indented, in a fixed-width face, the label counting its entries; the indenting only puts whitespace outside strings, so taking it out again gives back the stored text. A value nobody edited is never written, an edited one that still reads as JSON is saved with the layout taken out again, and one that no longer does is saved as typed. Its bar stands on the frame and as far inside the frame's ends as the table's, so the two bars are one column: the padding on the bar's side is 0, which is `padding-left` right to left, as `QAbstractScrollArea` mirrors the contents rect `QStyleSheetStyle` has already mirrored |
@@ -2444,7 +2458,8 @@ shell, and none on the dialog.
 
 | Name | What it is |
 | --- | --- |
-| `modulesShell` | Everything on the window, on the page tone, carrying the button recipe, the table's ticks and scroll bars, and the explanation under the table as `mutedText` with no box round it and the scroll bar recipe. The table's rows and headings are still platform-drawn |
+| `modulesShell` | Everything on the window, on the page tone, carrying the button recipe, the table recipe, the table's ticks and scroll bars, and the explanation under the table as `mutedText` with no box round it and the scroll bar recipe |
+| `moduleTable` | The `.ui` file's table through `tableStyleSheet()`. Name, Priority and Sync are as wide as their contents and Module Location takes the rest, its path elided in the middle with the whole path in its tooltip. It opens in load order (Priority, then name) and a heading sorts by its column, ties going by name; names compare without regard to case. Sorting is off while `layoutModules()` fills it, since Qt moves a row as soon as its sort column gets an item |
 | `modulesNotice` | The `dlgSystemMessageArea` under the explanation, which `showImportStatus()` brings out in its warning reading and which stays until dismissed; `label_importStatus` is left hidden and unused |
 | `installButton`, `uninstallButton`, `helpButton` | The `.ui` file's buttons at the trailing end of the foot, carrying `packages-install-file.svg`, `editor-delete.svg` and `about-docs.svg` |
 

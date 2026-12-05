@@ -1103,7 +1103,6 @@ void dlgRoomProperties::slot_resetSymbolColor()
 void dlgRoomProperties::applyRoomPropertiesShellStyle()
 {
     const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
-    const QString hairline = QString::number(uiDesign::scmInputBorderWidth);
     const QString captionSize = QString::number(uiDesign::typeSize(uiDesign::TypeStep::Caption));
     const QColor warningInk = uiDesign::readableOn(tokens.page, uiDesign::stateColor(uiDesign::scmStateHue_warning, tokens.darkPage), tokens.text, uiDesign::scmTextMinimumRatio);
     const QString table = qsl("QTableWidget#tableWidget_userData");
@@ -1126,39 +1125,24 @@ void dlgRoomProperties::applyRoomPropertiesShellStyle()
     const bool designedTabs = uiDesign::prepareTabStrip(tabWidget_room->tabBar());
     // The input recipe stops at the value box on the Script data tab: further down, it would draw the key typed into
     // an added row as a field taller than the row it is typed in
-    const QString rules =
-            qsl("#roomPropertiesShell { background-color: %1; }").arg(tokens.page.name()) + qsl("QWidget[settingsSurface=\"true\"] { background-color: transparent; border: none; }")
-            + (designedTabs ? uiDesign::tabBarStyleSheet(qsl("#tabWidget_room"), tokens, scmPagesInset, tabWidget_room->layoutDirection()) : QString())
-            + uiDesign::inputStyleSheet(tokens, contentHeight, qsl("#tab_general")) + uiDesign::inputStyleSheet(tokens, contentHeight, qsl("#roomPropertiesScriptData >"))
-            + uiDesign::choiceStyleSheet(tokens, qsl("#tab_general")) + uiDesign::buttonStyleSheet(tokens, contentHeight, qsl("#roomPropertiesShell")) + headings.join(qsl(", "))
-            + qsl(" { color: %1; background: transparent; font-size: %2pt; font-weight: bold; }").arg(uiDesign::sectionHeadingInk(tokens, tokens.page).name(), captionSize)
-            + qsl("#roomPropertiesPreviewRule { background-color: %1; }").arg(tokens.border.name()) + labels.join(qsl(", "))
-            + qsl(" { color: %1; background: transparent; }").arg(tokens.mutedText.name()) + captions.join(qsl(", "))
-            + qsl(" { color: %1; background: transparent; font-size: %2pt; }").arg(tokens.mutedText.name(), captionSize) + warnings.join(qsl(", "))
-            + qsl(" { color: %1; background: transparent; font-size: %2pt; }").arg(warningInk.name(), captionSize)
-            // The table has no recipe of its own: it takes the field's surface, hairline and corner, its header the
-            // chrome's words, and its chosen row the accent's wash as a chosen row of a list does
-            + table
-            + qsl(" { background-color: %1; color: %2; border: %3px solid %4; border-radius: %5px; selection-background-color: %6; selection-color: %7; outline: none; }")
-                      .arg(tokens.field.name(), tokens.text.name(), hairline, tokens.border.name(), QString::number(uiDesign::scmRadiusInput), tokens.accentSoft, tokens.accentText.name())
-            + table + qsl(" QHeaderView { background: transparent; border: none; color: %1; }").arg(tokens.mutedText.name()) + table
-            + qsl(" QHeaderView::section { background: transparent; color: %1; border: none; border-bottom: %2px solid %3; padding: %4px %5px; font-size: %6pt; }")
-                      .arg(tokens.mutedText.name(),
-                           hairline,
-                           tokens.separator.name(),
-                           QString::number(uiDesign::scmInputPaddingVertical),
-                           QString::number(uiDesign::scmInputPaddingHorizontal),
-                           captionSize)
-            + table + qsl(" QHeaderView::section:first { border-right: %1px solid %2; }").arg(hairline, tokens.separator.name())
-            + qsl("#roomPropertiesHeaderLine { background-color: %1; border: none; }").arg(tokens.separator.name())
-            // QStyleSheetStyle counts a scroll area's padding as frame and stands the bar inside it; the box's bar stands
-            // on its frame, as the table's does, so the two are in one line. Right to left, QAbstractScrollArea mirrors
-            // the contents rect QStyleSheetStyle has already mirrored, so the bar then stands in the left padding
-            + qsl("#roomPropertiesScriptData > #roomPropertiesValueBox { padding-%1: 0px; }").arg(roomPropertiesValueBox->isRightToLeft() ? qsl("left") : qsl("right"))
-            // A label, not a placeholder, so held to the text contrast floor
-            + qsl("#roomPropertiesScriptDataEmpty { color: %1; background: transparent; }")
-                      .arg(uiDesign::readableOn(tokens.field, tokens.disabledText, tokens.text, uiDesign::scmTextMinimumRatio).name())
-            + uiDesign::scrollBarStyleSheet(table, tokens, tokens.field) + uiDesign::scrollBarStyleSheet(qsl("#roomPropertiesValueBox"), tokens, tokens.field);
+    const QString rules = qsl("#roomPropertiesShell { background-color: %1; }").arg(tokens.page.name()) + qsl("QWidget[settingsSurface=\"true\"] { background-color: transparent; border: none; }")
+                          + (designedTabs ? uiDesign::tabBarStyleSheet(qsl("#tabWidget_room"), tokens, scmPagesInset, tabWidget_room->layoutDirection()) : QString())
+                          + uiDesign::inputStyleSheet(tokens, contentHeight, qsl("#tab_general")) + uiDesign::inputStyleSheet(tokens, contentHeight, qsl("#roomPropertiesScriptData >"))
+                          + uiDesign::choiceStyleSheet(tokens, qsl("#tab_general")) + uiDesign::buttonStyleSheet(tokens, contentHeight, qsl("#roomPropertiesShell")) + headings.join(qsl(", "))
+                          + qsl(" { color: %1; background: transparent; font-size: %2pt; font-weight: bold; }").arg(uiDesign::sectionHeadingInk(tokens, tokens.page).name(), captionSize)
+                          + qsl("#roomPropertiesPreviewRule { background-color: %1; }").arg(tokens.border.name()) + labels.join(qsl(", "))
+                          + qsl(" { color: %1; background: transparent; }").arg(tokens.mutedText.name()) + captions.join(qsl(", "))
+                          + qsl(" { color: %1; background: transparent; font-size: %2pt; }").arg(tokens.mutedText.name(), captionSize) + warnings.join(qsl(", "))
+                          + qsl(" { color: %1; background: transparent; font-size: %2pt; }").arg(warningInk.name(), captionSize) + uiDesign::tableStyleSheet(table, tokens)
+                          + qsl("#roomPropertiesHeaderLine { background-color: %1; border: none; }").arg(tokens.separator.name())
+                          // QStyleSheetStyle counts a scroll area's padding as frame and stands the bar inside it; the box's bar stands
+                          // on its frame, as the table's does, so the two are in one line. Right to left, QAbstractScrollArea mirrors
+                          // the contents rect QStyleSheetStyle has already mirrored, so the bar then stands in the left padding
+                          + qsl("#roomPropertiesScriptData > #roomPropertiesValueBox { padding-%1: 0px; }").arg(roomPropertiesValueBox->isRightToLeft() ? qsl("left") : qsl("right"))
+                          // A label, not a placeholder, so held to the text contrast floor
+                          + qsl("#roomPropertiesScriptDataEmpty { color: %1; background: transparent; }")
+                                    .arg(uiDesign::readableOn(tokens.field, tokens.disabledText, tokens.text, uiDesign::scmTextMinimumRatio).name())
+                          + uiDesign::scrollBarStyleSheet(table, tokens, tokens.field) + uiDesign::scrollBarStyleSheet(qsl("#roomPropertiesValueBox"), tokens, tokens.field);
     roomPropertiesShell->setStyleSheet(rules);
     // No margin at the sides, so a page's words start where the first tab's word does; the air under the strip and
     // over the buttons is the style's, which differs between the appearances
