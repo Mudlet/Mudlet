@@ -605,8 +605,12 @@ void dlgConnectionProfiles::applyConnectionShellStyle()
     tab_connection_info->setStyleSheet(sheetOn(tab_connection_info));
     tab_options->setStyleSheet(sheetOn(tab_options));
 
+    // The description is a field with a frame of its own, so the box keeps only its title: two frames 4px apart read as a fault
     informationArea->setStyleSheet(uiDesign::inputStyleSheet(tokens, uiDesign::inputContentHeight(informationArea), qsl("#informationArea"))
-                                   + uiDesign::scrollBarStyleSheet(qsl("#informationArea QPlainTextEdit"), tokens, tokens.field));
+                                   + uiDesign::scrollBarStyleSheet(qsl("#informationArea QPlainTextEdit"), tokens, tokens.field)
+                                   + qsl("QGroupBox#informationArea { border: none; background: transparent; margin-top: %1px; padding: 0px; }"
+                                         "QGroupBox#informationArea::title { subcontrol-origin: margin; subcontrol-position: top left; left: 0px; padding: 0px; }")
+                                             .arg(informationArea->fontMetrics().height() + uiDesign::scmCardTitleGap));
 
     // The Copy menu is parented under this row, so the row's sheet reaches it
     profileAdminArea->setStyleSheet(uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(profileAdminArea)) + uiDesign::menuStyleSheet(tokens));

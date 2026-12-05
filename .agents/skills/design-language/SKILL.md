@@ -202,8 +202,9 @@ Adopted (styled through `uiDesign`, guarded by the tests below):
   as `::item:hover` / `::item:selected` rules, since those hand the whole list to Qt's stylesheet
   style. The item's rectangle is the delegate's own `sizeHint()`, 4px larger than the picture on
   every side, or the view leaves halo fragments behind when the pointer moves off a row. The
-  list's own surface and the group box frame round the information box are still platform-drawn; the
-  description inside that box is a field through `inputStyleSheet()` scoped to `#informationArea`
+  list's own surface is still platform-drawn. The information box keeps only its title: its group box
+  frame is cleared, since the description inside is a field through `inputStyleSheet()` scoped to
+  `#informationArea` and two frames 4px apart read as a fault
 - Notepad `dlgNotepad` - the strip of notes on the tab recipe with its + at the far end of the
   line, the notes as fields, the find bar, and the bottom toolbar with the seam on its top,
   carrying the send strip in its three readings (reach, sending, no prefix)
