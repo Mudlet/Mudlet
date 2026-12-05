@@ -61,6 +61,8 @@ class DesignColourLiteralTest : public QObject
     static QStringList scannedFiles()
     {
         QStringList files{QStringLiteral("uiDesign.cpp"),
+                          QStringLiteral("TDocumentStyle.cpp"),
+                          QStringLiteral("TDocumentStyle.h"),
                           QStringLiteral("uiDesign.h"),
                           QStringLiteral("dlgTriggerEditor.cpp"),
                           QStringLiteral("dlgTriggerEditor.h"),
