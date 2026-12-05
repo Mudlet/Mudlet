@@ -52,6 +52,7 @@
 #include "TMap.h"
 #include "TMapViewFrontend.h"
 #include "TMapViewsFrontend.h"
+#include "TMarkdown.h"
 #include "TMedia.h"
 #include "TNullConsoleFrontend.h"
 #include "TRoomDB.h"
@@ -516,6 +517,9 @@ Host::Host(int port, const QString& hostname, const QString& login, const QStrin
     mServerWrapFlushTimer.setSingleShot(true);
     mServerWrapFlushTimer.setInterval(TBuffer::csmServerWrapFlushDelayMs);
     connect(&mpMainConsoleModel->mNotifier, &TConsoleModelNotifier::serverWrapLineHeld, &mServerWrapFlushTimer, qOverload<>(&QTimer::start));
+    // Queued: the main window changes, and says so below the packet's text, once that packet is taken in rather than
+    // inside one of its triggers
+    connect(&mpMainConsoleModel->mNotifier, &TConsoleModelNotifier::markdownStarted, this, &Host::slot_formattedTextArrived, Qt::QueuedConnection);
     connect(&mServerWrapFlushTimer, &QTimer::timeout, this, [this]() {
         // closeChildren() has emergency-stopped the triggers, and a line held
         // after it re-arms this timer:
@@ -529,6 +533,7 @@ Host::Host(int port, const QString& hostname, const QString& login, const QStrin
         // functions behave the same as for any other committed line:
         mpMainConsoleModel->mTriggerEngineMode = true;
         mpMainConsoleModel->buffer.flushPendingServerWrapJoin();
+        mpMainConsoleModel->buffer.flushMarkdownHeldLines();
         mpMainConsoleModel->mTriggerEngineMode = false;
         finalizeMainConsole();
     });
@@ -631,7 +636,8 @@ void Host::pauseServerWrapFlush()
 void Host::resumeServerWrapFlush()
 {
     mServerWrapFlushPaused = false;
-    if (mpMainConsoleModel->buffer.holdsServerWrapLine()) {
+    const TMarkdown* pMarkdown = mpMainConsoleModel->buffer.markdown();
+    if (mpMainConsoleModel->buffer.holdsServerWrapLine() || (pMarkdown && pMarkdown->mParser.holdsLines())) {
         mServerWrapFlushTimer.start();
     }
 }
@@ -7065,6 +7071,57 @@ void Host::changeSetting(bool& setting, const bool state, const QString& setting
     }
     setting = state;
     raiseSettingChangedEvent(settingName, state);
+}
+
+void Host::setEnableMarkdown(const bool state)
+{
+    if (mEnableMarkdown == state) {
+        return;
+    }
+    mEnableMarkdown = state;
+    if (!state && mpMainConsoleModel) {
+        // As the server-wrap flush timer does, so what it commits runs its triggers in the same context; restored, as a
+        // script spinning the event loop in a trigger can have the dialog change this mid-trigger
+        const bool wasInTriggerEngineMode = std::exchange(mpMainConsoleModel->mTriggerEngineMode, true);
+        mpMainConsoleModel->buffer.endMarkdown();
+        mpMainConsoleModel->mTriggerEngineMode = wasInTriggerEngineMode;
+        finalizeMainConsole();
+    }
+    mTelnet.sendMarkdownCapability();
+    updateMainWindowView();
+}
+
+void Host::setPageLayoutEnabled(const bool enabled)
+{
+    mPageLayoutEnabled = enabled;
+    updateMainWindowView();
+}
+
+void Host::updateMainWindowView()
+{
+    consoleFrontend()->showPageLayout(pageLayoutWanted());
+}
+
+void Host::slot_formattedTextArrived()
+{
+    if (mFormattedTextSeen) {
+        return;
+    }
+    // Queued, it can still arrive in a trigger's nested event loop, where the notice would join the game's unfinished line
+    if (mpMainConsoleModel->mTriggerEngineMode) {
+        QTimer::singleShot(100ms, this, &Host::slot_formattedTextArrived);
+        return;
+    }
+    mFormattedTextSeen = true;
+    if (!pageLayoutWanted() || !hasConsoleView() || consoleFrontend()->pageLayoutShown()) {
+        return;
+    }
+    updateMainWindowView();
+    //: The text of the checkbox in Settings, Main display, Display options that turns the page layout off; translate it as that checkbox is
+    const QString checkbox = tr("Lay formatted text out as a page");
+    //: Shown once in a profile's main window, the first time its game sends formatted text (Markdown), when the main window starts laying that text out as a page. %1 is the checkbox's own text; "Settings, Main display, Display options" names the dialog, its page and the section the checkbox is in, and must match their translations.
+    postMessage(
+            tr("[ INFO ]  - This game sends formatted text, so the main window now lays it out as a page. To turn this off, uncheck \"%1\" in Settings, Main display, Display options.").arg(checkbox));
 }
 
 void Host::setEnableClosedCaption(const bool state)

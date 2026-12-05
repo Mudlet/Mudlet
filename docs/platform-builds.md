@@ -525,3 +525,11 @@ When a chunk from the game carries 16 lines or more, `TIngestPipeline` (`src/TIn
 | `ingestThread` | `MUDLET_INGEST_THREAD` | `true` | `false` (or `0`, `false` or `off` in the environment) turns the worker off, and the main thread parses everything as it did before it existed. |
 
 `MUDLET_INGEST_THREAD=verify` has the main thread parse every line as well and warn `TBuffer ingest worker MISMATCH` for any line the worker made differently. Under `MUDLET_TEST_MODE` the main thread waits for the worker rather than parse a line itself, so that a spec's burst is parsed ahead whatever the scheduling; the ingest worker specs in `src/mudlet-lua/tests/Telnet_spec.lua` feed the same lines one per chunk and all in one chunk and require the same buffer from both.
+
+## Developer switch: the document view
+
+A profile's main console lays formatted text from its game out as a page, in the document view, once the game sends some; "Lay formatted text out as a page" in Settings, Main display, Display options turns that off. This switch shows the document view in every main console from the start instead, to test it with text that is not formatted. Mini consoles and user windows stay on the grid. The document view has no copy as image yet.
+
+| `Mudlet.ini` key | Environment variable | Default | Meaning |
+| --- | --- | --- | --- |
+| `documentView` | `MUDLET_DOCUMENT_VIEW` | `false` | For testing: `1`, `true`, `on` or `yes` shows the document view in place of every main console's grid from the start, whatever the profile's settings, and does not change them, though a profile still notes, without saying so, that its game has sent formatted text. `0`, `false`, `off` or `no` leaves the view to the profile; any other value does too, and logs a warning. The environment, when set, wins over `Mudlet.ini`. |
