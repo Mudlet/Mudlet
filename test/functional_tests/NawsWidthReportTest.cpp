@@ -39,6 +39,7 @@
 #include "TTextEdit.h"
 #include "TUiTour.h"
 #include "TelnetServerStub.h"
+#include "XMLimport.h"
 #include "dlgConnectionProfiles.h"
 #include "mudlet.h"
 
@@ -144,7 +145,7 @@ private:
     int reportableWidth(const Host* pHost) const
     {
         const int gutter = pHost->mainConsoleView()->showTimeStamps() ? TBuffer::smTimeStampFormat.size() : 0;
-        return std::min(pHost->mScreenWidth, pHost->mWrapAt) - gutter;
+        return std::min(pHost->mScreenWidth - gutter, pHost->mWrapAt);
     }
 
     static QSize screenSize(const Host* pHost) { return QSize(pHost->mScreenWidth, pHost->mScreenHeight); }
@@ -240,6 +241,9 @@ private slots:
         QVERIFY2(profileLoaded.wait(6s), "the first profile did not finish loading");
         mpHost = mudlet::self()->getActiveHost();
         QVERIFY(mpHost);
+        // A new profile wraps to fit the window; most of these cases need a fixed wrap the window can be narrower than
+        QVERIFY(mpHost->mWrapToWindow);
+        mpHost->setMainConsoleWrapAt(100);
 
         // IAC DO NAWS, so the client starts reporting its window size at all
         mpServer->sendRaw(QByteArray("\xFF\xFD\x1F", 3));
@@ -351,12 +355,14 @@ private slots:
 
         const auto updates = mpServer->nawsUpdates();
         QVERIFY2(updates.size() == 1, describe(updates).constData());
-        QCOMPARE(updates.constFirst().width(), withoutGutter - TBuffer::smTimeStampFormat.size());
+        // The gutter comes off the window's columns, not off a wrap the window is wider than
+        QCOMPARE(updates.constFirst().width(), reportableWidth(mpHost));
+        QVERIFY2(updates.constFirst().width() < withoutGutter, "showing the gutter took no columns from the game");
     }
 
-    // A wrap width no wider than the gutter leaves the game a single column,
-    // never a width of 0 or one that wraps round to a very wide window.
-    void aWrapNarrowerThanTheGutterReportsOneColumn()
+    // The wrap counts game text alone and the gutter is drawn beside it, so a
+    // wrap no wider than the gutter is still the width the game can fill.
+    void aWrapNarrowerThanTheGutterReportsTheWrap()
     {
         settle();
         const int wrapBefore = mpHost->mWrapAt;
@@ -370,7 +376,91 @@ private slots:
         runLua(mpHost, qsl("setWindowWrap('main', %1)").arg(wrapBefore));
 
         QVERIFY2(!updates.isEmpty(), describe(updates).constData());
-        QCOMPARE(updates.constLast().width(), 1);
+        QCOMPARE(updates.constLast().width(), 5);
+    }
+
+    // Fit to window wraps at the columns the window shows beside the gutter,
+    // follows the window as it is resized and tells the game that width.
+    void fitToWindowWrapsAtTheColumnsTheWindowShows()
+    {
+        auto fixedWrapAgain = qScopeGuard([this]() {
+            mpHost->setMainConsoleWrapAt(100);
+        });
+        mpHost->setWrapToWindow(true);
+        settle();
+        QCOMPARE(mpHost->mWrapAt, mpHost->mScreenWidth);
+        QCOMPARE(mpHost->mainConsoleModel().mWrapAt, mpHost->mScreenWidth);
+        const int wide = mpHost->mWrapAt;
+
+        mpServer->clearNawsUpdates();
+        mudlet::self()->resize(800, 800);
+        settle();
+        QVERIFY2(mpHost->mScreenWidth < wide, "the narrowed window shows as many columns as before");
+        QCOMPARE(mpHost->mWrapAt, mpHost->mScreenWidth);
+        auto updates = mpServer->nawsUpdates();
+        QVERIFY2(updates.size() == 1, describe(updates).constData());
+        QCOMPARE(updates.constFirst().width(), mpHost->mScreenWidth);
+
+        mpServer->clearNawsUpdates();
+        mpHost->mainConsoleView()->slot_toggleTimeStamps(true);
+        settle();
+        const int besideGutter = mpHost->mScreenWidth - TBuffer::smTimeStampFormat.size();
+        QCOMPARE(mpHost->mWrapAt, besideGutter);
+        updates = mpServer->nawsUpdates();
+        QVERIFY2(updates.size() == 1, describe(updates).constData());
+        QCOMPARE(updates.constFirst().width(), besideGutter);
+    }
+
+    // A profile loads its last session's wrap before its console exists, so the
+    // console's first measurement fits it even when no resize follows.
+    void fitToWindowFitsALoadedWrapAtTheFirstMeasurement()
+    {
+        auto fixedWrapAgain = qScopeGuard([this]() {
+            mpHost->setMainConsoleWrapAt(100);
+        });
+        mpHost->setWrapToWindow(true);
+        settle();
+        const int columns = mpHost->mScreenWidth;
+        mpHost->mWrapAt = columns + 17;
+        mpHost->mainConsoleModel().setWrapAt(columns + 17);
+
+        mpHost->setScreenDimensions(columns, mpHost->mScreenHeight);
+        QCOMPARE(mpHost->mWrapAt, columns);
+        QCOMPARE(mpHost->mainConsoleModel().mWrapAt, columns);
+    }
+
+    // The console counts at least 40 columns, but a window showing fewer still wraps at what it shows
+    void fitToWindowFitsAWindowNarrowerThanTheReportedFloor()
+    {
+        auto fixedWrapAgain = qScopeGuard([this]() {
+            mpHost->setMainConsoleWrapAt(100);
+        });
+        mpHost->setWrapToWindow(true);
+        settle();
+        const int charWidth = mpHost->mainConsoleView()->mUpperPane->fontMetrics().averageCharWidth();
+        mpHost->setUserBorders(QMargins(0, 0, (mpHost->mVisibleColumns - 25) * charWidth, 0));
+        settle();
+        QCOMPARE(mpHost->mScreenWidth, 40);
+        QVERIFY2(mpHost->mVisibleColumns < 40, qPrintable(qsl("the border left %1 columns showing").arg(mpHost->mVisibleColumns)));
+        QCOMPARE(mpHost->mWrapAt, mpHost->mVisibleColumns);
+        QCOMPARE(mpHost->mainConsoleModel().mWrapAt, mpHost->mVisibleColumns);
+    }
+
+    // A wrap a script sets is the player's choice from then on, so resizing leaves it alone
+    void aScriptSettingTheWrapStopsItFittingTheWindow()
+    {
+        auto fixedWrapAgain = qScopeGuard([this]() {
+            mpHost->setMainConsoleWrapAt(100);
+        });
+        mpHost->setWrapToWindow(true);
+        settle();
+        runLua(mpHost, qsl("setWindowWrap('main', 70)"));
+        QVERIFY(!mpHost->mWrapToWindow);
+
+        mudlet::self()->resize(800, 800);
+        settle();
+        QCOMPARE(mpHost->mWrapAt, 70);
+        QCOMPARE(mpHost->mainConsoleModel().mWrapAt, 70);
     }
 
     // Scrolling back splits the main window in two, but the window is no
@@ -747,6 +837,28 @@ private slots:
         QCOMPARE(updates.constLast(), QSize(reportableWidth(mpHost), rowsBefore));
     }
 
+    // Borders leaving a background profile no width show no text to fit, so its wrap stays as it was
+    void aBackgroundedProfileLeftNoWidthKeepsItsFittedWrap()
+    {
+        auto fixedWrapAgain = qScopeGuard([this]() {
+            mpHost->setMainConsoleWrapAt(100);
+        });
+        QVERIFY2(ensureSecondProfile(), "the second profile did not load");
+        runLua(mpHost, qsl("if nawsProbeContainer then nawsProbeContainer:detach() end"));
+        mpHost->setWrapToWindow(true);
+        showTab(mSecondHostname);
+        settle();
+        QVERIFY2(mpHost->mainConsoleView()->isHidden(), "the first profile should be in a background tab by now");
+        const int fitted = mpHost->mWrapAt;
+
+        const int halfWidth = mpHost->mainConsoleView()->parentWidget()->width() / 2 + 1;
+        // Both at once: one at a time would leave the profile half the width, which it would rightly fit
+        mpHost->setUserBorders(QMargins(halfWidth, 0, halfWidth, 0));
+        settle();
+        QCOMPARE(mpHost->mWrapAt, fitted);
+        QCOMPARE(mpHost->mainConsoleModel().mWrapAt, fitted);
+    }
+
     // Moving a border raises sysWindowResizeEvent, and a profile waiting in a
     // background tab has to be told the room it will have, as it would be on
     // screen - not a width taken from a console that is zero pixels wide.
@@ -798,6 +910,30 @@ private slots:
         const QSize onceBack = mpHost->mainConsoleView()->getMainWindowSize();
 
         QCOMPARE(whileHidden, onceBack);
+    }
+
+    // Last, as a package's host section resets every setting it leaves out. Its <wrapAt> is read
+    // after its Fit to window, and must not replace the width just fitted.
+    void aPackageFittingTheWindowKeepsTheFittedWrap()
+    {
+        mpHost->setWrapToWindow(true);
+        settle();
+        const int fitted = mpHost->mWrapAt;
+        QFile file(mConfigDir.filePath(qsl("fit-wrap-package.xml")));
+        QVERIFY(file.open(QIODevice::WriteOnly | QIODevice::Text));
+        file.write(qsl("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE MudletPackage>\n<MudletPackage version=\"1.001\">"
+                       "<HostPackage><Host wrapToWindow=\"yes\"><wrapAt>%1</wrapAt></Host></HostPackage></MudletPackage>\n")
+                           .arg(fitted + 23)
+                           .toUtf8());
+        file.close();
+        QVERIFY(file.open(QIODevice::ReadOnly | QIODevice::Text));
+        XMLimport importer(mpHost);
+        QVERIFY(importer.importPackage(&file, qsl("fitWrapPackage")).first);
+
+        QVERIFY(mpHost->mWrapToWindow);
+        QCOMPARE(mpHost->mWrapAt, fitted);
+        QCOMPARE(mpHost->mainConsoleModel().mWrapAt, fitted);
+        QCOMPARE(mpHost->mainConsoleView()->mWrapAt, fitted);
     }
 };
 

@@ -594,6 +594,7 @@ public:
     }
 
     void updateDisplayDimensions();
+    bool fitWrapToWindow();
 
     // false: the string is why the install was refused. true: installed, or queued behind a profile save,
     // with "<item name>: <error>" for each item whose Lua failed, as Lua's installPackage() hands it to
@@ -933,11 +934,12 @@ public:
 
     void setDockLayoutUpdated(const QString&);
     bool commitLayoutUpdates(bool flush = false);
-    void setScreenDimensions(const int width, const int height)
-    {
-        mScreenWidth = width;
-        mScreenHeight = height;
-    }
+    // visibleColumns: what the view really shows, as width never goes below 40
+    void setScreenDimensions(const int width, const int height, const int visibleColumns = -1);
+    // The columns of game text the main console shows, less any timestamp gutter
+    int windowColumns() const;
+    void setWrapToWindow(const bool fit);
+    void setMainConsoleWrapAt(const int columns);
     std::optional<QString> windowType(const QString& name) const;
     // A window a closed main window took with it: the registry still names it, but the null view did not make it
     bool windowOutOfReach(const QString& name) const;
@@ -1305,6 +1307,7 @@ public:
     bool mResetProfile = false;
     int mScreenHeight = 25;
     int mScreenWidth = 90;
+    int mVisibleColumns = 90;
     // With no view, what the game is told (NAWS) in place of mScreenWidth and mScreenHeight, from a frontend that
     // counts the main console's columns and rows in a font of its own: THeadlessSession::setGameScreenSize()
     std::optional<QSize> mGameScreenSize;
@@ -1326,6 +1329,8 @@ public:
     bool mUSE_IRE_DRIVER_BUGFIX = false;
     bool mUSE_UNIX_EOL = false;
     int mWrapAt = 100;
+    // On for a new profile only: a save that predates the setting loads with it off
+    bool mWrapToWindow = true;
     int mWrapIndentCount = 0;
     int mWrapHangingIndentCount = 0;
     // Rejoin lines that the game hard-wrapped itself so that triggers see the
@@ -1336,6 +1341,8 @@ public:
     // quiet without sending one. Here rather than on the view because the
     // flush runs the trigger pipeline, which is the core's work.
     QTimer mServerWrapFlushTimer;
+    // Fit to window moves the wrap on every step of a window drag; the game hears the width it settles on
+    QTimer mWordWrapAnnounceTimer;
     // While the close asks whether to save, or waits for the save, neither timer
     // commits a held line, as the profile may be about to go: Cancel resumes the
     // flush, a close drops it. Text from the game still commits it, keeping order.
@@ -1644,6 +1651,8 @@ signals:
     void signal_scriptCodeChanged(int id);
     void signal_itemsChangedByScript();
     void signal_emergencyStopChanged(bool stopped);
+    // The main console's wrap, the Fit to window setting or windowColumns() changed
+    void signal_mainConsoleWrapChanged();
     void signal_keyBoundByScript(int id);
     void signal_errorConsolePrint(const QString& text, const QColor& fgColor, const QColor& bgColor);
     // Each Lua entry signal_errorConsolePrint prints, in its parts, for a frontend that lists them rather than

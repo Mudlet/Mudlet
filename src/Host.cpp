@@ -541,6 +541,12 @@ Host::Host(int port, const QString& hostname, const QString& login, const QStrin
     mpMainConsoleModel->setIndentCount(mWrapIndentCount);
     mpMainConsoleModel->setHangingIndentCount(mWrapHangingIndentCount);
     mpNullConsoleFrontend->makeMainCommandLine(std::get<1>(getCmdLineSettings(enums::MainCommandLine, QString())));
+
+    mWordWrapAnnounceTimer.setSingleShot(true);
+    mWordWrapAnnounceTimer.setInterval(300ms);
+    connect(&mWordWrapAnnounceTimer, &QTimer::timeout, this, [this]() {
+        mTelnet.sendInfoNewEnvironValue(qsl("WORD_WRAP"));
+    });
 }
 
 Host::~Host()
@@ -2751,6 +2757,67 @@ void Host::updateDisplayDimensions()
     mTelnet.checkNAWS();
 }
 
+void Host::setScreenDimensions(const int width, const int height, const int visibleColumns)
+{
+    const int visible = visibleColumns < 0 ? width : visibleColumns;
+    const bool screenWidthChanged = std::exchange(mScreenWidth, width) != width;
+    const bool visibleColumnsChanged = std::exchange(mVisibleColumns, visible) != visible;
+    const bool widthChanged = screenWidthChanged || visibleColumnsChanged;
+    mScreenHeight = height;
+    // Every measurement, not only a new width: the first one may match what the profile loaded with
+    if (fitWrapToWindow() || widthChanged) {
+        emit signal_mainConsoleWrapChanged();
+    }
+}
+
+int Host::windowColumns() const
+{
+    const int gutter = mainConsoleShowsTimeStamps() ? TBuffer::smTimeStampFormat.size() : 0;
+    return std::max(1, mVisibleColumns - gutter);
+}
+
+// With no view nothing is drawn to fit, and a frontend of its own lays the text out itself
+bool Host::fitWrapToWindow()
+{
+    if (!mWrapToWindow || !hasConsoleView()) {
+        return false;
+    }
+    const int columns = windowColumns();
+    if (columns == mWrapAt) {
+        return false;
+    }
+    mpMainConsoleModel->setWrapAt(columns);
+    mWrapAt = columns;
+    mWordWrapAnnounceTimer.start();
+    updateDisplayDimensions();
+    return true;
+}
+
+void Host::setWrapToWindow(const bool fit)
+{
+    if (std::exchange(mWrapToWindow, fit) == fit) {
+        return;
+    }
+    fitWrapToWindow();
+    emit signal_mainConsoleWrapChanged();
+}
+
+// A wrap chosen by a person or a script, so the window no longer sets it
+void Host::setMainConsoleWrapAt(const int columns)
+{
+    const bool fitWasOn = std::exchange(mWrapToWindow, false);
+    mpMainConsoleModel->setWrapAt(columns);
+    const bool wrapChanged = std::exchange(mWrapAt, columns) != columns;
+    if (wrapChanged) {
+        mWordWrapAnnounceTimer.stop();
+        mTelnet.sendInfoNewEnvironValue(qsl("WORD_WRAP"));
+    }
+    updateDisplayDimensions();
+    if (fitWasOn || wrapChanged) {
+        emit signal_mainConsoleWrapChanged();
+    }
+}
+
 void Host::stopAllTriggers()
 {
     mEmergencyStop = true;
@@ -3327,6 +3394,8 @@ std::optional<bool> Host::setWindowTimeStamps(const QString& name, const bool sh
         pModel->mShowTimeStamps = shown;
         if (pModel == mpMainConsoleModel.get()) {
             saveMainConsoleTimeStamps(mHostName, shown);
+            fitWrapToWindow();
+            emit signal_mainConsoleWrapChanged();
         }
         emit pModel->mNotifier.timeStampsToggled();
     }
@@ -8652,10 +8721,11 @@ void Host::layOutMainAreaWithNoView(const MainAreaChange change)
     const QSize textArea = mainTextRectWithNoView().size();
     const QFontMetrics metrics(consoleFrontend()->mainTextFont());
     // As TTextEdit::updateScreenView() counts it, and NAWS carries no more than 16 bits
-    const int columns = std::clamp(textArea.width() / std::max(1, metrics.averageCharWidth()), 40, 65535);
+    const int visibleColumns = std::clamp(textArea.width() / std::max(1, metrics.averageCharWidth()), 1, 65535);
+    const int columns = std::max(40, visibleColumns);
     const int rows = std::clamp(textArea.height() / std::max(1, metrics.height()), 1, 65535);
-    if (columns != mScreenWidth || rows != mScreenHeight) {
-        setScreenDimensions(columns, rows);
+    if (columns != mScreenWidth || rows != mScreenHeight || visibleColumns != mVisibleColumns) {
+        setScreenDimensions(columns, rows, visibleColumns);
         updateDisplayDimensions();
     }
     emit signal_mainAreaLaidOut();

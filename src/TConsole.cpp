@@ -2376,8 +2376,14 @@ void TConsole::syncHostScreenDimensions(const int paneWidthPx, const int paneHei
     }
     const QFontMetrics metrics(mUpperPane->font());
     int cols = mpHost->mScreenWidth;
+    int visibleCols = mpHost->mVisibleColumns;
     if (paneWidthPx >= 0 && metrics.averageCharWidth() > 0) {
-        cols = qMax(40, paneWidthPx / metrics.averageCharWidth());
+        const int shownCols = paneWidthPx / metrics.averageCharWidth();
+        cols = qMax(40, shownCols);
+        // A pane with no room has no text to fit; TTextEdit likewise reports nothing for an empty pane
+        if (shownCols > 0) {
+            visibleCols = shownCols;
+        }
     }
     int rows = mpHost->mScreenHeight;
     if (paneHeightPx >= 0 && metrics.height() > 0) {
@@ -2388,10 +2394,10 @@ void TConsole::syncHostScreenDimensions(const int paneWidthPx, const int paneHei
             rows = predictedRows;
         }
     }
-    if (cols == mpHost->mScreenWidth && rows == mpHost->mScreenHeight) {
+    if (cols == mpHost->mScreenWidth && rows == mpHost->mScreenHeight && visibleCols == mpHost->mVisibleColumns) {
         return;
     }
-    mpHost->setScreenDimensions(cols, rows);
+    mpHost->setScreenDimensions(cols, rows, visibleCols);
     QTimer::singleShot(0ms, mpHost, &Host::updateDisplayDimensions);
 }
 

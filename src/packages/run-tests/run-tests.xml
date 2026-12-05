@@ -598,6 +598,9 @@ function autoRunTests()
     end
   )
 
+  -- Specs look for text on one console line, so they run on a fixed wrap rather than whatever the window fits
+  setWindowWrap("main", 100)
+
   bustedState.setup({testLocation})
   bustedState.runTests()
   quitMudletAfterTests()

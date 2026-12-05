@@ -1831,6 +1831,7 @@ local configOptions = {
   "undoServerWrapWidth",
   "useMaxConsoleBufferSize",
   "versionInTTYPE",
+  "wrapToWindow",
 }
 local isConfigOption = {}
 for _, key in ipairs(configOptions) do
