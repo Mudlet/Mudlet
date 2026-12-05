@@ -28,6 +28,7 @@
 
 #include "Host.h"
 #include "LuaInterface.h"
+#include "MudletApp.h"
 #include "TBackgroundTask.h"
 #include "CredentialManager.h"
 #include "ShortcutsManager.h"
@@ -528,10 +529,15 @@ void XMLexport::writeHost(Host* pHost, pugi::xml_node mudletPackage)
     host.append_attribute("mHaveMapperScript") = pHost->mHaveMapperScript ? "yes" : "no";
     host.append_attribute("mEditorAutoComplete") = pHost->mEditorAutoComplete ? "yes" : "no";
     host.append_attribute("mEditorShowBidi") = pHost->getEditorShowBidi() ? "yes" : "no";
-    host.append_attribute("mEditorTheme") = pHost->mEditorTheme.toUtf8().constData();
-    host.append_attribute("mEditorThemeFile") = pHost->mEditorThemeFile.toUtf8().constData();
-    host.append_attribute("mEditorThemeDark") = pHost->mEditorThemeDark.toUtf8().constData();
-    host.append_attribute("mEditorThemeFileDark") = pHost->mEditorThemeFileDark.toUtf8().constData();
+    // Mudlet 5.1 and older find the bundled light theme only by its old name, and save back a name they cannot find, so
+    // a profile opened here and then there would lose its colours for good. migrateBundledEditorTheme() renames it on load.
+    const auto savedThemeName = [](const QString& value, const QLatin1String current, const QLatin1String legacy) {
+        return (value == current ? QString(legacy) : value).toUtf8();
+    };
+    host.append_attribute("mEditorTheme") = savedThemeName(pHost->mEditorTheme, MudletApp::scmEditorThemeNameLight, MudletApp::scmEditorThemeNameLegacy).constData();
+    host.append_attribute("mEditorThemeFile") = savedThemeName(pHost->mEditorThemeFile, MudletApp::scmEditorThemeFileLight, MudletApp::scmEditorThemeFileLegacy).constData();
+    host.append_attribute("mEditorThemeDark") = savedThemeName(pHost->mEditorThemeDark, MudletApp::scmEditorThemeNameLight, MudletApp::scmEditorThemeNameLegacy).constData();
+    host.append_attribute("mEditorThemeFileDark") = savedThemeName(pHost->mEditorThemeFileDark, MudletApp::scmEditorThemeFileLight, MudletApp::scmEditorThemeFileLegacy).constData();
     host.append_attribute("mThemePreviewItemID") = QString::number(pHost->mThemePreviewItemID).toUtf8().constData();
     host.append_attribute("mThemePreviewType") = pHost->mThemePreviewType.toUtf8().constData();
     host.append_attribute("mSearchEngineName") = pHost->mSearchEngineName.toUtf8().constData();

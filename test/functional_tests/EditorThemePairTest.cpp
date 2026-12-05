@@ -36,6 +36,7 @@
 #include "MudletApp.h"
 #include "PixelTestHelper.h"
 #include "ProfileSessionTestHelper.h"
+#include "XMLexport.h"
 #include "HostDialogs.h"
 #include "dlgProfilePreferences.h"
 #include "dlgTriggerEditor.h"
@@ -179,6 +180,45 @@ private slots:
         QCOMPARE(themeBox()->currentData().toString(), QString(MudletApp::scmEditorThemeFileLight));
         QCOMPARE(mpHost->getEditorTheme(), QString(MudletApp::scmEditorThemeNameLight));
         QCOMPARE(mpHost->getEditorThemeFile(), QString(MudletApp::scmEditorThemeFileLight));
+    }
+
+    // Mudlet 5.1 and older find the bundled light theme only as "Mudlet", and save back a name they cannot find, so a
+    // profile saved here with the new name would open there uncoloured for good
+    void test_theLightThemeIsSavedUnderItsOldName()
+    {
+        mpHost->mEditorTheme = MudletApp::scmEditorThemeNameLight;
+        mpHost->mEditorThemeFile = MudletApp::scmEditorThemeFileLight;
+        mpHost->mEditorThemeDark = MudletApp::scmEditorThemeNameDark;
+        mpHost->mEditorThemeFileDark = MudletApp::scmEditorThemeFileDark;
+
+        pugi::xml_document doc;
+        XMLexport(mpHost).writeHost(mpHost, doc.append_child("MudletPackage"));
+        const pugi::xml_node host = doc.child("MudletPackage").child("HostPackage").child("Host");
+        QVERIFY2(host, "the profile was written with no Host element to read");
+        QString name = QString::fromUtf8(host.attribute("mEditorTheme").value());
+        QString file = QString::fromUtf8(host.attribute("mEditorThemeFile").value());
+        qInfo().noquote() << qsl("  the light half is saved as \"%1\" in \"%2\", the dark half as \"%3\" in \"%4\"")
+                                     .arg(name, file, QString::fromUtf8(host.attribute("mEditorThemeDark").value()), QString::fromUtf8(host.attribute("mEditorThemeFileDark").value()));
+
+        QCOMPARE(name, QString(MudletApp::scmEditorThemeNameLegacy));
+        QCOMPARE(file, QString(MudletApp::scmEditorThemeFileLegacy));
+        // Only what 5.1 knows by another name: the dark theme is new, and has no older name to fall back to
+        QCOMPARE(QString::fromUtf8(host.attribute("mEditorThemeDark").value()), QString(MudletApp::scmEditorThemeNameDark));
+        QCOMPARE(QString::fromUtf8(host.attribute("mEditorThemeFileDark").value()), QString(MudletApp::scmEditorThemeFileDark));
+        QCOMPARE(mpHost->mEditorTheme, QString(MudletApp::scmEditorThemeNameLight));
+
+        // What this version makes of it on the way back in
+        MudletApp::migrateBundledEditorTheme(name, file);
+        QCOMPARE(name, QString(MudletApp::scmEditorThemeNameLight));
+        QCOMPARE(file, QString(MudletApp::scmEditorThemeFileLight));
+
+        mpHost->mEditorTheme = mLoneThemeName;
+        mpHost->mEditorThemeFile = mLoneThemeFile;
+        pugi::xml_document lone;
+        XMLexport(mpHost).writeHost(mpHost, lone.append_child("MudletPackage"));
+        const pugi::xml_node loneHost = lone.child("MudletPackage").child("HostPackage").child("Host");
+        QCOMPARE(QString::fromUtf8(loneHost.attribute("mEditorTheme").value()), mLoneThemeName);
+        QCOMPARE(QString::fromUtf8(loneHost.attribute("mEditorThemeFile").value()), mLoneThemeFile);
     }
 
     void test_theTwoBundledThemesPairOnTheirNames()
