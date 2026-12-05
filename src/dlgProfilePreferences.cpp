@@ -969,6 +969,7 @@ void dlgProfilePreferences::buildShell()
     moveIntoCard(groupBox_displayOptions, {doubleclick_ignore_label, doubleclick_ignore_lineedit, checkBox_enableOSC8Hyperlinks});
     groupBox_doubleClick->hide();
     reflowDisplayOptionsCard();
+    buildInputLineFontNotice();
     buildCategoryPage(scmCategory_mainDisplay, {groupBox_font, groupBox_displayColors, groupBox_borders, groupBox_wrapping, groupBox_consoleBuffer, groupBox_displayOptions});
 
     buildCategoryPage(scmCategory_inputLine, {groupBox_input, groupBox_spellCheck});
@@ -1411,6 +1412,7 @@ void dlgProfilePreferences::retranslateShell()
     mpLabel_noProfileNotice->setText(tr("These settings are not linked to an open profile, so the ones that belong to a profile are greyed out. "
                                         "To change those, including the accessibility options, open Settings from a loaded profile."));
     updateNoProfileNotice();
+    updateInputLineFontNotice();
 
     //: Settings, Mapper page, Player room marker card: words in front of the outer ring's color and the button that chooses it
     mpLabel_playerRoomOuterRing->setText(tr("Outer ring"));
@@ -2560,6 +2562,137 @@ void dlgProfilePreferences::reflowWideCards()
     label_password_migration_notification->setWordWrap(true);
 }
 
+void dlgProfilePreferences::buildInputLineFontNotice()
+{
+    mpFrame_inputLineFontNotice = new QFrame(groupBox_font);
+    mpFrame_inputLineFontNotice->setObjectName(qsl("settingsInputLineFontNotice"));
+    mpFrame_inputLineFontNotice->hide();
+    auto* pLayout = new QHBoxLayout(mpFrame_inputLineFontNotice);
+    pLayout->setContentsMargins(uiDesign::scmNoticePaddingHorizontal, uiDesign::scmNoticePaddingVertical, uiDesign::scmNoticePaddingHorizontal, uiDesign::scmNoticePaddingVertical);
+    pLayout->setSpacing(uiDesign::scmNoticeSpacing);
+    mpLabel_inputLineFontNoticeGlyph = new QLabel(mpFrame_inputLineFontNotice);
+    pLayout->addWidget(mpLabel_inputLineFontNoticeGlyph);
+    mpLabel_inputLineFontNoticeText = new QLabel(mpFrame_inputLineFontNotice);
+    mpLabel_inputLineFontNoticeText->setObjectName(qsl("settingsInputLineFontNoticeText"));
+    // Rich for the link to the item that set the sheet; package, item and file names are escaped into it
+    mpLabel_inputLineFontNoticeText->setTextFormat(Qt::RichText);
+    mpLabel_inputLineFontNoticeText->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+    mpLabel_inputLineFontNoticeText->setWordWrap(true);
+    connect(mpLabel_inputLineFontNoticeText, &QLabel::linkActivated, this, &dlgProfilePreferences::showInputLineFontOrigin);
+    pLayout->addWidget(mpLabel_inputLineFontNoticeText, 1);
+
+    takeOutOfLayout(gridLayout_groupBox_font, {label_invalidFontError, label_variableWidthFontWarning});
+    const QList<QWidget*> rowsUnderTheFont{mpFrame_inputLineFontNotice, label_invalidFontError, label_variableWidthFontWarning};
+    // Under the font picker's row and the monospaced-only box's
+    int row = 2;
+    for (auto* pWidget : rowsUnderTheFont) {
+        gridLayout_groupBox_font->addWidget(pWidget, row++, 0, 1, gridLayout_groupBox_font->columnCount());
+    }
+}
+
+// The item's name in a "Script: name" style chunk name, or the name of a file's without its folder
+static QString nameInChunk(const QString& chunkName)
+{
+    if (chunkName.startsWith(QLatin1Char('@'))) {
+        return QFileInfo(QDir::fromNativeSeparators(chunkName.mid(1))).fileName();
+    }
+    const qsizetype separator = chunkName.indexOf(qsl(": "));
+    return separator < 0 ? QString() : chunkName.mid(separator + 2);
+}
+
+void dlgProfilePreferences::updateInputLineFontNotice()
+{
+    using Hold = TMainConsole::CommandLineFontHold;
+    const TMainConsole* pConsole = mpHost ? mpHost->mainConsoleView() : nullptr;
+    const Hold hold = pConsole ? pConsole->commandLineFontHeldBySheet() : Hold::None;
+    if (hold == Hold::None) {
+        mpFrame_inputLineFontNotice->hide();
+        mpFrame_inputLineFontNotice->setAccessibleDescription(QString());
+        return;
+    }
+
+    const QStringList packages = mpHost->windowRegistry().mainCommandLineStyleSheetSetters();
+    QString text;
+    if (packages.isEmpty()) {
+        if (hold == Hold::Size) {
+            //: Settings, Main display page, under the font choice: shown while a script's style sheet for the main input line gives it a text size of its own
+            text = tr("A script sets the input line's text size, so the size chosen here does not change it.");
+        } else if (hold == Hold::Family) {
+            //: Settings, Main display page, under the font choice: shown while a script's style sheet for the main input line gives it a font of its own
+            text = tr("A script sets the input line's font, so the font chosen here does not change it.");
+        } else {
+            //: Settings, Main display page, under the font choice: shown while a script's style sheet for the main input line gives it a font and a text size of its own
+            text = tr("A script sets the input line's font and text size, so the choices here do not change it.");
+        }
+    } else {
+        const QString names = QLocale().createSeparatedList(packages);
+        if (hold == Hold::Size) {
+            //: Settings, Main display page, under the font choice: shown while a script's style sheet for the main input line gives it a text size of its own; %1 is the name of the package the script is in, or several package names in a list
+            text = tr("A script in %1 sets the input line's text size, so the size chosen here does not change it.").arg(names);
+        } else if (hold == Hold::Family) {
+            //: Settings, Main display page, under the font choice: shown while a script's style sheet for the main input line gives it a font of its own; %1 is the name of the package the script is in, or several package names in a list
+            text = tr("A script in %1 sets the input line's font, so the font chosen here does not change it.").arg(names);
+        } else {
+            //: Settings, Main display page, under the font choice: shown while a script's style sheet for the main input line gives it a font and a text size of its own; %1 is the name of the package the script is in, or several package names in a list
+            text = tr("A script in %1 sets the input line's font and text size, so the choices here do not change it.").arg(names);
+        }
+    }
+    QString richText = text.toHtmlEscaped();
+    const TWindowRegistry::ScriptOrigin origin = mpHost->windowRegistry().mainCommandLineStyleSheetOrigin();
+    if (const QString name = nameInChunk(origin.chunkName); !name.isEmpty() && origin.line > 0) {
+        //: Settings, Main display page, under the font choice: follows the sentence about a script setting the input line's font; %1 is the name of a script, trigger, alias, timer, key or button (shown as a link that opens it in the script editor) or the name of a Lua file; %2 is a line number
+        const QString where = tr("It is set in %1, line %2.");
+        const QString line = QString::number(origin.line);
+        // The item is looked up again when the link is followed, so the link carries nothing of it
+        const QString shownName = mpHost->itemOfChunk(origin.chunkName, packages) ? qsl("<a href=\"#origin\">%1</a>").arg(name.toHtmlEscaped()) : name.toHtmlEscaped();
+        text += QLatin1Char(' ') + where.arg(name, line);
+        // On a line of its own: a wrap could otherwise part "line" from its number, and a language written without
+        // spaces has none to join the sentences with
+        richText += qsl("<br>") + where.toHtmlEscaped().arg(shownName, line);
+    }
+    setLinkedText(mpLabel_inputLineFontNoticeText, richText);
+    mpFrame_inputLineFontNotice->setAccessibleDescription(text);
+    mpFrame_inputLineFontNotice->show();
+}
+
+void dlgProfilePreferences::showInputLineFontOrigin()
+{
+    if (!mpHost) {
+        return;
+    }
+    const TWindowRegistry& registry = mpHost->windowRegistry();
+    const TWindowRegistry::ScriptOrigin origin = registry.mainCommandLineStyleSheetOrigin();
+    const std::optional<Host::ChunkItem> item = mpHost->itemOfChunk(origin.chunkName, registry.mainCommandLineStyleSheetSetters());
+    if (!item) {
+        // Renamed or removed since the note was written, which then names it without a link
+        updateInputLineFontNotice();
+        return;
+    }
+    dlgTriggerEditor* pEditor = HostDialogs::editor(mpHost);
+    // Or closing the editor brings the main window up over this one, which is where the player came from. Taken
+    // before the editor has gone rather than a moment after, as the shared restoration does: in between, the window
+    // system hands the focus to the main window and shows it in front for a frame
+    disconnect(pEditor, &dlgTriggerEditor::editorClosing, nullptr, nullptr);
+    // The editor's to keep: this window deletes itself as it closes, and a handler that went with it would leave an
+    // editor still open with nowhere to hand the focus
+    connect(pEditor, &dlgTriggerEditor::editorClosing, pEditor, [pSettings = QPointer<dlgProfilePreferences>(this), profileName = mpHost->getName()]() {
+        if (!pSettings || !pSettings->isVisible()) {
+            mudlet::restoreProfileFocus(profileName);
+            return;
+        }
+        pSettings->raise();
+        pSettings->activateWindow();
+    });
+    // Not showNormal(), which would take a maximized or full-screen editor out of that state
+    pEditor->setWindowState(pEditor->windowState() & ~Qt::WindowMinimized);
+    pEditor->show();
+    pEditor->raise();
+    // After the show, which builds the trees of an editor never shown before and lays out the code pane the caret is
+    // scrolled into
+    pEditor->showItemAtLine(item->view, item->id, origin.line);
+    pEditor->activateWindow();
+}
+
 // The .ui's grids sized every column by its longest member, which in German widened the Mapper page's cards far
 // past the reading column. Each card's grid is kept as a single column of rows that flow.
 void dlgProfilePreferences::reflowMapperCards()
@@ -3552,7 +3685,9 @@ void dlgProfilePreferences::buildSearchIndex()
             QStringList parts;
             collectSearchText(pCard, parts);
             for (const auto* pChild : pCard->findChildren<QWidget*>()) {
-                collectSearchText(pChild, parts);
+                if (!searchPassesOver(pChild)) {
+                    collectSearchText(pChild, parts);
+                }
             }
 
             SearchCard entry;
@@ -3788,7 +3923,7 @@ void dlgProfilePreferences::highlightMatches(QWidget* pCard, const QStringList& 
     candidates.prepend(pCard);
     for (auto* pWidget : candidates) {
         const QString text = highlightTextOf(pWidget);
-        if (text.isEmpty()) {
+        if (text.isEmpty() || searchPassesOver(pWidget)) {
             continue;
         }
         const QString folded = foldForSearch(text);
@@ -3812,6 +3947,12 @@ void dlgProfilePreferences::highlightMatches(QWidget* pCard, const QStringList& 
         }
 #endif
     }
+}
+
+// The input line's font notice is about what a script did rather than a setting, and is there only while its sheet is
+bool dlgProfilePreferences::searchPassesOver(const QWidget* pWidget) const
+{
+    return mpFrame_inputLineFontNotice && (pWidget == mpFrame_inputLineFontNotice || mpFrame_inputLineFontNotice->isAncestorOf(pWidget));
 }
 
 QLabel* dlgProfilePreferences::searchCategoryHeader(const QString& key)
@@ -4084,6 +4225,10 @@ void dlgProfilePreferences::applyShellStyle()
             uiDesign::setColourButtonGlyph(colour.pChoose, uiDesign::ColourButton::Choose, tokens);
         }
     }
+    uiDesign::applyNoticeGlyph(mpLabel_inputLineFontNoticeGlyph, uiDesign::NoticeKind::Information, tokens);
+    // On the label rather than left to the notice's rule: the hidden note is polished only as it shows, which writes
+    // the application's ink into the label's palette
+    mpLabel_inputLineFontNoticeText->setStyleSheet(qsl("color: %1;").arg(mutedText.name()));
     // Their frames are in the border token
     mpConsoleColourPreview->update();
     mpMapColourPreview->update();
@@ -4190,6 +4335,7 @@ void dlgProfilePreferences::applyShellStyle()
                            QString::number(uiDesign::scmNoticePaddingVertical - focusExtra),
                            QString::number(uiDesign::scmNoticePaddingHorizontal - focusExtra),
                            QString::number(uiDesign::scmFocusBorderWidth))
+            + uiDesign::noticeStyleSheet(qsl("#settingsInputLineFontNotice"), tokens)
             + cardIndicatorRules
             // A scroll area's bars answer only to a descendant selector
             + scrollBarStyleSheet(qsl("QScrollArea[settingsSurface=\"true\"]"), tokens) + scrollBarGapStyleSheet(qsl("QScrollArea[settingsSurface=\"true\"]"), layoutDirection())
@@ -4834,6 +4980,9 @@ void dlgProfilePreferences::initWithHost(Host* pHost)
     connect(checkBox_antiAlias, &QCheckBox::clicked, this, &dlgProfilePreferences::slot_displayFontAliasingChanged, Qt::UniqueConnection);
 
     connect(pHost, &Host::signal_consoleFontChanged, this, &dlgProfilePreferences::slot_hostDisplayFontChanged, Qt::UniqueConnection);
+    disconnect(mInputLineFontNoticeConnection);
+    mInputLineFontNoticeConnection = connect(pHost, &Host::signal_mainCommandLineStyleSheetChanged, this, &dlgProfilePreferences::updateInputLineFontNotice);
+    updateInputLineFontNotice();
 
     // Emptied first so a second run replaces the list
     {
@@ -6009,6 +6158,8 @@ void dlgProfilePreferences::clearHostDetails()
     fontComboBox_displayFont->clear();
     spinBox_displayFontSize->setValue(14);
     checkBox_antiAlias->setChecked(false);
+    disconnect(mInputLineFontNoticeConnection);
+    updateInputLineFontNotice();
     checkBox_editorFontFollowsDisplay->setChecked(true);
     fontComboBox_editorFont->clear();
     spinBox_editorFontSize->setValue(14);
@@ -10351,6 +10502,8 @@ bool dlgProfilePreferences::updateDisplayFont(const Host::DisplayFontChange chan
     // update the display properly when font or size or antiAliasing selections
     // change.
     mpHost->setDisplayFont(displayFont, change);
+    // A sheet holding the size the font had starts to hold the input line apart only now
+    updateInputLineFontNotice();
 
     return true;
 }
@@ -10450,6 +10603,7 @@ void dlgProfilePreferences::slot_hostDisplayFontChanged(const QFont& font)
         checkBox_antiAlias->setChecked(!(font.styleStrategy() & QFont::NoAntialias));
     }
     rememberDisplayFontFamilyShown();
+    updateInputLineFontNotice();
     // Drawn in the display font, which it takes from the Host at every paint
     mpConsoleColourPreview->update();
     // Not the user's edits, so they must not keep refreshFromSettings() from re-reading the rest - nor

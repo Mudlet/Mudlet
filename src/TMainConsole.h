@@ -121,6 +121,10 @@ public:
     void deregisterSubCommandLine(TCommandLine* pCommandLine);
     std::pair<bool, QString> createTextBox(const QString& windowname, const QString& name, int, int, int, int) override;
     std::pair<bool, QString> setCmdLineStyleSheet(const QString& name, const QString& styleSheet) override;
+    // A sheet's font outranks QWidget::setFont(), so the display font does not reach what the main command line's own
+    // sheet sets of it
+    enum class CommandLineFontHold { None, Family, Size, FamilyAndSize };
+    CommandLineFontHold commandLineFontHeldBySheet() const;
     std::pair<bool, QString> setLabelStyleSheet(const QString& name, const QString& stylesheet) override;
     std::optional<QSize> getLabelSizeHint(const QString& name) const override;
     void deleteLabel(const QString& name) override;

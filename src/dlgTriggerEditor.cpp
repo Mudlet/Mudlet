@@ -20567,6 +20567,41 @@ void dlgTriggerEditor::openItemFromFolderTree(const EditorViewType view, const i
     updateEditorActivateAction();
 }
 
+void dlgTriggerEditor::showItemAtLine(const EditorViewType view, const int id, const int line)
+{
+    QTreeWidget* pTree = treeForView(view);
+    if (!pTree || view == EditorViewType::cmVarsView) {
+        return;
+    }
+    const auto showing = [this, view, id, pTree]() {
+        const QTreeWidgetItem* pCurrent = pTree->currentItem();
+        return mCurrentView == view && pCurrent && pCurrent->data(0, IdRole).toInt() == id;
+    };
+    openItemFromFolderTree(view, id);
+    if (!showing()) {
+        return;
+    }
+    // The type tree was chosen in with its signals blocked, so nothing told the Folders view
+    if (mFolderViewActive) {
+        selectFolderTreeNode(mFolderTreeNodes.value(folderTreeItemKey(view, id)));
+    }
+    mpSourceEditorEdbee->setFocus();
+    // After restoreEditorState()'s own deferred move, which puts the caret back where the item was last left
+    QTimer::singleShot(0ms, this, [this, showing, line]() {
+        if (!mpSourceEditorEdbee || !mpSourceEditorEdbeeDocument || !showing()) {
+            return;
+        }
+        // Lua counts lines from one and edbee from zero; the code can have lost lines since the line was taken
+        const int lineCount = std::max(static_cast<int>(mpSourceEditorEdbeeDocument->lineCount()), 1);
+        const int targetLine = std::clamp(line, 1, lineCount) - 1;
+        edbee::TextEditorController* pController = mpSourceEditorEdbee->controller();
+        pController->moveCaretTo(static_cast<size_t>(targetLine), static_cast<size_t>(0), false);
+        // edbee scrolls to a moved caret only while it has the focus, which a window still being activated has not
+        // given it yet
+        pController->scrollCaretVisible();
+    });
+}
+
 void dlgTriggerEditor::showFolderGroup(QTreeWidgetItem* pNode)
 {
     // Moving between merged folders leaves nothing new to save
