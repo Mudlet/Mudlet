@@ -32,9 +32,11 @@
 // dictionary, which init() requires to be there, knowing "look".
 
 #include <QClipboard>
+#include <QInputMethodEvent>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPointer>
+#include <QScrollBar>
 #include <QTemporaryDir>
 #include <QTextBlock>
 #include <QtTest/QtTest>
@@ -438,6 +440,40 @@ private slots:
 
         QCOMPARE(pCommandLine->toPlainText(), qsl("pasted"));
         QVERIFY(pCommandLine->playerTypedLine());
+    }
+
+    void test_editingNearTheEndOfAScrolledLine_data()
+    {
+        QTest::addColumn<QString>("edit");
+        QTest::newRow("typed key") << qsl("key");
+        QTest::newRow("paste") << qsl("paste");
+        QTest::newRow("input method") << qsl("input method");
+    }
+
+    // The key, paste or commit is laid out only once spell check has marked it, but Qt scrolls to the caret
+    // before that, and the line's old layout has no place for a caret past where the text used to end
+    void test_editingNearTheEndOfAScrolledLine()
+    {
+        QFETCH(QString, edit);
+        TCommandLine* pCommandLine = freshCommandLine();
+        QVERIFY(pCommandLine);
+        QTest::keyClicks(pCommandLine, qsl("look at the very long line of text that wraps onto the next row of this line"));
+        QTest::keyClick(pCommandLine, Qt::Key_Left);
+        QVERIFY2(pCommandLine->verticalScrollBar()->value() > 0, "the line did not scroll, so Qt never looks for the caret");
+
+        if (edit == qsl("key")) {
+            QTest::keyClicks(pCommandLine, qsl("x"));
+        } else if (edit == qsl("paste")) {
+            QGuiApplication::clipboard()->setText(qsl("x"));
+            QTest::keySequence(pCommandLine, QKeySequence::Paste);
+        } else {
+            QInputMethodEvent commit;
+            commit.setCommitString(qsl("x"));
+            QApplication::sendEvent(pCommandLine, &commit);
+        }
+
+        QVERIFY(pCommandLine->toPlainText().endsWith(qsl("linxe")));
+        QVERIFY(pCommandLine->viewport()->rect().contains(pCommandLine->cursorRect()));
     }
 
     // Shift pressed alone for a capital is part of the run, not an edit
