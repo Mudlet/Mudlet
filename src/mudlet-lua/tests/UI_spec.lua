@@ -4253,9 +4253,32 @@ describe("Tests UI functions", function()
         assertOnRightBorder()
         assert.is_false(shown(BaseUI.vitalsBar))
         assert.is_false(shown(BaseUI.chatButtonRow))
-        assert.are.equal(BaseUI.sections.vitals, BaseUI.gauges.hp.container)
-        assert.are.equal(BaseUI.sections.chat, BaseUI.chats.all.container)
+        assert.are.equal(BaseUI.sections.vitals.Inside, BaseUI.gauges.hp.container)
+        assert.are.equal(BaseUI.sections.chat.Inside, BaseUI.chats.all.container)
         assert.is_true(shown(BaseUI.chats[BaseUI.activeChatTab]))
+      end)
+
+      it("should put the bars back under the vitals header and the chat under its tabs each time", function()
+        if BaseUI.compactWindow() then
+          pending("this window is itself compact")
+          return
+        end
+        withBars({ "hp", "mp" })
+        local vitals, tab = BaseUI.sections.vitals, BaseUI.chatTabLabels.all
+        local function placed()
+          local hp, pane = BaseUI.gauges.hp, BaseUI.chats[BaseUI.activeChatTab]
+          return { hp:get_y(), hp:get_height(), pane:get_y(), pane:get_height() }
+        end
+        local before = placed()
+        for round = 1, 2 do
+          sizedAs("compact", "medium")
+          _G.getMainWindowInfo = realInfo
+          BaseUI.fitDock()
+          local hp, pane = BaseUI.gauges.hp, BaseUI.chats[BaseUI.activeChatTab]
+          assert.is_true(hp:get_y() >= vitals.Inside:get_y(), "round " .. round .. ": the HP bar is over the vitals header")
+          assert.is_true(pane:get_y() >= tab:get_y() + tab:get_height(), "round " .. round .. ": the chat is over its tabs")
+          assert.are.same(before, placed())
+        end
       end)
 
       it("should leave a dock the player moved where they put it", function()
