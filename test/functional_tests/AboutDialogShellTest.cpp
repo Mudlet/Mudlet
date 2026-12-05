@@ -44,6 +44,7 @@
 #include <QToolButton>
 #include <QtTest/QtTest>
 
+#include "AboutLinkButton.h"
 #include "AboutSupporterBanner.h"
 #include "Host.h"
 #include "MudletApp.h"
@@ -500,6 +501,125 @@ private slots:
         QVERIFY2(height > uiDesign::scmInputHeight,
                  qPrintable(qsl("the Patreon button is %1px tall, no taller than an ordinary button's %2px, so the window's own rule no longer reaches it")
                                     .arg(QString::number(height), QString::number(uiDesign::scmInputHeight))));
+    }
+
+    void test_everyLinkCardShowsItsWholeAddress_data()
+    {
+        QTest::addColumn<QSize>("size");
+        QTest::newRow("opening size") << QSize(1080, 680);
+        QTest::newRow("least size") << QSize(900, 560);
+        QTest::newRow("wide") << QSize(1500, 800);
+    }
+
+    // The cards elide rather than widen the page, so a column too narrow for one cuts its address short
+    void test_everyLinkCardShowsItsWholeAddress()
+    {
+        QFETCH(QSize, size);
+        navButtons(mpDialog).at(0)->click();
+        mpDialog->resize(size);
+        TestPixels::settle();
+
+        const QList<uiDesign::AboutLinkButton*> cards = mpDialog->findChildren<uiDesign::AboutLinkButton*>();
+        QVERIFY2(cards.size() == 6, qPrintable(qsl("the Mudlet page has %1 link cards, not six").arg(cards.size())));
+        int top = cards.first()->y();
+        int columns = 0;
+        for (const uiDesign::AboutLinkButton* pCard : cards) {
+            columns += pCard->y() == top ? 1 : 0;
+            QVERIFY2(pCard->width() >= pCard->sizeHint().width(),
+                     qPrintable(qsl("at %1x%2 the \"%3\" card is %4px wide, short of the %5px its address needs")
+                                        .arg(QString::number(mpDialog->width()),
+                                             QString::number(mpDialog->height()),
+                                             pCard->text(),
+                                             QString::number(pCard->width()),
+                                             QString::number(pCard->sizeHint().width()))));
+        }
+        qInfo().noquote() << qsl("  at %1x%2 the cards stand in %3 columns").arg(QString::number(mpDialog->width()), QString::number(mpDialog->height()), QString::number(columns));
+        if (size.width() >= 1500) {
+            QVERIFY2(columns == 3, qPrintable(qsl("a %1px wide window still puts the cards in %2 columns").arg(QString::number(mpDialog->width()), QString::number(columns))));
+        }
+    }
+
+    // A label that takes the Tab focus with no link to show it on is a stop nobody can see
+    void test_onlyLabelsWithALinkTakeTheTabFocus()
+    {
+        int tabStops = 0;
+        for (const QLabel* pLabel : mpDialog->findChildren<QLabel*>()) {
+            if (!(pLabel->focusPolicy() & Qt::TabFocus)) {
+                continue;
+            }
+            ++tabStops;
+            QVERIFY2(pLabel->text().contains(qsl("<a ")), qPrintable(qsl("the '%1' label is a Tab stop with no link to focus: \"%2\"").arg(pLabel->objectName(), pLabel->text().left(80))));
+        }
+        QVERIFY2(tabStops > 0, "no label takes the Tab focus at all, so the links in the credits cannot be reached");
+
+        int linkedChips = 0;
+        for (const QLabel* pChip : mpDialog->findChildren<QLabel*>(qsl("aboutContactChip"))) {
+            const QString text = pChip->text();
+            if (!text.contains(qsl("github.com/")) && !text.contains(qsl("mailto:"))) {
+                continue;
+            }
+            ++linkedChips;
+            QVERIFY2(pChip->focusPolicy() & Qt::TabFocus, qPrintable(qsl("the contact chip \"%1\" links somewhere but cannot be reached by Tab").arg(text.right(60))));
+        }
+        QVERIFY2(linkedChips > 0, "no GitHub or email chip links anywhere");
+
+        // QLabel takes the first Tab with nothing selected, so each link label would be two stops, the first unseen
+        navButtons(mpDialog).at(0)->click();
+        mpDialog->activateWindow();
+        auto* pCopy = mpDialog->findChild<QPushButton*>(qsl("aboutCopyButton"));
+        QVERIFY2(pCopy, "there is no 'aboutCopyButton' to start the Tab walk from");
+        pCopy->setFocus(Qt::TabFocusReason);
+        TestPixels::settle();
+        int labelsReached = 0;
+        for (int step = 1; step <= 12; ++step) {
+            QTest::keyClick(QApplication::focusWidget(), Qt::Key_Tab);
+            auto* pLabel = qobject_cast<QLabel*>(QApplication::focusWidget());
+            if (!pLabel) {
+                continue;
+            }
+            ++labelsReached;
+            QVERIFY2(pLabel->hasSelectedText(),
+                     qPrintable(qsl("Tab %1 after Copy rests on the '%2' label with no link selected, so nothing shows where the focus is").arg(QString::number(step), pLabel->objectName())));
+        }
+        QVERIFY2(labelsReached > 0, "twelve Tabs after Copy never reached a label, so the credits' links cannot be reached");
+    }
+
+    // Shift+Tab into a label of several links must land on its last one and step back through the rest, or a reader
+    // going backwards meets the same unseen stop
+    void test_shiftTabEntersALabelAtItsLastLink()
+    {
+        navButtons(mpDialog).at(0)->click();
+        mpDialog->activateWindow();
+        TestPixels::settle();
+
+        QLabel* pParagraph = nullptr;
+        for (QLabel* pLabel : mpDialog->findChildren<QLabel*>(qsl("aboutThanksParagraph"))) {
+            if (pLabel->text().count(qsl("<a ")) >= 2) {
+                pParagraph = pLabel;
+            }
+        }
+        QVERIFY2(pParagraph, "no thanks paragraph holds two links, so there is nothing to walk back through");
+
+        // The stop after it, found as Tab would find it, so Shift+Tab from there comes back into the paragraph
+        QWidget* pAfter = pParagraph->nextInFocusChain();
+        while (pAfter && pAfter != pParagraph && !((pAfter->focusPolicy() & Qt::TabFocus) && pAfter->isVisible() && pAfter->isEnabled())) {
+            pAfter = pAfter->nextInFocusChain();
+        }
+        QVERIFY2(pAfter && pAfter != pParagraph, "nothing takes the Tab focus after the last thanks paragraph");
+        pAfter->setFocus(Qt::TabFocusReason);
+        QTRY_VERIFY2(pAfter->hasFocus(), "the stop after the paragraph never took the focus");
+
+        QStringList selected;
+        for (int step = 0; step < 2; ++step) {
+            QTest::keyClick(QApplication::focusWidget(), Qt::Key_Backtab, Qt::ShiftModifier);
+            QVERIFY2(QApplication::focusWidget() == pParagraph,
+                     qPrintable(qsl("Shift+Tab %1 left the paragraph for '%2' before reaching both its links")
+                                        .arg(QString::number(step + 1), QApplication::focusWidget() ? QApplication::focusWidget()->objectName() : qsl("nothing"))));
+            selected << pParagraph->selectedText();
+        }
+        qInfo().noquote() << qsl("  Shift+Tab into the paragraph selects \"%1\", then \"%2\"").arg(selected.at(0), selected.at(1));
+        QVERIFY2(selected.at(0) == qsl("Contributors"), qPrintable(qsl("Shift+Tab entered the paragraph on \"%1\", not its last link \"Contributors\"").arg(selected.at(0))));
+        QVERIFY2(selected.at(1) == qsl("Mudlet Makers"), qPrintable(qsl("the second Shift+Tab rests on \"%1\", not the link before it, \"Mudlet Makers\"").arg(selected.at(1))));
     }
 
     // QLabel bakes link colours into its document at setText() from the palette

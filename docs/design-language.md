@@ -2180,7 +2180,7 @@ Stylesheets select on these; setting one after the widget is shown needs an
 | --- | --- |
 | `aboutCard` | This group box is a card |
 | `aboutCardPlain` | A card with no title, and so no room reserved for one |
-| `aboutChip` | A word in a box: the channel, the Qt version, a contact handle, a licence kind |
+| `aboutChip` | A word in a box: the channel, the Qt version, a contact handle, a licence kind. A GitHub or email handle is a link, so it takes the Tab focus and shows the focus ring |
 | `aboutChipLit` | ...and that chip filled with the accent, which the build channel is |
 | `aboutButton` | An ordinary push button on this dialog |
 | `aboutCopied` | ...one of them for the moment after it has copied |

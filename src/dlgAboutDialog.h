@@ -88,6 +88,7 @@ public:
 protected:
     void resizeEvent(QResizeEvent* pEvent) override;
     bool event(QEvent* pEvent) override;
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override;
 
 private slots:
     void showPage(const QString& key);
@@ -102,6 +103,7 @@ private:
         QPointer<QLabel> pLabel;
         QString glyphFile;
         QString text;
+        QString url;
     };
 
     void buildShell();
@@ -131,6 +133,7 @@ private:
     QIcon copyButtonIcon(const bool copied, const uiDesign::ThemeTokens& tokens) const;
     void updateArtColumnWidth();
     void layOutLinkButtons(const int columns);
+    int linkColumnsThatFit(const int width) const;
     void setLicenseText(const uiDesign::ThemeTokens& tokens);
     QString buildInformationText() const;
 
@@ -154,6 +157,7 @@ private:
     // Kept unscaled, to redraw at the column's other width and the theme's hairline
     QImage mSplash;
     bool mNarrow = false;
+    int mLinkColumns = 0;
     bool mArtColumnPlaced = false;
     QColor mInkedLinkColour;
     QString mLicenceInkKey;
