@@ -109,20 +109,18 @@ public:
     QRectF blockBoundingRect(const QTextBlock& block) const override
     {
         QTextLayout* layout = block.layout();
-        bool stale = false;
-        if (!mRelayingOut && layout && layout->lineCount() > 0) {
-            const QTextLine lastLine = layout->lineAt(layout->lineCount() - 1);
-            stale = lastLine.textStart() + lastLine.textLength() != block.length() - 1 + layout->preeditAreaText().size();
+        if (mRelayingOut || !layout || layout->lineCount() == 0) {
+            return QPlainTextDocumentLayout::blockBoundingRect(block);
         }
-        if (stale) {
-            // The base lays out only a block with no lines
-            layout->clearLayout();
+        const QTextLine lastLine = layout->lineAt(layout->lineCount() - 1);
+        if (lastLine.textStart() + lastLine.textLength() == block.length() - 1 + layout->preeditAreaText().size()) {
+            return QPlainTextDocumentLayout::blockBoundingRect(block);
         }
+        // The base lays out only a block with no lines
+        layout->clearLayout();
         const QRectF rect = QPlainTextDocumentLayout::blockBoundingRect(block);
-        if (stale) {
-            // The held-back relayout will find the height unchanged and repaint no more than the block
-            emit const_cast<EditBlockSafeLayout*>(this)->update();
-        }
+        // The held-back relayout will find the height unchanged and repaint no more than the block
+        emit const_cast<EditBlockSafeLayout*>(this)->update();
         return rect;
     }
 
