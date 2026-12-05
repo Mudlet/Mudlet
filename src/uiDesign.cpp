@@ -1126,6 +1126,8 @@ QString inputStyleSheet(const ThemeTokens& tokens, const int contentHeight, cons
 {
     const QColor disabledField = disabledFieldColour(tokens);
     const QColor disabledBorder = disabledBorderColour(tokens);
+    // The wash accentText is walked to read on; a combo box's popup draws its chosen item from the box's own selection
+    const QColor selection = blend(tokens.field, tokens.accent, scmAccentWashStrength);
 
     const auto scoped = [&selectorPrefix](const QStringList& selectors) {
         return scopedTo(selectorPrefix, selectors);
@@ -1162,7 +1164,7 @@ QString inputStyleSheet(const ThemeTokens& tokens, const int contentHeight, cons
                   " selection-background-color: %8; selection-color: %9; }")
                       .arg(tokens.field.name(), tokens.text.name(), tokens.border.name(), QString::number(scmRadiusInput))
                       .arg(QString::number(scmInputPaddingVertical), QString::number(scmInputPaddingHorizontal), QString::number(scmInputContentHeight))
-                      .arg(tokens.accent.name(), tokens.accentText.name(), QString::number(scmInputBorderWidth))
+                      .arg(selection.name(), tokens.accentText.name(), QString::number(scmInputBorderWidth))
             // Qt makes a rule's max-height the widget's maximum at every polish, as it does min-height, and caps the
             // size hint with it, which for a spin box is a few pixels taller than a field's. A multi-line field grows.
             + scoped(singleLineTypes)
@@ -1179,7 +1181,7 @@ QString inputStyleSheet(const ThemeTokens& tokens, const int contentHeight, cons
             + scoped({qsl("QComboBox QFrame")}) + qsl(" { border: none; margin: 0px; padding: 0px; background: transparent; }") + scoped({qsl("QComboBox QAbstractItemView")})
             + qsl(" { background-color: %1; color: %2; border: %6px solid %3; border-radius: %7px; padding: 2px;"
                   " selection-background-color: %4; selection-color: %5; outline: none; }")
-                      .arg(tokens.field.name(), tokens.text.name(), tokens.border.name(), tokens.accent.name(), tokens.accentText.name(), QString::number(scmInputBorderWidth))
+                      .arg(tokens.field.name(), tokens.text.name(), tokens.border.name(), selection.name(), tokens.accentText.name(), QString::number(scmInputBorderWidth))
                       .arg(QString::number(scmRadiusInput))
             // Both of those hold a QLineEdit of their own, which the rules above
             // would otherwise draw as a second field inside the first, and hold to a field's height inside a box held
@@ -2463,6 +2465,38 @@ protected:
         return QObject::eventFilter(pWatched, pEvent);
     }
 };
+
+// A style sheet makes the field's top padding the popup's margin, and the focus frame takes a pixel of it. Qt lays the
+// margins out once but sizes the popup per opening, so they must be laid out again whenever the focus changes them.
+class PopupMarginKeeper : public QObject
+{
+public:
+    static constexpr char scmName[] = "uiDesignPopupMarginKeeper";
+
+    explicit PopupMarginKeeper(QComboBox* pComboBox)
+    : QObject(pComboBox)
+    , mpComboBox(pComboBox)
+    {
+        setObjectName(QLatin1StringView(scmName));
+        pComboBox->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override
+    {
+        if (pWatched == mpComboBox && (pEvent->type() == QEvent::FocusIn || pEvent->type() == QEvent::FocusOut)) {
+            // Not while it is open: it takes the focus from the box after it was sized for the focused box
+            if (QAbstractItemView* pList = mpComboBox->view(); pList && pList->window() != mpComboBox->window() && !pList->window()->isVisible()) {
+                QEvent styleChange(QEvent::StyleChange);
+                QCoreApplication::sendEvent(pList->window(), &styleChange);
+            }
+        }
+        return QObject::eventFilter(pWatched, pEvent);
+    }
+
+private:
+    QComboBox* mpComboBox;
+};
 } // namespace
 
 void letPopupsTakeTheFieldsCorner(QWidget* pRoot)
@@ -2486,6 +2520,9 @@ void letPopupsTakeTheFieldsCorner(QWidget* pRoot)
         namePopupSurfaceAsNothing(pPopup);
         if (!pPopup->findChild<QObject*>(QLatin1StringView(PopupSurfaceKeeper::scmName), Qt::FindDirectChildrenOnly)) {
             pPopup->installEventFilter(new PopupSurfaceKeeper(pPopup));
+        }
+        if (!pComboBox->findChild<QObject*>(QLatin1StringView(PopupMarginKeeper::scmName), Qt::FindDirectChildrenOnly)) {
+            new PopupMarginKeeper(pComboBox);
         }
     };
     const auto openTheMenusCorner = [](QMenu* pMenu) {
