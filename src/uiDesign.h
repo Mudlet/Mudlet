@@ -114,7 +114,8 @@ ThemeTokens themeTokens();
 // with, read off a fresh one, since a stylesheet freezes the palette of the widget it is set on
 ThemeTokens themeTokens(const QPalette& themePalette);
 
-// The deepest accent wash anything is drawn on: accentText is walked to read on it, so it holds on every lighter one.
+// The deepest accent wash anything is drawn on: accentText is walked to read on it over every surface, and on the
+// soft wash over the field, which a pale accent can leave the darker of the two.
 // A pressed primary button lays the hover wash over it and inks itself with primaryPressedInk()
 inline constexpr qreal scmAccentWashStrength = 0.24;
 
