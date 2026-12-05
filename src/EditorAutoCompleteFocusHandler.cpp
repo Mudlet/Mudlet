@@ -23,6 +23,7 @@
 #include "edbee/views/components/texteditorautocompletecomponent.h"
 #include "edbee/views/components/texteditorcomponent.h"
 
+#include <QAccessible>
 #include <QApplication>
 #include <QFocusEvent>
 #include <QKeyEvent>
@@ -72,16 +73,23 @@ EditorAutoCompleteFocusHandler::EditorAutoCompleteFocusHandler(edbee::TextEditor
     mpEditorComponent->installEventFilter(this);
 }
 
+void EditorAutoCompleteFocusHandler::announceEditorFocus()
+{
+    // Switching to another application also closes the popup, and must announce nothing
+    if (!isPopupOpen() && QGuiApplication::applicationState() == Qt::ApplicationActive && QApplication::focusWidget() == mpEditorComponent) {
+        QAccessibleEvent focusEvent(mpEditorComponent, QAccessible::Focus);
+        QAccessible::updateAccessibility(&focusEvent);
+    }
+}
+
 bool EditorAutoCompleteFocusHandler::isPopupOpen() const
 {
     return mpMenu && mpMenu->isVisible();
 }
 
-// Routes a key press that was received by the autocomplete popup. Every key is
-// consumed here: it is either handed to the popup list (completion keys) or to
-// the editor (normal typing), never back to the popup menu itself, whose own
-// key handling would close the popup or eat the key.
-void EditorAutoCompleteFocusHandler::routeKeyPress(QKeyEvent* pKeyEvent)
+namespace {
+// Keys the suggestion list acts on: navigate the suggestions, accept or cancel
+bool completionKey(const QKeyEvent* pKeyEvent)
 {
     switch (pKeyEvent->key()) {
     case Qt::Key_Up:
@@ -92,11 +100,26 @@ void EditorAutoCompleteFocusHandler::routeKeyPress(QKeyEvent* pKeyEvent)
     case Qt::Key_Return:
     case Qt::Key_Tab:
     case Qt::Key_Escape:
-        // completion keys, handled by edbee's event filter on the list
-        // (navigate the suggestions, accept or cancel the popup)
+        return true;
+    default:
+        return false;
+    }
+}
+} // namespace
+
+// Routes a key press that was received by the autocomplete popup. Every key is
+// consumed here: it is either handed to the popup list (completion keys) or to
+// the editor (normal typing), never back to the popup menu itself, whose own
+// key handling would close the popup or eat the key.
+void EditorAutoCompleteFocusHandler::routeKeyPress(QKeyEvent* pKeyEvent)
+{
+    if (completionKey(pKeyEvent)) {
+        // handled by edbee's event filter on the list
         QApplication::sendEvent(mpList, pKeyEvent);
         return;
+    }
 
+    switch (pKeyEvent->key()) {
     case Qt::Key_Backspace:
     case Qt::Key_Shift:
         // keep the popup open while deleting text or holding Shift
@@ -141,13 +164,32 @@ bool EditorAutoCompleteFocusHandler::eventFilter(QObject* pWatched, QEvent* pEve
             }
             break;
 
-        case QEvent::InputMethod:
         case QEvent::ShortcutOverride:
-            // input method and shortcut overrides are handled by the editor,
-            // not by the popup
+            // Keyboard focus stays on the editor, so shortcuts scoped around it
+            // (Escape closes the find bar) would otherwise take these keys
+            if (isPopupOpen()) {
+                auto* keyEvent = static_cast<QKeyEvent*>(pEvent);
+                if (completionKey(keyEvent) && !(keyEvent->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier))) {
+                    pEvent->accept();
+                    return true;
+                }
+                QApplication::sendEvent(mpEditorComponent, pEvent);
+                return true;
+            }
+            break;
+
+        case QEvent::InputMethod:
             if (isPopupOpen()) {
                 QApplication::sendEvent(mpEditorComponent, pEvent);
                 return true;
+            }
+            break;
+
+        case QEvent::Hide:
+            // Qt returns focus to the editor without telling screen readers, which stay
+            // on a suggestion in the closed popup (QTBUG-152429). Queued: edbee may reopen it
+            if (QAccessible::isActive()) {
+                QMetaObject::invokeMethod(this, &EditorAutoCompleteFocusHandler::announceEditorFocus, Qt::QueuedConnection);
             }
             break;
 
