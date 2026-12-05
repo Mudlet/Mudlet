@@ -36,7 +36,7 @@
  * has to come back non-zero the assertions below could all pass for no reason.
  *
  * Dragging selected text out of the command line is held to stopping its
- * drag-select autoscroll once the drag is over (Sentry MUDLET-E6).
+ * drag-select autoscroll once the drag is over.
  *
  * Bootstrap mirrors the other functional tests.
  */
@@ -430,10 +430,8 @@ private slots:
         }
     }
 
-    // The drag takes the button release, so the command line never hears it, while the move that carried the text out
-    // started QPlainTextEdit's drag-select autoscroll, which only a release stops. Each tick fakes a held-button move
-    // that starts another drag from inside the tick - in a nested event loop on desktop platforms, where closing the
-    // profile deleted the command line out from under it.
+    // The drag takes the button release that would stop the autoscroll its move started, so each tick starts another
+    // drag - on desktop platforms in a nested event loop, where closing the profile deletes the command line under Qt.
     void test_draggingTextOutStartsNoMoreDragsOnceItIsDropped()
     {
         TCommandLine* pCommandLine = mpHost->mainConsoleView()->mpCommandLine;

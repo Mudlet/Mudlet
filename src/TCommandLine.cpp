@@ -1418,9 +1418,8 @@ void TCommandLine::mouseReleaseEvent(QMouseEvent* event)
     mudlet::self()->activateProfile(mpHost);
 }
 
-// QPlainTextEdit's only timer is its drag-select autoscroll, which only a mouse release stops, and a text drag takes the
-// release with it. Each tick fakes a held-button move that starts another drag inside the tick, and closing the profile
-// in that drag's event loop deletes this widget while Qt is still using it.
+// QPlainTextEdit's only timer is its drag-select autoscroll, and a text drag takes the release that would stop it; each
+// tick then starts another drag, and closing the profile inside that drag's event loop deletes this widget under Qt.
 void TCommandLine::timerEvent(QTimerEvent* event)
 {
     if (!(QGuiApplication::mouseButtons() & Qt::LeftButton)) {
