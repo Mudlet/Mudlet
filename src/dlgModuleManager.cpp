@@ -30,6 +30,7 @@
 #include "uiDesign.h"
 
 #include <QFileDialog>
+#include <QLabel>
 #include <QMessageBox>
 #include <QSettings>
 #include <QToolButton>
@@ -67,6 +68,8 @@ dlgModuleManager::dlgModuleManager(QWidget* parent, Host* pHost)
         }
     });
     connect(moduleTable, &QTableWidget::itemChanged, this, &dlgModuleManager::slot_moduleChanged);
+    connect(moduleTable, &QTableWidget::itemSelectionChanged, this, &dlgModuleManager::updateUninstallButton);
+    updateUninstallButton();
     connect(mpHost->mainConsoleView(), &QWidget::destroyed, this, &dlgModuleManager::close);
     connect(mpHost, &Host::signal_packageListChanged, this, &dlgModuleManager::layoutModules);
     connect(mpHost, &Host::signal_moduleListChangedByScript, this, [this]() {
@@ -147,6 +150,12 @@ void dlgModuleManager::layoutModules()
         }
     }
     moduleTable->resizeColumnsToContents();
+    mpEmptyState->setVisible(!moduleTable->rowCount());
+}
+
+void dlgModuleManager::updateUninstallButton()
+{
+    uninstallButton->setEnabled(!moduleTable->selectedItems().isEmpty());
 }
 
 void dlgModuleManager::showModuleSync(const QString& module, const bool sync)
@@ -401,7 +410,26 @@ void dlgModuleManager::buildShell()
     pDialogLayout->setContentsMargins(0, 0, 0, 0);
     pDialogLayout->addWidget(mpShell);
 
+    mpIntro = new QLabel(mpShell);
+    mpIntro->setObjectName(qsl("modulesIntro"));
+    mpIntro->setWordWrap(true);
+    //: Module manager - one line above the list of modules, steering a new player to the right window
+    mpIntro->setText(tr("Most players want the Package Manager instead. A module is a package kept in a file of its own, so that several profiles can share it."));
+    pShellLayout->addWidget(mpIntro);
+
     pShellLayout->addWidget(moduleTable, 1);
+
+    // Over the table rather than in its place, so the headings still say what a row would hold
+    mpEmptyState = new QLabel(moduleTable->viewport());
+    mpEmptyState->setObjectName(qsl("modulesEmptyState"));
+    mpEmptyState->setWordWrap(true);
+    mpEmptyState->setAlignment(Qt::AlignCenter);
+    mpEmptyState->setAttribute(Qt::WA_TransparentForMouseEvents);
+    //: Module manager - shown in the empty list of modules
+    mpEmptyState->setText(tr("This profile has no modules yet. Click Install to add one from a file."));
+    mpEmptyState->hide();
+    auto* pEmptyStateLayout = new QVBoxLayout(moduleTable->viewport());
+    pEmptyStateLayout->addWidget(mpEmptyState);
 
     // An explanation to read, not a field to type in, so it loses the sunken box
     textEdit->setFrameShape(QFrame::NoFrame);
@@ -445,8 +473,8 @@ void dlgModuleManager::applyModuleManagerShellStyle()
 
     mpShell->setStyleSheet(qsl("#modulesShell { background-color: %1; }").arg(tokens.page.name()) + uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(mpShell), qsl("#modulesShell"))
                            + qsl("#modulesShell QTextEdit#textEdit { background: transparent; border: none; color: %1; }").arg(tokens.mutedText.name())
-                           + uiDesign::itemCheckMarkStyleSheet(table, tokens) + uiDesign::scrollBarStyleSheet(table, tokens, tokens.field)
-                           + uiDesign::scrollBarStyleSheet(qsl("#modulesShell QTextEdit#textEdit"), tokens, tokens.page));
+                           + qsl("#modulesIntro, #modulesEmptyState { color: %1; background: transparent; }").arg(tokens.mutedText.name()) + uiDesign::itemCheckMarkStyleSheet(table, tokens)
+                           + uiDesign::scrollBarStyleSheet(table, tokens, tokens.field) + uiDesign::scrollBarStyleSheet(qsl("#modulesShell QTextEdit#textEdit"), tokens, tokens.page));
 
     // Tinted pixmaps keep the old appearance's ink until taken again here
     installButton->setIcon(uiDesign::tintedIcon(qsl(":/icons/packages-install-file.svg"), tokens));

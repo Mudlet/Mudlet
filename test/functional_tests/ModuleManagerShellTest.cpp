@@ -25,6 +25,7 @@
  * Run with: ctest -R ModuleManagerShellTest -V
  */
 
+#include <QLabel>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QTemporaryDir>
@@ -163,6 +164,47 @@ private slots:
         QVERIFY2(!pNotice->isVisible(), "the earlier failure is still on show after an install that succeeded");
 
         QVERIFY(mpHost->uninstallPackage(moduleName, enums::PackageModuleType::ModuleFromUI));
+    }
+
+    // The window sits beside the Package manager in the Toolbox menu, and its explanation is all priorities and syncing
+    void test_theWindowSendsNewcomersToThePackageManager()
+    {
+        auto* pIntro = mpDialog->findChild<QLabel*>(qsl("modulesIntro"));
+        QVERIFY2(pIntro, "there is no label named 'modulesIntro' - nothing says what the window is for");
+        QVERIFY2(pIntro->isVisible(), "the line saying what the window is for is not on show");
+        QVERIFY2(pIntro->text().contains(qsl("Package Manager")), qPrintable(pIntro->text()));
+        QVERIFY2(pIntro->y() < mpDialog->moduleTable->y(), "the line saying what the window is for comes after the table it explains");
+    }
+
+    void test_anEmptyListSaysSoAndOffersNothingToUninstall()
+    {
+        auto* pEmpty = mpDialog->findChild<QLabel*>(qsl("modulesEmptyState"));
+        QVERIFY2(pEmpty, "there is no label named 'modulesEmptyState' - an empty table says nothing");
+        QVERIFY2(mpHost->mInstalledModules.isEmpty(), "SETUP: the profile already has modules, so its table is not empty");
+        mpDialog->layoutModules();
+        QVERIFY2(pEmpty->isVisible(), "the empty table does not say that there are no modules");
+        QVERIFY2(!mpDialog->uninstallButton->isEnabled(), "Uninstall is offered with nothing to uninstall");
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString moduleName = qsl("module-manager-shell-empty");
+        QFile module(dir.filePath(moduleName + qsl(".xml")));
+        QVERIFY(module.open(QIODevice::WriteOnly));
+        module.write("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<!DOCTYPE MudletPackage>\n<MudletPackage version=\"1.001\">\n</MudletPackage>\n");
+        module.close();
+        mpDialog->installModules({module.fileName()});
+        QVERIFY2(mpHost->mInstalledModules.contains(moduleName), "SETUP: the test module was not installed");
+        QVERIFY2(!pEmpty->isVisible(), "the table still says it is empty with a module in it");
+        QVERIFY2(!mpDialog->uninstallButton->isEnabled(), "Uninstall is offered before any module is chosen");
+
+        mpDialog->moduleTable->selectRow(0);
+        QVERIFY2(mpDialog->uninstallButton->isEnabled(), "Uninstall is not offered for the chosen module");
+        mpDialog->moduleTable->clearSelection();
+        QVERIFY2(!mpDialog->uninstallButton->isEnabled(), "Uninstall is still offered once nothing is chosen");
+
+        QVERIFY(mpHost->uninstallPackage(moduleName, enums::PackageModuleType::ModuleFromUI));
+        QVERIFY2(pEmpty->isVisible(), "the table emptied by the uninstall does not say so");
+        QVERIFY2(!mpDialog->uninstallButton->isEnabled(), "Uninstall is offered once the last module has gone");
     }
 
     // Nothing else restyles this window, so the appearance signal alone has to move it

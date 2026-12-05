@@ -36,6 +36,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
+#include <QLabel>
 #include <QMenu>
 #include <QMessageBox>
 #include <QNetworkAccessManager>
@@ -50,6 +51,7 @@
 #include <QTextDocument>
 #include <QTimer>
 #include <QToolButton>
+#include <QVBoxLayout>
 #include <QVersionNumber>
 
 using namespace std::chrono_literals;
@@ -87,6 +89,16 @@ public:
         return byLetters ? byLetters < 0 : text() < other.text();
     }
 };
+
+// For the rich-text notice, where a name could otherwise carry markup
+QString escapedNameList(const QStringList& names)
+{
+    QStringList escaped;
+    for (const QString& name : names) {
+        escaped << name.toHtmlEscaped();
+    }
+    return escaped.join(qsl(", "));
+}
 } // namespace
 
 dlgPackageManager::dlgPackageManager(QWidget* parent, Host* pHost)
@@ -214,6 +226,24 @@ void dlgPackageManager::buildShell()
         }
     });
 
+    mpIntro = new QLabel(leftPanel);
+    mpIntro->setObjectName(qsl("packagesIntro"));
+    mpIntro->setWordWrap(true);
+    // Its words change with the view, and a wrapping label's own minimum would hold the column open
+    mpIntro->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+    verticalLayout_left->insertWidget(verticalLayout_left->indexOf(mpViewBar) + 1, mpIntro);
+
+    // Over the rows rather than in their place: the list keeps its size and focus while it is empty
+    mpEmptyState = new QLabel(packageList->viewport());
+    mpEmptyState->setObjectName(qsl("packagesEmptyState"));
+    mpEmptyState->setWordWrap(true);
+    mpEmptyState->setAlignment(Qt::AlignCenter);
+    mpEmptyState->setTextFormat(Qt::PlainText);
+    mpEmptyState->setAttribute(Qt::WA_TransparentForMouseEvents);
+    mpEmptyState->hide();
+    auto* pEmptyStateLayout = new QVBoxLayout(packageList->viewport());
+    pEmptyStateLayout->addWidget(mpEmptyState);
+
     // Empty until the style pass inks it
     mpAction_searchGlyph = lineEdit_searchBar->addAction(QIcon(), QLineEdit::LeadingPosition);
 
@@ -235,6 +265,7 @@ void dlgPackageManager::buildShell()
     mpNotice->hide();
     verticalLayout_left->insertWidget(verticalLayout_left->indexOf(label_importStatus) + 1, mpNotice);
     connect(mpNotice->messageAreaCloseButton, &QAbstractButton::clicked, mpNotice, &QWidget::hide);
+    connect(mpNotice->notificationAreaMessageBox, &QLabel::linkActivated, this, &dlgPackageManager::followNoticeLink);
 
     //: Package manager - button under the list of packages, which opens a file picker
     pushButton_installFile->setText(tr("Install from a file"));
@@ -673,6 +704,7 @@ void dlgPackageManager::setupNavigationButtons()
 // Blocked, or the bar would click the button that has just changed the view
 void dlgPackageManager::syncViewBar()
 {
+    updateIntro();
     if (!mpViewBar) {
         return;
     }
@@ -695,6 +727,8 @@ void dlgPackageManager::slot_installPackageFromFile()
     lastDir = QFileInfo(fileNames.first()).absolutePath();
     settings.setValue(qsl("lastFileDialogLocation"), lastDir);
 
+    // An earlier notice says nothing about this attempt
+    mpNotice->hide();
     const QString failures = installPackageFiles(fileNames);
     resetPackageList();
     comeBackToFront();
@@ -734,6 +768,7 @@ void dlgPackageManager::slot_installPackageFromRepository()
     if (selected.isEmpty()) {
         return;
     }
+    mpNotice->hide();
 
     //: Package manager - cancel button text for download progress dialog
     auto progress = new QProgressDialog(tr("Downloading packages..."), tr("Cancel"), 0, 0, this);
@@ -873,6 +908,8 @@ void dlgPackageManager::slot_installPackageFromRepository()
             const QByteArray data = reply->readAll();
             if (file->write(data) != data.size()) {
                 qWarning() << "dlgPackageManager::slot_installMultiple() ERROR - failed to write downloaded data:" << file->errorString();
+                // The abort reports itself as a cancelled transfer, which would hide the disk's own reason
+                reply->setProperty("writeError", file->errorString());
                 reply->abort();
             }
         });
@@ -896,8 +933,19 @@ void dlgPackageManager::slot_installPackageFromRepository()
             }
 
             if (reply->error() != QNetworkReply::NoError) {
-                //: Package manager: network error, package couldn't be downloaded
-                QMessageBox::warning(this, tr("Installation Failed"), tr("Package '%1' could not be downloaded due to a network error").arg(packageName));
+                QString why;
+                if (const QString writeError = reply->property("writeError").toString(); !writeError.isEmpty()) {
+                    //: Package manager: the downloaded package could not be written to the profile folder. %1 is the package name, %2 the reason given by the operating system
+                    why = tr("Package '%1' could not be saved to your profile folder: %2").arg(packageName, writeError);
+                } else if (reply->error() == QNetworkReply::OperationCanceledError) {
+                    // Not the player's cancel, which returned above: the request's transfer timeout ends it this way
+                    //: Package manager: the download of a package stopped because no data arrived for too long. %1 is the package name
+                    why = tr("Package '%1' could not be downloaded: the server took too long to answer.").arg(packageName);
+                } else {
+                    //: Package manager: network error, package couldn't be downloaded. %1 is the package name, %2 the error the network reported, kept so a player can quote it when asking for help
+                    why = tr("Package '%1' could not be downloaded due to a network error: %2").arg(packageName, reply->errorString());
+                }
+                QMessageBox::warning(this, tr("Installation Failed"), why);
                 pendingDownloads->remove(packageName);
             }
 
@@ -1110,12 +1158,16 @@ QString dlgPackageManager::packageWebsiteUrl(const QString& packageName) const
 
 // Returns what to tell the user about refused removals, empty if none. Split from the slot so the
 // wording can be tested: the dialog has no Lua entry point and the box below blocks.
-QString dlgPackageManager::removePackages(const QStringList& packageNames)
+QString dlgPackageManager::removePackages(const QStringList& packageNames, QStringList* pRemoved)
 {
     QStringList refusedWhileSaving;
     QStringList noLongerInstalled;
     for (const QString& package : packageNames) {
         if (mpHost->uninstallPackage(package, enums::PackageModuleType::Package)) {
+            // Answered yes but still installed: deferred behind its own install, or put back by a handler
+            if (pRemoved && !mpHost->mInstalledPackages.contains(package)) {
+                pRemoved->append(package);
+            }
             continue;
         }
         // Otherwise the package went after the row was drawn (a sibling in this selection can remove it
@@ -1148,7 +1200,10 @@ void dlgPackageManager::slot_removePackages()
         selectedPackages << item->text();
     }
 
-    const QString msg = removePackages(selectedPackages);
+    mpNotice->hide();
+    QStringList removedPackages;
+    const QString msg = removePackages(selectedPackages, &removedPackages);
+    showRemovedNotice(removedPackages);
     if (!msg.isEmpty()) {
         //: Title of the dialog that says why a package the user asked to remove was not removed
         QMessageBox::warning(this, tr("Removal failed"), msg);
@@ -1222,6 +1277,7 @@ void dlgPackageManager::slot_searchTextChanged(const QString& searchText)
             }
         }
     }
+    updateEmptyState();
 }
 
 void dlgPackageManager::slot_setPackageList()
@@ -1277,6 +1333,7 @@ void dlgPackageManager::slot_setPackageList()
         }
     }
 
+    updateEmptyState();
     packageList->setCurrentRow(0);
     // The buttons follow the view, which no selection signal reports
     slot_toggleInstallRepoButton();
@@ -1357,8 +1414,115 @@ void dlgPackageManager::showImportStatus(const QString& message)
     mpNotice->notificationAreaIconLabelError->hide();
     mpNotice->notificationAreaIconLabelInformation->hide();
     mpNotice->notificationAreaIconLabelWarning->show();
-    mpNotice->notificationAreaMessageBox->setText(message);
+    mNoticeMessage = message;
+    inkNotice();
     mpNotice->show();
+}
+
+// Removal asks for no confirmation, so the notice is what says what went and, for a package
+// the online listing holds, links to where it can be had again
+void dlgPackageManager::showRemovedNotice(const QStringList& removedPackages)
+{
+    if (!mpNotice || removedPackages.isEmpty()) {
+        return;
+    }
+
+    QStringList listed;
+    for (const QString& package : removedPackages) {
+        if (packageLookup.contains(package)) {
+            listed << package;
+        }
+    }
+    mReinstallPackage = listed.size() == 1 ? listed.constFirst() : QString();
+
+    //: Package manager - notice shown after packages were removed from the profile. %1 is a comma separated list of their names
+    QString message = tr("Removed %1.").arg(escapedNameList(removedPackages));
+    if (listed.size() == 1 && removedPackages.size() == 1) {
+        //: Package manager - follows "Removed <package>." when the package is in the online listing. Keep the <a> tag: it is the link that opens the Explore view on that package
+        message += qsl(" ") + tr("You can install it again from <a href=\"explore\">Explore</a>.");
+    } else if (!listed.isEmpty()) {
+        //: Package manager - follows "Removed <packages>." for the ones in the online listing. %1 is a comma separated list of their names, which may be a single name. Keep the <a> tag: it is the link that opens the Explore view
+        message += qsl(" ") + tr("%1 can be installed again from <a href=\"explore\">Explore</a>.").arg(escapedNameList(listed));
+    }
+
+    mpNotice->notificationAreaIconLabelError->hide();
+    mpNotice->notificationAreaIconLabelWarning->hide();
+    mpNotice->notificationAreaIconLabelInformation->show();
+    mNoticeMessage = message;
+    inkNotice();
+    mpNotice->show();
+}
+
+void dlgPackageManager::inkNotice()
+{
+    if (!mpNotice) {
+        return;
+    }
+    mpNotice->notificationAreaMessageBox->setText(uiDesign::withLinkColour(mNoticeMessage, uiDesign::themeTokens().accentText));
+}
+
+void dlgPackageManager::followNoticeLink(const QString& link)
+{
+    if (link != qsl("explore")) {
+        return;
+    }
+    mpNotice->hide();
+    pushButton_explore->click();
+    if (!mReinstallPackage.isEmpty()) {
+        lineEdit_searchBar->setText(mReinstallPackage);
+        // A search does not choose a row, and Install acts on the chosen ones
+        if (const auto rows = packageList->findItems(mReinstallPackage, Qt::MatchExactly); !rows.isEmpty()) {
+            packageList->setCurrentItem(rows.constFirst());
+        }
+    }
+}
+
+void dlgPackageManager::updateIntro()
+{
+    if (!mpIntro) {
+        return;
+    }
+    switch (mCurrentView) {
+    case NavigationView::Explore:
+        //: Package manager - one line under the Explore / Installed / Updates tabs while Explore is chosen, saying what a package is
+        mpIntro->setText(tr("Packages are add-ons that other players share: scripts, maps and screen layouts. Many are made for one game."));
+        break;
+    case NavigationView::Installed:
+        //: Package manager - one line under the Explore / Installed / Updates tabs while Installed is chosen
+        mpIntro->setText(tr("Packages add scripts, maps and screen layouts to this profile. These are the ones it has."));
+        break;
+    case NavigationView::Updates:
+        //: Package manager - one line under the Explore / Installed / Updates tabs while Updates is chosen
+        mpIntro->setText(tr("Installed packages that have a newer version in the online listing."));
+        break;
+    }
+}
+
+void dlgPackageManager::updateEmptyState()
+{
+    if (!mpEmptyState) {
+        return;
+    }
+    if (packageList->count()) {
+        mpEmptyState->hide();
+        return;
+    }
+
+    const QString searchText = lineEdit_searchBar->text();
+    if (mCurrentView != NavigationView::Installed && packageLookup.isEmpty()) {
+        //: Package manager - shown in the empty list of the Explore or Updates view when the online listing of packages has not been downloaded or cannot be read
+        mpEmptyState->setText(tr("The online listing of packages is not available: it is still downloading, or the download failed. Reopen the Package Manager to try again."));
+    } else if (!searchText.isEmpty()) {
+        //: Package manager - shown in the empty list when the search box matches nothing. %1 is what was typed in the search box
+        mpEmptyState->setText(tr("No packages match '%1'.").arg(searchText));
+    } else if (mCurrentView == NavigationView::Installed) {
+        //: Package manager - shown in the empty list of the Installed view
+        mpEmptyState->setText(tr("This profile has no packages yet. Find some under Explore."));
+    } else {
+        //: Package manager - shown in the empty list of the Updates view
+        mpEmptyState->setText(tr("All packages are up to date."));
+    }
+    mpEmptyState->show();
 }
 
 // Every index read relists Explore and Updates, so no row should get here; a blank pane would read as a broken dialog
@@ -1400,7 +1564,8 @@ void dlgPackageManager::applyPackageManagerShellStyle()
                               // Only its QTabBar rules apply; ::pane and ::tab-bar miss on a plain widget, and the bar
                               // draws its own hairline
                               + (designedTabs ? uiDesign::tabBarStyleSheet(qsl("#leftPanel"), tokens, uiDesign::scmTabPaneInset, mpViewBar->layoutDirection()) : QString())
-                              + uiDesign::inputStyleSheet(tokens, leftHeight, qsl("#leftPanel")) + uiDesign::buttonStyleSheet(tokens, leftHeight, qsl("#leftPanel"));
+                              + uiDesign::inputStyleSheet(tokens, leftHeight, qsl("#leftPanel")) + uiDesign::buttonStyleSheet(tokens, leftHeight, qsl("#leftPanel"))
+                              + qsl("#packagesIntro, #packagesEmptyState { color: %1; background: transparent; }").arg(tokens.mutedText.name());
     leftPanel->setStyleSheet(leftRules);
 
     packageList->setStyleSheet(uiDesign::itemRowStyleSheet(qsl("QListWidget#packageList"), tokens, tokens.pane, PackageItemDelegate::cRowGutter)
@@ -1474,6 +1639,10 @@ void dlgPackageManager::applyPackageManagerShellStyle()
     // The toggles hand Install the glyph just tinted for its view
     slot_toggleInstallRepoButton();
     slot_toggleRemoveButton();
+
+    if (!mNoticeMessage.isEmpty()) {
+        inkNotice();
+    }
 
     if (QToolButton* pClose = mpNotice ? mpNotice->messageAreaCloseButton : nullptr) {
         pClose->setIcon(uiDesign::tintedIcon(qsl(":/icons/editor-clear.svg"), tokens));

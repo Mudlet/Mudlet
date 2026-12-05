@@ -17,16 +17,21 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 
+#include <QLabel>
+#include <QLineEdit>
+#include <QListWidget>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
 #include "Host.h"
+#include "MudletApp.h"
 #include "MudletInstanceCoordinator.h"
 #include "PortableModeTestHelper.h"
 #include "ProfileTestHelper.h"
 #include "TLuaInterpreter.h"
 #include "TelnetServerStub.h"
 #include "dlgPackageManager.h"
+#include "dlgSystemMessageArea.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
@@ -112,7 +117,8 @@ private slots:
                  "The sysUninstall handler could not be registered");
 
         auto* manager = new dlgPackageManager(nullptr, host);
-        const QString msg = manager->removePackages(QStringList({qsl("removal-a"), qsl("removal-b")}));
+        QStringList removed;
+        const QString msg = manager->removePackages(QStringList({qsl("removal-a"), qsl("removal-b")}), &removed);
         delete manager;
 
         QVERIFY2(!host->mInstalledPackages.contains(qsl("removal-a")), "SETUP: the package the user named was not removed at all");
@@ -122,6 +128,8 @@ private slots:
 
         QVERIFY2(!msg.contains(qsl("being saved")), qPrintable(qsl("A package a handler had already removed was blamed on a profile save: %1").arg(msg)));
         QVERIFY2(msg.contains(qsl("no longer installed")) && msg.contains(qsl("removal-b")), qPrintable(qsl("The package that had gone was not named as such: %1").arg(msg)));
+        // The notice names these, and must not also claim the one the box says there was nothing to remove of
+        QCOMPARE(removed, QStringList{qsl("removal-a")});
     }
 
     // The other half of the same wording: a save really running is still the
@@ -203,6 +211,75 @@ private slots:
         host->waitForProfileSave();
     }
 
+    // Removal takes effect at once, with no box to confirm it, so the window has to say what went
+    // and, for a package from the online listing, where it can be had again
+    void test_aRemovalSaysWhatWentAndWhereToGetItBack()
+    {
+        auto* host = startProfile();
+        QVERIFY2(host, "Could not start the profile");
+
+        QFile index(MudletApp::getMudletPath(enums::profileHomePath, mpHostname + QDir::separator() + qsl("mpkg.packages.json")));
+        QVERIFY(index.open(QIODevice::WriteOnly));
+        QVERIFY(index.write(R"({"packages": [{"mpackage": "removal-listed"}, {"mpackage": "removal-pair-a"}, {"mpackage": "removal-pair-b"}]})") > 0);
+        index.close();
+
+        host->mInstalledPackages << qsl("removal-listed") << qsl("removal-local<b>") << qsl("removal-pair-a") << qsl("removal-pair-b");
+        auto* manager = new dlgPackageManager(nullptr, host);
+        manager->show();
+        auto* notice = manager->findChild<dlgSystemMessageArea*>(qsl("packagesNotice"));
+        QVERIFY(notice);
+
+        const auto removeRow = [manager](const QString& name) {
+            const auto rows = manager->packageList->findItems(name, Qt::MatchExactly);
+            if (rows.size() != 1) {
+                return false;
+            }
+            manager->packageList->setCurrentItem(rows.constFirst(), QItemSelectionModel::ClearAndSelect);
+            manager->pushButton_remove->click();
+            return true;
+        };
+
+        QVERIFY2(removeRow(qsl("removal-listed")), "SETUP: the listed package is not in the Installed view");
+        QVERIFY2(!host->mInstalledPackages.contains(qsl("removal-listed")), "SETUP: the package was not removed");
+        QVERIFY2(notice->isVisible(), "a removal says nothing about what was removed");
+        QVERIFY2(notice->notificationAreaIconLabelInformation->isVisibleTo(notice), "a removal that went as asked is shown as a warning");
+        const QString listedMessage = notice->notificationAreaMessageBox->text();
+        QVERIFY2(listedMessage.contains(qsl("Removed removal-listed.")), qPrintable(listedMessage));
+        QVERIFY2(listedMessage.contains(qsl("href=\"explore\"")), qPrintable(qsl("a package from the online listing is not linked back to Explore: %1").arg(listedMessage)));
+
+        emit notice->notificationAreaMessageBox->linkActivated(qsl("explore"));
+        QVERIFY2(manager->pushButton_explore->isChecked(), "the link does not open Explore");
+        QCOMPARE(manager->lineEdit_searchBar->text(), qsl("removal-listed"));
+        QCOMPARE(rowNames(manager), QStringList{qsl("removal-listed")});
+        QVERIFY2(manager->pushButton_installRepo->isEnabled(), "the package the link found is not chosen, so Install cannot act on it");
+        QVERIFY2(!notice->isVisible(), "the notice stays after its link was followed");
+
+        manager->pushButton_installed->click();
+        QVERIFY2(removeRow(qsl("removal-local<b>")), "SETUP: the local package is not in the Installed view");
+        const QString localMessage = notice->notificationAreaMessageBox->text();
+        QVERIFY2(localMessage.contains(qsl("Removed removal-local&lt;b&gt;.")), qPrintable(qsl("the name was not given, or not escaped for the rich-text notice: %1").arg(localMessage)));
+        QVERIFY2(!localMessage.contains(qsl("explore")), qPrintable(qsl("a package the online listing does not hold is sent to Explore: %1").arg(localMessage)));
+
+        // Several at once: every one named, and the link has no single package to look for
+        manager->packageList->clearSelection();
+        for (const QString& name : {qsl("removal-pair-a"), qsl("removal-pair-b")}) {
+            const auto rows = manager->packageList->findItems(name, Qt::MatchExactly);
+            QCOMPARE(rows.size(), 1);
+            rows.constFirst()->setSelected(true);
+        }
+        QCOMPARE(manager->packageList->selectedItems().size(), 2);
+        manager->pushButton_remove->click();
+        const QString pairMessage = notice->notificationAreaMessageBox->text();
+        QVERIFY2(pairMessage.contains(qsl("removal-pair-a")) && pairMessage.contains(qsl("removal-pair-b")) && pairMessage.contains(qsl("href=\"explore\"")), qPrintable(pairMessage));
+        QVERIFY2(!pairMessage.contains(qsl("removal-local")), qPrintable(qsl("the notice still carries an earlier removal: %1").arg(pairMessage)));
+        emit notice->notificationAreaMessageBox->linkActivated(qsl("explore"));
+        QVERIFY2(manager->pushButton_explore->isChecked(), "the link does not open Explore");
+        QVERIFY2(manager->lineEdit_searchBar->text().isEmpty(), qPrintable(qsl("the link searched for '%1' after several packages went").arg(manager->lineEdit_searchBar->text())));
+
+        delete manager;
+        host->waitForProfileSave();
+    }
+
 private:
     QStringList rowNames(dlgPackageManager* manager) const
     {
@@ -225,10 +302,7 @@ private:
         return mudlet::self()->getActiveHost();
     }
 
-    void deleteProfileDirectory(const QString& profileName)
-    {
-        TestProfile::removeProfileDirectory(profileName);
-    }
+    void deleteProfileDirectory(const QString& profileName) { TestProfile::removeProfileDirectory(profileName); }
 };
 
 #include "PackageManagerRemovalTest.moc"

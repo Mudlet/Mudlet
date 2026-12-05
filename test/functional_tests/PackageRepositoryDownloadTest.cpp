@@ -542,6 +542,26 @@ private slots:
         QTRY_VERIFY_WITH_TIMEOUT(settle() && manager.isNull(), 15s);
     }
 
+    // The words the network gave are what a player can quote when asking for help
+    void test_aFailedDownloadSaysWhatTheNetworkSaid()
+    {
+        mpProxy->setAnswer(StubProxy::Answer::Refuse);
+        MessageBoxDismisser dismisser;
+
+        QPointer<dlgPackageManager> manager = openManagerListing({repositoryEntry(qsl("unreachable-package"), qsl("unreachable-package.mpackage"))});
+        QVERIFY2(selectPackages(manager, {qsl("unreachable-package")}), "The package under test was not listed in the Explore view");
+        QVERIFY(QMetaObject::invokeMethod(manager, "slot_installPackageFromRepository"));
+
+        QTRY_VERIFY_WITH_TIMEOUT(!dismisser.seen().isEmpty(), 15s);
+        const QString message = dismisser.seen().constFirst();
+        const QRegularExpressionMatch reason = QRegularExpression(qsl("network error: (.+)$")).match(message);
+        QVERIFY2(reason.hasMatch() && !reason.captured(1).trimmed().isEmpty(), qPrintable(qsl("The failure does not say what the network reported: %1").arg(message)));
+
+        QTRY_VERIFY_WITH_TIMEOUT(settle() && !downloadDialogStillUp(manager), 15s);
+        manager->close();
+        QTRY_VERIFY_WITH_TIMEOUT(settle() && manager.isNull(), 15s);
+    }
+
     // A selected package the repository index cannot answer for never gets as far
     // as a request, so no reply will ever end the batch on its behalf: the count
     // has to be settled where the selection is refused, and the batch closed after
@@ -1027,6 +1047,32 @@ private slots:
         QVERIFY2(manager->pushButton_explore->isChecked(), "Listing the downloaded index left the Explore view");
         const QString shownAfter = manager->packageDescription->toPlainText();
         QVERIFY2(!shownAfter.contains(qsl("not available")), qPrintable(qsl("The index was listed but the details pane still said it was not available: \"%1\"").arg(shownAfter)));
+
+        manager->close();
+        QTRY_VERIFY_WITH_TIMEOUT(settle() && manager.isNull(), 15s);
+    }
+
+    // With no listing there is nothing to search and nothing to compare versions against, so neither
+    // an empty search nor an empty Updates list may be blamed on the player or called up to date
+    void test_anEmptyListWithNoListingSaysTheListingIsMissing()
+    {
+        mpProxy->setAnswer(StubProxy::Answer::Refuse);
+        QFile::remove(qsl("%1/mpkg.packages.json").arg(profileHome()));
+
+        QPointer<dlgPackageManager> manager = new dlgPackageManager(nullptr, mpHost);
+        manager->show();
+        auto* pEmpty = manager->findChild<QLabel*>(qsl("packagesEmptyState"));
+        QVERIFY(pEmpty);
+        // Let the refused download finish, so this is the state a player offline is left in
+        QTRY_VERIFY_WITH_TIMEOUT(settle() && manager->findChildren<QNetworkAccessManager*>().isEmpty(), 15s);
+
+        manager->pushButton_explore->click();
+        QVERIFY2(pEmpty->isVisible() && pEmpty->text().contains(qsl("not available")), qPrintable(qsl("Explore with no listing says: %1").arg(pEmpty->text())));
+        manager->lineEdit_searchBar->setText(qsl("anything"));
+        QVERIFY2(pEmpty->isVisible() && pEmpty->text().contains(qsl("not available")), qPrintable(qsl("a search with no listing to search says: %1").arg(pEmpty->text())));
+
+        manager->pushButton_updates->click();
+        QVERIFY2(pEmpty->isVisible() && pEmpty->text().contains(qsl("not available")), qPrintable(qsl("Updates with no listing to compare against says: %1").arg(pEmpty->text())));
 
         manager->close();
         QTRY_VERIFY_WITH_TIMEOUT(settle() && manager.isNull(), 15s);
