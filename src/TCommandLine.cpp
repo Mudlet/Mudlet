@@ -43,7 +43,9 @@
 #include <hunspell/hunspell.h>
 
 #include <QAbstractTextDocumentLayout>
+#include <QDragLeaveEvent>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QKeyEvent>
 #include <QLineEdit>
 #include <QMimeData>
@@ -1414,6 +1416,19 @@ void TCommandLine::mouseReleaseEvent(QMouseEvent* event)
     // menu handling - and which accepts the event:
     QPlainTextEdit::mouseReleaseEvent(event);
     mudlet::self()->activateProfile(mpHost);
+}
+
+// QPlainTextEdit's only timer is its drag-select autoscroll, and a text drag takes the release that would stop it; each
+// tick then starts another drag, and closing the profile inside that drag's event loop deletes this widget under Qt.
+void TCommandLine::timerEvent(QTimerEvent* event)
+{
+    if (!(QGuiApplication::mouseButtons() & Qt::LeftButton)) {
+        // Stops the timer without the selection and cursor changes a faked release would make
+        QDragLeaveEvent stopAutoScroll;
+        QPlainTextEdit::dragLeaveEvent(&stopAutoScroll);
+        return;
+    }
+    QPlainTextEdit::timerEvent(event);
 }
 
 void TCommandLine::enterCommand(QKeyEvent* event)
