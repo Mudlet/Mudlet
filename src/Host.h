@@ -176,6 +176,8 @@ class Host : public QObject
     friend class XMLimport;
     // Allows the functional test to call closeChildren() on its own:
     friend class HostWidgetDecouplingTest;
+    // Allows the functional test to set caret mode without the console's focus hand-off:
+    friend class DocumentCaretTest;
     // Allows the functional test to answer the keychain lookup in place of a keychain:
     friend class TelnetLatePasswordTest;
     friend class PasswordEntryPolicyTest;
@@ -829,6 +831,14 @@ public:
     // writes the value back through setConfig() would loop.
     void raiseSettingChangedEvent(const QString& settingName, const bool value);
     void setEnableClosedCaption(const bool state);
+    // Tells the game, and ends any Markdown under way when turned off
+    void setEnableMarkdown(const bool state);
+    // Whether formatted text may be laid out as a page: the checkbox in Settings, Main display
+    bool pageLayoutEnabled() const { return mPageLayoutEnabled; }
+    void setPageLayoutEnabled(bool enabled);
+    bool pageLayoutWanted() const { return mEnableMarkdown && mPageLayoutEnabled && mFormattedTextSeen; }
+    // Shows the view the settings ask for in the profile's main console
+    void updateMainWindowView();
     void setAdvertiseScreenReader(const bool state);
     void setAccessibleLabels(const bool state);
     void setAnnounceIncomingText(const bool state);
@@ -1532,6 +1542,10 @@ public:
     // sending links Mudlet will not render. It is checked as sequences are
     // decoded, so links already drawn in the buffer stay clickable.
     bool mEnableOSC8Hyperlinks = true;
+    bool mEnableMarkdown = true;
+    // Whether the game has ever sent this profile formatted text; saved, and set even with the page layout off, so that
+    // turning it on later lays the text out at once
+    bool mFormattedTextSeen = false;
 
     enum class BlankLineBehaviour { Show, Hide, ReplaceWithSpace };
     Q_ENUM(BlankLineBehaviour)
@@ -1664,6 +1678,7 @@ public slots:
 
 private slots:
     void slot_purgeTemps();
+    void slot_formattedTextArrived();
     void slot_saveProfileAfterPackageChange();
 
 private:
@@ -1674,6 +1689,7 @@ private:
     void markSelectionDirty(TConsoleModel& model);
     // False if the map cannot be loaded; true with no console view, which has no mapper to show it in.
     bool prepareMapperForMapLoad();
+    bool mPageLayoutEnabled = true;
     // Stores a boolean setting and tells scripts about it.
     void changeSetting(bool& setting, const bool state, const QString& settingName);
     void setBorders(const QMargins);

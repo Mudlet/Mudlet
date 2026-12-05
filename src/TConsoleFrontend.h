@@ -351,6 +351,9 @@ public:
     // Caret navigation of the text: on moves keyboard focus to it, grabbing the keyboard on Windows and Linux;
     // off releases that and makes the command line its focus proxy again.
     virtual void setCaretMode(bool enabled) = 0;
+    // Shows the page layout in the main window, or the grid; the developer switch keeps the page layout shown either way
+    virtual void showPageLayout(bool wanted) = 0;
+    virtual bool pageLayoutShown() const = 0;
     // The mouse pointer's position relative to the frame labels are placed in, below and right of any button
     // bars; it can lie outside that frame. None from a frontend with no window until its app says where it is.
     virtual std::optional<QPoint> mousePosition() const = 0;

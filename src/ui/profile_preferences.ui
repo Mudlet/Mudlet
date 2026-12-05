@@ -382,6 +382,35 @@
             </property>
            </widget>
           </item>
+          <item row="3" column="0" colspan="2">
+           <widget class="QCheckBox" name="checkBox_enableMarkdown">
+            <property name="toolTip">
+             <string>&lt;p&gt;A game that asks for it can send formatted text written in Markdown: headings, lists, tables, code and links. Uncheck to see that text as the game sent it and to stop telling games that Mudlet shows Markdown.&lt;/p&gt;</string>
+            </property>
+            <property name="accessibleDescription">
+             <string>When checked, Markdown from the game is shown as formatted text and Mudlet tells games it can show it. When unchecked, the text is shown as sent and the capability is not advertised.</string>
+            </property>
+            <property name="text">
+             <string>Show formatted text (Markdown) from the game</string>
+            </property>
+           </widget>
+          </item>
+          <item row="4" column="0" colspan="2">
+           <widget class="QCheckBox" name="checkBox_pageLayout">
+            <property name="toolTip">
+             <string>&lt;p&gt;When the game sends formatted text, the main window lays it out as a page: larger headings, tables drawn as tables, and text wrapped to the window's width. The main window changes the first time the game sends some, and stays that way for this profile. It needs &quot;Show formatted text (Markdown) from the game&quot; on. Triggers, scripts and logs see the same text either way.&lt;/p&gt;</string>
+            </property>
+            <property name="accessibleDescription">
+             <string>When checked, the main window lays formatted text from the game out as a page, with larger headings, tables drawn as tables and text wrapped to the window's width, from the first time the game sends some, and keeps doing so for this profile. It needs Show formatted text (Markdown) from the game on. Triggers, scripts and logs see the same text either way.</string>
+            </property>
+            <property name="text">
+             <string>Lay formatted text out as a page</string>
+            </property>
+            <property name="checked">
+             <bool>true</bool>
+            </property>
+           </widget>
+          </item>
          </layout>
         </widget>
        </item>
@@ -4965,10 +4994,10 @@ you can use it but there could be issues with aligning columns of text</string>
           <item row="6" column="0" colspan="2">
            <widget class="QCheckBox" name="checkBox_enableBlinkText">
             <property name="toolTip">
-             <string>&lt;p&gt;When enabled, text with the blinking attribute (SGR codes 5 and 6) is displayed with a smooth pulsing effect. When disabled, blinking text is shown in italics instead.&lt;/p&gt;</string>
+             <string>&lt;p&gt;When enabled, text with the blinking attribute (SGR codes 5 and 6) is displayed with a smooth pulsing effect, and so is the mark a game puts on a message that shows work still in progress, in the page layout. When disabled, blinking text is shown in italics instead, and nothing pulses.&lt;/p&gt;</string>
             </property>
             <property name="accessibleDescription">
-             <string>When enabled, text with the blinking attribute (SGR codes 5 and 6) is displayed with a smooth pulsing effect. When disabled, blinking text is shown in italics instead.</string>
+             <string>When enabled, text with the blinking attribute (SGR codes 5 and 6) is displayed with a smooth pulsing effect, and so is the mark a game puts on a message that shows work still in progress, in the page layout. When disabled, blinking text is shown in italics instead, and nothing pulses.</string>
             </property>
             <property name="text">
              <string>Enable blinking text</string>
@@ -5800,6 +5829,8 @@ you can use it but there could be issues with aligning columns of text</string>
   <tabstop>acceptServerGUI</tabstop>
   <tabstop>acceptServerMedia</tabstop>
   <tabstop>checkBox_enableOSC8Hyperlinks</tabstop>
+  <tabstop>checkBox_enableMarkdown</tabstop>
+  <tabstop>checkBox_pageLayout</tabstop>
   <tabstop>mIsToLogInHtml</tabstop>
   <tabstop>lineEdit_logFileFolder</tabstop>
   <tabstop>comboBox_logFileNameFormat</tabstop>
