@@ -176,6 +176,16 @@ private:
     static constexpr int kDisplayOverlayBandRows = 3;
     static constexpr int kDisplayOverlayPaints = 400;
 
+    // Several screens, so that measureFullRedraws() never paints one twice in a row
+    static constexpr int kBlockCorpusLines = 600;
+    static constexpr int kBlockSolidRunLength = 20;
+    // Wider than the pane, so every cell on screen holds one, and short of the
+    // wrap width benchDisplayBlocks() sets, so no line wraps onto a second one
+    static constexpr int kBlockLineCells = 400;
+    static constexpr int kBlockWrapAt = 500;
+    // benchDisplayBlocks()'s letters rows, by shape, for its blocks rows to report against
+    QHash<QString, double> mLetterPaintMs;
+
     enum class LineShape {
         Prompt,
         Damage,
@@ -1328,60 +1338,13 @@ private slots:
         const int bufferedLines = host->mainConsoleView()->buffer.getLastLineNumber();
         QVERIFY2(bufferedLines > 1000, qPrintable(qsl("console buffer only holds %1 lines - the pipeline did not process the corpus").arg(bufferedLines)));
 
-        // Sized through the main window rather than the pane: TTextEdit takes its
-        // row count from its VISIBLE region, so a pane resized on its own stays
-        // clipped by its unchanged parents and quietly redraws a fraction of
-        // itself at a flattering speed.
-        mudlet::self()->resize(kDisplayWindowWidth, kDisplayWindowHeight);
-
         TTextEdit* pane = host->mainConsoleView()->mUpperPane;
         QVERIFY(pane);
-        QVERIFY2(pane->visibleRegion().boundingRect().height() >= pane->height(),
-                 qPrintable(qsl("the display pane is %1px tall but only %2px of it are unclipped, so this would time a partial redraw")
-                                    .arg(pane->height())
-                                    .arg(pane->visibleRegion().boundingRect().height())));
-        const int rows = pane->getScreenHeight();
-        QVERIFY2(rows > 1, qPrintable(qsl("the display pane draws %1 rows, which is too few to describe a console").arg(rows)));
-
-        // scrollTo(line) draws the rows ending just ABOVE line, so `rows` is the
-        // first argument that fills the pane. Advancing by more than one screenful
-        // per paint keeps drawForeground()'s scroll shortcut from serving any
-        // part of a frame from the previous one, so every paint is a full redraw.
-        const int stride = rows + 1;
-        const int span = std::max(1, bufferedLines - rows);
-
-        QPixmap target(pane->size());
-        target.fill(Qt::magenta);
-        // Rendered at the position the timed loop starts from, so what is proven
-        // here is a frame the loop actually draws.
-        pane->scrollTo(rows);
-        pane->render(&target);
-        // Proves text really reaches the pixmap, and keeps first-paint costs -
-        // glyph caches, the pane's own cached screen - out of the timed passes.
-        QVERIFY2(frameHasContent(target.toImage()), "the rendered frame is a single flat colour - nothing was drawn, so the timings below would describe an empty widget");
-
-        // drawForeground() only skips its scroll shortcut while the scroll
-        // between two paints exceeds the rows on screen, and imageTopLine() is the
-        // very offset it differences to decide that. Prove the stride clears it:
-        // otherwise most of each frame is served from the previous one and the
-        // timings describe a partial redraw, several times too fast, with every
-        // other assertion here still passing.
-        const int firstTop = pane->imageTopLine();
-        pane->scrollTo(rows + stride);
-        const int steppedTop = pane->imageTopLine();
-        QVERIFY2(qAbs(steppedTop - firstTop) > rows,
-                 qPrintable(qsl("a %1-line stride moves the top line by %2 on a %3-row screen, so consecutive paints would share cached rows").arg(stride).arg(qAbs(steppedTop - firstTop)).arg(rows)));
-
-        double best = std::numeric_limits<double>::max();
-        for (int pass = 0; pass < kDisplayPasses; ++pass) {
-            QElapsedTimer timer;
-            timer.start();
-            for (int i = 0; i < kDisplayPaints; ++i) {
-                pane->scrollTo(rows + (i * stride) % span);
-                pane->render(&target);
-            }
-            best = std::min(best, timer.nsecsElapsed() / 1.0e9);
-        }
+        FullRedrawResult result;
+        measureFullRedraws(pane, bufferedLines, result);
+        QVERIFY2(!QTest::currentTestFailed(), "the full-redraw pass did not produce a usable measurement");
+        const int rows = result.rows;
+        const double best = result.bestPassSeconds;
 
         const double paintsPerSec = kDisplayPaints / best;
         emitMetric("display_paints_per_sec", paintsPerSec);
@@ -1390,7 +1353,7 @@ private slots:
         // the compare script refuses to look past, because a font or layout
         // difference between two builds means they did not draw the same thing.
         emitMetric("display_rows_per_paint", static_cast<qint64>(rows));
-        emitMetric("display_cols_per_paint", static_cast<qint64>(pane->getColumnCount()));
+        emitMetric("display_cols_per_paint", static_cast<qint64>(result.columns));
         // Not the workload but the surface under it, and an invariant for the
         // same reason: every display timing below is paid per device pixel,
         // while every other invariant here is logical and so identical at any
@@ -1399,6 +1362,71 @@ private slots:
         emitMetric("display_device_pixel_ratio", pane->devicePixelRatioF());
         // Lines/s the display can sustain, directly comparable to text_lines_per_sec.
         emitMetric("display_lines_per_sec", paintsPerSec * rows);
+    }
+
+    void benchDisplayBlocks_data()
+    {
+        QTest::addColumn<QString>("shape");
+        QTest::addColumn<int>("runLength");
+        QTest::addColumn<bool>("blocks");
+        // Each shape's letters row first: the blocks row reports its cost against it.
+        // A color change on every cell is a picture drawn a cell at a time, such
+        // as a logo in half blocks; long runs are walls and filled areas on a map.
+        QTest::newRow("art letters") << qsl("art") << 1 << false;
+        QTest::newRow("art blocks") << qsl("art") << 1 << true;
+        QTest::newRow("solid letters") << qsl("solid") << kBlockSolidRunLength << false;
+        QTest::newRow("solid blocks") << qsl("solid") << kBlockSolidRunLength << true;
+    }
+
+    // Block elements are filled as rectangles rather than drawn from the font,
+    // which takes them out of the glyph cache's one-call-per-color batching.
+    // Full redraws of a screen packed with them, against the same screen and
+    // colors with letters in their place, show what that costs where it is
+    // paid most.
+    void benchDisplayBlocks()
+    {
+        QFETCH(QString, shape);
+        QFETCH(int, runLength);
+        QFETCH(bool, blocks);
+
+        Host* host = startProfile();
+        QVERIFY(host);
+        QVERIFY(noTriggersAreRunningYet(host));
+        host->getLuaInterpreter()->compileAndExecuteScript(qsl("setWindowWrap(\"main\", %1)").arg(kBlockWrapAt));
+        QCOMPARE(host->mainConsoleView()->buffer.mWrapAt, kBlockWrapAt);
+
+        QByteArray corpus = generateBlockCorpus(blocks, runLength);
+        host->mTelnet.loopbackTest(corpus);
+        TBuffer& buffer = host->mainConsoleView()->buffer;
+        const int bufferedLines = buffer.getLastLineNumber();
+        QVERIFY2(bufferedLines >= kBlockCorpusLines,
+                 qPrintable(qsl("console buffer only holds %1 lines of the %2 fed").arg(bufferedLines).arg(kBlockCorpusLines)));
+        // Decoded as UTF-8, or the screen holds replacement characters and the
+        // block path is never taken
+        const QString sample = buffer.line(bufferedLines / 2);
+        QVERIFY2(!sample.isEmpty() && (!blocks || std::all_of(sample.cbegin(), sample.cend(), [](const QChar ch) { return ch.unicode() >= 0x2580 && ch.unicode() <= 0x259F; })),
+                 qPrintable(qsl("a buffered line is not the %1 cells fed: \"%2\"").arg(blocks ? qsl("block") : qsl("letter"), sample.left(40))));
+
+        TTextEdit* pane = host->mainConsoleView()->mUpperPane;
+        QVERIFY(pane);
+        FullRedrawResult result;
+        measureFullRedraws(pane, bufferedLines, result);
+        QVERIFY2(!QTest::currentTestFailed(), "the full-redraw pass did not produce a usable measurement");
+        QVERIFY2(result.columns < kBlockLineCells, qPrintable(qsl("the pane is %1 columns wide, so its lines of %2 cells leave part of the screen empty").arg(result.columns).arg(kBlockLineCells)));
+
+        const double paintMs = (result.bestPassSeconds / kDisplayPaints) * 1000.0;
+        const QString kind = blocks ? qsl("blocks") : qsl("letters");
+        emitMetric(qPrintable(qsl("display_%1_%2_paint_ms").arg(kind, shape)), paintMs);
+        // Cells per paint: an invariant, as two builds that drew differently sized
+        // screens did not do the same work.
+        emitMetric(qPrintable(qsl("display_%1_%2_cells").arg(kind, shape)), static_cast<qint64>(result.rows) * result.columns);
+        if (!blocks) {
+            mLetterPaintMs.insert(shape, paintMs);
+            return;
+        }
+        QVERIFY2(mLetterPaintMs.contains(shape), qPrintable(qsl("the %1 letters row has to run before its blocks row").arg(shape)));
+        // Above 1.0 when a screen of blocks costs more to draw than the same screen of letters
+        emitMetric(qPrintable(qsl("display_blocks_%1_cost_ratio").arg(shape)), paintMs / mLetterPaintMs.value(shape));
     }
 
     // benchDisplay() above measures the worst case, a full redraw every paint. A
@@ -1656,6 +1684,113 @@ private:
             }
         }
         return seen ? static_cast<double>(hits) / seen : -1.0;
+    }
+
+    struct FullRedrawResult
+    {
+        double bestPassSeconds = 0.0;
+        int rows = 0;
+        int columns = 0;
+    };
+
+    // The fastest of kDisplayPasses passes of kDisplayPaints full redraws of the
+    // pane, each scrolled more than a screenful from the last.
+    void measureFullRedraws(TTextEdit* pane, const int bufferedLines, FullRedrawResult& result)
+    {
+        // Sized through the main window rather than the pane: TTextEdit takes its
+        // row count from its VISIBLE region, so a pane resized on its own stays
+        // clipped by its unchanged parents and quietly redraws a fraction of
+        // itself at a flattering speed.
+        mudlet::self()->resize(kDisplayWindowWidth, kDisplayWindowHeight);
+
+        QVERIFY2(pane->visibleRegion().boundingRect().height() >= pane->height(),
+                 qPrintable(qsl("the display pane is %1px tall but only %2px of it are unclipped, so this would time a partial redraw")
+                                    .arg(pane->height())
+                                    .arg(pane->visibleRegion().boundingRect().height())));
+        const int rows = pane->getScreenHeight();
+        QVERIFY2(rows > 1, qPrintable(qsl("the display pane draws %1 rows, which is too few to describe a console").arg(rows)));
+
+        // scrollTo(line) draws the rows ending just ABOVE line, so `rows` is the
+        // first argument that fills the pane. Advancing by more than one screenful
+        // per paint keeps drawForeground()'s scroll shortcut from serving any
+        // part of a frame from the previous one, so every paint is a full redraw.
+        const int stride = rows + 1;
+        const int span = std::max(1, bufferedLines - rows);
+
+        QPixmap target(pane->size());
+        target.fill(Qt::magenta);
+        // Rendered at the position the timed loop starts from, so what is proven
+        // here is a frame the loop actually draws.
+        pane->scrollTo(rows);
+        pane->render(&target);
+        // Proves text really reaches the pixmap, and keeps first-paint costs -
+        // glyph caches, the pane's own cached screen - out of the timed passes.
+        QVERIFY2(frameHasContent(target.toImage()), "the rendered frame is a single flat colour - nothing was drawn, so the timings below would describe an empty widget");
+
+        // drawForeground() only skips its scroll shortcut while the scroll
+        // between two paints exceeds the rows on screen, and imageTopLine() is the
+        // very offset it differences to decide that. Prove the stride clears it:
+        // otherwise most of each frame is served from the previous one and the
+        // timings describe a partial redraw, several times too fast, with every
+        // other assertion here still passing.
+        const int firstTop = pane->imageTopLine();
+        pane->scrollTo(rows + stride);
+        const int steppedTop = pane->imageTopLine();
+        QVERIFY2(qAbs(steppedTop - firstTop) > rows,
+                 qPrintable(qsl("a %1-line stride moves the top line by %2 on a %3-row screen, so consecutive paints would share cached rows").arg(stride).arg(qAbs(steppedTop - firstTop)).arg(rows)));
+
+        double best = std::numeric_limits<double>::max();
+        for (int pass = 0; pass < kDisplayPasses; ++pass) {
+            QElapsedTimer timer;
+            timer.start();
+            for (int i = 0; i < kDisplayPaints; ++i) {
+                pane->scrollTo(rows + (i * stride) % span);
+                pane->render(&target);
+            }
+            best = std::min(best, timer.nsecsElapsed() / 1.0e9);
+        }
+        result.bestPassSeconds = best;
+        result.rows = rows;
+        result.columns = pane->getColumnCount();
+    }
+
+    // kBlockCorpusLines lines of kBlockLineCells cells, each a block element or, for
+    // the control, a letter, in 256-color pairs that change every runLength
+    // cells. Both kinds come from one random sequence, so they share every color.
+    static QByteArray generateBlockCorpus(const bool blocks, const int runLength)
+    {
+        // U+2580, 2584, 2588, 258C, 2590, 2596, 2599, 259A, 259D, 259E and 259F in UTF-8
+        static const char* const blockElements[] = {"\xe2\x96\x80",
+                                                    "\xe2\x96\x84",
+                                                    "\xe2\x96\x88",
+                                                    "\xe2\x96\x8c",
+                                                    "\xe2\x96\x90",
+                                                    "\xe2\x96\x96",
+                                                    "\xe2\x96\x99",
+                                                    "\xe2\x96\x9a",
+                                                    "\xe2\x96\x9d",
+                                                    "\xe2\x96\x9e",
+                                                    "\xe2\x96\x9f"};
+        constexpr int kinds = static_cast<int>(std::size(blockElements));
+        std::mt19937 rng(0xB10C5u);
+        auto pick = [&rng](int n) {
+            return static_cast<int>(rng() % static_cast<unsigned>(n));
+        };
+        QByteArray out;
+        for (int line = 0; line < kBlockCorpusLines; ++line) {
+            for (int cell = 0; cell < kBlockLineCells; ++cell) {
+                if (cell % runLength == 0) {
+                    const int foreground = pick(256);
+                    // Never the foreground's own color, or half of every block would vanish
+                    const int background = (foreground + 1 + pick(255)) % 256;
+                    out += "\x1b[38;5;" + QByteArray::number(foreground) + "m\x1b[48;5;" + QByteArray::number(background) + 'm';
+                }
+                const int kind = pick(kinds);
+                out += blocks ? QByteArray(blockElements[kind]) : QByteArray(1, static_cast<char>('A' + kind));
+            }
+            out += "\x1b[0m\r\n";
+        }
+        return out;
     }
 
     struct TailResult
