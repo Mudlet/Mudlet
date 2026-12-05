@@ -8002,7 +8002,6 @@ TChar TBuffer::currentFormat() const
 
 void TBuffer::clear()
 {
-    mSilenceIncomingLines = false;
     // Clearing the display is not gagging: flush any deferred log text before
     // the deleteLines() calls below would discard it, so a received line that
     // was still pending for logging is not lost from the log file.
