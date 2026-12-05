@@ -45,6 +45,7 @@
 #include "TTextProperties.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstring>
@@ -77,6 +78,70 @@
 #include <optional>
 
 using namespace std::chrono_literals;
+
+namespace {
+// Part of a cell, in eighths of its width and height
+struct CellPart
+{
+    quint8 left, right, top, bottom;
+};
+
+// The block elements (U+2580 to U+259F) that are solid rectangles; the shades
+// U+2591 to U+2593 are left to the font, whose dot pattern they are.
+qsizetype blockElementParts(const char16_t ch, std::array<CellPart, 2>& parts)
+{
+    constexpr CellPart upperLeft{0, 4, 0, 4}, upperRight{4, 8, 0, 4}, lowerLeft{0, 4, 4, 8}, lowerRight{4, 8, 4, 8};
+    constexpr CellPart upperHalf{0, 8, 0, 4}, lowerHalf{0, 8, 4, 8}, leftHalf{0, 4, 0, 8};
+    const auto one = [&parts](const CellPart part) {
+        parts[0] = part;
+        return 1;
+    };
+    const auto two = [&parts](const CellPart first, const CellPart second) {
+        parts[0] = first;
+        parts[1] = second;
+        return 2;
+    };
+    if (ch >= 0x2581 && ch <= 0x2588) {
+        // Lower one eighth up to full block
+        return one({0, 8, static_cast<quint8>(8 - (ch - 0x2580)), 8});
+    }
+    if (ch >= 0x2589 && ch <= 0x258F) {
+        // Left seven eighths down to left one eighth
+        return one({0, static_cast<quint8>(8 - (ch - 0x2588)), 0, 8});
+    }
+    switch (ch) {
+    case 0x2580: return one(upperHalf);
+    case 0x2590: return one({4, 8, 0, 8});
+    case 0x2594: return one({0, 8, 0, 1});
+    case 0x2595: return one({7, 8, 0, 8});
+    case 0x2596: return one(lowerLeft);
+    case 0x2597: return one(lowerRight);
+    case 0x2598: return one(upperLeft);
+    case 0x2599: return two(leftHalf, lowerRight);
+    case 0x259A: return two(upperLeft, lowerRight);
+    case 0x259B: return two(upperHalf, lowerLeft);
+    case 0x259C: return two(upperHalf, lowerRight);
+    case 0x259D: return one(upperRight);
+    case 0x259E: return two(upperRight, lowerLeft);
+    case 0x259F: return two(upperRight, lowerHalf);
+    default: return 0;
+    }
+}
+
+// Where `eighths` of the way along a cell's side falls. The cell's own edges are
+// kept exactly, as the background fill uses them, and the ones in between are
+// moved to the nearest device pixel so that no edge of a block is blended.
+qreal cellPartEdge(const int start, const int length, const int eighths, const qreal scale, const qreal offset)
+{
+    if (eighths == 0) {
+        return start;
+    }
+    if (eighths == 8) {
+        return start + length;
+    }
+    return (qRound((start + length * eighths / 8.0) * scale + offset) - offset) / scale;
+}
+} // namespace
 
 // Renders text on screen
 // Text data stored separately in a TBuffer
@@ -1205,6 +1270,8 @@ int TTextEdit::paintGraphemeForeground(QPainter& painter, TGlyphCache& glyphCach
     style.setFlag(TGlyphCache::Bold, isBold);
     style.setFlag(TGlyphCache::Italic, isItalics);
     qreal inkBottom = textRect.y();
+    std::array<CellPart, 2> blockParts;
+    const qsizetype blockPartCount = grapheme.size() == 1 ? blockElementParts(grapheme.at(0).unicode(), blockParts) : 0;
     if (Q_UNLIKELY(useQtDecoration)) {
         glyphCache.flush(painter);
         if (painter.pen().color() != effectiveFgColor) {
@@ -1220,6 +1287,20 @@ int TTextEdit::paintGraphemeForeground(QPainter& painter, TGlyphCache& glyphCach
         }
         painter.drawText(textRect, Qt::AlignCenter | Qt::TextDontClip | Qt::TextSingleLine, grapheme.toString());
         inkBottom = glyphCache.inkBottom(textRect, grapheme, style);
+    } else if (blockPartCount > 0) {
+        // Filled rather than drawn from the font: a font's block glyphs reach past
+        // the cell, and are placed by its advance rather than the cell width, so
+        // they sit a fraction of a pixel off the background fill of the same cell.
+        glyphCache.flush(painter);
+        const QTransform& toDevice = painter.deviceTransform();
+        for (qsizetype i = 0; i < blockPartCount; ++i) {
+            const CellPart& part = blockParts.at(i);
+            const qreal left = cellPartEdge(textRect.x(), textRect.width(), part.left, toDevice.m11(), toDevice.dx());
+            const qreal right = cellPartEdge(textRect.x(), textRect.width(), part.right, toDevice.m11(), toDevice.dx());
+            const qreal top = cellPartEdge(textRect.y(), textRect.height(), part.top, toDevice.m22(), toDevice.dy());
+            const qreal bottom = cellPartEdge(textRect.y(), textRect.height(), part.bottom, toDevice.m22(), toDevice.dy());
+            painter.fillRect(QRectF(QPointF(left, top), QPointF(right, bottom)), effectiveFgColor);
+        }
     } else if (grapheme.size() != 1 || grapheme.at(0) != QChar::Space) {
         inkBottom = glyphCache.queueCentered(painter, textRect, grapheme, style, effectiveFgColor);
     }

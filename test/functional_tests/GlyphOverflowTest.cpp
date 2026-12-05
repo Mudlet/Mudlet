@@ -546,6 +546,89 @@ private slots:
                  qPrintable(qsl("the strike-out is %1 rather than %2, so the glyph was drawn over it").arg(rendered.pixelColor(x, top + cellHeight / 2).name(), strikeOut.name())));
     }
 
+    // Block elements are used to draw pictures a cell at a time, half a cell in
+    // the foreground color and half in the background, so the two halves have to
+    // share the cell's edges exactly. Font glyphs reach past the cell and are
+    // placed by the font's advance, leaving a blended column beside some halves.
+    void test_blockElementsFillExactlyTheirPartOfTheCell()
+    {
+        Host* host = startOfflineProfile();
+        QVERIFY2(host, "Could not start an offline profile");
+        TTextEdit* pane = host->mainConsoleView()->mUpperPane;
+        QVERIFY2(pane, "No upper pane available");
+        const QColor ink(255, 0, 0);
+        const QColor paper(0, 0, 255);
+
+        // Each block as the parts of its cell it covers, in eighths: left, top, right, bottom
+        struct Block
+        {
+            QChar character;
+            QVector<QRect> eighths;
+        };
+        const auto part = [](int left, int top, int right, int bottom) {
+            return QRect(QPoint(left, top), QPoint(right, bottom));
+        };
+        const QVector<Block> blocks = {
+                {QChar(0x2580), {part(0, 0, 8, 4)}},
+                {QChar(0x2584), {part(0, 4, 8, 8)}},
+                {QChar(0x258C), {part(0, 0, 4, 8)}},
+                {QChar(0x2590), {part(4, 0, 8, 8)}},
+                {QChar(0x259A), {part(0, 0, 4, 4), part(4, 4, 8, 8)}},
+                {QChar(0x259F), {part(4, 0, 8, 4), part(0, 4, 8, 8)}},
+                {QChar(0x2594), {part(0, 0, 8, 1)}},
+                {QChar(0x2595), {part(7, 0, 8, 8)}},
+                {QChar(0x2582), {part(0, 6, 8, 8)}},
+                {QChar(0x258E), {part(0, 0, 2, 8)}},
+                {QChar(0x2588), {part(0, 0, 8, 8)}},
+        };
+        QString text;
+        for (const Block& block : blocks) {
+            text.append(block.character);
+        }
+
+        for (int size = kFirstSize; size <= kLastSize; ++size) {
+            applyFont(host, kTestFamilies.first(), size);
+            runLua(host, qsl("clearWindow() setFgColor(255, 0, 0) setBgColor(0, 0, 255) echo('%1') resetFormat() echo('\\n')").arg(text));
+            const int line = findLine(host, text);
+            QVERIFY2(line >= 0, "could not find the line of block elements in the buffer");
+            pane->forceUpdate();
+            QApplication::processEvents();
+
+            const QImage rendered = renderPane(host);
+            const int cellWidth = cellWidthOf(pane);
+            const int cellHeight = cellHeightOf(pane);
+            const int top = (line - pane->imageTopLine()) * cellHeight;
+            // Where an eighth of the way along a side falls, on a whole pixel at this scale
+            const auto edge = [](int start, int length, int eighths) {
+                return start + qRound(length * eighths / 8.0);
+            };
+            for (int column = 0; column < blocks.size(); ++column) {
+                const int left = column * cellWidth;
+                for (int y = top; y < top + cellHeight; ++y) {
+                    for (int x = left; x < left + cellWidth; ++x) {
+                        bool covered = false;
+                        for (const QRect& eighths : blocks.at(column).eighths) {
+                            covered = covered
+                                      || (x >= edge(left, cellWidth, eighths.left()) && x < edge(left, cellWidth, eighths.right())
+                                          && y >= edge(top, cellHeight, eighths.top()) && y < edge(top, cellHeight, eighths.bottom()));
+                        }
+                        const QColor expected = covered ? ink : paper;
+                        const QColor actual = rendered.pixelColor(x, y);
+                        QVERIFY2(actual == expected,
+                                 qPrintable(qsl("%1pt: U+%2 at pixel (%3, %4) of its %5x%6 cell is %7, expected %8")
+                                                    .arg(size)
+                                                    .arg(static_cast<uint>(blocks.at(column).character.unicode()), 4, 16, QLatin1Char('0'))
+                                                    .arg(x - left)
+                                                    .arg(y - top)
+                                                    .arg(cellWidth)
+                                                    .arg(cellHeight)
+                                                    .arg(actual.name(), expected.name())));
+                    }
+                }
+            }
+        }
+    }
+
     void cleanup()
     {
         const QString profilePath = MudletApp::getMudletPath(enums::profileHomePath, mHostname);
