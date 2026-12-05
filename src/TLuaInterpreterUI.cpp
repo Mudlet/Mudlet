@@ -3761,6 +3761,80 @@ int TLuaInterpreter::getCmdLineStyleSheet(lua_State* L)
     return warnArgumentValue(L, __func__, qsl("command-line name '%1' not found").arg(name));
 }
 
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setMainCommandLineGeometry
+int TLuaInterpreter::setMainCommandLineGeometry(lua_State* L)
+{
+    // Below these it cannot show a single row or a word of it
+    constexpr int minimumWidth = 50;
+    constexpr int minimumHeight = 10;
+
+    int counter = 1;
+    const char* windowName = "";
+    // Both the first and the last argument are optional, so the count cannot tell them apart
+    if (lua_type(L, 1) == LUA_TSTRING) {
+        windowName = WINDOW_NAME(L, counter);
+        counter++;
+    }
+    const int x = getVerifiedGeometry(L, __func__, counter, "x-coordinate");
+    counter++;
+    const int y = getVerifiedGeometry(L, __func__, counter, "y-coordinate");
+    counter++;
+    const int width = getVerifiedGeometry(L, __func__, counter, "width");
+    counter++;
+    const int height = getVerifiedGeometry(L, __func__, counter, "height");
+    counter++;
+    const bool hasMaxHeight = lua_gettop(L) >= counter && !lua_isnil(L, counter);
+    const int maxHeight = hasMaxHeight ? getVerifiedGeometry(L, __func__, counter, "maximum height") : 0;
+
+    if (width < minimumWidth) {
+        return warnArgumentValue(L, __func__, qsl("width %1 is too narrow, it must be at least %2").arg(QString::number(width), QString::number(minimumWidth)));
+    }
+    if (height < minimumHeight) {
+        return warnArgumentValue(L, __func__, qsl("height %1 is too short, it must be at least %2").arg(QString::number(height), QString::number(minimumHeight)));
+    }
+    if (hasMaxHeight && maxHeight < height) {
+        return warnArgumentValue(L, __func__, qsl("maximum height %1 is less than the height %2").arg(QString::number(maxHeight), QString::number(height)));
+    }
+
+    Host& host = getHostFromLua(L);
+    if (auto [success, message] = host.consoleFrontend()->setMainCommandLineGeometry(QString::fromUtf8(windowName), x, y, width, height, maxHeight); !success) {
+        return warnArgumentValue(L, __func__, message);
+    }
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#resetMainCommandLineGeometry
+int TLuaInterpreter::resetMainCommandLineGeometry(lua_State* L)
+{
+    Host& host = getHostFromLua(L);
+    host.consoleFrontend()->resetMainCommandLineGeometry();
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getMainCommandLineGeometry
+int TLuaInterpreter::getMainCommandLineGeometry(lua_State* L)
+{
+    const Host& host = getHostFromLua(L);
+    const auto placement = host.consoleFrontend()->mainCommandLineGeometry();
+    if (!placement) {
+        lua_pushnil(L);
+        return 1;
+    }
+    const auto& [windowName, geometry] = *placement;
+    lua_pushnumber(L, geometry.x());
+    lua_pushnumber(L, geometry.y());
+    lua_pushnumber(L, geometry.width());
+    lua_pushnumber(L, geometry.height());
+    lua_pushstring(L, windowName.toUtf8().constData());
+    if (const int maxHeight = host.consoleFrontend()->mainCommandLineMaxHeight()) {
+        lua_pushnumber(L, maxHeight);
+        return 6;
+    }
+    return 5;
+}
+
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setFont
 int TLuaInterpreter::setFont(lua_State* L)
 {

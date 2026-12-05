@@ -946,7 +946,7 @@ void TConsole::raiseMudletSysWindowResizeEvent(const int overallWidth, const int
     TEvent mudletEvent{};
     mudletEvent.mArgumentList.append(QLatin1String("sysWindowResizeEvent"));
     mudletEvent.mArgumentList.append(QString::number(overallWidth - mBorders.left() - mBorders.right()));
-    mudletEvent.mArgumentList.append(QString::number(overallHeight - mBorders.top() - mBorders.bottom() - mpCommandLine->height()));
+    mudletEvent.mArgumentList.append(QString::number(overallHeight - mBorders.top() - mBorders.bottom() - footHeight(false)));
     mudletEvent.mArgumentList.append(mConsoleName);
     mudletEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
     mudletEvent.mArgumentTypeList.append(ARGUMENT_TYPE_NUMBER);
@@ -1099,7 +1099,7 @@ void TConsole::raiseResizeEvents(const int overallWidth, const int overallHeight
 void TConsole::layoutMainDisplay()
 {
     const int x = width() - mpLeftToolBar->width() - mpRightToolBar->width();
-    const int y = height() - mpTopToolBar->height() - mpCommandLine->height() - footSeamHeightShown();
+    const int y = height() - mpTopToolBar->height() - footHeight(true);
     // Move before resizing: resizing first could leave the display overrunning
     // its parent frame, clipping it and making TTextEdit::updateScreenView()
     // undercount the visible rows:
@@ -1135,7 +1135,7 @@ void TConsole::refresh()
 
     // Move before resizing, see comment in layoutMainDisplay():
     mpMainDisplay->move(mBorders.left(), mBorders.top());
-    mpMainDisplay->resize(x - mBorders.left() - mBorders.right(), y - mBorders.top() - mBorders.bottom() - mpCommandLine->height() - footSeamHeightShown());
+    mpMainDisplay->resize(x - mBorders.left() - mBorders.right(), y - mBorders.top() - mBorders.bottom() - footHeight(true));
 
     if (!mpCommandLine.isNull()) {
         mpCommandLine->adjustHeight();
@@ -1853,6 +1853,14 @@ int TConsole::footSeamHeightShown() const
     return mpFootSeam && mpFootSeam->isVisibleTo(this) ? footSeamHeight : 0;
 }
 
+int TConsole::footHeight(const bool withSeam) const
+{
+    if (!mpCommandLine || mainCommandLinePlaced()) {
+        return 0;
+    }
+    return mpCommandLine->height() + (withSeam ? footSeamHeightShown() : 0);
+}
+
 void TConsole::applyFootSeamColour()
 {
     if (!mpFootSeam || mpHost.isNull()) {
@@ -1865,6 +1873,9 @@ void TConsole::applyFootSeamColour()
 
 void TConsole::setCmdVisible(bool isVisible)
 {
+    if (mainCommandLinePlaced()) {
+        static_cast<TMainConsole*>(this)->resetMainCommandLineGeometry();
+    }
     const QSizePolicy sizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     // create MiniConsole commandline if it's not existing
     if (!mpCommandLine) {
@@ -2359,9 +2370,7 @@ int TConsole::upperPaneHeightFor(const int consoleHeight) const
     int paneHeight = consoleHeight - mpTopToolBar->height();
     const QMargins borders = mpHost->borders();
     paneHeight -= borders.top() + borders.bottom();
-    if (mpCommandLine) {
-        paneHeight -= mpCommandLine->height();
-    }
+    paneHeight -= footHeight(false);
     if (!mpHScrollBar->isHidden()) {
         paneHeight -= mpHScrollBar->height();
     }
@@ -2450,7 +2459,7 @@ QSize TConsole::getMainWindowSize() const
     const QSize consoleSize = predicted ? sizeComingBackTo() : size();
     const int toolbarWidth = mpLeftToolBar->width() + mpRightToolBar->width();
     const int toolbarHeight = mpTopToolBar->height();
-    const int commandLineHeight = mpCommandLine->height() + footSeamHeightShown();
+    const int commandLineHeight = footHeight(true);
     const QSize mainWindowSize(consoleSize.width() - toolbarWidth, consoleSize.height() - (commandLineHeight + toolbarHeight));
 
     // A profile being switched to gets its geometry over several events, so in

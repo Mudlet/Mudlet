@@ -114,6 +114,19 @@ public:
     virtual bool setCommandLineVisible(const QString& name, bool visible) = 0;
     // A console's own command line, by the console's name; created the first time it is shown.
     virtual bool setWindowCommandLineVisible(const QString& name, bool visible) = 0;
+    // This console's own command line, taken out of the footer row, which then goes, and placed in the main window
+    // (an empty name or "main"), a user window or a scroll box; placing it again moves it. It grows upward from the
+    // bottom edge given when it holds more rows than fit, never above the window's top edge nor, unless maxHeight is
+    // 0, taller than maxHeight. Where the rectangle lies outside the window, the line is shown moved, and if need be
+    // narrowed or shortened, into it. A scroll box grows to the right and down to take it in. Fails for a window that
+    // is missing or hidden.
+    virtual std::pair<bool, QString> setMainCommandLineGeometry(const QString& windowname, int x, int y, int width, int height, int maxHeight) = 0;
+    // Back into the footer row; false when it was there already
+    virtual bool resetMainCommandLineGeometry() = 0;
+    // The window it was placed in, "main" for the main window, and the geometry asked for; no value while in the footer
+    virtual std::optional<std::pair<QString, QRect>> mainCommandLineGeometry() const = 0;
+    // The maxHeight it was placed with; 0 for none, and while in the footer
+    virtual int mainCommandLineMaxHeight() const = 0;
     // These act on this console's own command line.
     virtual void setCommandLinePlaceholderText(const QString& text) = 0;
     virtual void updateCommandLineSpellCheck(bool enabled) = 0;

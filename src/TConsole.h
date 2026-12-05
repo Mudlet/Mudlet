@@ -131,6 +131,8 @@ public:
     THyperlinkVisibilityManager& getHyperlinkVisibilityManager() { return mpModel->mHyperlinkVisibilityManager; }
 
     void setCmdVisible(bool);
+    // Whether a script has taken the main command line out of the footer row; only a main console ever answers true
+    virtual bool mainCommandLinePlaced() const { return false; }
     int commandLineLayerHeight(const int commandLineHeight) const;
     void changeColors();
     // Whether a wheel turn that way is the console's: never with scrolling disabled; always while scrolled back, so it
@@ -333,6 +335,8 @@ signals:
 protected:
     // For a console with a command line, which the output area is laid out above
     void layoutMainDisplay();
+    // The row holding the main console's command line and the search box; null for other consoles
+    QWidget* foot() const { return mpFoot; }
     void dragEnterEvent(QDragEnterEvent*) override;
     void dragMoveEvent(QDragMoveEvent*) override;
     void dropEvent(QDropEvent*) override;
@@ -365,6 +369,8 @@ private:
     void updateScrollBarStyle();
     void applyFootSeamColour();
     int footSeamHeightShown() const;
+    // The height the command line at the foot takes off the console, with or without the seam above it
+    int footHeight(const bool withSeam) const;
     // Returns whether the lower pane was hidden
     bool showLowerPane();
 
