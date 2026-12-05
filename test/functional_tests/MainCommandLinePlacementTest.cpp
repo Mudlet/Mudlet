@@ -135,17 +135,16 @@ private:
         QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(line()));
     }
 
-    // Puts the keyboard in the footer's search field as a click does, once nothing is left to take it away again.
+    // Puts the keyboard in the footer's search field as a click does, with nothing left to take it away again.
     // TMainConsole::focusActiveCommandLine() tries twice more, 10 and 50 ms after it handed the keyboard to the
     // input line, and a test before this one can have ended on such a hand-off: the field would then lose the
-    // keyboard part way through the test, on the platforms whose timers come due in that order
+    // keyboard part way through the test whenever a retry comes due late, as on a busy CI machine. Waiting for
+    // the retries is no cure, since a wait on a busy machine can end before a timer that was due inside it has
+    // run. So what is queued runs first, and the retries are stood down the way a later hand-off stands them down
     void focusFootSearchField()
     {
-        quint64 handOffsSeen = 0;
-        do {
-            handOffsSeen = mpHost->mKeyboardHandOffs;
-            QTest::qWait(60);
-        } while (mpHost->mKeyboardHandOffs != handOffsSeen);
+        TestPixels::settle();
+        ++mpHost->mKeyboardHandOffs;
         searchField()->setFocus(Qt::MouseFocusReason);
         QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(searchField()));
     }
