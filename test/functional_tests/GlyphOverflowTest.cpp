@@ -550,36 +550,52 @@ private slots:
     // the foreground color and half in the background, so the two halves have to
     // share the cell's edges exactly. Font glyphs reach past the cell and are
     // placed by the font's advance, leaving a blended column beside some halves.
+    // Block elements have ambiguous East Asian width, so a profile that counts
+    // those as wide gives each one two columns, and it has to fill both.
+    void test_blockElementsFillExactlyTheirPartOfTheCell_data()
+    {
+        QTest::addColumn<QString>("ambiguousWidth");
+        QTest::addColumn<int>("columnsPerBlock");
+        QTest::newRow("narrow") << qsl("narrow") << 1;
+        QTest::newRow("wide") << qsl("wide") << 2;
+    }
+
     void test_blockElementsFillExactlyTheirPartOfTheCell()
     {
+        QFETCH(QString, ambiguousWidth);
+        QFETCH(int, columnsPerBlock);
         Host* host = startOfflineProfile();
         QVERIFY2(host, "Could not start an offline profile");
         TTextEdit* pane = host->mainConsoleView()->mUpperPane;
         QVERIFY2(pane, "No upper pane available");
+        runLua(host, qsl("setConfig('ambiguousEAsianWidthCharacters', '%1')").arg(ambiguousWidth));
         const QColor ink(255, 0, 0);
         const QColor paper(0, 0, 255);
 
-        // Each block as the parts of its cell it covers, in eighths: left, top, right, bottom
+        // Each block as the parts of its cell it covers, in eighths: left, top, right, bottom.
+        // Unicode gives U+2580-258F and U+2592-2595 ambiguous East Asian width,
+        // but U+2590-2591 and the quadrants U+2596-259F narrow, so only some widen.
         struct Block
         {
             QChar character;
+            bool ambiguous;
             QVector<QRect> eighths;
         };
         const auto part = [](int left, int top, int right, int bottom) {
             return QRect(QPoint(left, top), QPoint(right, bottom));
         };
         const QVector<Block> blocks = {
-                {QChar(0x2580), {part(0, 0, 8, 4)}},
-                {QChar(0x2584), {part(0, 4, 8, 8)}},
-                {QChar(0x258C), {part(0, 0, 4, 8)}},
-                {QChar(0x2590), {part(4, 0, 8, 8)}},
-                {QChar(0x259A), {part(0, 0, 4, 4), part(4, 4, 8, 8)}},
-                {QChar(0x259F), {part(4, 0, 8, 4), part(0, 4, 8, 8)}},
-                {QChar(0x2594), {part(0, 0, 8, 1)}},
-                {QChar(0x2595), {part(7, 0, 8, 8)}},
-                {QChar(0x2582), {part(0, 6, 8, 8)}},
-                {QChar(0x258E), {part(0, 0, 2, 8)}},
-                {QChar(0x2588), {part(0, 0, 8, 8)}},
+                {QChar(0x2580), true, {part(0, 0, 8, 4)}},
+                {QChar(0x2584), true, {part(0, 4, 8, 8)}},
+                {QChar(0x258C), true, {part(0, 0, 4, 8)}},
+                {QChar(0x2590), false, {part(4, 0, 8, 8)}},
+                {QChar(0x259A), false, {part(0, 0, 4, 4), part(4, 4, 8, 8)}},
+                {QChar(0x259F), false, {part(4, 0, 8, 4), part(0, 4, 8, 8)}},
+                {QChar(0x2594), true, {part(0, 0, 8, 1)}},
+                {QChar(0x2595), true, {part(7, 0, 8, 8)}},
+                {QChar(0x2582), true, {part(0, 6, 8, 8)}},
+                {QChar(0x258E), true, {part(0, 0, 2, 8)}},
+                {QChar(0x2588), true, {part(0, 0, 8, 8)}},
         };
         QString text;
         for (const Block& block : blocks) {
@@ -595,36 +611,38 @@ private slots:
             QApplication::processEvents();
 
             const QImage rendered = renderPane(host);
-            const int cellWidth = cellWidthOf(pane);
+            const int columnWidth = cellWidthOf(pane);
             const int cellHeight = cellHeightOf(pane);
             const int top = (line - pane->imageTopLine()) * cellHeight;
             // Where an eighth of the way along a side falls, on a whole pixel at this scale
             const auto edge = [](int start, int length, int eighths) {
                 return start + qRound(length * eighths / 8.0);
             };
-            for (int column = 0; column < blocks.size(); ++column) {
-                const int left = column * cellWidth;
+            int left = 0;
+            for (const Block& block : blocks) {
+                const int cellWidth = columnWidth * (block.ambiguous ? columnsPerBlock : 1);
                 for (int y = top; y < top + cellHeight; ++y) {
                     for (int x = left; x < left + cellWidth; ++x) {
                         bool covered = false;
-                        for (const QRect& eighths : blocks.at(column).eighths) {
+                        for (const QRect& eighths : block.eighths) {
                             covered = covered
-                                      || (x >= edge(left, cellWidth, eighths.left()) && x < edge(left, cellWidth, eighths.right())
-                                          && y >= edge(top, cellHeight, eighths.top()) && y < edge(top, cellHeight, eighths.bottom()));
+                                      || (x >= edge(left, cellWidth, eighths.left()) && x < edge(left, cellWidth, eighths.right()) && y >= edge(top, cellHeight, eighths.top())
+                                          && y < edge(top, cellHeight, eighths.bottom()));
                         }
                         const QColor expected = covered ? ink : paper;
                         const QColor actual = rendered.pixelColor(x, y);
                         QVERIFY2(actual == expected,
-                                 qPrintable(qsl("%1pt: U+%2 at pixel (%3, %4) of its %5x%6 cell is %7, expected %8")
+                                 qPrintable(qsl("%1pt, %9 ambiguous width: U+%2 at pixel (%3, %4) of its %5x%6 cell is %7, expected %8")
                                                     .arg(size)
-                                                    .arg(static_cast<uint>(blocks.at(column).character.unicode()), 4, 16, QLatin1Char('0'))
+                                                    .arg(static_cast<uint>(block.character.unicode()), 4, 16, QLatin1Char('0'))
                                                     .arg(x - left)
                                                     .arg(y - top)
                                                     .arg(cellWidth)
                                                     .arg(cellHeight)
-                                                    .arg(actual.name(), expected.name())));
+                                                    .arg(actual.name(), expected.name(), ambiguousWidth)));
                     }
                 }
+                left += cellWidth;
             }
         }
     }
