@@ -83,6 +83,26 @@
 					</regexCodePropertyList>
 				</Trigger>
 				<Trigger isActive="yes" isFolder="no" isTempTrigger="no" isMultiline="no" isPerlSlashGOption="no" isColorizerTrigger="no" isFilterTrigger="no" isSoundTrigger="no" isColorTrigger="no" isColorTriggerFg="no" isColorTriggerBg="no">
+					<name>you tell the group</name>
+					<script>BaseUI.routeChatLine("channels")</script>
+					<triggerType>1</triggerType>
+					<conditonLineDelta>0</conditonLineDelta>
+					<mStayOpen>0</mStayOpen>
+					<mCommand></mCommand>
+					<packageName></packageName>
+					<mFgColor>#ff0000</mFgColor>
+					<mBgColor>#ffff00</mBgColor>
+					<mSoundFile></mSoundFile>
+					<colorTriggerFgColor>#000000</colorTriggerFgColor>
+					<colorTriggerBgColor>#000000</colorTriggerBgColor>
+					<regexCodeList>
+						<string>^You tell the (?:group|formation)\b</string>
+					</regexCodeList>
+					<regexCodePropertyList>
+						<integer>1</integer>
+					</regexCodePropertyList>
+				</Trigger>
+				<Trigger isActive="yes" isFolder="no" isTempTrigger="no" isMultiline="no" isPerlSlashGOption="no" isColorizerTrigger="no" isFilterTrigger="no" isSoundTrigger="no" isColorTrigger="no" isColorTriggerFg="no" isColorTriggerBg="no">
 					<name>you tell someone</name>
 					<script>BaseUI.routeChatLine("tells")</script>
 					<triggerType>1</triggerType>
@@ -97,26 +117,6 @@
 					<colorTriggerBgColor>#000000</colorTriggerBgColor>
 					<regexCodeList>
 						<string>^You tell [\w'-]+[^,:]{0,30}(?::|,?\s*['"])</string>
-					</regexCodeList>
-					<regexCodePropertyList>
-						<integer>1</integer>
-					</regexCodePropertyList>
-				</Trigger>
-				<Trigger isActive="yes" isFolder="no" isTempTrigger="no" isMultiline="no" isPerlSlashGOption="no" isColorizerTrigger="no" isFilterTrigger="no" isSoundTrigger="no" isColorTrigger="no" isColorTriggerFg="no" isColorTriggerBg="no">
-					<name>you tell the group</name>
-					<script>BaseUI.routeChatLine("tells")</script>
-					<triggerType>1</triggerType>
-					<conditonLineDelta>0</conditonLineDelta>
-					<mStayOpen>0</mStayOpen>
-					<mCommand></mCommand>
-					<packageName></packageName>
-					<mFgColor>#ff0000</mFgColor>
-					<mBgColor>#ffff00</mBgColor>
-					<mSoundFile></mSoundFile>
-					<colorTriggerFgColor>#000000</colorTriggerFgColor>
-					<colorTriggerBgColor>#000000</colorTriggerBgColor>
-					<regexCodeList>
-						<string>^You tell the (?:group|formation)\b</string>
 					</regexCodeList>
 					<regexCodePropertyList>
 						<integer>1</integer>
@@ -144,7 +144,7 @@
 				</Trigger>
 				<Trigger isActive="yes" isFolder="no" isTempTrigger="no" isMultiline="no" isPerlSlashGOption="no" isColorizerTrigger="no" isFilterTrigger="no" isSoundTrigger="no" isColorTrigger="no" isColorTriggerFg="no" isColorTriggerBg="no">
 					<name>someone tells the group</name>
-					<script>BaseUI.routeChatLine("tells")</script>
+					<script>BaseUI.routeChatLine("channels")</script>
 					<triggerType>1</triggerType>
 					<conditonLineDelta>0</conditonLineDelta>
 					<mStayOpen>0</mStayOpen>
@@ -906,8 +906,8 @@ BaseUI.chatChannelNames = {
 -- list above.
 local chatPatterns = {
   { regex = [=[^\w[\w'-]* tells you\b[^,:]{0,30}(?::|,?\s*['"])]=] },
-  { regex = [=[^You tell [\w'-]+[^,:]{0,30}(?::|,?\s*['"])]=] },
   { regex = [=[^You tell the (?:group|formation)\b]=] },
+  { regex = [=[^You tell [\w'-]+[^,:]{0,30}(?::|,?\s*['"])]=] },
   { regex = [=[^\w[\w'-]* whispers to you\b[^,:]{0,30}(?::|,?\s*['"])]=] },
   { regex = [=[^\w[\w'-]* tells the (?:group|formation)\b]=] },
   { regex = [=[^(?:You gossip|\w[\w'-]* gossips)[^,:]{0,20}(?::|,\s*['"]|\s+['"])]=] },
@@ -928,6 +928,35 @@ for _, pattern in ipairs(chatPatterns) do
   chatAlternatives[#chatAlternatives + 1] = "(?:" .. pattern.regex .. ")"
 end
 local anyChatShape = table.concat(chatAlternatives, "|")
+
+-- Tells is for one-to-one talk only: a group channel whose name happens to
+-- hold "tell" ("armytell", "gtell", "clantell") belongs with the channels.
+local oneToOneChannels = { tell = true, tells = true, whisper = true, whispers = true }
+
+function BaseUI.chatFamily(channel)
+  if type(channel) ~= "string" then
+    return "channels"
+  end
+  channel = channel:lower()
+  if oneToOneChannels[channel] then
+    return "tells"
+  end
+  -- Comm.Channel.List announces the channels a player can join, and a
+  -- conversation with one person is never among them
+  local list = gmcp and gmcp.Comm and gmcp.Comm.Channel and gmcp.Comm.Channel.List
+  if type(list) == "table" then
+    for _, listed in ipairs(list) do
+      if type(listed) == "table" and type(listed.name) == "string" and listed.name:lower() == channel then
+        return "channels"
+      end
+    end
+  end
+  -- IRE's GMCP names a tell's channel "tell Name"
+  if channel:find("^tells?%s+%S+$") then
+    return "tells"
+  end
+  return "channels"
+end
 
 local chatTabs = {
   { key = "all", label = "All" },
@@ -986,8 +1015,7 @@ function BaseUI.routeTaggedChatLine(tag)
   if not BaseUI.chatChannelNames[tag] then
     return
   end
-  local family = (tag == "tell" or tag == "tells" or tag == "gtell") and "tells" or "channels"
-  BaseUI.routeChatLine(family)
+  BaseUI.routeChatLine(BaseUI.chatFamily(tag))
 end
 
 -- renaming these in the trigger tree means renaming them here
@@ -3673,8 +3701,7 @@ function BaseUI.addChatMessage()
   local text = ansi2decho(message.text) .. "\n"
   BaseUI.chats.all:decho(text)
   BaseUI.noteChatActivity("all")
-  local channel = type(message.channel) == "string" and message.channel:lower() or ""
-  local family = channel:find("tell", 1, true) and "tells" or "channels"
+  local family = BaseUI.chatFamily(message.channel)
   BaseUI.chats[family]:decho(text)
   BaseUI.noteChatActivity(family)
 end
