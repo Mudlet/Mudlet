@@ -50,6 +50,21 @@ set(WINDOW_GROUP_TEST_SOURCES
     DebugFilterBarGlyphTest.cpp
     FrontendRefreshSeamTest.cpp
     CommandLineKeyHandlingTest.cpp
+    PaintPacerTest.cpp
+    TextSelectionTest.cpp
+    LinkInteractionTest.cpp
+    ConsoleAnnouncementsTest.cpp
+    DocumentStyleTest.cpp
+    ParagraphLayoutTest.cpp
+    DocumentViewTest.cpp
+    DocumentPanesTest.cpp
+    DocumentSelectionTest.cpp
+    DocumentLinksTest.cpp
+    DocumentTablesTest.cpp
+    DocumentTableViewTest.cpp
+    DocumentCaretTest.cpp
+    DocumentAccessibleTextTest.cpp
+    DocumentAnnouncementsTest.cpp
     PasswordEntryTest.cpp
     DetachedWindowMenuShortcutsTest.cpp
     FramePacingTest.cpp
@@ -70,6 +85,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     CommandLineSpellCheckTest.cpp
     LabelSvgBackgroundTest.cpp
     CaretNavigationTest.cpp
+    CaretPaneTest.cpp
     MainConsoleSelectionTest.cpp
     MainToolBarGlyphTest.cpp
     MainToolBarStyleTest.cpp

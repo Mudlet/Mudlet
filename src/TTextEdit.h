@@ -28,8 +28,9 @@
  ***************************************************************************/
 
 
+#include "TCaretPane.h"
+
 #include <QColor>
-#include <QElapsedTimer>
 #include <QPointer>
 #include <QImage>
 #include <QRect>
@@ -44,19 +45,21 @@
 
 class Host;
 class TBuffer;
+class TCaretNavigation;
 class TConsole;
 class TChar;
 class TGlyphCache;
+class TLinkInteraction;
+class TPaintPacer;
+class TTextSelection;
 
 class QScrollBar;
 class QString;
 
 
-class TTextEdit : public QWidget
+class TTextEdit : public QWidget, public TCaretPane
 {
     Q_OBJECT
-
-    friend class TAccessibleTextEdit;
 
 public:
     Q_DISABLE_COPY(TTextEdit)
@@ -65,10 +68,10 @@ public:
     void paintEvent(QPaintEvent*) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
     // The console's own menu, without anything for a link at that position
-    void showContextMenu(const QPoint& globalPosition);
+    void showContextMenu(const QPoint& globalPosition) override;
     void drawForeground(QPainter&, const QRect&);
     void showNewLines();
-    void forceUpdate();
+    void forceUpdate() override;
     void stopDragScroll();
     // Records that the text of these buffer lines changed where it stands,
     // rather than the whole screen being untrustworthy. Unlike forceUpdate()
@@ -93,8 +96,8 @@ public:
     void updateScrollBar(int);
     void calculateHMaxRange();
     void updateHorizontalScrollBar();
-    void highlightSelection();
-    void unHighlight();
+    void highlightSelection() override;
+    void unHighlight() override;
     void endDrag() { mMouseTracking = false; }
     void focusInEvent(QFocusEvent* event) override;
     int imageTopLine();
@@ -123,14 +126,26 @@ public:
 
     void initializeCaret();
     void setCaretPosition(int line, int column);
-    // Onto the first or the last link, where Tab leaving the script buttons lands; nowhere new with no links
     void moveCaretToLink(bool first);
     QString linkAnnouncement(int linkIndex) const;
-    void updateCaret();
+    void updateCaret() override;
     void showKeyboardContextMenu();
-    void showLinkMenuAt(int linkIndex, const QPoint& globalPosition, bool alreadyActivated = false);
-    QPoint caretGlobalPosition();
-    void announceLinkFocus(int linkIndex);
+    void showLinkMenuAt(int linkIndex, const QPoint& globalPosition, bool alreadyActivated) override;
+    QPoint caretGlobalPosition() override;
+
+    QWidget* widget() override { return this; }
+    TBuffer& textBuffer() const override { return *mpBuffer; }
+    TConsole* console() const override;
+    TTextSelection& selection() const override { return *mpSelection; }
+    TLinkInteraction& links() const override { return *mpLinks; }
+    TCaretNavigation& caret() const override { return *mpCaret; }
+    int pageRows() const override { return mScreenHeight; }
+    void paneCopySelection(bool asHtml) override;
+    QRect cellRectOnScreen(int line, int column) override;
+    QPoint cellAtScreenPoint(const QPoint& globalPoint) override;
+    bool lineVisible(int line) override;
+    void scrollToLine(int line) override { scrollTo(line); }
+    QFont fontAt(int, int) override { return font(); }
 
     QColor mBgColor;
     // position of cursor, in characters, across the entire buffer. The upper
@@ -138,13 +153,7 @@ public:
     int& mCursorY;
     int mCursorX = 0;
 
-    // Position of "caret", the cursor used for accessibility purposes.
-    int mCaretLine = 0;
-    int mCaretColumn = 0;
-    // If the current line is shorter than the previous one, hold here the
-    // previous column value so that we can return to it if the next line is
-    // long enough again.
-    int mOldCaretColumn = 0;
+    std::unique_ptr<TCaretNavigation> mpCaret;
 
     friend class AnalyseCharactersTest;
     friend class CopyAsImageTest;
@@ -171,15 +180,9 @@ public:
     // to be related to the file monitoring feature in the *nix tail command.
     // See, e.g.: https://en.wikipedia.org/wiki/Tail_(Unix)#File_monitoring
     bool mIsTailMode = true;
-    // The link whose menu is showing, 0 for none; its actions carry the item's index plus one
-    int mPopupLinkIndex = 0;
-    // Its TLinkStore::issueOf() as the menu was built, as a pick must not run a link that has since taken its id
-    qint64 mPopupLinkIssue = 0;
-    // Activating a local: link with a menu opens the menu, so choosing an item must not change its selection a second time
-    bool mPopupLinkAlreadyActivated = false;
     // How many lines the screen scrolled since it was last rendered.
     int mScrollVector;
-    QRegion mSelectedRegion;
+    std::unique_ptr<TTextSelection> mpSelection;
 
 public slots:
     void slot_copySelectionToClipboard();
@@ -187,7 +190,6 @@ public slots:
     void slot_selectAll();
     void slot_scrollBarMoved(int);
     void slot_hScrollBarMoved(int);
-    void slot_popupMenu();
     void slot_copySelectionToClipboardHTML();
     void slot_searchSelectionOnline();
     void slot_analyseSelection();
@@ -228,16 +230,12 @@ private:
     void slideScreenWindow(int deviceRows);
     bool backgroundIsOpaque() const;
     void paintNothing(const QRect&);
-    // Coalescing replacement for update() on the paths that new output drives.
-    // Those paints run inside the receive loop, so one per network packet
-    // delays the next packet; capping them at one per paintPaceMs() lets a
-    // flood put several packets' worth of text into a single frame. An
-    // invalid rect means the whole widget.
+    // Coalescing replacement for update() on the paths that new output drives,
+    // paced by mpPacer. An invalid rect means the whole widget.
     void scheduleUpdate(const QRect& rect = QRect());
     void updateTextCursor(const QMouseEvent* event, int lineIndex, int tCharIndex, bool isOutOfbounds);
     bool establishSelectedText();
     std::pair<int, int> visibleLines();
-    void expandSelectionToWords();
     void expandSelectionToLine(int);
     inline void replaceControlCharacterWith_Picture(const uint, QStringView, const int, QStringView&, int&) const;
     inline void replaceControlCharacterWith_OEMFont(const uint, QStringView, const int, QStringView&, int&) const;
@@ -313,24 +311,10 @@ private:
     // The buffer's linesTrimmedTotal() as of that render
     qint64 mLinesTrimmedAtRender = 0;
     bool mMouseTracking = false;
-    // 1/2/3 for single/double/triple click seen so far
-    int mMouseTrackLevel = 0;
-    bool mCtrlSelecting{};
-    // tracks status of the Shift key for keyboard-based selection
-    bool mShiftSelection{};
     int mCtrlDragStartY{};
-    QPoint mDragStart, mDragSelectionEnd;
     int mOldScrollPos = 0;
     // The buffer's linesTrimmedTotal() when mOldScrollPos was taken
     qint64 mLinesTrimmedAtOldScrollPos = 0;
-    // top-left point of the selection
-    QPoint mPA;
-    // bottom-right point of the selection
-    QPoint mPB;
-    // Equal to mPB while the selection includes the newline after mPB's line: an
-    // accessibility range ending there leaves mPB where a whole-line selection without
-    // the newline does. Meaningful only while it equals mPB; unHighlight() resets it to (-1, -1).
-    QPoint mPBTakingNewline{-1, -1};
     TBuffer* mpBuffer;
     // Needs to be a QPointer as is used in a couple of lambda functions:
     QPointer<TConsole> mpConsole;
@@ -361,35 +345,17 @@ private:
     int mScreenWidth = 100;
     int mScreenOffset = 0;
     int mMaxHRange = 0;
-    QElapsedTimer mLastClickTimer;
     QPointer<QAction> mpContextMenuAnalyser;
     bool mWideAmbigousWidthGlyphs;
     bool mEnableBlinkText = false;
     mutable bool mHasBlinkingContent = false;
     mutable bool mIsBlinkClientRegistered = false;
     QPointer<QTimer> mpScrollStoppedTimer;
+    TPaintPacer* mpPacer = nullptr;
+    TLinkInteraction* mpLinks = nullptr;
     // Replays a move at mDragScrollPos while a drag selection in the upper pane is held at its top or bottom edge
     QTimer* mpDragScrollTimer = nullptr;
     QPointF mDragScrollPos;
-    // Maximum of one repaint per paintPaceMs() is allowed via scheduleUpdate().
-    static constexpr int csmPaintPaceMs = 16; // ~60 fps cap
-    // The cap instead while more than a screen of lines arrives between frames.
-    static constexpr int csmFloodPaintPaceMs = 33;
-    int paintPaceMs() const;
-    QTimer* mpPaintPacer = nullptr;
-    bool mPaintPacerStretched = false;
-    bool mPaintPacerMoved = false;
-    // Restarted by each paintEvent(), so scheduleUpdate() can tell how much of
-    // the current frame's window is left.
-    QElapsedTimer mSincePaint;
-    qint64 mLinesAddedAtPaint = 0;
-    // What the deferred repaint has to cover once the pacer fires.
-    QRegion mPendingPaintRegion;
-    // The whole pane went to update() since the last paint, so asking again only costs time.
-    bool mWholePaneRequested = false;
-    // The scrollbar repaints on every range change, so new output moves it
-    // with the paced frame rather than with every packet.
-    bool mScrollBarUpdatePending = false;
     // Set while updateScrollBar() is moving the bar itself, which
     // slot_scrollBarMoved() must not mistake for the user dragging it.
     bool mUpdatingScrollBar = false;
@@ -422,9 +388,6 @@ private:
     // Degrees not yet used up by a whole 15 degree step:
     QPointF mMouseWheelRemainder;
     int mTextSizeWheelRemainder = 0;
-
-    // skip over the following characters when searching for a word
-    const QStringList mCtrlSelectionIgnores = {" ", ".", ",", ";", ":", "\"", "'", "`", "!", "?", "\\", "/", "|", "~", "*", "(", ")", "[", "]", "{", "}", "<", ">"};
 };
 
 #endif // MUDLET_TTEXTEDIT_H
