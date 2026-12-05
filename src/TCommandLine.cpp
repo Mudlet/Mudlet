@@ -33,6 +33,7 @@
 #include "TMainConsole.h"
 #include "TTabBar.h"
 #include "TTextEdit.h"
+#include "TTextSelection.h"
 #include "TEvent.h"
 #include "mudlet.h"
 #include "AliasUnit.h"
@@ -857,7 +858,7 @@ bool TCommandLine::event(QEvent* event)
             if ((ke->modifiers() & allModifiers) == Qt::NoModifier) {
                 mpConsole->scrollUp(0);
                 QTimer::singleShot(0ms, this, [this]() {
-                    mpConsole->scrollUp(mpConsole->mUpperPane->getScreenHeight());
+                    mpConsole->scrollUp(mpConsole->pageRows());
                 });
                 ke->accept();
                 return true;
@@ -871,7 +872,7 @@ bool TCommandLine::event(QEvent* event)
 
         case Qt::Key_PageDown:
             if ((ke->modifiers() & allModifiers) == Qt::NoModifier) {
-                mpConsole->scrollDown(mpConsole->mUpperPane->getScreenHeight());
+                mpConsole->scrollDown(mpConsole->pageRows());
                 ke->accept();
                 return true;
             }
@@ -1596,7 +1597,7 @@ void TCommandLine::slot_clearSelection(bool yes)
     if (TMainConsole* pMainConsole = mpHost->mainConsoleView(); pMainConsole && pMainConsole->mpLastSelectedPane) {
         TTextEdit* pPane = pMainConsole->mpLastSelectedPane;
         pPane->unHighlight();
-        pPane->mSelectedRegion = QRegion(0, 0, 0, 0);
+        pPane->mpSelection->mSelectedRegion = QRegion(0, 0, 0, 0);
         pPane->forceUpdate();
     }
 }

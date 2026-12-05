@@ -1,0 +1,164 @@
+#ifndef MUDLET_TDOCUMENTVIEW_H
+#define MUDLET_TDOCUMENTVIEW_H
+
+/***************************************************************************
+ *   Copyright (C) 2026 by Mike Conley - mike.conley@stickmud.com          *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *                                                                         *
+ *   This program is distributed in the hope that it will be useful,       *
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
+ *   GNU General Public License for more details.                          *
+ *                                                                         *
+ *   You should have received a copy of the GNU General Public License     *
+ *   along with this program; if not, write to the                         *
+ *   Free Software Foundation, Inc.,                                       *
+ *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
+ ***************************************************************************/
+
+#include "TDocumentStyle.h"
+#include "TParagraphIndex.h"
+
+#include <QPointer>
+#include <QString>
+#include <QWidget>
+
+#include <memory>
+#include <unordered_map>
+
+class TBuffer;
+class TConsole;
+class TPaintPacer;
+class TParagraphLayout;
+
+// One pane of a console's document view: the buffer drawn as paragraphs of any height, scrolled by the pixel
+class TDocumentView : public QWidget
+{
+    Q_OBJECT
+
+public:
+    TDocumentView(TConsole* pConsole, QWidget* parent, bool isLowerPane);
+    ~TDocumentView() override;
+
+    // Brings the view up to the buffer: rows added at the end, rows trimmed off the top. Stays on the last line when
+    // it was there.
+    void showNewLines();
+    // These rows' characters changed where they stand
+    void rowsChanged(int firstRow, int lastRow);
+    // Rows were added, removed or renumbered somewhere other than the two ends
+    void contentEdited();
+    void bufferCleared();
+    // The fonts, the colours or whether timestamps show changed
+    void restyle();
+    // How links look changed, which the laid out paragraphs carry, but not their text
+    void dropLayouts();
+    void forceUpdate() { update(); }
+
+    qint64 documentHeight() const { return mIndex.totalHeight(); }
+    qint64 scrollOffset() const { return mOffset; }
+    qint64 maximumScrollOffset() const;
+    bool atTail() const { return mAnchor.following; }
+    void scrollToOffset(qint64 offset);
+    // Positive is down
+    void scrollByPixels(int pixels);
+    void scrollToTail();
+    // Puts the row's paragraph at the bottom of the view, as the grid's scrollTo() does with a line
+    void scrollToRow(int row);
+    int firstVisibleRow() const;
+    int lastVisibleRow() const;
+    // The view's size in cells of the display font
+    QSize nominalGridSize() const;
+    const TDocumentStyle& style() const { return mStyle; }
+
+    // The paragraph under a point of the view and the point measured from its top left; head is -1 outside the text
+    struct Hit
+    {
+        int head = -1;
+        QPointF inParagraph;
+    };
+    Hit paragraphAt(const QPoint& point) const;
+
+signals:
+    // After anything that may move the offset or change either height, every paint included
+    void scrolled();
+    // The wheel turned by this many pixels, positive down; what scrolls is the console's to decide
+    void wheelTurned(int pixels);
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+    void resizeEvent(QResizeEvent* event) override;
+    void showEvent(QShowEvent* event) override;
+    void changeEvent(QEvent* event) override;
+    void wheelEvent(QWheelEvent* event) override;
+    void hideEvent(QHideEvent* event) override;
+
+private:
+    friend class DocumentPanesTest;
+    friend class DocumentViewTest;
+
+    // Where the view is, kept as a line that a trim does not renumber, so a trim or a corrected height above it never
+    // moves what is on screen
+    struct Anchor
+    {
+        qint64 lineId = 0;
+        qint64 pixelsAbove = 0;
+        bool following = true;
+    };
+
+    TBuffer& buffer() const;
+    // Before anything reads the index: runs a rebuild asked for, follows rows trimmed off the top (which the buffer can
+    // do while a packet is still being taken in), and rebuilds if rows went any other way. Rows added at the end wait
+    // for indexNewRows().
+    void catchUp();
+    // A view that is not showing does no work for each change, and rebuilds once when it shows again
+    bool deferredWhileHidden();
+    // Rows the view draws: all of the buffer's but an empty last one, which is where the next line will go
+    int wantedRows() const;
+    qint64 lineIdOf(int row) const;
+    int rowOfLineId(qint64 lineId) const;
+    void rebuild();
+    void appendRows();
+    // catchUp() and then the rows added at the end; gives the row count before them
+    int indexNewRows();
+    bool rowsWentInAboveTheEnd(int firstRow) const;
+    // Puts the paragraph that holds the row back to an estimate, as its text or its rows changed
+    void forgetParagraph(int row);
+    void takeAnchor();
+    void applyAnchor();
+    // Lays the paragraph out unless a layout that still matches the buffer is cached; true when any row's height changed
+    bool layOut(int head);
+    const TParagraphLayout* cachedLayout(int head) const;
+    void forgetLayoutsAwayFrom(int firstRow, int lastRow);
+    int estimateFor(int head) const;
+    int layoutWidth() const;
+    void setBlinkRegistered(bool registered);
+
+    QPointer<TConsole> mpConsole;
+    const bool mIsLowerPane;
+    TDocumentStyle mStyle;
+    TParagraphIndex mIndex;
+    // By the line id of the paragraph's head
+    std::unordered_map<qint64, std::unique_ptr<TParagraphLayout>> mLayouts;
+    qint64 mTrimmedSeen = 0;
+    bool mRebuildPending = false;
+    // The width the index's estimates and the cached layouts were made for
+    int mEstimatedWidth = 0;
+    // The text of the last row the index holds, as appendRows() last saw it
+    QString mLastIndexedText;
+    qint64 mOffset = 0;
+    Anchor mAnchor;
+    TPaintPacer* mpPacer = nullptr;
+    bool mBlinkRegistered = false;
+    // For tests: layouts made, and of those the ones remade because the buffer changed under them; whole rebuilds;
+    // paragraphs given an estimated height
+    int mLaidOutCount = 0;
+    int mRemadeCount = 0;
+    int mRebuildCount = 0;
+    mutable int mEstimateCount = 0;
+};
+
+#endif // MUDLET_TDOCUMENTVIEW_H
