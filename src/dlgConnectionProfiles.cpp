@@ -126,6 +126,7 @@ QColor ProfileChipDelegate::chosenInk() const
 }
 
 static constexpr int scmChipHaloRoom = ProfileChipDelegate::scmChipHaloGap + ProfileChipDelegate::scmChipHaloWidth;
+static constexpr QSize scmChipCellSize{scmProfileChipWidth + 2 * scmChipHaloRoom, scmProfileChipHeight + 2 * scmChipHaloRoom};
 
 // Not the style's decoration rectangle: that lays the picture against the top of a
 // taller row, leaving no room under it for the halo
@@ -148,8 +149,12 @@ QRect ProfileChipDelegate::chipRect(const QListView* pView, const QModelIndex& i
 QSize ProfileChipDelegate::sizeHint(const QStyleOptionViewItem& option, const QModelIndex& index) const
 {
     Q_UNUSED(option)
-    Q_UNUSED(index)
-    return {scmProfileChipWidth + 2 * scmChipHaloRoom, scmProfileChipHeight + 2 * scmChipHaloRoom};
+    // An entry with no icon, such as the self-test one, is invisible, so it takes no width either - not
+    // even a style sheet's padding. It keeps a row's height: the list scrolls by its first item's height
+    if (index.data(Qt::DecorationRole).value<QIcon>().isNull()) {
+        return {0, scmChipCellSize.height()};
+    }
+    return scmChipCellSize;
 }
 
 void ProfileChipDelegate::paint(QPainter* painter, const QStyleOptionViewItem& option, const QModelIndex& index) const
@@ -1297,6 +1302,16 @@ void dlgConnectionProfiles::slot_saveName()
     continueProfileSave(pItem, newProfileName, newProfileHost, newProfilePort, newProfileSslTsl);
 }
 
+// An icon-mode list resizes a changed item where it stands, which would draw an entry that took no room over the next one
+static void setListedIcon(QListWidgetItem* pItem, const QIcon& icon)
+{
+    const bool tookNoRoom = pItem->icon().isNull();
+    pItem->setIcon(icon);
+    if (tookNoRoom && pItem->listWidget()) {
+        pItem->listWidget()->doItemsLayout();
+    }
+}
+
 void dlgConnectionProfiles::continueProfileSave(QListWidgetItem* pItem, const QString& newProfileName, const QString& newProfileHost, const QString& newProfilePort, const int newProfileSslTsl)
 {
     const QString currentProfileEditName = pItem->data(csmNameRole).toString();
@@ -1363,7 +1378,15 @@ void dlgConnectionProfiles::continueProfileSave(QListWidgetItem* pItem, const QS
         slot_itemClicked(pRestoredItems.first());
     } else {
         setItemName(pItem, newProfileName);
-        pItem->setIcon(customIcon(newProfileName, std::nullopt));
+        if (pItem->icon().isNull() && QApplication::mouseButtons() != Qt::NoButton) {
+            // A click on another game commits the rename before the click is placed, so an entry that took no room
+            // goes last, moving no game from under the pointer. Blocked, or its neighbour would fill the form
+            const QSignalBlocker blocker(listWidget_profiles);
+            listWidget_profiles->takeItem(listWidget_profiles->row(pItem));
+            listWidget_profiles->addItem(pItem);
+            listWidget_profiles->setCurrentItem(pItem);
+        }
+        setListedIcon(pItem, customIcon(newProfileName, std::nullopt));
     }
 }
 
@@ -1430,7 +1453,7 @@ void dlgConnectionProfiles::slot_addProfile()
         return;
     }
     setItemName(pItem, newname);
-    // without an icon the item is an invisible blank in the list
+    // without an icon the item is invisible and takes no room in the list
     pItem->setIcon(customIcon(newname, std::nullopt));
 
     // insert the new entry at the top of the list - appending would bury it
@@ -2250,8 +2273,7 @@ void dlgConnectionProfiles::fitGamesListToItsColumns()
     QScrollBar* pScrollBar = pList->verticalScrollBar();
     const int wrapRoom = pStyle->pixelMetric(QStyle::PM_ScrollBarExtent, nullptr, pScrollBar) + 1;
     const int scrollBarRoom = qMax(wrapRoom, pScrollBar->sizeHint().width());
-    const int cellWidth = mpProfileChipDelegate->sizeHint(QStyleOptionViewItem(), QModelIndex()).width();
-    pList->setMinimumWidth(columns * cellWidth + 2 * pList->frameWidth() + scrollBarRoom + frameAroundContents);
+    pList->setMinimumWidth(columns * scmChipCellSize.width() + 2 * pList->frameWidth() + scrollBarRoom + frameAroundContents);
 }
 
 // A QTextBrowser reports the same size hint whatever it holds, so shrinking the
@@ -2390,7 +2412,7 @@ void dlgConnectionProfiles::setIconOfListedProfile(const QString& profileName, c
     if (pItems.isEmpty()) {
         return;
     }
-    pItems.first()->setIcon(icon);
+    setListedIcon(pItems.first(), icon);
 }
 
 // Empty when nothing is selected. The context-menu actions re-check rather than
@@ -3356,7 +3378,7 @@ void dlgConnectionProfiles::setupMudProfile(QListWidgetItem* pItem, const QStrin
 
     listWidget_profiles->addItem(pItem);
     // Only the "Mudlet self-test" entry has no catalog artwork, and it is deliberately kept out of
-    // players' way (https://github.com/Mudlet/Mudlet/issues/6443), so a blank row is fine. Named
+    // players' way (https://github.com/Mudlet/Mudlet/issues/6443), so leaving it invisible is fine. Named
     // artwork that won't load gets a name plate and a warning, as nothing else would show it is broken
     bool iconLoaded = true;
     if (hasCustomIcon(mudServer)) {
