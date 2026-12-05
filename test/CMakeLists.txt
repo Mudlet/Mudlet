@@ -160,6 +160,8 @@ set(UNIT_TESTS
     TAreaSpanIndexTest
     TAreaZLevelIndexTest
     TAreaGridIndexTest
+    TParagraphIndexTest
+    TTableColumnsTest
     TKeySequenceEditTest
     TScrollBoxWidgetTest
     TEncodingHelperTest

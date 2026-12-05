@@ -55,6 +55,7 @@
 #include "TCommandLine.h"
 #include "TLuaInterpreter.h"
 #include "TMainConsole.h"
+#include "TCaretNavigation.h"
 #include "TTextEdit.h"
 #include "TUiTour.h"
 #include "TelnetServerStub.h"
@@ -297,7 +298,7 @@ private slots:
         mpHost->setCaretEnabled(true);
         // Remembered across key presses rather than reset by them, so a column
         // banked by one test would follow the caret into the next one
-        pane()->mOldCaretColumn = 0;
+        pane()->mpCaret->mOldCaretColumn = 0;
         consoleBuffer().setFocusedLink(0);
     }
 
@@ -324,7 +325,7 @@ private slots:
 
         press(pane(), Qt::Key_Right);
 
-        QCOMPARE(pane()->mCaretColumn, 4);
+        QCOMPARE(pane()->mpCaret->mCaretColumn, 4);
 
         // The same key press with caret mode back on, so a press() that never
         // reached the pane could not be what kept the column still above.
@@ -333,7 +334,7 @@ private slots:
         mpHost->setCaretEnabled(true);
         pane()->setCaretPosition(mLongLineNumber, 4);
         press(pane(), Qt::Key_Right);
-        QCOMPARE(pane()->mCaretColumn, 5);
+        QCOMPARE(pane()->mpCaret->mCaretColumn, 5);
     }
 
     void test_leftAndRightWalkTheCaretAlongALine()
@@ -341,12 +342,12 @@ private slots:
         pane()->setCaretPosition(mLongLineNumber, 4);
 
         press(pane(), Qt::Key_Right);
-        QCOMPARE(pane()->mCaretLine, mLongLineNumber);
-        QCOMPARE(pane()->mCaretColumn, 5);
+        QCOMPARE(pane()->mpCaret->mCaretLine, mLongLineNumber);
+        QCOMPARE(pane()->mpCaret->mCaretColumn, 5);
 
         press(pane(), Qt::Key_Left);
-        QCOMPARE(pane()->mCaretLine, mLongLineNumber);
-        QCOMPARE(pane()->mCaretColumn, 4);
+        QCOMPARE(pane()->mpCaret->mCaretLine, mLongLineNumber);
+        QCOMPARE(pane()->mpCaret->mCaretColumn, 4);
     }
 
     // Off the right-hand end of a line and onto the start of the next.
@@ -356,8 +357,8 @@ private slots:
 
         press(pane(), Qt::Key_Right);
 
-        QCOMPARE(pane()->mCaretLine, mShortLineNumber);
-        QCOMPARE(pane()->mCaretColumn, 0);
+        QCOMPARE(pane()->mpCaret->mCaretLine, mShortLineNumber);
+        QCOMPARE(pane()->mpCaret->mCaretColumn, 0);
     }
 
     // ...and back off the left-hand end onto the end of the previous one.
@@ -367,8 +368,8 @@ private slots:
 
         press(pane(), Qt::Key_Left);
 
-        QCOMPARE(pane()->mCaretLine, mLongLineNumber);
-        QCOMPARE(pane()->mCaretColumn, mLongLine.length() - 1);
+        QCOMPARE(pane()->mpCaret->mCaretLine, mLongLineNumber);
+        QCOMPARE(pane()->mpCaret->mCaretColumn, mLongLine.length() - 1);
     }
 
     void test_upAndDownWalkTheCaretBetweenLines()
@@ -376,12 +377,12 @@ private slots:
         pane()->setCaretPosition(mLongLineNumber, 3);
 
         press(pane(), Qt::Key_Down);
-        QCOMPARE(pane()->mCaretLine, mShortLineNumber);
-        QCOMPARE(pane()->mCaretColumn, 3);
+        QCOMPARE(pane()->mpCaret->mCaretLine, mShortLineNumber);
+        QCOMPARE(pane()->mpCaret->mCaretColumn, 3);
 
         press(pane(), Qt::Key_Up);
-        QCOMPARE(pane()->mCaretLine, mLongLineNumber);
-        QCOMPARE(pane()->mCaretColumn, 3);
+        QCOMPARE(pane()->mpCaret->mCaretLine, mLongLineNumber);
+        QCOMPARE(pane()->mpCaret->mCaretColumn, 3);
     }
 
     // Walking down past a short line must not silently lose the column the user
@@ -393,12 +394,12 @@ private slots:
         QVERIFY2(mShortLine.length() < 10, "the short line is not short enough for the column to be clamped");
 
         press(pane(), Qt::Key_Down);
-        QCOMPARE(pane()->mCaretLine, mShortLineNumber);
-        QCOMPARE(pane()->mCaretColumn, mShortLine.length() - 1);
+        QCOMPARE(pane()->mpCaret->mCaretLine, mShortLineNumber);
+        QCOMPARE(pane()->mpCaret->mCaretColumn, mShortLine.length() - 1);
 
         press(pane(), Qt::Key_Down);
-        QCOMPARE(pane()->mCaretLine, mLastLineNumber);
-        QCOMPARE(pane()->mCaretColumn, 10);
+        QCOMPARE(pane()->mpCaret->mCaretLine, mLastLineNumber);
+        QCOMPARE(pane()->mpCaret->mCaretColumn, 10);
     }
 
     void test_homeAndEndJumpToTheEndsOfTheCurrentLine()
@@ -406,12 +407,12 @@ private slots:
         pane()->setCaretPosition(mLongLineNumber, 7);
 
         press(pane(), Qt::Key_Home);
-        QCOMPARE(pane()->mCaretLine, mLongLineNumber);
-        QCOMPARE(pane()->mCaretColumn, 0);
+        QCOMPARE(pane()->mpCaret->mCaretLine, mLongLineNumber);
+        QCOMPARE(pane()->mpCaret->mCaretColumn, 0);
 
         press(pane(), Qt::Key_End);
-        QCOMPARE(pane()->mCaretLine, mLongLineNumber);
-        QCOMPARE(pane()->mCaretColumn, mLongLine.length() - 1);
+        QCOMPARE(pane()->mpCaret->mCaretLine, mLongLineNumber);
+        QCOMPARE(pane()->mpCaret->mCaretColumn, mLongLine.length() - 1);
     }
 
     // #9101: Ctrl+End steps over the empty line the next line of game text will
@@ -428,8 +429,8 @@ private slots:
         pane()->setCaretPosition(mLongLineNumber, 0);
         press(pane(), Qt::Key_End, Qt::ControlModifier);
 
-        QCOMPARE(pane()->mCaretLine, latestLine);
-        QCOMPARE(pane()->mCaretColumn, static_cast<int>(mLatestLine.length()) - 1);
+        QCOMPARE(pane()->mpCaret->mCaretLine, latestLine);
+        QCOMPARE(pane()->mpCaret->mCaretColumn, static_cast<int>(mLatestLine.length()) - 1);
     }
 
     // #9393: the first Shift+Arrow anchors the moving end of the selection at
@@ -442,7 +443,7 @@ private slots:
         pane()->setCaretPosition(mLongLineNumber, 0);
 
         press(pane(), Qt::Key_Right, Qt::ShiftModifier);
-        const int columnMovedTo = pane()->mCaretColumn;
+        const int columnMovedTo = pane()->mpCaret->mCaretColumn;
         pane()->slot_copySelectionToClipboard();
         const QString selected = QApplication::clipboard()->text();
         // The shift-selection is remembered until a key press without Shift ends
@@ -462,10 +463,10 @@ private slots:
         pane()->setCaretPosition(mLongLineNumber, 0);
 
         press(pane(), Qt::Key_PageUp);
-        QCOMPARE(pane()->mCaretLine, mLongLineNumber - screenful);
+        QCOMPARE(pane()->mpCaret->mCaretLine, mLongLineNumber - screenful);
 
         press(pane(), Qt::Key_PageDown);
-        QCOMPARE(pane()->mCaretLine, mLongLineNumber);
+        QCOMPARE(pane()->mpCaret->mCaretLine, mLongLineNumber);
     }
 
     // The ends of the buffer are walls, not places to fall off.
@@ -475,19 +476,19 @@ private slots:
     {
         pane()->setCaretPosition(1, 3);
         press(pane(), Qt::Key_Up);
-        QCOMPARE(pane()->mCaretLine, 0);
+        QCOMPARE(pane()->mpCaret->mCaretLine, 0);
         press(pane(), Qt::Key_Up);
-        QCOMPARE(pane()->mCaretLine, 0);
+        QCOMPARE(pane()->mpCaret->mCaretLine, 0);
 
         const int lastLineWithText = consoleBuffer().lineBuffer.length() - 1 - (consoleBuffer().lineBuffer.last().isEmpty() ? 1 : 0);
         pane()->setCaretPosition(lastLineWithText - 1, 0);
         press(pane(), Qt::Key_Down);
-        QCOMPARE(pane()->mCaretLine, lastLineWithText);
+        QCOMPARE(pane()->mpCaret->mCaretLine, lastLineWithText);
         press(pane(), Qt::Key_Down);
-        QCOMPARE(pane()->mCaretLine, lastLineWithText);
+        QCOMPARE(pane()->mpCaret->mCaretLine, lastLineWithText);
 
         press(pane(), Qt::Key_PageDown);
-        QCOMPARE(pane()->mCaretLine, lastLineWithText);
+        QCOMPARE(pane()->mpCaret->mCaretLine, lastLineWithText);
     }
 
     // #7933: a printable key pressed while reading the output is meant to be
@@ -521,7 +522,7 @@ private slots:
 
         QVERIFY2(mpHost->caretEnabled(), "an arrow key turned caret mode off");
         QCOMPARE(pCommandLine->toPlainText(), QString());
-        QCOMPARE(pane()->mCaretColumn, 3);
+        QCOMPARE(pane()->mpCaret->mCaretColumn, 3);
     }
 
     // The key that leaves caret mode hands the keyboard to the command line,
@@ -607,16 +608,16 @@ private slots:
         const int secondLinkColumn = mLinkLine.indexOf(qsl("LINKTWO"));
 
         press(pane(), Qt::Key_Tab);
-        QCOMPARE(pane()->mCaretLine, mLinkLineNumber);
-        QCOMPARE(pane()->mCaretColumn, firstLinkColumn);
+        QCOMPARE(pane()->mpCaret->mCaretLine, mLinkLineNumber);
+        QCOMPARE(pane()->mpCaret->mCaretColumn, firstLinkColumn);
 
         press(pane(), Qt::Key_Tab);
-        QCOMPARE(pane()->mCaretLine, mLinkLineNumber);
-        QCOMPARE(pane()->mCaretColumn, secondLinkColumn);
+        QCOMPARE(pane()->mpCaret->mCaretLine, mLinkLineNumber);
+        QCOMPARE(pane()->mpCaret->mCaretColumn, secondLinkColumn);
 
         press(pane(), Qt::Key_Backtab);
-        QCOMPARE(pane()->mCaretLine, mLinkLineNumber);
-        QCOMPARE(pane()->mCaretColumn, firstLinkColumn);
+        QCOMPARE(pane()->mpCaret->mCaretLine, mLinkLineNumber);
+        QCOMPARE(pane()->mpCaret->mCaretColumn, firstLinkColumn);
     }
 
     // Ctrl+] and Ctrl+[ do the same, for the case where the user has given Tab
@@ -628,13 +629,13 @@ private slots:
         const int secondLinkColumn = mLinkLine.indexOf(qsl("LINKTWO"));
 
         press(pane(), Qt::Key_BracketRight, Qt::ControlModifier);
-        QCOMPARE(pane()->mCaretColumn, firstLinkColumn);
+        QCOMPARE(pane()->mpCaret->mCaretColumn, firstLinkColumn);
 
         press(pane(), Qt::Key_BracketRight, Qt::ControlModifier);
-        QCOMPARE(pane()->mCaretColumn, secondLinkColumn);
+        QCOMPARE(pane()->mpCaret->mCaretColumn, secondLinkColumn);
 
         press(pane(), Qt::Key_BracketLeft, Qt::ControlModifier);
-        QCOMPARE(pane()->mCaretColumn, firstLinkColumn);
+        QCOMPARE(pane()->mpCaret->mCaretColumn, firstLinkColumn);
     }
 
     // Without the modifier the same keys are ordinary characters, and go to the
@@ -645,8 +646,8 @@ private slots:
 
         press(pane(), Qt::Key_BracketRight);
 
-        QCOMPARE(pane()->mCaretLine, mLastLineNumber);
-        QCOMPARE(pane()->mCaretColumn, 0);
+        QCOMPARE(pane()->mpCaret->mCaretLine, mLastLineNumber);
+        QCOMPARE(pane()->mpCaret->mCaretColumn, 0);
         QVERIFY2(!mpHost->caretEnabled(), "a printable key left caret mode on");
         mpHost->mainConsoleView()->mpCommandLine->clear();
         drainDeferredFocusChange();
@@ -742,7 +743,7 @@ private slots:
         QVERIFY(pMini->buffer.getFocusedLink() > 0);
         QVERIFY(runLua(qsl("for i = 1, 40 do echo('caretSpaceTrimmed', 'more ' .. i .. '\\n') end")));
         QVERIFY2(pMini->buffer.lineBuffer.indexOf(qsl("MOVED")) < linkLine, "the buffer was never trimmed, so the link is still under the caret");
-        QCOMPARE(pMini->buffer.getLinkIndexAt(pMiniPane->mCaretLine, pMiniPane->mCaretColumn), 0);
+        QCOMPARE(pMini->buffer.getLinkIndexAt(pMiniPane->mpCaret->mCaretLine, pMiniPane->mpCaret->mCaretColumn), 0);
         QVERIFY2(pMini->buffer.getFocusedLink() > 0, "the trim cleared the focused link, so Space never meets a stale one");
 
         press(pMiniPane, Qt::Key_Space);
@@ -935,8 +936,8 @@ private slots:
         press(pMiniPane, Qt::Key_End);
         press(pMiniPane, Qt::Key_End, Qt::ControlModifier);
 
-        QCOMPARE(pMiniPane->mCaretLine, 0);
-        QCOMPARE(pMiniPane->mCaretColumn, 0);
+        QCOMPARE(pMiniPane->mpCaret->mCaretLine, 0);
+        QCOMPARE(pMiniPane->mpCaret->mCaretColumn, 0);
     }
 
     // deleteLine() does not move the caret, so deleting lines above it can leave
@@ -951,15 +952,15 @@ private slots:
 
         QVERIFY(runLua(qsl("for i = 1, 8 do moveCursor('caretShortened', 0, 1) deleteLine('caretShortened') end")));
         QCOMPARE(pMini->buffer.lineBuffer, QStringList({qsl("line 1"), qsl("line 10"), QString()}));
-        QCOMPARE(pMiniPane->mCaretLine, 9);
+        QCOMPARE(pMiniPane->mpCaret->mCaretLine, 9);
 
         // Back on the last line with text, as turning caret mode on would put it
         press(pMiniPane, Qt::Key_Right);
-        QCOMPARE(pMiniPane->mCaretLine, 1);
-        QCOMPARE(pMiniPane->mCaretColumn, 1);
+        QCOMPARE(pMiniPane->mpCaret->mCaretLine, 1);
+        QCOMPARE(pMiniPane->mpCaret->mCaretColumn, 1);
         press(pMiniPane, Qt::Key_End);
-        QCOMPARE(pMiniPane->mCaretLine, 1);
-        QCOMPARE(pMiniPane->mCaretColumn, 6);
+        QCOMPARE(pMiniPane->mpCaret->mCaretLine, 1);
+        QCOMPARE(pMiniPane->mpCaret->mCaretColumn, 6);
     }
 
     // Deleting the only line of text leaves just the trailing empty line, which
@@ -974,8 +975,8 @@ private slots:
 
         press(pMiniPane, Qt::Key_End, Qt::ControlModifier);
 
-        QCOMPARE(pMiniPane->mCaretLine, 0);
-        QCOMPARE(pMiniPane->mCaretColumn, 0);
+        QCOMPARE(pMiniPane->mpCaret->mCaretLine, 0);
+        QCOMPARE(pMiniPane->mpCaret->mCaretColumn, 0);
     }
 
     // clearWindow() leaves a Shift selection's anchor on a line that is gone, and
@@ -1018,8 +1019,8 @@ private slots:
 
         for (const Qt::Key key : {Qt::Key_End, Qt::Key_Right, Qt::Key_Left}) {
             press(pane(), key);
-            QCOMPARE(pane()->mCaretLine, 0);
-            QCOMPARE(pane()->mCaretColumn, 0);
+            QCOMPARE(pane()->mpCaret->mCaretLine, 0);
+            QCOMPARE(pane()->mpCaret->mCaretColumn, 0);
         }
     }
 
@@ -1033,8 +1034,8 @@ private slots:
 
         press(pane(), Qt::Key_End, Qt::ControlModifier);
 
-        QCOMPARE(pane()->mCaretLine, 0);
-        QCOMPARE(pane()->mCaretColumn, 0);
+        QCOMPARE(pane()->mpCaret->mCaretLine, 0);
+        QCOMPARE(pane()->mpCaret->mCaretColumn, 0);
     }
 
     // Last, as it empties the main console the other cases read. Turning caret
@@ -1046,12 +1047,12 @@ private slots:
         mpHost->setCaretEnabled(false);
         QVERIFY(runLua(qsl("clearWindow()\nmoveCursor(0, 0)\ndeleteLine()")));
         QVERIFY(consoleBuffer().lineBuffer.isEmpty());
-        QVERIFY2(pane()->mCaretLine * QFontMetrics(pane()->font()).height() > pane()->height(), "the caret is not below the screen, so turning caret mode on does not bring it into view");
+        QVERIFY2(pane()->mpCaret->mCaretLine * QFontMetrics(pane()->font()).height() > pane()->height(), "the caret is not below the screen, so turning caret mode on does not bring it into view");
 
         mpHost->setCaretEnabled(true);
 
-        QCOMPARE(pane()->mCaretLine, 0);
-        QCOMPARE(pane()->mCaretColumn, 0);
+        QCOMPARE(pane()->mpCaret->mCaretLine, 0);
+        QCOMPARE(pane()->mpCaret->mCaretColumn, 0);
     }
 
     // The menu has closed and the pane taken the keyboard back by the time the item runs. The
