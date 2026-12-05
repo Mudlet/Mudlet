@@ -176,6 +176,8 @@ class Host : public QObject
     friend class XMLimport;
     // Allows the functional test to call closeChildren() on its own:
     friend class HostWidgetDecouplingTest;
+    // Allows the functional test to set caret mode without the console's focus hand-off:
+    friend class DocumentCaretTest;
     // Allows the functional test to answer the keychain lookup in place of a keychain:
     friend class TelnetLatePasswordTest;
     friend class PasswordEntryPolicyTest;
@@ -829,6 +831,8 @@ public:
     // writes the value back through setConfig() would loop.
     void raiseSettingChangedEvent(const QString& settingName, const bool value);
     void setEnableClosedCaption(const bool state);
+    // Tells the game, and ends any Markdown under way when turned off
+    void setEnableMarkdown(const bool state);
     void setAdvertiseScreenReader(const bool state);
     void setAccessibleLabels(const bool state);
     void setAnnounceIncomingText(const bool state);
@@ -1532,6 +1536,7 @@ public:
     // sending links Mudlet will not render. It is checked as sequences are
     // decoded, so links already drawn in the buffer stay clickable.
     bool mEnableOSC8Hyperlinks = true;
+    bool mEnableMarkdown = true;
 
     enum class BlankLineBehaviour { Show, Hide, ReplaceWithSpace };
     Q_ENUM(BlankLineBehaviour)
