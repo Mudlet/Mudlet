@@ -1472,10 +1472,10 @@ GLuint ModernGLWidget::selectionTexture(const bool round)
     return addRoomTexture(key, image);
 }
 
-GLuint ModernGLWidget::exitMarkerTexture(const TRoom& room, const QColor& roomColor, const bool round, const bool exitMarkers)
+GLuint ModernGLWidget::exitMarkerTexture(const TRoom& room, const QColor& roomColor, const bool round, const bool gridMode, const bool exitMarkers)
 {
     // Most rooms have none, and finding that out needs no key built for every room every frame
-    const bool specialExitMarker = mpHost && mpHost->mMapperShowSpecialExitMarkers && !room.getSpecialExits().isEmpty();
+    const bool specialExitMarker = mpHost && mpHost->mMapperShowSpecialExitMarkers && TMapPainter::specialExitDotNeeded(room, gridMode);
     bool anyMarker = specialExitMarker;
     for (const int direction : {DIR_UP, DIR_DOWN, DIR_IN, DIR_OUT}) {
         anyMarker = anyMarker || (exitMarkers && (room.getExit(direction) > 0 || room.exitStubs.contains(direction)));
@@ -2496,9 +2496,11 @@ void ModernGLWidget::renderRooms()
         }
 
         // A terminal's room is only its character, and a wireframe has no fill, so their markers stand out from the background instead
-        // A terminal's own markers only where it needs them, its special exit dot wherever there is one, on the corner of
-        // its character's square
-        const GLuint markerTexture = !detailed ? 0 : (terminal ? exitMarkerTexture(*pR, background, false, terminalMarkersNeeded(*pR)) : exitMarkerTexture(*pR, wireframes ? background : roomColor, round));
+        // A terminal's own markers only where it needs them, its special exit dot wherever no custom line stands in for
+        // it, on the corner of its character's square
+        const GLuint markerTexture = !detailed ? 0
+                                               : (terminal ? exitMarkerTexture(*pR, background, false, pArea->gridMode, terminalMarkersNeeded(*pR))
+                                                           : exitMarkerTexture(*pR, wireframes ? background : roomColor, round, pArea->gridMode));
         if (markerTexture) {
             GeometryData& batch = decals.markers[markerTexture];
             batch.textureId = markerTexture;
@@ -6106,10 +6108,10 @@ void ModernGLWidget::raiseMousePressEvent()
     if (!mpHost) {
         return;
     }
-    TEvent sysMapWindowMousePressEvent{};
-    sysMapWindowMousePressEvent.mArgumentList.append(QLatin1String("sysMapWindowMousePressEvent"));
-    sysMapWindowMousePressEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
-    mpHost->raiseEvent(sysMapWindowMousePressEvent);
+    TEvent mousePressedEvent{};
+    mousePressedEvent.mArgumentList.append(QLatin1String("sysMapWindowMousePressed"));
+    mousePressedEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    mpHost->raiseEventWithOldName(mousePressedEvent);
 }
 
 void ModernGLWidget::mousePressEvent(QMouseEvent* event)

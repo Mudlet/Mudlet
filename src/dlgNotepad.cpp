@@ -160,6 +160,9 @@ dlgNotepad::dlgNotepad(Host* pH)
     updateSendStrip();
     applyNotepadShellStyle();
     connect(mudlet::self(), &mudlet::signal_appearanceChanged, this, &dlgNotepad::slot_applyAppearance);
+    uiDesign::restyleOnInputHeightChange({centralwidget, toolBar}, this, [this]() {
+        applyNotepadShellStyle();
+    });
 
     startTimer(2min);
 }
@@ -406,7 +409,7 @@ void dlgNotepad::applyNotepadShellStyle()
     const QString centralRules =
             qsl("QWidget#centralwidget { background-color: %1; }").arg(tokens.page.name())
             + (designedTabs ? uiDesign::tabBarStyleSheet(qsl("#tabWidget"), tokens, uiDesign::scmTabPaneInset, tabWidget->layoutDirection()) : QString())
-            + uiDesign::inputStyleSheet(tokens, qsl("#centralwidget"))
+            + uiDesign::inputStyleSheet(tokens, uiDesign::inputContentHeight(centralwidget), qsl("#centralwidget"))
             + qsl("QWidget#notepadFindBar { background-color: %1; border-top: %2px solid %3; }").arg(tokens.page.name(), QString::number(uiDesign::scmInputBorderWidth), tokens.border.name())
             // Borderless: a frame round a glyph this small reads as a second control
             + qsl("QToolButton#notepadAddTab, QWidget#notepadFindBar QToolButton"
@@ -420,13 +423,19 @@ void dlgNotepad::applyNotepadShellStyle()
     const QColor warningColour = uiDesign::stateColor(uiDesign::scmStateHue_warning, tokens.darkPage);
     const QColor warningInk = uiDesign::readableOn(tokens.page, warningColour, tokens.text, uiDesign::scmTextMinimumRatio);
 
-    const QString toolBarRules = uiDesign::toolBarStyleSheet(qsl("QToolBar#toolBar"), uiDesign::ToolBarSeam::Top, tokens) + uiDesign::inputStyleSheet(tokens, qsl("QToolBar#toolBar"))
+    const QString toolBarRules = uiDesign::toolBarStyleSheet(qsl("QToolBar#toolBar"), uiDesign::ToolBarSeam::Top, tokens)
+                                 + uiDesign::inputStyleSheet(tokens, uiDesign::inputContentHeight(toolBar), qsl("QToolBar#toolBar"))
                                  + qsl("QToolBar#toolBar QLabel { color: %1; }").arg(tokens.mutedText.name())
                                  + qsl("QToolBar#toolBar QLabel, QToolBar#toolBar QLineEdit { font-size: %1pt; }").arg(QString::number(stripWordPointSize()))
                                  // After the shared rules, in the border shorthand they write, so it wins the
-                                 // specificity tie against QLineEdit:focus
-                                 + qsl("QToolBar#toolBar QLineEdit[%1=\"warning\"] { border: %2px solid %3; }")
-                                           .arg(QString::fromLatin1(scmProp_notepadFieldState), QString::number(uiDesign::scmInputBorderWidth), warningColour.name())
+                                 // specificity tie against QLineEdit:focus; with the field's own padding, or the
+                                 // focus frame's narrower padding would move the words
+                                 + qsl("QToolBar#toolBar QLineEdit[%1=\"warning\"] { border: %2px solid %3; padding: %4px %5px; }")
+                                           .arg(QString::fromLatin1(scmProp_notepadFieldState),
+                                                QString::number(uiDesign::scmInputBorderWidth),
+                                                warningColour.name(),
+                                                QString::number(uiDesign::scmInputPaddingVertical),
+                                                QString::number(uiDesign::scmInputPaddingHorizontal))
                                  // Named down to the label, or the QLabel rule above wins on specificity
                                  + qsl("QToolBar#toolBar QLabel#notepadSendingText { color: %1; padding: 0px %2px; }").arg(tokens.accentText.name(), QString::number(scmNotepadReadingGap))
                                  + qsl("QToolBar#toolBar QLabel#notepadNoPrefixText { color: %1; }").arg(warningInk.name())
@@ -458,6 +467,8 @@ void dlgNotepad::applyNotepadShellStyle()
     uiDesign::keepClickFocusOffControls(toolBar);
     uiDesign::letPopupsTakeTheFieldsCorner(centralwidget);
     uiDesign::letPopupsTakeTheFieldsCorner(toolBar);
+    uiDesign::lineUpNumberBoxesWithFields(centralwidget);
+    uiDesign::lineUpNumberBoxesWithFields(toolBar);
 
     mCurrentMatchInk = tokens.marker;
     mOtherMatchInk = uiDesign::blend(tokens.field, tokens.marker, scmNotepadQuietMatchWash);

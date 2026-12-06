@@ -175,8 +175,9 @@ void TStyle::paintTab(QPainter* painter, const QStyleOptionTab* tabOption, const
 
     // Over the hairline along the bar's bottom row; from the keyboard it grows up into the air under the word
     if (shape && chosen) {
-        const int thickness = (tabOption->state & State_HasFocus) ? uiDesign::scmTabFocusUnderlineWidth : uiDesign::scmTabUnderlineWidth;
-        painter->fillRect(QRect(layout.content.left(), tabOption->rect.bottom() - thickness + 1, layout.content.width(), thickness), tokens.accent);
+        const bool focused = tabOption->state & State_HasFocus;
+        const int thickness = focused ? uiDesign::scmTabFocusUnderlineWidth : uiDesign::scmTabUnderlineWidth;
+        painter->fillRect(QRect(layout.content.left(), tabOption->rect.bottom() - thickness + 1, layout.content.width(), thickness), focused ? tokens.focus : tokens.accent);
     }
 
     if (label) {

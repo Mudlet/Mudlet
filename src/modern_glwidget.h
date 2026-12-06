@@ -448,7 +448,7 @@ private:
     bool mRoomsMoved = false;
     // A click that did not pick its room on the press does so on the release, unless it became a drag
     bool mClickPending = false;
-    // The button of a press whose sysMapWindowMousePressEvent waits for its selection to settle, on the release or the drag
+    // The button of a press whose sysMapWindowMousePressed waits for its selection to settle, on the release or the drag
     Qt::MouseButton mPressEventButton = Qt::NoButton;
     // Only focus reached from the keyboard, not by a click, gives the view the keys it navigates with
     bool mKeysNavigate = false;
@@ -893,7 +893,7 @@ private:
     // The 2D map's up/down/in/out markers for the room, or 0 when it has none; without exitMarkers only its special exit
     // dot, for a style that leaves the others out
     // round puts the dot on the edge of a round room, which fills the same square
-    GLuint exitMarkerTexture(const TRoom& room, const QColor& roomColor, bool round, bool exitMarkers = true);
+    GLuint exitMarkerTexture(const TRoom& room, const QColor& roomColor, bool round, bool gridMode, bool exitMarkers = true);
     // What exitMarkerTexture() puts in its texture
     static QImage exitMarkerImage(const TRoom& room, const QColor& roomColor, bool exitMarkers, bool specialExitMarker, bool round);
     // Text on a clear background, with a rim of halo around it if that is valid; size is set to the texture's size in pixels

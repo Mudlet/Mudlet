@@ -29,6 +29,7 @@
 #include "enums.h"
 #include "utils.h"
 
+#include <QHash>
 #include <QPlainTextEdit>
 #include <QPointer>
 #include <QString>
@@ -38,6 +39,7 @@
 class Host;
 class KeyUnit;
 class QMimeData;
+class QTimer;
 class TConsole;
 
 class TCommandLine : public QPlainTextEdit //QLineEdit
@@ -127,16 +129,22 @@ private:
     void historyMove(MoveDirection);
     void enterCommand(QKeyEvent*);
     void processNormalKey(QKeyEvent*);
+    void processInputMethod(QEvent*);
     enum class KeyEdit { Other, Typing, Backspace, Delete };
     void editAndSpellCheck(QKeyEvent*, KeyEdit);
     bool keybindingMatched(QKeyEvent*);
     bool keybindingWouldMatchProfileSwitchShortcut(const QKeyEvent*) const;
     void spellCheckWord(QTextCursor& c);
     bool handleCtrlTabChange(QKeyEvent* key, int tabNumber);
+    bool handleTextSizeKey(QKeyEvent*);
     void restoreHistory();
     int heightForRows(const int) const;
     void centerRows();
     QMargins frameSides() const;
+    void scheduleAliasHighlight();
+    void refreshAliasHighlight();
+    bool aliasHighlightEnabled() const;
+    void offerAliasHighlightCallout();
 
     QPointer<Host> mpHost;
     enums::CommandLineType mType = enums::UnknownCommandLine;
@@ -162,6 +170,26 @@ private:
     KeyEdit mLastKeyEdit = KeyEdit::Other;
     int mLastKeyEditRevision = -1;
     int mLastKeyEditPosition = -1;
+
+    struct AliasHighlight
+    {
+        int start = 0;
+        int end = 0;
+        bool operator==(const AliasHighlight&) const = default;
+    };
+    // Document positions of what the aliases would match if the line were sent now
+    QList<AliasHighlight> mAliasHighlights;
+    QTextCharFormat mAliasTintFormat;
+    bool mAliasHighlightPending = false;
+    QTimer* mpAliasRecheckTimer = nullptr;
+    bool mAliasTextEdited = false;
+    bool mAliasCalloutOffered = false;
+    // Per command, offsets relative to it; valid while the alias tree hashes to mAliasPreviewState
+    QHash<QString, QList<AliasHighlight>> mAliasPreviewCache;
+    size_t mAliasPreviewState = 0;
+    qsizetype mAliasPreviewCacheLength = 0;
+    inline static constexpr int scmMaxAliasPreviewCommands = 64;
+    inline static constexpr qsizetype scmMaxAliasPreviewCacheLength = 65536;
 
     class UserEditScope
     {

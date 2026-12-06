@@ -236,6 +236,15 @@ void VarUnit::releaseAnchorSlot(int slot)
 // so this overload cannot make the distinction the TVar one does. It is only
 // asked about the names in savedVars (Host::hideMudletsVariables()), which a
 // dotted root can no longer get into - see addSavedVar().
+bool VarUnit::hiddenOnlyByUser(TVar* var)
+{
+    if (var->pValue && hiddenTables.contains(var->pValue) && hiddenTableStillAlive(var->pValue)) {
+        return false;
+    }
+    const QString fullName = shortVarPath(var);
+    return hiddenByUser.contains(fullName) && !hidden.contains(fullName);
+}
+
 bool VarUnit::isHidden(const QString& fullname)
 {
     if (fullname == QLatin1String("_G")) { // we never hide global
@@ -507,6 +516,20 @@ bool VarUnit::isSaved(TVar* var)
     }
     const QString fullName = shortVarPath(var);
     return (savedVars.contains(fullName) || var->saved);
+}
+
+// A member of a saved table is saved with it even without its own savedVars
+// entry: a missing entry cannot be told apart from a member a script added
+// after the table was marked saved, and those must not be silently dropped
+// (#9517). The ride-along skips hidden variables (Mudlet's internals and ones
+// the user hid) and unsaveable ones (functions, references, oversized tables),
+// and it is off altogether for a variable the save cannot carry whole, see
+// XMLexport::writeVariablePackage(). A variable with its own savedVars entry is
+// written either way. The Variables view's boxes come from this same test, so a
+// box and the save cannot differ over what the profile keeps.
+bool VarUnit::saveWrites(TVar* var, const bool insideSavedTable, const bool rideAlongAllowed)
+{
+    return isSaved(var) || (insideSavedTable && rideAlongAllowed && shouldSave(var) && !isHidden(var));
 }
 
 bool VarUnit::varExists(TVar* var)
