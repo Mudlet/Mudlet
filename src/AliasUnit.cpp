@@ -29,6 +29,8 @@
 #include "Tree.h"
 #include "utils.h"
 
+#include <memory>
+
 #include <QDebug>
 #include <QLatin1String>
 #include <QMutableSetIterator>
@@ -370,6 +372,53 @@ bool AliasUnit::processDataStream(const QString& data)
     return state;
 }
 
+static void hashPreviewState(const TAlias* pAlias, size_t& seed)
+{
+    if (!pAlias->mpMyChildrenList) {
+        return;
+    }
+    // Contents rather than addresses, which the allocator reuses; the child count pins down the tree's shape
+    seed = qHashMulti(
+            seed, pAlias->isActive(), pAlias->shouldBeActive(), pAlias->isFolder(), pAlias->mpRegex.isNull(), pAlias->mRegexJitCompiled, pAlias->mRegexCode, pAlias->mpMyChildrenList->size());
+    for (const auto* child : *pAlias->mpMyChildrenList) {
+        hashPreviewState(static_cast<const TAlias*>(child), seed);
+    }
+}
+
+// Everything previewMatches() depends on besides the command
+size_t AliasUnit::previewStateHash() const
+{
+    size_t seed = 0;
+    for (const auto* alias : mAliasRootNodeList) {
+        hashPreviewState(alias, seed);
+    }
+    return seed;
+}
+
+std::vector<AliasPreviewMatch> AliasUnit::previewMatches(const QString& command) const
+{
+    std::vector<AliasPreviewMatch> matches;
+    QByteArray haystack = command.toUtf8();
+    haystack.truncate(qstrlen(haystack.constData()));
+    if (haystack.isEmpty()) {
+        return matches;
+    }
+    // One pair is enough for the span, and a match with more groups than fit still succeeds
+    std::unique_ptr<pcre2_match_data, decltype(&pcre2_match_data_free)> matchData(pcre2_match_data_create(1, nullptr), &pcre2_match_data_free);
+    std::unique_ptr<pcre2_match_context, decltype(&pcre2_match_context_free)> matchContext(pcre2_match_context_create(nullptr), &pcre2_match_context_free);
+    if (!matchData || !matchContext) {
+        return matches;
+    }
+    // This runs on every keystroke, so a pathological pattern gives up as "no match" long before sending would
+    pcre2_set_match_limit(matchContext.get(), scmPreviewMatchLimit);
+    for (const auto* alias : mAliasRootNodeList) {
+        if (!alias->isActive() && !alias->shouldBeActive()) {
+            continue;
+        }
+        alias->collectPreviewMatches(haystack, matchData.get(), matchContext.get(), matches);
+    }
+    return matches;
+}
 
 void AliasUnit::stopAllTriggers()
 {
