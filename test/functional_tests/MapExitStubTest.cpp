@@ -53,13 +53,10 @@
 #include "TRoom.h"
 #include "TRoomDB.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgMapper.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 class MapExitStubTest : public QObject
 {
@@ -150,8 +147,7 @@ private slots:
 
         mpHost = TestProfile::create(mProfileName, mLocalhost, mPort);
         QVERIFY(mpHost);
-        QSignalSpy connected(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        QVERIFY2(connected.wait(3s), "could not connect to the telnet stub");
+        QVERIFY2(TestProfile::waitForConnection(mpHost), "could not connect to the telnet stub");
     }
 
     void cleanupTestCase()

@@ -47,7 +47,6 @@
 #include "TTabBar.h"
 #include "TTextEdit.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgProfilePreferences.h"
 #include "dlgTriggerEditor.h"
 #include "mudlet.h"
@@ -118,8 +117,7 @@ private:
         if (!pHost) {
             return nullptr;
         }
-        QSignalSpy connected(&(pHost->mTelnet), &cTelnet::signal_connected);
-        if (!connected.wait(2s)) {
+        if (!TestProfile::waitForConnection(pHost)) {
             return nullptr;
         }
         // Past the reset the profile load queued
