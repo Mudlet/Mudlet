@@ -40,7 +40,6 @@
 #include "TTrigger.h"
 #include "TriggerUnit.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgConnectionProfiles.h"
 #include "dlgMapper.h"
 #include "dlgNotepad.h"
@@ -1776,8 +1775,7 @@ mainTextSizes = table.concat({mainTextBase, mainTextStyled, mainTextAfterView, m
             QFAIL("No active host available for the test.");
         }
 
-        QSignalSpy spy2(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!spy2.wait(2s)) {
+        if (!TestProfile::waitForConnection(host)) {
             QFAIL("Could not connect with the host.");
         }
     }

@@ -30,7 +30,6 @@
  */
 
 #include <QDockWidget>
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -42,13 +41,10 @@
 #include "TMainConsole.h"
 #include "TMap.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgMapper.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 class MapperButtonConfigTest : public QObject
 {
@@ -96,8 +92,7 @@ private slots:
             QFAIL("No active host available for the test.");
         }
 
-        QSignalSpy connectionSpy(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        if (!connectionSpy.wait(2s)) {
+        if (!TestProfile::waitForConnection(mpHost)) {
             QFAIL("Could not connect with the host.");
         }
 
