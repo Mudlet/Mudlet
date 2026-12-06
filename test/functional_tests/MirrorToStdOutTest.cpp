@@ -230,8 +230,7 @@ private slots:
         if (!mpHost) {
             QFAIL("No active host available for the test.");
         }
-        QSignalSpy connected(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        if (!connected.wait(3s)) {
+        if (!TestProfile::waitForConnection(mpHost)) {
             QFAIL("Could not connect with the host.");
         }
 

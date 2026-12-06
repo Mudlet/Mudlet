@@ -31,7 +31,6 @@
 #include "TPaintPacer.h"
 #include "TTextEdit.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
@@ -433,8 +432,7 @@ private:
         if (!host) {
             QFAIL("No active host available for the test.");
         }
-        QSignalSpy spy(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!spy.wait(2s)) {
+        if (!TestProfile::waitForConnection(host)) {
             QFAIL("Could not connect with the host.");
         }
     }

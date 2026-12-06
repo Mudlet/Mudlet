@@ -1018,6 +1018,22 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "Role play is encouraged, with detailed character descriptions and an extended emote "
                  "command. A reduced-text port, 4002, is there for players using a screen reader."),
              GameDetail::OwnUi::ClientGui},
+            {qsl("RetroMUD"),
+             qsl("retromud.org"),
+             3000,
+             false,
+             qsl("<a href='https://www.retromud.org/'>Website</a>"),
+             qsl(":/icons/retromud_480x120.png"),
+             qsl("RetroMUD is a free text-based fantasy online role-playing game, with over 100 levels "
+                 "of play, a huge range of character advancement options, and dozens of quests across "
+                 "six different worlds. It's like six games in one."
+                 "\n\n"
+                 "New Mudlet profiles get the RetroMUD interface and mapper, with health bars, a "
+                 "party panel, chat tabs and maps of the guilds. Type rmap autoupdate off to stop "
+                 "them updating themselves."
+                 "\n\n"
+                 "It's not just a game, it's an attitude. New players welcome."),
+             GameDetail::OwnUi::BundledLoader}, // RetroBootstrap installs retromud-mapper and retromud-gui
             };
     // clang-format on
 };

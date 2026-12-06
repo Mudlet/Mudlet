@@ -3112,8 +3112,10 @@ describe("MMCP effects against a scripted chat peer", function()
       if peerUnavailable() then return end
       ensurePeer()
       local mark = captureSeq()
-      assert.is_true(mmcp.disconnect(PEER_NAME))
-      assert.equals("sysMMCPPeerUpdateEvent", waitForEvent("sysMMCPPeerUpdateEvent", 2000))
+      collectEvents("sysMMCPPeerUpdateEvent", function(seen)
+        assert.is_true(mmcp.disconnect(PEER_NAME))
+        assert.is_true(waitUntil(function() return #seen > 0 end, 2000))
+      end)
       assert.is_nil(mmcp.getClientList())
       assert.is_table(waitForPeerEvent(mark, function(event)
         return event.type == "disconnect"

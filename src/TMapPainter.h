@@ -259,6 +259,9 @@ public:
     static void drawPixmapScaledTo(QPainter& painter, const QRectF& target, const QPixmap& pixmap);
     static void paintLabelHighlight(QPainter& painter, QRectF labelPaintRectangle, const QSizeF& clickSize);
     static int customLineDestination(const TRoom& room, const QString& key);
+    // Whether room gets the dot for its special exits: for any of them in grid mode, where the 2D map draws no exit
+    // lines, and otherwise for one that no custom line of its own shows
+    static bool specialExitDotNeeded(const TRoom& room, bool gridMode);
     static bool customLineRunsStraightTo(const TRoom& owner, const TRoom& other);
     // The compass exit of exit's destination that pairs with exit, the same pair seen from either room: a reverse exit
     // first, then the others in direction order, each exit back pairing once; 0 if none is left for it. An exit into its
