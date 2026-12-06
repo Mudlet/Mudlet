@@ -26,7 +26,6 @@
 #include "PortableModeTestHelper.h"
 #include "ProfileTestHelper.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
@@ -139,8 +138,7 @@ private slots:
         QFETCH(QString, packageName);
         auto host = TestProfile::create(mHostname, mLocalhost, mPort);
         QVERIFY2(host, "No active host available for the test.");
-        QSignalSpy connected(&(host->mTelnet), &cTelnet::signal_connected);
-        QVERIFY2(connected.wait(2s), "Could not connect with the host.");
+        QVERIFY2(TestProfile::waitForConnection(host), "Could not connect with the host.");
 
         const QString siblingCanary = writeCanary(siblingPath());
         const QString profileCanary = writeCanary(MudletApp::getMudletPath(enums::profileHomePath, mHostname));
@@ -161,8 +159,7 @@ private slots:
     {
         auto host = TestProfile::create(mHostname, mLocalhost, mPort);
         QVERIFY2(host, "No active host available for the test.");
-        QSignalSpy connected(&(host->mTelnet), &cTelnet::signal_connected);
-        QVERIFY2(connected.wait(2s), "Could not connect with the host.");
+        QVERIFY2(TestProfile::waitForConnection(host), "Could not connect with the host.");
 
         QVERIFY(host->getLuaInterpreter()->compileAndExecuteScript(qsl("permRegexTrigger('mudlet-user-trigger', '', {'^zzz$'}, '')")));
         QVERIFY2(host->getTriggerUnit()->findTrigger(qsl("mudlet-user-trigger")), "SETUP: the user's trigger was not made");

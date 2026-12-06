@@ -260,8 +260,7 @@ private:
         if (!TestProfile::create(mHostname, mLocalhost, mPort)) {
             return nullptr;
         }
-        QSignalSpy connected(&(mudlet::self()->getActiveHost()->mTelnet), &cTelnet::signal_connected);
-        if (!connected.wait(2s)) {
+        if (!TestProfile::waitForConnection(mudlet::self()->getActiveHost())) {
             return nullptr;
         }
         auto* host = mudlet::self()->getActiveHost();
