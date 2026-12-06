@@ -52,7 +52,6 @@
 #include "TRoom.h"
 #include "TRoomDB.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgMapper.h"
 #include "modern_glwidget.h"
 #include "mudlet.h"
@@ -68,8 +67,6 @@ extern "C" {
 }
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 // Counts the repaints asked of a window, which come even where the 3D view has no GL context to paint with
 class UpdateRequestCounter : public QObject
@@ -342,8 +339,7 @@ private slots:
 
         mpHost = TestProfile::create(mProfileName, mLocalhost, mPort);
         QVERIFY(mpHost);
-        QSignalSpy connected(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        QVERIFY2(connected.wait(3s), "could not connect to the telnet stub");
+        QVERIFY2(TestProfile::waitForConnection(mpHost), "could not connect to the telnet stub");
         QVERIFY(mpHost->setExperimentEnabled(qsl("experiment.3dmap.modernmapper"), true).first);
 
         mPlayerAreaId = map()->mpRoomDB->addArea(qsl("Player Area"));

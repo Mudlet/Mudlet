@@ -55,5 +55,5 @@ When a game installs an interface of its own, this one quietly stands
 aside - `baseui show` brings it back if you prefer it. On a phone it
 stands aside only for an interface made to fit a phone.
 ]]
-version = [[1.9.11]]
+version = [[1.9.12]]
 created = "2026-07-25T12:00:00+00:00"

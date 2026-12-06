@@ -1151,6 +1151,7 @@ public:
     bool mAllowToSendCommand = true;
     bool mAutoClearCommandLineAfterSend = false;
     bool mHighlightHistory = true;
+    bool mHighlightAliasesInInput = true;
 
     // Set in constructor and used in (bool) TScript::setScript(const QString&)
     // to prevent compilation of the script that was being set therein, cleared
