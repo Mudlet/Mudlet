@@ -55,7 +55,6 @@
 #include "ProfileTestHelper.h"
 #include "TTabBar.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgTriggerEditor.h"
 #include "mudlet.h"
 
@@ -130,8 +129,7 @@ private slots:
         QDir(MudletApp::getMudletPath(enums::profileHomePath, mProfileName)).removeRecursively();
         mpHost = TestProfile::create(mProfileName, mLocalhost, mPort);
         QVERIFY2(mpHost, "no active host after creating the profile");
-        QSignalSpy connected(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        QVERIFY2(connected.wait(2s), "could not connect the profile to the stub server");
+        QVERIFY2(TestProfile::waitForConnection(mpHost), "could not connect the profile to the stub server");
         // otherwise closing the profile asks whether to save it, and the modal
         // question would hang the test
         QVERIFY2(mpHost->mFORCE_SAVE_ON_EXIT, "profiles must save without asking, or a close puts up a modal question");
