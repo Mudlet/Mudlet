@@ -35,11 +35,14 @@
 #include <QVector>
 #include <QtGlobal>
 
+#include <vector>
+
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <pcre2.h>
 #include <QCoreApplication>
 
 class Host;
+struct AliasPreviewMatch;
 
 
 class TAlias : public Tree<TAlias>
@@ -74,6 +77,8 @@ public:
     static bool substitutionLoops(const QString& pattern, const QString& substitution);
 
     bool match(const QByteArray& haystack);
+    // What match() would fire on, without running a script, touching Lua or writing to this alias
+    void collectPreviewMatches(const QByteArray& haystack, pcre2_match_data* pMatchData, pcre2_match_context* pMatchContext, std::vector<AliasPreviewMatch>& matches) const;
     bool registerAlias();
 
     TAlias() = default;

@@ -275,6 +275,41 @@ MUD_ERROR:
     return matchCondition;
 }
 
+void TAlias::collectPreviewMatches(const QByteArray& haystack, pcre2_match_data* pMatchData, pcre2_match_context* pMatchContext, std::vector<AliasPreviewMatch>& matches) const
+{
+    if (!mpMyChildrenList) {
+        return;
+    }
+    if (!isActive()) {
+        if (isFolder() && shouldBeActive()) {
+            for (auto* aliasNode : *mpMyChildrenList) {
+                static_cast<const TAlias*>(aliasNode)->collectPreviewMatches(haystack, pMatchData, pMatchContext, matches);
+            }
+        }
+        return;
+    }
+    // As match(): an alias whose pattern was never set fires nothing, children included
+    if (!mpRegex) {
+        return;
+    }
+
+    if (!mRegexCode.isEmpty()) {
+        const auto* subject = reinterpret_cast<PCRE2_SPTR>(haystack.constData());
+        const int rc = mRegexJitCompiled ? pcre2_jit_match(mpRegex.data(), subject, haystack.size(), 0, 0, pMatchData, pMatchContext)
+                                         : pcre2_match(mpRegex.data(), subject, haystack.size(), 0, 0, pMatchData, pMatchContext);
+        if (rc >= 0) {
+            const PCRE2_SIZE* ovector = pcre2_get_ovector_pointer(pMatchData);
+            const int start = QString::fromUtf8(haystack.constData(), ovector[0]).length();
+            const int length = QString::fromUtf8(haystack.constData() + ovector[0], ovector[1] - ovector[0]).length();
+            matches.push_back({start, start + length});
+        }
+    }
+
+    for (auto* childAliasNode : *mpMyChildrenList) {
+        static_cast<const TAlias*>(childAliasNode)->collectPreviewMatches(haystack, pMatchData, pMatchContext, matches);
+    }
+}
+
 static void pcre2_code_deleter(pcre2_code* pointer)
 {
     pcre2_code_free(pointer);
