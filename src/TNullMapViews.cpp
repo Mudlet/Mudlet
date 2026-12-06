@@ -140,23 +140,16 @@ void TNullSecondaryMapView::switchArea(const QString& areaName)
 void TNullSecondaryMapView::switchToAnotherArea()
 {
     const QMap<int, QString>& areaNames = mpMap->mpRoomDB->getAreaNamesMap();
-    // TMapView's area list, sorted ignoring case, of which it picks the entry it shows or else the first
-    QStringList listedNames;
-    for (const auto& [areaId, areaName] : areaNames.asKeyValueRange()) {
-        if (areaId == -1 && !mpMap->getDefaultAreaShown()) {
-            continue;
-        }
-        listedNames.append(areaName);
-    }
-    if (listedNames.isEmpty()) {
+    // TMapView's area list, of which it picks the entry it shows or else the first
+    const QList<TRoomDB::AreaListEntry> listed = mpMap->mpRoomDB->areasInListOrder(mpMap->getDefaultAreaShown());
+    if (listed.isEmpty()) {
         switchArea(mpMap->getDefaultAreaName());
         return;
     }
-    std::stable_sort(listedNames.begin(), listedNames.end(), [](const QString& a, const QString& b) {
-        return a.compare(b, Qt::CaseInsensitive) < 0;
+    const bool shownIsListed = std::any_of(listed.cbegin(), listed.cend(), [this](const TRoomDB::AreaListEntry& entry) {
+        return entry.areaId == mAreaId;
     });
-    const QString shownName = areaNames.value(mAreaId);
-    const QString pickedName = !shownName.isEmpty() && listedNames.contains(shownName) ? shownName : listedNames.first();
+    const QString pickedName = areaNames.value(shownIsListed ? mAreaId : listed.constFirst().areaId);
     if (!areaNames.key(pickedName, 0)) {
         qWarning() << "TNullSecondaryMapView::switchToAnotherArea() - area" << pickedName << "not found in area names map";
         return;

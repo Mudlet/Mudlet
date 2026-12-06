@@ -37,6 +37,10 @@
 #include "TTextSelection.h"
 #include "TEvent.h"
 #include "mudlet.h"
+#include "AliasUnit.h"
+#include "TAppFrontend.h"
+#include "TFeatureCallout.h"
+#include "uiDesign.h"
 
 #include <hunspell/hunspell.h>
 
@@ -50,6 +54,7 @@
 #include <QStyleOptionFrame>
 #include <QtMath>
 #include <QTextBlock>
+#include <QTimer>
 #include <algorithm>
 #include <chrono>
 
@@ -155,6 +160,155 @@ TCommandLine::TCommandLine(Host* pHost, const QString& name, enums::CommandLineT
 
     // Forward textChanged signal for hyperlink visibility triggers
     connect(this, &QPlainTextEdit::textChanged, this, &TCommandLine::commandLineTextChanged);
+
+    connect(this, &QPlainTextEdit::textChanged, this, [this]() {
+        mAliasTextEdited = true;
+        scheduleAliasHighlight();
+    });
+    // Aliases are enabled, disabled, created and killed from too many places to hear about each one, so the line
+    // in use rechecks itself
+    mpAliasRecheckTimer = new QTimer(this);
+    mpAliasRecheckTimer->setInterval(300);
+    connect(mpAliasRecheckTimer, &QTimer::timeout, this, &TCommandLine::refreshAliasHighlight);
+}
+
+void TCommandLine::scheduleAliasHighlight()
+{
+    // Still runs once with the setting off, to clear a tint already shown
+    if (mAliasHighlightPending || (mAliasHighlights.isEmpty() && !aliasHighlightEnabled())) {
+        return;
+    }
+    // Deferred, so a burst of edits makes one pass, and none walks the aliases while one of them is running
+    mAliasHighlightPending = true;
+    QTimer::singleShot(0, this, &TCommandLine::refreshAliasHighlight);
+}
+
+bool TCommandLine::aliasHighlightEnabled() const
+{
+    return mpHost && mpHost->mHighlightAliasesInInput;
+}
+
+void TCommandLine::offerAliasHighlightCallout()
+{
+    if (mAliasCalloutOffered || mType != enums::MainCommandLine || !mpHost || mpHost->mHighlightAliasesInInput) {
+        return;
+    }
+    mAliasCalloutOffered = true;
+    QPointer<Host> pHost = mpHost;
+    auto openSetting = [pHost]() {
+        if (pHost) {
+            TAppFrontend::instance()->showOptionsDialog(qsl("inputLine/checkBox_highlightAliasesInInput"), pHost.data());
+        }
+    };
+    //: Title of a balloon pointing at the input line, for a profile where tinting commands that would run an alias is turned off
+    const QString title = tr("See which commands run an alias");
+    //: Body of a balloon pointing at the input line, for a profile where tinting commands that would run an alias is turned off. Keep the <a> tags around the words that open Settings
+    const QString body = tr("Mudlet can tint the part of a command that would run one of your aliases as you type. Turn it on in <a href=\"settings\">Settings, on the Input line tab</a>.");
+    TFeatureCallout::maybeShow(qsl("aliasInputHighlight"), this, title, body, openSetting);
+}
+
+void TCommandLine::refreshAliasHighlight()
+{
+    mAliasHighlightPending = false;
+    QList<AliasHighlight> highlights;
+    const QString text = toPlainText();
+    // A setCmdLineAction() line hands its text to Lua, not to the aliases
+    const bool sentToAliases = mType == enums::MainCommandLine || !mActionFunction;
+    const bool enabled = aliasHighlightEnabled();
+    if (enabled && sentToAliases && !mpHost->isClosingDown()) {
+        const QString separator = mpHost->getCommandSeparator();
+        QList<std::pair<int, int>> segments;
+        auto addSegment = [&segments](const int segmentStart, const int segmentEnd) {
+            if (segmentEnd > segmentStart) {
+                segments.append({segmentStart, segmentEnd});
+            }
+        };
+        // Split as enterCommand() and Host::send() do: by line, then by the command separator
+        int lineStart = 0;
+        while (lineStart <= text.length()) {
+            int lineEnd = text.indexOf(QChar::LineFeed, lineStart);
+            if (lineEnd < 0) {
+                lineEnd = text.length();
+            }
+            if (separator.isEmpty()) {
+                addSegment(lineStart, lineEnd);
+            } else {
+                int segmentStart = lineStart;
+                while (segmentStart < lineEnd) {
+                    int segmentEnd = text.indexOf(separator, segmentStart);
+                    if (segmentEnd < 0 || segmentEnd + separator.length() > lineEnd) {
+                        segmentEnd = lineEnd;
+                    }
+                    addSegment(segmentStart, segmentEnd);
+                    segmentStart = segmentEnd + separator.length();
+                }
+            }
+            lineStart = lineEnd + 1;
+        }
+        // Past these a paste would rerun every alias over every command on each key, or cost its whole length in cache
+        if (segments.size() <= scmMaxAliasPreviewCommands && text.length() <= scmMaxAliasPreviewCacheLength) {
+            AliasUnit* pAliasUnit = mpHost->getAliasUnit();
+            const size_t aliasState = pAliasUnit->previewStateHash();
+            if (aliasState != mAliasPreviewState || mAliasPreviewCacheLength > scmMaxAliasPreviewCacheLength) {
+                mAliasPreviewCache.clear();
+                mAliasPreviewCacheLength = 0;
+                mAliasPreviewState = aliasState;
+            }
+            for (const auto& [segmentStart, segmentEnd] : std::as_const(segments)) {
+                const QString command = text.mid(segmentStart, segmentEnd - segmentStart);
+                auto cached = mAliasPreviewCache.constFind(command);
+                if (cached == mAliasPreviewCache.cend()) {
+                    QList<AliasHighlight> found;
+                    for (const auto& match : pAliasUnit->previewMatches(command)) {
+                        // A zero-width match still fires the alias, so show the whole command it fires on
+                        if (match.end > match.start) {
+                            found.append({match.start, match.end});
+                        } else {
+                            found.append({0, static_cast<int>(command.length())});
+                        }
+                    }
+                    cached = mAliasPreviewCache.insert(command, found);
+                    mAliasPreviewCacheLength += command.length();
+                }
+                for (const auto& highlight : *cached) {
+                    highlights.append({segmentStart + highlight.start, segmentStart + highlight.end});
+                }
+            }
+        }
+    }
+
+    if (text.isEmpty() || !enabled || !sentToAliases || !hasFocus()) {
+        mpAliasRecheckTimer->stop();
+    } else if (!mpAliasRecheckTimer->isActive()) {
+        mpAliasRecheckTimer->start();
+    }
+    QTextCharFormat format;
+    if (!highlights.isEmpty()) {
+        const QColor background = mpHost->mCommandLineBgColor;
+        const QColor accent = uiDesign::readableOn(background, uiDesign::themeTokens().accent, mpHost->mCommandLineFgColor, uiDesign::scmQuietMinimumRatio);
+        const QColor wash = uiDesign::blend(background, accent, uiDesign::scmAccentWashStrength);
+        format.setBackground(wash);
+        format.setForeground(uiDesign::readableOn(wash, accent, mpHost->mCommandLineFgColor, uiDesign::scmTextMinimumRatio));
+    }
+    // An ExtraSelection's cursor follows edits, so any edit - even one that leaves the same text - needs fresh ones
+    if (!mAliasTextEdited && highlights == mAliasHighlights && format == mAliasTintFormat) {
+        return;
+    }
+    mAliasTextEdited = false;
+    mAliasHighlights = highlights;
+    mAliasTintFormat = format;
+    QList<QTextEdit::ExtraSelection> selections;
+    if (!mAliasHighlights.isEmpty()) {
+        for (const auto& highlight : std::as_const(mAliasHighlights)) {
+            QTextEdit::ExtraSelection selection;
+            selection.cursor = QTextCursor(document());
+            selection.cursor.setPosition(highlight.start);
+            selection.cursor.setPosition(highlight.end, QTextCursor::KeepAnchor);
+            selection.format = format;
+            selections.append(selection);
+        }
+    }
+    setExtraSelections(selections);
 }
 
 TCommandLine::UserEditScope::UserEditScope(TCommandLine& line)
@@ -830,6 +984,9 @@ bool TCommandLine::event(QEvent* event)
 
 void TCommandLine::focusInEvent(QFocusEvent* event)
 {
+    // Aliases may have been edited, enabled or disabled while the line was away
+    scheduleAliasHighlight();
+    offerAliasHighlightCallout();
     textCursor().movePosition(QTextCursor::Start);
     textCursor().movePosition(QTextCursor::Right, QTextCursor::KeepAnchor, mSelectedText.length());
 
@@ -856,6 +1013,7 @@ void TCommandLine::focusOutEvent(QFocusEvent* event)
         mSelectionStart = 0;
         mSelectedText.clear();
     }
+    mpAliasRecheckTimer->stop();
     QPlainTextEdit::focusOutEvent(event);
 }
 
@@ -1633,6 +1791,7 @@ void TCommandLine::setAction(const int func)
 {
     releaseFunc(mActionFunction, func);
     mActionFunction = func;
+    scheduleAliasHighlight();
 }
 
 void TCommandLine::resetAction()
@@ -1640,6 +1799,7 @@ void TCommandLine::resetAction()
     if (mActionFunction) {
         mpHost->getLuaInterpreter()->freeLuaRegistryIndex(mActionFunction);
         mActionFunction = 0;
+        scheduleAliasHighlight();
     }
 }
 

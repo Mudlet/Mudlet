@@ -773,9 +773,8 @@ private:
             return nullptr;
         }
 
-        QSignalSpy connectionSpy(&(pHost->mTelnet), &cTelnet::signal_connected);
         QSignalSpy greetingSpy(pHost->mainConsoleView(), &TMainConsole::signal_newDataAlert);
-        if (!connectionSpy.wait(2000)) {
+        if (!TestProfile::waitForConnection(pHost)) {
             QTest::qFail("Could not connect with the host.", __FILE__, __LINE__);
             return nullptr;
         }

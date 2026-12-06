@@ -17,7 +17,6 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 #include <chrono>
@@ -31,7 +30,6 @@
 #include "TLuaInterpreter.h"
 #include "TMainConsole.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
@@ -99,8 +97,7 @@ private slots:
             QFAIL("No active host available for the test.");
         }
 
-        QSignalSpy connected(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        if (!connected.wait(2s)) {
+        if (!TestProfile::waitForConnection(mpHost)) {
             QFAIL("Could not connect with the host.");
         }
 
@@ -178,6 +175,27 @@ private slots:
         runLua(qsl("setCmdLineStyleSheet('')"));
         QTest::qWait(50ms);
         QCOMPARE(paintedBackground(), QColor(200, 100, 0));
+    }
+
+    void test_aliasTintFollowsNewColors()
+    {
+        mpHost->mHighlightAliasesInInput = true;
+        runLua(qsl("tintProbeAlias = tempAlias([[^look]], [[]])"));
+        applyColors(Qt::white, QColor(20, 20, 20));
+        commandLine()->setPlainText(qsl("look"));
+        QTest::qWait(50ms);
+        QCOMPARE(commandLine()->extraSelections().size(), 1);
+        const QColor darkTint = commandLine()->extraSelections().first().format.background().color();
+
+        applyColors(Qt::black, QColor(240, 240, 240));
+        QFocusEvent focusIn(QEvent::FocusIn);
+        QApplication::sendEvent(commandLine(), &focusIn);
+        QTest::qWait(50ms);
+        QCOMPARE(commandLine()->extraSelections().size(), 1);
+        QVERIFY(commandLine()->extraSelections().first().format.background().color() != darkTint);
+
+        commandLine()->clear();
+        runLua(qsl("killAlias(tintProbeAlias)"));
     }
 };
 
