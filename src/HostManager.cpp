@@ -314,7 +314,8 @@ QStringList HostManager::defaultPackages(const QString& address, const QString& 
                                       qsl("imperian.com"),
                                       qsl("starmourn.com"),
                                       qsl("stickmud.com")}},
-        {qsl(":/packages/MedBootstrap/MedBootstrap.mpackage"), {qsl("medievia.com")}}
+        {qsl(":/packages/MedBootstrap/MedBootstrap.mpackage"), {qsl("medievia.com")}},
+        {qsl(":/packages/RetroBootstrap/RetroBootstrap.mpackage"), {qsl("retromud.org")}}
             // clang-format on
     };
 
@@ -342,7 +343,8 @@ QStringList HostManager::defaultPackages(const QString& address, const QString& 
         }
     }
 
-    if (!packages.contains(qsl(":/mudlet-mapper.xml"))) {
+    // RetroBootstrap's mapper removes generic_mapper, but only after it has greeted the player
+    if (!packages.contains(qsl(":/mudlet-mapper.xml")) && !packages.contains(qsl(":/packages/RetroBootstrap/RetroBootstrap.mpackage"))) {
         packages.append(qsl(":/packages/generic_mapper/generic_mapper.mpackage"));
     }
 

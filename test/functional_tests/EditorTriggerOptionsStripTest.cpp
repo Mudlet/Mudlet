@@ -44,7 +44,6 @@
 #include <QToolButton>
 #include <QTreeWidget>
 #include <QtTest/QtTest>
-#include <chrono>
 #include <cstdlib>
 
 #include "Host.h"
@@ -56,7 +55,6 @@
 #include "ProfileTestHelper.h"
 #include "TTrigger.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgTriggerEditor.h"
 #include "dlgTriggerPatternEdit.h"
 #include "dlgTriggersMainArea.h"
@@ -64,8 +62,6 @@
 #include "uiDesign.h"
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 class EditorTriggerOptionsStripTest : public QObject
 {
@@ -309,8 +305,7 @@ private slots:
 
         mpHost = TestProfile::create(mProfileName, mLocalhost, mPort);
         QVERIFY2(mpHost != nullptr, "No active host available for the test.");
-        QSignalSpy connected(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        QVERIFY2(connected.wait(2s), "Could not connect with the host.");
+        QVERIFY2(TestProfile::waitForConnection(mpHost), "Could not connect with the host.");
 
         mudlet::self()->slot_showTriggerDialog();
         QCoreApplication::processEvents();
