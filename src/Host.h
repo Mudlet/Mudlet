@@ -1678,6 +1678,7 @@ private:
     void changeSetting(bool& setting, const bool state, const QString& settingName);
     void setBorders(const QMargins);
     void recheckCommandLineSpelling();
+    void announceEmergencyStop(const QString& text);
     // Whether any font of the package is registered afterwards
     bool installPackageFonts(const QString& packageName);
     void processGMCPDiscordStatus(const QJsonObject& discordInfo);
