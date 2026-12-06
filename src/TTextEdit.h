@@ -273,7 +273,8 @@ private:
     void paintBackgrounds(QPainter&, const LineLayout&, const QRect& cleared = QRect(), const QColor& clearedTo = QColor()) const;
     // Returns the y just below the deepest ink it painted.
     int paintForegrounds(QPainter&, TGlyphCache&, const LineLayout&, const QRect& clip = QRect()) const;
-    void drawCustomDecorations(QPainter&, const QColor&, const QRect&, const TChar&) const;
+    // drawsPlainLines: also the solid lines Qt draws with a glyph, for cells it drew none for
+    void drawCustomDecorations(QPainter&, const QColor&, const QRect&, const TChar&, bool drawsPlainLines) const;
     int layoutGrapheme(LineLayout& layout, const QPoint& cursor, QStringView grapheme, const int column, const int line, const TChar& charStyle) const;
     void resolveRunColors(GraphemeRun&, const TChar&, bool caretIsHere) const;
     int paintGraphemeForeground(QPainter&, TGlyphCache&, const GraphemeRun&, const TChar&) const;

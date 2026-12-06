@@ -43,8 +43,6 @@
 
 #include "GroupedTest.h"
 
-using namespace std::chrono_literals;
-
 class StarterUiTriggerCostTest : public QObject
 {
     Q_OBJECT
@@ -466,6 +464,42 @@ private slots:
         QVERIFY2(luaTrue(host, qsl("BaseUI.chatTriggersArmed()")), "\"baseui show\" did not bring the chat gates back");
     }
 
+    // GMCP names the channel a line came on, and a name that only contains
+    // "tell" is a channel of its own: Achaea's army speaks on "armytell".
+    void test_gmcpChatReachesTellsOnlyFromATellChannel()
+    {
+        Host* host = startProfileWithStarterUi();
+        QVERIFY(host);
+        QVERIFY(runLua(host, qsl("BaseUI.build()")));
+
+        const QList<QPair<QString, QString>> corpus = {
+                {qsl("tell"), qsl("tells")},
+                {qsl("tells"), qsl("tells")},
+                {qsl("tell Vissa"), qsl("tells")},
+                {qsl("Tell Vissa"), qsl("tells")},
+                {qsl("gtell"), qsl("tells")},
+                {qsl("armytell"), qsl("channels")},
+                {qsl("ct"), qsl("channels")},
+                {qsl("newbie"), qsl("channels")},
+        };
+
+        int sent = 0;
+        for (const auto& [channel, family] : corpus) {
+            const QString other = family == qsl("tells") ? qsl("channels") : qsl("tells");
+            // each text differs, so none is dropped as the echo of the one before
+            QVERIFY(runLua(host,
+                           qsl("__starterUiLines = { tells = getLineCount('BaseUI_chat_tells'), channels = getLineCount('BaseUI_chat_channels') }\n"
+                               "gmcp = gmcp or {}\n"
+                               "gmcp.Comm = { Channel = { Text = { channel = %1, text = %2 } } }\n"
+                               "BaseUI.addChatMessage()")
+                                   .arg(luaLiteral(channel), luaLiteral(qsl("message %1").arg(++sent)))));
+            QVERIFY2(luaTrue(host, qsl("getLineCount('BaseUI_chat_%1') > __starterUiLines.%1").arg(family)),
+                     qPrintable(qsl("a line on the GMCP channel \"%1\" did not reach the %2 tab").arg(channel, family)));
+            QVERIFY2(luaTrue(host, qsl("getLineCount('BaseUI_chat_%1') == __starterUiLines.%1").arg(other)),
+                     qPrintable(qsl("a line on the GMCP channel \"%1\" reached the %2 tab").arg(channel, other)));
+        }
+    }
+
     // Shipping the tree visible invites players to copy it, and the editor's
     // paste keeps every name. enableTrigger()/disableTrigger() can only name a
     // trigger, so a lifecycle built on a name a copy reproduces would reach
@@ -842,8 +876,7 @@ __starterUi.shapeCount = BaseUI.vitalsShapeCount()
         if (!host) {
             QFAIL("No active host available for the test.");
         }
-        QSignalSpy connected(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!connected.wait(3s)) {
+        if (!TestProfile::waitForConnection(host)) {
             QFAIL("Could not connect to the stub.");
         }
     }
