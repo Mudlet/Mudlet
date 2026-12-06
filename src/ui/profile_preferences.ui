@@ -642,17 +642,23 @@
            </widget>
           </item>
           <item row="2" column="1">
-           <spacer name="horizontalSpacer_disable_password_masking">
-            <property name="orientation">
-             <enum>Qt::Orientation::Horizontal</enum>
+           <widget class="QCheckBox" name="checkBox_highlightAliasesInInput">
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="MinimumExpanding" vsizetype="Fixed">
+              <horstretch>0</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
             </property>
-            <property name="sizeHint" stdset="0">
-             <size>
-              <width>40</width>
-              <height>20</height>
-             </size>
+            <property name="toolTip">
+             <string extracomment="Tooltip of the profile preference that tints input line text which would run an alias">&lt;p&gt;Tints the part of what you are typing that would run one of your aliases, so you can see before you press Enter which commands go to an alias.&lt;/p&gt;</string>
             </property>
-           </spacer>
+            <property name="accessibleDescription">
+             <string extracomment="Accessibility-friendly description of the profile preference that tints input line text which would run an alias">Tints the part of what you are typing that would run one of your aliases, so you can see before you press Enter which commands go to an alias.</string>
+            </property>
+            <property name="text">
+             <string extracomment="Label of the profile preference that tints input line text which would run an alias">Tint text that would run an alias</string>
+            </property>
+           </widget>
           </item>
           <item row="3" column="0">
            <widget class="QLabel" name="label_show_sent_text">
@@ -5835,6 +5841,7 @@ you can use it but there could be issues with aligning columns of text</string>
   <tabstop>USE_UNIX_EOL</tabstop>
   <tabstop>checkBox_highlightHistory</tabstop>
   <tabstop>disable_password_masking_checkbox</tabstop>
+  <tabstop>checkBox_highlightAliasesInInput</tabstop>
   <tabstop>auto_clear_input_line_checkbox</tabstop>
   <tabstop>checkBox_runAllKeyBindings</tabstop>
   <tabstop>show_sent_text_combobox</tabstop>

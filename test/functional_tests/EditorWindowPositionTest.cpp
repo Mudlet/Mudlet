@@ -45,7 +45,6 @@
 #include "TDetachedWindow.h"
 #include "TTabBar.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgTriggerEditor.h"
 #include "mudlet.h"
 
@@ -88,8 +87,7 @@ private:
             return nullptr;
         }
 
-        QSignalSpy spy(&(pHost->mTelnet), &cTelnet::signal_connected);
-        if (!spy.wait(2s)) {
+        if (!TestProfile::waitForConnection(pHost)) {
             QTest::qFail(qPrintable(qsl("Could not connect with the host for '%1'.").arg(profileName)), __FILE__, __LINE__);
             return nullptr;
         }
