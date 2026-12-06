@@ -34,7 +34,6 @@
 #include "TTextEdit.h"
 #include "TTextSelection.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgConnectionProfiles.h"
 #include "mudlet.h"
 
@@ -690,8 +689,7 @@ private:
             return false;
         }
 
-        QSignalSpy spy2(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!spy2.wait(2s)) {
+        if (!TestProfile::waitForConnection(host)) {
             qWarning() << "Could not connect with the host.";
             return false;
         }

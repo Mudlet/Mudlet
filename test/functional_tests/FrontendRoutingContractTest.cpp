@@ -1158,10 +1158,9 @@ assert(deleteArea(routedAreaId) == true, "deleteArea did not delete the area")
         const int areaId = luaGlobalInt("routedAreaId");
         QVERIFY(areaId > 0);
 
-        // A view still showing a deleted area has to be moved off it
+        // A view still showing a deleted area has to be moved off it. An area added or deleted relists the views once the
+        // script has run, from the map's own announcement, rather than on every call
         const QStringList expected{
-                call("updateAllViews"),
-                call("updateAllViews"),
                 call("updateAllViews"),
                 qsl("switchViewsShowingArea(%1)").arg(areaId),
         };

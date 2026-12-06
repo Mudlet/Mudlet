@@ -31,7 +31,6 @@
  * setRoomIDbyHash() is held to the same rule for the unsaved flag.
  */
 
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -45,12 +44,9 @@
 #include "TRoom.h"
 #include "TRoomDB.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 namespace {
 const int scmFirstRoomId = 1;
@@ -104,8 +100,7 @@ private slots:
             QFAIL("No active host available for the test.");
         }
 
-        QSignalSpy connectionSpy(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        if (!connectionSpy.wait(2s)) {
+        if (!TestProfile::waitForConnection(mpHost)) {
             QFAIL("Could not connect with the host.");
         }
 
