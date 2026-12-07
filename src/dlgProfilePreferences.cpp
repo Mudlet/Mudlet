@@ -2728,6 +2728,8 @@ static QWidget* layOutColourCard(QGroupBox* pCard, QGridLayout* pCardGrid, const
     pLayout->setContentsMargins(0, 0, 0, 0);
     // The console colours' Light column stands this far from Normal's, and the pairs above line up with it
     pLayout->setPairSpacing(scmFieldPairGap);
+    // On a wide window the second column of colours stays beside the first rather than drifting to the card's middle
+    pLayout->setControlsKeepTheirWidth(true);
     const auto take = [](QWidget* pWidget) {
         if (pWidget) {
             detachFromLayout(pWidget);
