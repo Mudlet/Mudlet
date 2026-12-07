@@ -84,9 +84,6 @@ namespace {
 constexpr int scrollBarSpacing = 1;
 
 constexpr int footSeamHeight = 1;
-// The script editor's find bar parts its field and buttons by as much, and pads its card by findBarPadding
-constexpr int footControlSpacing = 4;
-constexpr int findBarPadding = 6;
 
 // The find bar is sized to what it holds, so the field is held to a width there
 constexpr int findBarSearchFieldMaximumWidth = 200;
@@ -631,9 +628,9 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
 
     connect(emergencyStop, &QAbstractButton::clicked, this, &TConsole::slot_stopAllItems);
 
-    mpAction_searchCaseSensitive = new QAction(tr("Case sensitive"), this);
+    // In no menu or widget, so it carries no words: the switch below shows its own
+    mpAction_searchCaseSensitive = new QAction(this);
     mpAction_searchCaseSensitive->setObjectName(qsl("mpAction_searchCaseSensitive"));
-    mpAction_searchCaseSensitive->setToolTip(utils::richText(tr("Match case precisely")));
     mpAction_searchCaseSensitive->setCheckable(true);
 
     mpBufferSearchMatchCase = new QToolButton;
@@ -739,7 +736,7 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
         pSearchGroup->setObjectName(qsl("consoleSearchGroup"));
         auto* pSearchGroupLayout = new QHBoxLayout(pSearchGroup);
         pSearchGroupLayout->setContentsMargins(0, 0, 0, 0);
-        pSearchGroupLayout->setSpacing(footControlSpacing);
+        pSearchGroupLayout->setSpacing(uiDesign::scmFindBarSpacing);
         mpFootSearchRow = pSearchGroupLayout;
         pSearchGroupLayout->addWidget(mpBufferSearchBox);
         // Ctrl+F leads here from a command line, so Escape leads back to it without reaching for the mouse. Also the
@@ -755,7 +752,7 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
         });
         pSearchGroupLayout->addWidget(mpBufferSearchUp);
         pSearchGroupLayout->addWidget(mpBufferSearchDown);
-        layoutButtonLayer->setSpacing(footControlSpacing);
+        layoutButtonLayer->setSpacing(uiDesign::scmFindBarSpacing);
         layoutButtonLayer->addWidget(pSearchGroup);
         auto* pHairline = new QWidget(buttonLayer);
         pHairline->setObjectName(qsl("consoleFootHairline"));
@@ -2180,8 +2177,8 @@ void TConsole::createFindBar()
     mpFindBar = pFindBar;
 
     auto* pFindBarLayout = new QHBoxLayout(pFindBar);
-    pFindBarLayout->setContentsMargins(findBarPadding, findBarPadding, findBarPadding, findBarPadding);
-    pFindBarLayout->setSpacing(footControlSpacing);
+    pFindBarLayout->setContentsMargins(uiDesign::scmFindBarPadding, uiDesign::scmFindBarPadding, uiDesign::scmFindBarPadding, uiDesign::scmFindBarPadding);
+    pFindBarLayout->setSpacing(uiDesign::scmFindBarSpacing);
 
     if (!mainConsole) {
         mpBufferSearchBox->setMaximumWidth(findBarSearchFieldMaximumWidth);
