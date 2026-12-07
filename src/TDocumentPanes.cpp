@@ -227,7 +227,7 @@ void TDocumentPanes::scrollDownPixels(const int pixels)
 }
 
 // As the grid has it: the line before `line` goes at the bottom, and the buffer's cursor is left on `line`
-void TDocumentPanes::scrollTo(const int line)
+void TDocumentPanes::scrollTo(const int line, const int column)
 {
     TBuffer& buffer = mpConsole->buffer;
     if (line > buffer.getLastLineNumber()) {
@@ -235,7 +235,7 @@ void TDocumentPanes::scrollTo(const int line)
         return;
     }
     openSplit();
-    mpUpper->scrollToRow(std::max(0, line - 1));
+    mpUpper->scrollToRow(std::max(0, line - 1), column);
     if (mpUpper->atTail()) {
         clearSplit();
         return;
