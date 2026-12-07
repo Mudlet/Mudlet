@@ -703,10 +703,13 @@ ThemeTokens themeTokens(const QPalette& themePalette)
     {
         const QColor limit = lightnessLimit(tokens.darkPage);
         const QColor started = blend(tokens.accent, limit, tokens.darkPage ? scmAccentTextLiftOnDark : scmAccentTextDropOnLight);
-        tokens.accentText = walkedToReadOn(
-                {blend(tokens.page, tokens.accent, scmAccentWashStrength), blend(tokens.pane, tokens.accent, scmAccentWashStrength), blend(tokens.card, tokens.accent, scmAccentWashStrength)},
-                started,
-                limit);
+        QList<QColor> washes;
+        for (const QColor& surface : {tokens.page, tokens.pane, tokens.card, tokens.field}) {
+            washes << blend(surface, tokens.accent, scmAccentWashStrength);
+        }
+        // A dropped list highlights its row with the soft wash, which over a pale accent can be the darker one
+        washes << blend(tokens.field, tokens.accent, scmSoftWashStrength);
+        tokens.accentText = walkedToReadOn(washes, started, limit);
     }
     // Against every surface a focused control stands on or is filled with, since a frame is read against both
     tokens.focus = walkedToReadOn({tokens.page, tokens.pane, tokens.card, tokens.field}, tokens.accent, lightnessLimit(tokens.darkPage), scmQuietMinimumRatio);
@@ -1177,15 +1180,16 @@ QString inputStyleSheet(const ThemeTokens& tokens, const int contentHeight, cons
             // window's square corner is opened by letPopupsTakeTheFieldsCorner(). The 2px padding keeps the viewport inside
             // the arc.
             + scoped({qsl("QComboBox QFrame")}) + qsl(" { border: none; margin: 0px; padding: 0px; background: transparent; }") + scoped({qsl("QComboBox QAbstractItemView")})
-            + qsl(" { background-color: %1; color: %2; border: %6px solid %3; border-radius: %7px; padding: 2px;"
-                  " selection-background-color: %4; selection-color: %5; outline: none; }")
-                      .arg(tokens.field.name(), tokens.text.name(), tokens.border.name(), tokens.accent.name(), tokens.accentText.name(), QString::number(scmInputBorderWidth))
-                      .arg(QString::number(scmRadiusInput))
+            + qsl(" { background-color: %1; color: %2; border: %4px solid %3; border-radius: %5px; padding: 2px; outline: none; }")
+                      .arg(tokens.field.name(), tokens.text.name(), tokens.border.name(), QString::number(scmInputBorderWidth), QString::number(scmRadiusInput))
             // Both of those hold a QLineEdit of their own, which the rules above
             // would otherwise draw as a second field inside the first, and hold to a field's height inside a box held
             // taller than one
             + scoped({qsl("QComboBox QLineEdit"), qsl("QAbstractSpinBox QLineEdit")})
-            + qsl(" { background: transparent; border: none; border-radius: 0px; padding: 0px; min-height: 0px; max-height: %1px; }").arg(QString::number(QWIDGETSIZE_MAX));
+            + qsl(" { background: transparent; border: none; border-radius: 0px; padding: 0px; min-height: 0px; max-height: %1px; }").arg(QString::number(QWIDGETSIZE_MAX))
+            // Where the style drops a box's rows as menu items, they are painted from the box's ::item rule rather than the
+            // list's; one on the box itself would reach the text selection of an editable box's own field
+            + scoped({qsl("QComboBox QAbstractItemView"), qsl("QComboBox::item")}) + qsl(" { selection-background-color: %1; selection-color: %2; }").arg(tokens.accentSoft, tokens.accentText.name());
 
     if (arrowsAvailable) {
         rules += scoped({qsl("QComboBox::drop-down")})
@@ -2463,6 +2467,55 @@ protected:
         return QObject::eventFilter(pWatched, pEvent);
     }
 };
+
+// Qt sizes a list dropped as menu items with the box's top padding as PM_MenuVMargin, which the focus frame thins, but its
+// updateTopBottomMargin() reads it when the popup is built or restyled, never on a focus change: a list dropped with the
+// focus would lose a row to a scroller
+void matchPopupMarginsToTheBox(QWidget* pPopup)
+{
+    // An open popup has moved the focus off the box, and keeps the margins it was sized with
+    if (!pPopup->isVisible()) {
+        QEvent styleChange(QEvent::StyleChange);
+        QCoreApplication::sendEvent(pPopup, &styleChange);
+    }
+}
+
+class PopupMarginKeeper : public QObject
+{
+public:
+    static constexpr char scmName[] = "uiDesignPopupMarginKeeper";
+
+    PopupMarginKeeper(QComboBox* pComboBox, QWidget* pPopup)
+    : QObject(pComboBox)
+    , mpPopup(pPopup)
+    {
+        setObjectName(QLatin1StringView(scmName));
+        pComboBox->installEventFilter(this);
+        pPopup->installEventFilter(this);
+    }
+
+protected:
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override
+    {
+        switch (pEvent->type()) {
+        case QEvent::FocusIn:
+        case QEvent::FocusOut:
+        // The popup's: closing hands the box its focus back while the popup still counts as visible
+        case QEvent::Hide:
+            if (mpPopup) {
+                matchPopupMarginsToTheBox(mpPopup);
+            }
+            break;
+        default:
+            break;
+        }
+        return QObject::eventFilter(pWatched, pEvent);
+    }
+
+private:
+    // ~QComboBox deletes the popup before ~QWidget's clearFocus() sends a FocusOut
+    QPointer<QWidget> mpPopup;
+};
 } // namespace
 
 void letPopupsTakeTheFieldsCorner(QWidget* pRoot)
@@ -2487,6 +2540,11 @@ void letPopupsTakeTheFieldsCorner(QWidget* pRoot)
         if (!pPopup->findChild<QObject*>(QLatin1StringView(PopupSurfaceKeeper::scmName), Qt::FindDirectChildrenOnly)) {
             pPopup->installEventFilter(new PopupSurfaceKeeper(pPopup));
         }
+        if (!pComboBox->findChild<QObject*>(QLatin1StringView(PopupMarginKeeper::scmName), Qt::FindDirectChildrenOnly)) {
+            new PopupMarginKeeper(pComboBox, pPopup);
+        }
+        // The box may hold the focus already, with no focus change to come before it drops
+        matchPopupMarginsToTheBox(pPopup);
     };
     const auto openTheMenusCorner = [](QMenu* pMenu) {
         pMenu->setAttribute(Qt::WA_TranslucentBackground);

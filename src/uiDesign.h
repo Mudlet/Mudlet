@@ -114,7 +114,8 @@ ThemeTokens themeTokens();
 // with, read off a fresh one, since a stylesheet freezes the palette of the widget it is set on
 ThemeTokens themeTokens(const QPalette& themePalette);
 
-// The deepest accent wash anything is drawn on: accentText is walked to read on it, so it holds on every lighter one.
+// The deepest accent wash anything is drawn on: accentText is walked to read on it over every surface, and on the
+// soft wash over the field, which a pale accent can leave the darker of the two.
 // A pressed primary button lays the hover wash over it and inks itself with primaryPressedInk()
 inline constexpr qreal scmAccentWashStrength = 0.24;
 
@@ -329,7 +330,8 @@ void keepClickFocusOffControls(QWidget* pRoot);
 
 // The platform reads WA_TranslucentBackground only when it first creates a popup's surface, so call this before a
 // combo box or menu is first shown, including ones built later. Only where menuStyleSheet() reaches: a menu with
-// nothing painting its surface turns see-through all over.
+// nothing painting its surface turns see-through all over. It also keeps a combo box's popup margins in step with the
+// focus frame, so a short list is not cut off at its last row.
 void letPopupsTakeTheFieldsCorner(QWidget* pRoot);
 
 inline constexpr int scmInputContentHeight = 22;
