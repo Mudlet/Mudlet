@@ -30,10 +30,12 @@ Failure ProfileFocus_spec.lua: setActiveProfile tells the profile it leaves and 
 # Wait for a download, which the browser answers only once the page hands it its thread back
 Failure Telnet_spec.lua: Tests the Client.GUI package offer acts on a Client.GUI offer sent as raw telnet rather than JSON (#7704)
 Failure Telnet_spec.lua: Tests the Client.GUI package offer acts on a JSON Client.GUI offer whose version is a number
+Failure Telnet_spec.lua: Tests the Client.GUI package offer downloads a Client.GUI package that is not installed when it is offered with upgrade set to false
 Failure Telnet_spec.lua: Tests the Client.GUI package offer forgets the recorded Client.GUI version once that package is uninstalled
 Failure Telnet_spec.lua: Tests the Client.GUI package offer ignores a Client.GUI offer that is missing its version or its URL
 Failure Telnet_spec.lua: Tests the Client.GUI package offer keeps a raw telnet Client.GUI out of the gmcp table (#7034)
 Failure Telnet_spec.lua: Tests the Client.GUI package offer records the Client.GUI package that installed, not an offer made while it installed
+Failure Telnet_spec.lua: Tests the Client.GUI package offer upgrades an installed Client.GUI package when it is offered at another version with upgrade set to true
 
 # Wait for a timer. Without asyncify Qt for WebAssembly fires timers only once the page hands the browser its
 # thread back, and busted runs every spec in one call, so pumpEvents() and waitForEvent() never run one. Replays,
