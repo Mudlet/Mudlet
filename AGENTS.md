@@ -15,6 +15,19 @@ Task-specific instructions live in `.agents/skills/<name>/SKILL.md`, in the [Age
 - `improve-test-coverage` - measuring C++ line coverage and growing the test suite
 - `merge-many-prs` - merging five or more PRs at once: test the batch together before any of it lands
 - `open-pr` - publishing a branch and opening a pull request upstream
+- `review-own-change` - checking a change you wrote before committing it or opening a pull request: the review rounds and the questions to put to the diff
+
+## Starting on an issue
+
+Before writing code for an issue, check that nobody else is fixing it: read the issue's comments and assignees, and search the pull requests for its number, closed ones included:
+
+```bash
+gh pr list --repo Mudlet/Mudlet --state all --search "<issue number> in:title,body"
+```
+
+If nobody has it, have the person you work for claim it with a comment on the issue, or post one with their approval, before the first line of code. Several people put agents to work on the same fresh issues within hours of each other, and without a claim two complete fixes get written and one is thrown away.
+
+Then list every way the app reaches the broken state, not only the steps in the issue. The `review-own-change` skill has the list to work from.
 
 ## Coding standards
 All files should end with a newline character at the end of the file.
