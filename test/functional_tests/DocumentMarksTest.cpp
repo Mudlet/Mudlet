@@ -779,6 +779,29 @@ private slots:
         QCOMPARE(announced(documentMarks::spokenName(error)), 0);
     }
 
+    // Changed while caret mode was off, a mark is said when caret mode comes back to its message
+    void test_aMarkChangedWhileCaretModeWasOffIsSaidOnReturning()
+    {
+        send(marked(qsl("id=job:mark=busy"), qsl("compiling\n")));
+        paintSettled(upper());
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        mpHost->setCaretEnabled(true);
+        settle();
+        moveCaretTo(qsl("compiling"));
+        mpHost->setCaretEnabled(false);
+        settle();
+        send(change(qsl("job"), qsl("ok")));
+        TMarkdownMark ok;
+        ok.kind = TMarkdownMark::Kind::Ok;
+        QCOMPARE(announced(documentMarks::spokenName(ok)), 0);
+        mpHost->setCaretEnabled(true);
+        settle();
+        QVERIFY2(upper()->mpCaret->mCaretLine == rowOf(qsl("compiling")), "caret mode came back on another line, so this proves nothing");
+        QCOMPARE(announced(documentMarks::spokenName(ok)), 1);
+    }
+
     void test_aChangedMarkIsSaidWithTheCaretOnALaterLine()
     {
         send(marked(qsl("id=job:mark=busy"), qsl("line one of the job\nline two of the job\n")));

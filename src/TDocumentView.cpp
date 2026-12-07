@@ -326,6 +326,10 @@ void TDocumentView::announceChangedMarkAtCaret(const quint32 message)
     const TBuffer& rows = buffer();
     const int line = mpCaret->mCaretLine;
     if (mIsLowerPane || !isVisible() || !QAccessible::isActive() || !mpConsole->mpHost || !mpConsole->mpHost->caretEnabled() || line < 0 || line >= rows.lineBuffer.size()) {
+        // Not said now, so it is said when the caret next comes into the message
+        if (message == mCaretAnnouncedMessage) {
+            mCaretAnnouncedMessage = 0;
+        }
         return;
     }
     const TMarkdownBlock* block = rows.markdownBlock(rows.paragraphHead(line));
