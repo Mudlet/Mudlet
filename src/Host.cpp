@@ -412,12 +412,6 @@ Host::Host(int port, const QString& hostname, const QString& login, const QStrin
         thankForUsingPTB();
     }
 
-    if (MudletApp::firstLaunch()) {
-        QTimer::singleShot(0ms, this, [this]() {
-            consoleFrontend()->setCommandLinePlaceholderText(tr("Text to send to the game"));
-        });
-    }
-
     connect(&mTelnet, &cTelnet::signal_disconnected, this, [this]() {
         purgeTimer.start(1min);
 
@@ -2763,6 +2757,8 @@ void Host::stopAllTriggers()
     // Closing stops everything too, as the windows that would show it are being let go
     if (!mIsClosingDown) {
         emit signal_emergencyStopChanged(true);
+        //: Announced to screen readers when the emergency stop is switched on, halting all triggers, aliases, timers and keys
+        announceEmergencyStop(tr("Emergency stop engaged."));
     }
 }
 
@@ -2774,6 +2770,15 @@ void Host::reenableAllTriggers()
     mTimerUnit.reenableAllTriggers();
     mKeyUnit.reenableAllTriggers();
     emit signal_emergencyStopChanged(false);
+    //: Announced to screen readers when the emergency stop is switched off, letting triggers, aliases, timers and keys run again
+    announceEmergencyStop(tr("Emergency stop disengaged."));
+}
+
+void Host::announceEmergencyStop(const QString& text)
+{
+    const QString processing = qsl("importantmostrecent");
+    TAppFrontend::instance()->announce(text, processing, true);
+    emit signal_announcementRequested(text, processing);
 }
 
 QPair<QString, QString> Host::getSearchEngine()
@@ -8420,6 +8425,17 @@ std::optional<QString> Host::commandLineText(const QString& name) const
 std::optional<QString> Host::commandLineStyleSheet(const QString& name) const
 {
     return mWindowRegistry.commandLineStyleSheet(name);
+}
+
+std::optional<QString> Host::commandLinePlaceholder(const QString& name) const
+{
+    return mWindowRegistry.commandLinePlaceholder(name);
+}
+
+QString Host::defaultCommandLinePlaceholder()
+{
+    //: Placeholder shown in the empty main input line, only while Mudlet runs for the first time
+    return MudletApp::firstLaunch() ? tr("Text to send to the game") : QString();
 }
 
 std::optional<bool> Host::commandLineSavesHistory(const QString& name) const
