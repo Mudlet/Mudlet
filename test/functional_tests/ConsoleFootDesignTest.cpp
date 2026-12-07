@@ -217,10 +217,9 @@ private slots:
         QVERIFY2(pBar->testAttribute(Qt::WA_StyledBackground), "the find bar cannot paint the card its sheet gives it");
 
         const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
-        // The console's window is never shown in a test, so the bar is drawn on its own
-        const QImage shot = pBar->grab().toImage();
-        const QRgb fill = shot.pixel(shot.width() / 2, qRound(3 * shot.devicePixelRatio()));
-        QVERIFY2(fill == tokens.card.rgb(), qPrintable(qsl("the find bar is painted %1 inside its border, not the card's %2").arg(describe(fill), describe(tokens.card.rgb()))));
+        // The card is see-through and the console's window is never shown in a test, so its sheet is checked, not a grab
+        const QString cardRule = uiDesign::rgba(tokens.card, TConsole::scmFindBarCardOpacity);
+        QVERIFY2(pBar->styleSheet().contains(qsl("background-color: %1;").arg(cardRule)), qPrintable(qsl("the find bar's sheet does not have the card %1: %2").arg(cardRule, pBar->styleSheet())));
 
         auto* pClose = pBar->findChild<QToolButton*>(qsl("debugFindBarClose"));
         QVERIFY2(pClose, "the find bar has no close button");
