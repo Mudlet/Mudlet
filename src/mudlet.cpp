@@ -2067,6 +2067,7 @@ void mudlet::init()
     mpShortcutsManager->registerShortcut(qsl("Toggle Logging"), tr("Toggle Logging"), &mKeySequenceToggleLogging);
     mpShortcutsManager->registerShortcut(qsl("Toggle Emergency Stop"), tr("Toggle Emergency Stop"), &mKeySequenceToggleEmergencyStop);
     // No default: every free combination types a character on some keyboard layout
+    //: Name of the shortcut in Preferences that turns all speech (text-to-speech, announcements, reading of incoming text) off and on again
     mpShortcutsManager->registerShortcut(qsl("Silence speech"), tr("Silence speech"), &mKeySequenceSilenceSpeech);
     mpShortcutsManager->registerShortcut(qsl("Next profile"), tr("Next profile"), &mKeySequenceNextProfile);
     mpShortcutsManager->registerShortcut(qsl("Previous profile"), tr("Previous profile"), &mKeySequencePreviousProfile);
@@ -6818,8 +6819,14 @@ void mudlet::slot_toggleSpeechSilenced()
     const bool silenced = !TLuaInterpreter::speechSilenced();
     TLuaInterpreter::setSpeechSilenced(silenced);
     dactionSilenceSpeech->setChecked(silenced);
-    // Assertive, so a screen reader cuts off whatever it was still reading out
-    announce(silenced ? tr("Speech silenced") : tr("Speech resumed"), qsl("importantall"), true);
+    // Assertive, so the confirmation is not queued behind what the screen reader is still reading out
+    if (silenced) {
+        //: Spoken by the screen reader when the player turns "Silence speech" on
+        announce(tr("Speech silenced"), qsl("importantall"), true);
+    } else {
+        //: Spoken by the screen reader when the player turns "Silence speech" off again
+        announce(tr("Speech resumed"), qsl("importantall"), true);
+    }
     emit signal_speechSilencedChanged(silenced);
 }
 

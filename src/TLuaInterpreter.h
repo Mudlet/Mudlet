@@ -821,7 +821,7 @@ public:
     static int alert(lua_State*);
     // See THeadlessSession::setScriptSpeech()
     static void setScriptSpeech(std::function<bool(const QString&)> speak);
-    // Application-wide: while set, tts*() and announce() say nothing and incoming text is not read out
+    // Application-wide: while set, ttsSpeak(), ttsQueue(), announce() and live-region labels say nothing and incoming text is not read out
     static void setSpeechSilenced(bool silenced);
     static bool speechSilenced();
 #ifdef QT_TEXTTOSPEECH_LIB

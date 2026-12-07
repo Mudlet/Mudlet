@@ -26,6 +26,7 @@
 #include "TCommandLine.h"
 #include "TConsole.h"
 #include "TDockWidget.h"
+#include "TLuaInterpreter.h"
 #include "TTextEdit.h"
 #include "mudlet.h"
 #include "TMainConsole.h"
@@ -279,6 +280,9 @@ void TLabel::announcePendingText()
 void TLabel::announce(const QString& spoken)
 {
     mLastAnnounced = spoken;
+    if (TLuaInterpreter::speechSilenced()) {
+        return;
+    }
     if (!mpAnnouncementTimer) {
         mpAnnouncementTimer = new QTimer(this);
         mpAnnouncementTimer->setSingleShot(true);

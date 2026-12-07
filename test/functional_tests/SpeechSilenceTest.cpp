@@ -237,6 +237,39 @@ private slots:
         QCOMPARE(saidAfter, QStringList{qsl("printed after silence")});
     }
 
+    void test_aLiveRegionLabelIsNotReadOutWhileSilenced()
+    {
+        mudlet::self()->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mudlet::self()));
+        const bool labelsWereAccessible = mpHost->mAccessibleLabels;
+        mpHost->setAccessibleLabels(true);
+        QVERIFY(runLua(qsl("createLabel('speechSilenceLabel', 0, 0, 300, 30, 1)")));
+        QVERIFY(runLua(qsl("assert(setLabelLiveRegion('speechSilenceLabel', 'assertive'))")));
+        const bool active = startRecordingAnnouncements();
+
+        mudlet::self()->slot_toggleSpeechSilenced();
+        smAnnouncements.clear();
+        QVERIFY(runLua(qsl("echo('speechSilenceLabel', 'changed while silenced')")));
+        const QStringList saidWhileSilenced = smAnnouncements;
+        mudlet::self()->slot_toggleSpeechSilenced();
+        smAnnouncements.clear();
+        QVERIFY(runLua(qsl("echo('speechSilenceLabel', 'changed after silence')")));
+        const bool heardAfter = QTest::qWaitFor(
+                [] {
+                    return smAnnouncements.contains(qsl("changed after silence"));
+                },
+                3000);
+        stopRecordingAnnouncements();
+        QVERIFY(runLua(qsl("deleteLabel('speechSilenceLabel')")));
+        mpHost->setAccessibleLabels(labelsWereAccessible);
+
+        if (!active) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        QVERIFY2(saidWhileSilenced.isEmpty(), qPrintable(saidWhileSilenced.join(qsl(" | "))));
+        QVERIFY2(heardAfter, qPrintable(smAnnouncements.join(qsl(" | "))));
+    }
+
 #ifdef QT_TEXTTOSPEECH_LIB
     void test_silencingStopsSpeechAndDropsWhatScriptsSayMeanwhile()
     {
@@ -262,6 +295,9 @@ private slots:
         mudlet::self()->slot_toggleSpeechSilenced();
         QVERIFY(runLua(qsl("ttsSpeak('spoken after silence')")));
         QVERIFY2(runLua(qsl("assert(ttsGetCurrentLine() == 'spoken after silence')")), "speech did not come back with silence turned off");
+        QVERIFY(runLua(qsl("ttsSkip()")));
+        QVERIFY(runLua(qsl("ttsQueue('queued after silence')")));
+        QVERIFY2(runLua(qsl("assert(ttsGetCurrentLine() == 'queued after silence')")), "the queue did not start again with silence turned off");
         QVERIFY(runLua(qsl("ttsSkip()")));
     }
 #endif
