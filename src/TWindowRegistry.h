@@ -269,6 +269,22 @@ public:
         }
         return {};
     }
+    // Written by the view each time it sets one; the main command line's starts as Host's default.
+    void setCommandLinePlaceholder(const QString& name, const QString& placeholder)
+    {
+        if (auto it = mCommandLines.find(name); it != mCommandLines.end()) {
+            it->placeholder = placeholder;
+        }
+    }
+    void setMainCommandLinePlaceholder(const QString& placeholder) { mMainCommandLine.placeholder = placeholder; }
+    // Names resolve as for commandLineText().
+    std::optional<QString> commandLinePlaceholder(const QString& name) const
+    {
+        if (const CommandLineEntry* pEntry = commandLine(name)) {
+            return pEntry->placeholder;
+        }
+        return {};
+    }
     // Written by the view as it creates a command line and each time a script sets it.
     void setCommandLineSavesHistory(const QString& name, const bool savesHistory)
     {
@@ -435,6 +451,7 @@ private:
     {
         QString text;
         QString styleSheet;
+        QString placeholder;
         bool savesHistory = true;
     };
 
