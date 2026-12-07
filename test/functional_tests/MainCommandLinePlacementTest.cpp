@@ -303,7 +303,7 @@ private slots:
         QCOMPARE(line()->parentWidget(), console()->mpMainFrame);
         QCOMPARE(line()->geometry(), QRect(20, 40, 400, 40));
         QVERIFY(line()->isVisible());
-        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("20|40|400|40|main"));
+        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("20|40|400|40|main|nil"));
         const QSize mainWindowPlaced = console()->getMainWindowSize();
         QCOMPARE(mainWindowPlaced, QSize(mainWindowBefore.width(), mainWindowBefore.height() + footHeight));
         QCOMPARE(mpHost->mainWindowSize(), std::optional<QSize>(mainWindowPlaced));
@@ -346,7 +346,7 @@ private slots:
         QCOMPARE(console()->layerCommandLine->minimumHeight(), layerHeight);
         QCOMPARE(console()->size(), consoleSize);
         QCOMPARE(console()->getMainWindowSize(), mainWindow);
-        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("30|200|300|40|main"));
+        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("30|200|300|40|main|nil"));
 
         QVERIFY(runLua(qsl("clearCmdLine('main')")));
         TestPixels::settle();
@@ -360,7 +360,7 @@ private slots:
         const QRect fitted = line()->geometry();
         QVERIFY2(fitted.height() > 10, qPrintable(qsl("a ten pixel placement left the line at %1").arg(rectText(fitted))));
         QCOMPARE(fitted.y() + fitted.height(), 210);
-        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("30|200|300|10|main"));
+        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("30|200|300|10|main|nil"));
     }
 
     void test_thePasswordBoxGoesWithTheLine()
@@ -768,18 +768,18 @@ private slots:
         TestPixels::settle();
         QCOMPARE(line()->geometry(), QRect(0, 0, 400, 40));
         QVERIFY(line()->isVisible());
-        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("-420|-60|400|40|main"));
+        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("-420|-60|400|40|main|nil"));
 
         const QSize frame = console()->mpMainFrame->size();
         QCOMPARE(luaResults(qsl("setMainCommandLineGeometry(%1, %2, 400, 40)").arg(frame.width() + 100).arg(frame.height() + 100)), qsl("true"));
         TestPixels::settle();
         QCOMPARE(line()->geometry(), QRect(frame.width() - 400, frame.height() - 40, 400, 40));
-        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("%1|%2|400|40|main").arg(frame.width() + 100).arg(frame.height() + 100));
+        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("%1|%2|400|40|main|nil").arg(frame.width() + 100).arg(frame.height() + 100));
 
         QCOMPARE(luaResults(qsl("setMainCommandLineGeometry(20, 40, %1, 40)").arg(frame.width() + 300)), qsl("true"));
         TestPixels::settle();
         QCOMPARE(line()->geometry(), QRect(0, 40, frame.width(), 40));
-        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("20|40|%1|40|main").arg(frame.width() + 300));
+        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("20|40|%1|40|main|nil").arg(frame.width() + 300));
         QCOMPARE(movesSeen(), qsl("placed,placed,placed"));
     }
 
@@ -846,7 +846,7 @@ private slots:
         QCOMPARE(console()->mpMainFrame->size(), frame);
         QTRY_COMPARE(line()->geometry(), asked);
         QCOMPARE(box()->geometry(), line()->geometry());
-        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("%1|%2|400|40|main").arg(asked.x()).arg(asked.y()));
+        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("%1|%2|400|40|main|nil").arg(asked.x()).arg(asked.y()));
         QCOMPARE(movesSeen(), qsl("placed,placed"));
     }
 
@@ -878,7 +878,7 @@ private slots:
         QCOMPARE(luaResults(qsl("setMainCommandLineGeometry('%1', -30, -30, %2, 40)").arg(mUserWindowName).arg(size.width() + 100)), qsl("true"));
         TestPixels::settle();
         QCOMPARE(line()->geometry(), QRect(0, 0, size.width(), 40));
-        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("-30|-30|%1|40|%2").arg(QString::number(size.width() + 100), mUserWindowName));
+        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("-30|-30|%1|40|%2|nil").arg(QString::number(size.width() + 100), mUserWindowName));
         QCOMPARE(movesSeen(), qsl("placed,placed"));
     }
 
@@ -902,7 +902,7 @@ private slots:
         QCOMPARE(luaResults(qsl("setMainCommandLineGeometry('%1', -50, -20, 200, 40)").arg(mScrollBoxName)), qsl("true"));
         TestPixels::settle();
         QCOMPARE(line()->geometry(), QRect(0, 0, 200, 40));
-        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("-50|-20|200|40|%1").arg(mScrollBoxName));
+        QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("-50|-20|200|40|%1|nil").arg(mScrollBoxName));
     }
 
     // Last: it opens a second profile and closes it

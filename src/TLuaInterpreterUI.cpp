@@ -3808,6 +3808,9 @@ int TLuaInterpreter::setMainCommandLineGeometry(lua_State* L)
 int TLuaInterpreter::resetMainCommandLineGeometry(lua_State* L)
 {
     Host& host = getHostFromLua(L);
+    if (!host.hasConsoleView()) {
+        return warnArgumentValue(L, __func__, no_main_window_value);
+    }
     host.consoleFrontend()->resetMainCommandLineGeometry();
     lua_pushboolean(L, true);
     return 1;
@@ -3830,9 +3833,10 @@ int TLuaInterpreter::getMainCommandLineGeometry(lua_State* L)
     lua_pushstring(L, windowName.toUtf8().constData());
     if (const int maxHeight = host.consoleFrontend()->mainCommandLineMaxHeight()) {
         lua_pushnumber(L, maxHeight);
-        return 6;
+    } else {
+        lua_pushnil(L);
     }
-    return 5;
+    return 6;
 }
 
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setFont
