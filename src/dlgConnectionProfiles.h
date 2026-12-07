@@ -83,6 +83,7 @@ class dlgConnectionProfiles : public QDialog, public Ui::connection_profiles
 
     friend class ConnectionDialogEscapeTest;
     friend class ConnectionDialogKeychainWaitTest;
+    friend class ConnectionDialogNewProfileTest;
     friend class ConnectionDialogOfflineProfileTest;
     friend class SelfTestProfileIconTest;
     friend class ProfileDeletionSafetyTest;
@@ -243,6 +244,7 @@ private:
     // load that ran closed it - so all it may do is fill a password field the user has not typed in.
     void passwordArrivedLate(const QString& profileName, bool success, const QString& password, const QString& errorMessage);
     void revealConnectionDetails();
+    void presentTutorialAsBuiltIn();
     bool showingOnlyMyProfiles() const;
 
     static constexpr int scmMyGamesTab = 0;
@@ -259,6 +261,7 @@ private:
     QAction* mpCopyProfile = nullptr;
     // switches the profiles list between the user's own games and the full catalog
     QTabBar* mpTabBar = nullptr;
+    QLabel* mpTutorialBuiltInLabel = nullptr;
     ProfileChipDelegate* mpProfileChipDelegate = nullptr;
     QPushButton* offline_button = nullptr;
     QPushButton* connect_button = nullptr;
