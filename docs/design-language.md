@@ -1521,9 +1521,9 @@ the splitter handle's grip.
   the text at half its alpha, measured 1.9:1 on the default pair.
 - The four switches are flat at rest, `hoverSoft` under the pointer, and
   `accentSoft` behind an `accentText` glyph while on, from the `:checked` rule
-  `iconButtonStyleSheet()` writes after `:hover`. The emergency stop keeps
-  `scmIdentity_delete` (see "Colored icons"), and is grey while "Grayscale icons"
-  is on.
+  `iconButtonStyleSheet()` writes after `:hover`. The emergency stop is grey at
+  rest like the others, and while on takes `scmIdentity_delete` (see "Colored
+  icons"), or the others' `accentText` while "Grayscale icons" is on.
 - Every button is an `inputHeight()` square with an `scmIconButtonGlyphSize` glyph,
   and the row is held to the height of a one-line input line, so the field and
   the buttons stand level with it.

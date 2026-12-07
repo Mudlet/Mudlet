@@ -170,6 +170,73 @@ private slots:
         QCOMPARE(solidInks(glyphOf(pMatchCase)).size(), 1);
     }
 
+    // With grey glyphs asked for, the stop sign has no red, so while on it lights in the accent like the other switches
+    void test_withGreyGlyphsTheStopLightsLikeTheOtherSwitches()
+    {
+        QToolButton* pStop = buttonNamed(qsl("consoleEmergencyStop"));
+        QToolButton* pTimeStamps = buttonNamed(qsl("consoleTimeStamps"));
+        QVERIFY(pStop);
+        QVERIFY(pTimeStamps);
+        const bool wasColoured = mudlet::self()->colouredIcons();
+        const auto restore = qScopeGuard([wasColoured]() {
+            mudlet::self()->setColouredIcons(wasColoured);
+            TestPixels::settle();
+        });
+        const auto red = [](const QSet<QRgb>& inks) {
+            return std::any_of(inks.cbegin(), inks.cend(), [](const QRgb ink) {
+                const QColor colour = QColor::fromRgb(ink);
+                return colour.hsvSaturationF() > 0.4 && (colour.hsvHueF() < 0.05 || colour.hsvHueF() > 0.95);
+            });
+        };
+
+        mudlet::self()->setColouredIcons(false);
+        TestPixels::settle();
+        const QSet<QRgb> stoppedInks = solidInks(glyphOf(pStop, QIcon::Normal, QIcon::On));
+        QVERIFY2(!red(stoppedInks), "with grey glyphs the stop sign is still red while it is on");
+        QCOMPARE(stoppedInks, solidInks(glyphOf(pTimeStamps, QIcon::Normal, QIcon::On)));
+        QCOMPARE(solidInks(glyphOf(pStop)), solidInks(glyphOf(pTimeStamps)));
+
+        mudlet::self()->setColouredIcons(true);
+        TestPixels::settle();
+        QVERIFY2(red(solidInks(glyphOf(pStop, QIcon::Normal, QIcon::On))), "with coloured glyphs back on the stop sign is not red while it is on");
+    }
+
+    // The Central Debug Console keeps its search in a find bar of its own, on the card tone in the application's tokens
+    void test_theDebugConsolesFindBarTakesTheSameRecipes()
+    {
+        mudlet::self()->attachDebugArea(mpHost->getName());
+        TConsole* pDebug = mudlet::smpDebugConsole.data();
+        QVERIFY2(pDebug, "no Central Debug Console");
+        pDebug->showSearchBar();
+        const auto restore = qScopeGuard([pDebug]() {
+            QMetaObject::invokeMethod(pDebug, "hideSearchBar");
+        });
+        QWidget* pBar = pDebug->mpFindBar.data();
+        QVERIFY2(pBar, "the Central Debug Console was built without a find bar");
+        QCOMPARE(pBar->objectName(), qsl("debugFindBar"));
+        QVERIFY2(pBar->testAttribute(Qt::WA_StyledBackground), "the find bar cannot paint the card its sheet gives it");
+
+        const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+        // The console's window is never shown in a test, so the bar is drawn on its own
+        const QImage shot = pBar->grab().toImage();
+        const QRgb fill = shot.pixel(shot.width() / 2, qRound(3 * shot.devicePixelRatio()));
+        QVERIFY2(fill == tokens.card.rgb(), qPrintable(qsl("the find bar is painted %1 inside its border, not the card's %2").arg(describe(fill), describe(tokens.card.rgb()))));
+
+        auto* pClose = pBar->findChild<QToolButton*>(qsl("debugFindBarClose"));
+        QVERIFY2(pClose, "the find bar has no close button");
+        auto* pMatchCase = pBar->findChild<QToolButton*>(qsl("consoleSearchMatchCase"));
+        QVERIFY2(pMatchCase, "the find bar has no Match case switch");
+        QVERIFY(pMatchCase->isCheckable());
+        const QSize glyphSize(uiDesign::scmIconButtonGlyphSize, uiDesign::scmIconButtonGlyphSize);
+        for (QToolButton* pButton : {pDebug->mpBufferSearchUp, pDebug->mpBufferSearchDown, pClose, pMatchCase}) {
+            QVERIFY2(!pButton->icon().isNull(), qPrintable(qsl("%1 has no icon").arg(pButton->objectName())));
+            QCOMPARE(pButton->iconSize(), glyphSize);
+            QVERIFY2(solidInks(glyphOf(pButton)).size() == 1, qPrintable(qsl("%1 is not drawn in one ink").arg(pButton->objectName())));
+        }
+        QCOMPARE(pClose->size(), pDebug->mpBufferSearchUp->size());
+        QCOMPARE(pClose->width(), pClose->height());
+    }
+
     void test_aSwitchedOnButtonStandsApartFromOneAtRest()
     {
         QToolButton* pButton = buttonNamed(qsl("consoleTimeStamps"));
