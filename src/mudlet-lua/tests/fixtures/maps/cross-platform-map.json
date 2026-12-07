@@ -362,7 +362,7 @@
     "defaultAreaName": "Default Area",
     "formatVersion": 1,
     "labelCount": 1,
-    "mapSymbolFontDetails": "Bitstream Vera Sans Mono,12,-1,5,900,0,0,0,0,0,0,0,0,0,0,200",
+    "mapSymbolFontDetails": "Bitstream Vera Sans Mono,12,-1,5,400,0,0,0,0,0,0,0,0,0,0,200",
     "mapSymbolFontFudgeFactor": 1,
     "onlyMapSymbolFontToBeUsed": false,
     "playerRoomColors": [
