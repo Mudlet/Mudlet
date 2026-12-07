@@ -24,10 +24,12 @@ attacked, and that is better done here than by a reviewer or a player.
 
 ## The rounds
 
-1. **Review the whole diff against the merge base**, not your memory of it:
-   `git diff $(git merge-base upstream/development HEAD)`. Go through the questions below. Where
-   your tool can start a reviewer that has not seen your reasoning (a subagent, a review command),
-   use one as well, and give it the diff, not your conclusion.
+1. **Review the whole diff against the merge base**, not your memory of it. A new file that git
+   does not track yet is left out of a diff, so run `git status --porcelain` first and mark each
+   new file that belongs to the change with `git add -N <path>`. After that,
+   `git diff $(git merge-base upstream/development HEAD)` has all of it. Go through the questions
+   below. Where your tool can start a reviewer that has not seen your reasoning (a subagent, a
+   review command), use one as well, and give it the diff, not your conclusion.
 2. **Run every finding.** "Behaviour changes for X, probably fine" is a reproduction handed to you.
    Write a probe for X and run it on the merge base and on the branch (see "Tests" in `AGENTS.md`).
    A finding dismissed by reading is the one a reviewer raises later.
