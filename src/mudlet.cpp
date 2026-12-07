@@ -8999,12 +8999,10 @@ void mudlet::announce(const QString& text, const QString& processing, bool isPla
     }
 
 #if defined(INCLUDE_PRISM)
-    if ((mApplicationActive || mSpeakInBackground) && !textToAnnounce.isEmpty()) {
-        // The "mostrecent" kinds drop whatever is still queued, as UI Automation does for them
-        const bool interrupt = processing == QLatin1String("importantmostrecent") || processing == QLatin1String("mostrecent");
-        if (mpScreenReader->speak(textToAnnounce, interrupt)) {
-            return;
-        }
+    // Never interrupting: the Qt announcement this replaces did not, and in the background it would cut off
+    // whatever the screen reader is saying for the window the player is in
+    if (mpScreenReader && (mApplicationActive || mSpeakInBackground) && !textToAnnounce.isEmpty() && mpScreenReader->speak(textToAnnounce)) {
+        return;
     }
 #endif
 

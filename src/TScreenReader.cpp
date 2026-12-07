@@ -21,6 +21,8 @@
 
 #include <prism.h>
 
+#include <chrono>
+
 namespace {
 void PRISM_CALL reselectLater(void* userdata)
 {
@@ -96,6 +98,7 @@ void TScreenReader::freeBackend()
 void TScreenReader::selectBackend()
 {
     freeBackend();
+    mSinceSelection.start();
     if (!mpContext) {
         return;
     }
@@ -110,7 +113,7 @@ void TScreenReader::selectBackend()
             const uint64_t features = prism_backend_get_features(backend);
             if ((features & PRISM_BACKEND_IS_SCREEN_READER) && (features & PRISM_BACKEND_SUPPORTS_SPEAK)) {
                 mpBackend = backend;
-                mBrailleToo = features & PRISM_BACKEND_SUPPORTS_OUTPUT;
+                mBraille = features & PRISM_BACKEND_SUPPORTS_BRAILLE;
                 return;
             }
         }
@@ -118,17 +121,30 @@ void TScreenReader::selectBackend()
     }
 }
 
-bool TScreenReader::speak(const QString& text, bool interrupt)
+bool TScreenReader::speak(const QString& text)
 {
-    if (!mpBackend) {
-        return false;
-    }
     const QByteArray utf8 = text.toUtf8();
-    const PrismError result = mBrailleToo ? prism_backend_output(mpBackend, utf8.constData(), interrupt) : prism_backend_speak(mpBackend, utf8.constData(), interrupt);
-    if (result == PRISM_OK) {
+    if (mpBackend && send(utf8)) {
         return true;
     }
-    // The screen reader may have quit or been swapped for another since the last poll
+    // The screen reader may have quit, been swapped for another or come back since Prism last polled; the
+    // wait keeps a reader that is gone, or hung, from costing a full probe on every line
+    using namespace std::chrono_literals;
+    if (!mpContext || (mSinceSelection.isValid() && mSinceSelection.durationElapsed() < 1s)) {
+        return false;
+    }
     selectBackend();
-    return false;
+    return mpBackend && send(utf8);
+}
+
+bool TScreenReader::send(const QByteArray& utf8)
+{
+    if (prism_backend_speak(mpBackend, utf8.constData(), false) != PRISM_OK) {
+        return false;
+    }
+    // Spoken already, so a display that cannot show it must not make the caller announce it again
+    if (mBraille) {
+        prism_backend_braille(mpBackend, utf8.constData());
+    }
+    return true;
 }

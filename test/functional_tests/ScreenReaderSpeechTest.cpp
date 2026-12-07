@@ -20,6 +20,7 @@
 // Announcements reach the screen reader through Prism, so they are still heard while Mudlet is in the background
 
 #include <QAccessible>
+#include <QSet>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -39,8 +40,17 @@ struct Spoken
 };
 
 QList<Spoken> smSpoken;
+QStringList smBrailled;
 QStringList smQtAnnouncements;
-bool smReaderFails = false;
+// Backends, by name, that refuse to speak or to start
+QSet<QString> smMute;
+QSet<QString> smAbsent;
+bool smBrailleFails = false;
+
+QString nameOf(void* instance)
+{
+    return QString::fromLatin1(static_cast<const char*>(instance));
+}
 
 void* PRISM_CALL createBackend(void* userdata)
 {
@@ -54,18 +64,34 @@ bool PRISM_CALL supported(void*)
     return true;
 }
 
-PrismError PRISM_CALL initialize(void*)
+PrismError PRISM_CALL initialize(void* instance)
 {
+    return smAbsent.contains(nameOf(instance)) ? PRISM_ERROR_BACKEND_NOT_AVAILABLE : PRISM_OK;
+}
+
+PrismError PRISM_CALL speak(void* instance, const char* text, bool interrupt)
+{
+    if (smMute.contains(nameOf(instance))) {
+        return PRISM_ERROR_BACKEND_NOT_AVAILABLE;
+    }
+    smSpoken.append({nameOf(instance), QString::fromUtf8(text), interrupt});
     return PRISM_OK;
 }
 
-PrismError PRISM_CALL record(void* instance, const char* text, bool interrupt)
+PrismError PRISM_CALL braille(void*, const char* text)
 {
-    if (smReaderFails) {
-        return PRISM_ERROR_BACKEND_NOT_AVAILABLE;
+    if (smBrailleFails) {
+        return PRISM_ERROR_INTERNAL;
     }
-    smSpoken.append({QString::fromLatin1(static_cast<const char*>(instance)), QString::fromUtf8(text), interrupt});
+    smBrailled.append(QString::fromUtf8(text));
     return PRISM_OK;
+}
+
+// As the real screen readers do it: speech first, then braille, reporting braille's result
+PrismError PRISM_CALL output(void* instance, const char* text, bool interrupt)
+{
+    const PrismError spoken = speak(instance, text, interrupt);
+    return spoken == PRISM_OK ? braille(instance, text) : spoken;
 }
 
 void recordQtAnnouncement(QAccessibleEvent* event)
@@ -73,6 +99,12 @@ void recordQtAnnouncement(QAccessibleEvent* event)
     if (event->type() == QAccessible::Announcement) {
         smQtAnnouncements.append(static_cast<QAccessibleAnnouncementEvent*>(event)->message());
     }
+}
+
+// Lets a reselection that waits out its pause after the last one happen
+void waitOutReselectPause()
+{
+    QTest::qWait(1100);
 }
 } // namespace
 
@@ -84,25 +116,29 @@ class ScreenReaderSpeechTest : public QObject
     QTemporaryDir mConfigDir;
     QByteArray mSavedXdgConfigHome;
 
-    // A speech engine ranked above the screen reader, to show it is passed over
+    // A speech engine ranked above the screen readers, to show it is passed over
     PrismRegistry* buildRegistry()
     {
         static const char speechEngine[] = "speech engine";
         static const char screenReader[] = "screen reader";
+        static const char spareReader[] = "spare reader";
         static PrismBackendVTable vtable{};
         vtable.size = sizeof(PrismBackendVTable);
         vtable.create = createBackend;
         vtable.destroy = destroyBackend;
         vtable.is_supported = supported;
         vtable.initialize = initialize;
-        vtable.speak = record;
-        vtable.output = record;
+        vtable.speak = speak;
+        vtable.braille = braille;
+        vtable.output = output;
 
         PrismRegistryBuilder* builder = prism_registry_builder_new();
         PrismBackendId id = 0;
-        const uint64_t speaks = PRISM_BACKEND_IS_SUPPORTED_AT_RUNTIME | PRISM_BACKEND_SUPPORTS_SPEAK | PRISM_BACKEND_SUPPORTS_OUTPUT;
+        const uint64_t speaks = PRISM_BACKEND_IS_SUPPORTED_AT_RUNTIME | PRISM_BACKEND_SUPPORTS_SPEAK | PRISM_BACKEND_SUPPORTS_BRAILLE | PRISM_BACKEND_SUPPORTS_OUTPUT;
+        const uint64_t reads = speaks | PRISM_BACKEND_IS_SCREEN_READER;
         if (prism_registry_builder_add_backend(builder, speechEngine, 200, speaks, &vtable, const_cast<char*>(speechEngine), nullptr, &id) != PRISM_OK
-            || prism_registry_builder_add_backend(builder, screenReader, 100, speaks | PRISM_BACKEND_IS_SCREEN_READER, &vtable, const_cast<char*>(screenReader), nullptr, &id) != PRISM_OK) {
+            || prism_registry_builder_add_backend(builder, screenReader, 100, reads, &vtable, const_cast<char*>(screenReader), nullptr, &id) != PRISM_OK
+            || prism_registry_builder_add_backend(builder, spareReader, 50, reads, &vtable, const_cast<char*>(spareReader), nullptr, &id) != PRISM_OK) {
             prism_registry_builder_free(builder);
             return nullptr;
         }
@@ -114,8 +150,11 @@ class ScreenReaderSpeechTest : public QObject
     void resetRecords()
     {
         smSpoken.clear();
+        smBrailled.clear();
         smQtAnnouncements.clear();
-        smReaderFails = false;
+        smMute.clear();
+        smAbsent.clear();
+        smBrailleFails = false;
     }
 
 private slots:
@@ -133,8 +172,7 @@ private slots:
         mudlet::start();
         mudlet::self()->setupConfig();
         QAccessible::installUpdateHandler(recordQtAnnouncement);
-        // Built after Mudlet's own, so this one is told when accessibility comes on below
-        delete mudlet::self()->mpScreenReader;
+        // init() is not run, so Mudlet has none of its own; the off/on toggle starts this one whatever isActive() said
         mudlet::self()->mpScreenReader = new TScreenReader(mudlet::self(), mpRegistry);
         QAccessible::setActive(false);
         QAccessible::setActive(true);
@@ -194,18 +232,30 @@ private slots:
         QCOMPARE(smSpoken.size(), 1);
     }
 
-    void test_mostRecentKindsInterrupt()
+    void test_noKindInterrupts()
     {
-        mudlet::self()->announce(qsl("one"), qsl("all"));
-        mudlet::self()->announce(qsl("two"), qsl("mostrecent"));
-        mudlet::self()->announce(qsl("three"), qsl("importantmostrecent"));
-        mudlet::self()->announce(qsl("four"), qsl("currentthenmostrecent"));
+        for (const auto& kind : {qsl("all"), qsl("mostrecent"), qsl("importantall"), qsl("importantmostrecent"), qsl("currentthenmostrecent")}) {
+            mudlet::self()->announce(kind, kind);
+        }
 
-        QCOMPARE(smSpoken.size(), 4);
-        QVERIFY(!smSpoken.at(0).interrupt);
-        QVERIFY(smSpoken.at(1).interrupt);
-        QVERIFY(smSpoken.at(2).interrupt);
-        QVERIFY(!smSpoken.at(3).interrupt);
+        QCOMPARE(smSpoken.size(), 5);
+        for (const auto& spoken : std::as_const(smSpoken)) {
+            QVERIFY2(!spoken.interrupt, qPrintable(spoken.text));
+        }
+    }
+
+    void test_brailleGetsTheTextToo()
+    {
+        mudlet::self()->announce(qsl("You see a dragon."));
+        QCOMPARE(smBrailled, QStringList{qsl("You see a dragon.")});
+    }
+
+    void test_brailleFailureIsNotSpokenTwice()
+    {
+        smBrailleFails = true;
+        mudlet::self()->announce(qsl("once only"));
+        QCOMPARE(smSpoken.size(), 1);
+        QVERIFY(smQtAnnouncements.isEmpty());
     }
 
     void test_htmlIsSpokenAsPlainText()
@@ -220,15 +270,39 @@ private slots:
         if (!QAccessible::isActive()) {
             QSKIP("before Qt 6.10, QAccessible::setActive(true) does not make isActive() true without a screen reader");
         }
-        smReaderFails = true;
+        smMute = {qsl("screen reader"), qsl("spare reader")};
         mudlet::self()->announce(qsl("lost?"));
         QVERIFY(smSpoken.isEmpty());
         QCOMPARE(smQtAnnouncements, QStringList{qsl("lost?")});
+    }
 
-        // It picks the screen reader up again once it answers
-        smReaderFails = false;
+    void test_lineGoesToTheReaderThatTookOver()
+    {
+        waitOutReselectPause();
+        smMute = {qsl("screen reader")};
+        smAbsent = {qsl("screen reader")};
+        mudlet::self()->announce(qsl("still there?"));
+
+        QCOMPARE(smSpoken.size(), 1);
+        QCOMPARE(smSpoken.first().backend, qsl("spare reader"));
+        QVERIFY(smQtAnnouncements.isEmpty());
+    }
+
+    void test_readerThatComesBackIsFoundAgain()
+    {
+        waitOutReselectPause();
+        smMute = {qsl("screen reader"), qsl("spare reader")};
+        smAbsent = smMute;
+        mudlet::self()->announce(qsl("anyone?"));
+        QVERIFY(smSpoken.isEmpty());
+
+        // Back too soon for Prism's poll to have noticed it was gone
+        smMute.clear();
+        smAbsent.clear();
+        waitOutReselectPause();
         mudlet::self()->announce(qsl("back"));
         QCOMPARE(smSpoken.size(), 1);
+        QCOMPARE(smSpoken.first().backend, qsl("screen reader"));
     }
 
     void test_accessibilityOffStopsPrism()

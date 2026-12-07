@@ -1942,7 +1942,7 @@ QVector<aboutThirdParty> dlgAboutDialog::thirdPartyComponents()
                            "OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE "
                            "OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.</p>"));
 
-#if defined(INCLUDE_UPDATER) || defined(INCLUDE_OPENSSL3) || defined(DEBUG_SHOWALL)
+#if defined(INCLUDE_UPDATER) || defined(INCLUDE_OPENSSL3) || defined(INCLUDE_PRISM) || defined(DEBUG_SHOWALL)
     // This uses curly double quotes “ = &#8220; and ” = &#8221;
     QString APACHE2_Body(
             qsl("<h4>Apache Licence</h4>"
@@ -2400,6 +2400,20 @@ QVector<aboutThirdParty> dlgAboutDialog::thirdPartyComponents()
     components.append({qsl("Sentry Native"),
                        //: about:third-party Sentry
                        tr("Crash reporting SDK. Copyright © 2019 Sentry (https://sentry.io) and individual contributors. All rights reserved."), qsl("MIT"), MIT_Body});
+#endif
+
+#if defined(INCLUDE_PRISM) || defined(DEBUG_SHOWALL)
+    components.append({qsl("Prism"),
+                       //: about:third-party Prism
+                       tr("Speaks announcements through the running screen reader. Copyright © Ethin Probst and the Prism contributors"),
+                       qsl("MPL-2.0"),
+                       //: about:third-party where Prism's source is and which libraries it brings with it, whose licences follow
+                       tr("<p>Licensed under the <a href=\"https://www.mozilla.org/MPL/2.0/\">Mozilla Public License 2.0</a>; "
+                          "its source is at <a href=\"https://github.com/ethindp/prism\">github.com/ethindp/prism</a>.</p>"
+                          "<p>Prism includes simdutf and Google Highway (Apache 2.0), {fmt} and, on Windows, Moderncom (MIT), "
+                          "concurrentqueue (BSD 2-Clause) and dr_wav (public domain). Each one's notices are kept in Prism's "
+                          "<tt>LICENSES</tt> folder.</p>")
+                               + MIT_Body + APACHE2_Body});
 #endif
 
     //: about:third-party name of the sword model the 3D mapper uses

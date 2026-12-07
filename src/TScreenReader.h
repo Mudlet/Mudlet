@@ -21,6 +21,7 @@
  ***************************************************************************/
 
 #include <QAccessible>
+#include <QElapsedTimer>
 #include <QObject>
 
 struct PrismBackend;
@@ -38,7 +39,7 @@ public:
     ~TScreenReader() override;
 
     // False when no screen reader took the text, so the caller can announce it another way
-    bool speak(const QString& text, bool interrupt);
+    bool speak(const QString& text);
     void accessibilityActiveChanged(bool active) override;
 
 private:
@@ -46,11 +47,13 @@ private:
     void stop();
     Q_INVOKABLE void selectBackend();
     void freeBackend();
+    bool send(const QByteArray& utf8);
 
     PrismRegistry* mpRegistry = nullptr;
     PrismContext* mpContext = nullptr;
     PrismBackend* mpBackend = nullptr;
-    bool mBrailleToo = false;
+    bool mBraille = false;
+    QElapsedTimer mSinceSelection;
 };
 
 #endif // MUDLET_TSCREENREADER_H

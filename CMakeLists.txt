@@ -276,12 +276,12 @@ include_optional_module(ENVIRONMENT_VARIABLE WITH_SPEECH_ENGINES
                         READABLE_NAME "Vosk and sherpa-onnx speech engine loading"
                         DEFAULT ${DESKTOP_ONLY_DEFAULT})
 # Speaks to the running screen reader directly, which keeps announcements going while Mudlet is in the
-# background; macOS is left out as VoiceOver gets the same announcement Qt already sends
+# background; macOS is left out as VoiceOver gets the same announcement Qt already sends, and Windows until
+# Prism builds with MinGW, which has no midl.exe for its NVDA stub
 include_optional_module(ENVIRONMENT_VARIABLE WITH_PRISM
                         OPTION_VARIABLE USE_PRISM
                         READABLE_NAME "Prism screen reader speech"
-                        SUPPORTED_SYSTEMS "Linux"
-                                          "Windows")
+                        SUPPORTED_SYSTEMS "Linux")
 
 # Where CI/build-wasm-dependencies.sh keeps its stamps, under the prefix it built
 set(MUDLET_WASM_DEPS_STAMPS_SUBDIR share/mudlet-wasm-deps)
