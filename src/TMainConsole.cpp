@@ -2106,7 +2106,7 @@ bool TMainConsole::eventFilter(QObject* watched, QEvent* event)
     }
     // The splitter's handle and the window both narrow the field, and neither restyles the foot
     if (watched == mpBufferSearchBox && event->type() == QEvent::Resize) {
-        fitSearchGlyph();
+        fitSearchSideWidgets();
     }
     return TConsole::eventFilter(watched, event);
 }

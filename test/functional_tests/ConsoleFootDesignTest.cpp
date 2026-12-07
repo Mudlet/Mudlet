@@ -232,6 +232,47 @@ private:
 
     static QAction* clearActionOf(QLineEdit* pField) { return pField->findChild<QAction*>(qsl("_q_qlineeditclearaction"), Qt::FindDirectChildrenOnly); }
 
+    // The widths the main console's search field goes by, worked out here from what QLineEdit measures
+    struct SearchWidths
+    {
+        // Four typed characters and the cursor after them
+        int typedWords = 0;
+        int placeholder = 0;
+        // From the field's edges to its words, both sides
+        int chrome = 0;
+        // The words and the Aa switch
+        int floor = 0;
+        // The cross shows with text from here: the Aa switch, the cross and the typed characters
+        int clearCross = 0;
+        // The glyph shows from here: beside those three, and beside the Aa switch and the whole placeholder
+        int glyph = 0;
+    };
+
+    static SearchWidths searchWidthsOf(QLineEdit* pField)
+    {
+        SearchWidths widths;
+        const auto [left, right] = wordsInsetOf(pField);
+        widths.chrome = left + right + 2 * scmLineEditTextMargin;
+        widths.typedWords = pField->fontMetrics().horizontalAdvance(qsl("xxxx")) + 1;
+        widths.placeholder = pField->fontMetrics().horizontalAdvance(pField->placeholderText());
+        widths.floor = std::max(widths.placeholder, widths.typedWords) + scmSideWidget + widths.chrome;
+        widths.clearCross = widths.typedWords + 2 * scmSideWidget + widths.chrome;
+        widths.glyph = std::max(widths.typedWords + 3 * scmSideWidget, widths.placeholder + 2 * scmSideWidget) + widths.chrome;
+        return widths;
+    }
+
+    // Through the splitter, as its handle would: the field takes what the row leaves it. Returns the sizes asked for
+    QList<int> setFieldWidth(const int width) const
+    {
+        QSplitter* pSplitter = console()->commandSplitter;
+        const QList<int> sizes = pSplitter->sizes();
+        const int besideField = sizes.at(1) - console()->mpBufferSearchBox->width();
+        const QList<int> wanted{sizes.at(0) + sizes.at(1) - width - besideField, width + besideField};
+        pSplitter->setSizes(wanted);
+        TestPixels::settle();
+        return wanted;
+    }
+
     // Characters a search has marked in the main console, which the clear cross unmarks
     int foundCharacters() const
     {
@@ -819,10 +860,11 @@ private slots:
             pField->clear();
             TestPixels::settle();
             const QFontMetrics metrics = pField->fontMetrics();
-            const auto [left, right] = wordsInsetOf(pField);
-            const int besideTypedWords = pField->minimumWidth() + scmSideWidget;
-            const int besidePlaceholder = metrics.horizontalAdvance(pField->placeholderText()) + 2 * scmSideWidget + left + right + 2 * scmLineEditTextMargin;
-            const int threshold = std::max(besideTypedWords, besidePlaceholder);
+            const SearchWidths widths = searchWidthsOf(pField);
+            const int besideTypedWords = widths.typedWords + 3 * scmSideWidget + widths.chrome;
+            const int besidePlaceholder = widths.placeholder + 2 * scmSideWidget + widths.chrome;
+            const int threshold = widths.glyph;
+            QCOMPARE(threshold, std::max(besideTypedWords, besidePlaceholder));
             bindingTerms << (besideTypedWords > besidePlaceholder ? qsl("typed") : qsl("placeholder"));
             qInfo().noquote() << qsl("At %1pt the glyph shows from %2 pixels: %3 beside four typed characters, %4 beside the placeholder")
                                          .arg(pointSize)
@@ -859,7 +901,7 @@ private slots:
             TestPixels::settle();
             QCOMPARE(pField->width(), pField->minimumWidth());
             QVERIFY2(!glyphShown(), "at its narrowest the field kept its glyph");
-            // Four typed characters and the cursor after them, clear of the Aa switch and the clear cross
+            // Four typed characters and the cursor after them, clear of the Aa switch and any clear cross
             pField->setText(typed);
             QVERIFY2(metrics.horizontalAdvance(typed) + 1 <= wordsRoomOf(pField),
                      qPrintable(
@@ -939,8 +981,8 @@ private slots:
     }
 
     // The console gets as narrow as the input line, the handle and the row with the field at its floor allow: room for
-    // the Aa switch, the clear cross and four typed characters, below the width the glyph needs. At the default font and
-    // at a large one
+    // the Aa switch and the longer of the placeholder and four typed characters, nothing more. At the default font, at a
+    // large one, and for a language whose word for Search is shorter than four characters
     void test_theLeastWidthTakesTheSearchFieldAtItsFloor()
     {
         TMainConsole* pConsole = console();
@@ -949,10 +991,14 @@ private slots:
         auto* pGlyph = pField->findChild<QAction*>(qsl("consoleSearchGlyph"));
         QVERIFY(pGlyph);
         const QFont before = pConsole->font();
+        const QString placeholderBefore = pField->placeholderText();
         const QList<int> sizesBefore = pConsole->commandSplitter->sizes();
         QCOMPARE(sizesBefore.size(), 2);
-        const auto restore = qScopeGuard([pConsole, before, sizesBefore]() {
+        const auto restore = qScopeGuard([pConsole, pField, before, placeholderBefore, sizesBefore]() {
+            pField->clear();
+            pField->setPlaceholderText(placeholderBefore);
             pConsole->setFont(before, true);
+            pConsole->applyFootStyle();
             pConsole->commandSplitter->setSizes(sizesBefore);
             TestPixels::settle();
         });
@@ -962,9 +1008,8 @@ private slots:
             pConsole->commandSplitter->setSizes(sizesBefore);
             TestPixels::settle();
 
-            const auto [left, right] = wordsInsetOf(pField);
-            const int typed = pField->fontMetrics().horizontalAdvance(qsl("xxxx")) + 1;
-            QCOMPARE(pField->minimumWidth(), typed + 2 * scmSideWidget + left + right + 2 * scmLineEditTextMargin);
+            const SearchWidths widths = searchWidthsOf(pField);
+            QCOMPARE(pField->minimumWidth(), widths.floor);
             const int least = pConsole->minimumSizeHint().width();
             QCOMPARE(least, pConsole->layerCommandLine->minimumWidth() + pConsole->commandSplitter->handleWidth() + pRow->minimumSizeHint().width());
 
@@ -973,9 +1018,8 @@ private slots:
             QCOMPARE(pRow->width(), pRow->minimumSizeHint().width());
             QCOMPARE(pField->width(), pField->minimumWidth());
             QVERIFY2(!pGlyph->isVisible(), "at the console's least width the field kept its glyph");
-            const int placeholder = pField->fontMetrics().horizontalAdvance(pField->placeholderText());
             qInfo().noquote() << qsl("At %1 %2pt the console's least width is %3 pixels: the row's %4 with the field at %5, the readout at %6, the buttons at %7. The empty "
-                                     "field gives its words %8, the placeholder takes %9")
+                                     "field gives its words %8, the placeholder takes %9; the cross shows from %10, the glyph from %11")
                                          .arg(QFontInfo(pField->font()).family())
                                          .arg(pointSize)
                                          .arg(least)
@@ -984,11 +1028,136 @@ private slots:
                                          .arg(readout()->width())
                                          .arg(pField->height())
                                          .arg(wordsRoomOf(pField))
-                                         .arg(placeholder);
-            if (pointSize == 14) {
-                QVERIFY2(placeholder <= wordsRoomOf(pField), "at the default font the empty field at its floor has no room for its whole placeholder");
-            }
+                                         .arg(widths.placeholder)
+                                         .arg(widths.clearCross)
+                                         .arg(widths.glyph);
+            // The whole placeholder, and no slot kept for a cross
+            QVERIFY2(widths.placeholder <= wordsRoomOf(pField) && wordsRoomOf(pField) < widths.placeholder + scmSideWidget,
+                     qPrintable(qsl("at %1pt the empty field at its floor gives its words %2 pixels, the placeholder takes %3").arg(pointSize).arg(wordsRoomOf(pField)).arg(widths.placeholder)));
         }
+
+        // A word for Search shorter than four typed characters: the characters set the floor
+        pField->setPlaceholderText(qsl("Su"));
+        pConsole->setFont(QFont(Host::scmDefaultFontFamily, 14), true);
+        pConsole->applyFootStyle();
+        pConsole->commandSplitter->setSizes(sizesBefore);
+        TestPixels::settle();
+        const SearchWidths shortWord = searchWidthsOf(pField);
+        QVERIFY2(shortWord.typedWords > shortWord.placeholder, "the short placeholder is no shorter than four typed characters");
+        QCOMPARE(pField->minimumWidth(), shortWord.floor);
+        pConsole->commandSplitter->setSizes({sizesBefore.at(0) + sizesBefore.at(1), 0});
+        TestPixels::settle();
+        QCOMPARE(pField->width(), shortWord.floor);
+        pField->setText(qsl("xxxx"));
+        QVERIFY2(
+                shortWord.typedWords <= wordsRoomOf(pField),
+                qPrintable(
+                        qsl("with a short placeholder the field at its floor gives typed words %1 pixels, four characters and the cursor take %2").arg(wordsRoomOf(pField)).arg(shortWord.typedWords)));
+    }
+
+    // With text the cross shows only from a width where the Aa switch, the cross and four typed characters fit; below it a
+    // field holding text shows none, and Backspace still empties it. Neither the cross nor the glyph moves anything as it
+    // comes and goes: the field's width comes from the row, not from its side widgets
+    void test_theClearCrossShowsOnlyWhereTheTypedWordsFitBesideIt()
+    {
+        TMainConsole* pConsole = console();
+        QLineEdit* pField = pConsole->mpBufferSearchBox;
+        QWidget* pRow = pConsole->mpButtonMainLayer;
+        QAction* pClear = clearActionOf(pField);
+        QVERIFY2(pClear, "the search field has no clear cross");
+        auto* pCross = qobject_cast<QToolButton*>(sideWidgetOf(pClear, pField));
+        QVERIFY(pCross);
+        auto* pGlyph = pField->findChild<QAction*>(qsl("consoleSearchGlyph"));
+        QVERIFY(pGlyph);
+        QWidget* pGlyphButton = sideWidgetOf(pGlyph, pField);
+        QVERIFY(pGlyphButton);
+        const QFont before = pConsole->font();
+        const QList<int> sizesBefore = pConsole->commandSplitter->sizes();
+        QCOMPARE(sizesBefore.size(), 2);
+        const auto restore = qScopeGuard([pConsole, pField, before, sizesBefore]() {
+            pField->clear();
+            pConsole->setFont(before, true);
+            pConsole->commandSplitter->setSizes(sizesBefore);
+            TestPixels::settle();
+        });
+        const QString typed = qsl("xxxx");
+        bool probedBelowTheCrossesWidth = false;
+        for (const int pointSize : {14, 26}) {
+            pConsole->setFont(QFont(Host::scmDefaultFontFamily, pointSize), true);
+            pConsole->commandSplitter->setSizes(sizesBefore);
+            pField->clear();
+            TestPixels::settle();
+            const SearchWidths widths = searchWidthsOf(pField);
+
+            // At the floor, holding text: the cross only where the floor is as wide as the cross needs
+            pConsole->commandSplitter->setSizes({sizesBefore.at(0) + sizesBefore.at(1), 0});
+            TestPixels::settle();
+            QCOMPARE(pField->width(), widths.floor);
+            QTest::keyClicks(pField, typed);
+            const bool crossAtTheFloor = widths.floor >= widths.clearCross;
+            QVERIFY2(pCross->isVisibleTo(pField) == crossAtTheFloor,
+                     qPrintable(qsl("at %1pt the field at its floor of %2 pixels holding text %3 its cross, which needs %4")
+                                        .arg(pointSize)
+                                        .arg(widths.floor)
+                                        .arg(pCross->isVisibleTo(pField) ? qsl("shows") : qsl("hides"))
+                                        .arg(widths.clearCross)));
+            QVERIFY2(widths.typedWords <= wordsRoomOf(pField),
+                     qPrintable(
+                             qsl("at %1pt the field at its floor gives typed words %2 pixels, four characters and the cursor take %3").arg(pointSize).arg(wordsRoomOf(pField)).arg(widths.typedWords)));
+            for (int character = 0; character < typed.size(); ++character) {
+                QTest::keyClick(pField, Qt::Key_Backspace);
+            }
+            QVERIFY2(pField->text().isEmpty(), "Backspace did not empty the field at its floor");
+            QVERIFY(!pCross->isVisibleTo(pField));
+
+            // Each side widget comes and goes at its width with text in the field, moving neither the splitter, nor the
+            // field, nor the least widths
+            pField->setText(typed);
+            const QList<QPair<QString, QPair<int, QWidget*>>> sideWidgets{{qsl("clear cross"), {widths.clearCross, pCross}}, {qsl("glyph"), {widths.glyph, pGlyphButton}}};
+            for (const auto& [name, threshold] : sideWidgets) {
+                const auto [width, pSideWidget] = threshold;
+                if (width - 1 < widths.floor) {
+                    continue;
+                }
+                if (pSideWidget == pCross) {
+                    probedBelowTheCrossesWidth = true;
+                }
+                const QList<int> narrowSizes = setFieldWidth(width - 1);
+                QCOMPARE(pField->width(), width - 1);
+                QVERIFY2(!pSideWidget->isVisibleTo(pField), qPrintable(qsl("at %1pt and a pixel short of %2 the field holding text shows its %3").arg(pointSize).arg(width).arg(name)));
+                const int rowLeast = pRow->minimumSizeHint().width();
+                const int consoleLeast = pConsole->minimumSizeHint().width();
+                const QList<int> wideSizes = setFieldWidth(width);
+                QVERIFY2(pSideWidget->isVisibleTo(pField), qPrintable(qsl("at %1pt and %2 pixels the field holding text shows no %3").arg(pointSize).arg(width).arg(name)));
+                QCOMPARE(pField->width(), width);
+                QCOMPARE(pConsole->commandSplitter->sizes(), wideSizes);
+                QCOMPARE(pRow->minimumSizeHint().width(), rowLeast);
+                QCOMPARE(pConsole->minimumSizeHint().width(), consoleLeast);
+                QVERIFY2(widths.typedWords <= wordsRoomOf(pField),
+                         qPrintable(qsl("at %1pt with its %2 the field gives typed words %3 pixels, four characters and the cursor take %4")
+                                            .arg(pointSize)
+                                            .arg(name)
+                                            .arg(wordsRoomOf(pField))
+                                            .arg(widths.typedWords)));
+                setFieldWidth(width - 1);
+                QVERIFY(!pSideWidget->isVisibleTo(pField));
+                QCOMPARE(pField->width(), width - 1);
+                QCOMPARE(pConsole->commandSplitter->sizes(), narrowSizes);
+                QCOMPARE(pRow->minimumSizeHint().width(), rowLeast);
+            }
+
+            // At its width the cross clears the field when clicked, and goes when the field is emptied from code too
+            setFieldWidth(std::max(widths.clearCross, widths.floor));
+            QVERIFY(pCross->isVisibleTo(pField));
+            QTest::mouseClick(pCross, Qt::LeftButton);
+            QVERIFY2(pField->text().isEmpty(), qPrintable(qsl("at %1pt clicking the clear cross at its width left the text").arg(pointSize)));
+            QVERIFY(!pCross->isVisibleTo(pField));
+            pField->setText(typed);
+            QVERIFY(pCross->isVisibleTo(pField));
+            pField->clear();
+            QVERIFY(!pCross->isVisibleTo(pField));
+        }
+        QVERIFY2(probedBelowTheCrossesWidth, "at no font size could the field be narrower than the cross's width, so its going was never tried");
     }
 
     // A script's application sheet that names a class takes those controls from the design, whose rules set on a widget

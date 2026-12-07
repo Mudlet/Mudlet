@@ -1518,8 +1518,12 @@ the splitter handle's grip.
   options menu the field used to open and moves with `mpAction_searchCaseSensitive`
   both ways. The cross's action is visible only while the field holds text, so the
   cross and the placeholder never show together and the placeholder has the
-  cross's room. Left to Qt, a field never typed into keeps the cross on show at no
-  opacity and keeps its room.
+  cross's room. In the main console the cross also waits for a width where it, the
+  Aa switch, four typed characters and the cursor fit; narrower, a field holding
+  text shows no cross and Backspace still empties it. Left to Qt, a field never
+  typed into keeps the cross on show at no opacity and keeps its room, and Qt
+  shows the cross as the first character arrives, whatever its action says, so
+  the fit hides the button too where its action is hidden.
 - The placeholder is written with `placeholder-text-color`: `blend()` halfway from
   the field to the text, walked to `scmQuietMinimumRatio`. Qt's own placeholder,
   the text at half its alpha, measured 1.9:1 on the default pair.
@@ -1532,12 +1536,16 @@ the splitter handle's grip.
   and the row is held to the height of a one-line input line, so the field and
   the buttons stand level with it.
 - The field narrows before the window's least width grows. Its floor fits the
-  Aa switch, the clear cross, four typed characters and the cursor; empty, the
-  placeholder has the cross's room too, which at the default font holds the whole
-  "Search". The search glyph, which does nothing, shows only from the larger of
-  two widths: the floor and one side widget more, and the placeholder beside the
-  glyph and the Aa switch. It goes by width alone, so the words do not move aside
-  as the first character is typed (`fitSearchGlyph()`, run on the field's resize).
+  Aa switch and the longer of the placeholder and four typed characters with the
+  cursor, so an empty field at its floor shows the whole "Search" with no room to
+  spare, at any font size. The search glyph, which does nothing, shows only from
+  the larger of two widths: the four characters beside the glyph, the cross and
+  the Aa switch, and the placeholder beside the glyph and the Aa switch. It goes
+  by width alone, so the words do not move aside as the first character is typed.
+  One function decides both side widgets (`fitSearchSideWidgets()`), run as the
+  foot is restyled, on the field's resize and as its text changes; neither side
+  widget changes the field's width, the splitter or the least width as it comes
+  and goes.
 - The latency readout is as wide as the longest of its two timing forms and the
   word for no connection, whatever it shows, so neither the buttons nor the
   console's least width move with the connection. A translation with a longer
@@ -2521,7 +2529,7 @@ shell, and none on the dialog.
 | `consoleFoot`, `consoleFootSeam` | The foot under the text and the 1px seam along its top |
 | `consoleFootSplitter` | The splitter between the input line and the group beside it, which carries the sheet. Its handle is the grip glyph on the input line's background, `GripSplitter::scmHandleThickness` wide, set after `restoreCommandSearchSettings()` since `QSplitter::restoreState()` puts the saved width back |
 | `consoleSearchGroup` | The field and the two buttons after it, in a container of their own so the input recipe reaches the field and not the latency readout |
-| `consoleSearchField` | The search field: the search glyph at its leading edge, the clear cross and the Match case switch at its trailing one, the cross only while there is text. It is set in the input line's font, a script's `setCmdLineStyleSheet()` font included. Its floor, measured in that font under the sheet that draws it, fits the Aa switch, the clear cross, four typed characters and the cursor. The glyph shows from the floor and one side widget more, or from the placeholder beside the glyph and the Aa switch where that is wider, whether or not the field holds text. The pane beside the input line has no least width of its own and takes it from what is in it. `mudlet::profileContainerSizeFor()` works out a hidden profile's room from that profile's own least size |
+| `consoleSearchField` | The search field: the search glyph at its leading edge, the clear cross and the Match case switch at its trailing one, the cross only while there is text and the field is wide enough for it. It is set in the input line's font, a script's `setCmdLineStyleSheet()` font included. Its floor, measured in that font under the sheet that draws it, fits the Aa switch and the longer of the placeholder and four typed characters with the cursor. With text the cross shows from the width that fits it, the Aa switch and those four characters. The glyph shows from the width that fits it beside those three, or the placeholder beside the glyph and the Aa switch where that is wider, whether or not the field holds text. The pane beside the input line has no least width of its own and takes it from what is in it. `mudlet::profileContainerSizeFor()` works out a hidden profile's room from that profile's own least size |
 | `consoleSearchMatchCase` | The Aa switch, `console-match-case.svg`, checkable, mirroring `mpAction_searchCaseSensitive` |
 | `consoleSearchEarlier`, `consoleSearchLater` | Earlier and later result, chevron up and down |
 | `consoleFootHairline` | A 1px `border` line as tall as a glyph between the search group and the switches |

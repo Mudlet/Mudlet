@@ -337,8 +337,9 @@ protected:
     void layoutMainDisplay();
     // The latency readout's words with no connection; applyFootStyle() keeps room for them whatever the readout shows
     static QString latencyReadoutDisconnected();
-    // The search field's leading glyph only while the field is at least mSearchWidthForGlyph wide, whether or not it holds text
-    void fitSearchGlyph();
+    // The search field's leading glyph by its width alone, so the words do not move aside as the first character is
+    // typed, and its clear cross only while it holds text and, in the main console, is wide enough for it
+    void fitSearchSideWidgets();
     void dragEnterEvent(QDragEnterEvent*) override;
     void dragMoveEvent(QDragMoveEvent*) override;
     void dropEvent(QDropEvent*) override;
@@ -386,9 +387,15 @@ private:
     // Mirrors mpAction_searchCaseSensitive at the search field's trailing edge
     QToolButton* mpBufferSearchMatchCase = nullptr;
     QAction* mpAction_searchGlyph = nullptr;
+    // Qt's clear cross at the field's trailing edge, and the button QLineEdit made for it
+    QAction* mpAction_searchClear = nullptr;
+    QWidget* mpSearchClearCross = nullptr;
     // MainConsole only: the narrowest the field shows its leading glyph at, with room beside it for the Aa switch, the
-    // clear cross and the floor's typed characters, and while empty for the Aa switch and the whole placeholder
+    // clear cross and four typed characters, and while empty for the Aa switch and the whole placeholder
     int mSearchWidthForGlyph = 0;
+    // MainConsole only: the narrowest the field shows its clear cross at, with room beside it for the Aa switch and four
+    // typed characters
+    int mSearchWidthForClearCross = 0;
     bool& mScrollingEnabled;
     bool mF3SearchEnabled = false;
     QPointer<QShortcut> mpSearchNextShortcut;
