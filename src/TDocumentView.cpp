@@ -177,7 +177,9 @@ void TDocumentView::appendRows()
 {
     const TBuffer& rows = buffer();
     for (int row = mIndex.rowCount(), wanted = wantedRows(); row < wanted; ++row) {
-        mIndex.append(1, rows.paragraphHead(row) == row ? estimateFor(row) : 0);
+        // As paragraphHead(row) == row, without walking back over a long paragraph's rows for each of them
+        const bool head = row == 0 || rows.markdownBuffer.value(row) != 0 || !rows.wrapsFromPreviousLine(row);
+        mIndex.append(1, head ? estimateFor(row) : 0);
     }
     mLastIndexedText = mIndex.rowCount() > 0 ? rows.lineBuffer.at(mIndex.rowCount() - 1) : QString();
 }
