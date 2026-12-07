@@ -649,7 +649,10 @@ to one pair a row no sooner than its rows need - with 24px between the two
 and Light columns). The columns stay that wide on any window
 (`setControlsKeepTheirWidth(true)`): what the card has to spare stays empty at its
 trailing edge, so the trailing column stands beside the leading one rather than
-drifting to the card's middle, and Reset spans the trailing column. Both cards two pairs to a row beside the sidebar's names
+drifting to the card's middle, and Reset spans the trailing column. A footer
+wider than its pair, as Reset or "Server allowed..." in some translations, widens
+that pair's row column rather than its label column, so no gap opens between a
+label and its row. Both cards two pairs to a row beside the sidebar's names
 take a 986px window under cocoa in English (982px offscreen), where every page
 alone would fit beside the names down to 862px (856px offscreen). The names
 therefore fold first: `sidebarWidths()` sets `collapseBelow`, one width on every
