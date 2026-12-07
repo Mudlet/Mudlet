@@ -145,8 +145,9 @@ Adopted (styled through `uiDesign`, guarded by the tests below):
   box; the map's read down (`ReadingOrder::DownColumns`), a leading column holding the five see-through
   colours (`setLeadingPairs(5)`) so their opacity boxes stand in one, and a trailing one of three, side by
   side or the trailing column under the leading one whole, never taking turns. Two to a row or one is decided by
-  `arrangeColourCards()` from the width the page gives the card with room kept for its scroll bar
-  whether that is showing or not, plus `scmColourArrangementHysteresis` (4px) before an arrangement is
+  `arrangeColourCards()` from the width the page gives the card, used as it is: the page's
+  `keepRoomForVerticalScrollBar()` already keeps the scroll bar's room whether it shows or not, so taking
+  it off again drops a row to one pair. Plus `scmColourArrangementHysteresis` (4px) before an arrangement is
   taken up, and handed to the grid through `setPairsPerRow()`, so the same window always shows the same
   arrangement; under the divider the sixteen console colours as a table,
   "Normal" and "Light" over two columns and the eight names down the side once each (the light twins'

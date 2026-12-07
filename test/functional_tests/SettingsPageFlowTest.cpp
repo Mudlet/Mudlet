@@ -359,6 +359,19 @@ private:
         return pWidget->width() == width;
     }
 
+    // Makes the window taller until the page needs no scroll bar, at the width it has. The page takes a card's new
+    // height a layout pass after the card, so the bar's range read once can be short.
+    bool heightToFit(const QScrollArea* pPage)
+    {
+        const QScrollBar* pBar = pPage->verticalScrollBar();
+        for (int attempt = 0; attempt < 4 && pBar->isVisible(); ++attempt) {
+            mpPreferences->resize(mpPreferences->width(), mpPreferences->height() + pBar->maximum());
+            qApp->processEvents();
+            qApp->processEvents();
+        }
+        return !pBar->isVisible();
+    }
+
     // The map's two columns: side by side, each read down and the trailing
     // one's rows level with the leading one's, the leading one the longer; or
     // one under the other, the leading column whole and then the trailing one,
@@ -629,7 +642,8 @@ private slots:
         QVERIFY2(pFlow, "the two columns are not laid out by a flow, so the second cannot move under the first");
 
         const QList<QCheckBox*> leadingBoxes{mpPreferences->mMapperUseAntiAlias, mpPreferences->checkBox_drawUpperLowerLevels, mpPreferences->checkBox_invertMapZoom};
-        const QList<QCheckBox*> trailingBoxes{mpPreferences->checkbox_mMapperShowRoomBorders, mpPreferences->checkBox_showSpecialExitMarkers, mpPreferences->checkBox_largeAreaExitArrows, mpPreferences->checkBox_showDefaultArea};
+        const QList<QCheckBox*> trailingBoxes{
+                mpPreferences->checkbox_mMapperShowRoomBorders, mpPreferences->checkBox_showSpecialExitMarkers, mpPreferences->checkBox_largeAreaExitArrows, mpPreferences->checkBox_showDefaultArea};
         for (const auto& [pGroup, boxes] : {std::pair{pLeading, leadingBoxes}, std::pair{pTrailing, trailingBoxes}}) {
             int widest = 0;
             for (auto* pBox : boxes) {
@@ -872,12 +886,10 @@ private slots:
         const QMargins displayMargins = pDisplayGrid->contentsMargins();
         const int gapAcross = pDisplayGrid->horizontalSpacing();
         QCOMPARE(displayTwoPairs, displayMargins.left() + leadingLabel + gapAcross + leadingRow + pDisplayGrid->pairSpacing() + trailingLabel + gapAcross + trailingRow + displayMargins.right());
-        // The cases open in a window of one width, and how much of it two pairs need follows the platform's font
-        const int displayRoom = displayTwoPairs + dlgProfilePreferences::scmColourArrangementHysteresis + TestSettings::pageOf(p, qsl("mainDisplay"))->verticalScrollBar()->sizeHint().width();
-        if (pDisplayColours->width() < displayRoom) {
-            QVERIFY2(widthTo(pDisplayColours, displayRoom),
-                     qPrintable(qsl("the display colours could not be given the %1px two pairs to a row need, and have %2px").arg(displayRoom).arg(pDisplayColours->width())));
-        }
+        // Exactly the room two pairs need, as how much of the window that is follows the platform's font
+        const int displayRoom = displayTwoPairs + dlgProfilePreferences::scmColourArrangementHysteresis;
+        QVERIFY2(widthTo(pDisplayColours, displayRoom),
+                 qPrintable(qsl("the display colours could not be given the %1px two pairs to a row need, and have %2px").arg(displayRoom).arg(pDisplayColours->width())));
         verifyColourGrid(displayRows, true);
         QGroupBox* pDisplayCard = p->groupBox_displayColors;
         pDisplayCard->setMaximumWidth(cardChrome(pDisplayCard, pDisplayColours) + displayTwoPairs - 1);
@@ -944,20 +956,16 @@ private slots:
         qApp->processEvents();
         qApp->processEvents();
         QCOMPARE(pMapColours->width(), narrowestColours);
-        // The room is taken with the page's scroll bar kept, whether it is showing or not, as the card takes it
-        const QScrollArea* pPage = TestSettings::pageOf(mpPreferences, qsl("mapper"));
-        const QScrollBar* pBar = pPage->verticalScrollBar();
-        const int room = pBar->isVisibleTo(pPage) ? narrowestColours : narrowestColours - pBar->sizeHint().width();
         const int sideBySide = pGrid->sizeHint().width();
-        qInfo().noquote() << qsl("the two columns side by side need %1px and at the narrowest the card leaves them %2px").arg(sideBySide).arg(room);
-        verifyColourColumns(mapColumn(false), mapColumn(true), room >= sideBySide);
+        qInfo().noquote() << qsl("the two columns side by side need %1px and at the narrowest the card leaves them %2px").arg(sideBySide).arg(narrowestColours);
+        verifyColourColumns(mapColumn(false), mapColumn(true), narrowestColours >= sideBySide);
     }
 
     // What the colour cards look like follows the width the window gives the
     // page and nothing else: not the page's scroll bar, which a card that wraps
     // can bring up and which then takes width that would keep it wrapped, nor
-    // what the window was before. Each case sits a few pixels from a
-    // breakpoint, on the side the scroll bar showing would put it.
+    // what the window was before. Each case sits nearer a breakpoint than the
+    // scroll bar is wide.
     void test_theColourCardsLookTheSameWhateverTheScrollBarDoes_data()
     {
         QTest::addColumn<int>("which");
@@ -1073,17 +1081,14 @@ private slots:
             QVERIFY2(breakpoint.arrangement() == expected, qPrintable(qsl("%1 with the scroll bar showing").arg(where)));
 
             // The same window, the page taller than its contents or not
-            pPage->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-            qApp->processEvents();
-            qApp->processEvents();
-            QVERIFY2(breakpoint.pWidget->width() > width, "SETUP: hiding the scroll bar gave nothing more room");
+            const int scrolling = p->height();
+            QVERIFY2(heightToFit(pPage), qPrintable(qsl("SETUP: the '%1' page still scrolls in a window %2px tall").arg(breakpoint.page).arg(p->height())));
+            QCOMPARE(breakpoint.pWidget->width(), width);
             QVERIFY2(breakpoint.arrangement() == expected, qPrintable(qsl("%1 changed when the scroll bar went").arg(where)));
-            pPage->setVerticalScrollBarPolicy(Qt::ScrollBarAlwaysOn);
+            p->resize(p->width(), scrolling);
             qApp->processEvents();
             qApp->processEvents();
             QVERIFY2(breakpoint.arrangement() == expected, qPrintable(qsl("%1 changed when the scroll bar came back").arg(where)));
-            pPage->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
-            qApp->processEvents();
             breakpoint.pWidget->parentWidget()->layout()->invalidate();
             qApp->processEvents();
             QVERIFY2(breakpoint.arrangement() == expected, qPrintable(qsl("%1 changed when it was laid out again").arg(where)));
@@ -1097,6 +1102,85 @@ private slots:
             qApp->processEvents();
             QCOMPARE(breakpoint.pWidget->width(), width);
             QVERIFY2(breakpoint.arrangement() == expected, qPrintable(qsl("%1 changed after the window was narrowed and widened back").arg(where)));
+        }
+    }
+
+    // At the width a window with no size remembered opens at, both colour
+    // cards are two pairs to a row beside their previews, and a preview given a
+    // few pixels past its room shows, whether or not the page scrolls: the page
+    // keeps the scroll bar's room either way. Each is taken up from one pair to
+    // a row and no preview, as a card shown for the first time takes them.
+    void test_theColourCardsTakeTheSameRoomWhetherOrNotThePageScrolls()
+    {
+        MudletApp::getQSettings()->setValue(qsl("settingsSidebarLabelsShown"), true);
+        QVERIFY2(openPreferences(), "the settings dialog never appeared");
+        auto* p = mpPreferences;
+        const int opening = p->sidebarWidths().opening;
+        const int hysteresis = dlgProfilePreferences::scmColourArrangementHysteresis;
+        const QList<std::tuple<QString, QString, QGroupBox*>> cards{{qsl("mainDisplay"), qsl("settingsDisplay"), p->groupBox_displayColors},
+                                                                    {qsl("mapper"), qsl("settingsMap"), p->groupBox_mapperColors}};
+        for (const auto& [page, prefix, pCard] : cards) {
+            p->setTab(page);
+            p->resize(opening, 760);
+            qApp->processEvents();
+            qApp->processEvents();
+            QVERIFY2(!TestSettings::sidebar(p)->property(uiDesign::scmProp_rail).toBool(), qPrintable(qsl("SETUP: the sidebar's names are folded in a %1px window").arg(p->width())));
+            auto* pColours = p->findChild<QWidget*>(qsl("%1Colours").arg(prefix));
+            auto* pTable = p->findChild<QWidget*>(qsl("%1ConsoleColoursTable").arg(prefix));
+            auto* pPreview = p->findChild<QWidget*>(qsl("%1ColoursPreview").arg(prefix));
+            QVERIFY2(pColours && pTable && pPreview, qPrintable(qsl("the '%1' page has no colour card with a preview").arg(page)));
+            const QScrollArea* pPage = TestSettings::pageOf(p, page);
+            const QScrollBar* pBar = pPage->verticalScrollBar();
+            const auto twoPairs = [this, page]() {
+                return page == qsl("mapper") ? mapSideBySide() : displayTwoPairsToARow();
+            };
+            const int opened = pColours->width();
+            const int chrome = cardChrome(pCard, pColours);
+            const int pairsNeed = pColours->layout()->sizeHint().width();
+            const int previewNeeds = pTable->sizeHint().width() + pTable->parentWidget()->layout()->spacing() + 200;
+            const int neither = std::min(pairsNeed, previewNeeds) - 1;
+            const auto takeUpAt = [pCard, chrome, neither](const int cardMaximum) {
+                pCard->setMaximumWidth(chrome + neither);
+                qApp->processEvents();
+                qApp->processEvents();
+                pCard->setMaximumWidth(cardMaximum);
+                qApp->processEvents();
+                qApp->processEvents();
+            };
+            pCard->setMaximumWidth(chrome + neither);
+            qApp->processEvents();
+            qApp->processEvents();
+            // One pair to a row is the card at its tallest, so a window that fits the page then fits it throughout
+            QVERIFY2(heightToFit(pPage), qPrintable(qsl("SETUP: the '%1' page still scrolls in a window %2px tall").arg(page).arg(p->height())));
+            const int fitting = p->height();
+            qInfo().noquote() << qsl("'%1': %2px of colours in a %3px window, two pairs need %4px and the preview %5px, %6px for the scroll bar")
+                                         .arg(page)
+                                         .arg(opened)
+                                         .arg(opening)
+                                         .arg(pairsNeed + hysteresis)
+                                         .arg(previewNeeds + hysteresis)
+                                         .arg(pBar->sizeHint().width());
+
+            for (const int height : {fitting, 760, fitting}) {
+                p->resize(opening, height);
+                qApp->processEvents();
+                qApp->processEvents();
+                const bool scrolls = height != fitting;
+                const QString where = qsl("the '%1' page in a %2x%3px window, %4").arg(page).arg(opening).arg(height).arg(scrolls ? qsl("scrolling") : qsl("not scrolling"));
+
+                takeUpAt(QWIDGETSIZE_MAX);
+                QVERIFY2(pBar->isVisible() == scrolls, qPrintable(qsl("SETUP: %1 shows %2 scroll bar").arg(where, pBar->isVisible() ? qsl("a") : qsl("no"))));
+                QCOMPARE(pColours->width(), opened);
+                QVERIFY2(twoPairs(), qPrintable(qsl("%1: its %2px of colours are one pair to a row").arg(where).arg(opened)));
+                QVERIFY2(!pPreview->isHidden(), qPrintable(qsl("%1: the preview is hidden beside %2px of colours").arg(where).arg(opened)));
+
+                takeUpAt(chrome + previewNeeds + hysteresis);
+                QVERIFY2(pBar->isVisible() == scrolls, qPrintable(qsl("SETUP: %1 shows %2 scroll bar").arg(where, pBar->isVisible() ? qsl("a") : qsl("no"))));
+                QCOMPARE(pColours->width(), previewNeeds + hysteresis);
+                QVERIFY2(!pPreview->isHidden(), qPrintable(qsl("%1: the preview is hidden beside %2px of colours, %3px past its room").arg(where).arg(pColours->width()).arg(hysteresis)));
+            }
+            pCard->setMaximumWidth(QWIDGETSIZE_MAX);
+            qApp->processEvents();
         }
     }
 
