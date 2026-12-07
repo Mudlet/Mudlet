@@ -7403,10 +7403,11 @@ void Host::hideMudletsVariables()
 {
     auto varUnit = getLuaInterface()->getVarUnit();
 
-    // remember which users' saved variables shouldn't be hidden
+    // remember which users' saved variables shouldn't be hidden: every one not
+    // hidden as Mudlet's own, the ones the user hid included
     QVector<QString> unhideSavedVars;
     for (const auto& variable : std::as_const(varUnit->savedVars)) {
-        if (!varUnit->isHidden(variable)) {
+        if (!varUnit->hidden.contains(variable)) {
             unhideSavedVars.append(variable);
         }
     }
@@ -7417,9 +7418,15 @@ void Host::hideMudletsVariables()
     LuaInterface* lI = getLuaInterface();
     lI->getVars(true);
 
-    // unhide user's saved variables
+    // unhide user's saved variables. One the user hid stays hidden by the user
+    // alone, so like any member the user hid it goes into a save with its table
+    // and unticking it leaves it out (VarUnit::ridesAlong())
     for (const auto& variable : std::as_const(unhideSavedVars)) {
+        const bool hiddenByUser = varUnit->hiddenByUser.contains(variable);
         varUnit->removeHidden(variable);
+        if (hiddenByUser) {
+            varUnit->addHidden(variable);
+        }
     }
 }
 

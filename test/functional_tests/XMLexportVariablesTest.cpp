@@ -39,7 +39,9 @@
  * Run with: ctest -R XMLexportVariablesTest -V
  */
 
+#include <QClipboard>
 #include <QFileInfo>
+#include <QGuiApplication>
 #include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
@@ -1453,6 +1455,41 @@ private slots:
         added = vu->leftOutVars - leftOutBefore;
         QVERIFY2(added == (QSet<QString>{qsl("profileOwn.member"), qsl("migrateTable.fromPackage")}),
                  qPrintable(qsl("a package with the list left the profile with: %1").arg(QStringList(added.begin(), added.end()).join(qsl(", ")))));
+    }
+
+    // Nor is a paste a profile load: its hidden names are those of whatever it was copied out of, and a list worked out
+    // from the live profile's hidden names would leave out a member the user hid that goes with its table
+    void test_aPasteOfVariablesWithoutTheListLeavesNothingOut()
+    {
+        QVERIFY2(showEditorOnVariablesView(), "the script editor could not be opened on the Variables view");
+        VarUnit* vu = mpHost->getLuaInterface()->getVarUnit();
+        lua_State* L = mpHost->mLuaInterpreter.getLuaGlobalState();
+        const QSet<QString> leftOutBefore = vu->leftOutVars;
+        const QSet<QString> hiddenBefore = vu->hiddenByUser;
+        const QString clipboardBefore = QGuiApplication::clipboard()->text();
+        const auto restore = qScopeGuard([this, vu, leftOutBefore, hiddenBefore, clipboardBefore]() {
+            vu->leftOutVars = leftOutBefore;
+            vu->hiddenByUser = hiddenBefore;
+            for (const auto& name : {qsl("pasteLiveTable"), qsl("migrateTable"), qsl("migrateTable.kept"), qsl("migrateTable.pinned")}) {
+                vu->savedVars.remove(name);
+            }
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("pasteLiveTable = nil\nmigrateTable = nil\n"));
+            QGuiApplication::clipboard()->setText(clipboardBefore);
+        });
+        QCOMPARE(luaL_dostring(L, "pasteLiveTable = {plain = 'paste plain value', secret = 'paste secret value'}"), 0);
+        vu->savedVars.insert(qsl("pasteLiveTable"));
+        vu->addHidden(qsl("pasteLiveTable.secret"));
+        QVERIFY2(exportProfileXml().contains(qsl("paste secret value")), "the hidden member does not go with its table before the paste, so this case says nothing");
+
+        QGuiApplication::clipboard()->setText(QString::fromUtf8(migrationFixture(QString())));
+        mpEditor->slot_pasteXml();
+        QVERIFY2(luaL_dostring(L, "assert(migrateTable.kept == 'kept value')") == 0, "the pasted variables did not arrive, so this case says nothing");
+
+        const QSet<QString> added = vu->leftOutVars - leftOutBefore;
+        QVERIFY2(added.isEmpty(), qPrintable(qsl("the paste left out: %1").arg(QStringList(added.begin(), added.end()).join(qsl(", ")))));
+        const QString xml = exportProfileXml();
+        QVERIFY2(xml.contains(qsl("paste secret value")), "a hidden member of the live profile that goes with its table dropped out of the save after a paste");
+        QVERIFY2(xml.contains(qsl("paste plain value")), "the live profile's table did not stay in the save after a paste");
     }
 
 private:

@@ -269,6 +269,7 @@ std::pair<EditorViewType, int> XMLimport::importFromClipboard()
     QString xml;
     QClipboard* clipboard = QGuiApplication::clipboard();
     std::pair<EditorViewType, int> result;
+    mFromClipboard = true;
 
     xml = clipboard->text(QClipboard::Clipboard);
 
@@ -426,8 +427,9 @@ void XMLimport::readVariablePackage()
             }
         }
     }
-    // Only on a profile load: a package's hidden names come from its author, not from an older save of this profile
-    if (!gotLeftOutVariables && mPackageName.isEmpty()) {
+    // Only on a profile load, where every hidden name is one the save holds: a package's come from its author, and a
+    // paste lands in a live profile, whose hidden members go into a save with their tables
+    if (!gotLeftOutVariables && mPackageName.isEmpty() && !mFromClipboard) {
         leaveOutHiddenMembersOfSavedTables(vu);
     }
 }

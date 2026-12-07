@@ -232,10 +232,6 @@ void VarUnit::releaseAnchorSlot(int slot)
 }
 
 
-// A name on its own cannot say whether it is a dotted root's or a member path's,
-// so this overload cannot make the distinction the TVar one does. It is only
-// asked about the names in savedVars (Host::hideMudletsVariables()), which a
-// dotted root can no longer get into - see addSavedVar().
 bool VarUnit::hiddenOnlyByUser(TVar* var)
 {
     if (var->pValue && hiddenTables.contains(var->pValue) && hiddenTableStillAlive(var->pValue)) {
@@ -245,6 +241,8 @@ bool VarUnit::hiddenOnlyByUser(TVar* var)
     return hiddenByUser.contains(fullName) && !hidden.contains(fullName);
 }
 
+// A name on its own cannot say whether it is a dotted root's or a member path's,
+// so this overload cannot make the distinction the TVar one does
 bool VarUnit::isHidden(const QString& fullname)
 {
     if (fullname == QLatin1String("_G")) { // we never hide global

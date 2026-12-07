@@ -125,6 +125,8 @@ private:
 
     QPointer<Host> mpHost;
     QString mPackageName;
+    // Set by importFromClipboard(), whose package name is empty as a profile load's is
+    bool mFromClipboard = false;
     QStringList mItemsWithErrors;
     QStringList mItemsWithErrorNames;
     TTrigger* mpTrigger = nullptr;

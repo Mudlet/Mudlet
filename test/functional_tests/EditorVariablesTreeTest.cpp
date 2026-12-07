@@ -58,6 +58,7 @@
 #include "VarUnit.h"
 #include "VariableTreeDelegate.h"
 #include "XMLexport.h"
+#include "XMLimport.h"
 #include "dlgSourceEditorArea.h"
 #include "dlgSystemMessageArea.h"
 #include "dlgTriggerEditor.h"
@@ -363,6 +364,56 @@ private:
         QFile::remove(xmlPath);
         paths.sort();
         return paths;
+    }
+
+    // What a profile save writes, cut down to its variables: loading the whole save back into the live profile would
+    // add a second copy of every item in it
+    QByteArray savedVariables() const
+    {
+        const QString xmlPath = MudletApp::getMudletPath(enums::profileHomePath, mProfileName) + qsl("/variables-saved.xml");
+        if (!std::make_shared<XMLexport>(mpHost)->exportPackage(xmlPath, true, false)) {
+            return {};
+        }
+        QFile file(xmlPath);
+        if (!file.open(QIODevice::ReadOnly)) {
+            return {};
+        }
+        const QByteArray xml = file.readAll();
+        file.close();
+        QFile::remove(xmlPath);
+        const QByteArray endTag("</VariablePackage>");
+        const qsizetype header = xml.indexOf("<MudletPackage");
+        const qsizetype headerEnd = header == -1 ? -1 : xml.indexOf('>', header);
+        const qsizetype start = xml.indexOf("<VariablePackage");
+        const qsizetype end = xml.indexOf(endTag);
+        if (headerEnd == -1 || start == -1 || end == -1) {
+            return {};
+        }
+        return xml.left(headerEnd + 1) + '\n' + xml.mid(start, end + endTag.size() - start) + "\n</MudletPackage>\n";
+    }
+
+    // The two steps a profile load takes with its variables: Host::loadProfileSave() reads them into Lua, and
+    // Host::startProfileScripts() then hides everything Lua holds but what the profile saves
+    bool loadVariables(const QByteArray& xml)
+    {
+        const QString xmlPath = MudletApp::getMudletPath(enums::profileHomePath, mProfileName) + qsl("/variables-loaded.xml");
+        QFile out(xmlPath);
+        if (!out.open(QIODevice::WriteOnly) || out.write(xml) != xml.size()) {
+            return false;
+        }
+        out.close();
+        QFile file(xmlPath);
+        if (!file.open(QIODevice::ReadOnly)) {
+            return false;
+        }
+        XMLimport importer(mpHost);
+        const bool imported = importer.importPackage(&file).first;
+        file.close();
+        QFile::remove(xmlPath);
+        if (imported) {
+            mpHost->hideMudletsVariables();
+        }
+        return imported;
     }
 
     // Each row from pRow down whose box says other than the save does: a box that is not empty - for a table, one
@@ -1956,6 +2007,100 @@ private slots:
         QCOMPARE(writtenPaths(qsl("qaHideLoaded")), everything);
         misses = boxesAgainstTheSave(qsl("qaHideLoaded"));
         QVERIFY2(misses.isEmpty(), qPrintable(qsl("with b ticked again, %1").arg(misses)));
+    }
+
+    // A profile load hides everything Lua holds and then shows what the profile saves again, and a member the user hid
+    // before the load is hidden by the user alone after it, as in the session it was hidden in: unticking it leaves it
+    // out, its row is there for its table's box to follow, and the session after that keeps it out too
+    void test_untickingAMemberHiddenBeforeAReloadLeavesItOut()
+    {
+        const auto ours = [](const QString& name) {
+            return name == QLatin1String("qaReloadHide") || name.startsWith(QLatin1String("qaReloadHide."));
+        };
+        // Everything about the table a session holds that the next one only has once the load or a script brings it
+        const auto endTheSession = [this, ours]() {
+            varUnit()->savedVars.removeIf(ours);
+            varUnit()->leftOutVars.removeIf(ours);
+            const QSet<QString> hiddenNames = varUnit()->hidden + varUnit()->hiddenByUser;
+            for (const QString& name : hiddenNames) {
+                if (ours(name)) {
+                    varUnit()->removeHidden(name);
+                }
+            }
+            return mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaReloadHide = nil\n"));
+        };
+        QCheckBox* pHide = mpEditor->mpVarsMainArea->checkBox_variable_hidden;
+        QCheckBox* pShowHidden = mpEditor->checkBox_displayAllVariables;
+        const QSet<QString> keptBefore = varUnit()->savedVars;
+        const QSet<QString> leftOutBefore = varUnit()->leftOutVars;
+        const QSet<QString> hiddenByUserBefore = varUnit()->hiddenByUser;
+        const QSet<QString> hiddenBefore = varUnit()->hidden;
+        const QSet<const void*> hiddenTablesBefore = varUnit()->hiddenTables;
+        const auto restore = qScopeGuard([this, pShowHidden, keptBefore, leftOutBefore, hiddenByUserBefore, hiddenBefore, hiddenTablesBefore]() {
+            pShowHidden->setChecked(false);
+            varUnit()->savedVars = keptBefore;
+            varUnit()->leftOutVars = leftOutBefore;
+            varUnit()->hiddenByUser = hiddenByUserBefore;
+            varUnit()->hidden = hiddenBefore;
+            varUnit()->hiddenTables = hiddenTablesBefore;
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaReloadHide = nil\n"));
+            openTheVariablesView();
+        });
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaReloadHide = { a = 1, h = { x = 1 } }\n")), "the variables this case reads could not be made");
+        const QStringList everything{qsl("qaReloadHide"), qsl("qaReloadHide.a"), qsl("qaReloadHide.h"), qsl("qaReloadHide.h.x")};
+        for (const QString& name : everything) {
+            varUnit()->savedVars.insert(name);
+        }
+        openTheVariablesView();
+        QTreeWidgetItem* pH = memberRow(variableRow(qsl("qaReloadHide")), qsl("h"));
+        QVERIFY(pH);
+        selectVariable(pH);
+        QVERIFY(!pHide->isChecked());
+        pHide->click();
+        QCoreApplication::processEvents();
+        QVERIFY(varUnit()->hiddenByUser.contains(qsl("qaReloadHide.h")));
+        const QByteArray firstSave = savedVariables();
+        QVERIFY2(!firstSave.isEmpty(), "the profile could not be saved");
+
+        QVERIFY(endTheSession());
+        QVERIFY2(loadVariables(firstSave), "the saved variables could not be loaded");
+        QVERIFY2(varUnit()->hiddenByUser.contains(qsl("qaReloadHide.h")), "the member the user hid did not come back hidden");
+        QCOMPARE(writtenPaths(qsl("qaReloadHide")), everything);
+        pShowHidden->setChecked(true);
+        QCoreApplication::processEvents();
+        openTheVariablesView();
+        pH = memberRow(variableRow(qsl("qaReloadHide")), qsl("h"));
+        QVERIFY2(pH && !pH->isHidden(), "with hidden variables shown the member is not on show, so this case says nothing");
+        QCOMPARE(pH->checkState(0), Qt::Checked);
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pH).center());
+        QCoreApplication::processEvents();
+        QVERIFY2(varUnit()->leftOutVars.contains(qsl("qaReloadHide.h")), "unticking a member the user hid before the reload did not leave it out");
+        QVERIFY2(!varUnit()->savedVars.contains(qsl("qaReloadHide.h")) && !varUnit()->savedVars.contains(qsl("qaReloadHide.h.x")), "unticking the member left it an entry");
+        const QStringList withoutH{qsl("qaReloadHide"), qsl("qaReloadHide.a")};
+        QCOMPARE(writtenPaths(qsl("qaReloadHide")), withoutH);
+        QString misses = boxesAgainstTheSave(qsl("qaReloadHide"));
+        QVERIFY2(misses.isEmpty(), qPrintable(qsl("with the member unticked, %1").arg(misses)));
+
+        pShowHidden->setChecked(false);
+        QCoreApplication::processEvents();
+        openTheVariablesView();
+        pH = memberRow(variableRow(qsl("qaReloadHide")), qsl("h"));
+        QVERIFY2(pH != nullptr && pH->isHidden(), "after a reload the member the user hid has no hidden row for its table's box to follow");
+        QCOMPARE(variableRow(qsl("qaReloadHide"))->checkState(0), Qt::PartiallyChecked);
+        misses = boxesAgainstTheSave(qsl("qaReloadHide"));
+        QVERIFY2(misses.isEmpty(), qPrintable(qsl("with hidden variables left out, %1").arg(misses)));
+
+        const QByteArray secondSave = savedVariables();
+        QVERIFY2(!secondSave.isEmpty(), "the profile could not be saved");
+        QVERIFY(endTheSession());
+        QVERIFY2(loadVariables(secondSave), "the saved variables could not be loaded");
+        QVERIFY2(varUnit()->leftOutVars.contains(qsl("qaReloadHide.h")), "the member left out did not come back on the left-out list");
+        // As the profile's scripts would make it again
+        QVERIFY(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaReloadHide.h = { x = 1 }\n")));
+        openTheVariablesView();
+        QCOMPARE(writtenPaths(qsl("qaReloadHide")), withoutH);
+        misses = boxesAgainstTheSave(qsl("qaReloadHide"));
+        QVERIFY2(misses.isEmpty(), qPrintable(qsl("the session after that, %1").arg(misses)));
     }
 
     // Hiding a table changes nothing the save writes, under it or around it
