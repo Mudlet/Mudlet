@@ -51,7 +51,7 @@ public:
     bool usesWheel(bool up) const;
     bool scrollUp(int lines);
     bool scrollDown(int lines);
-    void scrollTo(int line);
+    void scrollTo(int line, int column = -1);
     void clearSplit();
     bool followsNewLines() const;
     // Lines a page key moves by

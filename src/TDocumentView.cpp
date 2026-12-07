@@ -333,7 +333,7 @@ void TDocumentView::scrollToTail()
     emit scrolled();
 }
 
-void TDocumentView::scrollToRow(const int row)
+void TDocumentView::scrollToRow(const int row, const int column)
 {
     // A trigger can scroll to its own line before the packet's showNewLines()
     indexNewRows();
@@ -343,22 +343,27 @@ void TDocumentView::scrollToRow(const int row)
     }
     const int target = std::clamp(row, 0, mIndex.rowCount() - 1);
     const int head = rows.paragraphHead(target);
+    layOut(head);
+    // How far down its own paragraph the bottom of the view goes: a paragraph taller than the view puts the row asked
+    // for at the bottom, as its own last line would leave it off screen
+    qint64 shownOfHead = mIndex.height(head);
+    const TParagraphLayout* layout = cachedLayout(head);
+    const bool taller = layout && mIndex.height(head) > height();
+    if (taller) {
+        const int last = std::max(0, static_cast<int>(rows.lineBuffer.at(target).size()) - 1);
+        shownOfHead = static_cast<qint64>(std::ceil(layout->cellRect(target - head, column >= 0 ? std::min(column, last) : last).bottom()));
+    }
     // Laid out from there up a view's height, the paragraphs that will be on screen keep their heights when painted
-    qint64 covered = 0;
-    for (int above = head; above >= 0 && covered < height(); above = above > 0 ? rows.paragraphHead(above - 1) : -1) {
+    qint64 covered = shownOfHead;
+    for (int above = head > 0 ? rows.paragraphHead(head - 1) : -1; above >= 0 && covered < height(); above = above > 0 ? rows.paragraphHead(above - 1) : -1) {
         layOut(above);
         covered += mIndex.height(above);
     }
-    qint64 bottom = mIndex.top(head) + mIndex.height(head);
-    // A paragraph taller than the view puts the row asked for at the bottom, as its own last line would leave it off screen
-    if (const TParagraphLayout* layout = cachedLayout(head); layout && mIndex.height(head) > height()) {
-        const int length = static_cast<int>(rows.lineBuffer.at(target).size());
-        bottom = mIndex.top(head) + static_cast<qint64>(std::ceil(layout->cellRect(target - head, std::max(0, length - 1)).bottom()));
-    } else if (rows.paragraphLast(head) >= mIndex.rowCount() - 1) {
+    if (!taller && rows.paragraphLast(head) >= mIndex.rowCount() - 1) {
         scrollToTail();
         return;
     }
-    scrollToOffset(bottom - height());
+    scrollToOffset(mIndex.top(head) + shownOfHead - height());
 }
 
 int TDocumentView::firstVisibleRow() const
