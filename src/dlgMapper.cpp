@@ -89,20 +89,7 @@ dlgMapper::dlgMapper(QWidget* parent, Host* pH, TMap* pM)
     // classes mpMap pointer is not initialised in its constructor.
     // Set up default player room markings:
     mp2dMap->setPlayerRoomStyle(mpMap->mPlayerRoomStyle);
-    QMapIterator<int, QString> it(mpMap->mpRoomDB->getAreaNamesMap());
-    //sort them alphabetically (case sensitive)
-    QMap<QString, QString> areaNames;
-    while (it.hasNext()) {
-        it.next();
-        const QString name = it.value();
-        areaNames.insert(name.toLower(), name);
-    }
-    //areaNames.sort();
-    QMapIterator<QString, QString> areaIt(areaNames);
-    while (areaIt.hasNext()) {
-        areaIt.next();
-        comboBox_showArea->addItem(areaIt.value());
-    }
+    comboBox_showArea->setAreas(*mpMap->mpRoomDB, true);
     slot_toggleRoundRooms(mpHost->mBubbleMode);
     widget_3DControls->setVisible(false);
     widget_playerIconControls->setVisible(false);
@@ -611,6 +598,12 @@ void dlgMapper::keyPressEvent(QKeyEvent* event)
     }
 }
 
+void dlgMapper::showAreaInComboBox(const QString& areaName)
+{
+    mpMap->deliverAreaListChange();
+    comboBox_showArea->setCurrentText(areaName);
+}
+
 void dlgMapper::updateAreaComboBox()
 {
     if (!mpMap) {
@@ -622,28 +615,14 @@ void dlgMapper::updateAreaComboBox()
     }
 
     const QString oldValue = comboBox_showArea->currentText(); // Remember where we were
-    QMapIterator<int, QString> itAreaNamesA(mpMap->mpRoomDB->getAreaNamesMap());
-    //insert sort them alphabetically (case INsensitive)
-    QMap<QString, QString> areaNames;
-    while (itAreaNamesA.hasNext()) {
-        itAreaNamesA.next();
-        if (itAreaNamesA.key() == -1 && !mpMap->getDefaultAreaShown()) {
-            continue; // Skip the default area from the listing if so directed
-        }
-
-        uint deduplicate = 0;
-        QString name;
-        do {
-            name = qsl("%1+%2").arg(itAreaNamesA.value().toLower(), QString::number(++deduplicate));
-            // Use a different suffix separator to one that area names
-            // deduplication uses ('_') - makes debugging easier?
-        } while (areaNames.contains(name));
-        areaNames.insert(name, itAreaNamesA.value());
+    // Nested areas are listed under the one they are in, each level sorted by name, case insensitively
+    comboBox_showArea->setAreas(*mpMap->mpRoomDB, mpMap->getDefaultAreaShown());
+    QStringList areaNames;
+    for (int index = 0; index < comboBox_showArea->count(); ++index) {
+        areaNames << comboBox_showArea->itemText(index);
     }
 
-    comboBox_showArea->clear();
-
-    if (areaNames.isEmpty() || (mpMap && areaNames.count() == 1 && (*areaNames.constBegin() == mpMap->getDefaultAreaName()) && !mpMap->getDefaultAreaShown())) {
+    if (areaNames.isEmpty() || (mpMap && areaNames.count() == 1 && (areaNames.constFirst() == mpMap->getDefaultAreaName()) && !mpMap->getDefaultAreaShown())) {
         // IF there are no area names to show - should be impossible as there
         // should always be the "Default Area" one
         // OR there is only one sorted name
@@ -666,11 +645,6 @@ void dlgMapper::updateAreaComboBox()
         comboBox_showArea->setEnabled(true);
     }
 
-    QMapIterator<QString, QString> itAreaNamesB(areaNames);
-    while (itAreaNamesB.hasNext()) {
-        itAreaNamesB.next();
-        comboBox_showArea->addItem(itAreaNamesB.value());
-    }
     comboBox_showArea->setCurrentText(oldValue); // Try and reset to previous value
 }
 
@@ -768,7 +742,7 @@ std::pair<bool, QString> dlgMapper::centerViewOn(const int roomId)
     // Set by text, which is not an activation, so the chooser does not switch the area a second time
     const QString areaName = mpMap->mpRoomDB->getAreaNamesMap().value(mp2dMap->getAreaId());
     if (!areaName.isEmpty()) {
-        comboBox_showArea->setCurrentText(areaName);
+        showAreaInComboBox(areaName);
     }
     return centered;
 }
@@ -900,7 +874,7 @@ void dlgMapper::connect3DViewControls()
     connect(modernWidget, &ModernGLWidget::areaFlownInto, this, [this](const int areaId) {
         const QString areaName = mpMap->mpRoomDB->getAreaNamesMap().value(areaId);
         if (!areaName.isEmpty()) {
-            comboBox_showArea->setCurrentText(areaName);
+            showAreaInComboBox(areaName);
         }
     });
     connect(modernWidget, &ModernGLWidget::editIn2DRequested, this, [this, modernWidget](const int roomId) {
@@ -1005,7 +979,7 @@ void dlgMapper::sync2DViewFrom3D()
     mp2dMap->mShiftMode = true;
     const QString areaName = mpMap->mpRoomDB->getAreaNamesMap().value(areaId);
     if (!areaName.isEmpty()) {
-        comboBox_showArea->setCurrentText(areaName);
+        showAreaInComboBox(areaName);
     }
 }
 
@@ -1131,7 +1105,7 @@ void dlgMapper::resetAreaComboBoxToPlayerRoomArea()
         if (pA) {
             const QString areaName = mpMap->mpRoomDB->getAreaNamesMap().value(playerRoomArea);
             if (!areaName.isEmpty()) {
-                comboBox_showArea->setCurrentText(areaName);
+                showAreaInComboBox(areaName);
             } else {
                 qDebug() << "dlgResetAreaComboBoxTolayerRoomArea() warning: player room area name not valid.";
             }

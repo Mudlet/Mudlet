@@ -228,6 +228,7 @@ set(mudlet_app_SRCS
     AboutLinkButton.cpp
     AboutSupporterBanner.cpp
     AlphaColourWell.cpp
+    AreaComboBox.cpp
     ChipRow.cpp
     ColourValue.cpp
     ConsoleColourPreview.cpp
@@ -592,6 +593,7 @@ set(mudlet_app_HDRS
     AboutLinkButton.h
     AboutSupporterBanner.h
     AlphaColourWell.h
+    AreaComboBox.h
     ChipRow.h
     ColourValue.h
     ConsoleColourPreview.h
