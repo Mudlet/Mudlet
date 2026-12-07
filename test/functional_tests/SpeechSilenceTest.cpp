@@ -293,11 +293,12 @@ private slots:
         QVERIFY2(runLua(qsl("assert(ttsGetState() == 'ttsSpeechReady')")), "a line spoken while silenced was said");
 
         mudlet::self()->slot_toggleSpeechSilenced();
-        QVERIFY(runLua(qsl("ttsSpeak('spoken after silence')")));
-        QVERIFY2(runLua(qsl("assert(ttsGetCurrentLine() == 'spoken after silence')")), "speech did not come back with silence turned off");
-        QVERIFY(runLua(qsl("ttsSkip()")));
+        // First after silence, as a ttsSpeak() would clear anything silencing left stuck in the queue
         QVERIFY(runLua(qsl("ttsQueue('queued after silence')")));
         QVERIFY2(runLua(qsl("assert(ttsGetCurrentLine() == 'queued after silence')")), "the queue did not start again with silence turned off");
+        QVERIFY(runLua(qsl("ttsSkip()")));
+        QVERIFY(runLua(qsl("ttsSpeak('spoken after silence')")));
+        QVERIFY2(runLua(qsl("assert(ttsGetCurrentLine() == 'spoken after silence')")), "speech did not come back with silence turned off");
         QVERIFY(runLua(qsl("ttsSkip()")));
     }
 #endif
