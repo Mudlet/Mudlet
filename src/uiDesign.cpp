@@ -2386,6 +2386,19 @@ bool scriptSheetTakesTheTabs(const QWidget* pScriptSheetHolder)
     return qApp->styleSheet().contains(qsl("QTabBar")) || (pScriptSheetHolder && pScriptSheetHolder->styleSheet().contains(qsl("QTabBar")));
 }
 
+bool scriptSheetTakes(const QString& className, const QWidget* pSheetTarget)
+{
+    if (qApp->styleSheet().contains(className)) {
+        return true;
+    }
+    for (const QWidget* pHolder = pSheetTarget ? pSheetTarget->parentWidget() : nullptr; pHolder; pHolder = pHolder->parentWidget()) {
+        if (pHolder->styleSheet().contains(className)) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool prepareTabStrip(QTabBar* pTabBar)
 {
     if (!pTabBar) {

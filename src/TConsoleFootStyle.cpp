@@ -32,6 +32,8 @@
 #include <QFontMetrics>
 #include <QLineEdit>
 #include <QSplitter>
+#include <QStyle>
+#include <QStyleOptionFrame>
 #include <QToolButton>
 
 #include <algorithm>
@@ -42,6 +44,9 @@ constexpr int scmMatchCaseInset = 1;
 constexpr int scmLatencyPadding = 6;
 // The glyph, the Aa switch and the clear cross
 constexpr int scmSearchSideWidgets = 3;
+// At its narrowest the field drops the glyph and keeps the Aa switch, the clear cross and this many typed characters
+constexpr int scmSearchNarrowestSideWidgets = 2;
+constexpr int scmSearchNarrowestCharacters = 4;
 // QLineEdit keeps this much between its text and its padding on either side (QLineEditPrivate::horizontalMargin)
 constexpr int scmLineEditTextMargin = 2;
 // Where Qt's stylesheet style puts a placeholder: the text colour at half its alpha
@@ -67,7 +72,35 @@ uiDesign::ThemeTokens footTokens(const QColor& background, const QColor& foregro
     }
     return tokens;
 }
+
+// From a line edit's edges to its words on both sides, under whichever sheet draws it: the design's or a script's
+int lineEditChrome(const QLineEdit* pEdit)
+{
+    QStyleOptionFrame option;
+    option.initFrom(pEdit);
+    // Any width will do, as only what the style takes off it is read
+    option.rect = QRect(QPoint(), pEdit->sizeHint());
+    option.lineWidth = pEdit->hasFrame() ? pEdit->style()->pixelMetric(QStyle::PM_DefaultFrameWidth, &option, pEdit) : 0;
+    return option.rect.width() - pEdit->style()->subElementRect(QStyle::SE_LineEditContents, &option, pEdit).width() + 2 * scmLineEditTextMargin;
+}
 } // namespace
+
+QString TConsole::latencyReadoutDisconnected()
+{
+    /*:
+    Shown where the network latency and processing time otherwise are, under the
+    main window, while the profile has no connection to the game. The readout is
+    always as wide as the longest of this and the timings, so a word longer than
+    those widens it whether connected or not
+    */
+    return tr("Disconnected");
+}
+
+void TConsole::fitSearchGlyph()
+{
+    // Only the main console's field gets this narrow; there the glyph, which does nothing, is dropped so the words keep room
+    mpAction_searchGlyph->setVisible(mType != MainConsole || mpBufferSearchBox->width() >= mSearchPlaceholderRoom);
+}
 
 void TConsole::applyFootStyle()
 {
@@ -83,14 +116,14 @@ void TConsole::applyFootStyle()
         return;
     }
 
+    // Rules set here outrank the application's sheet and any sheet above the target whatever their selectors, so a class
+    // a script's sheet names is left to that sheet, as on the toolbars and the tabs
+    const bool designButtons = !uiDesign::scriptSheetTakes(qsl("QToolButton"), pSheetTarget);
+    const bool designFields = !uiDesign::scriptSheetTakes(qsl("QLineEdit"), pSheetTarget);
+
     if (mType == MainConsole && mpCommandLine) {
         // Before the height is measured, which takes the tallest field under the sheet
         mpBufferSearchBox->setFont(mpCommandLine->font());
-        // QLineEdit gives each side widget its glyph, six pixels and a quarter glyph of margin (QLineEditPrivate::sideWidgetParameters)
-        const int sideWidget = uiDesign::scmIconButtonGlyphSize + 6 + uiDesign::scmIconButtonGlyphSize / 4;
-        const QFontMetrics metrics(mpBufferSearchBox->font());
-        mpBufferSearchBox->setMinimumWidth(metrics.horizontalAdvance(mpBufferSearchBox->placeholderText()) + scmSearchSideWidgets * sideWidget
-                                           + 2 * (uiDesign::scmInputPaddingHorizontal + uiDesign::scmInputBorderWidth + scmLineEditTextMargin));
     }
     const int contentHeight = uiDesign::inputContentHeight(pSheetTarget);
     const int side = uiDesign::inputHeight(pSheetTarget);
@@ -101,26 +134,51 @@ void TConsole::applyFootStyle()
     const QString matchCaseRules = uiDesign::iconButtonStyleSheet(qsl("QToolButton#consoleSearchMatchCase"), tokens, scmMatchCaseInset);
     if (mType == MainConsole) {
         const QColor surface = mpHost->mCommandLineBgColor;
-        // Without it the placeholder is the text colour at half its alpha, too faint on a dim pair such as the default grey on black
-        const QColor placeholder = uiDesign::readableOn(tokens.field, uiDesign::blend(tokens.field, tokens.text, scmPlaceholderStrength), tokens.text, uiDesign::scmQuietMinimumRatio);
         // background-image, not image: a sub-control's image is stretched to fill it
-        commandSplitter->setStyleSheet(qsl("QSplitter#consoleFootSplitter::handle { background-color: %1; background-image: url(%2); background-repeat: no-repeat; background-position: center; }")
-                                               .arg(surface.name(), uiDesign::gripGlyphFile(tokens.mutedText, false))
-                                       + qsl("QWidget#consoleFootHairline { background-color: %1; }").arg(tokens.border.name())
-                                       + qsl("QLineEdit#consoleLatency { background: transparent; border: none; padding: 0px %1px 0px %2px; color: %3; }")
-                                                 .arg(QString::number(scmLatencyPadding), QString::number(latencyLead), tokens.mutedText.name())
-                                       + uiDesign::inputStyleSheet(tokens, contentHeight, qsl("#consoleSearchGroup")) + uiDesign::iconButtonStyleSheet(qsl("#consoleSearchGroup > QToolButton"), tokens)
-                                       + qsl("QLineEdit#consoleSearchField { placeholder-text-color: %1; }").arg(placeholder.name())
-                                       + uiDesign::iconButtonStyleSheet(qsl("#buttonLayer > QToolButton"), tokens) + matchCaseRules);
+        QString sheet = qsl("QSplitter#consoleFootSplitter::handle { background-color: %1; background-image: url(%2); background-repeat: no-repeat; background-position: center; }")
+                                .arg(surface.name(), uiDesign::gripGlyphFile(tokens.mutedText, false))
+                        + qsl("QWidget#consoleFootHairline { background-color: %1; }").arg(tokens.border.name())
+                        // Under a script's sheet too, as it is what places the words beside the stop button
+                        + qsl("QLineEdit#consoleLatency { padding: 0px %1px 0px %2px; }").arg(QString::number(scmLatencyPadding), QString::number(latencyLead));
+        if (designFields) {
+            // Without it the placeholder is the text colour at half its alpha, too faint on a dim pair such as the default grey on black
+            const QColor placeholder = uiDesign::readableOn(tokens.field, uiDesign::blend(tokens.field, tokens.text, scmPlaceholderStrength), tokens.text, uiDesign::scmQuietMinimumRatio);
+            sheet += qsl("QLineEdit#consoleLatency { background: transparent; border: none; color: %1; }").arg(tokens.mutedText.name())
+                     + uiDesign::inputStyleSheet(tokens, contentHeight, qsl("#consoleSearchGroup")) + qsl("QLineEdit#consoleSearchField { placeholder-text-color: %1; }").arg(placeholder.name());
+        }
+        if (designButtons) {
+            sheet += uiDesign::iconButtonStyleSheet(qsl("#consoleSearchGroup > QToolButton"), tokens) + uiDesign::iconButtonStyleSheet(qsl("#buttonLayer > QToolButton"), tokens) + matchCaseRules;
+        }
+        commandSplitter->setStyleSheet(sheet);
         // QSplitter::restoreState() puts back the handle width saved with the sizes, so this has to follow it
         commandSplitter->setHandleWidth(uiDesign::GripSplitter::scmHandleThickness);
+
+        // Measured under the sheet just set, whose border and padding may be a script's. QLineEdit gives each side widget
+        // its glyph, six pixels and a quarter glyph of margin (QLineEditPrivate::sideWidgetParameters)
+        const int sideWidget = uiDesign::scmIconButtonGlyphSize + 6 + uiDesign::scmIconButtonGlyphSize / 4;
+        const int fieldChrome = lineEditChrome(mpBufferSearchBox);
+        const QFontMetrics fieldMetrics = mpBufferSearchBox->fontMetrics();
+        mSearchPlaceholderRoom = fieldMetrics.horizontalAdvance(mpBufferSearchBox->placeholderText()) + scmSearchSideWidgets * sideWidget + fieldChrome;
+        // Well under that, so the field narrows before the console's least width grows; its size policy still gives it
+        // any room to spare. One pixel more for the cursor after the last character
+        mpBufferSearchBox->setMinimumWidth(fieldMetrics.horizontalAdvance(QString(scmSearchNarrowestCharacters, QLatin1Char('x'))) + 1 + scmSearchNarrowestSideWidgets * sideWidget + fieldChrome);
+        fitSearchGlyph();
     } else {
         // Spelled from the name: DesignColourLiteralTest takes the first three letters of the written selector for a hex colour
         const QString findBar = qsl("#") + mpFindBar->objectName();
-        mpFindBar->setStyleSheet(qsl("QWidget%1 { background-color: %2; border: %3px solid %4; border-radius: %5px; }")
-                                         .arg(findBar, tokens.card.name(), QString::number(uiDesign::scmInputBorderWidth), tokens.border.name(), QString::number(uiDesign::scmRadiusPanel))
-                                 + uiDesign::inputStyleSheet(tokens, contentHeight, findBar) + uiDesign::iconButtonStyleSheet(findBar + qsl(" > QToolButton"), tokens) + matchCaseRules);
+        QString sheet = qsl("QWidget%1 { background-color: %2; border: %3px solid %4; border-radius: %5px; }")
+                                .arg(findBar, tokens.card.name(), QString::number(uiDesign::scmInputBorderWidth), tokens.border.name(), QString::number(uiDesign::scmRadiusPanel));
+        if (designFields) {
+            sheet += uiDesign::inputStyleSheet(tokens, contentHeight, findBar);
+        }
+        if (designButtons) {
+            sheet += uiDesign::iconButtonStyleSheet(findBar + qsl(" > QToolButton"), tokens) + matchCaseRules;
+        }
+        mpFindBar->setStyleSheet(sheet);
     }
+    // The input recipe holds the field to the buttons' height, and a sheet with no height for it lets go of the last
+    // sheet's, so this follows the sheet: under a script's the field would take its own height or fill a taller row
+    mpBufferSearchBox->setFixedHeight(side);
 
     const QSize glyphSize(uiDesign::scmIconButtonGlyphSize, uiDesign::scmIconButtonGlyphSize);
     QList<QPair<QToolButton*, QString>> glyphs{{mpBufferSearchUp, qsl(":/icons/notepad-chevron-up.svg")}, {mpBufferSearchDown, qsl(":/icons/editor-chevron-down.svg")}};
@@ -186,11 +244,11 @@ void TConsole::applyFootStyle()
         network latency...
         */
         const QString dummyTextB = tr("<no GA> S:%1").arg(0.0, 0, 'f', 3);
-        const QFontMetrics metrics(latencyFont);
-        // Timings keep one width so the buttons do not shift with every digit; the word for no connection takes only its own
-        const int timedWords = std::max(metrics.horizontalAdvance(dummyTextA), metrics.horizontalAdvance(dummyTextB));
-        const int words = mLatencyTimed ? timedWords : metrics.horizontalAdvance(mpLineEdit_networkLatency->text());
-        mpLineEdit_networkLatency->setFixedWidth(words + latencyLead + scmLatencyPadding + 2 * scmLineEditTextMargin + 1);
+        // One width for every reading and for none, so neither the buttons nor the console's least width move with the
+        // connection; the widget's own font, as a script's sheet can set one
+        const QFontMetrics metrics = mpLineEdit_networkLatency->fontMetrics();
+        const int words = std::max({metrics.horizontalAdvance(dummyTextA), metrics.horizontalAdvance(dummyTextB), metrics.horizontalAdvance(latencyReadoutDisconnected())});
+        mpLineEdit_networkLatency->setFixedWidth(words + lineEditChrome(mpLineEdit_networkLatency) + 1);
     }
 
     if (mType == CentralDebugConsole && mpFindBar->isVisible()) {

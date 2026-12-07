@@ -309,6 +309,11 @@ QString tabBarStyleSheet(const QString& tabWidgetSelector, const ThemeTokens& to
 // the widget a profile's sheet is set on. Mudlet's own sheets never go on that widget, or their rules would count.
 bool scriptSheetTakesTheTabs(const QWidget* pScriptSheetHolder);
 
+// Whether a script's sheet naming className reaches the widgets under pSheetTarget: the application's, or one set on
+// any widget above it, across window edges. Design rules for that class set on pSheetTarget itself would outrank it
+// whatever its selectors, so leave them out while this answers true. Mudlet's own sheets above pSheetTarget would count.
+bool scriptSheetTakes(const QString& className, const QWidget* pSheetTarget);
+
 // Answers whether the design draws the strip; false while a script's sheet takes the tabs, and the bar is then put
 // back as it was. Qt carries a sheet into a window from every widget above it, so that sheet is looked for on the
 // bar's window and all its ancestors: Mudlet's own tab rules go inside the window, never on it or above it.

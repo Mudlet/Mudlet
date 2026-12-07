@@ -648,6 +648,7 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
     mpBufferSearchBox->addAction(pAction_matchCase, QLineEdit::TrailingPosition);
     // Empty until applyFootStyle() inks it
     mpAction_searchGlyph = mpBufferSearchBox->addAction(QIcon(), QLineEdit::LeadingPosition);
+    mpAction_searchGlyph->setObjectName(qsl("consoleSearchGlyph"));
 
     mpBufferSearchBox->setClearButtonEnabled(true);
     for (auto child : mpBufferSearchBox->children()) {
@@ -833,6 +834,7 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
     if (mType & (MainConsole | CentralDebugConsole)) {
         connect(mudlet::self(), &mudlet::signal_appearanceChanged, this, &TConsole::applyFootStyle);
         connect(mudlet::self(), &mudlet::signal_colouredIconsChanged, this, &TConsole::applyFootStyle);
+        connect(mudlet::self(), &mudlet::signal_appStyleSheetChanged, this, &TConsole::applyFootStyle);
         uiDesign::restyleOnInputHeightChange({mType == MainConsole ? static_cast<QWidget*>(commandSplitter) : mpFindBar.data()}, this, [this]() {
             applyFootStyle();
         });

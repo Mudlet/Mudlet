@@ -308,7 +308,12 @@ Adopted (styled through `uiDesign`, guarded by the tests below):
   `TConsoleFootStyle.cpp`): the input recipe, `iconButtonStyleSheet()` with its `:checked` wash, a
   Match case switch in the field, the stop sign grey at rest and in `scmIdentity_delete` only
   while it is on. The debug console's find
-  bar takes the same recipes in the application's tokens; guarded by `ConsoleFootDesignTest`
+  bar takes the same recipes in the application's tokens. A script's sheet naming `QToolButton`
+  or `QLineEdit`, on the application or above the sheet's target, takes those controls
+  (`uiDesign::scriptSheetTakes()`); `applyFootStyle()` runs again after `setAppStyleSheet()`
+  and `setProfileStyleSheet()`. The search field narrows to a floor before the window's least
+  width grows, and the latency readout keeps one width connected or not; guarded by
+  `ConsoleFootDesignTest`
 
 Not yet adopted (platform or Fusion drawn; a new feature there still uses the recipes above
 for anything it adds, and adoption is one window per pull request):

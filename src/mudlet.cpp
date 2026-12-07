@@ -8638,6 +8638,7 @@ void mudlet::setAppStyleSheet(const QString& styleSheet)
     // whose palette the glyphs under the pointer are inked for
     restyleToolBarIcons();
     refreshTabBarsAfterStyleChange();
+    emit signal_appStyleSheetChanged();
 }
 
 // The application style object is replaced in two places - setAppearance()

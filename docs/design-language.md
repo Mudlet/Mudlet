@@ -1528,9 +1528,34 @@ the splitter handle's grip.
 - Every button is an `inputHeight()` square with an `scmIconButtonGlyphSize` glyph,
   and the row is held to the height of a one-line input line, so the field and
   the buttons stand level with it.
+- The field narrows before the window's least width grows. Its floor fits the
+  Aa switch, the clear cross, four typed characters and the cursor. Narrower than
+  its placeholder and all three side widgets need, it drops the search glyph,
+  which does nothing, and has it back once wider (`fitSearchGlyph()`, run on the
+  field's resize).
+- The latency readout is as wide as the longest of its two timing forms and the
+  word for no connection, whatever it shows, so neither the buttons nor the
+  console's least width move with the connection. A translation with a longer
+  word widens it in every state.
+
+A script's sheet that names `QToolButton` or `QLineEdit`, through
+`setAppStyleSheet()` or `setProfileStyleSheet()`, takes those controls from the
+design, as it takes the tabs. Rules set on `consoleFootSplitter` or
+`debugFindBar` outrank the application's sheet and any sheet above them whatever
+their selectors, so while `uiDesign::scriptSheetTakes()` answers true for a class
+`applyFootStyle()` leaves its rules out: the button recipe and the Match case
+rules for `QToolButton`; the input recipe, the placeholder colour and the
+readout's colours for `QLineEdit`. The readout keeps its padding, which places
+its words beside the stop button. Glyphs and sizes stay set in code, the field
+held to the buttons' height, and the field's floor and the readout's width are
+measured under whichever sheet draws them. Mudlet's own sheets go on widgets
+under the target, never above it, so their rules never count.
 
 The pass runs from `changeColors()`, on `signal_appearanceChanged`, on
-`signal_colouredIconsChanged` and through `restyleOnInputHeightChange()`. The
+`signal_colouredIconsChanged`, on `signal_appStyleSheetChanged` after
+`setAppStyleSheet()`, from `TMainConsole::setProfileStyleSheet()` and through
+`restyleOnInputHeightChange()`, which a sheet change of the same height does not
+reach. The
 debug console's find bar takes the same recipes in the application's tokens, on
 the card tone with a `border` hairline at `scmRadiusPanel`
 (`ConsoleFootDesignTest`).
@@ -2491,12 +2516,12 @@ shell, and none on the dialog.
 | `consoleFoot`, `consoleFootSeam` | The foot under the text and the 1px seam along its top |
 | `consoleFootSplitter` | The splitter between the input line and the group beside it, which carries the sheet. Its handle is the grip glyph on the input line's background, `GripSplitter::scmHandleThickness` wide, set after `restoreCommandSearchSettings()` since `QSplitter::restoreState()` puts the saved width back |
 | `consoleSearchGroup` | The field and the two buttons after it, in a container of their own so the input recipe reaches the field and not the latency readout |
-| `consoleSearchField` | The search field: the search glyph at its leading edge, the clear cross and the Match case switch at its trailing one. It is set in the input line's font, a script's `setCmdLineStyleSheet()` font included, and its narrowest width is measured from that font so the placeholder always fits; the pane beside the input line has no least width of its own and takes it from what is in it, so it narrows while the readout says "Disconnected". `mudlet::profileContainerSizeFor()` works out a hidden profile's room from that profile's own least size, so profiles in different connection states need no common floor |
+| `consoleSearchField` | The search field: the search glyph at its leading edge, the clear cross and the Match case switch at its trailing one. It is set in the input line's font, a script's `setCmdLineStyleSheet()` font included. Its floor, measured in that font under the sheet that draws it, fits the Aa switch, the clear cross, four typed characters and the cursor; narrower than its placeholder and all three side widgets need, it drops the search glyph. The pane beside the input line has no least width of its own and takes it from what is in it. `mudlet::profileContainerSizeFor()` works out a hidden profile's room from that profile's own least size |
 | `consoleSearchMatchCase` | The Aa switch, `console-match-case.svg`, checkable, mirroring `mpAction_searchCaseSensitive` |
 | `consoleSearchEarlier`, `consoleSearchLater` | Earlier and later result, chevron up and down |
 | `consoleFootHairline` | A 1px `border` line as tall as a glyph between the search group and the switches |
 | `consoleTimeStamps`, `consoleReplay`, `consoleLog`, `consoleEmergencyStop` | The four switches |
-| `consoleLatency` | The latency readout: monospace at `typeSize(Caption)` in `mutedText`, no fill, its words starting one glyph gap after the stop glyph. The gap is written as the sheet's left padding; right to left Qt's stylesheet style mirrors a line edit's padding, so it stays on the stop button's side. With no connection it reads "Disconnected" and is only as wide as that word, so the group moves over; timings keep the width of their longer form so the buttons hold still as the digits change |
+| `consoleLatency` | The latency readout: monospace at `typeSize(Caption)` in `mutedText`, no fill, its words starting one glyph gap after the stop glyph. The gap is written as the sheet's left padding; right to left Qt's stylesheet style mirrors a line edit's padding, so it stays on the stop button's side. With no connection it reads "Disconnected" (`TConsole::latencyReadoutDisconnected()`). It is always as wide as the longest of that word and the two timing forms, so the buttons hold still as the digits change and as the connection comes and goes |
 | `debugFindBar`, `debugFindBarClose` | The debug console's floating find bar and its close cross |
 
 Three of the `settings*` names are not the settings dialog's alone.
