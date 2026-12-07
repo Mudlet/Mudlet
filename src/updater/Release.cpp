@@ -28,6 +28,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QTextDocument>
 
 namespace dblsqd {
 
@@ -138,6 +139,17 @@ QString Release::getVersion() const
 QString Release::getChangelog() const
 {
     return mChangelog;
+}
+
+void Release::renderChangelog(QTextDocument* document, QString markdown)
+{
+    static const QRegularExpression summaryTag(qsl("<details>\\s*<summary>(.*?)</summary>"));
+    static const QRegularExpression videoTag(qsl("<video\\b[^>]*>\\s*</video>"));
+    markdown.replace(summaryTag, qsl("#### \\1"));
+    markdown.remove(qsl("</details>"));
+    markdown.remove(videoTag);
+    // Notes name things like <DC2> or <map> as plain text; read as HTML, such a tag never closes and hides every note after it
+    document->setMarkdown(markdown, QTextDocument::MarkdownFeatures(QTextDocument::MarkdownDialectGitHub) | QTextDocument::MarkdownNoHTML);
 }
 
 QDateTime Release::getDate() const

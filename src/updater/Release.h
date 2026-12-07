@@ -26,6 +26,7 @@
 #include <QUrl>
 
 class QJsonObject;
+class QTextDocument;
 
 namespace dblsqd {
 
@@ -49,6 +50,7 @@ public:
     void setDownloadSHA256(const QString& sha256);
     static dblsqd::Release getCurrentRelease();
     static QString gitHubRef(const QString& version);
+    static void renderChangelog(QTextDocument* document, QString markdown);
 
 private:
     QString mVersion;
