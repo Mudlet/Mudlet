@@ -21,7 +21,8 @@
 
 #include <prism.h>
 
-#include <chrono>
+#include <algorithm>
+#include <tuple>
 
 namespace {
 void PRISM_CALL reselectLater(void* userdata)
@@ -98,7 +99,6 @@ void TScreenReader::freeBackend()
 void TScreenReader::selectBackend()
 {
     freeBackend();
-    mSinceSelection.start();
     if (!mpContext) {
         return;
     }
@@ -114,27 +114,39 @@ void TScreenReader::selectBackend()
             if ((features & PRISM_BACKEND_IS_SCREEN_READER) && (features & PRISM_BACKEND_SUPPORTS_SPEAK)) {
                 mpBackend = backend;
                 mBraille = features & PRISM_BACKEND_SUPPORTS_BRAILLE;
-                return;
+                break;
             }
         }
         prism_backend_free(backend);
     }
+    // Timed from the end, as probing a hung screen reader can itself take seconds
+    mReselectWait = mpBackend ? scmFirstReselectWait : std::min(mReselectWait * 2, scmLongestReselectWait);
+    mSinceSelection.start();
 }
 
 bool TScreenReader::speak(const QString& text)
 {
     const QByteArray utf8 = text.toUtf8();
-    if (mpBackend && send(utf8)) {
+    const auto deliver = [this, &utf8] {
+        QElapsedTimer sending;
+        sending.start();
+        if (send(utf8)) {
+            return true;
+        }
+        freeBackend();
+        // A reply that timed out, rather than a refusal: the text is still queued with the screen reader
+        return sending.durationElapsed() >= scmFirstReselectWait;
+    };
+    if (mpBackend && deliver()) {
         return true;
     }
-    // The screen reader may have quit, been swapped for another or come back since Prism last polled; the
-    // wait keeps a reader that is gone, or hung, from costing a full probe on every line
-    using namespace std::chrono_literals;
-    if (!mpContext || (mSinceSelection.isValid() && mSinceSelection.durationElapsed() < 1s)) {
+    // The screen reader may have quit, been swapped for another or come back since Prism last polled; each
+    // probe that finds none waits longer before the next, so one that is gone or hung is not probed every line
+    if (!mpContext || (mSinceSelection.isValid() && mSinceSelection.durationElapsed() < mReselectWait)) {
         return false;
     }
     selectBackend();
-    return mpBackend && send(utf8);
+    return mpBackend && deliver();
 }
 
 bool TScreenReader::send(const QByteArray& utf8)
@@ -144,7 +156,7 @@ bool TScreenReader::send(const QByteArray& utf8)
     }
     // Spoken already, so a display that cannot show it must not make the caller announce it again
     if (mBraille) {
-        prism_backend_braille(mpBackend, utf8.constData());
+        std::ignore = prism_backend_braille(mpBackend, utf8.constData());
     }
     return true;
 }

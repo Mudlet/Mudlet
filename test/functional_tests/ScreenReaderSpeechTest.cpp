@@ -21,6 +21,7 @@
 
 #include <QAccessible>
 #include <QSet>
+#include <QThread>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -45,7 +46,10 @@ QStringList smQtAnnouncements;
 // Backends, by name, that refuse to speak or to start
 QSet<QString> smMute;
 QSet<QString> smAbsent;
+// Backends that only refuse once a reply has timed out, so the text was still queued
+QSet<QString> smSlow;
 bool smBrailleFails = false;
+QStringList smProbed;
 
 QString nameOf(void* instance)
 {
@@ -66,11 +70,16 @@ bool PRISM_CALL supported(void*)
 
 PrismError PRISM_CALL initialize(void* instance)
 {
+    smProbed.append(nameOf(instance));
     return smAbsent.contains(nameOf(instance)) ? PRISM_ERROR_BACKEND_NOT_AVAILABLE : PRISM_OK;
 }
 
 PrismError PRISM_CALL speak(void* instance, const char* text, bool interrupt)
 {
+    if (smSlow.contains(nameOf(instance))) {
+        QThread::msleep(1100);
+        return PRISM_ERROR_BACKEND_NOT_AVAILABLE;
+    }
     if (smMute.contains(nameOf(instance))) {
         return PRISM_ERROR_BACKEND_NOT_AVAILABLE;
     }
@@ -101,10 +110,10 @@ void recordQtAnnouncement(QAccessibleEvent* event)
     }
 }
 
-// Lets a reselection that waits out its pause after the last one happen
-void waitOutReselectPause()
+// Lets the next reselection happen: the pause after one that found a reader is a second, and doubles after each that did not
+void waitOutReselectPause(int afterFruitlessProbes = 0)
 {
-    QTest::qWait(1100);
+    QTest::qWait((1000 << afterFruitlessProbes) + 100);
 }
 } // namespace
 
@@ -154,7 +163,9 @@ class ScreenReaderSpeechTest : public QObject
         smQtAnnouncements.clear();
         smMute.clear();
         smAbsent.clear();
+        smSlow.clear();
         smBrailleFails = false;
+        smProbed.clear();
     }
 
 private slots:
@@ -252,10 +263,25 @@ private slots:
 
     void test_brailleFailureIsNotSpokenTwice()
     {
+        waitOutReselectPause();
         smBrailleFails = true;
         mudlet::self()->announce(qsl("once only"));
         QCOMPARE(smSpoken.size(), 1);
         QVERIFY(smQtAnnouncements.isEmpty());
+    }
+
+    void test_timedOutLineIsNotRepeated()
+    {
+        waitOutReselectPause();
+        smSlow = {qsl("screen reader")};
+        mudlet::self()->announce(qsl("late"));
+        QVERIFY(smSpoken.isEmpty());
+        QVERIFY(smQtAnnouncements.isEmpty());
+
+        smSlow.clear();
+        waitOutReselectPause();
+        mudlet::self()->announce(qsl("on time"));
+        QCOMPARE(smSpoken.size(), 1);
     }
 
     void test_htmlIsSpokenAsPlainText()
@@ -299,10 +325,30 @@ private slots:
         // Back too soon for Prism's poll to have noticed it was gone
         smMute.clear();
         smAbsent.clear();
-        waitOutReselectPause();
+        waitOutReselectPause(1);
         mudlet::self()->announce(qsl("back"));
         QCOMPARE(smSpoken.size(), 1);
         QCOMPARE(smSpoken.first().backend, qsl("screen reader"));
+    }
+
+    void test_goneReaderIsProbedLessAndLessOften()
+    {
+        waitOutReselectPause();
+        smMute = {qsl("screen reader"), qsl("spare reader")};
+        smAbsent = smMute;
+        mudlet::self()->announce(qsl("one"));
+        mudlet::self()->announce(qsl("two"));
+        QCOMPARE(smProbed.count(qsl("spare reader")), 1);
+
+        waitOutReselectPause(1);
+        mudlet::self()->announce(qsl("three"));
+        QCOMPARE(smProbed.count(qsl("spare reader")), 2);
+
+        // Now four seconds
+        waitOutReselectPause(1);
+        mudlet::self()->announce(qsl("four"));
+        QCOMPARE(smProbed.count(qsl("spare reader")), 2);
+        QVERIFY(smSpoken.isEmpty());
     }
 
     void test_accessibilityOffStopsPrism()

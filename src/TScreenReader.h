@@ -24,6 +24,8 @@
 #include <QElapsedTimer>
 #include <QObject>
 
+#include <chrono>
+
 struct PrismBackend;
 struct PrismContext;
 struct PrismRegistry;
@@ -49,11 +51,15 @@ private:
     void freeBackend();
     bool send(const QByteArray& utf8);
 
+    static constexpr std::chrono::milliseconds scmFirstReselectWait{1000};
+    static constexpr std::chrono::milliseconds scmLongestReselectWait{30000};
+
     PrismRegistry* mpRegistry = nullptr;
     PrismContext* mpContext = nullptr;
     PrismBackend* mpBackend = nullptr;
     bool mBraille = false;
     QElapsedTimer mSinceSelection;
+    std::chrono::milliseconds mReselectWait = scmFirstReselectWait;
 };
 
 #endif // MUDLET_TSCREENREADER_H
