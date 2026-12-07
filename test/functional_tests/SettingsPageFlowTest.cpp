@@ -642,7 +642,8 @@ private slots:
         QVERIFY2(pFlow, "the two columns are not laid out by a flow, so the second cannot move under the first");
 
         const QList<QCheckBox*> leadingBoxes{mpPreferences->mMapperUseAntiAlias, mpPreferences->checkBox_drawUpperLowerLevels, mpPreferences->checkBox_invertMapZoom};
-        const QList<QCheckBox*> trailingBoxes{mpPreferences->checkbox_mMapperShowRoomBorders, mpPreferences->checkBox_showSpecialExitMarkers, mpPreferences->checkBox_largeAreaExitArrows, mpPreferences->checkBox_showDefaultArea};
+        const QList<QCheckBox*> trailingBoxes{
+                mpPreferences->checkbox_mMapperShowRoomBorders, mpPreferences->checkBox_showSpecialExitMarkers, mpPreferences->checkBox_largeAreaExitArrows, mpPreferences->checkBox_showDefaultArea};
         for (const auto& [pGroup, boxes] : {std::pair{pLeading, leadingBoxes}, std::pair{pTrailing, trailingBoxes}}) {
             int widest = 0;
             for (auto* pBox : boxes) {
@@ -885,12 +886,10 @@ private slots:
         const QMargins displayMargins = pDisplayGrid->contentsMargins();
         const int gapAcross = pDisplayGrid->horizontalSpacing();
         QCOMPARE(displayTwoPairs, displayMargins.left() + leadingLabel + gapAcross + leadingRow + pDisplayGrid->pairSpacing() + trailingLabel + gapAcross + trailingRow + displayMargins.right());
-        // The cases open in a window of one width, and how much of it two pairs need follows the platform's font
-        const int displayRoom = displayTwoPairs + dlgProfilePreferences::scmColourArrangementHysteresis + TestSettings::pageOf(p, qsl("mainDisplay"))->verticalScrollBar()->sizeHint().width();
-        if (pDisplayColours->width() < displayRoom) {
-            QVERIFY2(widthTo(pDisplayColours, displayRoom),
-                     qPrintable(qsl("the display colours could not be given the %1px two pairs to a row need, and have %2px").arg(displayRoom).arg(pDisplayColours->width())));
-        }
+        // Exactly the room two pairs need, as how much of the window that is follows the platform's font
+        const int displayRoom = displayTwoPairs + dlgProfilePreferences::scmColourArrangementHysteresis;
+        QVERIFY2(widthTo(pDisplayColours, displayRoom),
+                 qPrintable(qsl("the display colours could not be given the %1px two pairs to a row need, and have %2px").arg(displayRoom).arg(pDisplayColours->width())));
         verifyColourGrid(displayRows, true);
         QGroupBox* pDisplayCard = p->groupBox_displayColors;
         pDisplayCard->setMaximumWidth(cardChrome(pDisplayCard, pDisplayColours) + displayTwoPairs - 1);
