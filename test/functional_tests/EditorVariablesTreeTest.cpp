@@ -2527,6 +2527,75 @@ private slots:
         QVERIFY2(misses.isEmpty(), qPrintable(qsl("once the global was ticked again, %1").arg(misses)));
     }
 
+    // A left-out member is not saved, so after a reload it has no row until a script makes it again, and the table
+    // reads fully ticked. Unticking and ticking the table still drops its name, so the member goes with the table
+    void test_untickingAGlobalDropsTheMarkOfAMissingMember()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaGoneUntick = { a = 1, sub = { y = 1 } }\n")), "the variables for this case could not be made");
+        const QSet<QString> keptBefore = varUnit()->savedVars;
+        const QSet<QString> leftOutBefore = varUnit()->leftOutVars;
+        const auto restore = qScopeGuard([this, keptBefore, leftOutBefore]() {
+            varUnit()->savedVars = keptBefore;
+            varUnit()->leftOutVars = leftOutBefore;
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaGoneUntick = nil\n"));
+            openTheVariablesView();
+        });
+        varUnit()->savedVars.insert(qsl("qaGoneUntick"));
+        varUnit()->leftOutVars.unite({qsl("qaGoneUntick.gone"), qsl("qaGoneUntick.sub.x")});
+        openTheVariablesView();
+        QTreeWidgetItem* pGlobal = variableRow(qsl("qaGoneUntick"));
+        QVERIFY(pGlobal);
+        QVERIFY(!memberRow(pGlobal, qsl("gone")));
+        QCOMPARE(pGlobal->checkState(0), Qt::Checked);
+
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pGlobal).center());
+        QCoreApplication::processEvents();
+        QCOMPARE(pGlobal->checkState(0), Qt::Unchecked);
+        QVERIFY2(varUnit()->leftOutVars == leftOutBefore, qPrintable(qsl("unticking the global left names on the left-out list - %1").arg(keptChanges(leftOutBefore, varUnit()->leftOutVars))));
+
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pGlobal).center());
+        QCoreApplication::processEvents();
+        QCOMPARE(pGlobal->checkState(0), Qt::Checked);
+        QVERIFY(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaGoneUntick.gone = 5\nqaGoneUntick.sub.x = 6\n")));
+        openTheVariablesView();
+        QCOMPARE(writtenPaths(qsl("qaGoneUntick")),
+                 QStringList({qsl("qaGoneUntick"), qsl("qaGoneUntick.a"), qsl("qaGoneUntick.gone"), qsl("qaGoneUntick.sub"), qsl("qaGoneUntick.sub.x"), qsl("qaGoneUntick.sub.y")}));
+        const QString misses = boxesAgainstTheSave(qsl("qaGoneUntick"));
+        QVERIFY2(misses.isEmpty(), qPrintable(qsl("once the members were made again, %1").arg(misses)));
+    }
+
+    // The same for a tick on a dash, which writes the whole table: a missing member's name goes along with the names
+    // of the members the dash shows
+    void test_tickingADashDropsTheMarkOfAMissingMember()
+    {
+        QVERIFY2(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaGoneDash = { a = 1, b = 2 }\n")), "the variables for this case could not be made");
+        const QSet<QString> keptBefore = varUnit()->savedVars;
+        const QSet<QString> leftOutBefore = varUnit()->leftOutVars;
+        const auto restore = qScopeGuard([this, keptBefore, leftOutBefore]() {
+            varUnit()->savedVars = keptBefore;
+            varUnit()->leftOutVars = leftOutBefore;
+            mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaGoneDash = nil\n"));
+            openTheVariablesView();
+        });
+        varUnit()->savedVars.insert(qsl("qaGoneDash"));
+        varUnit()->leftOutVars.unite({qsl("qaGoneDash.b"), qsl("qaGoneDash.gone")});
+        openTheVariablesView();
+        QTreeWidgetItem* pGlobal = variableRow(qsl("qaGoneDash"));
+        QVERIFY(pGlobal);
+        QCOMPARE(pGlobal->checkState(0), Qt::PartiallyChecked);
+
+        QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pGlobal).center());
+        QCoreApplication::processEvents();
+        QCOMPARE(pGlobal->checkState(0), Qt::Checked);
+        QVERIFY2(varUnit()->leftOutVars == leftOutBefore, qPrintable(qsl("a press on the dash left names on the left-out list - %1").arg(keptChanges(leftOutBefore, varUnit()->leftOutVars))));
+
+        QVERIFY(mpHost->mLuaInterpreter.compileAndExecuteScript(qsl("qaGoneDash.gone = 3\n")));
+        openTheVariablesView();
+        QCOMPARE(writtenPaths(qsl("qaGoneDash")), QStringList({qsl("qaGoneDash"), qsl("qaGoneDash.a"), qsl("qaGoneDash.b"), qsl("qaGoneDash.gone")}));
+        const QString misses = boxesAgainstTheSave(qsl("qaGoneDash"));
+        QVERIFY2(misses.isEmpty(), qPrintable(qsl("once gone was made again, %1").arg(misses)));
+    }
+
     // The left-out list names what the user unticked, so a member a script adds afterwards goes with its table while
     // the one unticked stays out
     void test_aMemberAddedAfterAnUntickGoesWithItsTable()

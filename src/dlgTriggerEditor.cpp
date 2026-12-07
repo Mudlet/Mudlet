@@ -9614,21 +9614,13 @@ static QTreeWidgetItem* globalRowOf(QTreeWidgetItem* pItem, const QTreeWidgetIte
     return pItem;
 }
 
-static void dropLeftOutUnder(VarUnit* pVarUnit, TVar* pVariable)
-{
-    for (TVar* pMember : pVariable->getChildren(false)) {
-        pVarUnit->removeLeftOut(pMember);
-        dropLeftOutUnder(pVarUnit, pMember);
-    }
-}
-
 // A tick writes the variable whole, and the tables above it with it
 static void takeOffTheLeftOutList(VarUnit* pVarUnit, TVar* pVariable)
 {
     for (TVar* pVar = pVariable; pVar; pVar = pVar->getParent()) {
         pVarUnit->removeLeftOut(pVar);
     }
-    dropLeftOutUnder(pVarUnit, pVariable);
+    pVarUnit->removeLeftOutUnder(pVariable);
 }
 
 // VariableTreeDelegate makes the clicked row current before calling this, and
@@ -9698,12 +9690,12 @@ void dlgTriggerEditor::untickVariable(QTreeWidgetItem* pItem)
             }
         }
         // Nothing under a table that is left out is written anyway
-        dropLeftOutUnder(vu, pVariable);
+        vu->removeLeftOutUnder(pVariable);
         vu->addLeftOut(pVariable);
     } else {
         pItem->setCheckState(0, Qt::Unchecked);
         if (pItem == pGlobalRow) {
-            dropLeftOutUnder(vu, pVariable);
+            vu->removeLeftOutUnder(pVariable);
         }
     }
     // A member that rode along has no entry for slot_variableChanged() to remove, so its table's dash is left to this
