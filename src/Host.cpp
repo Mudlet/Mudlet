@@ -7107,8 +7107,10 @@ void Host::slot_formattedTextArrived()
     if (mFormattedTextSeen) {
         return;
     }
-    // Queued, it can still arrive in a trigger's nested event loop, where the notice would join the game's unfinished line
-    if (mpMainConsoleModel->mTriggerEngineMode) {
+    // Queued, it can still arrive in a trigger's nested event loop, where the notice would join the game's unfinished line,
+    // or while a table waits for its widths, which the notice would land above
+    const TMarkdown* pMarkdown = mpMainConsoleModel->buffer.markdown();
+    if (mpMainConsoleModel->mTriggerEngineMode || (pMarkdown && pMarkdown->mParser.holdsLines())) {
         QTimer::singleShot(100ms, this, &Host::slot_formattedTextArrived);
         return;
     }
