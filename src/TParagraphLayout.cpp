@@ -426,7 +426,8 @@ void TParagraphLayout::addCaretRun(QList<QTextLayout::FormatRange>& overlays, co
 {
     QTextCharFormat format;
     const TChar* character = charAt(buffer, head, position);
-    format.setForeground(character ? foregroundOf(*character) : mStyle.foreground);
+    // The character's own colour, as a selection keeps: a quiet heading's is chosen against the page, not the caret
+    format.setForeground(character ? character->foreground() : mStyle.foreground);
     format.setBackground(mStyle.caret);
     const int length = position + 1 < mText.size() && mText.at(position).isHighSurrogate() ? 2 : 1;
     overlays.append({position - from, length, format});
