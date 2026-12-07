@@ -46,7 +46,7 @@ QStringList smQtAnnouncements;
 // Backends, by name, that refuse to speak or to start
 QSet<QString> smMute;
 QSet<QString> smAbsent;
-// Backends that only refuse once a reply has timed out, so the text was still queued
+// Backends whose reply times out, though the text is still queued and spoken
 QSet<QString> smSlow;
 bool smBrailleFails = false;
 QStringList smProbed;
@@ -77,6 +77,7 @@ PrismError PRISM_CALL initialize(void* instance)
 PrismError PRISM_CALL speak(void* instance, const char* text, bool interrupt)
 {
     if (smSlow.contains(nameOf(instance))) {
+        smSpoken.append({nameOf(instance), QString::fromUtf8(text), interrupt});
         QThread::msleep(1100);
         return PRISM_ERROR_BACKEND_NOT_AVAILABLE;
     }
@@ -275,32 +276,60 @@ private slots:
         waitOutReselectPause();
         smSlow = {qsl("screen reader")};
         mudlet::self()->announce(qsl("late"));
-        QVERIFY(smSpoken.isEmpty());
+        QCOMPARE(smSpoken.size(), 1);
         QVERIFY(smQtAnnouncements.isEmpty());
 
         smSlow.clear();
         waitOutReselectPause(1);
         mudlet::self()->announce(qsl("on time"));
-        QCOMPARE(smSpoken.size(), 1);
+        QCOMPARE(smSpoken.size(), 2);
     }
 
     void test_busyReaderIsNotWaitedOnEveryLine()
     {
+        const qsizetype probes = smProbed.size();
         smSlow = {qsl("screen reader")};
         mudlet::self()->announce(qsl("first"));
-        QElapsedTimer second;
-        second.start();
+        QElapsedTimer quick;
+        quick.start();
         mudlet::self()->announce(qsl("second"));
-        QVERIFY(second.elapsed() < 500);
-        QCOMPARE(smQtAnnouncements, QStringList{qsl("second")});
+        QVERIFY(quick.elapsed() < 500);
+
+        // Tried again after two seconds, and slow again, so the wait is now four
+        waitOutReselectPause(1);
+        mudlet::self()->announce(qsl("again"));
+        waitOutReselectPause(1);
+        quick.restart();
+        mudlet::self()->announce(qsl("third"));
+        QVERIFY(quick.elapsed() < 500);
 
         smSlow.clear();
-        const qsizetype probes = smProbed.size();
         waitOutReselectPause(1);
-        mudlet::self()->announce(qsl("third"));
-        QCOMPARE(smSpoken.size(), 1);
-        QCOMPARE(smSpoken.first().text, qsl("third"));
+        mudlet::self()->announce(qsl("fourth"));
+        QCOMPARE(smQtAnnouncements, (QStringList{qsl("second"), qsl("third")}));
+        QCOMPARE(smSpoken.size(), 3);
+        QCOMPARE(smSpoken.last().text, qsl("fourth"));
         QCOMPARE(smProbed.size(), probes);
+    }
+
+    void test_returningReaderStartsWithShortWaits()
+    {
+        waitOutReselectPause();
+        smMute = {qsl("screen reader"), qsl("spare reader")};
+        smAbsent = smMute;
+        mudlet::self()->announce(qsl("gone"));
+
+        smMute.clear();
+        smAbsent.clear();
+        smSlow = {qsl("screen reader")};
+        waitOutReselectPause(1);
+        mudlet::self()->announce(qsl("still starting"));
+
+        smSlow.clear();
+        waitOutReselectPause(1);
+        mudlet::self()->announce(qsl("ready"));
+        QCOMPARE(smSpoken.size(), 2);
+        QCOMPARE(smSpoken.last().text, qsl("ready"));
     }
 
     void test_htmlIsSpokenAsPlainText()
@@ -317,8 +346,10 @@ private slots:
         }
         smMute = {qsl("screen reader"), qsl("spare reader")};
         mudlet::self()->announce(qsl("lost?"));
+        mudlet::self()->announce(qsl("lost again"));
         QVERIFY(smSpoken.isEmpty());
-        QCOMPARE(smQtAnnouncements, QStringList{qsl("lost?")});
+        QCOMPARE(smQtAnnouncements, (QStringList{qsl("lost?"), qsl("lost again")}));
+        QCOMPARE(smProbed.count(qsl("screen reader")), 1);
     }
 
     void test_lineGoesToTheReaderThatTookOver()

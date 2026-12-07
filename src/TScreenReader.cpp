@@ -121,6 +121,7 @@ void TScreenReader::selectBackend()
     }
     mBusy = false;
     if (mpBackend) {
+        mWait = scmFirstWait;
         mSinceTry.start();
     } else {
         waitLonger();
