@@ -204,6 +204,9 @@ private slots:
                                     .arg(pBox->height())));
         QLabel* pTitle = pDialog->label_information;
         QVERIFY2(pTitle->isVisible() && !pTitle->text().isEmpty(), "the information box shows no title");
+        const QColor titleInk = pTitle->palette().color(QPalette::WindowText);
+        QVERIFY2(titleInk.rgb() == tokens.mutedText.rgb(),
+                 qPrintable(qsl("the information box's title is drawn in %1, not the muted %2 the form's other labels take").arg(titleInk.name(), tokens.mutedText.name())));
         const QPoint titleAt = pTitle->mapTo(pDialog, QPoint(pTitle->contentsRect().left(), 0));
         const QPoint fieldAt = pField->mapTo(pDialog, QPoint(0, 0));
         QVERIFY2(titleAt.x() == fieldAt.x() && titleAt.y() < fieldAt.y(),
