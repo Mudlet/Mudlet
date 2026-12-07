@@ -46,8 +46,8 @@ static constexpr int scmSyncColumn = 2;
 static constexpr int scmLocationColumn = 3;
 
 namespace {
-// Each column sorts by its own value, then by name, so ties keep load order; QTableWidgetItem's own order compares
-// text with case, putting "Zeta" before "alpha"
+// Each column sorts by its own value, then in load order: Host keeps priorities in a QMap, so modules of one priority
+// load by name compared with case, "Zed" before "beta". The Name column alone sorts without regard to case
 class ModuleTableItem : public QTableWidgetItem
 {
 public:
@@ -70,9 +70,9 @@ public:
             }
             break;
         default:
-            break;
+            return nameBefore(text(), other.text());
         }
-        return nameBefore(moduleName(*this), moduleName(other));
+        return moduleName(*this) < moduleName(other);
     }
 
 private:

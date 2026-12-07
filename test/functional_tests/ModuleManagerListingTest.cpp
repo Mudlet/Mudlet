@@ -328,16 +328,27 @@ private slots:
         delete manager;
     }
 
-    // Load order: priority, then name without regard to case. Names chosen so a case-sensitive
-    // sort ("Zed" before "beta") or a name-only sort gives a different order.
+    // Load order: priority, then name compared with case, as Host walks mModulePriorities. Names chosen so
+    // a sort without regard to case ("beta" before "Zed") or a name-only sort gives a different order.
     void test_theTableOpensInLoadOrder()
     {
         auto* host = startProfile();
         QVERIFY2(host, "Could not start the profile");
         seedOrderModules(host);
 
+        // The order Host loads them in
+        QMap<int, QStringList> byPriority;
+        for (auto it = host->mModulePriorities.cbegin(); it != host->mModulePriorities.cend(); ++it) {
+            byPriority[it.value()] << it.key();
+        }
+        QStringList loadOrder;
+        for (const QStringList& names : std::as_const(byPriority)) {
+            loadOrder << names;
+        }
+
         auto* manager = new dlgModuleManager(nullptr, host);
-        QCOMPARE(rowNames(manager), QStringList({qsl("gamma"), qsl("Alpha"), qsl("beta"), qsl("Zed"), qsl("delta")}));
+        QCOMPARE(rowNames(manager), loadOrder);
+        QCOMPARE(rowNames(manager), QStringList({qsl("gamma"), qsl("Alpha"), qsl("Zed"), qsl("beta"), qsl("delta")}));
         QCOMPARE(manager->moduleTable->horizontalHeader()->sortIndicatorSection(), 1);
         QCOMPARE(manager->moduleTable->horizontalHeader()->sortIndicatorOrder(), Qt::AscendingOrder);
         delete manager;
@@ -368,7 +379,7 @@ private slots:
         QCOMPARE(rowNames(manager), QStringList({qsl("Zed"), qsl("gamma"), qsl("delta"), qsl("beta"), qsl("Alpha")}));
 
         clickHeading(1);
-        QCOMPARE(rowNames(manager), QStringList({qsl("gamma"), qsl("Alpha"), qsl("beta"), qsl("Zed"), qsl("delta")}));
+        QCOMPARE(rowNames(manager), QStringList({qsl("gamma"), qsl("Alpha"), qsl("Zed"), qsl("beta"), qsl("delta")}));
         delete manager;
     }
 
