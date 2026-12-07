@@ -8160,30 +8160,28 @@ void mudlet::slot_reportIssue()
     QDesktopServices::openUrl(QUrl(qsl("https://github.com/Mudlet/Mudlet/issues/new")));
 }
 
-void mudlet::slot_updateAvailable(const int updateCount)
+// No count is shown: GitHub keeps only the newest PTB and Sparkle reports none,
+// so the number of releases the player is behind is not known
+void mudlet::slot_updateAvailable()
 {
     /*:
     This is the tooltip text for the 'About' Mudlet main toolbar button when it has been changed by adding a menu which now contains the original 'About Mudlet' action
     and a new one to access the manual update process
     */
     QMenu* pUpdateMenu = replaceAboutWithUpdateButton(tr("<p>About Mudlet</p>"
-                                                         "<p><i>%n update(s) is/are now available!</i><p>",
-                                                         // Intentional comment
-                                                         nullptr,
-                                                         updateCount));
-    // We can then add in the new item to give access the update(s)
-    //: Review update(s) menu item, %n is the count of how many updates are available
-    auto pActionReview = pUpdateMenu->addAction(tr("Review %n update(s)...", nullptr, updateCount), this, &mudlet::slot_manualUpdateCheck);
-    //: Tool-tip for review update(s) menu item, given that the count of how many updates are available is already shown in the menu, the %n parameter that is that number need not be used here
-    pActionReview->setToolTip(utils::richText(tr("Review the update(s) available...", nullptr, updateCount)));
+                                                         "<p><i>An update is now available!</i></p>"));
+    //: Menu item that opens the update dialog, shown when a newer version of Mudlet is available
+    auto pActionReview = pUpdateMenu->addAction(tr("Review update..."), this, &mudlet::slot_manualUpdateCheck);
+    //: Tool-tip for the menu item that opens the update dialog, shown when a newer version of Mudlet is available
+    pActionReview->setToolTip(utils::richText(tr("See what is new and install the update")));
 
     // The feed still lists an update that has been installed but not yet
     // restarted into, so later checks must not hide the restart prompt:
     if (mUpdateInstalled) {
         return;
     }
-    //: Review update(s) menu item, %n is the count of how many updates are available
-    dactionUpdate->setText(tr("Review %n update(s)...", nullptr, updateCount));
+    //: Menu item that opens the update dialog, shown when a newer version of Mudlet is available
+    dactionUpdate->setText(tr("Review update..."));
 }
 
 void mudlet::slot_updateInstalled()
