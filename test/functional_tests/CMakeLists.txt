@@ -836,6 +836,9 @@ set_tests_properties(DocumentSectionsTest PROPERTIES TIMEOUT 300)
 # NawsWidthReportTest ran out of the default 60s on a Windows CI runner with every case so far passing
 set_tests_properties(NawsWidthReportTest PROPERTIES TIMEOUT 300)
 
+# DocumentPanesTest starts a profile in each of its cases and took 48 to 56s on the macOS arm64 CI runners
+set_tests_properties(DocumentPanesTest PROPERTIES TIMEOUT 300)
+
 # AppStartupTeardownTest starts the application eight times over, as far as
 # forwarding a link, and a sanitiser build spends seconds on each of those start-ups
 set_tests_properties(AppStartupTeardownTest PROPERTIES TIMEOUT 300)
