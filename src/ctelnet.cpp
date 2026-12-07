@@ -5286,6 +5286,22 @@ bool cTelnet::parseGUIBaseUiDeclinedFromJSON(const QJsonObject& json)
     return baseUiJSON.isString() && !baseUiJSON.toString().trimmed().compare(qsl("false"), Qt::CaseInsensitive);
 }
 
+// A game whose package keeps itself up to date from Lua offers it with
+// Client.GUI {"upgrade": false}, to have it installed when it is missing and left
+// alone otherwise: the package's own update resets the recorded version, so the
+// next offer would replace the updated copy. The string "false" is taken too, as
+// for "baseui" above.
+bool cTelnet::parseGUIUpgradeDeclinedFromJSON(const QJsonObject& json)
+{
+    const auto upgradeJSON = json.value(qsl("upgrade"));
+
+    if (upgradeJSON.isBool()) {
+        return !upgradeJSON.toBool();
+    }
+
+    return upgradeJSON.isString() && !upgradeJSON.toString().trimmed().compare(qsl("false"), Qt::CaseInsensitive);
+}
+
 // Helper function to download and install the GUI package
 void cTelnet::downloadAndInstallGUIPackage(const QString& packageName, const QString& fileName, const QString& url)
 {
@@ -5350,7 +5366,7 @@ void cTelnet::handleGUIPackageInstallationAndUpgrade(QJsonDocument document)
         // Package is not installed, initiate the download
         mServerPackageVersion = version;
         downloadAndInstallGUIPackage(packageName, fileName, url);
-    } else if (mpHost->mServerGUI_Package_version != version) {
+    } else if (mpHost->mServerGUI_Package_version != version && !parseGUIUpgradeDeclinedFromJSON(json)) {
         // Check if the version is different and handle the upgrade
         postMessage(tr("[ INFO ]  - Upgrading the GUI to new version '%1' from version '%2'\n"
                        "(url='%3').")
