@@ -786,6 +786,49 @@ private slots:
         QVERIFY2(!mainWindowTookFocus, "the main window was given the focus between the editor and the settings");
     }
 
+    // The way back to the settings is for the opening the link made: the editor opened again later, as the toolbar opens
+    // it, goes back to the profile
+    void test_aLaterOpeningOfTheEditorGoesBackToTheProfile()
+    {
+        openPreferences();
+        QVERIFY(runLua(qsl("noticeProfileSheet([[%1]])").arg(sizeSheet())));
+        mudlet::setupEditorFocusRestoration(HostDialogs::editor(mpHost), mpHost->getName(), nullptr);
+        followTheLink();
+        dlgTriggerEditor* pEditor = editor();
+        QVERIFY(pEditor);
+        TestPixels::settle();
+        QTRY_COMPARE(QApplication::activeWindow(), pEditor);
+        pEditor->close();
+        QTRY_COMPARE(QApplication::activeWindow(), mpPreferences);
+
+        pEditor->show();
+        pEditor->raise();
+        pEditor->activateWindow();
+        QTRY_COMPARE(QApplication::activeWindow(), pEditor);
+        pEditor->close();
+        QTRY_COMPARE(QApplication::activeWindow(), mudlet::self());
+    }
+
+    // The profile's sheet reaches the input line through the main window, and is no package's doing on the input line
+    void test_aProfileSheetIsNamedWithoutThePackageOfTheInputLinesOwn()
+    {
+        const auto restore = qScopeGuard([this]() {
+            runLua(qsl("setProfileStyleSheet('')"));
+            QCoreApplication::processEvents();
+        });
+        openPreferences();
+        QVERIFY(runLua(qsl("setProfileStyleSheet([[%1]])").arg(sizeSheet())));
+        QTRY_VERIFY2(noticeShown(), "a size from the profile's sheet is not named");
+        QCOMPARE(noticeText(), sizeWording());
+
+        QVERIFY(runLua(qsl("inputLineFontNoticeSheet([[QPlainTextEdit { color: red; }]])")));
+        QCOMPARE(setters(), QStringList{mPackage});
+        QTRY_COMPARE(noticeText(), sizeWording());
+
+        QVERIFY(runLua(qsl("setProfileStyleSheet('')")));
+        QTRY_VERIFY2(!noticeShown(), "the notice stayed once the profile's sheet was cleared");
+    }
+
     // The settings delete themselves as they close, which must not take the editor's way back to the profile with them
     void test_closingTheEditorAfterTheSettingsComesBackToTheProfile()
     {

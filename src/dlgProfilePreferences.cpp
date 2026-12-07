@@ -2611,7 +2611,9 @@ void dlgProfilePreferences::updateInputLineFontNotice()
         return;
     }
 
-    const QStringList packages = mpHost->windowRegistry().mainCommandLineStyleSheetSetters();
+    // A font set by the profile's or the application's sheet is not the doing of whoever set the input line's own
+    const bool ownSheet = pConsole->commandLineFontFromOwnSheet();
+    const QStringList packages = ownSheet ? mpHost->windowRegistry().mainCommandLineStyleSheetSetters() : QStringList();
     QString text;
     if (packages.isEmpty()) {
         if (hold == Hold::Size) {
@@ -2638,7 +2640,7 @@ void dlgProfilePreferences::updateInputLineFontNotice()
         }
     }
     QString richText = text.toHtmlEscaped();
-    const TWindowRegistry::ScriptOrigin origin = mpHost->windowRegistry().mainCommandLineStyleSheetOrigin();
+    const TWindowRegistry::ScriptOrigin origin = ownSheet ? mpHost->windowRegistry().mainCommandLineStyleSheetOrigin() : TWindowRegistry::ScriptOrigin();
     if (const QString name = nameInChunk(origin.chunkName); !name.isEmpty() && origin.line > 0) {
         //: Settings, Main display page, under the font choice: follows the sentence about a script setting the input line's font; %1 is the name of a script, trigger, alias, timer, key or button (shown as a link that opens it in the script editor) or the name of a Lua file; %2 is a line number
         const QString where = tr("It is set in %1, line %2.");
@@ -2669,20 +2671,12 @@ void dlgProfilePreferences::showInputLineFontOrigin()
         return;
     }
     dlgTriggerEditor* pEditor = HostDialogs::editor(mpHost);
-    // Or closing the editor brings the main window up over this one, which is where the player came from. Taken
-    // before the editor has gone rather than a moment after, as the shared restoration does: in between, the window
-    // system hands the focus to the main window and shows it in front for a frame
-    disconnect(pEditor, &dlgTriggerEditor::editorClosing, nullptr, nullptr);
-    // The editor's to keep: this window deletes itself as it closes, and a handler that went with it would leave an
-    // editor still open with nowhere to hand the focus
-    connect(pEditor, &dlgTriggerEditor::editorClosing, pEditor, [pSettings = QPointer<dlgProfilePreferences>(this), profileName = mpHost->getName()]() {
-        if (!pSettings || !pSettings->isVisible()) {
-            mudlet::restoreProfileFocus(profileName);
-            return;
-        }
-        pSettings->raise();
-        pSettings->activateWindow();
-    });
+    if (!pEditor->isVisible()) {
+        // As an editor opened from the toolbar or a menu gets it, for when this window has gone by the time it closes
+        mudlet::setupEditorFocusRestoration(pEditor, mpHost->getName(), nullptr);
+    }
+    // Or closing the editor brings the main window up over this one, which is where the player came from
+    pEditor->returnFocusOnCloseTo(this);
     // Not showNormal(), which would take a maximized or full-screen editor out of that state
     pEditor->setWindowState(pEditor->windowState() & ~Qt::WindowMinimized);
     pEditor->show();
@@ -4982,6 +4976,9 @@ void dlgProfilePreferences::initWithHost(Host* pHost)
     connect(pHost, &Host::signal_consoleFontChanged, this, &dlgProfilePreferences::slot_hostDisplayFontChanged, Qt::UniqueConnection);
     disconnect(mInputLineFontNoticeConnection);
     mInputLineFontNoticeConnection = connect(pHost, &Host::signal_mainCommandLineStyleSheetChanged, this, &dlgProfilePreferences::updateInputLineFontNotice);
+    disconnect(mInputLineFontNoticeProfileSheetConnection);
+    // Queued: the main window takes the profile's new sheet in a handler of its own, which may run after this one
+    mInputLineFontNoticeProfileSheetConnection = connect(pHost, &Host::signal_profileStyleSheetChanged, this, &dlgProfilePreferences::updateInputLineFontNotice, Qt::QueuedConnection);
     updateInputLineFontNotice();
 
     // Emptied first so a second run replaces the list
@@ -6159,6 +6156,7 @@ void dlgProfilePreferences::clearHostDetails()
     spinBox_displayFontSize->setValue(14);
     checkBox_antiAlias->setChecked(false);
     disconnect(mInputLineFontNoticeConnection);
+    disconnect(mInputLineFontNoticeProfileSheetConnection);
     updateInputLineFontNotice();
     checkBox_editorFontFollowsDisplay->setChecked(true);
     fontComboBox_editorFont->clear();

@@ -433,6 +433,8 @@ public:
     // Opens the item in its own view with the caret at the start of a line of its code, counted from one as Lua
     // counts them; past the end is the last line. Saves what was being edited first, as choosing another item does.
     void showItemAtLine(const EditorViewType view, const int id, const int line);
+    // For the next close only, and in place of editorClosing's handlers while that window is still on show
+    void returnFocusOnCloseTo(QWidget* pWindow) { mpReturnFocusOnClose = pWindow; }
     void hideSystemMessageArea();
     void showIDLabels(const bool);
     void setEditorFont(const QFont&);
@@ -927,6 +929,7 @@ private:
     QList<uiDesign::EditorTreeDelegate*> mEditorTreeDelegates;
     uiDesign::VariableTreeDelegate* mpVariableTreeDelegate = nullptr;
     QPointer<QLabel> mpLabel_hiddenVariablesCount;
+    QPointer<QWidget> mpReturnFocusOnClose;
     QPointer<QCheckBox> mpCheckBox_showFunctionVariables;
     // Both switches' rows, whose gaps are set again on a change of view or of style
     QPointer<QVBoxLayout> mpLayout_variableSwitches;

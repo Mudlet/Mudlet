@@ -3103,7 +3103,16 @@ void dlgTriggerEditor::slot_colouredIconsChanged()
 void dlgTriggerEditor::closeEvent(QCloseEvent* event)
 {
     endKeyGrab();
-    emit editorClosing();
+    QPointer<QWidget> pReturnTo = mpReturnFocusOnClose;
+    mpReturnFocusOnClose.clear();
+    if (pReturnTo && pReturnTo->isVisible()) {
+        // At once, not after the 50ms the shared restoration waits: in between, the window system hands the focus to the
+        // main window and shows it in front for a frame
+        pReturnTo->raise();
+        pReturnTo->activateWindow();
+    } else {
+        emit editorClosing();
+    }
     writeSettings();
     event->accept();
 }

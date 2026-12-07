@@ -569,6 +569,7 @@ private:
     QLabel* mpLabel_inputLineFontNoticeGlyph = nullptr;
     QLabel* mpLabel_inputLineFontNoticeText = nullptr;
     QMetaObject::Connection mInputLineFontNoticeConnection;
+    QMetaObject::Connection mInputLineFontNoticeProfileSheetConnection;
     // Under the caret mode key, while that key is also one of Mudlet's shortcuts
     QLabel* mpLabel_caretKeyClash = nullptr;
     QScrollArea* mpScrollArea_searchResults = nullptr;

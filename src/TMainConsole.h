@@ -125,6 +125,8 @@ public:
     // sheet sets of it
     enum class CommandLineFontHold { None, Family, Size, FamilyAndSize };
     CommandLineFontHold commandLineFontHeldBySheet() const;
+    // Whether the main command line's own sheet, rather than the profile's or the application's, can be what holds it
+    bool commandLineFontFromOwnSheet() const;
     std::pair<bool, QString> setLabelStyleSheet(const QString& name, const QString& stylesheet) override;
     std::optional<QSize> getLabelSizeHint(const QString& name) const override;
     void deleteLabel(const QString& name) override;

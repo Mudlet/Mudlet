@@ -52,6 +52,7 @@
 #include "GifTracker.h"
 #include "TriggerMatchPool.h"
 
+#include <QApplication>
 #include <QCursor>
 #include <QDataStream>
 #include <QDialog>
@@ -452,9 +453,28 @@ std::pair<bool, QString> TMainConsole::setCmdLineStyleSheet(const QString& name,
     return {false, qsl("command-line name '%1' not found").arg(name)};
 }
 
+// Every font property's name starts with "font", so a sheet without the word sets none
+static bool sheetCanSetFont(const QString& styleSheet)
+{
+    return styleSheet.contains(QLatin1String("font"), Qt::CaseInsensitive);
+}
+
+bool TMainConsole::commandLineFontFromOwnSheet() const
+{
+    return mpCommandLine && sheetCanSetFont(mpCommandLine->styleSheet());
+}
+
 TMainConsole::CommandLineFontHold TMainConsole::commandLineFontHeldBySheet() const
 {
-    if (!mpCommandLine || mpCommandLine->styleSheet().isEmpty()) {
+    if (!mpCommandLine) {
+        return CommandLineFontHold::None;
+    }
+    // The profile's sheet sits on the window, and the application's sheet reaches every widget
+    bool anySheet = sheetCanSetFont(qApp->styleSheet());
+    for (const QWidget* pWidget = mpCommandLine; pWidget && !anySheet; pWidget = pWidget->parentWidget()) {
+        anySheet = sheetCanSetFont(pWidget->styleSheet());
+    }
+    if (!anySheet) {
         return CommandLineFontHold::None;
     }
     mpCommandLine->ensurePolished();
