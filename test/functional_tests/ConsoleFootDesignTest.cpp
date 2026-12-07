@@ -28,17 +28,49 @@
 #include <QtTest/QtTest>
 
 #include "Host.h"
+#include "HostManager.h"
 #include "PixelTestHelper.h"
 #include "ProfileSessionTestHelper.h"
+#include "TAppFrontend.h"
 #include "TCommandLine.h"
 #include "TMainConsole.h"
+#include "dlgProfilePreferences.h"
 #include "mudlet.h"
 #include "uiDesign.h"
 
 #include "GroupedTest.h"
 
+#include <QComboBox>
 #include <QLineEdit>
+#include <QSignalSpy>
+#include <QStyle>
+#include <QStyleOptionFrame>
 #include <QToolButton>
+
+namespace {
+// What a main console's latency readout shows, and how wide it may be, as the console joins the window: before any
+// event queued while it was built has run
+class ReadoutAsItJoins : public QObject
+{
+public:
+    QString mText;
+    int mWidth = -1;
+
+protected:
+    bool eventFilter(QObject* pWatched, QEvent* pEvent) override
+    {
+        if (pEvent->type() == QEvent::ChildAdded) {
+            if (auto* pConsole = qobject_cast<TMainConsole*>(static_cast<QChildEvent*>(pEvent)->child())) {
+                if (const auto* pReadout = pConsole->findChild<QLineEdit*>(qsl("consoleLatency"))) {
+                    mText = pReadout->text();
+                    mWidth = pReadout->maximumWidth();
+                }
+            }
+        }
+        return QObject::eventFilter(pWatched, pEvent);
+    }
+};
+} // namespace
 
 class ConsoleFootDesignTest : public QObject
 {
@@ -102,6 +134,31 @@ private:
         mpHost->mCommandLineBgColor = background;
         mpHost->mCommandLineFgColor = text;
         mpHost->applyMainConsoleColors();
+        TestPixels::settle();
+    }
+
+    // How far the readout keeps its words from its left and its right edge: the room the style lays out inside its
+    // sheet's padding, and any text margins on top
+    static QPair<int, int> wordsInsetOf(QLineEdit* pReadout)
+    {
+        QStyleOptionFrame option;
+        option.initFrom(pReadout);
+        option.rect = pReadout->rect();
+        const QRect words = pReadout->style()->subElementRect(QStyle::SE_LineEditContents, &option, pReadout).marginsRemoved(pReadout->textMargins());
+        return {words.left(), pReadout->width() - 1 - words.right()};
+    }
+
+    // Through the settings dialog's control, the path that restyles every open window
+    static void setAppearance(dlgProfilePreferences* pPreferences, const enums::Appearance appearance)
+    {
+        if (pPreferences->comboBox_appearance->currentIndex() == appearance) {
+            pPreferences->comboBox_appearance->setCurrentIndex(appearance == enums::Appearance::dark ? enums::Appearance::light : enums::Appearance::dark);
+            QCoreApplication::processEvents();
+        }
+        // The dialog applies on a debounce
+        QSignalSpy applied(pPreferences, &dlgProfilePreferences::signal_preferencesSaved);
+        pPreferences->comboBox_appearance->setCurrentIndex(appearance);
+        QTRY_VERIFY(!applied.isEmpty());
         TestPixels::settle();
     }
 
@@ -235,6 +292,48 @@ private slots:
         }
         QCOMPARE(pClose->size(), pDebug->mpBufferSearchUp->size());
         QCOMPARE(pClose->width(), pClose->height());
+    }
+
+    // The main window's foot mixes its accent from the application's palette, the debug console's find bar all of its tones
+    void test_theFootAndTheDebugFindBarFollowTheAppearance()
+    {
+        mudlet::self()->attachDebugArea(mpHost->getName());
+        TConsole* pDebug = mudlet::smpDebugConsole.data();
+        QVERIFY2(pDebug, "no Central Debug Console");
+        pDebug->showSearchBar();
+        QWidget* pBar = pDebug->mpFindBar.data();
+        QVERIFY(pBar);
+        QToolButton* pTimeStamps = buttonNamed(qsl("consoleTimeStamps"));
+        QVERIFY(pTimeStamps);
+        auto* pPreferences = new dlgProfilePreferences(mudlet::self(), mpHost);
+        const enums::Appearance appearanceBefore = mudlet::self()->mAppearance;
+        const auto restore = qScopeGuard([pPreferences, pDebug, appearanceBefore]() {
+            delete pPreferences;
+            mudlet::self()->setAppearance(appearanceBefore);
+            QMetaObject::invokeMethod(pDebug, "hideSearchBar");
+            TestPixels::settle();
+        });
+        pPreferences->show();
+        QVERIFY(QTest::qWaitForWindowExposed(pPreferences));
+
+        QList<QRgb> cards;
+        QList<QSet<QRgb>> switchedOnInks;
+        for (const enums::Appearance appearance : {enums::Appearance::dark, enums::Appearance::light}) {
+            setAppearance(pPreferences, appearance);
+            if (QTest::currentTestFailed()) {
+                return;
+            }
+            const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+            QCOMPARE(tokens.darkPage, appearance == enums::Appearance::dark);
+            // The console's window is never shown in a test, so the bar is drawn on its own
+            const QImage shot = pBar->grab().toImage();
+            const QRgb fill = shot.pixel(shot.width() / 2, qRound(3 * shot.devicePixelRatio()));
+            QVERIFY2(fill == tokens.card.rgb(), qPrintable(qsl("the find bar is painted %1 inside its border, not the card's %2").arg(describe(fill), describe(tokens.card.rgb()))));
+            cards << fill;
+            switchedOnInks << solidInks(glyphOf(pTimeStamps, QIcon::Normal, QIcon::On));
+        }
+        QVERIFY2(cards.first() != cards.last(), "both appearances have the one card tone, so the find bar cannot be seen to follow");
+        QVERIFY2(switchedOnInks.first() != switchedOnInks.last(), "a switched-on button's glyph kept its ink from one appearance to the other");
     }
 
     void test_aSwitchedOnButtonStandsApartFromOneAtRest()
@@ -422,6 +521,38 @@ private slots:
         }
     }
 
+    // Right to left the stop button stands on the readout's right, and the gap its words keep from it goes along
+    void test_rightToLeftTheReadoutsWordsKeepTheirGapFromTheStopButton()
+    {
+        TMainConsole* pConsole = console();
+        QLineEdit* pLatency = pConsole->findChild<QLineEdit*>(qsl("consoleLatency"));
+        QToolButton* pStop = buttonNamed(qsl("consoleEmergencyStop"));
+        QVERIFY(pLatency);
+        QVERIFY(pStop);
+        const auto restore = qScopeGuard([pConsole]() {
+            pConsole->unsetLayoutDirection();
+            TestPixels::settle();
+        });
+        QCOMPARE(pConsole->layoutDirection(), Qt::LeftToRight);
+        QVERIFY(pStop->mapTo(pConsole, QPoint()).x() < pLatency->mapTo(pConsole, QPoint()).x());
+        const auto [besideStop, awayFromStop] = wordsInsetOf(pLatency);
+        QVERIFY2(besideStop != awayFromStop, "the readout keeps its words as far from either edge, so the sides cannot be told apart");
+
+        pConsole->setLayoutDirection(Qt::RightToLeft);
+        // As any later restyle would, so the sheet the readout is measured under was written for this direction
+        pConsole->applyFootStyle();
+        TestPixels::settle();
+        QVERIFY2(pStop->mapTo(pConsole, QPoint()).x() > pLatency->mapTo(pConsole, QPoint()).x(), "right to left the stop button is not on the readout's right");
+        const auto [left, right] = wordsInsetOf(pLatency);
+        QVERIFY2(
+                right == besideStop && left == awayFromStop,
+                qPrintable(qsl("right to left the words keep %1 pixels from the readout's left and %2 from its right, where left to right they keep %3 from the stop button and %4 from the other edge")
+                                   .arg(left)
+                                   .arg(right)
+                                   .arg(besideStop)
+                                   .arg(awayFromStop)));
+    }
+
     void test_theCompactInputLineStillHidesTheGroup()
     {
         TMainConsole* pConsole = console();
@@ -440,7 +571,38 @@ private slots:
         QVERIFY(pConsole->mpButtonMainLayer->isVisible());
     }
 
-    // Last: it drops the session's connection
+    // Leaves the session connected again, for the test after it
+    void test_theReadoutTakesItsTimedWidthBackOnReconnecting()
+    {
+        TMainConsole* pConsole = console();
+        QLineEdit* pLatency = pConsole->findChild<QLineEdit*>(qsl("consoleLatency"));
+        QToolButton* pStop = buttonNamed(qsl("consoleEmergencyStop"));
+        QVERIFY(pLatency);
+        QVERIFY(pStop);
+        const QString disconnected = qsl("Disconnected");
+        QCOMPARE(mpHost->mTelnet.getConnectionState(), QAbstractSocket::ConnectedState);
+        pConsole->finishIncomingText(false);
+        QTRY_VERIFY(!pLatency->text().isEmpty() && pLatency->text() != disconnected);
+        TestPixels::settle();
+        const int timedWidth = pLatency->width();
+        const int timedStop = pStop->mapTo(pConsole, QPoint()).x();
+
+        mpHost->mTelnet.disconnectIt();
+        QTRY_COMPARE(pLatency->text(), disconnected);
+        TestPixels::settle();
+        QVERIFY2(pLatency->width() < timedWidth, "the readout did not narrow to the word, so its widening again proves nothing");
+
+        QSignalSpy connected(&mpHost->mTelnet, &cTelnet::signal_connected);
+        mpHost->mTelnet.connectIt(mSession.address(), mSession.port().toInt());
+        QVERIFY2(!connected.isEmpty() || connected.wait(8000), "the session did not connect to the stub server again");
+        pConsole->finishIncomingText(false);
+        QTRY_VERIFY(!pLatency->text().isEmpty() && pLatency->text() != disconnected);
+        TestPixels::settle();
+        QCOMPARE(pLatency->width(), timedWidth);
+        QCOMPARE(pStop->mapTo(pConsole, QPoint()).x(), timedStop);
+    }
+
+    // It drops the session's connection
     void test_theReadoutSaysDisconnectedWithNoConnection()
     {
         TMainConsole* pConsole = console();
@@ -457,8 +619,12 @@ private slots:
         QVERIFY(pStop);
         const int timedStop = pStop->mapTo(pConsole, QPoint()).x();
 
+        QSignalSpy disconnectedSpy(&mpHost->mTelnet, &cTelnet::signal_disconnected);
         mpHost->mTelnet.disconnectIt();
-        QTRY_COMPARE(pLatency->text(), disconnected);
+        // Read before anything posted runs where the socket closes at once: the messages the disconnection prints
+        // pass through the pacer as well, and would cover for a readout that is not told the connection ended
+        QVERIFY(!disconnectedSpy.isEmpty() || disconnectedSpy.wait(5000));
+        QCOMPARE(pLatency->text(), disconnected);
         // The shorter word takes less room, and the buttons move over to it
         TestPixels::settle();
         QVERIFY(pLatency->width() < timedWidth);
@@ -469,6 +635,38 @@ private slots:
         pConsole->finishIncomingText(false);
         QTest::qWait(100);
         QCOMPARE(pLatency->text(), disconnected);
+    }
+
+    // Last: the profile it opens stays open until the session ends
+    void test_aProfileOpenedWithNoConnectionHasRoomForTheWordFromTheStart()
+    {
+        const QString offline = qsl("ConsoleFootDesign-Offline");
+        MudletApp::getQSettings()->setValue(qsl("uiTourShown"), true);
+        QVERIFY(QDir().mkpath(MudletApp::getMudletPath(enums::profileHomePath, offline)));
+        // The splitter every profile's console joins
+        QWidget* pProfiles = console()->parentWidget();
+        QVERIFY(pProfiles);
+        ReadoutAsItJoins asItJoins;
+        pProfiles->installEventFilter(&asItJoins);
+        const bool opened = TAppFrontend::instance()->openProfile(offline, false);
+        pProfiles->removeEventFilter(&asItJoins);
+        QVERIFY2(opened, "no profile could be opened with no connection");
+        Host* pOffline = HostManager::self()->getHost(offline);
+        QVERIFY2(pOffline && pOffline->mainConsoleView(), "the profile opened with no main console");
+        const auto backToTheTestProfile = qScopeGuard([this]() {
+            mudlet::self()->activateProfile(mpHost);
+            TestPixels::settle();
+        });
+        QLineEdit* pLatency = pOffline->mainConsoleView()->findChild<QLineEdit*>(qsl("consoleLatency"));
+        QVERIFY(pLatency);
+        QCOMPARE(pLatency->text(), qsl("Disconnected"));
+        const int word = pLatency->fontMetrics().horizontalAdvance(pLatency->text());
+        // The restyles queued while the console was built, after a font change or a polish, would cover for a
+        // readout not measured for its word as it was built
+        QCOMPARE(asItJoins.mText, pLatency->text());
+        QVERIFY2(word < asItJoins.mWidth, qPrintable(qsl("as the console joined the window its readout was held to %1 pixels, the word is %2").arg(asItJoins.mWidth).arg(word)));
+        TestPixels::settle();
+        QVERIFY2(word < pLatency->width(), qPrintable(qsl("the readout is %1 pixels wide, the word %2").arg(pLatency->width()).arg(word)));
     }
 };
 

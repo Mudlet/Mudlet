@@ -366,6 +366,11 @@ inline constexpr int scmIconButtonInset = (scmInputHeight - scmIconButtonGlyphSi
 // switched on stands on accentSoft. The caller fixes the size and re-inks the glyph on every restyle.
 QString iconButtonStyleSheet(const QString& buttonSelector, const ThemeTokens& tokens, const int inset = scmIconButtonInset);
 
+// A find bar's field and glyph buttons stand scmFindBarSpacing apart on a card padded by scmFindBarPadding; the main
+// window's foot parts its field and buttons by the same spacing
+inline constexpr int scmFindBarSpacing = 4;
+inline constexpr int scmFindBarPadding = 6;
+
 // Spin boxes standing one above another and holding the same kind of number, an opacity or a diameter: one fixed
 // size for all of them, each value right-aligned so the suffixes line up down the column, and inset from the
 // trailing edge so the widest value any of them can hold sits in the middle. Kept so across font and style changes.
