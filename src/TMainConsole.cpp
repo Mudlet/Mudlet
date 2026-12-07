@@ -2624,9 +2624,11 @@ void TMainConsole::takeMainCommandLineBack()
         mpPasswordEntry->show();
     }
     foot()->show();
-    // Not into a field the Compact input line keeps out of sight
+    // Not into a field the Compact input line keeps out of sight: the line takes the keyboard then
     if (searching && mpBufferSearchBox->isVisibleTo(this)) {
         mpBufferSearchBox->setFocus(Qt::OtherFocusReason);
+    } else if (searching) {
+        mpCommandLine->setFocus(Qt::OtherFocusReason);
     }
 }
 

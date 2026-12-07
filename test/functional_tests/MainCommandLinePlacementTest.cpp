@@ -1114,6 +1114,35 @@ private slots:
         QCOMPARE(markedLines(), 1);
     }
 
+    void test_theCompactToggleFromTheFindBarGivesTheKeyboardToTheLine()
+    {
+        const bool compactBefore = mpHost->getCompactInputLine();
+        const auto restore = qScopeGuard([this, compactBefore]() {
+            forgetSearch();
+            mpHost->setCompactInputLine(compactBefore);
+            mudlet::self()->dactionInputLine->setChecked(compactBefore);
+        });
+        mpHost->setCompactInputLine(true);
+        mudlet::self()->dactionInputLine->setChecked(true);
+        TestPixels::settle();
+        findWhilePlaced(qsl("20, 40, 400, 40"));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        console()->print(qsl("qzxcompactword\n"));
+        QTest::keyClicks(searchField(), qsl("qzxcompactword"));
+        console()->slot_searchBufferUp();
+        QCOMPARE(markedLines(), 1);
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(searchField()));
+
+        mudlet::self()->dactionInputLine->trigger();
+        TestPixels::settle();
+        QVERIFY(!console()->mainCommandLinePlaced());
+        QVERIFY2(!searchField()->isVisible(), "the Compact input line showed the footer's search field");
+        QTRY_COMPARE(QApplication::focusWidget(), static_cast<QWidget*>(line()));
+        QCOMPARE(markedLines(), 1);
+    }
+
     void test_theFindBarFollowsTheTextAndKeepsOffThePlacedLine()
     {
         const QSize windowBefore = mudlet::self()->size();
