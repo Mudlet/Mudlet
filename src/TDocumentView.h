@@ -69,8 +69,9 @@ public:
     // Positive is down
     void scrollByPixels(int pixels);
     void scrollToTail();
-    // Puts the row's paragraph at the bottom of the view, as the grid's scrollTo() does with a line
-    void scrollToRow(int row);
+    // Puts the row's paragraph at the bottom of the view, as the grid's scrollTo() does with a line; where the paragraph
+    // is taller than the view, the row's character at `column`, or its last, goes at the bottom instead
+    void scrollToRow(int row, int column = -1);
     int firstVisibleRow() const;
     int lastVisibleRow() const;
     // The view's size in cells of the display font

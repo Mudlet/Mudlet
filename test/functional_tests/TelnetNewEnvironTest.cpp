@@ -1098,6 +1098,35 @@ private slots:
         QCOMPARE(mainBuffer().spokenLine(row + 1), QString());
     }
 
+    // A column name a script silenced on the header is left out of every row, and the cell is heard on its own
+    void test_aTableRowLeavesOutAColumnNameSilencedOnTheHeader()
+    {
+        feed("\x1b]67;1\x1b\\| Item | Qty | Note |\n|---|---|---|\n| sword | 1 | rusty blade |\n\x1b]67;0\x1b\\");
+        feed("SpecAfterSilencedHeader\n");
+        const int row = lastCommittedLine() - 1;
+        mainBuffer().silenceText(row - 2, qsl("Qty"));
+        QCOMPARE(mainBuffer().spokenLine(row), qsl("Item: sword, 1, Note: rusty blade"));
+    }
+
+    // However far a row is from its header, it is heard with the column names
+    void test_aTableRowFarBelowItsHeaderKeepsItsColumnNames()
+    {
+        const int savedLimit = mainBuffer().mLinesLimit;
+        mainBuffer().mLinesLimit = 20000;
+        const auto restore = qScopeGuard([this, savedLimit] {
+            mainBuffer().mLinesLimit = savedLimit;
+        });
+        QByteArray table = "\x1b]67;1\x1b\\| Item | Qty |\n|---|---|\n";
+        for (int i = 0; i <= 2000; ++i) {
+            table += QByteArray("| x") + QByteArray::number(i) + " | 1 |\n";
+        }
+        feed(table + "\x1b]67;0\x1b\\");
+        feed("SpecAfterLongTable\n");
+        const int row = lastCommittedLine() - 1;
+        QVERIFY2(mainBuffer().lineBuffer.at(row).contains(qsl("x2000")), "the last row is not where the test expects it");
+        QCOMPARE(mainBuffer().spokenLine(row), qsl("Item: x2000, Qty: 1"));
+    }
+
     // Trimming the first row of a wrapped paragraph off the top hands its tag to the rows left
     void test_trimmingTheTopOffAWrappedParagraphKeepsItsTag()
     {

@@ -146,7 +146,8 @@ public:
     bool scrollDown(int lines);
     bool scrollUp(int lines);
     // To an absolute buffer position, as the scroll bar does, splitting the screen if it is not split yet
-    void scrollTo(int line);
+    // The column, where given, is the character on the line before `line` that must be in view
+    void scrollTo(int line, int column = -1);
     void print(const QString& msg);
     void print(const char*);
     // timeStampOverride keeps the arrival time for held-back content being replayed; csmNoTimeStamp stamps it now.
