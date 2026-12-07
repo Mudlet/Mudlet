@@ -249,6 +249,11 @@ void TLabel::announceTextChange(const QString& spokenBefore)
     if (spoken.isEmpty() || spoken == spokenBefore) {
         return;
     }
+    // Not held back for the interval either, or lifting silence inside it would say this late
+    if (TLuaInterpreter::speechSilenced()) {
+        mLastAnnounced = spoken;
+        return;
+    }
     if (mpAnnouncementTimer && mpAnnouncementTimer->isActive()) {
         mAnnouncementPending = true;
         // Already heard as its name, so not repeated when the interval ends

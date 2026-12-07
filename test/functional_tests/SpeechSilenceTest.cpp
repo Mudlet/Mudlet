@@ -270,6 +270,36 @@ private slots:
         QVERIFY2(heardAfter, qPrintable(smAnnouncements.join(qsl(" | "))));
     }
 
+    void test_aLabelChangeWhileSilencedIsNotSpokenOnceSilenceLifts()
+    {
+        mudlet::self()->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mudlet::self()));
+        const bool labelsWereAccessible = mpHost->mAccessibleLabels;
+        mpHost->setAccessibleLabels(true);
+        QVERIFY(runLua(qsl("createLabel('speechSilenceLabel', 0, 0, 300, 30, 1)")));
+        QVERIFY(runLua(qsl("assert(setLabelLiveRegion('speechSilenceLabel', 'assertive'))")));
+        const bool active = startRecordingAnnouncements();
+
+        // Heard, so the label holds back further changes for its announcement interval
+        QVERIFY(runLua(qsl("echo('speechSilenceLabel', 'before silence')")));
+        const QStringList saidBefore = smAnnouncements;
+        mudlet::self()->slot_toggleSpeechSilenced();
+        QVERIFY(runLua(qsl("echo('speechSilenceLabel', 'changed while silenced')")));
+        mudlet::self()->slot_toggleSpeechSilenced();
+        smAnnouncements.clear();
+        QTest::qWait(1500);
+        const QStringList saidAfter = smAnnouncements;
+        stopRecordingAnnouncements();
+        QVERIFY(runLua(qsl("deleteLabel('speechSilenceLabel')")));
+        mpHost->setAccessibleLabels(labelsWereAccessible);
+
+        if (!active) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        QVERIFY2(saidBefore.contains(qsl("before silence")), qPrintable(saidBefore.join(qsl(" | "))));
+        QVERIFY2(!saidAfter.contains(qsl("changed while silenced")), qPrintable(saidAfter.join(qsl(" | "))));
+    }
+
 #ifdef QT_TEXTTOSPEECH_LIB
     void test_silencingStopsSpeechAndDropsWhatScriptsSayMeanwhile()
     {
