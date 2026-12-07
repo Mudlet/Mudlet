@@ -2200,6 +2200,18 @@ void TTextEdit::mouseMoveEvent(QMouseEvent* event)
         mPA = cursorLocation;
         mPB = mDragStart;
     }
+    // Both ends sit on the first code unit of a character, but mPB is the last one selected, so it takes the rest of its character
+    if (mPB.y() >= 0 && mPB.y() < static_cast<int>(mpBuffer->lineBuffer.size())) {
+        const QString& endLine = mpBuffer->lineBuffer.at(mPB.y());
+        if (mPB.x() >= 0 && mPB.x() < static_cast<int>(endLine.size())) {
+            QTextBoundaryFinder graphemes(QTextBoundaryFinder::Grapheme, endLine);
+            graphemes.setPosition(mPB.x());
+            const int nextCharacter = static_cast<int>(graphemes.toNextBoundary());
+            if (nextCharacter > mPB.x() + 1) {
+                mPB.setX(nextCharacter - 1);
+            }
+        }
+    }
     if (mMouseTrackLevel == 2) {
         expandSelectionToWords();
         // Anchored on a separator, the selection starts at the nearest word, past any separators beside it
