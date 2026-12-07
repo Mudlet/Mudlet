@@ -1219,6 +1219,38 @@ private slots:
         QCOMPARE(copiedText(pane), expected);
     }
 
+    // A combining accent does not join a separator to the word after it, so a
+    // word drag onto the separator still stops at the double-clicked word
+    void test_aWordDragOntoASeparatorCarryingAnAccentStopsAtTheClickedWord_data()
+    {
+        QTest::addColumn<QString>("line");
+        QTest::addColumn<QString>("expected");
+        QTest::newRow("a space") << qsl("ab ́cd ef") << qsl("ab");
+        QTest::newRow("a quote") << qsl("ab\"́cd ef") << qsl("ab");
+        QTest::newRow("a word ending on an emoji") << qsl("ab\U0001F642 cd") << qsl("ab\U0001F642");
+    }
+
+    void test_aWordDragOntoASeparatorCarryingAnAccentStopsAtTheClickedWord()
+    {
+        QFETCH(QString, line);
+        QFETCH(QString, expected);
+
+        TTextEdit* pane = paneShowingProse();
+        QVERIFY2(pane, "the prose never reached the upper pane");
+        QVERIFY2(mudlet::self()->getActiveHost()->getLuaInterpreter()->compileAndExecuteScript(qsl("clearWindow()\necho('%1\\n')\n").arg(line)), "the echo() call failed");
+        QTest::qWait(100ms);
+        const QPointF pressPos(pane->mFontWidth * 0.5, pane->mFontHeight * 0.5);
+        const QPointF releasePos(pane->mFontWidth * 2.5, pane->mFontHeight * 0.5);
+        QCOMPARE(lineUnder(pane, pressPos), line);
+
+        pressLeftButton(pane, pressPos, 2);
+        QVERIFY2(pane->mMouseTrackLevel == 2, "the two presses were too far apart to count as a double-click");
+        moveAndReleaseLeftButton(pane, releasePos);
+
+        QCOMPARE(highlightedText(), expected);
+        QCOMPARE(copiedText(pane), expected);
+    }
+
     // A plain drag has to order its two ends itself whichever way it runs, as
     // the copy does not reorder them.
     void test_plainDragCopiesWhatIsHighlighted_data()
