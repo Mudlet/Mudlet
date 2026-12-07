@@ -39,6 +39,7 @@
 
 #include <QCheckBox>
 #include <QFrame>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPushButton>
@@ -55,6 +56,7 @@
 #include "SettingsTestHelper.h"
 #include "Host.h"
 #include "MudletInstanceCoordinator.h"
+#include "TBuffer.h"
 #include "TLuaInterpreter.h"
 #include "TMainConsole.h"
 #include "TMap.h"
@@ -619,6 +621,195 @@ private slots:
         returnToTheDialog();
         mpHost->mWrapAt = priorWrapAt;
         QCOMPARE(mpPreferences->wrap_at_spinBox->value(), wrapFromAScript);
+    }
+
+    // With Fit to window on, a timestamp toggle moves the wrap: the dialog shows the move and applies nothing
+    void test_aWrapFittedToTheWindowFollowsItInTheDialog()
+    {
+        TMainConsole* pConsole = mpHost->mainConsoleView();
+        QVERIFY(pConsole);
+        const bool timeStampsBefore = mpHost->mainConsoleShowsTimeStamps();
+        const auto restore = qScopeGuard([this, timeStampsBefore]() {
+            mpHost->setWindowTimeStamps(qsl("main"), timeStampsBefore);
+            mpHost->setMainConsoleWrapAt(100);
+        });
+        mpHost->setWrapToWindow(true);
+        openPreferences();
+        auto* pFit = mpPreferences->findChild<QCheckBox*>(qsl("settingsWrapToWindow"));
+        auto* pColumns = mpPreferences->findChild<QLabel*>(qsl("settingsWindowColumns"));
+        QVERIFY(pFit && pColumns);
+        QVERIFY(pFit->isChecked());
+        QVERIFY(!mpPreferences->wrap_at_spinBox->isEnabled());
+        QCOMPARE(mpPreferences->wrap_at_spinBox->value(), mpHost->mWrapAt);
+        QVERIFY2(pColumns->text().contains(QString::number(mpHost->windowColumns())), qPrintable(pColumns->text()));
+
+        QSignalSpy applySpy(mpPreferences, &dlgProfilePreferences::signal_preferencesSaved);
+        const int wrapBefore = mpHost->mWrapAt;
+        pConsole->timeStampButton->click();
+        QCOMPARE(mpHost->mWrapAt, wrapBefore + (timeStampsBefore ? 1 : -1) * static_cast<int>(TBuffer::smTimeStampFormat.size()));
+        QCOMPARE(mpPreferences->wrap_at_spinBox->value(), mpHost->mWrapAt);
+        QVERIFY2(pColumns->text().contains(QString::number(mpHost->windowColumns())), qPrintable(pColumns->text()));
+        QVERIFY2(!applySpy.wait(TestSettings::scmQuietWindow), "following the wrap applied the settings");
+        QVERIFY(mpHost->mWrapToWindow);
+    }
+
+    // Unticking it keeps the wrap the window had, and a script's setWindowWrap() unticks it
+    void test_unfittingTheWrapKeepsItAndAScriptUnticksIt()
+    {
+        const auto restore = qScopeGuard([this]() {
+            mpHost->setMainConsoleWrapAt(100);
+        });
+        mpHost->setWrapToWindow(true);
+        openPreferences();
+        auto* pFit = mpPreferences->findChild<QCheckBox*>(qsl("settingsWrapToWindow"));
+        QVERIFY(pFit);
+        const int fitted = mpHost->mWrapAt;
+
+        QSignalSpy applySpy(mpPreferences, &dlgProfilePreferences::signal_preferencesSaved);
+        pFit->setChecked(false);
+        QVERIFY(mpPreferences->wrap_at_spinBox->isEnabled());
+        QVERIFY2(TestSettings::waitForApply(applySpy), "the debounce never wrote the settings back");
+        QVERIFY(!mpHost->mWrapToWindow);
+        QCOMPARE(mpHost->mWrapAt, fitted);
+
+        mpHost->setWrapToWindow(true);
+        QVERIFY(pFit->isChecked());
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("setWindowWrap('main', 61)")));
+        QVERIFY(!pFit->isChecked());
+        QCOMPARE(mpPreferences->wrap_at_spinBox->value(), 61);
+
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("setWindowWrap('main', 47)")));
+        QCOMPARE(mpPreferences->wrap_at_spinBox->value(), 47);
+    }
+
+    // Ticking it fits the window at once, over a wrap a script set
+    void test_tickingFitToWindowFitsTheWrap()
+    {
+        const auto restore = qScopeGuard([this]() {
+            mpHost->setMainConsoleWrapAt(100);
+        });
+        mpHost->setMainConsoleWrapAt(61);
+        openPreferences();
+        auto* pFit = mpPreferences->findChild<QCheckBox*>(qsl("settingsWrapToWindow"));
+        QVERIFY(pFit);
+        QVERIFY(!pFit->isChecked());
+        QVERIFY(mpHost->windowColumns() != 61);
+
+        QSignalSpy applySpy(mpPreferences, &dlgProfilePreferences::signal_preferencesSaved);
+        pFit->setChecked(true);
+        QVERIFY(!mpPreferences->wrap_at_spinBox->isEnabled());
+        QVERIFY2(TestSettings::waitForApply(applySpy), "the debounce never wrote the settings back");
+        QVERIFY(mpHost->mWrapToWindow);
+        QCOMPARE(mpHost->mWrapAt, mpHost->windowColumns());
+        QCOMPARE(mpHost->mainConsoleModel().mWrapAt, mpHost->windowColumns());
+        QCOMPARE(mpPreferences->wrap_at_spinBox->value(), mpHost->mWrapAt);
+    }
+
+    // A resize while a tick of the box waits out the debounce moves the window's
+    // columns, not the player's choice, so the tick is still applied
+    void test_aResizeKeepsATickNotYetApplied()
+    {
+        const QSize sizeBefore = mudlet::self()->size();
+        const auto restore = qScopeGuard([this, sizeBefore]() {
+            mpHost->setMainConsoleWrapAt(100);
+            mudlet::self()->resize(sizeBefore);
+        });
+        mpHost->setMainConsoleWrapAt(61);
+        openPreferences();
+        auto* pFit = mpPreferences->findChild<QCheckBox*>(qsl("settingsWrapToWindow"));
+        QVERIFY(pFit);
+
+        QSignalSpy applySpy(mpPreferences, &dlgProfilePreferences::signal_preferencesSaved);
+        pFit->setChecked(true);
+        const int columnsBefore = mpHost->mScreenWidth;
+        mudlet::self()->resize(sizeBefore.width() - 120, sizeBefore.height());
+        QTRY_VERIFY_WITH_TIMEOUT(mpHost->mScreenWidth != columnsBefore, 5s);
+        QVERIFY2(pFit->isChecked(), "the resize put the box back before the tick was applied");
+        QVERIFY2(TestSettings::waitForApply(applySpy), "the debounce never wrote the settings back");
+        QVERIFY(mpHost->mWrapToWindow);
+        QCOMPARE(mpHost->mWrapAt, mpHost->windowColumns());
+    }
+
+    // The window moving its columns is no reason to replace a width the player is typing, or one entered
+    // after unticking Fit to window while the untick waits out the debounce
+    void test_aWindowWrapChangeKeepsAWidthBeingEntered()
+    {
+        const auto restore = qScopeGuard([this]() {
+            mpHost->setMainConsoleWrapAt(100);
+        });
+        mpHost->setMainConsoleWrapAt(61);
+        openPreferences();
+        mpPreferences->setTab(qsl("mainDisplay"));
+        QSpinBox* pWrap = mpPreferences->wrap_at_spinBox;
+        pWrap->setFocus();
+        QTRY_VERIFY(pWrap->hasFocus());
+        pWrap->selectAll();
+        QTest::keyClicks(pWrap, qsl("1"));
+        emit mpHost->signal_mainConsoleWrapChanged();
+        QCOMPARE(pWrap->cleanText(), qsl("1"));
+        pWrap->selectAll();
+        QTest::keyClicks(pWrap, qsl("61"));
+        QTest::keyClick(pWrap, Qt::Key_Return);
+
+        mpHost->setWrapToWindow(true);
+        auto* pFit = mpPreferences->findChild<QCheckBox*>(qsl("settingsWrapToWindow"));
+        QVERIFY(pFit && pFit->isChecked());
+        QSignalSpy applySpy(mpPreferences, &dlgProfilePreferences::signal_preferencesSaved);
+        pFit->setChecked(false);
+        pWrap->setFocus();
+        pWrap->selectAll();
+        QTest::keyClicks(pWrap, qsl("77"));
+        QTest::keyClick(pWrap, Qt::Key_Return);
+        QVERIFY(mpHost->mWrapToWindow);
+        emit mpHost->signal_mainConsoleWrapChanged();
+        QCOMPARE(pWrap->value(), 77);
+        QVERIFY2(TestSettings::waitForApply(applySpy), "the debounce never wrote the settings back");
+        QVERIFY(!mpHost->mWrapToWindow);
+        QCOMPARE(mpHost->mWrapAt, 77);
+    }
+
+    // A dialog not yet shown has had no activation to re-read on, so it must hold the profile's wrap from the start
+    void test_aDialogNotYetShownHoldsTheProfilesWrap()
+    {
+        const auto restore = qScopeGuard([this]() {
+            mpHost->setMainConsoleWrapAt(100);
+        });
+        mpHost->setMainConsoleWrapAt(73);
+        auto pFixed = std::make_unique<dlgProfilePreferences>(mudlet::self(), mpHost);
+        auto* pFit = pFixed->findChild<QCheckBox*>(qsl("settingsWrapToWindow"));
+        QVERIFY(pFit);
+        QVERIFY(!pFit->isChecked());
+        QCOMPARE(pFixed->wrap_at_spinBox->value(), 73);
+        pFixed.reset();
+
+        mpHost->setWrapToWindow(true);
+        auto pFitted = std::make_unique<dlgProfilePreferences>(mudlet::self(), mpHost);
+        pFit = pFitted->findChild<QCheckBox*>(qsl("settingsWrapToWindow"));
+        QVERIFY(pFit);
+        QVERIFY2(pFit->isChecked(), "a profile fitting its wrap to the window opened the dialog with the box unticked");
+        QCOMPARE(pFitted->wrap_at_spinBox->value(), mpHost->mWrapAt);
+    }
+
+    // The window moving a fitted wrap behind the dialog is no edit of the player's, so coming back still re-reads the rest
+    void test_aFittedWrapMovedByTheWindowLeavesTheDialogReReading()
+    {
+        const QSize sizeBefore = mudlet::self()->size();
+        const QString separatorBefore = mpHost->mCommandSeparator;
+        const auto restore = qScopeGuard([this, sizeBefore, separatorBefore]() {
+            mpHost->mCommandSeparator = separatorBefore;
+            mpHost->setMainConsoleWrapAt(100);
+            mudlet::self()->resize(sizeBefore);
+        });
+        mpHost->setWrapToWindow(true);
+        openPreferences();
+        const int wrapBefore = mpHost->mWrapAt;
+        mudlet::self()->resize(sizeBefore.width() - 120, sizeBefore.height());
+        QTRY_VERIFY_WITH_TIMEOUT(mpHost->mWrapAt != wrapBefore, 5s);
+        QCOMPARE(mpPreferences->wrap_at_spinBox->value(), mpHost->mWrapAt);
+
+        mpHost->mCommandSeparator = qsl("!!");
+        returnToTheDialog();
+        QCOMPARE(mpPreferences->command_separator_lineedit->text(), qsl("!!"));
     }
 
     // A tick of the box still waiting out the debounce is older than a press of

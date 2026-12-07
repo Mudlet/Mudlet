@@ -1441,6 +1441,7 @@ void dlgProfilePreferences::retranslateShell()
 
     retranslateShowIconsOnMenus();
     retranslateTriggerMatchPoolControls();
+    retranslateWrapToWindowControls();
     setSearchKeywords();
 
     // Nothing is current while the shell is being built, and search sets its own title on the next query
@@ -2495,6 +2496,15 @@ void dlgProfilePreferences::reflowWideCards()
         qobject_cast<QHBoxLayout*>(pFrame->layout())->addStretch(1);
         verticalLayout_groupBox_wrapping->insertWidget(wrappingRow++, pFrame);
     }
+    mpCheckBox_wrapToWindow = new QCheckBox(groupBox_wrapping);
+    mpCheckBox_wrapToWindow->setObjectName(qsl("settingsWrapToWindow"));
+    verticalLayout_groupBox_wrapping->insertWidget(0, mpCheckBox_wrapToWindow);
+    mpLabel_windowColumns = new QLabel(groupBox_wrapping);
+    mpLabel_windowColumns->setObjectName(qsl("settingsWindowColumns"));
+    mpLabel_windowColumns->setProperty("settingsControlDescription", true);
+    mpLabel_windowColumns->setWordWrap(true);
+    verticalLayout_groupBox_wrapping->insertWidget(1, mpLabel_windowColumns);
+    connect(mpCheckBox_wrapToWindow, &QCheckBox::toggled, frame_wrap_at, &QWidget::setDisabled);
 
     const QList<QWidget*> discordRows{radioButton_discordGameDetails,
                                       radioButton_discordMudletOnly,
@@ -5001,7 +5011,12 @@ void dlgProfilePreferences::initWithHost(Host* pHost)
     // same with special connection warnings
     need_reconnect_for_specialoption->hide();
 
+    // Written outright: before the first snapshot every control reads as an edit, which followMainConsoleWrap() keeps
+    mpCheckBox_wrapToWindow->setChecked(pHost->mWrapToWindow);
     wrap_at_spinBox->setValue(pHost->mWrapAt);
+    followMainConsoleWrap();
+    disconnect(mMainConsoleWrapConnection);
+    mMainConsoleWrapConnection = connect(pHost, &Host::signal_mainConsoleWrapChanged, this, &dlgProfilePreferences::followMainConsoleWrap);
     indent_wrapped_spinBox->setValue(pHost->mWrapIndentCount);
     hanging_indent_wrapped_spinBox->setValue(pHost->mWrapHangingIndentCount);
     checkBox_undoServerWrap->setChecked(pHost->mUndoServerWrap);
@@ -5984,7 +5999,10 @@ void dlgProfilePreferences::clearHostDetails()
 
     need_reconnect_for_specialoption->hide();
 
+    disconnect(mMainConsoleWrapConnection);
     wrap_at_spinBox->clear();
+    mpCheckBox_wrapToWindow->setChecked(false);
+    mpLabel_windowColumns->clear();
     indent_wrapped_spinBox->clear();
     checkBox_undoServerWrap->setChecked(false);
     undo_server_wrap_width_spinBox->clear();
@@ -7579,13 +7597,12 @@ void dlgProfilePreferences::applyAll()
             }
         }
 
-        if (mSnapshot.dirty(wrap_at_spinBox)) {
-            const int priorWrapAt = pHost->mWrapAt;
-            pHost->mWrapAt = wrap_at_spinBox->value();
-
-            if (priorWrapAt != pHost->mWrapAt) {
-                slot_changeWrapAt();
+        if (mpCheckBox_wrapToWindow->isChecked()) {
+            if (mSnapshot.dirty(mpCheckBox_wrapToWindow)) {
+                pHost->setWrapToWindow(true);
             }
+        } else if (mSnapshot.anyDirty({mpCheckBox_wrapToWindow, wrap_at_spinBox})) {
+            pHost->setMainConsoleWrapAt(wrap_at_spinBox->value());
         }
 
         pHost->updateDisplayDimensions();
@@ -10101,17 +10118,6 @@ void dlgProfilePreferences::slot_toggleEnableClosedCaption(const bool state)
     }
 }
 
-void dlgProfilePreferences::slot_changeWrapAt()
-{
-    Host* pHost = mpHost;
-
-    if (!pHost) {
-        return;
-    }
-
-    pHost->mTelnet.sendInfoNewEnvironValue(qsl("WORD_WRAP"));
-}
-
 void dlgProfilePreferences::slot_toggleUseMaxBufferSize(bool checked)
 {
     Host* pHost = mpHost;
@@ -10559,6 +10565,42 @@ void dlgProfilePreferences::followMainConsoleTimeStamps()
     const QSignalBlocker blocker(checkBox_showTimeStamps);
     checkBox_showTimeStamps->setChecked(mpHost->mainConsoleShowsTimeStamps());
     mSnapshot.take(checkBox_showTimeStamps);
+}
+
+// The window, a timestamp toggle and scripts move the wrap while the dialog is in front
+void dlgProfilePreferences::followMainConsoleWrap()
+{
+    if (!mpHost) {
+        return;
+    }
+    const QSignalBlocker checkBoxBlocker(mpCheckBox_wrapToWindow);
+    const QSignalBlocker spinBoxBlocker(wrap_at_spinBox);
+    // A box the player changed still differs from the profile unless the profile changed since, so a resize keeps it
+    if (!mSnapshot.dirty(mpCheckBox_wrapToWindow) || mpCheckBox_wrapToWindow->isChecked() == mpHost->mWrapToWindow) {
+        mpCheckBox_wrapToWindow->setChecked(mpHost->mWrapToWindow);
+        frame_wrap_at->setDisabled(mpHost->mWrapToWindow);
+        mSnapshot.take(mpCheckBox_wrapToWindow);
+    }
+    // A width being typed, or set after unticking the box before the untick is applied, is the player's
+    if (mpCheckBox_wrapToWindow->isChecked() || !mSnapshot.editedWithParts(wrap_at_spinBox)) {
+        wrap_at_spinBox->setValue(mpHost->mWrapAt);
+        // With its line edit, which the snapshot holds too and would otherwise keep refreshFromSettings() standing down
+        mSnapshot.takeWithParts(wrap_at_spinBox);
+    }
+    //: Under the "Wrap lines to fit the window" check box in the Word wrapping settings; %n is how many characters of game text fit across the main window now
+    mpLabel_windowColumns->setText(tr("Your window fits %n character(s) across.", nullptr, mpHost->windowColumns()));
+}
+
+void dlgProfilePreferences::retranslateWrapToWindowControls()
+{
+    //: Check box in the Word wrapping settings; when ticked, lines wrap where the main window's right edge is, and follow it as the window is resized
+    mpCheckBox_wrapToWindow->setText(tr("Wrap lines to fit the window"));
+    //: Tooltip of the "Wrap lines to fit the window" check box
+    mpCheckBox_wrapToWindow->setToolTip(tr("<p>Wrap text where the main window ends, so no line runs off its right edge. When you resize the "
+                                           "window, new text wraps to the new width; text already shown keeps its lines.</p>"
+                                           "<p>Untick this to wrap at a fixed number of characters instead. A script that sets the main "
+                                           "window's wrap with setWindowWrap() unticks it too.</p>"));
+    followMainConsoleWrap();
 }
 
 void dlgProfilePreferences::slot_changeShowTabConnectionIndicators(bool state)
