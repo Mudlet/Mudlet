@@ -634,6 +634,9 @@ public:
     static int setMainCommandLineGeometry(lua_State*);
     static int resetMainCommandLineGeometry(lua_State*);
     static int getMainCommandLineGeometry(lua_State*);
+    static int setCmdLinePlaceholder(lua_State*);
+    static int resetCmdLinePlaceholder(lua_State*);
+    static int getCmdLinePlaceholder(lua_State*);
     static int getImageSize(lua_State*);
     static int setLabelDoubleClickCallback(lua_State*);
     static int setLabelReleaseCallback(lua_State*);
