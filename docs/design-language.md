@@ -1241,7 +1241,16 @@ the two colour cards - the Main display's and the map's - are one
 `uiDesign::PairGridLayout` (`reflowColourCards()`): label, row, label, row,
 one pair to a row where two do not fit - read across on the Main display and
 down two columns on the map - and the console colours' table under them (see
-"A colour is shown apart from the buttons that change it").
+"A colour is shown apart from the buttons that change it"). The rest of the Main
+display (`reflowMainDisplayCards()`) keeps every field as wide as what it holds,
+beside its label, however wide the window: the font, its size and anti-aliasing
+are one flowing row, and so are the scrollback size and its check box; the four
+border boxes are a `PairGridLayout` with `setControlsKeepTheirWidth(true)`, which
+leaves the width the pairs do not need at the trailing edge instead of sharing it
+out between the control columns; and the word wrapping widths and the display
+options' two fields stand in a grid column each, the width left over in an empty
+column after them. Number boxes holding one kind of number are one
+`fitNumberBoxes()` group per card.
 
 The card is one component for both windows, the way the sidebar is.
 `cardStyleSheet(metrics, tokens)` draws the frame and the title inside it, and
@@ -2151,6 +2160,8 @@ handles; keep them stable.
 | `settingsCheckBoxWrap`, `settingsWrappedLabel` | A check box whose text wraps |
 | `settingsSearchDebounce` | The search timer - tests wait on it by name |
 | `settingsDisplayColours`, `settingsMapColours` | The two colour cards' `PairGridLayout` |
+| `settingsDisplayFontRow`, `settingsDisplayFontFamily`, `settingsDisplayFontSize` | The Main display's font row and its two pieces |
+| `settingsBorderPairs`, `settingsWrappingGrid`, `settingsScrollbackRow` | The Main display's border boxes, word wrapping grid and scrollback row |
 | `settingsColour_<stem>`, `settingsOpacity_<stem>` | A colour card's field and opacity box, `<stem>` being its Choose button's name after `pushButton_` (`settingsColour_lRed`, `settingsOpacity_mapGridColor`) |
 | `settingsDisplayConsoleColours`, `settingsMapConsoleColours` | The console colours' table with the preview beside it; `...Table` is the table alone |
 | `settingsDisplayColoursNormal`, `settingsDisplayColoursLight`, `settingsMapColoursNormal`, `settingsMapColoursLight` | The table's column headings |

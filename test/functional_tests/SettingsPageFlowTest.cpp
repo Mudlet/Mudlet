@@ -1627,6 +1627,72 @@ private slots:
 #endif
         verifyPageFitsTheReadingColumnInGermanAt13pt(qsl("privacy"));
     }
+
+    // A box for a four-digit number used to run the width of the card on a wide
+    // window. Every field on the Main display stays beside its label, in the
+    // leading half of its card, and the fields stacked in one column share it;
+    // right to left, all of that mirrored.
+    void test_theMainDisplayFieldsStayBesideTheirLabelsOnAWideWindow()
+    {
+        for (const Qt::LayoutDirection direction : {Qt::LeftToRight, Qt::RightToLeft}) {
+            QVERIFY2(openPreferences(qsl("mainDisplay")), "the settings dialog never appeared");
+            mpPreferences->setLayoutDirection(direction);
+            mpPreferences->resize(1900, 1000);
+            qApp->processEvents();
+            const bool rightToLeft = direction == Qt::RightToLeft;
+            const auto onCard = [](const QWidget* pWidget) {
+                const QWidget* pCard = pWidget;
+                while (pCard && !qobject_cast<const QGroupBox*>(pCard)) {
+                    pCard = pCard->parentWidget();
+                }
+                return std::pair{pCard, QRect(pWidget->mapTo(pCard, QPoint(0, 0)), pWidget->size())};
+            };
+            const QList<std::pair<QWidget*, QWidget*>> pairs{{mpPreferences->label_displayFont, mpPreferences->fontComboBox_displayFont},
+                                                             {mpPreferences->label_displayFontSize, mpPreferences->spinBox_displayFontSize},
+                                                             {mpPreferences->label_26, mpPreferences->topBorderHeight},
+                                                             {mpPreferences->label_27, mpPreferences->bottomBorderHeight},
+                                                             {mpPreferences->label_29, mpPreferences->leftBorderWidth},
+                                                             {mpPreferences->label_28, mpPreferences->rightBorderWidth},
+                                                             {mpPreferences->label_wrap_at_spinBox, mpPreferences->wrap_at_spinBox},
+                                                             {mpPreferences->checkBox_undoServerWrap, mpPreferences->undo_server_wrap_width_spinBox},
+                                                             {mpPreferences->label_console_buffer_size_spinBox, mpPreferences->console_buffer_size_spinBox},
+                                                             {mpPreferences->label_controlCharacterHandling, mpPreferences->comboBox_controlCharacterHandling},
+                                                             {mpPreferences->doubleclick_ignore_label, mpPreferences->doubleclick_ignore_lineedit}};
+            for (const auto& [pLabel, pField] : pairs) {
+                const auto [pCard, field] = onCard(pField);
+                const QRect label = onCard(pLabel).second;
+                QVERIFY2(pCard && pCard->width() > 1200, qPrintable(qsl("SETUP: '%1' is not on a wide card").arg(pField->objectName())));
+                const bool leadingHalf = rightToLeft ? field.left() > pCard->width() / 2 : field.right() < pCard->width() / 2;
+                QVERIFY2(leadingHalf,
+                         qPrintable(qsl("'%1' reaches %2px across a %3px card").arg(pField->objectName()).arg(rightToLeft ? pCard->width() - field.left() : field.right()).arg(pCard->width())));
+                const bool afterItsLabel = rightToLeft ? field.right() < label.left() : field.left() > label.right();
+                QVERIFY2(afterItsLabel, qPrintable(qsl("'%1' is not on the trailing side of its label").arg(pField->objectName())));
+                QVERIFY2(qAbs(field.center().y() - label.center().y()) <= 1, qPrintable(qsl("'%1' is not level with its label").arg(pField->objectName())));
+            }
+            // A column each: the wrapping boxes, the two border boxes stacked under each other, the display options' two fields
+            for (const QList<QWidget*>& column : QList<QList<QWidget*>>{
+                         {mpPreferences->wrap_at_spinBox, mpPreferences->indent_wrapped_spinBox, mpPreferences->hanging_indent_wrapped_spinBox, mpPreferences->undo_server_wrap_width_spinBox},
+                         {mpPreferences->topBorderHeight, mpPreferences->leftBorderWidth},
+                         {mpPreferences->bottomBorderHeight, mpPreferences->rightBorderWidth},
+                         {mpPreferences->comboBox_controlCharacterHandling, mpPreferences->doubleclick_ignore_lineedit}}) {
+                for (QWidget* pField : column) {
+                    QCOMPARE(onCard(pField).second.left(), onCard(column.constFirst()).second.left());
+                    QCOMPARE(pField->width(), column.constFirst()->width());
+                }
+            }
+            delete mpPreferences;
+            mpPreferences = nullptr;
+        }
+    }
+
+    // 715px with the border boxes two pairs to a row however narrow the column
+    void test_theMainDisplayPageFitsTheReadingColumnInGermanAt13pt()
+    {
+#if !defined(Q_OS_MACOS)
+        QSKIP("the 13pt interface font this case measures is macOS's own; elsewhere the family falls back to one whose widths say nothing about it");
+#endif
+        verifyPageFitsTheReadingColumnInGermanAt13pt(qsl("mainDisplay"));
+    }
 };
 
 #include "SettingsPageFlowTest.moc"
