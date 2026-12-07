@@ -50,7 +50,7 @@ function Geyser.CommandLine:setStyleSheet(css)
   self.stylesheet = css
 end
 
---- Sets the grey hint shown while the command-line is empty
+--- Sets the dimmed hint shown while the command-line is empty
 -- see: https://wiki.mudlet.org/w/Manual:Lua_Functions#setCmdLinePlaceholder
 -- @param text the hint, or "" to show none
 -- @return true, or nil+error if there is no command-line by this name
