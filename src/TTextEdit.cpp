@@ -1901,6 +1901,14 @@ void TTextEdit::paintNothing(const QRect& r)
     update();
 }
 
+// Nothing re-measures a pane that a move or a growing window shows more of, so this guesses generously, but no wider
+// than the pane, as the cached screen is built this wide; a sliver still shows part of a column, and the main console keeps updateScreenView()'s 40.
+int TTextEdit::fallbackScreenWidth() const
+{
+    const int narrowest = mpConsole->getType() == TConsole::MainConsole ? 40 : 1;
+    return std::clamp(drawnColumnCount(), narrowest, 100);
+}
+
 void TTextEdit::paintEvent(QPaintEvent* e)
 {
     mSincePaint.restart();
@@ -1924,7 +1932,7 @@ void TTextEdit::paintEvent(QPaintEvent* e)
 
     if (mScreenHeight <= 0 || mScreenWidth <= 0) {
         mScreenHeight = height() / mFontHeight;
-        mScreenWidth = 100;
+        mScreenWidth = fallbackScreenWidth();
         if (mScreenHeight <= 0) {
             paintNothing(rect);
             return;
@@ -2800,7 +2808,7 @@ bool TTextEdit::establishSelectedText()
 
     if (mScreenHeight <= 0 || mScreenWidth <= 0) {
         mScreenHeight = height() / mFontHeight;
-        mScreenWidth = 100;
+        mScreenWidth = fallbackScreenWidth();
         if (mScreenHeight <= 0) {
             qWarning().nospace() << "TTextEdit::establishSelectedText() ERROR - pane is only " << height() << "px high, too short for a line of text";
             return false;
