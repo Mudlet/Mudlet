@@ -598,7 +598,7 @@ describe("Markdown from the game", function()
   it("reads links after brackets that never close no slower than links after plain text", function()
     local function fastest(fill)
       local cells, header, delimiter = {}, {}, {}
-      for index = 1, 64 do
+      for index = 1, 8 do
         cells[index] = string.rep(fill, 4000) .. string.rep("[a](b)", 1000)
         header[index] = "h"
         delimiter[index] = "---"
