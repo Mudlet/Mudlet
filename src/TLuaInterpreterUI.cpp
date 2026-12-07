@@ -3752,7 +3752,10 @@ int TLuaInterpreter::setCmdLineStyleSheet(lua_State* L)
     }
     if (isMain(name)) {
         TWindowRegistry::ScriptOrigin origin;
-        const QStringList setters = styleSheet.isEmpty() ? QStringList() : packagesOfCaller(L, host, &origin);
+        // The walk is only for the settings' notice, which names whoever set a font; every font property's name
+        // starts with "font", so a sheet without the word needs none
+        const bool canSetFont = styleSheet.contains(QLatin1String("font"), Qt::CaseInsensitive);
+        const QStringList setters = canSetFont ? packagesOfCaller(L, host, &origin) : QStringList();
         host.windowRegistry().setMainCommandLineStyleSheetSetters(setters);
         host.windowRegistry().setMainCommandLineStyleSheetOrigin(origin);
         emit host.signal_mainCommandLineStyleSheetChanged();

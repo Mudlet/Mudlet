@@ -56,6 +56,7 @@
 #include <QCursor>
 #include <QDataStream>
 #include <QDialog>
+#include <QRegularExpression>
 #include <QDockWidget>
 #include <QGuiApplication>
 #include <QIcon>
@@ -459,9 +460,32 @@ static bool sheetCanSetFont(const QString& styleSheet)
     return styleSheet.contains(QLatin1String("font"), Qt::CaseInsensitive);
 }
 
-bool TMainConsole::commandLineFontFromOwnSheet() const
+bool TMainConsole::commandLineFontFromOwnSheet(const CommandLineFontHold hold) const
 {
-    return mpCommandLine && sheetCanSetFont(mpCommandLine->styleSheet());
+    if (!mpCommandLine) {
+        return false;
+    }
+    // font-family, font-size, or the font shorthand, which sets both; font-weight and the like set neither
+    static const QRegularExpression fontProperty(qsl(R"((?<![\w-])font(-family|-size)?\s*:)"), QRegularExpression::CaseInsensitiveOption);
+    bool family = false;
+    bool size = false;
+    auto matches = fontProperty.globalMatch(mpCommandLine->styleSheet());
+    while (matches.hasNext()) {
+        const QString which = matches.next().captured(1).toLower();
+        family = family || which.isEmpty() || which == QLatin1String("-family");
+        size = size || which.isEmpty() || which == QLatin1String("-size");
+    }
+    switch (hold) {
+    case CommandLineFontHold::Family:
+        return family;
+    case CommandLineFontHold::Size:
+        return size;
+    case CommandLineFontHold::FamilyAndSize:
+        return family || size;
+    case CommandLineFontHold::None:
+        break;
+    }
+    return false;
 }
 
 TMainConsole::CommandLineFontHold TMainConsole::commandLineFontHeldBySheet() const

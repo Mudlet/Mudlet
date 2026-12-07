@@ -2605,7 +2605,7 @@ void dlgProfilePreferences::updateInputLineFontNotice()
     }
 
     // A font set by the profile's or the application's sheet is not the doing of whoever set the input line's own
-    const bool ownSheet = pConsole->commandLineFontFromOwnSheet();
+    const bool ownSheet = pConsole->commandLineFontFromOwnSheet(hold);
     const QStringList packages = ownSheet ? mpHost->windowRegistry().mainCommandLineStyleSheetSetters() : QStringList();
     QString text;
     if (packages.isEmpty()) {

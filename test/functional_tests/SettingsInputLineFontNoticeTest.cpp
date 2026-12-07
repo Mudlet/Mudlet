@@ -821,9 +821,19 @@ private slots:
         QTRY_VERIFY2(noticeShown(), "a size from the profile's sheet is not named");
         QCOMPARE(noticeText(), sizeWording());
 
+        // A sheet with no font in it is not looked into for who set it
         QVERIFY(runLua(qsl("inputLineFontNoticeSheet([[QPlainTextEdit { color: red; }]])")));
+        QCOMPARE(setters(), QStringList());
+        QTRY_COMPARE(noticeText(), sizeWording());
+
+        // Nor is a weight from the line's own sheet what holds the size
+        QVERIFY(runLua(qsl("inputLineFontNoticeSheet([[QPlainTextEdit { font-weight: bold; }]])")));
         QCOMPARE(setters(), QStringList{mPackage});
         QTRY_COMPARE(noticeText(), sizeWording());
+
+        // The family from the profile's sheet and only a weight from the line's own: the package is not named
+        QVERIFY(runLua(qsl("setProfileStyleSheet([[%1]])").arg(familySheet())));
+        QTRY_COMPARE(noticeText(), familyWording());
 
         QVERIFY(runLua(qsl("setProfileStyleSheet('')")));
         QTRY_VERIFY2(!noticeShown(), "the notice stayed once the profile's sheet was cleared");
