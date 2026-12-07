@@ -315,7 +315,7 @@ private slots:
         pPreferences->show();
         QVERIFY(QTest::qWaitForWindowExposed(pPreferences));
 
-        QList<QRgb> cards;
+        QList<QString> cards;
         QList<QSet<QRgb>> switchedOnInks;
         for (const enums::Appearance appearance : {enums::Appearance::dark, enums::Appearance::light}) {
             setAppearance(pPreferences, appearance);
@@ -324,11 +324,10 @@ private slots:
             }
             const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
             QCOMPARE(tokens.darkPage, appearance == enums::Appearance::dark);
-            // The console's window is never shown in a test, so the bar is drawn on its own
-            const QImage shot = pBar->grab().toImage();
-            const QRgb fill = shot.pixel(shot.width() / 2, qRound(3 * shot.devicePixelRatio()));
-            QVERIFY2(fill == tokens.card.rgb(), qPrintable(qsl("the find bar is painted %1 inside its border, not the card's %2").arg(describe(fill), describe(tokens.card.rgb()))));
-            cards << fill;
+            // The card is see-through over the text, and a grab of the bar on its own has nothing under it to read
+            const QString cardRule = uiDesign::rgba(tokens.card, TConsole::scmFindBarCardOpacity);
+            QVERIFY2(pBar->styleSheet().contains(cardRule), qPrintable(qsl("the find bar's sheet does not fill it with this appearance's card, %1").arg(cardRule)));
+            cards << cardRule;
             switchedOnInks << solidInks(glyphOf(pTimeStamps, QIcon::Normal, QIcon::On));
         }
         QVERIFY2(cards.first() != cards.last(), "both appearances have the one card tone, so the find bar cannot be seen to follow");
