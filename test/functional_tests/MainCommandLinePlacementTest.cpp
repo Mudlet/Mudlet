@@ -400,6 +400,19 @@ private:
         return uiDesign::themeTokens(palette).card;
     }
 
+    // What the see-through card over a point of the console paints: the card over the text pane behind it
+    QColor cardOver(const QColor& card, const QPoint& inConsole) const
+    {
+        QColor behind = mpHost->mBgColor;
+        for (TTextEdit* pPane : {console()->mLowerPane, console()->mUpperPane}) {
+            if (pPane && pPane->isVisible() && QRect(pPane->mapTo(console(), QPoint()), pPane->size()).contains(inConsole)) {
+                behind = TestPixels::sampled(TestPixels::shot(pPane), pPane->mapFrom(console(), inConsole));
+                break;
+            }
+        }
+        return uiDesign::blend(behind, card, TConsole::scmFindBarCardOpacity);
+    }
+
     static QWidget* topChildWidget(const QWidget* pParent)
     {
         const QObjectList& children = pParent->children();
@@ -1238,14 +1251,15 @@ private slots:
         }
         QWidget* pBar = findBar();
         // Inside the hairline, left of the search field
-        const auto cardShown = [this, pBar]() {
-            return TestPixels::sampled(TestPixels::shot(console()), pBar->mapTo(console(), QPoint(3, pBar->height() / 2)));
+        const auto spot = [this, pBar]() {
+            return pBar->mapTo(console(), QPoint(3, pBar->height() / 2));
         };
-        const auto verifyTheCard = [pBar, &cardShown](const QColor& card) {
-            QVERIFY2(pBar->styleSheet().contains(qsl("background-color: %1;").arg(card.name())),
-                     qPrintable(qsl("the find bar's sheet does not have the card %1: %2").arg(card.name(), pBar->styleSheet())));
-            const QColor shown = cardShown();
-            QVERIFY2(TestPixels::readsAs(shown, card, 2), qPrintable(qsl("the find bar is painted %1, not its card %2").arg(shown.name(), card.name())));
+        const auto verifyTheCard = [this, pBar, &spot](const QColor& card) {
+            const QString cardRule = uiDesign::rgba(card, TConsole::scmFindBarCardOpacity);
+            QVERIFY2(pBar->styleSheet().contains(qsl("background-color: %1;").arg(cardRule)), qPrintable(qsl("the find bar's sheet does not have the card %1: %2").arg(cardRule, pBar->styleSheet())));
+            const QColor shown = TestPixels::sampled(TestPixels::shot(console()), spot());
+            const QColor expected = cardOver(card, spot());
+            QVERIFY2(TestPixels::readsAs(shown, expected, 2), qPrintable(qsl("the find bar is painted %1, not its card over the text %2").arg(shown.name(), expected.name())));
         };
 
         const QColor cardBefore = inputLineCard(priorBackground, priorText);
@@ -1333,7 +1347,9 @@ private slots:
         for (QToolButton* pButton : {pEarlier, pLater, pClose}) {
             QCOMPARE(pButton->size(), QSize(footHeight, footHeight));
             const QColor rest = TestPixels::sampled(grabUnder(pButton), QPoint(pButton->width() / 2, 3));
-            QVERIFY2(TestPixels::readsAs(rest, card, 2), qPrintable(qsl("%1 is painted %2 above its glyph at rest, not the bar's card %3").arg(pButton->objectName(), rest.name(), card.name())));
+            const QColor expected = cardOver(card, pButton->mapTo(console(), QPoint(pButton->width() / 2, 3)));
+            QVERIFY2(TestPixels::readsAs(rest, expected, 2),
+                     qPrintable(qsl("%1 is painted %2 above its glyph at rest, not the bar's card %3").arg(pButton->objectName(), rest.name(), expected.name())));
             QCOMPARE(solidInks(pButton->icon()), footInks);
         }
     }

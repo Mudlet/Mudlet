@@ -238,6 +238,8 @@ public:
     // Floating over the bottom right of the text: the Central Debug Console's, and the main console's once a placed
     // command line has needed one.
     QPointer<QWidget> mpFindBar;
+    // The bar's card lets the text behind it show through, so a rule or a line under it still reads as one
+    static constexpr qreal scmFindBarCardOpacity = 0.8;
 
     // Empty for the main console, whose model is its Host's, as Host runs triggers through it; other consoles own theirs.
     // The members below alias the model, so these must be declared first.

@@ -76,11 +76,15 @@ QString searchControlsStyleSheet(const QString& scope, const uiDesign::ThemeToke
     return uiDesign::inputStyleSheet(tokens, contentHeight, scope) + uiDesign::iconButtonStyleSheet(scope + qsl(" > QToolButton"), tokens);
 }
 
-// A find bar floating over the text is a card: the card tone inside the border hairline, at the panel's corners
+// A find bar floating over the text is a card: the card tone, see-through, inside the border hairline, at the panel's corners
 QString findBarCardStyleSheet(const QString& selector, const uiDesign::ThemeTokens& tokens)
 {
     return qsl("%1 { background-color: %2; border: %3px solid %4; border-radius: %5px; }")
-            .arg(selector, tokens.card.name(), QString::number(uiDesign::scmInputBorderWidth), tokens.border.name(), QString::number(uiDesign::scmRadiusPanel));
+            .arg(selector,
+                 uiDesign::rgba(tokens.card, TConsole::scmFindBarCardOpacity),
+                 QString::number(uiDesign::scmInputBorderWidth),
+                 tokens.border.name(),
+                 QString::number(uiDesign::scmRadiusPanel));
 }
 } // namespace
 
