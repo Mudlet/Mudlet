@@ -638,6 +638,10 @@ void TTextEdit::showNewLines()
             return;
         }
 
+        if (TLuaInterpreter::speechSilenced()) {
+            return;
+        }
+
         // content has been added
         for (int i = previousOldScrollPos; i < mOldScrollPos; i++) {
             const QString& lineText = mpBuffer->line(i);
