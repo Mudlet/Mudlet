@@ -41,6 +41,8 @@
  * Run with: ctest -R EditorAutoCompleteFocusTest -V
  */
 
+#include <QAccessible>
+#include <QAction>
 #include <QFocusEvent>
 #include <QLineEdit>
 #include <QListWidget>
@@ -67,6 +69,17 @@
 
 using namespace std::chrono_literals;
 
+// Before Qt 6.10, QAccessible::setActive() left the platform inactive, so with no screen
+// reader isActive() stays false and the handler rightly announces nothing
+#if QT_VERSION < QT_VERSION_CHECK(6, 10, 0)
+#define SKIP_UNLESS_ACCESSIBILITY_ACTIVE()                                                                                                                                                             \
+    if (!QAccessible::isActive()) {                                                                                                                                                                    \
+        QSKIP("before Qt 6.10, QAccessible::setActive(true) does not make isActive() true without a screen reader");                                                                                   \
+    }
+#else
+#define SKIP_UNLESS_ACCESSIBILITY_ACTIVE()
+#endif
+
 class EditorAutoCompleteFocusTest : public QObject
 {
     Q_OBJECT
@@ -91,6 +104,40 @@ private:
             }
             return false;
         }
+    };
+
+    // Records the objects that QAccessible::Focus events name - what a screen
+    // reader follows, as opposed to where Qt's keyboard focus is
+    class FocusEventRecorder
+    {
+    public:
+        FocusEventRecorder()
+        : mWasActive(QAccessible::isActive())
+        {
+            smObjects.clear();
+            mPreviousHandler = QAccessible::installUpdateHandler(&record);
+            QAccessible::setActive(true);
+        }
+        ~FocusEventRecorder()
+        {
+            QAccessible::installUpdateHandler(mPreviousHandler);
+            QAccessible::setActive(mWasActive);
+        }
+        QObject* last() const { return smObjects.isEmpty() ? nullptr : smObjects.constLast(); }
+        QList<QObject*> since(qsizetype index) const { return smObjects.mid(index); }
+        qsizetype count() const { return smObjects.size(); }
+
+    private:
+        static void record(QAccessibleEvent* pEvent)
+        {
+            if (pEvent->type() == QAccessible::Focus) {
+                smObjects.append(pEvent->object());
+            }
+        }
+
+        inline static QList<QObject*> smObjects;
+        QAccessible::UpdateHandler mPreviousHandler = nullptr;
+        bool mWasActive = false;
     };
 
     QTemporaryDir mConfigDir;
@@ -125,6 +172,8 @@ private:
         provider->add(qsl("qazautoone"), 3, qsl("qazautoone()"));
         provider->add(qsl("qazautotwo"), 3, qsl("qazautotwo()"));
         provider->add(qsl("qazautothree"), 3, qsl("qazautothree()"));
+        provider->add(qsl("wsxbase"), 3, qsl("wsxbase()"));
+        provider->add(qsl("wsxbaseextra"), 3, qsl("wsxbaseextra()"));
         edbee::Edbee::instance()->autoCompleteProviderList()->giveProvider(provider);
     }
 
@@ -155,6 +204,9 @@ private:
         QTest::qWait(10ms);
         pComponent->setFocus();
         QTest::qWait(10ms);
+        // edbee suppresses the popup after an Escape until it sees a key typed on an empty word
+        QTest::keyClick(pComponent, Qt::Key_Space);
+        pEditor->textDocument()->setText(QString());
         QTest::keyClicks(pComponent, prefix);
 
         if (!QTest::qWaitFor(&popupIsOpen, 2s)) {
@@ -172,7 +224,7 @@ private:
     // The popup's own window, so Qt's popup routing is what delivers the key.
     // Reports rather than QVERIFYing: a popup that is not there would leave
     // the rest of the case measuring nothing.
-    bool pressInPopup(Qt::Key key)
+    bool pressInPopup(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier)
     {
         auto* popup = QApplication::activePopupWidget();
         if (!popup || !popup->isVisible()) {
@@ -182,7 +234,13 @@ private:
         if (!window) {
             return false;
         }
-        QTest::keyClick(window, key);
+        if (modifiers == Qt::NoModifier) {
+            QTest::keyClick(window, key);
+        } else {
+            // keyClick() would press the modifier on its own first, which closes the popup
+            QTest::simulateEvent(window, true, key, modifiers, QString(), false);
+            QTest::simulateEvent(window, false, key, modifiers, QString(), false);
+        }
         QTest::qWait(10ms);
         return true;
     }
@@ -360,6 +418,123 @@ private slots:
         QCOMPARE(mpEditor->textDocument()->text(), qsl("%1t").arg(manyWordPrefix()));
         QVERIFY2(QApplication::activePopupWidget() == mpMenu, "typing a letter closed the popup instead of narrowing it");
         QVERIFY2(focusStayedWithEditor(), "typing a letter moved the keyboard focus off the editor");
+    }
+
+    // The list announces each suggestion as the accessibility focus, so closing
+    // the popup has to announce the editor again: Qt gives the keyboard back to
+    // it silently, and a screen reader is otherwise left on a suggestion in a
+    // window that is gone.
+    void test_acceptingASuggestionGivesTheScreenReaderTheEditorBack()
+    {
+        FocusEventRecorder recorder;
+        SKIP_UNLESS_ACCESSIBILITY_ACTIVE();
+        QVERIFY2(openPopupFor(manyWordPrefix(), 3), "the autocomplete popup never came up with the three planted suggestions");
+        QVERIFY2(recorder.last() == mpList, "the suggestion list did not announce its current row, so there is nothing for the editor to take back");
+        QVERIFY(mpList->currentItem());
+        const QString suggestion = mpList->currentItem()->text();
+
+        QVERIFY2(pressInPopup(Qt::Key_Tab), "the popup was not there to take the Tab key");
+        QVERIFY2(!popupIsOpen(), "Tab did not accept the suggestion");
+        QCOMPARE(mpEditor->textDocument()->text(), suggestion);
+        QVERIFY2(recorder.last() == mpEditorComponent, "accepting a suggestion left the screen reader on the closed suggestion list");
+    }
+
+    // Accepting a word that is itself a prefix of others reopens the popup at once;
+    // announcing the editor in between would be cut off by the next suggestion
+    void test_acceptingIntoAReopenedPopupDoesNotAnnounceTheEditor()
+    {
+        FocusEventRecorder recorder;
+        SKIP_UNLESS_ACCESSIBILITY_ACTIVE();
+        QVERIFY2(openPopupFor(qsl("wsx"), 2), "the autocomplete popup never came up with the two planted wsx suggestions");
+        while (mpList->currentItem() && mpList->currentItem()->text() != qsl("wsxbase") && mpList->currentRow() < mpList->count() - 1) {
+            QVERIFY(pressInPopup(Qt::Key_Down));
+        }
+        QVERIFY(mpList->currentItem());
+        QCOMPARE(mpList->currentItem()->text(), qsl("wsxbase"));
+        const qsizetype before = recorder.count();
+
+        QVERIFY2(pressInPopup(Qt::Key_Tab), "the popup was not there to take the Tab key");
+        QCOMPARE(mpEditor->textDocument()->text(), qsl("wsxbase"));
+        QVERIFY2(popupIsOpen(), "accepting a word with longer completions did not reopen the popup");
+        QVERIFY2(!recorder.since(before).contains(mpEditorComponent), "the editor was announced although the popup reopened straight away");
+        QVERIFY2(recorder.last() == mpList, "the reopened popup did not announce its current suggestion");
+    }
+
+    void test_typingPastThePopupGivesTheScreenReaderTheEditorBack()
+    {
+        FocusEventRecorder recorder;
+        SKIP_UNLESS_ACCESSIBILITY_ACTIVE();
+        QVERIFY2(openPopupFor(manyWordPrefix(), 3), "the autocomplete popup never came up with the three planted suggestions");
+        QVERIFY2(recorder.last() == mpList, "the suggestion list did not announce its current row, so there is nothing for the editor to take back");
+
+        auto* window = QApplication::activePopupWidget()->windowHandle();
+        QVERIFY(window);
+        QTest::keyClick(window, '(');
+        QTest::qWait(10ms);
+
+        QVERIFY2(!popupIsOpen(), "a character that cannot be part of a name did not close the popup");
+        QCOMPARE(mpEditor->textDocument()->text(), qsl("%1(").arg(manyWordPrefix()));
+        QVERIFY2(recorder.last() == mpEditorComponent, "typing past the popup left the screen reader on the closed suggestion list");
+    }
+
+    // Keyboard focus stays on the editor, so a shortcut scoped around it - the
+    // script editor closes its find bar on Escape - would take Escape from the popup
+    void test_escapeClosesThePopupDespiteAnEscapeShortcutAroundTheEditor()
+    {
+        auto* closeFindBar = new QAction(mpArea);
+        closeFindBar->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+        closeFindBar->setShortcut(QKeySequence(QKeySequence::Cancel));
+        mpArea->addAction(closeFindBar);
+        auto removeAction = qScopeGuard([&] {
+            delete closeFindBar;
+        });
+        int triggered = 0;
+        connect(closeFindBar, &QAction::triggered, this, [&] {
+            ++triggered;
+        });
+
+        QVERIFY2(openPopupFor(manyWordPrefix(), 3), "the autocomplete popup never came up with the three planted suggestions");
+        QVERIFY2(pressInPopup(Qt::Key_Escape), "the popup was not there to take the Escape key");
+
+        QVERIFY2(!popupIsOpen(), "Escape did not close the autocomplete popup");
+        QCOMPARE(triggered, 0);
+        QCOMPARE(mpEditor->textDocument()->text(), manyWordPrefix());
+        QVERIFY2(focusStayedWithEditor(), "closing the popup with Escape moved the keyboard focus off the editor");
+
+        // with the popup gone, Escape is the shortcut's again
+        QTest::keyClick(mpEditorComponent, Qt::Key_Escape);
+        QCOMPARE(triggered, 1);
+    }
+
+    // Shortcuts scoped around the editor on modified completion keys must still
+    // fire while the popup is open, rather than being taken as plain Tab or Up
+    void test_modifiedCompletionKeysStillReachTheEditorShortcuts()
+    {
+        int triggered = 0;
+        QList<QAction*> actions;
+        for (const QKeySequence& sequence : {QKeySequence(Qt::CTRL | Qt::Key_Tab), QKeySequence(Qt::ALT | Qt::Key_Up)}) {
+            auto* action = new QAction(mpArea);
+            action->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+            action->setShortcut(sequence);
+            mpArea->addAction(action);
+            connect(action, &QAction::triggered, this, [&] {
+                ++triggered;
+            });
+            actions << action;
+        }
+        auto removeActions = qScopeGuard([&] {
+            qDeleteAll(actions);
+        });
+
+        QVERIFY2(openPopupFor(manyWordPrefix(), 3), "the autocomplete popup never came up with the three planted suggestions");
+        QVERIFY2(pressInPopup(Qt::Key_Tab, Qt::ControlModifier), "the popup was not there to take Ctrl+Tab");
+        QCOMPARE(triggered, 1);
+        QCOMPARE(mpEditor->textDocument()->text(), manyWordPrefix());
+
+        QVERIFY2(openPopupFor(manyWordPrefix(), 3), "the autocomplete popup did not come back for Alt+Up");
+        QVERIFY2(pressInPopup(Qt::Key_Up, Qt::AltModifier), "the popup was not there to take Alt+Up");
+        QCOMPARE(triggered, 2);
+        QCOMPARE(mpEditor->textDocument()->text(), manyWordPrefix());
     }
 
     // The attribute that keeps the popup window from taking the window
