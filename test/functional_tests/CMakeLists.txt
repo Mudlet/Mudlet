@@ -313,6 +313,7 @@ set(EDITOR_GROUP_TEST_SOURCES
 
 # The map: its rooms and areas, its file format, and the mapper widget
 set(MAP_GROUP_TEST_SOURCES
+    AreaComboBoxTest.cpp
     EmbeddedMapperCreationTest.cpp
     MapAutosaveTest.cpp
     MapLabelColourWellTest.cpp
@@ -637,6 +638,10 @@ add_test(NAME ProfileSwitchMiniconsoleTestFromDockHints
     COMMAND $<TARGET_FILE:functional_window_tests> ProfileSwitchMiniconsoleTest
         test_aUserWindowDockedBelowTheFrontMapDockReachesAHiddenProfile)
 list(APPEND allFunctionalTestNames ProfileSwitchMiniconsoleTestFromDockHints)
+# The block element fills again at 125%, where the edges between a block's parts fall between device pixels
+add_test(NAME GlyphOverflowTestAt125Percent
+    COMMAND $<TARGET_FILE:functional_window_tests> GlyphOverflowTest test_blockElementsFillExactlyTheirPartOfTheCell)
+list(APPEND allFunctionalTestNames GlyphOverflowTestAt125Percent)
 # The headless blocking calls run again on Qt's own Unix event dispatcher, which, as Windows' and macOS' do, sleeps
 # once it has sent what was posted, where glib's returns: an answer given from a posted event must still end the wait
 if(USE_HEADLESS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -792,6 +797,7 @@ endif()
 # A buffer's default font gives the same row count for its pane's stale and laid-out
 # heights at 96 DPI; 72 DPI tells them apart
 set_property(TEST WindowStateGettersTest APPEND PROPERTY ENVIRONMENT "QT_FONT_DPI=72")
+set_property(TEST GlyphOverflowTestAt125Percent APPEND PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=1.25")
 
 # ResetProfileTest creates a full profile per test method, so it needs a longer
 # timeout than the default 60s

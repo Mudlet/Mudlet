@@ -78,6 +78,17 @@ public:
     std::optional<int> getAreaParent(int areaId) const;
     // Sorted by ID; with recursive, each child is followed by its own subtree. std::nullopt lists the top level
     QList<int> getAreaChildren(std::optional<int> areaId, bool recursive) const;
+    struct AreaListEntry
+    {
+        int areaId = 0;
+        // 0 at the top level
+        int depth = 0;
+        int parentId = 0;
+        bool hasChildren = false;
+    };
+    // The order the area selectors list areas in: each parent before its children, every level sorted by name
+    // ignoring case, then by ID
+    QList<AreaListEntry> areasInListOrder(bool showDefaultArea) const;
     const QList<TRoom*> getRoomPtrList() const;
     const QList<TArea*> getAreaPtrList() const;
     const QHash<int, TRoom*>& getRoomMap() const { return rooms; }
