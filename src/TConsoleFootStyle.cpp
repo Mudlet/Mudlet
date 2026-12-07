@@ -42,11 +42,11 @@ namespace {
 // The switch stands in the box QLineEdit gives a side widget, two pixels taller than its glyph
 constexpr int scmMatchCaseInset = 1;
 constexpr int scmLatencyPadding = 6;
-// The glyph, the Aa switch and the clear cross
-constexpr int scmSearchSideWidgets = 3;
 // At its narrowest the field drops the glyph and keeps the Aa switch, the clear cross and this many typed characters
 constexpr int scmSearchNarrowestSideWidgets = 2;
 constexpr int scmSearchNarrowestCharacters = 4;
+// Beside an empty field's placeholder: the glyph and the Aa switch, as the clear cross shows only with text
+constexpr int scmSearchSideWidgetsBesidePlaceholder = 2;
 // QLineEdit keeps this much between its text and its padding on either side (QLineEditPrivate::horizontalMargin)
 constexpr int scmLineEditTextMargin = 2;
 // Where Qt's stylesheet style puts a placeholder: the text colour at half its alpha
@@ -98,8 +98,9 @@ QString TConsole::latencyReadoutDisconnected()
 
 void TConsole::fitSearchGlyph()
 {
-    // Only the main console's field gets this narrow; there the glyph, which does nothing, is dropped so the words keep room
-    mpAction_searchGlyph->setVisible(mType != MainConsole || mpBufferSearchBox->width() >= mSearchPlaceholderRoom);
+    // Only the main console's field gets this narrow; there the glyph, which does nothing, is dropped so the words keep
+    // room. By width alone, so the words do not move aside as the first character is typed
+    mpAction_searchGlyph->setVisible(mType != MainConsole || mpBufferSearchBox->width() >= mSearchWidthForGlyph);
 }
 
 void TConsole::applyFootStyle()
@@ -158,10 +159,14 @@ void TConsole::applyFootStyle()
         const int sideWidget = uiDesign::scmIconButtonGlyphSize + 6 + uiDesign::scmIconButtonGlyphSize / 4;
         const int fieldChrome = lineEditChrome(mpBufferSearchBox);
         const QFontMetrics fieldMetrics = mpBufferSearchBox->fontMetrics();
-        mSearchPlaceholderRoom = fieldMetrics.horizontalAdvance(mpBufferSearchBox->placeholderText()) + scmSearchSideWidgets * sideWidget + fieldChrome;
-        // Well under that, so the field narrows before the console's least width grows; its size policy still gives it
-        // any room to spare. One pixel more for the cursor after the last character
-        mpBufferSearchBox->setMinimumWidth(fieldMetrics.horizontalAdvance(QString(scmSearchNarrowestCharacters, QLatin1Char('x'))) + 1 + scmSearchNarrowestSideWidgets * sideWidget + fieldChrome);
+        // The floor, so the field narrows before the console's least width grows; its size policy still gives it any room
+        // to spare. One pixel more for the cursor after the last character. With no text the cross is gone, and its room
+        // goes to the placeholder
+        const int floor = fieldMetrics.horizontalAdvance(QString(scmSearchNarrowestCharacters, QLatin1Char('x'))) + 1 + scmSearchNarrowestSideWidgets * sideWidget + fieldChrome;
+        mpBufferSearchBox->setMinimumWidth(floor);
+        // The glyph shows once it fits beside the floor's typed characters and the two widgets there, and while the field
+        // is empty its whole placeholder fits beside the glyph and the Aa switch
+        mSearchWidthForGlyph = std::max(floor + sideWidget, fieldMetrics.horizontalAdvance(mpBufferSearchBox->placeholderText()) + scmSearchSideWidgetsBesidePlaceholder * sideWidget + fieldChrome);
         fitSearchGlyph();
     } else {
         // Spelled from the name: DesignColourLiteralTest takes the first three letters of the written selector for a hex colour

@@ -312,7 +312,8 @@ Adopted (styled through `uiDesign`, guarded by the tests below):
   or `QLineEdit`, on the application or above the sheet's target, takes those controls
   (`uiDesign::scriptSheetTakes()`); `applyFootStyle()` runs again after `setAppStyleSheet()`
   and `setProfileStyleSheet()`. The search field narrows to a floor before the window's least
-  width grows, and the latency readout keeps one width connected or not; guarded by
+  width grows, its clear cross shows and takes room only while there is text, and the latency
+  readout keeps one width connected or not; guarded by
   `ConsoleFootDesignTest`
 
 Not yet adopted (platform or Fusion drawn; a new feature there still uses the recipes above

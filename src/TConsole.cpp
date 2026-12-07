@@ -655,6 +655,12 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
         auto* pAction_clear(qobject_cast<QAction*>(child));
         if (pAction_clear && pAction_clear->objectName() == QLatin1String("_q_qlineeditclearaction")) {
             connect(pAction_clear, &QAction::triggered, this, &TConsole::slot_clearSearchResults, Qt::QueuedConnection);
+            // Only while there is text, so the placeholder gets the cross's room. Qt shows the cross from the start at no
+            // opacity and keeps its room until the field has held text once; the cross follows the action's visibility
+            pAction_clear->setVisible(!mpBufferSearchBox->text().isEmpty());
+            connect(mpBufferSearchBox, &QLineEdit::textChanged, pAction_clear, [pAction_clear](const QString& text) {
+                pAction_clear->setVisible(!text.isEmpty());
+            });
             break;
         }
     }
