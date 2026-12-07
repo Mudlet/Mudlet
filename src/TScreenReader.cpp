@@ -119,9 +119,19 @@ void TScreenReader::selectBackend()
         }
         prism_backend_free(backend);
     }
-    // Timed from the end, as probing a hung screen reader can itself take seconds
-    mReselectWait = mpBackend ? scmFirstReselectWait : std::min(mReselectWait * 2, scmLongestReselectWait);
-    mSinceSelection.start();
+    mBusy = false;
+    if (mpBackend) {
+        mSinceTry.start();
+    } else {
+        waitLonger();
+    }
+}
+
+void TScreenReader::waitLonger()
+{
+    mWait = std::min(mWait * 2, scmLongestWait);
+    // Timed from the end, as a hung screen reader can take seconds to answer
+    mSinceTry.start();
 }
 
 bool TScreenReader::speak(const QString& text)
@@ -131,18 +141,27 @@ bool TScreenReader::speak(const QString& text)
         QElapsedTimer sending;
         sending.start();
         if (send(utf8)) {
+            mBusy = false;
+            mWait = scmFirstWait;
             return true;
         }
-        freeBackend();
-        // A reply that timed out, rather than a refusal: the text is still queued with the screen reader
-        return sending.durationElapsed() >= scmFirstReselectWait;
+        if (sending.durationElapsed() < scmFirstWait) {
+            freeBackend();
+            return false;
+        }
+        // A reply that timed out, rather than a refusal: the text is still queued with the screen reader, which is busy
+        mBusy = true;
+        waitLonger();
+        return true;
     };
-    if (mpBackend && deliver()) {
+    // Each probe that finds no screen reader, and each line a busy one is slow to take, doubles the wait before the
+    // next try, so one that is gone or hung does not hold up every line
+    const bool waiting = mSinceTry.isValid() && mSinceTry.durationElapsed() < mWait;
+    if (mpBackend && !(mBusy && waiting) && deliver()) {
         return true;
     }
-    // The screen reader may have quit, been swapped for another or come back since Prism last polled; each
-    // probe that finds none waits longer before the next, so one that is gone or hung is not probed every line
-    if (!mpContext || (mSinceSelection.isValid() && mSinceSelection.durationElapsed() < mReselectWait)) {
+    // The screen reader may have quit, or been swapped for another, since Prism last polled
+    if (mpBackend || !mpContext || waiting) {
         return false;
     }
     selectBackend();

@@ -50,16 +50,19 @@ private:
     Q_INVOKABLE void selectBackend();
     void freeBackend();
     bool send(const QByteArray& utf8);
+    void waitLonger();
 
-    static constexpr std::chrono::milliseconds scmFirstReselectWait{1000};
-    static constexpr std::chrono::milliseconds scmLongestReselectWait{30000};
+    static constexpr std::chrono::milliseconds scmFirstWait{1000};
+    static constexpr std::chrono::milliseconds scmLongestWait{30000};
 
     PrismRegistry* mpRegistry = nullptr;
     PrismContext* mpContext = nullptr;
     PrismBackend* mpBackend = nullptr;
     bool mBraille = false;
-    QElapsedTimer mSinceSelection;
-    std::chrono::milliseconds mReselectWait = scmFirstReselectWait;
+    // The last line timed out, so the screen reader is kept but not sent to until the wait is over
+    bool mBusy = false;
+    QElapsedTimer mSinceTry;
+    std::chrono::milliseconds mWait = scmFirstWait;
 };
 
 #endif // MUDLET_TSCREENREADER_H

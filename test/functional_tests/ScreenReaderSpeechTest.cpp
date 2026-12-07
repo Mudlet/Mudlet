@@ -279,9 +279,28 @@ private slots:
         QVERIFY(smQtAnnouncements.isEmpty());
 
         smSlow.clear();
-        waitOutReselectPause();
+        waitOutReselectPause(1);
         mudlet::self()->announce(qsl("on time"));
         QCOMPARE(smSpoken.size(), 1);
+    }
+
+    void test_busyReaderIsNotWaitedOnEveryLine()
+    {
+        smSlow = {qsl("screen reader")};
+        mudlet::self()->announce(qsl("first"));
+        QElapsedTimer second;
+        second.start();
+        mudlet::self()->announce(qsl("second"));
+        QVERIFY(second.elapsed() < 500);
+        QCOMPARE(smQtAnnouncements, QStringList{qsl("second")});
+
+        smSlow.clear();
+        const qsizetype probes = smProbed.size();
+        waitOutReselectPause(1);
+        mudlet::self()->announce(qsl("third"));
+        QCOMPARE(smSpoken.size(), 1);
+        QCOMPARE(smSpoken.first().text, qsl("third"));
+        QCOMPARE(smProbed.size(), probes);
     }
 
     void test_htmlIsSpokenAsPlainText()
@@ -304,6 +323,9 @@ private slots:
 
     void test_lineGoesToTheReaderThatTookOver()
     {
+        waitOutReselectPause();
+        mudlet::self()->announce(qsl("here"));
+        smSpoken.clear();
         waitOutReselectPause();
         smMute = {qsl("screen reader")};
         smAbsent = {qsl("screen reader")};
