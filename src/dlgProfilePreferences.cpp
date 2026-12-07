@@ -2749,20 +2749,6 @@ static QWidget* layOutColourCard(QGroupBox* pCard, QGridLayout* pCardGrid, const
 // Narrower than this the preview shows too little of anything to judge a colour by
 static constexpr int scmColourPreviewMinimumWidth = 200;
 
-// The width a widget on a settings page has with the page's scroll bar showing, whether it is showing or not. A colour
-// card that wraps makes its page tall enough to need the bar, and the width the bar takes would hold it wrapped, so
-// the same window could show either arrangement.
-static int widthBesideScrollBar(const QWidget* pWidget)
-{
-    for (const QWidget* pAncestor = pWidget->parentWidget(); pAncestor; pAncestor = pAncestor->parentWidget()) {
-        if (const auto* pPage = qobject_cast<const QAbstractScrollArea*>(pAncestor)) {
-            const QScrollBar* pBar = pPage->verticalScrollBar();
-            return pBar->isVisibleTo(pPage) ? pWidget->width() : pWidget->width() - pBar->sizeHint().width();
-        }
-    }
-    return pWidget->width();
-}
-
 // Taken up at the width it needs plus the hysteresis and given up only below the width it needs, so a width at the
 // breakpoint keeps whichever it had
 static bool roomFor(const bool hadIt, const int width, const int needed, const int hysteresis)
@@ -2779,14 +2765,15 @@ static void offerColourPreview(QWidget* pConsoleColours, const int hysteresis)
     }
     QWidget* pTable = pBeside->itemAt(0)->widget();
     QWidget* pPreview = pBeside->itemAt(1)->widget();
-    const int besideTable = widthBesideScrollBar(pConsoleColours) - pTable->sizeHint().width() - pBeside->spacing();
+    const int besideTable = pConsoleColours->width() - pTable->sizeHint().width() - pBeside->spacing();
     const bool fits = roomFor(!pPreview->isHidden(), besideTable, scmColourPreviewMinimumWidth, hysteresis);
     if (pPreview->isHidden() == fits) {
         pPreview->setVisible(fits);
     }
 }
 
-// Two pairs to a row, the map's two columns side by side, and the previews follow the page's width and nothing else
+// Two pairs to a row, the map's two columns side by side, and the previews follow the page's width and nothing else.
+// Every page keeps its scroll bar's room whether the bar shows or not, so a card's own width already excludes it.
 void dlgProfilePreferences::arrangeColourCards()
 {
     for (QWidget* pColours : {mpWidget_displayColours, mpWidget_mapColours}) {
@@ -2795,7 +2782,7 @@ void dlgProfilePreferences::arrangeColourCards()
             continue;
         }
         const bool hadTwo = pGrid->pairsPerRow() == uiDesign::PairGridLayout::PairsPerRow::Two;
-        const bool two = roomFor(hadTwo, widthBesideScrollBar(pColours), pGrid->sizeHint().width(), scmColourArrangementHysteresis);
+        const bool two = roomFor(hadTwo, pColours->width(), pGrid->sizeHint().width(), scmColourArrangementHysteresis);
         pGrid->setPairsPerRow(two ? uiDesign::PairGridLayout::PairsPerRow::Two : uiDesign::PairGridLayout::PairsPerRow::One);
     }
     for (QWidget* pConsoleColours : {mpWidget_displayConsoleColours, mpWidget_mapConsoleColours}) {
