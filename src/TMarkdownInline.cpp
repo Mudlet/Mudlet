@@ -429,9 +429,10 @@ int Line::closeLink(const int at)
     removeRange(opener.pos, textFrom);
     removeRange(at, close + 1);
     addLink(textFrom, at, destination, title);
+    // Openers are only ever made inactive from the top down, so the ones below the first inactive one are inactive already
     if (!opener.image) {
-        for (Opener& earlier : mOpeners) {
-            earlier.active = false;
+        for (auto earlier = mOpeners.rbegin(); earlier != mOpeners.rend() && earlier->active; ++earlier) {
+            earlier->active = false;
         }
     }
     return close + 1;
