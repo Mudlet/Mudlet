@@ -3205,6 +3205,7 @@ bool TMap::readXmlMapFile(QFile& file, QString* errMsg)
 
     // No need to call audit() as XMLimport::importPackage() does it!
     // audit() produces the successful ending [ OK ] message...!
+    // Here, not in the import, as the import can still fail after reading the <map> element
     announceMapLoaded(success);
 
     if (!success && errMsg) {
