@@ -490,7 +490,8 @@ private slots:
         QVERIFY(heading.cellAt(cell.center()).onText);
     }
 
-    // The pulse and the caret draw over the heading's own colour, which is the quiet one
+    // The pulse draws over the heading's own colour, which is the quiet one; the caret keeps the full colour, as a
+    // selection does, since the quiet one is chosen against the page and not against the caret
     void test_aBlinkingSixthLevelHeadingStaysQuiet()
     {
         TBuffer& buffer = mpConsole->buffer;
@@ -507,7 +508,7 @@ private slots:
         const int steady = heading.mDrawStart + static_cast<int>(heading.displayText().indexOf(qsl("steady")));
         heading.addCaretRun(caret, buffer, head, heading.mDrawStart, steady);
         QCOMPARE(caret.size(), 1);
-        QCOMPARE(caret.constFirst().format.foreground().color().rgb(), style.headingMuted.rgb());
+        QCOMPARE(caret.constFirst().format.foreground().color().rgb(), style.foreground.rgb());
     }
 
     void test_aCodeSpanTheGameColouredHasNoPanelRoundIt()

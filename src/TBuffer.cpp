@@ -12370,55 +12370,73 @@ QString TBuffer::spokenLine(const int lineNumber) const
     if (pBlock->kind != TMarkdownBlock::Kind::TableRow || (markdownBuffer.at(lineNumber) == 0 && wrapsFromPreviousLine(lineNumber))) {
         return {};
     }
-    const TMarkdownBlock* pHeader = nullptr;
-    QString headerText;
-    // Rows a script edited carry no tag, so they are passed over rather than taken for the table's end
-    for (int line = lineNumber - 1; line >= 0 && line >= lineNumber - TMarkdownParser::csmMaxHeldRows * 4; --line) {
-        const TMarkdownBlock* pAbove = markdownBlock(line);
-        if (!pAbove) {
-            continue;
-        }
-        if (pAbove->table != pBlock->table) {
-            break;
-        }
-        if (pAbove->kind == TMarkdownBlock::Kind::TableHeader) {
-            pHeader = pAbove;
-            headerText = markdownParagraphText(line);
-            break;
+    int headerLine = -1;
+    if (mSpokenHeaderTable == pBlock->table && mSpokenHeaderLineId - mLinesTrimmedTotal < lineNumber) {
+        // A table's one header stays where it was found until trimmed, or a script deletes or inserts lines above it
+        const qint64 cached = mSpokenHeaderLineId - mLinesTrimmedTotal;
+        const TMarkdownBlock* pCached = cached >= 0 ? markdownBlock(static_cast<int>(cached)) : nullptr;
+        if (pCached && pCached->kind == TMarkdownBlock::Kind::TableHeader && pCached->table == pBlock->table) {
+            headerLine = static_cast<int>(cached);
         }
     }
+    if (headerLine < 0) {
+        // Rows a script edited carry no tag, so they are passed over rather than taken for the table's end
+        for (int line = lineNumber - 1; line >= 0; --line) {
+            const TMarkdownBlock* pAbove = markdownBlock(line);
+            if (!pAbove) {
+                continue;
+            }
+            if (pAbove->table != pBlock->table) {
+                break;
+            }
+            if (pAbove->kind == TMarkdownBlock::Kind::TableHeader) {
+                headerLine = line;
+                mSpokenHeaderTable = pBlock->table;
+                mSpokenHeaderLineId = line + mLinesTrimmedTotal;
+                break;
+            }
+        }
+    }
+    // Which characters of a paragraph's text are silenced, laid out as markdownParagraphText() joins its wrapped rows
+    const auto silencedIn = [this](const int head, const qsizetype length) {
+        std::vector<bool> silenced;
+        silenced.reserve(length);
+        for (int column = markdownHeadIndent(head); column < lineBuffer.at(head).size(); ++column) {
+            silenced.push_back(isCharacterSilenced(head, column));
+        }
+        for (int row = head + 1; row < lineBuffer.size() && markdownBuffer.at(row) == 0 && wrapsFromPreviousLine(row); ++row) {
+            silenced.insert(silenced.end(), wrapGapBefore(row), false);
+            for (int column = wrapIndentWidth(row); column < lineBuffer.at(row).size(); ++column) {
+                silenced.push_back(isCharacterSilenced(row, column));
+            }
+        }
+        return silenced;
+    };
+    const auto audible = [](const QString& text, const std::vector<bool>& silenced, const TMarkdownCell& cell) {
+        QString heard;
+        for (int position = cell.start; position < cell.start + cell.length && position < text.size(); ++position) {
+            if (position >= static_cast<int>(silenced.size()) || !silenced[position]) {
+                heard.append(text.at(position));
+            }
+        }
+        return heard;
+    };
+    const TMarkdownBlock* pHeader = headerLine >= 0 ? markdownBlock(headerLine) : nullptr;
+    const QString headerText = pHeader ? markdownParagraphText(headerLine) : QString();
+    const std::vector<bool> headerSilenced = pHeader ? silencedIn(headerLine, headerText.size()) : std::vector<bool>();
     const QString rowText = markdownParagraphText(lineNumber);
-    // Which characters of rowText are silenced, laid out as markdownParagraphText() joins the wrapped rows
-    std::vector<bool> silenced;
-    silenced.reserve(rowText.size());
-    for (int column = markdownHeadIndent(lineNumber); column < lineBuffer.at(lineNumber).size(); ++column) {
-        silenced.push_back(isCharacterSilenced(lineNumber, column));
-    }
-    for (int row = lineNumber + 1; row < lineBuffer.size() && markdownBuffer.at(row) == 0 && wrapsFromPreviousLine(row); ++row) {
-        silenced.insert(silenced.end(), wrapGapBefore(row), false);
-        for (int column = wrapIndentWidth(row); column < lineBuffer.at(row).size(); ++column) {
-            silenced.push_back(isCharacterSilenced(row, column));
-        }
-    }
+    const std::vector<bool> silenced = silencedIn(lineNumber, rowText.size());
     // The first cell names the row, so no column name goes before it
     const bool rowHeaders = mpMarkdown && mpMarkdown->mMessages.tableHints(pBlock->message).rowHeaders;
     QStringList cells;
     for (int column = 0; column < pBlock->cells.size(); ++column) {
         const TMarkdownCell& cell = pBlock->cells.at(column);
-        QString value;
-        for (int position = cell.start; position < cell.start + cell.length && position < rowText.size(); ++position) {
-            if (position >= static_cast<int>(silenced.size()) || !silenced[position]) {
-                value.append(rowText.at(position));
-            }
-        }
+        const QString value = audible(rowText, silenced, cell);
         // A cell a script silenced whole is left out, column name and all
         if (value.isEmpty() && cell.length > 0) {
             continue;
         }
-        QString name;
-        if (pHeader && column < pHeader->cells.size() && !(rowHeaders && column == 0)) {
-            name = headerText.mid(pHeader->cells.at(column).start, pHeader->cells.at(column).length);
-        }
+        const QString name = pHeader && column < pHeader->cells.size() && !(rowHeaders && column == 0) ? audible(headerText, headerSilenced, pHeader->cells.at(column)) : QString();
         if (!name.isEmpty()) {
             //: How a screen reader hears one cell of a table row from the game: the column's name, then the cell's text
             cells.append(QObject::tr("%1: %2").arg(name, value));
