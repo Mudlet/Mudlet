@@ -257,6 +257,7 @@ jobs:
           libassimp-dev \
           libboost-dev \
           libcurl4-openssl-dev \
+          libdbus-1-dev \
           libglu1-mesa-dev \
           libhunspell-dev \
           liblua5.1-0-dev \

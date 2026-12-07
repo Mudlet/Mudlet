@@ -1277,6 +1277,13 @@ if(USE_GUI)
       ${QT_APP_LIBS}
       ${LIB_MUDLET_TARGET})
 
+  if(USE_PRISM)
+    target_sources(${LIB_MUDLET_APP_TARGET} PRIVATE TScreenReader.cpp TScreenReader.h)
+    target_link_libraries(${LIB_MUDLET_APP_TARGET} PRIVATE prism::prism)
+    # PUBLIC: it changes mudlet's layout, which every target linking this library must agree on
+    target_compile_definitions(${LIB_MUDLET_APP_TARGET} PUBLIC INCLUDE_PRISM)
+  endif()
+
   # qt-tags-widget is listed in mudlet_app_SRCS/HDRS, not add_subdirectory()'d, as its own
   # project has install() rules; a file upstream adds or renames has to be listed there too.
   set_property(SOURCE ../3rdparty/qt-tags-widget/src/qtagedit.cpp APPEND PROPERTY

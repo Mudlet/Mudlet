@@ -275,6 +275,13 @@ include_optional_module(ENVIRONMENT_VARIABLE WITH_SPEECH_ENGINES
                         OPTION_VARIABLE USE_SPEECH_ENGINES
                         READABLE_NAME "Vosk and sherpa-onnx speech engine loading"
                         DEFAULT ${DESKTOP_ONLY_DEFAULT})
+# Speaks to the running screen reader directly, which keeps announcements going while Mudlet is in the
+# background; macOS is left out as VoiceOver gets the same announcement Qt already sends
+include_optional_module(ENVIRONMENT_VARIABLE WITH_PRISM
+                        OPTION_VARIABLE USE_PRISM
+                        READABLE_NAME "Prism screen reader speech"
+                        SUPPORTED_SYSTEMS "Linux"
+                                          "Windows")
 
 # Where CI/build-wasm-dependencies.sh keeps its stamps, under the prefix it built
 set(MUDLET_WASM_DEPS_STAMPS_SUBDIR share/mudlet-wasm-deps)
@@ -478,6 +485,29 @@ if(USE_GUI)
   endif()
 endif()
 add_subdirectory(3rdparty/communi)
+if(USE_GUI AND USE_PRISM)
+  git_submodule_init(
+    CHECK_FILE "3rdparty/prism/CMakeLists.txt" SUBMODULE_PATH "3rdparty/prism"
+    READABLE_NAME "Prism screen reader library")
+  # Prism creates this as an ON cache entry when it is missing, which would make every later untyped
+  # add_library() shared
+  if(NOT DEFINED CACHE{BUILD_SHARED_LIBS})
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build shared libraries")
+  endif()
+  block()
+    set(BUILD_SHARED_LIBS OFF)
+    set(PRISM_IPO OFF)
+    # Screen readers only: the speech engines would talk over the player's screen reader, and Prism's UIA
+    # backend sends the same notification NVDA drops from background apps
+    set(PRISM_BACKEND_DEFAULT OFF)
+    foreach(backend NVDA JAWS ZOOM_TEXT SENSE_READER PC_TALKER ZDSR BOY_PC_READER ORCA)
+      set(PRISM_ENABLE_${backend}_BACKEND AUTO)
+    endforeach()
+    # Always buildable, so configure does not stop when no screen reader backend can be built here
+    set(PRISM_ENABLE_NO_SPEECH_BACKEND ON)
+    add_subdirectory(3rdparty/prism EXCLUDE_FROM_ALL)
+  endblock()
+endif()
 if(USE_BUNDLED_LUA)
   add_subdirectory(3rdparty/lua51)
 endif()

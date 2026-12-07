@@ -366,6 +366,11 @@ if(USE_3DMAPPER)
     list(APPEND MAP_GROUP_TEST_SOURCES CameraAngleLimitTest.cpp CameraViewTest.cpp ExitSceneTest.cpp LabelTextureCacheTest.cpp LegacyMapPickTest.cpp LegacyMapZoomTest.cpp Map3DViewEditingTest.cpp Map3DViewInteractionTest.cpp Map3DViewSyncTest.cpp ModernMapperGeometryTest.cpp ModernMapperRenderTest.cpp ModernMapperSceneTest.cpp ModernRoomTextureTest.cpp)
 endif()
 
+# TScreenReader is only compiled into the library with Prism
+if(USE_PRISM)
+    list(APPEND WINDOW_GROUP_TEST_SOURCES ScreenReaderSpeechTest.cpp)
+endif()
+
 # Packages and modules: installing them, saving them and removing them
 set(PACKAGE_GROUP_TEST_SOURCES
     ActionBarPlacementTest.cpp
@@ -588,6 +593,9 @@ macro(add_grouped_test_binary target)
 endmacro()
 
 add_grouped_test_binary(functional_window_tests ${WINDOW_GROUP_TEST_SOURCES})
+if(USE_PRISM)
+    target_link_libraries(functional_window_tests PRIVATE prism::prism)
+endif()
 add_grouped_test_binary(functional_profile_tests ${PROFILE_GROUP_TEST_SOURCES})
 # Not a grouped source: it would get a ctest case of its own. It replaces fchmod() for the whole binary.
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")

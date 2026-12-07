@@ -61,6 +61,9 @@
 #include "TMedia.h"
 #include "TGameDetails.h"
 #include "TRoomDB.h"
+#if defined(INCLUDE_PRISM)
+#include "TScreenReader.h"
+#endif
 #include "TSpeechBridge.h"
 #include "TSpellChecker.h"
 #include "TTabBar.h"
@@ -1454,6 +1457,9 @@ void mudlet::init()
     // another window.
     mApplicationActive = qGuiApp->applicationState() == Qt::ApplicationActive;
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, &mudlet::slot_applicationStateChanged);
+#if defined(INCLUDE_PRISM)
+    mpScreenReader = new TScreenReader(this);
+#endif
     // A pinned command sits in whichever window the player is in, so moving
     // between Mudlet's own windows moves it. applicationStateChanged is not
     // that signal: Mudlet stays ApplicationActive while the player moves from
@@ -5103,6 +5109,7 @@ void mudlet::readLateSettings(const QSettings& settings)
         restyleToolBarIcons();
     }
     mShowTabConnectionIndicators = settings.value("showTabConnectionIndicators", QVariant(false)).toBool();
+    mSpeakInBackground = settings.value(qsl("screenReaderSpeaksInBackground"), true).toBool();
 
 
     // While maximized pos and size are what the window covers, not where it returns to. Otherwise they are
@@ -5602,6 +5609,7 @@ void mudlet::writeSettings()
     settings.setValue("invertMapZoom", mInvertMapZoom);
     settings.setValue(qsl("greyscaleIcons"), !mColouredIcons);
     settings.setValue("showTabConnectionIndicators", mShowTabConnectionIndicators);
+    settings.setValue(qsl("screenReaderSpeaksInBackground"), mSpeakInBackground);
     settings.setValue("showIconsInMenus", mShowIconsOnMenuCheckedState);
     settings.setValue("copyAsImageTimeout", mCopyAsImageTimeout);
     settings.setValue("interfaceLanguage", MudletApp::getInterfaceLanguage());
@@ -8989,6 +8997,16 @@ void mudlet::announce(const QString& text, const QString& processing, bool isPla
         convertor.setHtml(text);
         textToAnnounce = convertor.toPlainText();
     }
+
+#if defined(INCLUDE_PRISM)
+    if ((mApplicationActive || mSpeakInBackground) && !textToAnnounce.isEmpty()) {
+        // The "mostrecent" kinds drop whatever is still queued, as UI Automation does for them
+        const bool interrupt = processing == QLatin1String("importantmostrecent") || processing == QLatin1String("mostrecent");
+        if (mpScreenReader->speak(textToAnnounce, interrupt)) {
+            return;
+        }
+    }
+#endif
 
     QAccessibleAnnouncementEvent event(this, textToAnnounce);
 
