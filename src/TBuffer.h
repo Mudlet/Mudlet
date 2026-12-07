@@ -839,6 +839,10 @@ private:
     qint64 mNextLineId = 1;
     bool mLineIdsKept = false;
     qint64 mLinesTrimmedTotal = 0;
+    // Where spokenLine() last found a table's header, as a row plus mLinesTrimmedTotal, so each row of a long table
+    // does not search back to it again
+    mutable quint32 mSpokenHeaderTable = 0;
+    mutable qint64 mSpokenHeaderLineId = -1;
     QHash<int, qint64> mLinkIdIssuedAtLine;
     bool linkHoldsState(const int id) const;
     QSet<int> collectLiveLinkIdsResettingIssueLines();
