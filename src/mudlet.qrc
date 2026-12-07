@@ -188,6 +188,8 @@
         <file>icons/menu-reattach-windows.svg</file>
         <file>icons/menu-record-log.svg</file>
         <file>icons/menu-record-replay.svg</file>
+        <file>icons/menu-speech-off.svg</file>
+        <file>icons/menu-speech.svg</file>
         <file>icons/menu-timestamps.svg</file>
         <file>icons/menu-ui-tour.svg</file>
         <file>icons/menu-video-tutorials.svg</file>
