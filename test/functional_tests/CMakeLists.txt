@@ -842,6 +842,7 @@ set_tests_properties(ParagraphLayoutTest PROPERTIES TIMEOUT 300)
 set_tests_properties(DocumentSelectionTest PROPERTIES TIMEOUT 300)
 set_tests_properties(DocumentTableViewTest PROPERTIES TIMEOUT 300)
 set_tests_properties(DocumentCaretTest PROPERTIES TIMEOUT 300)
+set_tests_properties(MainWindowViewTest PROPERTIES TIMEOUT 300)
 
 # AppStartupTeardownTest starts the application eight times over, as far as
 # forwarding a link, and a sanitiser build spends seconds on each of those start-ups
