@@ -420,6 +420,26 @@ private slots:
         QVERIFY(hidden(qsl("inner line")));
     }
 
+    // A section between two others that has no lines but its summary is gone with it, and must not open a gap in the fold
+    void test_deletingAMiddleSummaryKeepsTheOuterFold()
+    {
+        send(marked(QString(),
+                    qsl("<details>\n<summary>Outer</summary>\n<details open>\n<summary>Middle</summary>\n<details open>\n<summary>Inner</summary>\ninner line\n</details>\n</details>\nouter tail\n</"
+                        "details>\n")));
+        QVERIFY(hidden(qsl("Inner")));
+        QVERIFY(runLua(qsl("moveCursor(0, %1) deleteLine()").arg(rowOf(qsl("Middle")))));
+        settle();
+        QCOMPARE(rowOf(qsl("Middle")), -1);
+        mSections.rowsRenumbered();
+        QVERIFY(hidden(qsl("Inner")));
+        QVERIFY(hidden(qsl("inner line")));
+        QSignalSpy changes(&mSections, &TDocumentSections::foldChanged);
+        QVERIFY(mSections.reveal(buffer(), rowOf(qsl("inner line"))));
+        QCOMPARE(changes.count(), 1);
+        QCOMPARE(changes.constFirst().constFirst().toLongLong(), rowOf(qsl("Outer")) + buffer().linesTrimmedTotal());
+        QVERIFY(!hidden(qsl("inner line")));
+    }
+
     void test_aSectionWithoutItsSummaryIsNotFolded()
     {
         send(section(qsl("Loot"), qsl("a sword\na shield\n")));

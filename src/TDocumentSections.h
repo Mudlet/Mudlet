@@ -87,8 +87,6 @@ private:
         // The last of its own lines read, which says when one with no summary has left the buffer
         qint64 lastLine = -1;
         bool startsOpen = false;
-        // The section around it, 0 for none
-        quint32 parent = 0;
         quint8 depth = 0;
     };
 
