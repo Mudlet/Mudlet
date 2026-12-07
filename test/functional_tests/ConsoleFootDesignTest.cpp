@@ -778,6 +778,31 @@ private slots:
         }
     }
 
+    // Each gap is part of the window's least width, so the foot keeps a narrower one than the find bars do
+    void test_theFootsControlsStandTwoPixelsApart()
+    {
+        TMainConsole* pConsole = console();
+        QWidget* pFoot = pConsole->findChild<QWidget*>(qsl("consoleFoot"));
+        QVERIFY(pFoot);
+        QCOMPARE(uiDesign::scmConsoleFootSpacing, 2);
+        QList<QWidget*> row{pConsole->mpBufferSearchBox};
+        for (const QString& name : {qsl("consoleSearchEarlier"), qsl("consoleSearchLater")}) {
+            row << buttonNamed(name);
+        }
+        row << pFoot->findChild<QWidget*>(qsl("consoleFootHairline"));
+        for (const QString& name : {qsl("consoleTimeStamps"), qsl("consoleReplay"), qsl("consoleLog"), qsl("consoleEmergencyStop")}) {
+            row << buttonNamed(name);
+        }
+        row << pConsole->mpLineEdit_networkLatency;
+        for (qsizetype i = 1; i < row.size(); ++i) {
+            QVERIFY(row.at(i - 1));
+            QVERIFY(row.at(i));
+            const int gap = row.at(i)->mapTo(pFoot, QPoint()).x() - (row.at(i - 1)->mapTo(pFoot, QPoint()).x() + row.at(i - 1)->width());
+            QVERIFY2(gap == uiDesign::scmConsoleFootSpacing,
+                     qPrintable(qsl("%1 stands %2 pixels after %3").arg(row.at(i)->objectName()).arg(gap).arg(row.at(i - 1)->objectName())));
+        }
+    }
+
     // Right to left the stop button stands on the readout's right, and the gap its words keep from it goes along
     void test_rightToLeftTheReadoutsWordsKeepTheirGapFromTheStopButton()
     {

@@ -749,7 +749,7 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
         pSearchGroup->setObjectName(qsl("consoleSearchGroup"));
         auto* pSearchGroupLayout = new QHBoxLayout(pSearchGroup);
         pSearchGroupLayout->setContentsMargins(0, 0, 0, 0);
-        pSearchGroupLayout->setSpacing(uiDesign::scmFindBarSpacing);
+        pSearchGroupLayout->setSpacing(uiDesign::scmConsoleFootSpacing);
         pSearchGroupLayout->addWidget(mpBufferSearchBox);
         // Ctrl+F leads here from a command line, so Escape leads back to it without reaching for the mouse
         auto* pShortcut_leaveSearch = new QShortcut(QKeySequence(Qt::Key_Escape), mpBufferSearchBox);
@@ -759,7 +759,7 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
         });
         pSearchGroupLayout->addWidget(mpBufferSearchUp);
         pSearchGroupLayout->addWidget(mpBufferSearchDown);
-        layoutButtonLayer->setSpacing(uiDesign::scmFindBarSpacing);
+        layoutButtonLayer->setSpacing(uiDesign::scmConsoleFootSpacing);
         layoutButtonLayer->addWidget(pSearchGroup);
         auto* pHairline = new QWidget(buttonLayer);
         pHairline->setObjectName(qsl("consoleFootHairline"));

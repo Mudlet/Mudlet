@@ -1546,6 +1546,11 @@ the splitter handle's grip.
   foot is restyled, on the field's resize and as its text changes; neither side
   widget changes the field's width, the splitter or the least width as it comes
   and goes.
+- The field, the buttons, the hairline and the readout stand
+  `scmConsoleFootSpacing` (2 px) apart, less than a find bar's
+  `scmFindBarSpacing`: the foot has eight such gaps, and each is part of the
+  window's least width. Two pixels still keep the fills of two switched-on
+  neighbours apart.
 - The latency readout is as wide as the longest of its two timing forms and the
   word for no connection, whatever it shows, so neither the buttons nor the
   console's least width move with the connection. A translation with a longer
