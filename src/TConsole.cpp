@@ -1615,14 +1615,14 @@ bool TConsole::scrollUp(int lines)
     return true;
 }
 
-void TConsole::scrollTo(int line)
+void TConsole::scrollTo(int line, const int column)
 {
     // A buffer is never drawn, so it never shows itself scrolled back - as TNullConsoleFrontend has it
     if (mType == Buffer || ((mType & (UserWindow | SubConsole)) && !mScrollingEnabled)) {
         return;
     }
     if (documentShown()) {
-        mpDocument->scrollTo(line);
+        mpDocument->scrollTo(line, column);
         return;
     }
 
@@ -2389,9 +2389,13 @@ void TConsole::slot_searchBufferUp()
     bool found = false;
     for (int searchY = mCurrentSearchResult - 1; searchY >= 0; --searchY) {
         int searchX = -1;
+        int firstHit = -1;
         do {
             searchX = buffer.lineBuffer[searchY].indexOf(mSearchQuery, searchX + 1, ((mSearchOptions & enums::BufferSearchOptionCaseSensitive) ? Qt::CaseSensitive : Qt::CaseInsensitive));
             if (searchX > -1) {
+                if (firstHit < 0) {
+                    firstHit = searchX;
+                }
                 buffer.applyAttribute(QPoint(searchX, searchY), QPoint(searchX + mSearchQuery.size(), searchY), TChar::Found, true);
                 if (mpHost->getF3SearchEnabled()) {
                     focusOnSearchResultAndAnnounce(searchX, searchY);
@@ -2407,7 +2411,7 @@ void TConsole::slot_searchBufferUp()
                 mpDocument->revealRow(searchY);
             }
             // Rows on the page can be any height, so those below a hit could push it off; there its own paragraph goes last
-            scrollTo(std::min(searchY + (documentShown() ? 1 : 3), buffer.getLastLineNumber()));
+            scrollTo(std::min(searchY + (documentShown() ? 1 : 3), buffer.getLastLineNumber()), firstHit + static_cast<int>(mSearchQuery.size()) - 1);
             mUpperPane->forceUpdate();
             if (documentShown()) {
                 mpDocument->forceUpdate();
@@ -2439,9 +2443,13 @@ void TConsole::slot_searchBufferDown()
     bool found = false;
     for (int searchY = mCurrentSearchResult + 1; searchY < buffer.lineBuffer.size(); ++searchY) {
         int searchX = -1;
+        int firstHit = -1;
         do {
             searchX = buffer.lineBuffer[searchY].indexOf(mSearchQuery, searchX + 1, ((mSearchOptions & enums::BufferSearchOptionCaseSensitive) ? Qt::CaseSensitive : Qt::CaseInsensitive));
             if (searchX > -1) {
+                if (firstHit < 0) {
+                    firstHit = searchX;
+                }
                 buffer.applyAttribute(QPoint(searchX, searchY), QPoint(searchX + mSearchQuery.size(), searchY), TChar::Found, true);
                 if (mpHost->getF3SearchEnabled()) {
                     focusOnSearchResultAndAnnounce(searchX, searchY);
@@ -2457,7 +2465,7 @@ void TConsole::slot_searchBufferDown()
                 mpDocument->revealRow(searchY);
             }
             // Rows on the page can be any height, so those below a hit could push it off; there its own paragraph goes last
-            scrollTo(std::min(searchY + (documentShown() ? 1 : 3), buffer.getLastLineNumber()));
+            scrollTo(std::min(searchY + (documentShown() ? 1 : 3), buffer.getLastLineNumber()), firstHit + static_cast<int>(mSearchQuery.size()) - 1);
             mUpperPane->forceUpdate();
             if (documentShown()) {
                 mpDocument->forceUpdate();
