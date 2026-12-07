@@ -2761,6 +2761,8 @@ void Host::stopAllTriggers()
     // Closing stops everything too, as the windows that would show it are being let go
     if (!mIsClosingDown) {
         emit signal_emergencyStopChanged(true);
+        //: Announced to screen readers when the emergency stop is switched on, halting all triggers, aliases, timers and keys
+        announceEmergencyStop(tr("Emergency stop engaged."));
     }
 }
 
@@ -2772,6 +2774,15 @@ void Host::reenableAllTriggers()
     mTimerUnit.reenableAllTriggers();
     mKeyUnit.reenableAllTriggers();
     emit signal_emergencyStopChanged(false);
+    //: Announced to screen readers when the emergency stop is switched off, letting triggers, aliases, timers and keys run again
+    announceEmergencyStop(tr("Emergency stop disengaged."));
+}
+
+void Host::announceEmergencyStop(const QString& text)
+{
+    const QString processing = qsl("importantmostrecent");
+    TAppFrontend::instance()->announce(text, processing, true);
+    emit signal_announcementRequested(text, processing);
 }
 
 QPair<QString, QString> Host::getSearchEngine()
