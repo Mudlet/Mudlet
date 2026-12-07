@@ -96,6 +96,9 @@ public:
     // A command line is named: an empty name or "main" is this console's own, any other one made by
     // createCommandLine() or a mini console's. Each operation fails for a name that is none of those.
     virtual std::pair<bool, QString> setCmdLineStyleSheet(const QString& name, const QString& styleSheet) = 0;
+    // Resetting gives this console's own Host::defaultCommandLinePlaceholder() and any other none
+    virtual bool setCommandLinePlaceholder(const QString& name, const QString& text) = 0;
+    virtual bool resetCommandLinePlaceholder(const QString& name) = 0;
     virtual bool replaceCommandLineText(const QString& name, const QString& text) = 0;
     virtual bool appendCommandLineText(const QString& name, const QString& text) = 0;
     virtual bool clearCommandLine(const QString& name) = 0;
@@ -128,7 +131,6 @@ public:
     // The maxHeight it was placed with; 0 for none, and while in the footer
     virtual int mainCommandLineMaxHeight() const = 0;
     // These act on this console's own command line.
-    virtual void setCommandLinePlaceholderText(const QString& text) = 0;
     virtual void updateCommandLineSpellCheck(bool enabled) = 0;
     virtual void setCommandLineText(const QString& text) = 0;
     // Raises and focuses the command line the player used last, or this console's own when none is on record.
