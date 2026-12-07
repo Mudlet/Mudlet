@@ -76,6 +76,7 @@
 
 #include <chrono>
 #include <filesystem> // NOLINT(build/c++17)
+#include <tuple>
 #include <vector>
 #include <QtConcurrentRun>
 #include <QAbstractScrollArea>
@@ -968,7 +969,7 @@ void dlgProfilePreferences::buildShell()
     // groupBox_doubleClick's two controls read better as one more display option than as a card
     moveIntoCard(groupBox_displayOptions, {doubleclick_ignore_label, doubleclick_ignore_lineedit, checkBox_enableOSC8Hyperlinks});
     groupBox_doubleClick->hide();
-    reflowDisplayOptionsCard();
+    reflowMainDisplayCards();
     buildCategoryPage(scmCategory_mainDisplay, {groupBox_font, groupBox_displayColors, groupBox_borders, groupBox_wrapping, groupBox_consoleBuffer, groupBox_displayOptions});
 
     buildCategoryPage(scmCategory_inputLine, {groupBox_input, groupBox_spellCheck});
@@ -2488,14 +2489,6 @@ static void takeOutOfLayout(QLayout* pLayout, const QList<QWidget*>& widgets)
 // The .ui laid these grids across a tab's full width, in rows of three or four cells too wide for the reading column
 void dlgProfilePreferences::reflowWideCards()
 {
-    takeOutOfLayout(horizontalLayout_groupBox_wrapping, {frame_wrap_at, frame_indent_wrapped, frame_hanging_indent_wrapped});
-    int wrappingRow = 0;
-    for (auto* pFrame : {frame_wrap_at, frame_indent_wrapped, frame_hanging_indent_wrapped}) {
-        // Without a trailing stretch the spin box grows to the card's width
-        qobject_cast<QHBoxLayout*>(pFrame->layout())->addStretch(1);
-        verticalLayout_groupBox_wrapping->insertWidget(wrappingRow++, pFrame);
-    }
-
     const QList<QWidget*> discordRows{radioButton_discordGameDetails,
                                       radioButton_discordMudletOnly,
                                       radioButton_discordDisabled,
@@ -3043,11 +3036,87 @@ void dlgProfilePreferences::nameColourControls()
     arrangeColourCards();
 }
 
-// Other pages took three of this card's checkboxes and the double-click controls joined it, leaving the .ui
-// grid with half-empty rows; re-laid as a checkbox pair, a row for each long-labelled checkbox, then one row per
-// label-and-control.
-void dlgProfilePreferences::reflowDisplayOptionsCard()
+// The .ui's grids and rows gave every field the card's whole width, so on a wide window a
+// box for a four-digit number ran across the page, away from its label. Each field is as wide
+// as what it holds, the fields of a card stand in one column under each other, and what is
+// left of the width stays empty at the trailing edge.
+void dlgProfilePreferences::reflowMainDisplayCards()
 {
+    // Font: the family, its size and anti-aliasing as one row, each part dropping under the
+    // one before whole when a translation leaves too little room for them side by side
+    takeOutOfLayout(gridLayout_groupBox_font, {label_displayFont, fontComboBox_displayFont, label_displayFontSize, spinBox_displayFontSize, checkBox_antiAlias, checkBox_monospacedFontsOnly});
+    fontComboBox_displayFont->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
+    const QList<QWidget*> fontPieces{makeFlowPiece(groupBox_font, qsl("settingsDisplayFontFamily"), QBoxLayout::LeftToRight, {label_displayFont, fontComboBox_displayFont}),
+                                     makeFlowPiece(groupBox_font, qsl("settingsDisplayFontSize"), QBoxLayout::LeftToRight, {label_displayFontSize, spinBox_displayFontSize}),
+                                     checkBox_antiAlias};
+    gridLayout_groupBox_font->addWidget(makeFlowRow(groupBox_font, qsl("settingsDisplayFontRow"), fontPieces, scmFieldPairGap), 0, 0, 1, 5);
+    gridLayout_groupBox_font->addWidget(checkBox_monospacedFontsOnly, 1, 0, 1, 5);
+    gridLayout_groupBox_font->setColumnStretch(1, 0);
+
+    // Borders: the top and bottom heights on one row and the left and right widths on the next,
+    // labels and boxes each in a column, one width for the four boxes, and one pair to a row
+    // once two do not fit the column (Polish needs 727px at 13pt for two)
+    auto* pBorders = new QWidget(groupBox_borders);
+    pBorders->setObjectName(qsl("settingsBorderPairs"));
+    QSizePolicy bordersPolicy(QSizePolicy::Preferred, QSizePolicy::Minimum);
+    bordersPolicy.setHeightForWidth(true);
+    pBorders->setSizePolicy(bordersPolicy);
+    auto* pBorderPairs = new uiDesign::PairGridLayout(pBorders, gridLayout_groupBox_borders->horizontalSpacing(), gridLayout_groupBox_borders->verticalSpacing());
+    pBorderPairs->setContentsMargins(0, 0, 0, 0);
+    pBorderPairs->setPairSpacing(scmFieldPairGap);
+    pBorderPairs->setControlsKeepTheirWidth(true);
+    for (const auto& [pLabel, pBox] : QList<QPair<QLabel*, QSpinBox*>>{{label_26, topBorderHeight}, {label_27, bottomBorderHeight}, {label_29, leftBorderWidth}, {label_28, rightBorderWidth}}) {
+        detachFromLayout(pLabel);
+        detachFromLayout(pBox);
+        // The .ui capped the labels at 200px, which cut German ones short
+        pLabel->setMaximumWidth(QWIDGETSIZE_MAX);
+        pLabel->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+        pBorderPairs->addPair(pLabel, pBox);
+    }
+    gridLayout_groupBox_borders->addWidget(pBorders, 0, 0);
+    uiDesign::fitNumberBoxes({topBorderHeight, bottomBorderHeight, leftBorderWidth, rightBorderWidth});
+
+    // Word wrapping: the three widths and the game's own wrapping as one grid, so their boxes and
+    // their "characters" stand in a column each
+    const QList<std::tuple<QWidget*, QSpinBox*, QLabel*>> wrapping{{label_wrap_at_spinBox, wrap_at_spinBox, label_23},
+                                                                   {label_indent_wrapped_spinBox, indent_wrapped_spinBox, label_25},
+                                                                   {label_hanging_indent_wrapped, hanging_indent_wrapped_spinBox, label_41},
+                                                                   {checkBox_undoServerWrap, undo_server_wrap_width_spinBox, label_undo_server_wrap_characters}};
+    auto* pWrappingGrid = new QGridLayout();
+    pWrappingGrid->setObjectName(qsl("settingsWrappingGrid"));
+    int wrappingRow = 0;
+    for (const auto& [pName, pBox, pUnit] : wrapping) {
+        detachFromLayout(pName);
+        detachFromLayout(pBox);
+        detachFromLayout(pUnit);
+        pName->setMaximumWidth(QWIDGETSIZE_MAX);
+        pWrappingGrid->addWidget(pName, wrappingRow, 0);
+        pWrappingGrid->addWidget(pBox, wrappingRow, 1);
+        pWrappingGrid->addWidget(pUnit, wrappingRow++, 2);
+    }
+    pWrappingGrid->setColumnStretch(3, 1);
+    // What held them in the .ui is left empty
+    takeOutOfLayout(horizontalLayout_groupBox_wrapping, {frame_wrap_at, frame_indent_wrapped, frame_hanging_indent_wrapped});
+    for (auto* pFrame : {frame_wrap_at, frame_indent_wrapped, frame_hanging_indent_wrapped}) {
+        pFrame->hide();
+    }
+    horizontalLayout_undo_server_wrap->removeItem(horizontalSpacer_undo_server_wrap);
+    delete horizontalSpacer_undo_server_wrap;
+    horizontalSpacer_undo_server_wrap = nullptr;
+    verticalLayout_groupBox_wrapping->insertLayout(0, pWrappingGrid);
+    uiDesign::fitNumberBoxes({wrap_at_spinBox, indent_wrapped_spinBox, hanging_indent_wrapped_spinBox, undo_server_wrap_width_spinBox});
+
+    // Scrollback: the size and "Use maximum lines possible" as one row, the check box after the
+    // size rather than halfway across the card. Top to bottom, so setCardDescriptions() puts its
+    // line above the row.
+    uiDesign::fitNumberBoxes({console_buffer_size_spinBox});
+    label_console_buffer_size_spinBox->setMaximumWidth(QWIDGETSIZE_MAX);
+    horizontalLayout_groupBox_consoleBuffer->setDirection(QBoxLayout::TopToBottom);
+    horizontalLayout_groupBox_consoleBuffer->addWidget(makeFlowRow(groupBox_consoleBuffer, qsl("settingsScrollbackRow"), {frame_console_buffer_size, checkBox_useMaxBufferSize}, scmFieldPairGap));
+
+    // Display options: other pages took three of this card's check boxes and the double-click controls
+    // joined it, leaving the .ui grid with half-empty rows; re-laid as a check box pair, a row for each
+    // long-labelled check box, then the two fields beside their labels, as wide as the longer one needs
     const QList<QWidget*> displayOptions{checkBox_showTimeStamps,
                                          checkBox_enableTextAnalyzer,
                                          checkBox_useWideAmbiguousEastAsianGlyphs,
@@ -3066,6 +3135,12 @@ void dlgProfilePreferences::reflowDisplayOptionsCard()
     // Label beside its field rather than above, saving a row and lining up with the combo box above
     gridLayout_groupBox_displayOptions->addWidget(doubleclick_ignore_label, 4, 0);
     gridLayout_groupBox_displayOptions->addWidget(doubleclick_ignore_lineedit, 4, 1);
+    // As wide as its longest choice while there is room, the .ui having sized it from a minimum
+    // length of none; the width set below that lets the grid still narrow it on a narrow page,
+    // since without it the longest choice would also be its minimum
+    comboBox_controlCharacterHandling->setSizeAdjustPolicy(QComboBox::AdjustToContents);
+    comboBox_controlCharacterHandling->setMinimumWidth(1);
+    gridLayout_groupBox_displayOptions->setColumnStretch(2, 1);
 }
 
 // The .ui ends this card with the reconnect notice, but the workarounds moved here land after it,

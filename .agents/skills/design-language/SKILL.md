@@ -152,7 +152,11 @@ Adopted (styled through `uiDesign`, guarded by the tests below):
   arrangement; under the divider the sixteen console colours as a table,
   "Normal" and "Light" over two columns and the eight names down the side once each (the light twins'
   own labels hidden, their names in the fields' and buttons' accessible names); and beside the table the
-  preview, `ConsoleColourPreview` or `MapColourPreview`, hidden below 200px by the same decision
+  preview, `ConsoleColourPreview` or `MapColourPreview`, hidden below 200px by the same decision. The rest of the Main
+  display (`reflowMainDisplayCards()`) keeps each field as wide as what it holds and beside its label on any
+  window width: font and scrollback rows flow, the border boxes are a `PairGridLayout` with
+  `setControlsKeepTheirWidth(true)`, the wrapping boxes and the display options' fields a grid column each,
+  with an empty stretching column after them; never let a field take a card's spare width
 - Room properties `dlgRoomProperties` ("Configure room") - two tabs on the tab recipe, Room and
   Script data, with no pane inset so the pages' words start on the first tab's, the window as
   tall as the Room tab needs on both. The Room tab is three sections under bold
