@@ -905,6 +905,32 @@ private slots:
         QCOMPARE(luaResults(qsl("getMainCommandLineGeometry()")), qsl("-50|-20|200|40|%1|nil").arg(mScrollBoxName));
     }
 
+    // A click on an Adjustable.Container's label raises the container and everything in it, which raises the label
+    // above the line; the line's own raise() puts it back on top
+    void test_raisingAnAdjustableContainerLeavesTheLineOnTop()
+    {
+        const auto deleteTheContainer = qScopeGuard([this]() {
+            runLua(qsl("if mclAdjustable then mclLine:hide() mclAdjustable:hide() mclAdjustable, mclLine = nil, nil end"));
+            TestPixels::settle();
+        });
+        QVERIFY(runLua(qsl("mclAdjustable = Adjustable.Container:new({name = 'mclAdjustable', x = 20, y = 20, width = 400, height = 200, autoLoad = false, autoSave = false})\n"
+                           "mclLine = Geyser.MainCommandLine:new({x = 10, y = 40, width = 300, height = 30}, mclAdjustable)")));
+        TestPixels::settle();
+        QVERIFY(console()->mainCommandLinePlaced());
+
+        // What the label's click handler runs
+        QVERIFY(runLua(qsl("mclAdjustable:raiseAll()")));
+        TestPixels::settle();
+        QWidget* pParent = line()->parentWidget();
+        QWidget* pOnTop = pParent->childAt(line()->geometry().center());
+        QVERIFY2(pOnTop == line() || line()->isAncestorOf(pOnTop), qPrintable(qsl("after raiseAll() the line's middle shows %1, not the line").arg(pOnTop ? pOnTop->objectName() : qsl("nothing"))));
+
+        QVERIFY(runLua(qsl("mclLine:lower()")));
+        TestPixels::settle();
+        pOnTop = pParent->childAt(line()->geometry().center());
+        QVERIFY2(pOnTop == line() || line()->isAncestorOf(pOnTop), qPrintable(qsl("after lower() the line's middle shows %1, not the line").arg(pOnTop ? pOnTop->objectName() : qsl("nothing"))));
+    }
+
     // Last: it opens a second profile and closes it
     void test_closingAProfileWithItsLinePlacedInAUserWindow()
     {
