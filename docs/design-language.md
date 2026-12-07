@@ -647,13 +647,13 @@ column keeps no room for an opacity box none of its rows has, so the card drops
 to one pair a row no sooner than its rows need - with 24px between the two
 (`setPairSpacing(scmFieldPairGap)`, the gap between the console colours' Normal
 and Light columns). Both cards two pairs to a row beside the sidebar's names
-take a 998px window under cocoa in English (994px offscreen), where every page
-alone would fit beside the names down to 874px (868px offscreen). The names
+take a 986px window under cocoa in English (982px offscreen), where every page
+alone would fit beside the names down to 862px (856px offscreen). The names
 therefore fold first: `sidebarWidths()` sets `collapseBelow`, one width on every
 page so that a click in the sidebar never folds or unfolds them, to what both
 colour cards need two pairs to a row beside the names, and a card drops to one
 pair a row only once even the rail leaves it too little (the Main display's
-below 853px under cocoa, 844px offscreen). The other way round, narrowing the
+below 841px under cocoa, 832px offscreen). The other way round, narrowing the
 window would stack a card, then spread it out again as the names went. On a
 page without a colour card the names fold at that same width. A window with no
 remembered size opens at the width that keeps both colour cards side by side
@@ -662,12 +662,12 @@ wider than the screen.
 
 Which arrangement a card shows is decided in `arrangeColourCards()` and handed
 to the grid with `setPairsPerRow()`, rather than left to the grid's own reading
-of the width it is given. That width moves with the page's scroll bar, and the
-page's height moves with the arrangement: a card that wraps is taller, a page
-that becomes too tall shows its bar, and the 12px the bar takes held the card
-wrapped - the same window showed either arrangement depending on how it got
-there. The decision takes the width with room kept for the bar whether it is
-showing or not, and an arrangement is taken up only
+of the width it is given. The page's height moves with the arrangement: a card
+that wraps is taller, and a page that becomes too tall shows its bar. Every
+settings page keeps its scroll bar's room whether the bar is showing or not
+(`keepRoomForVerticalScrollBar()`), so the bar coming or going leaves a card's
+width alone, and the decision is taken on the card's own width: the same window
+shows the same arrangement however it got there. An arrangement is taken up only
 `scmColourArrangementHysteresis` (4px) past the width it needs and given up
 below it, so a window held at the breakpoint keeps what it had. The previews
 are shown or hidden by the same rule.
@@ -1241,7 +1241,16 @@ the two colour cards - the Main display's and the map's - are one
 `uiDesign::PairGridLayout` (`reflowColourCards()`): label, row, label, row,
 one pair to a row where two do not fit - read across on the Main display and
 down two columns on the map - and the console colours' table under them (see
-"A colour is shown apart from the buttons that change it").
+"A colour is shown apart from the buttons that change it"). The rest of the Main
+display (`reflowMainDisplayCards()`) keeps every field as wide as what it holds,
+beside its label, however wide the window: the font, its size and anti-aliasing
+are one flowing row, and so are the scrollback size and its check box; the four
+border boxes are a `PairGridLayout` with `setControlsKeepTheirWidth(true)`, which
+leaves the width the pairs do not need at the trailing edge instead of sharing it
+out between the control columns; and the word wrapping widths and the display
+options' two fields stand in a grid column each, the width left over in an empty
+column after them. Number boxes holding one kind of number are one
+`fitNumberBoxes()` group per card.
 
 The card is one component for both windows, the way the sidebar is.
 `cardStyleSheet(metrics, tokens)` draws the frame and the title inside it, and
@@ -1329,15 +1338,16 @@ is `sidebarWidths()` / `updateSidebarMode()` in
   no remembered size opens at `opening`, held to
   the screen's width by `openingWidth()` and never to less than 1060px: `fullyExpanded`, the names beside the widest page's column, or wider
   where both colour cards need it to stand two pairs to a row beside the
-  names, at the width `arrangeColourCards()` takes that up at (998px under
-  cocoa, 994px offscreen, which is also the width the names fold below,
-  against 887px and 892px for `fullyExpanded`). `fullyExpanded` itself still
+  names, at the width `arrangeColourCards()` takes that up at (986px under
+  cocoa, 982px offscreen, which is also the width the names fold below,
+  against 875px and 880px for `fullyExpanded`). `fullyExpanded` itself still
   counts each page's minimum, and a colour card's minimum is one pair to a row.
 - The test is against the window's own width, not the space left over, so
   collapsing cannot flip the condition that caused it. A breakpoint inside a
-  scrolling page is held to the same rule: the colour cards are measured with
-  the page's scroll bar room kept whether it is showing or not, since what they
-  decide moves the page's height and so the bar (`arrangeColourCards()`).
+  scrolling page is held to the same rule: every page keeps its scroll bar's
+  room whether the bar is showing or not, so the colour cards' own width does
+  not move with what they decide, which moves the page's height and so the bar
+  (`arrangeColourCards()`).
 - The measurement is the per-window half. What is done with its answer is
   `uiDesign::setSidebarCollapsed()`, shared with `editorSidebarWidths()` /
   `updateEditorSidebarMode()` in `src/dlgTriggerEditor.cpp`. Both windows
@@ -2165,6 +2175,8 @@ handles; keep them stable.
 | `settingsCheckBoxWrap`, `settingsWrappedLabel` | A check box whose text wraps |
 | `settingsSearchDebounce` | The search timer - tests wait on it by name |
 | `settingsDisplayColours`, `settingsMapColours` | The two colour cards' `PairGridLayout` |
+| `settingsDisplayFontRow`, `settingsDisplayFontFamily`, `settingsDisplayFontSize` | The Main display's font row and its two pieces |
+| `settingsBorderPairs`, `settingsWrappingGrid`, `settingsScrollbackRow` | The Main display's border boxes, word wrapping grid and scrollback row |
 | `settingsColour_<stem>`, `settingsOpacity_<stem>` | A colour card's field and opacity box, `<stem>` being its Choose button's name after `pushButton_` (`settingsColour_lRed`, `settingsOpacity_mapGridColor`) |
 | `settingsDisplayConsoleColours`, `settingsMapConsoleColours` | The console colours' table with the preview beside it; `...Table` is the table alone |
 | `settingsDisplayColoursNormal`, `settingsDisplayColoursLight`, `settingsMapColoursNormal`, `settingsMapColoursLight` | The table's column headings |

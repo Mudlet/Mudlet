@@ -1034,6 +1034,28 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "\n\n"
                  "It's not just a game, it's an attitude. New players welcome."),
              GameDetail::OwnUi::BundledLoader}, // RetroBootstrap installs retromud-mapper and retromud-gui
+            {qsl("Times of Chaos"),
+             qsl("timesofchaos.com"),
+             9443,
+             true,
+             qsl("<a href='https://timesofchaos.com'>Website</a>"),
+             qsl(":/icons/timesofchaos_480x120.png"),
+             qsl("Times of Chaos is a long-running free fantasy hack-and-slash MUD, with nearly "
+                 "7,800 rooms across about 95 areas, levels up to 59 with remorts, and six classes, "
+                 "each with its own guild."
+                 "\n\n"
+                 "Take on quests and dailies, collect achievements, visit the seasonal holiday "
+                 "fairs, build a player castle or work through a Zelda-inspired dungeon chain. New "
+                 "players start in a guided Mud School, with tutorial hints along the way."
+                 "\n\n"
+                 "In Mudlet the game's own interface installs and updates itself through GMCP "
+                 "Client.GUI: health, mana, endurance and experience gauges, a sidebar for your "
+                 "character, buffs, quests and combat, tabbed chat, and a mapper fed by GMCP "
+                 "Room.Info with click-to-walk. GA is sent after every prompt, and tocgui off "
+                 "turns the interface off again."
+                 "\n\n"
+                 "New players welcome."),
+             GameDetail::OwnUi::ClientGui},
             };
     // clang-format on
 };
