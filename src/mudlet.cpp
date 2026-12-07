@@ -8160,8 +8160,7 @@ void mudlet::slot_reportIssue()
     QDesktopServices::openUrl(QUrl(qsl("https://github.com/Mudlet/Mudlet/issues/new")));
 }
 
-// No count is shown: GitHub keeps only the newest PTB and Sparkle reports none,
-// so the number of releases the player is behind is not known
+// No count: GitHub keeps only the newest PTB and Sparkle reports none, so it would be wrong there
 void mudlet::slot_updateAvailable()
 {
     /*:

@@ -183,12 +183,7 @@ void Updater::checkUpdatesOnStart()
                         return;
                     }
 
-                    if (!updateAutomatically()) {
-                        emit signal_updateAvailable();
-                        return;
-                    }
-
-                    if (!downloadReleaseIfValid(updates.first())) {
+                    if (!updateAutomatically() || !downloadReleaseIfValid(updates.first())) {
                         emit signal_updateAvailable();
                     }
                 },
@@ -394,9 +389,7 @@ void Updater::setupOnMacOS()
 {
     // don't need to explicitly check for updates - sparkle will do so on its own
     msparkleUpdater = new SparkleUpdater(this);
-    connect(msparkleUpdater, &SparkleUpdater::signal_updateReadyToInstall, this, [this]() {
-        emit signal_updateAvailable();
-    });
+    connect(msparkleUpdater, &SparkleUpdater::signal_updateReadyToInstall, this, &Updater::signal_updateAvailable);
 }
 #endif // Q_OS_MACOS
 

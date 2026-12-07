@@ -173,6 +173,11 @@ private slots:
         QCOMPARE(pMudlet->dactionUpdate->text(), mudlet::tr("Review update..."));
         QVERIFY(updateButton());
         QCOMPARE(updateButton()->toolTip(), mudlet::tr("<p>About Mudlet</p><p><i>An update is now available!</i></p>"));
+        QStringList popupItems;
+        for (const QAction* pItem : updateButton()->menu()->actions()) {
+            popupItems << pItem->text();
+        }
+        QVERIFY2(popupItems.contains(mudlet::tr("Review update...")), qPrintable(popupItems.join(qsl(", "))));
     }
 
     void test_toolbarButtonSaysUpdateInGreen()
