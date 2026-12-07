@@ -243,6 +243,14 @@ describe("Markdown from the game", function()
     assert.are.equal("https://example.com/a_b", links[1].destination)
   end)
 
+  it("makes no link of brackets round a link, and shows them as typed", function()
+    local text, links = linksOf("[a [b](send:x) c](send:y) then [d](send:z)")
+    assert.are.equal("[a b c](send:y) then d", text)
+    assert.are.equal(2, #links)
+    assert.are.equal("send:x", links[1].destination)
+    assert.are.equal("send:z", links[2].destination)
+  end)
+
   it("makes no link of an address an OSC 8 link covers", function()
     local _, links = linksOf(ESC .. "]8;;send:x" .. ESC .. "\\https://example.com" .. ESC .. "]8;;" .. ESC .. "\\")
     assert.are.equal(1, #links)
@@ -592,6 +600,27 @@ describe("Markdown from the game", function()
     assert.is_true(spent < 1.5, string.format("the row took %.2fs", spent))
   end)
 
+  -- Timed against a row as long with no brackets, so a slow machine does not fail it
+  it("reads links after brackets that never close no slower than links after plain text", function()
+    local function fastest(fill)
+      local cells, header, delimiter = {}, {}, {}
+      for index = 1, 64 do
+        cells[index] = string.rep(fill, 4000) .. string.rep("[a](b)", 1000)
+        header[index] = "h"
+        delimiter[index] = "---"
+      end
+      local best = math.huge
+      for _ = 1, 2 do
+        local started = os.clock()
+        feed(ON .. "| " .. table.concat(header, " | ") .. " |\n| " .. table.concat(delimiter, " | ") .. " |\n| " .. table.concat(cells, " | ") .. " |\n" .. OFF)
+        best = math.min(best, os.clock() - started)
+        assert.are.equal("tableRow", getMarkdownBlock("main", lastLine()).kind)
+      end
+      return best
+    end
+    local brackets, plain = fastest("["), fastest("x")
+    assert.is_true(brackets < plain * 1.6, string.format("brackets took %.2fs, plain text %.2fs", brackets, plain))
+  end)
 
   it("still reads a link after a run of links that never close", function()
     feed(ON .. string.rep("[a](b", 1900) .. " [SpecLateLink](send:north)\n" .. OFF)
