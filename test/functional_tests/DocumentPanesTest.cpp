@@ -407,6 +407,29 @@ private slots:
         QCOMPARE(mpDocument->upper()->lastVisibleRow(), buffer.paragraphLast(second));
     }
 
+    // A row taller than the pane cannot be shown whole, so the part holding the match is
+    void test_aSearchHitInARowTallerThanThePaneIsShown()
+    {
+        TBuffer& buffer = mpConsole->buffer;
+        mpConsole->setWrapAt(6000);
+        const QString tall = qsl("Some needle") + qsl(" word").repeated(1000);
+        QStringList lines = numbered(50);
+        lines << tall;
+        lines << numbered(200, qsl("After"));
+        feed(lines);
+        const int row = static_cast<int>(buffer.lineBuffer.indexOf(tall));
+        QVERIFY2(row >= 0, "the tall line was wrapped, so this proves nothing");
+        mpConsole->mpBufferSearchBox->setText(qsl("needle"));
+        mpConsole->slot_searchBufferUp();
+        settle();
+        TDocumentView* upper = mpDocument->upper();
+        QVERIFY2(upper->mIndex.height(row) > upper->height(), "the row fits the pane, so this proves nothing");
+        const QRectF match = upper->cachedLayout(row)->cellRect(0, 5);
+        const qint64 top = upper->mIndex.top(row) + static_cast<qint64>(match.top());
+        QVERIFY2(top >= upper->scrollOffset() && top + match.height() <= upper->scrollOffset() + upper->height(),
+                 qPrintable(qsl("the match at %1 is outside the view from %2 to %3").arg(top).arg(upper->scrollOffset()).arg(upper->scrollOffset() + upper->height())));
+    }
+
     // A trigger runs before its packet's lines reach the view, so the view has to take them in to scroll to one
     void test_aTriggerScrollsToALineOfItsOwnPacket()
     {

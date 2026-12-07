@@ -34,6 +34,7 @@
 #include <QSet>
 #include <QString>
 
+#include <array>
 #include <vector>
 
 struct TMarkdownLink
@@ -106,8 +107,9 @@ struct TMarkdownBlock
     int textColumn = 0;
     quint32 message = 0;
     quint32 sectionId = 0;
-    // The section around the line's own, 0 for none
-    quint32 sectionParent = 0;
+    // The sections around the line's own, innermost first and 0 past the outermost, so a fold still reaches the line
+    // when a section between them has lost every line it had
+    std::array<quint32, 3> sectionsAround{};
     quint32 table = 0;
     // A table row's place below the header, from 1, as the game sent it, so a trim or a gag never moves a band
     quint32 row = 0;

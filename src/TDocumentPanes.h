@@ -51,7 +51,7 @@ public:
     bool usesWheel(bool up) const;
     bool scrollUp(int lines);
     bool scrollDown(int lines);
-    void scrollTo(int line);
+    void scrollTo(int line, int column = -1);
     // Unfolds any section that hides the row, as for a search hit on it
     void revealRow(int row);
     // Scrolls the least that shows the row in the upper view, opening or closing the split as scrolling does

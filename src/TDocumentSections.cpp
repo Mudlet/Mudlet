@@ -65,7 +65,6 @@ void TDocumentSections::takeIn(const TBuffer& buffer)
             continue;
         }
         Section& section = mSections[block->sectionId];
-        section.parent = block->sectionParent;
         section.depth = block->section;
         section.lastLine = row + trimmedLines;
         if (wholeSummary(*block)) {
@@ -220,8 +219,11 @@ bool TDocumentSections::hiddenAsRead(const TBuffer& buffer, const int row) const
     if (!ownSummary && sectionFolded(buffer, block->sectionId)) {
         return true;
     }
-    for (auto around = mSections.constFind(own->parent); around != mSections.constEnd(); around = mSections.constFind(around->parent)) {
-        if (sectionFolded(buffer, around.key())) {
+    for (const quint32 around : block->sectionsAround) {
+        if (around == 0) {
+            break;
+        }
+        if (sectionFolded(buffer, around)) {
             return true;
         }
     }
@@ -301,8 +303,11 @@ bool TDocumentSections::reveal(const TBuffer& buffer, const int row)
     if (own->summaryLine != buffer.paragraphHead(row) + buffer.linesTrimmedTotal()) {
         around.append(block->sectionId);
     }
-    for (auto outer = mSections.constFind(own->parent); outer != mSections.constEnd(); outer = mSections.constFind(outer->parent)) {
-        around.append(outer.key());
+    for (const quint32 outer : block->sectionsAround) {
+        if (outer == 0) {
+            break;
+        }
+        around.append(outer);
     }
     bool unfolded = false;
     // Outermost first, so each is told of with the ones inside it still as they were

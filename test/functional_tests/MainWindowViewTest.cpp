@@ -531,6 +531,15 @@ private slots:
         QVERIFY(rowOf(qsl("This game sends formatted text")) > rowOf(qsl("a plain line after")));
     }
 
+    // A table held for its column widths when the packet ends goes in before the notice, not after it
+    void test_theNoticeWaitsForAHeldTable()
+    {
+        sendPacket(qsl("\x1b]67;1\x1b\\| Item | Qty |\n|---|---|\n| SpecHeldRow | 2 |\n"));
+        QTRY_COMPARE_WITH_TIMEOUT(linesContaining(qsl("This game sends formatted text")), 1, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(linesContaining(qsl("SpecHeldRow")), 1, 3000);
+        QVERIFY2(rowOf(qsl("This game sends formatted text")) > rowOf(qsl("SpecHeldRow")), "the notice went in above the table");
+    }
+
     // A trigger on the first formatted line that spins the event loop, as invokeFileDialog() does, runs the slot mid-line
     void test_theNoticeWaitsForTheTriggersToFinish()
     {

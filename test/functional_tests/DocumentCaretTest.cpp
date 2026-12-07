@@ -432,6 +432,35 @@ private slots:
         }
     }
 
+    // A table row is as tall as its tallest cell, whatever its first and last characters measure
+    void test_aCaretDeepInATallTableCellStaysInView()
+    {
+        mudlet::self()->resize(1200, 360);
+        settle();
+        QStringList lines = numbered(60, qsl("Before"));
+        lines << qsl("| a | x | b |") << qsl("|---|---|---|") << qsl("| a | %1 | b |").arg(qsl("long words ").repeated(60).trimmed());
+        lines << numbered(60);
+        feed(lines);
+        paintSettled();
+        // The buffer wraps the table's row, and the caret goes on its last part
+        const int row = rowOf(qsl("long words"));
+        const int head = mpConsole->buffer.paragraphHead(row);
+        const int column = static_cast<int>(mpConsole->buffer.lineBuffer.at(row).lastIndexOf(qsl("words")));
+        mpHost->setCaretEnabled(true);
+        upper()->mpCaret->setPosition(head, 0);
+        paintSettled();
+        QVERIFY2(upper()->cachedLayout(head) && upper()->cachedLayout(head)->laidOutAsCells(), "the row is not laid out as cells, so this proves nothing");
+        // Only the row's first line left on screen, at the bottom
+        upper()->scrollToOffset(upper()->rowSpan(head, 0).first - upper()->height() + upper()->style().bodyLineHeight);
+        paintSettled();
+        QVERIFY2(!upper()->rect().contains(upper()->cellRectInView(row, column)), "the caret's cell is on screen already, so this proves nothing");
+        upper()->mpCaret->setPosition(row, column);
+        upper()->updateCaret();
+        paintSettled();
+        const QRect cell = upper()->cellRectInView(row, column);
+        QVERIFY2(!cell.isNull() && upper()->rect().contains(cell), "the caret deep in the cell is not in view");
+    }
+
     void test_aMenuOnARowOfNoHeightOpensAtTheRow()
     {
         feed({qsl("| Item | Qty |"), qsl("|------|----:|"), qsl("| sword | 1 |")});
