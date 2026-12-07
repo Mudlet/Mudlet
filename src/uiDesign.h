@@ -36,6 +36,7 @@
 #include <functional>
 
 class QAbstractButton;
+class QAbstractItemView;
 class QAbstractScrollArea;
 class QAction;
 class QBoxLayout;
@@ -64,6 +65,8 @@ inline constexpr char scmProp_searchKeywords[] = "searchKeywords";
 inline constexpr char scmProp_rail[] = "settingsRail";
 // A QSS ::item rule cannot ask whether its list holds the keyboard focus
 inline constexpr char scmProp_focused[] = "settingsFocused";
+// Nor whether the keyboard rather than a click is driving it: set by showRowFocusFromKeyboard()
+inline constexpr char scmProp_keyboardFocus[] = "uiKeyboardFocus";
 // A stylesheet fills the editor's columns and the palette knows nothing of it, so a splitter handle reads each
 // neighbour's tone from this
 inline constexpr char scmProp_paneTone[] = "uiPaneTone";
@@ -167,8 +170,13 @@ QString scrollBarGapStyleSheet(const QString& scrollAreaSelector, const Qt::Layo
 void keepRoomForVerticalScrollBar(QAbstractScrollArea* pArea);
 
 // The view's delegate must paint the accent bar with paintAccentBar(): a coloured border-left bends into an arc at
-// the corner radius, so the border here is only a transparent gutter. rowGutter includes the bar's width.
+// the corner radius, so the border here is a transparent gutter but for the focus frame. rowGutter includes the bar's
+// width. The frame round the current row shows only once showRowFocusFromKeyboard() has been called on the view.
 QString itemRowStyleSheet(const QString& viewSelector, const ThemeTokens& tokens, const QColor& surface, const int rowGutter);
+
+// A click gives a view the keyboard too, and a frame left by each would read as a second selection, so a Tab, a
+// shortcut or a key shows it and a press or a plain setFocus() hides it. Call once, when the view is built.
+void showRowFocusFromKeyboard(QAbstractItemView* pView);
 
 // Separate from choiceStyleSheet() only because a view's indicator is a sub-control of the view
 QString itemCheckMarkStyleSheet(const QString& viewSelector, const ThemeTokens& tokens);

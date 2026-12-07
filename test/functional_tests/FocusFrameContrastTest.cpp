@@ -34,10 +34,12 @@
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QPalette>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QStyleOptionButton>
+#include <QTreeWidget>
 #include <QtTest/QtTest>
 #include <functional>
 #include <limits>
@@ -88,6 +90,8 @@ private:
     static constexpr int scmSameInk = 24;
     // A rounded frame's corner arc reaches further in than its straight edges
     static constexpr int scmCornerSkip = 6;
+    // A row is cut to the panel's radius, whose frame's inner arc reaches further in than either cap on the default
+    static constexpr int scmRowCornerSkip = uiDesign::scmRadiusPanel - uiDesign::scmFocusBorderWidth + 1;
     // A caret is a device pixel or two wide
     static constexpr int scmCaretWidth = 3;
 
@@ -170,7 +174,7 @@ private:
     }
 
     // The pixels inside the frame that differ, by count and the box round them
-    static QRect changedInside(const Look& rest, const Look& focused, int& count)
+    static QRect changedInside(const Look& rest, const Look& focused, int& count, const int cornerSkip)
     {
         count = 0;
         QRect changed;
@@ -180,7 +184,7 @@ private:
         }
         const int inset = uiDesign::scmFocusBorderWidth;
         const QRect device = toDevice(focused.frame.adjusted(inset, inset, -inset, -inset), focused.ratio).intersected(focused.image.rect());
-        const int corner = qRound(std::min(scmCornerSkip, focused.frame.height() / 4) * focused.ratio);
+        const int corner = qRound((cornerSkip > 0 ? cornerSkip : std::min(scmCornerSkip, focused.frame.height() / 4)) * focused.ratio);
         for (int y = device.top(); y <= device.bottom(); ++y) {
             for (int x = device.left(); x <= device.right(); ++x) {
                 const bool nearSide = x < device.left() + corner || x > device.right() - corner;
@@ -269,6 +273,36 @@ private:
         };
     }
 
+    static std::function<QRect()> rowOf(QTreeWidget* pTree, QTreeWidgetItem* pItem)
+    {
+        return [pTree, pItem]() {
+            return inWindow(pTree->viewport(), pTree->visualItemRect(pItem));
+        };
+    }
+
+    // Along the middle of the row's top edge, where the frame's top stands
+    static QColor topEdgeOf(QTreeWidget* pTree, QTreeWidgetItem* pItem)
+    {
+        TestPixels::settle();
+        const QRect row = pTree->visualItemRect(pItem);
+        return TestPixels::sampled(pTree->viewport()->grab().toImage(), QPoint(row.center().x(), row.top()));
+    }
+
+    void searchFor(const QString& term)
+    {
+        mpEditor->comboBox_searchTerms->clear();
+        mpEditor->comboBox_searchTerms->addItem(term);
+        mpEditor->slot_searchMudletItems(0);
+        TestPixels::settle();
+    }
+
+    void clearSearch()
+    {
+        mpEditor->comboBox_searchTerms->clear();
+        mpEditor->setSearchResultsShown(false);
+        TestPixels::settle();
+    }
+
     static Look lookAt(QWidget* pControl, const std::function<QRect()>& frameOf, const QWidget* pNeighbour)
     {
         TestPixels::settle();
@@ -302,7 +336,13 @@ private:
 
     // What one control draws for the focus, measured against its resting look; inside is what the frame's inner edge
     // reads against. Every failure is added to failures, so a run shows them all at once.
-    Edge checkFrame(QStringList& failures, const QString& name, QWidget* pControl, const std::function<QRect()>& frameOf, const uiDesign::ThemeTokens& tokens, const bool readInside = true)
+    Edge checkFrame(QStringList& failures,
+                    const QString& name,
+                    QWidget* pControl,
+                    const std::function<QRect()>& frameOf,
+                    const uiDesign::ThemeTokens& tokens,
+                    const bool readInside = true,
+                    const int cornerSkip = 0)
     {
         if (!pControl || !pControl->isVisible()) {
             failures << qsl("SETUP: %1 is not on show").arg(name);
@@ -364,7 +404,7 @@ private:
             failures << qsl("the control beside %1 moved from %2 to %3 with the focus").arg(name, TestPixels::describe(rest.neighbour), TestPixels::describe(focused.neighbour));
         }
         int changed = 0;
-        const QRect where = changedInside(rest, focused, changed);
+        const QRect where = changedInside(rest, focused, changed, cornerSkip);
         // A field shows its caret inside the frame, and nothing else may change there
         const bool caretOnly = qobject_cast<QLineEdit*>(pControl) && where.width() <= qRound(scmCaretWidth * focused.ratio);
         // A glyph button draws its glyph in accentText with the focus, as a toolbar does, but may not move it
@@ -548,6 +588,8 @@ private slots:
 
         // The face inside a button is none of the four surfaces the focus colour is walked against
         checkFrame(failures, qsl("a push button"), mpButton, wholeOf(mpButton), tokens, false);
+        // Nor is a chosen row's wash
+        checkFrame(failures, qsl("the trigger tree's chosen row"), mpEditor->treeWidget_triggers, rowOf(mpEditor->treeWidget_triggers, mpTriggerItem), tokens, false, scmRowCornerSkip);
 
         showTheScript();
         QWidget* pChip = mpEditor->mpChipRow_scriptEvents && mpEditor->mpChipRow_scriptEvents->count() > 0 ? mpEditor->mpChipRow_scriptEvents->chipAt(0) : nullptr;
@@ -560,6 +602,18 @@ private slots:
         mpEditor->slot_closeSourceFind();
         showTheTrigger();
 
+        searchFor(qsl("focus frame"));
+        QTreeWidget* pResults = mpEditor->treeWidget_searchResults;
+        if (QTreeWidgetItem* pHeading = pResults->topLevelItem(0)) {
+            // Current but not chosen, so what is inside the frame is the pane
+            pResults->selectionModel()->setCurrentIndex(pResults->model()->index(0, 0), QItemSelectionModel::NoUpdate);
+            checkFrame(failures, qsl("a search result's row"), pResults, rowOf(pResults, pHeading), tokens, true, scmRowCornerSkip);
+        } else {
+            failures << qsl("SETUP: searching for the trigger's name found nothing");
+        }
+        clearSearch();
+        showTheTrigger();
+
         for (const QString& failure : std::as_const(failures)) {
             qWarning().noquote() << failure;
         }
@@ -569,6 +623,171 @@ private slots:
             QApplication::setPalette(mPaletteBefore);
             TestPixels::settle();
         }
+    }
+
+    // A click gives the tree the keyboard too, but leaves no frame behind; a key pressed in it brings the frame back
+    void test_aClickedRowShowsNoFrameUntilAKeyIsPressed()
+    {
+        TestPixels::setAppearanceAndWait(enums::Appearance::dark, mpEditor);
+        const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+        const auto framed = [&tokens](const QColor& edge) {
+            return TestPixels::distance(edge, tokens.focus) <= scmSameInk;
+        };
+        showTheTrigger();
+        QTreeWidget* pTree = mpEditor->treeWidget_triggers;
+        mpEditor->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(mpEditor));
+        // Showing the view hands the tree the keyboard, and a widget already holding it is sent no FocusIn
+        moveFocusAway();
+        const QColor inkBefore = pTree->palette().color(QPalette::Text);
+        const QColor chosenInkBefore = pTree->palette().color(QPalette::HighlightedText);
+
+        const auto focused = [pTree]() {
+            return pTree->hasFocus();
+        };
+        pTree->setFocus(Qt::TabFocusReason);
+        QVERIFY(QTest::qWaitFor(focused, 2000));
+        const QColor tabbed = topEdgeOf(pTree, mpTriggerItem);
+        moveFocusAway();
+        // As the editor's own code hands a tree the keyboard after a click on the sidebar
+        pTree->setFocus(Qt::OtherFocusReason);
+        QVERIFY2(pTree->hasFocus(), "SETUP: the trigger tree did not take the keyboard handed to it from code");
+        const QColor handed = topEdgeOf(pTree, mpTriggerItem);
+        // The frame back on before the click, or the click would have nothing to take away
+        moveFocusAway();
+        pTree->setFocus(Qt::TabFocusReason);
+        moveFocusAway();
+
+        QTest::mouseClick(pTree->viewport(), Qt::LeftButton, Qt::NoModifier, pTree->visualItemRect(mpTriggerItem).center());
+        QVERIFY2(QTest::qWaitFor(focused, 2000), "SETUP: a click on the trigger's row did not give the tree the focus");
+        QCOMPARE(pTree->currentItem(), mpTriggerItem);
+        const QColor clicked = topEdgeOf(pTree, mpTriggerItem);
+
+        QTest::keyClick(pTree, Qt::Key_End);
+        QTreeWidgetItem* pCurrent = pTree->currentItem();
+        QVERIFY2(pCurrent, "SETUP: End left the trigger tree with no current row");
+        const QColor keyed = topEdgeOf(pTree, pCurrent);
+        // The usual way back to the mouse: the tree keeps the keyboard, so no focus change says so
+        QTest::mouseClick(pTree->viewport(), Qt::LeftButton, Qt::NoModifier, pTree->visualItemRect(pCurrent).center());
+        const QColor clickedAfterKeys = topEdgeOf(pTree, pCurrent);
+        const QColor inkAfter = pTree->palette().color(QPalette::Text);
+        const QColor chosenInkAfter = pTree->palette().color(QPalette::HighlightedText);
+        // Not the keyboard taking over from a click: on X11 and Wayland the Windows key is a key of its own
+        QTest::keyClick(pTree, Qt::Key_Super_L);
+        const QColor afterSuper = topEdgeOf(pTree, pCurrent);
+        // Taken as a shortcut before any key press reaches the tree, handing it the keyboard it already has
+        QTest::keyClick(pTree, Qt::Key_1, Qt::ControlModifier);
+        const QColor sameViewShortcut = topEdgeOf(pTree, pTree->currentItem());
+
+        // The editor's own ways into a tree from the keyboard: the next section from the code (Ctrl+Tab, Control+Tab on
+        // macOS), and a view's Ctrl+number
+        QTest::mouseClick(pTree->viewport(), Qt::LeftButton, Qt::NoModifier, pTree->visualItemRect(pTree->currentItem()).center());
+        mpEditor->mpSourceEditorEdbee->setFocus();
+        TestPixels::settle();
+        // slot_nextSection() reads the focus widget's class without asking whether there is one
+        QVERIFY2(QApplication::focusWidget(), "SETUP: the code took no keyboard to move on from");
+        mpEditor->slot_nextSection();
+        const bool sectionReachedTheTree = pTree->hasFocus();
+        const QColor sectioned = topEdgeOf(pTree, pTree->currentItem());
+        QTest::mouseClick(pTree->viewport(), Qt::LeftButton, Qt::NoModifier, pTree->visualItemRect(pTree->currentItem()).center());
+        mpEditor->slot_showScripts();
+        mpEditor->mpSourceEditorEdbee->setFocus();
+        TestPixels::settle();
+        QTest::keyClick(QApplication::focusWidget(), Qt::Key_1, Qt::ControlModifier);
+        const bool viewShortcutReachedTheTree = pTree->hasFocus();
+        const QColor viewed = topEdgeOf(pTree, pTree->currentItem());
+        // A click on the sidebar hands the tree the keyboard from code, which takes the frame away as a click on it does
+        QListWidget* pSidebar = mpEditor->mpListWidget_editorSidebar;
+        for (const QString& name : {dlgTriggerEditor::tr("Aliases"), dlgTriggerEditor::tr("Triggers")}) {
+            const QList<QListWidgetItem*> rows = pSidebar->findItems(name, Qt::MatchExactly);
+            QVERIFY2(!rows.isEmpty(), qPrintable(qsl("SETUP: the sidebar has no %1 row").arg(name)));
+            QTest::mouseClick(pSidebar->viewport(), Qt::LeftButton, Qt::NoModifier, pSidebar->visualItemRect(rows.first()).center());
+            TestPixels::settle();
+        }
+        const bool sidebarReachedTheTree = pTree->hasFocus();
+        const QColor sidebarChosen = topEdgeOf(pTree, pTree->currentItem());
+        moveFocusAway();
+        showTheTrigger();
+
+        qInfo().noquote()
+                << qsl("  the row's top edge reads %1 tabbed into, %2 handed the keyboard from code, %3 clicked, %4 after End, %5 clicked again, %6 after the Windows key, "
+                       "%7 after Ctrl+1 on its own view, %8 after the next section, %9 after Ctrl+1 from another view")
+                           .arg(tabbed.name(), handed.name(), clicked.name(), keyed.name(), clickedAfterKeys.name(), afterSuper.name(), sameViewShortcut.name(), sectioned.name(), viewed.name())
+                << qsl("and %1 chosen on the sidebar, against a focus colour of %2").arg(sidebarChosen.name(), tokens.focus.name());
+        QVERIFY2(framed(tabbed), qPrintable(qsl("tabbed into, the current row's top edge reads %1 rather than the focus colour %2").arg(tabbed.name(), tokens.focus.name())));
+        QVERIFY2(!framed(handed), qPrintable(qsl("handed the keyboard from code, the row shows the focus frame %1").arg(handed.name())));
+        QVERIFY2(!framed(clicked), qPrintable(qsl("a click left the focus frame %1 on the row it chose").arg(clicked.name())));
+        QVERIFY2(framed(keyed), qPrintable(qsl("after End the current row's top edge reads %1 rather than the focus colour %2").arg(keyed.name(), tokens.focus.name())));
+        QVERIFY2(!framed(clickedAfterKeys), qPrintable(qsl("a click on the row the keyboard was on left the focus frame %1 on it").arg(clickedAfterKeys.name())));
+        // The frame's style pass may not take the inks the editor gave the tree after its sheet
+        QVERIFY2(inkAfter == inkBefore && chosenInkAfter == chosenInkBefore,
+                 qPrintable(
+                         qsl("the tree's row inks went from %1 and %2 to %3 and %4 as the frame came and went").arg(inkBefore.name(), chosenInkBefore.name(), inkAfter.name(), chosenInkAfter.name())));
+        QVERIFY2(!framed(afterSuper), qPrintable(qsl("the Windows key put the focus frame %1 on the clicked row").arg(afterSuper.name())));
+        QVERIFY2(framed(sameViewShortcut),
+                 qPrintable(
+                         qsl("after Ctrl+1 with the tree holding the keyboard the current row's top edge reads %1 rather than the focus colour %2").arg(sameViewShortcut.name(), tokens.focus.name())));
+        QVERIFY2(sectionReachedTheTree, "SETUP: the next section from the code is not the trigger tree");
+        QVERIFY2(framed(sectioned),
+                 qPrintable(qsl("after the next section from the code the current row's top edge reads %1 rather than the focus colour %2").arg(sectioned.name(), tokens.focus.name())));
+        QVERIFY2(viewShortcutReachedTheTree, "SETUP: Ctrl+1 from the scripts' code did not reach the trigger tree");
+        QVERIFY2(framed(viewed), qPrintable(qsl("after Ctrl+1 the current row's top edge reads %1 rather than the focus colour %2").arg(viewed.name(), tokens.focus.name())));
+        QVERIFY2(sidebarReachedTheTree, "SETUP: a click on the sidebar's Triggers row did not give the trigger tree the keyboard");
+        QVERIFY2(!framed(sidebarChosen), qPrintable(qsl("a click on the sidebar put the focus frame %1 on the tree it opened").arg(sidebarChosen.name())));
+    }
+
+    // A paste opens the view of what was pasted, and the keyboard's frame goes along only if the keyboard did
+    void test_aPasteOpensItsViewWithTheFrameItWasPastedWith()
+    {
+        TestPixels::setAppearanceAndWait(enums::Appearance::dark, mpEditor);
+        const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+        const auto framed = [&tokens](const QColor& edge) {
+            return TestPixels::distance(edge, tokens.focus) <= scmSameInk;
+        };
+        mpEditor->activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(mpEditor));
+        QTreeWidget* pTriggers = mpEditor->treeWidget_triggers;
+        QTreeWidget* pAliases = mpEditor->treeWidget_aliases;
+        // A paste fills the trees again, taking the trigger's row with them
+        const int triggerId = mpTriggerItem->data(0, Qt::UserRole).toInt();
+        const auto findTheTriggerAgain = [this, pTriggers, triggerId]() {
+            mpTriggerItem = TestPixels::rowFor(pTriggers->invisibleRootItem(), triggerId);
+            return mpTriggerItem != nullptr;
+        };
+        mpEditor->slot_showAliases();
+        mpEditor->addAlias(false);
+        QCoreApplication::processEvents();
+        mpEditor->slot_saveEdits();
+        TestPixels::settle();
+        moveFocusAway();
+        pAliases->setFocus(Qt::TabFocusReason);
+        QTest::keyClick(pAliases, Qt::Key_C, Qt::ControlModifier);
+
+        showTheTrigger();
+        moveFocusAway();
+        pTriggers->setFocus(Qt::TabFocusReason);
+        QTest::keyClick(pTriggers, Qt::Key_V, Qt::ControlModifier);
+        const bool keyedPasteOpenedTheAliases = pAliases->hasFocus();
+        const QColor keyedPaste = topEdgeOf(pAliases, pAliases->currentItem());
+        QVERIFY2(findTheTriggerAgain(), "SETUP: the trigger is gone from its tree after the paste");
+
+        showTheTrigger();
+        moveFocusAway();
+        QTest::mouseClick(pTriggers->viewport(), Qt::LeftButton, Qt::NoModifier, pTriggers->visualItemRect(mpTriggerItem).center());
+        // As the trees' right-click Paste does; Ctrl+V would itself be the keyboard driving the tree
+        mpEditor->slot_pasteXml();
+        TestPixels::settle();
+        const bool clickedPasteOpenedTheAliases = pAliases->hasFocus();
+        const QColor clickedPaste = topEdgeOf(pAliases, pAliases->currentItem());
+        QVERIFY2(findTheTriggerAgain(), "SETUP: the trigger is gone from its tree after the second paste");
+        moveFocusAway();
+        showTheTrigger();
+
+        qInfo().noquote() << qsl("  the pasted alias's row reads %1 pasted with Ctrl+V and %2 pasted by mouse into a tree just clicked, against a focus colour of %3")
+                                     .arg(keyedPaste.name(), clickedPaste.name(), tokens.focus.name());
+        QVERIFY2(keyedPasteOpenedTheAliases && clickedPasteOpenedTheAliases, "SETUP: pasting an alias from the trigger tree did not hand the aliases the keyboard");
+        QVERIFY2(framed(keyedPaste), qPrintable(qsl("pasted from the keyboard, the alias's row reads %1 rather than the focus colour %2").arg(keyedPaste.name(), tokens.focus.name())));
+        QVERIFY2(!framed(clickedPaste), qPrintable(qsl("pasted into a tree just clicked, the alias's row shows the focus frame %1").arg(clickedPaste.name())));
     }
 };
 

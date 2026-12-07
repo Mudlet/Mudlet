@@ -890,6 +890,7 @@ private:
     TKey* getKeyFromTreeItem(QTreeWidgetItem* item);
     TAction* getActionFromTreeItem(QTreeWidgetItem* item);
     [[nodiscard]] bool sidebarRowChosenByKeyboard() const;
+    [[nodiscard]] Qt::FocusReason viewActionFocusReason() const;
     void updateEditorTabOrder();
     [[nodiscard]] QList<QWidget*> editorFormTabStops(const EditorViewType view) const;
     [[nodiscard]] QWidget* firstScriptEventStop() const;
@@ -996,6 +997,8 @@ private:
     bool mEditorSidebarMouseDown = false;
     // While a row reached from the keyboard opens its view, which would otherwise focus that view's tree
     bool mEditorSidebarKeepsFocus = false;
+    // What focusPanelTree() tells the tree: a shortcut's reason shows its focus frame, code's hides it as a click does
+    Qt::FocusReason mPanelTreeFocusReason = Qt::OtherFocusReason;
     // Measuring walks every row, and a resize asks on every frame of a drag
     mutable EditorSidebarWidths mEditorSidebarWidths;
     mutable bool mEditorSidebarWidthsKnown = false;
