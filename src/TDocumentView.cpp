@@ -1071,6 +1071,10 @@ std::pair<qint64, qint64> TDocumentView::rowSpan(const int row, const int column
         const QRectF cell = layout->cellRect(clamped - head, column);
         return {top + qFloor(cell.top()), top + qCeil(cell.bottom())};
     }
+    // A row's cells wrap side by side, so its first and last characters can both be on the top line of a taller cell
+    if (layout->laidOutAsCells()) {
+        return {top, top + mIndex.height(head)};
+    }
     const int length = static_cast<int>(rows.lineBuffer.at(clamped).size());
     const QRectF first = layout->cellRect(clamped - head, 0);
     const QRectF last = layout->cellRect(clamped - head, std::max(0, length - 1));
