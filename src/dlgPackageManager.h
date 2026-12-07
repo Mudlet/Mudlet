@@ -38,6 +38,7 @@ class Host;
 class QAction;
 class QHBoxLayout;
 class QEvent;
+class QLabel;
 class QMenu;
 class QNetworkReply;
 class QPushButton;
@@ -62,7 +63,7 @@ public:
     explicit dlgPackageManager(QWidget* parent, Host*);
     bool readPackageRepositoryFile();
     void resetPackageList();
-    QString removePackages(const QStringList& packageNames);
+    QString removePackages(const QStringList& packageNames, QStringList* pRemoved = nullptr);
     QString installPackageFiles(const QStringList& fileNames);
 
 signals:
@@ -126,6 +127,11 @@ private:
     // eats further into a name that has already been cut
     void showPackageName(const QString& name);
     void showImportStatus(const QString& message);
+    void showRemovedNotice(const QStringList& removedPackages);
+    void inkNotice();
+    void followNoticeLink(const QString& link);
+    void updateIntro();
+    void updateEmptyState();
     void showMissingFromIndex(const QString& packageName);
     void syncViewBar();
     void updateUpdatesBadge();
@@ -155,6 +161,12 @@ private:
     bool mActionRowFitting = false;
     bool mActionRowFitPending = false;
     dlgSystemMessageArea* mpNotice = nullptr;
+    // Kept uninked: a label bakes a link's colour in at setText(), so an appearance change inks it again
+    QString mNoticeMessage;
+    // Empty when several listed packages went, so the link opens Explore unfiltered
+    QString mReinstallPackage;
+    QLabel* mpIntro = nullptr;
+    QLabel* mpEmptyState = nullptr;
     QAction* mpAction_searchGlyph = nullptr;
     QIcon mInstallGlyph;
     QIcon mUpdateGlyph;

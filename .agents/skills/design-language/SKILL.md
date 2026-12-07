@@ -229,7 +229,10 @@ Adopted (styled through `uiDesign`, guarded by the tests below):
   right-click menu built at the moment it is needed - `menuStyleSheet()` and
   `letPopupsTakeTheFieldsCorner()` from the code that builds it - holding the acts of the view
   being looked at and nothing else: `packagesMenuRemove` in the Installed view,
-  `packagesMenuInstall` in Explore and Updates.
+  `packagesMenuInstall` in Explore and Updates. A `mutedText` line under the tabs
+  (`packagesIntro`) says what the chosen view lists, a `mutedText` label over the list's
+  viewport (`packagesEmptyState`) says why an empty list is empty, and a removal is said in the
+  notice's information reading, with a link back to Explore for a package the online listing holds.
   The window is dragged down to what the two columns need and no further - the `.ui` file's
   900x600 pin is cleared in `buildShell()`, and no label at the head of the details column is
   left with its own words as a floor. The action row gives way at a measured breakpoint instead
@@ -280,7 +283,9 @@ Adopted (styled through `uiDesign`, guarded by the tests below):
 - Module manager `dlgModuleManager` - one shell (`modulesShell`) on the page tone carrying the
   buttons with glyphs (Install and Uninstall the package manager's, Module Help the About
   dialog's docs), the table's ticks and scroll bars, the explanation as `mutedText` without its
-  sunken box, and import failures in the shared notice (`modulesNotice`) until dismissed; the
+  sunken box, and import failures in the shared notice (`modulesNotice`) until dismissed; a
+  `mutedText` line over the table (`modulesIntro`) points a newcomer to the Package Manager and
+  one over the empty table's viewport (`modulesEmptyState`) says there are no modules; the
   table's rows and headings are still platform-drawn
 - Profile tab strip `TTabBar` (main window and detached windows) - the tab recipe's look painted by
   its own style from the shared constants: words packed from the leading edge on a hairline across
