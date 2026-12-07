@@ -1830,7 +1830,7 @@ registerAnonymousEventHandler("sysMapLoaded", function() headlessMapLoads = head
         QVERIFY(session.shutdown(false));
     }
 
-    // The import announces what it read before the damage stops it, and the previous map put back is announced after
+    // Only the previous map put back is announced, never what the import read before the damage stopped it
     void test_aDamagedXmlMapLeavesThePreviousMapAndAnnouncesItsReturn()
     {
         const QString name = qsl("Headless Map Xml Damaged");
@@ -1865,8 +1865,8 @@ registerAnonymousEventHandler("sysMapLoaded", function() headlessMapLoads = head
         const bool loaded = session.loadMapFile(xml);
         session.host()->mpMap->disconnect(this);
         QVERIFY2(!loaded, "a map file with mismatched tags was loaded");
-        QCOMPARE(announced.join(QLatin1Char(',')), qsl("true after 0,false after 0"));
-        QCOMPARE(showRequests, 2);
+        QCOMPARE(announced.join(QLatin1Char(',')), qsl("false after 0"));
+        QCOMPARE(showRequests, 1);
         QCOMPARE(luaGlobalString(session.host(), "headlessMapLoads"), qsl("0"));
         QVERIFY(session.runLua(qsl(R"lua(
 headlessKept = tostring(roomExists(7) and roomExists(8) and getRoomArea(7) == headlessArea and getAreaTable()["Headless Xml Damaged"] == nil)

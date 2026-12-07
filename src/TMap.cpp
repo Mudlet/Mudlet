@@ -3205,11 +3205,8 @@ bool TMap::readXmlMapFile(QFile& file, QString* errMsg)
 
     // No need to call audit() as XMLimport::importPackage() does it!
     // audit() produces the successful ending [ OK ] message...!
-    // importPackage() calls announceMapLoaded() and requestMapperShown() for the map it read as well, so they are
-    // called again only after a failure, which put the previous map back
-    if (!success) {
-        announceMapLoaded(false);
-    }
+    // Here, not in the import, as the import can still fail after reading the <map> element
+    announceMapLoaded(success);
 
     if (!success && errMsg) {
         *errMsg = tr("loadMap: failure to import XML map file, further information may be available\n"
@@ -3220,9 +3217,7 @@ bool TMap::readXmlMapFile(QFile& file, QString* errMsg)
         clearTransferProgress();
     }
 
-    if (!success) {
-        requestMapperShown();
-    }
+    requestMapperShown();
 
     return success;
 }
