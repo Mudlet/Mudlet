@@ -984,7 +984,10 @@ public:
     // {} for no such command line.
     std::optional<QString> commandLineText(const QString& name) const;
     std::optional<QString> commandLineStyleSheet(const QString& name) const;
+    std::optional<QString> commandLinePlaceholder(const QString& name) const;
     std::optional<bool> commandLineSavesHistory(const QString& name) const;
+    // The main command line's placeholder until a script sets one, in the language in use now
+    static QString defaultCommandLinePlaceholder();
     // {} for no such text box.
     std::optional<QString> textBoxText(const QString& name) const;
     std::optional<QFont> textBoxFont(const QString& name) const;
