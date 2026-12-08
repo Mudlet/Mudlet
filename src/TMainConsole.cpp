@@ -479,6 +479,7 @@ void Host::setMainConsoleView(TMainConsole* view)
         // What scripts set on the main command line with no view was never the view's
         mWindowRegistry.setMainCommandLineText(view->mpCommandLine->toPlainText());
         mWindowRegistry.setMainCommandLineStyleSheet(view->mpCommandLine->styleSheet());
+        mWindowRegistry.setMainCommandLinePlaceholder(view->mpCommandLine->placeholderText());
         mWindowRegistry.setMainCommandLineSavesHistory(view->mpCommandLine->mSaveCommands);
         mpNullConsoleFrontend->followView(view);
     } else if (mpConsole) {
@@ -1926,9 +1927,25 @@ void TMainConsole::deregisterSubCommandLine(TCommandLine* pCommandLine)
     reportWindowState(released);
 }
 
-void TMainConsole::setCommandLinePlaceholderText(const QString& text)
+bool TMainConsole::setCommandLinePlaceholder(const QString& name, const QString& text)
 {
-    mpCommandLine->setPlaceholderText(text);
+    auto pN = commandLineNamed(name);
+    if (!pN) {
+        return false;
+    }
+    pN->setPlaceholderText(text);
+    if (pN == mpCommandLine) {
+        mpHost->windowRegistry().setMainCommandLinePlaceholder(text);
+    } else {
+        mpHost->windowRegistry().setCommandLinePlaceholder(name, text);
+    }
+    return true;
+}
+
+bool TMainConsole::resetCommandLinePlaceholder(const QString& name)
+{
+    const bool mainLine = name.isEmpty() || !name.compare(qsl("main"));
+    return setCommandLinePlaceholder(name, mainLine ? Host::defaultCommandLinePlaceholder() : QString());
 }
 
 void TMainConsole::updateCommandLineSpellCheck(bool enabled)

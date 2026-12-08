@@ -290,6 +290,8 @@ public:
     bool setCommandLineAction(const QString& name, int func) override;
     bool resetCommandLineAction(const QString& name) override;
     std::pair<bool, QString> setCmdLineStyleSheet(const QString& name, const QString& styleSheet) override;
+    bool setCommandLinePlaceholder(const QString& name, const QString& text) override;
+    bool resetCommandLinePlaceholder(const QString& name) override;
     bool replaceCommandLineText(const QString& name, const QString& text) override;
     bool appendCommandLineText(const QString& name, const QString& text) override;
     bool clearCommandLine(const QString& name) override { return replaceCommandLineText(name, QString()); }
@@ -336,7 +338,6 @@ public:
     bool setCommandLineSavesHistory(const QString& name, bool savesHistory) override;
     bool setCommandLineVisible(const QString& name, bool visible) override;
     bool setWindowCommandLineVisible(const QString& name, bool visible) override;
-    void setCommandLinePlaceholderText(const QString&) override {}
     void updateCommandLineSpellCheck(bool) override {}
     void setCommandLineText(const QString& text) override;
     void focusActiveCommandLine() override {}
