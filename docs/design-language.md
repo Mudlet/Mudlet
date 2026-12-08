@@ -2181,6 +2181,7 @@ handles; keep them stable.
 | `settingsDisplayConsoleColours`, `settingsMapConsoleColours` | The console colours' table with the preview beside it; `...Table` is the table alone |
 | `settingsDisplayColoursNormal`, `settingsDisplayColoursLight`, `settingsMapColoursNormal`, `settingsMapColoursLight` | The table's column headings |
 | `settingsDisplayColoursPreview`, `settingsMapColoursPreview` | The two previews |
+| `settingsInputLineFontNotice`, `settingsInputLineFontNoticeText` | The notice under the display font's rows, and its words, while a script's sheet for the main input line holds its font or size apart from the one chosen there. The words name the item or Lua file and line that set the sheet where that is known, an item as a link (`settingsRichText`) that opens it in the profile's script editor on that line |
 
 ### Dynamic properties
 
