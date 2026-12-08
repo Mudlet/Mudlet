@@ -119,6 +119,7 @@
     <addaction name="dactionMuteMedia"/>
     <addaction name="dactionMuteAPI"/>
     <addaction name="dactionMuteGame"/>
+    <addaction name="dactionSilenceSpeech"/>
    </widget>
    <widget class="QMenu" name="menuHelp">
     <property name="title">
@@ -421,6 +422,20 @@
    </property>
    <property name="toolTip">
     <string>&lt;p&gt;Mutes media played by the game (MCMP, MSP).&lt;/p&gt;</string>
+   </property>
+  </action>
+  <action name="dactionSilenceSpeech">
+   <property name="checkable">
+    <bool>true</bool>
+   </property>
+   <property name="checked">
+    <bool>false</bool>
+   </property>
+   <property name="text">
+    <string>Silence speech</string>
+   </property>
+   <property name="toolTip">
+    <string>&lt;p&gt;Stops text-to-speech, script announcements and the reading of incoming text until this is turned off again.&lt;/p&gt;</string>
    </property>
   </action>
   <action name="dactionInputLine">
