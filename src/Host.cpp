@@ -1842,9 +1842,11 @@ void Host::resetProfile_phase2()
     // carry it over - otherwise the first save after a reset silently drops all
     // of the user's saved variables from the profile:
     const QSet<QString> savedVars = mLuaInterface->getVarUnit()->savedVars;
+    const QSet<QString> leftOutVars = mLuaInterface->getVarUnit()->leftOutVars;
     const QSet<QString> hiddenByUserVars = mLuaInterface->getVarUnit()->hiddenByUser;
     mLuaInterface.reset(new LuaInterface(mLuaInterpreter.getLuaGlobalState(), &mLuaInterpreter));
     mLuaInterface->getVarUnit()->savedVars = savedVars;
+    mLuaInterface->getVarUnit()->leftOutVars = leftOutVars;
     mLuaInterface->getVarUnit()->hiddenByUser = hiddenByUserVars;
     mLuaInterpreter.loadGlobal();
     // Profile load hides Mudlet's own Lua API right after loadGlobal() (see
@@ -7425,10 +7427,11 @@ void Host::hideMudletsVariables()
 {
     auto varUnit = getLuaInterface()->getVarUnit();
 
-    // remember which users' saved variables shouldn't be hidden
+    // remember which users' saved variables shouldn't be hidden: every one not
+    // hidden as Mudlet's own, the ones the user hid included
     QVector<QString> unhideSavedVars;
     for (const auto& variable : std::as_const(varUnit->savedVars)) {
-        if (!varUnit->isHidden(variable)) {
+        if (!varUnit->hidden.contains(variable)) {
             unhideSavedVars.append(variable);
         }
     }
@@ -7439,9 +7442,15 @@ void Host::hideMudletsVariables()
     LuaInterface* lI = getLuaInterface();
     lI->getVars(true);
 
-    // unhide user's saved variables
+    // unhide user's saved variables. One the user hid stays hidden by the user
+    // alone, so like any member the user hid it goes into a save with its table
+    // and unticking it leaves it out (VarUnit::ridesAlong())
     for (const auto& variable : std::as_const(unhideSavedVars)) {
+        const bool hiddenByUser = varUnit->hiddenByUser.contains(variable);
         varUnit->removeHidden(variable);
+        if (hiddenByUser) {
+            varUnit->addHidden(variable);
+        }
     }
 }
 

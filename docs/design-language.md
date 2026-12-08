@@ -2116,18 +2116,18 @@ members' rows (`Qt::ItemIsAutoTristate`), so with the rows left out a table of
 functions could be ticked and saved, and would read unticked once they were
 listed. A table's box therefore reads the same whichever way the switch stands,
 and the delegate draws a chevron only for a row with a member on show. The
-hidden switch does the same for a table's member the user hid, when that member
-is itself kept: it gets one hidden row, with none below it. A hidden global gets
-no row, since the heading it sits under has no box. Neither does a hidden member
-the profile does not keep, nor one of Mudlet's or a package's own tables under a
-user's table (`VarUnit::hiddenOnlyByUser()`): ticking a table ticks every row
-under it, and the toggle keeps every row under it that can be saved, so that
-tick would write the member into the profile. Like that switch, this one is a
+hidden switch does the same for a table's member the user hid, which goes into a
+save with its table like any other member: it gets one hidden row, with none
+below it. A hidden global gets no row, since the heading it sits under has no
+box. Neither does one of Mudlet's or a package's own tables under a user's table
+(`VarUnit::hiddenOnlyByUser()`): ticking a table ticks every row under it, and
+the toggle keeps every row under it that can be saved, so that tick would write
+Mudlet's table into the profile. Like that switch, this one is a
 member of the editor (`mShowFunctionVariables` beside
 `showHiddenVars`), kept while the profile is open and saved nowhere, and the
 count beside "Show hidden variables" still counts hidden globals only. What is
-written into the profile comes from `VarUnit::savedVars`, which neither switch
-touches; a click on a box acts on what that box showed when it was pressed, and
+written into the profile comes from `VarUnit::savedVars` and
+`VarUnit::leftOutVars`, which neither switch touches. A click on a box acts on what that box showed when it was pressed, and
 Space on the chosen row's box does what a click on it does.
 Either switch saves the edit on show before it rebuilds the tree, as leaving
 the view does.
@@ -2135,24 +2135,39 @@ the view does.
 A row is ticked when a profile save writes its variable, by the test the save
 itself makes (`VarUnit::saveWrites()`): a variable with an entry of its own in
 `savedVars`, or a member of a table the save writes, which goes with the table
-unless it is hidden or cannot be saved. A global holding a value no save can
-carry - a function anywhere inside it, say - is written with only the members
-that have entries of their own, and the view takes those globals from the same
-walk the save makes (`LuaInterface::getSavedVarsOf()`), so a member without an
-entry is unticked there. A table the save writes, with an entry of its own or
-along with its table, none of whose member rows is ticked - a table of functions
-for one - is still written, so its box carries a dash where Qt
-would work out an empty box from the member rows. Choosing a row changes nothing
-the profile keeps: it sets that row's own box to what the save writes and leaves
-the rows under it alone. A click on a box goes by the boxes as Qt works them out,
-without that dash (`TTreeWidget::computedCheckState()`), so unticking the last
-ticked member of a table drops the table. Hiding a variable, or showing it
-again, changes nothing the profile keeps either, and sets the boxes of its row
-and of the rows under it to what the save then writes. Unticking a member
-that goes with a table the profile still keeps cannot take it out of the save,
-which has no way to leave out such a member short of hiding it, so its box and
-what the profile keeps go back as they were and the editor says how to leave
-the member out.
+unless its name is on `leftOutVars`, it is one of Mudlet's or a package's hidden
+tables, or it cannot be saved. A member a script adds after the table was ticked
+has neither an entry nor a name on the list, so it goes with the table. A global
+holding a value no save can carry - a function anywhere inside it, say - is
+written with only the members that have entries of their own, and the view takes
+those globals from the same walk the save makes (`LuaInterface::getSavedVarsOf()`),
+so a member without an entry is unticked there. A table the save writes, with an
+entry of its own or along with its table, none of whose member rows is ticked - a
+table of functions for one, or a table whose members were all unticked - is still
+written, so its box carries a dash where Qt would work out an empty box from the
+member rows. Choosing a row changes nothing the profile keeps: it sets that row's
+own box to what the save writes and leaves the rows under it alone. Hiding a
+variable, or showing it again, changes nothing the profile keeps either, and sets
+the boxes of its row and of the rows under it to what the save then writes.
+
+A click on a ticked box unticks it. A click on a dash ticks the rest of the
+table, unless every member under it that can be saved is already ticked, as with
+a table holding a function, and then it unticks the table. Unticking a member
+that goes with its table takes away the entries of the member and of everything
+under it, and puts the member's name on `leftOutVars`. The table stays saved, so
+unticking its last ticked member leaves it saved and empty, with a dash.
+Unticking anything else only takes entries away. A tick takes the row, the
+tables above it and every name under it off the list. Unticking a global drops
+every name under it as well, since a global is written by its own entry or not
+at all. The names under a table go by prefix rather than by the rows on show,
+because a left-out member is not saved: after a reload it has no row until a
+script makes it again, and its name still has to go when the table is ticked,
+unticked, renamed or deleted.
+
+The list is saved in the profile as `LeftOutVariables`, written even when empty.
+A profile saved before the list existed has none, and loading it puts on the list
+every member the user hid under a saved table without an entry of its own, which
+that profile left out. A package's own list is added to the profile's.
 
 ## 3. Naming
 
