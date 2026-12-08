@@ -197,15 +197,8 @@ public slots:
     void slot_defaultView();
     void slot_sideView();
     void slot_topView();
-    void slot_setPlayerIconHeight(int value);
-    void slot_setPlayerIconRotationX(int angle);
-    void slot_setPlayerIconRotationY(int angle);
-    void slot_setPlayerIconRotationZ(int angle);
-    void slot_setPlayerIconScale(int value);
-    void slot_resetPlayerIcon();
 
 signals:
-    void resetPlayerIconSliders(int height, int rotX, int rotY, int rotZ, int scale);
     // Slider positions for the camera as it now is, in the ranges of the mapper's 3D controls
     void cameraControlsChanged(int scale, int tilt, int roll, int azimuth);
     // The user asked to see this room on the 2D map, or this view's center when roomId is 0
@@ -374,13 +367,6 @@ private:
     float zFlattening = 8;
     int mShowTopLevels = 999999;
     int mShowBottomLevels = 999999;
-
-    // Player icon adjustment settings
-    float mPlayerIconHeight = 0.41f;     // Default height above room (in units)
-    float mPlayerIconRotationX = -54.0f; // Rotation around X axis (degrees)
-    float mPlayerIconRotationY = 100.0f; // Rotation around Y axis (degrees)
-    float mPlayerIconRotationZ = 37.0f;  // Rotation around Z axis (degrees)
-    float mPlayerIconScale = 0.0055f;    // Default scale factor
 
     // Frame timing for benchmarking
     QElapsedTimer mFrameTimer;
@@ -800,6 +786,8 @@ private:
     void renderPlayerBeacon();
     // A style with a pulse's marker: an outlined diamond of light hovering over the player's room, on a stem from its top
     void renderPlayerDiamond(const QVector3D& roomTop, float roomSize);
+    // experiment.3d-player-icon: the 2D map's player ring, facing the camera over the player's room, in front of everything
+    void renderPlayerPin();
     void paintCompass(QPainter& painter);
     void paintScaleBar(QPainter& painter);
     void paintVignette(QPainter& painter);

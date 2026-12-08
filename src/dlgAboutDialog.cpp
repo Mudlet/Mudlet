@@ -2402,17 +2402,6 @@ QVector<aboutThirdParty> dlgAboutDialog::thirdPartyComponents()
                        tr("Crash reporting SDK. Copyright © 2019 Sentry (https://sentry.io) and individual contributors. All rights reserved."), qsl("MIT"), MIT_Body});
 #endif
 
-    //: about:third-party name of the sword model the 3D mapper uses
-    components.append({tr("Sword 3D model"),
-                       //: about:third-party sword model
-                       tr("Used by the 3D mapper. Model by minghauLoh, obtained from Sketchfab"),
-                       //: Licence chip for a component whose licence is none of the usual ones
-                       tr("Other"),
-                       //: about:third-party where the 3D mapper's sword model came from
-                       tr("<p>Model obtained from <a href=\"https://sketchfab.com/3d-models/sword-07463a2658e04d6ab8a42b5639a35d63\">Sketchfab</a><br>"
-                          "Author: <a href=\"https://sketchfab.com/minghau\">minghauLoh</a><br>"
-                          "Licensed under <a href=\"https://creativecommons.org/licenses/by/4.0/\">CC BY 4.0</a></p>")});
-
 #if defined(INCLUDE_OPENSSL3) || defined(DEBUG_SHOWALL)
     components.append({qsl("OpenSSL 3.x"),
                        //: about:third-party OpenSSL

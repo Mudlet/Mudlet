@@ -76,6 +76,12 @@ QString titleLevelLine(int shownLevel, const QList<int>& areaLevels);
 // The ring MapStyle::PlayerRing::Thin draws around the player's room
 QGradientStops thinPlayerRingStops(const QColor& color);
 
+// How far across the player's ring is in playerPin(), as a part of the picture
+constexpr qreal scmPlayerPinRingShare = 0.8;
+// The 3D player marker: the 2D map's ring, a radial gradient of ringStops, on a disc of the background ringed in
+// contrast, so that it reads over light and dark maps alike; size texels across
+QImage playerPin(const QGradientStops& ringStops, const QColor& background, const QColor& contrast, int size);
+
 // Lit from the map's north west: lighter there and darker toward the south east, once drawn with its first row north
 QImage blockSheen(bool round, int size);
 // Soft, darkest under its middle and fading out toward its edges

@@ -33,6 +33,7 @@
 #include "Host.h"
 #include "MapDecals.h"
 #include "MapStyle.h"
+#include "RoomAppearance.h"
 #include "TMapLabel.h"
 
 #include "GroupedTest.h"
@@ -344,6 +345,31 @@ private slots:
             opaque = opaque || (stop.first > 0.7 && stop.second.alpha() == 255);
         }
         QVERIFY(opaque);
+    }
+
+    void test_playerPinIsTheRingOnTheBackgroundRingedInContrast_data()
+    {
+        QTest::addColumn<QColor>("background");
+        QTest::addColumn<QColor>("contrast");
+        QTest::newRow("dark map") << QColor(Qt::black) << QColor(Qt::white);
+        QTest::newRow("light map") << QColor(Qt::white) << QColor(Qt::black);
+    }
+
+    void test_playerPinIsTheRingOnTheBackgroundRingedInContrast()
+    {
+        QFETCH(QColor, background);
+        QFETCH(QColor, contrast);
+        const QColor red(255, 0, 0);
+        // The 2D map's red ring, hollow for the inner 70% of it
+        const QGradientStops stops = RoomAppearance::playerRoomStops(1, 70, QColor(), QColor());
+        const QImage pin = MapDecals::playerPin(stops, background, contrast, scmSize);
+        const int middle = scmSize / 2;
+        const qreal ringRadius = middle * MapDecals::scmPlayerPinRingShare;
+        QCOMPARE(pin.pixelColor(middle, middle).rgb(), background.rgb());
+        QVERIFY(alphaAt(pin, middle, middle) > 128);
+        QCOMPARE(pin.pixelColor(middle + qRound(ringRadius * 0.85), middle).rgb(), red.rgb());
+        QCOMPARE(pin.pixelColor(middle + qRound(middle * 0.88), middle).rgb(), contrast.rgb());
+        QCOMPARE(alphaAt(pin, 1, 1), 0);
     }
 
     void test_blockSheenIsLitFromTheNorthWest()

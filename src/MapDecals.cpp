@@ -335,6 +335,27 @@ QGradientStops thinPlayerRingStops(const QColor& color)
     return {{0.0, withAlpha(color, 0)}, {0.78, withAlpha(color, 0)}, {0.83, withAlpha(color, 255)}, {0.93, withAlpha(color, 255)}, {1.0, withAlpha(color, 0)}};
 }
 
+QImage playerPin(const QGradientStops& ringStops, const QColor& background, const QColor& contrast, const int size)
+{
+    QImage image = clearImage(QSize(size, size), contrast);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const qreal half = size / 2.0;
+    const QPointF center(half, half);
+    const qreal lineWidth = size * 0.06;
+    painter.setPen(QPen(contrast, lineWidth));
+    painter.setBrush(withAlpha(background, 200));
+    painter.drawEllipse(center, half - lineWidth, half - lineWidth);
+    const qreal ringRadius = half * scmPlayerPinRingShare;
+    QRadialGradient gradient(center, ringRadius);
+    gradient.setStops(ringStops);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(gradient);
+    painter.drawEllipse(center, ringRadius, ringRadius);
+    painter.end();
+    return image;
+}
+
 QImage blockSheen(const bool round, const int size)
 {
     QImage image = clearImage(QSize(size, size), Qt::white);

@@ -33,9 +33,6 @@
 #include <array>
 #include <optional>
 #include <utility>
-#include <assimp/Importer.hpp>
-#include <assimp/scene.h>
-#include <assimp/postprocess.h>
 
 class QColor;
 class QSize;
@@ -200,8 +197,6 @@ public:
     GeometryData generateCubeGeometry(float x, float y, float z, float size, float r, float g, float b, float a);
     GeometryData generateLineGeometry(const QVector<float>& vertices, const QVector<float>& colors);
     GeometryData generateTriangleGeometry(const QVector<float>& vertices, const QVector<float>& colors);
-    GeometryData generatePlayerIconGeometry(float scale = 0.005f, float rotX = 0.0f, float rotY = 0.0f, float rotZ = 90.0f);
-    void clearPlayerIconTemplate(); // Clear cached template to free memory
 
     // Generate billboard (camera-facing quad) geometry for labels; cameraRight and cameraUp are the screen's right and up in world space
     GeometryData generateBillboardGeometry(float centerX, float centerY, float centerZ, float width, float height, const QVector3D& cameraRight, const QVector3D& cameraUp, GLuint textureId);
@@ -379,9 +374,6 @@ private:
     std::array<ShapeTemplate, 5> mShapeTemplates;
     QOpenGLBuffer mInstanceBuffer{QOpenGLBuffer::VertexBuffer};
 
-    // Cached player icon geometry
-    mutable std::optional<GeometryData> mPlayerIconTemplate;
-
     // Function pointers for instancing (OpenGL 3.3+)
     typedef void(QOPENGLF_APIENTRYP PFNGLVERTEXATTRIBDIVISORPROC)(GLuint index, GLuint divisor);
     typedef void(QOPENGLF_APIENTRYP PFNGLDRAWELEMENTSINSTANCEDPROC)(GLenum mode, GLsizei count, GLenum type, const void* indices, GLsizei instancecount);
@@ -397,8 +389,6 @@ private:
     void releaseInstanceAttributes();
     static void uploadTemplate(const GeometryData& geometry, QOpenGLBuffer& vertexBuffer, QOpenGLBuffer& indexBuffer);
     static GeometryData transformTemplate(const GeometryData& geometry, const QMatrix4x4& transform, float r, float g, float b, float a);
-
-    void loadPlayerIconTemplate(float scale = 0.005f, float rotX = 0.0f, float rotY = 0.0f, float rotZ = 90.0f);
 };
 
 #endif // MUDLET_GEOMETRY_MANAGER_H
