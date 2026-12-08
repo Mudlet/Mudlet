@@ -76,11 +76,13 @@ The precompiled header stays the default. What the switch changes:
   include is added. CI has two builds without the precompiled header: `ubuntu / clang`, with the
   3D mapper, updater and fonts off, and the nightly CodeQL build, without the test tree. Neither
   compiles the 3D mapper's tests, or macOS-only and Windows-only code.
-- With the precompiled header, Mudlet's own objects never come from another checkout. Without it
-  they do, so debugger and sanitizer backtraces for `src/` and the tests can name another
-  checkout, or one deleted since; line numbers are unaffected. `CCACHE_HASHDIR=1` changes that
-  only in objects compiled while it is set: delete the objects of the files you are debugging,
-  then build with it set.
+- With the precompiled header, the objects of the targets that use it - `mudlet_core`,
+  `mudlet_app` and most test binaries - never come from another checkout; those of the few that
+  do not, `main.cpp` among them, already can. Without it all of them can, so debugger and
+  sanitizer backtraces for nearly all of `src/` and the tests can name another checkout, or one
+  deleted since; line numbers are unaffected. `CCACHE_HASHDIR=1` changes that only in objects
+  compiled while it is set: delete the objects of the files you are debugging, then build with
+  it set.
 
 Measured on an 18-core Apple Silicon Mac with 24 GB: every target, Debug without sanitizers,
 12 compile jobs, no precompiled header. A build with no cache hits took about 296 s; a second

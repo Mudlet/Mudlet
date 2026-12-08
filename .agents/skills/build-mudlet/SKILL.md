@@ -269,9 +269,10 @@ To share those targets too - about four fifths of the compiles on macOS - config
 with `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON`: a tree with the precompiled header and one without
 share none of them, and a tree switched over recompiles them all once. The precompiled header
 stays the default. Without it a file that misses the cache compiles about 0.5 s slower, a file
-that relied on it for an `#include` fails to compile, and Mudlet's own objects can come from
-another checkout, so debugger and sanitizer backtraces can name that checkout, or a deleted one
-(line numbers are unaffected). `docs/platform-builds.md` has the measurements and the remedy.
+that relied on it for an `#include` fails to compile, and the objects of those targets can come
+from another checkout too, so debugger and sanitizer backtraces for nearly all of Mudlet's own
+code can name that checkout, or a deleted one (line numbers are unaffected).
+`docs/platform-builds.md` has the measurements and the remedy.
 
 **Sanitizers are on by default** on every non-Windows build but Android, regardless of build type
 (`src/cmake/EnableSanitizers.cmake` defaults `USE_SANITIZER` to `address`). They cost both compile
