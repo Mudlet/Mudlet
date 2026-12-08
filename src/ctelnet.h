@@ -314,14 +314,18 @@ public:
     static bool isRawIPv6Address(const QString&);
     static QString connectionTimeText(qint64 elapsedMs);
     QString assembleTelnetOptionsReport() const;
+    // Whether networkLatencyTime has a source on this connection: the operating system has a round-trip time for it, or
+    // its prompts end with GA or EOR, so that a command can be timed to its reply
+    bool networkLatencyKnown() const { return mNetworkLatencyFromKernel || mGA_Driver; }
 
 
     QMap<int, bool> supportedTelnetOptions;
     bool mResponseProcessed = true;
-    // The last round trip that could be measured - a reading taken while Mudlet
-    // was too busy to notice the reply arriving is dropped rather than
-    // published, so this can be older than the last command sent. See
-    // NETWORK_LATENCY_BEAT in ctelnet.cpp:
+    // The operating system's smoothed round trip as of the last read, or where it
+    // has none the last command-to-reply time that could be measured - a reading
+    // taken while Mudlet was too busy to notice the reply arriving is dropped
+    // rather than published, so this can be older than the last command sent.
+    // See NETWORK_LATENCY_BEAT in ctelnet.cpp:
     double networkLatencyTime = 0.0;
     QElapsedTimer networkLatencyTimer;
     bool mGA_Driver = false;
@@ -366,6 +370,9 @@ signals:
     void signal_promptReceived();
     // However a replay ends; the latency readout shows timings while one plays and nothing else refreshes it afterwards
     void signal_replayEnded();
+    // The operating system had a round-trip time for the connection just made, so the latency
+    // outputs have a figure to show before any text arrives
+    void signal_networkLatencyKnown();
 
     void signal_bell();
     // Whether this player still needs telling is the frontend's call; it answers
@@ -418,6 +425,8 @@ private:
     // Shorten mFailedConnectionRetryDelay, mConnectionUnansweredNoticeDelay and mNetworkLatencyTimeout rather than sitting them out
     friend class TelnetConnectFailureTest;
     friend class TelnetLatencyMeasurementTest;
+    // Clears mKernelNetworkLatencyAllowed, as TelnetLatencyMeasurementTest does too
+    friend class HeadlessSessionOutputTest;
 
     // Reads a proxy's reply into the dialling socket's proxy engine without running the event loop
     friend class HeadlessSessionTest;
@@ -511,6 +520,7 @@ private:
     void beginNetworkLatencyMeasurement();
     void finishNetworkLatencyMeasurement();
     void abandonNetworkLatencyMeasurement();
+    bool readKernelNetworkLatency();
     void setKeepAlive(int socketHandle);
     void processChunks();
 
@@ -716,6 +726,12 @@ private:
     QElapsedTimer mPartialLineHeldSince;
     // The last bytes trackMXPElementDetection() saw, so an ESC[#z split between two reads is found
     std::string mMxpDetectionTail;
+    // networkLatencyTime is the operating system's figure for this connection,
+    // so no command is timed to its reply
+    bool mNetworkLatencyFromKernel = false;
+    // Cleared by tests to time commands to their replies over loopback, where
+    // the operating system always has a figure
+    bool mKernelNetworkLatencyAllowed = true;
     // Beats while a write waits on its reply - see NETWORK_LATENCY_BEAT in
     // ctelnet.cpp:
     QTimer* mpNetworkLatencyBeatTimer = nullptr;
