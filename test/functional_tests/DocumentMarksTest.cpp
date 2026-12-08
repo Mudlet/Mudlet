@@ -243,6 +243,10 @@ private slots:
     void cleanup()
     {
         stopRecording();
+        // Static, so it would outlive this case's mudlet and silence every case after it
+        if (TLuaInterpreter::speechSilenced()) {
+            mudlet::self()->slot_toggleSpeechSilenced();
+        }
         if (mpHost && mpHost->caretEnabled()) {
             mpHost->setCaretEnabled(false);
         }
@@ -799,6 +803,27 @@ private slots:
         mpHost->setCaretEnabled(true);
         settle();
         QVERIFY2(upper()->mpCaret->mCaretLine == rowOf(qsl("compiling")), "caret mode came back on another line, so this proves nothing");
+        QCOMPARE(announced(documentMarks::spokenName(ok)), 1);
+    }
+
+    void test_aMarkChangedWhileSpeechIsSilencedIsNotSaid()
+    {
+        send(marked(qsl("id=job:mark=busy"), qsl("compiling\n")) + qsl("a plain line\n"));
+        paintSettled(upper());
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        mpHost->setCaretEnabled(true);
+        settle();
+        moveCaretTo(qsl("compiling"));
+        mudlet::self()->slot_toggleSpeechSilenced();
+        send(change(qsl("job"), qsl("ok")));
+        TMarkdownMark ok;
+        ok.kind = TMarkdownMark::Kind::Ok;
+        QCOMPARE(announced(documentMarks::spokenName(ok)), 0);
+        mudlet::self()->slot_toggleSpeechSilenced();
+        moveCaretTo(qsl("a plain line"));
+        moveCaretTo(qsl("compiling"));
         QCOMPARE(announced(documentMarks::spokenName(ok)), 1);
     }
 

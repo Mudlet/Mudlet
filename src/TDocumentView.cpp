@@ -28,6 +28,7 @@
 #include "TEvent.h"
 #include "TPaintPacer.h"
 #include "TLinkInteraction.h"
+#include "TLuaInterpreter.h"
 #include "TMainConsole.h"
 #include "TParagraphLayout.h"
 #include "TTextEdit.h"
@@ -325,7 +326,8 @@ void TDocumentView::announceChangedMarkAtCaret(const quint32 message)
 {
     const TBuffer& rows = buffer();
     const int line = mpCaret->mCaretLine;
-    if (mIsLowerPane || !isVisible() || !QAccessible::isActive() || !mpConsole->mpHost || !mpConsole->mpHost->caretEnabled() || line < 0 || line >= rows.lineBuffer.size()) {
+    if (mIsLowerPane || !isVisible() || !QAccessible::isActive() || TLuaInterpreter::speechSilenced() || !mpConsole->mpHost || !mpConsole->mpHost->caretEnabled() || line < 0
+        || line >= rows.lineBuffer.size()) {
         // Not said now, so it is said when the caret next comes into the message
         if (message == mCaretAnnouncedMessage) {
             mCaretAnnouncedMessage = 0;
