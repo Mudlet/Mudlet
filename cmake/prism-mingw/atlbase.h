@@ -7,8 +7,8 @@ template <typename T> class CComPtr {
 public:
   T *p = nullptr;
   CComPtr() noexcept = default;
-  CComPtr(decltype(nullptr)) noexcept {}
-  CComPtr(T *other) noexcept : p(other) {
+  CComPtr(decltype(nullptr)) noexcept {} // NOLINT(runtime/explicit)
+  CComPtr(T *other) noexcept : p(other) { // NOLINT(runtime/explicit)
     if (p)
       p->AddRef();
   }
@@ -51,7 +51,7 @@ public:
   }
   operator T *() const noexcept { return p; }
   T *operator->() const noexcept { return p; }
-  T **operator&() noexcept { return &p; }
+  T **operator&() noexcept { return &p; } // NOLINT(runtime/operator)
   bool operator==(decltype(nullptr)) const noexcept { return p == nullptr; }
   bool operator!=(decltype(nullptr)) const noexcept { return p != nullptr; }
   HRESULT CoCreateInstance(REFCLSID clsid, LPUNKNOWN outer = nullptr,
@@ -70,5 +70,5 @@ public:
   CComHeapPtr &operator=(const CComHeapPtr &) = delete;
   ~CComHeapPtr() { CoTaskMemFree(p); }
   operator T *() const noexcept { return p; }
-  T **operator&() noexcept { return &p; }
+  T **operator&() noexcept { return &p; } // NOLINT(runtime/operator)
 };
