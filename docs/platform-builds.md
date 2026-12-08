@@ -62,6 +62,35 @@ paths out of compile definitions that reach many files, as `base_dir` does not r
 inside a `-D` value. Setting `QT_RCC_SOURCE_DATE_OVERRIDE=1` in the environment lets the
 compiled-in resources (fonts, images) share as well, as rcc otherwise records each file's mtime.
 
+Under Clang, which macOS builds with, targets with a precompiled header are left out of that
+sharing - about four fifths of the compiles - because a Clang precompiled header fails to load
+outside the build tree it was made in. Configuring a checkout with
+`-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON` shares them with every other checkout configured the same
+way; `CCACHE_NOHASHDIR=1` in the build's environment turns `hash_dir` off for that build alone.
+The precompiled header stays the default. What the switch changes:
+
+- A tree with the precompiled header and one without share none of those files, and a tree
+  switched over recompiles them all once.
+- A file that misses the cache compiles about 0.5 s slower.
+- A file that relied on the precompiled header for an `#include` fails to compile until the
+  include is added. CI has two builds without the precompiled header: `ubuntu / clang`, with the
+  3D mapper, updater and fonts off, and the nightly CodeQL build, without the test tree. Neither
+  compiles the 3D mapper's tests, or macOS-only and Windows-only code.
+- With the precompiled header, Mudlet's own objects never come from another checkout. Without it
+  they do, so debugger and sanitizer backtraces for `src/` and the tests can name another
+  checkout, or one deleted since; line numbers are unaffected. `CCACHE_HASHDIR=1` changes that
+  only in objects compiled while it is set: delete the objects of the files you are debugging,
+  then build with it set.
+
+Measured on an 18-core Apple Silicon Mac with 24 GB: every target, Debug without sanitizers,
+12 compile jobs, no precompiled header. A build with no cache hits took about 296 s; a second
+worktree at the same commit took 98 s with 988 of 1012 compiles from the cache. Most of the 98 s
+is moc, which ccache does not cover: the longest moc step, for one test target, takes about 80 s
+with two moc processes per target (`CMAKE_AUTOGEN_PARALLEL=2`). With the precompiled header a
+build with no cache hits took 226 s. A second worktree with the precompiled header and `hash_dir`
+off was not measured; at most about 200 compiles, those outside the precompiled-header targets,
+can come from the cache there.
+
 ## Building on Windows
 
 For complete setup instructions, see: https://wiki.mudlet.org/w/Compiling_Mudlet#Windows

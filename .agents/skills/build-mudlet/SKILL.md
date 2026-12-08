@@ -194,7 +194,8 @@ flags, or nothing matches. A tree that rebuilds its precompiled header in place 
 change - does not cache it, because ccache reads the old `.gch` as an input, so every file built
 on top of it misses for other worktrees; delete `cmake_pch.hxx.gch` before rebuilding to avoid that.
 An object shared this way records the build directory of the worktree that first compiled it, so
-a debugger opens that worktree's sources; build with `CCACHE_HASHDIR=1` in a tree you are debugging.
+a debugger opens that worktree's sources. `CCACHE_HASHDIR=1` changes that only in objects compiled
+while it is set: delete the objects of the files you are debugging, then build with it set.
 Run Mudlet headlessly there with `QT_QPA_PLATFORM=offscreen`.
 
 Both test harnesses work in the remote container (validated: 112/112 ctest, 3202 busted
@@ -263,6 +264,14 @@ miss in every other checkout: put such defines on the source files that read the
 (`set_property(SOURCE …)`), not on a whole target. Under Clang, targets with a precompiled header
 share nothing between checkouts: the header records its build tree's path and fails to load from
 another, so `cmake/PrecompiledHeaders.cmake` turns `base_dir` off for those targets.
+
+To share those targets too - about four fifths of the compiles on macOS - configure every tree
+with `-DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON`: a tree with the precompiled header and one without
+share none of them, and a tree switched over recompiles them all once. The precompiled header
+stays the default. Without it a file that misses the cache compiles about 0.5 s slower, a file
+that relied on it for an `#include` fails to compile, and Mudlet's own objects can come from
+another checkout, so debugger and sanitizer backtraces can name that checkout, or a deleted one
+(line numbers are unaffected). `docs/platform-builds.md` has the measurements and the remedy.
 
 **Sanitizers are on by default** on every non-Windows build but Android, regardless of build type
 (`src/cmake/EnableSanitizers.cmake` defaults `USE_SANITIZER` to `address`). They cost both compile
