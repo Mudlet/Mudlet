@@ -18,6 +18,8 @@
  ***************************************************************************/
 
 #include <QApplication>
+#include <QFontDatabase>
+#include <QFontInfo>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -118,6 +120,10 @@ private slots:
         QVERIFY(QDir().mkpath(qsl("%1/mudlet/profiles").arg(mConfigDir.path())));
         mSavedXdg = qgetenv("XDG_CONFIG_HOME");
         qputenv("XDG_CONFIG_HOME", mConfigDir.path().toUtf8());
+#ifdef INCLUDE_FONTS
+        // No test binary runs src/main.cpp, which puts the bundled fonts where FontManager finds them
+        QVERIFY(QFontDatabase::addApplicationFont(qsl(":/fonts/ttf-bitstream-vera-1.10/VeraMono.ttf")) != -1);
+#endif
     }
 
     void cleanupTestCase() { mSavedXdg.isNull() ? qunsetenv("XDG_CONFIG_HOME") : qputenv("XDG_CONFIG_HOME", mSavedXdg); }
@@ -332,10 +338,40 @@ private slots:
                  qPrintable(qsl("the row's top %1 is not in the view from %2").arg(rowTop).arg(mpView->scrollOffset())));
     }
 
-    void test_theNominalGridIsTheSizeInCells()
+    // The game is told this many columns and sizes its rules to them. A whole-pixel average falls short of the real
+    // advance of Bitstream Vera Sans Mono at 14 points, so the view would claim columns that no line has room for.
+    void test_aLineAsWideAsTheNominalGridFitsOnOneLine()
     {
+        const QFont vera(qsl("Bitstream Vera Sans Mono"), 14);
+        if (QFontInfo(vera).family() != vera.family()) {
+            QSKIP("Bitstream Vera Sans Mono is not bundled in this build");
+        }
+        QVERIFY(mpHost->setDisplayFont(vera).first);
+        mpView->restyle();
+        paint();
         const TDocumentStyle& style = mpView->style();
-        QCOMPARE(mpView->nominalGridSize(), QSize(mpView->width() / style.monoCellWidth, mpView->height() / style.monoCellHeight));
+        const int columns = mpView->nominalGridSize().width();
+        QVERIFY(columns > 0);
+        QCOMPARE(mpView->nominalGridSize().height(), mpView->height() / style.monoCellHeight);
+        mpConsole->setWrapAt(1000);
+        const QString full(columns, QLatin1Char('x'));
+        QByteArray data = (qsl("x\n") + full + qsl("\n") + full + qsl("x\n")).toUtf8();
+        mpHost->mTelnet.loopbackTest(data);
+        TBuffer& buffer = mpConsole->buffer;
+        QVERIFY(QTest::qWaitFor(
+                [&]() {
+                    return buffer.lineBuffer.contains(full + qsl("x"));
+                },
+                5000));
+        const int over = static_cast<int>(buffer.lineBuffer.lastIndexOf(full + qsl("x")));
+        const int exact = static_cast<int>(buffer.lineBuffer.lastIndexOf(full));
+        const int single = exact - 1;
+        QCOMPARE(buffer.lineBuffer.at(single), qsl("x"));
+        const auto heightOf = [&](const int head) {
+            return TParagraphLayout(buffer, head, style, mpView->width(), false).height();
+        };
+        QCOMPARE(heightOf(exact), heightOf(single));
+        QVERIFY2(heightOf(over) > heightOf(single), "one more character than the grid still fits, so the grid is too narrow");
     }
 
     void test_aClearedBufferEmptiesTheView()

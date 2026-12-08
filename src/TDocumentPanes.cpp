@@ -335,7 +335,7 @@ QSize TDocumentPanes::nominalGridSize() const
     if (!mpLower->isHidden()) {
         height += mpLower->height() + mpSplitter->handleWidth();
     }
-    return QSize(style.monoCellWidth > 0 ? mpUpper->width() / style.monoCellWidth : 0, style.monoCellHeight > 0 ? height / style.monoCellHeight : 0);
+    return QSize(mpUpper->columnsFor(mpUpper->width()), style.monoCellHeight > 0 ? height / style.monoCellHeight : 0);
 }
 
 void TDocumentPanes::afterScroll()
