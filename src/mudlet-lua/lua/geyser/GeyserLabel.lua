@@ -2000,6 +2000,12 @@ function Geyser.Label:showMenuLabel(name)
     return
   end
   menuElement.ignore = false
+  -- hide() while a parent container is hidden also sets auto_hidden, including
+  -- on a child in a nested submenu. The menu window stays hidden, so that
+  -- parent's later show never clears those flags, and opening the submenu
+  -- skips the child. show(true) clears auto_hidden on this item and its nest
+  -- and leaves hidden set: displayNest shows the windows.
+  menuElement:show(true)
   -- the parent's list, not the one it was hidden from: deleting a sibling replaces it
   local nestTable = menuElement.nestParent.nestedLabels
   table.insert(nestTable, math.min(menuElement.MenuIndex, #nestTable + 1), menuElement)

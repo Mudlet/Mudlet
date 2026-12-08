@@ -123,6 +123,12 @@ void PairGridLayout::setPairSpacing(const int spacing)
     invalidate();
 }
 
+void PairGridLayout::setControlsKeepTheirWidth(const bool keep)
+{
+    mControlsKeepTheirWidth = keep;
+    invalidate();
+}
+
 void PairGridLayout::addItem(QLayoutItem* pItem)
 {
     mItems.append(pItem);
@@ -340,7 +346,10 @@ int PairGridLayout::runRows(const QRect& rect, const bool place) const
     // to each column on top of what it needs. Only where that leaves a footer
     // piece too little room do the label columns take the narrowest
     // arrangement's widths.
-    const auto stretch = [&content, gapAcross, gapBetweenPairs, twoPairs](Columns columns) {
+    const auto stretch = [this, &content, gapAcross, gapBetweenPairs, twoPairs](Columns columns) {
+        if (mControlsKeepTheirWidth) {
+            return columns;
+        }
         if (!twoPairs) {
             columns.leadingControl = std::max(columns.leadingControl, content.width() - columns.leadingLabel - gapAcross);
             return columns;
