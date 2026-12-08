@@ -17,7 +17,7 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 
-// The archive "Export to Mudlet Web" writes is read by Mudlet Web's profile
+// The archive "Export profile" writes is read by Mudlet Web's profile
 // import (mudletProfileImport.ts in Mudlet/mudlet-web), so what it must hold is
 // that importer's contract: the profile folder at the top, one save in
 // current/, one map in map/, and each module's file at "<module>/<file name>"

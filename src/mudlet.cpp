@@ -2998,10 +2998,10 @@ void mudlet::exportToMudletWeb(Host* pHost, QWidget* dialogParent)
         if (!mpMudletWebExport) {
             return false;
         }
-        //: Title of the message shown when "Export to Mudlet Web" is chosen while an earlier export is still being written.
-        const QString title = tr("Export to Mudlet Web");
-        //: Shown when "Export to Mudlet Web" is chosen while an earlier export is still being written.
-        QMessageBox::information(dialogParent, title, tr("An export to Mudlet Web is already being written. Please wait for it to finish."));
+        //: Title of the message shown when "Export profile" is chosen while an earlier export is still being written.
+        const QString title = tr("Export profile");
+        //: Shown when "Export profile" is chosen while an earlier export is still being written.
+        QMessageBox::information(dialogParent, title, tr("A profile export is already being written. Please wait for it to finish."));
         return true;
     };
     if (alreadyRunning()) {
@@ -3013,9 +3013,9 @@ void mudlet::exportToMudletWeb(Host* pHost, QWidget* dialogParent)
     if (downloads.isEmpty()) {
         downloads = QDir::homePath();
     }
-    //: Title of the file dialog that picks where to save a profile exported for Mudlet Web, the browser version of Mudlet.
-    const QString title = tr("Export profile to Mudlet Web");
-    //: File type filter in the dialog that picks where to save a profile exported for Mudlet Web.
+    //: Title of the file dialog that picks where to save an exported profile.
+    const QString title = tr("Export profile");
+    //: File type filter in the dialog that picks where to save an exported profile.
     const QString filter = tr("Zip archives (*.zip)");
     QFileDialog dialog(dialogParent, title, QDir(downloads).filePath(MudletWebExport::suggestedFileName(profileName)), filter);
     dialog.setAcceptMode(QFileDialog::AcceptSave);
@@ -3027,7 +3027,7 @@ void mudlet::exportToMudletWeb(Host* pHost, QWidget* dialogParent)
     }
     // The dialog runs an event loop: the profile may have closed, or another export begun
     if (!host) {
-        //: Shown when the profile being exported for Mudlet Web was closed while its file dialog was open. %1 is the profile's name.
+        //: Shown when the profile being exported was closed while its file dialog was open. %1 is the profile's name.
         QMessageBox::warning(dialogParent, title, tr("Profile %1 was closed, so it was not exported.").arg(profileName));
         return;
     }
@@ -3045,24 +3045,25 @@ void mudlet::exportToMudletWeb(Host* pHost, QWidget* dialogParent)
         mpMudletWebExport.clear();
         QApplication::restoreOverrideCursor();
         if (!ok) {
-            //: Title of the message shown when exporting a profile for Mudlet Web fails.
-            QMessageBox::warning(parent ? parent.data() : this, tr("Export to Mudlet Web failed"), error);
+            //: Title of the message shown when exporting a profile fails.
+            QMessageBox::warning(parent ? parent.data() : this, tr("Profile export failed"), error);
             return;
         }
 
         QMessageBox box(parent ? parent.data() : this);
         box.setIcon(warnings.isEmpty() ? QMessageBox::Information : QMessageBox::Warning);
-        //: Title of the message shown once a profile has been exported for Mudlet Web.
-        box.setWindowTitle(tr("Exported to Mudlet Web"));
-        //: Shown once a profile has been exported for Mudlet Web. %1 is the profile's name, %2 the file it was saved to; "Import .zip…" is the name of the button on Mudlet Web's start screen.
-        box.setText(tr("<p>Profile <b>%1</b> is saved to:</p><p>%2</p><p>Open Mudlet Web, choose <b>Import .zip…</b> under the profile list, and pick this file.</p>")
+        //: Title of the message shown once a profile has been exported.
+        box.setWindowTitle(tr("Profile exported"));
+        //: Shown once a profile has been exported. %1 is the profile's name, %2 the file it was saved to. "Import" is the button in desktop Mudlet's Connect window, "Import .zip…" the one on Mudlet Web's start screen (the browser version of Mudlet), and "Import a profile" the one on Mudlet for Android's profile list.
+        box.setText(tr("<p>Profile <b>%1</b> is saved to:</p><p>%2</p><p>To open it in Mudlet on another computer, choose <b>Import</b> in the Connect window; in Mudlet Web, <b>Import .zip…</b> "
+                       "under the profile list; in Mudlet for Android, <b>Import a profile</b>. Then pick this file.</p>")
                             .arg(profileName.toHtmlEscaped(), QDir::toNativeSeparators(fileName).toHtmlEscaped()));
         if (!warnings.isEmpty()) {
             box.setInformativeText(warnings.join(QLatin1Char('\n')));
         }
-        //: Button shown once a profile has been exported for Mudlet Web: opens Mudlet Web in the web browser.
+        //: Button shown once a profile has been exported: opens Mudlet Web, the browser version of Mudlet, in the web browser.
         auto openButton = box.addButton(tr("Open Mudlet Web"), QMessageBox::AcceptRole);
-        //: Button shown once a profile has been exported for Mudlet Web: opens the folder the file was saved in.
+        //: Button shown once a profile has been exported: opens the folder the file was saved in.
         auto showButton = box.addButton(tr("Open folder"), QMessageBox::ActionRole);
         box.addButton(QMessageBox::Close);
         box.setDefaultButton(openButton);

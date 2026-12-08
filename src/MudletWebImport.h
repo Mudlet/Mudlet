@@ -24,7 +24,7 @@
 #include <QStringList>
 
 // Adds the profiles in a .zip - Mudlet Web's "Export profiles…" download, or
-// "Export to Mudlet Web" from another computer - as new profiles: one Mudlet
+// "Export profile" from another computer - as new profiles: one Mudlet
 // profile folder per profile, each given a name no existing profile has.
 class MudletWebImport
 {

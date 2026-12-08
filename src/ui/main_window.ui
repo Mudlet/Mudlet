@@ -360,10 +360,10 @@
   </action>
   <action name="dactionExportToMudletWeb">
    <property name="text">
-    <string comment="Mudlet Web is the browser version of Mudlet.">Export to Mudlet Web</string>
+    <string>Export profile…</string>
    </property>
    <property name="toolTip">
-    <string comment="Mudlet Web is the browser version of Mudlet.">&lt;p&gt;Save this profile - settings, triggers, aliases, scripts, packages, modules and map - into one file that Mudlet Web can import.&lt;/p&gt;</string>
+    <string comment="Mudlet Web is the browser version of Mudlet.">&lt;p&gt;Save this profile - settings, triggers, aliases, scripts, packages, modules and map - into one .zip file that Mudlet on another computer, Mudlet Web or Mudlet for Android can import.&lt;/p&gt;</string>
    </property>
   </action>
   <action name="dactionMultiView">

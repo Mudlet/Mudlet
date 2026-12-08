@@ -384,10 +384,11 @@ void TDetachedWindow::createMenus()
     connect(packageExporterAction, &QAction::triggered, this, &TDetachedWindow::slot_showPackageExporterDialog);
     toolboxMenu->addAction(packageExporterAction);
 
-    //: This is an item in the "Toolbox" menu in the menubar of a detached Mudlet window. Mudlet Web is the browser version of Mudlet.
-    auto exportToMudletWebAction = new QAction(tr("Export to Mudlet &Web"), this);
-    //: This explains the "Export to Mudlet Web" item in the "Toolbox" menu in the menubar of a detached Mudlet window.
-    exportToMudletWebAction->setStatusTip(tr("Save this profile - settings, triggers, aliases, scripts, packages, modules and map - into one file that Mudlet Web can import."));
+    //: This is an item in the "Toolbox" menu in the menubar of a detached Mudlet window. Its "&" letter must differ from the other items in that menu.
+    auto exportToMudletWebAction = new QAction(tr("Export pro&file…"), this);
+    //: This explains the "Export profile" item in the "Toolbox" menu in the menubar of a detached Mudlet window. Mudlet Web is the browser version of Mudlet.
+    exportToMudletWebAction->setStatusTip(tr(
+            "Save this profile - settings, triggers, aliases, scripts, packages, modules and map - into one .zip file that Mudlet on another computer, Mudlet Web or Mudlet for Android can import."));
     connect(exportToMudletWebAction, &QAction::triggered, this, &TDetachedWindow::slot_exportToMudletWeb);
     toolboxMenu->addAction(exportToMudletWebAction);
 

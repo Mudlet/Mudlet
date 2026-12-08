@@ -463,7 +463,7 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     connect(copyProfileSettings, &QAction::triggered, this, &dlgConnectionProfiles::slot_copyOnlySettingsOfProfile);
     connect(import_profile_button, &QAbstractButton::clicked, this, &dlgConnectionProfiles::slot_importProfiles);
     //: Tooltip of the button that adds profiles from a .zip file
-    import_profile_button->setToolTip(utils::richText(tr("Add profiles from a .zip exported by Mudlet Web, or by Mudlet on another computer. "
+    import_profile_button->setToolTip(utils::richText(tr("Add profiles from a .zip exported by Mudlet on another computer, Mudlet Web or Mudlet for Android. "
                                                          "You can also drop the file on this window.")));
     setAcceptDrops(true);
     connect(remove_profile_button, &QAbstractButton::clicked, this, &dlgConnectionProfiles::slot_deleteProfile);
@@ -2896,7 +2896,7 @@ void dlgConnectionProfiles::dropEvent(QDropEvent* event)
     //: Title of the message shown when importing profiles fails
     const QString title = tr("Import profiles");
     //: Shown when something other than one .zip file is dropped on the Connect window. Safari and Finder name what macOS users see.
-    const QString message = tr("Drop the one .zip file that Mudlet Web's \"Export profiles…\" downloaded. If your browser unpacked it into a folder (Safari does), "
+    const QString message = tr("Drop one .zip file exported from Mudlet, Mudlet Web or Mudlet for Android. If your browser unpacked it into a folder (Safari does), "
                                "compress that folder into a .zip first - in Finder, right-click it and choose Compress - then drop the .zip.");
     // Not from within the drop: a nested event loop there keeps Explorer or Finder waiting until it closes
     QTimer::singleShot(0, this, [this, title, message]() {
