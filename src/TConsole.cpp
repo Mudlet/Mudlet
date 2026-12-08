@@ -52,6 +52,7 @@
 #include <QFile>
 #include <QFileInfo>
 #include <QFontInfo>
+#include <QFrame>
 #include <QHBoxLayout>
 #include <QIcon>
 #include <QLabel>
@@ -83,6 +84,9 @@ namespace {
 constexpr int scrollBarSpacing = 1;
 
 constexpr int footSeamHeight = 1;
+
+// The find bar is sized to what it holds, so the field is held to a width there
+constexpr int findBarSearchFieldMaximumWidth = 200;
 
 // Windows 11 colours the handle for the app's colour scheme, not its surface: 45% black, invisible on a
 // black console. A style, not a style sheet: a widget's own sheet outranks every rule, so it would drop
@@ -750,11 +754,17 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
         auto* pSearchGroupLayout = new QHBoxLayout(pSearchGroup);
         pSearchGroupLayout->setContentsMargins(0, 0, 0, 0);
         pSearchGroupLayout->setSpacing(uiDesign::scmConsoleFootSpacing);
+        mpFootSearchRow = pSearchGroupLayout;
         pSearchGroupLayout->addWidget(mpBufferSearchBox);
-        // Ctrl+F leads here from a command line, so Escape leads back to it without reaching for the mouse
+        // Ctrl+F leads here from a command line, so Escape leads back to it without reaching for the mouse. Also the
+        // find bar's Escape, as a second shortcut for the key would leave both ambiguous and neither would fire.
         auto* pShortcut_leaveSearch = new QShortcut(QKeySequence(Qt::Key_Escape), mpBufferSearchBox);
         pShortcut_leaveSearch->setContext(Qt::WidgetShortcut);
         connect(pShortcut_leaveSearch, &QShortcut::activated, this, [this]() {
+            if (findBarShown()) {
+                hideSearchBar();
+                return;
+            }
             static_cast<TMainConsole*>(this)->focusActiveCommandLine();
         });
         pSearchGroupLayout->addWidget(mpBufferSearchUp);
@@ -1025,8 +1035,11 @@ void TConsole::resizeEvent(QResizeEvent* event)
         }
     }
 
-    if (mType & CentralDebugConsole) {
+    if (mType & (CentralDebugConsole | MainConsole)) {
         positionFindBar();
+    }
+
+    if (mType & CentralDebugConsole) {
         // Wrap to the window, not the initial 100 columns: debug messages are long. Only new messages are
         // affected, as with the filters. Deferred: the panes are not laid out yet and report the old size.
         QTimer::singleShot(0ms, this, [this]() {
@@ -1366,6 +1379,7 @@ void TConsole::changeColors()
         Q_ASSERT_X(false, "TConsole::changeColors()", "invalid TConsole type detected");
     }
     applyFootSeamColour();
+    // The main console's find bar too, which takes its tones from the same two colours as the foot
     applyFootStyle();
     // The settings dialog and an import restyle only the main console, yet every foot mixes these colours
     if (auto pMainConsole = qobject_cast<TMainConsole*>(this); pMainConsole && !mpHost.isNull()) {
@@ -2161,43 +2175,94 @@ void TConsole::slot_stopAllItems(bool b)
     }
 }
 
-// For the Central Debug Console: its search widgets float over its bottom right, like the script
-// editor's, shown only on Ctrl+F since searching is occasional.
+// The search widgets float over the bottom right of the text, like the script editor's. The Central Debug Console's
+// always do, shown only on Ctrl+F since searching is occasional; the main console's only while a script has its
+// command line out of the footer row they otherwise sit in.
 void TConsole::createFindBar()
 {
-    auto* pFindBar = new QWidget(this);
-    pFindBar->setObjectName(qsl("debugFindBar"));
-    // It overlays the console's text, so it must paint its own background, which a plain QWidget takes from a sheet only with this
-    pFindBar->setAttribute(Qt::WA_StyledBackground);
+    const bool mainConsole = mType == MainConsole;
+    // A child of the console rather than of the frame holding labels and a placed command line, so raised it is above them
+    QWidget* pFindBar = nullptr;
+    if (mainConsole) {
+        // A frame paints the background its sheet gives it
+        pFindBar = new QFrame(this);
+        pFindBar->setObjectName(qsl("consoleFindBar"));
+    } else {
+        pFindBar = new QWidget(this);
+        pFindBar->setObjectName(qsl("debugFindBar"));
+        // It overlays the console's text, so it must paint its own background, which a plain QWidget takes from a sheet only with this
+        pFindBar->setAttribute(Qt::WA_StyledBackground);
+    }
     mpFindBar = pFindBar;
 
     auto* pFindBarLayout = new QHBoxLayout(pFindBar);
     pFindBarLayout->setContentsMargins(uiDesign::scmFindBarPadding, uiDesign::scmFindBarPadding, uiDesign::scmFindBarPadding, uiDesign::scmFindBarPadding);
     pFindBarLayout->setSpacing(uiDesign::scmFindBarSpacing);
 
-    mpBufferSearchBox->setMaximumWidth(200);
-    pFindBarLayout->addWidget(mpBufferSearchBox);
-    pFindBarLayout->addWidget(mpBufferSearchUp);
-    pFindBarLayout->addWidget(mpBufferSearchDown);
+    if (!mainConsole) {
+        mpBufferSearchBox->setMaximumWidth(findBarSearchFieldMaximumWidth);
+        pFindBarLayout->addWidget(mpBufferSearchBox);
+        pFindBarLayout->addWidget(mpBufferSearchUp);
+        pFindBarLayout->addWidget(mpBufferSearchDown);
+    }
 
     auto* pButton_closeFindBar = new QToolButton(pFindBar);
-    pButton_closeFindBar->setObjectName(qsl("debugFindBarClose"));
+    pButton_closeFindBar->setObjectName(mainConsole ? qsl("consoleFindBarClose") : qsl("debugFindBarClose"));
     pButton_closeFindBar->setFocusPolicy(Qt::NoFocus);
-    //: Tooltip for the button that puts the Central Debug Console's find bar away
-    pButton_closeFindBar->setToolTip(utils::richText(tr("Hide the find bar (Escape).")));
     connect(pButton_closeFindBar, &QAbstractButton::clicked, this, &TConsole::hideSearchBar);
     pFindBarLayout->addWidget(pButton_closeFindBar);
 
-    // Escape only while the bar has focus, leaving it free elsewhere in the window:
-    auto* pShortcut_hide = new QShortcut(QKeySequence(Qt::Key_Escape), pFindBar);
-    pShortcut_hide->setContext(Qt::WidgetWithChildrenShortcut);
-    connect(pShortcut_hide, &QShortcut::activated, this, &TConsole::hideSearchBar);
+    if (mainConsole) {
+        //: Accessible name of the cross button that closes the find bar over the main window's text, which comes up on Find while a script has moved the input line out of the bottom row
+        pButton_closeFindBar->setAccessibleName(tr("Close find bar"));
+        //: Tooltip of the cross button that closes the find bar over the main window's text. %1 is the key that does the same from the search field, Escape, as this platform writes it
+        pButton_closeFindBar->setToolTip(tr("Close find bar (%1)").arg(QKeySequence(Qt::Key_Escape).toString(QKeySequence::NativeText)));
+        // Escape is the search field's own shortcut, made with it in the constructor. applyFootStyle() styles the bar
+        // along with the foot once the search widgets are in it, and again as a sheet's font changes their height, as
+        // the foot is
+        uiDesign::restyleOnInputHeightChange({pFindBar}, pFindBar, [this]() {
+            applyFootStyle();
+        });
+        // Find from inside the bar puts it away as Escape does. Scoped to the bar: from the input line Find goes through
+        // openSearch(), which brings the keyboard back to the open bar, and in the footer row the key goes to the field
+        // as before.
+        auto* pShortcut_hideOnFind = new QShortcut(QKeySequence::Find, pFindBar);
+        pShortcut_hideOnFind->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pShortcut_hideOnFind, &QShortcut::activated, this, &TConsole::hideSearchBar);
+        // Tab and Shift+Tab go straight to the input line rather than along the window's Tab order, with the bar, its
+        // text and its marks left as they are, so Find from the line comes back to the same search. showSearchBar()
+        // stands down the hand-off's retries, so a quick Find still lands in the field. The shortcut consumes the
+        // press, so it never reaches the line as a Tab to complete with. Shift+Tab arrives as Backtab, which
+        // QShortcutMap matches against Shift+Tab.
+        for (const QKeySequence& keys : {QKeySequence(Qt::Key_Tab), QKeySequence(Qt::SHIFT | Qt::Key_Tab)}) {
+            auto* pShortcut_toInputLine = new QShortcut(keys, pFindBar);
+            pShortcut_toInputLine->setContext(Qt::WidgetWithChildrenShortcut);
+            connect(pShortcut_toInputLine, &QShortcut::activated, this, [this]() {
+                static_cast<TMainConsole*>(this)->focusActiveCommandLine();
+            });
+        }
+    } else {
+        //: Tooltip for the button that puts the Central Debug Console's find bar away
+        pButton_closeFindBar->setToolTip(utils::richText(tr("Hide the find bar (Escape).")));
+        // Escape only while the bar has focus, leaving it free elsewhere in the window:
+        auto* pShortcut_hide = new QShortcut(QKeySequence(Qt::Key_Escape), pFindBar);
+        pShortcut_hide->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pShortcut_hide, &QShortcut::activated, this, &TConsole::hideSearchBar);
+    }
 
     pFindBar->resize(pFindBar->sizeHint());
     pFindBar->hide();
 }
 
-// Not in a layout, so it must follow its corner by hand.
+bool TConsole::findBarShown() const
+{
+    return !mpFindBar.isNull() && !mpFindBar->isHidden();
+}
+
+// Not in a layout, so it must follow its corner by hand: the bottom right of the text, clear of the scroll bars,
+// which are how the user reaches what is searched for. Sized here too: to what it holds while the text has room, the
+// field giving up width down to its least in narrower text, and in text narrower still the bar keeps its right edge
+// and buttons in the text while the start of the field goes out of view.
 void TConsole::positionFindBar()
 {
     if (mpFindBar.isNull()) {
@@ -2205,27 +2270,55 @@ void TConsole::positionFindBar()
     }
 
     const int margin = 6;
-    int x = width() - mpFindBar->width() - margin;
-    int y = height() - mpFindBar->height() - margin;
-    // Clear of the scroll bars, which are how the user reaches what is searched for:
+    // The main console's text stands inside the borders a script may set
+    QRect area = (mType == MainConsole) ? QRect(mpMainDisplay->mapTo(this, QPoint()), mpMainDisplay->size()) : rect();
     if (!mpScrollBar->isHidden()) {
-        x -= mpScrollBar->width();
+        area.setRight(area.right() - mpScrollBar->width());
     }
     if (!mpHScrollBar->isHidden()) {
-        y -= mpHScrollBar->height();
+        area.setBottom(area.bottom() - mpHScrollBar->height());
     }
-    mpFindBar->move(qMax(0, x), qMax(0, y));
+    // No layout holds it to its least size, below which its controls would overrun it
+    const QSize hint = mpFindBar->sizeHint();
+    mpFindBar->resize(qMax(mpFindBar->minimumSizeHint().width(), qMin(area.width() - 2 * margin, hint.width())), hint.height());
+    QRect bar(QPoint(), mpFindBar->size());
+    bar.moveBottomRight(area.bottomRight() - QPoint(margin, margin));
+    // Above a command line a script has placed in that corner, while there is room for it there
+    if (mType == MainConsole && mainCommandLinePlaced() && mpCommandLine && mpCommandLine->parentWidget() == mpMainFrame) {
+        const QRect line(mpCommandLine->mapTo(this, QPoint()), mpCommandLine->size());
+        if (line.intersects(bar) && line.top() - margin - bar.height() >= area.top()) {
+            bar.moveBottom(line.top() - margin - 1);
+        }
+    }
+    mpFindBar->move(bar.left(), qMax(area.top(), bar.top()));
 }
 
 void TConsole::showSearchBar()
 {
+    if (mType == MainConsole) {
+        // Otherwise the footer row is on show, with the search widgets in it
+        if (!mainCommandLinePlaced()) {
+            return;
+        }
+        moveSearchWidgetsIntoFindBar();
+    }
     if (mpFindBar.isNull()) {
         return;
     }
-    mpFindBar->resize(mpFindBar->sizeHint());
     positionFindBar();
     mpFindBar->show();
     mpFindBar->raise();
+    if (mType == MainConsole) {
+        // The keyboard goes to the bar, so retries of an earlier hand-off to the command line stand down, as for caret mode
+        if (!mpHost.isNull()) {
+            ++mpHost->mKeyboardHandOffs;
+        }
+        // From a command line placed in a user window floating on its own: focus set in a window that is not active
+        // waits for that window to be activated, and the keyboard stays where it was
+        if (!mpBufferSearchBox->isActiveWindow()) {
+            mpBufferSearchBox->activateWindow();
+        }
+    }
     mpBufferSearchBox->setFocus();
     mpBufferSearchBox->selectAll();
 }
@@ -2235,10 +2328,82 @@ void TConsole::hideSearchBar()
     if (mpFindBar.isNull() || mpFindBar->isHidden()) {
         return;
     }
-    mpFindBar->hide();
+    if (mType == MainConsole) {
+        returnSearchWidgetsToFoot();
+    } else {
+        mpFindBar->hide();
+    }
     buffer.clearSearchHighlights();
     mUpperPane->forceUpdate();
-    mUpperPane->setFocus();
+    if (mType == MainConsole) {
+        static_cast<TMainConsole*>(this)->focusActiveCommandLine();
+    } else {
+        mUpperPane->setFocus();
+    }
+}
+
+void TConsole::moveSearchWidgetsIntoFindBar()
+{
+    if (mpFindBar.isNull()) {
+        createFindBar();
+    }
+    if (mpBufferSearchBox->parentWidget() == mpFindBar) {
+        return;
+    }
+    auto* pFindBarLayout = static_cast<QBoxLayout*>(mpFindBar->layout());
+    mSearchFieldFootMaximumWidth = mpBufferSearchBox->maximumWidth();
+    mpBufferSearchBox->setMaximumWidth(findBarSearchFieldMaximumWidth);
+    int place = 0;
+    for (QWidget* pWidget : std::initializer_list<QWidget*>{mpBufferSearchBox, mpBufferSearchUp, mpBufferSearchDown}) {
+        mpFootSearchRow->removeWidget(pWidget);
+        pFindBarLayout->insertWidget(place++, pWidget);
+        // Reparenting hides a widget, and the layout only queues showing it again
+        pWidget->show();
+    }
+    // Out from under the foot's sheet: the bar's carries the same recipes, and its height is measured with the field in it
+    applyFootStyle();
+}
+
+bool TConsole::returnSearchWidgetsToFoot()
+{
+    if (mpFindBar.isNull() || !mpFootSearchRow || mpBufferSearchBox->parentWidget() != mpFindBar) {
+        return false;
+    }
+    // Cleared first: hiding the widget with the keyboard would hand it on to the next one in the window
+    const bool hadKeyboard = mpBufferSearchBox->window()->focusWidget() == mpBufferSearchBox;
+    if (hadKeyboard) {
+        mpBufferSearchBox->clearFocus();
+    }
+    mpFindBar->hide();
+    QLayout* pFindBarLayout = mpFindBar->layout();
+    int place = 0;
+    for (QWidget* pWidget : std::initializer_list<QWidget*>{mpBufferSearchBox, mpBufferSearchUp, mpBufferSearchDown}) {
+        pFindBarLayout->removeWidget(pWidget);
+        mpFootSearchRow->insertWidget(place++, pWidget);
+        pWidget->show();
+    }
+    mpBufferSearchBox->setMaximumWidth(mSearchFieldFootMaximumWidth);
+    // Measured again with the field back under the foot's sheet, which sizes it and its buttons there
+    applyFootStyle();
+    return hadKeyboard;
+}
+
+void TConsole::openSearch()
+{
+    const bool placed = mainCommandLinePlaced();
+    // The bar stands in for the footer while the line is placed, so the Compact input line has nothing to give way for
+    if (!placed && mudlet::self()->dactionInputLine->isChecked()) {
+        // If hidden then reveal as if pressed Alt-L
+        mudlet::self()->dactionInputLine->setChecked(false);
+        mudlet::self()->mpCurrentActiveHost->setCompactInputLine(false);
+    }
+    mUpperPane->slot_copySelectionToSearchBar();
+    if (placed) {
+        showSearchBar();
+        return;
+    }
+    mpBufferSearchBox->setFocus();
+    mpBufferSearchBox->selectAll();
 }
 
 void TConsole::focusOnSearchResultAndAnnounce(int searchX, int searchY)

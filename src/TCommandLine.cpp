@@ -600,22 +600,7 @@ bool TCommandLine::event(QEvent* event)
                 return true;
             }
 
-            // The search box is in the footer row, which goes while a script has the main command line placed
-            if (mpConsole->mainCommandLinePlaced()) {
-                ke->accept();
-                return true;
-            }
-
-            if (mudlet::self()->dactionInputLine->isChecked()) {
-                // If hidden then reveal as if pressed Alt-L
-                mudlet::self()->dactionInputLine->setChecked(false);
-                mudlet::self()->mpCurrentActiveHost->setCompactInputLine(false);
-            }
-
-            mpConsole->mUpperPane->slot_copySelectionToSearchBar();
-            mpConsole->mpBufferSearchBox->setFocus();
-            mpConsole->mpBufferSearchBox->selectAll();
-
+            mpConsole->openSearch();
             ke->accept();
             return true;
         }

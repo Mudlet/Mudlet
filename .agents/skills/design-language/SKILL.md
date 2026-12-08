@@ -208,8 +208,10 @@ Adopted (styled through `uiDesign`, guarded by the tests below):
   as `::item:hover` / `::item:selected` rules, since those hand the whole list to Qt's stylesheet
   style. The item's rectangle is the delegate's own `sizeHint()`, 4px larger than the picture on
   every side, or the view leaves halo fragments behind when the pointer moves off a row. The
-  list's own surface and the group box frame round the information box are still platform-drawn; the
-  description inside that box is a field through `inputStyleSheet()` scoped to `#informationArea`
+  list's own surface is still platform-drawn. The information box is a plain widget with a label for
+  its title, not a group box: the description inside is a field through `inputStyleSheet()` scoped to
+  `#informationArea`, so a group box frame round it read as a second frame, and a styled group box
+  title is centred in the platform's wider title box and sits off the field's edge
 - Notepad `dlgNotepad` - the strip of notes on the tab recipe with its + at the far end of the
   line, the notes as fields, the find bar, and the bottom toolbar with the seam on its top,
   carrying the send strip in its three readings (reach, sending, no prefix)
@@ -322,7 +324,10 @@ Adopted (styled through `uiDesign`, guarded by the tests below):
   width grows, its clear cross shows and takes room only while there is text and the field is
   wide enough for it beside four typed characters, and the latency
   readout keeps one width connected or not; guarded by
-  `ConsoleFootDesignTest`
+  `ConsoleFootDesignTest`.
+  While a script has the input line placed the foot is hidden, and Find moves the search field
+  and its buttons into `consoleFindBar`, a card over the text with the foot's recipes and tokens
+  on a sheet of its own; guarded by `MainCommandLinePlacementTest`
 
 Not yet adopted (platform or Fusion drawn; a new feature there still uses the recipes above
 for anything it adds, and adoption is one window per pull request):

@@ -80,6 +80,31 @@ int lineEditChrome(const QLineEdit* pEdit)
     option.lineWidth = pEdit->hasFrame() ? pEdit->style()->pixelMetric(QStyle::PM_DefaultFrameWidth, &option, pEdit) : 0;
     return option.rect.width() - pEdit->style()->subElementRect(QStyle::SE_LineEditContents, &option, pEdit).width() + 2 * scmLineEditTextMargin;
 }
+
+// The search field and the buttons beside it, wherever they stand: in the main console's foot, or in a find bar over
+// the text, where the foot's sheet does not reach them. Each class only where a script's sheet does not take it
+QString searchControlsStyleSheet(const QString& scope, const uiDesign::ThemeTokens& tokens, const int contentHeight, const bool designFields, const bool designButtons)
+{
+    QString sheet;
+    if (designFields) {
+        sheet += uiDesign::inputStyleSheet(tokens, contentHeight, scope);
+    }
+    if (designButtons) {
+        sheet += uiDesign::iconButtonStyleSheet(scope + qsl(" > QToolButton"), tokens);
+    }
+    return sheet;
+}
+
+// A find bar floating over the text is a card: the card tone, see-through, inside the border hairline, at the panel's corners
+QString findBarCardStyleSheet(const QString& selector, const uiDesign::ThemeTokens& tokens)
+{
+    return qsl("%1 { background-color: %2; border: %3px solid %4; border-radius: %5px; }")
+            .arg(selector,
+                 uiDesign::rgba(tokens.card, TConsole::scmFindBarCardOpacity),
+                 QString::number(uiDesign::scmInputBorderWidth),
+                 tokens.border.name(),
+                 QString::number(uiDesign::scmRadiusPanel));
+}
 } // namespace
 
 QString TConsole::latencyReadoutDisconnected()
@@ -141,26 +166,37 @@ void TConsole::applyFootStyle()
     // stop button's side there too
     const int latencyLead = std::max(0, (side - uiDesign::scmIconButtonGlyphSize) / 2 - scmLineEditTextMargin);
     const QString matchCaseRules = uiDesign::iconButtonStyleSheet(qsl("QToolButton#consoleSearchMatchCase"), tokens, scmMatchCaseInset);
+    // A button in a find bar is a square of the bar's own field height
+    int findBarSide = side;
     if (mType == MainConsole) {
         const QColor surface = mpHost->mCommandLineBgColor;
+        // Without it the placeholder is the text colour at half its alpha, too faint on a dim pair such as the default grey on black
+        const QString placeholderRule =
+                qsl("QLineEdit#consoleSearchField { placeholder-text-color: %1; }")
+                        .arg(uiDesign::readableOn(tokens.field, uiDesign::blend(tokens.field, tokens.text, scmPlaceholderStrength), tokens.text, uiDesign::scmQuietMinimumRatio).name());
         // background-image, not image: a sub-control's image is stretched to fill it
         QString sheet = qsl("QSplitter#consoleFootSplitter::handle { background-color: %1; background-image: url(%2); background-repeat: no-repeat; background-position: center; }")
                                 .arg(surface.name(), uiDesign::gripGlyphFile(tokens.mutedText, false))
                         + qsl("QWidget#consoleFootHairline { background-color: %1; }").arg(tokens.border.name())
                         // Under a script's sheet too, as it is what places the words beside the stop button
-                        + qsl("QLineEdit#consoleLatency { padding: 0px %1px 0px %2px; }").arg(QString::number(scmLatencyPadding), QString::number(latencyLead));
+                        + qsl("QLineEdit#consoleLatency { padding: 0px %1px 0px %2px; }").arg(QString::number(scmLatencyPadding), QString::number(latencyLead))
+                        + searchControlsStyleSheet(qsl("#consoleSearchGroup"), tokens, contentHeight, designFields, designButtons);
         if (designFields) {
-            // Without it the placeholder is the text colour at half its alpha, too faint on a dim pair such as the default grey on black
-            const QColor placeholder = uiDesign::readableOn(tokens.field, uiDesign::blend(tokens.field, tokens.text, scmPlaceholderStrength), tokens.text, uiDesign::scmQuietMinimumRatio);
-            sheet += qsl("QLineEdit#consoleLatency { background: transparent; border: none; color: %1; }").arg(tokens.mutedText.name())
-                     + uiDesign::inputStyleSheet(tokens, contentHeight, qsl("#consoleSearchGroup")) + qsl("QLineEdit#consoleSearchField { placeholder-text-color: %1; }").arg(placeholder.name());
+            sheet += qsl("QLineEdit#consoleLatency { background: transparent; border: none; color: %1; }").arg(tokens.mutedText.name()) + placeholderRule;
         }
         if (designButtons) {
-            sheet += uiDesign::iconButtonStyleSheet(qsl("#consoleSearchGroup > QToolButton"), tokens) + uiDesign::iconButtonStyleSheet(qsl("#buttonLayer > QToolButton"), tokens) + matchCaseRules;
+            sheet += uiDesign::iconButtonStyleSheet(qsl("#buttonLayer > QToolButton"), tokens) + matchCaseRules;
         }
         commandSplitter->setStyleSheet(sheet);
         // QSplitter::restoreState() puts back the handle width saved with the sizes, so this has to follow it
         commandSplitter->setHandleWidth(uiDesign::GripSplitter::scmHandleThickness);
+        // Made by the first Find while a script has the command line placed, which moves the search widgets into it
+        if (mpFindBar) {
+            findBarSide = uiDesign::inputHeight(mpFindBar);
+            const QString findBar = qsl("QFrame#") + mpFindBar->objectName();
+            mpFindBar->setStyleSheet(findBarCardStyleSheet(findBar, tokens) + searchControlsStyleSheet(findBar, tokens, uiDesign::inputContentHeight(mpFindBar), designFields, designButtons)
+                                     + (designFields ? placeholderRule : QString()) + (designButtons ? matchCaseRules : QString()));
+        }
 
         // Measured under the sheet just set, whose border and padding may be a script's. QLineEdit gives each side widget
         // its glyph, six pixels and a quarter glyph of margin (QLineEditPrivate::sideWidgetParameters)
@@ -181,13 +217,9 @@ void TConsole::applyFootStyle()
     } else {
         // Spelled from the name: DesignColourLiteralTest takes the first three letters of the written selector for a hex colour
         const QString findBar = qsl("#") + mpFindBar->objectName();
-        QString sheet = qsl("QWidget%1 { background-color: %2; border: %3px solid %4; border-radius: %5px; }")
-                                .arg(findBar, tokens.card.name(), QString::number(uiDesign::scmInputBorderWidth), tokens.border.name(), QString::number(uiDesign::scmRadiusPanel));
-        if (designFields) {
-            sheet += uiDesign::inputStyleSheet(tokens, contentHeight, findBar);
-        }
+        QString sheet = findBarCardStyleSheet(qsl("QWidget") + findBar, tokens) + searchControlsStyleSheet(findBar, tokens, contentHeight, designFields, designButtons);
         if (designButtons) {
-            sheet += uiDesign::iconButtonStyleSheet(findBar + qsl(" > QToolButton"), tokens) + matchCaseRules;
+            sheet += matchCaseRules;
         }
         mpFindBar->setStyleSheet(sheet);
     }
@@ -201,13 +233,17 @@ void TConsole::applyFootStyle()
         glyphs.append(qMakePair(timeStampButton, qsl(":/icons/menu-timestamps.svg")));
         glyphs.append(qMakePair(replayButton, qsl(":/icons/menu-record-replay.svg")));
         glyphs.append(qMakePair(logButton, qsl(":/icons/menu-record-log.svg")));
-    } else if (auto* pClose = mpFindBar->findChild<QToolButton*>(qsl("debugFindBarClose"))) {
-        glyphs.append(qMakePair(pClose, qsl(":/icons/editor-clear.svg")));
+    }
+    if (mpFindBar) {
+        if (auto* pClose = mpFindBar->findChild<QToolButton*>(mType == MainConsole ? qsl("consoleFindBarClose") : qsl("debugFindBarClose"))) {
+            glyphs.append(qMakePair(pClose, qsl(":/icons/editor-clear.svg")));
+        }
     }
     for (const auto& [pButton, glyph] : std::as_const(glyphs)) {
         pButton->setIcon(uiDesign::tintedIcon(glyph, tokens));
         pButton->setIconSize(glyphSize);
-        pButton->setFixedSize(side, side);
+        const int buttonSide = pButton->parentWidget() == mpFindBar ? findBarSide : side;
+        pButton->setFixedSize(buttonSide, buttonSide);
     }
     if (mType == MainConsole) {
         // The field takes the input line's font, and a large one makes the controls taller than a one-line input line at
@@ -266,8 +302,9 @@ void TConsole::applyFootStyle()
         mpLineEdit_networkLatency->setFixedWidth(words + lineEditChrome(mpLineEdit_networkLatency) + 1);
     }
 
-    if (mType == CentralDebugConsole && mpFindBar->isVisible()) {
-        mpFindBar->resize(mpFindBar->sizeHint());
+    // Sized to what it holds, which the sheet and the sizes above change; the main console's whenever it is open, in the
+    // profile in front or not
+    if (mType == CentralDebugConsole ? mpFindBar->isVisible() : findBarShown()) {
         positionFindBar();
     }
 }
