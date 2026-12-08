@@ -65,6 +65,7 @@
         <file>icons/clambermud_480x120.png</file>
         <file>icons/clessidra.jpg</file>
         <file>icons/cleftofdimensions.png</file>
+        <file>icons/console-match-case.svg</file>
         <file>icons/control-check.svg</file>
         <file>icons/control-choose-colour.svg</file>
         <file>icons/control-minus.svg</file>
@@ -188,6 +189,8 @@
         <file>icons/menu-reattach-windows.svg</file>
         <file>icons/menu-record-log.svg</file>
         <file>icons/menu-record-replay.svg</file>
+        <file>icons/menu-speech-off.svg</file>
+        <file>icons/menu-speech.svg</file>
         <file>icons/menu-timestamps.svg</file>
         <file>icons/menu-ui-tour.svg</file>
         <file>icons/menu-video-tutorials.svg</file>

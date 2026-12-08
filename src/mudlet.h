@@ -199,7 +199,7 @@ public:
     // converting the QPointer this returns wants the complete type
     QDockWidget* getMainWindowDockWidget(const QString& mapKey) const;
     // The profile container's size once profileName is in front, from its size now
-    QSize profileContainerSizeFor(const QString& profileName, QSize containerSize) const;
+    QSize profileContainerSizeFor(const QString& profileName, QSize containerSize, QSize consoleLeastSize) const;
     // Profiles hidden by a tab switch get no resize events of their own
     void syncHiddenProfilesSoon();
     // After a resizeDocks() on the main window, from which Qt keeps each dock side's depth
@@ -520,6 +520,7 @@ public slots:
     void slot_toggleReplay();
     void slot_toggleLogging();
     void slot_toggleEmergencyStop();
+    void slot_toggleSpeechSilenced();
     void slot_focusWindowChanged(QWindow*);
     void slot_tabDetachRequested(int index, const QPoint& globalPos);
     void slot_tabReattachRequested(const QString& tabName, int insertIndex = -1);
@@ -569,6 +570,9 @@ protected:
 signals:
     void signal_adjustAccessibleNames();
     void signal_appearanceChanged(enums::Appearance);
+    // After setAppStyleSheet(). Design rules in a sheet set on a widget outrank the application's sheet whatever their
+    // selectors, so a sheet that leaves them out while a script's sheet names those controls is built again on this
+    void signal_appStyleSheetChanged();
     void signal_editorTextOptionsChanged(QTextOption::Flags);
     void signal_enableFulScreenModeChanged(bool);
     void signal_guiLanguageChanged(const QString&);
@@ -584,6 +588,7 @@ signals:
     void signal_setToolBarIconSize(int);
     void signal_setTreeIconSize(int);
     void signal_shortcutsChanged();
+    void signal_speechSilencedChanged(bool silenced);
     void signal_showIconsOnMenusChanged(const Qt::CheckState);
     void signal_showMapAuditErrorsChanged(bool);
     void signal_colouredIconsChanged(bool);
@@ -693,6 +698,7 @@ private:
     QKeySequence mKeySequenceToggleReplay;
     QKeySequence mKeySequenceToggleLogging;
     QKeySequence mKeySequenceToggleEmergencyStop;
+    QKeySequence mKeySequenceSilenceSpeech;
     QKeySequence mKeySequenceNextProfile;
     QKeySequence mKeySequencePreviousProfile;
     std::array<QKeySequence, 9> mKeySequencesSwitchToProfile;
@@ -794,6 +800,7 @@ private:
     QPointer<QShortcut> mpShortcutToggleReplay;
     QPointer<QShortcut> mpShortcutToggleLogging;
     QPointer<QShortcut> mpShortcutToggleEmergencyStop;
+    QPointer<QShortcut> mpShortcutSilenceSpeech;
     QPointer<QShortcut> mpShortcutNextProfile;
     QPointer<QShortcut> mpShortcutPreviousProfile;
     std::array<QPointer<QShortcut>, 9> mpShortcutsSwitchToProfile;

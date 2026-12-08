@@ -462,6 +462,17 @@ void TDetachedWindow::createMenus()
     connect(mpMenuMuteGameAction, &QAction::triggered, this, &TDetachedWindow::slot_muteGame);
     optionsMenu->addAction(mpMenuMuteGameAction);
 
+    //: This is an item in the "Options" menu in the menubar of a detached Mudlet window.
+    mpMenuSilenceSpeechAction = new QAction(tr("Silence speech"), this);
+    //: This explains the "Silence speech" item in the "Options" menu in the menubar of a detached Mudlet window.
+    mpMenuSilenceSpeechAction->setStatusTip(tr("Stops text-to-speech, script announcements and the reading of incoming text until this is turned off again."));
+    mpMenuSilenceSpeechAction->setCheckable(true);
+    mpMenuSilenceSpeechAction->setChecked(TLuaInterpreter::speechSilenced());
+    mpMenuSilenceSpeechAction->setObjectName(qsl("menuSilenceSpeech"));
+    connect(mpMenuSilenceSpeechAction, &QAction::triggered, mudlet::self(), &mudlet::slot_toggleSpeechSilenced);
+    connect(mudlet::self(), &mudlet::signal_speechSilencedChanged, mpMenuSilenceSpeechAction, &QAction::setChecked);
+    optionsMenu->addAction(mpMenuSilenceSpeechAction);
+
     // Window menu - matches main window order (except reattach vs detach)
     //: This is the name of a menu in the menubar of a detached Mudlet window. Please do not add an "&" to the translation: it would become a keyboard shortcut for the whole window and stop one of the window's other shortcuts from working.
     mpWindowMenu = menuBar()->addMenu(tr("Window"));
@@ -1280,6 +1291,7 @@ void TDetachedWindow::updateMenuShortcuts()
     assignShortcut(mpMenuPreferencesAction, qsl("Preferences"), QKeySequence(Qt::CTRL | Qt::Key_P));
     assignShortcut(mpMenuToggleTimeStampAction, qsl("Toggle Time Stamps"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_T));
     assignShortcut(mpMenuMuteMediaAction, qsl("Mute all media"), QKeySequence(Qt::CTRL | Qt::Key_K));
+    assignShortcut(mpMenuSilenceSpeechAction, qsl("Silence speech"), QKeySequence());
     assignShortcut(mpMenuMultiViewAction, qsl("MultiView"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_V));
 #else
     assignShortcut(mpMenuConnectAction, qsl("Play"), QKeySequence(Qt::ALT | Qt::Key_C));
@@ -1298,6 +1310,7 @@ void TDetachedWindow::updateMenuShortcuts()
     assignShortcut(mpMenuPreferencesAction, qsl("Preferences"), QKeySequence(Qt::ALT | Qt::Key_P));
     assignShortcut(mpMenuToggleTimeStampAction, qsl("Toggle Time Stamps"), QKeySequence(Qt::CTRL | Qt::ALT | Qt::Key_T));
     assignShortcut(mpMenuMuteMediaAction, qsl("Mute all media"), QKeySequence(Qt::ALT | Qt::Key_K));
+    assignShortcut(mpMenuSilenceSpeechAction, qsl("Silence speech"), QKeySequence());
     assignShortcut(mpMenuMultiViewAction, qsl("MultiView"), QKeySequence(Qt::ALT | Qt::Key_V));
 #endif
 }
@@ -3426,8 +3439,16 @@ void TDetachedWindow::slot_toggleCompactInputLine()
         return;
     }
 
-    auto host = pHostManager->getHost(mCurrentProfileName);
+    QPointer<Host> host = pHostManager->getHost(mCurrentProfileName);
     if (!host) {
+        return;
+    }
+
+    // A main command line a script placed elsewhere comes back to the footer first, leaving the setting as it was
+    if (host->consoleFrontend()->resetMainCommandLineGeometry()) {
+        if (host && mpMenuCompactInputLineAction) {
+            mpMenuCompactInputLineAction->setChecked(host->getCompactInputLine());
+        }
         return;
     }
 

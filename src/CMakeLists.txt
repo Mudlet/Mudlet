@@ -301,6 +301,7 @@ set(mudlet_app_SRCS
     TCommandLine.cpp
     TPasswordEntry.cpp
     TConsole.cpp
+    TConsoleFootStyle.cpp
     TDebugFilterBar.cpp
     TDetachedWindow.cpp
     TDockWidget.cpp

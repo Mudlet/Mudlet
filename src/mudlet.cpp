@@ -1853,6 +1853,7 @@ void mudlet::init()
                    {dactionMuteMedia, qsl(":/icons/toolbar-sound-on.svg"), qsl(":/icons/toolbar-sound-off.svg"), uiDesign::scmIdentity_sound},
                    {dactionMuteAPI, qsl(":/icons/toolbar-sound-on.svg"), qsl(":/icons/toolbar-sound-off.svg"), uiDesign::scmIdentity_sound},
                    {dactionMuteGame, qsl(":/icons/toolbar-sound-on.svg"), qsl(":/icons/toolbar-sound-off.svg"), uiDesign::scmIdentity_sound},
+                   {dactionSilenceSpeech, qsl(":/icons/menu-speech.svg"), qsl(":/icons/menu-speech-off.svg"), uiDesign::scmIdentity_sound},
                    {dactionToggleFullScreen, qsl(":/icons/toolbar-fullscreen.svg"), qsl(":/icons/toolbar-fullscreen-exit.svg")},
                    {dactionMultiView, qsl(":/icons/toolbar-multiview.svg"), QString()},
                    {dactionReattachDetachedWindows, qsl(":/icons/menu-reattach-windows.svg"), QString()},
@@ -1985,6 +1986,7 @@ void mudlet::init()
     connect(dactionToggleReplay, &QAction::triggered, this, &mudlet::slot_toggleReplay);
     connect(dactionToggleLogging, &QAction::triggered, this, &mudlet::slot_toggleLogging);
     connect(dactionToggleEmergencyStop, &QAction::triggered, this, &mudlet::slot_toggleEmergencyStop);
+    connect(dactionSilenceSpeech, &QAction::triggered, this, &mudlet::slot_toggleSpeechSilenced);
 
     // we historically use Alt on Windows and Linux, but that is uncomfortable on macOS
 #if defined(Q_OS_MACOS)
@@ -2064,6 +2066,9 @@ void mudlet::init()
     mpShortcutsManager->registerShortcut(qsl("Toggle Replay"), tr("Toggle Replay"), &mKeySequenceToggleReplay);
     mpShortcutsManager->registerShortcut(qsl("Toggle Logging"), tr("Toggle Logging"), &mKeySequenceToggleLogging);
     mpShortcutsManager->registerShortcut(qsl("Toggle Emergency Stop"), tr("Toggle Emergency Stop"), &mKeySequenceToggleEmergencyStop);
+    // No default: every free combination types a character on some keyboard layout
+    //: Name of the shortcut in Preferences that turns all speech (text-to-speech, announcements, reading of incoming text) off and on again
+    mpShortcutsManager->registerShortcut(qsl("Silence speech"), tr("Silence speech"), &mKeySequenceSilenceSpeech);
     mpShortcutsManager->registerShortcut(qsl("Next profile"), tr("Next profile"), &mKeySequenceNextProfile);
     mpShortcutsManager->registerShortcut(qsl("Previous profile"), tr("Previous profile"), &mKeySequencePreviousProfile);
     for (int i = 0; i < 9; ++i) {
@@ -6371,6 +6376,11 @@ void mudlet::assignKeySequences()
         mpShortcutToggleEmergencyStop = new QShortcut(mKeySequenceToggleEmergencyStop, this);
         connect(mpShortcutToggleEmergencyStop.data(), &QShortcut::activated, this, &mudlet::slot_toggleEmergencyStop);
         dactionToggleEmergencyStop->setShortcut(QKeySequence());
+
+        delete mpShortcutSilenceSpeech.data();
+        mpShortcutSilenceSpeech = new QShortcut(mKeySequenceSilenceSpeech, this);
+        connect(mpShortcutSilenceSpeech.data(), &QShortcut::activated, this, &mudlet::slot_toggleSpeechSilenced);
+        dactionSilenceSpeech->setShortcut(QKeySequence());
     } else {
         // The menu is shown so tie the QKeySequences to the menu items and it
         // is those that will call the slots:
@@ -6427,6 +6437,9 @@ void mudlet::assignKeySequences()
 
         delete mpShortcutToggleEmergencyStop.data();
         dactionToggleEmergencyStop->setShortcut(mKeySequenceToggleEmergencyStop);
+
+        delete mpShortcutSilenceSpeech.data();
+        dactionSilenceSpeech->setShortcut(mKeySequenceSilenceSpeech);
     }
 }
 
@@ -6799,6 +6812,22 @@ void mudlet::slot_toggleEmergencyStop()
         return;
     }
     pHost->mainConsoleView()->emergencyStop->click();
+}
+
+void mudlet::slot_toggleSpeechSilenced()
+{
+    const bool silenced = !TLuaInterpreter::speechSilenced();
+    TLuaInterpreter::setSpeechSilenced(silenced);
+    dactionSilenceSpeech->setChecked(silenced);
+    // Assertive, so the confirmation is not queued behind what the screen reader is still reading out
+    if (silenced) {
+        //: Spoken by the screen reader when the player turns "Silence speech" on
+        announce(tr("Speech silenced"), qsl("importantall"), true);
+    } else {
+        //: Spoken by the screen reader when the player turns "Silence speech" off again
+        announce(tr("Speech resumed"), qsl("importantall"), true);
+    }
+    emit signal_speechSilencedChanged(silenced);
 }
 
 void mudlet::slot_notes()
@@ -7502,6 +7531,13 @@ void mudlet::slot_compactInputLine(const bool state)
     // The setter runs the event handlers, which may close this profile, so the
     // host is held and re-checked rather than read off the member each time:
     QPointer<Host> pHost = mpCurrentActiveHost;
+    // A main command line a script placed elsewhere comes back to the footer first, leaving the setting as it was
+    if (pHost && pHost->consoleFrontend()->resetMainCommandLineGeometry()) {
+        if (pHost) {
+            dactionInputLine->setChecked(pHost->getCompactInputLine());
+        }
+        return;
+    }
     if (pHost) {
         pHost->setCompactInputLine(state);
         // Make sure players don't get confused when accidentally hiding buttons.
@@ -8638,6 +8674,7 @@ void mudlet::setAppStyleSheet(const QString& styleSheet)
     // whose palette the glyphs under the pointer are inked for
     restyleToolBarIcons();
     refreshTabBarsAfterStyleChange();
+    emit signal_appStyleSheetChanged();
 }
 
 // The application style object is replaced in two places - setAppearance()
@@ -10395,7 +10432,7 @@ int hintedDepth(const size_t side, const QList<QDockWidget*>& docks)
 } // namespace
 
 // User windows and toolbars stay docked whichever profile is in front, but each profile shows only its own map dock
-QSize mudlet::profileContainerSizeFor(const QString& profileName, const QSize containerSize) const
+QSize mudlet::profileContainerSizeFor(const QString& profileName, const QSize containerSize, const QSize consoleLeastSize) const
 {
     std::array<QList<QDockWidget*>, 4> shownNow;
     std::array<QList<QDockWidget*>, 4> shownThen;
@@ -10443,7 +10480,9 @@ QSize mudlet::profileContainerSizeFor(const QString& profileName, const QSize co
     }
     // A window too narrow for its docks squeezes them, never the profile below the least room it needs
     const QSize overhead = centralWidget()->size() - containerSize;
-    return comingBackTo.expandedTo(centralWidget()->minimumSizeHint() - overhead);
+    // The central widget's hint holds the least room of the profile in front, and the foot's follows each profile's own font
+    const QSize least = centralWidget()->minimumSizeHint() - mpSplitter_profileContainer->minimumSizeHint() + consoleLeastSize;
+    return comingBackTo.expandedTo(least - overhead);
 }
 
 // Qt sizes each dock side from its docks' hints until a side's edge is dragged, a dock is dragged into place, or
