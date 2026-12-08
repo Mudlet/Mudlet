@@ -29,7 +29,6 @@
 #include <QOpenGLVertexArrayObject>
 #include <QOpenGLFunctions>
 #include <QOpenGLContext>
-#include <QOpenGLTexture>
 #include <array>
 #include <optional>
 #include <utility>

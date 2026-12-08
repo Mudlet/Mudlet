@@ -347,7 +347,7 @@ private slots:
         QVERIFY(opaque);
     }
 
-    void test_playerPinIsTheRingOnTheBackgroundRingedInContrast_data()
+    void test_playerPinIsTheRingInABandOfTheBackgroundEdgedInContrast_data()
     {
         QTest::addColumn<QColor>("background");
         QTest::addColumn<QColor>("contrast");
@@ -355,19 +355,21 @@ private slots:
         QTest::newRow("light map") << QColor(Qt::white) << QColor(Qt::black);
     }
 
-    void test_playerPinIsTheRingOnTheBackgroundRingedInContrast()
+    void test_playerPinIsTheRingInABandOfTheBackgroundEdgedInContrast()
     {
         QFETCH(QColor, background);
         QFETCH(QColor, contrast);
         const QColor red(255, 0, 0);
         // The 2D map's red ring, hollow for the inner 70% of it
         const QGradientStops stops = RoomAppearance::playerRoomStops(1, 70, QColor(), QColor());
-        const QImage pin = MapDecals::playerPin(stops, background, contrast, scmSize);
+        const QImage pin = MapDecals::playerPin(MapDecals::playerRing(stops, scmSize), background, contrast, scmSize);
         const int middle = scmSize / 2;
         const qreal ringRadius = middle * MapDecals::scmPlayerPinRingShare;
-        QCOMPARE(pin.pixelColor(middle, middle).rgb(), background.rgb());
-        QVERIFY(alphaAt(pin, middle, middle) > 128);
+        // Clear inside the hollow ring, so the room shows through
+        QCOMPARE(alphaAt(pin, middle, middle), 0);
         QCOMPARE(pin.pixelColor(middle + qRound(ringRadius * 0.85), middle).rgb(), red.rgb());
+        QCOMPARE(pin.pixelColor(middle + qRound(middle * 0.75), middle).rgb(), background.rgb());
+        QVERIFY(alphaAt(pin, middle + qRound(middle * 0.75), middle) > 128);
         QCOMPARE(pin.pixelColor(middle + qRound(middle * 0.88), middle).rgb(), contrast.rgb());
         QCOMPARE(alphaAt(pin, 1, 1), 0);
     }

@@ -786,7 +786,7 @@ private:
     void renderPlayerBeacon();
     // A style with a pulse's marker: an outlined diamond of light hovering over the player's room, on a stem from its top
     void renderPlayerDiamond(const QVector3D& roomTop, float roomSize);
-    // experiment.3d-player-icon: the 2D map's player ring, facing the camera over the player's room, in front of everything
+    // experiment.3d-player-icon: the mark on the player's room again, facing the camera over it, drawn over the rooms and floors
     void renderPlayerPin();
     void paintCompass(QPainter& painter);
     void paintScaleBar(QPainter& painter);
