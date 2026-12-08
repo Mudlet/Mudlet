@@ -26,6 +26,7 @@
 #include "TCommandLine.h"
 #include "TConsole.h"
 #include "TDockWidget.h"
+#include "TLuaInterpreter.h"
 #include "TTextEdit.h"
 #include "mudlet.h"
 #include "TMainConsole.h"
@@ -248,6 +249,11 @@ void TLabel::announceTextChange(const QString& spokenBefore)
     if (spoken.isEmpty() || spoken == spokenBefore) {
         return;
     }
+    // Not held back for the interval either, or lifting silence inside it would say this late
+    if (TLuaInterpreter::speechSilenced()) {
+        mLastAnnounced = spoken;
+        return;
+    }
     if (mpAnnouncementTimer && mpAnnouncementTimer->isActive()) {
         mAnnouncementPending = true;
         // Already heard as its name, so not repeated when the interval ends
@@ -279,6 +285,9 @@ void TLabel::announcePendingText()
 void TLabel::announce(const QString& spoken)
 {
     mLastAnnounced = spoken;
+    if (TLuaInterpreter::speechSilenced()) {
+        return;
+    }
     if (!mpAnnouncementTimer) {
         mpAnnouncementTimer = new QTimer(this);
         mpAnnouncementTimer->setSingleShot(true);

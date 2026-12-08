@@ -31,6 +31,7 @@
 #include "TMainConsole.h"
 #include "TelnetServerStub.h"
 #include "mudlet.h"
+#include "uiDesign.h"
 
 #include "GroupedTest.h"
 
@@ -175,6 +176,41 @@ private slots:
         runLua(qsl("setCmdLineStyleSheet('')"));
         QTest::qWait(50ms);
         QCOMPARE(paintedBackground(), QColor(200, 100, 0));
+    }
+
+    // A script's hint is drawn on the line in a colour that reads on the line's own background, which the profile picks
+    void test_aScriptsHintIsShownOnTheLineAndReads()
+    {
+        const QString hintBefore = commandLine()->placeholderText();
+        const QColor foregroundBefore = mpHost->mCommandLineFgColor;
+        const QColor backgroundBefore = mpHost->mCommandLineBgColor;
+        const auto restore = qScopeGuard([this, foregroundBefore, backgroundBefore]() {
+            runLua(qsl("resetCmdLinePlaceholder()"));
+            applyColors(foregroundBefore, backgroundBefore);
+        });
+        commandLine()->clear();
+        runLua(qsl("setCmdLinePlaceholder([[type a command here]])"));
+        QCOMPARE(commandLine()->placeholderText(), qsl("type a command here"));
+
+        const QList<QPair<QColor, QColor>> pairs{{QColor(Qt::darkGray), QColor(Qt::black)}, {QColor(Qt::black), QColor(Qt::white)}, {QColor(Qt::white), QColor(0, 128, 255)}};
+        for (const auto& [foreground, background] : pairs) {
+            applyColors(foreground, background);
+            const QColor hint = commandLine()->palette().color(QPalette::PlaceholderText);
+            const QColor shownHint = uiDesign::blend(background, QColor(hint.red(), hint.green(), hint.blue()), hint.alphaF());
+            QVERIFY2(uiDesign::contrastRatio(shownHint, background) >= uiDesign::scmQuietMinimumRatio,
+                     qPrintable(qsl("the hint is %1 on %2, %3:1").arg(shownHint.name(), background.name()).arg(uiDesign::contrastRatio(shownHint, background), 0, 'f', 2)));
+            const QImage shot = commandLine()->grab().toImage();
+            qreal best = 0.0;
+            for (int y = 0; y < shot.height(); ++y) {
+                for (int x = 0; x < shot.width(); ++x) {
+                    best = std::max(best, uiDesign::contrastRatio(shot.pixelColor(x, y), background));
+                }
+            }
+            QVERIFY2(best >= uiDesign::scmQuietMinimumRatio, qPrintable(qsl("nothing drawn on %1 reaches 3:1, the best is %2:1").arg(background.name()).arg(best, 0, 'f', 2)));
+        }
+
+        runLua(qsl("resetCmdLinePlaceholder()"));
+        QCOMPARE(commandLine()->placeholderText(), hintBefore);
     }
 
     void test_aliasTintFollowsNewColors()
