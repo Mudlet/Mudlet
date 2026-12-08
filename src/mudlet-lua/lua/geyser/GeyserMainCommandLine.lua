@@ -137,14 +137,6 @@ function Geyser.MainCommandLine:raise(changeWindowIndex)
   self:reposition()
 end
 
---- Moves the main command line to the start of its container's window order. It stays above the other
--- windows, placed again where it is: below them it could not be seen or typed in.
--- @param changeWindowIndex false to leave its place in the container's window order alone
-function Geyser.MainCommandLine:lower(changeWindowIndex)
-  Geyser.Container.lower(self, changeWindowIndex)
-  self:reposition()
-end
-
 --- Puts the main command line back in the footer row, if this window holds it
 function Geyser.MainCommandLine:hide_impl()
   releaseLine(self)

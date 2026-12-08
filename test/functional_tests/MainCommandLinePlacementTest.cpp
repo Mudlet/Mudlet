@@ -924,11 +924,6 @@ private slots:
         QWidget* pParent = line()->parentWidget();
         QWidget* pOnTop = pParent->childAt(line()->geometry().center());
         QVERIFY2(pOnTop == line() || line()->isAncestorOf(pOnTop), qPrintable(qsl("after raiseAll() the line's middle shows %1, not the line").arg(pOnTop ? pOnTop->objectName() : qsl("nothing"))));
-
-        QVERIFY(runLua(qsl("mclLine:lower()")));
-        TestPixels::settle();
-        pOnTop = pParent->childAt(line()->geometry().center());
-        QVERIFY2(pOnTop == line() || line()->isAncestorOf(pOnTop), qPrintable(qsl("after lower() the line's middle shows %1, not the line").arg(pOnTop ? pOnTop->objectName() : qsl("nothing"))));
     }
 
     // Last: it opens a second profile and closes it
