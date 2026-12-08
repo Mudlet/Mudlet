@@ -570,6 +570,9 @@ protected:
 signals:
     void signal_adjustAccessibleNames();
     void signal_appearanceChanged(enums::Appearance);
+    // After setAppStyleSheet(). Design rules in a sheet set on a widget outrank the application's sheet whatever their
+    // selectors, so a sheet that leaves them out while a script's sheet names those controls is built again on this
+    void signal_appStyleSheetChanged();
     void signal_editorTextOptionsChanged(QTextOption::Flags);
     void signal_enableFulScreenModeChanged(bool);
     void signal_guiLanguageChanged(const QString&);

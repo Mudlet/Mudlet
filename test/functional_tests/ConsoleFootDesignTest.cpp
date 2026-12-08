@@ -20,7 +20,9 @@
 /*
  * The search field and buttons at the foot of the main window stand on the input line in its
  * colours: design glyphs in one ink, flat until switched on, and a Match case switch at the
- * field's trailing edge in place of the old options menu.
+ * field's trailing edge in place of the old options menu. A script's sheet that names their
+ * classes takes them over, the latency readout keeps one width whatever it shows, and the field
+ * narrows before the window's least width grows.
  *
  * Run with: ctest -R ConsoleFootDesignTest -V
  */
@@ -33,6 +35,7 @@
 #include "ProfileSessionTestHelper.h"
 #include "TAppFrontend.h"
 #include "TCommandLine.h"
+#include "TLuaInterpreter.h"
 #include "TMainConsole.h"
 #include "dlgProfilePreferences.h"
 #include "mudlet.h"
@@ -41,13 +44,38 @@
 #include "GroupedTest.h"
 
 #include <QComboBox>
+#include <QFontDatabase>
 #include <QLineEdit>
 #include <QSignalSpy>
+#include <QSplitter>
 #include <QStyle>
 #include <QStyleOptionFrame>
 #include <QToolButton>
+#include <QTranslator>
 
 namespace {
+// QLineEdit keeps this much between its words and its padding on either side (QLineEditPrivate::horizontalMargin)
+constexpr int scmLineEditTextMargin = 2;
+// What QLineEdit gives each side widget: its glyph, six pixels and a quarter glyph of margin
+constexpr int scmSideWidget = uiDesign::scmIconButtonGlyphSize + 6 + uiDesign::scmIconButtonGlyphSize / 4;
+
+// A language whose word for no connection is longer than the timings the readout otherwise shows
+class LongerWordForNoConnection : public QTranslator
+{
+public:
+    static inline const QString scmWord = qsl("Not connected to the game server");
+
+    QString translate(const char* context, const char* sourceText, const char* disambiguation = nullptr, int n = -1) const override
+    {
+        Q_UNUSED(disambiguation)
+        Q_UNUSED(n)
+        return qstrcmp(context, "TConsole") == 0 && qstrcmp(sourceText, "Disconnected") == 0 ? scmWord : QString();
+    }
+
+    // Holds no .qm file, and QCoreApplication sends no LanguageChange for an empty translator
+    bool isEmpty() const override { return false; }
+};
+
 // What a main console's latency readout shows, and how wide it may be, as the console joins the window: before any
 // event queued while it was built has run
 class ReadoutAsItJoins : public QObject
@@ -148,6 +176,165 @@ private:
         return {words.left(), pReadout->width() - 1 - words.right()};
     }
 
+    QLineEdit* readout() const { return console()->findChild<QLineEdit*>(qsl("consoleLatency")); }
+
+    // Where QLineEdit lays out a line edit's words: inside its border, its padding and its own margin, less the room the
+    // side widgets on show take
+    static int roomForWords(QLineEdit* pEdit, const int sideWidgetsShown = 0)
+    {
+        const auto [left, right] = wordsInsetOf(pEdit);
+        return pEdit->width() - left - right - 2 * scmLineEditTextMargin - sideWidgetsShown * scmSideWidget;
+    }
+
+    // QLineEdit scrolls its words aside once they and the cursor's pixel no longer fit
+    static bool wordsFit(QLineEdit* pEdit, const QString& words) { return pEdit->fontMetrics().horizontalAdvance(words) + 1 <= roomForWords(pEdit); }
+
+    // Everything the readout shows, in English: the two forms of timings and the word for no connection
+    static QStringList readings() { return {qsl("N:0.000 S:0.000"), qsl("<no GA> S:0.000"), qsl("Disconnected")}; }
+
+    static bool everyReadingFits(QLineEdit* pReadout)
+    {
+        const QStringList all = readings();
+        return std::all_of(all.cbegin(), all.cend(), [pReadout](const QString& reading) {
+            return wordsFit(pReadout, reading);
+        });
+    }
+
+    // The widget QLineEdit made for an action at one of its edges
+    static QWidget* sideWidgetOf(QAction* pAction, QLineEdit* pField)
+    {
+        for (QObject* pObject : pAction->associatedObjects()) {
+            if (auto* pWidget = qobject_cast<QWidget*>(pObject); pWidget && pWidget != pField) {
+                return pWidget;
+            }
+        }
+        return nullptr;
+    }
+
+    // The room QLineEdit keeps beside its words for the side widgets it counts (QLineEditPrivate::effectiveTextMargins),
+    // read back from its size hint, the one public place that adds it: the hint is the style's size for seventeen x
+    // widths, the margins and that room
+    static int sideWidgetRoomOf(QLineEdit* pEdit)
+    {
+        QStyleOptionFrame option;
+        option.initFrom(pEdit);
+        option.lineWidth = pEdit->hasFrame() ? pEdit->style()->pixelMetric(QStyle::PM_DefaultFrameWidth, &option, pEdit) : 0;
+        option.midLineWidth = 0;
+        option.state |= QStyle::State_Sunken;
+        const QSize hint = pEdit->sizeHint();
+        const int bare = 17 * pEdit->fontMetrics().horizontalAdvance(QLatin1Char('x')) + 2 * scmLineEditTextMargin + pEdit->contentsMargins().left() + pEdit->contentsMargins().right();
+        return hint.width() - pEdit->style()->sizeFromContents(QStyle::CT_LineEdit, &option, QSize(bare, hint.height()), pEdit).width();
+    }
+
+    // The width QLineEdit gives its words and its placeholder: inside its border, its padding and its own margin, less
+    // the room it keeps for side widgets
+    static int wordsRoomOf(QLineEdit* pEdit) { return roomForWords(pEdit) - sideWidgetRoomOf(pEdit); }
+
+    static QAction* clearActionOf(QLineEdit* pField) { return pField->findChild<QAction*>(qsl("_q_qlineeditclearaction"), Qt::FindDirectChildrenOnly); }
+
+    // The widths the main console's search field goes by, worked out here from what QLineEdit measures
+    struct SearchWidths
+    {
+        // Four typed characters and the cursor after them
+        int typedWords = 0;
+        int placeholder = 0;
+        // From the field's edges to its words, both sides
+        int chrome = 0;
+        // The words and the Aa switch
+        int floor = 0;
+        // The cross shows with text from here: the Aa switch, the cross and the typed characters
+        int clearCross = 0;
+        // The glyph shows from here: beside those three, and beside the Aa switch and the whole placeholder
+        int glyph = 0;
+    };
+
+    static SearchWidths searchWidthsOf(QLineEdit* pField)
+    {
+        SearchWidths widths;
+        const auto [left, right] = wordsInsetOf(pField);
+        widths.chrome = left + right + 2 * scmLineEditTextMargin;
+        widths.typedWords = pField->fontMetrics().horizontalAdvance(qsl("xxxx")) + 1;
+        widths.placeholder = pField->fontMetrics().horizontalAdvance(pField->placeholderText());
+        widths.floor = std::max(widths.placeholder, widths.typedWords) + scmSideWidget + widths.chrome;
+        widths.clearCross = widths.typedWords + 2 * scmSideWidget + widths.chrome;
+        widths.glyph = std::max(widths.typedWords + 3 * scmSideWidget, widths.placeholder + 2 * scmSideWidget) + widths.chrome;
+        return widths;
+    }
+
+    // Through the splitter, as its handle would: the field takes what the row leaves it. Returns the sizes asked for
+    QList<int> setFieldWidth(const int width) const
+    {
+        QSplitter* pSplitter = console()->commandSplitter;
+        const QList<int> sizes = pSplitter->sizes();
+        const int besideField = sizes.at(1) - console()->mpBufferSearchBox->width();
+        const QList<int> wanted{sizes.at(0) + sizes.at(1) - width - besideField, width + besideField};
+        pSplitter->setSizes(wanted);
+        TestPixels::settle();
+        return wanted;
+    }
+
+    // Characters a search has marked in the main console, which the clear cross unmarks
+    int foundCharacters() const
+    {
+        int found = 0;
+        for (const TLineFormat& line : console()->buffer.buffer) {
+            found += static_cast<int>(std::count_if(line.cbegin(), line.cend(), [](const TChar& character) {
+                return character.isFound();
+            }));
+        }
+        return found;
+    }
+
+
+    void runLua(const QString& script) { QVERIFY2(mpHost->getLuaInterpreter()->compileAndExecuteScript(script), qPrintable(script)); }
+
+    // A script's rule for a class, in colours nothing in the design mixes
+    QString scriptRule(const QString& className) const { return qsl("%1 { background-color: %2; border: 2px solid %3; }").arg(className, mScriptFill.name(), mScriptBorder.name()); }
+
+    // Whether that rule draws pControl: its border along the top edge, and its fill inside the border above anything it holds
+    bool drawnByScriptRule(QWidget* pGrabbed, QWidget* pControl) const
+    {
+        const QImage part = grabUnder(pGrabbed, pControl);
+        return pixelOf(part, QPoint(pControl->width() / 2, 0)) == mScriptBorder.rgb() && pixelOf(part, QPoint(pControl->width() / 2, 3)) == mScriptFill.rgb();
+    }
+
+    // The design draws a button at rest with no face, so the input line shows above its glyph
+    bool drawnByDesignAtRest(QToolButton* pButton) const
+    {
+        pButton->setAttribute(Qt::WA_UnderMouse, false);
+        return pixelOf(grabUnder(console(), pButton), QPoint(pButton->width() / 2, 3)) == mpHost->mCommandLineBgColor.rgb();
+    }
+
+    const QColor mScriptFill = QColor(18, 52, 86);
+    const QColor mScriptBorder = QColor(101, 67, 33);
+
+    // Through Lua, as a script sets it
+    void setScriptSheet(const QString& setter, const QString& sheet)
+    {
+        runLua(qsl("%1([[%2]])").arg(setter, sheet));
+        TestPixels::settle();
+    }
+
+    // Where the readout and the stop button stand, and how narrow the console can get
+    struct FootLayout
+    {
+        QString reading;
+        int readoutWidth = 0;
+        int stopAt = 0;
+        int leastWidth = 0;
+    };
+
+    // Restyled in whatever state the connection is, and laid out without running anything else queued, such as the
+    // connection's next step
+    FootLayout restyledFoot() const
+    {
+        console()->applyFootStyle();
+        for (int pass = 0; pass < 8; ++pass) {
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::LayoutRequest);
+        }
+        return {readout()->text(), readout()->width(), buttonNamed(qsl("consoleEmergencyStop"))->mapTo(console(), QPoint()).x(), console()->minimumSizeHint().width()};
+    }
+
     // Through the settings dialog's control, the path that restyles every open window
     static void setAppearance(dlgProfilePreferences* pPreferences, const enums::Appearance appearance)
     {
@@ -169,6 +356,14 @@ private slots:
             QSKIP(TestProfile::Session::configCannotBeRedirectedReason());
         }
 
+#ifdef INCLUDE_FONTS
+        // A test binary never copies the bundled fonts out of the resources as main.cpp does, and the widths measured
+        // here are the default input line font's
+        for (const QString& file : {qsl(":/fonts/ttf-bitstream-vera-1.10/VeraMono.ttf"), qsl(":/fonts/ttf-bitstream-vera-1.10/VeraMoBd.ttf")}) {
+            QVERIFY2(QFontDatabase::addApplicationFont(file) != -1, qPrintable(qsl("could not register the bundled font %1").arg(file)));
+        }
+#endif
+
         QVERIFY2(mSession.start(mHostname), qPrintable(mSession.why()));
         mpHost = mSession.host();
 
@@ -189,6 +384,40 @@ private slots:
             mudlet::self()->resize(mWindowSize);
         }
         mSession.stop();
+    }
+
+    // First, before any test types into the field: Qt shows a never-typed field's clear cross from the start at no
+    // opacity and keeps its room. With the cross gone the empty field at its floor has the whole placeholder, at the
+    // default font
+    void test_aFieldNeverTypedIntoHasRoomForItsPlaceholderAtItsFloor()
+    {
+        TMainConsole* pConsole = console();
+        QLineEdit* pField = pConsole->mpBufferSearchBox;
+        QVERIFY2(pField->text().isEmpty(), "a test before this one typed into the field");
+        QAction* pClear = clearActionOf(pField);
+        QVERIFY2(pClear, "the search field has no clear cross");
+        QWidget* pCross = sideWidgetOf(pClear, pField);
+        QVERIFY(pCross);
+        const QFont before = pConsole->font();
+        const QList<int> sizesBefore = pConsole->commandSplitter->sizes();
+        QCOMPARE(sizesBefore.size(), 2);
+        const auto restore = qScopeGuard([pConsole, before, sizesBefore]() {
+            pConsole->setFont(before, true);
+            pConsole->commandSplitter->setSizes(sizesBefore);
+            TestPixels::settle();
+        });
+        pConsole->setFont(QFont(Host::scmDefaultFontFamily, 14), true);
+        pConsole->commandSplitter->setSizes({sizesBefore.at(0) + sizesBefore.at(1), 0});
+        TestPixels::settle();
+        QCOMPARE(pField->width(), pField->minimumWidth());
+
+        QVERIFY2(!pCross->isVisibleTo(pField), "a field never typed into has its clear cross on show");
+        QVERIFY2(sideWidgetRoomOf(pField) == scmSideWidget,
+                 qPrintable(qsl("at its floor a field never typed into keeps %1 pixels for side widgets, the Aa switch alone takes %2").arg(sideWidgetRoomOf(pField)).arg(scmSideWidget)));
+        const int placeholder = pField->fontMetrics().horizontalAdvance(pField->placeholderText());
+        QVERIFY2(placeholder <= wordsRoomOf(pField),
+                 qPrintable(qsl("at its floor of %1 pixels the empty field gives its words %2, the placeholder takes %3").arg(pField->width()).arg(wordsRoomOf(pField)).arg(placeholder)));
+        qInfo().noquote() << qsl("At 14pt the field's floor is %1 pixels; empty, it gives its words %2 and the placeholder takes %3").arg(pField->width()).arg(wordsRoomOf(pField)).arg(placeholder);
     }
 
     void test_theButtonsDrawDesignGlyphsNotTheOldBitmaps()
@@ -291,6 +520,34 @@ private slots:
         }
         QCOMPARE(pClose->size(), pDebug->mpBufferSearchUp->size());
         QCOMPARE(pClose->width(), pClose->height());
+    }
+
+    // The find bar's field is built as the main window's is, so its cross takes room only while there is text too. No
+    // test before this one types into it
+    void test_theDebugFindBarsClearCrossTakesItsSlotOnlyWhileThereIsText()
+    {
+        mudlet::self()->attachDebugArea(mpHost->getName());
+        TConsole* pDebug = mudlet::smpDebugConsole.data();
+        QVERIFY2(pDebug, "no Central Debug Console");
+        QLineEdit* pField = pDebug->mpBufferSearchBox;
+        QAction* pClear = clearActionOf(pField);
+        QVERIFY2(pClear, "the find bar's field has no clear cross");
+        QWidget* pCross = sideWidgetOf(pClear, pField);
+        QVERIFY(pCross);
+        const auto restore = qScopeGuard([pField]() {
+            pField->clear();
+        });
+        QVERIFY2(pField->text().isEmpty(), "a test before this one typed into the find bar");
+
+        QVERIFY2(!pCross->isVisibleTo(pField), "a find bar never typed into has its clear cross on show");
+        // The glyph and the Aa switch
+        QCOMPARE(sideWidgetRoomOf(pField), 2 * scmSideWidget);
+        pField->setText(qsl("a"));
+        QVERIFY2(pCross->isVisibleTo(pField), "the first character did not bring the find bar's clear cross");
+        QCOMPARE(sideWidgetRoomOf(pField), 3 * scmSideWidget);
+        pField->clear();
+        QVERIFY2(!pCross->isVisibleTo(pField), "emptying the find bar's field left its clear cross on show");
+        QCOMPARE(sideWidgetRoomOf(pField), 2 * scmSideWidget);
     }
 
     // The main window's foot mixes its accent from the application's palette, the debug console's find bar all of its tones
@@ -457,7 +714,7 @@ private slots:
         QCOMPARE(pConsole->mpBufferSearchBox->font().family(), pConsole->mpCommandLine->font().family());
         QCOMPARE(pConsole->mpBufferSearchBox->font().pointSize(), pConsole->mpCommandLine->font().pointSize());
 
-        // Room for the placeholder and a few typed characters, whatever the size
+        // Room for a few typed characters, whatever the size
         QVERIFY(pConsole->mpBufferSearchBox->minimumWidth() > narrowest);
         QVERIFY(pConsole->mpBufferSearchBox->width() >= pConsole->mpBufferSearchBox->minimumWidth());
 
@@ -519,6 +776,31 @@ private slots:
         }
     }
 
+    // Each gap is part of the window's least width, so the foot keeps a narrower one than the find bars do
+    void test_theFootsControlsStandTwoPixelsApart()
+    {
+        TMainConsole* pConsole = console();
+        QWidget* pFoot = pConsole->findChild<QWidget*>(qsl("consoleFoot"));
+        QVERIFY(pFoot);
+        QCOMPARE(uiDesign::scmConsoleFootSpacing, 2);
+        QList<QWidget*> row{pConsole->mpBufferSearchBox};
+        for (const QString& name : {qsl("consoleSearchEarlier"), qsl("consoleSearchLater")}) {
+            row << buttonNamed(name);
+        }
+        row << pFoot->findChild<QWidget*>(qsl("consoleFootHairline"));
+        for (const QString& name : {qsl("consoleTimeStamps"), qsl("consoleReplay"), qsl("consoleLog"), qsl("consoleEmergencyStop")}) {
+            row << buttonNamed(name);
+        }
+        row << pConsole->mpLineEdit_networkLatency;
+        for (qsizetype i = 1; i < row.size(); ++i) {
+            QVERIFY(row.at(i - 1));
+            QVERIFY(row.at(i));
+            const int gap = row.at(i)->mapTo(pFoot, QPoint()).x() - (row.at(i - 1)->mapTo(pFoot, QPoint()).x() + row.at(i - 1)->width());
+            QVERIFY2(gap == uiDesign::scmConsoleFootSpacing,
+                     qPrintable(qsl("%1 stands %2 pixels after %3").arg(row.at(i)->objectName()).arg(gap).arg(row.at(i - 1)->objectName())));
+        }
+    }
+
     // Right to left the stop button stands on the readout's right, and the gap its words keep from it goes along
     void test_rightToLeftTheReadoutsWordsKeepTheirGapFromTheStopButton()
     {
@@ -569,52 +851,485 @@ private slots:
         QVERIFY(pConsole->mpButtonMainLayer->isVisible());
     }
 
-    // Leaves the session connected again, for the test after it
-    void test_theReadoutTakesItsTimedWidthBackOnReconnecting()
+    // The leading glyph does nothing, so it shows only from a width where it fits beside the Aa switch, the clear cross and
+    // the floor's typed characters, and where an empty field's whole placeholder fits beside it and the Aa switch. By
+    // width alone, so typing never moves the words aside. At the default font the typed characters set that width, at a
+    // large one the placeholder does
+    void test_theSearchGlyphShowsOnlyWhereItAndTheWordsFit()
     {
         TMainConsole* pConsole = console();
-        QLineEdit* pLatency = pConsole->findChild<QLineEdit*>(qsl("consoleLatency"));
+        QLineEdit* pField = pConsole->mpBufferSearchBox;
+        auto* pGlyph = pField->findChild<QAction*>(qsl("consoleSearchGlyph"));
+        QVERIFY2(pGlyph, "the search field has no leading glyph");
+        QWidget* pGlyphButton = sideWidgetOf(pGlyph, pField);
+        QVERIFY2(pGlyphButton, "the search field shows its leading glyph in no widget");
+        const QFont before = pConsole->font();
+        const QList<int> sizesBefore = pConsole->commandSplitter->sizes();
+        QCOMPARE(sizesBefore.size(), 2);
+        const auto restore = qScopeGuard([pConsole, pField, before, sizesBefore]() {
+            pField->clear();
+            pConsole->setFont(before, true);
+            pConsole->commandSplitter->setSizes(sizesBefore);
+            TestPixels::settle();
+        });
+        const auto glyphShown = [pGlyph, pGlyphButton, pField]() {
+            return pGlyph->isVisible() && pGlyphButton->isVisibleTo(pField);
+        };
+        const QString typed = qsl("xxxx");
+        QStringList bindingTerms;
+        for (const int pointSize : {14, 26}) {
+            pConsole->setFont(QFont(Host::scmDefaultFontFamily, pointSize), true);
+            pConsole->commandSplitter->setSizes(sizesBefore);
+            pField->clear();
+            TestPixels::settle();
+            const QFontMetrics metrics = pField->fontMetrics();
+            const SearchWidths widths = searchWidthsOf(pField);
+            const int besideTypedWords = widths.typedWords + 3 * scmSideWidget + widths.chrome;
+            const int besidePlaceholder = widths.placeholder + 2 * scmSideWidget + widths.chrome;
+            const int threshold = widths.glyph;
+            QCOMPARE(threshold, std::max(besideTypedWords, besidePlaceholder));
+            bindingTerms << (besideTypedWords > besidePlaceholder ? qsl("typed") : qsl("placeholder"));
+            qInfo().noquote() << qsl("At %1pt the glyph shows from %2 pixels: %3 beside four typed characters, %4 beside the placeholder")
+                                         .arg(pointSize)
+                                         .arg(threshold)
+                                         .arg(besideTypedWords)
+                                         .arg(besidePlaceholder);
+
+            // As the splitter's handle or the window narrows it, with nothing restyled
+            for (const QString& text : {QString(), typed}) {
+                pField->setText(text);
+                const QString holding = text.isEmpty() ? qsl("empty") : qsl("holding \"%1\"").arg(text);
+                pField->resize(threshold - 1, pField->height());
+                QVERIFY2(!glyphShown(), qPrintable(qsl("at %1pt, %2 and a pixel short of %3, the field kept its glyph").arg(pointSize).arg(holding).arg(threshold)));
+                pField->resize(threshold, pField->height());
+                QVERIFY2(glyphShown(), qPrintable(qsl("at %1pt, %2 and %3 pixels wide, the field did not get its glyph back").arg(pointSize).arg(holding).arg(threshold)));
+                const int words = text.isEmpty() ? metrics.horizontalAdvance(pField->placeholderText()) : metrics.horizontalAdvance(text) + 1;
+                QVERIFY2(words <= wordsRoomOf(pField),
+                         qPrintable(qsl("at %1pt, %2 and with its glyph, the field gives its words %3 pixels where they take %4").arg(pointSize).arg(holding).arg(wordsRoomOf(pField)).arg(words)));
+            }
+            // The first character typed and the last one deleted leave the glyph as it was
+            for (const int width : {threshold - 1, threshold}) {
+                pField->clear();
+                pField->resize(width, pField->height());
+                const bool emptyShows = glyphShown();
+                QTest::keyClicks(pField, qsl("x"));
+                QVERIFY2(glyphShown() == emptyShows, qPrintable(qsl("at %1pt and %2 pixels the first character typed changed whether the glyph shows").arg(pointSize).arg(width)));
+                QTest::keyClick(pField, Qt::Key_Backspace);
+                QVERIFY2(glyphShown() == emptyShows, qPrintable(qsl("at %1pt and %2 pixels emptying the field changed whether the glyph shows").arg(pointSize).arg(width)));
+            }
+
+            pField->clear();
+            const int total = sizesBefore.at(0) + sizesBefore.at(1);
+            pConsole->commandSplitter->setSizes({total, 0});
+            TestPixels::settle();
+            QCOMPARE(pField->width(), pField->minimumWidth());
+            QVERIFY2(!glyphShown(), "at its narrowest the field kept its glyph");
+            // Four typed characters and the cursor after them, clear of the Aa switch and any clear cross
+            pField->setText(typed);
+            QVERIFY2(metrics.horizontalAdvance(typed) + 1 <= wordsRoomOf(pField),
+                     qPrintable(
+                             qsl("at its narrowest the field gives typed words %1 pixels, four characters and the cursor take %2").arg(wordsRoomOf(pField)).arg(metrics.horizontalAdvance(typed) + 1)));
+
+            pField->clear();
+            pConsole->commandSplitter->setSizes({0, total});
+            TestPixels::settle();
+            QVERIFY2(pField->width() >= threshold, "the field did not get wide enough for its glyph, so the glyph coming back proves nothing");
+            QVERIFY2(glyphShown(), "widened again the field did not get its glyph back");
+        }
+        // Else one of the two widths is never tried
+        QCOMPARE(bindingTerms, QStringList({qsl("typed"), qsl("placeholder")}));
+    }
+
+    // The cross and the placeholder never show together: the first character brings the cross into its slot at the
+    // trailing side, and emptying the field, by the cross, by deleting or from code, gives the slot back
+    void test_theClearCrossTakesItsSlotOnlyWhileThereIsText()
+    {
+        TMainConsole* pConsole = console();
+        QLineEdit* pField = pConsole->mpBufferSearchBox;
+        QAction* pClear = clearActionOf(pField);
+        QVERIFY2(pClear, "the search field has no clear cross");
+        auto* pCross = qobject_cast<QToolButton*>(sideWidgetOf(pClear, pField));
+        QVERIFY(pCross);
+        QToolButton* pMatchCase = buttonNamed(qsl("consoleSearchMatchCase"));
+        QVERIFY(pMatchCase);
+        const auto restore = qScopeGuard([pField]() {
+            pField->clear();
+            TestPixels::settle();
+        });
+        pField->clear();
+        TestPixels::settle();
+        const int emptyRoom = sideWidgetRoomOf(pField);
+        QVERIFY2(!pCross->isVisibleTo(pField), "the empty field has its clear cross on show");
+        const auto crossInItsSlot = [&](const QString& after) {
+            QVERIFY2(pCross->isVisibleTo(pField), qPrintable(qsl("%1 the clear cross is not on show").arg(after)));
+            QVERIFY2(sideWidgetRoomOf(pField) == emptyRoom + scmSideWidget,
+                     qPrintable(qsl("%1 the field keeps %2 pixels for side widgets, empty it kept %3").arg(after).arg(sideWidgetRoomOf(pField)).arg(emptyRoom)));
+            QVERIFY2(pCross->geometry().left() > pField->width() / 2 && !pCross->geometry().intersects(pMatchCase->geometry()),
+                     qPrintable(qsl("%1 the clear cross is not in a slot of its own at the trailing side").arg(after)));
+            // Faded in, not left on show at no opacity
+            QTRY_COMPARE(pCross->property("opacity").toReal(), 1.0);
+        };
+        const auto slotGivenBack = [&](const QString& after) {
+            QVERIFY2(!pCross->isVisibleTo(pField), qPrintable(qsl("%1 the clear cross is still on show").arg(after)));
+            QVERIFY2(sideWidgetRoomOf(pField) == emptyRoom, qPrintable(qsl("%1 the field keeps %2 pixels for side widgets, empty it kept %3").arg(after).arg(sideWidgetRoomOf(pField)).arg(emptyRoom)));
+        };
+
+        QTest::keyClicks(pField, qsl("a"));
+        crossInItsSlot(qsl("after the first character"));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QCOMPARE(pCross->icon().cacheKey(), pClear->icon().cacheKey());
+        QTest::keyClick(pField, Qt::Key_Backspace);
+        slotGivenBack(qsl("after deleting the last character"));
+
+        const QString searched = qsl("crossclearsthisfind");
+        pConsole->print(qsl("%1\n").arg(searched));
+        pField->setText(searched);
+        crossInItsSlot(qsl("after text from code"));
+        if (QTest::currentTestFailed()) {
+            return;
+        }
+        QTest::keyClick(pField, Qt::Key_Return);
+        QVERIFY2(foundCharacters() > 0, "the search marked nothing, so its marks going proves nothing");
+        QTest::mouseClick(pCross, Qt::LeftButton);
+        QVERIFY2(pField->text().isEmpty(), "clicking the clear cross left the text");
+        QTRY_VERIFY2(foundCharacters() == 0, "clicking the clear cross left the search's marks");
+        slotGivenBack(qsl("after clicking the clear cross"));
+
+        QTest::keyClicks(pField, qsl("abc"));
+        crossInItsSlot(qsl("after typing again"));
+        pField->clear();
+        slotGivenBack(qsl("after clearing from code"));
+    }
+
+    // The console gets as narrow as the input line, the handle and the row with the field at its floor allow: room for
+    // the Aa switch and the longer of the placeholder and four typed characters, nothing more. At the default font, at a
+    // large one, and for a language whose word for Search is shorter than four characters
+    void test_theLeastWidthTakesTheSearchFieldAtItsFloor()
+    {
+        TMainConsole* pConsole = console();
+        QLineEdit* pField = pConsole->mpBufferSearchBox;
+        QWidget* pRow = pConsole->mpButtonMainLayer;
+        auto* pGlyph = pField->findChild<QAction*>(qsl("consoleSearchGlyph"));
+        QVERIFY(pGlyph);
+        const QFont before = pConsole->font();
+        const QString placeholderBefore = pField->placeholderText();
+        const QList<int> sizesBefore = pConsole->commandSplitter->sizes();
+        QCOMPARE(sizesBefore.size(), 2);
+        const auto restore = qScopeGuard([pConsole, pField, before, placeholderBefore, sizesBefore]() {
+            pField->clear();
+            pField->setPlaceholderText(placeholderBefore);
+            pConsole->setFont(before, true);
+            pConsole->applyFootStyle();
+            pConsole->commandSplitter->setSizes(sizesBefore);
+            TestPixels::settle();
+        });
+        pField->clear();
+        for (const int pointSize : {14, 26}) {
+            pConsole->setFont(QFont(Host::scmDefaultFontFamily, pointSize), true);
+            pConsole->commandSplitter->setSizes(sizesBefore);
+            TestPixels::settle();
+
+            const SearchWidths widths = searchWidthsOf(pField);
+            QCOMPARE(pField->minimumWidth(), widths.floor);
+            const int least = pConsole->minimumSizeHint().width();
+            QCOMPARE(least, pConsole->layerCommandLine->minimumWidth() + pConsole->commandSplitter->handleWidth() + pRow->minimumSizeHint().width());
+
+            pConsole->commandSplitter->setSizes({sizesBefore.at(0) + sizesBefore.at(1), 0});
+            TestPixels::settle();
+            QCOMPARE(pRow->width(), pRow->minimumSizeHint().width());
+            QCOMPARE(pField->width(), pField->minimumWidth());
+            QVERIFY2(!pGlyph->isVisible(), "at the console's least width the field kept its glyph");
+            qInfo().noquote() << qsl("At %1 %2pt the console's least width is %3 pixels: the row's %4 with the field at %5, the readout at %6, the buttons at %7. The empty "
+                                     "field gives its words %8, the placeholder takes %9; the cross shows from %10, the glyph from %11")
+                                         .arg(QFontInfo(pField->font()).family())
+                                         .arg(pointSize)
+                                         .arg(least)
+                                         .arg(pRow->minimumSizeHint().width())
+                                         .arg(pField->minimumWidth())
+                                         .arg(readout()->width())
+                                         .arg(pField->height())
+                                         .arg(wordsRoomOf(pField))
+                                         .arg(widths.placeholder)
+                                         .arg(widths.clearCross)
+                                         .arg(widths.glyph);
+            // The whole placeholder, and no slot kept for a cross
+            QVERIFY2(widths.placeholder <= wordsRoomOf(pField) && wordsRoomOf(pField) < widths.placeholder + scmSideWidget,
+                     qPrintable(qsl("at %1pt the empty field at its floor gives its words %2 pixels, the placeholder takes %3").arg(pointSize).arg(wordsRoomOf(pField)).arg(widths.placeholder)));
+        }
+
+        // A word for Search shorter than four typed characters: the characters set the floor
+        pField->setPlaceholderText(qsl("Su"));
+        pConsole->setFont(QFont(Host::scmDefaultFontFamily, 14), true);
+        pConsole->applyFootStyle();
+        pConsole->commandSplitter->setSizes(sizesBefore);
+        TestPixels::settle();
+        const SearchWidths shortWord = searchWidthsOf(pField);
+        QVERIFY2(shortWord.typedWords > shortWord.placeholder, "the short placeholder is no shorter than four typed characters");
+        QCOMPARE(pField->minimumWidth(), shortWord.floor);
+        pConsole->commandSplitter->setSizes({sizesBefore.at(0) + sizesBefore.at(1), 0});
+        TestPixels::settle();
+        QCOMPARE(pField->width(), shortWord.floor);
+        pField->setText(qsl("xxxx"));
+        QVERIFY2(
+                shortWord.typedWords <= wordsRoomOf(pField),
+                qPrintable(
+                        qsl("with a short placeholder the field at its floor gives typed words %1 pixels, four characters and the cursor take %2").arg(wordsRoomOf(pField)).arg(shortWord.typedWords)));
+    }
+
+    // With text the cross shows only from a width where the Aa switch, the cross and four typed characters fit; below it a
+    // field holding text shows none, and Backspace still empties it. Neither the cross nor the glyph moves anything as it
+    // comes and goes: the field's width comes from the row, not from its side widgets
+    void test_theClearCrossShowsOnlyWhereTheTypedWordsFitBesideIt()
+    {
+        TMainConsole* pConsole = console();
+        QLineEdit* pField = pConsole->mpBufferSearchBox;
+        QWidget* pRow = pConsole->mpButtonMainLayer;
+        QAction* pClear = clearActionOf(pField);
+        QVERIFY2(pClear, "the search field has no clear cross");
+        auto* pCross = qobject_cast<QToolButton*>(sideWidgetOf(pClear, pField));
+        QVERIFY(pCross);
+        auto* pGlyph = pField->findChild<QAction*>(qsl("consoleSearchGlyph"));
+        QVERIFY(pGlyph);
+        QWidget* pGlyphButton = sideWidgetOf(pGlyph, pField);
+        QVERIFY(pGlyphButton);
+        const QFont before = pConsole->font();
+        const QList<int> sizesBefore = pConsole->commandSplitter->sizes();
+        QCOMPARE(sizesBefore.size(), 2);
+        const auto restore = qScopeGuard([pConsole, pField, before, sizesBefore]() {
+            pField->clear();
+            pConsole->setFont(before, true);
+            pConsole->commandSplitter->setSizes(sizesBefore);
+            TestPixels::settle();
+        });
+        const QString typed = qsl("xxxx");
+        bool probedBelowTheCrossesWidth = false;
+        for (const int pointSize : {14, 26}) {
+            pConsole->setFont(QFont(Host::scmDefaultFontFamily, pointSize), true);
+            pConsole->commandSplitter->setSizes(sizesBefore);
+            pField->clear();
+            TestPixels::settle();
+            const SearchWidths widths = searchWidthsOf(pField);
+
+            // At the floor, holding text: the cross only where the floor is as wide as the cross needs
+            pConsole->commandSplitter->setSizes({sizesBefore.at(0) + sizesBefore.at(1), 0});
+            TestPixels::settle();
+            QCOMPARE(pField->width(), widths.floor);
+            QTest::keyClicks(pField, typed);
+            const bool crossAtTheFloor = widths.floor >= widths.clearCross;
+            QVERIFY2(pCross->isVisibleTo(pField) == crossAtTheFloor,
+                     qPrintable(qsl("at %1pt the field at its floor of %2 pixels holding text %3 its cross, which needs %4")
+                                        .arg(pointSize)
+                                        .arg(widths.floor)
+                                        .arg(pCross->isVisibleTo(pField) ? qsl("shows") : qsl("hides"))
+                                        .arg(widths.clearCross)));
+            QVERIFY2(widths.typedWords <= wordsRoomOf(pField),
+                     qPrintable(
+                             qsl("at %1pt the field at its floor gives typed words %2 pixels, four characters and the cursor take %3").arg(pointSize).arg(wordsRoomOf(pField)).arg(widths.typedWords)));
+            for (int character = 0; character < typed.size(); ++character) {
+                QTest::keyClick(pField, Qt::Key_Backspace);
+            }
+            QVERIFY2(pField->text().isEmpty(), "Backspace did not empty the field at its floor");
+            QVERIFY(!pCross->isVisibleTo(pField));
+
+            // Each side widget comes and goes at its width with text in the field, moving neither the splitter, nor the
+            // field, nor the least widths
+            pField->setText(typed);
+            const QList<QPair<QString, QPair<int, QWidget*>>> sideWidgets{{qsl("clear cross"), {widths.clearCross, pCross}}, {qsl("glyph"), {widths.glyph, pGlyphButton}}};
+            for (const auto& [name, threshold] : sideWidgets) {
+                const auto [width, pSideWidget] = threshold;
+                if (width - 1 < widths.floor) {
+                    continue;
+                }
+                if (pSideWidget == pCross) {
+                    probedBelowTheCrossesWidth = true;
+                }
+                const QList<int> narrowSizes = setFieldWidth(width - 1);
+                QCOMPARE(pField->width(), width - 1);
+                QVERIFY2(!pSideWidget->isVisibleTo(pField), qPrintable(qsl("at %1pt and a pixel short of %2 the field holding text shows its %3").arg(pointSize).arg(width).arg(name)));
+                const int rowLeast = pRow->minimumSizeHint().width();
+                const int consoleLeast = pConsole->minimumSizeHint().width();
+                const QList<int> wideSizes = setFieldWidth(width);
+                QVERIFY2(pSideWidget->isVisibleTo(pField), qPrintable(qsl("at %1pt and %2 pixels the field holding text shows no %3").arg(pointSize).arg(width).arg(name)));
+                QCOMPARE(pField->width(), width);
+                QCOMPARE(pConsole->commandSplitter->sizes(), wideSizes);
+                QCOMPARE(pRow->minimumSizeHint().width(), rowLeast);
+                QCOMPARE(pConsole->minimumSizeHint().width(), consoleLeast);
+                QVERIFY2(widths.typedWords <= wordsRoomOf(pField),
+                         qPrintable(qsl("at %1pt with its %2 the field gives typed words %3 pixels, four characters and the cursor take %4")
+                                            .arg(pointSize)
+                                            .arg(name)
+                                            .arg(wordsRoomOf(pField))
+                                            .arg(widths.typedWords)));
+                setFieldWidth(width - 1);
+                QVERIFY(!pSideWidget->isVisibleTo(pField));
+                QCOMPARE(pField->width(), width - 1);
+                QCOMPARE(pConsole->commandSplitter->sizes(), narrowSizes);
+                QCOMPARE(pRow->minimumSizeHint().width(), rowLeast);
+            }
+
+            // At its width the cross clears the field when clicked, and goes when the field is emptied from code too
+            setFieldWidth(std::max(widths.clearCross, widths.floor));
+            QVERIFY(pCross->isVisibleTo(pField));
+            QTest::mouseClick(pCross, Qt::LeftButton);
+            QVERIFY2(pField->text().isEmpty(), qPrintable(qsl("at %1pt clicking the clear cross at its width left the text").arg(pointSize)));
+            QVERIFY(!pCross->isVisibleTo(pField));
+            pField->setText(typed);
+            QVERIFY(pCross->isVisibleTo(pField));
+            pField->clear();
+            QVERIFY(!pCross->isVisibleTo(pField));
+        }
+        QVERIFY2(probedBelowTheCrossesWidth, "at no font size could the field be narrower than the cross's width, so its going was never tried");
+    }
+
+    // A script's application sheet that names a class takes those controls from the design, whose rules set on a widget
+    // would otherwise outrank it whatever their selectors. Cleared, it gives them back
+    void test_anApplicationSheetTakesTheFootsButtonsAndFields()
+    {
+        TMainConsole* pConsole = console();
+        QLineEdit* pField = pConsole->mpBufferSearchBox;
+        QLineEdit* pLatency = readout();
         QToolButton* pStop = buttonNamed(qsl("consoleEmergencyStop"));
+        QToolButton* pEarlier = buttonNamed(qsl("consoleSearchEarlier"));
+        QToolButton* pTimeStamps = buttonNamed(qsl("consoleTimeStamps"));
+        QToolButton* pMatchCase = buttonNamed(qsl("consoleSearchMatchCase"));
+        QVERIFY(pLatency && pStop && pEarlier && pTimeStamps && pMatchCase);
+        mudlet::self()->attachDebugArea(mpHost->getName());
+        TConsole* pDebug = mudlet::smpDebugConsole.data();
+        QVERIFY2(pDebug, "no Central Debug Console");
+        pDebug->showSearchBar();
+        QWidget* pBar = pDebug->mpFindBar.data();
+        QVERIFY(pBar);
+        auto* pClose = pBar->findChild<QToolButton*>(qsl("debugFindBarClose"));
+        QVERIFY(pClose);
+        const auto restore = qScopeGuard([pDebug]() {
+            mudlet::self()->setAppStyleSheet(QString());
+            QMetaObject::invokeMethod(pDebug, "hideSearchBar");
+            TestPixels::settle();
+        });
+        pField->clear();
+        TestPixels::settle();
+        const QColor designFill = fieldFill();
+        QVERIFY2(drawnByDesignAtRest(pStop), "the stop button is not drawn by the design to begin with");
+        QVERIFY(!drawnByScriptRule(pConsole, pLatency));
+
+        setScriptSheet(qsl("setAppStyleSheet"), scriptRule(qsl("QToolButton")));
+        for (QToolButton* pButton : {pEarlier, pTimeStamps, pStop}) {
+            QVERIFY2(drawnByScriptRule(pConsole, pButton), qPrintable(qsl("the application's sheet does not draw %1").arg(pButton->objectName())));
+        }
+        const QRgb matchCaseEdge = pixelOf(grabUnder(pConsole, pMatchCase), QPoint(pMatchCase->width() / 2, 0));
+        QVERIFY2(matchCaseEdge == mScriptBorder.rgb(), qPrintable(qsl("the Match case switch's top edge is %1, not the application sheet's border").arg(describe(matchCaseEdge))));
+        QVERIFY2(drawnByScriptRule(pBar, pClose), "the application's sheet does not draw the debug console's close button");
+        QCOMPARE(fieldFill(), designFill);
+        QCOMPARE(pStop->size(), QSize(pField->height(), pField->height()));
+
+        setScriptSheet(qsl("setAppStyleSheet"), scriptRule(qsl("QLineEdit")));
+        QVERIFY2(drawnByScriptRule(pConsole, pField), "the application's sheet does not draw the search field");
+        QVERIFY2(drawnByScriptRule(pConsole, pLatency), "the application's sheet does not draw the latency readout");
+        QVERIFY2(drawnByScriptRule(pBar, pDebug->mpBufferSearchBox), "the application's sheet does not draw the debug console's search field");
+        QVERIFY2(everyReadingFits(pLatency), "inside the application sheet's border the readout has no room for its words");
+        QVERIFY2(drawnByDesignAtRest(pStop), "a sheet for fields took the buttons from the design");
+        QCOMPARE(pField->height(), pStop->height());
+        QCOMPARE(pDebug->mpBufferSearchBox->height(), pClose->height());
+
+        setScriptSheet(qsl("setAppStyleSheet"), QString());
+        QCOMPARE(fieldFill(), designFill);
+        QVERIFY2(!drawnByScriptRule(pConsole, pLatency), "the readout kept the application sheet's look after it was cleared");
+        QVERIFY2(drawnByDesignAtRest(pStop), "the buttons did not go back to the design");
+        QVERIFY(everyReadingFits(pLatency));
+    }
+
+    // The same for the profile's sheet, which Mudlet sets on the main console the foot stands in
+    void test_aProfileSheetTakesTheFootsButtonsAndFields()
+    {
+        TMainConsole* pConsole = console();
+        QLineEdit* pField = pConsole->mpBufferSearchBox;
+        QLineEdit* pLatency = readout();
+        QToolButton* pStop = buttonNamed(qsl("consoleEmergencyStop"));
+        QToolButton* pLog = buttonNamed(qsl("consoleLog"));
+        QVERIFY(pLatency && pStop && pLog);
+        const auto restore = qScopeGuard([this]() {
+            mpHost->setProfileStyleSheet(QString());
+            TestPixels::settle();
+        });
+        pField->clear();
+        TestPixels::settle();
+        const QColor designFill = fieldFill();
+
+        setScriptSheet(qsl("setProfileStyleSheet"), scriptRule(qsl("QToolButton")) + scriptRule(qsl("QLineEdit")));
+        for (QWidget* pControl : QList<QWidget*>{pLog, pStop, pField, pLatency}) {
+            QVERIFY2(drawnByScriptRule(pConsole, pControl), qPrintable(qsl("the profile's sheet does not draw %1").arg(pControl->objectName())));
+        }
+        QVERIFY2(everyReadingFits(pLatency), "inside the profile sheet's border the readout has no room for its words");
+        QCOMPARE(pField->height(), pStop->height());
+
+        setScriptSheet(qsl("setProfileStyleSheet"), QString());
+        QCOMPARE(fieldFill(), designFill);
+        QVERIFY2(drawnByDesignAtRest(pStop), "the buttons did not go back to the design");
+        QVERIFY2(!drawnByScriptRule(pConsole, pLatency), "the readout kept the profile sheet's look after it was cleared");
+    }
+
+    // The readout keeps one width whatever it shows, so neither the stop button nor the console's least width moves with
+    // the connection, whichever state a restyle comes in. Leaves the session connected again, for the test after it
+    void test_theReadoutAndTheLeastWidthHoldThroughADropAndAReconnect()
+    {
+        TMainConsole* pConsole = console();
+        QLineEdit* pLatency = readout();
         QVERIFY(pLatency);
-        QVERIFY(pStop);
         const QString disconnected = qsl("Disconnected");
         QCOMPARE(mpHost->mTelnet.getConnectionState(), QAbstractSocket::ConnectedState);
         pConsole->finishIncomingText(false);
         QTRY_VERIFY(!pLatency->text().isEmpty() && pLatency->text() != disconnected);
-        TestPixels::settle();
-        const int timedWidth = pLatency->width();
-        const int timedStop = pStop->mapTo(pConsole, QPoint()).x();
+        const FootLayout timed = restyledFoot();
 
+        QSignalSpy dropped(&mpHost->mTelnet, &cTelnet::signal_disconnected);
         mpHost->mTelnet.disconnectIt();
-        QTRY_COMPARE(pLatency->text(), disconnected);
-        TestPixels::settle();
-        QVERIFY2(pLatency->width() < timedWidth, "the readout did not narrow to the word, so its widening again proves nothing");
+        QVERIFY(!dropped.isEmpty() || dropped.wait(5000));
+        QCOMPARE(pLatency->text(), disconnected);
+        const FootLayout noConnection = restyledFoot();
 
+        // The console empties the readout as the connection is made, until the game's first text is timed; this runs
+        // after it
+        FootLayout noReadingYet;
+        const QMetaObject::Connection restyleOnConnect = connect(&mpHost->mTelnet, &cTelnet::signal_connected, this, [this, &noReadingYet]() {
+            noReadingYet = restyledFoot();
+        });
+        const auto stopRestyling = qScopeGuard([restyleOnConnect]() {
+            QObject::disconnect(restyleOnConnect);
+        });
         QSignalSpy connected(&mpHost->mTelnet, &cTelnet::signal_connected);
         mpHost->mTelnet.connectIt(mSession.address(), mSession.port().toInt());
+        QVERIFY2(mpHost->mTelnet.getConnectionState() != QAbstractSocket::ConnectedState, "the connection was made before the readout could be measured while it was being made");
+        const FootLayout connecting = restyledFoot();
         QVERIFY2(!connected.isEmpty() || connected.wait(8000), "the session did not connect to the stub server again");
-        pConsole->finishIncomingText(false);
-        QTRY_VERIFY(!pLatency->text().isEmpty() && pLatency->text() != disconnected);
+        QVERIFY2(noReadingYet.reading.isEmpty(), qPrintable(qsl("the readout showed \"%1\" as the connection was made, not nothing").arg(noReadingYet.reading)));
+        QCOMPARE(connecting.reading, disconnected);
+
+        const QList<QPair<QString, FootLayout>> states{{qsl("with no connection"), noConnection}, {qsl("while connecting"), connecting}, {qsl("connected with no reading yet"), noReadingYet}};
+        for (const auto& [state, foot] : states) {
+            QVERIFY2(foot.readoutWidth == timed.readoutWidth, qPrintable(qsl("%1 the readout is %2 pixels wide, with a reading %3").arg(state).arg(foot.readoutWidth).arg(timed.readoutWidth)));
+            QVERIFY2(foot.stopAt == timed.stopAt, qPrintable(qsl("%1 the stop button stands at %2, with a reading at %3").arg(state).arg(foot.stopAt).arg(timed.stopAt)));
+            QVERIFY2(foot.leastWidth == timed.leastWidth, qPrintable(qsl("%1 the console's least width is %2 pixels, with a reading %3").arg(state).arg(foot.leastWidth).arg(timed.leastWidth)));
+        }
         TestPixels::settle();
-        QCOMPARE(pLatency->width(), timedWidth);
-        QCOMPARE(pStop->mapTo(pConsole, QPoint()).x(), timedStop);
+        QVERIFY(everyReadingFits(pLatency));
     }
 
     // It drops the session's connection
     void test_theReadoutSaysDisconnectedWithNoConnection()
     {
         TMainConsole* pConsole = console();
-        QLineEdit* pLatency = pConsole->findChild<QLineEdit*>(qsl("consoleLatency"));
+        QLineEdit* pLatency = readout();
+        QToolButton* pStop = buttonNamed(qsl("consoleEmergencyStop"));
         QVERIFY(pLatency);
+        QVERIFY(pStop);
         const QString disconnected = qsl("Disconnected");
         QCOMPARE(mpHost->mTelnet.getConnectionState(), QAbstractSocket::ConnectedState);
         pConsole->finishIncomingText(false);
         QTRY_VERIFY(!pLatency->text().isEmpty() && pLatency->text() != disconnected);
-        // The readout's new width lands with the next layout pass
         TestPixels::settle();
         const int timedWidth = pLatency->width();
-        QToolButton* pStop = buttonNamed(qsl("consoleEmergencyStop"));
-        QVERIFY(pStop);
         const int timedStop = pStop->mapTo(pConsole, QPoint()).x();
 
         QSignalSpy disconnectedSpy(&mpHost->mTelnet, &cTelnet::signal_disconnected);
@@ -623,16 +1338,79 @@ private slots:
         // pass through the pacer as well, and would cover for a readout that is not told the connection ended
         QVERIFY(!disconnectedSpy.isEmpty() || disconnectedSpy.wait(5000));
         QCOMPARE(pLatency->text(), disconnected);
-        // The shorter word takes less room, and the buttons move over to it
+        // The word has the timings' room, so the buttons stay where they stood
         TestPixels::settle();
-        QVERIFY(pLatency->width() < timedWidth);
-        QVERIFY(pStop->mapTo(pConsole, QPoint()).x() > timedStop);
-        QVERIFY2(pLatency->fontMetrics().horizontalAdvance(disconnected) < pLatency->width(), "the word does not fit the readout");
+        QCOMPARE(pLatency->width(), timedWidth);
+        QCOMPARE(pStop->mapTo(pConsole, QPoint()).x(), timedStop);
+        QVERIFY2(wordsFit(pLatency, disconnected), "the word does not fit the readout");
 
         // A message or an echo printed with no connection passes through here too, and has nothing to time
         pConsole->finishIncomingText(false);
         QTest::qWait(100);
         QCOMPARE(pLatency->text(), disconnected);
+    }
+
+    // As reported on the pull request: a restyle after the connection is made, before the game's first text is timed,
+    // measured the readout for no words at all, and a drop then left the word cut off. Leaves the session disconnected
+    void test_aDropAfterARestyleWithNoReadingYetShowsTheWholeWord()
+    {
+        QLineEdit* pLatency = readout();
+        QVERIFY(pLatency);
+        QVERIFY(mpHost->mTelnet.getConnectionState() != QAbstractSocket::ConnectedState);
+        QString readingAtRestyle = qsl("not restyled");
+        const QMetaObject::Connection restyleOnConnect = connect(&mpHost->mTelnet, &cTelnet::signal_connected, this, [this, pLatency, &readingAtRestyle]() {
+            readingAtRestyle = pLatency->text();
+            console()->applyFootStyle();
+        });
+        const auto stopRestyling = qScopeGuard([restyleOnConnect]() {
+            QObject::disconnect(restyleOnConnect);
+        });
+        QSignalSpy connected(&mpHost->mTelnet, &cTelnet::signal_connected);
+        mpHost->mTelnet.connectIt(mSession.address(), mSession.port().toInt());
+        QVERIFY2(!connected.isEmpty() || connected.wait(8000), "the session did not connect to the stub server again");
+        QSignalSpy dropped(&mpHost->mTelnet, &cTelnet::signal_disconnected);
+        mpHost->mTelnet.disconnectIt();
+        QVERIFY(!dropped.isEmpty() || dropped.wait(5000));
+        QVERIFY2(readingAtRestyle.isEmpty(), qPrintable(qsl("the readout showed \"%1\" at the restyle, not nothing").arg(readingAtRestyle)));
+
+        QCOMPARE(pLatency->text(), qsl("Disconnected"));
+        TestPixels::settle();
+        QVERIFY2(wordsFit(pLatency, pLatency->text()),
+                 qPrintable(qsl("the readout has %1 pixels for its words, \"%2\" takes %3")
+                                    .arg(roomForWords(pLatency))
+                                    .arg(pLatency->text())
+                                    .arg(pLatency->fontMetrics().horizontalAdvance(pLatency->text()))));
+    }
+
+    // A language whose word for no connection is longer than the timings gets a readout wide enough for it. With no
+    // connection, as the test before leaves the session
+    void test_theReadoutKeepsRoomForALongerWordForNoConnection()
+    {
+        TMainConsole* pConsole = console();
+        QLineEdit* pLatency = readout();
+        QVERIFY(pLatency);
+        QVERIFY(mpHost->mTelnet.getConnectionState() != QAbstractSocket::ConnectedState);
+        const int englishWidth = pLatency->width();
+        LongerWordForNoConnection language;
+        QVERIFY(QCoreApplication::installTranslator(&language));
+        const auto restore = qScopeGuard([pConsole, &language]() {
+            QCoreApplication::removeTranslator(&language);
+            pConsole->applyFootStyle();
+            QMetaObject::invokeMethod(pConsole, "slot_refreshLatencyBox");
+            TestPixels::settle();
+        });
+
+        pConsole->applyFootStyle();
+        // A message printed with no connection shows the word again, through the pacer
+        pConsole->finishIncomingText(false);
+        QTRY_COMPARE(pLatency->text(), LongerWordForNoConnection::scmWord);
+        TestPixels::settle();
+        QVERIFY2(pLatency->width() > englishWidth, "the readout kept the width the English words take");
+        QVERIFY2(wordsFit(pLatency, pLatency->text()),
+                 qPrintable(qsl("the readout has %1 pixels for its words, \"%2\" takes %3")
+                                    .arg(roomForWords(pLatency))
+                                    .arg(pLatency->text())
+                                    .arg(pLatency->fontMetrics().horizontalAdvance(pLatency->text()))));
     }
 
     // Last: the profile it opens stays open until the session ends
@@ -658,13 +1436,13 @@ private slots:
         QLineEdit* pLatency = pOffline->mainConsoleView()->findChild<QLineEdit*>(qsl("consoleLatency"));
         QVERIFY(pLatency);
         QCOMPARE(pLatency->text(), qsl("Disconnected"));
-        const int word = pLatency->fontMetrics().horizontalAdvance(pLatency->text());
         // The restyles queued while the console was built, after a font change or a polish, would cover for a
-        // readout not measured for its word as it was built
+        // readout not given its width as it was built
         QCOMPARE(asItJoins.mText, pLatency->text());
-        QVERIFY2(word < asItJoins.mWidth, qPrintable(qsl("as the console joined the window its readout was held to %1 pixels, the word is %2").arg(asItJoins.mWidth).arg(word)));
         TestPixels::settle();
-        QVERIFY2(word < pLatency->width(), qPrintable(qsl("the readout is %1 pixels wide, the word %2").arg(pLatency->width()).arg(word)));
+        QVERIFY2(asItJoins.mWidth == pLatency->maximumWidth(),
+                 qPrintable(qsl("as the console joined the window its readout was held to %1 pixels, later to %2").arg(asItJoins.mWidth).arg(pLatency->maximumWidth())));
+        QVERIFY(everyReadingFits(pLatency));
     }
 };
 

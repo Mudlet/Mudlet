@@ -134,7 +134,8 @@ public:
     virtual bool mainCommandLinePlaced() const { return false; }
     int commandLineLayerHeight(const int commandLineHeight) const;
     void changeColors();
-    // The main console's foot and find bar in the input line's colours, the debug console's find bar in the application's
+    // The main console's foot and find bar in the input line's colours, the debug console's find bar in the application's. Run again
+    // when a script's sheet changes: one that names QToolButton or QLineEdit takes those controls from the design
     void applyFootStyle();
     // Whether a wheel turn that way is the console's: never with scrolling disabled; always while scrolled back, so it
     // keeps the wheel until back at its bottom; otherwise only up, with lines above the screen. False lets it go on to the parent
@@ -296,8 +297,6 @@ public:
     QPoint& mUserCursor;
     int& mWrapAt;
     QLineEdit* mpLineEdit_networkLatency = nullptr;
-    // Whether the readout shows timings, which get room for their longest form, or the shorter word for no connection
-    bool mLatencyTimed = false;
     QPoint& P_begin;
     QPoint& P_end;
     QString& mProfileName;
@@ -345,6 +344,11 @@ signals:
 protected:
     // For a console with a command line, which the output area is laid out above
     void layoutMainDisplay();
+    // The latency readout's words with no connection; applyFootStyle() keeps room for them whatever the readout shows
+    static QString latencyReadoutDisconnected();
+    // The search field's leading glyph by its width alone, so the words do not move aside as the first character is
+    // typed, and its clear cross only while it holds text and, in the main console, is wide enough for it
+    void fitSearchSideWidgets();
     // The row holding the main console's command line and the search box; null for other consoles
     QWidget* foot() const { return mpFoot; }
     void positionFindBar();
@@ -402,6 +406,15 @@ private:
     // Mirrors mpAction_searchCaseSensitive at the search field's trailing edge
     QToolButton* mpBufferSearchMatchCase = nullptr;
     QAction* mpAction_searchGlyph = nullptr;
+    // Qt's clear cross at the field's trailing edge, and the button QLineEdit made for it
+    QAction* mpAction_searchClear = nullptr;
+    QWidget* mpSearchClearCross = nullptr;
+    // MainConsole only: the narrowest the field shows its leading glyph at, with room beside it for the Aa switch, the
+    // clear cross and four typed characters, and while empty for the Aa switch and the whole placeholder
+    int mSearchWidthForGlyph = 0;
+    // MainConsole only: the narrowest the field shows its clear cross at, with room beside it for the Aa switch and four
+    // typed characters
+    int mSearchWidthForClearCross = 0;
     bool& mScrollingEnabled;
     bool mF3SearchEnabled = false;
     QPointer<QShortcut> mpSearchNextShortcut;

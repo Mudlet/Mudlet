@@ -652,15 +652,30 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
     mpBufferSearchBox->addAction(pAction_matchCase, QLineEdit::TrailingPosition);
     // Empty until applyFootStyle() inks it
     mpAction_searchGlyph = mpBufferSearchBox->addAction(QIcon(), QLineEdit::LeadingPosition);
+    mpAction_searchGlyph->setObjectName(qsl("consoleSearchGlyph"));
 
     mpBufferSearchBox->setClearButtonEnabled(true);
     for (auto child : mpBufferSearchBox->children()) {
         auto* pAction_clear(qobject_cast<QAction*>(child));
         if (pAction_clear && pAction_clear->objectName() == QLatin1String("_q_qlineeditclearaction")) {
             connect(pAction_clear, &QAction::triggered, this, &TConsole::slot_clearSearchResults, Qt::QueuedConnection);
+            mpAction_searchClear = pAction_clear;
             break;
         }
     }
+    // The button QLineEdit made for the cross, the one widget beside the field the action is added to
+    if (mpAction_searchClear) {
+        for (QObject* pObject : mpAction_searchClear->associatedObjects()) {
+            if (auto* pWidget = qobject_cast<QWidget*>(pObject); pWidget && pWidget != mpBufferSearchBox) {
+                mpSearchClearCross = pWidget;
+                break;
+            }
+        }
+    }
+    // Qt shows the cross from the start at no opacity and keeps its room until the field has held text once; the cross
+    // follows its action's visibility, which fitSearchSideWidgets() keeps to text and, in the main console, to width
+    connect(mpBufferSearchBox, &QLineEdit::textChanged, this, &TConsole::fitSearchSideWidgets);
+    fitSearchSideWidgets();
 
     mpBufferSearchBox->setObjectName(qsl("consoleSearchField"));
     // The main console's is measured from its font in applyFootStyle()
@@ -738,7 +753,7 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
         pSearchGroup->setObjectName(qsl("consoleSearchGroup"));
         auto* pSearchGroupLayout = new QHBoxLayout(pSearchGroup);
         pSearchGroupLayout->setContentsMargins(0, 0, 0, 0);
-        pSearchGroupLayout->setSpacing(uiDesign::scmFindBarSpacing);
+        pSearchGroupLayout->setSpacing(uiDesign::scmConsoleFootSpacing);
         mpFootSearchRow = pSearchGroupLayout;
         pSearchGroupLayout->addWidget(mpBufferSearchBox);
         // Ctrl+F leads here from a command line, so Escape leads back to it without reaching for the mouse. Also the
@@ -754,7 +769,7 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
         });
         pSearchGroupLayout->addWidget(mpBufferSearchUp);
         pSearchGroupLayout->addWidget(mpBufferSearchDown);
-        layoutButtonLayer->setSpacing(uiDesign::scmFindBarSpacing);
+        layoutButtonLayer->setSpacing(uiDesign::scmConsoleFootSpacing);
         layoutButtonLayer->addWidget(pSearchGroup);
         auto* pHairline = new QWidget(buttonLayer);
         pHairline->setObjectName(qsl("consoleFootHairline"));
@@ -843,6 +858,7 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
     if (mType & (MainConsole | CentralDebugConsole)) {
         connect(mudlet::self(), &mudlet::signal_appearanceChanged, this, &TConsole::applyFootStyle);
         connect(mudlet::self(), &mudlet::signal_colouredIconsChanged, this, &TConsole::applyFootStyle);
+        connect(mudlet::self(), &mudlet::signal_appStyleSheetChanged, this, &TConsole::applyFootStyle);
         uiDesign::restyleOnInputHeightChange({mType == MainConsole ? static_cast<QWidget*>(commandSplitter) : mpFindBar.data()}, this, [this]() {
             applyFootStyle();
         });

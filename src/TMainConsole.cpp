@@ -370,8 +370,6 @@ TMainConsole::TMainConsole(Host* pH, QWidget* parent)
     mpLatencyBoxPacer->setInterval(csmLatencyBoxPaceMs);
     connect(mpLatencyBoxPacer, &QTimer::timeout, this, &TMainConsole::slot_refreshLatencyBox);
     slot_refreshLatencyBox();
-    // The readout is as wide as the word it now shows
-    applyFootStyle();
     connect(&pH->mTelnet, &cTelnet::signal_disconnected, this, &TMainConsole::slot_refreshLatencyBox);
     connect(&pH->mTelnet, &cTelnet::signal_replayEnded, this, &TMainConsole::slot_refreshLatencyBox);
     // Nothing is timed until the game's first text is in
@@ -387,6 +385,7 @@ TMainConsole::TMainConsole(Host* pH, QWidget* parent)
     reportMainWindowSize();
 
     mpMainFrame->installEventFilter(this);
+    mpBufferSearchBox->installEventFilter(this);
 
 #if defined(Q_OS_WINDOWS) || defined(Q_OS_LINUX)
     connect(qGuiApp, &QGuiApplication::focusWindowChanged, this, &TMainConsole::slot_focusWindowChanged);
@@ -2241,6 +2240,10 @@ bool TMainConsole::eventFilter(QObject* watched, QEvent* event)
     if (mpPasswordEntry && watched == mpCommandLine && (event->type() == QEvent::Resize || event->type() == QEvent::Move)) {
         mpPasswordEntry->setGeometry(mpCommandLine->geometry());
     }
+    // The splitter's handle and the window both narrow the field, and neither restyles the foot
+    if (watched == mpBufferSearchBox && event->type() == QEvent::Resize) {
+        fitSearchSideWidgets();
+    }
     return TConsole::eventFilter(watched, event);
 }
 
@@ -3807,6 +3810,8 @@ bool TMainConsole::resetCommandLineAction(const QString& name)
 void TMainConsole::setProfileStyleSheet(const QString& styleSheet)
 {
     setStyleSheet(styleSheet);
+    // Its design rules for buttons and fields go while this sheet names them, and come back once it does not
+    applyFootStyle();
     for (const auto& [name, pDockWidget] : mDockWidgetMap.asKeyValueRange()) {
         pDockWidget->setStyleSheet(styleSheet);
         mpHost->windowRegistry().setUserWindowStyleSheet(name, pDockWidget->styleSheet());
@@ -4076,12 +4081,7 @@ void TMainConsole::slot_refreshLatencyBox()
     // Messages and echoes still pass through here with no connection, and would show timings with nothing to time; a
     // replay is timed as it plays
     if (mpHost->mTelnet.getConnectionState() != QAbstractSocket::ConnectedState && !mpHost->mTelnet.isReplaying()) {
-        //: Shown where the network latency and processing time otherwise are, under the main window, while the profile has no connection to the game. Keep it short, the space is narrow
-        mpLineEdit_networkLatency->setText(tr("Disconnected"));
-        if (mLatencyTimed) {
-            mLatencyTimed = false;
-            applyFootStyle();
-        }
+        mpLineEdit_networkLatency->setText(latencyReadoutDisconnected());
         return;
     }
 
@@ -4098,10 +4098,6 @@ void TMainConsole::slot_refreshLatencyBox()
         network latency...
         */
         mpLineEdit_networkLatency->setText(tr("<no GA> S:%1").arg(mLatencyProcessT, 0, 'f', 3));
-    }
-    if (!mLatencyTimed) {
-        mLatencyTimed = true;
-        applyFootStyle();
     }
 }
 
