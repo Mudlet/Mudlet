@@ -79,6 +79,8 @@ public:
     int lastVisibleRow() const;
     // The view's size in cells of the display font
     QSize nominalGridSize() const;
+    // How many of the display font's characters a line of plain text this wide holds
+    int columnsFor(int width) const;
     const TDocumentStyle& style() const { return mStyle; }
 
     // The paragraph under a point of the view and the point measured from its top left; head is -1 outside the text
