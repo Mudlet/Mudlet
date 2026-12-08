@@ -21,6 +21,7 @@
 
 #include "Host.h"
 #include "TBuffer.h"
+#include "TLuaInterpreter.h"
 #include "mudlet.h"
 
 #include <QAccessible>
@@ -46,6 +47,10 @@ void announceNewLines(QWidget* view, const TBuffer& buffer, const int previousLa
         ti->setCursorPosition(totalCharacterCount);
         QAccessibleTextRemoveEvent event(view, totalCharacterCount, QString());
         QAccessible::updateAccessibility(&event);
+        return;
+    }
+
+    if (TLuaInterpreter::speechSilenced()) {
         return;
     }
 

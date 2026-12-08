@@ -50,6 +50,28 @@ function Geyser.CommandLine:setStyleSheet(css)
   self.stylesheet = css
 end
 
+--- Sets the dimmed hint shown while the command-line is empty
+-- see: https://wiki.mudlet.org/w/Manual:Lua_Functions#setCmdLinePlaceholder
+-- @param text the hint, or "" to show none
+-- @return true, or nil+error if there is no command-line by this name
+function Geyser.CommandLine:setPlaceholder(text)
+  return setCmdLinePlaceholder(self.name, text)
+end
+
+--- Takes the hint set with setPlaceholder away again
+-- see: https://wiki.mudlet.org/w/Manual:Lua_Functions#resetCmdLinePlaceholder
+-- @return true, or nil+error if there is no command-line by this name
+function Geyser.CommandLine:resetPlaceholder()
+  return resetCmdLinePlaceholder(self.name)
+end
+
+--- returns the hint shown while the command-line is empty
+-- see: https://wiki.mudlet.org/w/Manual:Lua_Functions#getCmdLinePlaceholder
+-- @return the hint, "" for none, or nil+error if there is no command-line by this name
+function Geyser.CommandLine:getPlaceholder()
+  return getCmdLinePlaceholder(self.name)
+end
+
 --- Sets an action to be used when text is sent in this commandline. When this
 -- function is called by the event system, text the commandline sends will be 
 -- appended as the final argument.

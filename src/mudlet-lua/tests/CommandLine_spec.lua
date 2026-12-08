@@ -330,3 +330,176 @@ describe("Tests that the command line functions find their command line by name"
     assert.are.equal("disabled by profile global preference", err)
   end)
 end)
+
+-- The hint a command line shows while it is empty. Nothing saves it with the
+-- profile, so every test here puts the main command line's back.
+describe("Tests the functionality of setCmdLinePlaceholder, resetCmdLinePlaceholder and getCmdLinePlaceholder", function()
+  local suffix = ("-%d-%d"):format(os.time(), math.random(100000))
+  local cmdLine = "specPlaceholderCmdLine" .. suffix
+  local missing = "specPlaceholderNoSuchLine" .. suffix
+  -- "" unless this is Mudlet's first launch, which has a hint of its own, so it
+  -- is read before any test sets one rather than written down here
+  local mainDefault
+
+  setup(function()
+    mainDefault = getCmdLinePlaceholder()
+    createCommandLine(cmdLine, 10, 10, 150, 30)
+  end)
+
+  teardown(function()
+    deleteCommandLine(cmdLine)
+  end)
+
+  after_each(function()
+    resetCmdLinePlaceholder()
+    resetCmdLinePlaceholder(cmdLine)
+  end)
+
+  it("sets the main command line's placeholder with no name, with \"main\" and with an empty name", function()
+    assert.is_true(setCmdLinePlaceholder("specNoName"))
+    assert.are.equal("specNoName", getCmdLinePlaceholder())
+    assert.are.equal("specNoName", getCmdLinePlaceholder(nil))
+    assert.are.equal("specNoName", getCmdLinePlaceholder("main"))
+    assert.are.equal("specNoName", getCmdLinePlaceholder(""))
+
+    assert.is_true(setCmdLinePlaceholder("main", "specMain"))
+    assert.are.equal("specMain", getCmdLinePlaceholder())
+
+    assert.is_true(setCmdLinePlaceholder("", "specEmptyName"))
+    assert.are.equal("specEmptyName", getCmdLinePlaceholder("main"))
+  end)
+
+  it("takes an empty text, which shows no placeholder", function()
+    assert.is_true(setCmdLinePlaceholder("main", "specSomething"))
+    assert.is_true(setCmdLinePlaceholder("main", ""))
+    assert.are.equal("", getCmdLinePlaceholder())
+  end)
+
+  it("takes a number as its text, as the other command line setters do", function()
+    assert.is_true(setCmdLinePlaceholder("main", 42))
+    assert.are.equal("42", getCmdLinePlaceholder())
+  end)
+
+  it("leaves what is typed in the command line alone", function()
+    printCmdLine("main", "specTyped")
+    finally(function() clearCmdLine("main") end)
+    assert.is_true(setCmdLinePlaceholder("specHint"))
+    assert.are.equal("specTyped", getCmdLine("main"))
+    clearCmdLine("main")
+    assert.are.equal("", getCmdLine("main"))
+    assert.are.equal("specHint", getCmdLinePlaceholder())
+  end)
+
+  it("resets the main command line's placeholder to the one it started with", function()
+    for _, reset in ipairs({
+      function() return resetCmdLinePlaceholder() end,
+      function() return resetCmdLinePlaceholder(nil) end,
+      function() return resetCmdLinePlaceholder("main") end,
+      function() return resetCmdLinePlaceholder("") end,
+    }) do
+      assert.is_true(setCmdLinePlaceholder("specChanged"))
+      assert.are.equal("specChanged", getCmdLinePlaceholder())
+      assert.is_true(reset())
+      assert.are.equal(mainDefault, getCmdLinePlaceholder())
+    end
+  end)
+
+  it("keeps a named command line's placeholder apart from the main one's", function()
+    assert.are.equal("", getCmdLinePlaceholder(cmdLine))
+    assert.is_true(setCmdLinePlaceholder(cmdLine, "specNamed"))
+    assert.are.equal("specNamed", getCmdLinePlaceholder(cmdLine))
+    assert.are.equal(mainDefault, getCmdLinePlaceholder())
+
+    assert.is_true(setCmdLinePlaceholder("main", "specMainOwn"))
+    assert.are.equal("specNamed", getCmdLinePlaceholder(cmdLine))
+    assert.are.equal("specMainOwn", getCmdLinePlaceholder())
+  end)
+
+  it("resets a named command line's placeholder to none, leaving the main one's alone", function()
+    assert.is_true(setCmdLinePlaceholder("main", "specMainKept"))
+    assert.is_true(setCmdLinePlaceholder(cmdLine, "specNamed"))
+    assert.is_true(resetCmdLinePlaceholder(cmdLine))
+    assert.are.equal("", getCmdLinePlaceholder(cmdLine))
+    assert.are.equal("specMainKept", getCmdLinePlaceholder())
+  end)
+
+  it("reaches a mini console's own command line by the mini console's name, once it has one", function()
+    local console = "specPlaceholderMini" .. suffix
+    createMiniConsole(console, 0, 0, 200, 50)
+    finally(function() deleteMiniConsole(console) end)
+    local ok, err = setCmdLinePlaceholder(console, "specTooSoon")
+    assert.is_nil(ok)
+    assert.are.equal(("command-line name '%s' not found"):format(console), err)
+
+    assert.is_true(enableCommandLine(console))
+    assert.are.equal("", getCmdLinePlaceholder(console))
+    assert.is_true(setCmdLinePlaceholder(console, "specMini"))
+    assert.are.equal("specMini", getCmdLinePlaceholder(console))
+    assert.are.equal(mainDefault, getCmdLinePlaceholder())
+    assert.is_true(resetCmdLinePlaceholder(console))
+    assert.are.equal("", getCmdLinePlaceholder(console))
+  end)
+
+  it("gives a command line made again under a deleted one's name no placeholder", function()
+    local reused = "specPlaceholderReused" .. suffix
+    createCommandLine(reused, 0, 0, 100, 30)
+    finally(function() deleteCommandLine(reused) end)
+    assert.is_true(setCmdLinePlaceholder(reused, "specGone"))
+    assert.is_true(deleteCommandLine(reused))
+    local placeholder, err = getCmdLinePlaceholder(reused)
+    assert.is_nil(placeholder)
+    assert.are.equal(("command-line name '%s' not found"):format(reused), err)
+    createCommandLine(reused, 0, 0, 100, 30)
+    assert.are.equal("", getCmdLinePlaceholder(reused))
+  end)
+
+  local byName = {
+    {"setCmdLinePlaceholder", function(n) return setCmdLinePlaceholder(n, "specText") end},
+    {"resetCmdLinePlaceholder", function(n) return resetCmdLinePlaceholder(n) end},
+    {"getCmdLinePlaceholder", function(n) return getCmdLinePlaceholder(n) end},
+  }
+  for _, entry in ipairs(byName) do
+    local functionName, call = entry[1], entry[2]
+
+    it(functionName .. " answers nil and a message for a command line that does not exist", function()
+      assert.are.equal(2, select("#", call(missing)))
+      local ok, err = call(missing)
+      assert.is_nil(ok)
+      assert.are.equal(("command-line name '%s' not found"):format(missing), err)
+    end)
+
+    it(functionName .. " refuses the name of a label", function()
+      local label = "specPlaceholderLabel" .. suffix
+      assert.is_true(createLabel(label, 0, 0, 50, 20, 1))
+      finally(function() deleteLabel(label) end)
+      local ok, err = call(label)
+      assert.is_nil(ok)
+      assert.are.equal(("command-line name '%s' not found"):format(label), err)
+    end)
+  end
+
+  -- the arguments are all checked before the command line is looked for, so a
+  -- bad one is raised even for a command line that is not there
+  local badArguments = {
+    {"setCmdLinePlaceholder", function() return setCmdLinePlaceholder() end, 1},
+    {"setCmdLinePlaceholder", function() return setCmdLinePlaceholder({}) end, 1},
+    {"setCmdLinePlaceholder", function() return setCmdLinePlaceholder(true) end, 1},
+    {"setCmdLinePlaceholder", function() return setCmdLinePlaceholder({}, "specText") end, 1},
+    {"setCmdLinePlaceholder", function() return setCmdLinePlaceholder(missing, {}) end, 2},
+    {"setCmdLinePlaceholder", function() return setCmdLinePlaceholder("main", nil) end, 2},
+    {"resetCmdLinePlaceholder", function() return resetCmdLinePlaceholder({}) end, 1},
+    {"resetCmdLinePlaceholder", function() return resetCmdLinePlaceholder(true) end, 1},
+    {"getCmdLinePlaceholder", function() return getCmdLinePlaceholder({}) end, 1},
+    {"getCmdLinePlaceholder", function() return getCmdLinePlaceholder(true) end, 1},
+  }
+  for index, entry in ipairs(badArguments) do
+    local functionName, call, position = entry[1], entry[2], entry[3]
+    it(("%s raises a bad argument #%d (case %d)"):format(functionName, position, index), function()
+      local before = getCmdLinePlaceholder()
+      local ok, err = pcall(call)
+      assert.is_false(ok)
+      assert.is_truthy(tostring(err):find(("%s: bad argument #%d type"):format(functionName, position), 1, true), tostring(err))
+      assert.are.equal(before, getCmdLinePlaceholder())
+    end)
+  end
+end)
