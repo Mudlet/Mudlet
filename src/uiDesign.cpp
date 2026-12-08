@@ -1654,6 +1654,35 @@ QString itemCheckMarkStyleSheet(const QString& viewSelector, const ThemeTokens& 
     return choiceMarkRules(viewSelector + qsl("::indicator"), scmChoiceBoxRadius, inks.tick, inks.dash, inks.quietTick, inks.quietDash, inks, tokens);
 }
 
+QString tableStyleSheet(const QString& viewSelector, const ThemeTokens& tokens)
+{
+    const QString hairline = QString::number(scmInputBorderWidth);
+    QString rules = viewSelector
+                    + qsl(" { background-color: %1; color: %2; border: %3px solid %4; border-radius: %5px; selection-background-color: %6; selection-color: %7; outline: none; }")
+                              .arg(tokens.field.name(), tokens.text.name(), hairline, tokens.border.name(), QString::number(scmRadiusInput), tokens.accentSoft, tokens.accentText.name())
+                    + viewSelector + qsl(" QHeaderView { background: transparent; border: none; color: %1; }").arg(tokens.mutedText.name()) + viewSelector
+                    + qsl(" QHeaderView::section { background: transparent; color: %1; border: none; border-bottom: %2px solid %3; padding: %4px %5px; font-size: %6pt; }")
+                              .arg(tokens.mutedText.name(),
+                                   hairline,
+                                   tokens.separator.name(),
+                                   QString::number(scmInputPaddingVertical),
+                                   QString::number(scmInputPaddingHorizontal),
+                                   QString::number(typeSize(TypeStep::Caption)))
+                    // A line between the headings, or a sort chevron at a column's end reads as the next one's
+                    + viewSelector + qsl(" QHeaderView::section:!last { border-right: %1px solid %2; }").arg(hairline, tokens.separator.name());
+    const QString upArrow = themedArrowFile(tokens.mutedText, true, scmInputArrowSize);
+    const QString downArrow = themedArrowFile(tokens.mutedText, false, scmInputArrowSize);
+    if (!upArrow.isEmpty() && !downArrow.isEmpty()) {
+        // Inside the section's padding, with room kept for it in every section, or it stands at the section's edge
+        // against the next heading
+        const QString arrowPlace = qsl(" width: %1px; height: %1px; subcontrol-origin: padding; subcontrol-position: center right; position: relative; right: %2px; }")
+                                           .arg(QString::number(scmInputArrowSize), QString::number(scmInputPaddingHorizontal));
+        rules += viewSelector + qsl(" QHeaderView::section { padding-right: %1px; }").arg(QString::number(2 * scmInputPaddingHorizontal + scmInputArrowSize)) + viewSelector
+                 + qsl(" QHeaderView::up-arrow { image: url(\"%1\");").arg(upArrow) + arrowPlace + viewSelector + qsl(" QHeaderView::down-arrow { image: url(\"%1\");").arg(downArrow) + arrowPlace;
+    }
+    return rules;
+}
+
 QString treeBranchStyleSheet(const QString& viewSelector, const ThemeTokens& tokens, const QColor& surface)
 {
     const QString closed = themedGlyphFile(qsl(":/icons/about-chevron-right.svg"), tokens.mutedText, scmTreeBranchBoxSize, scmTreeBranchGlyphSize);

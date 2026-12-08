@@ -173,6 +173,10 @@ QString itemRowStyleSheet(const QString& viewSelector, const ThemeTokens& tokens
 // Separate from choiceStyleSheet() only because a view's indicator is a sub-control of the view
 QString itemCheckMarkStyleSheet(const QString& viewSelector, const ThemeTokens& tokens);
 
+// A table on the field's surface, hairline and corner, its header in the chrome's muted words over a separator, its
+// chosen row in the accent's wash, and chevrons for the sort indicator
+QString tableStyleSheet(const QString& viewSelector, const ThemeTokens& tokens);
+
 // Empty where the chevrons could not be cached: a rule aimed at a missing file draws nothing, leaving no handle to
 // fold a group by.
 QString treeBranchStyleSheet(const QString& viewSelector, const ThemeTokens& tokens, const QColor& surface);

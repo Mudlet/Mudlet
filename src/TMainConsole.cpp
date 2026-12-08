@@ -52,9 +52,11 @@
 #include "GifTracker.h"
 #include "TriggerMatchPool.h"
 
+#include <QApplication>
 #include <QCursor>
 #include <QDataStream>
 #include <QDialog>
+#include <QRegularExpression>
 #include <QDockWidget>
 #include <QGuiApplication>
 #include <QIcon>
@@ -521,6 +523,68 @@ std::pair<bool, QString> TMainConsole::setCmdLineStyleSheet(const QString& name,
         return {true, QString()};
     }
     return {false, qsl("command-line name '%1' not found").arg(name)};
+}
+
+// Every font property's name starts with "font", so a sheet without the word sets none
+static bool sheetCanSetFont(const QString& styleSheet)
+{
+    return styleSheet.contains(QLatin1String("font"), Qt::CaseInsensitive);
+}
+
+bool TMainConsole::commandLineFontFromOwnSheet(const CommandLineFontHold hold) const
+{
+    if (!mpCommandLine) {
+        return false;
+    }
+    // font-family, font-size, or the font shorthand, which sets both; font-weight and the like set neither
+    static const QRegularExpression fontProperty(qsl(R"((?<![\w-])font(-family|-size)?\s*:)"), QRegularExpression::CaseInsensitiveOption);
+    bool family = false;
+    bool size = false;
+    auto matches = fontProperty.globalMatch(mpCommandLine->styleSheet());
+    while (matches.hasNext()) {
+        const QString which = matches.next().captured(1).toLower();
+        family = family || which.isEmpty() || which == QLatin1String("-family");
+        size = size || which.isEmpty() || which == QLatin1String("-size");
+    }
+    switch (hold) {
+    case CommandLineFontHold::Family:
+        return family;
+    case CommandLineFontHold::Size:
+        return size;
+    case CommandLineFontHold::FamilyAndSize:
+        return family || size;
+    case CommandLineFontHold::None:
+        break;
+    }
+    return false;
+}
+
+TMainConsole::CommandLineFontHold TMainConsole::commandLineFontHeldBySheet() const
+{
+    if (!mpCommandLine) {
+        return CommandLineFontHold::None;
+    }
+    // The profile's sheet sits on the window, and the application's sheet reaches every widget
+    bool anySheet = sheetCanSetFont(qApp->styleSheet());
+    for (const QWidget* pWidget = mpCommandLine; pWidget && !anySheet; pWidget = pWidget->parentWidget()) {
+        anySheet = sheetCanSetFont(pWidget->styleSheet());
+    }
+    if (!anySheet) {
+        return CommandLineFontHold::None;
+    }
+    mpCommandLine->ensurePolished();
+    const QFont shown = mpCommandLine->font();
+    const QFont chosen = font();
+    const bool family = shown.family() != chosen.family();
+    // A size in px leaves the point size at -1
+    const bool size = !qFuzzyCompare(shown.pointSizeF(), chosen.pointSizeF()) || shown.pixelSize() != chosen.pixelSize();
+    if (family && size) {
+        return CommandLineFontHold::FamilyAndSize;
+    }
+    if (family) {
+        return CommandLineFontHold::Family;
+    }
+    return size ? CommandLineFontHold::Size : CommandLineFontHold::None;
 }
 
 // The lifecycle itself is core (TConsoleModel::toggleLogging): this keeps the
