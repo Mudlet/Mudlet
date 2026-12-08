@@ -120,7 +120,9 @@ EditorTreeRowDelegate::composeDecoration(const int key, const int level, const C
         mDecorations.clear();
     }
 
-    const int lead = level * mIndentStep;
+    const int indent = level * mIndentStep;
+    // On every row, chevron or not, so the dots of a tree stay in line
+    const int lead = indent + scmTreeChevronDotGap;
     const int dotSize = dotSlotSize();
     const int dotWidth = dotSlot ? dotSize : 0;
     const int markWidth = mark.isNull() ? 0 : scmTreeMarkSize;
@@ -132,7 +134,7 @@ EditorTreeRowDelegate::composeDecoration(const int key, const int level, const C
     composed.fill(Qt::transparent);
     QPainter painter(&composed);
     if (chevron != ChevronState::None) {
-        painter.drawPixmap(QPointF(lead - mIndentStep + (mIndentStep - scmTreeChevronBox) / 2.0, (scmTreeSlotHeight - scmTreeChevronBox) / 2.0), chevronGlyph(chevron));
+        painter.drawPixmap(QPointF(indent - mIndentStep + (mIndentStep - scmTreeChevronBox) / 2.0, (scmTreeSlotHeight - scmTreeChevronBox) / 2.0), chevronGlyph(chevron));
     }
     if (!dot.isNull()) {
         painter.drawPixmap(QPointF(lead, (scmTreeSlotHeight - dotSize) / 2.0), dot);
@@ -164,7 +166,7 @@ QRect EditorTreeRowDelegate::dotHitRect(const QStyleOptionViewItem& option, cons
     }
 
     // The mark and a little slack only, so the rest of the leading edge can still start a drag
-    const int lead = rowLevelOf(index) * mIndentStep;
+    const int lead = rowLevelOf(index) * mIndentStep + scmTreeChevronDotGap;
     const int dotSize = dotSlotSize();
     const QRect dotRect(decorationRect.left() + lead, decorationRect.top() + (decorationRect.height() - dotSize) / 2, dotSize, dotSize);
     return dotRect.adjusted(-scmTreeMarkHitSlack, -scmTreeMarkHitSlack, scmTreeMarkHitSlack, scmTreeMarkHitSlack);
@@ -189,8 +191,8 @@ QRect EditorTreeRowDelegate::chevronHitRect(const QStyleOptionViewItem& option, 
         return {};
     }
 
-    // The whole indentation step, where the view's branch arrow stood and a reader will aim
-    return QRect(decorationRect.left() + (level - 1) * mIndentStep, option.rect.top(), mIndentStep, option.rect.height());
+    // The whole indentation step, where the view's branch arrow stood and a reader will aim, and the gap before the dot
+    return QRect(decorationRect.left() + (level - 1) * mIndentStep, option.rect.top(), mIndentStep + scmTreeChevronDotGap, option.rect.height());
 }
 
 QStyleOptionViewItem EditorTreeRowDelegate::rowOption(const QModelIndex& index) const

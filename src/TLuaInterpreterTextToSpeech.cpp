@@ -69,6 +69,13 @@ void TLuaInterpreter::setScriptSpeech(std::function<bool(const QString&)> speak)
     speechElsewhere = std::move(speak);
 }
 
+static bool speechSilencedNow = false;
+
+bool TLuaInterpreter::speechSilenced()
+{
+    return speechSilencedNow;
+}
+
 #ifdef QT_TEXTTOSPEECH_LIB
 QPointer<QTextToSpeech> speechUnit;
 QVector<QString> speechQueue;
@@ -607,6 +614,9 @@ int TLuaInterpreter::ttsQueue(lua_State* L)
     if (lua_gettop(L) > 1 && !checkIntArg(L, __func__, 2, "index")) {
         return lua_error(L);
     }
+    if (speechSilencedNow) {
+        return 0;
+    }
     const QString inputText = textToSpeak(L, QString{lua_tostring(L, 1)});
 
     int index;
@@ -670,6 +680,9 @@ int TLuaInterpreter::ttsSpeak(lua_State* L)
     const QString textToSay = textToSpeak(L, getVerifiedString(L, __func__, 1, "text to say"));
     if (textToSay.isEmpty()) { // there's nothing more to say. discussion: https://github.com/Mudlet/Mudlet/issues/4688
         return warnArgumentValue(L, __func__, qsl("skipped empty text to speak (TTS)"));
+    }
+    if (speechSilencedNow) {
+        return 0;
     }
 
     if (handOverSpeech(textToSay)) {
@@ -844,3 +857,19 @@ int TLuaInterpreter::ttsSetVoiceByName(lua_State* L)
 
 
 #endif // QT_TEXTTOSPEECH_LIB
+
+void TLuaInterpreter::setSpeechSilenced(const bool silenced)
+{
+    speechSilencedNow = silenced;
+#ifdef QT_TEXTTOSPEECH_LIB
+    if (!silenced || speechUnit.isNull()) {
+        return;
+    }
+    // Dropped rather than held: what was queued is stale by the time speech comes back
+    speechQueue.clear();
+    speechInterrupting = false;
+    speechAwaitingEngine.clear();
+    speechAfterUnannounced.clear();
+    speechUnit->stop();
+#endif // QT_TEXTTOSPEECH_LIB
+}
