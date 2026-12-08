@@ -419,7 +419,12 @@ int TDocumentView::lastVisibleRow() const
 
 QSize TDocumentView::nominalGridSize() const
 {
-    return QSize(mStyle.monoCellWidth > 0 ? width() / mStyle.monoCellWidth : 0, mStyle.monoCellHeight > 0 ? height() / mStyle.monoCellHeight : 0);
+    return QSize(columnsFor(width()), mStyle.monoCellHeight > 0 ? height() / mStyle.monoCellHeight : 0);
+}
+
+int TDocumentView::columnsFor(const int width) const
+{
+    return mStyle.monoAdvance > 0 ? std::max(0, static_cast<int>((width - 2 * mStyle.sideMargin) / mStyle.monoAdvance)) : 0;
 }
 
 TDocumentView::Hit TDocumentView::paragraphAt(const QPoint& point) const
