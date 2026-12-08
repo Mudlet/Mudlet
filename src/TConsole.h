@@ -130,6 +130,8 @@ public:
     THyperlinkVisibilityManager& getHyperlinkVisibilityManager() { return mpModel->mHyperlinkVisibilityManager; }
 
     void setCmdVisible(bool);
+    // Whether a script has taken the main command line out of the footer row; only a main console ever answers true
+    virtual bool mainCommandLinePlaced() const { return false; }
     int commandLineLayerHeight(const int commandLineHeight) const;
     void changeColors();
     // The main console's foot in the input line's colours, the debug console's find bar in the application's. Run again
@@ -340,6 +342,8 @@ protected:
     // The search field's leading glyph by its width alone, so the words do not move aside as the first character is
     // typed, and its clear cross only while it holds text and, in the main console, is wide enough for it
     void fitSearchSideWidgets();
+    // The row holding the main console's command line and the search box; null for other consoles
+    QWidget* foot() const { return mpFoot; }
     void dragEnterEvent(QDragEnterEvent*) override;
     void dragMoveEvent(QDragMoveEvent*) override;
     void dropEvent(QDropEvent*) override;
@@ -371,6 +375,8 @@ private:
     void updateScrollBarStyle();
     void applyFootSeamColour();
     int footSeamHeightShown() const;
+    // The height the command line at the foot takes off the console, with or without the seam above it
+    int footHeight(const bool withSeam) const;
     // Returns whether the lower pane was hidden
     bool showLowerPane();
 

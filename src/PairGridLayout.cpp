@@ -123,6 +123,12 @@ void PairGridLayout::setPairSpacing(const int spacing)
     invalidate();
 }
 
+void PairGridLayout::setControlsKeepTheirWidth(const bool keep)
+{
+    mControlsKeepTheirWidth = keep;
+    invalidate();
+}
+
 void PairGridLayout::addItem(QLayoutItem* pItem)
 {
     mItems.append(pItem);
@@ -289,19 +295,27 @@ bool PairGridLayout::footersFit(const Columns& columns, const bool twoPairs) con
 }
 
 // Two to a row, a footer piece wider than its pair makes its room in its own
-// label column; one to a row, the controls fill the row anyway and it is they
+// label column - or, where the controls keep their width, in its control
+// column, so the labels stay beside their controls rather than a gap opening
+// between them; one to a row, the controls fill the row anyway and it is they
 // that make the room
 PairGridLayout::Columns PairGridLayout::narrowestColumns(const bool twoPairs) const
 {
     Columns columns = pairColumns(twoPairs);
     const int gap = horizontalSpacing();
+    const auto makeRoom = [this, gap](int& label, int& control, const QLayoutItem* pFooter) {
+        const int missing = hintWidth(pFooter) - (label + gap + control);
+        if (missing > 0) {
+            (mControlsKeepTheirWidth ? control : label) += missing;
+        }
+    };
     for (const Row& row : mRows) {
         if (row.kind != RowKind::Footer) {
             continue;
         }
         if (twoPairs) {
-            columns.leadingLabel = std::max(columns.leadingLabel, hintWidth(row.pFirst) - gap - columns.leadingControl);
-            columns.trailingLabel = std::max(columns.trailingLabel, hintWidth(row.pSecond) - gap - columns.trailingControl);
+            makeRoom(columns.leadingLabel, columns.leadingControl, row.pFirst);
+            makeRoom(columns.trailingLabel, columns.trailingControl, row.pSecond);
             continue;
         }
         for (const QLayoutItem* pItem : {row.pFirst, row.pSecond}) {
@@ -340,7 +354,10 @@ int PairGridLayout::runRows(const QRect& rect, const bool place) const
     // to each column on top of what it needs. Only where that leaves a footer
     // piece too little room do the label columns take the narrowest
     // arrangement's widths.
-    const auto stretch = [&content, gapAcross, gapBetweenPairs, twoPairs](Columns columns) {
+    const auto stretch = [this, &content, gapAcross, gapBetweenPairs, twoPairs](Columns columns) {
+        if (mControlsKeepTheirWidth) {
+            return columns;
+        }
         if (!twoPairs) {
             columns.leadingControl = std::max(columns.leadingControl, content.width() - columns.leadingLabel - gapAcross);
             return columns;

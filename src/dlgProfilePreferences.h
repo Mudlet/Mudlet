@@ -393,7 +393,7 @@ private:
     void arrangeColourCards();
     void reflowGeneralCards();
     void reflowPrivacyCards();
-    void reflowDisplayOptionsCard();
+    void reflowMainDisplayCards();
     void reflowCompatibilityCard();
     void fitColumn(QScrollArea* pScrollArea);
     // Rerun once a profile has filled the controls, which decide the widest card, and after a language change
@@ -435,6 +435,11 @@ private:
     void buildMigrationBanner();
     void placeBannerOn(QWidget* pColumn);
     void updateNoProfileNotice();
+    // Under the display font's rows: why a script's sheet keeps the font chosen there off the main input line
+    void buildInputLineFontNotice();
+    void updateInputLineFontNotice();
+    // In the profile's script editor, at the line that set the sheet
+    void showInputLineFontOrigin();
     void showCategory(const QString& key, QWidget* pSpotlightTarget = nullptr);
     void spotlight(QWidget* pTarget);
     void applyShellStyle();
@@ -455,6 +460,7 @@ private:
     void returnSearchedCardsHome();
     void clearSearchHighlights();
     void highlightMatches(QWidget* pCard, const QStringList& needles);
+    bool searchPassesOver(const QWidget* pWidget) const;
     QLabel* searchCategoryHeader(const QString& key);
     QPushButton* searchSubpageLink(const QString& subpageKey, QWidget* pCard);
     void connectApplyTriggers();
@@ -559,6 +565,11 @@ private:
     QLabel* mpLabel_pageTitleIcon = nullptr;
     QFrame* mpFrame_migrationBanner = nullptr;
     QLabel* mpLabel_noProfileNotice = nullptr;
+    QFrame* mpFrame_inputLineFontNotice = nullptr;
+    QLabel* mpLabel_inputLineFontNoticeGlyph = nullptr;
+    QLabel* mpLabel_inputLineFontNoticeText = nullptr;
+    QMetaObject::Connection mInputLineFontNoticeConnection;
+    QMetaObject::Connection mInputLineFontNoticeProfileSheetConnection;
     // Under the caret mode key, while that key is also one of Mudlet's shortcuts
     QLabel* mpLabel_caretKeyClash = nullptr;
     QScrollArea* mpScrollArea_searchResults = nullptr;

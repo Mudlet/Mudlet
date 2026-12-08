@@ -189,6 +189,8 @@
         <file>icons/menu-reattach-windows.svg</file>
         <file>icons/menu-record-log.svg</file>
         <file>icons/menu-record-replay.svg</file>
+        <file>icons/menu-speech-off.svg</file>
+        <file>icons/menu-speech.svg</file>
         <file>icons/menu-timestamps.svg</file>
         <file>icons/menu-ui-tour.svg</file>
         <file>icons/menu-video-tutorials.svg</file>
@@ -268,6 +270,7 @@
         <file>icons/solid-line.png</file>
         <file>icons/stickmud_480x120.png</file>
         <file>icons/system-users.png</file>
+        <file>icons/timesofchaos_480x120.png</file>
         <file>icons/toolbar-about.svg</file>
         <file>icons/toolbar-about-update.svg</file>
         <file>icons/toolbar-more-down.svg</file>
