@@ -27,6 +27,7 @@
 #include "TConsoleModel.h"
 #include "TDocumentSections.h"
 #include "TDocumentView.h"
+#include "TLuaInterpreter.h"
 #include "TTextEdit.h"
 #include "mudlet.h"
 
@@ -464,6 +465,9 @@ void TDocumentPanes::announceNewLines()
         sectioned = block && block->sectionId != 0;
     }
     if (sectioned) {
+        if (TLuaInterpreter::speechSilenced()) {
+            return;
+        }
         if (const QString lines = spokenRows(buffer, sections, previous, lastLine); !lines.isEmpty()) {
             mudlet::self()->announce(lines, QString(), true);
         }
@@ -501,7 +505,7 @@ void TDocumentPanes::announceFold(const int summary)
     QString said = TDocumentSections::spokenState(folded);
     // The state answers the key or the click; the lines an unfolding shows are text not yet heard, read as arriving
     // text is, and so only for a player who has that read
-    if (!folded && consoleAnnouncements::wanted(*pHost, mpConsole->getType() == TConsole::MainConsole)) {
+    if (!folded && !TLuaInterpreter::speechSilenced() && consoleAnnouncements::wanted(*pHost, mpConsole->getType() == TConsole::MainConsole)) {
         if (const QString lines = spokenRows(buffer, sections, buffer.paragraphLast(summary) + 1, sections.lastRowOf(buffer, summary) + 1); !lines.isEmpty()) {
             said += QChar::LineFeed + lines;
         }
