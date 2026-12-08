@@ -366,9 +366,14 @@ inline constexpr int scmIconButtonGlyphSize = 16;
 inline constexpr int scmIconButtonInset = (scmInputHeight - scmIconButtonGlyphSize) / 2;
 
 // A button that is a glyph and no word, drawn with no face: a frame round a glyph this small reads as a second
-// control. Focus draws the focus frame round it, out of the padding, so the glyph holds still. The caller fixes the
-// size and re-inks the glyph on every restyle.
+// control. Focus draws the focus frame round it, out of the padding, so the glyph holds still; a checkable one that is
+// switched on stands on accentSoft. The caller fixes the size and re-inks the glyph on every restyle.
 QString iconButtonStyleSheet(const QString& buttonSelector, const ThemeTokens& tokens, const int inset = scmIconButtonInset);
+
+// A find bar's field and glyph buttons stand scmFindBarSpacing apart on a card padded by scmFindBarPadding; the main
+// window's foot parts its field and buttons by the same spacing
+inline constexpr int scmFindBarSpacing = 4;
+inline constexpr int scmFindBarPadding = 6;
 
 // Spin boxes standing one above another and holding the same kind of number, an opacity or a diameter: one fixed
 // size for all of them, each value right-aligned so the suffixes line up down the column, and inset from the

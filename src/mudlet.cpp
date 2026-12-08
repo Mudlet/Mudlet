@@ -10431,7 +10431,7 @@ int hintedDepth(const size_t side, const QList<QDockWidget*>& docks)
 } // namespace
 
 // User windows and toolbars stay docked whichever profile is in front, but each profile shows only its own map dock
-QSize mudlet::profileContainerSizeFor(const QString& profileName, const QSize containerSize) const
+QSize mudlet::profileContainerSizeFor(const QString& profileName, const QSize containerSize, const QSize consoleLeastSize) const
 {
     std::array<QList<QDockWidget*>, 4> shownNow;
     std::array<QList<QDockWidget*>, 4> shownThen;
@@ -10479,7 +10479,9 @@ QSize mudlet::profileContainerSizeFor(const QString& profileName, const QSize co
     }
     // A window too narrow for its docks squeezes them, never the profile below the least room it needs
     const QSize overhead = centralWidget()->size() - containerSize;
-    return comingBackTo.expandedTo(centralWidget()->minimumSizeHint() - overhead);
+    // The central widget's hint holds the least room of the profile in front, and the foot's follows each profile's own font
+    const QSize least = centralWidget()->minimumSizeHint() - mpSplitter_profileContainer->minimumSizeHint() + consoleLeastSize;
+    return comingBackTo.expandedTo(least - overhead);
 }
 
 // Qt sizes each dock side from its docks' hints until a side's edge is dragged, a dock is dragged into place, or

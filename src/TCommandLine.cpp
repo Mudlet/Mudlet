@@ -600,22 +600,7 @@ bool TCommandLine::event(QEvent* event)
                 return true;
             }
 
-            // The search box is in the footer row, which goes while a script has the main command line placed
-            if (mpConsole->mainCommandLinePlaced()) {
-                ke->accept();
-                return true;
-            }
-
-            if (mudlet::self()->dactionInputLine->isChecked()) {
-                // If hidden then reveal as if pressed Alt-L
-                mudlet::self()->dactionInputLine->setChecked(false);
-                mudlet::self()->mpCurrentActiveHost->setCompactInputLine(false);
-            }
-
-            mpConsole->mUpperPane->slot_copySelectionToSearchBar();
-            mpConsole->mpBufferSearchBox->setFocus();
-            mpConsole->mpBufferSearchBox->selectAll();
-
+            mpConsole->openSearch();
             ke->accept();
             return true;
         }
@@ -1167,6 +1152,10 @@ void TCommandLine::changeEvent(QEvent* event)
     // setCmdLineStyleSheet() can bring a font or a frame with no adjustHeight() to follow
     if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange) {
         centerRows();
+    }
+    if (event->type() == QEvent::FontChange && mType == enums::MainCommandLine && mpConsole->mpBufferSearchBox->font() != font()) {
+        // Queued: a sheet's font lands while this is polished, and the foot's sheet set from in here polishes it again
+        QMetaObject::invokeMethod(mpConsole, &TConsole::applyFootStyle, Qt::QueuedConnection);
     }
 }
 

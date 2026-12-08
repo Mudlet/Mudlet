@@ -369,6 +369,13 @@ TMainConsole::TMainConsole(Host* pH, QWidget* parent)
     mpLatencyBoxPacer->setSingleShot(true);
     mpLatencyBoxPacer->setInterval(csmLatencyBoxPaceMs);
     connect(mpLatencyBoxPacer, &QTimer::timeout, this, &TMainConsole::slot_refreshLatencyBox);
+    slot_refreshLatencyBox();
+    // The readout is as wide as the word it now shows
+    applyFootStyle();
+    connect(&pH->mTelnet, &cTelnet::signal_disconnected, this, &TMainConsole::slot_refreshLatencyBox);
+    connect(&pH->mTelnet, &cTelnet::signal_replayEnded, this, &TMainConsole::slot_refreshLatencyBox);
+    // Nothing is timed until the game's first text is in
+    connect(&pH->mTelnet, &cTelnet::signal_connected, mpLineEdit_networkLatency, &QLineEdit::clear);
 
     connect(pH, &Host::signal_passwordEntryWantedChanged, this, &TMainConsole::slot_passwordEntryWanted, Qt::UniqueConnection);
     slot_passwordEntryWanted(pH->passwordEntryWanted());
@@ -2419,6 +2426,7 @@ std::pair<bool, QString> TMainConsole::setMainCommandLineGeometry(const QString&
         mpPasswordEntry->setGeometry(mpCommandLine->geometry());
         mpPasswordEntry->raise();
     }
+    positionFindBar();
     if (held) {
         giveMainCommandLineFocus(windowActive);
     }
@@ -2524,6 +2532,7 @@ void TMainConsole::fitPlacedCommandLine(const int wantedHeight)
             mpPasswordEntry->raise();
         }
     }
+    positionFindBar();
 }
 
 void TMainConsole::announceMainCommandLineHeight()
@@ -2683,6 +2692,8 @@ void TMainConsole::takeMainCommandLineBack()
     placement.mWantedHeight = 0;
     placement.mAnnouncedHeights.reset();
     stopWatchingMainCommandLineParent();
+    // The find bar stood in for the footer, so the search goes back with the line, marks and all
+    const bool searching = returnSearchWidgetsToFoot();
     if (!mpCommandLine) {
         return;
     }
@@ -2694,6 +2705,12 @@ void TMainConsole::takeMainCommandLineBack()
         mpPasswordEntry->show();
     }
     foot()->show();
+    // Not into a field the Compact input line keeps out of sight: the line takes the keyboard then
+    if (searching && mpBufferSearchBox->isVisibleTo(this)) {
+        mpBufferSearchBox->setFocus(Qt::OtherFocusReason);
+    } else if (searching) {
+        mpCommandLine->setFocus(Qt::OtherFocusReason);
+    }
 }
 
 void TMainConsole::settleMainCommandLineInFoot()
@@ -4056,6 +4073,18 @@ void TMainConsole::slot_refreshLatencyBox()
         return;
     }
 
+    // Messages and echoes still pass through here with no connection, and would show timings with nothing to time; a
+    // replay is timed as it plays
+    if (mpHost->mTelnet.getConnectionState() != QAbstractSocket::ConnectedState && !mpHost->mTelnet.isReplaying()) {
+        //: Shown where the network latency and processing time otherwise are, under the main window, while the profile has no connection to the game. Keep it short, the space is narrow
+        mpLineEdit_networkLatency->setText(tr("Disconnected"));
+        if (mLatencyTimed) {
+            mLatencyTimed = false;
+            applyFootStyle();
+        }
+        return;
+    }
+
     if (mpHost->mTelnet.mGA_Driver) {
         /*:
         The first argument 'N' represents the 'N'etwork latency; the second 'S' the
@@ -4069,6 +4098,10 @@ void TMainConsole::slot_refreshLatencyBox()
         network latency...
         */
         mpLineEdit_networkLatency->setText(tr("<no GA> S:%1").arg(mLatencyProcessT, 0, 'f', 3));
+    }
+    if (!mLatencyTimed) {
+        mLatencyTimed = true;
+        applyFootStyle();
     }
 }
 
