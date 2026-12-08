@@ -399,6 +399,10 @@ private slots:
     void cleanup()
     {
         stopRecording();
+        // Static, so it would outlive this case's mudlet and silence every case after it
+        if (TLuaInterpreter::speechSilenced()) {
+            mudlet::self()->slot_toggleSpeechSilenced();
+        }
         if (mpHost && mpHost->caretEnabled()) {
             mpHost->setCaretEnabled(false);
         }
@@ -1858,6 +1862,38 @@ private slots:
         const QStringList said = smAnnouncements;
         mpHost->mAnnounceIncomingText = true;
         QCOMPARE(said, QStringList({TDocumentSections::spokenState(false)}));
+    }
+
+    void test_aSectionArrivingWhileSpeechIsSilencedIsNotRead()
+    {
+        mpHost->mAnnounceIncomingText = true;
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        mudlet::self()->slot_toggleSpeechSilenced();
+        smAnnouncements.clear();
+        send(section(qsl("Loot"), qsl("a sword\n")) + qsl("while silenced\n"));
+        const QStringList saidWhileSilenced = smAnnouncements;
+        mudlet::self()->slot_toggleSpeechSilenced();
+        smAnnouncements.clear();
+        send(section(qsl("Gear"), qsl("a helm\n")) + qsl("after silence\n"));
+        QVERIFY2(saidWhileSilenced.isEmpty(), qPrintable(saidWhileSilenced.join(qsl(" | "))));
+        QCOMPARE(smAnnouncements.size(), 1);
+        QVERIFY2(smAnnouncements.constFirst().contains(qsl("after silence")), qPrintable(smAnnouncements.constFirst()));
+    }
+
+    void test_unfoldingWhileSpeechIsSilencedSaysOnlyItsState()
+    {
+        mpHost->mAnnounceIncomingText = true;
+        feedLoot();
+        if (!startRecording()) {
+            QSKIP("QAccessible::setActive(true) does not make isActive() true without a screen reader before Qt 6.10");
+        }
+        mudlet::self()->slot_toggleSpeechSilenced();
+        caretOn(qsl("Loot"), 2);
+        smAnnouncements.clear();
+        press(Qt::Key_Return);
+        QCOMPARE(smAnnouncements, QStringList({TDocumentSections::spokenState(false)}));
     }
 
     void test_aNestedFoldedSectionIsNotReadWhenItsParentOpens()
