@@ -176,6 +176,7 @@ private slots:
             QSKIP("portable.txt present - cannot redirect the config dir for this test");
         }
         QVERIFY(mConfigDir.isValid());
+        QVERIFY(QDir().mkpath(qsl("%1/mudlet/profiles").arg(mConfigDir.path())));
         mSavedXdgConfigHome = qgetenv("XDG_CONFIG_HOME");
         qputenv("XDG_CONFIG_HOME", mConfigDir.path().toUtf8());
         mpRegistry = buildRegistry();
