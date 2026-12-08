@@ -276,12 +276,11 @@ include_optional_module(ENVIRONMENT_VARIABLE WITH_SPEECH_ENGINES
                         READABLE_NAME "Vosk and sherpa-onnx speech engine loading"
                         DEFAULT ${DESKTOP_ONLY_DEFAULT})
 # Speaks to the running screen reader directly, which keeps announcements going while Mudlet is in the
-# background; macOS is left out as VoiceOver gets the same announcement Qt already sends, and Windows until
-# Prism builds with MinGW, which has no midl.exe for its NVDA stub
+# background; macOS is left out as VoiceOver gets the same announcement Qt already sends
 include_optional_module(ENVIRONMENT_VARIABLE WITH_PRISM
                         OPTION_VARIABLE USE_PRISM
                         READABLE_NAME "Prism screen reader speech"
-                        SUPPORTED_SYSTEMS "Linux")
+                        SUPPORTED_SYSTEMS "Linux" "Windows")
 
 # Where CI/build-wasm-dependencies.sh keeps its stamps, under the prefix it built
 set(MUDLET_WASM_DEPS_STAMPS_SUBDIR share/mudlet-wasm-deps)
@@ -494,6 +493,16 @@ if(USE_GUI AND USE_PRISM)
   if(NOT DEFINED CACHE{BUILD_SHARED_LIBS})
     set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build shared libraries")
   endif()
+  if(MINGW)
+    # Prism expects MSVC: midl.exe for its NVDA stub, and the "xaudio2" import library, which mingw-w64 calls
+    # xaudio2_9
+    if(NOT TARGET xaudio2)
+      add_library(xaudio2 INTERFACE IMPORTED)
+      set_target_properties(xaudio2 PROPERTIES INTERFACE_LINK_LIBRARIES xaudio2_9)
+    endif()
+    set(PRISM_MIDL_COMPILER "${CMAKE_COMMAND};-P;${CMAKE_SOURCE_DIR}/cmake/prism-mingw/midl-to-widl.cmake"
+        CACHE STRING "Runs widl in place of midl.exe" FORCE)
+  endif()
   block()
     set(BUILD_SHARED_LIBS OFF)
     set(PRISM_IPO OFF)
@@ -505,8 +514,25 @@ if(USE_GUI AND USE_PRISM)
     endforeach()
     # Always buildable, so configure does not stop when no screen reader backend can be built here
     set(PRISM_ENABLE_NO_SPEECH_BACKEND ON)
+    if(MINGW)
+      set(PRISM_ENABLE_POWER_MANAGEMENT OFF)
+    endif()
     add_subdirectory(3rdparty/prism EXCLUDE_FROM_ALL)
   endblock()
+  if(MINGW)
+    # mingw-w64 ships no ATL, and its __uuidof ignores the __declspec(uuid) the screen reader vendors' headers use
+    foreach(prism_target prism prism_backend_jaws prism_backend_zoom_text prism_backend_sense_reader)
+      if(TARGET ${prism_target})
+        target_include_directories(${prism_target} SYSTEM PRIVATE "${CMAKE_SOURCE_DIR}/cmake/prism-mingw")
+        target_compile_definitions(${prism_target}
+                                   PRIVATE "XAUDIO2_USE_DEFAULT_PROCESSOR=static_cast<XAUDIO2_PROCESSOR>(0)")
+        if(NOT prism_target STREQUAL "prism")
+          target_compile_options(${prism_target} PRIVATE -include
+                                                         "${CMAKE_SOURCE_DIR}/cmake/prism-mingw/prism_mingw_uuids.h")
+        endif()
+      endif()
+    endforeach()
+  endif()
   if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT TARGET prism_backend_orca)
     message(WARNING "Prism found no dbus-1, so announcements cannot go straight to Orca and Mudlet falls back to "
                     "the ones Orca drops while it is in the background - install libdbus-1-dev or dbus-devel")

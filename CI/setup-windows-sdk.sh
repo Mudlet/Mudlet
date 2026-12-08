@@ -123,6 +123,7 @@ while true; do
     rsync \
     "${MINGW_PACKAGE_PREFIX}-ccache" \
     "${MINGW_PACKAGE_PREFIX}-toolchain" \
+    "${MINGW_PACKAGE_PREFIX}-tools" \
     "${MINGW_PACKAGE_PREFIX}-pcre2" \
     "${MINGW_PACKAGE_PREFIX}-libzip" \
     "${MINGW_PACKAGE_PREFIX}-ntldd" \
