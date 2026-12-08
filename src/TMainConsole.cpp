@@ -52,9 +52,11 @@
 #include "GifTracker.h"
 #include "TriggerMatchPool.h"
 
+#include <QApplication>
 #include <QCursor>
 #include <QDataStream>
 #include <QDialog>
+#include <QRegularExpression>
 #include <QDockWidget>
 #include <QGuiApplication>
 #include <QIcon>
@@ -452,6 +454,68 @@ std::pair<bool, QString> TMainConsole::setCmdLineStyleSheet(const QString& name,
     return {false, qsl("command-line name '%1' not found").arg(name)};
 }
 
+// Every font property's name starts with "font", so a sheet without the word sets none
+static bool sheetCanSetFont(const QString& styleSheet)
+{
+    return styleSheet.contains(QLatin1String("font"), Qt::CaseInsensitive);
+}
+
+bool TMainConsole::commandLineFontFromOwnSheet(const CommandLineFontHold hold) const
+{
+    if (!mpCommandLine) {
+        return false;
+    }
+    // font-family, font-size, or the font shorthand, which sets both; font-weight and the like set neither
+    static const QRegularExpression fontProperty(qsl(R"((?<![\w-])font(-family|-size)?\s*:)"), QRegularExpression::CaseInsensitiveOption);
+    bool family = false;
+    bool size = false;
+    auto matches = fontProperty.globalMatch(mpCommandLine->styleSheet());
+    while (matches.hasNext()) {
+        const QString which = matches.next().captured(1).toLower();
+        family = family || which.isEmpty() || which == QLatin1String("-family");
+        size = size || which.isEmpty() || which == QLatin1String("-size");
+    }
+    switch (hold) {
+    case CommandLineFontHold::Family:
+        return family;
+    case CommandLineFontHold::Size:
+        return size;
+    case CommandLineFontHold::FamilyAndSize:
+        return family || size;
+    case CommandLineFontHold::None:
+        break;
+    }
+    return false;
+}
+
+TMainConsole::CommandLineFontHold TMainConsole::commandLineFontHeldBySheet() const
+{
+    if (!mpCommandLine) {
+        return CommandLineFontHold::None;
+    }
+    // The profile's sheet sits on the window, and the application's sheet reaches every widget
+    bool anySheet = sheetCanSetFont(qApp->styleSheet());
+    for (const QWidget* pWidget = mpCommandLine; pWidget && !anySheet; pWidget = pWidget->parentWidget()) {
+        anySheet = sheetCanSetFont(pWidget->styleSheet());
+    }
+    if (!anySheet) {
+        return CommandLineFontHold::None;
+    }
+    mpCommandLine->ensurePolished();
+    const QFont shown = mpCommandLine->font();
+    const QFont chosen = font();
+    const bool family = shown.family() != chosen.family();
+    // A size in px leaves the point size at -1
+    const bool size = !qFuzzyCompare(shown.pointSizeF(), chosen.pointSizeF()) || shown.pixelSize() != chosen.pixelSize();
+    if (family && size) {
+        return CommandLineFontHold::FamilyAndSize;
+    }
+    if (family) {
+        return CommandLineFontHold::Family;
+    }
+    return size ? CommandLineFontHold::Size : CommandLineFontHold::None;
+}
+
 // The lifecycle itself is core (TConsoleModel::toggleLogging): this keeps the
 // entry point the toolbar button and the Lua subsystem already call.
 void TMainConsole::toggleLogging(bool isMessageEnabled)
@@ -478,6 +542,7 @@ void Host::setMainConsoleView(TMainConsole* view)
         // What scripts set on the main command line with no view was never the view's
         mWindowRegistry.setMainCommandLineText(view->mpCommandLine->toPlainText());
         mWindowRegistry.setMainCommandLineStyleSheet(view->mpCommandLine->styleSheet());
+        mWindowRegistry.setMainCommandLinePlaceholder(view->mpCommandLine->placeholderText());
         mWindowRegistry.setMainCommandLineSavesHistory(view->mpCommandLine->mSaveCommands);
         mpNullConsoleFrontend->followView(view);
     } else if (mpConsole) {
@@ -1775,7 +1840,8 @@ std::pair<bool, QString> TMainConsole::createMapper(const QString& windowname, i
             mpHost->mpMap->pushErrorMessagesToFile(tr("Pre-Map loading(2) report"), true);
             const QDateTime now(QDateTime::currentDateTime());
 
-            if (mpHost->mpMap->restore(QString())) {
+            const bool loaded = mpHost->mpMap->restore(QString());
+            if (loaded) {
                 mpHost->mpMap->audit();
                 mpMapper->mp2dMap->init();
                 mpMapper->updateAreaComboBox();
@@ -1784,15 +1850,18 @@ std::pair<bool, QString> TMainConsole::createMapper(const QString& windowname, i
             }
 
             mpHost->mpMap->pushErrorMessagesToFile(tr("Loading map(2) at %1 report").arg(now.toString(Qt::ISODate)), true);
+            if (loaded) {
+                mpHost->mpMap->raiseMapLoaded();
+            }
         } else {
             mpMapper->updateAreaComboBox();
             mpMapper->resetAreaComboBoxToPlayerRoomArea();
         }
 
-        TEvent mapOpenEvent{};
-        mapOpenEvent.mArgumentList.append(QLatin1String("mapOpenEvent"));
-        mapOpenEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
-        mpHost->raiseEvent(mapOpenEvent);
+        TEvent mapOpenedEvent{};
+        mapOpenedEvent.mArgumentList.append(QLatin1String("sysMapWindowOpened"));
+        mapOpenedEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+        mpHost->raiseEventWithOldName(mapOpenedEvent);
     } else if (!mpHost->mpMap->mapper()) {
         // Nothing draws the map: the widget removed above did, or a borrower of TMap::mpMapper never gave it back.
         mpHost->restoreOwnMapper();
@@ -1921,9 +1990,25 @@ void TMainConsole::deregisterSubCommandLine(TCommandLine* pCommandLine)
     reportWindowState(released);
 }
 
-void TMainConsole::setCommandLinePlaceholderText(const QString& text)
+bool TMainConsole::setCommandLinePlaceholder(const QString& name, const QString& text)
 {
-    mpCommandLine->setPlaceholderText(text);
+    auto pN = commandLineNamed(name);
+    if (!pN) {
+        return false;
+    }
+    pN->setPlaceholderText(text);
+    if (pN == mpCommandLine) {
+        mpHost->windowRegistry().setMainCommandLinePlaceholder(text);
+    } else {
+        mpHost->windowRegistry().setCommandLinePlaceholder(name, text);
+    }
+    return true;
+}
+
+bool TMainConsole::resetCommandLinePlaceholder(const QString& name)
+{
+    const bool mainLine = name.isEmpty() || !name.compare(qsl("main"));
+    return setCommandLinePlaceholder(name, mainLine ? Host::defaultCommandLinePlaceholder() : QString());
 }
 
 void TMainConsole::updateCommandLineSpellCheck(bool enabled)
@@ -3559,6 +3644,18 @@ void TMainConsole::slot_reloadMap(QList<QString> profilesList, const QString& ma
     }
 
     pHost->postMessage(outcomeMsg);
+}
+
+bool TMainConsole::event(QEvent* event)
+{
+    const bool handled = TConsole::event(event);
+    // A move to a screen of another scale resizes nothing in logical pixels, so no resize checks it
+    if (event->type() == QEvent::DevicePixelRatioChange) {
+        if (auto pHost = getHost()) {
+            pHost->checkMainWindowClasses();
+        }
+    }
+    return handled;
 }
 
 void TMainConsole::resizeEvent(QResizeEvent* event)

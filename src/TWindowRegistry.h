@@ -52,6 +52,7 @@ public:
     {
         if (mLabels.value(name) == pModel) {
             mLabels.remove(name);
+            mMakers[MadeKind::Label].remove(name);
         }
     }
 
@@ -67,6 +68,7 @@ public:
     {
         if (mSubConsoles.value(name).pModel == pModel) {
             mSubConsoles.remove(name);
+            mMakers[MadeKind::SubConsole].remove(name);
         }
     }
 
@@ -200,6 +202,7 @@ public:
     void deregisterScrollBox(const QString& name)
     {
         mScrollBoxes.remove(name);
+        mMakers[MadeKind::ScrollBox].remove(name);
         forgetPlainWindowState(name);
     }
     bool hasScrollBox(const QString& name) const { return mScrollBoxes.contains(name); }
@@ -211,6 +214,7 @@ public:
     void deregisterCommandLine(const QString& name)
     {
         mCommandLines.remove(name);
+        mMakers[MadeKind::CommandLine].remove(name);
         forgetPlainWindowState(name);
     }
     bool hasCommandLine(const QString& name) const { return mCommandLines.contains(name); }
@@ -244,11 +248,40 @@ public:
         }
     }
     void setMainCommandLineStyleSheet(const QString& styleSheet) { mMainCommandLine.styleSheet = styleSheet; }
+    // The packages whose code set the main command line's sheet last, as for lookSetters()
+    void setMainCommandLineStyleSheetSetters(const QStringList& packages) { mMainCommandLineStyleSheetSetters = packages; }
+    QStringList mainCommandLineStyleSheetSetters() const { return mMainCommandLineStyleSheetSetters; }
+    // A line of a script: the Lua chunk's name ("Script: <name>" style for an item, "@<path>" for a file) and the line
+    // in it, counted from one. An empty chunk name is a place nobody knows.
+    struct ScriptOrigin
+    {
+        QString chunkName;
+        int line = 0;
+    };
+    // Where the code that set the main command line's sheet last made the call
+    void setMainCommandLineStyleSheetOrigin(const ScriptOrigin& origin) { mMainCommandLineStyleSheetOrigin = origin; }
+    ScriptOrigin mainCommandLineStyleSheetOrigin() const { return mMainCommandLineStyleSheetOrigin; }
     // Names resolve as for commandLineText().
     std::optional<QString> commandLineStyleSheet(const QString& name) const
     {
         if (const CommandLineEntry* pEntry = commandLine(name)) {
             return pEntry->styleSheet;
+        }
+        return {};
+    }
+    // Written by the view each time it sets one; the main command line's starts as Host's default.
+    void setCommandLinePlaceholder(const QString& name, const QString& placeholder)
+    {
+        if (auto it = mCommandLines.find(name); it != mCommandLines.end()) {
+            it->placeholder = placeholder;
+        }
+    }
+    void setMainCommandLinePlaceholder(const QString& placeholder) { mMainCommandLine.placeholder = placeholder; }
+    // Names resolve as for commandLineText().
+    std::optional<QString> commandLinePlaceholder(const QString& name) const
+    {
+        if (const CommandLineEntry* pEntry = commandLine(name)) {
+            return pEntry->placeholder;
         }
         return {};
     }
@@ -273,6 +306,7 @@ public:
     void deregisterTextBox(const QString& name)
     {
         mTextBoxes.remove(name);
+        mMakers[MadeKind::TextBox].remove(name);
         forgetPlainWindowState(name);
     }
     bool hasTextBox(const QString& name) const { return mTextBoxes.contains(name); }
@@ -337,6 +371,53 @@ public:
         return {mPlainWindowStates.value(name).visible};
     }
 
+    // A scroll box, command line or text box may share a console's name, so a maker is kept per kind
+    enum class MadeKind { Label, SubConsole, ScrollBox, CommandLine, TextBox };
+
+    bool hasWindow(const MadeKind kind, const QString& name) const
+    {
+        switch (kind) {
+        case MadeKind::Label:
+            return hasLabel(name);
+        case MadeKind::SubConsole:
+            return hasSubConsole(name);
+        case MadeKind::ScrollBox:
+            return hasScrollBox(name);
+        case MadeKind::CommandLine:
+            return hasCommandLine(name);
+        case MadeKind::TextBox:
+            return hasTextBox(name);
+        }
+        return false;
+    }
+
+    // The packages whose code made a window: one, or each package with an item of the chunk name that code ran
+    // under; none for the profile's own. Set as the window is made, so moving or resizing it by name keeps it, and
+    // dropped as it is deregistered.
+    void setMakers(const MadeKind kind, const QString& name, const QStringList& packages)
+    {
+        if (packages.isEmpty()) {
+            mMakers[kind].remove(name);
+        } else {
+            mMakers[kind].insert(name, packages);
+        }
+    }
+    QStringList makers(const MadeKind kind, const QString& name) const { return mMakers.value(kind).value(name); }
+
+    // What a script sets for the whole profile rather than on one of its windows
+    enum class Look { BorderTop, BorderRight, BorderBottom, BorderLeft, BackgroundImage, AppStyleSheet, ProfileStyleSheet };
+
+    // The packages whose code set it last, as for makers(). True when that differs from who set it before.
+    bool setLookSetters(const Look look, const QStringList& packages)
+    {
+        if (mLookSetters.value(look) == packages) {
+            return false;
+        }
+        mLookSetters.insert(look, packages);
+        return true;
+    }
+    QStringList lookSetters(const Look look) const { return mLookSetters.value(look); }
+
 private:
     struct SubConsoleEntry
     {
@@ -370,6 +451,7 @@ private:
     {
         QString text;
         QString styleSheet;
+        QString placeholder;
         bool savesHistory = true;
     };
 
@@ -399,7 +481,11 @@ private:
     QMap<QString, TextBoxEntry> mTextBoxes;
     QSize mMainWindowSize;
     CommandLineEntry mMainCommandLine;
+    QStringList mMainCommandLineStyleSheetSetters;
+    ScriptOrigin mMainCommandLineStyleSheetOrigin;
     QMap<QString, PlainWindowState> mPlainWindowStates;
+    QMap<MadeKind, QMap<QString, QStringList>> mMakers;
+    QMap<Look, QStringList> mLookSetters;
 };
 
 #endif // MUDLET_TWINDOWREGISTRY_H

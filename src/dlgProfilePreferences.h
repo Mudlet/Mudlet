@@ -318,6 +318,8 @@ private:
 
     // The sidebar-and-cards shell that replaces the .ui file's tab widget
     void buildShell();
+    // A layout's margins are not mirrored right to left, where Qt moves a page's scroll bar to the left
+    void placeScrollBarRoom();
     QWidget* buildSidebar();
     void addCategory(const QString& key, const QString& iconFile);
     // The single declaration of the categories: sidebar order, icon, name and separators.
@@ -368,6 +370,8 @@ private:
     void updateSecurityStatus();
     // Strings setupUi() did not create, which retranslateUi() therefore cannot restore on a language change
     void retranslateShell();
+    // Adds the entries on the first call and only rewords them afterwards
+    void retranslateShowIconsOnMenus();
     // Search synonyms not in a setting's own words; here rather than in the .ui file so they can carry
     // a translator note.
     void setSearchKeywords();
@@ -389,7 +393,7 @@ private:
     void arrangeColourCards();
     void reflowGeneralCards();
     void reflowPrivacyCards();
-    void reflowDisplayOptionsCard();
+    void reflowMainDisplayCards();
     void reflowCompatibilityCard();
     void fitColumn(QScrollArea* pScrollArea);
     // Rerun once a profile has filled the controls, which decide the widest card, and after a language change
@@ -399,9 +403,9 @@ private:
     void fitCheckBoxesToColumn(QWidget* pColumn);
     void wrapCheckBox(QCheckBox* pCheckBox);
     void unwrapCheckBox(QCheckBox* pCheckBox);
-    // Window widths: below collapseBelow the sidebar becomes an icon rail; fullyExpanded has the names beside
-    // the widest page's column, the most a window with no remembered size opens at; below narrowest even the
-    // rail leaves the widest page too little room
+    // Window widths: below collapseBelow the sidebar becomes an icon rail, which both colour cards two pairs to a
+    // row can put above fullyExpanded, the names beside the widest page's column; below narrowest even the rail
+    // leaves the widest page too little room
     struct SidebarWidths
     {
         int collapseBelow = 0;
@@ -431,6 +435,11 @@ private:
     void buildMigrationBanner();
     void placeBannerOn(QWidget* pColumn);
     void updateNoProfileNotice();
+    // Under the display font's rows: why a script's sheet keeps the font chosen there off the main input line
+    void buildInputLineFontNotice();
+    void updateInputLineFontNotice();
+    // In the profile's script editor, at the line that set the sheet
+    void showInputLineFontOrigin();
     void showCategory(const QString& key, QWidget* pSpotlightTarget = nullptr);
     void spotlight(QWidget* pTarget);
     void applyShellStyle();
@@ -451,6 +460,7 @@ private:
     void returnSearchedCardsHome();
     void clearSearchHighlights();
     void highlightMatches(QWidget* pCard, const QStringList& needles);
+    bool searchPassesOver(const QWidget* pWidget) const;
     QLabel* searchCategoryHeader(const QString& key);
     QPushButton* searchSubpageLink(const QString& subpageKey, QWidget* pCard);
     void connectApplyTriggers();
@@ -507,6 +517,8 @@ private:
     QPalette mShellPalette;
     QWidget* mpWidget_sidebar = nullptr;
     QWidget* mpWidget_titleRow = nullptr;
+    QVBoxLayout* mpLayout_content = nullptr;
+    QVBoxLayout* mpLayout_head = nullptr;
     QLabel* mpLabel_wordmark = nullptr;
     QCheckBox* mpCheckBox_triggerMatchPool = nullptr;
     QLabel* mpLabel_triggerMatchThreads = nullptr;
@@ -553,6 +565,11 @@ private:
     QLabel* mpLabel_pageTitleIcon = nullptr;
     QFrame* mpFrame_migrationBanner = nullptr;
     QLabel* mpLabel_noProfileNotice = nullptr;
+    QFrame* mpFrame_inputLineFontNotice = nullptr;
+    QLabel* mpLabel_inputLineFontNoticeGlyph = nullptr;
+    QLabel* mpLabel_inputLineFontNoticeText = nullptr;
+    QMetaObject::Connection mInputLineFontNoticeConnection;
+    QMetaObject::Connection mInputLineFontNoticeProfileSheetConnection;
     // Under the caret mode key, while that key is also one of Mudlet's shortcuts
     QLabel* mpLabel_caretKeyClash = nullptr;
     QScrollArea* mpScrollArea_searchResults = nullptr;

@@ -44,7 +44,6 @@
 #include "PortableModeTestHelper.h"
 #include "ProfileTestHelper.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgActionMainArea.h"
 #include "dlgAliasMainArea.h"
 #include "dlgKeysMainArea.h"
@@ -162,8 +161,7 @@ private slots:
 
         mpHost = TestProfile::create(mProfileName, mLocalhost, QString::number(mpServer->serverPort()));
         QVERIFY2(mpHost, "No active host available for the test.");
-        QSignalSpy connectedSpy(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        QVERIFY2(connectedSpy.wait(1s), "Could not connect with the host.");
+        QVERIFY2(TestProfile::waitForConnection(mpHost), "Could not connect with the host.");
 
         QVERIFY(runLua(qsl(R"(
             permSubstringTrigger("qaCombat", "", {}, "")
@@ -225,14 +223,14 @@ private slots:
         QVERIFY(!mpHost->folderViewInEditor());
         QVERIFY(!mpEditor->mpViewFoldersAction->isVisible());
         QVERIFY(mpEditor->mpSidebarItem_folders);
-        QVERIFY2(mpEditor->mpSidebarItem_folders->isHidden(), "the sidebar offered the Folders view while its setting was off");
+        QVERIFY2(!mpEditor->mpSidebarItem_folders->listWidget(), "the sidebar offered the Folders view while its setting was off");
         mpEditor->slot_showFolders();
         QVERIFY2(!mpEditor->mFolderViewActive, "the Folders view opened while its setting was off");
         QVERIFY(mpEditor->mpFolderTree->isHidden());
 
         mpHost->setFolderViewInEditor(true);
         QVERIFY(mpEditor->mpViewFoldersAction->isVisible());
-        QVERIFY(!mpEditor->mpSidebarItem_folders->isHidden());
+        QCOMPARE(mpEditor->mpSidebarItem_folders->listWidget(), mpEditor->mpListWidget_editorSidebar);
     }
 
     void test_theFoldersRowFollowsVariablesInTheSidebar()
@@ -404,6 +402,25 @@ private slots:
         QVERIFY(mpEditor->mFolderGroupKey.isEmpty());
         QVERIFY(!mpEditor->mpAliasMainArea->isHidden());
         QVERIFY(mpEditor->mAddItem->isEnabled());
+    }
+
+    // Opened from outside, as the settings' note on the input line's font does: the Folders view stays, on the item
+    void test_anItemOpenedOnALineIsChosenInTheFoldersView()
+    {
+        mpEditor->slot_showFolders();
+        QTreeWidgetItem* pHit = childNamed(topLevelNamed(qsl("qaCombat")), qsl("qaHit"));
+        QVERIFY(pHit);
+        mpEditor->mpFolderTree->setCurrentItem(pHit);
+        QCOMPARE(mpEditor->mCurrentView, EditorViewType::cmTriggerView);
+
+        const std::vector<int> kills = mpHost->getAliasUnit()->findItems(qsl("qaKill"), true, true);
+        QCOMPARE(kills.size(), size_t{1});
+        mpEditor->showItemAtLine(EditorViewType::cmAliasView, kills.front(), 1);
+
+        QCOMPARE(mpEditor->mCurrentView, EditorViewType::cmAliasView);
+        QCOMPARE(mpEditor->treeWidget_aliases->currentItem()->text(0), qsl("qaKill"));
+        QVERIFY2(mpEditor->mFolderViewActive && !mpEditor->mpFolderTree->isHidden(), "opening an alias on a line switched away from the Folders view");
+        QVERIFY2(mpEditor->mpFolderTree->currentItem() == childNamed(topLevelNamed(qsl("qaCombat")), qsl("qaKill")), "the Folders view still has another item chosen");
     }
 
     void test_itemsMadeInTheEditorShowUpInTheFoldersView()
@@ -1157,8 +1174,9 @@ private slots:
 
         QVERIFY(!mpEditor->mFolderViewActive);
         QVERIFY(!mpEditor->mpViewFoldersAction->isVisible());
-        QVERIFY(mpEditor->mpSidebarItem_folders->isHidden());
-        QVERIFY2(mpEditor->mpListWidget_editorSidebar->currentItem() != mpEditor->mpSidebarItem_folders, "the sidebar was left on a row it no longer shows");
+        QVERIFY(!mpEditor->mpSidebarItem_folders->listWidget());
+        QVERIFY2(mpEditor->mpListWidget_editorSidebar->currentItem() == mpEditor->mpListWidget_editorSidebar->findItems(dlgTriggerEditor::tr("Triggers"), Qt::MatchExactly).value(0),
+                 "the sidebar was not moved to the view the Folders view gave way to");
         QVERIFY(mpEditor->mpFolderTree->isHidden());
         QVERIFY(!mpEditor->treeWidget_triggers->isHidden());
     }

@@ -1319,6 +1319,7 @@ void TNullConsoleFrontend::dropWindows()
 void TNullConsoleFrontend::makeMainCommandLine(const bool savesHistory)
 {
     mpHost->windowRegistry().setMainCommandLineSavesHistory(savesHistory);
+    mpHost->windowRegistry().setMainCommandLinePlaceholder(Host::defaultCommandLinePlaceholder());
     resumeMainCommandLine();
 }
 
@@ -2326,14 +2327,16 @@ std::pair<bool, QString> TNullConsoleFrontend::createMapper(const QString& windo
             mWindowNotifier.note();
         });
         copyPlayerRoomStyleToMap();
-        mpHost->loadMapForNewMapper(true);
+        if (mpHost->loadMapForNewMapper(true) == Host::NewMapperLoad::Loaded) {
+            mpHost->mpMap->raiseMapLoaded();
+        }
     }
     // Raised too where a handler of the mode event made the mapper, as the GUI's second createMapper() does
     if (makesMapper) {
-        TEvent mapOpenEvent{};
-        mapOpenEvent.mArgumentList.append(QLatin1String("mapOpenEvent"));
-        mapOpenEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
-        mpHost->raiseEvent(mapOpenEvent);
+        TEvent mapOpenedEvent{};
+        mapOpenedEvent.mArgumentList.append(QLatin1String("sysMapWindowOpened"));
+        mapOpenedEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+        mpHost->raiseEventWithOldName(mapOpenedEvent);
     }
     // TMainConsole::createMapper() moves and resizes the one there is, as Geyser.Mapper does by calling it again
     mEmbeddedMapperGeometry = QRect(QPoint(x, y), widgetSize(width, height));
@@ -3507,6 +3510,24 @@ std::pair<bool, QString> TNullConsoleFrontend::setCmdLineStyleSheet(const QStrin
     mpHost->windowRegistry().setCommandLineStyleSheet(name, styleSheet);
     restylePlainWindow(name, it->second, true);
     return {true, QString()};
+}
+
+bool TNullConsoleFrontend::setCommandLinePlaceholder(const QString& name, const QString& text)
+{
+    if (mainCommandLine(name)) {
+        mpHost->windowRegistry().setMainCommandLinePlaceholder(text);
+        return true;
+    }
+    if (!mCommandLines.contains(name)) {
+        return false;
+    }
+    mpHost->windowRegistry().setCommandLinePlaceholder(name, text);
+    return true;
+}
+
+bool TNullConsoleFrontend::resetCommandLinePlaceholder(const QString& name)
+{
+    return setCommandLinePlaceholder(name, mainCommandLine(name) ? Host::defaultCommandLinePlaceholder() : QString());
 }
 
 // TConsole::setCmdVisible() makes a console's own command line the first time it is shown, and

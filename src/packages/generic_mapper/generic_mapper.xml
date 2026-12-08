@@ -1580,9 +1580,10 @@ map.help.load = [[
     &lt;cyan&gt;Map Load&lt;reset&gt;
         syntax: &lt;yellow&gt;map load &lt;optional download address&gt;&lt;reset&gt;
 
-        This command replaces the current map with the map stored as map.dat in
-        the profile folder. Alternatively, if a download address is provided, a
-        map is downloaded from that location and loaded to replace the current
+        This command replaces the current map with the map that map save stored
+        as map.dat in the profile folder, or with the last downloaded map if
+        there is no such file. Alternatively, if a download address is provided,
+        a map is downloaded from that location and loaded to replace the current
         map. If no filename is given with the download address, the script tries
         to download map.dat. If a filename is given it MUST end with .dat.
 ]]
@@ -2055,8 +2056,8 @@ map.help.quick_start = [[
 
     Mudlet Mapper works in tandem with a script, and this generic mapper script needs
     to know 2 things to work:
-      - &lt;dim_grey&gt;room name&lt;reset&gt; $ROOM_NAME_STATUS ($ROOM_NAME)
-      - &lt;dim_grey&gt;exits&lt;reset&gt;     $ROOM_EXITS_STATUS ($ROOM_EXITS)
+      - &lt;dim_grey&gt;room name&lt;reset&gt; $ROOM_NAME_STATUS $ROOM_NAME
+      - &lt;dim_grey&gt;exits&lt;reset&gt;     $ROOM_EXITS_STATUS $ROOM_EXITS
 
     1. &lt;link: start mapping&gt;start mapping &lt;optional area name&gt;&lt;/link&gt;
        If both room name and exits are good, you can start mapping! Give it the
@@ -2449,7 +2450,9 @@ map.defaults = {
         embedded = true,
         dock = "floating",
     },
-    prompt_test_patterns = {"^%[?%a*%]?&lt;.*&gt;", "^%[.*%]%s*&gt;", "^%w*[%.?!:]*&gt;", "^%[.*%]", "^[Hh][Pp]:.*&gt;"},
+    -- hp/mp prompts with the number first ("100hp 50mp &gt;") or the label first ("H:100 M:50 &gt;")
+    prompt_test_patterns = {"^%[?%a*%]?&lt;.*&gt;", "^%[.*%]%s*&gt;", "^%w*[%.?!:]*&gt;", "^%[.*%]", "^[Hh][Pp]:.*&gt;",
+        "^[%(%[]?%d+[/%d]*%s?%a+[%)%]]?[%s,|]+[%(%[]?%d+.*&gt;", "^%a+:?%s?%d+[%d/%(%)]*[%s,|]+%a+:?%s?%d+.*&gt;"},
     custom_exits = {},  -- format: short_exit = {long_exit, reverse_exit, x_dif, y_dif, z_dif}
                         -- ex: { us = {"upsouth", "downnorth", 0, -1, 1}, dn = {"downnorth", "upsouth", 0, 1, -1} }
     custom_name_search = false,
@@ -2478,6 +2481,7 @@ local language_dirs = {
 
 local move_queue, lines = {}, {}
 local find_portal, vision_fail, room_detected, random_move, force_portal, find_prompt, await_prompt, downloading, walking, help_shown
+local partial_prompt_warned
 local mt = getmetatable(map) or {}
 
 local exitmap = {
@@ -2539,8 +2543,20 @@ local function config(window_changed)
     if io.exists(path.."/configs.lua") then
         table.load(path.."/configs.lua",configs)
     end
+    local saved_patterns = configs.prompt_test_patterns or {}
     -- overwrite default values with stored config values
     configs = table.update(defaults, configs)
+    -- table.update merges lists by index, which would bring back a removed default pattern
+    local patterns, removed = {}, configs.prompt_test_patterns_removed or {}
+    for _, pattern in ipairs(saved_patterns) do
+        if not table.index_of(patterns, pattern) then table.insert(patterns, pattern) end
+    end
+    for _, pattern in ipairs(defaults.prompt_test_patterns) do
+        if not table.index_of(patterns, pattern) and not table.index_of(removed, pattern) then
+            table.insert(patterns, pattern)
+        end
+    end
+    configs.prompt_test_patterns = patterns
     map.configs = configs
     map.configs.translate = {}
     for k, v in pairs(map.configs.lang_dirs) do
@@ -2610,11 +2626,20 @@ local function config(window_changed)
 end
 
 local function parse_help_text(text)
-  text = text:gsub("%$ROOM_NAME_STATUS", (map.currentName and map.currentName ~= "") and '✔️' or '❌')
-  text = text:gsub("%$ROOM_NAME", map.currentName or '')
-
-  text = text:gsub("%$ROOM_EXITS_STATUS", (not map.currentExits or table.is_empty(map.currentExits)) and '❌' or '✔️')
-  text = text:gsub("%$ROOM_EXITS", map.currentExits and table.concat(map.currentExits, ' ') or '')
+  local not_seen = "&lt;dim_grey&gt;not seen yet - connect and look around&lt;reset&gt;"
+  local name_seen = map.currentName and map.currentName ~= ""
+  -- set_room keys the exits by direction, room detection lists them
+  local exits = {}
+  for k, v in pairs(map.currentExits or {}) do
+    table.insert(exits, type(k) == "string" and k or v)
+  end
+  table.sort(exits)
+  local exits_seen = #exits &gt; 0
+  -- function replacements, as a room name may hold a % that gsub would read as a capture
+  text = text:gsub("%$ROOM_NAME_STATUS", function() return name_seen and '✔️' or '❌' end)
+  text = text:gsub("%$ROOM_NAME", function() return name_seen and "(" .. map.currentName .. ")" or not_seen end)
+  text = text:gsub("%$ROOM_EXITS_STATUS", function() return exits_seen and '✔️' or '❌' end)
+  text = text:gsub("%$ROOM_EXITS", function() return exits_seen and "(" .. table.concat(exits, ' ') .. ")" or not_seen end)
 
   return text
 end
@@ -2625,6 +2650,7 @@ function map.show_help(cmd)
         cmd = cmd:lower():gsub(" ","_")
         if not map.help[cmd] then
             map.echo("No help file on that command.")
+            return
         end
     else
         cmd = 1
@@ -2719,11 +2745,18 @@ function map.setConfigs(key, val, sub_key)
                 map.echo("Invalid direction/command.", false, true)
             end
         elseif key == "prompt_test_patterns" then
-            if not table.contains(map.configs.prompt_test_patterns) then
+            -- not table.contains, which would also match an index such as 1
+            local index = table.index_of(map.configs.prompt_test_patterns, val)
+            local removed = map.configs.prompt_test_patterns_removed or {}
+            map.configs.prompt_test_patterns_removed = removed
+            if not index then
                 table.insert(map.configs.prompt_test_patterns, val)
+                local removed_index = table.index_of(removed, val)
+                if removed_index then table.remove(removed, removed_index) end
                 map.echo("Prompt pattern added to list: " .. val)
             else
-                table.remove(map.configs.prompt_test_patterns, table.index_of(map.configs.prompt_test_patterns, val))
+                table.remove(map.configs.prompt_test_patterns, index)
+                if table.index_of(map.defaults.prompt_test_patterns, val) then table.insert(removed, val) end
                 map.echo("Prompt pattern removed from list: " .. val)
             end
         elseif key == "custom_exits" then
@@ -3367,10 +3400,17 @@ end
 function map.load_map(address)
     local path = profilePath .. "/map downloads/map.dat"
     if not address then
-        if loadMap(path) then
-            forget_position()
+        local file = profilePath .. "/map.dat"
+        if not io.exists(file) and io.exists(path) then
+            -- the map a download left behind still loads for those who never used map save
+            file = path
         end
-        map.echo("Map reloaded from local copy.")
+        if loadMap(file) then
+            forget_position()
+            map.echo("Map reloaded from local copy.")
+        else
+            map.echo("Error. Map NOT loaded from " .. file .. ".", false, true)
+        end
     else
         if not string.match(address,"/[%a_]+%.dat$") then
             address = address .. "/map.dat"
@@ -3609,17 +3649,44 @@ function map.set_mode(mode)
     map.echo("Current mode set to: " .. mode)
 end
 
+-- the lone blank room in the default area that the map window's "Create new map" makes
+local function blank_new_map_room()
+    local rooms = getRooms()
+    local id = next(rooms)
+    if not id or next(rooms, id) ~= nil then return nil end
+    if getRoomArea(id) ~= -1 or (getRoomName(id) or "") ~= "" then return nil end
+    local stubs = getExitStubs1(id)
+    if next(getRoomExits(id)) or next(getSpecialExitsSwap(id) or {}) or (stubs and next(stubs)) then return nil end
+    local x, y, z = getRoomCoordinates(id)
+    if x ~= 0 or y ~= 0 or z ~= 0 or getRoomEnv(id) ~= -1 or (getRoomChar(id) or "") ~= ""
+        or next(getAllRoomUserData(id) or {}) or getRoomWeight(id) ~= 1 or roomLocked(id)
+        or getRoomBorderColor(id) or getRoomBorderThickness(id)
+        or next(getDoors(id) or {}) or next(getCustomLines(id) or {}) then
+        return nil
+    end
+    return id
+end
+
 function map.start_mapping(area_name)
-    -- starts mapping, and sets the current area to the given one, or uses the current one
+    -- starts mapping, and sets the current area to the given one, or uses the current one;
+    -- a blank "Create new map" room is deleted first, and the current area then ignored
     if not map.currentName then
         show_err("Room detection not yet working, see &lt;yellow&gt;map basics&lt;reset&gt; for guidance.")
     end
     local rooms
     clear_move_queue("Mapping started")
     area_name = area_name ~= "" and area_name or nil
-    if map.currentArea and not area_name then
+    local blank_room = blank_new_map_room()
+    if map.currentArea and not area_name and not blank_room then
         local areas = getAreaTableSwap()
         area_name = areas[map.currentArea]
+    end
+    if blank_room then
+        deleteRoom(blank_room)
+        if map.currentRoom == blank_room then
+            map.set("currentRoom", nil)
+            map.set("currentArea", nil)
+        end
     end
     if not area_name then
         if roomExists(1) or next(getRooms()) ~= nil then
@@ -4090,6 +4157,11 @@ local function match_prompt_patterns()
     end
 end
 
+-- text after a prompt that is more of the prompt, such as "50mp &gt;", rather than a room title like "Square &lt;Safe&gt;"
+local function prompt_leftover(text)
+    return text:find("&gt;$") and text:find("%d") and not text:find("&lt;")
+end
+
 local function grab_line()
     table.insert(lines,line)
     -- unasked, only a line the game itself ends as a prompt (GA/EOR) is safe to test:
@@ -4098,7 +4170,24 @@ local function grab_line()
     if await_prompt and not map.save.prompt_pattern[map.character] and isPrompt() and line:find("%d") then
         match_prompt_patterns()
     end
-    if map.save.prompt_pattern[map.character] and string.match(line, map.save.prompt_pattern[map.character]) then
+    local prompt_pattern = map.save.prompt_pattern[map.character]
+    local prompt_end = prompt_pattern and select(2, string.find(line, prompt_pattern))
+    if prompt_end then
+        local rest = string.trim(line:sub(prompt_end + 1))
+        for _, ignored in ipairs(map.save.ignore_patterns) do
+            rest = string.trim(string.gsub(rest, ignored, ""))
+        end
+        -- what follows a prompt is usually the next room's name, unless it is more of the prompt
+        local prompt_tail = prompt_leftover(rest)
+        if prompt_end &gt; 0 and rest ~= "" and not rest:find(prompt_pattern) and (prompt_tail or isPrompt()) then
+            lines[#lines] = line:sub(1, prompt_end)
+            if partial_prompt_warned ~= prompt_pattern then
+                partial_prompt_warned = prompt_pattern
+                map.echo(string.format("Your prompt pattern %s only matches part of the prompt, so '%s' is not read as a room name. "
+                    .. "Set a pattern for the whole prompt with: &lt;yellow&gt;map prompt %s%s&lt;reset&gt;",
+                    prompt_pattern, rest, prompt_pattern, prompt_tail and ".*&gt;" or ".*"), false, true)
+            end
+        end
         if map.prompt.exits and map.prompt.exits ~= "" then
             raiseEvent("onNewRoom")
         end
@@ -4131,7 +4220,7 @@ local function name_search()
             end
             if string.find(cur_line,prompt_pattern) then
                 cur_line = string.trim(string.gsub(cur_line,prompt_pattern,""))
-                if cur_line ~= "" then
+                if cur_line ~= "" and not prompt_leftover(cur_line) then
                     room_name = cur_line
                     room_name_line = line_count
                 else
@@ -4168,7 +4257,7 @@ local function name_search()
             end
         end
         lines = {}
-        room_name = room_name:sub(1,100)
+        room_name = room_name and room_name:sub(1,100)
     end
     -- store description for later use in room matching
     if map.configs.use_description_matching and #description_lines > 0 then
@@ -4735,11 +4824,13 @@ function map.eventHandler(event, ...)
     elseif event == "sysDownloadDone" and downloading then
         local file = arg1
         if string.ends(file,"/map.dat") then
+            downloading = false
             if loadMap(file) then
                 forget_position()
+                map.echo("Map File Loaded.")
+            else
+                map.echo("Error. Map NOT loaded from " .. file .. ".", false, true)
             end
-            downloading = false
-            map.echo("Map File Loaded.")
         elseif string.ends(file,"/versions.lua") then
             check_version()
         elseif string.ends(file,"/generic_mapper.xml") then

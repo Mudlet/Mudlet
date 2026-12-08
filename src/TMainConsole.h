@@ -68,6 +68,7 @@ public:
     ~TMainConsole();
 
     void resizeEvent(QResizeEvent* event) override;
+    bool event(QEvent* event) override;
     void resetMainConsole() override;
     void closeEvent(QCloseEvent*) override;
     TConsole* createMiniConsole(const QString& windowname, const QString& name, int x, int y, int width, int height);
@@ -88,6 +89,7 @@ public:
     bool requestClose() override;
     void requestRepaint();
     QFont displayFont() const override;
+    double mainWindowPixelRatio() const override { return devicePixelRatio(); }
     void setProfileStyleSheet(const QString& styleSheet) override;
     void applyBorders() override;
     // TConsole's, which as non-virtual members of another base cannot implement TConsoleFrontend's themselves.
@@ -119,6 +121,15 @@ public:
     void deregisterSubCommandLine(TCommandLine* pCommandLine);
     std::pair<bool, QString> createTextBox(const QString& windowname, const QString& name, int, int, int, int) override;
     std::pair<bool, QString> setCmdLineStyleSheet(const QString& name, const QString& styleSheet) override;
+    bool setCommandLinePlaceholder(const QString& name, const QString& text) override;
+    bool resetCommandLinePlaceholder(const QString& name) override;
+    // A sheet's font outranks QWidget::setFont(), so the display font does not reach what the main command line's own
+    // sheet sets of it
+    enum class CommandLineFontHold { None, Family, Size, FamilyAndSize };
+    CommandLineFontHold commandLineFontHeldBySheet() const;
+    // Whether the main command line's own sheet, rather than the profile's or the application's, sets what holds it:
+    // the family or the size, by font-family, font-size or the font shorthand
+    bool commandLineFontFromOwnSheet(CommandLineFontHold hold) const;
     std::pair<bool, QString> setLabelStyleSheet(const QString& name, const QString& stylesheet) override;
     std::optional<QSize> getLabelSizeHint(const QString& name) const override;
     void deleteLabel(const QString& name) override;
@@ -216,7 +227,6 @@ public:
     bool clearDockLayoutChanged(const QString& name) override;
     TCommandLine* subCommandLineWidget(const QString& name) const { return mSubCommandLineMap.value(name); }
     QList<TCommandLine*> subCommandLineWidgets() const { return mSubCommandLineMap.values(); }
-    void setCommandLinePlaceholderText(const QString& text) override;
     void updateCommandLineSpellCheck(bool enabled) override;
     // While the hidden-input box is up these, and the writers by name below on
     // the main command line, write into it, so a script pre-filling a password

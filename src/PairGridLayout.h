@@ -26,21 +26,20 @@
 namespace uiDesign {
 
 // Pairs of a label and the control it names, two to a row the way a form grid
-// lays them - label, control, label, control - with every control stretched to
-// the one width, so the controls line up down the column whichever side they
-// stand on. Where two pairs no longer fit, it lays one pair to a row rather
-// than widening whatever holds it; a pair never splits. A row can instead
-// carry one widget across the whole width (a divider, a sentence), and the
-// last row a footer: a widget under each half.
+// lays them - label, control, label, control - each side's controls stretched
+// to the one width, so they line up down their column, and each side only as
+// wide as its own controls need. Where two pairs no longer fit, it lays one
+// pair to a row rather than widening whatever holds it; a pair never splits. A
+// row can instead carry one widget across the whole width (a divider, a
+// sentence), and the last row a footer: a widget under each half.
 //
 // The height therefore depends on the width, so this answers heightForWidth()
 // and the widget carrying it has to say so in its size policy.
 //
 // Read down rather than across, the pairs between two full-width rows are two
 // columns, the first half of them (or as many as setLeadingPairs() says) leading
-// and the rest trailing, each column as wide as its own controls need; one pair
-// to a row, the trailing column's pairs follow the leading column's whole rather
-// than taking turns with them.
+// and the rest trailing; one pair to a row, the trailing column's pairs follow
+// the leading column's whole rather than taking turns with them.
 class PairGridLayout : public QLayout
 {
 public:
@@ -66,6 +65,10 @@ public:
     [[nodiscard]] PairsPerRow pairsPerRow() const { return mPairsPerRow; }
     // Between the leading pair and the trailing one, two to a row; -1 takes the horizontal spacing
     void setPairSpacing(const int spacing);
+    // Each control column only as wide as its widest control asks to be, or a footer under it needs, the width the pairs do not
+    // need left empty at the trailing edge rather than shared between the control columns: for boxes
+    // holding a short number, which read as belonging to their labels only while they stay beside them
+    void setControlsKeepTheirWidth(const bool keep);
 
     // Takes the item as a row across the whole width
     void addItem(QLayoutItem* pItem) override;
@@ -96,8 +99,7 @@ private:
         QLayoutItem* pFirst = nullptr;
         QLayoutItem* pSecond = nullptr;
     };
-    // What the columns come to: the labels and the controls of either side.
-    // Read across, every control is given the one width.
+    // What the columns come to: the labels and the controls of either side
     struct Columns
     {
         int leadingLabel = 0;
@@ -130,6 +132,7 @@ private:
     int mHorizontalSpacing = -1;
     int mVerticalSpacing = -1;
     int mPairSpacing = -1;
+    bool mControlsKeepTheirWidth = false;
     mutable int mCachedWidth = -1;
     mutable int mCachedHeight = 0;
 };

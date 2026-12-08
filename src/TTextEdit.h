@@ -69,6 +69,7 @@ public:
     void drawForeground(QPainter&, const QRect&);
     void showNewLines();
     void forceUpdate();
+    void stopDragScroll();
     // Records that the text of these buffer lines changed where it stands,
     // rather than the whole screen being untrustworthy. Unlike forceUpdate()
     // this keeps the scroll shortcut: the rows the lines land on simply join
@@ -281,7 +282,8 @@ private:
     void paintBackgrounds(QPainter&, const LineLayout&, const QRect& cleared = QRect(), const QColor& clearedTo = QColor()) const;
     // Returns the y just below the deepest ink it painted.
     int paintForegrounds(QPainter&, TGlyphCache&, const LineLayout&, const QRect& clip = QRect()) const;
-    void drawCustomDecorations(QPainter&, const QColor&, const QRect&, const TChar&) const;
+    // drawsPlainLines: also the solid lines Qt draws with a glyph, for cells it drew none for
+    void drawCustomDecorations(QPainter&, const QColor&, const QRect&, const TChar&, bool drawsPlainLines) const;
     int layoutGrapheme(LineLayout& layout, const QPoint& cursor, QStringView grapheme, const int column, const int line, const TChar& charStyle) const;
     void resolveRunColors(GraphemeRun&, const TChar&, bool caretIsHere) const;
     int paintGraphemeForeground(QPainter&, TGlyphCache&, const GraphemeRun&, const TChar&) const;
@@ -367,6 +369,9 @@ private:
     mutable bool mHasBlinkingContent = false;
     mutable bool mIsBlinkClientRegistered = false;
     QPointer<QTimer> mpScrollStoppedTimer;
+    // Replays a move at mDragScrollPos while a drag selection in the upper pane is held at its top or bottom edge
+    QTimer* mpDragScrollTimer = nullptr;
+    QPointF mDragScrollPos;
     // Maximum of one repaint per paintPaceMs() is allowed via scheduleUpdate().
     static constexpr int csmPaintPaceMs = 16; // ~60 fps cap
     // The cap instead while more than a screen of lines arrives between frames.
@@ -417,6 +422,7 @@ private:
     // where it's available."
     // Degrees not yet used up by a whole 15 degree step:
     QPointF mMouseWheelRemainder;
+    int mTextSizeWheelRemainder = 0;
 
     // skip over the following characters when searching for a word
     const QStringList mCtrlSelectionIgnores = {" ", ".", ",", ";", ":", "\"", "'", "`", "!", "?", "\\", "/", "|", "~", "*", "(", ")", "[", "]", "{", "}", "<", ">"};

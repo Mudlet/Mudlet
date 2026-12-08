@@ -103,6 +103,24 @@ int xyExitFor(const TRoom& room, const QString& key)
     return 0;
 }
 
+// The room the normal exit named key leads to, or 0 for a name no normal exit has
+int normalExitFor(const TRoom& room, const QString& key)
+{
+    if (key == key_up) {
+        return room.getUp();
+    }
+    if (key == key_down) {
+        return room.getDown();
+    }
+    if (key == key_in) {
+        return room.getIn();
+    }
+    if (key == key_out) {
+        return room.getOut();
+    }
+    return xyExitFor(room, key);
+}
+
 // An unscaled label is drawn at its pixmap's size whatever the zoom, so its stored size does not say what it covers
 QSize drawnLabelSize(const TMapLabel& label, const qreal roomWidth, const qreal roomHeight)
 {
@@ -127,6 +145,24 @@ int TMapPainter::customLineDestination(const TRoom& room, const QString& key)
         }
     }
     return room.getSpecialExits().value(key);
+}
+
+// A line with no points draws nothing, and one that stays within the room's own cell shows little or nothing past the
+// room, as with addCustomLine() to a room straight above or below, which stores only the room's own position. Named
+// like a normal exit the room also has ("n", "up"...), the line is that exit's, as in customLineDestination()
+bool TMapPainter::specialExitDotNeeded(const TRoom& room, const bool gridMode)
+{
+    const QMap<QString, int>& specialExits = room.getSpecialExits();
+    if (gridMode) {
+        return !specialExits.isEmpty();
+    }
+    const auto leavesTheRoom = [&room](const QPointF& point) {
+        return qMax(qAbs(point.x() - room.x()), qAbs(point.y() - room.y())) > 0.5;
+    };
+    return std::any_of(specialExits.keyBegin(), specialExits.keyEnd(), [&room, &leavesTheRoom](const QString& name) {
+        const auto line = room.customLines.constFind(name);
+        return line == room.customLines.cend() || std::none_of(line->cbegin(), line->cend(), leavesTheRoom) || normalExitFor(room, name) > 0;
+    });
 }
 
 bool TMapPainter::directionalExitLinesEnabled()
@@ -766,7 +802,7 @@ void TMapPainter::drawRoom(QPainter& painter,
 
     // Not below the level of detail threshold, where the rooms drawn in bulk show none and only the player's room
     // would still get one
-    if (mpHost->mMapperShowSpecialExitMarkers && !pRoom->getSpecialExits().isEmpty() && mRoomWidth >= cLodPixelThreshold) {
+    if (mpHost->mMapperShowSpecialExitMarkers && mRoomWidth >= cLodPixelThreshold && specialExitDotNeeded(*pRoom, isGridMode)) {
         // Rooms are drawn one by one, so a neighbour drawn later covers whatever of the dot reaches it
         // A round room is drawn rSize of the cell across in grid mode too, where the rectangle fills the cell, so
         // only a square grid room has no gap around it
@@ -3690,10 +3726,10 @@ void TMapPainter::startSpeedWalk(Host* pHost, TMap* pMap, const int fromRoomId, 
 
 void TMapPainter::raiseMousePressEvent(Host* pHost)
 {
-    TEvent sysMapWindowMousePressEvent{};
-    sysMapWindowMousePressEvent.mArgumentList.append(QLatin1String("sysMapWindowMousePressEvent"));
-    sysMapWindowMousePressEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
-    pHost->raiseEvent(sysMapWindowMousePressEvent);
+    TEvent mousePressedEvent{};
+    mousePressedEvent.mArgumentList.append(QLatin1String("sysMapWindowMousePressed"));
+    mousePressedEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    pHost->raiseEventWithOldName(mousePressedEvent);
 }
 
 std::pair<bool, QString> TMapPainter::exportArea(int areaId, const QString& filePath, std::optional<int> zLevel, qreal zoom, bool exportAllZLevels, QObject* saveOwner)

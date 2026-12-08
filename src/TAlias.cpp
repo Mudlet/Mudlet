@@ -36,6 +36,7 @@
 #include <QMap>
 #include <QMultiMap>
 #include <QPair>
+#include <QRegularExpression>
 #include <QSharedPointer>
 
 #include <cstdint>
@@ -274,6 +275,41 @@ MUD_ERROR:
     return matchCondition;
 }
 
+void TAlias::collectPreviewMatches(const QByteArray& haystack, pcre2_match_data* pMatchData, pcre2_match_context* pMatchContext, std::vector<AliasPreviewMatch>& matches) const
+{
+    if (!mpMyChildrenList) {
+        return;
+    }
+    if (!isActive()) {
+        if (isFolder() && shouldBeActive()) {
+            for (auto* aliasNode : *mpMyChildrenList) {
+                static_cast<const TAlias*>(aliasNode)->collectPreviewMatches(haystack, pMatchData, pMatchContext, matches);
+            }
+        }
+        return;
+    }
+    // As match(): an alias whose pattern was never set fires nothing, children included
+    if (!mpRegex) {
+        return;
+    }
+
+    if (!mRegexCode.isEmpty()) {
+        const auto* subject = reinterpret_cast<PCRE2_SPTR>(haystack.constData());
+        const int rc = mRegexJitCompiled ? pcre2_jit_match(mpRegex.data(), subject, haystack.size(), 0, 0, pMatchData, pMatchContext)
+                                         : pcre2_match(mpRegex.data(), subject, haystack.size(), 0, 0, pMatchData, pMatchContext);
+        if (rc >= 0) {
+            const PCRE2_SIZE* ovector = pcre2_get_ovector_pointer(pMatchData);
+            const int start = QString::fromUtf8(haystack.constData(), ovector[0]).length();
+            const int length = QString::fromUtf8(haystack.constData() + ovector[0], ovector[1] - ovector[0]).length();
+            matches.push_back({start, start + length});
+        }
+    }
+
+    for (auto* childAliasNode : *mpMyChildrenList) {
+        static_cast<const TAlias*>(childAliasNode)->collectPreviewMatches(haystack, pMatchData, pMatchContext, matches);
+    }
+}
+
 static void pcre2_code_deleter(pcre2_code* pointer)
 {
     pcre2_code_free(pointer);
@@ -309,8 +345,10 @@ void TAlias::compileRegex()
             TDebug(Qt::white, Qt::red, TDebug::Category::Error, mName) << "REGEX ERROR: failed to compile, reason:\n" << error << "\n" >> mpHost;
             TDebug(Qt::red, Qt::gray, TDebug::Category::Error, mName) << TDebug::csmContinue << R"(in: ")" << mRegexCode << "\"\n" >> mpHost;
         }
-        setError(qsl("<b>%1</b>").arg(tr(R"(Error: in "Pattern:", faulty regular expression, reason: "%1".)").arg(error)));
+        mRegexError = qsl("<b>%1</b>").arg(tr(R"(Error: in "Pattern:", faulty regular expression, reason: "%1".)").arg(error));
+        setError(mRegexError);
     } else {
+        mRegexError.clear();
         // A (*NO_JIT) pattern compiles "successfully" to no JIT code, and pcre2_jit_match() then fails every subject
         size_t jitSize = 0;
         mRegexJitCompiled = pcre2_jit_compile(re.data(), PCRE2_JIT_COMPLETE) == 0 && pcre2_pattern_info(re.data(), PCRE2_INFO_JITSIZE, &jitSize) == 0 && jitSize > 0;
@@ -366,17 +404,17 @@ bool TAlias::setScript(const QString& script)
 
 bool TAlias::compileScript()
 {
-    QString code = qsl("function Alias%1() %2\nend").arg(QString::number(mID), mScript);
-    QString aliasName = qsl("Alias: %1").arg(getName());
     mFuncName = qsl("Alias%1").arg(mID);
     QString error;
 
-    if (mpHost->mLuaInterpreter.compile(code, error, aliasName)) {
+    if (mpHost->mLuaInterpreter.compileFunctionBody(mFuncName, mScript, error, qsl("Alias: %1").arg(getName()))) {
         mNeedsToBeCompiled = false;
         mOK_code = true;
+        mScriptError.clear();
         return true;
     }
     mOK_code = false;
+    mScriptError = error;
     setError(error);
     return false;
 }
@@ -436,6 +474,18 @@ bool TAlias::checkIfNew()
 void TAlias::unmarkAsNew()
 {
     mIsNew = false;
+}
+
+bool TAlias::substitutionLoops(const QString& pattern, const QString& substitution)
+{
+    if (pattern.isEmpty() || substitution.isEmpty()) {
+        return false;
+    }
+    const QRegularExpression regex(pattern);
+    if (!regex.isValid()) {
+        return false;
+    }
+    return regex.match(substitution).capturedStart() != -1;
 }
 
 void TAlias::updateModuleMembership()

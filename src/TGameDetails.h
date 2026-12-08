@@ -83,7 +83,7 @@ public:
     }
 
     // clang-format off
-    // games are to be added here in alphabetical order, except the tutorial which should be first
+    // The connection dialog lists the games in this order: keep the tutorial first for new players and append new games
     inline static const QList<GameDetail> scmDefaultGames = {
             { qsl("Mudlet Tutorial"),
             qsl("localhost"),
@@ -998,6 +998,63 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
                  "\n\n"
                  "The server is MIT-licensed and self-hostable, so you can run your own world "
                  "and invite people to it. New players welcome."),
+             GameDetail::OwnUi::ClientGui},
+            {qsl("Realm of Magic"),
+             qsl("realmofmagic.org"),
+             4000,
+             false,
+             qsl("<a href='https://realmofmagic.org/'>Website</a><br>"
+                 "<a href='https://realmofmagic.org/lore'>Wiki</a>"),
+             qsl(":/icons/realmofmagic_480x120.png"),
+             qsl("Realm of Magic is a free text-based fantasy role-playing game that has been running "
+                 "since 1993. Its social heart is Moonglow, a harbour town where adventurers meet, trade "
+                 "and set out from."
+                 "\n\n"
+                 "Learn spells and alchemy, fight your way through more than fifty scripted quests and "
+                 "randomly generated assignments, join quests the immortals run live, and help defend "
+                 "the coast when the vikings raid. Join an order or a family, or take on a role such as "
+                 "judge or lord of the realm."
+                 "\n\n"
+                 "Role play is encouraged, with detailed character descriptions and an extended emote "
+                 "command. A reduced-text port, 4002, is there for players using a screen reader."),
+             GameDetail::OwnUi::ClientGui},
+            {qsl("RetroMUD"),
+             qsl("retromud.org"),
+             3000,
+             false,
+             qsl("<a href='https://www.retromud.org/'>Website</a>"),
+             qsl(":/icons/retromud_480x120.png"),
+             qsl("RetroMUD is a free text-based fantasy online role-playing game, with over 100 levels "
+                 "of play, a huge range of character advancement options, and dozens of quests across "
+                 "six different worlds. It's like six games in one."
+                 "\n\n"
+                 "New Mudlet profiles get the RetroMUD interface and mapper, with health bars, a "
+                 "party panel, chat tabs and maps of the guilds. Type rmap autoupdate off to stop "
+                 "them updating themselves."
+                 "\n\n"
+                 "It's not just a game, it's an attitude. New players welcome."),
+             GameDetail::OwnUi::BundledLoader}, // RetroBootstrap installs retromud-mapper and retromud-gui
+            {qsl("Times of Chaos"),
+             qsl("timesofchaos.com"),
+             9443,
+             true,
+             qsl("<a href='https://timesofchaos.com'>Website</a>"),
+             qsl(":/icons/timesofchaos_480x120.png"),
+             qsl("Times of Chaos is a long-running free fantasy hack-and-slash MUD, with nearly "
+                 "7,800 rooms across about 95 areas, levels up to 59 with remorts, and six classes, "
+                 "each with its own guild."
+                 "\n\n"
+                 "Take on quests and dailies, collect achievements, visit the seasonal holiday "
+                 "fairs, build a player castle or work through a Zelda-inspired dungeon chain. New "
+                 "players start in a guided Mud School, with tutorial hints along the way."
+                 "\n\n"
+                 "In Mudlet the game's own interface installs and updates itself through GMCP "
+                 "Client.GUI: health, mana, endurance and experience gauges, a sidebar for your "
+                 "character, buffs, quests and combat, tabbed chat, and a mapper fed by GMCP "
+                 "Room.Info with click-to-walk. GA is sent after every prompt, and tocgui off "
+                 "turns the interface off again."
+                 "\n\n"
+                 "New players welcome."),
              GameDetail::OwnUi::ClientGui},
             };
     // clang-format on

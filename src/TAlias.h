@@ -35,11 +35,14 @@
 #include <QVector>
 #include <QtGlobal>
 
+#include <vector>
+
 #define PCRE2_CODE_UNIT_WIDTH 8
 #include <pcre2.h>
 #include <QCoreApplication>
 
 class Host;
+struct AliasPreviewMatch;
 
 
 class TAlias : public Tree<TAlias>
@@ -62,15 +65,20 @@ public:
     bool setScript(const QString& script);
     QString getRegexCode() const { return mRegexCode; }
     void setRegexCode(const QString&);
+    const QString& regexError() const { return mRegexError; }
+    const QString& scriptError() const { return mScriptError; }
     void setCommand(const QString& command) { mCommand = command; }
     QString getCommand() const { return mCommand; }
     QString packageName(TAlias* pAlias);
     bool checkIfNew();
     void unmarkAsNew();
-
-
+    // Whether the substitution would match the pattern, so the alias would call itself forever. Neither an invalid
+    // pattern (its compile error says what is wrong) nor an empty substitution (it sends nothing) can loop.
+    static bool substitutionLoops(const QString& pattern, const QString& substitution);
 
     bool match(const QByteArray& haystack);
+    // What match() would fire on, without running a script, touching Lua or writing to this alias
+    void collectPreviewMatches(const QByteArray& haystack, pcre2_match_data* pMatchData, pcre2_match_context* pMatchContext, std::vector<AliasPreviewMatch>& matches) const;
     bool registerAlias();
 
     TAlias() = default;
@@ -78,6 +86,8 @@ public:
     QString mName;
     QString mCommand;
     QString mRegexCode;
+    QString mRegexError;
+    QString mScriptError;
     QSharedPointer<pcre2_code> mpRegex;
     QSharedPointer<pcre2_match_data> mpMatchData;
     bool mRegexJitCompiled = false;
@@ -115,7 +125,7 @@ inline QDebug& operator<<(QDebug& debug, const TAlias* alias)
     debug.nospace() << ", command=" << alias->getCommand();
     debug.nospace() << ", regexCode=" << alias->getRegexCode();
     debug.nospace() << ", funcName=" << alias->mFuncName;
-    debug.nospace() << ", script is in: " << (alias->mRegisteredAnonymousLuaFunction ? "string": "Lua function");
+    debug.nospace() << ", script is in: " << (alias->mRegisteredAnonymousLuaFunction ? "string" : "Lua function");
     debug.nospace() << ", script=" << alias->getScript();
     debug.nospace() << ", registeredAnonymousLuaFunction=" << alias->mRegisteredAnonymousLuaFunction;
     debug.nospace() << ')';

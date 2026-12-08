@@ -2058,12 +2058,12 @@ void T2DMap::slot_setPlayerLocation()
         // No need to check it is a DIFFERENT room - that is taken care of by en/dis-abling the control
         mpMap->mRoomIdHash[mpMap->mProfileName] = _newRoomId;
         mpMap->mNewMove = true;
-        TEvent manualSetEvent{};
-        manualSetEvent.mArgumentList.append(QLatin1String("sysManualLocationSetEvent"));
-        manualSetEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
-        manualSetEvent.mArgumentList.append(QString::number(_newRoomId));
-        manualSetEvent.mArgumentTypeList.append(ARGUMENT_TYPE_NUMBER);
-        mpHost->raiseEvent(manualSetEvent);
+        TEvent locationSetEvent{};
+        locationSetEvent.mArgumentList.append(QLatin1String("sysMapLocationSet"));
+        locationSetEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+        locationSetEvent.mArgumentList.append(QString::number(_newRoomId));
+        locationSetEvent.mArgumentTypeList.append(ARGUMENT_TYPE_NUMBER);
+        mpHost->raiseEventWithOldName(locationSetEvent);
         mpMap->updatePlayerArea(areaId);
     }
 }
@@ -2079,11 +2079,11 @@ void T2DMap::slot_toggleMapViewOnly()
         // state matches the local copy (so it gets saved with the profile):
         mpHost->mMapViewOnly = mMapViewOnly;
         TEvent mapModeEvent{};
-        mapModeEvent.mArgumentList.append(QLatin1String("mapModeChangeEvent"));
+        mapModeEvent.mArgumentList.append(QLatin1String("sysMapModeChanged"));
         mapModeEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
         mapModeEvent.mArgumentList.append(mMapViewOnly ? qsl("viewing") : qsl("editing"));
         mapModeEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
-        mpHost->raiseEvent(mapModeEvent);
+        mpHost->raiseEventWithOldName(mapModeEvent);
 
         update();
     }
@@ -2323,8 +2323,12 @@ void T2DMap::slot_showPropertiesDialog()
         return;
     }
 
-    // No need to show if dialog is already shown
+    // The dialog is not modal and may be behind the main window, so asking for it again brings it back, still on the
+    // rooms it was opened on
     if (mpDlgRoomProperties) {
+        mpDlgRoomProperties->show();
+        mpDlgRoomProperties->raise();
+        mpDlgRoomProperties->activateWindow();
         return;
     }
 
@@ -3160,10 +3164,23 @@ void T2DMap::slot_configureAreas()
             }
         }
 
+        // As deleteArea() is refused then: its children move up a level, and an export between areas would save parents
+        // that never were the map's at one time. Checked after the question, which an export may have started under
+        if (mpMap->mapOperationInProgress()) {
+            //: Warning shown when deleting an area from the "Configure Areas" dialog while the map is being loaded or saved
+            QMessageBox::warning(dialog, tr("Delete failed"), tr("The map is being loaded or saved. Try again once that is done."));
+            return;
+        }
+        // A sysAreaParentChanged handler may load another map or delete this one while the area goes, as in deleteArea()
+        const unsigned int generation = mpMap->mpRoomDB->mapGeneration();
         const bool removed = mpMap->mpRoomDB->removeArea(areaId);
         if (!removed) {
             //: Warning message shown when trying to delete an area fails.
             QMessageBox::warning(dialog, tr("Delete failed"), tr("Unable to delete area."));
+            return;
+        }
+        if (!mpMap->mpRoomDB || mpMap->mpRoomDB->mapGeneration() != generation) {
+            repopulate();
             return;
         }
         mpMap->setUnsaved(__func__);

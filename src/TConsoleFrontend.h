@@ -96,6 +96,9 @@ public:
     // A command line is named: an empty name or "main" is this console's own, any other one made by
     // createCommandLine() or a mini console's. Each operation fails for a name that is none of those.
     virtual std::pair<bool, QString> setCmdLineStyleSheet(const QString& name, const QString& styleSheet) = 0;
+    // Resetting gives this console's own Host::defaultCommandLinePlaceholder() and any other none
+    virtual bool setCommandLinePlaceholder(const QString& name, const QString& text) = 0;
+    virtual bool resetCommandLinePlaceholder(const QString& name) = 0;
     virtual bool replaceCommandLineText(const QString& name, const QString& text) = 0;
     virtual bool appendCommandLineText(const QString& name, const QString& text) = 0;
     virtual bool clearCommandLine(const QString& name) = 0;
@@ -115,7 +118,6 @@ public:
     // A console's own command line, by the console's name; created the first time it is shown.
     virtual bool setWindowCommandLineVisible(const QString& name, bool visible) = 0;
     // These act on this console's own command line.
-    virtual void setCommandLinePlaceholderText(const QString& text) = 0;
     virtual void updateCommandLineSpellCheck(bool enabled) = 0;
     virtual void setCommandLineText(const QString& text) = 0;
     // Raises and focuses the command line the player used last, or this console's own when none is on record.
@@ -219,6 +221,8 @@ public:
     virtual QFont displayFont() const = 0;
     // The font of the main console's text, which a profile style sheet can make other than displayFont()
     virtual QFont mainTextFont() const { return displayFont(); }
+    // Physical pixels per logical pixel where the main window is drawn
+    virtual double mainWindowPixelRatio() const { return 1.0; }
     virtual void setFont(const QFont& font) = 0;
     virtual void setFontSize(int size) = 0;
 
@@ -232,7 +236,7 @@ public:
 
     // An embedded mapper, in the user window windowname names, else on this console for an empty name or
     // "main"; any other name fails, as does a map dock on screen, while a hidden one is removed. The first
-    // raises mapOpenEvent, loading the profile's map if none is loaded; later calls move and resize it.
+    // raises sysMapWindowOpened, loading the profile's map if none is loaded; later calls move and resize it.
     virtual std::pair<bool, QString> createMapper(const QString& windowname, int x, int y, int width, int height) = 0;
     // The map dock, for when nothing draws the map: made hidden around a new mapper that then does.
     virtual void createMapperDock(const QString& title, const QString& objectName) = 0;

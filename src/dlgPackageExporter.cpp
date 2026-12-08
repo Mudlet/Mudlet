@@ -43,6 +43,7 @@
 #include <QSaveFile>
 #include <QtConcurrentRun>
 #include <QAbstractItemModel>
+#include <QCheckBox>
 #include <QDesktopServices>
 #include <QDirIterator>
 #include <QFileDialog>
@@ -176,6 +177,7 @@ dlgPackageExporter::dlgPackageExporter(QWidget* parent, Host* pHost)
     te_parent->mPlainDescription = ui->textEdit_description->toPlainText();
 
     buildShell();
+    connect(mpCheckBox_mobile, &QCheckBox::toggled, this, &dlgPackageExporter::refreshStartOverButton);
 
     populateDependencies();
     syncDependencyChips();
@@ -207,6 +209,9 @@ dlgPackageExporter::dlgPackageExporter(QWidget* parent, Host* pHost)
 
     applyPackageExporterShellStyle();
     connect(mudlet::self(), &mudlet::signal_appearanceChanged, this, &dlgPackageExporter::slot_applyAppearance);
+    uiDesign::restyleOnInputHeightChange({ui->widget_newOrExistingPackageName, mpDetailsColumn, mpFoot}, this, [this]() {
+        applyPackageExporterShellStyle();
+    });
 
     // Last: the description must already hold its template
     mFreshDescription = ui->textEdit_description->toPlainText();
@@ -463,6 +468,15 @@ void dlgPackageExporter::buildDetailsColumn()
     ui->comboBox_dependencies->hide();
     pColumn->addLayout(stackedField(ui->label_requiredPackages, mpChipRow_dependencies));
 
+    mpCheckBox_mobile = new QCheckBox(mpDetailsColumn);
+    mpCheckBox_mobile->setObjectName(qsl("exporterMobile"));
+    //: Package exporter - check box saying the package's windows, labels and other interface also work on a phone's small screen
+    mpCheckBox_mobile->setText(tr("Its interface fits a phone screen (Mudlet for Android, Mudlet Web)"));
+    //: Package exporter - tooltip on the check box saying the package's interface suits a phone
+    mpCheckBox_mobile->setToolTip(tr("Leave this off if its windows, labels or gauges need a large screen: on a phone they can then be left out unless the player asks for them. "
+                                     "Its commands, buttons and maps are shown either way."));
+    pColumn->addWidget(mpCheckBox_mobile);
+
     //: Package exporter - word over the package's full description
     ui->label_detailedDescription->setText(tr("Description"));
     mpLabel_descriptionHint = new QLabel(mpDetailsColumn);
@@ -499,7 +513,6 @@ void dlgPackageExporter::buildIconRow()
     ui->pushButton_addIcon->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Fixed);
     ui->pushButton_removeIcon->setText(QString());
     ui->pushButton_removeIcon->setMaximumWidth(QWIDGETSIZE_MAX);
-    ui->pushButton_removeIcon->setFixedSize(uiDesign::scmInputHeight, uiDesign::scmInputHeight);
     //: Package exporter - the button that takes the chosen picture off the package again, read out to a screen reader and shown as its tooltip
     const QString removeIconWord = tr("Remove the icon");
     ui->pushButton_removeIcon->setAccessibleName(removeIconWord);
@@ -892,9 +905,10 @@ void dlgPackageExporter::applyPackageExporterShellStyle()
     const QString captionSize = QString::number(uiDesign::typeSize(uiDesign::TypeStep::Caption));
     const QString hairline = QString::number(uiDesign::scmInputBorderWidth);
 
+    const int topRowHeight = uiDesign::inputContentHeight(ui->widget_newOrExistingPackageName);
     ui->widget_newOrExistingPackageName->setStyleSheet(qsl("#widget_newOrExistingPackageName { background-color: %1; }").arg(tokens.page.name())
-                                                       + uiDesign::inputStyleSheet(tokens, qsl("#widget_newOrExistingPackageName"))
-                                                       + uiDesign::buttonStyleSheet(tokens, qsl("#widget_newOrExistingPackageName")));
+                                                       + uiDesign::inputStyleSheet(tokens, topRowHeight, qsl("#widget_newOrExistingPackageName"))
+                                                       + uiDesign::buttonStyleSheet(tokens, topRowHeight, qsl("#widget_newOrExistingPackageName")));
 
     // A transparent hairline on the filled count chip, so it does not shift when emptied
     const QString leftRules =
@@ -933,9 +947,10 @@ void dlgPackageExporter::applyPackageExporterShellStyle()
                                     qsl("#exporterDescriptionHint"),
                                     qsl("#exporterAssetsHint"),
                                     qsl("#exporterAssetsDropHint")};
+    const int detailsHeight = uiDesign::inputContentHeight(mpDetailsColumn);
     const QString rightRules =
-            qsl("#exporterDetailsColumn { background-color: %1; }").arg(tokens.page.name()) + uiDesign::inputStyleSheet(tokens, qsl("#exporterDetailsColumn"))
-            + uiDesign::buttonStyleSheet(tokens, qsl("#exporterDetailsColumn")) + uiDesign::choiceStyleSheet(tokens, qsl("#exporterDetailsColumn")) + captionLabels.join(qsl(", "))
+            qsl("#exporterDetailsColumn { background-color: %1; }").arg(tokens.page.name()) + uiDesign::inputStyleSheet(tokens, detailsHeight, qsl("#exporterDetailsColumn"))
+            + uiDesign::buttonStyleSheet(tokens, detailsHeight, qsl("#exporterDetailsColumn")) + uiDesign::choiceStyleSheet(tokens, qsl("#exporterDetailsColumn")) + captionLabels.join(qsl(", "))
             + qsl(" { color: %1; background: transparent; font-size: %2pt; }").arg(tokens.mutedText.name(), captionSize)
             + qsl("#exporterDetailsHeading { color: %1; background: transparent; }").arg(tokens.mutedText.name())
             // Dashed, not the input recipe's solid hairline: the dashed edge says it takes a drop
@@ -950,6 +965,9 @@ void dlgPackageExporter::applyPackageExporterShellStyle()
             // Last: the chip rules and the caption rule are equally specific, so the later wins
             + uiDesign::ChipRow::styleSheetFor(tokens);
     mpDetailsColumn->setStyleSheet(rightRules);
+    // Square, and as tall as the button beside it
+    const int removeIconSide = uiDesign::inputHeight(mpDetailsColumn);
+    ui->pushButton_removeIcon->setFixedSize(removeIconSide, removeIconSide);
 
     // A QTextDocument takes its colours only from its own default stylesheet
     ui->textEdit_description->document()->setDefaultStyleSheet(qsl("body { color: %1; }"
@@ -965,7 +983,7 @@ void dlgPackageExporter::applyPackageExporterShellStyle()
                                                                             QString::number(uiDesign::typeSize(uiDesign::TypeStep::Body))));
 
     const QString footRules = qsl("#exporterFoot { background-color: %1; border-top: %2px solid %3; }").arg(tokens.page.name(), hairline, tokens.separator.name())
-                              + uiDesign::buttonStyleSheet(tokens, qsl("#exporterFoot"))
+                              + uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(mpFoot), qsl("#exporterFoot"))
                               + qsl("#exporterSaveCaption { color: %1; background: transparent; font-size: %2pt; }").arg(tokens.mutedText.name(), captionSize)
                               + qsl("#exporterSavePath { color: %1; background: transparent; }").arg(tokens.text.name());
     mpFoot->setStyleSheet(footRules);
@@ -1008,6 +1026,7 @@ void dlgPackageExporter::applyPackageExporterShellStyle()
     for (QWidget* pContainer : {ui->widget_newOrExistingPackageName, mpSelectionColumn, mpDetailsColumn, mpFoot}) {
         uiDesign::keepClickFocusOffControls(pContainer);
         uiDesign::letPopupsTakeTheFieldsCorner(pContainer);
+        uiDesign::lineUpNumberBoxesWithFields(pContainer);
     }
 
     // Last: it measures off the fonts and borders set above
@@ -1139,7 +1158,7 @@ void dlgPackageExporter::setModuleCreationMode(bool isModule)
                                                   "    more output        -- for code blocks\n\n"
                                                   "### See Also\n\n"
                                                   "Further reading material, e.g., links to documentation or forum posts.\n\n"
-                                                  "* https://wiki.mudlet.org/w/Manual:Modules"));
+                                                  "* https://wiki.mudlet.org/w/Manual:Mudlet_Packages"));
 
         // In this mode startOver() puts back the module template, not the package one
         mFreshDescription = ui->textEdit_description->toPlainText();
@@ -1476,6 +1495,7 @@ void dlgPackageExporter::slot_packageChanged(int index)
     const QString version = packageInfo.value(qsl("version"));
     ui->lineEdit_version->setText(version);
     ui->lineEdit_helpUrl->setText(packageInfo.value(qsl("helpURL")));
+    mpCheckBox_mobile->setChecked(mpHost->packageDeclaresMobile(packageName));
     populateDependencies(); // available dependencies, as opposed to required ones which is next
     const QStringList dependencies = packageInfo.value(qsl("dependencies")).split(QLatin1Char(','));
     ui->comboBox_dependencies->clear();
@@ -1516,7 +1536,7 @@ bool dlgPackageExporter::formIsFresh() const
     // <= 0: in module mode the picker is emptied, which leaves it at -1
     return ui->lineEdit_packageName->text().isEmpty() && ui->packageList->currentIndex() <= 0 && ui->lineEdit_author->text() == mFreshAuthor && ui->lineEdit_title->text().isEmpty()
            && ui->lineEdit_helpUrl->text().isEmpty() && ui->lineEdit_version->text() == mFreshVersion && ui->textEdit_description->toPlainText() == mFreshDescription && mDescriptionImages.isEmpty()
-           && ui->comboBox_dependencies->count() == 0 && mPackageIconPath.isEmpty() && ui->listWidget_addedFiles->count() == 0 && countCheckedItems() == 0;
+           && ui->comboBox_dependencies->count() == 0 && !mpCheckBox_mobile->isChecked() && mPackageIconPath.isEmpty() && ui->listWidget_addedFiles->count() == 0 && countCheckedItems() == 0;
 }
 
 bool dlgPackageExporter::formHasTypedWords() const
@@ -1540,6 +1560,7 @@ void dlgPackageExporter::startOver()
     ui->lineEdit_author->setText(mFreshAuthor);
     ui->lineEdit_title->clear();
     ui->lineEdit_helpUrl->clear();
+    mpCheckBox_mobile->setChecked(false);
     ui->lineEdit_version->setText(mFreshVersion);
     ui->textEdit_description->setPlainText(mFreshDescription);
     mPlainDescription = mFreshDescription;
@@ -2470,6 +2491,9 @@ void dlgPackageExporter::writeConfigFile(const QString& stagingDirName, const QF
     appendToDetails(qsl("version"), ui->lineEdit_version->text());
     appendToDetails(qsl("helpURL"), normalizedHelpUrl());
     appendToDetails(qsl("dependencies"), dependencies.join(","));
+    if (mpCheckBox_mobile && mpCheckBox_mobile->isChecked()) {
+        appendToDetails(qsl("mobile"), qsl("yes"));
+    }
     const auto iso8601timestamp = utils::dateStamp();
     mPackageConfig.append(qsl("created = \"%1\"\n").arg(iso8601timestamp));
     mPackageComment.append(qsl("    created: %1\n").arg(iso8601timestamp));

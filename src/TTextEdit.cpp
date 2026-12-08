@@ -45,9 +45,11 @@
 #include "TTextProperties.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <span>
 #include <QResizeEvent>
 #include <QtEvents>
 #include <QtGlobal>
@@ -78,6 +80,77 @@
 
 using namespace std::chrono_literals;
 
+namespace {
+// Part of a cell, in eighths of its width and height
+struct CellPart
+{
+    quint8 left, right, top, bottom;
+};
+
+// The block elements (U+2580 to U+259F) that are solid rectangles; the shades
+// U+2591 to U+2593 are left to the font, whose dot pattern they are.
+qsizetype blockElementParts(const char16_t ch, std::array<CellPart, 2>& parts)
+{
+    constexpr CellPart upperLeft{0, 4, 0, 4}, upperRight{4, 8, 0, 4}, lowerLeft{0, 4, 4, 8}, lowerRight{4, 8, 4, 8};
+    constexpr CellPart upperHalf{0, 8, 0, 4}, lowerHalf{0, 8, 4, 8}, leftHalf{0, 4, 0, 8};
+    const auto one = [&parts](const CellPart part) {
+        parts[0] = part;
+        return 1;
+    };
+    const auto two = [&parts](const CellPart first, const CellPart second) {
+        parts[0] = first;
+        parts[1] = second;
+        return 2;
+    };
+    if (ch >= 0x2581 && ch <= 0x2588) {
+        // Lower one eighth up to full block
+        return one({0, 8, static_cast<quint8>(8 - (ch - 0x2580)), 8});
+    }
+    if (ch >= 0x2589 && ch <= 0x258F) {
+        // Left seven eighths down to left one eighth
+        return one({0, static_cast<quint8>(8 - (ch - 0x2588)), 0, 8});
+    }
+    switch (ch) {
+    case 0x2580:
+        return one(upperHalf);
+    case 0x2590:
+        return one({4, 8, 0, 8});
+    case 0x2594:
+        return one({0, 8, 0, 1});
+    case 0x2595:
+        return one({7, 8, 0, 8});
+    case 0x2596:
+        return one(lowerLeft);
+    case 0x2597:
+        return one(lowerRight);
+    case 0x2598:
+        return one(upperLeft);
+    case 0x2599:
+        return two(leftHalf, lowerRight);
+    case 0x259A:
+        return two(upperLeft, lowerRight);
+    case 0x259B:
+        return two(upperHalf, lowerLeft);
+    case 0x259C:
+        return two(upperHalf, lowerRight);
+    case 0x259D:
+        return one(upperRight);
+    case 0x259E:
+        return two(upperRight, lowerLeft);
+    case 0x259F:
+        return two(upperRight, lowerHalf);
+    default:
+        return 0;
+    }
+}
+
+QRectF cellPartRect(const QRect& cell, const CellPart& part)
+{
+    return QRectF(QPointF(cell.x() + cell.width() * part.left / 8.0, cell.y() + cell.height() * part.top / 8.0),
+                  QPointF(cell.x() + cell.width() * part.right / 8.0, cell.y() + cell.height() * part.bottom / 8.0));
+}
+} // namespace
+
 // Renders text on screen
 // Text data stored separately in a TBuffer
 TTextEdit::TTextEdit(TConsole* pC, QWidget* pW, TBuffer* pB, Host* pH, bool isLowerPane)
@@ -94,8 +167,9 @@ TTextEdit::TTextEdit(TConsole* pC, QWidget* pW, TBuffer* pB, Host* pH, bool isLo
     Q_ASSERT_X(mpHost, "TTextEdit::TTextEdit(...)", "mpHost is a nullptr");
     Q_ASSERT_X(mSearchHighlightFgColor != mSearchHighlightBgColor, "TTextEdit::TTextEdit(...)", "search highlight foreground and background colors must not be the same");
     setFont(mpHost->getDisplayFont());
-    mFontHeight = fontMetrics().height();
-    mFontWidth = fontMetrics().averageCharWidth();
+    mFontHeight = std::max(1, fontMetrics().height());
+    // Some fonts have no width at the smallest sizes, and the layout divides by it
+    mFontWidth = std::max(1, fontMetrics().averageCharWidth());
     if (pC->getType() != TConsole::CentralDebugConsole) {
 #if defined(DEBUG_CODEPOINT_PROBLEMS)
         // There is no point in setting this option on the Central Debug Console
@@ -130,6 +204,18 @@ TTextEdit::TTextEdit(TConsole* pC, QWidget* pW, TBuffer* pB, Host* pH, bool isLo
     mpScrollStoppedTimer->setSingleShot(true);
     mpScrollStoppedTimer->setInterval(150ms);
     connect(mpScrollStoppedTimer, &QTimer::timeout, this, &TTextEdit::slot_scrollStoppedTimeout);
+
+    mpDragScrollTimer = new QTimer(this);
+    mpDragScrollTimer->setInterval(50ms);
+    connect(mpDragScrollTimer, &QTimer::timeout, this, [this]() {
+        // A popup or another window can take the release, so the pane never sees it
+        if (!mMouseTracking || !isVisible() || !(QGuiApplication::mouseButtons() & Qt::LeftButton)) {
+            stopDragScroll();
+            return;
+        }
+        QMouseEvent move(QEvent::MouseMove, mDragScrollPos, mapToGlobal(mDragScrollPos), Qt::NoButton, Qt::LeftButton, QGuiApplication::keyboardModifiers());
+        mouseMoveEvent(&move);
+    });
 
     mpPaintPacer = new QTimer(this);
     mpPaintPacer->setSingleShot(true);
@@ -425,8 +511,8 @@ void TTextEdit::updateScreenView()
         return;
     }
 
-    mFontWidth = fontMetrics().averageCharWidth();
-    mFontHeight = fontMetrics().height();
+    mFontWidth = std::max(1, fontMetrics().averageCharWidth());
+    mFontHeight = std::max(1, fontMetrics().height());
     if (isHidden()) {
         return; //NOTE: otherwise mScreenHeight==0 would cause a floating point exception
     }
@@ -549,6 +635,10 @@ void TTextEdit::showNewLines()
             ti->setCursorPosition(totalCharacterCount);
             QAccessibleTextRemoveEvent event(this, totalCharacterCount, QString());
             QAccessible::updateAccessibility(&event);
+            return;
+        }
+
+        if (TLuaInterpreter::speechSilenced()) {
             return;
         }
 
@@ -1175,12 +1265,13 @@ int TTextEdit::paintGraphemeForeground(QPainter& painter, TGlyphCache& glyphCach
     /* Check for advanced underline styles and and for linked characters, for
      * those we draw decorations manually to support custom colors and advanced
      * underlines.*/
-    const bool hasLink = charStyle.linkIndex() > 0;
-    const bool useQtUnderline = (attributes & TChar::Underline)
-            && !(attributes & (TChar::UnderlineWavy | TChar::UnderlineDotted|  TChar::UnderlineDashed))
-            && !hasLink;
-    const bool useQtOverline = (attributes & TChar::Overline) && !hasLink;
-    const bool useQtStrikeOut = (attributes & TChar::StrikeOut) && !hasLink;
+    std::array<CellPart, 2> blockParts;
+    const qsizetype blockPartCount = grapheme.size() == 1 ? blockElementParts(grapheme.at(0).unicode(), blockParts) : 0;
+    // A filled block has no glyph for Qt to decorate, so its lines are drawn by hand as a link's are
+    const bool drawsPlainDecorations = charStyle.linkIndex() > 0 || blockPartCount > 0;
+    const bool useQtUnderline = (attributes & TChar::Underline) && !(attributes & (TChar::UnderlineWavy | TChar::UnderlineDotted | TChar::UnderlineDashed)) && !drawsPlainDecorations;
+    const bool useQtOverline = (attributes & TChar::Overline) && !drawsPlainDecorations;
+    const bool useQtStrikeOut = (attributes & TChar::StrikeOut) && !drawsPlainDecorations;
 
     // const bool isConcealed = attributes & TChar::Concealed;
     // const int altFontIndex = charStyle.alternateFont();
@@ -1209,6 +1300,14 @@ int TTextEdit::paintGraphemeForeground(QPainter& painter, TGlyphCache& glyphCach
         }
         painter.drawText(textRect, Qt::AlignCenter | Qt::TextDontClip | Qt::TextSingleLine, grapheme.toString());
         inkBottom = glyphCache.inkBottom(textRect, grapheme, style);
+    } else if (blockPartCount > 0) {
+        // Filled rather than drawn from the font: a font's block glyphs reach past
+        // the cell, and are placed by its advance rather than the cell width, so
+        // they sit a fraction of a pixel off the background fill of the same cell.
+        glyphCache.flush(painter);
+        for (const CellPart& part : std::span(blockParts).first(static_cast<size_t>(blockPartCount))) {
+            painter.fillRect(cellPartRect(textRect, part), effectiveFgColor);
+        }
     } else if (grapheme.size() != 1 || grapheme.at(0) != QChar::Space) {
         inkBottom = glyphCache.queueCentered(painter, textRect, grapheme, style, effectiveFgColor);
     }
@@ -1216,13 +1315,13 @@ int TTextEdit::paintGraphemeForeground(QPainter& painter, TGlyphCache& glyphCach
     // Draw custom decorations (colored underlines, overlines, strikethrough)
     if (attributes & (TChar::Underline | TChar::Overline | TChar::StrikeOut)) {
         glyphCache.flush(painter);
-        drawCustomDecorations(painter, effectiveFgColor, textRect, charStyle);
+        drawCustomDecorations(painter, effectiveFgColor, textRect, charStyle, drawsPlainDecorations);
     }
     // Rounded out, and a pixel more for antialiasing at the edge of the outline
     return std::max(qCeil(inkBottom) + 1, textRect.y() + textRect.height());
 }
 
-void TTextEdit::drawCustomDecorations(QPainter& painter, const QColor& defaultColor, const QRect& textRect, const TChar& charStyle) const
+void TTextEdit::drawCustomDecorations(QPainter& painter, const QColor& defaultColor, const QRect& textRect, const TChar& charStyle, const bool drawsPlainLines) const
 {
     const TChar::AttributeFlags attributes = charStyle.allDisplayAttributes();
 
@@ -1263,7 +1362,6 @@ void TTextEdit::drawCustomDecorations(QPainter& painter, const QColor& defaultCo
         bool isWavy = attributes & TChar::UnderlineWavy;
         bool isDotted = attributes & TChar::UnderlineDotted;
         bool isDashed = attributes & TChar::UnderlineDashed;
-        bool isLinked = linkIndex > 0;
 
         if (isWavy) {
             // Draw wavy underline
@@ -1299,8 +1397,8 @@ void TTextEdit::drawCustomDecorations(QPainter& painter, const QColor& defaultCo
             painter.drawLine(textRect.left(), underlineY, textRect.right(), underlineY);
 
         } else {
-            // Solid underline - draw for linked characters (Qt didn't draw them)
-            if (isLinked) {
+            // Solid underline, which Qt has not drawn
+            if (drawsPlainLines) {
                 pen.setStyle(Qt::SolidLine);
                 painter.setPen(pen);
                 painter.drawLine(textRect.left(), underlineY, textRect.right(), underlineY);
@@ -1308,8 +1406,8 @@ void TTextEdit::drawCustomDecorations(QPainter& painter, const QColor& defaultCo
         }
     }
 
-    // Draw overline decorations (only for linked characters since Qt draws them for non-linked)
-    if ((attributes & TChar::Overline) && linkIndex > 0) {
+    // Overline and strikethrough, which Qt has not drawn
+    if ((attributes & TChar::Overline) && drawsPlainLines) {
         QPen pen(overlineColor);
         pen.setWidth(lineWidth);
         pen.setStyle(Qt::SolidLine);
@@ -1317,8 +1415,7 @@ void TTextEdit::drawCustomDecorations(QPainter& painter, const QColor& defaultCo
         painter.drawLine(textRect.left(), overlineY, textRect.right(), overlineY);
     }
 
-    // Draw strikethrough decorations (only for linked characters since Qt draws them for non-linked)
-    if ((attributes & TChar::StrikeOut) && linkIndex > 0) {
+    if ((attributes & TChar::StrikeOut) && drawsPlainLines) {
         QPen pen(strikeoutColor);
         pen.setWidth(lineWidth);
         pen.setStyle(Qt::SolidLine);
@@ -2032,6 +2129,16 @@ void TTextEdit::mouseMoveEvent(QMouseEvent* event)
         return;
     }
 
+    // The lower pane never scrolls: a repeat there would only scroll the upper pane, and at the bottom edge close the split mid-drag
+    if (!mIsLowerPane && (eventPos.y() < 10 || eventPos.y() >= height() - 10)) {
+        mDragScrollPos = event->position();
+        if (!mpDragScrollTimer->isActive()) {
+            mpDragScrollTimer->start();
+        }
+    } else {
+        mpDragScrollTimer->stop();
+    }
+
     if (eventPos.y() < 10) {
         mpConsole->scrollUp(3);
     }
@@ -2358,8 +2465,19 @@ void TTextEdit::slot_popupMenu()
     mPopupLinkIndex = 0;
 }
 
+void TTextEdit::stopDragScroll()
+{
+    mpDragScrollTimer->stop();
+    mMouseTracking = false;
+}
+
 void TTextEdit::mousePressEvent(QMouseEvent* event)
 {
+    // A drag in either pane whose release went elsewhere would take this press for its button still held
+    if (event->button() == Qt::LeftButton) {
+        mpConsole->mUpperPane->stopDragScroll();
+        mpConsole->mLowerPane->stopDragScroll();
+    }
     //new event to get mouse position on the parent window
     auto eventPos = event->position().toPoint();
     auto eventGlobalPos = event->globalPosition().toPoint();
@@ -2377,9 +2495,8 @@ void TTextEdit::mousePressEvent(QMouseEvent* event)
         int x = 0;
         y = std::max(y, 0);
 
-        if (event->modifiers() & Qt::ControlModifier) {
-            mCtrlSelecting = true;
-        }
+        // Set either way: a release lost elsewhere leaves the last drag's value behind
+        mCtrlSelecting = event->modifiers().testFlag(Qt::ControlModifier);
 
         bool isOutOfbounds = false;
         if (!mCtrlSelecting && mpConsole->showTimeStamps()) {
@@ -3016,6 +3133,7 @@ void TTextEdit::mouseReleaseEvent(QMouseEvent* event)
     auto eventGlobalPos = event->globalPosition().toPoint();
     if (event->button() == Qt::LeftButton) {
         mMouseTracking = false;
+        mpDragScrollTimer->stop();
         mCtrlSelecting = false;
 
         // Clear active state on mouse release
@@ -3320,6 +3438,20 @@ void TTextEdit::moveEvent(QMoveEvent* event)
 
 void TTextEdit::wheelEvent(QWheelEvent* e)
 {
+    const bool resizesText = mpConsole->getType() & (TConsole::MainConsole | TConsole::UserWindow);
+    const Qt::KeyboardModifiers held = e->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier);
+    if (resizesText && held == Qt::ControlModifier && e->angleDelta().y() != 0) {
+        // A touchpad sends a step of 120 in many small parts
+        mTextSizeWheelRemainder += e->angleDelta().y();
+        const int steps = mTextSizeWheelRemainder / 120;
+        mTextSizeWheelRemainder -= steps * 120;
+        if (steps != 0) {
+            mpConsole->stepTextSize(steps);
+        }
+        e->accept();
+        return;
+    }
+
     // Make the speed up be half of the (upper pane) lines - need to round it so
     // that a decimal part does not make the end +/- value for up/down different
     // in magnitude:
@@ -3330,11 +3462,13 @@ void TTextEdit::wheelEvent(QWheelEvent* e)
     QPointF delta = e->angleDelta();
     // Convert to degrees:
     delta /= 8.0;
-    // Allow the control key to introduce a speed up - but also allow it to be
-    // overridden by a shift key to slow the scroll down to one line/character
-    // per click:
-    delta.rx() *= (e->modifiers() & Qt::ShiftModifier ? 1.0 : (e->modifiers() & Qt::ControlModifier ? xSpeedUp : 3.0));
-    delta.ry() *= (e->modifiers() & Qt::ShiftModifier ? 1.0 : (e->modifiers() & Qt::ControlModifier ? ySpeedUp : 3.0));
+    // Shift slows the scroll to one line/character per click and Control speeds it up, winning
+    // over Shift only where Control alone resizes the text, so that Ctrl+Shift is the fast scroll there:
+    const bool slow = e->modifiers().testFlag(Qt::ShiftModifier);
+    const bool fast = (e->modifiers() & Qt::ControlModifier) && (resizesText || !slow);
+    const double normalSpeed = slow ? 1.0 : 3.0;
+    delta.rx() *= (fast ? xSpeedUp : normalSpeed);
+    delta.ry() *= (fast ? ySpeedUp : normalSpeed);
     delta += mMouseWheelRemainder;
     // Convert to 15 degree steps and record them:
     int xDelta = qRound(delta.x() / 15.0);
@@ -3431,7 +3565,8 @@ int TTextEdit::bufferScrollDown(int lines)
 
 int TTextEdit::getColumnCount() const
 {
-    return qRound(width() / QFontMetricsF(font()).averageCharWidth());
+    const qreal charWidth = QFontMetricsF(font()).averageCharWidth();
+    return charWidth > 0 ? qRound(width() / charWidth) : drawnColumnCount();
 }
 
 // Cells are whole pixels wide, so getColumnCount()'s fractional width can

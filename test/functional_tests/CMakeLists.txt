@@ -73,6 +73,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     MainConsoleSelectionTest.cpp
     MainToolBarGlyphTest.cpp
     MainToolBarStyleTest.cpp
+    MenuBarGlyphTest.cpp
     TabDetachThresholdTest.cpp
     DetachedWindowDiscordButtonTest.cpp
     MainWindowSizeReportTest.cpp
@@ -121,6 +122,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     ScrollLostOnPartialRepaintTest.cpp
     ScrollUpShortBufferTest.cpp
     HorizontalWheelScrollTest.cpp
+    TextZoomTest.cpp
     ScrollBarContrastTest.cpp
     ScriptFileDialogTest.cpp
     OpaqueConsolePaintTest.cpp
@@ -203,6 +205,7 @@ set(TELNET_GROUP_TEST_SOURCES
     TelnetReconnectStateTest.cpp
     TelnetStringSequenceRecoveryTest.cpp
     TelnetTerminalTypeCycleTest.cpp
+    TelnetClientNameTest.cpp
     TelnetTlsPromptTest.cpp
     TOscTest.cpp
     MirrorToStdOutTest.cpp
@@ -254,7 +257,9 @@ set(EDITOR_GROUP_TEST_SOURCES
     EditorColumnFontTest.cpp
     EditorDefaultSizeTest.cpp
     EditorEventChipRowTest.cpp
+    EditorFindBarTest.cpp
     EditorFormShellTest.cpp
+    EditorGuidanceTest.cpp
     EditorGeometryWriteGuardTest.cpp
     EditorIconScaleTest.cpp
     EditorErrorLineLinkTest.cpp
@@ -263,6 +268,7 @@ set(EDITOR_GROUP_TEST_SOURCES
     ColorTriggerDialogTest.cpp
     EditorKeyCaptureTest.cpp
     EditorKeyGrabShortcutsTest.cpp
+    EditorKeyboardFocusTest.cpp
     EditorMinimumSizeTest.cpp
     EditorNoticeGlyphTest.cpp
     EditorNoticeSeamTest.cpp
@@ -285,6 +291,7 @@ set(EDITOR_GROUP_TEST_SOURCES
     PackageExporterTest.cpp
     EditorWindowPositionTest.cpp
     EventNamesTest.cpp
+    FocusFrameContrastTest.cpp
     LuaFunctionListLoadTest.cpp
     MissingEditorThemeTest.cpp
     ReadabilityAuditTest.cpp
@@ -306,11 +313,13 @@ set(EDITOR_GROUP_TEST_SOURCES
 
 # The map: its rooms and areas, its file format, and the mapper widget
 set(MAP_GROUP_TEST_SOURCES
+    AreaComboBoxTest.cpp
     EmbeddedMapperCreationTest.cpp
     MapAutosaveTest.cpp
     MapLabelColourWellTest.cpp
     FloatingMapKeyBindingTest.cpp
     ExitAppearanceTest.cpp
+    MapAreaNestingTest.cpp
     MapAreaReassignmentTest.cpp
     MapAreaSelectionTest.cpp
     MapCloseDuringImportTest.cpp
@@ -399,7 +408,9 @@ set(STARTERUI_GROUP_TEST_SOURCES
     TutorialInvitationFocusTest.cpp
     TutorialInvitationGateTest.cpp
     TutorialInvitationLayoutTest.cpp
+    TutorialProfileTest.cpp
     UiTourKeyboardTest.cpp
+    UiTourLoginTest.cpp
 )
 
 # The settings dialog: its sidebar-and-cards shell, the deep links into it, how
@@ -412,6 +423,7 @@ set(SETTINGS_GROUP_TEST_SOURCES
     SettingsDirtyApplyTest.cpp
     SettingsExperimentsTest.cpp
     SettingsHostLifecycleTest.cpp
+    SettingsInputLineFontNoticeTest.cpp
     SettingsInstantApplyTest.cpp
     SettingsLiveSyncTest.cpp
     SettingsMapControlsTest.cpp
@@ -441,13 +453,16 @@ set(TEARDOWN_GROUP_TEST_SOURCES
 )
 if(USE_HEADLESS)
     list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessSessionInputTest.cpp)
+    list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessSessionPlatformTest.cpp)
     list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessSessionCommandsTest.cpp)
     list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessRunnerTest.cpp HeadlessSessionTest.cpp HeadlessSessionMapTest.cpp)
     list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessSessionOutputTest.cpp)
     list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessSessionAreaTest.cpp)
     list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessSessionCompletionTest.cpp)
+    list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessSessionScriptsTest.cpp)
     list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessSessionLinksTest.cpp)
     list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessSessionWindowsTest.cpp)
+    list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessSessionPackageUiTest.cpp)
     list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessSessionWindowTextTest.cpp)
     list(APPEND TEARDOWN_GROUP_TEST_SOURCES HeadlessSessionTransportTest.cpp)
     list(APPEND TEARDOWN_GROUP_TEST_SOURCES BuiltinMudletLuaTest.cpp)
@@ -467,6 +482,7 @@ set(MEDIA_GROUP_TEST_SOURCES
     TAudioMixerTest.cpp
     TMediaPanTest.cpp
     TtsInterruptingSpeakTest.cpp
+    SpeechSilenceTest.cpp
     HeadlessMediaDebugTest.cpp
 )
 
@@ -626,6 +642,10 @@ add_test(NAME ProfileSwitchMiniconsoleTestFromDockHints
     COMMAND $<TARGET_FILE:functional_window_tests> ProfileSwitchMiniconsoleTest
         test_aUserWindowDockedBelowTheFrontMapDockReachesAHiddenProfile)
 list(APPEND allFunctionalTestNames ProfileSwitchMiniconsoleTestFromDockHints)
+# The block element fills again at 125%, where the edges between a block's parts fall between device pixels
+add_test(NAME GlyphOverflowTestAt125Percent
+    COMMAND $<TARGET_FILE:functional_window_tests> GlyphOverflowTest test_blockElementsFillExactlyTheirPartOfTheCell)
+list(APPEND allFunctionalTestNames GlyphOverflowTestAt125Percent)
 # The headless blocking calls run again on Qt's own Unix event dispatcher, which, as Windows' and macOS' do, sleeps
 # once it has sent what was posted, where glib's returns: an answer given from a posted event must still end the wait
 if(USE_HEADLESS AND CMAKE_SYSTEM_NAME STREQUAL "Linux")
@@ -781,6 +801,7 @@ endif()
 # A buffer's default font gives the same row count for its pane's stale and laid-out
 # heights at 96 DPI; 72 DPI tells them apart
 set_property(TEST WindowStateGettersTest APPEND PROPERTY ENVIRONMENT "QT_FONT_DPI=72")
+set_property(TEST GlyphOverflowTestAt125Percent APPEND PROPERTY ENVIRONMENT "QT_SCALE_FACTOR=1.25")
 
 # ResetProfileTest creates a full profile per test method, so it needs a longer
 # timeout than the default 60s
@@ -870,8 +891,9 @@ set_tests_properties(TelnetReconnectStateTest PROPERTIES TIMEOUT 300)
 set_tests_properties(MsdpMalformedDiagnosticTest PROPERTIES TIMEOUT 300)
 
 # TelnetLargeBurstTest boots a full profile and then waits out a 780 KB burst,
-# both of which sanitiser builds stretch well past the default budget.
-set_tests_properties(TelnetLargeBurstTest PROPERTIES TIMEOUT 300)
+# both of which sanitiser builds stretch well past the default budget, and a
+# loaded macOS runner took it to 282s
+set_tests_properties(TelnetLargeBurstTest PROPERTIES TIMEOUT 600)
 
 # TelnetLatePasswordTest boots a Mudlet and a profile for each of its cases and waits out the
 # auto-login timers in real time, which takes half the default budget without sanitisers and
@@ -899,11 +921,11 @@ set_tests_properties(GlyphOverflowTest PROPERTIES TIMEOUT 600)
 # also reconnects, so it needs a longer timeout
 set_tests_properties(TelnetCharsetNegotiationTest PROPERTIES TIMEOUT 300)
 
-# TelnetNewEnvironTest, TelnetOptionsReportTest, TelnetAtcpMspTest and
-# TelnetPasswordMaskTimeoutTest each boot a full profile, which is nearly all of
-# their runtime and the part a sanitizer and a loaded runner stretch, so they get
-# the same headroom as their neighbours
-set_tests_properties(TelnetNewEnvironTest TelnetOptionsReportTest TelnetAtcpMspTest TelnetPasswordMaskTimeoutTest PROPERTIES TIMEOUT 300)
+# TelnetNewEnvironTest, TelnetOptionsReportTest, TelnetAtcpMspTest,
+# TelnetPasswordMaskTimeoutTest and TelnetClientNameTest each boot a full profile,
+# which is nearly all of their runtime and the part a sanitizer and a loaded runner
+# stretch, so they get the same headroom as their neighbours
+set_tests_properties(TelnetNewEnvironTest TelnetOptionsReportTest TelnetAtcpMspTest TelnetPasswordMaskTimeoutTest TelnetClientNameTest PROPERTIES TIMEOUT 300)
 
 # ProfileLifecycleTest opens and closes several profiles, and every open is a
 # full profile load and every close a full save, so it needs a longer timeout
@@ -960,11 +982,11 @@ set_tests_properties(MapAreaReassignmentTest PROPERTIES TIMEOUT 300)
 
 # The settings tests build the whole preferences dialog once per test method,
 # and several of them wait out a quiet window to prove no apply happened
-set_tests_properties(SettingsAppearanceTest
-                     SettingsBannerTest
+set_tests_properties(SettingsBannerTest
                      SettingsDeepLinkTest
                      SettingsDirtyApplyTest
                      SettingsHostLifecycleTest
+                     SettingsInputLineFontNoticeTest
                      SettingsInstantApplyTest
                      SettingsLiveSyncTest
                      SettingsMapControlsTest
@@ -973,6 +995,12 @@ set_tests_properties(SettingsAppearanceTest
                      SettingsSearchTest
                      SettingsShellNavigationTest
                      PROPERTIES TIMEOUT 300)
+# SettingsAppearanceTest takes ~200s on the macOS runner and hit 300s on a loaded one
+set_tests_properties(SettingsAppearanceTest PROPERTIES TIMEOUT 600)
+
+# SidebarToggleTest restyles the whole application several times in one case, which a
+# loaded macOS runner can stretch past the 60s default though it takes seconds when idle
+set_tests_properties(SidebarToggleTest PROPERTIES TIMEOUT 300)
 
 # PackageRepositoryDownloadTest passes in seconds, so this timeout is only ever
 # reached by a run that is already failing - and each of its QTRY assertions has
@@ -990,6 +1018,13 @@ set_tests_properties(HostWidgetDecouplingTest PROPERTIES TIMEOUT 300)
 
 # ConsoleModelExtractionTest creates a fresh profile per test method, so it needs a longer timeout
 set_tests_properties(ConsoleModelExtractionTest PROPERTIES TIMEOUT 600)
+
+# The macOS runner runs ctest at twice its 3 cores beside the Lua suite, which takes
+# these from a ~35s median there to the 60s default or near it
+set_tests_properties(ReadabilityAuditTest EditorChromeTest PROPERTIES TIMEOUT 300)
+if(USE_3DMAPPER)
+    set_tests_properties(ModernMapperSceneTest Map3DViewEditingTest Map3DViewInteractionTest PROPERTIES TIMEOUT 300)
+endif()
 
 # ConnectionDialogOpenProfileTest waits out a real reconnect (15s budget) on top
 # of two profile loads and a full mudlet start under ASan, so the 60s default is
@@ -1030,7 +1065,9 @@ set_tests_properties(ScrollLostOnPartialRepaintTest PROPERTIES TIMEOUT 300)
 set_tests_properties(TelnetStringSequenceRecoveryTest PROPERTIES TIMEOUT 300)
 
 # CopyAsImageTest, MainConsoleSelectionTest and OpaqueConsolePaintTest create a fresh profile per test method, so they need a longer timeout
-set_tests_properties(CopyAsImageTest MainConsoleSelectionTest OpaqueConsolePaintTest PROPERTIES TIMEOUT 300)
+set_tests_properties(CopyAsImageTest OpaqueConsolePaintTest PROPERTIES TIMEOUT 300)
+# A loaded macOS runner took MainConsoleSelectionTest to 287s
+set_tests_properties(MainConsoleSelectionTest PROPERTIES TIMEOUT 600)
 
 # TDiscordModeTest drives the real discord-rpc library end-to-end. The library's
 # reconnect backoff is a process-global (60s ceiling) that the suite's

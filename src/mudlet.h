@@ -212,10 +212,14 @@ public:
     bool isControlsVisible() const;
     bool isGoingDown() { return mIsGoingDown; }
     bool quitting() const override { return mIsGoingDown; }
+    QString reconnectHint() const override;
     bool closeHeldOffByEventPump(Host*) const;
     Host* loadProfile(const QString&, const bool, const QString& saveFileName = QString());
     bool loadWindowLayout() override;
     bool layoutLoading() const override { return mIsLoadingLayout; }
+    bool restoringLayout() const { return mRestoringLayout; }
+    // While restoringLayout(), holds callback until Qt has finished, and drops it if context is gone by then
+    void callAfterLayoutRestore(QObject* context, std::function<void()> callback);
     enums::controlsVisibility menuBarVisibility() const { return mMenuBarVisibility; }
     bool canHideToolBar() const { return mMenuBarVisibility != enums::visibleNever; }
     bool migratePasswordsToProfileStorage();
@@ -238,6 +242,7 @@ public:
     void getOpenFileNameAsync(const QString& title, const QString& location, QObject* context, std::function<void(const std::optional<QString>&)> done) override;
     void getExistingDirectoryAsync(const QString& title, const QString& location, QObject* context, std::function<void(const std::optional<QString>&)> done) override;
     void clipboardTextAsync(QObject* context, std::function<void(const std::optional<QString>&)> done) override;
+    QString clipboardText() override;
     void setClipboardText(const QString& text) override;
     void readEarlySettings(const QSettings&);
     void readLateSettings(const QSettings&);
@@ -277,8 +282,10 @@ public:
     void restyleToolBarIcons();
     QMenu* replaceAboutWithUpdateButton(const QString& toolTip);
     void restyleMainToolBar();
+    void restyleMenuBar();
     static QString toolBarShellStyleSheet(const QString& barSelector);
     static bool sheetStylesToolBars(const QString& sheet);
+    static bool sheetStylesMenus(const QString& sheet);
     void setToolBarVisibility(enums::controlsVisibility);
     void showChangelogIfUpdated();
     void slot_showConnectionDialog();
@@ -398,6 +405,7 @@ public:
     int mEditorTreeWidgetIconSize = 0;
     bool mHasSavedLayout = false;
     bool mIsLoadingLayout = false;
+    bool mRestoringLayout = false;
     QStringList mOnlyShownPredefinedProfiles;
     QPointer<dlgAboutDialog> mpAboutDlg;
     QStringList mPackagesToInstallList;
@@ -412,9 +420,15 @@ public:
     bool mProcessingTelnetUri = false;
     bool mGameLinkQuestionOpen = false;
     QToolBar* mpMainToolBar = nullptr;
-    // Never set on the bar directly: restyleMainToolBar() appends it to the design's rules on the same widget
+    // Never set on the toolbar or the menu bar directly: restyleMainToolBar() and restyleMenuBar() put it after the
+    // design's rules on the same widget
     QString mMainToolBarProfileStyleSheet;
     QList<uiDesign::ActionGlyph> mToolBarGlyphs;
+    QList<uiDesign::ActionGlyph> mMenuGlyphs;
+    // As a script's sheet last filled the menus' rows, at rest and under the pointer: restyleMenuBar() walks the outline
+    // round a switched-on entry's icon to read on them
+    QColor mMenuRowFill;
+    QColor mMenuChosenRowFill;
     QPointer<ShortcutsManager> mpShortcutsManager;
     TTabBar* mpTabBar = nullptr;
     // More modern Desktop styles no longer include icons on the buttons in
@@ -422,17 +436,11 @@ public:
     // does use them - use this flag to determine whether we should apply our
     // icons to override some of them:
     bool mShowIconsOnDialogs = true;
-    // This is the state for the tri-state control on the preferences and
-    // means:
-    // Qt::PartiallyChecked = use the previous state set on application start
-    //    (set AA_DontShowIconsInMenus to inverse of mShowIconsOnMenuOriginally)
-    // Qt::Unchecked = icons are not used on menus (set AA_DontShowIconsInMenus
-    //    to false ourselves)
-    // Qt::Checked = icons are used on menus (set AA_DontShowIconsInMenus to
-    //    true ourselves)
+    // The "Show icons on menus" setting, kept in Mudlet.ini as its number. Qt::AA_DontShowIconsInMenus is the negative:
+    // PartiallyChecked (1) "Follow the system" sets it to !mShowIconsOnMenuOriginally, Unchecked (0) "Never" to true,
+    // Checked (2) "Always" to false
     Qt::CheckState mShowIconsOnMenuCheckedState = Qt::PartiallyChecked;
-    // Value of QCoreApplication::testAttribute(Qt::AA_DontShowIconsInMenus) on
-    // startup which the user may leave as is or force on or off:
+    // Whether menus showed icons at startup, before the setting was applied: !AA_DontShowIconsInMenus as Qt set it
     bool mShowIconsOnMenuOriginally = true;
     // Whether Mudlet was the active application at the last state change, so
     // sysApplicationFocusChangeEvent is raised on a change of that and not on
@@ -517,6 +525,7 @@ public slots:
     void slot_toggleReplay();
     void slot_toggleLogging();
     void slot_toggleEmergencyStop();
+    void slot_toggleSpeechSilenced();
     void slot_focusWindowChanged(QWindow*);
     void slot_tabDetachRequested(int index, const QPoint& globalPos);
     void slot_tabReattachRequested(const QString& tabName, int insertIndex = -1);
@@ -581,6 +590,7 @@ signals:
     void signal_setToolBarIconSize(int);
     void signal_setTreeIconSize(int);
     void signal_shortcutsChanged();
+    void signal_speechSilencedChanged(bool silenced);
     void signal_showIconsOnMenusChanged(const Qt::CheckState);
     void signal_showMapAuditErrorsChanged(bool);
     void signal_colouredIconsChanged(bool);
@@ -632,6 +642,7 @@ private:
     bool startMCPServer(bool enabled, quint16 port, QString& error);
 #endif
     void showUiTour(const bool skipIntroStep);
+    void showUiTourOnceLoggedIn(Host* pHost);
     static bool needsCustomDarkTheme();
     void closeHost(const QString&);
     void goingDown() { mIsGoingDown = true; }
@@ -663,6 +674,7 @@ private:
 
     inline static QPointer<mudlet> smpSelf = nullptr;
 
+    QList<std::pair<QPointer<QObject>, std::function<void()>>> mCallsAfterLayoutRestore;
 
     QString mDefaultStyle;
     // The portable.txt that named a data directory Mudlet could not use, and the
@@ -690,6 +702,7 @@ private:
     QKeySequence mKeySequenceToggleReplay;
     QKeySequence mKeySequenceToggleLogging;
     QKeySequence mKeySequenceToggleEmergencyStop;
+    QKeySequence mKeySequenceSilenceSpeech;
     QKeySequence mKeySequenceNextProfile;
     QKeySequence mKeySequencePreviousProfile;
     std::array<QKeySequence, 9> mKeySequencesSwitchToProfile;
@@ -791,6 +804,7 @@ private:
     QPointer<QShortcut> mpShortcutToggleReplay;
     QPointer<QShortcut> mpShortcutToggleLogging;
     QPointer<QShortcut> mpShortcutToggleEmergencyStop;
+    QPointer<QShortcut> mpShortcutSilenceSpeech;
     QPointer<QShortcut> mpShortcutNextProfile;
     QPointer<QShortcut> mpShortcutPreviousProfile;
     std::array<QPointer<QShortcut>, 9> mpShortcutsSwitchToProfile;

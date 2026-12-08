@@ -35,6 +35,10 @@
 #include "TTextEdit.h"
 #include "TEvent.h"
 #include "mudlet.h"
+#include "AliasUnit.h"
+#include "TAppFrontend.h"
+#include "TFeatureCallout.h"
+#include "uiDesign.h"
 
 #include <hunspell/hunspell.h>
 
@@ -48,6 +52,7 @@
 #include <QStyleOptionFrame>
 #include <QtMath>
 #include <QTextBlock>
+#include <QTimer>
 #include <algorithm>
 #include <chrono>
 
@@ -121,6 +126,7 @@ TCommandLine::TCommandLine(Host* pHost, const QString& name, enums::CommandLineT
     mRegularPalette.setColor(QPalette::Highlight, QColor(0, 0, 192));
     mRegularPalette.setColor(QPalette::HighlightedText, QColor(Qt::white));
     mRegularPalette.setColor(QPalette::Base, mpHost->mCommandLineBgColor);
+    setReadablePlaceholder(mRegularPalette);
 
     setPalette(mRegularPalette);
     //style subCommandLines by stylesheet
@@ -153,6 +159,155 @@ TCommandLine::TCommandLine(Host* pHost, const QString& name, enums::CommandLineT
 
     // Forward textChanged signal for hyperlink visibility triggers
     connect(this, &QPlainTextEdit::textChanged, this, &TCommandLine::commandLineTextChanged);
+
+    connect(this, &QPlainTextEdit::textChanged, this, [this]() {
+        mAliasTextEdited = true;
+        scheduleAliasHighlight();
+    });
+    // Aliases are enabled, disabled, created and killed from too many places to hear about each one, so the line
+    // in use rechecks itself
+    mpAliasRecheckTimer = new QTimer(this);
+    mpAliasRecheckTimer->setInterval(300);
+    connect(mpAliasRecheckTimer, &QTimer::timeout, this, &TCommandLine::refreshAliasHighlight);
+}
+
+void TCommandLine::scheduleAliasHighlight()
+{
+    // Still runs once with the setting off, to clear a tint already shown
+    if (mAliasHighlightPending || (mAliasHighlights.isEmpty() && !aliasHighlightEnabled())) {
+        return;
+    }
+    // Deferred, so a burst of edits makes one pass, and none walks the aliases while one of them is running
+    mAliasHighlightPending = true;
+    QTimer::singleShot(0, this, &TCommandLine::refreshAliasHighlight);
+}
+
+bool TCommandLine::aliasHighlightEnabled() const
+{
+    return mpHost && mpHost->mHighlightAliasesInInput;
+}
+
+void TCommandLine::offerAliasHighlightCallout()
+{
+    if (mAliasCalloutOffered || mType != enums::MainCommandLine || !mpHost || mpHost->mHighlightAliasesInInput) {
+        return;
+    }
+    mAliasCalloutOffered = true;
+    QPointer<Host> pHost = mpHost;
+    auto openSetting = [pHost]() {
+        if (pHost) {
+            TAppFrontend::instance()->showOptionsDialog(qsl("inputLine/checkBox_highlightAliasesInInput"), pHost.data());
+        }
+    };
+    //: Title of a balloon pointing at the input line, for a profile where tinting commands that would run an alias is turned off
+    const QString title = tr("See which commands run an alias");
+    //: Body of a balloon pointing at the input line, for a profile where tinting commands that would run an alias is turned off. Keep the <a> tags around the words that open Settings
+    const QString body = tr("Mudlet can tint the part of a command that would run one of your aliases as you type. Turn it on in <a href=\"settings\">Settings, on the Input line tab</a>.");
+    TFeatureCallout::maybeShow(qsl("aliasInputHighlight"), this, title, body, openSetting);
+}
+
+void TCommandLine::refreshAliasHighlight()
+{
+    mAliasHighlightPending = false;
+    QList<AliasHighlight> highlights;
+    const QString text = toPlainText();
+    // A setCmdLineAction() line hands its text to Lua, not to the aliases
+    const bool sentToAliases = mType == enums::MainCommandLine || !mActionFunction;
+    const bool enabled = aliasHighlightEnabled();
+    if (enabled && sentToAliases && !mpHost->isClosingDown()) {
+        const QString separator = mpHost->getCommandSeparator();
+        QList<std::pair<int, int>> segments;
+        auto addSegment = [&segments](const int segmentStart, const int segmentEnd) {
+            if (segmentEnd > segmentStart) {
+                segments.append({segmentStart, segmentEnd});
+            }
+        };
+        // Split as enterCommand() and Host::send() do: by line, then by the command separator
+        int lineStart = 0;
+        while (lineStart <= text.length()) {
+            int lineEnd = text.indexOf(QChar::LineFeed, lineStart);
+            if (lineEnd < 0) {
+                lineEnd = text.length();
+            }
+            if (separator.isEmpty()) {
+                addSegment(lineStart, lineEnd);
+            } else {
+                int segmentStart = lineStart;
+                while (segmentStart < lineEnd) {
+                    int segmentEnd = text.indexOf(separator, segmentStart);
+                    if (segmentEnd < 0 || segmentEnd + separator.length() > lineEnd) {
+                        segmentEnd = lineEnd;
+                    }
+                    addSegment(segmentStart, segmentEnd);
+                    segmentStart = segmentEnd + separator.length();
+                }
+            }
+            lineStart = lineEnd + 1;
+        }
+        // Past these a paste would rerun every alias over every command on each key, or cost its whole length in cache
+        if (segments.size() <= scmMaxAliasPreviewCommands && text.length() <= scmMaxAliasPreviewCacheLength) {
+            AliasUnit* pAliasUnit = mpHost->getAliasUnit();
+            const size_t aliasState = pAliasUnit->previewStateHash();
+            if (aliasState != mAliasPreviewState || mAliasPreviewCacheLength > scmMaxAliasPreviewCacheLength) {
+                mAliasPreviewCache.clear();
+                mAliasPreviewCacheLength = 0;
+                mAliasPreviewState = aliasState;
+            }
+            for (const auto& [segmentStart, segmentEnd] : std::as_const(segments)) {
+                const QString command = text.mid(segmentStart, segmentEnd - segmentStart);
+                auto cached = mAliasPreviewCache.constFind(command);
+                if (cached == mAliasPreviewCache.cend()) {
+                    QList<AliasHighlight> found;
+                    for (const auto& match : pAliasUnit->previewMatches(command)) {
+                        // A zero-width match still fires the alias, so show the whole command it fires on
+                        if (match.end > match.start) {
+                            found.append({match.start, match.end});
+                        } else {
+                            found.append({0, static_cast<int>(command.length())});
+                        }
+                    }
+                    cached = mAliasPreviewCache.insert(command, found);
+                    mAliasPreviewCacheLength += command.length();
+                }
+                for (const auto& highlight : *cached) {
+                    highlights.append({segmentStart + highlight.start, segmentStart + highlight.end});
+                }
+            }
+        }
+    }
+
+    if (text.isEmpty() || !enabled || !sentToAliases || !hasFocus()) {
+        mpAliasRecheckTimer->stop();
+    } else if (!mpAliasRecheckTimer->isActive()) {
+        mpAliasRecheckTimer->start();
+    }
+    QTextCharFormat format;
+    if (!highlights.isEmpty()) {
+        const QColor background = mpHost->mCommandLineBgColor;
+        const QColor accent = uiDesign::readableOn(background, uiDesign::themeTokens().accent, mpHost->mCommandLineFgColor, uiDesign::scmQuietMinimumRatio);
+        const QColor wash = uiDesign::blend(background, accent, uiDesign::scmAccentWashStrength);
+        format.setBackground(wash);
+        format.setForeground(uiDesign::readableOn(wash, accent, mpHost->mCommandLineFgColor, uiDesign::scmTextMinimumRatio));
+    }
+    // An ExtraSelection's cursor follows edits, so any edit - even one that leaves the same text - needs fresh ones
+    if (!mAliasTextEdited && highlights == mAliasHighlights && format == mAliasTintFormat) {
+        return;
+    }
+    mAliasTextEdited = false;
+    mAliasHighlights = highlights;
+    mAliasTintFormat = format;
+    QList<QTextEdit::ExtraSelection> selections;
+    if (!mAliasHighlights.isEmpty()) {
+        for (const auto& highlight : std::as_const(mAliasHighlights)) {
+            QTextEdit::ExtraSelection selection;
+            selection.cursor = QTextCursor(document());
+            selection.cursor.setPosition(highlight.start);
+            selection.cursor.setPosition(highlight.end, QTextCursor::KeepAnchor);
+            selection.format = format;
+            selections.append(selection);
+        }
+    }
+    setExtraSelections(selections);
 }
 
 TCommandLine::UserEditScope::UserEditScope(TCommandLine& line)
@@ -221,6 +376,13 @@ bool TCommandLine::claimsShortcutOverride(const QKeyEvent* ke) const
     // arrives, so a user binding on one is claimed here and runs off that KeyPress,
     // which a caller posts with pressClaimedControlTab() on macOS
     return keybindingWouldMatchProfileSwitchShortcut(ke);
+}
+
+void TCommandLine::setReadablePlaceholder(QPalette& palette)
+{
+    const QColor base = palette.color(QPalette::Base);
+    const QColor text = palette.color(QPalette::Text);
+    palette.setColor(QPalette::PlaceholderText, uiDesign::readableOn(base, uiDesign::blend(base, text, 0.5), text, uiDesign::scmQuietMinimumRatio));
 }
 
 void TCommandLine::pressClaimedControlTab([[maybe_unused]] QObject* receiver, [[maybe_unused]] const QKeyEvent* override)
@@ -295,6 +457,43 @@ void TCommandLine::editAndSpellCheck(QKeyEvent* keyEvent, const KeyEdit kind)
         mLastKeyEdit = kind;
         mLastKeyEditRevision = document()->revision();
         mLastKeyEditPosition = textCursor().position();
+    }
+}
+
+// Text from an input method, such as Chinese or Japanese, or a dead key, never arrives as a KeyPress
+void TCommandLine::processInputMethod(QEvent* event)
+{
+    const QString before = toPlainText();
+    {
+        // Outlives the edit block, as contentsChange waits for the block to close
+        const UserEditScope userEdit(*this);
+        // The committed text and the mark it leads to are one undo step, as for a typed key
+        const bool grouped = mpHost->getEnableSpellCheck();
+        QTextCursor editBlock = textCursor();
+        if (grouped) {
+            editBlock.beginEditBlock();
+        }
+        QPlainTextEdit::event(event);
+        if (toPlainText() != before) {
+            spellCheck();
+        }
+        if (grouped) {
+            editBlock.endEditBlock();
+            // A block edited inside an edit block is laid out only when its geometry is asked for
+            blockBoundingRect(textCursor().block());
+        }
+    }
+    // The text being composed is laid out in the line too, so it can wrap before it is committed
+    adjustHeight();
+
+    // The preedit is not in toPlainText(), so only an event that changed the committed text counts as an edit
+    const QString after = toPlainText();
+    if (after == before) {
+        return;
+    }
+    mHistoryBuffer = 0;
+    if (mCompletion.lineEdited(after)) {
+        mCompletion.restartHistoryWalk();
     }
 }
 
@@ -745,10 +944,22 @@ bool TCommandLine::event(QEvent* event)
             return false;
 
         case Qt::Key_0:
+            // Ctrl+0 picks the tenth game's tab while there is one
+            if (mudlet::self()->mpTabBar->count() < 10 && handleTextSizeKey(ke)) {
+                return true;
+            }
             if (handleCtrlTabChange(ke, 10)) {
                 return true;
             }
             return false;
+
+        case Qt::Key_Equal:
+        case Qt::Key_Plus:
+        case Qt::Key_Minus:
+            if (handleTextSizeKey(ke)) {
+                return true;
+            }
+            [[fallthrough]];
 
         default:
             // Process as a possible key binding if there are ANY modifiers
@@ -761,8 +972,12 @@ bool TCommandLine::event(QEvent* event)
         }
     }
 
-    if (event->type() == QEvent::KeyPress || event->type() == QEvent::InputMethod) {
-        // Keys that fell through the switch, a modified Space among them, and dead-key and IME composition
+    if (event->type() == QEvent::InputMethod) {
+        processInputMethod(event);
+        return true;
+    }
+    if (event->type() == QEvent::KeyPress) {
+        // Keys that fell through the switch, a modified Space among them
         const UserEditScope userEdit(*this);
         return QPlainTextEdit::event(event);
     }
@@ -771,6 +986,9 @@ bool TCommandLine::event(QEvent* event)
 
 void TCommandLine::focusInEvent(QFocusEvent* event)
 {
+    // Aliases may have been edited, enabled or disabled while the line was away
+    scheduleAliasHighlight();
+    offerAliasHighlightCallout();
     textCursor().movePosition(QTextCursor::Start);
     textCursor().movePosition(QTextCursor::Right, QTextCursor::KeepAnchor, mSelectedText.length());
 
@@ -797,6 +1015,7 @@ void TCommandLine::focusOutEvent(QFocusEvent* event)
         mSelectionStart = 0;
         mSelectedText.clear();
     }
+    mpAliasRecheckTimer->stop();
     QPlainTextEdit::focusOutEvent(event);
 }
 
@@ -1225,7 +1444,11 @@ void TCommandLine::enterCommand(QKeyEvent* event)
         if (mType != enums::MainCommandLine && mActionFunction) {
             mpHost->getLuaInterpreter()->callCmdLineAction(mActionFunction, command);
         } else {
+            const int notWrittenBefore = mpHost->mTelnet.gameCommandsNotWritten();
             mpHost->send(command);
+            if (mpHost->mTelnet.gameCommandsNotWritten() != notWrittenBefore) {
+                mpHost->mTelnet.reportTypedCommandNotSent();
+            }
             // A line handed to a Lua action is not the game's to answer
             mpHost->playerSentLineFromCommandLine();
         }
@@ -1500,6 +1723,33 @@ bool TCommandLine::handleCtrlTabChange(QKeyEvent* ke, int tabNumber)
     return false;
 }
 
+// Ctrl+= or Ctrl++ and Ctrl+- resize the text and Ctrl+0 resets it, as in a browser, unless the player bound the key
+bool TCommandLine::handleTextSizeKey(QKeyEvent* ke)
+{
+    // Shift is left out as some layouts need it for "+" or for the digits, and the keypad so its + and - work too
+    const Qt::KeyboardModifiers allExceptShiftAndKeypad = Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier | Qt::GroupSwitchModifier;
+    if ((ke->modifiers() & allExceptShiftAndKeypad) != Qt::ControlModifier) {
+        return false;
+    }
+
+    // As for the wheel, only the game window and user windows resize
+    if (!mpConsole || !(mpConsole->getType() & (TConsole::MainConsole | TConsole::UserWindow))) {
+        return false;
+    }
+
+    if (keybindingMatched(ke)) {
+        return true;
+    }
+
+    if (ke->key() == Qt::Key_0) {
+        mpConsole->resetTextSize();
+    } else {
+        mpConsole->stepTextSize(ke->key() == Qt::Key_Minus ? -1 : 1);
+    }
+    ke->accept();
+    return true;
+}
+
 void TCommandLine::recheckWholeLine()
 {
     if (!mpHost->getEnableSpellCheck()) {
@@ -1539,6 +1789,7 @@ void TCommandLine::setAction(const int func)
 {
     releaseFunc(mActionFunction, func);
     mActionFunction = func;
+    scheduleAliasHighlight();
 }
 
 void TCommandLine::resetAction()
@@ -1546,6 +1797,7 @@ void TCommandLine::resetAction()
     if (mActionFunction) {
         mpHost->getLuaInterpreter()->freeLuaRegistryIndex(mActionFunction);
         mActionFunction = 0;
+        scheduleAliasHighlight();
     }
 }
 

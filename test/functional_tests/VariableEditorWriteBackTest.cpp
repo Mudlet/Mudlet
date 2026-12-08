@@ -46,7 +46,6 @@
 #include "VarUnit.h"
 #include "VariableTreeDelegate.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgConnectionProfiles.h"
 #include "dlgSystemMessageArea.h"
 #include "dlgTriggerEditor.h"
@@ -970,7 +969,8 @@ private slots:
         QTest::mouseRelease(mpVariablesTree->viewport(), Qt::LeftButton, {}, corner);
 
         QCOMPARE(pC->checkState(0), Qt::Checked);
-        QCOMPARE(pB->checkState(0), Qt::Unchecked);
+        // b's box reads ticked too, as b goes into the save along with its table, but only the row pressed has an entry
+        QVERIFY2(!pVarUnit->savedVars.contains(qsl("tickHolder.b")), "the row that slid under the cursor was enrolled for saving");
         QVERIFY2(pVarUnit->savedVars.contains(qsl("tickHolder.c")), "the row ticked was not enrolled for saving");
 
         mpVariablesTree->setAnimated(wasAnimated);
@@ -989,6 +989,7 @@ private slots:
         mpEditor->repopulateVars();
         VarUnit* pVarUnit = mpHost->getLuaInterface()->getVarUnit();
         pVarUnit->savedVars.clear();
+        pVarUnit->leftOutVars.clear();
 
         QTreeWidgetItem* pHolder = findVariableItem({qsl("dragHolder")});
         QVERIFY2(pHolder, "the Variables view did not show the table holding the rows");
@@ -1014,7 +1015,7 @@ private slots:
         QCOMPARE(mpEditor->mpVarsMainArea->lineEdit_var_name->text(), qsl("c"));
         QCOMPARE(rowNames(pHolder), (QStringList{qsl("a0"), qsl("b"), qsl("c")}));
 
-        // The rename moved the rows, so the square is looked for again
+        // The rename moved the rows, so the box is looked for again
         QSignalSpy clickSpy(mpVariablesTree, &QTreeWidget::itemClicked);
         QTest::qWait(QApplication::doubleClickInterval() + 50);
         const QPoint cornerNow = saveBoxCorner(pC);
@@ -1033,6 +1034,7 @@ private slots:
         mpVariablesTree->setAnimated(wasAnimated);
         mpEditor->mpCurrentVarItem = nullptr;
         pVarUnit->savedVars.clear();
+        pVarUnit->leftOutVars.clear();
         execLua(qsl("dragHolder = nil"));
         mpEditor->repopulateVars();
     }
@@ -1117,7 +1119,7 @@ private:
         execLua(qsl("setmetatable(_G, {__newindex = function(t, k, v) rawset(t, k, v) if k == '%1' then waitForEvent('neverRaised', 300) end end})").arg(name));
     }
 
-    // VariableTreeDelegate answers a press anywhere inside the square it draws the save box as
+    // VariableTreeDelegate answers a press anywhere inside the check box it draws the save box as
     QPoint saveBoxCorner(QTreeWidgetItem* pItem)
     {
         mpVariablesTree->scrollToItem(pItem);
@@ -1127,19 +1129,19 @@ private:
             qWarning() << "saveBoxCorner(): the Variables tree is not drawn by its delegate";
             return {};
         }
-        const auto keptSquareOf = [this, pDelegate](QTreeWidgetItem* pRow) {
+        const auto keptBoxOf = [this, pDelegate](QTreeWidgetItem* pRow) {
             const QModelIndex index = mpVariablesTree->indexFromItem(pRow);
             return pDelegate->dotHitRect(pDelegate->rowOption(index), index);
         };
-        QRect tickArea = keptSquareOf(pItem);
-        // A row the profile cannot keep has no square, so the press goes where
+        QRect tickArea = keptBoxOf(pItem);
+        // A row the profile cannot keep has no box, so the press goes where
         // a sibling's is drawn
         for (int i = 0; tickArea.isNull() && pItem->parent() && i < pItem->parent()->childCount(); ++i) {
             QTreeWidgetItem* pSibling = pItem->parent()->child(i);
-            const QRect square = keptSquareOf(pSibling);
-            if (!square.isNull()) {
+            const QRect box = keptBoxOf(pSibling);
+            if (!box.isNull()) {
                 const int rowOffset = mpVariablesTree->visualItemRect(pItem).top() - mpVariablesTree->visualItemRect(pSibling).top();
-                tickArea = square.translated(0, rowOffset);
+                tickArea = box.translated(0, rowOffset);
             }
         }
         const QPoint corner(tickArea.left() + 1, tickArea.top() + 2);
@@ -1278,8 +1280,7 @@ private:
             QFAIL("No active host available for the test.");
         }
 
-        QSignalSpy spy2(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!spy2.wait(1s)) {
+        if (!TestProfile::waitForConnection(host)) {
             QFAIL("Could not connect with the host.");
         }
     }

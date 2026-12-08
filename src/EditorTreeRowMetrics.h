@@ -20,6 +20,8 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 
+#include "uiDesign.h"
+
 #include <QtCore/qnamespace.h>
 
 #include <algorithm>
@@ -39,12 +41,18 @@ inline constexpr qreal scmTreeDotCentreDiameter = 3.0;
 inline constexpr int scmTreeMarkHitSlack = 2;
 // The dot's square, so the chevron and the dot read as one row of marks
 inline constexpr int scmTreeChevronBox = 9;
+// Between the chevron's indentation step and the dot, and answered as the chevron: without it the first pixel
+// past the step is the dot's, and a click aimed at the chevron that drifts right switches the row off
+inline constexpr int scmTreeChevronDotGap = 4;
 inline constexpr qreal scmTreeChevronArm = 2.6;
 inline constexpr qreal scmTreeChevronPenWidth = 1.4;
 // Matches scmGlyphSize in SearchResultDelegate.cpp, the panel's other list
 inline constexpr int scmTreeMarkSize = 16;
+// The variables tree's kept mark at the dot's place is a form's check box. The sheet's size is the box inside its
+// hairline, and a style adds the hairline round that.
+inline constexpr int scmTreeKeptMarkSize = scmChoiceIndicatorSize + 2 * scmInputBorderWidth;
 // Left whether or not a row has a mark, so every row of a tree is one height
-inline constexpr int scmTreeSlotHeight = std::max({scmTreeMarkSize, scmTreeDotDiameter, scmTreeChevronBox});
+inline constexpr int scmTreeSlotHeight = std::max({scmTreeMarkSize, scmTreeDotDiameter, scmTreeKeptMarkSize, scmTreeChevronBox});
 inline constexpr int scmTreeFallbackIndentStep = 20;
 // The decoration key holds the depth, so a deep enough tree would otherwise grow the cache a level at a time
 inline constexpr int scmTreeDecorationCacheLimit = 256;
