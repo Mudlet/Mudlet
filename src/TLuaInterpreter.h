@@ -631,6 +631,9 @@ public:
     static int resetCmdLineAction(lua_State*);
     static int setCmdLineStyleSheet(lua_State*);
     static int getCmdLineStyleSheet(lua_State*);
+    static int setMainCommandLineGeometry(lua_State*);
+    static int resetMainCommandLineGeometry(lua_State*);
+    static int getMainCommandLineGeometry(lua_State*);
     static int setCmdLinePlaceholder(lua_State*);
     static int resetCmdLinePlaceholder(lua_State*);
     static int getCmdLinePlaceholder(lua_State*);

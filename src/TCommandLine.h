@@ -68,6 +68,8 @@ public:
     void removeBlacklist(const QString&);
     void clearBlacklist();
     void adjustHeight();
+    // The height that shows that many rows in full, frame and document margins included
+    int heightForRows(const int) const;
     TConsole* console() const;
     // Copies the last game window, miniconsole or user window selection while that window is visible, else the
     // one in this line's own console; false when there was nothing to copy
@@ -141,7 +143,6 @@ private:
     bool handleCtrlTabChange(QKeyEvent* key, int tabNumber);
     bool handleTextSizeKey(QKeyEvent*);
     void restoreHistory();
-    int heightForRows(const int) const;
     void centerRows();
     QMargins frameSides() const;
     void scheduleAliasHighlight();
