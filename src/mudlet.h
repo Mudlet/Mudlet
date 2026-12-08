@@ -520,6 +520,7 @@ public slots:
     void slot_toggleReplay();
     void slot_toggleLogging();
     void slot_toggleEmergencyStop();
+    void slot_toggleSpeechSilenced();
     void slot_focusWindowChanged(QWindow*);
     void slot_tabDetachRequested(int index, const QPoint& globalPos);
     void slot_tabReattachRequested(const QString& tabName, int insertIndex = -1);
@@ -584,6 +585,7 @@ signals:
     void signal_setToolBarIconSize(int);
     void signal_setTreeIconSize(int);
     void signal_shortcutsChanged();
+    void signal_speechSilencedChanged(bool silenced);
     void signal_showIconsOnMenusChanged(const Qt::CheckState);
     void signal_showMapAuditErrorsChanged(bool);
     void signal_colouredIconsChanged(bool);
@@ -693,6 +695,7 @@ private:
     QKeySequence mKeySequenceToggleReplay;
     QKeySequence mKeySequenceToggleLogging;
     QKeySequence mKeySequenceToggleEmergencyStop;
+    QKeySequence mKeySequenceSilenceSpeech;
     QKeySequence mKeySequenceNextProfile;
     QKeySequence mKeySequencePreviousProfile;
     std::array<QKeySequence, 9> mKeySequencesSwitchToProfile;
@@ -794,6 +797,7 @@ private:
     QPointer<QShortcut> mpShortcutToggleReplay;
     QPointer<QShortcut> mpShortcutToggleLogging;
     QPointer<QShortcut> mpShortcutToggleEmergencyStop;
+    QPointer<QShortcut> mpShortcutSilenceSpeech;
     QPointer<QShortcut> mpShortcutNextProfile;
     QPointer<QShortcut> mpShortcutPreviousProfile;
     std::array<QPointer<QShortcut>, 9> mpShortcutsSwitchToProfile;
