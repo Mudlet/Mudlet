@@ -631,6 +631,9 @@ public:
     static int resetCmdLineAction(lua_State*);
     static int setCmdLineStyleSheet(lua_State*);
     static int getCmdLineStyleSheet(lua_State*);
+    static int setCmdLinePlaceholder(lua_State*);
+    static int resetCmdLinePlaceholder(lua_State*);
+    static int getCmdLinePlaceholder(lua_State*);
     static int getImageSize(lua_State*);
     static int setLabelDoubleClickCallback(lua_State*);
     static int setLabelReleaseCallback(lua_State*);
@@ -821,6 +824,9 @@ public:
     static int alert(lua_State*);
     // See THeadlessSession::setScriptSpeech()
     static void setScriptSpeech(std::function<bool(const QString&)> speak);
+    // Application-wide: while set, ttsSpeak(), ttsQueue(), announce() and live-region labels say nothing and incoming text is not read out
+    static void setSpeechSilenced(bool silenced);
+    static bool speechSilenced();
 #ifdef QT_TEXTTOSPEECH_LIB
     static int ttsSpeak(lua_State*);
     static int ttsSkip(lua_State*);
