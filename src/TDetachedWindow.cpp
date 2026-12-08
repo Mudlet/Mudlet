@@ -3439,8 +3439,16 @@ void TDetachedWindow::slot_toggleCompactInputLine()
         return;
     }
 
-    auto host = pHostManager->getHost(mCurrentProfileName);
+    QPointer<Host> host = pHostManager->getHost(mCurrentProfileName);
     if (!host) {
+        return;
+    }
+
+    // A main command line a script placed elsewhere comes back to the footer first, leaving the setting as it was
+    if (host->consoleFrontend()->resetMainCommandLineGeometry()) {
+        if (host && mpMenuCompactInputLineAction) {
+            mpMenuCompactInputLineAction->setChecked(host->getCompactInputLine());
+        }
         return;
     }
 

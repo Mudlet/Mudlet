@@ -7531,6 +7531,13 @@ void mudlet::slot_compactInputLine(const bool state)
     // The setter runs the event handlers, which may close this profile, so the
     // host is held and re-checked rather than read off the member each time:
     QPointer<Host> pHost = mpCurrentActiveHost;
+    // A main command line a script placed elsewhere comes back to the footer first, leaving the setting as it was
+    if (pHost && pHost->consoleFrontend()->resetMainCommandLineGeometry()) {
+        if (pHost) {
+            dactionInputLine->setChecked(pHost->getCompactInputLine());
+        }
+        return;
+    }
     if (pHost) {
         pHost->setCompactInputLine(state);
         // Make sure players don't get confused when accidentally hiding buttons.

@@ -62,6 +62,7 @@ class TMainConsole : public TConsole, public TConsoleFrontend
 
     friend class PasswordEntryTest;
     friend class HostChildTeardownTest;
+    friend class MainCommandLinePlacementTest;
 
 public:
     explicit TMainConsole(Host*, QWidget* parent = nullptr);
@@ -263,6 +264,17 @@ public:
     std::optional<std::pair<bool, QString>> setWindowFontFamily(const QString& name, const QString& family, QFont::Weight weight) override;
     bool setWindowFontSize(const QString& name, int size) override;
     bool setWindowCommandLineVisible(const QString& name, bool visible) override;
+    std::pair<bool, QString> setMainCommandLineGeometry(const QString& windowname, int x, int y, int width, int height, int maxHeight) override;
+    bool resetMainCommandLineGeometry() override;
+    std::optional<std::pair<QString, QRect>> mainCommandLineGeometry() const override;
+    int mainCommandLineMaxHeight() const override { return mMainCommandLinePlacement.mMaxHeight; }
+    bool mainCommandLinePlaced() const override { return mMainCommandLinePlacement.mPlaced; }
+    // For TCommandLine::adjustHeight() while placed: as tall as its rows want, never shorter than the script asked,
+    // with the bottom edge where the script put it, moved inside its window, up to that window's top edge or the
+    // maxHeight
+    void fitPlacedCommandLine(int wantedHeight);
+    // Raises sysMainCommandLineHeightChanged when the line's height or the height its rows want has changed
+    void announceMainCommandLineHeight();
     TTextBox* textBoxWidget(const QString& name) const { return mTextBoxMap.value(name); }
     bool setTextBoxText(const QString& name, const QString& text) override;
     bool clearTextBox(const QString& name) override;
@@ -491,6 +503,47 @@ private:
     QPointer<TPasswordEntry> mpPasswordEntry;
     // What the open box took from the command line, not yet the player's hidden input
     QString mPasswordEntryTypedAhead;
+
+    // Where a script has placed the main command line, out of the footer row
+    struct MainCommandLinePlacement
+    {
+        bool mPlaced = false;
+        // "main" for the main window
+        QString mWindowName;
+        QRect mRect;
+        // 0 for none
+        int mMaxHeight = 0;
+        // As TCommandLine::adjustHeight() last measured the rows
+        int mWantedHeight = 0;
+        // Watches the user window or scroll box it is in; none in the main window
+        QPointer<QObject> mpWatcher;
+        bool mCheckPending = false;
+        bool mFitPending = false;
+        // The height and the wanted height last raised in sysMainCommandLineHeightChanged
+        std::optional<std::pair<int, int>> mAnnouncedHeights;
+        // While a handler of that event runs, or a placement is under way, so neither raises it from inside
+        bool mHeightsHeld = false;
+    };
+    MainCommandLinePlacement mMainCommandLinePlacement;
+    // Whether the line or its password box has the keyboard in its window, which is then cleared so that taking the
+    // line out of its parent does not hand the keyboard on to the next widget
+    bool takeMainCommandLineFocus(bool& windowActive);
+    void giveMainCommandLineFocus(bool windowActive);
+    // The asked rectangle moved, and if need be narrowed or shortened, into the widget the line is in
+    QRect shownMainCommandLineRect() const;
+    // Posted, as a scroll box sizes its content to the line, which would otherwise resize it again from inside
+    void fitMainCommandLineSoon();
+    void watchMainCommandLineParent();
+    void stopWatchingMainCommandLineParent();
+    void checkMainCommandLineParent();
+    void returnMainCommandLineToFoot();
+    // For a window about to be deleted later: the line comes back now, so scripts find it in the footer at once
+    void releaseMainCommandLineFrom(const QWidget* pWindow);
+    // Split from settleMainCommandLineInFoot() for a parent being deleted, which must not run scripts
+    void takeMainCommandLineBack();
+    void settleMainCommandLineInFoot();
+    // footerChanged when the line left or came back to the footer row, which resizes the main window
+    void raiseMainCommandLineMovedEvent(const QString& where, bool footerChanged);
 
     bool mEnableClose = false;
     bool mMainDisplayLayoutPending = false;
