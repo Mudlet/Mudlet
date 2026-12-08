@@ -47,6 +47,8 @@ struct TDocumentStyle
     int bodyLineHeight = 0;
     // One cell of the display font, as the grid measures it: what the console reports to the game and to scripts
     int monoCellWidth = 0;
+    // A glyph's own advance, which the text is drawn at; monoCellWidth is a whole-pixel average and can be short of it
+    qreal monoAdvance = 0;
     int monoCellHeight = 0;
     int blankHeight = 0;
     int ruleHeight = 0;
