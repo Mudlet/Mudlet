@@ -394,7 +394,7 @@ private:
     void arrangeColourCards();
     void reflowGeneralCards();
     void reflowPrivacyCards();
-    void reflowDisplayOptionsCard();
+    void reflowMainDisplayCards();
     void reflowCompatibilityCard();
     void fitColumn(QScrollArea* pScrollArea);
     // Rerun once a profile has filled the controls, which decide the widest card, and after a language change

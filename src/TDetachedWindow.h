@@ -271,6 +271,7 @@ private:
     QAction* mpMenuMuteMediaAction{nullptr};
     QAction* mpMenuMuteAPIAction{nullptr};
     QAction* mpMenuMuteGameAction{nullptr};
+    QAction* mpMenuSilenceSpeechAction{nullptr};
     QAction* mpMenuMultiViewAction{nullptr};
 
     // Toolbar buttons

@@ -1200,9 +1200,6 @@ you can use it but there could be issues with aligning columns of text</string>
            <verstretch>0</verstretch>
           </sizepolicy>
          </property>
-         <property name="layoutDirection">
-          <enum>Qt::LayoutDirection::LeftToRight</enum>
-         </property>
          <property name="title">
           <string>Word wrapping</string>
          </property>
