@@ -103,7 +103,6 @@
     <addaction name="dactionPackageManager"/>
     <addaction name="dactionModuleManager"/>
     <addaction name="dactionPackageExporter"/>
-    <addaction name="dactionExportToMudletWeb"/>
     <addaction name="separator"/>
     <addaction name="dactionReplay"/>
     <addaction name="dactionToggleReplay"/>
@@ -163,6 +162,7 @@
     <addaction name="dactionDisconnect"/>
     <addaction name="dactionReconnect"/>
     <addaction name="separator"/>
+    <addaction name="dactionExportToMudletWeb"/>
     <addaction name="dactionCloseProfile"/>
     <addaction name="dactionCloseApplication"/>
    </widget>
