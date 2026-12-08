@@ -11264,6 +11264,10 @@ int TLuaInterpreter::announce(lua_State* L)
         return lua_error(L);
     }
 
+    if (speechSilenced()) {
+        return 0;
+    }
+
     const QString text{lua_tostring(L, 1)};
     const QString processing = (n > 1) ? QString{lua_tostring(L, 2)} : QString();
     TAppFrontend::instance()->announce(text, processing, true);

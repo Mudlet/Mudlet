@@ -123,6 +123,13 @@ public:
     std::pair<bool, QString> setCmdLineStyleSheet(const QString& name, const QString& styleSheet) override;
     bool setCommandLinePlaceholder(const QString& name, const QString& text) override;
     bool resetCommandLinePlaceholder(const QString& name) override;
+    // A sheet's font outranks QWidget::setFont(), so the display font does not reach what the main command line's own
+    // sheet sets of it
+    enum class CommandLineFontHold { None, Family, Size, FamilyAndSize };
+    CommandLineFontHold commandLineFontHeldBySheet() const;
+    // Whether the main command line's own sheet, rather than the profile's or the application's, sets what holds it:
+    // the family or the size, by font-family, font-size or the font shorthand
+    bool commandLineFontFromOwnSheet(CommandLineFontHold hold) const;
     std::pair<bool, QString> setLabelStyleSheet(const QString& name, const QString& stylesheet) override;
     std::optional<QSize> getLabelSizeHint(const QString& name) const override;
     void deleteLabel(const QString& name) override;

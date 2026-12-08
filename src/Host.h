@@ -97,6 +97,12 @@ class dlgIRC;
 class TIrcClient;
 class cTelnet;
 
+// Forward-declared: EditorCommand.h, which defines it, pulls in the undo stack.
+namespace EditorViewTypes {
+enum class EditorViewType : int;
+}
+using EditorViewTypes::EditorViewType;
+
 class stopWatch
 {
     friend class XMLimport;
@@ -743,6 +749,17 @@ public:
     // Every package or module that could own the code a Lua chunk came from, by
     // the "Script: name" style item names or a file's package folder; "" is the profile
     QSet<QString> packagesOwningChunk(const QString& chunkName);
+    // An item a "Script: name" style chunk can have come from: one that has code and is not temporary
+    struct ChunkItem
+    {
+        EditorViewType view{};
+        int id = 0;
+        // Of its top folder; "" is the profile's own
+        QString package;
+    };
+    // Of the chunk's items, the first in one of the packages, or the profile's own when none is given; failing that
+    // the only item of the name, wherever it is now. None for a file, or for a name no such item has now.
+    std::optional<ChunkItem> itemOfChunk(const QString& chunkName, const QStringList& packages);
     // Whether a package's, or else a module's, details say its interface suits a phone's screen too: a mobile of
     // "yes" or "true" in any case
     bool packageDeclaresMobile(const QString& name) const;
@@ -1607,6 +1624,9 @@ signals:
     void signal_packageListChanged();
     void signal_profileStyleSheetChanged(const QString& styleSheet);
     void signal_consoleFontChanged(const QFont& font);
+    // A script set or cleared the main command line's sheet. Emitted on every call, as the packages that set it can
+    // change while the sheet stays the same
+    void signal_mainCommandLineStyleSheetChanged();
     // With no view: the main console's grid, or where its text goes, may have changed
     void signal_mainAreaLaidOut();
     void signal_adaptiveLayoutChanged(bool adaptive);
@@ -1671,6 +1691,8 @@ private slots:
 
 private:
     QString packageOwningFile(const QString& fileName);
+    // In the order the units hold them; none for a file's chunk
+    QList<ChunkItem> itemsOfChunk(const QString& chunkName);
     // Inserts at the console's cursor, or appends when no line follows it.
     void pasteClipboardInto(TConsoleModel& model);
     // Repaints the lines holding the console's selection, when it is on screen.

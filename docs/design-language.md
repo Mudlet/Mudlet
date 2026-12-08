@@ -646,7 +646,13 @@ column is only as wide as its own labels and rows - the Main display's leading
 column keeps no room for an opacity box none of its rows has, so the card drops
 to one pair a row no sooner than its rows need - with 24px between the two
 (`setPairSpacing(scmFieldPairGap)`, the gap between the console colours' Normal
-and Light columns). Both cards two pairs to a row beside the sidebar's names
+and Light columns). The columns stay that wide on any window
+(`setControlsKeepTheirWidth(true)`): what the card has to spare stays empty at its
+trailing edge, so the trailing column stands beside the leading one rather than
+drifting to the card's middle, and Reset spans the trailing column. A footer
+wider than its pair, as Reset or "Server allowed..." in some translations, widens
+that pair's row column rather than its label column, so no gap opens between a
+label and its row. Both cards two pairs to a row beside the sidebar's names
 take a 986px window under cocoa in English (982px offscreen), where every page
 alone would fit beside the names down to 862px (856px offscreen). The names
 therefore fold first: `sidebarWidths()` sets `collapseBelow`, one width on every
@@ -1301,6 +1307,20 @@ them - which stand against their own text. The margin's side follows the layout
 direction: right to left, Qt puts the bar on the area's left but does not mirror
 a style sheet margin with it, so the builder writes `margin-right` there and the
 window builds its sheet again on `QEvent::LayoutDirectionChange`.
+
+### Tables
+
+A table is drawn by `tableStyleSheet(viewSelector, tokens)`: the field's surface, hairline
+and corner, the header in `mutedText` at the caption step over a `separator` line with the same line
+between its headings, no grid,
+and the chosen row in `accentSoft` behind `accentText`. Its window turns the grid, striped
+rows and `QHeaderView::setHighlightSections()` off in code, since those are view properties
+rather than stylesheet ones. A table that sorts shows the order with the shared chevron at the
+trailing end of the sorted heading, pointing up for ascending; every section keeps room for
+it, so the chevron never stands against the next heading and no heading moves when the sorted
+column changes. A column that holds a path loses the path's middle (`Qt::ElideMiddle`, word
+wrap off) so the file name stays in view, and takes whatever width the other columns leave:
+the table never scrolls sideways.
 
 ### Human copy
 
@@ -2096,18 +2116,18 @@ members' rows (`Qt::ItemIsAutoTristate`), so with the rows left out a table of
 functions could be ticked and saved, and would read unticked once they were
 listed. A table's box therefore reads the same whichever way the switch stands,
 and the delegate draws a chevron only for a row with a member on show. The
-hidden switch does the same for a table's member the user hid, when that member
-is itself kept: it gets one hidden row, with none below it. A hidden global gets
-no row, since the heading it sits under has no box. Neither does a hidden member
-the profile does not keep, nor one of Mudlet's or a package's own tables under a
-user's table (`VarUnit::hiddenOnlyByUser()`): ticking a table ticks every row
-under it, and the toggle keeps every row under it that can be saved, so that
-tick would write the member into the profile. Like that switch, this one is a
+hidden switch does the same for a table's member the user hid, which goes into a
+save with its table like any other member: it gets one hidden row, with none
+below it. A hidden global gets no row, since the heading it sits under has no
+box. Neither does one of Mudlet's or a package's own tables under a user's table
+(`VarUnit::hiddenOnlyByUser()`): ticking a table ticks every row under it, and
+the toggle keeps every row under it that can be saved, so that tick would write
+Mudlet's table into the profile. Like that switch, this one is a
 member of the editor (`mShowFunctionVariables` beside
 `showHiddenVars`), kept while the profile is open and saved nowhere, and the
 count beside "Show hidden variables" still counts hidden globals only. What is
-written into the profile comes from `VarUnit::savedVars`, which neither switch
-touches; a click on a box acts on what that box showed when it was pressed, and
+written into the profile comes from `VarUnit::savedVars` and
+`VarUnit::leftOutVars`, which neither switch touches. A click on a box acts on what that box showed when it was pressed, and
 Space on the chosen row's box does what a click on it does.
 Either switch saves the edit on show before it rebuilds the tree, as leaving
 the view does.
@@ -2115,24 +2135,39 @@ the view does.
 A row is ticked when a profile save writes its variable, by the test the save
 itself makes (`VarUnit::saveWrites()`): a variable with an entry of its own in
 `savedVars`, or a member of a table the save writes, which goes with the table
-unless it is hidden or cannot be saved. A global holding a value no save can
-carry - a function anywhere inside it, say - is written with only the members
-that have entries of their own, and the view takes those globals from the same
-walk the save makes (`LuaInterface::getSavedVarsOf()`), so a member without an
-entry is unticked there. A table the save writes, with an entry of its own or
-along with its table, none of whose member rows is ticked - a table of functions
-for one - is still written, so its box carries a dash where Qt
-would work out an empty box from the member rows. Choosing a row changes nothing
-the profile keeps: it sets that row's own box to what the save writes and leaves
-the rows under it alone. A click on a box goes by the boxes as Qt works them out,
-without that dash (`TTreeWidget::computedCheckState()`), so unticking the last
-ticked member of a table drops the table. Hiding a variable, or showing it
-again, changes nothing the profile keeps either, and sets the boxes of its row
-and of the rows under it to what the save then writes. Unticking a member
-that goes with a table the profile still keeps cannot take it out of the save,
-which has no way to leave out such a member short of hiding it, so its box and
-what the profile keeps go back as they were and the editor says how to leave
-the member out.
+unless its name is on `leftOutVars`, it is one of Mudlet's or a package's hidden
+tables, or it cannot be saved. A member a script adds after the table was ticked
+has neither an entry nor a name on the list, so it goes with the table. A global
+holding a value no save can carry - a function anywhere inside it, say - is
+written with only the members that have entries of their own, and the view takes
+those globals from the same walk the save makes (`LuaInterface::getSavedVarsOf()`),
+so a member without an entry is unticked there. A table the save writes, with an
+entry of its own or along with its table, none of whose member rows is ticked - a
+table of functions for one, or a table whose members were all unticked - is still
+written, so its box carries a dash where Qt would work out an empty box from the
+member rows. Choosing a row changes nothing the profile keeps: it sets that row's
+own box to what the save writes and leaves the rows under it alone. Hiding a
+variable, or showing it again, changes nothing the profile keeps either, and sets
+the boxes of its row and of the rows under it to what the save then writes.
+
+A click on a ticked box unticks it. A click on a dash ticks the rest of the
+table, unless every member under it that can be saved is already ticked, as with
+a table holding a function, and then it unticks the table. Unticking a member
+that goes with its table takes away the entries of the member and of everything
+under it, and puts the member's name on `leftOutVars`. The table stays saved, so
+unticking its last ticked member leaves it saved and empty, with a dash.
+Unticking anything else only takes entries away. A tick takes the row, the
+tables above it and every name under it off the list. Unticking a global drops
+every name under it as well, since a global is written by its own entry or not
+at all. The names under a table go by prefix rather than by the rows on show,
+because a left-out member is not saved: after a reload it has no row until a
+script makes it again, and its name still has to go when the table is ticked,
+unticked, renamed or deleted.
+
+The list is saved in the profile as `LeftOutVariables`, written even when empty.
+A profile saved before the list existed has none, and loading it puts on the list
+every member the user hid under a saved table without an entry of its own, which
+that profile left out. A package's own list is added to the profile's.
 
 ## 3. Naming
 
@@ -2167,6 +2202,7 @@ handles; keep them stable.
 | `settingsDisplayConsoleColours`, `settingsMapConsoleColours` | The console colours' table with the preview beside it; `...Table` is the table alone |
 | `settingsDisplayColoursNormal`, `settingsDisplayColoursLight`, `settingsMapColoursNormal`, `settingsMapColoursLight` | The table's column headings |
 | `settingsDisplayColoursPreview`, `settingsMapColoursPreview` | The two previews |
+| `settingsInputLineFontNotice`, `settingsInputLineFontNoticeText` | The notice under the display font's rows, and its words, while a script's sheet for the main input line holds its font or size apart from the one chosen there. The words name the item or Lua file and line that set the sheet where that is known, an item as a link (`settingsRichText`) that opens it in the profile's script editor on that line |
 
 ### Dynamic properties
 
@@ -2445,7 +2481,7 @@ and the `StyleChange` such a sheet comes or goes with builds it again. OK carrie
 | `roomPropertiesWeightCaption` | "Paths prefer a lower weight. 1 is the default." beside `spinBox_weight`, which is drawn four digits wide (measured as `QAbstractSpinBox` measures itself) with its 1 to 2147483647 range kept, as the dialog saves the weight it shows. The colour boxes, the symbol field and `spinBox_borderThickness` share one width in `alignValueBoxes()`, the widest any of them asks for, so they stand in a column |
 | `roomPropertiesScriptDataPane` | The pane between `tab_userData` and its column. Its words wrap, and a `QWidgetItem` asks a widget whose contents wrap for the height they want at a width whatever its size policy says, so the pane answers that it has no height-for-width and the tab stays out of the window's height |
 | `roomPropertiesScriptData` | The Script data column: the caption `label_userDataInstructions`, `tableWidget_userData`, the value label and box, the JSON warning, Add and Remove, and `label_userDataWarning`. `fitScriptData()` shares its height between the table and the box: each as tall as it needs while that fits, then the table gives way down to four rows, keeping the chosen one in view, and only then the box scrolls |
-| `tableWidget_userData` | Every key the rooms hold but the map's own `room.ui_` ones, `description` among them. It has no recipe of its own: the field's surface, hairline and corner, the header in `mutedText` at the caption step, and the chosen row in `accentSoft` behind `accentText`. A value cell shows the first line of its value, elided, and is never edited in place; only an added row's key is. The key column opens fitted to its keys up to 45% of the table and is dragged at the header; Return or a double-click on a row goes to the value box, and so does Tab after a new key. The vertical scroll bar stands on the frame, under the header and clear of the rounded corners: `holdTheBarInsideTheFramesEnds()` heads and foots its column with `scmScrollBarCornerClearance` (the corner's radius less its hairline), since the groove paints over whatever of the arc it covers |
+| `tableWidget_userData` | Every key the rooms hold but the map's own `room.ui_` ones, `description` among them. Drawn by `tableStyleSheet()`. A value cell shows the first line of its value, elided, and is never edited in place; only an added row's key is. The key column opens fitted to its keys up to 45% of the table and is dragged at the header; Return or a double-click on a row goes to the value box, and so does Tab after a new key. The vertical scroll bar stands on the frame, under the header and clear of the rounded corners: `holdTheBarInsideTheFramesEnds()` heads and foots its column with `scmScrollBarCornerClearance` (the corner's radius less its hairline), since the groove paints over whatever of the arc it covers |
 | `roomPropertiesHeaderLine` | The header's hairline in `separator`, drawn once from the table's one inner edge to the other over the sections' own: `QTableView` makes the header only as wide as the viewport while the bar's column runs the frame's whole height, and right to left `QHeaderView` paints each section a pixel past its place. It follows the header's geometry, and a spacer of the header's height heads the bar's column so the bar starts under it |
 | `roomPropertiesScriptDataEmpty` | The line over the empty table saying no script has kept anything with the room, in `disabledText` walked to `scmTextMinimumRatio` against the field |
 | `roomPropertiesValueLabel`, `roomPropertiesValueBox` | "Value of `key`" over a `QPlainTextEdit` that shows the chosen row's whole value and is the one place it is edited, three lines at rest and taller as the value needs. A JSON list or table stored with nothing between its entries is shown indented, in a fixed-width face, the label counting its entries; the indenting only puts whitespace outside strings, so taking it out again gives back the stored text. A value nobody edited is never written, an edited one that still reads as JSON is saved with the layout taken out again, and one that no longer does is saved as typed. Its bar stands on the frame and as far inside the frame's ends as the table's, so the two bars are one column: the padding on the bar's side is 0, which is `padding-left` right to left, as `QAbstractScrollArea` mirrors the contents rect `QStyleSheetStyle` has already mirrored |
@@ -2456,7 +2492,8 @@ shell, and none on the dialog.
 
 | Name | What it is |
 | --- | --- |
-| `modulesShell` | Everything on the window, on the page tone, carrying the button recipe, the table's ticks and scroll bars, and the explanation under the table as `mutedText` with no box round it and the scroll bar recipe. The table's rows and headings are still platform-drawn |
+| `modulesShell` | Everything on the window, on the page tone, carrying the button recipe, the table recipe, the table's ticks and scroll bars, and the explanation under the table as `mutedText` with no box round it and the scroll bar recipe |
+| `moduleTable` | The `.ui` file's table through `tableStyleSheet()`. Name, Priority and Sync are as wide as their contents and Module Location takes the rest, its path elided in the middle with the whole path in its tooltip. It opens in load order (Priority, then name) and a heading sorts by its column, ties going by name; names compare without regard to case. Sorting is off while `layoutModules()` fills it, since Qt moves a row as soon as its sort column gets an item |
 | `modulesNotice` | The `dlgSystemMessageArea` under the explanation, which `showImportStatus()` brings out in its warning reading and which stays until dismissed; `label_importStatus` is left hidden and unused |
 | `installButton`, `uninstallButton`, `helpButton` | The `.ui` file's buttons at the trailing end of the foot, carrying `packages-install-file.svg`, `editor-delete.svg` and `about-docs.svg` |
 
