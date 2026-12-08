@@ -63,7 +63,7 @@ void* PRISM_CALL createBackend(void* userdata)
 
 void PRISM_CALL destroyBackend(void*) {}
 
-bool PRISM_CALL supported(void*)
+bool PRISM_CALL supported([[maybe_unused]] void* instance)
 {
     return true;
 }
