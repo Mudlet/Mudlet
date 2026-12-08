@@ -509,7 +509,12 @@ if(USE_GUI AND USE_PRISM)
     # Screen readers only: the speech engines would talk over the player's screen reader, and Prism's UIA
     # backend sends the same notification NVDA drops from background apps
     set(PRISM_BACKEND_DEFAULT OFF)
-    foreach(backend NVDA JAWS ZOOM_TEXT SENSE_READER PC_TALKER ZDSR BOY_PC_READER ORCA)
+    if(WIN32)
+      set(prism_backends NVDA JAWS ZOOM_TEXT SENSE_READER PC_TALKER ZDSR BOY_PC_READER)
+    else()
+      set(prism_backends ORCA)
+    endif()
+    foreach(backend ${prism_backends})
       set(PRISM_ENABLE_${backend}_BACKEND AUTO)
     endforeach()
     # Always buildable, so configure does not stop when no screen reader backend can be built here
