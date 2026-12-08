@@ -3,7 +3,8 @@
 # ccache trim and save steps below: only builds of development write
 # this shared cache, every other build restores read-only, so
 # build-mudlet-win-pr.yml has no equivalent steps at all. The same goes for
-# the profile-guided build of releases and PTBs, which a pull request never makes.
+# the profile-guided build of releases and PTBs, and the retried signing
+# steps, which a pull request never reaches.
 name: 🔨 Build Mudlet (windows)
 on:
   push:
