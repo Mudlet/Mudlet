@@ -2062,9 +2062,6 @@ bool THeadlessSession::loadMapFile(const QString& fileName)
             mpHost->postMessage(tr("[ ERROR ] - Unable to load JSON map file: %1\n"
                                    "reason: %2.")
                                         .arg(fileName, reason));
-        } else {
-            // As loadJsonMap() does, so the map is drawn again as for the other two
-            mpHost->mpMap->announceMapLoaded(true);
         }
     } else {
         loaded = mpHost->loadMapFile(fileName);

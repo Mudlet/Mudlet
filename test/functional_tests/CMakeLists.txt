@@ -498,6 +498,7 @@ set(MEDIA_GROUP_TEST_SOURCES
     TAudioMixerTest.cpp
     TMediaPanTest.cpp
     TtsInterruptingSpeakTest.cpp
+    SpeechSilenceTest.cpp
     HeadlessMediaDebugTest.cpp
 )
 

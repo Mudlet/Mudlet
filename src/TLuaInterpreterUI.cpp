@@ -3901,6 +3901,69 @@ int TLuaInterpreter::getCmdLineStyleSheet(lua_State* L)
     return warnArgumentValue(L, __func__, qsl("command-line name '%1' not found").arg(name));
 }
 
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setCmdLinePlaceholder
+int TLuaInterpreter::setCmdLinePlaceholder(lua_State* L)
+{
+    const int n = lua_gettop(L);
+    // As setCmdLineStyleSheet(): with no arguments at all the text's index would be 0
+    const int textIndex = qMax(n, 1);
+    if (n > 1 && !checkStringArg(L, __func__, 1, "command line name", true)) {
+        return lua_error(L);
+    }
+    if (!checkStringArg(L, __func__, textIndex, "placeholder text")) {
+        return lua_error(L);
+    }
+
+    const QString name = (n > 1) ? QString{lua_tostring(L, 1)} : qsl("main");
+    const QString text{lua_tostring(L, textIndex)};
+    const Host& host = getHostFromLua(L);
+
+    if (!host.consoleFrontend()->setCommandLinePlaceholder(name, text)) {
+        return warnArgumentValue(L, __func__, qsl("command-line name '%1' not found").arg(name));
+    }
+
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#resetCmdLinePlaceholder
+int TLuaInterpreter::resetCmdLinePlaceholder(lua_State* L)
+{
+    const bool hasName = lua_gettop(L) > 0 && !lua_isnil(L, 1);
+    if (hasName && !checkStringArg(L, __func__, 1, "command line name")) {
+        return lua_error(L);
+    }
+
+    const QString name = hasName ? QString{lua_tostring(L, 1)} : qsl("main");
+    const Host& host = getHostFromLua(L);
+
+    if (!host.consoleFrontend()->resetCommandLinePlaceholder(name)) {
+        return warnArgumentValue(L, __func__, qsl("command-line name '%1' not found").arg(name));
+    }
+
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getCmdLinePlaceholder
+int TLuaInterpreter::getCmdLinePlaceholder(lua_State* L)
+{
+    const bool hasName = lua_gettop(L) > 0 && !lua_isnil(L, 1);
+    if (hasName && !checkStringArg(L, __func__, 1, "command line name")) {
+        return lua_error(L);
+    }
+
+    const QString name = hasName ? QString{lua_tostring(L, 1)} : qsl("main");
+    const Host& host = getHostFromLua(L);
+
+    if (auto placeholder = host.commandLinePlaceholder(name)) {
+        lua_pushstring(L, placeholder->toUtf8().constData());
+        return 1;
+    }
+
+    return warnArgumentValue(L, __func__, qsl("command-line name '%1' not found").arg(name));
+}
+
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setFont
 int TLuaInterpreter::setFont(lua_State* L)
 {
