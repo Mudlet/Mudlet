@@ -80,6 +80,8 @@ public:
     int lastVisibleRow() const;
     // The view's size in cells of the display font
     QSize nominalGridSize() const;
+    // How many of the display font's characters a line of plain text this wide holds
+    int columnsFor(int width) const;
     const TDocumentStyle& style() const { return mStyle; }
     // Which collapsible sections are folded: its own record, or the one it was told to share
     TDocumentSections& sections() const { return *mpSections; }

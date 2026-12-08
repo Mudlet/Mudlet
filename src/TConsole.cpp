@@ -2515,7 +2515,9 @@ void TConsole::syncHostScreenDimensions(const int paneWidthPx, const int paneHei
     }
     const QFontMetrics metrics(mUpperPane->font());
     int cols = mpHost->mScreenWidth;
-    if (paneWidthPx >= 0 && metrics.averageCharWidth() > 0) {
+    if (paneWidthPx >= 0 && documentShown()) {
+        cols = qMax(40, mpDocument->upper()->columnsFor(paneWidthPx));
+    } else if (paneWidthPx >= 0 && metrics.averageCharWidth() > 0) {
         cols = qMax(40, paneWidthPx / metrics.averageCharWidth());
     }
     int rows = mpHost->mScreenHeight;
