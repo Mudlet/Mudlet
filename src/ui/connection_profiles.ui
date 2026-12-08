@@ -425,7 +425,7 @@
                </size>
               </property>
               <property name="text">
-               <string extracomment="Button that adds profiles from a .zip exported by Mudlet Web or by another computer's Mudlet">Import</string>
+               <string extracomment="Button that adds profiles from a .zip exported by Mudlet on another computer, Mudlet Web or Mudlet for Android">Import</string>
               </property>
              </widget>
             </item>
