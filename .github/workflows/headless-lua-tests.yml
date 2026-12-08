@@ -94,7 +94,6 @@ jobs:
         sudo apt-get install \
           ccache \
           g++-${GCC_VERSION} \
-          libassimp-dev \
           libboost-dev \
           libcurl4-openssl-dev \
           libglu1-mesa-dev \
