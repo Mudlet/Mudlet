@@ -224,8 +224,9 @@ void TConsole::applyFootStyle()
         mpFindBar->setStyleSheet(sheet);
     }
     // The input recipe holds the field to the buttons' height, and a sheet with no height for it lets go of the last
-    // sheet's, so this follows the sheet: under a script's the field would take its own height or fill a taller row
-    mpBufferSearchBox->setFixedHeight(side);
+    // sheet's, so this follows the sheet: under a script's the field would take its own height or fill a taller row.
+    // In a find bar it is that bar's height, like the buttons beside it
+    mpBufferSearchBox->setFixedHeight(mpFindBar && mpFindBar->isAncestorOf(mpBufferSearchBox) ? findBarSide : side);
 
     const QSize glyphSize(uiDesign::scmIconButtonGlyphSize, uiDesign::scmIconButtonGlyphSize);
     QList<QPair<QToolButton*, QString>> glyphs{{mpBufferSearchUp, qsl(":/icons/notepad-chevron-up.svg")}, {mpBufferSearchDown, qsl(":/icons/editor-chevron-down.svg")}};
