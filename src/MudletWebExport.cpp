@@ -44,13 +44,14 @@ const QString MudletWebExport::scmMudletWebUrl = qsl("https://web.mudlet.org/");
 
 namespace {
 
-// Old saves and maps (fresh ones replace them), logs, the game's media cache, and
-// every credential a profile can hold when the keychain is off - never in a download.
+// Old saves and maps (fresh ones replace them), the game's map.xml download (the
+// map carries it), logs, the game's media cache, and every credential a profile can
+// hold when the keychain is off - never in a download.
 bool leftBehind(const QString& relativePath)
 {
     const QString top = relativePath.section(QLatin1Char('/'), 0, 0);
     if (relativePath == top) {
-        return MudletApp::profileDataItemHoldsSecret(top) || top == qsl("encryption_key") || top == qsl("reconnect");
+        return MudletApp::profileDataItemHoldsSecret(top) || top == qsl("encryption_key") || top == qsl("reconnect") || top == qsl("map.xml");
     }
     return top == qsl("current") || top == qsl("map") || top == qsl("log") || top == qsl("media") || top == qsl("passwords");
 }
@@ -97,7 +98,7 @@ QString MudletWebExport::suggestedFileName(const QString& profileName)
     static const QRegularExpression unsafe(qsl(R"([\\/:*?"<>|])"));
     QString name = profileName;
     name.replace(unsafe, qsl("_"));
-    return qsl("%1-mudlet-web.zip").arg(name);
+    return qsl("%1-mudlet-profile.zip").arg(name);
 }
 
 void MudletWebExport::start()
@@ -300,9 +301,9 @@ void MudletWebExport::writeArchive(const QString& profileXmlPathFileName)
             zip_source_free(source);
             return QString::fromUtf8(zip_strerror(archive));
         }
-        if (alreadyCompressed(name)) {
-            zip_set_file_compression(archive, static_cast<zip_uint64_t>(index), ZIP_CM_STORE, 0);
-        }
+        // Deflate rather than a stronger method: browsers' and Android's unzippers read only that
+        const bool store = alreadyCompressed(name);
+        zip_set_file_compression(archive, static_cast<zip_uint64_t>(index), store ? ZIP_CM_STORE : ZIP_CM_DEFLATE, store ? 0 : 9);
         return QString();
     };
     for (const auto& [name, path] : files.asKeyValueRange()) {

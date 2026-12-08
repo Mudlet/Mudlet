@@ -220,6 +220,7 @@ private slots:
         QVERIFY(writeFile(qsl("%1/reconnect").arg(profileHome()), QByteArrayLiteral("account and provider")));
         QVERIFY(writeFile(qsl("%1/current/2001-01-01#00-00-00.xml").arg(profileHome()), QByteArrayLiteral("<an old save/>")));
         QVERIFY(writeFile(qsl("%1/map/2001-01-01#00-00-00map.dat").arg(profileHome()), QByteArrayLiteral("an old map")));
+        QVERIFY(writeFile(qsl("%1/map.xml").arg(profileHome()), QByteArrayLiteral("<the game's map download/>")));
 
         QVERIFY(mpHost->mpMap->addRoom(1));
     }
@@ -271,6 +272,7 @@ private slots:
         QCOMPARE(maps.size(), 1);
         QVERIFY2(maps.first().endsWith(qsl("map.dat")), qPrintable(maps.first()));
         QVERIFY2(entries.value(maps.first()) != QByteArrayLiteral("an old map"), "The old map went in instead of the one in memory");
+        QVERIFY2(!entries.contains(root + qsl("map.xml")), "The game's map download went in beside the map made from it");
 
         // The module from outside the profile, under its own name
         QCOMPARE(entries.value(root + qsl("xml-module/xml-module.xml")), readFile(xmlModulePath()));
@@ -520,8 +522,8 @@ private slots:
 
     void test_theSuggestedFileNameIsSafeOnEveryPlatform()
     {
-        QCOMPARE(MudletWebExport::suggestedFileName(qsl("Achaea")), qsl("Achaea-mudlet-web.zip"));
-        QCOMPARE(MudletWebExport::suggestedFileName(qsl("a/b\\c:d*e?f\"g<h>i|j")), qsl("a_b_c_d_e_f_g_h_i_j-mudlet-web.zip"));
+        QCOMPARE(MudletWebExport::suggestedFileName(qsl("Achaea")), qsl("Achaea-mudlet-profile.zip"));
+        QCOMPARE(MudletWebExport::suggestedFileName(qsl("a/b\\c:d*e?f\"g<h>i|j")), qsl("a_b_c_d_e_f_g_h_i_j-mudlet-profile.zip"));
     }
 };
 
