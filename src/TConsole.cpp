@@ -430,6 +430,8 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
         mpCommandLine->setContentsMargins(0, 0, 0, 0);
         mpCommandLine->setSizePolicy(sizePolicy);
         mpCommandLine->setFont(font());
+        // Set before the profile's scripts run, so the default never replaces a placeholder one of them sets
+        mpCommandLine->setPlaceholderText(Host::defaultCommandLinePlaceholder());
         // Setting the focusProxy cannot be done here because things have not
         // been completed enough at this point - it has been defered to a
         // zero-timer at the end of this constructor
@@ -1355,6 +1357,7 @@ void TConsole::changeColors()
             commandLinePalette.setColor(QPalette::HighlightedText, QColor(Qt::white));
             commandLinePalette.setColor(QPalette::Base, mpHost->mCommandLineBgColor);
             commandLinePalette.setColor(QPalette::Window, mpHost->mCommandLineBgColor);
+            TCommandLine::setReadablePlaceholder(commandLinePalette);
             setCommandLinePalette(mpCommandLine, commandLinePalette);
             setPaletteWhileUnpolished(mpButtonMainLayer, commandLinePalette);
             mpCommandLine->mRegularPalette = commandLinePalette;

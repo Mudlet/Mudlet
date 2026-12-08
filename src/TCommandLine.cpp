@@ -127,6 +127,7 @@ TCommandLine::TCommandLine(Host* pHost, const QString& name, enums::CommandLineT
     mRegularPalette.setColor(QPalette::Highlight, QColor(0, 0, 192));
     mRegularPalette.setColor(QPalette::HighlightedText, QColor(Qt::white));
     mRegularPalette.setColor(QPalette::Base, mpHost->mCommandLineBgColor);
+    setReadablePlaceholder(mRegularPalette);
 
     setPalette(mRegularPalette);
     //style subCommandLines by stylesheet
@@ -376,6 +377,13 @@ bool TCommandLine::claimsShortcutOverride(const QKeyEvent* ke) const
     // arrives, so a user binding on one is claimed here and runs off that KeyPress,
     // which a caller posts with pressClaimedControlTab() on macOS
     return keybindingWouldMatchProfileSwitchShortcut(ke);
+}
+
+void TCommandLine::setReadablePlaceholder(QPalette& palette)
+{
+    const QColor base = palette.color(QPalette::Base);
+    const QColor text = palette.color(QPalette::Text);
+    palette.setColor(QPalette::PlaceholderText, uiDesign::readableOn(base, uiDesign::blend(base, text, 0.5), text, uiDesign::scmQuietMinimumRatio));
 }
 
 void TCommandLine::pressClaimedControlTab([[maybe_unused]] QObject* receiver, [[maybe_unused]] const QKeyEvent* override)
