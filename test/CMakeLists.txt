@@ -169,6 +169,7 @@ set(UNIT_TESTS
     TAudioMixerMixTest
     ProfileNameValidationTest
     XmlImportReaderTest
+    TcpRoundTripTimeTest
 )
 
 # The MCP server only lands in the Mudlet library when configured with USE_MCPSERVER, so
