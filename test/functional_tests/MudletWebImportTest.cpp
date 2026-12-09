@@ -611,7 +611,7 @@ private slots:
         QVERIFY(QTest::qWaitFor(
                 [dialog, name]() {
                     return dialog->listWidget_profiles->currentItem() && dialog->listWidget_profiles->currentItem()->data(dlgConnectionProfiles::csmNameRole).toString() == name
-                           && dialog->import_profile_button->isEnabled();
+                           && !dialog->importingProfiles();
                 },
                 15s));
         const bool filled = QTest::qWaitFor(

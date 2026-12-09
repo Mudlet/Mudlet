@@ -339,8 +339,6 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     // would then activate the first autoDefault button in the dialog, which
     // happens to be Remove, silently deleting the profile being created:
     remove_profile_button->setAutoDefault(false);
-    new_profile_button->setAutoDefault(false);
-    import_profile_button->setAutoDefault(false);
     connect_button->setDefault(true);
 
     // Test and set if needed mudlet::mIsIconShownOnDialogButtonBoxes - if there
@@ -383,6 +381,29 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     copy_profile_toolbutton->setMenu(pMenu_copyProfile);
     copy_profile_toolbutton->setProperty(uiDesign::scmProp_menuButton, true);
 
+    //: Default action of the split button that adds a profile: makes a new, empty one
+    auto newProfile = new QAction(tr("New"), this);
+    newProfile->setObjectName(qsl("newProfile"));
+    //: Tooltip of the split button that adds a profile; the arrow is the half of the button that opens its menu
+    newProfile->setToolTip(utils::richText(tr("Add a new profile. Use the arrow beside it to import profiles from a .zip file instead.")));
+    //: Second action of the split button that adds a profile: adds profiles from a .zip file
+    mpImportProfiles = new QAction(tr("Import from file..."), this);
+    mpImportProfiles->setObjectName(qsl("importProfiles"));
+    //: Tooltip of the menu entry that adds profiles from a .zip file
+    mpImportProfiles->setToolTip(utils::richText(tr("Add profiles from a .zip exported by Mudlet on another computer, Mudlet Web or Mudlet for Android. "
+                                                    "You can also drop the file on this window.")));
+    new_profile_button->addAction(newProfile);
+    new_profile_button->addAction(mpImportProfiles);
+    new_profile_button->setDefaultAction(newProfile);
+    // Owned for the same reason as the Copy menu
+    auto* pMenu_newProfile = new QMenu(new_profile_button);
+    pMenu_newProfile->setObjectName(qsl("connectionNewMenu"));
+    pMenu_newProfile->setToolTipsVisible(true);
+    pMenu_newProfile->addAction(newProfile);
+    pMenu_newProfile->addAction(mpImportProfiles);
+    new_profile_button->setMenu(pMenu_newProfile);
+    new_profile_button->setProperty(uiDesign::scmProp_menuButton, true);
+
     auto objectList = mpCopyProfile->associatedObjects();
     QList<QWidget*> widgetList;
     for (const auto pObjectItem : std::as_const(objectList)) {
@@ -418,9 +439,10 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
         const QIcon icon_connect(QIcon::fromTheme(qsl("dialog-ok-apply"), QIcon(qsl(":/icons/preferences-web-browser-cache.png"))));
 
         connect_button->setIcon(icon_connect);
-        new_profile_button->setIcon(icon_new);
+        newProfile->setIcon(icon_new);
+        new_profile_button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        mpImportProfiles->setIcon(QIcon::fromTheme(qsl("document-import"), QIcon(qsl(":/icons/import.png"))));
         remove_profile_button->setIcon(QIcon::fromTheme(qsl("edit-delete"), QIcon(qsl(":/icons/edit-delete.png"))));
-        import_profile_button->setIcon(QIcon::fromTheme(qsl("document-import"), QIcon(qsl(":/icons/import.png"))));
 
         copy_profile_toolbutton->setIcon(QIcon::fromTheme(qsl("edit-copy"), QIcon(qsl(":/icons/edit-copy.png"))));
         copy_profile_toolbutton->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
@@ -458,13 +480,11 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     connect(offline_button, &QAbstractButton::clicked, this, &dlgConnectionProfiles::slot_load);
     connect(connect_button, &QAbstractButton::clicked, this, &dlgConnectionProfiles::accept);
     connect(abort, &QAbstractButton::clicked, this, &dlgConnectionProfiles::slot_cancel);
-    connect(new_profile_button, &QAbstractButton::clicked, this, &dlgConnectionProfiles::slot_addProfile);
+    // The action rather than the button's clicked(), which fires as well and would add two
+    connect(newProfile, &QAction::triggered, this, &dlgConnectionProfiles::slot_addProfile);
     connect(mpCopyProfile, &QAction::triggered, this, &dlgConnectionProfiles::slot_copyProfile);
     connect(copyProfileSettings, &QAction::triggered, this, &dlgConnectionProfiles::slot_copyOnlySettingsOfProfile);
-    connect(import_profile_button, &QAbstractButton::clicked, this, &dlgConnectionProfiles::slot_importProfiles);
-    //: Tooltip of the button that adds profiles from a .zip file
-    import_profile_button->setToolTip(utils::richText(tr("Add profiles from a .zip exported by Mudlet on another computer, Mudlet Web or Mudlet for Android. "
-                                                         "You can also drop the file on this window.")));
+    connect(mpImportProfiles, &QAction::triggered, this, &dlgConnectionProfiles::slot_importProfiles);
     setAcceptDrops(true);
     connect(remove_profile_button, &QAbstractButton::clicked, this, &dlgConnectionProfiles::slot_deleteProfile);
     connect(profile_name_entry, &QLineEdit::textChanged, this, &dlgConnectionProfiles::slot_updateName);
@@ -624,7 +644,7 @@ void dlgConnectionProfiles::applyConnectionShellStyle()
     informationArea->setStyleSheet(uiDesign::inputStyleSheet(tokens, uiDesign::inputContentHeight(informationArea), qsl("#informationArea"))
                                    + uiDesign::scrollBarStyleSheet(qsl("#informationArea QPlainTextEdit"), tokens, tokens.field));
 
-    // The Copy menu is parented under this row, so the row's sheet reaches it
+    // The Copy and New menus are parented under this row, so the row's sheet reaches them
     profileAdminArea->setStyleSheet(uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(profileAdminArea)) + uiDesign::menuStyleSheet(tokens));
     // Marked by weight alone: an accent fill beside two plain buttons reads as a button held down
     widget_bottom->setStyleSheet(uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(widget_bottom)) + qsl("QPushButton#connectButton { font-weight: 600; }"));
@@ -2787,9 +2807,9 @@ void dlgConnectionProfiles::importProfilesFrom(const QString& archivePathFileNam
         return;
     }
     mImportingProfiles = true;
-    import_profile_button->setEnabled(false);
-    //: Shown on the Import button while profiles are being imported
-    import_profile_button->setText(tr("Importing..."));
+    mpImportProfiles->setEnabled(false);
+    //: Shown in place of "Import from file..." in the New button's menu while profiles are being imported
+    mpImportProfiles->setText(tr("Importing..."));
 
     // No busy cursor, unlike copying: closing the dialog takes this watcher with
     // it, and nothing would be left to restore the cursor
@@ -2819,9 +2839,9 @@ void dlgConnectionProfiles::importProfilesFrom(const QString& archivePathFileNam
 void dlgConnectionProfiles::finishImport(const MudletWebImport::Result& result)
 {
     mImportingProfiles = false;
-    import_profile_button->setEnabled(true);
-    //: Text of the button that adds profiles from a .zip file
-    import_profile_button->setText(tr("Import"));
+    mpImportProfiles->setEnabled(true);
+    //: Second action of the split button that adds a profile: adds profiles from a .zip file
+    mpImportProfiles->setText(tr("Import from file..."));
 
     if (!result.error.isEmpty()) {
         //: Title of the message shown when importing profiles fails

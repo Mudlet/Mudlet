@@ -146,6 +146,7 @@ public slots:
     void slot_importProfiles();
     // Adds the profiles in a .zip from Mudlet Web or another computer's Mudlet
     void importProfilesFrom(const QString& archivePathFileName);
+    bool importingProfiles() const { return mImportingProfiles; }
     void indicatePackagesInstallOnConnect(QStringList packages);
 
 
@@ -264,6 +265,7 @@ private:
 
     QStringList mProfileList;
     QAction* mpCopyProfile = nullptr;
+    QAction* mpImportProfiles = nullptr;
     // switches the profiles list between the user's own games and the full catalog
     QTabBar* mpTabBar = nullptr;
     ProfileChipDelegate* mpProfileChipDelegate = nullptr;
