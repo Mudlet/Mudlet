@@ -846,6 +846,144 @@ private slots:
         QCOMPARE(linesContaining(qsl("RUN_")), QStringList{qsl("RUN_A\aRUN_B\aRUN_C")});
     }
 
+    // A BEL also ends an ANSI string sequence (OSC, DCS, SOS, PM or APC), an
+    // OSC 8 link's above all, and then it is that sequence's terminator rather
+    // than a bell. The rows follow TBuffer's rules for where a sequence opens and
+    // ends, and the lines shown are how TBuffer took each row. Every row is a
+    // line of its own, and the newline ending it also ends a sequence it left
+    // open, so none carries over into the next row.
+    void bellsAroundStringSequences_data()
+    {
+        QTest::addColumn<QByteArray>("text");
+        QTest::addColumn<int>("bells");
+        QTest::addColumn<QStringList>("lines");
+
+        const QByteArray esc = QByteArrayLiteral("\x1b");
+        const QByteArray bel = QByteArrayLiteral("\a");
+        const QByteArray st = esc + '\\';
+        const QByteArray iacNop = QByteArray() + TN_IAC + TN_NOP;
+
+        QTest::newRow("OSC 8 link ended by BEL") << "SEQ_A " + esc + "]8;;http://example.com" + bel + "SEQ_LINK" + esc + "]8;;" + bel + " SEQ_B" << 0 << QStringList{qsl("SEQ_A SEQ_LINK SEQ_B")};
+        const QList<std::pair<const char*, char>> introducers{{"OSC", ']'}, {"DCS", 'P'}, {"SOS", 'X'}, {"PM", '^'}, {"APC", '_'}};
+        for (const auto& [name, introducer] : introducers) {
+            QTest::addRow("%s ended by BEL", name) << "SEQ_A" + esc + introducer + "0;payload" + bel + "SEQ_B" << 0 << QStringList{qsl("SEQ_ASEQ_B")};
+            QTest::addRow("%s ended by ST, then a bell", name) << "SEQ_A" + esc + introducer + "0;payload" + st + "SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_ASEQ_B\aSEQ_C")};
+        }
+        QTest::newRow("OSC past the buffering cap ended by BEL") << "SEQ_A" + esc + "]0;" + QByteArray(5000, 'x') + bel + "SEQ_B" << 0 << QStringList{qsl("SEQ_ASEQ_B")};
+        QTest::newRow("OSC after a doubled ESC ended by BEL") << "SEQ_A" + esc + esc + "]0;payload" + bel + "SEQ_B" << 0 << QStringList{qsl("SEQ_ASEQ_B")};
+        QTest::newRow("bell right after a sequence ended by BEL") << "SEQ_A" + esc + "]0;payload" + bel + bel + "SEQ_B" << 1 << QStringList{qsl("SEQ_A\aSEQ_B")};
+        QTest::newRow("introducer inside a sequence, BEL, then a bell") << "SEQ_A" + esc + "]0;pay" + esc + "]load" + bel + "SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_ASEQ_B\aSEQ_C")};
+        QTest::newRow("ESC and BEL inside a sequence, then a bell") << "SEQ_A" + esc + "]0;payload" + esc + bel + "SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_ASEQ_B\aSEQ_C")};
+        QTest::newRow("CSI, then a bell") << "SEQ_A" + esc + "[1mSEQ_B" + bel + esc + "[0mSEQ_C" << 1 << QStringList{qsl("SEQ_ASEQ_B\aSEQ_C")};
+        QTest::newRow("character set designation, then a bell") << "SEQ_A" + esc + "(B" + bel + "SEQ_B" << 1 << QStringList{qsl("SEQ_A\aSEQ_B")};
+        QTest::newRow("character set designation naming ], then a bell") << "SEQ_A" + esc + "(]SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_ASEQ_B\aSEQ_C")};
+        QTest::newRow("stray ESC, then a bell") << "SEQ_A" + esc + bel + "SEQ_B" << 1 << QStringList{qsl("SEQ_A\aSEQ_B")};
+        QTest::newRow("carriage return between ESC and ]") << "SEQ_A" + esc + "\r]0;payload" + bel + "SEQ_B" << 0 << QStringList{qsl("SEQ_ASEQ_B")};
+        QTest::newRow("NUL between ESC and ]") << "SEQ_A" + esc + '\0' + "]0;payload" + bel + "SEQ_B" << 0 << QStringList{qsl("SEQ_ASEQ_B")};
+        QTest::newRow("telnet command between ESC and ]") << "SEQ_A" + esc + iacNop + "]0;payload" + bel + "SEQ_B" << 0 << QStringList{qsl("SEQ_ASEQ_B")};
+        QTest::newRow("carriage return between ESC and \\, then a bell") << "SEQ_A" + esc + "]0;payload" + esc + "\r\\SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_ASEQ_B\aSEQ_C")};
+        QTest::newRow("NUL between ESC and \\, then a bell") << "SEQ_A" + esc + "]0;payload" + esc + '\0' + "\\SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_ASEQ_B\aSEQ_C")};
+        QTest::newRow("unterminated sequence ended by its line, then a bell")
+                << "SEQ_A" + esc + "]8;;http://example.com\r\nSEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_A"), qsl("SEQ_B\aSEQ_C")};
+        QTest::newRow("unterminated sequence ended by EOT, then a bell") << "SEQ_A" + esc + "]0;payload\x04SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_A"), qsl("SEQ_B\aSEQ_C")};
+    }
+
+    void bellsAroundStringSequences()
+    {
+        QFETCH(QByteArray, text);
+        QFETCH(int, bells);
+        QFETCH(QStringList, lines);
+        QSignalSpy bellSpy(&mpHost->mTelnet, &cTelnet::signal_bell);
+        QByteArray data = "\r\n" + text + "\r\n";
+
+        mpHost->mTelnet.processSocketData(data.data(), data.size(), true);
+
+        QCOMPARE(bellSpy.count(), bells);
+        QCOMPARE(linesFrom(qsl("SEQ_")), lines + QStringList{QString()});
+    }
+
+    // A prompt's GA or EOR ends its line, and with it a sequence left open in
+    // that line, whether it marks a prompt or, forced off, ends the line with a
+    // newline. So does the 0xff of an escaped IAC, which TBuffer takes for the
+    // end of a prompt as well.
+    void stringSequenceEndsWithItsPromptLine_data()
+    {
+        QTest::addColumn<QByteArray>("ending");
+        QTest::addColumn<bool>("gaForcedOff");
+
+        QTest::newRow("GA") << QByteArray() + TN_IAC + TN_GA << false;
+        QTest::newRow("EOR") << QByteArray() + TN_IAC + TN_EOR << false;
+        QTest::newRow("GA forced off") << QByteArray() + TN_IAC + TN_GA << true;
+        QTest::newRow("EOR forced off") << QByteArray() + TN_IAC + TN_EOR << true;
+        QTest::newRow("escaped IAC") << QByteArray() + TN_IAC + TN_IAC << false;
+    }
+
+    void stringSequenceEndsWithItsPromptLine()
+    {
+        QFETCH(QByteArray, ending);
+        QFETCH(bool, gaForcedOff);
+        const bool savedForceGaOff = mpHost->mTelnet.mFORCE_GA_OFF;
+        auto restoreFlag = qScopeGuard([this, savedForceGaOff]() {
+            mpHost->mTelnet.mFORCE_GA_OFF = savedForceGaOff;
+        });
+        mpHost->mTelnet.mFORCE_GA_OFF = gaForcedOff;
+        QSignalSpy bells(&mpHost->mTelnet, &cTelnet::signal_bell);
+        QByteArray data = QByteArrayLiteral("\r\nSEQ_P\x1b]8;;http://example.com") + ending + "SEQ_Q\aSEQ_R\r\n";
+
+        mpHost->mTelnet.processSocketData(data.data(), data.size(), true);
+
+        QCOMPARE(bells.count(), 1);
+        QCOMPARE(linesFrom(qsl("SEQ_")), (QStringList{qsl("SEQ_P"), qsl("SEQ_Q\aSEQ_R"), QString()}));
+    }
+
+    // A sequence split between reads at any byte, the one between the ESC and
+    // the byte after it included, ends where it would in one read. The line has
+    // a sequence ended by BEL, one ended by ST and a bell after them, which only
+    // rings if the ST, split or not, was taken for the end of its sequence.
+    void stringSequenceSplitBetweenReadsEndsAsInOneRead()
+    {
+        QSignalSpy bells(&mpHost->mTelnet, &cTelnet::signal_bell);
+        const QByteArray line = QByteArrayLiteral("\r\nSPLIT_A\x1b]8;;http://example.com\aSPLIT_LINK\x1b]8;;\x1b\\SPLIT_B\aSPLIT_C\r\n");
+        int lineCount = 0;
+
+        for (qsizetype at = 1; at < line.size(); ++at) {
+            QByteArray first = line.first(at);
+            QByteArray second = line.sliced(at);
+            mpHost->mTelnet.processSocketData(first.data(), first.size(), true);
+            mpHost->mTelnet.processSocketData(second.data(), second.size(), true);
+            ++lineCount;
+        }
+        // and every byte a read of its own
+        for (const char ch : line) {
+            QByteArray read(1, ch);
+            mpHost->mTelnet.processSocketData(read.data(), read.size(), true);
+        }
+        ++lineCount;
+
+        QCOMPARE(bells.count(), lineCount);
+        QCOMPARE(linesContaining(qsl("SPLIT_")), QStringList(lineCount, qsl("SPLIT_ASPLIT_LINKSPLIT_B\aSPLIT_C")));
+    }
+
+    // A connection boundary drops a sequence left open, in TBuffer and here
+    // alike, so the next connection's first BEL rings even with no line end
+    // ahead of it. The text is posted as it arrives, so TBuffer has the
+    // sequence open too.
+    void stringSequenceLeftOpenByTheLastConnectionDoesNotSwallowABell()
+    {
+        cTelnet& telnet = mpHost->mTelnet;
+        telnet.mGA_Driver = true;
+        QSignalSpy bells(&telnet, &cTelnet::signal_bell);
+        QByteArray before = QByteArrayLiteral("\r\nSEQ_OLD\x1b]8;;http://example.com");
+        QByteArray after = QByteArrayLiteral("SEQ_NEW\aSEQ_NEXT\r\n");
+
+        telnet.processSocketData(before.data(), before.size(), true);
+        telnet.reset();
+        telnet.processSocketData(after.data(), after.size(), true);
+
+        QCOMPARE(bells.count(), 1);
+        QCOMPARE(linesContaining(qsl("SEQ_NEW")), QStringList{qsl("SEQ_OLDSEQ_NEW\aSEQ_NEXT")});
+    }
+
     void telnetCommandInsideTextIsTakenOutOfIt()
     {
         QByteArray data = QByteArrayLiteral("\r\nRUN_D");

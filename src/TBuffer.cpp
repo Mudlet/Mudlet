@@ -314,18 +314,6 @@ constexpr size_t MAX_OSC_SEQUENCE_LENGTH = 4096;
 // How much of a discarded string sequence to quote in the warning about it
 constexpr size_t STRING_SEQUENCE_EXCERPT_LENGTH = 40;
 
-// Whether a byte ends the line a string sequence (OSC, DCS, SOS, PM or APC)
-// started on, and with it the sequence: everything CHAR_IS_COMMIT_CHAR() calls
-// the end of a line except the carriage return. cTelnet strips the game's own
-// carriage returns and injects one of its own once the game goes quiet, to
-// flush a line that is still arriving (cTelnet::slot_timerPosting()), so
-// treating that one as an ending would cut a payload short merely for being
-// bigger than one network packet timeout's worth of data
-bool endsStringSequence(const char byte)
-{
-    return byte != CHAR_CARRIAGE_RETURN && CHAR_IS_COMMIT_CHAR(byte);
-}
-
 // How much of a chunk the multi-byte decoders may see. cTelnet strips the game's carriage returns
 // (readPipe()) and appends one as a flush marker when the game pauses mid-line (slot_timerPosting()).
 // Decoding a sequence against it loses the character (in Big5 and GB also the next byte); held back,

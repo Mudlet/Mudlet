@@ -45,6 +45,7 @@
 #include "GMCPAuthenticator.h"
 #include "TTextCodec.h"
 #include "TEncodingHelper.h"
+#include "TStringUtils.h"
 #include "utils.h"
 #include "discord.h"
 #include "TAppFrontend.h"
@@ -154,6 +155,52 @@ static int textRunEnd(const char* buffer, const int from, const int to)
         ++i;
     }
     return i;
+}
+
+// The bytes that, straight after an ESC, open an OSC, DCS, SOS, PM or APC string sequence in TBuffer::translateToPlainText()
+static bool stringSequenceIntroducer(const char ch)
+{
+    return ch == ']' || ch == 'P' || ch == 'X' || ch == '^' || ch == '_';
+}
+
+// A sequence ends at whichever comes first of a BEL, the String Terminator (ESC \) and the end of its line
+// (endsStringSequence()), as in TBuffer::translateToPlainText(). One past MAX_OSC_SEQUENCE_LENGTH is still
+// consumed up to one of those, so there is no length limit here.
+void cTelnet::StringSequenceTracker::feed(const char* bytes, const size_t length)
+{
+    const char* const end = bytes + length;
+    const char* next = bytes;
+    while (next < end) {
+        if (mOpen) {
+            // Sequences are few and short, so they are taken a byte at a time. An ESC inside one opens
+            // nothing: it either starts the String Terminator or is payload.
+            const char ch = *next++;
+            if (ch == TN_BELL || endsStringSequence(ch) || (mEscapePending && ch == '\\')) {
+                mOpen = false;
+                mEscapePending = false;
+            } else {
+                mEscapePending = ch == CHAR_ESC;
+            }
+            continue;
+        }
+        if (mEscapePending) {
+            mEscapePending = false;
+            if (stringSequenceIntroducer(*next)) {
+                mOpen = true;
+                ++next;
+                continue;
+            }
+            // Any other byte leaves the ESC as a CSI, a character set designation, a short escape or a stray
+            // one, none of which can open a sequence with a later byte; another ESC is looked at afresh below.
+        }
+        // Outside a sequence only the byte after each ESC counts, and the ESCs are found a run at a time
+        const auto* escape = static_cast<const char*>(std::memchr(next, CHAR_ESC, static_cast<size_t>(end - next)));
+        if (!escape) {
+            return;
+        }
+        mEscapePending = true;
+        next = escape + 1;
+    }
 }
 
 // Upper bound on a single telnet subnegotiation (IAC SB ... IAC SE). Real ones
@@ -315,6 +362,8 @@ void cTelnet::reset()
     if (auto* pModel = mpHost->mainConsoleModelOrNull()) {
         pModel->buffer.resetSequenceParserState();
     }
+    // In step with TBuffer, so the new game's first BEL is not taken for the end of the old game's sequence
+    mStringSequence.reset();
 
     // A fresh connection: the player has not interacted yet, so an unsolicited Char.Login.URL must
     // not auto-open the browser until they do (see Host::userSentInputThisConnection()).
@@ -7103,6 +7152,7 @@ void cTelnet::processSocketData(char* in_buffer, int amount, const bool loopback
                 //2. seq. of two IACs
                 iac = false;
                 cleandata += ch;
+                mStringSequence.feed(ch);
                 forgetPromptEnd();
                 command = "";
             } else if (iac && (!insb) && ((ch == TN_WILL) || (ch == TN_WONT) || (ch == TN_DO) || (ch == TN_DONT))) {
@@ -7319,8 +7369,12 @@ Some data loss is likely - please mention this problem to the game admins.)",
             }
         } else if (ch == TN_BELL) {
             // detected here rather than in TTextEdit so it fires once per
-            // received bell, not on every screen refresh
-            emit signal_bell();
+            // received bell, not on every screen refresh; the one that ends a
+            // string sequence is that sequence's terminator, not a bell
+            if (!mStringSequence.open()) {
+                emit signal_bell();
+            }
+            mStringSequence.feed(ch);
             cleandata += ch;
             forgetPromptEnd();
         } else if (ch != '\r' && ch != '\0') {
@@ -7328,6 +7382,7 @@ Some data loss is likely - please mention this problem to the game admins.)",
             // goes across a run at a time rather than a byte at a time:
             const int runEnd = textRunEnd(buffer, i, datalen);
             cleandata.append(buffer + i, runEnd - i);
+            mStringSequence.feed(buffer + i, static_cast<size_t>(runEnd - i));
             i = runEnd - 1;
             forgetPromptEnd();
         }
@@ -7337,6 +7392,7 @@ Some data loss is likely - please mention this problem to the game admins.)",
                 mGA_Driver = true;
 
                 cleandata.push_back('\xff');
+                mStringSequence.feed('\xff');
                 recvdGA = false;
                 gameSpoke = true;
                 gotPrompt(cleandata);
@@ -7346,6 +7402,7 @@ Some data loss is likely - please mention this problem to the game admins.)",
             } else {
                 // Not posted here: a script's trigger for this text has to see this read's GMCP, as it runs after that
                 cleandata.push_back('\n');
+                mStringSequence.feed('\n');
                 recvdGA = false;
                 ++forcedOffPrompts;
             }

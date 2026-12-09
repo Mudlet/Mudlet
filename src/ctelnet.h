@@ -678,6 +678,29 @@ private:
     bool iac = false;
     bool iac2 = false;
     bool insb = false;
+    // Whether the game's text, parsed as TBuffer::translateToPlainText() parses it, is inside an ANSI
+    // string sequence (OSC, DCS, SOS, PM or APC): the BEL that ends one, as an OSC 8 link's often does,
+    // is its terminator and not a bell. Every byte a read from the game puts into the text for TBuffer
+    // is fed in, in order, so the state carries over between reads as TBuffer's does. A replay's bytes
+    // are not: a replay rings no bell.
+    class StringSequenceTracker
+    {
+    public:
+        void feed(const char* bytes, size_t length);
+        void feed(const char byte) { feed(&byte, 1); }
+        bool open() const { return mOpen; }
+        void reset()
+        {
+            mOpen = false;
+            mEscapePending = false;
+        }
+
+    private:
+        bool mOpen = false;
+        // The last byte fed was an ESC, which the next one can make an introducer or, inside a sequence, a String Terminator
+        bool mEscapePending = false;
+    };
+    StringSequenceTracker mStringSequence;
     // Set once a subnegotiation passes the size cap: drop the rest of it until
     // IAC SE instead of buffering or leaking the unterminated payload.
     bool mDiscardingOversizedSubnegotiation = false;
