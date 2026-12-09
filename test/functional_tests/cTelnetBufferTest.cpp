@@ -984,6 +984,30 @@ private slots:
         QCOMPARE(linesContaining(qsl("SEQ_NEW")), QStringList{qsl("SEQ_OLDSEQ_NEW\aSEQ_NEXT")});
     }
 
+    // A replay's text goes through the same TBuffer state as the game's, so a
+    // replay chunk can end a sequence the game left open, and open one that the
+    // game's next BEL ends.
+    void stringSequenceIsTrackedThroughAReplayChunk()
+    {
+        cTelnet& telnet = mpHost->mTelnet;
+        telnet.mGA_Driver = true;
+        QSignalSpy bells(&telnet, &cTelnet::signal_bell);
+        QByteArray opened = QByteArrayLiteral("\r\nRPL_A\x1b]8;;http://example.com");
+        QByteArray bell = QByteArrayLiteral("RPL_C\aRPL_D\r\n");
+        QByteArray terminator = QByteArrayLiteral("\aRPL_F\r\n");
+
+        telnet.processSocketData(opened.data(), opened.size(), true);
+        feedReplayChunk(QByteArrayLiteral("\aRPL_B\r\n"));
+        telnet.processSocketData(bell.data(), bell.size(), true);
+        QCOMPARE(bells.count(), 1);
+
+        feedReplayChunk(QByteArrayLiteral("RPL_E\x1b]8;;http://example.com"));
+        telnet.processSocketData(terminator.data(), terminator.size(), true);
+
+        QCOMPARE(bells.count(), 1);
+        QCOMPARE(linesFrom(qsl("RPL_A")), (QStringList{qsl("RPL_ARPL_B"), qsl("RPL_C\aRPL_D"), qsl("RPL_ERPL_F"), QString()}));
+    }
+
     void telnetCommandInsideTextIsTakenOutOfIt()
     {
         QByteArray data = QByteArrayLiteral("\r\nRUN_D");

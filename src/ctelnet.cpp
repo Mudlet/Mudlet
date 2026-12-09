@@ -6783,6 +6783,7 @@ void cTelnet::slot_processReplayChunk()
                 //2. seq. of two IACs
                 iac = false;
                 cleandata += ch;
+                mStringSequence.feed(ch);
                 forgetPromptEnd();
                 command = "";
             } else if (iac && (!insb) && ((ch == TN_WILL) || (ch == TN_WONT) || (ch == TN_DO) || (ch == TN_DONT))) {
@@ -6835,12 +6836,14 @@ void cTelnet::slot_processReplayChunk()
             // bell, so the run branch would measure an empty run and put the loop
             // back on the same byte for ever.
             cleandata += ch;
+            mStringSequence.feed(ch);
             forgetPromptEnd();
         } else if (ch != '\r' && ch != '\0') {
             // Nearly all of a chunk is text that goes straight through, so it
             // goes across a run at a time rather than a byte at a time:
             const int runEnd = textRunEnd(loadBuffer, i, datalen);
             cleandata.append(loadBuffer + i, runEnd - i);
+            mStringSequence.feed(loadBuffer + i, static_cast<size_t>(runEnd - i));
             i = runEnd - 1;
             forgetPromptEnd();
         }
@@ -6851,11 +6854,13 @@ void cTelnet::slot_processReplayChunk()
                 mGA_Driver = true;
                 // '\xff' marks the line as a prompt for isPrompt() and prompt triggers, as on the socket path
                 cleandata.push_back('\xff');
+                mStringSequence.feed('\xff');
                 gotPrompt(cleandata);
                 cleandata = "";
                 emit signal_promptReceived();
             } else {
                 cleandata.push_back('\n');
+                mStringSequence.feed('\n');
                 ++forcedOffPrompts;
             }
         }

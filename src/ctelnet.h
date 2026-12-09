@@ -678,11 +678,9 @@ private:
     bool iac = false;
     bool iac2 = false;
     bool insb = false;
-    // Whether the game's text, parsed as TBuffer::translateToPlainText() parses it, is inside an ANSI
-    // string sequence (OSC, DCS, SOS, PM or APC): the BEL that ends one, as an OSC 8 link's often does,
-    // is its terminator and not a bell. Every byte a read from the game puts into the text for TBuffer
-    // is fed in, in order, so the state carries over between reads as TBuffer's does. A replay's bytes
-    // are not: a replay rings no bell.
+    // Whether the text for TBuffer is inside an ANSI string sequence (OSC, DCS, SOS, PM or APC), by
+    // TBuffer::translateToPlainText()'s rules: the BEL that ends one is its terminator and not a bell.
+    // Fed every byte that goes into that text, a replay's too, as both reach the same TBuffer state.
     class StringSequenceTracker
     {
     public:
