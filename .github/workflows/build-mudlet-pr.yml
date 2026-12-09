@@ -695,9 +695,9 @@ jobs:
       if: >-
         !cancelled() && steps.build.outcome == 'success'
         && matrix.run_tests == 'true' && runner.os == 'macOS'
-      # Covers both suites, side by side on the 3-core arm64 runner: ctest 440-690s.
-      # The Lua run has its own, shorter limit below.
-      timeout-minutes: 20
+      # Covers both suites, side by side on the 3-core arm64 runner: ctest 590-890s, and
+      # over 1200s on a slow runner. The Lua run has its own, shorter limit below.
+      timeout-minutes: 25
       run: |
         # Given to the Lua run only: AppStartupTeardownTest and HeadlessVersionTest pass
         # their own environment on to the app they launch
