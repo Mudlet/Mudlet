@@ -30,6 +30,7 @@
 #include "uiDesign.h"
 
 #include <QFileDialog>
+#include <QHeaderView>
 #include <QMessageBox>
 #include <QSettings>
 #include <QToolButton>
@@ -39,6 +40,59 @@ static constexpr int scmModulesInset = uiDesign::scmTabPaneInset * 2;
 // The .ui's grid gave the explanation this much; the table stretches and would take it all
 static constexpr int scmExplanationMinimumHeight = 230;
 static constexpr int scmModulesButtonGlyphSize = 16;
+static constexpr int scmNameColumn = 0;
+static constexpr int scmPriorityColumn = 1;
+static constexpr int scmSyncColumn = 2;
+static constexpr int scmLocationColumn = 3;
+
+namespace {
+// Each column sorts by its own value, then in load order: Host keeps priorities in a QMap, so modules of one priority
+// load by name compared with case, "Zed" before "beta". The Name column alone sorts without regard to case
+class ModuleTableItem : public QTableWidgetItem
+{
+public:
+    bool operator<(const QTableWidgetItem& other) const override
+    {
+        switch (column()) {
+        case scmPriorityColumn:
+            if (const int mine = data(Qt::EditRole).toInt(), theirs = other.data(Qt::EditRole).toInt(); mine != theirs) {
+                return mine < theirs;
+            }
+            break;
+        case scmSyncColumn:
+            if (checkState() != other.checkState()) {
+                return checkState() < other.checkState();
+            }
+            break;
+        case scmLocationColumn:
+            if (const int byLetters = text().compare(other.text(), Qt::CaseInsensitive)) {
+                return byLetters < 0;
+            }
+            break;
+        default:
+            return nameBefore(text(), other.text());
+        }
+        return moduleName(*this) < moduleName(other);
+    }
+
+private:
+    static QString moduleName(const QTableWidgetItem& item)
+    {
+        if (item.column() == scmNameColumn) {
+            return item.text();
+        }
+        const QTableWidget* pTable = item.tableWidget();
+        const QTableWidgetItem* pName = pTable ? pTable->item(item.row(), scmNameColumn) : nullptr;
+        return pName ? pName->text() : QString();
+    }
+
+    static bool nameBefore(const QString& mine, const QString& theirs)
+    {
+        const int byLetters = mine.compare(theirs, Qt::CaseInsensitive);
+        return byLetters ? byLetters < 0 : mine < theirs;
+    }
+};
+} // namespace
 
 
 dlgModuleManager::dlgModuleManager(QWidget* parent, Host* pHost)
@@ -87,66 +141,72 @@ void dlgModuleManager::layoutModules()
         return;
     }
 
-    QMapIterator<QString, QStringList> it(mpHost->mInstalledModules);
     QStringList sl;
     sl << tr("Module Name") << tr("Priority") << tr("Sync") << tr("Module Location");
     moduleTable->setHorizontalHeaderLabels(sl);
-    moduleTable->horizontalHeader()->setSectionResizeMode(0, QHeaderView::Stretch);
-    moduleTable->verticalHeader()->hide();
-    moduleTable->setShowGrid(true);
+    // With sorting on, Qt moves a row as soon as its sort column gets an item, and the cells set after that would
+    // land in whichever row took its place
+    moduleTable->setSortingEnabled(false);
     moduleTable->setRowCount(0);
-    //order modules by priority and then alphabetically
-    QMap<int, QStringList> mOrder;
-    while (it.hasNext()) {
-        it.next();
-        const int priority = mpHost->mModulePriorities[it.key()];
-        if (mOrder.contains(priority)) {
-            mOrder[priority].append(it.key());
+    // The table sorts the rows itself once filled
+    const QStringList modules = mpHost->mInstalledModules.keys();
+    for (const QString& pModule : modules) {
+        const int row = moduleTable->rowCount();
+        moduleTable->insertRow(row);
+        auto masterModule = new ModuleTableItem();
+        auto itemEntry = new ModuleTableItem();
+        auto itemLocation = new ModuleTableItem();
+        auto itemPriority = new ModuleTableItem();
+        QStringList moduleInfo = mpHost->mInstalledModules[pModule];
+
+        if (moduleInfo.at(1).toInt()) {
+            masterModule->setCheckState(Qt::Checked);
         } else {
-            mOrder[priority] = QStringList(it.key());
+            masterModule->setCheckState(Qt::Unchecked);
         }
+        masterModule->setText(QString());
+        //: Tooltip for master module checkbox
+        masterModule->setToolTip(utils::richText(tr("Master module: saved and resynchronized across all sessions on Save Profile or session end.")));
+
+        // Although there is now no text used here this may help to make the
+        // checkbox more central in the column
+        masterModule->setTextAlignment(Qt::AlignCenter);
+
+        const QString moduleName = pModule;
+        itemEntry->setText(moduleName);
+        itemEntry->setToolTip(utils::richText(moduleName.toHtmlEscaped()));
+        itemEntry->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled);
+        itemLocation->setText(moduleInfo[0]);
+        itemLocation->setToolTip(utils::richText(moduleInfo[0]));         // show the full path in a tooltip, in case it doesn't fit in the table
+        itemLocation->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled); // disallow editing of module path, because that is not saved
+        itemPriority->setData(Qt::EditRole, mpHost->mModulePriorities[moduleName]);
+        itemPriority->setTextAlignment(Qt::AlignTrailing | Qt::AlignVCenter);
+        moduleTable->setItem(row, scmNameColumn, itemEntry);
+        moduleTable->setItem(row, scmPriorityColumn, itemPriority);
+        moduleTable->setItem(row, scmSyncColumn, masterModule);
+        moduleTable->setItem(row, scmLocationColumn, itemLocation);
     }
-    QMapIterator<int, QStringList> it2(mOrder);
-    while (it2.hasNext()) {
-        it2.next();
-        QStringList pModules = it2.value();
-        pModules.sort();
-        for (const QString& pModule : pModules) {
-            const int row = moduleTable->rowCount();
-            moduleTable->insertRow(row);
-            auto masterModule = new QTableWidgetItem();
-            auto itemEntry = new QTableWidgetItem();
-            auto itemLocation = new QTableWidgetItem();
-            auto itemPriority = new QTableWidgetItem();
-            QStringList moduleInfo = mpHost->mInstalledModules[pModule];
+    moduleTable->setSortingEnabled(true);
+    fitNameColumn();
+}
 
-            if (moduleInfo.at(1).toInt()) {
-                masterModule->setCheckState(Qt::Checked);
-            } else {
-                masterModule->setCheckState(Qt::Unchecked);
-            }
-            masterModule->setText(QString());
-            //: Tooltip for master module checkbox
-            masterModule->setToolTip(utils::richText(tr("Master module: saved and resynchronized across all sessions on Save Profile or session end.")));
-
-            // Although there is now no text used here this may help to make the
-            // checkbox more central in the column
-            masterModule->setTextAlignment(Qt::AlignCenter);
-
-            const QString moduleName = pModule;
-            itemEntry->setText(moduleName);
-            itemEntry->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled);
-            itemLocation->setText(moduleInfo[0]);
-            itemLocation->setToolTip(utils::richText(moduleInfo[0]));         // show the full path in a tooltip, in case it doesn't fit in the table
-            itemLocation->setFlags(Qt::ItemIsSelectable | Qt::ItemIsEnabled); // disallow editing of module path, because that is not saved
-            itemPriority->setData(Qt::EditRole, mpHost->mModulePriorities[moduleName]);
-            moduleTable->setItem(row, 0, itemEntry);
-            moduleTable->setItem(row, 1, itemPriority);
-            moduleTable->setItem(row, 2, masterModule);
-            moduleTable->setItem(row, 3, itemLocation);
-        }
+// As wide as the longest name, but never more than a third of the table, so a long name cannot push the other
+// columns out of a table that does not scroll sideways
+void dlgModuleManager::fitNameColumn()
+{
+    moduleTable->resizeColumnToContents(scmNameColumn);
+    const int cap = moduleTable->viewport()->width() / 3;
+    if (moduleTable->horizontalHeader()->sectionSize(scmNameColumn) > cap) {
+        moduleTable->horizontalHeader()->resizeSection(scmNameColumn, cap);
     }
-    moduleTable->resizeColumnsToContents();
+}
+
+bool dlgModuleManager::eventFilter(QObject* watched, QEvent* event)
+{
+    if (watched == moduleTable->viewport() && event->type() == QEvent::Resize) {
+        fitNameColumn();
+    }
+    return QDialog::eventFilter(watched, event);
 }
 
 void dlgModuleManager::showModuleSync(const QString& module, const bool sync)
@@ -402,6 +462,25 @@ void dlgModuleManager::buildShell()
     pDialogLayout->addWidget(mpShell);
 
     pShellLayout->addWidget(moduleTable, 1);
+    moduleTable->verticalHeader()->hide();
+    moduleTable->setShowGrid(false);
+    moduleTable->setAlternatingRowColors(false);
+    // The location takes what the other columns leave and loses the middle of a long path, keeping the file's name;
+    // its tooltip has the whole path
+    moduleTable->setTextElideMode(Qt::ElideMiddle);
+    // Wrapped, a path breaks at a slash and is cut at its end instead
+    moduleTable->setWordWrap(false);
+    moduleTable->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
+    QHeaderView* pHeader = moduleTable->horizontalHeader();
+    pHeader->setSectionResizeMode(QHeaderView::ResizeToContents);
+    pHeader->setSectionResizeMode(scmNameColumn, QHeaderView::Fixed);
+    pHeader->setSectionResizeMode(scmLocationColumn, QHeaderView::Stretch);
+    moduleTable->viewport()->installEventFilter(this);
+    pHeader->setDefaultAlignment(Qt::AlignLeading | Qt::AlignVCenter);
+    // Or every heading turns bold while a row is chosen, and the header shifts as the choice comes and goes
+    pHeader->setHighlightSections(false);
+    // Load order, which the explanation below the table describes
+    pHeader->setSortIndicator(scmPriorityColumn, Qt::AscendingOrder);
 
     // An explanation to read, not a field to type in, so it loses the sunken box
     textEdit->setFrameShape(QFrame::NoFrame);
@@ -444,7 +523,7 @@ void dlgModuleManager::applyModuleManagerShellStyle()
     const QString table = qsl("QTableWidget#moduleTable");
 
     mpShell->setStyleSheet(qsl("#modulesShell { background-color: %1; }").arg(tokens.page.name()) + uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(mpShell), qsl("#modulesShell"))
-                           + qsl("#modulesShell QTextEdit#textEdit { background: transparent; border: none; color: %1; }").arg(tokens.mutedText.name())
+                           + qsl("#modulesShell QTextEdit#textEdit { background: transparent; border: none; color: %1; }").arg(tokens.mutedText.name()) + uiDesign::tableStyleSheet(table, tokens)
                            + uiDesign::itemCheckMarkStyleSheet(table, tokens) + uiDesign::scrollBarStyleSheet(table, tokens, tokens.field)
                            + uiDesign::scrollBarStyleSheet(qsl("#modulesShell QTextEdit#textEdit"), tokens, tokens.page));
 
