@@ -600,16 +600,7 @@ bool TCommandLine::event(QEvent* event)
                 return true;
             }
 
-            if (mudlet::self()->dactionInputLine->isChecked()) {
-                // If hidden then reveal as if pressed Alt-L
-                mudlet::self()->dactionInputLine->setChecked(false);
-                mudlet::self()->mpCurrentActiveHost->setCompactInputLine(false);
-            }
-
-            mpConsole->mUpperPane->slot_copySelectionToSearchBar();
-            mpConsole->mpBufferSearchBox->setFocus();
-            mpConsole->mpBufferSearchBox->selectAll();
-
+            mpConsole->openSearch();
             ke->accept();
             return true;
         }
@@ -1097,6 +1088,16 @@ void TCommandLine::adjustHeight()
     if (_height < mpHost->commandLineMinimumHeight) {
         _height = mpHost->commandLineMinimumHeight;
     }
+    // A script placed it, so it leaves the footer row and the console's size alone
+    if (mType == enums::MainCommandLine && mpConsole->mainCommandLinePlaced()) {
+        auto pMainConsole = static_cast<TMainConsole*>(mpConsole.data());
+        pMainConsole->fitPlacedCommandLine(_height);
+        centerRows();
+        // Held shorter than its rows, it scrolls; a row added without a key QPlainTextEdit handles is not scrolled to
+        ensureCursorVisible();
+        pMainConsole->announceMainCommandLineHeight();
+        return;
+    }
     if (_height > height() || _height < height()) {
         const int layerHeight = mpConsole->commandLineLayerHeight(_height);
         mpConsole->layerCommandLine->setMinimumHeight(layerHeight);
@@ -1114,7 +1115,23 @@ void TCommandLine::adjustHeight()
 void TCommandLine::centerRows()
 {
     const int rows = std::max(1, static_cast<int>(document()->size().height()));
-    const int slack = std::max(0, height() - heightForRows(rows));
+    const int needed = heightForRows(rows);
+    int slack = std::max(0, height() - needed);
+    // A placed main command line held shorter than its rows scrolls through them a whole row at a time, so the part
+    // of a row that would show cut off at the bottom is left out of the viewport as well
+    if (needed > height() && rows > 1 && mType == enums::MainCommandLine && mpConsole->mainCommandLinePlaced()) {
+        int shown = 1;
+        int tooMany = rows;
+        while (tooMany - shown > 1) {
+            const int middle = (shown + tooMany) / 2;
+            if (heightForRows(middle) <= height()) {
+                shown = middle;
+            } else {
+                tooMany = middle;
+            }
+        }
+        slack = std::max(0, height() - heightForRows(shown));
+    }
     const int top = std::min(slack, slack / 2 + 1);
     const QMargins margins(0, top, 0, slack - top);
     if (viewportMargins() != margins) {
@@ -1135,6 +1152,10 @@ void TCommandLine::changeEvent(QEvent* event)
     // setCmdLineStyleSheet() can bring a font or a frame with no adjustHeight() to follow
     if (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange) {
         centerRows();
+    }
+    if (event->type() == QEvent::FontChange && mType == enums::MainCommandLine && mpConsole->mpBufferSearchBox->font() != font()) {
+        // Queued: a sheet's font lands while this is polished, and the foot's sheet set from in here polishes it again
+        QMetaObject::invokeMethod(mpConsole, &TConsole::applyFootStyle, Qt::QueuedConnection);
     }
 }
 

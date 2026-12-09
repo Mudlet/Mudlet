@@ -82,6 +82,8 @@ QStringList systemEvents()
                                    qsl("sysLoadEvent"),
                                    qsl("sysLuaInstallModule"),
                                    qsl("sysLuaUninstallModule"),
+                                   qsl("sysMainCommandLineHeightChanged"),
+                                   qsl("sysMainCommandLineMoved"),
                                    qsl("sysMainWindowClassChanged"),
                                    qsl("sysManualLocationSetEvent"),
                                    qsl("sysMapAreaChanged"),
