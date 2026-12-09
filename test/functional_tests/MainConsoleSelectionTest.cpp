@@ -1245,7 +1245,7 @@ private slots:
         QCOMPARE(lineUnder(pane, pressPos), line);
 
         pressLeftButton(pane, pressPos, 2);
-        QVERIFY2(pane->mMouseTrackLevel == 2, "the two presses were too far apart to count as a double-click");
+        QVERIFY2(pane->mpSelection->mMouseTrackLevel == 2, "the two presses were too far apart to count as a double-click");
         moveAndReleaseLeftButton(pane, releasePos);
 
         QCOMPARE(highlightedText(), expected);
