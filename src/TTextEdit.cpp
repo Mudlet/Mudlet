@@ -2054,6 +2054,19 @@ void TTextEdit::mouseMoveEvent(QMouseEvent* event)
         mpSelection->mPA = cursorLocation;
         mpSelection->mPB = mpSelection->mDragStart;
     }
+    // Both ends sit on the first code unit of a character, but mPB is the last one selected, so it takes the rest of its character
+    QPoint& lastSelected = mpSelection->mPB;
+    if (!mpSelection->mCtrlSelecting && mpSelection->mMouseTrackLevel < 2 && lastSelected.y() >= 0 && lastSelected.y() < static_cast<int>(mpBuffer->lineBuffer.size())) {
+        const QString& endLine = mpBuffer->lineBuffer.at(lastSelected.y());
+        if (lastSelected.x() >= 0 && lastSelected.x() < static_cast<int>(endLine.size())) {
+            QTextBoundaryFinder graphemes(QTextBoundaryFinder::Grapheme, endLine);
+            graphemes.setPosition(lastSelected.x());
+            const int nextCharacter = static_cast<int>(graphemes.toNextBoundary());
+            if (nextCharacter > lastSelected.x() + 1) {
+                lastSelected.setX(nextCharacter - 1);
+            }
+        }
+    }
     if (mpSelection->mMouseTrackLevel == 2) {
         expandSelectionToWords();
         mpSelection->anchorEndToNearestWord(anchorFirst);
@@ -2788,22 +2801,14 @@ void TTextEdit::searchSelectionOnline()
     QDesktopServices::openUrl(QUrl(url));
 }
 
+// TConsole::openSearch() decides where the field is and gives it the keyboard
 void TTextEdit::slot_copySelectionToSearchBar()
 {
     if (!establishSelectedText()) {
         return;
     }
 
-    QString selectedText = getSelectedText(QChar::LineFeed).trimmed();
-
-    if (mudlet::self()->dactionInputLine->isChecked()) {
-        // If hidden then reveal as if pressed Alt-L
-        mudlet::self()->dactionInputLine->setChecked(false);
-        mudlet::self()->mpCurrentActiveHost->setCompactInputLine(false);
-    }
-    mpConsole->mpBufferSearchBox->setText(selectedText);
-    mpConsole->mpBufferSearchBox->setFocus();
-    mpConsole->mpBufferSearchBox->selectAll();
+    mpConsole->mpBufferSearchBox->setText(getSelectedText(QChar::LineFeed).trimmed());
 }
 
 QString TTextEdit::getSelectedText(const QChar& newlineChar, const bool showTimestamps)

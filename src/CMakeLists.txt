@@ -135,6 +135,7 @@ set(mudlet_SRCS
     TCommandHistory.cpp
     TCommandLineCompletion.cpp
     TConsoleModel.cpp
+    TcpRoundTripTime.cpp
     TDebug.cpp
     TelnetUri.cpp
     TEncodingHelper.cpp
@@ -304,6 +305,7 @@ set(mudlet_app_SRCS
     TPasswordEntry.cpp
     TConsole.cpp
     TConsoleAnnouncements.cpp
+    TConsoleFootStyle.cpp
     TDebugFilterBar.cpp
     TDetachedWindow.cpp
     TDockWidget.cpp
@@ -493,6 +495,7 @@ set(mudlet_HDRS
     TConsoleFrontend.h
     TConsoleModel.h
     TConsoleModelNotifier.h
+    TcpRoundTripTime.h
     TDebug.h
     TelnetUri.h
     TEncodingHelper.h
