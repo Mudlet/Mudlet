@@ -40,6 +40,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     AsciiLineBreakTest.cpp
     BringWindowToFrontTest.cpp
     ConsoleFootSeamTest.cpp
+    ConsoleFootDesignTest.cpp
     BlinkRowRepaintTest.cpp
     ConsoleModelExtractionTest.cpp
     ConsoleTextStyleTest.cpp
@@ -90,6 +91,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     TabDetachThresholdTest.cpp
     DetachedWindowDiscordButtonTest.cpp
     MainWindowSizeReportTest.cpp
+    MainCommandLinePlacementTest.cpp
     CommandLineScrollRangeTest.cpp
     CommandLineColorTest.cpp
     DetachedWindowOwnershipTest.cpp
@@ -434,6 +436,7 @@ set(SETTINGS_GROUP_TEST_SOURCES
     SettingsDirtyApplyTest.cpp
     SettingsExperimentsTest.cpp
     SettingsHostLifecycleTest.cpp
+    SettingsInputLineFontNoticeTest.cpp
     SettingsInstantApplyTest.cpp
     SettingsLiveSyncTest.cpp
     SettingsMapControlsTest.cpp
@@ -1002,6 +1005,7 @@ set_tests_properties(SettingsBannerTest
                      SettingsDeepLinkTest
                      SettingsDirtyApplyTest
                      SettingsHostLifecycleTest
+                     SettingsInputLineFontNoticeTest
                      SettingsInstantApplyTest
                      SettingsLiveSyncTest
                      SettingsMapControlsTest
