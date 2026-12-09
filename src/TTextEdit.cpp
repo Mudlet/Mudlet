@@ -2645,22 +2645,14 @@ void TTextEdit::searchSelectionOnline()
     QDesktopServices::openUrl(QUrl(url));
 }
 
+// TConsole::openSearch() decides where the field is and gives it the keyboard
 void TTextEdit::slot_copySelectionToSearchBar()
 {
     if (!establishSelectedText()) {
         return;
     }
 
-    QString selectedText = getSelectedText(QChar::LineFeed).trimmed();
-
-    if (mudlet::self()->dactionInputLine->isChecked()) {
-        // If hidden then reveal as if pressed Alt-L
-        mudlet::self()->dactionInputLine->setChecked(false);
-        mudlet::self()->mpCurrentActiveHost->setCompactInputLine(false);
-    }
-    mpConsole->mpBufferSearchBox->setText(selectedText);
-    mpConsole->mpBufferSearchBox->setFocus();
-    mpConsole->mpBufferSearchBox->selectAll();
+    mpConsole->mpBufferSearchBox->setText(getSelectedText(QChar::LineFeed).trimmed());
 }
 
 QString TTextEdit::getSelectedText(const QChar& newlineChar, const bool showTimestamps)
