@@ -646,7 +646,13 @@ column is only as wide as its own labels and rows - the Main display's leading
 column keeps no room for an opacity box none of its rows has, so the card drops
 to one pair a row no sooner than its rows need - with 24px between the two
 (`setPairSpacing(scmFieldPairGap)`, the gap between the console colours' Normal
-and Light columns). Both cards two pairs to a row beside the sidebar's names
+and Light columns). The columns stay that wide on any window
+(`setControlsKeepTheirWidth(true)`): what the card has to spare stays empty at its
+trailing edge, so the trailing column stands beside the leading one rather than
+drifting to the card's middle, and Reset spans the trailing column. A footer
+wider than its pair, as Reset or "Server allowed..." in some translations, widens
+that pair's row column rather than its label column, so no gap opens between a
+label and its row. Both cards two pairs to a row beside the sidebar's names
 take a 986px window under cocoa in English (982px offscreen), where every page
 alone would fit beside the names down to 862px (856px offscreen). The names
 therefore fold first: `sidebarWidths()` sets `collapseBelow`, one width on every
@@ -1302,6 +1308,20 @@ direction: right to left, Qt puts the bar on the area's left but does not mirror
 a style sheet margin with it, so the builder writes `margin-right` there and the
 window builds its sheet again on `QEvent::LayoutDirectionChange`.
 
+### Tables
+
+A table is drawn by `tableStyleSheet(viewSelector, tokens)`: the field's surface, hairline
+and corner, the header in `mutedText` at the caption step over a `separator` line with the same line
+between its headings, no grid,
+and the chosen row in `accentSoft` behind `accentText`. Its window turns the grid, striped
+rows and `QHeaderView::setHighlightSections()` off in code, since those are view properties
+rather than stylesheet ones. A table that sorts shows the order with the shared chevron at the
+trailing end of the sorted heading, pointing up for ascending; every section keeps room for
+it, so the chevron never stands against the next heading and no heading moves when the sorted
+column changes. A column that holds a path loses the path's middle (`Qt::ElideMiddle`, word
+wrap off) so the file name stays in view, and takes whatever width the other columns leave:
+the table never scrolls sideways.
+
 ### Human copy
 
 Controls state what happens in words a player understands. A card may carry a
@@ -1510,6 +1530,107 @@ seam across its whole width, `blend()` of the profile's command-line background
 towards its text colour at `scmConsoleFootSeamStrength` (20%), with no frame on
 the input or on the password box laid over it, so a border a profile sets with
 `setCmdLineStyleSheet()` is the only one drawn there (`ConsoleFootSeamTest`).
+
+In the main window the search field and the buttons beside it stand on the input
+line, not on the window. `TConsole::applyFootStyle()`, in `TConsoleFootStyle.cpp`
+so `DesignColourLiteralTest` scans it, mixes the tokens from a palette whose
+Window and Base are the profile's command-line background, whose WindowText and
+Text are its text colour, and whose Highlight is the application's. It walks
+`text` and `mutedText` to `scmTextMinimumRatio` on that background and on the
+field, since a profile can pick a dim pair such as the default grey on black.
+One sheet, on `consoleFootSplitter`, carries the input recipe scoped to
+`#consoleSearchGroup`, `iconButtonStyleSheet()` for the buttons, the hairline and
+the splitter handle's grip.
+
+- The field leads with the search glyph and ends with Qt's clear cross, re-inked
+  with `editor-clear.svg`, then the Match case switch. That switch replaces the
+  options menu the field used to open and moves with `mpAction_searchCaseSensitive`
+  both ways. The cross's action is visible only while the field holds text, so the
+  cross and the placeholder never show together and the placeholder has the
+  cross's room. In the main console the cross also waits for a width where it, the
+  Aa switch, four typed characters and the cursor fit; narrower, a field holding
+  text shows no cross and Backspace still empties it. Left to Qt, a field never
+  typed into keeps the cross on show at no opacity and keeps its room, and Qt
+  shows the cross as the first character arrives, whatever its action says, so
+  the fit hides the button too where its action is hidden.
+- The placeholder is written with `placeholder-text-color`: `blend()` halfway from
+  the field to the text, walked to `scmQuietMinimumRatio`. Qt's own placeholder,
+  the text at half its alpha, measured 1.9:1 on the default pair.
+- The four switches are flat at rest, `hoverSoft` under the pointer, and
+  `accentSoft` behind an `accentText` glyph while on, from the `:checked` rule
+  `iconButtonStyleSheet()` writes after `:hover`. The emergency stop is grey at
+  rest like the others, and while on takes `scmIdentity_delete` (see "Colored
+  icons"), or the others' `accentText` while "Grayscale icons" is on.
+- Every button is an `inputHeight()` square with an `scmIconButtonGlyphSize` glyph,
+  and the row is held to the height of a one-line input line, so the field and
+  the buttons stand level with it.
+- The field narrows before the window's least width grows. Its floor fits the
+  Aa switch and the longer of the placeholder and four typed characters with the
+  cursor, so an empty field at its floor shows the whole "Search" with no room to
+  spare, at any font size. The search glyph, which does nothing, shows only from
+  the larger of two widths: the four characters beside the glyph, the cross and
+  the Aa switch, and the placeholder beside the glyph and the Aa switch. It goes
+  by width alone, so the words do not move aside as the first character is typed.
+  One function decides both side widgets (`fitSearchSideWidgets()`), run as the
+  foot is restyled, on the field's resize and as its text changes; neither side
+  widget changes the field's width, the splitter or the least width as it comes
+  and goes.
+- The field, the buttons, the hairline and the readout stand
+  `scmConsoleFootSpacing` (2 px) apart, less than a find bar's
+  `scmFindBarSpacing`: the foot has eight such gaps, and each is part of the
+  window's least width. Two pixels still keep the fills of two switched-on
+  neighbours apart.
+- The latency readout is as wide as the longest of its two timing forms and the
+  word for no connection, whatever it shows, so neither the buttons nor the
+  console's least width move with the connection. A translation with a longer
+  word widens it in every state.
+
+A script's sheet that names `QToolButton` or `QLineEdit`, through
+`setAppStyleSheet()` or `setProfileStyleSheet()`, takes those controls from the
+design, as it takes the tabs. Rules set on `consoleFootSplitter` or
+`debugFindBar` outrank the application's sheet and any sheet above them whatever
+their selectors, so while `uiDesign::scriptSheetTakes()` answers true for a class
+`applyFootStyle()` leaves its rules out: the button recipe and the Match case
+rules for `QToolButton`; the input recipe, the placeholder colour and the
+readout's colours for `QLineEdit`. The readout keeps its padding, which places
+its words beside the stop button. Glyphs and sizes stay set in code, the field
+held to the buttons' height, and the field's floor and the readout's width are
+measured under whichever sheet draws them. Mudlet's own sheets go on widgets
+under the target, never above it, so their rules never count.
+
+While a script has the main input line placed (`setMainCommandLineGeometry()`), the
+foot is hidden and the search field with it. Find then brings up `consoleFindBar`,
+a card over the bottom right of the text: `showSearchBar()` moves the field and
+the two buttons out of `consoleSearchGroup` into it and adds a close cross.
+`applyFootStyle()` gives the bar a sheet of its own, since the foot's sheet does
+not reach widgets that have left the foot: the card rule (`card` inside the
+`border` hairline at `scmRadiusPanel`), then the same input and button recipes,
+placeholder rule and Match case rules as the foot, in the same tokens from the
+profile's input line colours. `searchControlsStyleSheet()` and
+`findBarCardStyleSheet()` in `TConsoleFootStyle.cpp` are shared by the foot, this
+bar and the debug console's bar, so the three cannot drift apart.
+
+- A button in the bar is a square of the bar's own input height, not the foot's.
+- The bar stays inside the text, clear of the scroll bars, and stands above a
+  placed input line that sits in the same corner. In narrower text the field
+  gives up width down to its least, the buttons none; in text narrower than
+  that, the bar keeps its right edge and buttons in the text and the start of
+  the field goes out of view.
+- Escape, the close cross and Find pressed in the field put the bar away and clear
+  the search marks. Tab and Shift+Tab give the keyboard to the input line and leave
+  the bar and the marks, and Find from the input line goes back to the field.
+- When the input line returns to the foot, the widgets go back into
+  `consoleSearchGroup` and the foot is restyled; guarded by
+  `MainCommandLinePlacementTest`.
+
+The pass runs from `changeColors()`, on `signal_appearanceChanged`, on
+`signal_colouredIconsChanged`, on `signal_appStyleSheetChanged` after
+`setAppStyleSheet()`, from `TMainConsole::setProfileStyleSheet()` and through
+`restyleOnInputHeightChange()`, which a sheet change of the same height does not
+reach. The
+debug console's find bar takes the same recipes in the application's tokens, on
+the card tone with a `border` hairline at `scmRadiusPanel`
+(`ConsoleFootDesignTest`).
 
 ### What scrolls keeps its width
 
@@ -2096,18 +2217,18 @@ members' rows (`Qt::ItemIsAutoTristate`), so with the rows left out a table of
 functions could be ticked and saved, and would read unticked once they were
 listed. A table's box therefore reads the same whichever way the switch stands,
 and the delegate draws a chevron only for a row with a member on show. The
-hidden switch does the same for a table's member the user hid, when that member
-is itself kept: it gets one hidden row, with none below it. A hidden global gets
-no row, since the heading it sits under has no box. Neither does a hidden member
-the profile does not keep, nor one of Mudlet's or a package's own tables under a
-user's table (`VarUnit::hiddenOnlyByUser()`): ticking a table ticks every row
-under it, and the toggle keeps every row under it that can be saved, so that
-tick would write the member into the profile. Like that switch, this one is a
+hidden switch does the same for a table's member the user hid, which goes into a
+save with its table like any other member: it gets one hidden row, with none
+below it. A hidden global gets no row, since the heading it sits under has no
+box. Neither does one of Mudlet's or a package's own tables under a user's table
+(`VarUnit::hiddenOnlyByUser()`): ticking a table ticks every row under it, and
+the toggle keeps every row under it that can be saved, so that tick would write
+Mudlet's table into the profile. Like that switch, this one is a
 member of the editor (`mShowFunctionVariables` beside
 `showHiddenVars`), kept while the profile is open and saved nowhere, and the
 count beside "Show hidden variables" still counts hidden globals only. What is
-written into the profile comes from `VarUnit::savedVars`, which neither switch
-touches; a click on a box acts on what that box showed when it was pressed, and
+written into the profile comes from `VarUnit::savedVars` and
+`VarUnit::leftOutVars`, which neither switch touches. A click on a box acts on what that box showed when it was pressed, and
 Space on the chosen row's box does what a click on it does.
 Either switch saves the edit on show before it rebuilds the tree, as leaving
 the view does.
@@ -2115,24 +2236,39 @@ the view does.
 A row is ticked when a profile save writes its variable, by the test the save
 itself makes (`VarUnit::saveWrites()`): a variable with an entry of its own in
 `savedVars`, or a member of a table the save writes, which goes with the table
-unless it is hidden or cannot be saved. A global holding a value no save can
-carry - a function anywhere inside it, say - is written with only the members
-that have entries of their own, and the view takes those globals from the same
-walk the save makes (`LuaInterface::getSavedVarsOf()`), so a member without an
-entry is unticked there. A table the save writes, with an entry of its own or
-along with its table, none of whose member rows is ticked - a table of functions
-for one - is still written, so its box carries a dash where Qt
-would work out an empty box from the member rows. Choosing a row changes nothing
-the profile keeps: it sets that row's own box to what the save writes and leaves
-the rows under it alone. A click on a box goes by the boxes as Qt works them out,
-without that dash (`TTreeWidget::computedCheckState()`), so unticking the last
-ticked member of a table drops the table. Hiding a variable, or showing it
-again, changes nothing the profile keeps either, and sets the boxes of its row
-and of the rows under it to what the save then writes. Unticking a member
-that goes with a table the profile still keeps cannot take it out of the save,
-which has no way to leave out such a member short of hiding it, so its box and
-what the profile keeps go back as they were and the editor says how to leave
-the member out.
+unless its name is on `leftOutVars`, it is one of Mudlet's or a package's hidden
+tables, or it cannot be saved. A member a script adds after the table was ticked
+has neither an entry nor a name on the list, so it goes with the table. A global
+holding a value no save can carry - a function anywhere inside it, say - is
+written with only the members that have entries of their own, and the view takes
+those globals from the same walk the save makes (`LuaInterface::getSavedVarsOf()`),
+so a member without an entry is unticked there. A table the save writes, with an
+entry of its own or along with its table, none of whose member rows is ticked - a
+table of functions for one, or a table whose members were all unticked - is still
+written, so its box carries a dash where Qt would work out an empty box from the
+member rows. Choosing a row changes nothing the profile keeps: it sets that row's
+own box to what the save writes and leaves the rows under it alone. Hiding a
+variable, or showing it again, changes nothing the profile keeps either, and sets
+the boxes of its row and of the rows under it to what the save then writes.
+
+A click on a ticked box unticks it. A click on a dash ticks the rest of the
+table, unless every member under it that can be saved is already ticked, as with
+a table holding a function, and then it unticks the table. Unticking a member
+that goes with its table takes away the entries of the member and of everything
+under it, and puts the member's name on `leftOutVars`. The table stays saved, so
+unticking its last ticked member leaves it saved and empty, with a dash.
+Unticking anything else only takes entries away. A tick takes the row, the
+tables above it and every name under it off the list. Unticking a global drops
+every name under it as well, since a global is written by its own entry or not
+at all. The names under a table go by prefix rather than by the rows on show,
+because a left-out member is not saved: after a reload it has no row until a
+script makes it again, and its name still has to go when the table is ticked,
+unticked, renamed or deleted.
+
+The list is saved in the profile as `LeftOutVariables`, written even when empty.
+A profile saved before the list existed has none, and loading it puts on the list
+every member the user hid under a saved table without an entry of its own, which
+that profile left out. A package's own list is added to the profile's.
 
 ## 3. Naming
 
@@ -2167,6 +2303,7 @@ handles; keep them stable.
 | `settingsDisplayConsoleColours`, `settingsMapConsoleColours` | The console colours' table with the preview beside it; `...Table` is the table alone |
 | `settingsDisplayColoursNormal`, `settingsDisplayColoursLight`, `settingsMapColoursNormal`, `settingsMapColoursLight` | The table's column headings |
 | `settingsDisplayColoursPreview`, `settingsMapColoursPreview` | The two previews |
+| `settingsInputLineFontNotice`, `settingsInputLineFontNoticeText` | The notice under the display font's rows, and its words, while a script's sheet for the main input line holds its font or size apart from the one chosen there. The words name the item or Lua file and line that set the sheet where that is known, an item as a link (`settingsRichText`) that opens it in the profile's script editor on that line |
 
 ### Dynamic properties
 
@@ -2445,7 +2582,7 @@ and the `StyleChange` such a sheet comes or goes with builds it again. OK carrie
 | `roomPropertiesWeightCaption` | "Paths prefer a lower weight. 1 is the default." beside `spinBox_weight`, which is drawn four digits wide (measured as `QAbstractSpinBox` measures itself) with its 1 to 2147483647 range kept, as the dialog saves the weight it shows. The colour boxes, the symbol field and `spinBox_borderThickness` share one width in `alignValueBoxes()`, the widest any of them asks for, so they stand in a column |
 | `roomPropertiesScriptDataPane` | The pane between `tab_userData` and its column. Its words wrap, and a `QWidgetItem` asks a widget whose contents wrap for the height they want at a width whatever its size policy says, so the pane answers that it has no height-for-width and the tab stays out of the window's height |
 | `roomPropertiesScriptData` | The Script data column: the caption `label_userDataInstructions`, `tableWidget_userData`, the value label and box, the JSON warning, Add and Remove, and `label_userDataWarning`. `fitScriptData()` shares its height between the table and the box: each as tall as it needs while that fits, then the table gives way down to four rows, keeping the chosen one in view, and only then the box scrolls |
-| `tableWidget_userData` | Every key the rooms hold but the map's own `room.ui_` ones, `description` among them. It has no recipe of its own: the field's surface, hairline and corner, the header in `mutedText` at the caption step, and the chosen row in `accentSoft` behind `accentText`. A value cell shows the first line of its value, elided, and is never edited in place; only an added row's key is. The key column opens fitted to its keys up to 45% of the table and is dragged at the header; Return or a double-click on a row goes to the value box, and so does Tab after a new key. The vertical scroll bar stands on the frame, under the header and clear of the rounded corners: `holdTheBarInsideTheFramesEnds()` heads and foots its column with `scmScrollBarCornerClearance` (the corner's radius less its hairline), since the groove paints over whatever of the arc it covers |
+| `tableWidget_userData` | Every key the rooms hold but the map's own `room.ui_` ones, `description` among them. Drawn by `tableStyleSheet()`. A value cell shows the first line of its value, elided, and is never edited in place; only an added row's key is. The key column opens fitted to its keys up to 45% of the table and is dragged at the header; Return or a double-click on a row goes to the value box, and so does Tab after a new key. The vertical scroll bar stands on the frame, under the header and clear of the rounded corners: `holdTheBarInsideTheFramesEnds()` heads and foots its column with `scmScrollBarCornerClearance` (the corner's radius less its hairline), since the groove paints over whatever of the arc it covers |
 | `roomPropertiesHeaderLine` | The header's hairline in `separator`, drawn once from the table's one inner edge to the other over the sections' own: `QTableView` makes the header only as wide as the viewport while the bar's column runs the frame's whole height, and right to left `QHeaderView` paints each section a pixel past its place. It follows the header's geometry, and a spacer of the header's height heads the bar's column so the bar starts under it |
 | `roomPropertiesScriptDataEmpty` | The line over the empty table saying no script has kept anything with the room, in `disabledText` walked to `scmTextMinimumRatio` against the field |
 | `roomPropertiesValueLabel`, `roomPropertiesValueBox` | "Value of `key`" over a `QPlainTextEdit` that shows the chosen row's whole value and is the one place it is edited, three lines at rest and taller as the value needs. A JSON list or table stored with nothing between its entries is shown indented, in a fixed-width face, the label counting its entries; the indenting only puts whitespace outside strings, so taking it out again gives back the stored text. A value nobody edited is never written, an edited one that still reads as JSON is saved with the layout taken out again, and one that no longer does is saved as typed. Its bar stands on the frame and as far inside the frame's ends as the table's, so the two bars are one column: the padding on the bar's side is 0, which is `padding-left` right to left, as `QAbstractScrollArea` mirrors the contents rect `QStyleSheetStyle` has already mirrored |
@@ -2456,9 +2593,30 @@ shell, and none on the dialog.
 
 | Name | What it is |
 | --- | --- |
-| `modulesShell` | Everything on the window, on the page tone, carrying the button recipe, the table's ticks and scroll bars, and the explanation under the table as `mutedText` with no box round it and the scroll bar recipe. The table's rows and headings are still platform-drawn |
+| `modulesShell` | Everything on the window, on the page tone, carrying the button recipe, the table recipe, the table's ticks and scroll bars, and the explanation under the table as `mutedText` with no box round it and the scroll bar recipe |
+| `moduleTable` | The `.ui` file's table through `tableStyleSheet()`. Name, Priority and Sync are as wide as their contents and Module Location takes the rest, its path elided in the middle with the whole path in its tooltip. It opens in load order (Priority, then name) and a heading sorts by its column, ties going by name; names compare without regard to case. Sorting is off while `layoutModules()` fills it, since Qt moves a row as soon as its sort column gets an item |
 | `modulesNotice` | The `dlgSystemMessageArea` under the explanation, which `showImportStatus()` brings out in its warning reading and which stays until dismissed; `label_importStatus` is left hidden and unused |
 | `installButton`, `uninstallButton`, `helpButton` | The `.ui` file's buttons at the trailing end of the foot, carrying `packages-install-file.svg`, `editor-delete.svg` and `about-docs.svg` |
+
+...and the console foot's, with a `console*` prefix, built in the `TConsole` constructor.
+`applyFootStyle()` sets one sheet on `consoleFootSplitter` in the main window, and
+one on `debugFindBar` in the debug console. The main window's `consoleFindBar`
+gets a sheet of its own once the first Find with the input line placed has made
+it. See "The console's foot".
+
+| Name | What it is |
+| --- | --- |
+| `consoleFoot`, `consoleFootSeam` | The foot under the text and the 1px seam along its top |
+| `consoleFootSplitter` | The splitter between the input line and the group beside it, which carries the sheet. Its handle is the grip glyph on the input line's background, `GripSplitter::scmHandleThickness` wide, set after `restoreCommandSearchSettings()` since `QSplitter::restoreState()` puts the saved width back |
+| `consoleSearchGroup` | The field and the two buttons after it, in a container of their own so the input recipe reaches the field and not the latency readout |
+| `consoleSearchField` | The search field: the search glyph at its leading edge, the clear cross and the Match case switch at its trailing one, the cross only while there is text and the field is wide enough for it. It is set in the input line's font, a script's `setCmdLineStyleSheet()` font included. Its floor, measured in that font under the sheet that draws it, fits the Aa switch and the longer of the placeholder and four typed characters with the cursor. With text the cross shows from the width that fits it, the Aa switch and those four characters. The glyph shows from the width that fits it beside those three, or the placeholder beside the glyph and the Aa switch where that is wider, whether or not the field holds text. The pane beside the input line has no least width of its own and takes it from what is in it. `mudlet::profileContainerSizeFor()` works out a hidden profile's room from that profile's own least size |
+| `consoleSearchMatchCase` | The Aa switch, `console-match-case.svg`, checkable, mirroring `mpAction_searchCaseSensitive` |
+| `consoleSearchEarlier`, `consoleSearchLater` | Earlier and later result, chevron up and down |
+| `consoleFootHairline` | A 1px `border` line as tall as a glyph between the search group and the switches |
+| `consoleTimeStamps`, `consoleReplay`, `consoleLog`, `consoleEmergencyStop` | The four switches |
+| `consoleLatency` | The latency readout: monospace at `typeSize(Caption)` in `mutedText`, no fill, its words starting one glyph gap after the stop glyph. The gap is written as the sheet's left padding; right to left Qt's stylesheet style mirrors a line edit's padding, so it stays on the stop button's side. With no connection it reads "Disconnected" (`TConsole::latencyReadoutDisconnected()`). It is always as wide as the longest of that word and the two timing forms, so the buttons hold still as the digits change and as the connection comes and goes |
+| `debugFindBar`, `debugFindBarClose` | The debug console's floating find bar and its close cross |
+| `consoleFindBar`, `consoleFindBarClose` | The main console's floating find bar and its close cross, on show only while a script has the input line placed. A `QFrame` child of the console, made by the first Find in that state; `consoleSearchField`, `consoleSearchEarlier` and `consoleSearchLater` are its children while it is open and `consoleSearchGroup`'s otherwise |
 
 Three of the `settings*` names are not the settings dialog's alone.
 `settingsRail` and `settingsFocused` are the contract `SidebarItemDelegate` and

@@ -605,8 +605,10 @@ void dlgConnectionProfiles::applyConnectionShellStyle()
     tab_connection_info->setStyleSheet(sheetOn(tab_connection_info));
     tab_options->setStyleSheet(sheetOn(tab_options));
 
+    // The title is chrome like the form's labels. The website links below it keep their link colour
     informationArea->setStyleSheet(uiDesign::inputStyleSheet(tokens, uiDesign::inputContentHeight(informationArea), qsl("#informationArea"))
-                                   + uiDesign::scrollBarStyleSheet(qsl("#informationArea QPlainTextEdit"), tokens, tokens.field));
+                                   + uiDesign::scrollBarStyleSheet(qsl("#informationArea QPlainTextEdit"), tokens, tokens.field)
+                                   + qsl("QLabel#label_information { color: %1; }").arg(tokens.mutedText.name()));
 
     // The Copy menu is parented under this row, so the row's sheet reaches it
     profileAdminArea->setStyleSheet(uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(profileAdminArea)) + uiDesign::menuStyleSheet(tokens));
