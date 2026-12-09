@@ -222,6 +222,21 @@ private slots:
         QCOMPARE(copied(upper()), qsl("quick brown"));
     }
 
+    // The emoji is a surrogate pair, so whichever end of the drag is later in the line has to take the whole of it
+    void test_aDragEndingOnAnEmojiCopiesAllOfIt()
+    {
+        const QString line = qsl("ab\U0001F642cd");
+        feed({line});
+        const int row = rowOf(line);
+        QVERIFY(row >= 0);
+        drag(upper(), pointOf(upper(), row, 0), pointOf(upper(), row, 2));
+        QCOMPARE(copied(upper()), qsl("ab\U0001F642"));
+        // A press within 300ms of the last is a double-click wherever it lands
+        QTest::qWait(350);
+        drag(upper(), pointOf(upper(), row, 2), pointOf(upper(), row, 0));
+        QCOMPARE(copied(upper()), qsl("ab\U0001F642"));
+    }
+
     void test_aDragAcrossTheBuffersWrapCopiesOneLine()
     {
         mpConsole->setWrapAt(20);
@@ -312,6 +327,19 @@ private slots:
         commandLine->selectAll();
         settle();
         QVERIFY(!upper()->hasSelectedText());
+    }
+
+    void test_findFromTheCommandLineTakesTheDocumentsSelection()
+    {
+        feed({qsl("The quick brown fox")});
+        const int row = rowOf(qsl("The quick brown fox"));
+        drag(upper(), pointOf(upper(), row, 4), pointOf(upper(), row, 8));
+        mpConsole->mpBufferSearchBox->clear();
+        TCommandLine* commandLine = mpConsole->mpCommandLine;
+        commandLine->setFocus();
+        QTest::keyClick(commandLine, Qt::Key_F, Qt::ControlModifier);
+        settle();
+        QCOMPARE(mpConsole->mpBufferSearchBox->text(), qsl("quick"));
     }
 
     // An entry a package added with addMouseEvent() is on the menu, and its handler gets the selection as on the grid
