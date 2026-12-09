@@ -1812,6 +1812,7 @@ local configOptions = {
   "promptForMXPProcessorOn",
   "promptForVersionInTTYPE",
   "runAllKeyMatches",
+  "screenReaderSpeaksInBackground",
   "serverEncoding",
   "serverMayRedefineColors",
   "show3dMapView",

@@ -832,6 +832,7 @@ void TNullAppFrontend::writeSettings()
     pManager->writeSettings(*pSettings);
     pSettings->setValue(qsl("drawUpperLowerLevels"), mDrawUpperLowerLevels);
     pSettings->setValue(qsl("showTabConnectionIndicators"), mShowTabConnectionIndicators);
+    pSettings->setValue(qsl("screenReaderSpeaksInBackground"), mSpeakInBackground);
     pSettings->sync();
     if (pSettings->status() != QSettings::NoError) {
         qWarning().nospace() << "TNullAppFrontend::writeSettings() ERROR - failed to save the settings to " << pSettings->fileName() << ", status: " << pSettings->status();

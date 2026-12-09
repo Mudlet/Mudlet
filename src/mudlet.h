@@ -294,6 +294,8 @@ public:
     bool invertMapZoom() const { return mInvertMapZoom; }
     bool colouredIcons() const { return mColouredIcons; }
     bool showTabConnectionIndicators() const override { return mShowTabConnectionIndicators; }
+    bool speakInBackground() const override { return mSpeakInBackground; }
+    void setSpeakInBackground(bool speak) override { mSpeakInBackground = speak; }
     bool showNotification(const QString& title, const QString& text, std::optional<int> msecs) override;
     bool drawUpperLowerLevels() const override { return mDrawUpperLowerLevels; }
     // For pHost rather than the active profile, as the script editor of a profile in the background needs; closing
