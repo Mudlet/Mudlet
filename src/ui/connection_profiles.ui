@@ -769,7 +769,7 @@
           </widget>
          </item>
          <item>
-          <widget class="QGroupBox" name="informationArea">
+          <widget class="QWidget" name="informationArea" native="true">
            <property name="sizePolicy">
             <sizepolicy hsizetype="Expanding" vsizetype="Expanding">
              <horstretch>0</horstretch>
@@ -781,9 +781,6 @@
              <width>0</width>
              <height>0</height>
             </size>
-           </property>
-           <property name="title">
-            <string>Information</string>
            </property>
            <layout class="QVBoxLayout" name="vBoxLayout_4">
             <property name="leftMargin">
@@ -798,6 +795,13 @@
             <property name="bottomMargin">
              <number>0</number>
             </property>
+            <item>
+             <widget class="QLabel" name="label_information">
+              <property name="text">
+               <string>Information</string>
+              </property>
+             </widget>
+            </item>
             <item>
              <widget class="QLabel" name="website_entry">
               <property name="sizePolicy">

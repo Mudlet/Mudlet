@@ -139,13 +139,23 @@ static bool namesAFileOrItem(const char* source)
 // library, to the package that lists it in its dependencies. Code compiled from a string counts as the profile's, as
 // that is how a "lua" alias runs what the player types. Stops at the C++ that ran the script, so a handler, trigger or
 // alias stays its own package's whoever raised the event, fed the line or expanded the alias.
-static QStringList packagesOfCaller(lua_State* L, Host& host)
+// pOrigin is given the line of the frame the packages were taken from, or of the profile's own frame where the walk
+// stops at one before any package's; it is left empty for code compiled from a string.
+static QStringList packagesOfCaller(lua_State* L, Host& host, TWindowRegistry::ScriptOrigin* pOrigin = nullptr)
 {
     QSet<QString> callers;
     lua_Debug frame;
+    if (pOrigin) {
+        *pOrigin = {};
+    }
+    const auto noteOrigin = [pOrigin, &frame]() {
+        if (pOrigin) {
+            *pOrigin = {QString::fromUtf8(frame.source), frame.currentline};
+        }
+    };
     const int scriptLevels = host.getLuaInterpreter()->levelsOfRunningScript(L);
     for (int level = 1; level < scriptLevels && lua_getstack(L, level, &frame); ++level) {
-        if (!lua_getinfo(L, "S", &frame) || !frame.what || !frame.source || !std::strcmp(frame.what, "C") || !std::strcmp(frame.what, "tail")) {
+        if (!lua_getinfo(L, pOrigin ? "Sl" : "S", &frame) || !frame.what || !frame.source || !std::strcmp(frame.what, "C") || !std::strcmp(frame.what, "tail")) {
             continue;
         }
         const QSet<QString> owners = ownersOfFrame(L, host, level, frame);
@@ -156,10 +166,14 @@ static QStringList packagesOfCaller(lua_State* L, Host& host)
             break;
         }
         if (owners.contains(QString())) {
+            if (callers.isEmpty()) {
+                noteOrigin();
+            }
             break;
         }
         if (callers.isEmpty()) {
             callers = owners;
+            noteOrigin();
             continue;
         }
         if (callers.intersects(owners)) {
@@ -175,6 +189,7 @@ static QStringList packagesOfCaller(lua_State* L, Host& host)
             break;
         }
         callers = owners;
+        noteOrigin();
     }
     QStringList packages(callers.cbegin(), callers.cend());
     packages.sort();
@@ -3870,10 +3885,20 @@ int TLuaInterpreter::setCmdLineStyleSheet(lua_State* L)
 
     const QString name = (n > 1) ? QString{lua_tostring(L, 1)} : qsl("main");
     const QString styleSheet{lua_tostring(L, styleSheetIndex)};
-    const Host& host = getHostFromLua(L);
+    Host& host = getHostFromLua(L);
 
     if (auto [success, message] = host.consoleFrontend()->setCmdLineStyleSheet(name, styleSheet); !success) {
         return warnArgumentValue(L, __func__, message);
+    }
+    if (isMain(name)) {
+        TWindowRegistry::ScriptOrigin origin;
+        // The walk is only for the settings' notice, which names whoever set a font; every font property's name
+        // starts with "font", so a sheet without the word needs none
+        const bool canSetFont = styleSheet.contains(QLatin1String("font"), Qt::CaseInsensitive);
+        const QStringList setters = canSetFont ? packagesOfCaller(L, host, &origin) : QStringList();
+        host.windowRegistry().setMainCommandLineStyleSheetSetters(setters);
+        host.windowRegistry().setMainCommandLineStyleSheetOrigin(origin);
+        emit host.signal_mainCommandLineStyleSheetChanged();
     }
 
     lua_pushboolean(L, true);
@@ -3899,6 +3924,84 @@ int TLuaInterpreter::getCmdLineStyleSheet(lua_State* L)
     }
 
     return warnArgumentValue(L, __func__, qsl("command-line name '%1' not found").arg(name));
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setMainCommandLineGeometry
+int TLuaInterpreter::setMainCommandLineGeometry(lua_State* L)
+{
+    // Below these it cannot show a single row or a word of it
+    constexpr int minimumWidth = 50;
+    constexpr int minimumHeight = 10;
+
+    int counter = 1;
+    const char* windowName = "";
+    // Both the first and the last argument are optional, so the count cannot tell them apart
+    if (lua_type(L, 1) == LUA_TSTRING) {
+        windowName = WINDOW_NAME(L, counter);
+        counter++;
+    }
+    const int x = getVerifiedGeometry(L, __func__, counter, "x-coordinate");
+    counter++;
+    const int y = getVerifiedGeometry(L, __func__, counter, "y-coordinate");
+    counter++;
+    const int width = getVerifiedGeometry(L, __func__, counter, "width");
+    counter++;
+    const int height = getVerifiedGeometry(L, __func__, counter, "height");
+    counter++;
+    const bool hasMaxHeight = lua_gettop(L) >= counter && !lua_isnil(L, counter);
+    const int maxHeight = hasMaxHeight ? getVerifiedGeometry(L, __func__, counter, "maximum height") : 0;
+
+    if (width < minimumWidth) {
+        return warnArgumentValue(L, __func__, qsl("width %1 is too narrow, it must be at least %2").arg(QString::number(width), QString::number(minimumWidth)));
+    }
+    if (height < minimumHeight) {
+        return warnArgumentValue(L, __func__, qsl("height %1 is too short, it must be at least %2").arg(QString::number(height), QString::number(minimumHeight)));
+    }
+    if (hasMaxHeight && maxHeight < height) {
+        return warnArgumentValue(L, __func__, qsl("maximum height %1 is less than the height %2").arg(QString::number(maxHeight), QString::number(height)));
+    }
+
+    Host& host = getHostFromLua(L);
+    if (auto [success, message] = host.consoleFrontend()->setMainCommandLineGeometry(QString::fromUtf8(windowName), x, y, width, height, maxHeight); !success) {
+        return warnArgumentValue(L, __func__, message);
+    }
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#resetMainCommandLineGeometry
+int TLuaInterpreter::resetMainCommandLineGeometry(lua_State* L)
+{
+    Host& host = getHostFromLua(L);
+    if (!host.hasConsoleView()) {
+        return warnArgumentValue(L, __func__, no_main_window_value);
+    }
+    host.consoleFrontend()->resetMainCommandLineGeometry();
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getMainCommandLineGeometry
+int TLuaInterpreter::getMainCommandLineGeometry(lua_State* L)
+{
+    const Host& host = getHostFromLua(L);
+    const auto placement = host.consoleFrontend()->mainCommandLineGeometry();
+    if (!placement) {
+        lua_pushnil(L);
+        return 1;
+    }
+    const auto& [windowName, geometry] = *placement;
+    lua_pushnumber(L, geometry.x());
+    lua_pushnumber(L, geometry.y());
+    lua_pushnumber(L, geometry.width());
+    lua_pushnumber(L, geometry.height());
+    lua_pushstring(L, windowName.toUtf8().constData());
+    if (const int maxHeight = host.consoleFrontend()->mainCommandLineMaxHeight()) {
+        lua_pushnumber(L, maxHeight);
+    } else {
+        lua_pushnil(L);
+    }
+    return 6;
 }
 
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setCmdLinePlaceholder

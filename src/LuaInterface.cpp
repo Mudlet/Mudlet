@@ -995,13 +995,14 @@ void LuaInterface::getSavedVars()
     mUnreadableSavedRoots.sort();
 }
 
-// A fresh tree carries no per-variable saved/hidden flags, so isSaved() and
-// isHidden() have to answer from the bookkeeping the live unit holds. savedVars
-// has to be in place before the walk: it is what tells getSavedVars() which
-// globals to read, so an empty one reads nothing.
+// A fresh tree carries no per-variable saved/hidden flags, so isSaved(),
+// isLeftOut() and isHidden() have to answer from the bookkeeping the live unit
+// holds. savedVars has to be in place before the walk: it is what tells
+// getSavedVars() which globals to read, so an empty one reads nothing.
 void LuaInterface::getSavedVarsOf(const VarUnit& liveUnit)
 {
     varUnit->savedVars = liveUnit.savedVars;
+    varUnit->leftOutVars = liveUnit.leftOutVars;
     varUnit->hidden = liveUnit.hidden;
     varUnit->hiddenByUser = liveUnit.hiddenByUser;
     varUnit->shareHiddenTableAnchors(liveUnit);

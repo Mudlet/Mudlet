@@ -199,7 +199,7 @@ public:
     // converting the QPointer this returns wants the complete type
     QDockWidget* getMainWindowDockWidget(const QString& mapKey) const;
     // The profile container's size once profileName is in front, from its size now
-    QSize profileContainerSizeFor(const QString& profileName, QSize containerSize) const;
+    QSize profileContainerSizeFor(const QString& profileName, QSize containerSize, QSize consoleLeastSize) const;
     // Profiles hidden by a tab switch get no resize events of their own
     void syncHiddenProfilesSoon();
     // After a resizeDocks() on the main window, from which Qt keeps each dock side's depth
@@ -570,6 +570,9 @@ protected:
 signals:
     void signal_adjustAccessibleNames();
     void signal_appearanceChanged(enums::Appearance);
+    // After setAppStyleSheet(). Design rules in a sheet set on a widget outrank the application's sheet whatever their
+    // selectors, so a sheet that leaves them out while a script's sheet names those controls is built again on this
+    void signal_appStyleSheetChanged();
     void signal_editorTextOptionsChanged(QTextOption::Flags);
     void signal_enableFulScreenModeChanged(bool);
     void signal_guiLanguageChanged(const QString&);
