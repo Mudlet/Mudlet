@@ -173,6 +173,10 @@ QString itemRowStyleSheet(const QString& viewSelector, const ThemeTokens& tokens
 // Separate from choiceStyleSheet() only because a view's indicator is a sub-control of the view
 QString itemCheckMarkStyleSheet(const QString& viewSelector, const ThemeTokens& tokens);
 
+// A table on the field's surface, hairline and corner, its header in the chrome's muted words over a separator, its
+// chosen row in the accent's wash, and chevrons for the sort indicator
+QString tableStyleSheet(const QString& viewSelector, const ThemeTokens& tokens);
+
 // Empty where the chevrons could not be cached: a rule aimed at a missing file draws nothing, leaving no handle to
 // fold a group by.
 QString treeBranchStyleSheet(const QString& viewSelector, const ThemeTokens& tokens, const QColor& surface);
@@ -309,6 +313,11 @@ QString tabBarStyleSheet(const QString& tabWidgetSelector, const ThemeTokens& to
 // the widget a profile's sheet is set on. Mudlet's own sheets never go on that widget, or their rules would count.
 bool scriptSheetTakesTheTabs(const QWidget* pScriptSheetHolder);
 
+// Whether a script's sheet naming className reaches the widgets under pSheetTarget: the application's, or one set on
+// any widget above it, across window edges. Design rules for that class set on pSheetTarget itself would outrank it
+// whatever its selectors, so leave them out while this answers true. Mudlet's own sheets above pSheetTarget would count.
+bool scriptSheetTakes(const QString& className, const QWidget* pSheetTarget);
+
 // Answers whether the design draws the strip; false while a script's sheet takes the tabs, and the bar is then put
 // back as it was. Qt carries a sheet into a window from every widget above it, so that sheet is looked for on the
 // bar's window and all its ancestors: Mudlet's own tab rules go inside the window, never on it or above it.
@@ -362,9 +371,16 @@ inline constexpr int scmIconButtonGlyphSize = 16;
 inline constexpr int scmIconButtonInset = (scmInputHeight - scmIconButtonGlyphSize) / 2;
 
 // A button that is a glyph and no word, drawn with no face: a frame round a glyph this small reads as a second
-// control. Focus draws the focus frame round it, out of the padding, so the glyph holds still. The caller fixes the
-// size and re-inks the glyph on every restyle.
+// control. Focus draws the focus frame round it, out of the padding, so the glyph holds still; a checkable one that is
+// switched on stands on accentSoft. The caller fixes the size and re-inks the glyph on every restyle.
 QString iconButtonStyleSheet(const QString& buttonSelector, const ThemeTokens& tokens, const int inset = scmIconButtonInset);
+
+// A find bar's field and glyph buttons stand scmFindBarSpacing apart on a card padded by scmFindBarPadding
+inline constexpr int scmFindBarSpacing = 4;
+inline constexpr int scmFindBarPadding = 6;
+// The main window's foot parts its field, buttons and readout by less: its eight gaps are part of the window's least
+// width, and two pixels still keep the fills of two switched-on neighbours apart
+inline constexpr int scmConsoleFootSpacing = 2;
 
 // Spin boxes standing one above another and holding the same kind of number, an opacity or a diameter: one fixed
 // size for all of them, each value right-aligned so the suffixes line up down the column, and inset from the
