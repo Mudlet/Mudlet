@@ -487,6 +487,8 @@ when `shutdown()` or a later `start()` lets the profile go, gets its end there.
 `pressKey()` is a key pressed on the GUI's input line: it offers the key to the profile's key bindings
 where that line would, and its `KeyResult` says what came of it. The binding's script runs before the
 call returns, as an alias does for `submit()`, so the session's signals may be sent meanwhile.
+Bindings match the supplied Qt key and modifiers exactly. Headless input has no native key code, so
+it does not apply the macOS GUI's fallback for standard arrow events missing `Qt::KeypadModifier`.
 
 - `bindingRan`: a binding took the key, and the app does nothing more with it.
 - `noBinding`: no binding took it, so the app does what the GUI's line does then. That is to type the

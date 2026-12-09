@@ -80,8 +80,8 @@ public:
     bool playerTypedLine() const { return mPlayerTypedLine; }
     // Puts back a line the player typed, still counted as theirs
     void restorePlayerTypedLine(const QString& text);
-    // So the hidden-input box can make the same claims
-    bool claimsShortcutOverride(const QKeyEvent*) const;
+    // Callers that handle KeyPress themselves still use the exact-binding probe.
+    bool claimsShortcutOverride(const QKeyEvent*, bool allowArrowFallback = false) const;
     // Called after claiming a ShortcutOverride: macOS sends no key press for a claimed Ctrl+Tab, so this posts one
     static void pressClaimedControlTab(QObject* receiver, const QKeyEvent* override);
     // Qt leaves a palette's placeholder at the application's, or the text at half its alpha, which is unreadable on
@@ -138,7 +138,7 @@ private:
     enum class KeyEdit { Other, Typing, Backspace, Delete };
     void editAndSpellCheck(QKeyEvent*, KeyEdit);
     bool keybindingMatched(QKeyEvent*);
-    bool keybindingWouldMatchProfileSwitchShortcut(const QKeyEvent*) const;
+    bool keybindingWouldMatchProfileSwitchShortcut(const QKeyEvent*, bool allowArrowFallback) const;
     void spellCheckWord(QTextCursor& c);
     bool handleCtrlTabChange(QKeyEvent* key, int tabNumber);
     bool handleTextSizeKey(QKeyEvent*);
