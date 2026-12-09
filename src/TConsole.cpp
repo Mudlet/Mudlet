@@ -58,6 +58,7 @@
 #include <QFontInfo>
 #include <QFrame>
 #include <QHBoxLayout>
+#include <QIcon>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -74,6 +75,7 @@
 #include <QToolTip>
 #include <QToolButton>
 #include <QVideoWidget>
+#include <QWidgetAction>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
@@ -86,6 +88,9 @@ namespace {
 constexpr int scrollBarSpacing = 1;
 
 constexpr int footSeamHeight = 1;
+
+// The find bar is sized to what it holds, so the field is held to a width there
+constexpr int findBarSearchFieldMaximumWidth = 200;
 
 // Windows 11 colours the handle for the app's colour scheme, not its surface: 45% black, invisible on a
 // black console. A style, not a style sheet: a widget's own sheet outranks every rule, so it would drop
@@ -567,12 +572,10 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
     layoutButtonMainLayer->addWidget(buttonLayer);
 
     timeStampButton = new QToolButton;
+    timeStampButton->setObjectName(qsl("consoleTimeStamps"));
     timeStampButton->setCheckable(true);
-    timeStampButton->setMinimumSize(QSize(30, 30));
-    timeStampButton->setMaximumSize(QSize(30, 30));
     timeStampButton->setSizePolicy(sizePolicy5);
     timeStampButton->setFocusPolicy(Qt::NoFocus);
-    timeStampButton->setIcon(QIcon(qsl(":/icons/dialog-information.png")));
     timeStampButton->setToolTip(utils::richText(tr("Toggle time stamps")));
 
     // Using the QAbstractButton::clicked rather than QAbstractButton::toggled
@@ -584,16 +587,10 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
     }
 
     replayButton = new QToolButton;
+    replayButton->setObjectName(qsl("consoleReplay"));
     replayButton->setCheckable(true);
-    replayButton->setMinimumSize(QSize(30, 30));
-    replayButton->setMaximumSize(QSize(30, 30));
     replayButton->setSizePolicy(sizePolicy5);
     replayButton->setFocusPolicy(Qt::NoFocus);
-
-    QIcon replayIcon;
-    replayIcon.addPixmap(QPixmap(qsl(":/icons/media-tape.png")), QIcon::Normal, QIcon::Off);
-    replayIcon.addPixmap(QPixmap(qsl(":/icons/media-tape-red-cross.png")), QIcon::Normal, QIcon::On);
-    replayButton->setIcon(replayIcon);
     //: Button tooltip for the replay recording toggle button
     replayButton->setToolTip(utils::richText(tr("Start recording of replay")));
     connect(replayButton, &QAbstractButton::clicked, this, &TConsole::slot_toggleReplayRecording);
@@ -606,66 +603,30 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
     });
 
     logButton = new QToolButton;
-    logButton->setMinimumSize(QSize(30, 30));
-    logButton->setMaximumSize(QSize(30, 30));
+    logButton->setObjectName(qsl("consoleLog"));
     logButton->setCheckable(true);
     logButton->setSizePolicy(sizePolicy5);
     logButton->setFocusPolicy(Qt::NoFocus);
     //: Button tooltip for the logging button
     logButton->setToolTip(utils::richText(tr("Start logging game output to log file.")));
-
-    QIcon logIcon;
-    logIcon.addPixmap(QPixmap(qsl(":/icons/folder-downloads.png")), QIcon::Normal, QIcon::Off);
-    logIcon.addPixmap(QPixmap(qsl(":/icons/folder-downloads-red-cross.png")), QIcon::Normal, QIcon::On);
-    logButton->setIcon(logIcon);
     connect(logButton, &QAbstractButton::clicked, this, &TConsole::slot_toggleLogging);
 
     if (mType == MainConsole) {
         mpLineEdit_networkLatency = new QLineEdit(this);
+        mpLineEdit_networkLatency->setObjectName(qsl("consoleLatency"));
         mpLineEdit_networkLatency->setReadOnly(true);
         mpLineEdit_networkLatency->setSizePolicy(sizePolicy4);
         mpLineEdit_networkLatency->setFocusPolicy(Qt::NoFocus);
         //: Tooltip for N and S network latency indicators
         mpLineEdit_networkLatency->setToolTip(utils::richText(tr("<i>N:</i> network latency in seconds (ping),<br>"
                                                                  "<i>S:</i> system processing time (triggers).")));
-        mpLineEdit_networkLatency->setMaximumSize(120, 30);
-        mpLineEdit_networkLatency->setMinimumSize(120, 30);
-        mpLineEdit_networkLatency->setAutoFillBackground(true);
         mpLineEdit_networkLatency->setContentsMargins(0, 0, 0, 0);
-        mpLineEdit_networkLatency->setAlignment(Qt::AlignHCenter | Qt::AlignVCenter);
-
-        int latencyFontPointSize = 21;
-        QFont latencyFont = QFont(qsl("Bitstream Vera Sans Mono"), latencyFontPointSize, QFont::Normal);
-        const int latencyFontSizeMargin = 10;
-        /*:
-        The first argument 'N' represents the 'N'etwork latency; the second 'S' the
-        'S'ystem (processing) time
-        */
-        const QString dummyTextA = tr("N:%1 S:%2").arg(0.0, 0, 'f', 3).arg(0.0, 0, 'f', 3);
-        /*:
-        The argument 'S' represents the 'S'ystem (processing) time, in this situation
-        the Game Server is not sending "GoAhead" signals so we cannot deduce the
-        network latency...
-        */
-        const QString dummyTextB = tr("<no GA> S:%1").arg(0.0, 0, 'f', 3);
-        do {
-            latencyFont.setPointSize(--latencyFontPointSize);
-        } while (latencyFontPointSize > 6
-                 && qMax(QFontMetrics(latencyFont).boundingRect(dummyTextA).width(), QFontMetrics(latencyFont).boundingRect(dummyTextB).width()) + latencyFontSizeMargin
-                            > mpLineEdit_networkLatency->maximumWidth());
-
-        mpLineEdit_networkLatency->setFont(latencyFont);
+        // From the left, so a shorter text keeps its distance to the stop button
+        mpLineEdit_networkLatency->setAlignment(Qt::AlignLeft | Qt::AlignVCenter);
         mpLineEdit_networkLatency->setFrame(false);
     }
 
-    emergencyStop->setMinimumSize(QSize(30, 30));
-    emergencyStop->setMaximumSize(QSize(30, 30));
-
-    QIcon emergencyIcon;
-    emergencyIcon.addPixmap(QPixmap(qsl(":/icons/edit-bomb.png")), QIcon::Normal, QIcon::Off);
-    emergencyIcon.addPixmap(QPixmap(qsl(":/icons/red-bomb.png")), QIcon::Normal, QIcon::On);
-    emergencyStop->setIcon(emergencyIcon);
-
+    emergencyStop->setObjectName(qsl("consoleEmergencyStop"));
     emergencyStop->setSizePolicy(sizePolicy4);
     emergencyStop->setFocusPolicy(Qt::NoFocus);
     emergencyStop->setCheckable(true);
@@ -673,16 +634,56 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
 
     connect(emergencyStop, &QAbstractButton::clicked, this, &TConsole::slot_stopAllItems);
 
+    // In no menu or widget, so it carries no words: the switch below shows its own
+    mpAction_searchCaseSensitive = new QAction(this);
+    mpAction_searchCaseSensitive->setObjectName(qsl("mpAction_searchCaseSensitive"));
+    mpAction_searchCaseSensitive->setCheckable(true);
+
+    mpBufferSearchMatchCase = new QToolButton;
+    mpBufferSearchMatchCase->setObjectName(qsl("consoleSearchMatchCase"));
+    mpBufferSearchMatchCase->setCheckable(true);
+    mpBufferSearchMatchCase->setFocusPolicy(Qt::NoFocus);
+    // A child of the field, which would otherwise lend it the text cursor
+    mpBufferSearchMatchCase->setCursor(Qt::ArrowCursor);
+    //: Tooltip and accessible name of the Aa switch at the end of the search field under the main window, which makes the search tell capital letters from small ones
+    const QString matchCase = tr("Match case");
+    mpBufferSearchMatchCase->setToolTip(utils::richText(matchCase));
+    mpBufferSearchMatchCase->setAccessibleName(matchCase);
+    connect(mpBufferSearchMatchCase, &QAbstractButton::clicked, mpAction_searchCaseSensitive, &QAction::trigger);
+    connect(mpAction_searchCaseSensitive, &QAction::toggled, mpBufferSearchMatchCase, &QAbstractButton::setChecked);
+    auto* pAction_matchCase = new QWidgetAction(mpBufferSearchBox);
+    pAction_matchCase->setDefaultWidget(mpBufferSearchMatchCase);
+    mpBufferSearchBox->addAction(pAction_matchCase, QLineEdit::TrailingPosition);
+    // Empty until applyFootStyle() inks it
+    mpAction_searchGlyph = mpBufferSearchBox->addAction(QIcon(), QLineEdit::LeadingPosition);
+    mpAction_searchGlyph->setObjectName(qsl("consoleSearchGlyph"));
+
     mpBufferSearchBox->setClearButtonEnabled(true);
     for (auto child : mpBufferSearchBox->children()) {
         auto* pAction_clear(qobject_cast<QAction*>(child));
         if (pAction_clear && pAction_clear->objectName() == QLatin1String("_q_qlineeditclearaction")) {
             connect(pAction_clear, &QAction::triggered, this, &TConsole::slot_clearSearchResults, Qt::QueuedConnection);
+            mpAction_searchClear = pAction_clear;
             break;
         }
     }
+    // The button QLineEdit made for the cross, the one widget beside the field the action is added to
+    if (mpAction_searchClear) {
+        for (QObject* pObject : mpAction_searchClear->associatedObjects()) {
+            if (auto* pWidget = qobject_cast<QWidget*>(pObject); pWidget && pWidget != mpBufferSearchBox) {
+                mpSearchClearCross = pWidget;
+                break;
+            }
+        }
+    }
+    // Qt shows the cross from the start at no opacity and keeps its room until the field has held text once; the cross
+    // follows its action's visibility, which fitSearchSideWidgets() keeps to text and, in the main console, to width
+    connect(mpBufferSearchBox, &QLineEdit::textChanged, this, &TConsole::fitSearchSideWidgets);
+    fitSearchSideWidgets();
 
-    mpBufferSearchBox->setMinimumSize(QSize(100, 30));
+    mpBufferSearchBox->setObjectName(qsl("consoleSearchField"));
+    // The main console's is measured from its font in applyFootStyle()
+    mpBufferSearchBox->setMinimumWidth(100);
     mpBufferSearchBox->setSizePolicy(sizePolicy);
     mpBufferSearchBox->setFont(font());
     mpBufferSearchBox->setFocusPolicy(Qt::ClickFocus);
@@ -697,40 +698,20 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
     mpBufferSearchBox->setToolTip(utils::richText(tr("Search buffer.")));
     connect(mpBufferSearchBox, &QLineEdit::returnPressed, this, &TConsole::slot_searchBufferUp);
 
-    mpAction_searchOptions = new QAction(tr("Search Options"), this);
-    mpAction_searchOptions->setObjectName(qsl("mpAction_searchOptions"));
-
-    QMenu* pMenu_searchOptions = new QMenu(tr("Search Options"), this);
-    pMenu_searchOptions->setObjectName(qsl("pMenu_searchOptions"));
-    pMenu_searchOptions->setToolTipsVisible(true);
-
-    mpAction_searchCaseSensitive = new QAction(tr("Case sensitive"), this);
-    mpAction_searchCaseSensitive->setObjectName(qsl("mpAction_searchCaseSensitive"));
-    mpAction_searchCaseSensitive->setToolTip(utils::richText(tr("Match case precisely")));
-    mpAction_searchCaseSensitive->setCheckable(true);
-    pMenu_searchOptions->insertAction(nullptr, mpAction_searchCaseSensitive);
-
     setSearchOptions(mSearchOptions);
 
     connect(mpAction_searchCaseSensitive, &QAction::triggered, this, &TConsole::slot_toggleSearchCaseSensitivity);
-    mpAction_searchOptions->setMenu(pMenu_searchOptions);
-    mpBufferSearchBox->addAction(mpAction_searchOptions, QLineEdit::LeadingPosition);
 
-    mpBufferSearchUp->setMinimumSize(QSize(30, 30));
-    mpBufferSearchUp->setMaximumSize(QSize(30, 30));
+    mpBufferSearchUp->setObjectName(qsl("consoleSearchEarlier"));
     mpBufferSearchUp->setSizePolicy(sizePolicy5);
     mpBufferSearchUp->setToolTip(utils::richText(tr("Earlier search result.")));
     mpBufferSearchUp->setFocusPolicy(Qt::NoFocus);
-    mpBufferSearchUp->setIcon(QIcon(qsl(":/icons/export.png")));
     connect(mpBufferSearchUp, &QAbstractButton::clicked, this, &TConsole::slot_searchBufferUp);
 
-
-    mpBufferSearchDown->setMinimumSize(QSize(30, 30));
-    mpBufferSearchDown->setMaximumSize(QSize(30, 30));
+    mpBufferSearchDown->setObjectName(qsl("consoleSearchLater"));
     mpBufferSearchDown->setSizePolicy(sizePolicy5);
     mpBufferSearchDown->setFocusPolicy(Qt::NoFocus);
     mpBufferSearchDown->setToolTip(utils::richText(tr("Later search result.")));
-    mpBufferSearchDown->setIcon(QIcon(qsl(":/icons/import.png")));
     connect(mpBufferSearchDown, &QAbstractButton::clicked, this, &TConsole::slot_searchBufferDown);
 
     if (mType == MainConsole) {
@@ -771,15 +752,35 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
 
     if (mType == MainConsole) {
         // All console control buttons should only be on MainConsole
-        layoutButtonLayer->addWidget(mpBufferSearchBox);
-        // Ctrl+F leads here from a command line, so Escape leads back to it without reaching for the mouse
+        // Its own container, so the field recipe reaches the search field and not the latency readout
+        auto* pSearchGroup = new QWidget(buttonLayer);
+        pSearchGroup->setObjectName(qsl("consoleSearchGroup"));
+        auto* pSearchGroupLayout = new QHBoxLayout(pSearchGroup);
+        pSearchGroupLayout->setContentsMargins(0, 0, 0, 0);
+        pSearchGroupLayout->setSpacing(uiDesign::scmConsoleFootSpacing);
+        mpFootSearchRow = pSearchGroupLayout;
+        pSearchGroupLayout->addWidget(mpBufferSearchBox);
+        // Ctrl+F leads here from a command line, so Escape leads back to it without reaching for the mouse. Also the
+        // find bar's Escape, as a second shortcut for the key would leave both ambiguous and neither would fire.
         auto* pShortcut_leaveSearch = new QShortcut(QKeySequence(Qt::Key_Escape), mpBufferSearchBox);
         pShortcut_leaveSearch->setContext(Qt::WidgetShortcut);
         connect(pShortcut_leaveSearch, &QShortcut::activated, this, [this]() {
+            if (findBarShown()) {
+                hideSearchBar();
+                return;
+            }
             static_cast<TMainConsole*>(this)->focusActiveCommandLine();
         });
-        layoutButtonLayer->addWidget(mpBufferSearchUp);
-        layoutButtonLayer->addWidget(mpBufferSearchDown);
+        pSearchGroupLayout->addWidget(mpBufferSearchUp);
+        pSearchGroupLayout->addWidget(mpBufferSearchDown);
+        layoutButtonLayer->setSpacing(uiDesign::scmConsoleFootSpacing);
+        layoutButtonLayer->addWidget(pSearchGroup);
+        auto* pHairline = new QWidget(buttonLayer);
+        pHairline->setObjectName(qsl("consoleFootHairline"));
+        // A plain QWidget paints no background from a sheet without it
+        pHairline->setAttribute(Qt::WA_StyledBackground);
+        pHairline->setFixedSize(uiDesign::scmInputBorderWidth, uiDesign::scmIconButtonGlyphSize);
+        layoutButtonLayer->addWidget(pHairline, 0, Qt::AlignVCenter);
         layoutButtonLayer->addWidget(timeStampButton);
         layoutButtonLayer->addWidget(replayButton);
         layoutButtonLayer->addWidget(logButton);
@@ -787,6 +788,7 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
         layoutButtonLayer->addWidget(mpLineEdit_networkLatency);
 
         commandSplitter = new QSplitter(Qt::Horizontal, this);
+        commandSplitter->setObjectName(qsl("consoleFootSplitter"));
         commandSplitter->setFocusPolicy(Qt::NoFocus);
         connect(commandSplitter, &QSplitter::splitterMoved, this, &TConsole::slot_saveCommandSearchSettings);
         commandSplitter->addWidget(layerCommandLine);
@@ -858,14 +860,19 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
 
     buttonLayerSpacer->setMinimumHeight(0);
     buttonLayerSpacer->setMinimumWidth(100);
-    buttonLayer->setMaximumHeight(31);
-    buttonLayer->setMinimumWidth(400);
-    mpButtonMainLayer->setMinimumWidth(400);
+    // The one fill under the foot: applyFootStyle()'s sheet cuts the widgets under it off from this palette
     mpButtonMainLayer->setAutoFillBackground(true);
     mpButtonMainLayer->setPalette(commandLinePalette);
 
-    buttonLayer->setAutoFillBackground(true);
     changeColors();
+    if (mType & (MainConsole | CentralDebugConsole)) {
+        connect(mudlet::self(), &mudlet::signal_appearanceChanged, this, &TConsole::applyFootStyle);
+        connect(mudlet::self(), &mudlet::signal_colouredIconsChanged, this, &TConsole::applyFootStyle);
+        connect(mudlet::self(), &mudlet::signal_appStyleSheetChanged, this, &TConsole::applyFootStyle);
+        uiDesign::restyleOnInputHeightChange({mType == MainConsole ? static_cast<QWidget*>(commandSplitter) : mpFindBar.data()}, this, [this]() {
+            applyFootStyle();
+        });
+    }
 
     // error and debug consoles inherit font of the main console
     if (mType & (ErrorConsole | CentralDebugConsole)) {
@@ -961,7 +968,7 @@ void TConsole::raiseMudletSysWindowResizeEvent(const int overallWidth, const int
     TEvent mudletEvent{};
     mudletEvent.mArgumentList.append(QLatin1String("sysWindowResizeEvent"));
     mudletEvent.mArgumentList.append(QString::number(overallWidth - mBorders.left() - mBorders.right()));
-    mudletEvent.mArgumentList.append(QString::number(overallHeight - mBorders.top() - mBorders.bottom() - mpCommandLine->height()));
+    mudletEvent.mArgumentList.append(QString::number(overallHeight - mBorders.top() - mBorders.bottom() - footHeight(false)));
     mudletEvent.mArgumentList.append(mConsoleName);
     mudletEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
     mudletEvent.mArgumentTypeList.append(ARGUMENT_TYPE_NUMBER);
@@ -1041,8 +1048,11 @@ void TConsole::resizeEvent(QResizeEvent* event)
         }
     }
 
-    if (mType & CentralDebugConsole) {
+    if (mType & (CentralDebugConsole | MainConsole)) {
         positionFindBar();
+    }
+
+    if (mType & CentralDebugConsole) {
         // Wrap to the window, not the initial 100 columns: debug messages are long. Only new messages are
         // affected, as with the filters. Deferred: the panes are not laid out yet and report the old size.
         QTimer::singleShot(0ms, this, [this]() {
@@ -1114,7 +1124,7 @@ void TConsole::raiseResizeEvents(const int overallWidth, const int overallHeight
 void TConsole::layoutMainDisplay()
 {
     const int x = width() - mpLeftToolBar->width() - mpRightToolBar->width();
-    const int y = height() - mpTopToolBar->height() - mpCommandLine->height() - footSeamHeightShown();
+    const int y = height() - mpTopToolBar->height() - footHeight(true);
     // Move before resizing: resizing first could leave the display overrunning
     // its parent frame, clipping it and making TTextEdit::updateScreenView()
     // undercount the visible rows:
@@ -1150,7 +1160,7 @@ void TConsole::refresh()
 
     // Move before resizing, see comment in layoutMainDisplay():
     mpMainDisplay->move(mBorders.left(), mBorders.top());
-    mpMainDisplay->resize(x - mBorders.left() - mBorders.right(), y - mBorders.top() - mBorders.bottom() - mpCommandLine->height() - footSeamHeightShown());
+    mpMainDisplay->resize(x - mBorders.left() - mBorders.right(), y - mBorders.top() - mBorders.bottom() - footHeight(true));
 
     if (!mpCommandLine.isNull()) {
         mpCommandLine->adjustHeight();
@@ -1389,6 +1399,8 @@ void TConsole::changeColors()
         Q_ASSERT_X(false, "TConsole::changeColors()", "invalid TConsole type detected");
     }
     applyFootSeamColour();
+    // The main console's find bar too, which takes its tones from the same two colours as the foot
+    applyFootStyle();
     // The settings dialog and an import restyle only the main console, yet every foot mixes these colours
     if (auto pMainConsole = qobject_cast<TMainConsole*>(this); pMainConsole && !mpHost.isNull()) {
         for (const QString& name : mpHost->windowRegistry().subConsoleNames()) {
@@ -1924,6 +1936,14 @@ int TConsole::footSeamHeightShown() const
     return mpFootSeam && mpFootSeam->isVisibleTo(this) ? footSeamHeight : 0;
 }
 
+int TConsole::footHeight(const bool withSeam) const
+{
+    if (!mpCommandLine || mainCommandLinePlaced()) {
+        return 0;
+    }
+    return mpCommandLine->height() + (withSeam ? footSeamHeightShown() : 0);
+}
+
 void TConsole::applyFootSeamColour()
 {
     if (!mpFootSeam || mpHost.isNull()) {
@@ -1936,6 +1956,9 @@ void TConsole::applyFootSeamColour()
 
 void TConsole::setCmdVisible(bool isVisible)
 {
+    if (mainCommandLinePlaced()) {
+        static_cast<TMainConsole*>(this)->resetMainCommandLineGeometry();
+    }
     const QSizePolicy sizePolicy(QSizePolicy::Expanding, QSizePolicy::Expanding);
     // create MiniConsole commandline if it's not existing
     if (!mpCommandLine) {
@@ -2030,6 +2053,9 @@ void TConsole::setFont(const QFont& newFont, const bool forceChange)
                 mpCommandLine->setFont(font());
                 mpCommandLine->adjustHeight();
             }
+        }
+        if (mType == MainConsole) {
+            applyFootStyle();
         }
         refreshView();
         raiseFontChangeEvent();
@@ -2231,48 +2257,94 @@ void TConsole::slot_stopAllItems(bool b)
     }
 }
 
-// For the Central Debug Console: its search widgets float over its bottom right, like the script
-// editor's, shown only on Ctrl+F since searching is occasional.
+// The search widgets float over the bottom right of the text, like the script editor's. The Central Debug Console's
+// always do, shown only on Ctrl+F since searching is occasional; the main console's only while a script has its
+// command line out of the footer row they otherwise sit in.
 void TConsole::createFindBar()
 {
-    auto* pFindBar = new QFrame(this);
-    pFindBar->setObjectName(qsl("debugFindBar"));
-    pFindBar->setFrameShape(QFrame::StyledPanel);
-    pFindBar->setFrameShadow(QFrame::Raised);
-    // It overlays the console's text, so it must paint its own background:
-    pFindBar->setAutoFillBackground(true);
+    const bool mainConsole = mType == MainConsole;
+    // A child of the console rather than of the frame holding labels and a placed command line, so raised it is above them
+    QWidget* pFindBar = nullptr;
+    if (mainConsole) {
+        // A frame paints the background its sheet gives it
+        pFindBar = new QFrame(this);
+        pFindBar->setObjectName(qsl("consoleFindBar"));
+    } else {
+        pFindBar = new QWidget(this);
+        pFindBar->setObjectName(qsl("debugFindBar"));
+        // It overlays the console's text, so it must paint its own background, which a plain QWidget takes from a sheet only with this
+        pFindBar->setAttribute(Qt::WA_StyledBackground);
+    }
     mpFindBar = pFindBar;
 
     auto* pFindBarLayout = new QHBoxLayout(pFindBar);
-    pFindBarLayout->setContentsMargins(4, 2, 4, 2);
-    pFindBarLayout->setSpacing(2);
+    pFindBarLayout->setContentsMargins(uiDesign::scmFindBarPadding, uiDesign::scmFindBarPadding, uiDesign::scmFindBarPadding, uiDesign::scmFindBarPadding);
+    pFindBarLayout->setSpacing(uiDesign::scmFindBarSpacing);
 
-    mpBufferSearchBox->setMaximumWidth(200);
-    pFindBarLayout->addWidget(mpBufferSearchBox);
-    pFindBarLayout->addWidget(mpBufferSearchUp);
-    pFindBarLayout->addWidget(mpBufferSearchDown);
+    if (!mainConsole) {
+        mpBufferSearchBox->setMaximumWidth(findBarSearchFieldMaximumWidth);
+        pFindBarLayout->addWidget(mpBufferSearchBox);
+        pFindBarLayout->addWidget(mpBufferSearchUp);
+        pFindBarLayout->addWidget(mpBufferSearchDown);
+    }
 
     auto* pButton_closeFindBar = new QToolButton(pFindBar);
-    pButton_closeFindBar->setObjectName(qsl("debugFindBarClose"));
-    pButton_closeFindBar->setIcon(style()->standardIcon(QStyle::SP_DialogCloseButton));
-    pButton_closeFindBar->setMinimumSize(QSize(30, 30));
-    pButton_closeFindBar->setMaximumSize(QSize(30, 30));
+    pButton_closeFindBar->setObjectName(mainConsole ? qsl("consoleFindBarClose") : qsl("debugFindBarClose"));
     pButton_closeFindBar->setFocusPolicy(Qt::NoFocus);
-    //: Tooltip for the button that puts the Central Debug Console's find bar away
-    pButton_closeFindBar->setToolTip(utils::richText(tr("Hide the find bar (Escape).")));
     connect(pButton_closeFindBar, &QAbstractButton::clicked, this, &TConsole::hideSearchBar);
     pFindBarLayout->addWidget(pButton_closeFindBar);
 
-    // Escape only while the bar has focus, leaving it free elsewhere in the window:
-    auto* pShortcut_hide = new QShortcut(QKeySequence(Qt::Key_Escape), pFindBar);
-    pShortcut_hide->setContext(Qt::WidgetWithChildrenShortcut);
-    connect(pShortcut_hide, &QShortcut::activated, this, &TConsole::hideSearchBar);
+    if (mainConsole) {
+        //: Accessible name of the cross button that closes the find bar over the main window's text, which comes up on Find while a script has moved the input line out of the bottom row
+        pButton_closeFindBar->setAccessibleName(tr("Close find bar"));
+        //: Tooltip of the cross button that closes the find bar over the main window's text. %1 is the key that does the same from the search field, Escape, as this platform writes it
+        pButton_closeFindBar->setToolTip(tr("Close find bar (%1)").arg(QKeySequence(Qt::Key_Escape).toString(QKeySequence::NativeText)));
+        // Escape is the search field's own shortcut, made with it in the constructor. applyFootStyle() styles the bar
+        // along with the foot once the search widgets are in it, and again as a sheet's font changes their height, as
+        // the foot is
+        uiDesign::restyleOnInputHeightChange({pFindBar}, pFindBar, [this]() {
+            applyFootStyle();
+        });
+        // Find from inside the bar puts it away as Escape does. Scoped to the bar: from the input line Find goes through
+        // openSearch(), which brings the keyboard back to the open bar, and in the footer row the key goes to the field
+        // as before.
+        auto* pShortcut_hideOnFind = new QShortcut(QKeySequence::Find, pFindBar);
+        pShortcut_hideOnFind->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pShortcut_hideOnFind, &QShortcut::activated, this, &TConsole::hideSearchBar);
+        // Tab and Shift+Tab go straight to the input line rather than along the window's Tab order, with the bar, its
+        // text and its marks left as they are, so Find from the line comes back to the same search. showSearchBar()
+        // stands down the hand-off's retries, so a quick Find still lands in the field. The shortcut consumes the
+        // press, so it never reaches the line as a Tab to complete with. Shift+Tab arrives as Backtab, which
+        // QShortcutMap matches against Shift+Tab.
+        for (const QKeySequence& keys : {QKeySequence(Qt::Key_Tab), QKeySequence(Qt::SHIFT | Qt::Key_Tab)}) {
+            auto* pShortcut_toInputLine = new QShortcut(keys, pFindBar);
+            pShortcut_toInputLine->setContext(Qt::WidgetWithChildrenShortcut);
+            connect(pShortcut_toInputLine, &QShortcut::activated, this, [this]() {
+                static_cast<TMainConsole*>(this)->focusActiveCommandLine();
+            });
+        }
+    } else {
+        //: Tooltip for the button that puts the Central Debug Console's find bar away
+        pButton_closeFindBar->setToolTip(utils::richText(tr("Hide the find bar (Escape).")));
+        // Escape only while the bar has focus, leaving it free elsewhere in the window:
+        auto* pShortcut_hide = new QShortcut(QKeySequence(Qt::Key_Escape), pFindBar);
+        pShortcut_hide->setContext(Qt::WidgetWithChildrenShortcut);
+        connect(pShortcut_hide, &QShortcut::activated, this, &TConsole::hideSearchBar);
+    }
 
     pFindBar->resize(pFindBar->sizeHint());
     pFindBar->hide();
 }
 
-// Not in a layout, so it must follow its corner by hand.
+bool TConsole::findBarShown() const
+{
+    return !mpFindBar.isNull() && !mpFindBar->isHidden();
+}
+
+// Not in a layout, so it must follow its corner by hand: the bottom right of the text, clear of the scroll bars,
+// which are how the user reaches what is searched for. Sized here too: to what it holds while the text has room, the
+// field giving up width down to its least in narrower text, and in text narrower still the bar keeps its right edge
+// and buttons in the text while the start of the field goes out of view.
 void TConsole::positionFindBar()
 {
     if (mpFindBar.isNull()) {
@@ -2280,27 +2352,55 @@ void TConsole::positionFindBar()
     }
 
     const int margin = 6;
-    int x = width() - mpFindBar->width() - margin;
-    int y = height() - mpFindBar->height() - margin;
-    // Clear of the scroll bars, which are how the user reaches what is searched for:
+    // The main console's text stands inside the borders a script may set
+    QRect area = (mType == MainConsole) ? QRect(mpMainDisplay->mapTo(this, QPoint()), mpMainDisplay->size()) : rect();
     if (!mpScrollBar->isHidden()) {
-        x -= mpScrollBar->width();
+        area.setRight(area.right() - mpScrollBar->width());
     }
     if (!mpHScrollBar->isHidden()) {
-        y -= mpHScrollBar->height();
+        area.setBottom(area.bottom() - mpHScrollBar->height());
     }
-    mpFindBar->move(qMax(0, x), qMax(0, y));
+    // No layout holds it to its least size, below which its controls would overrun it
+    const QSize hint = mpFindBar->sizeHint();
+    mpFindBar->resize(qMax(mpFindBar->minimumSizeHint().width(), qMin(area.width() - 2 * margin, hint.width())), hint.height());
+    QRect bar(QPoint(), mpFindBar->size());
+    bar.moveBottomRight(area.bottomRight() - QPoint(margin, margin));
+    // Above a command line a script has placed in that corner, while there is room for it there
+    if (mType == MainConsole && mainCommandLinePlaced() && mpCommandLine && mpCommandLine->parentWidget() == mpMainFrame) {
+        const QRect line(mpCommandLine->mapTo(this, QPoint()), mpCommandLine->size());
+        if (line.intersects(bar) && line.top() - margin - bar.height() >= area.top()) {
+            bar.moveBottom(line.top() - margin - 1);
+        }
+    }
+    mpFindBar->move(bar.left(), qMax(area.top(), bar.top()));
 }
 
 void TConsole::showSearchBar()
 {
+    if (mType == MainConsole) {
+        // Otherwise the footer row is on show, with the search widgets in it
+        if (!mainCommandLinePlaced()) {
+            return;
+        }
+        moveSearchWidgetsIntoFindBar();
+    }
     if (mpFindBar.isNull()) {
         return;
     }
-    mpFindBar->resize(mpFindBar->sizeHint());
     positionFindBar();
     mpFindBar->show();
     mpFindBar->raise();
+    if (mType == MainConsole) {
+        // The keyboard goes to the bar, so retries of an earlier hand-off to the command line stand down, as for caret mode
+        if (!mpHost.isNull()) {
+            ++mpHost->mKeyboardHandOffs;
+        }
+        // From a command line placed in a user window floating on its own: focus set in a window that is not active
+        // waits for that window to be activated, and the keyboard stays where it was
+        if (!mpBufferSearchBox->isActiveWindow()) {
+            mpBufferSearchBox->activateWindow();
+        }
+    }
     mpBufferSearchBox->setFocus();
     mpBufferSearchBox->selectAll();
 }
@@ -2310,10 +2410,86 @@ void TConsole::hideSearchBar()
     if (mpFindBar.isNull() || mpFindBar->isHidden()) {
         return;
     }
-    mpFindBar->hide();
+    if (mType == MainConsole) {
+        returnSearchWidgetsToFoot();
+    } else {
+        mpFindBar->hide();
+    }
     buffer.clearSearchHighlights();
     mUpperPane->forceUpdate();
-    mUpperPane->setFocus();
+    if (mType == MainConsole) {
+        static_cast<TMainConsole*>(this)->focusActiveCommandLine();
+    } else {
+        mUpperPane->setFocus();
+    }
+}
+
+void TConsole::moveSearchWidgetsIntoFindBar()
+{
+    if (mpFindBar.isNull()) {
+        createFindBar();
+    }
+    if (mpBufferSearchBox->parentWidget() == mpFindBar) {
+        return;
+    }
+    auto* pFindBarLayout = static_cast<QBoxLayout*>(mpFindBar->layout());
+    mSearchFieldFootMaximumWidth = mpBufferSearchBox->maximumWidth();
+    mpBufferSearchBox->setMaximumWidth(findBarSearchFieldMaximumWidth);
+    int place = 0;
+    for (QWidget* pWidget : std::initializer_list<QWidget*>{mpBufferSearchBox, mpBufferSearchUp, mpBufferSearchDown}) {
+        mpFootSearchRow->removeWidget(pWidget);
+        pFindBarLayout->insertWidget(place++, pWidget);
+        // Reparenting hides a widget, and the layout only queues showing it again
+        pWidget->show();
+    }
+    // Out from under the foot's sheet: the bar's carries the same recipes, and its height is measured with the field in it
+    applyFootStyle();
+}
+
+bool TConsole::returnSearchWidgetsToFoot()
+{
+    if (mpFindBar.isNull() || !mpFootSearchRow || mpBufferSearchBox->parentWidget() != mpFindBar) {
+        return false;
+    }
+    // Cleared first: hiding the widget with the keyboard would hand it on to the next one in the window
+    const bool hadKeyboard = mpBufferSearchBox->window()->focusWidget() == mpBufferSearchBox;
+    if (hadKeyboard) {
+        mpBufferSearchBox->clearFocus();
+    }
+    mpFindBar->hide();
+    QLayout* pFindBarLayout = mpFindBar->layout();
+    int place = 0;
+    for (QWidget* pWidget : std::initializer_list<QWidget*>{mpBufferSearchBox, mpBufferSearchUp, mpBufferSearchDown}) {
+        pFindBarLayout->removeWidget(pWidget);
+        mpFootSearchRow->insertWidget(place++, pWidget);
+        pWidget->show();
+    }
+    mpBufferSearchBox->setMaximumWidth(mSearchFieldFootMaximumWidth);
+    // Measured again with the field back under the foot's sheet, which sizes it and its buttons there
+    applyFootStyle();
+    return hadKeyboard;
+}
+
+void TConsole::openSearch()
+{
+    const bool placed = mainCommandLinePlaced();
+    // The bar stands in for the footer while the line is placed, so the Compact input line has nothing to give way for
+    if (!placed && mudlet::self()->dactionInputLine->isChecked()) {
+        // If hidden then reveal as if pressed Alt-L
+        mudlet::self()->dactionInputLine->setChecked(false);
+        mudlet::self()->mpCurrentActiveHost->setCompactInputLine(false);
+    }
+    if (documentShown()) {
+        mpDocument->copySelectionToSearchBar();
+    } else {
+        mUpperPane->slot_copySelectionToSearchBar();
+    }
+    if (placed) {
+        showSearchBar();
+        return;
+    }
+    mpBufferSearchBox->setFocus();
+    mpBufferSearchBox->selectAll();
 }
 
 void TConsole::focusOnSearchResultAndAnnounce(int searchX, int searchY)
@@ -2461,9 +2637,7 @@ int TConsole::upperPaneHeightFor(const int consoleHeight) const
     int paneHeight = consoleHeight - mpTopToolBar->height();
     const QMargins borders = mpHost->borders();
     paneHeight -= borders.top() + borders.bottom();
-    if (mpCommandLine) {
-        paneHeight -= mpCommandLine->height();
-    }
+    paneHeight -= footHeight(false);
     if (!mpHScrollBar->isHidden()) {
         paneHeight -= mpHScrollBar->height();
     }
@@ -2544,7 +2718,7 @@ QSize TConsole::sizeComingBackTo() const
         return size();
     }
     mudlet* const app = mudlet::self();
-    return container->window() == app ? app->profileContainerSizeFor(mpHost->getName(), container->size()) : container->size();
+    return container->window() == app ? app->profileContainerSizeFor(mpHost->getName(), container->size(), minimumSizeHint()) : container->size();
 }
 
 QSize TConsole::getMainWindowSize() const
@@ -2554,7 +2728,7 @@ QSize TConsole::getMainWindowSize() const
     const QSize consoleSize = predicted ? sizeComingBackTo() : size();
     const int toolbarWidth = mpLeftToolBar->width() + mpRightToolBar->width();
     const int toolbarHeight = mpTopToolBar->height();
-    const int commandLineHeight = mpCommandLine->height() + footSeamHeightShown();
+    const int commandLineHeight = footHeight(true);
     const QSize mainWindowSize(consoleSize.width() - toolbarWidth, consoleSize.height() - (commandLineHeight + toolbarHeight));
 
     // A profile being switched to gets its geometry over several events, so in
@@ -2994,44 +3168,16 @@ void TConsole::setCaretMode(bool enabled)
     }
 }
 
-void TConsole::createSearchOptionIcon()
-{
-    // When we add new search options we must create icons for each combination
-    // beforehand - which is simpler than having to do code to combine the
-    // QPixMaps...
-    QIcon newIcon;
-    switch (mSearchOptions) {
-    // Each combination must be handled here
-    case enums::BufferSearchOptionCaseSensitive:
-        newIcon.addPixmap(QPixmap(":/icons/searchOptions-caseSensitive.png"));
-        break;
-
-    case enums::BufferSearchOptionNone:
-        // Use the grey icon as that is appropriate for the "No options set" case
-        newIcon.addPixmap(QPixmap(":/icons/searchOptions-none.png"));
-        break;
-
-    default:
-        // Don't grey out this one - is a diagnositic for an uncoded combination
-        newIcon.addPixmap(QPixmap(":/icons/searchOptions-unspecified.png"));
-    }
-
-    mIcon_searchOptions = newIcon;
-    mpAction_searchOptions->setIcon(newIcon);
-}
-
 void TConsole::setSearchOptions(const enums::BufferSearchOptions optionsState)
 {
     mSearchOptions = optionsState;
     mpAction_searchCaseSensitive->setChecked(optionsState & enums::BufferSearchOptionCaseSensitive);
-    createSearchOptionIcon();
 }
 
 void TConsole::slot_toggleSearchCaseSensitivity(const bool state)
 {
     if ((mSearchOptions & enums::BufferSearchOptionCaseSensitive) != state) {
         mSearchOptions = (mSearchOptions & ~(enums::BufferSearchOptionCaseSensitive)) | (state ? enums::BufferSearchOptionCaseSensitive : enums::BufferSearchOptionNone);
-        createSearchOptionIcon();
         mpHost->mBufferSearchOptions = mSearchOptions;
     }
 }

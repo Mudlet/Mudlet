@@ -784,15 +784,7 @@ void TDocumentView::copySelectionToSearchBar()
     if (!hasSelectedText()) {
         return;
     }
-    const QString selectedText = mpSelection->text(QChar::LineFeed).trimmed();
-    if (mudlet::self()->dactionInputLine->isChecked()) {
-        // If hidden then reveal as if pressed Alt-L
-        mudlet::self()->dactionInputLine->setChecked(false);
-        mudlet::self()->mpCurrentActiveHost->setCompactInputLine(false);
-    }
-    mpConsole->mpBufferSearchBox->setText(selectedText);
-    mpConsole->mpBufferSearchBox->setFocus();
-    mpConsole->mpBufferSearchBox->selectAll();
+    mpConsole->mpBufferSearchBox->setText(mpSelection->text(QChar::LineFeed).trimmed());
 }
 
 void TDocumentView::searchSelectionOnline()

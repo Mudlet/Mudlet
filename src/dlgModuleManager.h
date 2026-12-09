@@ -59,10 +59,12 @@ signals:
 
 protected:
     void closeEvent(QCloseEvent* event) override;
+    bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
     void buildShell();
     void applyModuleManagerShellStyle();
+    void fitNameColumn();
     void installModules(const QStringList& fileNames);
     void showImportStatus(const QString& message);
     QString moduleHelpUrl(const QString& moduleName) const;
