@@ -2985,8 +2985,8 @@ void dlgTriggerEditor::slot_hideVariable(bool status)
         } else {
             vu->removeHidden(var);
         }
-        // The row stays in the tree until the variables are reread, so its hidden mark is updated here, as are the
-        // boxes of the rows the save writes or leaves out with it
+        // The row stays in the tree until the variables are reread, so its hidden mark is updated here. Showing one
+        // of Mudlet's own variables lets it go into the save with its table, so the boxes are drawn again too
         mChangingVar = true;
         refreshVariableRow(mpCurrentVarItem);
         treeWidget_variables->setRowsKeptAsSaved(vu, mpCurrentVarItem);
@@ -3103,7 +3103,16 @@ void dlgTriggerEditor::slot_colouredIconsChanged()
 void dlgTriggerEditor::closeEvent(QCloseEvent* event)
 {
     endKeyGrab();
-    emit editorClosing();
+    QPointer<QWidget> pReturnTo = mpReturnFocusOnClose;
+    mpReturnFocusOnClose.clear();
+    if (pReturnTo && pReturnTo->isVisible()) {
+        // At once, not after the 50ms the shared restoration waits: in between, the window system hands the focus to the
+        // main window and shows it in front for a frame
+        pReturnTo->raise();
+        pReturnTo->activateWindow();
+    } else {
+        emit editorClosing();
+    }
     writeSettings();
     event->accept();
 }
@@ -4803,6 +4812,9 @@ void dlgTriggerEditor::delete_variable()
         TVar* var = treeWidget_variables->variableForRow(vu, pItem);
 
         if (var) {
+            // A member made again under this name is saved with its table
+            vu->removeLeftOut(var);
+            vu->removeLeftOutUnder(var);
             lI->deleteVar(var);
             TVar* parent = var->getParent();
             if (parent) {
@@ -9603,6 +9615,23 @@ void dlgTriggerEditor::slot_variableChanged(QTreeWidgetItem* pItem)
     treeWidget_variables->refreshKeptTables(vu, ancestors + rowAndMembers);
 }
 
+static QTreeWidgetItem* globalRowOf(QTreeWidgetItem* pItem, const QTreeWidgetItem* pBaseItem)
+{
+    while (pItem->parent() && pItem->parent() != pBaseItem) {
+        pItem = pItem->parent();
+    }
+    return pItem;
+}
+
+// A tick writes the variable whole, and the tables above it with it
+static void takeOffTheLeftOutList(VarUnit* pVarUnit, TVar* pVariable)
+{
+    for (TVar* pVar = pVariable; pVar; pVar = pVar->getParent()) {
+        pVarUnit->removeLeftOut(pVar);
+    }
+    pVarUnit->removeLeftOutUnder(pVariable);
+}
+
 // VariableTreeDelegate makes the clicked row current before calling this, and
 // slot_variableSelected() sets the row's own box to what a profile save writes,
 // which need not be what it showed: a member riding along with a kept table, its
@@ -9618,9 +9647,15 @@ void dlgTriggerEditor::slot_toggleVariableKept(const Qt::CheckState keptWhenPres
     if (!pItem || !(pItem->flags() & Qt::ItemIsUserCheckable)) {
         return;
     }
-    if (keptWhenPressed == Qt::Checked) {
+    VarUnit* vu = mpHost->getLuaInterface()->getVarUnit();
+    // A kept table holding a member no save can write never reads ticked, so once everything else under it is kept
+    // its dash is as far as ticking goes, and a press unticks it
+    if (keptWhenPressed == Qt::Checked || (keptWhenPressed == Qt::PartiallyChecked && treeWidget_variables->keptWithAllItCanSave(vu, pItem))) {
         untickVariable(pItem);
         return;
+    }
+    if (TVar* pVariable = treeWidget_variables->variableForRow(vu, pItem)) {
+        takeOffTheLeftOutList(vu, pVariable);
     }
     // A partly ticked table goes to ticked, as Qt does for a box that is not user-tristate
     pItem->setCheckState(0, Qt::Checked);
@@ -9629,7 +9664,6 @@ void dlgTriggerEditor::slot_toggleVariableKept(const Qt::CheckState keptWhenPres
     slot_variableChanged(pItem);
     QList<QTreeWidgetItem*> members;
     treeWidget_variables->getAllChildren(pItem, members);
-    VarUnit* vu = mpHost->getLuaInterface()->getVarUnit();
     for (QTreeWidgetItem* pMember : members) {
         if (!treeWidget_variables->rowCanBeSaved(vu, pMember)) {
             pMember->setCheckState(0, Qt::Unchecked);
@@ -9637,46 +9671,46 @@ void dlgTriggerEditor::slot_toggleVariableKept(const Qt::CheckState keptWhenPres
             vu->addSavedVar(pVariable);
         }
     }
-    treeWidget_variables->refreshKeptTables(vu, members);
+    // The tick enrolled the tables above the row, and a save writes their other members along with them
+    mChangingVar = true;
+    treeWidget_variables->setRowsKeptAsSaved(vu, globalRowOf(pItem, mpVarBaseItem));
+    mChangingVar = false;
 }
 
-// A save writes every member of a table it keeps that is not hidden, and has no way to leave one out, so an untick
-// that leaves the member written puts back what slot_variableChanged() changed for it
+// A save writes a member of a table it writes even without an entry of its own, so unticking one that goes with its
+// table takes its entries away and puts it on the left-out list. Anywhere else an untick only takes entries away.
 void dlgTriggerEditor::untickVariable(QTreeWidgetItem* pItem)
 {
     VarUnit* vu = mpHost->getLuaInterface()->getVarUnit();
     TVar* pVariable = treeWidget_variables->variableForRow(vu, pItem);
-    if (!pVariable || !pItem->parent() || pItem->parent() == mpVarBaseItem) {
+    if (!pVariable || !pItem->parent()) {
         pItem->setCheckState(0, Qt::Unchecked);
         return;
     }
-    QTreeWidgetItem* pGlobalRow = pItem;
-    while (pGlobalRow->parent() && pGlobalRow->parent() != mpVarBaseItem) {
-        pGlobalRow = pGlobalRow->parent();
-    }
-    QList<QTreeWidgetItem*> globalRows;
-    recurseVariablesDown(pGlobalRow, globalRows);
-    QList<std::pair<TVar*, bool>> savedFlagsBefore;
-    for (QTreeWidgetItem* pRow : std::as_const(globalRows)) {
-        if (TVar* pRowVariable = treeWidget_variables->variableForRow(vu, pRow)) {
-            savedFlagsBefore.append({pRowVariable, pRowVariable->saved});
+    QTreeWidgetItem* pGlobalRow = globalRowOf(pItem, mpVarBaseItem);
+    if (pItem != pGlobalRow && treeWidget_variables->ridesAlongWithItsTable(vu, pVariable)) {
+        // Not through Qt's cascade, whose handler changes the entries of the tables above the row and of their
+        // other members
+        QList<QTreeWidgetItem*> rowAndMembers;
+        recurseVariablesDown(pItem, rowAndMembers);
+        for (QTreeWidgetItem* pRow : std::as_const(rowAndMembers)) {
+            if (TVar* pRowVariable = treeWidget_variables->variableForRow(vu, pRow)) {
+                vu->removeSavedVar(pRowVariable);
+            }
+        }
+        // Nothing under a table that is left out is written anyway
+        vu->removeLeftOutUnder(pVariable);
+        vu->addLeftOut(pVariable);
+    } else {
+        pItem->setCheckState(0, Qt::Unchecked);
+        if (pItem == pGlobalRow) {
+            vu->removeLeftOutUnder(pVariable);
         }
     }
-    const QSet<QString> keptBefore = vu->savedVars;
-
-    pItem->setCheckState(0, Qt::Unchecked);
-    if (!treeWidget_variables->keptBySave(vu, pVariable)) {
-        return;
-    }
-    vu->savedVars = keptBefore;
-    for (const auto& [pRowVariable, saved] : std::as_const(savedFlagsBefore)) {
-        pRowVariable->saved = saved;
-    }
+    // A member that rode along has no entry for slot_variableChanged() to remove, so its table's dash is left to this
     mChangingVar = true;
-    treeWidget_variables->setRowsKeptAsSaved(vu, pItem);
+    treeWidget_variables->setRowsKeptAsSaved(vu, pGlobalRow);
     mChangingVar = false;
-    //: Shown in the editor's Variables view when the user unticks a member of a table the profile keeps, which a profile save still writes along with that table. %1 is the member's name.
-    showInfo(tr("\"%1\" stays saved, as it goes into the profile along with its table. To leave it out, untick the table or mark \"%1\" hidden.").arg(pVariable->getName().toHtmlEscaped()));
 }
 
 void dlgTriggerEditor::slot_variableSelected(QTreeWidgetItem* pItem)
@@ -20565,6 +20599,41 @@ void dlgTriggerEditor::openItemFromFolderTree(const EditorViewType view, const i
     // Selecting fits the form pane to the item, which is what a view's own entry does too
     selectItemInView(view, pItem);
     updateEditorActivateAction();
+}
+
+void dlgTriggerEditor::showItemAtLine(const EditorViewType view, const int id, const int line)
+{
+    QTreeWidget* pTree = treeForView(view);
+    if (!pTree || view == EditorViewType::cmVarsView) {
+        return;
+    }
+    const auto showing = [this, view, id, pTree]() {
+        const QTreeWidgetItem* pCurrent = pTree->currentItem();
+        return mCurrentView == view && pCurrent && pCurrent->data(0, IdRole).toInt() == id;
+    };
+    openItemFromFolderTree(view, id);
+    if (!showing()) {
+        return;
+    }
+    // The type tree was chosen in with its signals blocked, so nothing told the Folders view
+    if (mFolderViewActive) {
+        selectFolderTreeNode(mFolderTreeNodes.value(folderTreeItemKey(view, id)));
+    }
+    mpSourceEditorEdbee->setFocus();
+    // After restoreEditorState()'s own deferred move, which puts the caret back where the item was last left
+    QTimer::singleShot(0ms, this, [this, showing, line]() {
+        if (!mpSourceEditorEdbee || !mpSourceEditorEdbeeDocument || !showing()) {
+            return;
+        }
+        // Lua counts lines from one and edbee from zero; the code can have lost lines since the line was taken
+        const int lineCount = std::max(static_cast<int>(mpSourceEditorEdbeeDocument->lineCount()), 1);
+        const int targetLine = std::clamp(line, 1, lineCount) - 1;
+        edbee::TextEditorController* pController = mpSourceEditorEdbee->controller();
+        pController->moveCaretTo(static_cast<size_t>(targetLine), static_cast<size_t>(0), false);
+        // edbee scrolls to a moved caret only while it has the focus, which a window still being activated has not
+        // given it yet
+        pController->scrollCaretVisible();
+    });
 }
 
 void dlgTriggerEditor::showFolderGroup(QTreeWidgetItem* pNode)

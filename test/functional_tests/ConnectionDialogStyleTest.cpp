@@ -190,6 +190,31 @@ private slots:
         // corner is outside the rounded rectangle and reads what lies behind it
         QPlainTextEdit* pField = pDialog->mud_description_textedit;
         QVERIFY2(pField->isVisible() && pField->width() > 4 * uiDesign::scmRadiusInput, "the description field is not on show to be read");
+
+        // The field's own frame is the box's only one: a frame drawn by the box would inset the field from its edges
+        QWidget* pBox = pDialog->informationArea;
+        const QRect fieldInBox(pField->mapTo(pBox, QPoint(0, 0)), pField->size());
+        QVERIFY2(fieldInBox.left() == 0 && fieldInBox.right() == pBox->width() - 1 && fieldInBox.bottom() == pBox->height() - 1,
+                 qPrintable(qsl("the description field sits at %1,%2 %3x%4 inside a %5x%6 information box, so the box draws a frame of its own round the field's")
+                                    .arg(fieldInBox.x())
+                                    .arg(fieldInBox.y())
+                                    .arg(fieldInBox.width())
+                                    .arg(fieldInBox.height())
+                                    .arg(pBox->width())
+                                    .arg(pBox->height())));
+        QLabel* pTitle = pDialog->label_information;
+        QVERIFY2(pTitle->isVisible() && !pTitle->text().isEmpty(), "the information box shows no title");
+        const QColor titleInk = pTitle->palette().color(QPalette::WindowText);
+        QVERIFY2(titleInk.rgb() == tokens.mutedText.rgb(),
+                 qPrintable(qsl("the information box's title is drawn in %1, not the muted %2 the form's other labels take").arg(titleInk.name(), tokens.mutedText.name())));
+        const QPoint titleAt = pTitle->mapTo(pDialog, QPoint(pTitle->contentsRect().left(), 0));
+        const QPoint fieldAt = pField->mapTo(pDialog, QPoint(0, 0));
+        QVERIFY2(titleAt.x() == fieldAt.x() && titleAt.y() < fieldAt.y(),
+                 qPrintable(qsl("the information box's title starts at %1,%2 and the field at %3,%4: the title should sit above the field, on its left edge")
+                                    .arg(titleAt.x())
+                                    .arg(titleAt.y())
+                                    .arg(fieldAt.x())
+                                    .arg(fieldAt.y())));
         const QImage shot = pDialog->grab().toImage();
         const qreal ratio = shot.devicePixelRatio();
         const auto readAt = [&](const QPoint& inField) {

@@ -376,10 +376,10 @@ void TTreeWidget::addVariableRows(
     for (TVar* child : pVariable->getChildren(true)) {
         const bool hidden = pVarUnit->isHidden(child);
         const bool leftOut = !filter.showHidden && hidden;
-        // A kept member the user hid gets a row for its table's box to follow. One that is not kept gets
-        // none, and neither does one of Mudlet's own tables: ticking the table ticks every row under it,
-        // which would write a member the profile does not keep into it
-        if (leftOut && !(underATable && pVarUnit->isSaved(child) && pVarUnit->hiddenOnlyByUser(child))) {
+        // A member the user hid goes into a save with its table like any other, so it gets a row for its table's
+        // box to follow. One of Mudlet's own tables gets none: ticking the table ticks every row under it, which
+        // would write Mudlet's table into the profile
+        if (leftOut && !(underATable && pVarUnit->hiddenOnlyByUser(child))) {
             continue;
         }
         auto pItem = new VariableRow(QStringList() << child->getName());
@@ -546,6 +546,13 @@ void TTreeWidget::setRowsKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem)
 // Each member's tick as addVariableRows() works it out
 void TTreeWidget::setMemberRowsKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* pItem, const bool tableWritten, const QString& globalName)
 {
+    if (!pItem->childCount()) {
+        return;
+    }
+    // Under an auto-tristate table each member's change is reported as a change to the table too, and handling those
+    // reports grows with the square of the table's size
+    const Qt::ItemFlags flags = pItem->flags();
+    pItem->setFlags(flags & ~Qt::ItemIsAutoTristate);
     for (int i = 0; i < pItem->childCount(); ++i) {
         QTreeWidgetItem* pMember = pItem->child(i);
         TVar* pVariable = variableForRow(pVarUnit, pMember);
@@ -560,6 +567,7 @@ void TTreeWidget::setMemberRowsKeptAsSaved(VarUnit* pVarUnit, QTreeWidgetItem* p
         }
         setMemberRowsKeptAsSaved(pVarUnit, pMember, kept && tableWritten, globalName);
     }
+    pItem->setFlags(flags);
 }
 
 void TTreeWidget::refreshKeptTables(VarUnit* pVarUnit, const QList<QTreeWidgetItem*>& rows)
@@ -623,4 +631,48 @@ TTreeWidget::SaveReach TTreeWidget::saveReachOf(VarUnit* pVarUnit, TVar* pVariab
 bool TTreeWidget::keptBySave(VarUnit* pVarUnit, TVar* pVariable)
 {
     return saveReachOf(pVarUnit, pVariable).kept;
+}
+
+bool TTreeWidget::keptWithAllItCanSave(VarUnit* pVarUnit, QTreeWidgetItem* pItem)
+{
+    TVar* pVariable = variableForRow(pVarUnit, pItem);
+    if (!pVariable) {
+        return false;
+    }
+    const SaveReach reach = saveReachOf(pVarUnit, pVariable);
+    return reach.kept && memberRowsKeptWhereSaveable(pVarUnit, pItem, reach.membersWritten, reach.globalName);
+}
+
+// One walk down, as setMemberRowsKeptAsSaved() makes, where keptBySave() would walk up again from every member
+bool TTreeWidget::memberRowsKeptWhereSaveable(VarUnit* pVarUnit, QTreeWidgetItem* pItem, const bool tableWritten, const QString& globalName)
+{
+    for (int i = 0; i < pItem->childCount(); ++i) {
+        QTreeWidgetItem* pMember = pItem->child(i);
+        TVar* pVariable = variableForRow(pVarUnit, pMember);
+        if (!pVariable) {
+            continue;
+        }
+        const bool rideAlong = !tableWritten || pVarUnit->isSaved(pVariable) || rideAlongAllowed(pVarUnit, globalName);
+        const bool kept = pVarUnit->saveWrites(pVariable, tableWritten, rideAlong);
+        // Boxes drawn before Lua changed can read clear for members the save writes, as when deleting a global's only
+        // function lets its other members ride along
+        const bool shownKept = kept && (pMember->childCount() || pMember->checkState(0) == Qt::Checked);
+        if (!shownKept && pVarUnit->shouldSave(pVariable)) {
+            return false;
+        }
+        if (!memberRowsKeptWhereSaveable(pVarUnit, pMember, kept && tableWritten, globalName)) {
+            return false;
+        }
+    }
+    return true;
+}
+
+bool TTreeWidget::ridesAlongWithItsTable(VarUnit* pVarUnit, TVar* pVariable)
+{
+    TVar* pTable = pVariable ? pVariable->getParent() : nullptr;
+    if (!pTable || pTable == pVarUnit->getBase()) {
+        return false;
+    }
+    const SaveReach reach = saveReachOf(pVarUnit, pTable);
+    return reach.membersWritten && rideAlongAllowed(pVarUnit, reach.globalName) && pVarUnit->ridesAlong(pVariable);
 }

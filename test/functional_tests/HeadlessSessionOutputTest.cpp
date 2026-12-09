@@ -314,6 +314,97 @@ setBackgroundColor("headlessColoursMini", 200, 100, 50)
         QVERIFY(session.shutdown(false));
     }
 
+    // The operating system's round trip for the connection, from the first, GA or no GA, and not lengthened by a
+    // reply the game holds back
+    void test_theKernelsRoundTripReachesTheSession()
+    {
+        const QString name = qsl("Headless Kernel Latency");
+        QVERIFY(writeProfile(name, QString()));
+        TelnetServerStub server;
+        server.setWelcomeMessage(qsl("Welcome to the latency test."));
+        server.start(qsl("127.0.0.1"));
+        QVERIFY(server.isListening());
+        QVERIFY(MudletApp::writeProfileData(name, qsl("url"), qsl("127.0.0.1")).first);
+        QVERIFY(MudletApp::writeProfileData(name, qsl("port"), QString::number(server.serverPort())).first);
+
+        THeadlessSession session;
+        QList<std::pair<std::optional<double>, double>> lags;
+        connect(&session, &THeadlessSession::latencyChanged, this, [&](const QString& profile, const std::optional<double> network, const double processing) {
+            QCOMPARE(profile, name);
+            lags.append({network, processing});
+        });
+        QCOMPARE(session.start({.profile = name, .connect = true}), THeadlessSession::StartResult::started);
+        QTRY_VERIFY_WITH_TIMEOUT(!lags.isEmpty(), 10000);
+        QVERIFY2(lags.constFirst().first, "A game that has sent no GA gave no network figure");
+
+        // With GA, so that the reply would be timed from the command if anything still did that
+        server.sendRaw("hp 10> \xff\xf9");
+        QTRY_VERIFY_WITH_TIMEOUT(session.host()->mTelnet.mGA_Driver, 10000);
+        QVERIFY(session.submit(qsl("look")));
+        QTRY_VERIFY_WITH_TIMEOUT(server.receivedSoFar().contains("look"), 10000);
+        QTest::qWait(300);
+        server.sendRaw("You see a room.\nhp 10> \xff\xf9");
+        QTest::qWait(500);
+        for (const auto& [network, processing] : lags) {
+            QVERIFY(network);
+            QVERIFY2(*network >= 0 && *network < 0.25, qPrintable(QString::number(*network)));
+            QVERIFY(processing >= 0);
+        }
+        QVERIFY(session.shutdown(false));
+    }
+
+    // A game that sends nothing until the player types still has the round trip the connection was made with
+    void test_theKernelsRoundTripReachesTheSessionBeforeTheGameSendsAnything()
+    {
+        const QString name = qsl("Headless Kernel Latency Silent");
+        QVERIFY(writeProfile(name, QString()));
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QVERIFY(MudletApp::writeProfileData(name, qsl("url"), qsl("127.0.0.1")).first);
+        QVERIFY(MudletApp::writeProfileData(name, qsl("port"), QString::number(server.serverPort())).first);
+
+        THeadlessSession session;
+        QList<std::optional<double>> lags;
+        connect(&session, &THeadlessSession::latencyChanged, this, [&](const QString& profile, const std::optional<double> network, const double) {
+            QCOMPARE(profile, name);
+            lags.append(network);
+        });
+        QCOMPARE(session.start({.profile = name, .connect = true}), THeadlessSession::StartResult::started);
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 10000);
+        std::unique_ptr<QTcpSocket> game(server.nextPendingConnection());
+        QTRY_VERIFY_WITH_TIMEOUT(!lags.isEmpty(), 10000);
+        QVERIFY2(lags.constFirst(), "A connection the game has sent nothing on gave no network figure");
+        QVERIFY2(*lags.constFirst() >= 0 && *lags.constFirst() < 0.25, qPrintable(QString::number(*lags.constFirst())));
+        QVERIFY(session.shutdown(false));
+    }
+
+    // Without the operating system's figure there is nothing to show until text arrives
+    void test_noLagIsSentForASilentGameWithoutTheKernelsRoundTrip()
+    {
+        const QString name = qsl("Headless Latency Silent");
+        QVERIFY(writeProfile(name, QString()));
+        QTcpServer server;
+        QVERIFY(server.listen(QHostAddress::LocalHost));
+        QVERIFY(MudletApp::writeProfileData(name, qsl("url"), qsl("127.0.0.1")).first);
+        QVERIFY(MudletApp::writeProfileData(name, qsl("port"), QString::number(server.serverPort())).first);
+
+        THeadlessSession session;
+        QSignalSpy lags(&session, &THeadlessSession::latencyChanged);
+        QSignalSpy connected(&session, &THeadlessSession::connected);
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        session.host()->mTelnet.mKernelNetworkLatencyAllowed = false;
+        session.host()->mTelnet.reconnect();
+        QTRY_VERIFY_WITH_TIMEOUT(server.hasPendingConnections(), 10000);
+        std::unique_ptr<QTcpSocket> game(server.nextPendingConnection());
+        QTRY_COMPARE_WITH_TIMEOUT(connected.count(), 1, 10000);
+        // Several times the pacing interval
+        QTest::qWait(500);
+        QCOMPARE(lags.count(), 0);
+        QVERIFY(session.shutdown(false));
+    }
+
+    // Where the operating system has no figure the lag is timed from a command to the game's reply, which a game
+    // without GA does not allow
     void test_theLagTheLatencyBoxShowsReachesTheSession()
     {
         const QString name = qsl("Headless Latency");
@@ -331,7 +422,9 @@ setBackgroundColor("headlessColoursMini", 200, 100, 50)
             QCOMPARE(profile, name);
             lags.append({network, processing});
         });
-        QCOMPARE(session.start({.profile = name, .connect = true}), THeadlessSession::StartResult::started);
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        session.host()->mTelnet.mKernelNetworkLatencyAllowed = false;
+        session.host()->mTelnet.reconnect();
         QTRY_VERIFY_WITH_TIMEOUT(!lags.isEmpty(), 10000);
         for (const auto& [network, processing] : lags) {
             QVERIFY(!network);
