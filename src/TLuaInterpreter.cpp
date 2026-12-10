@@ -11152,7 +11152,7 @@ int TLuaInterpreter::setConfig(lua_State* L)
         TAppFrontend::instance()->setShowTabConnectionIndicators(getVerifiedBool(L, __func__, 2, "value"));
         return success();
     }
-    if (key == qsl("screenReaderSpeaksInBackground")) {
+    if (key == qsl("speakInBackground")) {
         TAppFrontend::instance()->setSpeakInBackground(getVerifiedBool(L, __func__, 2, "value"));
         return success();
     }
@@ -11720,7 +11720,7 @@ int TLuaInterpreter::getConfig(lua_State* L)
              [&]() {
                  lua_pushboolean(L, TAppFrontend::instance()->showTabConnectionIndicators());
              }},
-            {qsl("screenReaderSpeaksInBackground"),
+            {qsl("speakInBackground"),
              [&]() {
                  lua_pushboolean(L, TAppFrontend::instance()->speakInBackground());
              }},

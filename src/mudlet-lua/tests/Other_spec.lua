@@ -1911,13 +1911,13 @@ describe("Tests Other.lua functions", function()
       assert.equals(saved.ircChannels, getConfig("ircChannels"))
     end)
 
-    it("reads and sets screenReaderSpeaksInBackground, in the table as well", function()
-      snapshot("screenReaderSpeaksInBackground")
-      local current = getConfig().screenReaderSpeaksInBackground
-      assert.is_boolean(current, "getConfig() left out screenReaderSpeaksInBackground")
-      assert.is_true(setConfig("screenReaderSpeaksInBackground", not current))
-      assert.equals(not current, getConfig("screenReaderSpeaksInBackground"))
-      restore("screenReaderSpeaksInBackground")
+    it("reads and sets speakInBackground, in the table as well", function()
+      snapshot("speakInBackground")
+      local current = getConfig().speakInBackground
+      assert.is_boolean(current, "getConfig() left out speakInBackground")
+      assert.is_true(setConfig("speakInBackground", not current))
+      assert.equals(not current, getConfig("speakInBackground"))
+      restore("speakInBackground")
     end)
 
     it("round-trips every boolean configuration option", function()
