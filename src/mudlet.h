@@ -614,7 +614,7 @@ private slots:
     void slot_tabMoved(const int oldPos, const int newPos);
     void slot_toggleCompactInputLine();
 #if defined(INCLUDE_UPDATER)
-    void slot_updateAvailable(const int);
+    void slot_updateAvailable();
     void slot_updateInstalled();
 #endif
 #if defined(Q_OS_LINUX) && !defined(INCLUDE_UPDATER)
