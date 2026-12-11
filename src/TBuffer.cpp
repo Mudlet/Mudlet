@@ -1865,6 +1865,8 @@ void TBuffer::parseChunk(
                 // Only SGR may come between the bytes of a double-byte character:
                 flushPendingLead();
             }
+            // cTelnet::StringSequenceTracker repeats the string sequence introducers below and the endings of those
+            // sequences, so that the BEL ending one does not ring the bell: a change to either goes into both.
             if (ch == '[' || ch == ']') {
                 mGotCSI = (ch == '[');
                 mGotOSC = (ch == ']');

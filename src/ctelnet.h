@@ -680,7 +680,8 @@ private:
     bool insb = false;
     // Whether the text for TBuffer is inside an ANSI string sequence (OSC, DCS, SOS, PM or APC), by
     // TBuffer::translateToPlainText()'s rules: the BEL that ends one is its terminator and not a bell.
-    // Fed every byte that goes into that text, a replay's too, as both reach the same TBuffer state.
+    // Fed every byte cTelnet puts into cleandata, a replay's too, as both reach the same TBuffer state; the
+    // carriage return slot_timerPosting() adds is left out, as it ends nothing (endsStringSequence()).
     class StringSequenceTracker
     {
     public:

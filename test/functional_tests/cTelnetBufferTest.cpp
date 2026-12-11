@@ -874,10 +874,16 @@ private slots:
         QTest::newRow("bell right after a sequence ended by BEL") << "SEQ_A" + esc + "]0;payload" + bel + bel + "SEQ_B" << 1 << QStringList{qsl("SEQ_A\aSEQ_B")};
         QTest::newRow("introducer inside a sequence, BEL, then a bell") << "SEQ_A" + esc + "]0;pay" + esc + "]load" + bel + "SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_ASEQ_B\aSEQ_C")};
         QTest::newRow("ESC and BEL inside a sequence, then a bell") << "SEQ_A" + esc + "]0;payload" + esc + bel + "SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_ASEQ_B\aSEQ_C")};
+        QTest::newRow("ESC and BEL ending a sequence, then ] and a bell") << "SEQ_A" + esc + "]0;payload" + esc + bel + "]SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_A]SEQ_B\aSEQ_C")};
+        QTest::newRow("backslash inside a sequence, BEL, then a bell") << "SEQ_A" + esc + "]0;pay\\load" + bel + "SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_ASEQ_B\aSEQ_C")};
+        QTest::newRow("ESC, a byte and a backslash inside a sequence, BEL, then a bell")
+                << "SEQ_A" + esc + "]0;pay" + esc + "x\\load" + bel + "SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_ASEQ_B\aSEQ_C")};
+        QTest::newRow("doubled ESC ahead of an ST, then a bell") << "SEQ_A" + esc + "]0;pay" + esc + esc + "\\SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_ASEQ_B\aSEQ_C")};
         QTest::newRow("CSI, then a bell") << "SEQ_A" + esc + "[1mSEQ_B" + bel + esc + "[0mSEQ_C" << 1 << QStringList{qsl("SEQ_ASEQ_B\aSEQ_C")};
         QTest::newRow("character set designation, then a bell") << "SEQ_A" + esc + "(B" + bel + "SEQ_B" << 1 << QStringList{qsl("SEQ_A\aSEQ_B")};
         QTest::newRow("character set designation naming ], then a bell") << "SEQ_A" + esc + "(]SEQ_B" + bel + "SEQ_C" << 1 << QStringList{qsl("SEQ_ASEQ_B\aSEQ_C")};
         QTest::newRow("stray ESC, then a bell") << "SEQ_A" + esc + bel + "SEQ_B" << 1 << QStringList{qsl("SEQ_A\aSEQ_B")};
+        QTest::newRow("bell between ESC and ], then a bell") << "SEQ_A" + esc + bel + "]0;payload" + bel + "SEQ_B" << 2 << QStringList{qsl("SEQ_A\a]0;payload\aSEQ_B")};
         QTest::newRow("carriage return between ESC and ]") << "SEQ_A" + esc + "\r]0;payload" + bel + "SEQ_B" << 0 << QStringList{qsl("SEQ_ASEQ_B")};
         QTest::newRow("NUL between ESC and ]") << "SEQ_A" + esc + '\0' + "]0;payload" + bel + "SEQ_B" << 0 << QStringList{qsl("SEQ_ASEQ_B")};
         QTest::newRow("telnet command between ESC and ]") << "SEQ_A" + esc + iacNop + "]0;payload" + bel + "SEQ_B" << 0 << QStringList{qsl("SEQ_ASEQ_B")};
@@ -936,6 +942,31 @@ private slots:
         QCOMPARE(linesFrom(qsl("SEQ_")), (QStringList{qsl("SEQ_P"), qsl("SEQ_Q\aSEQ_R"), QString()}));
     }
 
+    // The same endings in a replay chunk, with the BEL left for the game's next
+    // read, as a replay rings no bell of its own
+    void replayedStringSequenceEndsWithItsPromptLine_data() { stringSequenceEndsWithItsPromptLine_data(); }
+
+    void replayedStringSequenceEndsWithItsPromptLine()
+    {
+        QFETCH(QByteArray, ending);
+        QFETCH(bool, gaForcedOff);
+        cTelnet& telnet = mpHost->mTelnet;
+        const bool savedForceGaOff = telnet.mFORCE_GA_OFF;
+        auto restoreFlag = qScopeGuard([&telnet, savedForceGaOff]() {
+            telnet.mFORCE_GA_OFF = savedForceGaOff;
+        });
+        telnet.mFORCE_GA_OFF = gaForcedOff;
+        telnet.mGA_Driver = true;
+        QSignalSpy bells(&telnet, &cTelnet::signal_bell);
+        QByteArray bell = QByteArrayLiteral("\aSEQ_R\r\n");
+
+        feedReplayChunk(QByteArrayLiteral("\r\nSEQ_P\x1b]8;;http://example.com") + ending + "SEQ_Q");
+        telnet.processSocketData(bell.data(), bell.size(), true);
+
+        QCOMPARE(bells.count(), 1);
+        QCOMPARE(linesFrom(qsl("SEQ_")), (QStringList{qsl("SEQ_P"), qsl("SEQ_Q\aSEQ_R"), QString()}));
+    }
+
     // A sequence split between reads at any byte, the one between the ESC and
     // the byte after it included, ends where it would in one read. The line has
     // a sequence ended by BEL, one ended by ST and a bell after them, which only
@@ -952,6 +983,7 @@ private slots:
             mpHost->mTelnet.processSocketData(first.data(), first.size(), true);
             mpHost->mTelnet.processSocketData(second.data(), second.size(), true);
             ++lineCount;
+            QCOMPARE(bells.count(), lineCount);
         }
         // and every byte a read of its own
         for (const char ch : line) {
@@ -964,10 +996,10 @@ private slots:
         QCOMPARE(linesContaining(qsl("SPLIT_")), QStringList(lineCount, qsl("SPLIT_ASPLIT_LINKSPLIT_B\aSPLIT_C")));
     }
 
-    // A connection boundary drops a sequence left open, in TBuffer and here
-    // alike, so the next connection's first BEL rings even with no line end
-    // ahead of it. The text is posted as it arrives, so TBuffer has the
-    // sequence open too.
+    // A connection boundary drops a sequence left open, in TBuffer and in
+    // cTelnet alike, so the next connection's first BEL rings even with no line
+    // end ahead of it. With mGA_Driver set the text is posted as it arrives, so
+    // TBuffer has the sequence open too.
     void stringSequenceLeftOpenByTheLastConnectionDoesNotSwallowABell()
     {
         cTelnet& telnet = mpHost->mTelnet;
@@ -1006,6 +1038,36 @@ private slots:
 
         QCOMPARE(bells.count(), 1);
         QCOMPARE(linesFrom(qsl("RPL_A")), (QStringList{qsl("RPL_ARPL_B"), qsl("RPL_C\aRPL_D"), qsl("RPL_ERPL_F"), QString()}));
+    }
+
+    // A replayed BEL ends a sequence the game left open on its own, with no
+    // line end after it in the chunk, so the game's next BEL rings.
+    void stringSequenceEndedByAReplayedBelDoesNotSwallowABell()
+    {
+        cTelnet& telnet = mpHost->mTelnet;
+        telnet.mGA_Driver = true;
+        QSignalSpy bells(&telnet, &cTelnet::signal_bell);
+        QByteArray opened = QByteArrayLiteral("\r\nRPL_G\x1b]8;;http://example.com");
+        QByteArray bell = QByteArrayLiteral("RPL_I\aRPL_J\r\n");
+
+        telnet.processSocketData(opened.data(), opened.size(), true);
+        feedReplayChunk(QByteArrayLiteral("\aRPL_H"));
+        telnet.processSocketData(bell.data(), bell.size(), true);
+
+        QCOMPARE(bells.count(), 1);
+        QCOMPARE(linesFrom(qsl("RPL_G")), (QStringList{qsl("RPL_GRPL_HRPL_I\aRPL_J"), QString()}));
+    }
+
+    // A replay shows what was received before, so a bell in it does not alert
+    // the player again
+    void replayedBellDoesNotRing()
+    {
+        QSignalSpy bells(&mpHost->mTelnet, &cTelnet::signal_bell);
+
+        feedReplayChunk(QByteArrayLiteral("\r\nRPL_X\aRPL_Y\r\n"));
+
+        QCOMPARE(bells.count(), 0);
+        QCOMPARE(linesContaining(qsl("RPL_X")), QStringList{qsl("RPL_X\aRPL_Y")});
     }
 
     void telnetCommandInsideTextIsTakenOutOfIt()

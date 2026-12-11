@@ -164,7 +164,7 @@ static bool stringSequenceIntroducer(const char ch)
 }
 
 // A sequence ends at whichever comes first of a BEL, the String Terminator (ESC \) and the end of its line
-// (endsStringSequence()), as in TBuffer::translateToPlainText(). One past MAX_OSC_SEQUENCE_LENGTH is still
+// (endsStringSequence()), as in TBuffer::translateToPlainText(). A sequence longer than TBuffer buffers is still
 // consumed up to one of those, so there is no length limit here.
 void cTelnet::StringSequenceTracker::feed(const char* bytes, const size_t length)
 {
@@ -172,8 +172,8 @@ void cTelnet::StringSequenceTracker::feed(const char* bytes, const size_t length
     const char* next = bytes;
     while (next < end) {
         if (mOpen) {
-            // Sequences are few and short, so they are taken a byte at a time. An ESC inside one opens
-            // nothing: it either starts the String Terminator or is payload.
+            // Every byte inside a sequence can be one of its endings or the ESC of its String Terminator, so each
+            // is looked at. An ESC inside one opens nothing: it either starts the String Terminator or is payload.
             const char ch = *next++;
             if (ch == TN_BELL || endsStringSequence(ch) || (mEscapePending && ch == '\\')) {
                 mOpen = false;
