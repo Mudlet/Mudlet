@@ -114,6 +114,9 @@ if [ "${WITH_SENTRY}" = "ON" ]; then
     FILES_TO_COPY+=("crashpad_handler.exe" "crashpad_wer.dll" "MudletCrashReporter.exe")
 fi
 
+# The NVDA controller client is LGPL 2.1, whose terms travel with the library
+FILES_TO_COPY+=("nvdaControllerClient.dll" "nvdaControllerClient-license.txt")
+
 for f in "${FILES_TO_COPY[@]}"; do
     cp "${GITHUB_WORKSPACE_UNIX_PATH}/build-${MSYSTEM}/${BUILD_CONFIG}/$f" "${PACKAGE_DIR}/"
 done

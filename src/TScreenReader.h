@@ -22,22 +22,28 @@
 
 #include <QAccessible>
 #include <QElapsedTimer>
-#include <QObject>
 
 #include <chrono>
+#include <memory>
+#include <vector>
 
-struct PrismBackend;
-struct PrismContext;
-struct PrismRegistry;
-
-// Speaks through the running screen reader's own interface, which it voices whether or not Mudlet has focus
-class TScreenReader : public QObject, public QAccessible::ActivationObserver
+// One screen reader's own interface, which it voices whether or not Mudlet has focus
+class TScreenReaderBackend
 {
-    Q_OBJECT
-
 public:
-    // A null registry means the screen readers Prism was built with; tests pass their own, which must outlive this
-    explicit TScreenReader(QObject* parent, PrismRegistry* registry = nullptr);
+    virtual ~TScreenReaderBackend() = default;
+    // Connects if need be; false when this screen reader is not running
+    virtual bool running() = 0;
+    // Never interrupts what the screen reader is saying
+    virtual bool speak(const QString& text) = 0;
+    virtual void braille(const QString& text) = 0;
+};
+
+class TScreenReader : public QAccessible::ActivationObserver
+{
+public:
+    // Ordered by preference; with none given, the screen readers this platform has
+    explicit TScreenReader(std::vector<std::unique_ptr<TScreenReaderBackend>> backends = {});
     ~TScreenReader() override;
 
     // False when no screen reader took the text, so the caller can announce it another way
@@ -45,20 +51,16 @@ public:
     void accessibilityActiveChanged(bool active) override;
 
 private:
-    void start();
-    void stop();
-    Q_INVOKABLE void selectBackend();
-    void freeBackend();
-    bool send(const QByteArray& utf8);
+    void selectBackend();
+    bool deliver(const QString& text);
     void waitLonger();
 
     static constexpr std::chrono::milliseconds scmFirstWait{1000};
     static constexpr std::chrono::milliseconds scmLongestWait{30000};
 
-    PrismRegistry* mpRegistry = nullptr;
-    PrismContext* mpContext = nullptr;
-    PrismBackend* mpBackend = nullptr;
-    bool mBraille = false;
+    std::vector<std::unique_ptr<TScreenReaderBackend>> mBackends;
+    TScreenReaderBackend* mpBackend = nullptr;
+    bool mActive = false;
     // The last line timed out, so the screen reader is kept but not sent to until the wait is over
     bool mBusy = false;
     QElapsedTimer mSinceTry;

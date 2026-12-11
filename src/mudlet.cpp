@@ -61,9 +61,7 @@
 #include "TMedia.h"
 #include "TGameDetails.h"
 #include "TRoomDB.h"
-#if defined(INCLUDE_PRISM)
 #include "TScreenReader.h"
-#endif
 #include "TSpeechBridge.h"
 #include "TSpellChecker.h"
 #include "TTabBar.h"
@@ -1457,9 +1455,7 @@ void mudlet::init()
     // another window.
     mApplicationActive = qGuiApp->applicationState() == Qt::ApplicationActive;
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, &mudlet::slot_applicationStateChanged);
-#if defined(INCLUDE_PRISM)
-    mpScreenReader = new TScreenReader(this);
-#endif
+    mpScreenReader = std::make_unique<TScreenReader>();
     // A pinned command sits in whichever window the player is in, so moving
     // between Mudlet's own windows moves it. applicationStateChanged is not
     // that signal: Mudlet stays ApplicationActive while the player moves from
@@ -8998,13 +8994,11 @@ void mudlet::announce(const QString& text, const QString& processing, bool isPla
         textToAnnounce = convertor.toPlainText();
     }
 
-#if defined(INCLUDE_PRISM)
     // Never interrupting: the Qt announcement this replaces did not, and in the background it would cut off
     // whatever the screen reader is saying for the window the player is in
     if (mpScreenReader && (mApplicationActive || mSpeakInBackground) && !textToAnnounce.isEmpty() && mpScreenReader->speak(textToAnnounce)) {
         return;
     }
-#endif
 
     QAccessibleAnnouncementEvent event(this, textToAnnounce);
 

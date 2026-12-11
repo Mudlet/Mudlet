@@ -18,7 +18,6 @@ RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-ins
         libassimp-dev \
         libboost-dev \
         libcurl4-openssl-dev \
-        libdbus-1-dev \
         libgl1-mesa-dri \
         libglu1-mesa-dev \
         libhunspell-dev \

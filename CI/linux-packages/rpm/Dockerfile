@@ -10,7 +10,7 @@ FROM ${BASE_IMAGE} AS builder
 RUN dnf install -y --setopt=install_weak_deps=False \
     ccache cmake file findutils gcc gcc-c++ git make ninja-build patchelf rpm-build \
     compat-lua compat-lua-devel lua5.1-filesystem lua5.1-lpeg luarocks \
-    assimp-devel boost-devel dbus-devel hunspell-devel libzip-devel mesa-libGL-devel \
+    assimp-devel boost-devel hunspell-devel libzip-devel mesa-libGL-devel \
     mesa-libGLU-devel pcre2-devel pugixml-devel sqlite-devel yajl-devel \
     zlib-ng-compat-devel zziplib-devel \
     qt6-qt5compat-devel qt6-qtbase-devel qt6-qthttpserver-devel qt6-qtmultimedia-devel \

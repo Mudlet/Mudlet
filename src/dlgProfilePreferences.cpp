@@ -1020,11 +1020,9 @@ void dlgProfilePreferences::buildShell()
     mpLabel_caretKeyClash->hide();
     moveIntoCard(pCard_keyboard, {mpLabel_caretKeyClash});
     addCardRow(pCard_keyboard, label_menuBarAltKeyNavigation, comboBox_menuBarAltKeyNavigation);
-#if !defined(INCLUDE_PRISM)
-    // Without Prism every announcement goes through Qt, whose notifications some screen readers drop from background apps
-    checkBox_speakInBackground->hide();
-#endif
 #if defined(Q_OS_MACOS)
+    // Mudlet speaks to no macOS screen reader directly, so every announcement goes through Qt
+    checkBox_speakInBackground->hide();
     // The native menu bar takes no part in Alt key navigation
     label_menuBarAltKeyNavigation->hide();
     comboBox_menuBarAltKeyNavigation->hide();

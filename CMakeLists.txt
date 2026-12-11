@@ -275,12 +275,6 @@ include_optional_module(ENVIRONMENT_VARIABLE WITH_SPEECH_ENGINES
                         OPTION_VARIABLE USE_SPEECH_ENGINES
                         READABLE_NAME "Vosk and sherpa-onnx speech engine loading"
                         DEFAULT ${DESKTOP_ONLY_DEFAULT})
-# Speaks to the running screen reader directly, which keeps announcements going while Mudlet is in the
-# background; macOS is left out as VoiceOver gets the same announcement Qt already sends
-include_optional_module(ENVIRONMENT_VARIABLE WITH_PRISM
-                        OPTION_VARIABLE USE_PRISM
-                        READABLE_NAME "Prism screen reader speech"
-                        SUPPORTED_SYSTEMS "Linux" "Windows")
 
 # Where CI/build-wasm-dependencies.sh keeps its stamps, under the prefix it built
 set(MUDLET_WASM_DEPS_STAMPS_SUBDIR share/mudlet-wasm-deps)
@@ -423,6 +417,39 @@ if(APPLE)
   endif()
 endif()
 
+# NVDA's controller client, through which TScreenReader reaches NVDA. Optional: without it NVDA gets Qt's
+# announcements, which it drops while Mudlet is in the background
+if(WIN32 AND USE_GUI)
+  set(NVDA_CLIENT_VERSION "2026.3.2")
+  set(NVDA_CLIENT_SHA256 "6ce5e351429a0c992ccfaf3526fee32f2ef13dfa53c5a7189fda11c1f82c957b")
+  if(CMAKE_SYSTEM_PROCESSOR MATCHES "ARM64|aarch64")
+    set(NVDA_CLIENT_ARCH arm64)
+  else()
+    set(NVDA_CLIENT_ARCH x64)
+  endif()
+  set(NVDA_CLIENT_DIR "${CMAKE_BINARY_DIR}/nvda-controller-client-${NVDA_CLIENT_VERSION}")
+  if(NOT EXISTS "${NVDA_CLIENT_DIR}/${NVDA_CLIENT_ARCH}/nvdaControllerClient.dll")
+    set(NVDA_CLIENT_ARCHIVE "${CMAKE_BINARY_DIR}/nvda-controller-client.zip")
+    # No EXPECTED_HASH: it makes a failed download fatal, and an offline configure should only lose NVDA
+    file(DOWNLOAD "https://download.nvaccess.org/releases/${NVDA_CLIENT_VERSION}/nvda_${NVDA_CLIENT_VERSION}_controllerClient.zip"
+      "${NVDA_CLIENT_ARCHIVE}" TIMEOUT 60 TLS_VERIFY ON STATUS NVDA_CLIENT_STATUS)
+    list(GET NVDA_CLIENT_STATUS 0 NVDA_CLIENT_STATUS)
+    if(NVDA_CLIENT_STATUS EQUAL 0)
+      file(SHA256 "${NVDA_CLIENT_ARCHIVE}" NVDA_CLIENT_ACTUAL_SHA256)
+    endif()
+    if(NVDA_CLIENT_STATUS EQUAL 0 AND NVDA_CLIENT_ACTUAL_SHA256 STREQUAL NVDA_CLIENT_SHA256)
+      file(ARCHIVE_EXTRACT INPUT "${NVDA_CLIENT_ARCHIVE}" DESTINATION "${NVDA_CLIENT_DIR}"
+        PATTERNS "${NVDA_CLIENT_ARCH}/nvdaControllerClient.dll" license.txt)
+    else()
+      message(WARNING "Could not fetch NVDA's controller client, so NVDA will not hear Mudlet while it is in the background")
+    endif()
+    file(REMOVE "${NVDA_CLIENT_ARCHIVE}")
+  endif()
+  if(EXISTS "${NVDA_CLIENT_DIR}/${NVDA_CLIENT_ARCH}/nvdaControllerClient.dll")
+    set(NVDA_CLIENT_DLL "${NVDA_CLIENT_DIR}/${NVDA_CLIENT_ARCH}/nvdaControllerClient.dll")
+  endif()
+endif()
+
 find_program(CCACHE_FOUND ccache)
 if(CCACHE_FOUND)
   # Checkouts and worktrees only share hits once a base_dir turns their absolute
@@ -484,65 +511,6 @@ if(USE_GUI)
   endif()
 endif()
 add_subdirectory(3rdparty/communi)
-if(USE_GUI AND USE_PRISM)
-  git_submodule_init(
-    CHECK_FILE "3rdparty/prism/CMakeLists.txt" SUBMODULE_PATH "3rdparty/prism"
-    READABLE_NAME "Prism screen reader library")
-  # Prism creates this as an ON cache entry when it is missing, which would make every later untyped
-  # add_library() shared
-  if(NOT DEFINED CACHE{BUILD_SHARED_LIBS})
-    set(BUILD_SHARED_LIBS OFF CACHE BOOL "Build shared libraries")
-  endif()
-  if(MINGW)
-    # Prism expects MSVC: midl.exe for its NVDA stub, and the "xaudio2" import library, which mingw-w64 calls
-    # xaudio2_9
-    if(NOT TARGET xaudio2)
-      add_library(xaudio2 INTERFACE IMPORTED)
-      set_target_properties(xaudio2 PROPERTIES INTERFACE_LINK_LIBRARIES xaudio2_9)
-    endif()
-    set(PRISM_MIDL_COMPILER "${CMAKE_COMMAND};-P;${CMAKE_SOURCE_DIR}/cmake/prism-mingw/midl-to-widl.cmake"
-        CACHE STRING "Runs widl in place of midl.exe" FORCE)
-  endif()
-  block()
-    set(BUILD_SHARED_LIBS OFF)
-    set(PRISM_IPO OFF)
-    # Screen readers only: the speech engines would talk over the player's screen reader, and Prism's UIA
-    # backend sends the same notification NVDA drops from background apps
-    set(PRISM_BACKEND_DEFAULT OFF)
-    if(WIN32)
-      set(prism_backends NVDA JAWS ZOOM_TEXT SENSE_READER PC_TALKER ZDSR BOY_PC_READER)
-    else()
-      set(prism_backends ORCA)
-    endif()
-    foreach(backend ${prism_backends})
-      set(PRISM_ENABLE_${backend}_BACKEND AUTO)
-    endforeach()
-    # Always buildable, so configure does not stop when no screen reader backend can be built here
-    set(PRISM_ENABLE_NO_SPEECH_BACKEND ON)
-    if(MINGW)
-      set(PRISM_ENABLE_POWER_MANAGEMENT OFF)
-    endif()
-    add_subdirectory(3rdparty/prism EXCLUDE_FROM_ALL)
-  endblock()
-  if(MINGW)
-    # mingw-w64 ships no ATL, and its __uuidof ignores the __declspec(uuid) the screen reader vendors' headers use
-    foreach(prism_target prism prism_backend_jaws prism_backend_zoom_text prism_backend_sense_reader)
-      if(TARGET ${prism_target})
-        target_include_directories(${prism_target} SYSTEM PRIVATE "${CMAKE_SOURCE_DIR}/cmake/prism-mingw")
-        target_compile_definitions(${prism_target}
-                                   PRIVATE "XAUDIO2_USE_DEFAULT_PROCESSOR=static_cast<XAUDIO2_PROCESSOR>(0)")
-        if(NOT prism_target STREQUAL "prism")
-          target_compile_options(${prism_target} PRIVATE -include
-                                                         "${CMAKE_SOURCE_DIR}/cmake/prism-mingw/prism_mingw_uuids.h")
-        endif()
-      endif()
-    endforeach()
-  endif()
-  if(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND NOT TARGET prism_backend_orca)
-    message(WARNING "Prism found no dbus-1, so announcements cannot go straight to Orca and Mudlet falls back to "
-                    "the ones Orca drops while it is in the background - install libdbus-1-dev or dbus-devel")
-  endif()
-endif()
 if(USE_BUNDLED_LUA)
   add_subdirectory(3rdparty/lua51)
 endif()

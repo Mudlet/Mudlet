@@ -314,6 +314,7 @@ set(mudlet_app_SRCS
     TMxpFrameWidgets.cpp
     TrailingWhitespaceMarker.cpp
     TriggerHighlighter.cpp
+    TScreenReader.cpp
     TScrollBox.cpp
     TSplitter.cpp
     TSplitterHandle.cpp
@@ -680,6 +681,7 @@ set(mudlet_app_HDRS
     TMxpFrameWidgets.h
     TrailingWhitespaceMarker.h
     TriggerHighlighter.h
+    TScreenReader.h
     TScrollBox.h
     TSplitter.h
     TSplitterHandle.h
@@ -1277,13 +1279,6 @@ if(USE_GUI)
       ${QT_APP_LIBS}
       ${LIB_MUDLET_TARGET})
 
-  if(USE_PRISM)
-    target_sources(${LIB_MUDLET_APP_TARGET} PRIVATE TScreenReader.cpp TScreenReader.h)
-    target_link_libraries(${LIB_MUDLET_APP_TARGET} PRIVATE prism::prism)
-    # PUBLIC: it changes mudlet's layout, which every target linking this library must agree on
-    target_compile_definitions(${LIB_MUDLET_APP_TARGET} PUBLIC INCLUDE_PRISM)
-  endif()
-
   # qt-tags-widget is listed in mudlet_app_SRCS/HDRS, not add_subdirectory()'d, as its own
   # project has install() rules; a file upstream adds or renames has to be listed there too.
   set_property(SOURCE ../3rdparty/qt-tags-widget/src/qtagedit.cpp APPEND PROPERTY
@@ -1317,6 +1312,12 @@ endif()
 
 if(WIN32 AND USE_GUI)
   target_link_libraries(${EXE_MUDLET_TARGET} ws2_32)
+  if(NVDA_CLIENT_DLL)
+    add_custom_command(TARGET ${EXE_MUDLET_TARGET} POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${NVDA_CLIENT_DLL}" "$<TARGET_FILE_DIR:${EXE_MUDLET_TARGET}>"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${NVDA_CLIENT_DIR}/license.txt"
+              "$<TARGET_FILE_DIR:${EXE_MUDLET_TARGET}>/nvdaControllerClient-license.txt")
+  endif()
   set_target_properties(${EXE_MUDLET_TARGET} PROPERTIES WIN32_EXECUTABLE ON)
   if(MINGW)
     # Qt's entry point renames main() to qMain(), but its WinMain library drops off the link line

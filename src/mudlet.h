@@ -448,9 +448,7 @@ public:
     // sysApplicationFocusChangeEvent is raised on a change of that and not on
     // every transition Qt reports between its inactive states
     bool mApplicationActive = true;
-#if defined(INCLUDE_PRISM)
-    TScreenReader* mpScreenReader = nullptr;
-#endif
+    std::unique_ptr<TScreenReader> mpScreenReader;
     // The caller's arg() fills in the ink, the fill and the hairline, in that order
     QString mTEXT_ON_BG_STYLESHEET;
     int mToolbarIconSize = 0;
