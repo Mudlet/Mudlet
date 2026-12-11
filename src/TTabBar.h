@@ -23,11 +23,14 @@
 
 #include <QColor>
 #include <QHash>
+#include <QList>
 #include <QProxyStyle>
 #include <QRect>
 #include <QSet>
 #include <QString>
 #include <QTabBar>
+
+#include <utility>
 
 class QStyleOptionTab;
 
@@ -91,6 +94,9 @@ public:
     TabConnectionIndicator tabConnectionIndicator(const QString& tabName) const;
     TabConnectionIndicator tabConnectionIndicator(int index) const;
     bool scriptSheetTakesTheTabs() const;
+    // The word's line with scmTabPaddingTop above it and scmTabPaddingBottom below, never less than the cross's glyph
+    // box; the cross's square is as tall
+    static int tabHeightFor(const QFont& font);
 
 private:
     // content is what the underline runs under: indicator, word and cross. indicator and close
@@ -105,6 +111,7 @@ private:
 
     QColor wordInk(const QStyleOptionTab* tabOption, const uiDesign::ThemeTokens& tokens) const;
     TabLayout layoutTab(const QStyleOptionTab* tabOption) const;
+    int measuredTabWidth(const QStyleOptionTab* tabOption) const;
     int tabIndexOf(const QStyleOptionTab* tabOption) const;
     bool indexedTabState(int index, const QSet<QString>& effect) const;
     bool namedTabState(const QString& tabName, const QSet<QString>& effect) const;
@@ -146,7 +153,21 @@ public:
     }
     ~TTabBar() = default;
 
+    QSize sizeHint() const override;
     QSize tabSizeHint(int index) const override;
+    // What the indicator, the word measured bold and the cross take, before any share of the bar's spare width
+    QSize naturalTabSizeHint(int index) const;
+    // Each tab's width on a bar availableWidth wide. When every tab has a column width above 0, by position, the tabs
+    // follow them, none narrower than its natural width, as long as they fit. Otherwise the tabs share the bar as
+    // equally as tabs wider than an equal share allow, the odd pixels to the leading tabs; tabs that already fill it
+    // keep their natural widths.
+    static QList<int> sharedTabWidths(const QList<int>& naturalWidths, int availableWidth, const QList<int>& columnWidths = {});
+    // Keyed by name, each column runs from its own leading edge to the next one's, so the gap between two columns goes
+    // to the first; fewer than two columns give none. area is what the columns' rectangles are measured in.
+    static QHash<QString, int> columnWidthsFor(QList<std::pair<QString, QRect>> columns, const QRect& area, Qt::LayoutDirection direction);
+    // Widths keyed by tab name that the tabs follow in place of an equal share; multi-view sets each profile's tab as
+    // wide as its console
+    void setColumnWidths(const QHash<QString, int>& widths);
     // A profile name may contain "&", which QTabBar would draw as a mnemonic and bind to Alt+<letter>
     int addTab(const QString& text) { return QTabBar::addTab(literalLabel(text)); }
     int insertTab(const int index, const QString& text) { return QTabBar::insertTab(index, literalLabel(text)); }
@@ -210,7 +231,8 @@ signals:
 private:
     static QString literalLabel(const QString& text) { return QString(text).replace(QLatin1Char('&'), QLatin1String("&&")); }
     void relayoutTab(int index);
-    // Words packed from the leading edge, but under a script's sheet the tabs share the bar's width as they always have
+    // The designed strip shares the bar's width through tabSizeHint(), as Qt's expanding cannot give each tab the width
+    // of its console in multi-view; under a script's sheet Qt shares it as it always has
     void expandOnlyUnderAScriptSheet() { setExpanding(mStyle.scriptSheetTakesTheTabs()); }
     // True only when the button still had the application style, the one case needing a re-measure
     bool adoptCloseButton(int index);
@@ -227,12 +249,17 @@ private:
     static const int DETACH_DISTANCE_THRESHOLD = 80;
     qint64 mDragStartTime = 0;
     bool mPendingDetach = false;
+    // Set while QTabBar::minimumTabSizeHint() asks tabSizeHint(), which then answers the natural width
+    mutable bool mMeasuringMinimum = false;
+    QHash<QString, int> mColumnWidths;
 
 private slots:
     void onDetachedTabReattach(const QString& tabName);
 
 protected:
+    QSize minimumTabSizeHint(int index) const override;
     void changeEvent(QEvent* event) override;
+    void paintEvent(QPaintEvent* event) override;
     void tabInserted(int index) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseMoveEvent(QMouseEvent* event) override;

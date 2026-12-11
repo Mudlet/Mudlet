@@ -25,6 +25,7 @@
 
 #include <QApplication>
 #include <QEvent>
+#include <QScopedValueRollback>
 #include <QStyleOption>
 #include <QStyleOptionTab>
 #include <QPainter>
@@ -35,6 +36,9 @@
 #include <QMimeData>
 #include <QScreen>
 #include <QDateTime>
+
+#include <algorithm>
+#include <cmath>
 
 // Constants for improved drag detection
 static const int VERTICAL_MOVEMENT_RATIO_THRESHOLD = 60; // Percentage of movement that must be vertical
@@ -61,8 +65,26 @@ int TStyle::tabIndexOf(const QStyleOptionTab* tabOption) const
     return mpTabBar ? mpTabBar->tabAt(tabOption->rect.center()) : -1;
 }
 
-// Each tab leads with scmTabStripInset of the gap and trails the rest, so the first name stands where it always has and
-// every name after it a whole gap on from the one before
+int TStyle::tabHeightFor(const QFont& font)
+{
+    return qMax(QFontMetrics(font).height(), uiDesign::scmTabCloseBoxSize) + uiDesign::scmTabPaddingTop + uiDesign::scmTabPaddingBottom;
+}
+
+// The width the tab was measured at: at that width its indicator, word and cross fill it exactly
+int TStyle::measuredTabWidth(const QStyleOptionTab* tabOption) const
+{
+    const auto* pTabBar = qobject_cast<const TTabBar*>(mpTabBar);
+    const int index = tabIndexOf(tabOption);
+    if (!pTabBar || index < 0 || index >= pTabBar->count()) {
+        return tabOption->rect.width();
+    }
+    return pTabBar->naturalTabSizeHint(index).width();
+}
+
+// Each tab leads with scmTabStripInset of the gap and trails the rest, so at its measured width the first name stands
+// where it always has. A tab with a cross trails the cross's square instead, as tall as the tab, so what lights under
+// the pointer is what can be pressed. A tab given a share of the bar's spare width centres its indicator and word, as
+// measured, between its leading edge and the cross.
 TStyle::TabLayout TStyle::layoutTab(const QStyleOptionTab* tabOption) const
 {
     TabLayout layout;
@@ -71,24 +93,30 @@ TStyle::TabLayout TStyle::layoutTab(const QStyleOptionTab* tabOption) const
     }
 
     const QRect bounds = tabOption->rect;
-    const QRect content = bounds.adjusted(uiDesign::scmTabStripInset, 0, uiDesign::scmTabStripInset - uiDesign::scmTabGap, 0);
+    const bool crossed = !tabOption->rightButtonSize.isEmpty();
+    const QRect content = bounds.adjusted(uiDesign::scmTabStripInset, 0, crossed ? 0 : uiDesign::scmTabStripInset - uiDesign::scmTabGap, 0);
     // The word's own line, clear of the air and the underline below it
     const QRect line(content.left(), bounds.top() + uiDesign::scmTabPaddingTop, content.width(), qMax(0, bounds.height() - uiDesign::scmTabPaddingTop - uiDesign::scmTabPaddingBottom));
 
     int left = content.left();
     int right = content.right();
 
+    QRect close;
+    if (crossed) {
+        const QSize wanted = tabOption->rightButtonSize;
+        close = QRect(content.right() - wanted.width() + 1, bounds.top() + (bounds.height() - wanted.height()) / 2, wanted.width(), wanted.height());
+        right = close.left() - 1 - uiDesign::scmTabCloseGap;
+    }
+
+    // Against the measured width, so the word does not move when a mark arrives or the choice changes
+    const int slack = qMax(0, bounds.width() - measuredTabWidth(tabOption));
+    left += slack / 2;
+    right -= slack - slack / 2;
+
     QRect indicator;
     if (tabConnectionIndicator(tabIndexOf(tabOption)) != TabConnectionIndicator::None) {
         indicator = QRect(left, line.top() + (line.height() - sIndicatorDiameter) / 2, sIndicatorDiameter, sIndicatorDiameter);
         left += sIndicatorReservedWidth;
-    }
-
-    QRect close;
-    if (!tabOption->rightButtonSize.isEmpty()) {
-        const QSize wanted = tabOption->rightButtonSize;
-        close = QRect(content.right() - wanted.width() + 1, line.top() + (line.height() - wanted.height()) / 2, wanted.width(), wanted.height());
-        right = close.left() - 1 - uiDesign::scmTabCloseGap;
     }
 
     const QRect text(left, line.top(), qMax(0, right - left + 1), line.height());
@@ -219,12 +247,32 @@ void TStyle::drawPrimitive(PrimitiveElement element, const QStyleOption* option,
         // is the tab bar, not the close button that asked
         const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
         const bool lit = option->state & (State_Raised | State_Sunken);
-        const QColor ink = !(option->state & State_Enabled) ? tokens.disabledText : (lit ? tokens.accentText : tokens.mutedText);
         const qreal ratio = painter->device() ? painter->device()->devicePixelRatioF() : 1.0;
+        // Whole device pixels keep the wash's edges and the glyph's strokes crisp; at a ratio of 1 the odd pixel of a
+        // centring goes after
+        const auto onDevicePixels = [ratio](const qreal logical) {
+            return std::floor(logical * ratio) / ratio;
+        };
+        // Centred in the surface between the lines over and under the tab: the bar's hairline is its last row, and what
+        // stands above the bar draws one over its first. The chosen tab's underline grows up into the air below.
+        const int inset = uiDesign::scmTabCloseWashInset;
+        const qreal side = option->rect.height() - 2 * inset - 1;
+        const QRectF wash(onDevicePixels(option->rect.left() + (option->rect.width() - side) / 2.0), option->rect.top() + inset, side, side);
+        // Washed as a flat toolbar button is under the pointer
+        if (lit) {
+            painter->save();
+            painter->setRenderHint(QPainter::Antialiasing, true);
+            painter->setPen(Qt::NoPen);
+            painter->setBrush(option->state & State_Sunken ? tokens.accentWash : tokens.hoverWash);
+            painter->drawRoundedRect(wash, uiDesign::scmToolBarButtonRadius, uiDesign::scmToolBarButtonRadius);
+            painter->restore();
+        }
+        const QColor ink = !(option->state & State_Enabled) ? tokens.disabledText : (lit ? tokens.accentText : tokens.mutedText);
         const QPixmap cross = uiDesign::themedGlyphPixmap(qsl(":/icons/editor-clear.svg"), ink, uiDesign::scmTabCloseBoxSize, uiDesign::scmTabCloseGlyphSize, ratio);
         if (!cross.isNull()) {
-            const QSize drawn = cross.deviceIndependentSize().toSize();
-            painter->drawPixmap(QPoint(option->rect.left() + (option->rect.width() - drawn.width()) / 2, option->rect.top() + (option->rect.height() - drawn.height()) / 2), cross);
+            // In the wash's middle whether or not it is drawn, so the cross holds still as the pointer arrives
+            const QSizeF drawn = cross.deviceIndependentSize();
+            painter->drawPixmap(QPointF(onDevicePixels(wash.center().x() - drawn.width() / 2.0), onDevicePixels(wash.center().y() - drawn.height() / 2.0)), cross);
         }
         return;
     }
@@ -286,7 +334,8 @@ int TStyle::pixelMetric(PixelMetric metric, const QStyleOption* option, const QW
         return uiDesign::scmTabPaddingTop + uiDesign::scmTabPaddingBottom;
     case PM_TabCloseIndicatorWidth:
     case PM_TabCloseIndicatorHeight:
-        return uiDesign::scmTabCloseBoxSize;
+        // A square as tall as the tab, which layoutTab() stands at the tab's trailing end
+        return mpTabBar ? tabHeightFor(mpTabBar->font()) : uiDesign::scmTabCloseBoxSize;
     case PM_TabBarTabOverlap:
     case PM_TabBarTabShiftHorizontal:
     case PM_TabBarTabShiftVertical:
@@ -311,7 +360,8 @@ int TStyle::styleHint(StyleHint hint, const QStyleOption* option, const QWidget*
     }
 }
 
-// Walked against the page: no tab is filled, so that is what every indicator stands on
+// Walked against the page: TTabBar paints it behind the strip and no tab is filled, so that is what every indicator
+// stands on
 void TStyle::paintConnectionIndicator(QPainter* painter, const QRect& box, TabConnectionIndicator state, const uiDesign::ThemeTokens& tokens, const QColor& ringInk) const
 {
     const auto stateInk = [&tokens](const qreal hue) {
@@ -463,7 +513,156 @@ bool TStyle::indexedTabState(const int index, const QSet<QString>& effect) const
     return effect.contains(mpTabBar->tabData(index).toString());
 }
 
+QList<int> TTabBar::sharedTabWidths(const QList<int>& naturalWidths, const int availableWidth, const QList<int>& columnWidths)
+{
+    const bool everyTabHasAColumn = !naturalWidths.isEmpty() && columnWidths.size() == naturalWidths.size() && std::all_of(columnWidths.cbegin(), columnWidths.cend(), [](const int width) {
+        return width > 0;
+    });
+    if (everyTabHasAColumn) {
+        QList<int> widths;
+        qint64 total = 0;
+        for (qsizetype i = 0; i < naturalWidths.size(); ++i) {
+            widths << qMax(naturalWidths.at(i), columnWidths.at(i));
+            total += widths.last();
+        }
+        if (total <= availableWidth) {
+            return widths;
+        }
+    }
+
+    QList<int> widths = naturalWidths;
+    qint64 naturalTotal = 0;
+    for (const int width : naturalWidths) {
+        naturalTotal += width;
+    }
+    if (widths.isEmpty() || naturalTotal >= availableWidth) {
+        return widths;
+    }
+
+    // A tab wider than an equal share keeps its own width, which leaves less for the rest, so this repeats until
+    // no tab still sharing is wider than the share
+    QList<bool> sharing(widths.size(), true);
+    qint64 room = availableWidth;
+    qint64 sharers = widths.size();
+    bool settled = false;
+    while (!settled && sharers > 0) {
+        settled = true;
+        const qint64 share = room / sharers;
+        for (qsizetype i = 0; i < widths.size(); ++i) {
+            if (sharing.at(i) && naturalWidths.at(i) > share) {
+                sharing[i] = false;
+                room -= naturalWidths.at(i);
+                --sharers;
+                settled = false;
+            }
+        }
+    }
+    if (sharers <= 0) {
+        return widths;
+    }
+
+    const int share = static_cast<int>(room / sharers);
+    qint64 oddPixels = room % sharers;
+    for (qsizetype i = 0; i < widths.size(); ++i) {
+        if (!sharing.at(i)) {
+            continue;
+        }
+        widths[i] = share + (oddPixels > 0 ? 1 : 0);
+        --oddPixels;
+    }
+    return widths;
+}
+
+QHash<QString, int> TTabBar::columnWidthsFor(QList<std::pair<QString, QRect>> columns, const QRect& area, const Qt::LayoutDirection direction)
+{
+    QHash<QString, int> widths;
+    if (columns.size() < 2) {
+        return widths;
+    }
+    // In reading order, where a right-to-left splitter puts its first widget on the right. Clipped, as such a splitter
+    // also lays every widget a pixel further right, its first one past its own edge.
+    for (auto& column : columns) {
+        column.second = QStyle::visualRect(direction, area, column.second) & area;
+    }
+    std::sort(columns.begin(), columns.end(), [](const auto& before, const auto& after) {
+        return before.second.left() < after.second.left();
+    });
+    for (qsizetype i = 0; i < columns.size(); ++i) {
+        const QRect& column = columns.at(i).second;
+        const int end = i + 1 < columns.size() ? columns.at(i + 1).second.left() : column.right() + 1;
+        widths.insert(columns.at(i).first, end - column.left());
+    }
+    return widths;
+}
+
+void TTabBar::setColumnWidths(const QHash<QString, int>& widths)
+{
+    if (widths == mColumnWidths) {
+        return;
+    }
+    mColumnWidths = widths;
+    if (count() > 0) {
+        relayoutTab(0);
+    }
+}
+
 QSize TTabBar::tabSizeHint(int index) const
+{
+    QSize hint = naturalTabSizeHint(index);
+    if (mMeasuringMinimum || mStyle.scriptSheetTakesTheTabs() || !isTabVisible(index)) {
+        return hint;
+    }
+
+    QList<int> naturalWidths;
+    QList<int> columnWidths;
+    qsizetype position = -1;
+    for (int i = 0, total = count(); i < total; ++i) {
+        if (!isTabVisible(i)) {
+            continue;
+        }
+        if (i == index) {
+            position = naturalWidths.size();
+            naturalWidths << hint.width();
+        } else {
+            naturalWidths << naturalTabSizeHint(i).width();
+        }
+        if (!mColumnWidths.isEmpty()) {
+            columnWidths << mColumnWidths.value(tabName(i), 0);
+        }
+    }
+    if (position < 0) {
+        return hint;
+    }
+    hint.setWidth(sharedTabWidths(naturalWidths, width(), columnWidths).at(position));
+    return hint;
+}
+
+// QTabBar measures a tab's minimum through tabSizeHint(); a share there would keep the bar, and so the window, from
+// ever getting narrower than it has been
+QSize TTabBar::minimumTabSizeHint(int index) const
+{
+    const QScopedValueRollback<bool> measuring(mMeasuringMinimum, true);
+    return QTabBar::minimumTabSizeHint(index);
+}
+
+// From the natural widths, as QTabBar's own would be the shares and so whatever width the bar was last given
+QSize TTabBar::sizeHint() const
+{
+    if (mStyle.scriptSheetTakesTheTabs()) {
+        return QTabBar::sizeHint();
+    }
+    QSize hint(0, 0);
+    for (int i = 0, total = count(); i < total; ++i) {
+        if (isTabVisible(i)) {
+            const QSize tab = naturalTabSizeHint(i);
+            hint.setWidth(hint.width() + tab.width());
+            hint.setHeight(qMax(hint.height(), tab.height()));
+        }
+    }
+    return hint;
+}
+
+QSize TTabBar::naturalTabSizeHint(int index) const
 {
     QSize s = QTabBar::tabSizeHint(index);
 
@@ -488,6 +687,15 @@ QSize TTabBar::tabSizeHint(int index) const
         s.setWidth(s.width() + TStyle::sIndicatorReservedWidth);
     }
 
+    if (!mStyle.scriptSheetTakesTheTabs()) {
+        // QTabBar makes a tab as tall as its cross, which is as tall as the tab
+        s.setHeight(TStyle::tabHeightFor(font()));
+        // The cross's square stands where the tab would trail the rest of the gap
+        if (const QWidget* pClose = tabButton(index, QTabBar::RightSide); pClose && !pClose->size().isEmpty()) {
+            s.setWidth(s.width() - (uiDesign::scmTabGap - uiDesign::scmTabStripInset));
+        }
+    }
+
     return s;
 }
 
@@ -502,11 +710,41 @@ bool TTabBar::adoptCloseButton(const int index)
     return true;
 }
 
+// The page, as the main toolbar paints behind its buttons: the main window is see-through on macOS for its unified
+// toolbar, so a strip painting nothing stands on the platform's window backdrop there. Read at each paint, so it
+// follows the appearance with no palette to keep in step; a dragged tab's see-through pixmap shows it too. Not under
+// any script's sheet, on the bar or the application: Qt draws such a sheet's background before this runs, and the
+// sheet keeps the last word.
+void TTabBar::paintEvent(QPaintEvent* event)
+{
+    if (styleSheet().isEmpty() && qApp->styleSheet().isEmpty()) {
+        QPainter painter(this);
+        painter.fillRect(rect(), uiDesign::themeTokens().page);
+    }
+    QTabBar::paintEvent(event);
+}
+
 void TTabBar::changeEvent(QEvent* event)
 {
     // A script's sheet arrives or goes, on the bar or on the application, with a StyleChange
     if (event->type() == QEvent::StyleChange) {
         expandOnlyUnderAScriptSheet();
+    }
+    // Before QTabBar lays the tabs out again: the cross is as tall as the tab, which the font sets. A script's sheet
+    // finds the 14px box a cross the design made used to have, as a tab-height cross would make its tabs taller; a
+    // cross made under the sheet keeps the application style's size it was given.
+    if (event->type() == QEvent::StyleChange || event->type() == QEvent::FontChange) {
+        const bool scriptSheet = mStyle.scriptSheetTakesTheTabs();
+        const QSize square(TStyle::tabHeightFor(font()), TStyle::tabHeightFor(font()));
+        for (int i = 0, total = count(); i < total; ++i) {
+            if (auto* pClose = tabButton(i, QTabBar::RightSide)) {
+                if (!scriptSheet) {
+                    pClose->resize(pClose->sizeHint());
+                } else if (pClose->size() == square) {
+                    pClose->resize(uiDesign::scmTabCloseBoxSize, uiDesign::scmTabCloseBoxSize);
+                }
+            }
+        }
     }
     QTabBar::changeEvent(event);
 }
