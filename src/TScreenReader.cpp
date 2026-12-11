@@ -79,7 +79,7 @@ class JawsBackend final : public TScreenReaderBackend
     IDispatch* mpJaws = nullptr;
     DISPID mSayString = DISPID_UNKNOWN;
     DISPID mRunFunction = DISPID_UNKNOWN;
-    bool mComStarted = false;
+    bool mComJoined = false;
 
     void release()
     {
@@ -115,19 +115,7 @@ class JawsBackend final : public TScreenReaderBackend
     }
 
 public:
-    JawsBackend()
-    {
-        const HRESULT hr = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
-        mComStarted = SUCCEEDED(hr);
-    }
-
-    ~JawsBackend() override
-    {
-        release();
-        if (mComStarted) {
-            CoUninitialize();
-        }
-    }
+    ~JawsBackend() override { release(); }
 
     bool running() override
     {
@@ -137,6 +125,11 @@ public:
         }
         if (mpJaws) {
             return true;
+        }
+        // Never balanced: an apartment this started would end with it, taking down the WinRT objects Qt's locale code caches on this thread
+        if (!mComJoined) {
+            std::ignore = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+            mComJoined = true;
         }
         CLSID jawsApi;
         if (FAILED(CLSIDFromProgID(L"FreedomSci.JawsApi", &jawsApi))
