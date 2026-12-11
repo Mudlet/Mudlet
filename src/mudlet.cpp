@@ -1562,6 +1562,8 @@ void mudlet::init()
     mpSplitter_profileContainer = new QSplitter(Qt::Horizontal, mpWidget_profileContainer);
     mpSplitter_profileContainer->setContentsMargins(0, 0, 0, 0);
     mpSplitter_profileContainer->setChildrenCollapsible(false);
+    // For the consoles it takes in, which multi-view's tabs follow: see updateProfileTabColumns()
+    mpSplitter_profileContainer->installEventFilter(this);
 
     mpHBoxLayout_profileContainer->addWidget(mpSplitter_profileContainer);
 
@@ -7466,6 +7468,27 @@ void mudlet::slot_multiView(const bool state)
             mpTabBar->clearActivity(i);
         }
     }
+    updateProfileTabColumns();
+}
+
+// In multi-view each tab stands over its profile's console, as wide as the splitter has made it; otherwise, or with
+// fewer than two consoles on show, the tabs share the bar
+void mudlet::updateProfileTabColumns()
+{
+    if (!mpTabBar || !mpSplitter_profileContainer) {
+        return;
+    }
+    QList<std::pair<QString, QRect>> columns;
+    if (mMultiView) {
+        for (int i = 0, total = mpSplitter_profileContainer->count(); i < total; ++i) {
+            const QWidget* pConsole = mpSplitter_profileContainer->widget(i);
+            const QString profileName = pConsole ? pConsole->property("HostName").toString() : QString();
+            if (pConsole && !pConsole->isHidden() && mpTabBar->tabIndex(profileName) >= 0) {
+                columns.append({profileName, pConsole->geometry()});
+            }
+        }
+    }
+    mpTabBar->setColumnWidths(TTabBar::columnWidthsFor(columns, mpSplitter_profileContainer->rect(), mpSplitter_profileContainer->layoutDirection()));
 }
 
 void mudlet::slot_muteSet(const bool apiNotGame, const bool muted)
@@ -10535,6 +10558,23 @@ void mudlet::childEvent(QChildEvent* event)
 
 bool mudlet::eventFilter(QObject* watched, QEvent* event)
 {
+    if (mpSplitter_profileContainer && watched == mpSplitter_profileContainer) {
+        if (event->type() == QEvent::ChildAdded) {
+            // A console's own moves and resizes are where the splitter's layout, a drag of its handle included, shows
+            static_cast<QChildEvent*>(event)->child()->installEventFilter(this);
+        } else if (event->type() == QEvent::ChildRemoved) {
+            // Queued: the splitter still lists the child until it has seen the event, and a deleted one is half gone
+            QMetaObject::invokeMethod(this, &mudlet::updateProfileTabColumns, Qt::QueuedConnection);
+        }
+        return QMainWindow::eventFilter(watched, event);
+    }
+    if (mpSplitter_profileContainer && watched->parent() == mpSplitter_profileContainer) {
+        if (event->type() == QEvent::Move || event->type() == QEvent::Resize || event->type() == QEvent::Show || event->type() == QEvent::Hide) {
+            updateProfileTabColumns();
+        }
+        return QMainWindow::eventFilter(watched, event);
+    }
+
     auto* const dock = qobject_cast<QDockWidget*>(watched);
     if (!dock) {
         return QMainWindow::eventFilter(watched, event);

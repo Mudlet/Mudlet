@@ -294,12 +294,14 @@ inline constexpr int scmTabUnderlineAir = 6;
 inline constexpr int scmTabPaddingBottom = scmTabUnderlineAir + scmTabUnderlineWidth;
 // Trailing, so the first word starts on the edge of what is under the strip
 inline constexpr int scmTabGap = 18;
-// A profile tab leads with this much of the gap, which puts the first name where it has always stood
+// A profile tab leads with this much of the gap; at its measured width that puts the first name where it has always stood
 inline constexpr int scmTabStripInset = scmTabPaneInset;
 inline constexpr int scmTabCloseBoxSize = 14;
 inline constexpr int scmTabCloseGlyphSize = 8;
 // What QTabBar::tabSizeHint() adds for a tab button, so the cross stands this far after the word
 inline constexpr int scmTabCloseGap = 4;
+// The air between the profile strip's cross's hover wash and the lines over and under the tab's surface
+inline constexpr int scmTabCloseWashInset = 3;
 inline constexpr QFont::Weight scmTabChosenWeight = QFont::DemiBold;
 
 // Call prepareTabStrip() on the bar too, and leave these rules out of every sheet that reaches it while that answers

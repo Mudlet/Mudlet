@@ -612,6 +612,7 @@ private slots:
     void slot_reportIssue();
 #endif
     void slot_tabMoved(const int oldPos, const int newPos);
+    void updateProfileTabColumns();
     void slot_toggleCompactInputLine();
 #if defined(INCLUDE_UPDATER)
     void slot_updateAvailable(const int);

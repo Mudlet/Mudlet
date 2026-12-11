@@ -814,7 +814,8 @@ A tab is a word on the line it switches. `tabBarStyleSheet(tabWidgetSelector,
 tokens, paneInset, direction)` and `prepareTabStrip(pTabBar)` draw every strip of tabs that
 way - the notepad's notes, the package manager's three views, the connection
 window's "My games" / "All games" and "Connect to" / "Options" - and `TTabBar`
-paints the profile strip the same way from the same constants. The words stand
+paints the profile strip the same way from the same constants, with tabs that
+share the bar's width (see "The profile strip"). The words stand
 on one hairline in `border` that runs across the whole width of what is under
 the strip, not only under the tabs, so the strip reads as the edge of the thing
 it switches. The chosen tab's word is `accentText` at `scmTabChosenWeight`
@@ -902,7 +903,9 @@ for it.
 
 The cross on a closable tab is `editor-clear.svg`, the one x the rest of the
 design is drawn with, tinted into the glyph cache by `themedGlyphFile()` for the
-rule to point at - quiet at rest, `accentText` under the pointer. Where the cache
+rule to point at - quiet at rest, `accentText` under the pointer on `hoverSoft`,
+and on `accentSoft` while held down, cut to `scmToolBarButtonRadius` as a flat
+toolbar button's fill is. Where the cache
 cannot be written the rule is left out rather than aimed at nothing, and the tab
 keeps whatever cross the platform draws it with. It stands after the word, inside
 the tab's own extent and before the gap to the next tab, `scmTabCloseGap` on from
@@ -1012,20 +1015,63 @@ word on the strip is drawn, so neither a mark arriving nor the choice moving
 shifts the strip, and every word is drawn from the leading edge of the box it was
 measured in.
 
-The words are packed from the leading edge with `expanding` off. Each tab leads
-with `scmTabStripInset` of the gap and trails the rest of it, so the first name
-stands where it always has and every later one a whole `scmTabGap` on from the
-end of the tab before. The bar spans the window - `mudlet.cpp` and
-`TDetachedWindow.cpp` add it to the window's layout with no margin of its own -
-and draws its base, so the hairline runs across the whole window, past the last
-tab, and the chosen underline lies over it as on every other strip.
+Unlike the sheet's strips, the profile tabs share the bar's whole width. Players
+had tabs that filled the window before the design and asked for them back: a
+wide tab is an easier target, and in multi-view a tab as wide as its console
+says which view it belongs to. `expanding` stays off and `TTabBar::tabSizeHint()`
+gives each tab its share through `sharedTabWidths()`: the tabs come out equal, a
+name wider than an equal share keeps its own width and the others share what is
+left, and the odd pixels go to the leading tabs so the tabs end on the bar's
+edge. Names that together do not fit keep their measured widths and the strip
+scrolls as before. Qt's own `expanding` is not used because it cannot give one
+tab a width of its own, which multi-view needs: there
+`mudlet::updateProfileTabColumns()` hands the bar each console's width in the
+splitter through `setColumnWidths()`, keyed by profile name, so every tab stands
+over its console, from that console's leading edge to the next one's, and
+follows a splitter handle while it is dragged. A tab never goes under its
+measured width; where the consoles' widths then no longer fit the bar, the whole
+strip goes back to equal shares. The bar's `sizeHint()` and
+`minimumTabSizeHint()` answer the measured widths, not the shares, or the bar
+would hold the window at whatever width it last had.
+
+In a tab wider than it was measured, the indicator and the word are centred as
+one box, at their measured width, between the tab's leading edge and its cross.
+At the measured width the layout is the packed one: the tab leads with
+`scmTabStripInset`, and a tab without a cross trails the rest of `scmTabGap`.
+
+The bar spans the window - `mudlet.cpp` and `TDetachedWindow.cpp` add it to the
+window's layout with no margin of its own - and paints the page behind itself in
+`TTabBar::paintEvent()` before anything else, across its whole width. The main
+window is see-through on macOS, for its unified toolbar, so a strip that painted
+nothing stood on the platform's window backdrop there, darker than the page the
+toolbar above it paints, and the same wash read as two colours on the two bars.
+The page is read at each paint, so it follows the appearance. The bar also draws
+its base, so the hairline runs across the whole window, past the last tab, and
+the chosen underline lies over it as on every other strip.
 
 The cross is the same `editor-clear.svg` as the sheet's, through
-`themedGlyphPixmap()` - the call the cache files are written from as well, so a
-painted cross and a rule's cannot come apart - quiet at rest and `accentText`
-under the pointer. It trails the word on every platform, as it does on the
-notepad's strip: macOS alone puts a close button in front of a tab's name, and a
-cross in the leading position reads as a bullet until it is pressed.
+`themedGlyphPixmap()` - the call the cache files are written from as well -
+quiet at rest and `accentText` under the pointer. It trails the word on every
+platform, as it does on the notepad's strip: macOS alone puts a close button in
+front of a tab's name, and a cross in the leading position reads as a bullet
+until it is pressed. Here the cross's button is a square as tall as the tab, at
+the tab's trailing end, where the trailing gap stands on a tab without one:
+`PM_TabCloseIndicatorWidth` and `PM_TabCloseIndicatorHeight` answer
+`TStyle::tabHeightFor()`, and `naturalTabSizeHint()` keeps the tab at the height
+its word and paddings give. The whole square can be pressed. Under the pointer
+the cross stands on `hoverWash`, and held down on `accentWash`, the fills of a
+flat toolbar button, cut to `scmToolBarButtonRadius`: ink alone was hard to see
+on a glyph this small. The wash is a square centred in the surface between the
+line over the bar and the tab's hairline, `scmTabCloseWashInset` clear of both,
+on the same rows in every state; the chosen tab's underline grows up into the
+air below it, and the thicker keyboard underline reaches the wash's last row
+without covering it. The glyph is centred in the wash on whole device pixels.
+The chosen tab's underline runs under the square too, to the tab's trailing
+edge. The notepad's cross keeps its `scmTabCloseBoxSize` box with the same
+washes: a sheet's tab is sized from its cross, so a tab-high cross there makes
+the tab itself taller. `ProfileTabWidthTest` guards the sharing, the columns and
+the centring, and `MainToolBarStyleTest` reads the page behind the strip and
+compares a hovered cross with a hovered toolbar button in one grab.
 
 The connection indicator's inks are `stateColor()` for the reading - working,
 connecting, broken - walked with `readableOn()` at the quiet floor against the
@@ -1038,9 +1084,10 @@ the profile's there. A script's sheet that names `QTabBar`, through that or
 `setAppStyleSheet()`, keeps the last word, exactly as before the design:
 `TStyle` hands the tabs to the application style, a `::tab` rule of theirs takes
 the tab over, font size included, and a `::close-button` rule takes the cross.
-Under such a sheet the tabs share the bar's width again, as they did before, and
-no hairline is drawn under them, since a line the script did not ask for is not
-part of its look. With neither, Qt's stylesheet style falls through to `TStyle`,
+Under such a sheet Qt's own `expanding` shares the bar's width, as it did before
+the design, the bar paints no page behind the tabs, the crosses take the
+application style's size, and no hairline is drawn under them, since a line the
+script did not ask for is not part of its look. With neither, Qt's stylesheet style falls through to `TStyle`,
 which is its base. `ProfileTabBarStyleTest` guards the lot, the marks included,
 and `UnderlinedTabStripTest` reads every strip the sheet draws off a grab.
 

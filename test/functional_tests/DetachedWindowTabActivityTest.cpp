@@ -33,18 +33,24 @@
  * Run with: ctest -R DetachedWindowTabActivityTest -V
  */
 
+#include <QApplication>
 #include <QFileInfo>
 #include <QLayout>
 #include <QMessageBox>
+#include <QMouseEvent>
 #include <QPointer>
+#include <QScopeGuard>
 #include <QSignalSpy>
+#include <QSplitter>
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QtTest/QtTest>
+#include <algorithm>
 #include <chrono>
 #include <string>
 
 #include "MudletApp.h"
+#include "PixelTestHelper.h"
 #include "ProfileTestHelper.h"
 #include "Host.h"
 #include "HostManager.h"
@@ -55,6 +61,7 @@
 #include "TelnetServerStub.h"
 #include "ctelnet.h"
 #include "mudlet.h"
+#include "uiDesign.h"
 
 #include "GroupedTest.h"
 
@@ -705,7 +712,165 @@ private slots:
         QVERIFY(mudlet::self()->getOrphanedProfiles().isEmpty());
     }
 
+    // A detached window is not see-through, so its strip stood on the window's own palette before it painted the page
+    void test_aDetachedWindowsStripStandsOnThePage()
+    {
+        TDetachedWindow* pWindow = gatherSecondAndThirdIntoOneWindow();
+        QVERIFY(pWindow);
+        TTabBar* pTabBar = tabBarOf(pWindow);
+        QVERIFY(pTabBar);
+        const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
+        qInfo().noquote() << qsl("  the detached window is %1see-through; its palette's window colour is %2, the page %3")
+                                     .arg(pWindow->testAttribute(Qt::WA_TranslucentBackground) ? QString() : qsl("not "), pWindow->palette().color(QPalette::Window).name(), tokens.page.name());
+        // theme-fixed: a window colour no appearance has, so only the strip's own paint can make the page
+        const QPalette before = pWindow->palette();
+        QPalette unlike = before;
+        unlike.setColor(QPalette::Window, Qt::magenta);
+        pWindow->setPalette(unlike);
+        const QImage window = pWindow->grab().toImage().convertToFormat(QImage::Format_ARGB32);
+        pWindow->setPalette(before);
+        QWidget* pCross = pTabBar->tabButton(0, QTabBar::RightSide);
+        QVERIFY(pCross);
+        const QRect cross(pCross->mapTo(pWindow, QPoint(0, 0)), pCross->size());
+        const QRect bar(pTabBar->mapTo(pWindow, QPoint(0, 0)), pTabBar->size());
+        for (const QPoint& at : {QPoint(cross.left() - 2, cross.center().y()), QPoint(bar.right(), bar.top() + 1)}) {
+            const QColor read = TestPixels::sampled(window, at);
+            QVERIFY2(TestPixels::readsAs(read, tokens.page, 0) && read.alpha() == 255,
+                     qPrintable(qsl("at %1,%2 a detached window's strip stands on %3 rather than the page %4")
+                                        .arg(QString::number(at.x()), QString::number(at.y()), read.name(QColor::HexArgb), tokens.page.name())));
+        }
+    }
+
+    // In multi-view each tab stands over its profile's console, through a drag of the splitter's handle, a detach and
+    // a resize of the window; last, as it puts the main window on show
+    void test_multiviewTabsStandOverTheirConsoles()
+    {
+        TTabBar* pTabBar = mudlet::self()->mpTabBar;
+        QCOMPARE(pTabBar->count(), 3);
+        auto* pSplitter = qobject_cast<QSplitter*>(mpFirstHost->mainConsoleView()->parentWidget());
+        QVERIFY2(pSplitter, "the main window's consoles do not stand in a splitter");
+        const auto putBack = qScopeGuard([]() {
+            mudlet::self()->slot_multiView(false);
+            mudlet::self()->hide();
+        });
+        mudlet::self()->show();
+        QVERIFY(QTest::qWaitForWindowExposed(mudlet::self()));
+
+        mudlet::self()->slot_multiView(true);
+        // The window does not grow to the three consoles' least widths, and a drag of the handle in a narrower one
+        // lays them out at those widths, past its edge; with room past them the handle has somewhere to go
+        QTRY_VERIFY(pSplitter->width() == pTabBar->width());
+        qInfo().noquote() << qsl("  three consoles side by side take at least %1px, in a window that may be %2px wide")
+                                     .arg(QString::number(pSplitter->minimumSizeHint().width()), QString::number(mudlet::self()->minimumSizeHint().width()));
+        const int roomyWidth = pSplitter->minimumSizeHint().width() + (mudlet::self()->width() - pSplitter->width()) + 300;
+        mudlet::self()->resize(roomyWidth, 700);
+        QTRY_VERIFY(mudlet::self()->width() == roomyWidth && pSplitter->width() == pTabBar->width());
+        QString why;
+        QTRY_VERIFY2(tabsStandOverTheirConsoles(pTabBar, pSplitter, &why), qPrintable(why));
+        qInfo().noquote() << qsl("  multi-view: %1").arg(why);
+        const QPoint barAt = pTabBar->mapTo(mudlet::self(), QPoint(0, 0));
+        const QPoint splitterAt = pSplitter->mapTo(mudlet::self(), QPoint(0, 0));
+        qInfo().noquote() << qsl("  the tab bar stands at x %1, %2px wide; the splitter at x %3, %4px wide")
+                                     .arg(QString::number(barAt.x()), QString::number(pTabBar->width()), QString::number(splitterAt.x()), QString::number(pSplitter->width()));
+
+        // Followed while the handle is held, not only once it is let go
+        QSplitterHandle* pHandle = pSplitter->handle(1);
+        QVERIFY(pHandle);
+        const QPoint grip = pHandle->rect().center();
+        const QSignalSpy movedSpy(pSplitter, &QSplitter::splitterMoved);
+        const auto sendToHandle = [pHandle](const QEvent::Type type, const Qt::MouseButton button, const Qt::MouseButtons buttons, const QPoint& at) {
+            QMouseEvent event(type, QPointF(at), QPointF(pHandle->mapToGlobal(at)), button, buttons, Qt::NoModifier);
+            QApplication::sendEvent(pHandle, &event);
+        };
+        sendToHandle(QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton, grip);
+        sendToHandle(QEvent::MouseMove, Qt::NoButton, Qt::LeftButton, grip + QPoint(40, 0));
+        if (pSplitter->opaqueResize()) {
+            QVERIFY2(!movedSpy.isEmpty(), "SETUP: dragging the handle did not move the splitter");
+            QVERIFY2(tabsStandOverTheirConsoles(pTabBar, pSplitter, &why), qPrintable(qsl("while the handle is dragged: %1").arg(why)));
+        }
+        sendToHandle(QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton, grip + QPoint(40, 0));
+        QVERIFY2(!movedSpy.isEmpty(), "SETUP: dragging the handle did not move the splitter");
+        QVERIFY2(tabsStandOverTheirConsoles(pTabBar, pSplitter, &why), qPrintable(qsl("after the handle was dragged: %1").arg(why)));
+        qInfo().noquote() << qsl("  after the drag: %1").arg(why);
+
+        mudlet::self()->slot_tabDetachRequested(pTabBar->tabIndex(mThirdHostname), QPoint(300, 300));
+        QVERIFY(mudlet::self()->getDetachedWindows().contains(mThirdHostname));
+        QTRY_VERIFY2(tabsStandOverTheirConsoles(pTabBar, pSplitter, &why), qPrintable(qsl("with a profile detached: %1").arg(why)));
+        mudlet::self()->slot_tabReattachRequested(mThirdHostname);
+        QTRY_VERIFY2(tabsStandOverTheirConsoles(pTabBar, pSplitter, &why), qPrintable(qsl("with the profile back: %1").arg(why)));
+        // The consoles follow a moved tab, and the tabs the consoles
+        pTabBar->moveTab(0, pTabBar->count() - 1);
+        QTRY_VERIFY2(tabsStandOverTheirConsoles(pTabBar, pSplitter, &why), qPrintable(qsl("with a tab moved: %1").arg(why)));
+
+        mudlet::self()->resize(roomyWidth - 100, 700);
+        QTRY_VERIFY2(mudlet::self()->width() == roomyWidth - 100 && tabsStandOverTheirConsoles(pTabBar, pSplitter, &why), qPrintable(qsl("in a narrower window: %1").arg(why)));
+        qInfo().noquote() << qsl("  in a window %1px wide: %2").arg(QString::number(mudlet::self()->width()), why);
+
+        mudlet::self()->slot_multiView(false);
+        QTRY_VERIFY2(shareTheBar(pTabBar, &why), qPrintable(qsl("with multi-view off: %1").arg(why)));
+    }
+
 private:
+    static QString spans(const QStringList& names, const QList<QRect>& tabs, const QList<QRect>& consoles)
+    {
+        QStringList described;
+        for (qsizetype i = 0; i < names.size(); ++i) {
+            described << qsl("%1 tab %2-%3 console %4-%5")
+                                 .arg(names.at(i).section(QLatin1Char('-'), -1),
+                                      QString::number(tabs.at(i).left()),
+                                      QString::number(tabs.at(i).right()),
+                                      QString::number(consoles.at(i).left()),
+                                      QString::number(consoles.at(i).right()));
+        }
+        return described.join(qsl("; "));
+    }
+
+    // Each tab starting where its own profile's console does, and the last ending where its console does, all read in
+    // the window's coordinates
+    static bool tabsStandOverTheirConsoles(const TTabBar* pTabBar, const QSplitter* pSplitter, QString* pWhy)
+    {
+        QStringList names;
+        QList<QRect> tabs;
+        QList<QRect> consoles;
+        for (int i = 0; i < pTabBar->count(); ++i) {
+            const QString name = pTabBar->tabData(i).toString();
+            const QWidget* pConsole = nullptr;
+            for (int j = 0; j < pSplitter->count(); ++j) {
+                if (pSplitter->widget(j)->property("HostName").toString() == name) {
+                    pConsole = pSplitter->widget(j);
+                }
+            }
+            if (!pConsole) {
+                *pWhy = qsl("the main window has a tab for %1 and no console for it").arg(name);
+                return false;
+            }
+            names << name;
+            tabs << QRect(pTabBar->mapTo(pTabBar->window(), pTabBar->tabRect(i).topLeft()), pTabBar->tabRect(i).size());
+            consoles << QRect(pConsole->mapTo(pConsole->window(), QPoint(0, 0)), pConsole->size());
+        }
+        *pWhy = spans(names, tabs, consoles);
+        for (qsizetype i = 0; i < tabs.size(); ++i) {
+            if (tabs.at(i).left() != consoles.at(i).left()) {
+                return false;
+            }
+        }
+        return !tabs.isEmpty() && tabs.last().right() == consoles.last().right();
+    }
+
+    static bool shareTheBar(const TTabBar* pTabBar, QString* pWhy)
+    {
+        QStringList widths;
+        int narrowest = pTabBar->width();
+        int widest = 0;
+        for (int i = 0; i < pTabBar->count(); ++i) {
+            widths << QString::number(pTabBar->tabRect(i).width());
+            narrowest = std::min(narrowest, pTabBar->tabRect(i).width());
+            widest = std::max(widest, pTabBar->tabRect(i).width());
+        }
+        *pWhy = qsl("on a %1px bar the tabs are %2px wide").arg(QString::number(pTabBar->width()), widths.join(qsl(", ")));
+        return widest - narrowest <= 1 && pTabBar->tabRect(pTabBar->count() - 1).right() == pTabBar->width() - 1;
+    }
+
     // Leaves the first profile in the main window and puts the other two in one
     // detached window. That window ends up showing the third, since a profile
     // joining a window is switched to - so the second is the one out of sight.
