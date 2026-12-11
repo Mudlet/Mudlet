@@ -1045,9 +1045,12 @@ window's layout with no margin of its own - and paints the page behind itself in
 window is see-through on macOS, for its unified toolbar, so a strip that painted
 nothing stood on the platform's window backdrop there, darker than the page the
 toolbar above it paints, and the same wash read as two colours on the two bars.
-The page is read at each paint, so it follows the appearance. The bar also draws
-its base, so the hairline runs across the whole window, past the last tab, and
-the chosen underline lies over it as on every other strip.
+The page is read at each paint, so it follows the appearance. No page is painted
+while any script's sheet is on the bar or the application, whether or not it
+names `QTabBar`: Qt draws such a sheet's background before the bar paints, and a
+`QWidget { background-color: ... }` theme showed on the strip before the page
+did. The bar also draws its base, so the hairline runs across the whole window,
+past the last tab, and the chosen underline lies over it as on every other strip.
 
 The cross is the same `editor-clear.svg` as the sheet's, through
 `themedGlyphPixmap()` - the call the cache files are written from as well -
@@ -1085,8 +1088,9 @@ the profile's there. A script's sheet that names `QTabBar`, through that or
 `TStyle` hands the tabs to the application style, a `::tab` rule of theirs takes
 the tab over, font size included, and a `::close-button` rule takes the cross.
 Under such a sheet Qt's own `expanding` shares the bar's width, as it did before
-the design, the bar paints no page behind the tabs, the crosses take the
-application style's size, and no hairline is drawn under them, since a line the
+the design, the bar paints no page behind the tabs, a cross the design made goes
+back to the `scmTabCloseBoxSize` box it had before the square, a cross made under
+the sheet takes the application style's size, and no hairline is drawn under them, since a line the
 script did not ask for is not part of its look. With neither, Qt's stylesheet style falls through to `TStyle`,
 which is its base. `ProfileTabBarStyleTest` guards the lot, the marks included,
 and `UnderlinedTabStripTest` reads every strip the sheet draws off a grab.

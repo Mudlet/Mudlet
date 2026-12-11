@@ -1049,6 +1049,35 @@ private slots:
         }
     }
 
+    // Scripts set their sheet after the tabs exist; a cross the design made then has the 14px box it had before the
+    // cross became a square as tall as the tab, which under a sheet would make the sheet's tabs taller
+    void test_aCrossMadeBeforeAScriptSheetGoesBackToItsBox()
+    {
+        const int square = mpTabBar->tabRect(0).height();
+        for (int i = 0; i < mpTabBar->count(); ++i) {
+            QCOMPARE(crossOf(i)->size(), QSize(square, square));
+        }
+        const auto restoreSheet = qScopeGuard([this]() {
+            mpTabBar->setStyleSheet(QString());
+        });
+        mpTabBar->setStyleSheet(qsl("QTabBar::tab { padding: 2px; }"));
+        QTRY_VERIFY(mpTabBar->expanding());
+        for (int i = 0; i < mpTabBar->count(); ++i) {
+            QVERIFY2(crossOf(i)->size() == QSize(uiDesign::scmTabCloseBoxSize, uiDesign::scmTabCloseBoxSize),
+                     qPrintable(qsl("under a script's sheet the cross on tab %1 is %2 rather than the %3px box it had before the design's square")
+                                        .arg(QString::number(i), TestPixels::describe(crossOf(i)->size()), QString::number(uiDesign::scmTabCloseBoxSize))));
+        }
+
+        mpTabBar->setStyleSheet(QString());
+        QTRY_VERIFY(!mpTabBar->expanding());
+        const int squareAgain = mpTabBar->tabRect(0).height();
+        for (int i = 0; i < mpTabBar->count(); ++i) {
+            QVERIFY2(crossOf(i)->size() == QSize(squareAgain, squareAgain),
+                     qPrintable(qsl("with the sheet gone the cross on tab %1 is %2, not a square as tall as the %3px tab")
+                                        .arg(QString::number(i), TestPixels::describe(crossOf(i)->size()), QString::number(squareAgain))));
+        }
+    }
+
     // A tab bar whose script sheet draws the tabs still shows which profile has text waiting
     void test_aScriptSheetStillCarriesTheMarks()
     {

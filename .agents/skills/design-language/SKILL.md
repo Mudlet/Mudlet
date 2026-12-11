@@ -293,7 +293,8 @@ Adopted (styled through `uiDesign`, guarded by the tests below):
   `ModuleManagerListingTest`
 - Profile tab strip `TTabBar` (main window and detached windows) - the tab recipe's look painted by
   its own style from the shared constants, on the page the bar paints behind itself (the main
-  window is see-through on macOS): tabs sharing the bar's whole width in equal parts through
+  window is see-through on macOS; none while any script's sheet is on the bar or the
+  application, whose background shows instead): tabs sharing the bar's whole width in equal parts through
   `tabSizeHint()` with `expanding` off, in multi-view each as wide as its console
   (`setColumnWidths()` from `mudlet::updateProfileTabColumns()`), indicator and word centred
   between the tab's leading edge and its cross, on a hairline across the whole window, the chosen
@@ -304,7 +305,8 @@ Adopted (styled through `uiDesign`, guarded by the tests below):
   square as tall as the tab at its trailing end, its hover and pressed wash (`hoverWash`,
   `accentWash`, the toolbar's fills and radius) a square `scmTabCloseWashInset` clear of the line
   over the bar and of the hairline, the same rows in every state; no stylesheet of its own, so a
-  profile's Lua sheet keeps the last word (Qt's `expanding`, no page, no hairline); guarded by
+  profile's Lua sheet keeps the last word (Qt's `expanding`, no page, no hairline, a cross made
+  before the sheet back at `scmTabCloseBoxSize`); guarded by
   `ProfileTabBarStyleTest`, `ProfileTabWidthTest` and `MainToolBarStyleTest`
 - Main window toolbar, the replay bar beside it and every detached window's toolbar
   (`mudlet.cpp`, `TDetachedWindow.cpp`) - the flat bar recipe through

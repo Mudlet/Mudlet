@@ -612,7 +612,6 @@ private slots:
     void slot_reportIssue();
 #endif
     void slot_tabMoved(const int oldPos, const int newPos);
-    void updateProfileTabColumns();
     void slot_toggleCompactInputLine();
 #if defined(INCLUDE_UPDATER)
     void slot_updateAvailable(const int);
@@ -632,6 +631,7 @@ private slots:
 private:
     void assignKeySequences();
     void noticeDockSidesKeepingTheirDepth();
+    void updateProfileTabColumns();
     void keepFloatingDocksOnScreen();
 #ifdef INCLUDE_MCPSERVER
     // Everything setMCPEnabled() does bar the discovery file, which has to be squared

@@ -712,10 +712,12 @@ bool TTabBar::adoptCloseButton(const int index)
 
 // The page, as the main toolbar paints behind its buttons: the main window is see-through on macOS for its unified
 // toolbar, so a strip painting nothing stands on the platform's window backdrop there. Read at each paint, so it
-// follows the appearance with no palette to keep in step; a dragged tab's see-through pixmap shows it too.
+// follows the appearance with no palette to keep in step; a dragged tab's see-through pixmap shows it too. Not under
+// any script's sheet, on the bar or the application: Qt draws such a sheet's background before this runs, and the
+// sheet keeps the last word.
 void TTabBar::paintEvent(QPaintEvent* event)
 {
-    if (!mStyle.scriptSheetTakesTheTabs()) {
+    if (styleSheet().isEmpty() && qApp->styleSheet().isEmpty()) {
         QPainter painter(this);
         painter.fillRect(rect(), uiDesign::themeTokens().page);
     }
@@ -728,12 +730,19 @@ void TTabBar::changeEvent(QEvent* event)
     if (event->type() == QEvent::StyleChange) {
         expandOnlyUnderAScriptSheet();
     }
-    // Before QTabBar lays the tabs out again: the cross is as tall as the tab, which the font sets, and a script's
-    // sheet sizes it the application style's way
+    // Before QTabBar lays the tabs out again: the cross is as tall as the tab, which the font sets. A script's sheet
+    // finds the 14px box a cross the design made used to have, as a tab-height cross would make its tabs taller; a
+    // cross made under the sheet keeps the application style's size it was given.
     if (event->type() == QEvent::StyleChange || event->type() == QEvent::FontChange) {
+        const bool scriptSheet = mStyle.scriptSheetTakesTheTabs();
+        const QSize square(TStyle::tabHeightFor(font()), TStyle::tabHeightFor(font()));
         for (int i = 0, total = count(); i < total; ++i) {
             if (auto* pClose = tabButton(i, QTabBar::RightSide)) {
-                pClose->resize(pClose->sizeHint());
+                if (!scriptSheet) {
+                    pClose->resize(pClose->sizeHint());
+                } else if (pClose->size() == square) {
+                    pClose->resize(uiDesign::scmTabCloseBoxSize, uiDesign::scmTabCloseBoxSize);
+                }
             }
         }
     }

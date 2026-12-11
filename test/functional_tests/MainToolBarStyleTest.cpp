@@ -456,18 +456,74 @@ private slots:
     void test_aScriptSheetLeavesTheProfileStripUnpainted()
     {
         TTabBar* pTabBar = mudlet::self()->mpTabBar;
-        const auto restoreSheet = qScopeGuard([pTabBar]() {
+        // theme-fixed: behind the bar a colour no appearance has, as the window is see-through on macOS alone, so what the
+        // strip leaves unpainted reads as the marker on every platform
+        QWidget* pBehind = pTabBar->parentWidget();
+        const QPalette before = pBehind->palette();
+        const bool filledBefore = pBehind->autoFillBackground();
+        const auto restore = qScopeGuard([pTabBar, pBehind, before, filledBefore]() {
             pTabBar->setStyleSheet(QString());
+            pBehind->setAutoFillBackground(filledBefore);
+            pBehind->setPalette(before);
             QCoreApplication::processEvents();
         });
+        QPalette marked = before;
+        marked.setColor(QPalette::Window, Qt::magenta);
+        pBehind->setPalette(marked);
+        pBehind->setAutoFillBackground(true);
+
         pTabBar->setStyleSheet(qsl("QTabBar::tab { background: transparent; border: none; color: black; }"));
         QTRY_VERIFY(pTabBar->expanding());
         const QPoint middle = pTabBar->mapTo(mudlet::self(), QPoint(pTabBar->width() / 2, 1));
         const QColor read = TestPixels::sampled(TestPixels::shot(mudlet::self()), middle);
-        QVERIFY2(read.alpha() == 0, qPrintable(qsl("under a script's sheet the strip is painted %1 behind its tabs").arg(read.name(QColor::HexArgb))));
+        QVERIFY2(TestPixels::readsAs(read, QColor(Qt::magenta), 0), qPrintable(qsl("under a script's sheet the strip is painted %1 over what stands behind it").arg(read.name(QColor::HexArgb))));
         pTabBar->setStyleSheet(QString());
         QTRY_VERIFY(!pTabBar->expanding());
         profileStripStandsOnThePage(qsl("with the script's sheet gone"));
+    }
+
+    // A theme's background reaches the strip through either sheet, as it did before the strip painted the page; Qt draws
+    // a sheet's background before the bar paints
+    void test_aScriptSheetsBackgroundShowsOnTheProfileStrip_data()
+    {
+        QTest::addColumn<bool>("onTheApplication");
+        QTest::newRow("the profile's sheet, on the bar") << false;
+        QTest::newRow("the application's sheet") << true;
+    }
+
+    void test_aScriptSheetsBackgroundShowsOnTheProfileStrip()
+    {
+        QFETCH(bool, onTheApplication);
+        TTabBar* pTabBar = mudlet::self()->mpTabBar;
+        Host* pHost = mSession.host();
+        QVERIFY(pHost);
+        // theme-fixed: the sheet's own colour, which only the sheet paints
+        const QColor sheetColour(0x10, 0x18, 0x20);
+        const QString sheet = qsl("QWidget { background-color: %1; }").arg(sheetColour.name());
+        const auto setSheet = [pHost, onTheApplication](const QString& styleSheet) {
+            if (onTheApplication) {
+                mudlet::self()->setAppStyleSheet(styleSheet);
+            } else {
+                pHost->setProfileStyleSheet(styleSheet);
+            }
+            TestPixels::settle();
+        };
+        const auto restore = qScopeGuard([&setSheet]() {
+            setSheet(QString());
+        });
+        setSheet(sheet);
+        QVERIFY2(onTheApplication || pTabBar->styleSheet() == sheet, "SETUP: the profile's sheet did not reach the tab bar");
+
+        const QImage window = TestPixels::shot(mudlet::self());
+        const QRect first = pTabBar->tabRect(0);
+        for (const QPoint& inBar : {QPoint(first.left() + 2, 2), QPoint(pTabBar->width() - 1, 2)}) {
+            const QPoint at = pTabBar->mapTo(mudlet::self(), inBar);
+            const QColor read = TestPixels::sampled(window, at);
+            QVERIFY2(TestPixels::readsAs(read, sheetColour, 0),
+                     qPrintable(qsl("at %1 the profile strip reads %2 rather than the sheet's background %3").arg(saidAs(at), read.name(QColor::HexArgb), sheetColour.name())));
+        }
+        setSheet(QString());
+        profileStripStandsOnThePage(qsl("with the sheet gone"));
     }
 
     void test_aTabsCrossWashMatchesAToolbarButtonsFill()
