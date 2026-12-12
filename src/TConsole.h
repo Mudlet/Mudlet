@@ -44,6 +44,7 @@
 #include <memory>
 #include <vector>
 
+class TCaretPane;
 class QCloseEvent;
 class QHBoxLayout;
 class QLineEdit;
@@ -212,6 +213,8 @@ public:
     ConsoleType getType() const { return mType; }
     virtual void setProfileName(const QString&);
     void setCaretMode(bool enabled);
+    // The view caret mode works in: the document view's upper pane while it shows, else the grid's
+    TCaretPane* caretPane() const;
     void setSearchOptions(const enums::BufferSearchOptions);
     void setF3SearchEnabled(const bool enabled);
     void setProxyForFocus(TCommandLine*);

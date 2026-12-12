@@ -20,6 +20,7 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 
+#include "TCaretPane.h"
 #include "TDocumentStyle.h"
 #include "TDocumentTables.h"
 #include "TParagraphIndex.h"
@@ -32,6 +33,7 @@
 #include <unordered_map>
 
 class TBuffer;
+class TCaretNavigation;
 class TConsole;
 class TPaintPacer;
 class TParagraphLayout;
@@ -40,7 +42,7 @@ class TLinkInteraction;
 class TTextSelection;
 
 // One pane of a console's document view: the buffer drawn as paragraphs of any height, scrolled by the pixel
-class TDocumentView : public QWidget
+class TDocumentView : public QWidget, public TCaretPane
 {
     Q_OBJECT
 
@@ -60,7 +62,7 @@ public:
     void restyle();
     // How links look changed, which the laid out paragraphs carry, but not their text
     void dropLayouts();
-    void forceUpdate() { update(); }
+    void forceUpdate() override { update(); }
 
     qint64 documentHeight() const { return mIndex.totalHeight(); }
     qint64 scrollOffset() const { return mOffset; }
@@ -98,6 +100,29 @@ public:
     void copySelectionAsHtml();
     void selectAll();
     void copySelectionToSearchBar();
+    // Where the row's own drawn lines are, or with a column the line that cell is drawn on, in pixels from the document's
+    // top, its paragraph laid out first
+    std::pair<qint64, qint64> rowSpan(int row, int column = -1);
+
+    QWidget* widget() override { return this; }
+    TBuffer& textBuffer() const override { return buffer(); }
+    TConsole* console() const override;
+    TTextSelection& selection() const override { return *mpSelection; }
+    TLinkInteraction& links() const override { return *mpLinks; }
+    TCaretNavigation& caret() const override { return *mpCaret; }
+    int pageRows() const override;
+    void updateCaret() override;
+    void highlightSelection() override;
+    void unHighlight() override;
+    void paneCopySelection(bool asHtml) override;
+    void showContextMenu(const QPoint& globalPosition) override;
+    void showLinkMenuAt(int linkIndex, const QPoint& globalPosition, bool alreadyActivated) override;
+    QPoint caretGlobalPosition() override;
+    QRect cellRectOnScreen(int line, int column) override;
+    QPoint cellAtScreenPoint(const QPoint& globalPoint) override;
+    bool lineVisible(int line) override;
+    void scrollToLine(int line) override { emit rowWanted(line, -1); }
+    QFont fontAt(int line, int column) override;
 
 signals:
     // After anything that may move the offset or change either height, every paint included
@@ -109,6 +134,9 @@ signals:
     void selectionStarted();
     // The selection's marks on the buffer changed, which the other view of it draws too
     void selectionChanged();
+    // A row the upper view should show, for the caret or a screen reader; the lower view's is not connected, as it
+    // stays at the newest text
+    void rowWanted(int row, int column);
 
 protected:
     void paintEvent(QPaintEvent* event) override;
@@ -121,8 +149,16 @@ protected:
     void mouseReleaseEvent(QMouseEvent* event) override;
     void leaveEvent(QEvent* event) override;
     void hideEvent(QHideEvent* event) override;
+    bool event(QEvent* event) override;
+    void keyPressEvent(QKeyEvent* event) override;
+    bool focusNextPrevChild(bool next) override;
+    void focusInEvent(QFocusEvent* event) override;
+    void focusOutEvent(QFocusEvent* event) override;
 
 private:
+    friend class DocumentAccessibleTextTest;
+    friend class DocumentAnnouncementsTest;
+    friend class DocumentCaretTest;
     friend class DocumentPanesTest;
     friend class DocumentLinksTest;
     friend class DocumentSelectionTest;
@@ -149,12 +185,11 @@ private:
         bool below = false;
     };
     Under cellUnder(const QPointF& point);
+    // Where a cell is drawn in the view, its paragraph laid out first; empty off screen or on a row of no height
+    QRect cellRectInView(int line, int column);
     // The link at the cell, 0 for none or off the text
     int linkUnder(const Under& under) const;
-    void showLinkMenuAt(int linkIndex, const QPoint& globalPosition, bool alreadyActivated);
-    void highlightSelection();
     void dropSelectionMarks();
-    void showContextMenu(const QPoint& globalPosition);
     // Raises the event of an entry a package added to the menu with addMouseEvent(), as the grid's panes do
     void raiseMouseAction(const QString& uniqueName);
     void searchSelectionOnline();
@@ -206,6 +241,7 @@ private:
     Anchor mAnchor;
     TPaintPacer* mpPacer = nullptr;
     std::unique_ptr<TTextSelection> mpSelection;
+    std::unique_ptr<TCaretNavigation> mpCaret;
     TLinkInteraction* mpLinks = nullptr;
     bool mMouseTracking = false;
     // Replays a move at mDragScrollPos while a drag in the upper view is held at its top or bottom edge

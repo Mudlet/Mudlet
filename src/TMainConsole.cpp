@@ -33,6 +33,8 @@
 #include "TCommandLine.h"
 #include "TDebug.h"
 #include "TDockWidget.h"
+#include "TCaretNavigation.h"
+#include "TCaretPane.h"
 #include "TDocumentPanes.h"
 #include "TEasyButtonBar.h"
 #include "TEvent.h"
@@ -1766,7 +1768,7 @@ bool TMainConsole::focusKeyboardButton(bool forward)
     mKeyboardButtonsFromCaret = mpHost->caretEnabled();
 #if defined(Q_OS_WINDOWS) || defined(Q_OS_LINUX)
     // Caret mode holds the keyboard and only lets go of it on a timer, which a key pressed straight away would beat
-    mUpperPane->releaseKeyboard();
+    caretPane()->widget()->releaseKeyboard();
 #endif
     (forward ? buttons.first() : buttons.last())->setFocus(forward ? Qt::TabFocusReason : Qt::BacktabFocusReason);
     return true;
@@ -1802,7 +1804,7 @@ void TMainConsole::leaveKeyboardButtons(bool next)
 {
     if (std::exchange(mKeyboardButtonsFromCaret, false)) {
         mpHost->setCaretEnabled(true);
-        mUpperPane->moveCaretToLink(next);
+        caretPane()->caret().moveToLink(next);
     } else if (mpCommandLine) {
         mpCommandLine->setFocus(next ? Qt::TabFocusReason : Qt::BacktabFocusReason);
     }
@@ -2259,10 +2261,11 @@ bool TMainConsole::eventFilter(QObject* watched, QEvent* event)
 // Caret mode's keyboard grab outranks the active window, so holding on to it would keep every key from the script editor
 void TMainConsole::slot_focusWindowChanged(QWindow* pFocusWindow)
 {
+    QWidget* pPane = caretPane()->widget();
     if (pFocusWindow != window()->windowHandle()) {
-        mUpperPane->releaseKeyboard();
-    } else if (mpHost && mpHost->caretEnabled() && window()->focusWidget() == mUpperPane) {
-        mUpperPane->grabKeyboard();
+        pPane->releaseKeyboard();
+    } else if (mpHost && mpHost->caretEnabled() && window()->focusWidget() == pPane) {
+        pPane->grabKeyboard();
     }
 }
 #endif

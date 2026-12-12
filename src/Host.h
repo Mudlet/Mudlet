@@ -182,6 +182,8 @@ class Host : public QObject
     friend class XMLimport;
     // Allows the functional test to call closeChildren() on its own:
     friend class HostWidgetDecouplingTest;
+    // Allows the functional test to set caret mode without the console's focus hand-off:
+    friend class DocumentCaretTest;
     // Allows the functional test to answer the keychain lookup in place of a keychain:
     friend class TelnetLatePasswordTest;
     friend class PasswordEntryPolicyTest;

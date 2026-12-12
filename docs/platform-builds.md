@@ -528,7 +528,7 @@ When a chunk from the game carries 16 lines or more, `TIngestPipeline` (`src/TIn
 
 ## Developer switch: the document view
 
-The main console's document view, which draws Markdown from the game as proportional prose with headings, lists, quotes, code panels and rules, is unfinished and off unless switched on. It takes the grid's place for every profile opened while the switch is on; mini consoles and user windows stay on the grid. It takes the mouse as the grid does - selection, copy, link clicks and the context menu - but has no caret mode, screen reader text interface or copy as image yet, so a screen reader user should leave it off.
+The main console's document view, which draws Markdown from the game as proportional prose with headings, lists, quotes, code panels and rules, is unfinished and off unless switched on. It takes the grid's place for every profile opened while the switch is on; mini consoles and user windows stay on the grid. It takes the mouse as the grid does - selection, copy, link clicks and the context menu - and has caret mode, a screen reader text interface and the grid's announcements of new lines, but no copy as image yet.
 
 | `Mudlet.ini` key | Environment variable | Default | Meaning |
 | --- | --- | --- | --- |

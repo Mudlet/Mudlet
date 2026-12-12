@@ -46,7 +46,8 @@ public:
 
     int height() const { return mHeight; }
     QString text() const;
-    void draw(QPainter& painter, const QPointF& origin, const TBuffer& buffer, int head, qreal blinkOpacity, qreal fastBlinkOpacity) const;
+    // caretPosition: the caret's position in the owner's rejoined text, -1 for none
+    void draw(QPainter& painter, const QPointF& origin, const TBuffer& buffer, int head, qreal blinkOpacity, qreal fastBlinkOpacity, int caretPosition = -1) const;
     // The position in the owner's rejoined text under a point, the nearest one when the point is off the text
     int positionAt(const QPointF& point, bool& onText) const;
     QRectF rectOf(int position) const;

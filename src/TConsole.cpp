@@ -32,6 +32,7 @@
 #include "Host.h"
 #include "HostManager.h"
 #include "TCommandLine.h"
+#include "TCaretNavigation.h"
 #include "TDocumentPanes.h"
 #include "TDocumentView.h"
 #include "TDebug.h"
@@ -827,6 +828,7 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
 
     if (mType == MainConsole && TDocumentPanes::wanted()) {
         mpDocument = new TDocumentPanes(this, splitter, mpScrollBar);
+        connect(mpDocument, &TDocumentPanes::splitChanged, this, &TConsole::slot_adjustAccessibleNames);
         setDocumentShown(true);
     }
 
@@ -1187,6 +1189,10 @@ void TConsole::bufferCleared()
     clearSplit();
     if (mType == MainConsole) {
         mUpperPane->showNewLines();
+        // Tells a screen reader of the removal and starts its count again, as the grid's pane does just above
+        if (documentShown()) {
+            mpDocument->showNewLines();
+        }
         mUpperPane->forceUpdate();
         mLowerPane->forceUpdate();
         return;
@@ -2488,19 +2494,15 @@ void TConsole::openSearch()
 
 void TConsole::focusOnSearchResultAndAnnounce(int searchX, int searchY)
 {
-    // The document view has no caret yet, but the line is still read out
-    if (documentShown()) {
-        mudlet::self()->announce(buffer.lineBuffer[searchY]);
-        return;
-    }
     mpHost->setCaretEnabled(true);
-    mUpperPane->initializeCaret();
+    TCaretPane* pPane = caretPane();
+    pPane->caret().initialize();
     moveCursor(searchX, searchY);
-    mUpperPane->setCaretPosition(searchY, searchX);
-    mUpperPane->updateCaret();
-    mUpperPane->setFocusPolicy(Qt::StrongFocus);
-    mUpperPane->setFocusProxy(nullptr);
-    mUpperPane->setFocus();
+    pPane->caret().setPosition(searchY, searchX);
+    pPane->updateCaret();
+    pPane->widget()->setFocusPolicy(Qt::StrongFocus);
+    pPane->widget()->setFocusProxy(nullptr);
+    pPane->widget()->setFocus();
     mudlet::self()->announce(buffer.lineBuffer[searchY]);
 }
 
@@ -2928,36 +2930,40 @@ void TConsole::slot_adjustAccessibleNames()
             setAccessibleDescription(tr("Error messages are shown here in the editor."));
         }
         return;
-    case MainConsole:
+    case MainConsole: {
         setAccessibleDescription(tr("Game content is shown here. It may contain subconsoles and a mapper window."));
         if (multipleProfilesActive) {
             setAccessibleName(tr("Main Window for \"%1\" profile.").arg(mProfileName));
         } else {
             setAccessibleName(tr("Main Window."));
         }
-        if (mLowerPane->isVisible()) {
+        // Whichever view shows the console is the one a screen reader meets
+        QWidget* pUpper = documentShown() ? static_cast<QWidget*>(mpDocument->upper()) : mUpperPane;
+        QWidget* pLower = documentShown() ? static_cast<QWidget*>(mpDocument->lower()) : mLowerPane;
+        if (pLower->isVisible()) {
             if (multipleProfilesActive) {
                 //: accessibility-friendly name to describe the upper half of a Mudlet profile's main window when you've scrolled up, %1 is the name of the profile when more than one is loaded.
-                mUpperPane->setAccessibleName(tr("Profile \"%1\" main window past content.").arg(mProfileName));
+                pUpper->setAccessibleName(tr("Profile \"%1\" main window past content.").arg(mProfileName));
                 //: accessibility-friendly name to describe the lower half of a Mudlet profile's main window when you've scrolled up, %1 is the name of the profile when more than one is loaded.
-                mLowerPane->setAccessibleName(tr("Profile \"%1\" main window live content.").arg(mProfileName));
+                pLower->setAccessibleName(tr("Profile \"%1\" main window live content.").arg(mProfileName));
             } else {
                 //: accessibility-friendly name to describe the upper half of a Mudlet profile's main window when you've scrolled up and only one profile is loaded.
-                mUpperPane->setAccessibleName(tr("Profile main window past content."));
+                pUpper->setAccessibleName(tr("Profile main window past content."));
                 //: accessibility-friendly name to describe the lower half of a Mudlet profile's main window when you've scrolled up and only one profile is loaded.
-                mLowerPane->setAccessibleName(tr("Profile main window live content."));
+                pLower->setAccessibleName(tr("Profile main window live content."));
             }
         } else {
             if (multipleProfilesActive) {
                 //: accessibility-friendly name to describe the upper half of a Mudlet profile's main window when it is not scrolled up, %1 is the name of the profile when more than one is loaded.
-                mUpperPane->setAccessibleName(tr("Profile \"%1\" main window.").arg(mProfileName));
+                pUpper->setAccessibleName(tr("Profile \"%1\" main window.").arg(mProfileName));
             } else {
                 //: accessibility-friendly name to describe the upper half of a Mudlet profile's main window when it is not scrolled up and only one profile is loaded.
-                mUpperPane->setAccessibleName(tr("Profile main window."));
+                pUpper->setAccessibleName(tr("Profile main window."));
             }
-            mLowerPane->setAccessibleName(QString());
+            pLower->setAccessibleName(QString());
         }
         return;
+    }
     case SubConsole:
         if (multipleProfilesActive) {
             setAccessibleName(tr("Embedded window \"%1\" for \"%2\" profile.").arg(mConsoleName, mProfileName));
@@ -3049,6 +3055,10 @@ void TConsole::setProxyForFocus(TCommandLine* pCommandLine)
         setFocusProxy(pCommandLine);
         mUpperPane->setFocusProxy(pCommandLine);
         mLowerPane->setFocusProxy(pCommandLine);
+        if (mpDocument) {
+            mpDocument->upper()->setFocusProxy(pCommandLine);
+            mpDocument->lower()->setFocusProxy(pCommandLine);
+        }
         // The hidden-input box when it stands in, or a screen reader may speak typed characters
         QWidget* pFocusTarget = (pCommandLine && pCommandLine->focusProxy()) ? pCommandLine->focusProxy() : pCommandLine;
         // Not when the focus has gone on to a script button, which Qt announces itself
@@ -3104,48 +3114,53 @@ void TConsole::setProxyForFocus(TCommandLine* pCommandLine)
     }
 }
 
+TCaretPane* TConsole::caretPane() const
+{
+    if (documentShown()) {
+        return mpDocument->upper();
+    }
+    return mUpperPane;
+}
+
 // At present this only supports/works on the main console
 void TConsole::setCaretMode(bool enabled)
 {
-    // The document view has no caret yet; Host has already taken caret mode as on, so it is put back
-    if (documentShown()) {
-        if (enabled && mpHost) {
-            mpHost->setCaretEnabled(false);
-            //: Shown in the main console when the caret mode key is pressed while the console shows formatted text (the document view), which does not have caret mode yet
-            mpHost->postMessage(tr("[ INFO ]  - Caret mode is not available in the document view yet."));
-        }
-        return;
+    TCaretPane* pPane = caretPane();
+    QWidget* pWidget = pPane->widget();
+    if (!documentShown()) {
+        mUpperPane->updateCaret();
+        mLowerPane->updateCaret();
     }
-    mUpperPane->updateCaret();
-    mLowerPane->updateCaret();
 
     if (enabled) {
-        mUpperPane->initializeCaret();
+        pPane->caret().initialize();
         // Remove the focusProxy before setting the focusPolicy otherwise
         // the Policy gets sent to the Proxy!
-        mUpperPane->setFocusProxy(nullptr);
+        pWidget->setFocusProxy(nullptr);
         // This adds TabFocus to the otherwise used ClickFocus:
-        mUpperPane->setFocusPolicy(Qt::StrongFocus);
+        pWidget->setFocusPolicy(Qt::StrongFocus);
 #if defined(Q_OS_WINDOWS) || defined(Q_OS_LINUX)
         // windows & linux don't move keyboard focus to the main window without this
-        mUpperPane->setFocus(Qt::MouseFocusReason);
-        mUpperPane->grabKeyboard();
+        pWidget->setFocus(Qt::MouseFocusReason);
+        pWidget->grabKeyboard();
 
-        QAccessibleEvent event(mUpperPane, QAccessible::Focus);
+        QAccessibleEvent event(pWidget, QAccessible::Focus);
         QAccessible::updateAccessibility(&event);
 #endif
         // The overload without an argument uses Qt::OtherFocusReason according
         // to the Qt source code:
-        mUpperPane->setFocus();
+        pWidget->setFocus();
     } else {
 #if defined(Q_OS_WINDOWS) || defined(Q_OS_LINUX)
         // NVDA breaks focus reset, so do it on a timer
-        QTimer::singleShot(0ms, this, [this]() {
-            mUpperPane->releaseKeyboard();
+        QTimer::singleShot(0ms, this, [pGrabber = QPointer<QWidget>(pWidget)]() {
+            if (pGrabber) {
+                pGrabber->releaseKeyboard();
+            }
         });
 #endif
-        Q_ASSERT_X(!mUpperPane->focusProxy(), "TConsole:setCaretMode(false) FAIL", "About to set a focusPolicy but there is a focusProxy in place that will get it instead!");
-        mUpperPane->setFocusPolicy(Qt::ClickFocus);
+        Q_ASSERT_X(!pWidget->focusProxy(), "TConsole:setCaretMode(false) FAIL", "About to set a focusPolicy but there is a focusProxy in place that will get it instead!");
+        pWidget->setFocusPolicy(Qt::ClickFocus);
         setProxyForFocus(mpCommandLine);
         // Only the caret gives a link focus, so the link it was on stops showing it
         buffer.setFocusedLink(0);
