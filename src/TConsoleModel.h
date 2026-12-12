@@ -291,6 +291,9 @@ struct TConsoleModel
     }
     // For a complete line: TBuffer::commitLineData() passes it as sent, before triggers can gag or rewrite it.
     void mirrorLineToStdOut(const QString& line);
+    // For an empty prompt that stays on screen, which is not copied as it arrives: text left open above it is
+    // ended, and held text written onto line (-1 for none) goes out as that line, after text, the prompt's own
+    void mirrorKeptEmptyPrompt(int line, const QString& text);
     // For text written while triggers run: it lands in a line already mirrored as sent, so it is held
     // and goes out after that line as lines of its own, ahead of any later output. Take a mark just
     // before the write and hand it to holdTriggerWriteForMirror() after; what the write put into the
