@@ -82,6 +82,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     CommandLineScrollRangeTest.cpp
     CommandLineColorTest.cpp
     DetachedWindowOwnershipTest.cpp
+    ScreenReaderSpeechTest.cpp
     SpeechAcrossProfilesTest.cpp
     MudletProxyStyleTest.cpp
     DarkThemeToolBarExtensionTest.cpp

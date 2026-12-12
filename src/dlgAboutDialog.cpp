@@ -2402,6 +2402,17 @@ QVector<aboutThirdParty> dlgAboutDialog::thirdPartyComponents()
                        tr("Crash reporting SDK. Copyright © 2019 Sentry (https://sentry.io) and individual contributors. All rights reserved."), qsl("MIT"), MIT_Body});
 #endif
 
+#if defined(Q_OS_WIN) || defined(DEBUG_SHOWALL)
+    components.append({qsl("NVDA Controller Client"),
+                       //: about:third-party NVDA Controller Client
+                       tr("Speaks announcements through NVDA. Copyright © NV Access Limited"),
+                       qsl("LGPL-2.1"),
+                       //: about:third-party where the NVDA Controller Client's source and licence are
+                       tr("<p>Licensed under the <a href=\"https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html\">GNU Lesser "
+                          "General Public License 2.1</a>, whose text ships beside it as <tt>nvdaControllerClient-license.txt</tt>; "
+                          "its source is at <a href=\"https://github.com/nvaccess/nvda\">github.com/nvaccess/nvda</a>.</p>")});
+#endif
+
     //: about:third-party name of the sword model the 3D mapper uses
     components.append({tr("Sword 3D model"),
                        //: about:third-party sword model

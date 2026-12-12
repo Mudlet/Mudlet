@@ -103,6 +103,7 @@ class TDockWidget;
 class TEvent;
 class TLabel;
 class translation;
+class TScreenReader;
 class TScrollBox;
 class TTabBar;
 class TToolBar;
@@ -293,6 +294,8 @@ public:
     bool invertMapZoom() const { return mInvertMapZoom; }
     bool colouredIcons() const { return mColouredIcons; }
     bool showTabConnectionIndicators() const override { return mShowTabConnectionIndicators; }
+    bool speakInBackground() const override { return mSpeakInBackground; }
+    void setSpeakInBackground(bool speak) override { mSpeakInBackground = speak; }
     bool showNotification(const QString& title, const QString& text, std::optional<int> msecs) override;
     bool drawUpperLowerLevels() const override { return mDrawUpperLowerLevels; }
     // For pHost rather than the active profile, as the script editor of a profile in the background needs; closing
@@ -445,6 +448,7 @@ public:
     // sysApplicationFocusChangeEvent is raised on a change of that and not on
     // every transition Qt reports between its inactive states
     bool mApplicationActive = true;
+    std::unique_ptr<TScreenReader> mpScreenReader;
     // The caller's arg() fills in the ink, the fill and the hairline, in that order
     QString mTEXT_ON_BG_STYLESHEET;
     int mToolbarIconSize = 0;
@@ -456,6 +460,8 @@ public:
     int mMinLengthForSpellCheck = 3;
     bool mDrawUpperLowerLevels = true;
     bool mShowTabConnectionIndicators = true; // Global preference for showing connection status indicators on tabs
+    // Off: a screen reader that drops background apps' announcements, as NVDA does, falls silent while Mudlet is behind
+    bool mSpeakInBackground = true;
 
     qreal blinkPulseOpacity(bool isFastBlink) const;
     static qreal computeBlinkPulseOpacity(qreal blinkTimeMs, bool isFastBlink);

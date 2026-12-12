@@ -1023,6 +1023,8 @@ void dlgProfilePreferences::buildShell()
     moveIntoCard(pCard_keyboard, {mpLabel_caretKeyClash});
     addCardRow(pCard_keyboard, label_menuBarAltKeyNavigation, comboBox_menuBarAltKeyNavigation);
 #if defined(Q_OS_MACOS)
+    // Mudlet speaks to no macOS screen reader directly, so every announcement goes through Qt
+    checkBox_speakInBackground->hide();
     // The native menu bar takes no part in Alt key navigation
     label_menuBarAltKeyNavigation->hide();
     comboBox_menuBarAltKeyNavigation->hide();
@@ -1671,6 +1673,8 @@ void dlgProfilePreferences::setSearchKeywords()
     synonyms.append({checkBox_accessibleLabels, tr("keyboard, tab, focus, buttons, labels, screen reader, accessibility")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for reading incoming text out loud.
     synonyms.append({checkBox_announceIncomingText, tr("text to speech, TTS, speech, spoken, screen reader")});
+    //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for hearing the game while another window has focus.
+    synonyms.append({checkBox_speakInBackground, tr("background, focus, minimized, alt-tab, screen reader, NVDA, JAWS, Orca, speech")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for whether pressing Alt on its own moves focus to the menu bar.
     synonyms.append({label_menuBarAltKeyNavigation, tr("Alt key, menu bar, menus, keyboard, screen reader")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for putting the time in front of each logged line.
@@ -2471,7 +2475,7 @@ void dlgProfilePreferences::retitleCards()
     groupBox_specialOptions->setTitle(tr("Compatibility"));
     //: Card title on the Advanced settings page, above development and diagnostic options
     groupBox_debug->setTitle(tr("Developer"));
-    //: Card title on the Accessibility settings page, above the two options about what the system screen reader is told
+    //: Card title on the Accessibility settings page, above the options about what the system screen reader is told
     groupBox_accessibility->setTitle(tr("Screen reader"));
 #ifdef INCLUDE_MCPSERVER
     // The only card on its subpage, whose breadcrumb already names it
@@ -4983,6 +4987,7 @@ void dlgProfilePreferences::populateApplicationSettings()
         comboBox_appearance->setCurrentIndex(pMudlet->mAppearance);
     }
     comboBox_menuBarAltKeyNavigation->setCurrentIndex(static_cast<int>(MudletProxyStyle::altKeyNavigation()));
+    checkBox_speakInBackground->setChecked(pMudlet->mSpeakInBackground);
     {
         const QSignalBlocker blocker(telnetHandlerEnabled);
         telnetHandlerEnabled->setChecked(MudletApp::getQSettings()->value("telnetHandlerEnabled", false).toBool());
@@ -8377,6 +8382,9 @@ void dlgProfilePreferences::applyAll()
     }
     if (mSnapshot.dirty(comboBox_menuBarAltKeyNavigation)) {
         MudletProxyStyle::setAltKeyNavigation(static_cast<enums::MenuBarAltKeyNavigation>(comboBox_menuBarAltKeyNavigation->currentIndex()));
+    }
+    if (mSnapshot.dirty(checkBox_speakInBackground)) {
+        pMudlet->mSpeakInBackground = checkBox_speakInBackground->isChecked();
     }
     if (mSnapshot.dirty(telnetHandlerEnabled)) {
         QSettings* settings = MudletApp::getQSettings();

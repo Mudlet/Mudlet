@@ -316,6 +316,7 @@ set(mudlet_app_SRCS
     TMxpFrameWidgets.cpp
     TrailingWhitespaceMarker.cpp
     TriggerHighlighter.cpp
+    TScreenReader.cpp
     TScrollBox.cpp
     TSplitter.cpp
     TSplitterHandle.cpp
@@ -683,6 +684,7 @@ set(mudlet_app_HDRS
     TMxpFrameWidgets.h
     TrailingWhitespaceMarker.h
     TriggerHighlighter.h
+    TScreenReader.h
     TScrollBox.h
     TSplitter.h
     TSplitterHandle.h
@@ -1313,6 +1315,12 @@ endif()
 
 if(WIN32 AND USE_GUI)
   target_link_libraries(${EXE_MUDLET_TARGET} ws2_32)
+  if(NVDA_CLIENT_DLL)
+    add_custom_command(TARGET ${EXE_MUDLET_TARGET} POST_BUILD
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${NVDA_CLIENT_DLL}" "$<TARGET_FILE_DIR:${EXE_MUDLET_TARGET}>"
+      COMMAND ${CMAKE_COMMAND} -E copy_if_different "${NVDA_CLIENT_DIR}/license.txt"
+              "$<TARGET_FILE_DIR:${EXE_MUDLET_TARGET}>/nvdaControllerClient-license.txt")
+  endif()
   set_target_properties(${EXE_MUDLET_TARGET} PROPERTIES WIN32_EXECUTABLE ON)
   if(MINGW)
     # Qt's entry point renames main() to qMain(), but its WinMain library drops off the link line
