@@ -3487,12 +3487,15 @@ void Host::printSystemMessage(const QString& msg)
     consoleFrontend()->showNewLines();
 }
 
-void Host::echoMainConsole(QString text)
+void Host::echoMainConsole(QString text, const bool silent)
 {
     // A sysBufferShrinkEvent handler the echo runs can change the current format
-    const TChar format = mpMainConsoleModel->mFormatCurrent;
-    if (!mpMainConsoleModel->echo(text)) {
+    TChar format = mpMainConsoleModel->mFormatCurrent;
+    if (!mpMainConsoleModel->echo(text, silent)) {
         return;
+    }
+    if (silent) {
+        format.setAttributes(TChar::Silenced, true);
     }
     emit mpMainConsoleModel->mNotifier.newLinesWritten();
     mpMainConsoleModel->mirrorToStdOut(text, format);

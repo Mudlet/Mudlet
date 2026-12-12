@@ -1300,14 +1300,18 @@ TConsoleModel::WriteResult TConsoleModel::insertLink(const QString& text, QStrin
     return {false, line, line + down, linkDropped};
 }
 
-bool TConsoleModel::echo(QString& text)
+bool TConsoleModel::echo(QString& text, const bool silent)
 {
     // A \r would be kept in the buffer and drawn as a glyph, so \r\n becomes \n and a lone \r goes.
     text.remove(QChar::CarriageReturn);
     buffer.mEchoingText = true;
     bool appended = false;
     // A sysBufferShrinkEvent handler the write runs can change the current format
-    const TChar format = mFormatCurrent;
+    TChar format = mFormatCurrent;
+    if (silent) {
+        format.setAttributes(TChar::Silenced, true);
+    }
+    const TChar::AttributeFlags flags = format.allDisplayAttributes() | (silent ? TChar::Silenced : TChar::None);
     if (mTriggerEngineMode) {
         // Line feeds are embedded in the trigger's line rather than starting new lines, so that
         // later echoes and cechoes still land on it; wrapping breaks it at them.
@@ -1318,12 +1322,12 @@ bool TConsoleModel::echo(QString& text)
             QPoint insertPoint(buffer.lineBuffer.at(y).size(), y);
             buffer.insertInLine(insertPoint, text, format);
         } else {
-            buffer.appendLine(text, 0, text.size() - 1, format.foreground(), format.background(), format.allDisplayAttributes());
+            buffer.appendLine(text, 0, text.size() - 1, format.foreground(), format.background(), flags);
         }
         holdTriggerWriteForMirror(mirrorMark);
         notifyPrinted(text, into, format);
     } else {
-        buffer.append(text, 0, text.size(), format.foreground(), format.background(), format.allDisplayAttributes());
+        buffer.append(text, 0, text.size(), format.foreground(), format.background(), flags);
         appended = true;
     }
     buffer.mEchoingText = false;

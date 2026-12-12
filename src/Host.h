@@ -630,7 +630,7 @@ public:
     void printToMainConsole(const QString& msg, QColor fgColor, QColor bgColor);
     void printSystemMessage(const QString& msg);
     // A script's echo() to the main console.
-    void echoMainConsole(QString text);
+    void echoMainConsole(QString text, bool silent = false);
     void printOnDisplay(std::string& data, bool isFromServer);
     void finalizeMainConsole();
     bool mainConsoleShowsTimeStamps() const;
