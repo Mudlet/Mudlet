@@ -1,7 +1,7 @@
 /***************************************************************************
  *   Copyright (C) 2008-2009 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2013-2014, 2017-2019, 2022, 2024-2026 by Stephen Lyons  *
- *                                               - slysven@virginmedia.com *
+ *                                                        - slysven1@pm.me *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2026 by Vadim Peretokin - vadim.peretokin@mudlet.org    *
  *                                                                         *
@@ -1768,11 +1768,11 @@ QVector<aboutMaker> dlgAboutDialog::makers()
                            "Maintains the Mudlet wiki, Lua API, and handles project management, public relations &amp; user help. "
                            "With the project from the very beginning and is an official spokesman of the project. "
                            "Since the retirement of Heiko, he has become the head of the Mudlet project.")});
-    aboutMakers.append({true, qsl("Stephen Lyons"), qsl("SlySven#2703"), qsl("SlySven"), qsl("slysven@virginmedia.com"),
+    aboutMakers.append({true, qsl("Stephen Lyons"), qsl("slysven"), qsl("SlySven"), qsl("slysven1@pm.me"),
                         //: about:SlySven
                         tr("After joining in 2013, he has been poking various bits of the C++ code and GUI with a pointy stick; "
                            "subsequently trying to patch over some of the holes made/found. "
-                           "Most recently he has been working on I18n and L10n for Mudlet 4.0.0 so if you are playing Mudlet in a language "
+                           "In the past he worked on I18n and L10n for Mudlet 4.0.0 so if you are playing Mudlet in a language "
                            "other than American English you will be seeing the results of him getting fed up with the spelling differences "
                            "between what was being used and the British English his brain wanted to see.")});
     aboutMakers.append({true, qsl("Damian Monogue"), qsl("demonnic#4307"), qsl("demonnic"), qsl("demonnic@gmail.com"),
