@@ -154,6 +154,19 @@ private:
 
     int linkAt(const std::pair<int, int>& cell) const { return mpConsole->buffer.getLinkIndexAt(cell.first, cell.second); }
 
+    // The middle of the box of the task on this row, (-1, -1) when it has none
+    QPoint boxOf(TDocumentView* view, const int row) const
+    {
+        view->repaint();
+        const int head = mpConsole->buffer.paragraphHead(row);
+        const TParagraphLayout* layout = view->cachedLayout(head);
+        if (!layout || layout->taskBoxRect().isEmpty()) {
+            return QPoint(-1, -1);
+        }
+        const QPointF middle = layout->taskBoxRect().center();
+        return QPointF(middle.x(), middle.y() + view->mIndex.top(head) - view->mOffset).toPoint();
+    }
+
     void click(TDocumentView* view, const QPoint& pos, const Qt::MouseButton button = Qt::LeftButton)
     {
         send(view, QEvent::MouseButtonPress, button, button, pos);
@@ -241,6 +254,72 @@ private slots:
         send(upper(), QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton, past);
         settle();
         QVERIFY(!upper()->hasSelectedText());
+    }
+
+    void test_aClickOnATasksBoxRunsItsLink()
+    {
+        feed({qsl("- [ ] [Feed the cat](send:feed)")});
+        const auto cell = lastLink();
+        QVERIFY(cell.first >= 0);
+        const int link = linkAt(cell);
+        const QPoint box = boxOf(upper(), cell.first);
+        QVERIFY2(box.x() >= 0, "the task has no box to click");
+        QVERIFY(!mpConsole->buffer.isLinkVisited(link));
+        click(upper(), box);
+        QVERIFY2(mpConsole->buffer.isLinkVisited(link), "a click on the box did not run the task's link");
+        // Only the game ticks a box
+        QCOMPARE(mpConsole->buffer.markdownBlock(cell.first)->task, TMarkdownBlock::Task::Open);
+        // As a press on the link's own text is the link's, a drag on from the box selects nothing
+        send(upper(), QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton, box);
+        send(upper(), QEvent::MouseMove, Qt::NoButton, Qt::LeftButton, pointOf(upper(), cell.first, cell.second + 6));
+        send(upper(), QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton, pointOf(upper(), cell.first, cell.second + 6));
+        settle();
+        QVERIFY(!upper()->hasSelectedText());
+    }
+
+    void test_aTasksBoxRunsTheFirstOfItsLinks()
+    {
+        feed({qsl("- [x] Say [one](send:one) or [two](send:two)")});
+        const TBuffer& buffer = mpConsole->buffer;
+        const int row = lastLink().first;
+        const int first = buffer.getLinkIndexAt(row, static_cast<int>(buffer.lineBuffer.at(row).indexOf(qsl("one"))));
+        const int second = buffer.getLinkIndexAt(row, static_cast<int>(buffer.lineBuffer.at(row).indexOf(qsl("two"))));
+        QVERIFY(first > 0 && second > 0 && first != second);
+        click(upper(), boxOf(upper(), row));
+        QVERIFY(buffer.isLinkVisited(first));
+        QVERIFY(!buffer.isLinkVisited(second));
+    }
+
+    void test_aTasksBoxWithNoLinkDoesNothing()
+    {
+        feed({qsl("- [ ] sweep the hearth")});
+        const TBuffer& buffer = mpConsole->buffer;
+        int row = static_cast<int>(buffer.lineBuffer.size()) - 1;
+        while (row > 0 && !buffer.lineBuffer.at(row).contains(qsl("sweep the hearth"))) {
+            --row;
+        }
+        const QPoint box = boxOf(upper(), row);
+        QVERIFY2(box.x() >= 0, "the task has no box to click");
+        QCOMPARE(upper()->linkUnder(upper()->cellUnder(QPointF(box))), 0);
+        move(upper(), box);
+        QCOMPARE(upper()->cursor().shape(), Qt::IBeamCursor);
+        // With no link to be the press's, a drag from the box selects as it does from any text
+        const QPoint past = pointOf(upper(), row, static_cast<int>(buffer.lineBuffer.at(row).indexOf(qsl("hearth"))));
+        send(upper(), QEvent::MouseButtonPress, Qt::LeftButton, Qt::LeftButton, box);
+        send(upper(), QEvent::MouseMove, Qt::NoButton, Qt::LeftButton, past);
+        send(upper(), QEvent::MouseButtonRelease, Qt::LeftButton, Qt::NoButton, past);
+        settle();
+        QVERIFY(upper()->hasSelectedText());
+    }
+
+    void test_hoverOverATasksBoxIsItsLinks()
+    {
+        feed({qsl("- [ ] [Feed the cat](send:feed)")});
+        const auto cell = lastLink();
+        const int link = linkAt(cell);
+        move(upper(), boxOf(upper(), cell.first));
+        QCOMPARE(mpConsole->buffer.getHoveredLink(), link);
+        QCOMPARE(upper()->cursor().shape(), Qt::PointingHandCursor);
     }
 
     // A note has nothing for a click to do, so a press on it selects as it would on any text

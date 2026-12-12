@@ -94,6 +94,8 @@ struct TMarkdownBlock
     quint8 list = 0;
     Marker marker = Marker::None;
     Task task = Task::None;
+    // A task's place among its message's tasks, from 1 in the order sent: what a change to its box names it by
+    quint16 taskNumber = 0;
     quint8 section = 0;
     bool open = false;
     // The buffer dropped the first row of a wrapped line, where the grid wrote its marker. contentStart cannot say so:
@@ -131,6 +133,8 @@ public:
     quint32 begin(const QString& id, TMarkdownMark mark, TMarkdownTableHints hints, quint32 stillInUse, quint32 alsoStillInUse);
     // The message whose mark changed, or 0 when no message has that id
     quint32 change(const QString& id, TMarkdownMark mark);
+    // The message an id names, or 0
+    quint32 named(const QString& id) const { return mMessageById.value(id); }
     quint32 current() const { return mLastMessage; }
     TMarkdownMark mark(quint32 message) const { return mRecords.value(message).mark; }
     QString id(quint32 message) const { return mRecords.value(message).id; }
@@ -272,6 +276,7 @@ private:
     bool mSectionStartsOpen = false;
     QList<OpenItem> mItems;
     quint8 mItemsQuote = 0;
+    quint16 mTasks = 0;
     bool mInFence = false;
     QChar mFenceMarker;
     int mFenceLength = 0;

@@ -33,7 +33,9 @@
 #include "HostManager.h"
 #include "TCommandLine.h"
 #include "TCaretNavigation.h"
+#include "TConsoleAnnouncements.h"
 #include "TDocumentPanes.h"
+#include "TDocumentSections.h"
 #include "TDocumentView.h"
 #include "TDebug.h"
 #include "TDockWidget.h"
@@ -270,6 +272,7 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
     }
     connect(&mpModel->mNotifier, &TConsoleModelNotifier::linkCharactersChanged, this, &TConsole::repaintPanes);
     connect(&mpModel->mNotifier, &TConsoleModelNotifier::linesChanged, this, &TConsole::markLinesDirty);
+    connect(&mpModel->mNotifier, &TConsoleModelNotifier::markdownTaskChanged, this, &TConsole::announceTaskChange);
     connect(&mpModel->mNotifier, &TConsoleModelNotifier::newLinesWritten, this, &TConsole::showNewLines);
     connect(&mpModel->mNotifier, &TConsoleModelNotifier::timeStampsToggled, this, &TConsole::applyTimeStamps);
     connect(&mpModel->mNotifier, &TConsoleModelNotifier::bufferCleared, this, &TConsole::bufferCleared);
@@ -2110,6 +2113,28 @@ bool TConsole::moveCursor(int x, int y)
 void TConsole::markSelectionDirty()
 {
     markLinesDirty(std::min(P_begin.y(), P_end.y()), std::max(P_begin.y(), P_end.y()));
+}
+
+void TConsole::announceTaskChange(const int row)
+{
+    // Arriving text, so for a player who has that read out
+    if (!mpHost || !consoleAnnouncements::wanted(*mpHost, getType() == MainConsole)) {
+        return;
+    }
+    // A task that came in this packet is still to be read with its other new lines, in the state this left it
+    // Scrolled back, the upper pane stops and the lower one reads what arrives
+    if (!(documentShown() ? mpDocument->readOut(row) : mUpperPane->readOut(row) || mLowerPane->readOut(row))) {
+        return;
+    }
+    // Inside a folded section it is heard, with its state, when the player unfolds the section
+    if (documentShown() && mpDocument->upper()->sections().hidden(buffer, row)) {
+        return;
+    }
+    QStringList rows;
+    for (int line = buffer.paragraphHead(row), last = buffer.paragraphLast(row); line <= last; ++line) {
+        rows.append(buffer.spokenLine(line).trimmed());
+    }
+    mudlet::self()->announce(rows.join(QChar::Space), QString(), true);
 }
 
 void TConsole::markLinesDirty(const int firstLine, const int lastLine)

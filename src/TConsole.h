@@ -181,6 +181,8 @@ public:
     void markSelectionDirty();
     // Repaint the given buffer lines in both panes.
     void markLinesDirty(int firstLine, int lastLine);
+    // A screen reader hears the task on this row with its new state: the box changing is seen, not heard
+    void announceTaskChange(int row);
     void raiseMudletMousePressOrReleaseEvent(QMouseEvent*, const bool);
     void setFontSize(int);
     // Ctrl+wheel and Ctrl+= / Ctrl+- / Ctrl+0: the game window steps the profile's display font, a user window its own

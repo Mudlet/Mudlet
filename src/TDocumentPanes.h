@@ -54,6 +54,8 @@ public:
     void scrollTo(int line, int column = -1);
     // Unfolds any section that hides the row, as for a search hit on it
     void revealRow(int row);
+    // Whether the row was among the new lines already read out to a screen reader
+    bool readOut(int row) const;
     // Scrolls the least that shows the row in the upper view, opening or closing the split as scrolling does
     void showRow(int row, int column);
     void clearSplit();

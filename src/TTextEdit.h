@@ -103,6 +103,8 @@ public:
     void endDrag() { mMouseTracking = false; }
     void focusInEvent(QFocusEvent* event) override;
     int imageTopLine();
+    // Whether the row was among the new lines already read out to a screen reader
+    bool readOut(int row) const;
     bool hasSelectedText() const;
     int bufferScrollDown(int lines);
     // Not used:    void setConsoleFgColor(int r, int g, int b) { mFgColor = QColor(r, g, b); }
