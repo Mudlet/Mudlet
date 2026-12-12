@@ -440,7 +440,7 @@ else - joins the same rule by carrying `uiDesign::scmProp_menuButton`
 (`uiMenuButton`). Face, hairline, corner, padding and content height are the
 push button's. The property is opt-in because a tool button without it is
 whatever its window makes of it; the editor's forms carry several that paint
-themselves. The connection dialog's Copy button is the one that has it today.
+themselves. The connection dialog's Copy and New buttons are the ones that have it today.
 Assigning a sheet to the button takes the room for the words with it, since the
 label is laid out in the whole of the contents rectangle: the rule's own
 `padding-right` of `scmButtonPaddingHorizontal + scmInputDropDownWidth` is what
@@ -2868,7 +2868,7 @@ readable-but-wrong tone would otherwise pass.
 **`test/functional_tests/ConnectionDialogStyleTest.cpp`** holds the
 connection dialog's two tabs and its buttons to the recipes: both containers
 holding a button carry a sheet with the push button rules in it, Copy carries
-`uiMenuButton` and is named by a rule of its own, Connect is still the dialog's
+`uiMenuButton` and is named by a rule of its own, New carries it too with New and Import from file... in its menu, Connect is still the dialog's
 default button, is drawn on the same face as Offline with only its word in
 semibold and does not carry `uiPrimaryButton`, and the New button's top edge is read off a grab of the window and has to
 be the design's hairline rather than a platform bevel. Both pages carry a sheet built on

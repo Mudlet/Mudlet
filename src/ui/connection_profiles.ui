@@ -411,7 +411,7 @@
              </widget>
             </item>
             <item>
-             <widget class="QPushButton" name="new_profile_button">
+             <widget class="QToolButton" name="new_profile_button">
               <property name="sizePolicy">
                <sizepolicy hsizetype="Expanding" vsizetype="Preferred">
                 <horstretch>0</horstretch>
@@ -426,6 +426,12 @@
               </property>
               <property name="text">
                <string>New</string>
+              </property>
+              <property name="popupMode">
+               <enum>QToolButton::MenuButtonPopup</enum>
+              </property>
+              <property name="toolButtonStyle">
+               <enum>Qt::ToolButtonFollowStyle</enum>
               </property>
              </widget>
             </item>

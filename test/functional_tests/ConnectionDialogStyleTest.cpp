@@ -262,6 +262,16 @@ private slots:
         QVERIFY2(carried.contains(qsl("copyProfile")) && carried.contains(qsl("copyProfileSettingsOnly")),
                  qPrintable(qsl("the Copy button no longer carries both of its actions, so the accessible names set on their widget have nowhere to land: it holds %1").arg(carried.join(qsl(", ")))));
 
+        QVERIFY2(pDialog->new_profile_button->property(uiDesign::scmProp_menuButton).toBool(), "the New button does not say it is a tool button standing on a form as a button, so no rule reaches it");
+        QCOMPARE(pDialog->new_profile_button->popupMode(), QToolButton::MenuButtonPopup);
+        QMenu* pNewMenu = pDialog->new_profile_button->menu();
+        QVERIFY2(pNewMenu, "the New button carries no menu of its own, so Import has nowhere to be offered");
+        QStringList newRows;
+        for (const QAction* pAction : pNewMenu->actions()) {
+            newRows << pAction->objectName();
+        }
+        QCOMPARE(newRows, (QStringList{qsl("newProfile"), qsl("importProfiles")}));
+
         // Asked of the style rather than clicked: a popup menu on macOS runs an
         // event loop of its own that a test cannot get back out of
         QStyleOptionToolButton copyOption;
@@ -300,7 +310,7 @@ private slots:
 
         // A platform bevel is a gradient that lands nowhere near this tone; the
         // top edge's middle is a straight run of the line, not its rounded corner
-        QPushButton* pNew = pDialog->new_profile_button;
+        QToolButton* pNew = pDialog->new_profile_button;
         QVERIFY2(pNew->isVisible() && pNew->width() > 8, "the New button is not on show to be measured");
         const QImage shot = pDialog->grab().toImage();
         const qreal shotRatio = shot.devicePixelRatio();

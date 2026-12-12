@@ -23,6 +23,7 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 
+#include "MudletWebImport.h"
 #include "ui_connection_profiles.h"
 #include <functional>
 #include <optional>
@@ -142,6 +143,10 @@ public slots:
     void slot_cancel();
     void slot_copyProfile();
     void slot_copyOnlySettingsOfProfile();
+    void slot_importProfiles();
+    // Adds the profiles in a .zip from Mudlet Web or another computer's Mudlet
+    void importProfilesFrom(const QString& archivePathFileName);
+    bool importingProfiles() const { return mImportingProfiles; }
     void indicatePackagesInstallOnConnect(QStringList packages);
 
 
@@ -149,6 +154,8 @@ protected:
     bool eventFilter(QObject*, QEvent*) override;
     bool event(QEvent*) override;
     void showEvent(QShowEvent*) override;
+    void dragEnterEvent(QDragEnterEvent*) override;
+    void dropEvent(QDropEvent*) override;
     void loadPasswordFromSettings(const QString& profile_name);
     void ensurePasswordLoadedThenConnect(bool alsoConnect);
     bool hasPendingKeychainOperation(const QString& profile_name) const;
@@ -161,6 +168,7 @@ private:
     QString getDescription(const QString& profile_name) const;
     bool validateConnect();
     bool validateProfile();
+    void finishImport(const MudletWebImport::Result&);
     void loadProfile(bool alsoConnect);
     void copyProfileSettingsOnly(const QString& oldname, const QString& newname);
     bool extractSettingsFromProfile(pugi::xml_document& newProfile, const QString& copySettingsFrom);
@@ -257,6 +265,7 @@ private:
 
     QStringList mProfileList;
     QAction* mpCopyProfile = nullptr;
+    QAction* mpImportProfiles = nullptr;
     // switches the profiles list between the user's own games and the full catalog
     QTabBar* mpTabBar = nullptr;
     ProfileChipDelegate* mpProfileChipDelegate = nullptr;
@@ -268,6 +277,7 @@ private:
     // Up while a copy fills in the new profile: stops selecting it from blanking and re-reading the
     // password, and stops validateProfile() flagging the half-filled form
     bool mCopyingProfile = false;
+    bool mImportingProfiles = false;
     // true while a profile is selected or refreshed programmatically, so that
     // it is not mistaken for the user picking a game from the list
     bool mProgrammaticProfileSelection = false;
