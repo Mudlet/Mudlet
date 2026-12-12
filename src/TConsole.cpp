@@ -2586,6 +2586,9 @@ void TConsole::slot_searchBufferUp()
         if (found) {
             // Set first, so that a trim as the scroll opens the split screen moves it with the match
             mCurrentSearchResult = searchY;
+            if (documentShown()) {
+                mpDocument->revealRow(searchY);
+            }
             // Rows on the page can be any height, so those below a hit could push it off; there its own paragraph goes last
             scrollTo(std::min(searchY + (documentShown() ? 1 : 3), buffer.getLastLineNumber()), firstHit + static_cast<int>(mSearchQuery.size()) - 1);
             mUpperPane->forceUpdate();
@@ -2637,6 +2640,9 @@ void TConsole::slot_searchBufferDown()
         if (found) {
             // Set first, so that a trim as the scroll opens the split screen moves it with the match
             mCurrentSearchResult = searchY;
+            if (documentShown()) {
+                mpDocument->revealRow(searchY);
+            }
             // Rows on the page can be any height, so those below a hit could push it off; there its own paragraph goes last
             scrollTo(std::min(searchY + (documentShown() ? 1 : 3), buffer.getLastLineNumber()), firstHit + static_cast<int>(mSearchQuery.size()) - 1);
             mUpperPane->forceUpdate();
