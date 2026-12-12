@@ -32,6 +32,8 @@
 #include "Host.h"
 #include "HostManager.h"
 #include "TCommandLine.h"
+#include "TDocumentPanes.h"
+#include "TDocumentView.h"
 #include "TDebug.h"
 #include "TDockWidget.h"
 #include "TEvent.h"
@@ -823,6 +825,11 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
 
     mpHScrollBar->hide();
 
+    if (mType == MainConsole && TDocumentPanes::wanted()) {
+        mpDocument = new TDocumentPanes(this, splitter, mpScrollBar);
+        setDocumentShown(true);
+    }
+
     //enable horizontal scrollbar in ErrorConsole
     if (mType == ErrorConsole) {
         mHScrollBarEnabled = true;
@@ -910,6 +917,9 @@ TConsole::~TConsole()
     // the buffer notifying a half-destroyed widget for the whole of this
     // teardown, so drop them up front.
     disconnect(&mpModel->mNotifier, nullptr, this, nullptr);
+    // Its views listen to the model too, and would rebuild against this half-destroyed console
+    delete mpDocument;
+    mpDocument = nullptr;
 
     // Backstop: TMainConsole deregisters sub-consoles it destroys, but one can also die with the
     // widget it was created into, e.g. a scroll box.
@@ -1024,7 +1034,7 @@ void TConsole::resizeEvent(QResizeEvent* event)
     }
 
     // Sync Host dimensions on resize so wraps and NAWS reflect the current pane width.
-    const QSize upperPane = (mType & MainConsole) && mUpperPane ? mUpperPane->drawableSize() : QSize();
+    const QSize upperPane = (mType & MainConsole) && mUpperPane ? (documentShown() ? mpDocument->upper()->size() : mUpperPane->drawableSize()) : QSize();
     if (!upperPane.isEmpty()) {
         syncHostScreenDimensions(upperPane.width(), -1);
 
@@ -1490,6 +1500,9 @@ bool TConsole::usesWheel(const bool up)
     if ((mType & (UserWindow | SubConsole)) && !mScrollingEnabled) {
         return false;
     }
+    if (documentShown()) {
+        return mpDocument->usesWheel(up);
+    }
     // scrollUp() queues its scroll back, so a scrollDown() in between can hide the split and leave the pane scrolled back behind it
     if (!mLowerPane->isHidden() || !mUpperPane->mIsTailMode) {
         return true;
@@ -1498,10 +1511,43 @@ bool TConsole::usesWheel(const bool up)
     return up && mUpperPane->imageTopLine() != 0;
 }
 
+bool TConsole::documentShown() const
+{
+    return mpDocument && mpDocument->shown();
+}
+
+void TConsole::setDocumentShown(const bool shown)
+{
+    if (!mpDocument || shown == mpDocument->shown()) {
+        return;
+    }
+    if (shown) {
+        clearSplit();
+        mUpperPane->hide();
+        mLowerPane->hide();
+        disconnect(mpScrollBar, &QAbstractSlider::valueChanged, mUpperPane, &TTextEdit::slot_scrollBarMoved);
+        mpDocument->setShown(true);
+        return;
+    }
+    mpDocument->setShown(false);
+    connect(mpScrollBar, &QAbstractSlider::valueChanged, mUpperPane, &TTextEdit::slot_scrollBarMoved);
+    mUpperPane->show();
+    clearSplit();
+    mUpperPane->updateScrollBar(buffer.mCursorY);
+}
+
+int TConsole::pageRows() const
+{
+    return documentShown() ? mpDocument->pageRows() : mUpperPane->getScreenHeight();
+}
+
 bool TConsole::scrollDown(int lines)
 {
     if ((mType & (UserWindow | SubConsole)) && !mScrollingEnabled) {
         return false;
+    }
+    if (documentShown()) {
+        return mpDocument->scrollDown(lines);
     }
 
     const bool scrolledBack = usesWheel(false);
@@ -1524,6 +1570,9 @@ bool TConsole::scrollDown(int lines)
 
 bool TConsole::scrollUp(int lines)
 {
+    if (documentShown()) {
+        return usesWheel(true) && mpDocument->scrollUp(lines);
+    }
     if (!usesWheel(true)) {
         return false;
     }
@@ -1539,10 +1588,14 @@ bool TConsole::scrollUp(int lines)
     return true;
 }
 
-void TConsole::scrollTo(int line)
+void TConsole::scrollTo(int line, const int column)
 {
     // A buffer is never drawn, so it never shows itself scrolled back - as TNullConsoleFrontend has it
     if (mType == Buffer || ((mType & (UserWindow | SubConsole)) && !mScrollingEnabled)) {
+        return;
+    }
+    if (documentShown()) {
+        mpDocument->scrollTo(line, column);
         return;
     }
 
@@ -1609,10 +1662,13 @@ void TConsole::reset()
 
 void TConsole::insertText(const QString& text)
 {
+    const qsizetype rowsBefore = buffer.lineBuffer.size();
     const auto result = mpModel->insertText(text);
     if (result.appended) {
-        mUpperPane->showNewLines();
-        mLowerPane->showNewLines();
+        showNewLines();
+    } else if (documentShown() && buffer.lineBuffer.size() != rowsBefore) {
+        // A line break in the text puts rows in the middle of the buffer, which no row range describes
+        mpDocument->contentEdited();
     } else {
         markLinesDirty(result.firstLine, result.lastLine);
     }
@@ -1942,6 +1998,9 @@ void TConsole::refreshView() const
     mLowerPane->setFont(font());
     mLowerPane->updateScreenView();
     mLowerPane->forceUpdate();
+    if (documentShown()) {
+        mpDocument->restyle();
+    }
 }
 
 void TConsole::raiseFontChangeEvent()
@@ -2013,6 +2072,10 @@ void TConsole::markSelectionDirty()
 
 void TConsole::markLinesDirty(const int firstLine, const int lastLine)
 {
+    if (documentShown()) {
+        mpDocument->rowsChanged(firstLine, lastLine);
+        return;
+    }
     mUpperPane->markLinesDirty(firstLine, lastLine);
     mLowerPane->markLinesDirty(firstLine, lastLine);
 }
@@ -2101,6 +2164,10 @@ void TConsole::showCommandEcho(const TConsoleModel::CommandEcho& echo)
         showNewLines();
         return;
     case TConsoleModel::CommandEcho::Kind::PromptLine:
+        if (documentShown()) {
+            mpDocument->rowsChanged(echo.firstLine, echo.lastLine);
+            return;
+        }
         mUpperPane->needUpdate(echo.firstLine, echo.lastLine);
         mLowerPane->needUpdate(echo.firstLine, echo.lastLine);
         return;
@@ -2109,6 +2176,10 @@ void TConsole::showCommandEcho(const TConsoleModel::CommandEcho& echo)
 
 void TConsole::showNewLines()
 {
+    if (documentShown()) {
+        mpDocument->showNewLines();
+        return;
+    }
     mUpperPane->showNewLines();
     mLowerPane->showNewLines();
 }
@@ -2143,8 +2214,7 @@ void TConsole::printDebugLine(const QString& text, const QColor& foreground, con
 void TConsole::printFormatted(const QString& text, const std::vector<TChar>& formatting, const TLinkStore& sourceLinkStore)
 {
     buffer.appendFormatted(text, formatting, sourceLinkStore);
-    mUpperPane->showNewLines();
-    mLowerPane->showNewLines();
+    showNewLines();
 
     mpModel->mirrorToStdOut(text);
 }
@@ -2409,6 +2479,11 @@ void TConsole::openSearch()
 
 void TConsole::focusOnSearchResultAndAnnounce(int searchX, int searchY)
 {
+    // The document view has no caret yet, but the line is still read out
+    if (documentShown()) {
+        mudlet::self()->announce(buffer.lineBuffer[searchY]);
+        return;
+    }
     mpHost->setCaretEnabled(true);
     mUpperPane->initializeCaret();
     moveCursor(searchX, searchY);
@@ -2451,9 +2526,13 @@ void TConsole::slot_searchBufferUp()
     bool found = false;
     for (int searchY = mCurrentSearchResult - 1; searchY >= 0; --searchY) {
         int searchX = -1;
+        int firstHit = -1;
         do {
             searchX = buffer.lineBuffer[searchY].indexOf(mSearchQuery, searchX + 1, ((mSearchOptions & enums::BufferSearchOptionCaseSensitive) ? Qt::CaseSensitive : Qt::CaseInsensitive));
             if (searchX > -1) {
+                if (firstHit < 0) {
+                    firstHit = searchX;
+                }
                 buffer.applyAttribute(QPoint(searchX, searchY), QPoint(searchX + mSearchQuery.size(), searchY), TChar::Found, true);
                 if (mpHost->getF3SearchEnabled()) {
                     focusOnSearchResultAndAnnounce(searchX, searchY);
@@ -2465,8 +2544,12 @@ void TConsole::slot_searchBufferUp()
         if (found) {
             // Set first, so that a trim as the scroll opens the split screen moves it with the match
             mCurrentSearchResult = searchY;
-            scrollTo(std::min(searchY + 3, buffer.getLastLineNumber()));
+            // Rows on the page can be any height, so those below a hit could push it off; there its own paragraph goes last
+            scrollTo(std::min(searchY + (documentShown() ? 1 : 3), buffer.getLastLineNumber()), firstHit + static_cast<int>(mSearchQuery.size()) - 1);
             mUpperPane->forceUpdate();
+            if (documentShown()) {
+                mpDocument->forceUpdate();
+            }
             return;
         }
     }
@@ -2494,9 +2577,13 @@ void TConsole::slot_searchBufferDown()
     bool found = false;
     for (int searchY = mCurrentSearchResult + 1; searchY < buffer.lineBuffer.size(); ++searchY) {
         int searchX = -1;
+        int firstHit = -1;
         do {
             searchX = buffer.lineBuffer[searchY].indexOf(mSearchQuery, searchX + 1, ((mSearchOptions & enums::BufferSearchOptionCaseSensitive) ? Qt::CaseSensitive : Qt::CaseInsensitive));
             if (searchX > -1) {
+                if (firstHit < 0) {
+                    firstHit = searchX;
+                }
                 buffer.applyAttribute(QPoint(searchX, searchY), QPoint(searchX + mSearchQuery.size(), searchY), TChar::Found, true);
                 if (mpHost->getF3SearchEnabled()) {
                     focusOnSearchResultAndAnnounce(searchX, searchY);
@@ -2508,8 +2595,12 @@ void TConsole::slot_searchBufferDown()
         if (found) {
             // Set first, so that a trim as the scroll opens the split screen moves it with the match
             mCurrentSearchResult = searchY;
-            scrollTo(std::min(searchY + 3, buffer.getLastLineNumber()));
+            // Rows on the page can be any height, so those below a hit could push it off; there its own paragraph goes last
+            scrollTo(std::min(searchY + (documentShown() ? 1 : 3), buffer.getLastLineNumber()), firstHit + static_cast<int>(mSearchQuery.size()) - 1);
             mUpperPane->forceUpdate();
+            if (documentShown()) {
+                mpDocument->forceUpdate();
+            }
             return;
         }
     }
@@ -2550,7 +2641,9 @@ void TConsole::syncHostScreenDimensions(const int paneWidthPx, const int paneHei
     }
     const QFontMetrics metrics(mUpperPane->font());
     int cols = mpHost->mScreenWidth;
-    if (paneWidthPx >= 0 && metrics.averageCharWidth() > 0) {
+    if (paneWidthPx >= 0 && documentShown()) {
+        cols = qMax(40, mpDocument->upper()->columnsFor(paneWidthPx));
+    } else if (paneWidthPx >= 0 && metrics.averageCharWidth() > 0) {
         cols = qMax(40, paneWidthPx / metrics.averageCharWidth());
     }
     int rows = mpHost->mScreenHeight;
@@ -2655,6 +2748,11 @@ void TConsole::setCompactInputLine(const bool state)
 
 void TConsole::repaintPanes() const
 {
+    if (documentShown()) {
+        // A link's look is baked into the paragraphs laid out with it
+        mpDocument->dropLayouts();
+        return;
+    }
     // Queued, not painted here: a flood of lines carrying selected links would
     // otherwise paint the whole pane once per line
     mUpperPane->updateScreenView();
@@ -3000,6 +3098,15 @@ void TConsole::setProxyForFocus(TCommandLine* pCommandLine)
 // At present this only supports/works on the main console
 void TConsole::setCaretMode(bool enabled)
 {
+    // The document view has no caret yet; Host has already taken caret mode as on, so it is put back
+    if (documentShown()) {
+        if (enabled && mpHost) {
+            mpHost->setCaretEnabled(false);
+            //: Shown in the main console when the caret mode key is pressed while the console shows formatted text (the document view), which does not have caret mode yet
+            mpHost->postMessage(tr("[ INFO ]  - Caret mode is not available in the document view yet."));
+        }
+        return;
+    }
     mUpperPane->updateCaret();
     mLowerPane->updateCaret();
 
@@ -3123,6 +3230,9 @@ void TConsole::slot_clearSearchResults()
     buffer.clearSearchHighlights();
     mUpperPane->forceUpdate();
     mLowerPane->forceUpdate();
+    if (documentShown()) {
+        mpDocument->forceUpdate();
+    }
 }
 
 // forceUpdate() rather than update(): a plain repaint is served from the pane's
@@ -3130,6 +3240,10 @@ void TConsole::slot_clearSearchResults()
 // only null in the constructor window, before they are built.
 void TConsole::slot_hyperlinkVisibilityChanged()
 {
+    // A concealment can take a whole line out of the middle of the buffer, with no other signal
+    if (documentShown()) {
+        mpDocument->contentEdited();
+    }
     if (mUpperPane) {
         mUpperPane->forceUpdate();
     }
@@ -3170,6 +3284,10 @@ void TConsole::handleLinesOverflowEvent(const int lineCount)
 
 void TConsole::clearSplit()
 {
+    if (documentShown()) {
+        mpDocument->clearSplit();
+        return;
+    }
     mLowerPane->mCursorY = buffer.size();
     mLowerPane->hide();
     buffer.mCursorY = buffer.size();
@@ -3194,7 +3312,7 @@ void TConsole::raiseMudletResizeEvent()
     // and the profile is being switched away from causes a zero column count
     // even though the TConsole is not actually resized - so don't raise the
     // Mudlet TEvent in that case:
-    auto characterDimensions = QSize(mUpperPane->getColumnCount(), mUpperPane->getRowCount());
+    auto characterDimensions = documentShown() ? mpDocument->upper()->nominalGridSize() : QSize(mUpperPane->getColumnCount(), mUpperPane->getRowCount());
     if (!characterDimensions.width()) {
         return;
     }
@@ -3256,6 +3374,9 @@ void TConsole::applyTimeStamps()
     // These hardly do anything now - just forces a redraw
     mUpperPane->toggleTimeStamps(state);
     mLowerPane->toggleTimeStamps(state);
+    if (documentShown()) {
+        mpDocument->restyle();
+    }
 
     if (mType == TConsole::MainConsole) {
         // Update and send out the NAWS data:

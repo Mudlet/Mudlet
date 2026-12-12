@@ -525,3 +525,11 @@ When a chunk from the game carries 16 lines or more, `TIngestPipeline` (`src/TIn
 | `ingestThread` | `MUDLET_INGEST_THREAD` | `true` | `false` (or `0`, `false` or `off` in the environment) turns the worker off, and the main thread parses everything as it did before it existed. |
 
 `MUDLET_INGEST_THREAD=verify` has the main thread parse every line as well and warn `TBuffer ingest worker MISMATCH` for any line the worker made differently. Under `MUDLET_TEST_MODE` the main thread waits for the worker rather than parse a line itself, so that a spec's burst is parsed ahead whatever the scheduling; the ingest worker specs in `src/mudlet-lua/tests/Telnet_spec.lua` feed the same lines one per chunk and all in one chunk and require the same buffer from both.
+
+## Developer switch: the document view
+
+The main console's document view, which draws Markdown from the game as proportional prose with headings, lists, quotes, code panels and rules, is unfinished and off unless switched on. It takes the grid's place for every profile opened while the switch is on; mini consoles and user windows stay on the grid. It does not take the mouse yet (no selection, copy, link clicks or context menu), and has no caret mode, screen reader text interface or copy as image, so a screen reader user should leave it off.
+
+| `Mudlet.ini` key | Environment variable | Default | Meaning |
+| --- | --- | --- | --- |
+| `documentView` | `MUDLET_DOCUMENT_VIEW` | `false` | `1`, `true`, `on` or `yes` shows the document view in place of the main console's grid; `0`, `false`, `off` or `no` keeps the grid. Any other value keeps the grid and logs a warning. The environment, when set, wins over `Mudlet.ini`. |

@@ -58,6 +58,7 @@ class dlgMapper;
 class Host;
 class TTextEdit;
 class TCommandLine;
+class TDocumentPanes;
 class TDockWidget;
 class TLabel;
 class TScrollBox;
@@ -140,11 +141,17 @@ public:
     // Whether a wheel turn that way is the console's: never with scrolling disabled; always while scrolled back, so it
     // keeps the wheel until back at its bottom; otherwise only up, with lines above the screen. False lets it go on to the parent
     bool usesWheel(bool up);
+    // Whether the document view shows in place of the grid panes
+    bool documentShown() const;
+    void setDocumentShown(bool shown);
+    // Lines a page key scrolls by
+    int pageRows() const;
     // Return what usesWheel() did before the scroll; scrollUp() also does nothing when that was false
     bool scrollDown(int lines);
     bool scrollUp(int lines);
     // To an absolute buffer position, as the scroll bar does, splitting the screen if it is not split yet
-    void scrollTo(int line);
+    // The column, where given, is the character on the line before `line` that must be in view
+    void scrollTo(int line, int column = -1);
     void print(const QString& msg);
     void print(const char*);
     // timeStampOverride keeps the arrival time for held-back content being replayed; csmNoTimeStamp stamps it now.
@@ -249,6 +256,8 @@ public:
     TBuffer& buffer;
     std::unique_ptr<TGlyphCache> mpGlyphCache;
     TTextEdit* mUpperPane = nullptr;
+    // The document view, made only for a main console and only when TDocumentPanes::wanted()
+    TDocumentPanes* mpDocument = nullptr;
     TTextEdit* mLowerPane = nullptr;
 
     QToolButton* emergencyStop = nullptr;
