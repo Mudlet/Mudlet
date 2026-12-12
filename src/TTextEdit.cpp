@@ -644,31 +644,9 @@ void TTextEdit::showNewLines()
 
         // content has been added
         for (int i = previousOldScrollPos; i < mOldScrollPos; i++) {
-            const QString& lineText = mpBuffer->line(i);
-            const auto lineStart = newLines.size();
-            const TLineFormat* format = i >= 0 && i < static_cast<int>(mpBuffer->buffer.size()) ? &mpBuffer->buffer.at(i) : nullptr;
-            if (!format) {
-                newLines.append(lineText);
-            } else if (format->uniform() && format->size() >= static_cast<size_t>(lineText.size())) {
-                if (!format->front().isSilenced()) {
-                    newLines.append(lineText);
-                }
-            } else {
-                const QStringView text(lineText);
-                const auto formattedLength = std::min(lineText.size(), static_cast<qsizetype>(format->size()));
-                auto attribute = format->cbegin();
-                qsizetype audibleStart = 0;
-                for (qsizetype column = 0; column < formattedLength; ++column, ++attribute) {
-                    if (attribute->isSilenced()) {
-                        if (column > audibleStart) {
-                            newLines.append(text.sliced(audibleStart, column - audibleStart));
-                        }
-                        audibleStart = column + 1;
-                    }
-                }
-                newLines.append(text.sliced(audibleStart));
-            }
-            if (lineText.isEmpty() || newLines.size() > lineStart) {
+            const QString spoken = mpBuffer->spokenLine(i);
+            newLines.append(spoken);
+            if (!spoken.isEmpty() || mpBuffer->line(i).isEmpty()) {
                 newLines.append('\n');
             }
         }
