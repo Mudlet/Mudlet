@@ -584,11 +584,13 @@ void Line::emphasis(const int from, const int to)
                 any = true;
             }
         }
+        // Bold alone is also set for bright colours, so a headless app reads BoldAsked as the text's own bold
+        const TChar::AttributeFlags set = flag == TChar::Bold ? (TChar::Bold | TChar::BoldAsked) : TChar::AttributeFlags(flag);
         int depth = 0;
         for (int j = from; any && j < to; ++j) {
             depth += opened[static_cast<size_t>(j - from)];
             if (depth > 0) {
-                mFlags[static_cast<size_t>(j)] |= flag;
+                mFlags[static_cast<size_t>(j)] |= set;
             }
         }
     }
