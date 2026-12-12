@@ -32,11 +32,14 @@
 // dictionary, which init() requires to be there, knowing "look".
 
 #include <QClipboard>
+#include <QInputMethodEvent>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPointer>
+#include <QScrollBar>
 #include <QTemporaryDir>
 #include <QTextBlock>
+#include <QtMath>
 #include <QtTest/QtTest>
 #include <algorithm>
 
@@ -438,6 +441,76 @@ private slots:
 
         QCOMPARE(pCommandLine->toPlainText(), qsl("pasted"));
         QVERIFY(pCommandLine->playerTypedLine());
+    }
+
+    void test_editingNearTheEndOfAScrolledLine_data()
+    {
+        QTest::addColumn<QString>("edit");
+        QTest::newRow("typed key") << qsl("key");
+        QTest::newRow("paste") << qsl("paste");
+        QTest::newRow("input method") << qsl("input method");
+    }
+
+    // The key, paste or commit is laid out only once spell check has marked it, but Qt scrolls to the caret
+    // before that, and the line's old layout has no place for a caret past where the text used to end
+    void test_editingNearTheEndOfAScrolledLine()
+    {
+        QFETCH(QString, edit);
+        TCommandLine* pCommandLine = freshCommandLine();
+        QVERIFY(pCommandLine);
+        QTest::keyClicks(pCommandLine, qsl("look at the very long line of text that wraps onto the next row of this line"));
+        QTest::keyClick(pCommandLine, Qt::Key_Left);
+        QVERIFY2(pCommandLine->verticalScrollBar()->value() > 0, "the line did not scroll, so Qt never tries to bring the caret into view");
+
+        if (edit == qsl("key")) {
+            QTest::keyClicks(pCommandLine, qsl("x"));
+        } else if (edit == qsl("paste")) {
+            QGuiApplication::clipboard()->setText(qsl("x"));
+            QTest::keySequence(pCommandLine, QKeySequence::Paste);
+        } else {
+            QInputMethodEvent commit;
+            commit.setCommitString(qsl("x"));
+            QApplication::sendEvent(pCommandLine, &commit);
+        }
+
+        QVERIFY(pCommandLine->toPlainText().endsWith(qsl("linxe")));
+        QVERIFY(pCommandLine->viewport()->rect().contains(pCommandLine->cursorRect()));
+    }
+
+    // Unwrapping a row moves the lines below it up, so they must be repainted where they now are
+    void test_unwrappingARowRepaintsTheLinesBelowIt()
+    {
+        TCommandLine* pCommandLine = freshCommandLine();
+        QVERIFY(pCommandLine);
+        QTest::keyClicks(pCommandLine, qsl("look at "));
+        for (int keys = 0; keys < 500 && pCommandLine->document()->firstBlock().lineCount() < 2; ++keys) {
+            QTest::keyClick(pCommandLine, Qt::Key_X);
+        }
+        QCOMPARE(pCommandLine->document()->firstBlock().lineCount(), 2);
+        for (int lines = 0; lines < 3; ++lines) {
+            QTest::keyClick(pCommandLine, Qt::Key_Return, Qt::ShiftModifier);
+            QTest::keyClicks(pCommandLine, qsl("ab"));
+        }
+        // More rows than fit both before and after the Backspace, so neither centering the rows nor scrolling repaints the whole line anyway
+        const int rowHeight = qCeil(pCommandLine->document()->firstBlock().layout()->lineAt(0).height());
+        pCommandLine->resize(pCommandLine->width(), 3 * rowHeight);
+        pCommandLine->moveCursor(QTextCursor::Start);
+        QTextCursor endOfFirstLine(pCommandLine->document()->firstBlock());
+        endOfFirstLine.movePosition(QTextCursor::EndOfBlock);
+        pCommandLine->setTextCursor(endOfFirstLine);
+        const QRect caret = pCommandLine->cursorRect();
+        const QRect wrappedRow(0, caret.top(), pCommandLine->viewport()->width(), caret.height());
+        QVERIFY2(pCommandLine->viewport()->rect().contains(wrappedRow), "the wrapped row is not in view, so a stale copy of it could not be seen");
+
+        QSignalSpy repaints(pCommandLine, &QPlainTextEdit::updateRequest);
+        QTest::keyClick(pCommandLine, Qt::Key_Backspace);
+
+        QCOMPARE(pCommandLine->document()->firstBlock().lineCount(), 1);
+        QRegion repainted;
+        for (const QList<QVariant>& repaint : std::as_const(repaints)) {
+            repainted += repaint.at(0).toRect();
+        }
+        QVERIFY2((QRegion(wrappedRow) - repainted).isEmpty(), "the row the line unwrapped from was not repainted, so it still shows the text that left it");
     }
 
     // Shift pressed alone for a capital is part of the run, not an edit
