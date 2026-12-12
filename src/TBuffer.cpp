@@ -216,11 +216,11 @@ void appendHtmlEscaped(QString& s, const QChar* text, const qsizetype length)
     qsizetype runStart = 0;
     for (qsizetype i = 0; i < length; ++i) {
         const char16_t c = text[i].unicode();
-        if (c != u'<' && c != u'>') {
+        if (c != u'<' && c != u'>' && c != u'&') {
             continue;
         }
         s.append(text + runStart, i - runStart);
-        s.append(c == u'<' ? QLatin1StringView("&lt;") : QLatin1StringView("&gt;"));
+        s.append(c == u'<' ? QLatin1StringView("&lt;") : c == u'>' ? QLatin1StringView("&gt;") : QLatin1StringView("&amp;"));
         runStart = i + 1;
     }
     s.append(text + runStart, length - runStart);
