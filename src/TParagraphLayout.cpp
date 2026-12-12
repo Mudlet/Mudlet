@@ -20,6 +20,8 @@
 #include "TParagraphLayout.h"
 
 #include "TBuffer.h"
+#include "TTableColumns.h"
+#include "TTableRowLayout.h"
 
 #include <QFontMetrics>
 #include <QPainter>
@@ -88,10 +90,8 @@ QString markerFor(const TMarkdownBlock& block)
 
 } // namespace
 
-TParagraphLayout::TParagraphLayout(const TBuffer& buffer, const int head, const TDocumentStyle& style, const int width, const bool showTimeStamps)
+TParagraphLayout::TParagraphLayout(const TBuffer& buffer, const int head, const TDocumentStyle& style)
 : mStyle(style)
-, mWidth(width)
-, mShowTimeStamps(showTimeStamps)
 {
     const int last = buffer.paragraphLast(head);
     for (int row = head; row <= last; ++row) {
@@ -118,11 +118,29 @@ TParagraphLayout::TParagraphLayout(const TBuffer& buffer, const int head, const 
         mSegments.push_back({static_cast<int>(mText.size()), static_cast<int>(rowText.size()) - from, row, from});
         mText.append(QStringView(rowText).mid(from));
     }
-    if (block && !drawnAsSent(mKind)) {
-        // The tag counts from the paragraph's text as markdownParagraphText() gives it
-        const int tagStart = buffer.wrapsFromPreviousLine(head) ? 0 : buffer.markdownHeadIndent(head);
-        mDrawStart = std::clamp(block->contentStart + tagStart - headStart, 0, static_cast<int>(mText.size()));
+    if (!block) {
+        return;
     }
+    // The tag counts from the paragraph's text as markdownParagraphText() gives it
+    const int shift = (buffer.wrapsFromPreviousLine(head) ? 0 : buffer.markdownHeadIndent(head)) - headStart;
+    const int size = static_cast<int>(mText.size());
+    if (!drawnAsSent(mKind)) {
+        mDrawStart = std::clamp(block->contentStart + shift, 0, size);
+    }
+    if (mKind == Kind::TableHeader || mKind == Kind::TableRow) {
+        for (const TMarkdownCell& cell : block->cells) {
+            const int start = std::clamp(cell.start + shift, 0, size);
+            mCells.append({start, std::clamp(cell.length, 0, size - start)});
+        }
+    }
+}
+
+TParagraphLayout::TParagraphLayout(const TBuffer& buffer, const int head, const TDocumentStyle& style, const int width, const bool showTimeStamps, const TTableColumns* columns)
+: TParagraphLayout(buffer, head, style)
+{
+    mWidth = width;
+    mShowTimeStamps = showTimeStamps;
+    const TMarkdownBlock* block = buffer.markdownBlock(head);
     if (showTimeStamps && !hasNoText(mKind)) {
         mTimeStamp = buffer.timeStampText(head);
     }
@@ -137,24 +155,20 @@ TParagraphLayout::TParagraphLayout(const TBuffer& buffer, const int head, const 
         return;
     }
 
-    const QString display = mText.mid(mDrawStart);
-    QList<QTextLayout::FormatRange> formats;
-    for (int position = 0; position < display.size();) {
-        const TChar* character = charAt(buffer, head, position + mDrawStart);
-        int end = position + 1;
-        if (character) {
-            mBlinking = mBlinking || character->isBlinking() || character->isFastBlinking();
-            for (; end < display.size(); ++end) {
-                const TChar* next = charAt(buffer, head, end + mDrawStart);
-                if (!next || next->foregroundRgba() != character->foregroundRgba() || next->backgroundRgba() != character->backgroundRgba()
-                    || next->allDisplayAttributes() != character->allDisplayAttributes() || next->linkIndex() != character->linkIndex()) {
-                    break;
-                }
+    if (columns && (mKind == Kind::TableHeader || mKind == Kind::TableDelimiter || mKind == Kind::TableRow)) {
+        mTableSerial = columns->serial;
+        if (!columns->widths.isEmpty()) {
+            mLeft = leftEdgeFor(mKind, block, style, showTimeStamps);
+            if (mKind != Kind::TableDelimiter) {
+                mpRow = std::make_unique<TTableRowLayout>(*this, buffer, head, mCells, *columns, mKind == Kind::TableHeader, mLeft);
+                mHeight = mpRow->height();
             }
-            formats.append({position, end - position, formatOf(*character, buffer)});
+            return;
         }
-        position = end;
     }
+
+    const QString display = mText.mid(mDrawStart);
+    const QList<QTextLayout::FormatRange> formats = formatRuns(buffer, head, mDrawStart, static_cast<int>(display.size()));
 
     mLeft = leftEdgeFor(mKind, block, style, showTimeStamps);
     mLayout.setText(display);
@@ -175,6 +189,13 @@ TParagraphLayout::TParagraphLayout(const TBuffer& buffer, const int head, const 
     }
     mLayout.endLayout();
     mHeight = static_cast<int>(std::ceil(y));
+}
+
+TParagraphLayout::~TParagraphLayout() = default;
+
+QString TParagraphLayout::displayText() const
+{
+    return mpRow ? mpRow->text() : mLayout.text();
 }
 
 bool TParagraphLayout::matches(const TBuffer& buffer, const int head) const
@@ -273,47 +294,34 @@ QTextCharFormat TParagraphLayout::formatOf(const TChar& character, const TBuffer
     return format;
 }
 
-void TParagraphLayout::draw(QPainter& painter, const QPointF& origin, const TBuffer& buffer, const int head, const qreal blinkOpacity, const qreal fastBlinkOpacity) const
+QList<QTextLayout::FormatRange> TParagraphLayout::formatRuns(const TBuffer& buffer, const int head, const int from, const int length)
 {
-    Q_ASSERT_X(matches(buffer, head), "TParagraphLayout::draw()", "drawn at a row the buffer no longer has it at");
-    painter.save();
-    const qreal barLeft = mStyle.sideMargin + (mShowTimeStamps ? mStyle.timeStampWidth : 0);
-    if (mKind == Kind::Code) {
-        const qreal panelLeft = mLeft - mStyle.sideMargin;
-        painter.fillRect(QRectF(origin.x() + panelLeft, origin.y(), mWidth - panelLeft, mHeight), mStyle.codePanel);
+    QList<QTextLayout::FormatRange> formats;
+    for (int position = 0; position < length;) {
+        const TChar* character = charAt(buffer, head, position + from);
+        int end = position + 1;
+        if (character) {
+            mBlinking = mBlinking || character->isBlinking() || character->isFastBlinking();
+            for (; end < length; ++end) {
+                const TChar* next = charAt(buffer, head, end + from);
+                if (!next || next->foregroundRgba() != character->foregroundRgba() || next->backgroundRgba() != character->backgroundRgba()
+                    || next->allDisplayAttributes() != character->allDisplayAttributes() || next->linkIndex() != character->linkIndex()) {
+                    break;
+                }
+            }
+            formats.append({position, end - position, formatOf(*character, buffer)});
+        }
+        position = end;
     }
-    for (int level = 0; level < mQuote; ++level) {
-        painter.fillRect(QRectF(origin.x() + barLeft + level * mStyle.quoteIndent, origin.y(), mStyle.quoteBarWidth, mHeight), mStyle.quoteBar);
-    }
-    if (mKind == Kind::Rule) {
-        painter.fillRect(QRectF(origin.x() + mLeft, origin.y() + mHeight / 2, mWidth - mLeft - mStyle.sideMargin, 1), mStyle.rule);
-    }
-    if (mLayout.lineCount() == 0) {
-        painter.restore();
-        return;
-    }
+    return formats;
+}
 
-    const QTextLine first = mLayout.lineAt(0);
-    const qreal baseline = origin.y() + first.y() + first.ascent();
-    if (!mTimeStamp.isEmpty()) {
-        painter.setFont(mStyle.mono);
-        painter.setPen(mStyle.timeStamp);
-        painter.drawText(QPointF(origin.x() + mStyle.sideMargin, baseline), mTimeStamp);
-    }
-    if (!mMarker.isEmpty()) {
-        const QFontMetricsF metrics(mStyle.prose);
-        const TChar* character = charAt(buffer, head, mDrawStart);
-        painter.setFont(mStyle.prose);
-        painter.setPen(character ? character->foreground() : mStyle.foreground);
-        const qreal right = mLeft - metrics.horizontalAdvance(QChar::Space);
-        painter.drawText(QPointF(origin.x() + right - metrics.horizontalAdvance(mMarker), baseline), mMarker);
-    }
-
+QList<QTextLayout::FormatRange> TParagraphLayout::overlayRuns(const TBuffer& buffer, const int head, const int from, const int length, const qreal blinkOpacity, const qreal fastBlinkOpacity) const
+{
     // What the buffer's characters say now, over what they said when the paragraph was laid out
     QList<QTextLayout::FormatRange> overlays;
-    const int length = static_cast<int>(mLayout.text().size());
     for (int position = 0; position < length; ++position) {
-        const TChar* character = charAt(buffer, head, position + mDrawStart);
+        const TChar* character = charAt(buffer, head, position + from);
         if (!character) {
             continue;
         }
@@ -345,6 +353,57 @@ void TParagraphLayout::draw(QPainter& painter, const QPointF& origin, const TBuf
         format.setBackground(background);
         overlays.append({position, 1, format});
     }
+    return overlays;
+}
+
+void TParagraphLayout::draw(QPainter& painter, const QPointF& origin, const TBuffer& buffer, const int head, const qreal blinkOpacity, const qreal fastBlinkOpacity) const
+{
+    Q_ASSERT_X(matches(buffer, head), "TParagraphLayout::draw()", "drawn at a row the buffer no longer has it at");
+    painter.save();
+    const qreal barLeft = mStyle.sideMargin + (mShowTimeStamps ? mStyle.timeStampWidth : 0);
+    if (mKind == Kind::Code) {
+        const qreal panelLeft = mLeft - mStyle.sideMargin;
+        painter.fillRect(QRectF(origin.x() + panelLeft, origin.y(), mWidth - panelLeft, mHeight), mStyle.codePanel);
+    }
+    for (int level = 0; level < mQuote; ++level) {
+        painter.fillRect(QRectF(origin.x() + barLeft + level * mStyle.quoteIndent, origin.y(), mStyle.quoteBarWidth, mHeight), mStyle.quoteBar);
+    }
+    if (mKind == Kind::Rule) {
+        painter.fillRect(QRectF(origin.x() + mLeft, origin.y() + mHeight / 2, mWidth - mLeft - mStyle.sideMargin, 1), mStyle.rule);
+    }
+    if (mpRow) {
+        if (!mTimeStamp.isEmpty()) {
+            painter.setFont(mStyle.mono);
+            painter.setPen(mStyle.timeStamp);
+            painter.drawText(QPointF(origin.x() + mStyle.sideMargin, origin.y() + mpRow->firstBaseline()), mTimeStamp);
+        }
+        painter.setPen(mStyle.foreground);
+        mpRow->draw(painter, origin, buffer, head, blinkOpacity, fastBlinkOpacity);
+        painter.restore();
+        return;
+    }
+    if (mLayout.lineCount() == 0) {
+        painter.restore();
+        return;
+    }
+
+    const QTextLine first = mLayout.lineAt(0);
+    const qreal baseline = origin.y() + first.y() + first.ascent();
+    if (!mTimeStamp.isEmpty()) {
+        painter.setFont(mStyle.mono);
+        painter.setPen(mStyle.timeStamp);
+        painter.drawText(QPointF(origin.x() + mStyle.sideMargin, baseline), mTimeStamp);
+    }
+    if (!mMarker.isEmpty()) {
+        const QFontMetricsF metrics(mStyle.prose);
+        const TChar* character = charAt(buffer, head, mDrawStart);
+        painter.setFont(mStyle.prose);
+        painter.setPen(character ? character->foreground() : mStyle.foreground);
+        const qreal right = mLeft - metrics.horizontalAdvance(QChar::Space);
+        painter.drawText(QPointF(origin.x() + right - metrics.horizontalAdvance(mMarker), baseline), mMarker);
+    }
+
+    const QList<QTextLayout::FormatRange> overlays = overlayRuns(buffer, head, mDrawStart, static_cast<int>(mLayout.text().size()), blinkOpacity, fastBlinkOpacity);
     painter.setPen(mStyle.foreground);
     mLayout.draw(&painter, origin, overlays);
     painter.restore();
@@ -365,6 +424,10 @@ TParagraphLayout::Cell TParagraphLayout::cellAt(const QPointF& point) const
 {
     Cell cell;
     cell.inTimeStamp = !mTimeStamp.isEmpty() && point.x() < mStyle.sideMargin + mStyle.timeStampWidth;
+    if (mpRow) {
+        cellOf(mpRow->positionAt(point, cell.onText), cell.row, cell.column);
+        return cell;
+    }
     const int length = static_cast<int>(mLayout.text().size());
     if (mLayout.lineCount() == 0 || length == 0) {
         cellOf(mDrawStart, cell.row, cell.column);
@@ -386,6 +449,9 @@ TParagraphLayout::Cell TParagraphLayout::cellAt(const QPointF& point) const
 
 QRectF TParagraphLayout::cellRect(const int row, const int column) const
 {
+    if (mpRow) {
+        return mpRow->rectOf(textPositionOf(row, column));
+    }
     const int length = static_cast<int>(mLayout.text().size());
     if (mLayout.lineCount() == 0) {
         return QRectF(mLeft, 0, 1, mHeight);
@@ -395,9 +461,10 @@ QRectF TParagraphLayout::cellRect(const int row, const int column) const
     if (!line.isValid()) {
         line = mLayout.lineAt(mLayout.lineCount() - 1);
     }
-    const qreal left = line.cursorToX(position);
-    const qreal right = position < line.textStart() + line.textLength() ? line.cursorToX(position + 1) : left + 1;
-    return QRectF(left, line.y(), std::max<qreal>(1, right - left), line.height());
+    const qreal from = line.cursorToX(position);
+    const qreal to = position < line.textStart() + line.textLength() ? line.cursorToX(position + 1) : from + 1;
+    // The position after a right-to-left character is on its left
+    return QRectF(std::min(from, to), line.y(), std::max<qreal>(1, std::abs(to - from)), line.height());
 }
 
 int TParagraphLayout::estimatedHeight(const TBuffer& buffer, const int head, const TDocumentStyle& style, const int width)
@@ -409,6 +476,12 @@ int TParagraphLayout::estimatedHeight(const TBuffer& buffer, const int head, con
     }
     if (kind == Kind::Rule) {
         return style.ruleHeight;
+    }
+    if (kind == Kind::TableDelimiter) {
+        return 0;
+    }
+    if (kind == Kind::TableHeader || kind == Kind::TableRow) {
+        return style.bodyLineHeight + 2 * style.tableRowPadding + 1;
     }
     int averageWidth = style.monoCellWidth;
     int lineSpacing = style.monoLineSpacing;
@@ -427,4 +500,19 @@ int TParagraphLayout::estimatedHeight(const TBuffer& buffer, const int head, con
     }
     const int lines = std::max(1, static_cast<int>(std::ceil(characters * averageWidth / textWidth)));
     return lines * lineSpacing;
+}
+
+QList<int> TParagraphLayout::naturalCellWidths(const TBuffer& buffer, const int head, const TDocumentStyle& style)
+{
+    const TMarkdownBlock* block = buffer.markdownBlock(head);
+    if (!block || (block->kind != Kind::TableHeader && block->kind != Kind::TableRow)) {
+        return {};
+    }
+    TParagraphLayout rejoined(buffer, head, style);
+    return TTableRowLayout::naturalWidths(rejoined, buffer, head, block->kind == Kind::TableHeader);
+}
+
+int TParagraphLayout::tableTextWidth(const TDocumentStyle& style, const int width, const bool showTimeStamps)
+{
+    return std::max(0, width - 2 * style.sideMargin - (showTimeStamps ? style.timeStampWidth : 0));
 }

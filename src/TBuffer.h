@@ -1394,6 +1394,8 @@ public:
     void clearGroupSelection(const QString& group, const QString& exceptValue);
     void applyPendingSelectionStyling();
     void updateLinkCharacters(int linkIndex, int fromLine = 0);
+    // The bold and italic any of the link's states draws its text with, which can widen it
+    TChar::AttributeFlags linkFontFlags(int linkIndex) const;
     int getHoveredLink() const { return mCurrentHoveredLinkIndex; }
     int getActiveLink() const { return mCurrentActiveLinkIndex; }
     int getFocusedLink() const { return mCurrentFocusedLinkIndex; }
