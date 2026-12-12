@@ -11663,6 +11663,9 @@ void TBuffer::decodeMarkdownOSC(QStringView sequence)
         // The line under way stays in the message it began in, and held lines are still to be committed in theirs
         markdown.mMessages.begin(id, mark, hints, (lineUnderWay && markdown.mLineInMarkdown) ? markdown.mLineMessage : 0, markdown.mOpenMessage);
         markdown.mOn = true;
+        if (mpModel) {
+            emit mpModel->mNotifier.markdownStarted();
+        }
         if (!lineUnderWay) {
             endOpenMarkdownMessage();
             markdown.mLineInMarkdown = true;

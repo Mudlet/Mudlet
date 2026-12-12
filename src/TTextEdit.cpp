@@ -566,6 +566,12 @@ void TTextEdit::showNewLines()
     }
 }
 
+void TTextEdit::skipUnannouncedLines()
+{
+    mOldScrollPos = mpBuffer->getLastLineNumber();
+    mLinesTrimmedAtOldScrollPos = mpBuffer->linesTrimmedTotal();
+}
+
 void TTextEdit::scrollTo(int line)
 {
     // Protect against modifying mIsTailMode on the lower pane where it would

@@ -512,6 +512,9 @@ Host::Host(int port, const QString& hostname, const QString& login, const QStrin
     mServerWrapFlushTimer.setSingleShot(true);
     mServerWrapFlushTimer.setInterval(TBuffer::csmServerWrapFlushDelayMs);
     connect(&mpMainConsoleModel->mNotifier, &TConsoleModelNotifier::serverWrapLineHeld, &mServerWrapFlushTimer, qOverload<>(&QTimer::start));
+    // Queued: the main window changes, and says so below the packet's text, once that packet is taken in rather than
+    // inside one of its triggers
+    connect(&mpMainConsoleModel->mNotifier, &TConsoleModelNotifier::markdownStarted, this, &Host::slot_formattedTextArrived, Qt::QueuedConnection);
     connect(&mServerWrapFlushTimer, &QTimer::timeout, this, [this]() {
         // closeChildren() has emergency-stopped the triggers, and a line held
         // after it re-arms this timer:
@@ -7116,6 +7119,42 @@ void Host::setEnableMarkdown(const bool state)
         finalizeMainConsole();
     }
     mTelnet.sendMarkdownCapability();
+    updateMainWindowView();
+}
+
+void Host::setPageLayoutEnabled(const bool enabled)
+{
+    mPageLayoutEnabled = enabled;
+    updateMainWindowView();
+}
+
+void Host::updateMainWindowView()
+{
+    consoleFrontend()->showPageLayout(pageLayoutWanted());
+}
+
+void Host::slot_formattedTextArrived()
+{
+    if (mFormattedTextSeen) {
+        return;
+    }
+    // Queued, it can still arrive in a trigger's nested event loop, where the notice would join the game's unfinished line,
+    // or while a table waits for its widths, which the notice would land above
+    const TMarkdown* pMarkdown = mpMainConsoleModel->buffer.markdown();
+    if (mpMainConsoleModel->mTriggerEngineMode || (pMarkdown && pMarkdown->mParser.holdsLines())) {
+        QTimer::singleShot(100ms, this, &Host::slot_formattedTextArrived);
+        return;
+    }
+    mFormattedTextSeen = true;
+    if (!pageLayoutWanted() || !hasConsoleView() || consoleFrontend()->pageLayoutShown()) {
+        return;
+    }
+    updateMainWindowView();
+    //: The text of the checkbox in Settings, Main display, Display options that turns the page layout off; translate it as that checkbox is
+    const QString checkbox = tr("Lay formatted text out as a page");
+    //: Shown once in a profile's main window, the first time its game sends formatted text (Markdown), when the main window starts laying that text out as a page. %1 is the checkbox's own text; "Settings, Main display, Display options" names the dialog, its page and the section the checkbox is in, and must match their translations.
+    postMessage(
+            tr("[ INFO ]  - This game sends formatted text, so the main window now lays it out as a page. To turn this off, uncheck \"%1\" in Settings, Main display, Display options.").arg(checkbox));
 }
 
 void Host::setEnableClosedCaption(const bool state)

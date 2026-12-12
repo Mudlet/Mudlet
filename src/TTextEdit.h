@@ -71,6 +71,8 @@ public:
     void showContextMenu(const QPoint& globalPosition) override;
     void drawForeground(QPainter&, const QRect&);
     void showNewLines();
+    // Counts every line up to now as read out, for a pane shown again after another view did the reading
+    void skipUnannouncedLines();
     void forceUpdate() override;
     void stopDragScroll();
     // Records that the text of these buffer lines changed where it stands,

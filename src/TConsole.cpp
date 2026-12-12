@@ -826,10 +826,12 @@ TConsole::TConsole(Host* pH, const QString& name, const ConsoleType type, QWidge
 
     mpHScrollBar->hide();
 
-    if (mType == MainConsole && TDocumentPanes::wanted()) {
+    if (mType == MainConsole) {
         mpDocument = new TDocumentPanes(this, splitter, mpScrollBar);
         connect(mpDocument, &TDocumentPanes::splitChanged, this, &TConsole::slot_adjustAccessibleNames);
-        setDocumentShown(true);
+        if (TDocumentPanes::wanted() || (mpHost && mpHost->pageLayoutWanted())) {
+            setDocumentShown(true);
+        }
     }
 
     //enable horizontal scrollbar in ErrorConsole
@@ -1530,6 +1532,17 @@ void TConsole::setDocumentShown(const bool shown)
     if (!mpDocument || shown == mpDocument->shown()) {
         return;
     }
+    // Both views count lines and columns in the buffer, so the place in the scrollback and the caret carry across
+    const bool following = documentShown() ? mpDocument->followsNewLines() : mUpperPane->mIsTailMode;
+    // Read now: closing either view's split puts it back at the newest line
+    const int place = buffer.mCursorY;
+    const bool caretMode = mpHost && mpHost->caretEnabled();
+    const int caretLine = caretPane()->caret().mCaretLine;
+    const int caretColumn = caretPane()->caret().mCaretColumn;
+    // Turned off while caretPane() still names the view that holds the keyboard
+    if (caretMode) {
+        mpHost->setCaretEnabled(false);
+    }
     // A selection belongs to the view it was made in; left behind, Copy would take text the player cannot see
     clearSelection();
     if (shown) {
@@ -1538,13 +1551,31 @@ void TConsole::setDocumentShown(const bool shown)
         mLowerPane->hide();
         disconnect(mpScrollBar, &QAbstractSlider::valueChanged, mUpperPane, &TTextEdit::slot_scrollBarMoved);
         mpDocument->setShown(true);
-        return;
+    } else {
+        mpDocument->setShown(false);
+        connect(mpScrollBar, &QAbstractSlider::valueChanged, mUpperPane, &TTextEdit::slot_scrollBarMoved);
+        mUpperPane->show();
+        clearSplit();
+        mUpperPane->updateScrollBar(buffer.mCursorY);
+        // The document view read out what came while it showed
+        mUpperPane->skipUnannouncedLines();
+        mLowerPane->skipUnannouncedLines();
+        mUpperPane->updateScreenView();
+        mUpperPane->reportGridSize();
+        if (mpHost) {
+            mpHost->updateDisplayDimensions();
+        }
     }
-    mpDocument->setShown(false);
-    connect(mpScrollBar, &QAbstractSlider::valueChanged, mUpperPane, &TTextEdit::slot_scrollBarMoved);
-    mUpperPane->show();
-    clearSplit();
-    mUpperPane->updateScrollBar(buffer.mCursorY);
+    // Only once the view shows, as one that is hidden has no height to scroll in
+    if (!following) {
+        scrollTo(place);
+    }
+    slot_adjustAccessibleNames();
+    if (caretMode) {
+        mpHost->setCaretEnabled(true);
+        // Turning caret mode on starts the caret at the newest line
+        caretPane()->caret().setPosition(caretLine, caretColumn);
+    }
 }
 
 int TConsole::pageRows() const
