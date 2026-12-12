@@ -678,6 +678,28 @@ private:
     bool iac = false;
     bool iac2 = false;
     bool insb = false;
+    // Whether the text for TBuffer is inside an ANSI string sequence (OSC, DCS, SOS, PM or APC), by
+    // TBuffer::translateToPlainText()'s rules: the BEL that ends one is its terminator and not a bell.
+    // Fed every byte cTelnet puts into cleandata, a replay's too, as both reach the same TBuffer state; the
+    // carriage return slot_timerPosting() adds is left out, as it ends nothing (endsStringSequence()).
+    class StringSequenceTracker
+    {
+    public:
+        void feed(const char* bytes, size_t length);
+        void feed(const char byte) { feed(&byte, 1); }
+        bool open() const { return mOpen; }
+        void reset()
+        {
+            mOpen = false;
+            mEscapePending = false;
+        }
+
+    private:
+        bool mOpen = false;
+        // The last byte fed was an ESC, which the next one can make an introducer or, inside a sequence, a String Terminator
+        bool mEscapePending = false;
+    };
+    StringSequenceTracker mStringSequence;
     // Set once a subnegotiation passes the size cap: drop the rest of it until
     // IAC SE instead of buffering or leaking the unterminated payload.
     bool mDiscardingOversizedSubnegotiation = false;
