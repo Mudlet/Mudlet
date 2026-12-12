@@ -325,6 +325,165 @@ private slots:
         }
     }
 
+    void test_aStubsDotSitsOnItsLine_data()
+    {
+        QTest::addColumn<double>("zoom");
+        QTest::addColumn<double>("pixelRatio");
+        QTest::addColumn<bool>("antialias");
+        QTest::addColumn<int>("direction");
+        // One cell east of the centre, so with a fractional cell the room's centre is off the pixel grid too
+        QTest::addColumn<int>("roomX");
+
+        QTest::newRow("antialiased, whole cells") << 5.0 << 1.0 << true << int(DIR_EAST) << 0;
+        QTest::newRow("antialiased, fractional cells") << 5.3 << 1.0 << true << int(DIR_EAST) << 1;
+        QTest::newRow("antialiased, fractional cells, northeast") << 5.3 << 1.0 << true << int(DIR_NORTHEAST) << 1;
+        QTest::newRow("antialiased, fractional cells, 2x") << 5.3 << 2.0 << true << int(DIR_EAST) << 1;
+        QTest::newRow("antialiased, fractional cells, 1.5x, south") << 4.7 << 1.5 << true << int(DIR_SOUTH) << 1;
+        QTest::newRow("antialiased, fractional cells, 1.5x, southwest") << 4.7 << 1.5 << true << int(DIR_SOUTHWEST) << 1;
+        QTest::newRow("aliased, fractional cells, 2x, northwest") << 5.3 << 2.0 << false << int(DIR_NORTHWEST) << 1;
+    }
+
+    // The dot is drawn once and stamped at each stub's end, so it must land on the end at any cell size and pixel
+    // ratio, and nothing of the stub may show anywhere but along it
+    void test_aStubsDotSitsOnItsLine()
+    {
+        QFETCH(double, zoom);
+        QFETCH(double, pixelRatio);
+        QFETCH(bool, antialias);
+        QFETCH(int, direction);
+        QFETCH(int, roomX);
+
+        TMap* pMap = map();
+        pMap->mapClear();
+        pMap->mCustomEnvColors[kEnvRoom] = roomColour();
+        const int areaId = pMap->mpRoomDB->addArea(qsl("Stub Dot Area"));
+        QVERIFY(areaId > 0);
+        QVERIFY(addRoomAt(kPlayerRoomId, areaId, 0, kPlayerRoomY));
+        QVERIFY(addRoomAt(kStubRoomId, areaId, roomX, 0));
+        TRoom* pRoom = pMap->mpRoomDB->getRoom(kStubRoomId);
+        pRoom->setExitStub(direction, true);
+        QVERIFY(pRoom->exitStubs.contains(direction));
+        pRoom->mBorderThickness = 0;
+        pRoom->mBorderColor = QColor();
+        pMap->mRoomIdHash[pMap->mProfileName] = kPlayerRoomId;
+        pMap->mNewMove = false;
+        pMap->setDefaultAreaShown(false);
+
+        // A small room, so the stub keeps its half cell and its line shows between the room and the dot
+        mpHost->mRoomSize = 0.3;
+        mpHost->mRoomBorderSize = 10.0;
+        mpHost->mLineSize = 100.0;
+        mpHost->mMapperUseAntiAlias = antialias;
+        mpHost->mMapperShowGrid = false;
+        mpHost->mMapperShowRoomBorders = false;
+        mpHost->mMapperCenterSmallAreas = false;
+        mpHost->mBgColor_2 = QColor(Qt::black);
+        mpHost->mFgColor_2 = exitColour();
+        mpHost->mMapInfoContributors.clear();
+
+        if (!pMap->mapper()) {
+            mpHost->showHideOrCreateMapper(false);
+        }
+        QVERIFY(pMap->mapper());
+        T2DMap* p2dMap = pMap->mapper()->mp2dMap;
+        QVERIFY(p2dMap);
+        p2dMap->init();
+        p2dMap->resize(kWidgetWidth, kWidgetHeight);
+        p2dMap->mRoomID = kPlayerRoomId;
+        p2dMap->mShiftMode = true;
+        p2dMap->mPick = false;
+        p2dMap->mAreaID = areaId;
+        p2dMap->mMapCenterX = 0;
+        p2dMap->mMapCenterY = 0;
+        p2dMap->mMapCenterZ = 0;
+        p2dMap->mMultiSelectionSet.clear();
+        p2dMap->mShowRoomID = false;
+        p2dMap->mBubbleMode = false;
+        pMap->mpRoomDB->getArea(areaId)->set2DMapZoom(zoom);
+
+        QPixmap target(QSize(kWidgetWidth, kWidgetHeight) * pixelRatio);
+        target.setDevicePixelRatio(pixelRatio);
+        target.fill(Qt::black);
+        p2dMap->render(&target, QPoint(), QRegion(), QWidget::DrawWindowBackground);
+        const QImage frame = target.toImage();
+        const QString frameTag = QString::fromLatin1(QTest::currentDataTag());
+
+        const double cell = p2dMap->mRoomWidth;
+        // The cell is a float
+        QVERIFY(qAbs(cell - kWidgetHeight / zoom) < 1e-3);
+        QVERIFY2(!frameTag.contains(qsl("fractional")) || std::abs(cell - std::round(cell)) > 0.05, "a fractional row drew whole cells");
+
+        // In logical pixels. The room is the only orange; the stub is the only colour with no red in it, and how
+        // much of it a pixel holds is its green, as it is blended over black
+        QPointF roomSum;
+        int roomPixels = 0;
+        QVector<std::pair<QPointF, double>> stubPixels;
+        for (int y = 0; y < frame.height(); ++y) {
+            for (int x = 0; x < frame.width(); ++x) {
+                const QColor pixel = frame.pixelColor(x, y);
+                const QPointF at = QPointF(x + 0.5, y + 0.5) / pixelRatio;
+                if (pixel.red() > 200 && qAbs(pixel.green() - 128) < 40 && pixel.blue() < 40) {
+                    roomSum += at;
+                    ++roomPixels;
+                } else if (pixel.red() < 40 && pixel.green() > 24) {
+                    stubPixels.append({at, pixel.green() / 255.0});
+                }
+            }
+        }
+        if (roomPixels == 0 || stubPixels.isEmpty()) {
+            QFAIL(qPrintable(
+                    qsl("%1 pixels of the room and %2 of the stub show - the frame is at %3").arg(QString::number(roomPixels), QString::number(stubPixels.size()), saveFrame(frame, frameTag))));
+        }
+
+        const QPointF centre = roomSum / roomPixels;
+        const QVector3D step = TMap::scmUnitVectors.value(direction);
+        const QPointF unit = QPointF(step.x(), step.y()) / std::hypot(step.x(), step.y());
+        const QPointF normal(-unit.y(), unit.x());
+        const double halfCell = 0.5 * cell * std::hypot(step.x(), step.y());
+        const QPointF end = centre + QPointF(step.x(), step.y()) * 0.5 * cell;
+        const double dotRadius = 0.1 * cell;
+
+        // The dot is round and the line runs through its middle, so across the line the stub balances on it;
+        // along it, the dot's far edge is where the stub stops
+        double weight = 0.0;
+        double across = 0.0;
+        double farthest = 0.0;
+        double strayDistance = 0.0;
+        QPointF stray;
+        for (const auto& [at, w] : std::as_const(stubPixels)) {
+            const QPointF d = at - centre;
+            const double along = QPointF::dotProduct(d, unit);
+            const double side = QPointF::dotProduct(d, normal);
+            weight += w;
+            across += w * side;
+            if (w > 0.5) {
+                farthest = std::max(farthest, along);
+            }
+            // Whatever is further from the line than the dot's edge, or past the dot, is not the stub
+            const double off = std::max(std::abs(side) - dotRadius, along - (halfCell + dotRadius));
+            if (w > 0.25 && off > strayDistance) {
+                strayDistance = off;
+                stray = at;
+            }
+        }
+        across /= weight;
+
+        constexpr double tolerance = 1.5;
+        if (strayDistance > tolerance) {
+            QFAIL(qPrintable(qsl("the stub shows at (%1, %2), %3 pixels from where it runs - the frame is at %4")
+                                     .arg(QString::number(stray.x(), 'f', 1), QString::number(stray.y(), 'f', 1), QString::number(strayDistance, 'f', 1), saveFrame(frame, frameTag))));
+        }
+        if (std::abs(across) > 0.5 || std::abs(farthest - (halfCell + dotRadius)) > tolerance) {
+            QFAIL(qPrintable(qsl("the dot ends %1 pixels out and leans %2 off the line, where the stub ends at (%3, %4) and its dot %5 out - the frame is at %6")
+                                     .arg(QString::number(farthest, 'f', 2),
+                                          QString::number(across, 'f', 2),
+                                          QString::number(end.x(), 'f', 1),
+                                          QString::number(end.y(), 'f', 1),
+                                          QString::number(halfCell + dotRadius, 'f', 2),
+                                          saveFrame(frame, frameTag))));
+        }
+    }
+
     void test_aRefusedStubIsReportedInTheErrorsConsole()
     {
         QSignalSpy printed(mpHost, &Host::signal_errorConsolePrint);

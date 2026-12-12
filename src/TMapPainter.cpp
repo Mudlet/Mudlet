@@ -2489,26 +2489,61 @@ void TMapPainter::paintRoomExits(QPainter& painter,
     if (!stubBatches.isEmpty()) {
         const QPen savePen = painter.pen();
         const QBrush saveBrush = painter.brush();
+        const qreal dotRx = cStubDotRadius * mRoomWidth;
+        const qreal dotRy = cStubDotRadius * mRoomHeight;
+        const qreal dpr = painter.device() ? painter.device()->devicePixelRatioF() : 1.0;
+        const QTransform transform = painter.transform();
+        // A pixmap lands on whole device pixels, so a stamp only stands in for the ellipse under a plain shift
+        const bool stamp = transform.type() <= QTransform::TxTranslate;
+        const QTransform toLogical = transform.inverted();
+        constexpr int csmPhases = 8;
+        const QSize stampSize = QSizeF(std::ceil((2.0 * dotRx + 2.0) * dpr) + 1.0, std::ceil((2.0 * dotRy + 2.0) * dpr) + 1.0).toSize();
         for (const StubBatch& batch : std::as_const(stubBatches)) {
             painter.setPen(batch.pen);
             painter.drawLines(batch.lines);
-            // The dot drawn once and stamped: far cheaper than an antialiased ellipse apiece, and thousands of
-            // ellipses in one path fill slower still
-            const qreal dotRx = cStubDotRadius * mRoomWidth;
-            const qreal dotRy = cStubDotRadius * mRoomHeight;
-            const qreal dpr = painter.device() ? painter.device()->devicePixelRatioF() : 1.0;
-            QPixmap dotPixmap((QSizeF(2.0 * dotRx + 2.0, 2.0 * dotRy + 2.0) * dpr).toSize());
-            dotPixmap.setDevicePixelRatio(dpr);
-            dotPixmap.fill(Qt::transparent);
-            {
-                QPainter dotPainter(&dotPixmap);
-                dotPainter.setRenderHint(QPainter::Antialiasing, painter.testRenderHint(QPainter::Antialiasing));
-                dotPainter.setPen(Qt::NoPen);
-                dotPainter.setBrush(batch.pen.color());
-                dotPainter.drawEllipse(QPointF(dotRx + 1.0, dotRy + 1.0), dotRx, dotRy);
+            if (!stamp) {
+                painter.setPen(Qt::NoPen);
+                painter.setBrush(batch.pen.color());
+                for (const QPointF& dot : batch.dots) {
+                    QPainterPath dotPath;
+                    dotPath.addEllipse(dot, dotRx, dotRy);
+                    painter.drawPath(dotPath);
+                }
+                continue;
             }
+            // The dot drawn once per eighth of a device pixel it can be offset by, and stamped: far cheaper than
+            // an ellipse apiece, and thousands of ellipses in one path fill slower still
+            QHash<int, QPixmap> stamps;
             for (const QPointF& dot : batch.dots) {
-                painter.drawPixmap(QPointF(dot.x() - dotRx - 1.0, dot.y() - dotRy - 1.0), dotPixmap);
+                const QPointF corner = (transform.map(dot) - QPointF(dotRx + 1.0, dotRy + 1.0)) * dpr;
+                int cornerX = static_cast<int>(std::floor(corner.x()));
+                int cornerY = static_cast<int>(std::floor(corner.y()));
+                int phaseX = qRound((corner.x() - cornerX) * csmPhases);
+                int phaseY = qRound((corner.y() - cornerY) * csmPhases);
+                if (phaseX == csmPhases) {
+                    phaseX = 0;
+                    ++cornerX;
+                }
+                if (phaseY == csmPhases) {
+                    phaseY = 0;
+                    ++cornerY;
+                }
+                QPixmap& dotPixmap = stamps[phaseX * csmPhases + phaseY];
+                if (dotPixmap.isNull()) {
+                    dotPixmap = QPixmap(stampSize);
+                    dotPixmap.setDevicePixelRatio(dpr);
+                    dotPixmap.fill(Qt::transparent);
+                    QPainter dotPainter(&dotPixmap);
+                    dotPainter.setRenderHint(QPainter::Antialiasing, painter.testRenderHint(QPainter::Antialiasing));
+                    dotPainter.setPen(Qt::NoPen);
+                    dotPainter.setBrush(batch.pen.color());
+                    // Filled as a path, as the dot was before it was stamped: an aliased drawEllipse() covers other pixels
+                    const QPointF offset = QPointF(phaseX, phaseY) / (csmPhases * dpr);
+                    QPainterPath dotPath;
+                    dotPath.addEllipse(QRectF(QPointF(1.0, 1.0) + offset, QSizeF(2.0 * dotRx, 2.0 * dotRy)));
+                    dotPainter.drawPath(dotPath);
+                }
+                painter.drawPixmap(toLogical.map(QPointF(cornerX, cornerY) / dpr), dotPixmap);
             }
         }
         painter.setPen(savePen);
