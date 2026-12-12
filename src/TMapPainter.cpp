@@ -1886,6 +1886,14 @@ void TMapPainter::paintRoomExits(QPainter& painter,
     // Every room with custom lines on this level, wherever it is; roomsToPaint holds them all, and the
     // loop below paints those that are not hidden and whose lines reach the widget.
     const QSet<int>& customLineRooms = pArea->getCustomLineRoomsForZ(zLevel);
+    // Exit stubs, gathered by pen and drawn together after the loop: one call each for the lines and the dots
+    struct StubBatch
+    {
+        QPen pen;
+        QVector<QLineF> lines;
+        QVector<QPointF> dots;
+    };
+    QVector<StubBatch> stubBatches;
     for (const int _id : std::as_const(roomsToPaint)) {
         TRoom* room = mpMap->mpRoomDB->getRoom(_id);
         if (!room) {
@@ -2213,20 +2221,13 @@ void TMapPainter::paintRoomExits(QPainter& painter,
                 if (room->doors.value(doorKey)) {
                     drawDoor(painter, *room, doorKey, stubLine);
                 }
-                painter.save();
-                painter.drawLine(stubLine);
-                // Set the fill colour to be what is used for exit lines
-                painter.setBrush(painter.pen().color());
-                // And turn off drawing the border (outline):
-                painter.setPen(Qt::NoPen);
-                QPainterPath stubMarkingCirclePath;
-                const QRectF surroundingRectF(
-                        stubLine.p2().x() - cStubDotRadius * mRoomWidth, stubLine.p2().y() - cStubDotRadius * mRoomHeight, 2.0 * cStubDotRadius * mRoomWidth, 2.0 * cStubDotRadius * mRoomHeight);
-                stubMarkingCirclePath.arcTo(surroundingRectF, 0.0, 360.0);
-                // So this should draw a solid filled circle whose diameter
-                // is fixed and not dependent on the exit line thickness:
-                painter.drawPath(stubMarkingCirclePath);
-                painter.restore();
+                if (stubBatches.isEmpty() || stubBatches.last().pen != painter.pen()) {
+                    stubBatches.append({painter.pen(), {}, {}});
+                }
+                StubBatch& batch = stubBatches.last();
+                batch.lines.append(stubLine);
+                // A solid dot in the exit line's colour, its size not tied to the line's width
+                batch.dots.append(stubLine.p2());
             }
         }
 
@@ -2484,6 +2485,35 @@ void TMapPainter::paintRoomExits(QPainter& painter,
             painter.setBrush(saveBrush);
         }
     } // end of loop for every room in area
+
+    if (!stubBatches.isEmpty()) {
+        const QPen savePen = painter.pen();
+        const QBrush saveBrush = painter.brush();
+        for (const StubBatch& batch : std::as_const(stubBatches)) {
+            painter.setPen(batch.pen);
+            painter.drawLines(batch.lines);
+            // The dot drawn once and stamped: far cheaper than an antialiased ellipse apiece, and thousands of
+            // ellipses in one path fill slower still
+            const qreal dotRx = cStubDotRadius * mRoomWidth;
+            const qreal dotRy = cStubDotRadius * mRoomHeight;
+            const qreal dpr = painter.device() ? painter.device()->devicePixelRatioF() : 1.0;
+            QPixmap dotPixmap((QSizeF(2.0 * dotRx + 2.0, 2.0 * dotRy + 2.0) * dpr).toSize());
+            dotPixmap.setDevicePixelRatio(dpr);
+            dotPixmap.fill(Qt::transparent);
+            {
+                QPainter dotPainter(&dotPixmap);
+                dotPainter.setRenderHint(QPainter::Antialiasing, painter.testRenderHint(QPainter::Antialiasing));
+                dotPainter.setPen(Qt::NoPen);
+                dotPainter.setBrush(batch.pen.color());
+                dotPainter.drawEllipse(QPointF(dotRx + 1.0, dotRy + 1.0), dotRx, dotRy);
+            }
+            for (const QPointF& dot : batch.dots) {
+                painter.drawPixmap(QPointF(dot.x() - dotRx - 1.0, dot.y() - dotRy - 1.0), dotPixmap);
+            }
+        }
+        painter.setPen(savePen);
+        painter.setBrush(saveBrush);
+    }
 }
 
 void TMapPainter::paintLabelHighlight(QPainter& painter, QRectF labelPaintRectangle, const QSizeF& clickSize)
