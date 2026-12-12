@@ -20,6 +20,7 @@
  *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
  ***************************************************************************/
 
+#include "TDocumentMarks.h"
 #include "TDocumentStyle.h"
 #include "TMarkdown.h"
 
@@ -35,6 +36,13 @@ class TBuffer;
 class TChar;
 class TTableRowLayout;
 struct TTableColumns;
+
+// What a paragraph draws beside its text that changes without it being laid out again: the mark's shape and line, not
+// the room for them, which the layout keeps
+struct TParagraphDecor
+{
+    TMarkGutter mark;
+};
 
 // One paragraph of a buffer laid out for a document view: a row and the rows word wrapping split off it, put back
 // together and drawn by its Markdown tag. Reads the buffer when made; matches() says whether it still fits.
@@ -64,7 +72,7 @@ public:
     // Draws with its top left at origin. Selection, search hits and blink are read from the buffer's characters now,
     // so a change of those needs a repaint and no new layout.
     // caret: the caret's row counted from head (y) and its column (x), or none
-    void draw(QPainter& painter, const QPointF& origin, const TBuffer& buffer, int head, qreal blinkOpacity, qreal fastBlinkOpacity, QPoint caret = QPoint(-1, -1)) const;
+    void draw(QPainter& painter, const QPointF& origin, const TBuffer& buffer, int head, qreal blinkOpacity, qreal fastBlinkOpacity, QPoint caret, const TParagraphDecor& decor) const;
 
     struct Cell
     {
@@ -86,9 +94,9 @@ public:
     static int estimatedHeight(const TBuffer& buffer, int head, const TDocumentStyle& style, int width);
     // The width each cell of a table's header or row wants unwrapped, in pixels; empty for any other line
     static QList<int> naturalCellWidths(const TBuffer& buffer, int head, const TDocumentStyle& style);
-    // The pixels a view this wide has for a table: from the text's left edge, past the timestamp gutter when shown,
-    // to the side margin on the right. Each cell's padding comes out of it.
-    static int tableTextWidth(const TDocumentStyle& style, int width, bool showTimeStamps);
+    // The pixels a view this wide has for a table: from the text's left edge, past the timestamp gutter when shown and
+    // the mark's room in a marked message, to the side margin on the right. Each cell's padding comes out of it.
+    static int tableTextWidth(const TDocumentStyle& style, int width, bool showTimeStamps, bool marked);
 
 private:
     friend class TTableRowLayout;
@@ -117,6 +125,8 @@ private:
     // The same for what the characters say now and did not when laid out: selected, found, blinking
     QList<QTextLayout::FormatRange> overlayRuns(const TBuffer& buffer, int head, int from, int length, qreal blinkOpacity, qreal fastBlinkOpacity) const;
     QTextLine lineAtY(qreal y) const;
+    // busyOpacity: the blink pulse a busy ring is drawn at, 1 when blinking text is off
+    void drawMark(QPainter& painter, const QPointF& origin, const TMarkGutter& gutter, qreal busyOpacity) const;
     // Adds the caret's overlay on the character at position of the rejoined text; overlay starts count from `from`
     void addCaretRun(QList<QTextLayout::FormatRange>& overlays, const TBuffer& buffer, int head, int from, int position) const;
 
@@ -137,9 +147,11 @@ private:
     QTextLayout mLayout;
     int mWidth = 0;
     int mHeight = 0;
-    // Where the text starts, past the margin, the timestamp gutter and the list and quote indents
+    // Where the text starts, past the margin, the timestamp gutter, a marked message's room and the list and quote indents
     qreal mLeft = 0;
     bool mShowTimeStamps = false;
+    // The paragraph's message has a mark, so its text leaves room for the dot
+    bool mMarked = false;
     QString mTimeStamp;
     bool mBlinking = false;
 };

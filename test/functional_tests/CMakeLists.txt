@@ -66,6 +66,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     DocumentCaretTest.cpp
     DocumentAccessibleTextTest.cpp
     DocumentAnnouncementsTest.cpp
+    DocumentMarksTest.cpp
     MainWindowViewTest.cpp
     PasswordEntryTest.cpp
     DetachedWindowMenuShortcutsTest.cpp
@@ -828,6 +829,9 @@ set_tests_properties(ProfileSwitchMiniconsoleTest PROPERTIES TIMEOUT 300)
 
 # ActionBarPlacementTest takes 36 to 60s on the macOS arm64 CI runners, around the default 60s
 set_tests_properties(ActionBarPlacementTest PROPERTIES TIMEOUT 300)
+
+# DocumentMarksTest starts a profile for each case: 46s locally, and past the default 60s on the macOS arm64 CI runners
+set_tests_properties(DocumentMarksTest PROPERTIES TIMEOUT 300)
 
 # NawsWidthReportTest ran out of the default 60s on a Windows CI runner with every case so far passing
 set_tests_properties(NawsWidthReportTest PROPERTIES TIMEOUT 300)
