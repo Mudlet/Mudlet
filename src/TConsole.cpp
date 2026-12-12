@@ -1197,6 +1197,9 @@ void TConsole::bufferCleared()
 
 void TConsole::clearSelection() const
 {
+    if (mpDocument) {
+        mpDocument->clearSelection();
+    }
     mLowerPane->unHighlight();
     mUpperPane->unHighlight();
     mLowerPane->mpSelection->mSelectedRegion = QRegion(0, 0, 0, 0);
@@ -1521,6 +1524,8 @@ void TConsole::setDocumentShown(const bool shown)
     if (!mpDocument || shown == mpDocument->shown()) {
         return;
     }
+    // A selection belongs to the view it was made in; left behind, Copy would take text the player cannot see
+    clearSelection();
     if (shown) {
         clearSplit();
         mUpperPane->hide();
@@ -2468,7 +2473,11 @@ void TConsole::openSearch()
         mudlet::self()->dactionInputLine->setChecked(false);
         mudlet::self()->mpCurrentActiveHost->setCompactInputLine(false);
     }
-    mUpperPane->slot_copySelectionToSearchBar();
+    if (documentShown()) {
+        mpDocument->copySelectionToSearchBar();
+    } else {
+        mUpperPane->slot_copySelectionToSearchBar();
+    }
     if (placed) {
         showSearchBar();
         return;

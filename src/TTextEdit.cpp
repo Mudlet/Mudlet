@@ -38,7 +38,6 @@
 #include "TEvent.h"
 #include "TGlyphCache.h"
 #include "mudlet.h"
-#include "MudletApp.h"
 #include "TMainConsole.h"
 #include "TLinkInteraction.h"
 #include "TPaintPacer.h"
@@ -1944,23 +1943,13 @@ void TTextEdit::normaliseSelection()
     mpSelection->normalise();
 }
 
-void TTextEdit::expandSelectionToWords()
-{
-    mpSelection->expandToWords();
-}
-
-
 void TTextEdit::expandSelectionToLine(int y)
 {
     if (!(y < mpBuffer->lineBuffer.size())) {
         return;
     }
     unHighlight();
-    mpSelection->mDragStart.setX(0);
-    mpSelection->mDragStart.setY(y);
-    mpSelection->mDragSelectionEnd.setX(mpBuffer->buffer[y].size());
-    mpSelection->mDragSelectionEnd.setY(y);
-    normaliseSelection();
+    mpSelection->selectLines(y, y);
     highlightSelection();
     mMouseTracking = true;
 }
@@ -2011,78 +2000,17 @@ void TTextEdit::mouseMoveEvent(QMouseEvent* event)
         return;
     }
 
-    // A script can clear or delete lines while the button is held, taking the line the drag started on
-    if (mpSelection->mDragStart.y() >= static_cast<int>(mpBuffer->buffer.size())) {
+    switch (mpSelection->dragTo(QPoint(tCharIndex, lineIndex))) {
+    case TTextSelection::Drag::ended:
         mMouseTracking = false;
         return;
-    }
-
-    QPoint cursorLocation(tCharIndex, lineIndex);
-
-    // A plain left-drag must not register a selection until the pointer has
-    // actually moved to a different character cell than where the button went
-    // down. Without this, the sub-pixel jitter of an ordinary focus-gaining
-    // click produces a one-character selection that then hijacks Ctrl+C away
-    // from the command line (see #3922). Only the very first move off the press
-    // cell is suppressed (mDragSelectionEnd still equals mDragStart): once a
-    // drag has genuinely started we keep processing even when the pointer comes
-    // back to the origin cell, so the selection collapses down again instead of
-    // freezing at its last extent. Multi-click (word/line) and Ctrl selections
-    // establish their selection in mousePressEvent and so are left untouched here.
-    if (!mpSelection->mCtrlSelecting && mpSelection->mMouseTrackLevel < 2 && cursorLocation == mpSelection->mDragStart && mpSelection->mDragSelectionEnd == mpSelection->mDragStart) {
+    case TTextSelection::Drag::none:
+        return;
+    case TTextSelection::Drag::moved:
+        highlightSelection();
+        forceUpdate();
         return;
     }
-
-    if ((mpSelection->mDragSelectionEnd.y() < cursorLocation.y() || (mpSelection->mDragSelectionEnd.y() == cursorLocation.y() && mpSelection->mDragSelectionEnd.x() < cursorLocation.x()))) {
-        mpSelection->mPA = mpSelection->mDragSelectionEnd;
-        mpSelection->mPB = cursorLocation;
-    } else {
-        mpSelection->mPA = cursorLocation;
-        mpSelection->mPB = mpSelection->mDragSelectionEnd;
-    }
-
-    for (int yIndex = mpSelection->mPA.y(), total = mpSelection->mPB.y(); yIndex <= total; ++yIndex) {
-        if (yIndex >= static_cast<int>(mpBuffer->buffer.size()) || yIndex < 0) {
-            // Abort if we are considering a line not in the buffer:
-            break;
-        }
-
-        mpBuffer->buffer.at(yIndex).deselect();
-    }
-
-    const bool anchorFirst = mpSelection->mDragStart.y() < cursorLocation.y() || (mpSelection->mDragStart.y() == cursorLocation.y() && mpSelection->mDragStart.x() < cursorLocation.x());
-    if (anchorFirst) {
-        mpSelection->mPA = mpSelection->mDragStart;
-        mpSelection->mPB = cursorLocation;
-    } else {
-        mpSelection->mPA = cursorLocation;
-        mpSelection->mPB = mpSelection->mDragStart;
-    }
-    // Both ends sit on the first code unit of a character, but mPB is the last one selected, so it takes the rest of its character
-    QPoint& lastSelected = mpSelection->mPB;
-    if (!mpSelection->mCtrlSelecting && mpSelection->mMouseTrackLevel < 2 && lastSelected.y() >= 0 && lastSelected.y() < static_cast<int>(mpBuffer->lineBuffer.size())) {
-        const QString& endLine = mpBuffer->lineBuffer.at(lastSelected.y());
-        if (lastSelected.x() >= 0 && lastSelected.x() < static_cast<int>(endLine.size())) {
-            QTextBoundaryFinder graphemes(QTextBoundaryFinder::Grapheme, endLine);
-            graphemes.setPosition(lastSelected.x());
-            const int nextCharacter = static_cast<int>(graphemes.toNextBoundary());
-            if (nextCharacter > lastSelected.x() + 1) {
-                lastSelected.setX(nextCharacter - 1);
-            }
-        }
-    }
-    if (mpSelection->mMouseTrackLevel == 2) {
-        expandSelectionToWords();
-        mpSelection->anchorEndToNearestWord(anchorFirst);
-    }
-    if (mpSelection->mCtrlSelecting || mpSelection->mMouseTrackLevel == 3) {
-        mpSelection->mPA.setX(0);
-        mpSelection->mPB.setX(mpBuffer->buffer.at(mpSelection->mPB.y()).size());
-    }
-
-    highlightSelection();
-    mpSelection->mDragSelectionEnd = cursorLocation;
-    forceUpdate();
 }
 
 void TTextEdit::updateTextCursor(const QMouseEvent* event, int lineIndex, int tCharIndex, bool isOutOfbounds)
@@ -2356,57 +2284,17 @@ void TTextEdit::mousePressEvent(QMouseEvent* event)
             forceUpdate();
         }
         mpSelection->mSelectedRegion = QRegion(0, 0, 0, 0);
-        // Invalid until the first click, so an early click isn't taken as a double-click's second half:
-        if (mpSelection->mLastClickTimer.isValid() && mpSelection->mLastClickTimer.durationElapsed() < 300ms) {
-            mMouseTracking = true;
-            mpSelection->mMouseTrackLevel++;
-            if (mpSelection->mMouseTrackLevel > 3) {
-                mpSelection->mMouseTrackLevel = 3;
-            }
-
-            if (mpSelection->mMouseTrackLevel == 3) {
-                expandSelectionToLine(y);
-                event->accept();
-                return;
-            }
-
-            if (y >= mpBuffer->lineBuffer.size()) {
-                return;
-            }
-            if (x >= mpBuffer->lineBuffer[y].size()) {
-                return;
-            }
-
-            mpSelection->mDragStart.setX(x);
-            mpSelection->mDragStart.setY(y);
-            mpSelection->mDragSelectionEnd.setX(x);
-            mpSelection->mDragSelectionEnd.setY(y);
-            normaliseSelection();
-            if (mpSelection->mMouseTrackLevel == 2) {
-                expandSelectionToWords();
-                // On a separator the bounds cross, and the drag stays anchored to the clicked cell
-                if (mpSelection->mPA.x() <= mpSelection->mPB.x()) {
-                    mpSelection->mDragStart = mpSelection->mPA;
-                    mpSelection->mDragSelectionEnd = mpSelection->mPB;
-                }
-            } else {
-                mpSelection->mPA.setX(0);
-                mpSelection->mPB.setX(mpBuffer->buffer.at(mpSelection->mPB.y()).size());
-            }
-            mpSelection->mLastClickTimer.start();
-            highlightSelection();
-            event->accept();
-            return;
-        }
-        mpSelection->mLastClickTimer.start();
         mMouseTracking = true;
-        mpSelection->mMouseTrackLevel = 1;
-        if (y >= mpBuffer->size()) {
-            return;
+        switch (mpSelection->pressAt(QPoint(x, y))) {
+        case TTextSelection::Press::line:
+            expandSelectionToLine(y);
+            break;
+        case TTextSelection::Press::highlight:
+            highlightSelection();
+            break;
+        case TTextSelection::Press::armed:
+            break;
         }
-        mpSelection->mDragStart.setX(x);
-        mpSelection->mDragStart.setY(y);
-        mpSelection->mDragSelectionEnd = mpSelection->mDragStart;
         event->accept();
         return;
     }
@@ -2489,58 +2377,10 @@ void TTextEdit::slot_copySelectionToClipboardHTML()
     fontsList << qsl("Courier");
     fontsList.removeDuplicates(); // In case the actual one is one of the defaults here
 
-    QString text = "<!DOCTYPE HTML PUBLIC '-//W3C//DTD HTML 4.01//EN' 'http://www.w3.org/TR/html4/strict.dtd'>\n";
-    text.append("<html>\n");
-    text.append(" <head>\n");
-    text.append("  <meta http-equiv='content-type' content='text/html; charset=utf-8'>");
-    // put the charset as early as possible as the parser MUST restart when it
-    // switches away from the ASCII default
-    text.append("  <meta name='generator' content='Mudlet MUD Client version: ");
-    text.append(APP_VERSION);
-    text.append(MudletApp::buildSuffix());
-    text.append("'>\n");
-    // Nice to identify what made the file!
-    text.append("  <title>");
-    text.append(title);
-    text.append("</title>\n");
-    // Web-page title
-    text.append("  <style type='text/css'>\n");
-    text.append("   <!-- body { font-family: '");
-    text.append(fontsList.join("', '"));
-    text.append("'; font-size: 100%; line-height: 1.125em; white-space: nowrap; color:rgb(255,255,255); background-color:rgb(");
-    // Line height, I think, should be equal to 18 point for a 16 point default
-    // font size by default but this seems to work even when the size is not 16
-    // Use a "%age" for a IE compatible font size, 16 point is the default for
-    // web-pages, but 14 seems to produce a more reasonable size but that could
-    // just be the browsers I tested it on! - Slysven
-    text.append(QString::number(mpHost->mBgColor.red()));
-    text.append(",");
-    text.append(QString::number(mpHost->mBgColor.green()));
-    text.append(",");
-    text.append(QString::number(mpHost->mBgColor.blue()));
-    text.append(");}\n");
-    text.append("        span { white-space: pre-wrap; }\n");
-
-    if (mEnableBlinkText) {
-        text.append("        @keyframes blink-slow { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }\n");
-        text.append("        @keyframes blink-fast { 0%, 100% { opacity: 0.4; } 50% { opacity: 1; } }\n");
-        text.append("        .blink-slow { animation: blink-slow 2s ease-in-out infinite; }\n");
-        text.append("        .blink-fast { animation: blink-fast 1s ease-in-out infinite; }\n");
-    }
-
-    text.append("     -->\n");
-    text.append("  </style>\n");
-    text.append("  </head>\n");
-    text.append("  <body><div>");
-    // <div></div> tags required around outside of the body <span></spans> for
-    // strict HTML 4 as we do not use <p></p>s or anything else
-
-    if (!mpSelection->appendHtml(text, mpConsole->showTimeStamps())) {
+    QString text;
+    if (!mpSelection->htmlDocument(text, title, fontsList, mpHost->mBgColor, mpConsole->showTimeStamps(), mEnableBlinkText)) {
         return;
     }
-    text.append(qsl(" </div></body>\n"
-                    "</html>"));
-    // The last two of these tags were missing and meant the HTML was not terminated properly
     QClipboard* clipboard = QApplication::clipboard();
     clipboard->setText(text);
     // Deliberately leave mSelectedRegion intact (unlike the now-removed clear

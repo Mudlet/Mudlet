@@ -88,7 +88,21 @@ TDocumentPanes::TDocumentPanes(TConsole* pConsole, QSplitter* pSplitter, QScroll
         pSplitter->setCollapsible(pSplitter->indexOf(pView), false);
         pView->setFocusProxy(pConsole->mUpperPane->focusProxy());
         pView->hide();
-        connect(pView, &TDocumentView::wheelTurned, this, [this](const int pixels) {
+        connect(pView, &TDocumentView::selectionStarted, this, [this, pView]() {
+            TDocumentView* pOther = pView == mpUpper ? mpLower.data() : mpUpper.data();
+            if (pOther) {
+                pOther->stopDragScroll();
+                pOther->clearSelection();
+            }
+            mpLastSelected = pView;
+        });
+        connect(pView, &TDocumentView::selectionChanged, this, [this, pView]() {
+            TDocumentView* pOther = pView == mpUpper ? mpLower.data() : mpUpper.data();
+            if (pOther) {
+                pOther->update();
+            }
+        });
+        connect(pView, &TDocumentView::scrollWanted, this, [this](const int pixels) {
             if (pixels < 0) {
                 scrollUpPixels(-pixels);
             } else {
@@ -102,9 +116,7 @@ TDocumentPanes::TDocumentPanes(TConsole* pConsole, QSplitter* pSplitter, QScroll
     connect(mpUpper, &TDocumentView::scrolled, this, [this]() {
         updateScrollBar();
         if (mShown && mpUpper->atTail()) {
-            TBuffer& buffer = mpConsole->buffer;
-            buffer.mCursorY = buffer.size();
-            mpConsole->model().mUpperPaneCursorY = buffer.size();
+            setCursorLine(mpConsole->buffer.size());
         }
     });
     if (pConsole->mpHost) {
@@ -218,8 +230,7 @@ void TDocumentPanes::scrollTo(const int line, const int column)
         clearSplit();
         return;
     }
-    buffer.mCursorY = line;
-    mpConsole->model().mUpperPaneCursorY = line;
+    setCursorLine(line);
     updateScrollBar();
 }
 
@@ -286,11 +297,33 @@ QSize TDocumentPanes::nominalGridSize() const
 
 void TDocumentPanes::afterScroll()
 {
-    TBuffer& buffer = mpConsole->buffer;
-    const int cursor = mpUpper->atTail() ? buffer.size() : mpUpper->lastVisibleRow() + 1;
-    buffer.mCursorY = cursor;
-    mpConsole->model().mUpperPaneCursorY = cursor;
+    setCursorLine(mpUpper->atTail() ? mpConsole->buffer.size() : mpUpper->lastVisibleRow() + 1);
     updateScrollBar();
+}
+
+void TDocumentPanes::setCursorLine(const int line)
+{
+    mpConsole->buffer.mCursorY = line;
+    mpConsole->model().mUpperPaneCursorY = line;
+}
+
+bool TDocumentPanes::copySelection()
+{
+    TDocumentView* pView = mpLastSelected ? mpLastSelected.data() : mpUpper.data();
+    return pView && pView->copySelection();
+}
+
+void TDocumentPanes::copySelectionToSearchBar()
+{
+    if (TDocumentView* pView = mpLastSelected ? mpLastSelected.data() : mpUpper.data()) {
+        pView->copySelectionToSearchBar();
+    }
+}
+
+void TDocumentPanes::clearSelection()
+{
+    mpUpper->clearSelection();
+    mpLower->clearSelection();
 }
 
 void TDocumentPanes::updateScrollBar()
@@ -329,9 +362,7 @@ void TDocumentPanes::showNewLines()
     mpUpper->showNewLines();
     mpLower->showNewLines();
     if (mpUpper->atTail()) {
-        TBuffer& buffer = mpConsole->buffer;
-        buffer.mCursorY = buffer.size();
-        mpConsole->model().mUpperPaneCursorY = buffer.size();
+        setCursorLine(mpConsole->buffer.size());
     }
 }
 
