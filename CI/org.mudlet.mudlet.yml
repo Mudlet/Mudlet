@@ -209,26 +209,6 @@ modules:
         url: https://archive.mesa3d.org/glu/glu-9.0.3.tar.xz
         sha256: bd43fe12f374b1192eb15fe20e45ff456b9bc26ab57f0eee919f96ca0f8a330f
 
-  # The 3D mapper only loads its embedded glTF model
-  - name: assimp
-    buildsystem: cmake-ninja
-    config-opts:
-      - -DCMAKE_BUILD_TYPE=Release
-      - -DCMAKE_INSTALL_LIBDIR=lib
-      - -DASSIMP_BUILD_TESTS=OFF
-      - -DASSIMP_BUILD_ASSIMP_TOOLS=OFF
-      - -DASSIMP_WARNINGS_AS_ERRORS=OFF
-      - -DASSIMP_BUILD_ALL_IMPORTERS_BY_DEFAULT=OFF
-      - -DASSIMP_BUILD_GLTF_IMPORTER=ON
-      - -DASSIMP_NO_EXPORT=ON
-      - -DASSIMP_INJECT_DEBUG_POSTFIX=OFF
-      - -DASSIMP_IGNORE_GIT_HASH=ON
-    sources:
-      - type: git
-        url: https://github.com/assimp/assimp.git
-        tag: v6.0.5
-        commit: 392a658f9c271be965271f45e7521a1b80ea4392
-
   - name: mudlet
     buildsystem: cmake-ninja
     config-opts:

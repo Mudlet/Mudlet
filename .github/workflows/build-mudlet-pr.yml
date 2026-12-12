@@ -155,7 +155,7 @@ jobs:
         # Install all required dependencies
         # brew install can hang indefinitely during bottle pouring, so timeout and retry
         for attempt in 1 2 3; do
-          brew install libzzip libzip ccache assimp hunspell oniguruma pcre2 pugixml sqlite yajl boost &
+          brew install libzzip libzip ccache hunspell oniguruma pcre2 pugixml sqlite yajl boost &
           brew_pid=$!
           ( sleep 120 && kill $brew_pid 2>/dev/null ) &
           watcher_pid=$!
@@ -229,7 +229,6 @@ jobs:
         sudo apt-get install \
           ccache \
           g++-${{matrix.gcc_compiler_version}} \
-          libassimp-dev \
           libboost-dev \
           libcurl4-openssl-dev \
           libglu1-mesa-dev \

@@ -984,6 +984,9 @@ constexpr qreal scmMinimumTextPixels = 7.0;
 constexpr float scmNamesRoundPlayer = 2.5f;
 // As on the 2D map, what is drawn on a round room's top is shrunk to fit inside its circle
 constexpr float scmRoundRoomInset = 0.707f;
+// The 3D player marker floats this far over its room's top, short of the level above, which is a unit up
+constexpr float scmPlayerPinLift = 0.4f;
+constexpr float scmPlayerPinMinimumPixels = 24.0f;
 
 // Outlines' widths, as a part of a room's width: around the viewed level's unbordered, opaque rooms outside grid mode, and the one hovered over
 constexpr float scmLevelOutline = 0.06f;
@@ -1755,7 +1758,6 @@ void ModernGLWidget::renderRooms()
     const QFont groundFont = groundGlyphs ? terminalGlyphFont(style) : QFont();
 
     const bool moreTransparent = mpHost->experimentEnabled(qsl("experiment.rendering.more-transparent"));
-    const bool playerIcon = mpHost->experimentEnabled(qsl("experiment.3d-player-icon"));
 
     const float roomSize = 2.0f / scale;
     const float roomHeight = 2.0f / scale / zFlattening;
@@ -2517,28 +2519,6 @@ void ModernGLWidget::renderRooms()
                 // A bullseye is the station's own size, whatever the profile's marker is
                 const float radius = playerPill ? roomSize / 2.0f : static_cast<float>(RoomAppearance::playerRoomRadius(mpMap->mPlayerRoomOuterDiameterPercentage, roomSize + 2.0f * borderUnit));
                 GeometryManager::appendGroundQuad(decals.player, roomTop, 2.0f * radius, screenRight, screenUp, decalTint);
-            }
-
-            if (playerIcon) {
-                GeometryData playerIcon = mGeometryManager.generatePlayerIconGeometry(mPlayerIconScale, mPlayerIconRotationX, mPlayerIconRotationY, mPlayerIconRotationZ);
-                if (!playerIcon.isEmpty()) {
-                    // Create modified geometry positioned slightly above the current room
-                    GeometryData positionedIcon = playerIcon;
-
-                    // Position above the room using the adjustable height
-                    for (int i = 2; i < positionedIcon.vertices.size(); i += 3) {
-                        positionedIcon.vertices[i] += (rz + mPlayerIconHeight);
-                    }
-                    for (int i = 0; i < positionedIcon.vertices.size(); i += 3) {
-                        positionedIcon.vertices[i] += rx;
-                        positionedIcon.vertices[i + 1] += ry;
-                    }
-
-                    // Use textured rendering for the player icon
-                    auto command = std::make_unique<RenderTexturedTrianglesCommand>(
-                            positionedIcon, mCameraController.getProjectionMatrix(), mCameraController.getViewMatrix(), mCameraController.getModelMatrix());
-                    mRenderCommandQueue.addCommand(std::move(command));
-                }
             }
         }
     }
@@ -7745,6 +7725,79 @@ void ModernGLWidget::renderPlayerDiamond(const QVector3D& roomTop, const float r
     mRenderCommandQueue.addCommand(std::make_unique<GLStateCommand>(GLStateCommand::ENABLE_DEPTH_WRITE));
 }
 
+void ModernGLWidget::renderPlayerPin()
+{
+    if (!mpMap || !mpMap->mpRoomDB || !mpHost || !mpHost->experimentEnabled(qsl("experiment.3d-player-icon"))) {
+        return;
+    }
+    const TRoom* pR = mpMap->mpRoomDB->getRoom(mpMap->mRoomIdHash.value(mpMap->mProfileName));
+    if (!pR || pR->getArea() != mAID || pR->isHidden() || !levelShown(pR->z())) {
+        return;
+    }
+    // The mark the room itself shows, or where a style marks the player otherwise, the 2D map's ring
+    const MapStyle& mapLook = mapStyle();
+    const bool pill = mapLook.playerMarker == MapStyle::PlayerMarker::Pill;
+    const bool themed = mapLook.themesPlayerMarker(mpMap->mPlayerRoomStyle, mpHost->mMapStrongHighlight);
+    // The strong highlight is the original style, as for the ring on the room
+    const int style = mpHost->mMapStrongHighlight ? 0 : mpMap->mPlayerRoomStyle;
+    const QColor background = backgroundColor();
+    const QColor contrast = ExitAppearance::contrastColor(background);
+    QString ringKey;
+    std::function<QImage()> makeRing;
+    if (pill) {
+        const QColor color = mapLook.exitColor(contrast);
+        ringKey = qsl("bullseye|%1").arg(color.name(QColor::HexArgb));
+        makeRing = [color] {
+            return MapDecals::bullseye(color, scmRoomTextureSize);
+        };
+    } else if (themed && mapLook.playerRing == MapStyle::PlayerRing::Thin) {
+        const QColor color = playerMarkerColor();
+        ringKey = qsl("playerThin|%1").arg(color.name(QColor::HexArgb));
+        makeRing = [color] {
+            return MapDecals::playerRing(MapDecals::thinPlayerRingStops(color), scmRoomTextureSize);
+        };
+    } else if (themed && mapLook.playerRing == MapStyle::PlayerRing::Crosshair) {
+        const QColor color = playerMarkerColor();
+        ringKey = qsl("playerCrosshair|%1").arg(color.name(QColor::HexArgb));
+        makeRing = [color] {
+            return MapDecals::registrationMark(color, scmRoomTextureSize);
+        };
+    } else {
+        ringKey = qsl("player|%1|%2|%3|%4")
+                          .arg(QString::number(style),
+                               QString::number(mpMap->mPlayerRoomInnerDiameterPercentage),
+                               mpMap->mPlayerRoomInnerColor.name(QColor::HexArgb),
+                               mpMap->mPlayerRoomOuterColor.name(QColor::HexArgb));
+        const QGradientStops stops = RoomAppearance::playerRoomStops(style, mpMap->mPlayerRoomInnerDiameterPercentage, mpMap->mPlayerRoomInnerColor, mpMap->mPlayerRoomOuterColor);
+        makeRing = [stops] {
+            return MapDecals::playerRing(stops, scmRoomTextureSize);
+        };
+    }
+    const QString key = qsl("playerPin|%1|%2|%3").arg(ringKey, background.name(QColor::HexArgb), contrast.name(QColor::HexArgb));
+    const GLuint texture = imageTexture(key, [makeRing, background, contrast] {
+        return MapDecals::playerPin(makeRing(), background, contrast, scmRoomTextureSize);
+    });
+    if (!texture) {
+        return;
+    }
+    const float roomSize = 2.0f / scale;
+    const float roomHeight = roomSize / zFlattening;
+    const float borderUnit = mpHost->mRoomBorderSize > 0.0 ? roomSize / static_cast<float>(mpHost->mRoomBorderSize) : 0.0f;
+    const QVector3D center(static_cast<float>(pR->x()), static_cast<float>(pR->y()), static_cast<float>(pR->z()) + roomHeight / 2.0f + scmPlayerPinLift);
+    // The ring as wide as the one on the room, but never so small on screen that it is lost when zoomed out
+    // A bullseye is the station's own size, whatever the profile's marker is
+    const float ringDiameter = pill ? roomSize : static_cast<float>(2.0 * RoomAppearance::playerRoomRadius(mpMap->mPlayerRoomOuterDiameterPercentage, roomSize + 2.0f * borderUnit));
+    const float diameter = qMax(ringDiameter, scmPlayerPinMinimumPixels * mCameraController.worldUnitsPerPixel(center));
+    const auto side = static_cast<float>(diameter / MapDecals::scmPlayerPinRingShare);
+    const GeometryData pin = mGeometryManager.generateBillboardGeometry(center.x(), center.y(), center.z(), side, side, mCameraController.screenRight(), mCameraController.screenUp(), texture);
+    mRenderCommandQueue.addCommand(std::make_unique<GLStateCommand>(GLStateCommand::DISABLE_DEPTH_TEST));
+    mRenderCommandQueue.addCommand(std::make_unique<GLStateCommand>(GLStateCommand::DISABLE_DEPTH_WRITE));
+    mRenderCommandQueue.addCommand(std::make_unique<RenderTexturedTrianglesCommand>(
+            pin, mCameraController.getProjectionMatrix(), mCameraController.getViewMatrix(), mCameraController.getModelMatrix(), RenderCommand::Shading::Unlit));
+    mRenderCommandQueue.addCommand(std::make_unique<GLStateCommand>(GLStateCommand::ENABLE_DEPTH_WRITE));
+    mRenderCommandQueue.addCommand(std::make_unique<GLStateCommand>(GLStateCommand::ENABLE_DEPTH_TEST));
+}
+
 void ModernGLWidget::panByRooms(const int right, const int up)
 {
     // A step of about a sixth of what the view shows from top to bottom, along the screen's axes laid on the map
@@ -7877,75 +7930,6 @@ void ModernGLWidget::keyPressEvent(QKeyEvent* event)
     QOpenGLWidget::keyPressEvent(event);
 }
 
-void ModernGLWidget::slot_setPlayerIconHeight(int value)
-{
-    mPlayerIconHeight = static_cast<float>(value) / 100.0f; // Convert slider value to units (-2.0 to +5.0)
-#ifdef DEBUG_PLAYER_ICON_CONTROLS
-    qDebug() << "Player Icon - Height:" << mPlayerIconHeight << "RotX:" << mPlayerIconRotationX << "RotY:" << mPlayerIconRotationY << "RotZ:" << mPlayerIconRotationZ << "Scale:" << mPlayerIconScale;
-#endif
-    update();
-}
-
-void ModernGLWidget::slot_setPlayerIconRotationX(int angle)
-{
-    mPlayerIconRotationX = static_cast<float>(angle);
-#ifdef DEBUG_PLAYER_ICON_CONTROLS
-    qDebug() << "Player Icon - Height:" << mPlayerIconHeight << "RotX:" << mPlayerIconRotationX << "RotY:" << mPlayerIconRotationY << "RotZ:" << mPlayerIconRotationZ << "Scale:" << mPlayerIconScale;
-#endif
-    update();
-}
-
-void ModernGLWidget::slot_setPlayerIconRotationY(int angle)
-{
-    mPlayerIconRotationY = static_cast<float>(angle);
-#ifdef DEBUG_PLAYER_ICON_CONTROLS
-    qDebug() << "Player Icon - Height:" << mPlayerIconHeight << "RotX:" << mPlayerIconRotationX << "RotY:" << mPlayerIconRotationY << "RotZ:" << mPlayerIconRotationZ << "Scale:" << mPlayerIconScale;
-#endif
-    update();
-}
-
-void ModernGLWidget::slot_setPlayerIconRotationZ(int angle)
-{
-    mPlayerIconRotationZ = static_cast<float>(angle);
-#ifdef DEBUG_PLAYER_ICON_CONTROLS
-    qDebug() << "Player Icon - Height:" << mPlayerIconHeight << "RotX:" << mPlayerIconRotationX << "RotY:" << mPlayerIconRotationY << "RotZ:" << mPlayerIconRotationZ << "Scale:" << mPlayerIconScale;
-#endif
-    update();
-}
-
-void ModernGLWidget::slot_setPlayerIconScale(int value)
-{
-    mPlayerIconScale = static_cast<float>(value) / 10000.0f; // Convert slider value to scale (0.001 to 0.02)
-#ifdef DEBUG_PLAYER_ICON_CONTROLS
-    qDebug() << "Player Icon - Height:" << mPlayerIconHeight << "RotX:" << mPlayerIconRotationX << "RotY:" << mPlayerIconRotationY << "RotZ:" << mPlayerIconRotationZ << "Scale:" << mPlayerIconScale;
-#endif
-    update();
-}
-
-void ModernGLWidget::slot_resetPlayerIcon()
-{
-    mPlayerIconHeight = 0.51f;
-    mPlayerIconRotationX = 1.0f;
-    mPlayerIconRotationY = -56.0f;
-    mPlayerIconRotationZ = 20.0f;
-    mPlayerIconScale = 0.0055f;
-
-#ifdef DEBUG_PLAYER_ICON_CONTROLS
-    qDebug() << "Player Icon RESET - Height:" << mPlayerIconHeight << "RotX:" << mPlayerIconRotationX << "RotY:" << mPlayerIconRotationY << "RotZ:" << mPlayerIconRotationZ
-             << "Scale:" << mPlayerIconScale;
-#endif
-
-    // Reset the slider values to their defaults (need to emit signals to update UI)
-    // Convert back to slider values
-    emit resetPlayerIconSliders(static_cast<int>(mPlayerIconHeight * 100.0f),   // height: 51
-                                static_cast<int>(mPlayerIconRotationX),         // rotX: 1
-                                static_cast<int>(mPlayerIconRotationY),         // rotY: -56
-                                static_cast<int>(mPlayerIconRotationZ),         // rotZ: 20
-                                static_cast<int>(mPlayerIconScale * 10000.0f)); // scale: 55
-
-    update();
-}
-
 void ModernGLWidget::queueScene()
 {
     queueBackdrop();
@@ -7967,6 +7951,7 @@ void ModernGLWidget::queueScene()
         queueRouteInRooms();
         queueSearchMark();
         renderPlayerBeacon();
+        renderPlayerPin();
     }
     if (mZoomWeights.footprint > 0.0f) {
         queueAtlas(mZoomWeights);

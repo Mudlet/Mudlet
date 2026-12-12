@@ -92,7 +92,6 @@ dlgMapper::dlgMapper(QWidget* parent, Host* pH, TMap* pM)
     comboBox_showArea->setAreas(*mpMap->mpRoomDB, true);
     slot_toggleRoundRooms(mpHost->mBubbleMode);
     widget_3DControls->setVisible(false);
-    widget_playerIconControls->setVisible(false);
     mp2dMap->mShowRoomID = mpHost->mShowRoomID;
 
     widget_panel->setVisible(mpHost->mShowPanel);
@@ -865,12 +864,6 @@ void dlgMapper::connect3DViewControls()
     }
 
     modernWidget->setCompanion2DMap(mp2dMap);
-    connect(slider_playerIconHeight, &QSlider::valueChanged, modernWidget, &ModernGLWidget::slot_setPlayerIconHeight);
-    connect(slider_playerIconRotX, &QSlider::valueChanged, modernWidget, &ModernGLWidget::slot_setPlayerIconRotationX);
-    connect(slider_playerIconRotY, &QSlider::valueChanged, modernWidget, &ModernGLWidget::slot_setPlayerIconRotationY);
-    connect(slider_playerIconRotZ, &QSlider::valueChanged, modernWidget, &ModernGLWidget::slot_setPlayerIconRotationZ);
-    connect(slider_playerIconScale, &QSlider::valueChanged, modernWidget, &ModernGLWidget::slot_setPlayerIconScale);
-    connect(pushButton_resetPlayerIcon, &QPushButton::clicked, modernWidget, &ModernGLWidget::slot_resetPlayerIcon);
     connect(modernWidget, &ModernGLWidget::areaFlownInto, this, [this](const int areaId) {
         const QString areaName = mpMap->mpRoomDB->getAreaNamesMap().value(areaId);
         if (!areaName.isEmpty()) {
@@ -886,13 +879,6 @@ void dlgMapper::connect3DViewControls()
             mp2dMap->slot_toggleMapViewOnly();
         }
         slot_toggle3DView(false);
-    });
-    connect(modernWidget, &ModernGLWidget::resetPlayerIconSliders, this, [this](int height, int rotX, int rotY, int rotZ, int scale) {
-        slider_playerIconHeight->setValue(height);
-        slider_playerIconRotX->setValue(rotX);
-        slider_playerIconRotY->setValue(rotY);
-        slider_playerIconRotZ->setValue(rotZ);
-        slider_playerIconScale->setValue(scale);
     });
     connect(modernWidget, &ModernGLWidget::cameraControlsChanged, this, [this](int scale, int tilt, int roll, int azimuth) {
         const QSignalBlocker scaleBlocker(slider_scale);
@@ -1022,16 +1008,8 @@ void dlgMapper::slot_toggle3DView(const bool is3DMode)
     }
     if (glWidget->isVisible()) {
         widget_3DControls->setVisible(true);
-        widget_playerIconControls->setVisible(mpHost->experimentEnabled("experiment.3d-player-icon")
-#ifdef DEBUG_PLAYER_ICON_CONTROLS
-                                              && true
-#else
-                                              && false
-#endif
-        );
     } else {
         widget_3DControls->setVisible(false);
-        widget_playerIconControls->setVisible(false);
         // workaround for buttons reloading oddly
         QTimer::singleShot(100ms, this, [this]() {
             // The 3D view may have been shown again since
@@ -1039,7 +1017,6 @@ void dlgMapper::slot_toggle3DView(const bool is3DMode)
                 return;
             }
             widget_3DControls->setVisible(false);
-            widget_playerIconControls->setVisible(false);
         });
     }
     mpHost->mShow3DView = is3DMode;
@@ -1047,7 +1024,6 @@ void dlgMapper::slot_toggle3DView(const bool is3DMode)
     Q_UNUSED(is3DMode)
     mp2dMap->setVisible(true);
     widget_3DControls->setVisible(false);
-    widget_playerIconControls->setVisible(false);
 #endif
 }
 
