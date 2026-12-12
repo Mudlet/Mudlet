@@ -510,11 +510,24 @@ void TDocumentView::paintEvent(QPaintEvent* event)
     catchUp();
     const TBuffer& rows = buffer();
     const int drawable = std::min(mIndex.rowCount(), wantedRows());
+    // rowAt() passes over rows of no height at the top edge, as a table's delimiter and empty header are estimated, but
+    // a table drawn as sent gives them a height once they are laid out
+    const auto firstToDraw = [this, &rows]() {
+        int row = mIndex.rowAt(mOffset);
+        while (row > 0 && mIndex.top(row) >= mOffset) {
+            const int above = rows.paragraphHead(row - 1);
+            if (mIndex.height(above) != 0) {
+                break;
+            }
+            row = above;
+        }
+        return row;
+    };
 
     // A paragraph laid out for the first time may not be the height it was estimated at, which moves the ones below
     for (int pass = 0; pass < 4; ++pass) {
         bool changed = false;
-        for (int row = mIndex.rowAt(mOffset); row >= 0 && row < drawable && mIndex.top(row) < mOffset + height(); row = rows.paragraphLast(row) + 1) {
+        for (int row = firstToDraw(); row >= 0 && row < drawable && mIndex.top(row) < mOffset + height(); row = rows.paragraphLast(row) + 1) {
             changed = layOut(row) || changed;
         }
         if (!changed) {
@@ -533,7 +546,7 @@ void TDocumentView::paintEvent(QPaintEvent* event)
     bool movedAfterLayout = false;
     int lastDrawn = -1;
     const int caretLine = !mIsLowerPane && mpConsole->mpHost && mpConsole->mpHost->caretEnabled() ? mpCaret->mCaretLine : -1;
-    for (int row = mIndex.rowAt(mOffset); row >= 0 && row < drawable && mIndex.top(row) < mOffset + height(); row = rows.paragraphLast(row) + 1) {
+    for (int row = firstToDraw(); row >= 0 && row < drawable && mIndex.top(row) < mOffset + height(); row = rows.paragraphLast(row) + 1) {
         // Heights still settling after the passes above: draw what the buffer has now, and paint again
         movedAfterLayout = layOut(row) || movedAfterLayout;
         if (const TParagraphLayout* layout = cachedLayout(row)) {

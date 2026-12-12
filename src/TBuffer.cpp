@@ -11632,6 +11632,7 @@ void TBuffer::decodeMarkdownOSC(QStringView sequence)
     QString id;
     TMarkdownMark mark;
     bool haveMark = false;
+    TMarkdownTableHints hints;
     for (const QStringView parameter : parameters.tokenize(u':')) {
         const qsizetype equals = parameter.indexOf(u'=');
         if (equals <= 0) {
@@ -11651,6 +11652,8 @@ void TBuffer::decodeMarkdownOSC(QStringView sequence)
                 mark = parsed;
                 haveMark = true;
             }
+        } else {
+            hints.set(name, value);
         }
     }
 
@@ -11658,7 +11661,7 @@ void TBuffer::decodeMarkdownOSC(QStringView sequence)
     const bool lineUnderWay = !mMudLine.isEmpty();
     if (command == u"1") {
         // The line under way stays in the message it began in, and held lines are still to be committed in theirs
-        markdown.mMessages.begin(id, mark, (lineUnderWay && markdown.mLineInMarkdown) ? markdown.mLineMessage : 0, markdown.mOpenMessage);
+        markdown.mMessages.begin(id, mark, hints, (lineUnderWay && markdown.mLineInMarkdown) ? markdown.mLineMessage : 0, markdown.mOpenMessage);
         markdown.mOn = true;
         if (!lineUnderWay) {
             endOpenMarkdownMessage();
@@ -12260,8 +12263,9 @@ void TBuffer::editMarkdownRanges(TMarkdownBlock& block, const int cutFrom, const
     }
 }
 
-// A line as a screen reader announces it: a table row with its columns named, as "Item: sword, Qty: 1", and a table's
-// header and delimiter rows not at all; characters a script silenced are left out
+// A line as a screen reader announces it: a table row with its columns named, as "Item: sword, Qty: 1", a cell with no
+// column name alone and an empty one not at all, and a table's header and delimiter rows not at all; characters a script
+// silenced are left out
 QString TBuffer::spokenLine(const int lineNumber) const
 {
     const TMarkdownBlock* pBlock = markdownBlock(lineNumber);
@@ -12350,6 +12354,8 @@ QString TBuffer::spokenLine(const int lineNumber) const
     const std::vector<bool> headerSilenced = pHeader ? silencedIn(headerLine, headerText.size()) : std::vector<bool>();
     const QString rowText = markdownParagraphText(lineNumber);
     const std::vector<bool> silenced = silencedIn(lineNumber, rowText.size());
+    // The first cell names the row, so no column name goes before it
+    const bool rowHeaders = mpMarkdown && mpMarkdown->mMessages.tableHints(pBlock->message).rowHeaders;
     QStringList cells;
     for (int column = 0; column < pBlock->cells.size(); ++column) {
         const TMarkdownCell& cell = pBlock->cells.at(column);
@@ -12358,12 +12364,12 @@ QString TBuffer::spokenLine(const int lineNumber) const
         if (value.isEmpty() && cell.length > 0) {
             continue;
         }
-        const QString name = pHeader && column < pHeader->cells.size() ? audible(headerText, headerSilenced, pHeader->cells.at(column)) : QString();
-        if (name.isEmpty()) {
-            cells.append(value);
-        } else {
+        const QString name = pHeader && column < pHeader->cells.size() && !(rowHeaders && column == 0) ? audible(headerText, headerSilenced, pHeader->cells.at(column)) : QString();
+        if (!name.isEmpty()) {
             //: How a screen reader hears one cell of a table row from the game: the column's name, then the cell's text
             cells.append(QObject::tr("%1: %2").arg(name, value));
+        } else if (!value.isEmpty()) {
+            cells.append(value);
         }
     }
     return cells.join(qsl(", "));
