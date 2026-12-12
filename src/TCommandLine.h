@@ -122,6 +122,7 @@ private:
     void changeEvent(QEvent*) override;
     void mousePressEvent(QMouseEvent*) override;
     void mouseReleaseEvent(QMouseEvent*) override;
+    void timerEvent(QTimerEvent*) override;
     void handleAutoCompletion(bool forward);
     bool completionTailSelected() const;
     bool walkingHistoryCompletion() const;

@@ -35,9 +35,14 @@
  * widget that was never laid out reports a zero range too, so without a case that
  * has to come back non-zero the assertions below could all pass for no reason.
  *
+ * Dragging selected text out of the command line is held to stopping its
+ * drag-select autoscroll once the drag is over.
+ *
  * Bootstrap mirrors the other functional tests.
  */
 
+#include <QDrag>
+#include <QPointer>
 #include <QScopeGuard>
 #include <QScrollBar>
 #include <QSignalSpy>
@@ -59,6 +64,32 @@
 #include "GroupedTest.h"
 
 using namespace std::chrono_literals;
+
+// Counts the drags started from the widget it filters, which is the one a text control parents its QDrags to
+class DragCounter : public QObject
+{
+public:
+    int mDrags = 0;
+
+protected:
+    bool eventFilter(QObject* watched, QEvent* event) override
+    {
+        if (event->type() == QEvent::ChildAdded) {
+            // Sent from QObject's constructor, before the child is a QDrag; the drag is deleted later, not at once,
+            // so it is still there to be told apart on the next pass of the event loop
+            const QPointer<QObject> child = static_cast<QChildEvent*>(event)->child();
+            QMetaObject::invokeMethod(
+                    this,
+                    [this, child]() {
+                        if (qobject_cast<QDrag*>(child.data())) {
+                            ++mDrags;
+                        }
+                    },
+                    Qt::QueuedConnection);
+        }
+        return QObject::eventFilter(watched, event);
+    }
+};
 
 class CommandLineScrollRangeTest : public QObject
 {
@@ -397,6 +428,42 @@ private slots:
             const QString problem = centeringProblem(pCommandLine, qsl("at %1pt").arg(fontSize));
             QVERIFY2(problem.isEmpty(), qPrintable(problem));
         }
+    }
+
+    // The drag takes the button release that would stop the autoscroll its move started, so each tick starts another
+    // drag - on desktop platforms in a nested event loop, where closing the profile deletes the command line under Qt.
+    void test_draggingTextOutStartsNoMoreDragsOnceItIsDropped()
+    {
+        TCommandLine* pCommandLine = mpHost->mainConsoleView()->mpCommandLine;
+        QWidget* pWindowWidget = pCommandLine->window();
+        QWindow* pWindow = pWindowWidget->windowHandle();
+        QVERIFY(pWindow);
+        QVERIFY(pCommandLine->isVisible());
+        fill(pCommandLine, qsl("drag me out"));
+        pCommandLine->selectAll();
+
+        QTextCursor inTheWord(pCommandLine->document());
+        inTheWord.setPosition(2);
+        const QPoint onTheText = pCommandLine->viewport()->mapTo(pWindowWidget, pCommandLine->cursorRect(inTheWord).center());
+        const QPoint aboveIt = pCommandLine->mapTo(pWindowWidget, QPoint(pCommandLine->width() / 2, -3 * QApplication::startDragDistance()));
+        // The autoscroll reads the pointer from QCursor rather than from the events
+        QCursor::setPos(pWindow->mapToGlobal(aboveIt));
+        qApp->processEvents();
+
+        DragCounter counter;
+        pCommandLine->viewport()->installEventFilter(&counter);
+
+        // Through the window, so the application knows when the button is down
+        QTest::mousePress(pWindow, Qt::LeftButton, Qt::NoModifier, onTheText);
+        QTest::mouseMove(pWindow, aboveIt);
+        QTest::mouseRelease(pWindow, Qt::LeftButton, Qt::NoModifier, aboveIt);
+        qApp->processEvents();
+        QCOMPARE(QGuiApplication::mouseButtons(), Qt::NoButton);
+        QVERIFY2(counter.mDrags == 1, qPrintable(qsl("dragging the selection out started %1 drag(s), not the one being tested").arg(counter.mDrags)));
+
+        QTest::qWait(500);
+
+        QVERIFY2(counter.mDrags == 1, qPrintable(qsl("%1 more drag(s) started from the command line after the text was dropped").arg(counter.mDrags - 1)));
     }
 
     // setCmdLineStyleSheet() changes the font with no adjustHeight() after it, so the
