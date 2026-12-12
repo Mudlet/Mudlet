@@ -64,6 +64,9 @@ QFont kindFont(const Kind kind, const TMarkdownBlock* block, const TDocumentStyl
     }
 }
 
+// On the format of a code span's run that got the page's panel, so its ends can be found again when drawn
+constexpr int scmCodeSpanPanel = QTextFormat::UserProperty + 1;
+
 // Where a paragraph's own column starts
 int columnEdge(const TDocumentStyle& style, const bool showTimeStamps, const bool marked)
 {
@@ -129,6 +132,7 @@ TParagraphLayout::TParagraphLayout(const TBuffer& buffer, const int head, const 
     const TMarkdownBlock* block = buffer.markdownBlock(head);
     mKind = block ? block->kind : Kind::None;
     mQuote = block ? block->quote : 0;
+    mQuietHeading = block && mKind == Kind::Heading && block->level >= 6;
     mSectionInset = sectionInsetOf(block, style);
     if (block) {
         mMarker = markerFor(*block);
@@ -213,7 +217,7 @@ TParagraphLayout::TParagraphLayout(const TBuffer& buffer, const int head, const 
     mLayout.setTextOption(option);
     mLayout.setCacheEnabled(true);
     const qreal textWidth = std::max<qreal>(1, width - mLeft - style.sideMargin);
-    qreal y = 0;
+    qreal y = mKind == Kind::Heading ? style.headingSpaceAbove : 0;
     mLayout.beginLayout();
     for (QTextLine line = mLayout.createLine(); line.isValid(); line = mLayout.createLine()) {
         line.setLineWidth(textWidth);
@@ -287,10 +291,20 @@ const TChar* TParagraphLayout::charAt(const TBuffer& buffer, const int head, con
     return column < static_cast<int>(line.size()) ? &line.at(column) : nullptr;
 }
 
+QColor TParagraphLayout::foregroundOf(const TChar& character) const
+{
+    const QColor foreground = character.foreground();
+    const QColor background = character.background();
+    // Only where the text is in the profile's colours: a colour the game sent is drawn as sent, and the quiet one is
+    // chosen to be read on the page, not on a background of the game's
+    const bool onThePage = background.alpha() == 0 || background.rgba() == mStyle.background.rgba();
+    return mQuietHeading && onThePage && foreground.rgba() == mStyle.foreground.rgba() ? mStyle.headingMuted : foreground;
+}
+
 QTextCharFormat TParagraphLayout::formatOf(const TChar& character, const TBuffer& buffer) const
 {
     QTextCharFormat format;
-    QColor foreground = character.foreground();
+    QColor foreground = foregroundOf(character);
     QColor background = character.background();
     if (character.isReversed()) {
         std::swap(foreground, background);
@@ -327,6 +341,7 @@ QTextCharFormat TParagraphLayout::formatOf(const TChar& character, const TBuffer
         format.setFontFixedPitch(true);
         if (!format.hasProperty(QTextFormat::BackgroundBrush)) {
             format.setBackground(mStyle.codePanel);
+            format.setProperty(scmCodeSpanPanel, true);
         }
     }
     return format;
@@ -368,7 +383,8 @@ QList<QTextLayout::FormatRange> TParagraphLayout::overlayRuns(const TBuffer& buf
         if (!selected && !character->isFound() && !blinking) {
             continue;
         }
-        QColor foreground = character->isFound() ? mStyle.foundForeground : character->foreground();
+        // Selected text is highlighted in the text's full colour, a quiet heading's too
+        QColor foreground = character->isFound() ? mStyle.foundForeground : (selected ? character->foreground() : foregroundOf(*character));
         QColor background = character->isFound() ? mStyle.foundBackground : character->background();
         if (background.alpha() == 0) {
             background = mStyle.background;
@@ -410,6 +426,7 @@ void TParagraphLayout::addCaretRun(QList<QTextLayout::FormatRange>& overlays, co
 {
     QTextCharFormat format;
     const TChar* character = charAt(buffer, head, position);
+    // The character's own colour, as a selection keeps: a quiet heading's is chosen against the page, not the caret
     format.setForeground(character ? character->foreground() : mStyle.foreground);
     format.setBackground(mStyle.caret);
     const int length = position + 1 < mText.size() && mText.at(position).isHighSurrogate() ? 2 : 1;
@@ -491,6 +508,37 @@ void TParagraphLayout::drawMark(QPainter& painter, const QPointF& origin, const 
         break;
     }
     painter.setRenderHint(QPainter::Antialiasing, false);
+}
+
+void TParagraphLayout::drawCodeSpanEnds(QPainter& painter, const QPointF& origin, const QTextLayout& layout) const
+{
+    const qreal pad = mStyle.codeSpanPadding;
+    for (const QTextLayout::FormatRange& run : layout.formats()) {
+        if (!run.format.boolProperty(scmCodeSpanPanel)) {
+            continue;
+        }
+        // Each line's piece of the run on its own. Where the next run is more of the same span, the end drawn here is
+        // under that run's own panel.
+        const int end = run.start + run.length;
+        for (int position = run.start; position < end;) {
+            const QTextLine line = layout.lineForTextPosition(position);
+            if (!line.isValid()) {
+                break;
+            }
+            const int pieceEnd = std::min(end, line.textStart() + line.textLength());
+            // The furthest left and right of its cursor positions: right-to-left text has its first letter on the right
+            qreal left = line.cursorToX(position);
+            qreal right = left;
+            for (int at = position + 1; at <= pieceEnd; ++at) {
+                const qreal x = line.cursorToX(at);
+                left = std::min(left, x);
+                right = std::max(right, x);
+            }
+            painter.fillRect(QRectF(origin.x() + left - pad, origin.y() + line.y(), pad, line.height()), mStyle.codePanel);
+            painter.fillRect(QRectF(origin.x() + right, origin.y() + line.y(), pad, line.height()), mStyle.codePanel);
+            position = std::max(pieceEnd, position + 1);
+        }
+    }
 }
 
 void TParagraphLayout::drawTaskBox(QPainter& painter, const QPointF& foot, const QColor& colour) const
@@ -629,6 +677,7 @@ void TParagraphLayout::draw(
         addCaretRun(overlays, buffer, head, mDrawStart, caretPosition);
     }
     painter.setPen(mStyle.foreground);
+    drawCodeSpanEnds(painter, origin, mLayout);
     mLayout.draw(&painter, origin, overlays);
     drawCaretBlock();
     painter.restore();
@@ -715,10 +764,12 @@ int TParagraphLayout::estimatedHeight(const TBuffer& buffer, const int head, con
     }
     int averageWidth = style.monoCellWidth;
     int lineSpacing = style.monoLineSpacing;
+    int above = 0;
     if (kind == Kind::Heading) {
-        const int step = std::clamp(block ? static_cast<int>(block->level) : 1, 1, 3) - 1;
+        const int step = std::clamp(block ? static_cast<int>(block->level) : 1, 1, 6) - 1;
         averageWidth = style.headingAverageWidth[step];
         lineSpacing = style.headingLineSpacing[step];
+        above = style.headingSpaceAbove;
     } else if (kind == Kind::Paragraph || kind == Kind::Continuation || kind == Kind::Item || kind == Kind::Summary) {
         averageWidth = style.proseAverageWidth;
         lineSpacing = style.bodyLineHeight;
@@ -729,7 +780,7 @@ int TParagraphLayout::estimatedHeight(const TBuffer& buffer, const int head, con
         characters += buffer.lineBuffer.at(row).size();
     }
     const int lines = std::max(1, static_cast<int>(std::ceil(characters * averageWidth / textWidth)));
-    return lines * lineSpacing;
+    return above + lines * lineSpacing;
 }
 
 QList<int> TParagraphLayout::naturalCellWidths(const TBuffer& buffer, const int head, const TDocumentStyle& style)
