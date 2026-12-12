@@ -12148,6 +12148,7 @@ void TBuffer::rebaseMarkdownBlock(const quint32 id, const int delta)
         return;
     }
     pBlock->contentStart = std::max(0, pBlock->contentStart + delta);
+    pBlock->firstRowGone = true;
     const auto moved = [delta](int& start, int& length) {
         const int end = start + length + delta;
         start = std::max(0, start + delta);

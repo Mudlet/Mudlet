@@ -336,6 +336,7 @@ TMarkdownParser::Output TMarkdownParser::make(const TMarkdownBlock::Kind kind, c
     line.block.kind = kind;
     line.block.quote = quote;
     line.block.contentStart = static_cast<int>(prefix.size());
+    line.block.textColumn = line.block.contentStart;
     line.block.message = mMessage;
     line.block.section = static_cast<quint8>(mSections.size());
     line.block.sectionId = mSections.isEmpty() ? 0 : mSections.constLast();

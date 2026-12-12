@@ -100,6 +100,7 @@ public:
 
 private:
     friend class TTableRowLayout;
+    friend class ParagraphLayoutTest;
 
     // The paragraph's rows put back together, and nothing laid out
     TParagraphLayout(const TBuffer& buffer, int head, const TDocumentStyle& style);
@@ -127,13 +128,18 @@ private:
     QTextLine lineAtY(qreal y) const;
     // busyOpacity: the blink pulse a busy ring is drawn at, 1 when blinking text is off
     void drawMark(QPainter& painter, const QPointF& origin, const TMarkGutter& gutter, qreal busyOpacity) const;
+    // A task item's box, standing on the baseline with its left side at foot
+    void drawTaskBox(QPainter& painter, const QPointF& foot, const QColor& colour) const;
     // Adds the caret's overlay on the character at position of the rejoined text; overlay starts count from `from`
     void addCaretRun(QList<QTextLayout::FormatRange>& overlays, const TBuffer& buffer, int head, int from, int position) const;
 
     TDocumentStyle mStyle;
     TMarkdownBlock::Kind mKind = TMarkdownBlock::Kind::None;
     int mQuote = 0;
+    // An item's number or bullet
     QString mMarker;
+    // A task's box, which the page draws itself
+    TMarkdownBlock::Task mTask = TMarkdownBlock::Task::None;
     QStringList mRowTexts;
     quint32 mMarkdownId = 0;
     // The rejoined paragraph and the part of it that is drawn, from mDrawStart on
