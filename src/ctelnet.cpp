@@ -5755,10 +5755,11 @@ void cTelnet::slot_tlsUpgradeResponse(const bool accepted)
             qWarning() << "cTelnet::slot_tlsUpgradeResponse() WARNING - the connection that advertised a secure port has been replaced, so there is no port to move to; discarding the user's answer.";
             return;
         }
+        // connectToServer() or a game's link can have dialled another game than the profile's, even one on the same host
+        const bool profilesOwnGame = mHostUrl.compare(mpHost->getUrl(), Qt::CaseInsensitive) == 0 && mHostPort == mpHost->getPort();
         disconnectIt();
         mHostPort = securePort;
-        // connectToServer() or a game's link can have dialled another game than the profile's, whose saved port this is not
-        if (mHostUrl.compare(mpHost->getUrl(), Qt::CaseInsensitive) == 0) {
+        if (profilesOwnGame) {
             mpHost->setPort(mHostPort);
             mpHost->mSslTsl = true;
             mpHost->writeProfileData(QLatin1String("port"), QString::number(mHostPort));

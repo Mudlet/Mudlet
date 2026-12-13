@@ -24,6 +24,7 @@
 #include <algorithm>
 #include <chrono>
 #include <memory>
+#include <optional>
 
 #include "MudletApp.h"
 #include "PortableModeTestHelper.h"
@@ -82,6 +83,52 @@ private:
     QTimer* mpPackageBodyDrip = nullptr;
     bool mPackageRequestAnswered = false;
     qint64 mPackageBodySent = 0;
+
+    // Connects to the local stub while the profile is saved for another game, accepts its secure port offer, and
+    // checks that the stub's game gets the encrypted connection while the saved settings stay untouched
+    void acceptTlsUpgradeWhileProfileIsSavedFor(const QString& savedUrl, const std::optional<int> savedPort)
+    {
+#if defined(QT_NO_SSL)
+        Q_UNUSED(savedUrl)
+        Q_UNUSED(savedPort)
+        QSKIP("Built without SSL support - the TLS upgrade prompt does not exist.");
+#else
+        startProfile(mHostname, mLocalhost, mPort);
+        auto host = mudlet::self()->getActiveHost();
+        QVERIFY2(host, "No active host available for the test.");
+
+        disconnect(&host->mTelnet, &cTelnet::signal_promptTlsAvailable, nullptr, nullptr);
+
+        host->setUrl(savedUrl);
+        if (savedPort) {
+            host->setPort(*savedPort);
+        }
+        const int originalPort = host->getPort();
+        const bool originalSsl = host->mSslTsl;
+        const QString originalSavedPort = host->readProfileData(qsl("port"));
+
+        TelnetServerStub secureStub;
+        secureStub.start(mLocalhost, 0);
+        const quint16 securePort = secureStub.serverPort();
+
+        QByteArray advertise = msspTlsPayload(QByteArray::number(securePort));
+        host->mTelnet.loopbackTest(advertise);
+        QCOMPARE(host->mMSSPTlsPort, static_cast<int>(securePort));
+
+        QSignalSpy acceptSpy(&secureStub, &QTcpServer::newConnection);
+        host->mTelnet.slot_tlsUpgradeResponse(true);
+
+        QCOMPARE(std::get<0>(host->mTelnet.getConnectionInfo()), mLocalhost);
+        QVERIFY2(acceptSpy.wait(5s), "Accepting the TLS upgrade did not connect to the secure port of the game that offered it.");
+        QVERIFY2(host->mUseTlsThisSession, "Accepting the TLS upgrade did not ask for an encrypted connection.");
+        QCOMPARE(host->getUrl(), savedUrl);
+        QCOMPARE(host->getPort(), originalPort);
+        QCOMPARE(host->mSslTsl, originalSsl);
+        QCOMPARE(host->readProfileData(qsl("port")), originalSavedPort);
+
+        host->mTelnet.disconnectIt();
+#endif
+    }
 
 private slots:
     void initTestCase()
@@ -440,44 +487,11 @@ private slots:
     // secure port belongs to the game that offered it, not to the profile's saved address.
     void test_tlsUpgradeAcceptedOnAnotherGameStaysOnThatGame()
     {
-#if defined(QT_NO_SSL)
-        QSKIP("Built without SSL support - the TLS upgrade prompt does not exist.");
-#else
-        startProfile(mHostname, mLocalhost, mPort);
-        auto host = mudlet::self()->getActiveHost();
-        QVERIFY2(host, "No active host available for the test.");
-
-        disconnect(&host->mTelnet, &cTelnet::signal_promptTlsAvailable, nullptr, nullptr);
-
         // Reserved by RFC 2606, so a dial to the saved address can never reach the secure stub
-        const QString savedGame = qsl("saved-game.invalid");
-        host->setUrl(savedGame);
-        const int originalPort = host->getPort();
-        const bool originalSsl = host->mSslTsl;
-        const QString originalSavedPort = host->readProfileData(qsl("port"));
-
-        TelnetServerStub secureStub;
-        secureStub.start(mLocalhost, 0);
-        const quint16 securePort = secureStub.serverPort();
-
-        QByteArray advertise = msspTlsPayload(QByteArray::number(securePort));
-        host->mTelnet.loopbackTest(advertise);
-        QCOMPARE(host->mMSSPTlsPort, static_cast<int>(securePort));
-
-        QSignalSpy acceptSpy(&secureStub, &QTcpServer::newConnection);
-        host->mTelnet.slot_tlsUpgradeResponse(true);
-
-        QCOMPARE(std::get<0>(host->mTelnet.getConnectionInfo()), mLocalhost);
-        QVERIFY2(acceptSpy.wait(5s), "Accepting the TLS upgrade did not connect to the secure port of the game that offered it.");
-        QVERIFY2(host->mUseTlsThisSession, "Accepting the TLS upgrade did not ask for an encrypted connection.");
-        QCOMPARE(host->getUrl(), savedGame);
-        QCOMPARE(host->getPort(), originalPort);
-        QCOMPARE(host->mSslTsl, originalSsl);
-        QCOMPARE(host->readProfileData(qsl("port")), originalSavedPort);
-
-        host->mTelnet.disconnectIt();
-#endif
+        acceptTlsUpgradeWhileProfileIsSavedFor(qsl("saved-game.invalid"), std::nullopt);
     }
+
+    void test_tlsUpgradeAcceptedOnAnotherPortOfTheSavedHostKeepsTheSavedPort() { acceptTlsUpgradeWhileProfileIsSavedFor(mLocalhost, mPort.toInt() + 1); }
 
     // Every case above proves one half of the TLS offer in isolation, each by
     // putting the test where the frontend belongs. These run it whole: the
