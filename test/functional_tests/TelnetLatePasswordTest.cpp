@@ -37,6 +37,7 @@
 #include <QtTest/QtTest>
 #include <QtNetwork/QTcpServer>
 #include <QtNetwork/QTcpSocket>
+#include <algorithm>
 #include <chrono>
 #include <memory>
 #if defined(INCLUDE_OWN_QT6_KEYCHAIN)
@@ -639,12 +640,23 @@ private slots:
         });
 
         auto reads = std::make_shared<QList<QPointer<QKeychain::Job>>>();
-        auto* manager = new CredentialManager(host);
-        // Never started, and never answered
+        QPointer<CredentialManager> manager = new CredentialManager(host);
+        // Never started, and not answered until the test is done
         manager->mJobStartHook = [reads](QKeychain::Job* job) {
             reads->append(job);
             return false;
         };
+        // A lookup still waiting when the run ends keeps its reads and their parent, which the leak check counts
+        const auto answerEveryRead = [reads]() {
+            // By index: an answer can start the next read, which the hook appends
+            for (qsizetype index = 0; index < reads->size(); ++index) {
+                if (const QPointer<QKeychain::Job> read = reads->at(index)) {
+                    read->emitFinishedWithError(QKeychain::EntryNotFound, qsl("synthetic: nothing stored"));
+                }
+            }
+            QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        };
+        const auto answerReads = qScopeGuard(answerEveryRead);
         // As in K1, both read as the lookup starts
         qunsetenv("MUDLET_TEST_MODE");
         mudlet::self()->setStorePasswordsSecurely(true);
@@ -656,6 +668,20 @@ private slots:
         QVERIFY2(waitForReceivedText(csLoginLine + csPasswordLine, 15000),
                  qPrintable(qsl("the password in the encrypted file was not sent while the keychain was silent - the game has: %1").arg(QString::fromUtf8(mpServer->receivedText()))));
         QVERIFY2(host->mSecuredPasswordPending, "the lookup answered, so this run did not keep the keychain silent");
+
+        answerEveryRead();
+        QVERIFY2(std::none_of(reads->cbegin(),
+                              reads->cend(),
+                              [](const QPointer<QKeychain::Job>& read) {
+                                  return !read.isNull();
+                              }),
+                 "a keychain read outlived its answer");
+        QVERIFY2(QTest::qWaitFor(
+                         [&manager]() {
+                             return manager.isNull();
+                         },
+                         5s),
+                 "the profile kept its lookup's manager after the lookup ended");
     }
 
 private:
