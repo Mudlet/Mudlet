@@ -5757,11 +5757,16 @@ void cTelnet::slot_tlsUpgradeResponse(const bool accepted)
         }
         disconnectIt();
         mHostPort = securePort;
-        mpHost->setPort(mHostPort);
-        mpHost->mSslTsl = true;
-        mpHost->writeProfileData(QLatin1String("port"), QString::number(mHostPort));
-        mpHost->writeProfileData(QLatin1String("ssl_tsl"), QString::number(Qt::Checked));
-        connectIt(mpHost->getUrl(), mHostPort);
+        // connectToServer() or a game's link can have dialled another game than the profile's, whose saved port this is not
+        if (mHostUrl.compare(mpHost->getUrl(), Qt::CaseInsensitive) == 0) {
+            mpHost->setPort(mHostPort);
+            mpHost->mSslTsl = true;
+            mpHost->writeProfileData(QLatin1String("port"), QString::number(mHostPort));
+            mpHost->writeProfileData(QLatin1String("ssl_tsl"), QString::number(Qt::Checked));
+        } else {
+            mpHost->mUseTlsThisSession = true;
+        }
+        connectIt(mHostUrl, mHostPort);
     } else {
         disconnectIt();
         mpHost->mAskTlsAvailable = false; // Don't ask next time
