@@ -467,6 +467,8 @@ bool TMap::setRoomCoordinates(int id, int x, int y, int z)
             // Atomically update both indices for any coordinate change.
             pA->moveRoom(id, oldZ, oldX, oldY, z, x, y);
         }
+        // The renderer culls the room's exits by these bounds, which include its custom lines' points
+        pR->calcRoomDimensions();
     }
 
     setUnsaved(__func__);
