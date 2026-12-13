@@ -569,6 +569,8 @@ public:
         QColor foregroundLight;
         QColor background;
         TChar pendingLeadFormat;
+        qint8 foregroundAnsiIndex = csmHostColorIndex;
+        qint8 backgroundAnsiIndex = csmHostColorIndex;
         std::string incompleteSequenceBytes;
         Decoder decoder = Decoder::Ascii;
         char pendingLead = 0;
@@ -895,6 +897,9 @@ private:
     void decodeSGR(QStringView);
     void decodeSGR38(const SgrParameters&, bool isColonSeparated = true);
     void decodeSGR48(const SgrParameters&, bool isColonSeparated = true);
+    const QColor& ansiColor(int index) const;
+    void setAnsiForeground(int index);
+    void setAnsiBackground(int index);
     void decodeOSC(const QString&);
     void finaliseActiveHyperlink();
     void registerLinkVisibility(const int linkId, const int column, const int length, const Mudlet::HyperlinkStyling& styling);
@@ -996,6 +1001,12 @@ private:
     QColor mForeGroundColor;
     QColor mForeGroundColorLight;
     QColor mBackGroundColor;
+    // The ANSI colour (0 to 15) each of those is, so that OSC P and OSC R can
+    // re-read it from the redefined palette, else one of these two:
+    static constexpr qint8 csmHostColorIndex = -1;
+    static constexpr qint8 csmDirectColorIndex = -2;
+    qint8 mForeGroundAnsiIndex = csmHostColorIndex;
+    qint8 mBackGroundAnsiIndex = csmHostColorIndex;
 
     QPointer<Host> mpHost;
 

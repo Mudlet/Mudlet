@@ -964,6 +964,8 @@ TBuffer::TBuffer(const TBuffer& other)
 , mForeGroundColor(other.mForeGroundColor)
 , mForeGroundColorLight(other.mForeGroundColorLight)
 , mBackGroundColor(other.mBackGroundColor)
+, mForeGroundAnsiIndex(other.mForeGroundAnsiIndex)
+, mBackGroundAnsiIndex(other.mBackGroundAnsiIndex)
 , mpHost(other.mpHost)
 , mBold(other.mBold)
 , mBoldAsked(other.mBoldAsked)
@@ -1081,6 +1083,8 @@ TBuffer& TBuffer::operator=(const TBuffer& other)
         mForeGroundColor = other.mForeGroundColor;
         mForeGroundColorLight = other.mForeGroundColorLight;
         mBackGroundColor = other.mBackGroundColor;
+        mForeGroundAnsiIndex = other.mForeGroundAnsiIndex;
+        mBackGroundAnsiIndex = other.mBackGroundAnsiIndex;
         mpHost = other.mpHost;
         mBold = other.mBold;
         mBoldAsked = other.mBoldAsked;
@@ -1251,9 +1255,18 @@ void TBuffer::updateColors()
     mMagenta = pH->mMagenta;
     mLightWhite = pH->mLightWhite;
     mWhite = pH->mWhite;
-    mForeGroundColor = pH->mFgColor;
-    mForeGroundColorLight = pH->mFgColor;
-    mBackGroundColor = pH->mBgColor;
+    // Text still to come keeps its SGR colours, taking any ANSI one from the new palette
+    if (mForeGroundAnsiIndex >= 0) {
+        setAnsiForeground(mForeGroundAnsiIndex);
+    } else if (mForeGroundAnsiIndex == csmHostColorIndex) {
+        mForeGroundColor = pH->mFgColor;
+        mForeGroundColorLight = pH->mFgColor;
+    }
+    if (mBackGroundAnsiIndex >= 0) {
+        setAnsiBackground(mBackGroundAnsiIndex);
+    } else if (mBackGroundAnsiIndex == csmHostColorIndex) {
+        mBackGroundColor = pH->mBgColor;
+    }
 }
 
 QPoint TBuffer::getEndPos()
@@ -2564,6 +2577,8 @@ TBuffer::ParseState TBuffer::parseState() const
     state.foreground = mForeGroundColor;
     state.foregroundLight = mForeGroundColorLight;
     state.background = mBackGroundColor;
+    state.foregroundAnsiIndex = mForeGroundAnsiIndex;
+    state.backgroundAnsiIndex = mBackGroundAnsiIndex;
     state.pendingLeadFormat = mPendingLeadFormat;
     state.incompleteSequenceBytes = mIncompleteSequenceBytes;
     state.decoder = mDecoder;
@@ -2599,7 +2614,8 @@ bool TBuffer::parseStateIs(const ParseState& state) const
            && mUnderline == state.underline && mUnderlineWavy == state.underlineWavy && mUnderlineDotted == state.underlineDotted && mUnderlineDashed == state.underlineDashed && mBlink == state.blink
            && mFastBlink == state.fastBlink && mConcealed == state.concealed && mHyperlinkActive == state.hyperlinkActive && mAltFont == state.altFont && mPendingLead == state.pendingLead
            && mDecoder == state.decoder && mIncompleteSequenceBytes == state.incompleteSequenceBytes && mForeGroundColor == state.foreground && mForeGroundColorLight == state.foregroundLight
-           && mBackGroundColor == state.background && mPendingLeadFormat == state.pendingLeadFormat && mBoldAsked == state.boldAsked;
+           && mBackGroundColor == state.background && mForeGroundAnsiIndex == state.foregroundAnsiIndex && mBackGroundAnsiIndex == state.backgroundAnsiIndex
+           && mPendingLeadFormat == state.pendingLeadFormat && mBoldAsked == state.boldAsked;
 }
 
 void TBuffer::setParseState(const ParseState& state)
@@ -2607,6 +2623,8 @@ void TBuffer::setParseState(const ParseState& state)
     mForeGroundColor = state.foreground;
     mForeGroundColorLight = state.foregroundLight;
     mBackGroundColor = state.background;
+    mForeGroundAnsiIndex = state.foregroundAnsiIndex;
+    mBackGroundAnsiIndex = state.backgroundAnsiIndex;
     mPendingLeadFormat = state.pendingLeadFormat;
     mIncompleteSequenceBytes = state.incompleteSequenceBytes;
     mDecoder = state.decoder;
@@ -2835,6 +2853,8 @@ void TBuffer::resetCurrentTextFormat()
     mForeGroundColor = mpHost->mFgColor;
     mForeGroundColorLight = mpHost->mFgColor;
     mBackGroundColor = mpHost->mBgColor;
+    mForeGroundAnsiIndex = csmHostColorIndex;
+    mBackGroundAnsiIndex = csmHostColorIndex;
     mBold = false;
     mBoldAsked = false;
     mItalics = false;
@@ -3876,6 +3896,58 @@ TChar::AttributeFlags TBuffer::computeCurrentAttributeFlags() const
            | (mConcealed ? TChar::Concealed : TChar::None) | (mBoldAsked || mxpClientBold() ? TChar::BoldAsked : TChar::None);
 }
 
+const QColor& TBuffer::ansiColor(const int index) const
+{
+    switch (index) {
+    case 0:
+        return mBlack;
+    case 1:
+        return mRed;
+    case 2:
+        return mGreen;
+    case 3:
+        return mYellow;
+    case 4:
+        return mBlue;
+    case 5:
+        return mMagenta;
+    case 6:
+        return mCyan;
+    case 7:
+        return mWhite;
+    case 8:
+        return mLightBlack;
+    case 9:
+        return mLightRed;
+    case 10:
+        return mLightGreen;
+    case 11:
+        return mLightYellow;
+    case 12:
+        return mLightBlue;
+    case 13:
+        return mLightMagenta;
+    case 14:
+        return mLightCyan;
+    default:
+        return mLightWhite;
+    }
+}
+
+// An index of 0 to 7 also keeps its bright partner, which bold draws in
+void TBuffer::setAnsiForeground(const int index)
+{
+    mForeGroundAnsiIndex = static_cast<qint8>(index);
+    mForeGroundColor = ansiColor(index);
+    mForeGroundColorLight = ansiColor(index < 8 ? index + 8 : index);
+}
+
+void TBuffer::setAnsiBackground(const int index)
+{
+    mBackGroundAnsiIndex = static_cast<qint8>(index);
+    mBackGroundColor = ansiColor(index);
+}
+
 void TBuffer::decodeSGR38(const SgrParameters& parameters, bool isColonSeparated)
 {
 #if defined(DEBUG_SGR_PROCESSING)
@@ -3919,41 +3991,7 @@ void TBuffer::decodeSGR38(const SgrParameters& parameters, bool isColonSeparated
                 mBold = false;
             }
             mIsDefaultColor = false;
-
-            switch (tag) {
-            case 0:
-                mForeGroundColor = mBlack;
-                mForeGroundColorLight = mLightBlack;
-                break;
-            case 1:
-                mForeGroundColor = mRed;
-                mForeGroundColorLight = mLightRed;
-                break;
-            case 2:
-                mForeGroundColor = mGreen;
-                mForeGroundColorLight = mLightGreen;
-                break;
-            case 3:
-                mForeGroundColor = mYellow;
-                mForeGroundColorLight = mLightYellow;
-                break;
-            case 4:
-                mForeGroundColor = mBlue;
-                mForeGroundColorLight = mLightBlue;
-                break;
-            case 5:
-                mForeGroundColor = mMagenta;
-                mForeGroundColorLight = mLightMagenta;
-                break;
-            case 6:
-                mForeGroundColor = mCyan;
-                mForeGroundColorLight = mLightCyan;
-                break;
-            case 7:
-                mForeGroundColor = mWhite;
-                mForeGroundColorLight = mLightWhite;
-                break;
-            }
+            setAnsiForeground(tag);
 
         } else if (tag < 232) {
             // because color 1-15 behave like normal ANSI colors
@@ -3968,11 +4006,13 @@ void TBuffer::decodeSGR38(const SgrParameters& parameters, bool isColonSeparated
             // 0: 0, 1: 95, 2:135, 3:175, 4:215, 5:255
             mForeGroundColor = QColor(r == 0 ? 0 : (r - 1) * 40 + 95, g == 0 ? 0 : (g - 1) * 40 + 95, b == 0 ? 0 : (b - 1) * 40 + 95);
             mForeGroundColorLight = mForeGroundColor;
+            mForeGroundAnsiIndex = csmDirectColorIndex;
 
         } else {
             const int value = (tag - 232) * 10 + 8;
             mForeGroundColor = QColor(value, value, value);
             mForeGroundColorLight = mForeGroundColor;
+            mForeGroundAnsiIndex = csmDirectColorIndex;
         }
 
     } else if (parameters.at(1) == QLatin1String("2")) {
@@ -3997,6 +4037,7 @@ void TBuffer::decodeSGR38(const SgrParameters& parameters, bool isColonSeparated
             // components are zero
             mForeGroundColor = Qt::black;
         }
+        mForeGroundAnsiIndex = csmDirectColorIndex;
 
         if (parameters.count() >= 3 && !parameters.at(2).isEmpty()) {
             if (speculationStops()) {
@@ -4043,8 +4084,6 @@ void TBuffer::decodeSGR48(const SgrParameters& parameters, bool isColonSeparated
 #if defined(DEBUG_SGR_PROCESSING)
     qDebug() << "    TBuffer::decodeSGR48(" << parameters << "," << isColonSeparated << ") INFO - called";
 #endif
-    bool useLightColor = false;
-
     if (parameters.at(1) == QLatin1String("5")) {
         int tag = 0;
         if (parameters.count() > 2) {
@@ -4076,52 +4115,8 @@ void TBuffer::decodeSGR48(const SgrParameters& parameters, bool isColonSeparated
         }
 
         if (tag < 16) {
-            if (tag >= 8) {
-                tag -= 8;
-                useLightColor = true;
-            } else {
-                useLightColor = false;
-            }
             mIsDefaultColor = false;
-            QColor bgColorLight;
-
-            switch (tag) {
-            case 0:
-                mBackGroundColor = mBlack;
-                bgColorLight = mLightBlack;
-                break;
-            case 1:
-                mBackGroundColor = mRed;
-                bgColorLight = mLightRed;
-                break;
-            case 2:
-                mBackGroundColor = mGreen;
-                bgColorLight = mLightGreen;
-                break;
-            case 3:
-                mBackGroundColor = mYellow;
-                bgColorLight = mLightYellow;
-                break;
-            case 4:
-                mBackGroundColor = mBlue;
-                bgColorLight = mLightBlue;
-                break;
-            case 5:
-                mBackGroundColor = mMagenta;
-                bgColorLight = mLightMagenta;
-                break;
-            case 6:
-                mBackGroundColor = mCyan;
-                bgColorLight = mLightCyan;
-                break;
-            case 7:
-                mBackGroundColor = mWhite;
-                bgColorLight = mLightWhite;
-                break;
-            }
-            if (useLightColor) {
-                mBackGroundColor = bgColorLight;
-            }
+            setAnsiBackground(tag);
 
         } else if (tag < 232) {
             // because color 1-15 behave like normal ANSI colors
@@ -4135,10 +4130,12 @@ void TBuffer::decodeSGR48(const SgrParameters& parameters, bool isColonSeparated
             // scaled as follows:
             // 0: 0, 1: 95, 2:135, 3:175, 4:215, 5:255
             mBackGroundColor = QColor(r == 0 ? 0 : (r - 1) * 40 + 95, g == 0 ? 0 : (g - 1) * 40 + 95, b == 0 ? 0 : (b - 1) * 40 + 95);
+            mBackGroundAnsiIndex = csmDirectColorIndex;
 
         } else {
             const int value = (tag - 232) * 10 + 8;
             mBackGroundColor = QColor(value, value, value);
+            mBackGroundAnsiIndex = csmDirectColorIndex;
         }
 
     } else if (parameters.at(1) == QLatin1String("2")) {
@@ -4166,6 +4163,7 @@ void TBuffer::decodeSGR48(const SgrParameters& parameters, bool isColonSeparated
             // components are zero
             mBackGroundColor = Qt::black;
         }
+        mBackGroundAnsiIndex = csmDirectColorIndex;
 
         if (parameters.count() >= 3 && !parameters.at(2).isEmpty()) {
             if (speculationStops()) {
@@ -4555,6 +4553,8 @@ void TBuffer::decodeSGR(const QStringView sequence)
                     mForeGroundColor = hostForeground();
                     mForeGroundColorLight = mForeGroundColor;
                     mBackGroundColor = hostBackground();
+                    mForeGroundAnsiIndex = csmHostColorIndex;
+                    mBackGroundAnsiIndex = csmHostColorIndex;
                     mBold = false;
                     mBoldAsked = false;
                     mItalics = false;
@@ -4681,43 +4681,35 @@ void TBuffer::decodeSGR(const QStringView sequence)
                     mStrikeOut = false;
                     break;
                 case 30:
-                    mForeGroundColor = mBlack;
-                    mForeGroundColorLight = mLightBlack;
+                    setAnsiForeground(0);
                     mIsDefaultColor = false;
                     break;
                 case 31:
-                    mForeGroundColor = mRed;
-                    mForeGroundColorLight = mLightRed;
+                    setAnsiForeground(1);
                     mIsDefaultColor = false;
                     break;
                 case 32:
-                    mForeGroundColor = mGreen;
-                    mForeGroundColorLight = mLightGreen;
+                    setAnsiForeground(2);
                     mIsDefaultColor = false;
                     break;
                 case 33:
-                    mForeGroundColor = mYellow;
-                    mForeGroundColorLight = mLightYellow;
+                    setAnsiForeground(3);
                     mIsDefaultColor = false;
                     break;
                 case 34:
-                    mForeGroundColor = mBlue;
-                    mForeGroundColorLight = mLightBlue;
+                    setAnsiForeground(4);
                     mIsDefaultColor = false;
                     break;
                 case 35:
-                    mForeGroundColor = mMagenta;
-                    mForeGroundColorLight = mLightMagenta;
+                    setAnsiForeground(5);
                     mIsDefaultColor = false;
                     break;
                 case 36:
-                    mForeGroundColor = mCyan;
-                    mForeGroundColorLight = mLightCyan;
+                    setAnsiForeground(6);
                     mIsDefaultColor = false;
                     break;
                 case 37:
-                    mForeGroundColor = mWhite;
-                    mForeGroundColorLight = mLightWhite;
+                    setAnsiForeground(7);
                     mIsDefaultColor = false;
                     break;
                 case 38: {
@@ -4815,30 +4807,31 @@ void TBuffer::decodeSGR(const QStringView sequence)
                     mIsDefaultColor = true;
                     mForeGroundColor = hostForeground();
                     mForeGroundColorLight = hostForeground();
+                    mForeGroundAnsiIndex = csmHostColorIndex;
                     break;
                 case 40:
-                    mBackGroundColor = mBlack;
+                    setAnsiBackground(0);
                     break;
                 case 41:
-                    mBackGroundColor = mRed;
+                    setAnsiBackground(1);
                     break;
                 case 42:
-                    mBackGroundColor = mGreen;
+                    setAnsiBackground(2);
                     break;
                 case 43:
-                    mBackGroundColor = mYellow;
+                    setAnsiBackground(3);
                     break;
                 case 44:
-                    mBackGroundColor = mBlue;
+                    setAnsiBackground(4);
                     break;
                 case 45:
-                    mBackGroundColor = mMagenta;
+                    setAnsiBackground(5);
                     break;
                 case 46:
-                    mBackGroundColor = mCyan;
+                    setAnsiBackground(6);
                     break;
                 case 47:
-                    mBackGroundColor = mWhite;
+                    setAnsiBackground(7);
                     break;
                 case 48: {
                     // We only have single elements so we will need to steal the
@@ -4931,6 +4924,7 @@ void TBuffer::decodeSGR(const QStringView sequence)
                 } break;
                 case 49: // default background color
                     mBackGroundColor = hostBackground();
+                    mBackGroundAnsiIndex = csmHostColorIndex;
                     break;
                 // case 51: // Framed
                 //    break;
@@ -4979,68 +4973,60 @@ void TBuffer::decodeSGR(const QStringView sequence)
                 // case 65: // cancels the effects of 60 to 64
                 //    break;
                 case 90:
-                    mForeGroundColor = mLightBlack;
-                    mForeGroundColorLight = mLightBlack;
+                    setAnsiForeground(8);
                     mIsDefaultColor = false;
                     break;
                 case 91:
-                    mForeGroundColor = mLightRed;
-                    mForeGroundColorLight = mLightRed;
+                    setAnsiForeground(9);
                     mIsDefaultColor = false;
                     break;
                 case 92:
-                    mForeGroundColor = mLightGreen;
-                    mForeGroundColorLight = mLightGreen;
+                    setAnsiForeground(10);
                     mIsDefaultColor = false;
                     break;
                 case 93:
-                    mForeGroundColor = mLightYellow;
-                    mForeGroundColorLight = mLightYellow;
+                    setAnsiForeground(11);
                     mIsDefaultColor = false;
                     break;
                 case 94:
-                    mForeGroundColor = mLightBlue;
-                    mForeGroundColorLight = mLightBlue;
+                    setAnsiForeground(12);
                     mIsDefaultColor = false;
                     break;
                 case 95:
-                    mForeGroundColor = mLightMagenta;
-                    mForeGroundColorLight = mLightMagenta;
+                    setAnsiForeground(13);
                     mIsDefaultColor = false;
                     break;
                 case 96:
-                    mForeGroundColor = mLightCyan;
-                    mForeGroundColorLight = mLightCyan;
+                    setAnsiForeground(14);
                     mIsDefaultColor = false;
                     break;
                 case 97:
-                    mForeGroundColor = mLightWhite;
-                    mForeGroundColorLight = mLightWhite;
+                    setAnsiForeground(15);
                     mIsDefaultColor = false;
                     break;
                 case 100:
-                    mBackGroundColor = mLightBlack;
+                    setAnsiBackground(8);
                     break;
                 case 101:
-                    mBackGroundColor = mLightRed;
+                    setAnsiBackground(9);
                     break;
                 case 102:
-                    mBackGroundColor = mLightGreen;
+                    setAnsiBackground(10);
                     break;
                 case 103:
-                    mBackGroundColor = mLightYellow;
+                    setAnsiBackground(11);
                     break;
                 case 104:
-                    mBackGroundColor = mLightBlue;
+                    setAnsiBackground(12);
                     break;
                 case 105:
-                    mBackGroundColor = mLightMagenta;
+                    setAnsiBackground(13);
                     break;
                 case 106:
-                    mBackGroundColor = mLightCyan;
+                    setAnsiBackground(14);
                     break;
                 case 107:
-                    mBackGroundColor = mLightWhite;
+                    setAnsiBackground(15);
                     break;
                 default:
                     if (speculationStops()) {
