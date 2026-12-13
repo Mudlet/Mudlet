@@ -28,6 +28,7 @@
 #include "TTabBar.h"
 #include "TTextEdit.h"
 #include "mudlet.h"
+#include "uiDesign.h"
 
 #include <QAction>
 #include <QClipboard>
@@ -47,14 +48,7 @@ TPasswordEntry::TPasswordEntry(Host* pHost, TCommandLine* pCommandLine, QWidget*
 {
     setObjectName(qsl("passwordEntry_%1").arg(pHost->getName()));
     setFont(pCommandLine->font());
-    // The command line's palette sets its text colour after construction, so
-    // its placeholder colour is still derived from the default - black on a
-    // black command line
-    QPalette palette = pCommandLine->mRegularPalette;
-    QColor placeholderColor = palette.color(QPalette::Text);
-    placeholderColor.setAlpha(128);
-    palette.setColor(QPalette::PlaceholderText, placeholderColor);
-    setPalette(palette);
+    followCommandLineColours();
     // It lies over the command line, which has no frame either
     setFrame(false);
     // Top-aligned, so followRow() places the text rather than QLineEdit centring it a pixel off the row
@@ -179,6 +173,19 @@ void TPasswordEntry::submit()
         mpHost->postMessage(tr("[ WARN ]  - The line typed into the hidden-input box was not sent: Mudlet is not connected to the game."));
     }
     emit submitted();
+}
+
+void TPasswordEntry::followCommandLineColours()
+{
+    if (!mpCommandLine) {
+        return;
+    }
+    const QPalette& palette = mpCommandLine->mRegularPalette;
+    setPalette(palette);
+    // Under the console foot's style sheet Qt paints a line edit's panel in the application's Base whatever its palette
+    // says, so the box would not match the command line it lies over
+    setStyleSheet(qsl("QLineEdit { background-color: %1; color: %2; placeholder-text-color: %3; }")
+                          .arg(uiDesign::rgba(palette.color(QPalette::Base)), uiDesign::rgba(palette.color(QPalette::Text)), uiDesign::rgba(palette.color(QPalette::PlaceholderText))));
 }
 
 bool TPasswordEntry::event(QEvent* event)

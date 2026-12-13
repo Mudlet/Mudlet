@@ -650,6 +650,13 @@ QColor readableOn(const QColor& background, const QColor& wanted, const QColor& 
     return fallback;
 }
 
+void setReadablePlaceholder(QPalette& palette)
+{
+    const QColor base = palette.color(QPalette::Base);
+    const QColor text = palette.color(QPalette::Text);
+    palette.setColor(QPalette::PlaceholderText, readableOn(base, blend(base, text, 0.5), text, scmQuietMinimumRatio));
+}
+
 ThemeTokens themeTokens()
 {
     // The application palette, not a widget's: a stylesheet freezes its widget's palette, and a PaletteChange is still

@@ -29,7 +29,10 @@
 #include "TCommandLine.h"
 #include "TLuaInterpreter.h"
 #include "TMainConsole.h"
+#include "TPasswordEntry.h"
+#include "TTextBox.h"
 #include "TelnetServerStub.h"
+#include "ctelnet.h"
 #include "mudlet.h"
 #include "uiDesign.h"
 
@@ -68,6 +71,50 @@ private:
         mpHost->mCommandLineBgColor = background;
         mpHost->mainConsoleView()->changeColors();
         QTest::qWait(50ms);
+    }
+
+    // The default pair, black on white, and white on a mid blue
+    static QList<QPair<QColor, QColor>> hintPairs() { return {{QColor(Qt::darkGray), QColor(Qt::black)}, {QColor(Qt::black), QColor(Qt::white)}, {QColor(Qt::white), QColor(0, 128, 255)}}; }
+
+    TPasswordEntry* passwordBox() const { return mpHost->mainConsoleView()->findChild<TPasswordEntry*>(); }
+
+    void serverSaysEcho(const char command)
+    {
+        QByteArray data;
+        data.append(TN_IAC).append(command).append(OPT_ECHO);
+        mpHost->mTelnet.loopbackTest(data);
+    }
+
+    // Empty when pPainted is drawn on background and the hint pWidget shows reaches 3:1 on it, as its palette says and
+    // as painted left of paintedWidth. Pixels in the text colour are skipped, as the caret is drawn in it.
+    static QString unreadableHint(QWidget* pWidget, QWidget* pPainted, const QColor& background, const int paintedWidth)
+    {
+        const QColor hint = pWidget->palette().color(QPalette::PlaceholderText);
+        const QColor shownHint = uiDesign::blend(background, QColor(hint.red(), hint.green(), hint.blue()), hint.alphaF());
+        const qreal hintRatio = uiDesign::contrastRatio(shownHint, background);
+        if (hintRatio < uiDesign::scmQuietMinimumRatio) {
+            return qsl("the hint is %1 on %2, %3:1").arg(shownHint.name(), background.name()).arg(hintRatio, 0, 'f', 2);
+        }
+        const QRgb caret = pWidget->palette().color(QPalette::Text).rgb();
+        const QImage shot = pPainted->grab().toImage();
+        // Below the hint and short of anything at the trailing edge
+        const QColor surface = shot.pixelColor(shot.width() * 3 / 4, shot.height() - 3);
+        if (surface.rgb() != background.rgb()) {
+            return qsl("it is drawn on %1, not on %2").arg(surface.name(), background.name());
+        }
+        qreal best = 0.0;
+        for (int y = 0; y < shot.height(); ++y) {
+            for (int x = 0; x < std::min(paintedWidth, shot.width()); ++x) {
+                const QColor pixel = shot.pixelColor(x, y);
+                if (pixel.rgb() != caret) {
+                    best = std::max(best, uiDesign::contrastRatio(pixel, background));
+                }
+            }
+        }
+        if (best < uiDesign::scmQuietMinimumRatio) {
+            return qsl("nothing drawn on %1 reaches 3:1, the best is %2:1").arg(background.name()).arg(best, 0, 'f', 2);
+        }
+        return {};
     }
 
 private slots:
@@ -211,6 +258,88 @@ private slots:
 
         runLua(qsl("resetCmdLinePlaceholder()"));
         QCOMPARE(commandLine()->placeholderText(), hintBefore);
+    }
+
+    // The password box over the line shows its hint in the line's readable colour in both appearances, as it opens
+    // and as the colours change under it
+    void test_thePasswordBoxsHintReads()
+    {
+        const QColor foregroundBefore = mpHost->mCommandLineFgColor;
+        const QColor backgroundBefore = mpHost->mCommandLineBgColor;
+        const auto restore = qScopeGuard([this, foregroundBefore, backgroundBefore]() {
+            if (passwordBox()) {
+                serverSaysEcho(TN_WONT);
+            }
+            mudlet::self()->setAppearance(enums::Appearance::systemSetting);
+            applyColors(foregroundBefore, backgroundBefore);
+        });
+        commandLine()->clear();
+
+        for (const auto appearance : {enums::Appearance::light, enums::Appearance::dark}) {
+            const QString appearanceName = appearance == enums::Appearance::light ? qsl("light") : qsl("dark");
+            mudlet::self()->setAppearance(appearance);
+            applyColors(Qt::darkGray, Qt::black);
+            serverSaysEcho(TN_WILL);
+            QTRY_VERIFY2(passwordBox(), "WILL ECHO opened no password box");
+            TPasswordEntry* pBox = passwordBox();
+            QVERIFY(pBox->text().isEmpty());
+            QVERIFY(!pBox->placeholderText().isEmpty());
+            QString failure = unreadableHint(pBox, pBox, Qt::black, pBox->width() / 2);
+            QVERIFY2(failure.isEmpty(), qPrintable(qsl("as the box opens, %1 appearance: %2").arg(appearanceName, failure)));
+
+            for (const auto& [foreground, background] : hintPairs()) {
+                applyColors(foreground, background);
+                failure = unreadableHint(pBox, pBox, background, pBox->width() / 2);
+                QVERIFY2(failure.isEmpty(), qPrintable(qsl("after a colour change, %1 appearance: %2").arg(appearanceName, failure)));
+            }
+
+            serverSaysEcho(TN_WONT);
+            QTRY_VERIFY2(!passwordBox(), "WONT ECHO left the password box up");
+        }
+    }
+
+    // A script's text box takes the line's colours, and its hint is readable on them in both appearances, including
+    // after the appearance changes under a box already made
+    void test_aTextBoxsHintReads()
+    {
+        const QColor foregroundBefore = mpHost->mCommandLineFgColor;
+        const QColor backgroundBefore = mpHost->mCommandLineBgColor;
+        QStringList made;
+        const auto restore = qScopeGuard([this, &made, foregroundBefore, backgroundBefore]() {
+            for (const QString& name : made) {
+                runLua(qsl("deleteTextEdit([[%1]])").arg(name));
+            }
+            mudlet::self()->setAppearance(enums::Appearance::systemSetting);
+            applyColors(foregroundBefore, backgroundBefore);
+        });
+        const auto makeTextBox = [this, &made]() -> TTextBox* {
+            const QString name = qsl("hintProbeTextEdit%1").arg(made.size());
+            made.append(name);
+            runLua(qsl("createTextEdit([[%1]], 10, 10, 300, 80)\nsetTextEditPlaceholder([[%1]], [[type a note here]])").arg(name));
+            QTest::qWait(50ms);
+            return mpHost->mainConsoleView()->textBoxWidget(name);
+        };
+
+        mudlet::self()->setAppearance(enums::Appearance::light);
+        applyColors(Qt::darkGray, Qt::black);
+        TTextBox* pKept = makeTextBox();
+        QVERIFY(pKept);
+
+        for (const auto appearance : {enums::Appearance::light, enums::Appearance::dark}) {
+            const QString appearanceName = appearance == enums::Appearance::light ? qsl("light") : qsl("dark");
+            mudlet::self()->setAppearance(appearance);
+            QTest::qWait(50ms);
+            QString failure = unreadableHint(pKept, pKept->viewport(), Qt::black, pKept->viewport()->width());
+            QVERIFY2(failure.isEmpty(), qPrintable(qsl("a box made before the change, %1 appearance: %2").arg(appearanceName, failure)));
+
+            for (const auto& [foreground, background] : hintPairs()) {
+                applyColors(foreground, background);
+                TTextBox* pBox = makeTextBox();
+                QVERIFY(pBox);
+                failure = unreadableHint(pBox, pBox->viewport(), background, pBox->viewport()->width());
+                QVERIFY2(failure.isEmpty(), qPrintable(qsl("%1 appearance: %2").arg(appearanceName, failure)));
+            }
+        }
     }
 
     void test_aliasTintFollowsNewColors()

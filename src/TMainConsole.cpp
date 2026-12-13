@@ -3552,6 +3552,14 @@ void TMainConsole::closeSubConsole(const QString& name)
     pC->close();
 }
 
+void TMainConsole::changeColors()
+{
+    TConsole::changeColors();
+    if (mpPasswordEntry) {
+        mpPasswordEntry->followCommandLineColours();
+    }
+}
+
 void TMainConsole::changeSubConsoleColors(const QString& name)
 {
     if (auto pC = mSubConsoleMap.value(name)) {
