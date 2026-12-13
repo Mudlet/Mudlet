@@ -17063,10 +17063,9 @@ void dlgTriggerEditor::updateEditorSidebarToggle()
     // The chevron is drawn, so its text is only what a screen reader is given
     mpToggle_editorSidebar->setText(wording);
     mpToggle_editorSidebar->setAccessibleName(wording);
-    // In a window too narrow for the names it is disabled with a reason, rather than doing nothing when pressed
-    mpToggle_editorSidebar->setEnabled(mEditorSidebarNamesFit);
-    //: Tooltip on that same chevron when the editor window is too narrow to fit the section names, which is why pressing it is not offered.
-    mpToggle_editorSidebar->setToolTip(utils::richText(mEditorSidebarNamesFit ? wording : tr("The window is too narrow for the sidebar's labels")));
+    // A window too narrow for the names cannot be talked into them, and a disabled chevron there reads as broken
+    mpToggle_editorSidebar->setVisible(mEditorSidebarNamesFit);
+    mpToggle_editorSidebar->setToolTip(utils::richText(wording));
     // Every path that can move the seam comes through here
     mpToggle_editorSidebar->reposition();
 }
