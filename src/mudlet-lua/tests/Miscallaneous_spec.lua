@@ -1605,7 +1605,9 @@ describe("Tests C++ functions in the Miscallaneous category", function()
           end)
           setConfig("logInHTML", true)
 
-          logPath = select(3, startLogging(true))
+          local started, _, startPath = startLogging(true)
+          assert.is_true(started, "logging was already on, so the log file is not this spec's to delete")
+          logPath = startPath
           feedTelnet("SpecHtmlOpenEchoPrompt>\255\249")
           echo("\nSpecHtmlOpenEcho")
           feedTelnet("SpecHtmlOpenEchoAfter\nSpecHtmlOpenEchoFlush\n")
