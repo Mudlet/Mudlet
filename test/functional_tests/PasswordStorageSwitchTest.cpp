@@ -34,10 +34,12 @@
 #include <QtTest/QtTest>
 
 #include <QDir>
+#include <QPointer>
 #include <QScopeGuard>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTimer>
+#include <algorithm>
 #include <memory>
 #include <optional>
 
@@ -67,7 +69,21 @@ private:
     {
         QStringList reads;
         QStringList removals;
+        // The reads left unanswered, each of which keeps its lookup alive until it answers
+        QList<QPointer<QKeychain::Job>> held;
     };
+
+    // Answered in the end, as a keychain that stalls does: a read still waiting when the run ends is counted as leaked,
+    // with the lookup it holds
+    static void answerHeldReads(KeychainLog& log)
+    {
+        for (const QPointer<QKeychain::Job>& read : std::as_const(log.held)) {
+            if (read) {
+                read->emitFinishedWithError(QKeychain::EntryNotFound, qsl("synthetic: the stalled keychain answers at last"));
+            }
+        }
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+    }
 
     QString currentEntry() const { return CredentialManager::generateServiceName(mProfile, qsl("character")); }
 
@@ -95,6 +111,7 @@ private:
                     if (auto* deadline = job->parent() ? job->parent()->findChild<QTimer*>(Qt::FindDirectChildrenOnly) : nullptr) {
                         deadline->start(50);
                     }
+                    log->held << job;
                     return false;
                 }
             }
@@ -107,7 +124,8 @@ private:
             });
             return false;
         };
-        return qScopeGuard([testMode]() {
+        return qScopeGuard([testMode, log]() {
+            answerHeldReads(*log);
             CredentialManager::jobStartHookForTesting() = nullptr;
             CredentialManager::readTextForTesting().reset();
             CredentialManager::forgetStoreRefusal();
@@ -229,6 +247,15 @@ private slots:
         QVERIFY2(MudletApp::readProfileData(mProfile, qsl("password")).isEmpty(), "the file's copy was saved in the profile in place of the keychain entry it could not read");
         QVERIFY2(mudlet::self()->passwordsNotMigratedToProfiles().contains(mProfile), "a password the keychain never handed over was reported as moved");
         QCOMPARE(CredentialManager::retrieveCredentialFromFile(mProfile, qsl("character")), mOlderFileCopy);
+
+        QVERIFY2(!log->held.isEmpty(), "no keychain read was held back, so this test did not stall one");
+        answerHeldReads(*log);
+        QVERIFY2(std::none_of(log->held.cbegin(),
+                              log->held.cend(),
+                              [](const QPointer<QKeychain::Job>& read) {
+                                  return !read.isNull();
+                              }),
+                 "a stalled keychain read outlived its answer");
     }
 
     // The store answers the profile's other reads, so the failed one is that entry's own and may hold a password
