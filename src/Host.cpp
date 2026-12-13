@@ -6910,6 +6910,19 @@ void Host::reportUnreadableSavedPassword()
 #endif
 }
 
+void Host::useEncryptedFilePasswordWhileKeychainIsSilent()
+{
+    if (!mSecuredPasswordPending || mPassGiven || !mPass.isEmpty()) {
+        return;
+    }
+    QString password = CredentialManager::retrieveCredential(getName(), qsl("character"));
+    if (password.isEmpty()) {
+        return;
+    }
+    qDebug() << "Host::useEncryptedFilePasswordWhileKeychainIsSilent() - the keychain has not answered by the auto-login's password step, so the encrypted file's copy is sent";
+    mPass = std::move(password);
+}
+
 void Host::securedPasswordAnswered(bool success, const QString& password, const QString& errorMessage, bool timedOut)
 {
     // A lookup that gave up waiting on the keychain is the one failure that is not final: the

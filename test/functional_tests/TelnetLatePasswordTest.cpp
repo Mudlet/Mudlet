@@ -623,6 +623,41 @@ private slots:
         QVERIFY2(!host->hasAutoLoginCredentials(), "the keychain refusing the password late left the password step waiting for it");
     }
 
+    // K2: a keychain that never answers - a secret service that hangs - holds the lookup until its deadline, long
+    // after the auto-login's password step, while the encrypted file it falls back to then has the password all along.
+    // No mask either: a game that never negotiates ECHO is one a late password is never typed at.
+    void testAKeychainThatNeverAnswersDoesNotHoldBackTheEncryptedFilesPassword()
+    {
+        const ScopedAutoLoginDelays delays(csUsernameDelayMs, csPasswordDelayMs);
+        Host* host = TestProfile::create(mHostname, qsl("localhost"), mPort, 20s);
+        QVERIFY(host);
+        host->setLogin(qsl("player"));
+        host->setPass(QString());
+        QVERIFY(CredentialManager::storeCredential(mHostname, qsl("character"), qsl("secret")));
+        const auto removeFile = qScopeGuard([this]() {
+            CredentialManager::removeCredential(mHostname, qsl("character"));
+        });
+
+        auto reads = std::make_shared<QList<QPointer<QKeychain::Job>>>();
+        auto* manager = new CredentialManager(host);
+        // Never started, and never answered
+        manager->mJobStartHook = [reads](QKeychain::Job* job) {
+            reads->append(job);
+            return false;
+        };
+        // As in K1, both read as the lookup starts
+        qunsetenv("MUDLET_TEST_MODE");
+        mudlet::self()->setStorePasswordsSecurely(true);
+        host->lookUpSecuredPassword(manager);
+        mudlet::self()->setStorePasswordsSecurely(false);
+        qputenv("MUDLET_TEST_MODE", "1");
+        QVERIFY2(!reads->isEmpty(), "the lookup never read the keychain, so this test cannot cover it");
+
+        QVERIFY2(waitForReceivedText(csLoginLine + csPasswordLine, 15000),
+                 qPrintable(qsl("the password in the encrypted file was not sent while the keychain was silent - the game has: %1").arg(QString::fromUtf8(mpServer->receivedText()))));
+        QVERIFY2(host->mSecuredPasswordPending, "the lookup answered, so this run did not keep the keychain silent");
+    }
+
 private:
     // How the profile's keychain lookup answered, which is what decides whether the auto-login
     // arms its password step for a password still on its way

@@ -303,6 +303,9 @@ public:
     bool hasAutoLoginCredentials() const { return !mLogin.isEmpty() && (!mPass.isEmpty() || (mSecuredPasswordPending && !mPassGiven)); }
     // At the auto-login's password step, by when the connection dialog has handed over any password typed into it
     void reportUnreadableSavedPassword();
+    // At the auto-login's password step while the keychain lookup is still out: the game will not wait for the
+    // lookup's own deadline, so the copy in the encrypted file it falls back to then stands in until it answers
+    void useEncryptedFilePasswordWhileKeychainIsSilent();
     // True once the user has sent any command to the game on the current connection. It gates whether
     // an unsolicited GMCP sign-in address may auto-open the browser: one that arrives only after the
     // player acted (e.g. chose a provider on the game's own sign-in screen) is a consequence of their
