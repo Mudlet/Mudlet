@@ -134,8 +134,9 @@ private:
     int mRoomColorNumber = -1;
     bool mRoomColorsDiffer = false;
     bool mChangeRoomColor = false;
-    // The rooms have different names, so an empty name field leaves them all as they are
-    bool mNamesDiffer = false;
+    // What the name and symbol fields opened with: OK applies them only once they differ from it
+    QString mShownName;
+    QString mShownSymbol;
     bool mSymbolColorWasChanged = false;
     QColor selectedBorderColor;
     int mBorderThickness = 0;

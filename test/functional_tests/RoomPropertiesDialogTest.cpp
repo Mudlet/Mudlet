@@ -197,9 +197,7 @@ private:
                 continue;
             }
             rooms.insert(roomId);
-            if (!pRoom->name.isEmpty()) {
-                ++usedNames[pRoom->name];
-            }
+            ++usedNames[pRoom->name];
             ++usedColors[pRoom->environment];
             ++usedSymbols[pRoom->mSymbol];
             if (pRoom->getWeight() > 0) {
@@ -276,6 +274,18 @@ private:
         pDlg->init(usedNames, usedColors, usedSymbols, usedWeights, usedLockStatus, hiddenRoomCount, rooms);
         mpDialog = pDlg;
         return pDlg;
+    }
+
+    // Opened as the map's "Configure room..." opens it, the mapper's own scan of the rooms and its save included
+    dlgRoomProperties* openFromTheMapOn(const QSet<int>& roomIds)
+    {
+        mp2dMap->mAreaID = mAreaId;
+        mp2dMap->mMultiSelectionSet = roomIds;
+        mp2dMap->slot_showPropertiesDialog();
+        mp2dMap->mMultiSelectionSet.clear();
+        const QList<dlgRoomProperties*> dialogs = mp2dMap->findChildren<dlgRoomProperties*>();
+        mpDialog = dialogs.size() == 1 ? dialogs.constFirst() : nullptr;
+        return mpDialog;
     }
 
     // The keys the user data table lists, top to bottom
@@ -3929,6 +3939,70 @@ private slots:
         QCOMPARE(mEmitted.emitCount, 1);
         QVERIFY(mEmitted.changeName);
         QCOMPARE(mEmitted.newName, qsl("Armoury"));
+    }
+
+    // The width box can show only one width, the first room's; left alone, it must not give it to the others (#13176)
+    void okOnUntouchedRoomsWithDifferentBorderWidthsKeepsEachOnesOwn()
+    {
+        buildMap();
+        const QMap<int, int> widths{{scmFirstRoom, 2}, {scmSecondRoom, 4}, {scmThirdRoom, 6}};
+        for (auto it = widths.cbegin(); it != widths.cend(); ++it) {
+            room(it.key())->mBorderThickness = it.value();
+        }
+
+        auto* pDlg = openFromTheMapOn({scmFirstRoom, scmSecondRoom, scmThirdRoom});
+        QVERIFY(pDlg);
+        pDlg->accept();
+
+        for (auto it = widths.cbegin(); it != widths.cend(); ++it) {
+            QVERIFY2(
+                    room(it.key())->mBorderThickness == it.value(),
+                    qPrintable(qsl("room %1's border width became %2, not its own %3").arg(QString::number(it.key()), QString::number(room(it.key())->mBorderThickness), QString::number(it.value()))));
+        }
+    }
+
+    // An unnamed room is a name of its own, so the field cannot show the others' name as everyone's (#13177)
+    void okOnUntouchedRoomsWhereOneHasNoNameLeavesItUnnamed()
+    {
+        buildMap();
+        room(scmFirstRoom)->name = qsl("A");
+        room(scmSecondRoom)->name = qsl("A");
+
+        auto* pDlg = openFromTheMapOn({scmFirstRoom, scmSecondRoom, scmThirdRoom});
+        QVERIFY(pDlg);
+        QVERIFY2(pDlg->lineEdit_name->text().isEmpty(), qPrintable(pDlg->lineEdit_name->text()));
+        QCOMPARE(pDlg->lineEdit_name->placeholderText(), scmMultipleValues);
+        pDlg->accept();
+
+        QCOMPARE(room(scmFirstRoom)->name, qsl("A"));
+        QCOMPARE(room(scmSecondRoom)->name, qsl("A"));
+        QVERIFY2(room(scmThirdRoom)->name.isEmpty(), qPrintable(qsl("the unnamed room was named '%1'").arg(room(scmThirdRoom)->name)));
+    }
+
+    // A map can hold a name or symbol in decomposed form; only text the player edits is composed (#13178)
+    void okOnAnUntouchedRoomKeepsItsNameAndSymbolCodePointForCodePoint()
+    {
+        buildMap();
+        const QString decomposedName = qsl("Cafe\u0301");
+        const QString decomposedSymbol = qsl("e\u0301");
+        room(scmFirstRoom)->name = decomposedName;
+        room(scmFirstRoom)->mSymbol = decomposedSymbol;
+
+        auto* pDlg = openFromTheMapOn({scmFirstRoom});
+        QVERIFY(pDlg);
+        pDlg->accept();
+
+        QCOMPARE(room(scmFirstRoom)->name, decomposedName);
+        QCOMPARE(room(scmFirstRoom)->mSymbol, decomposedSymbol);
+
+        cleanup();
+        pDlg = openFromTheMapOn({scmFirstRoom});
+        QVERIFY(pDlg);
+        pDlg->lineEdit_name->setText(qsl("Bistro\u0301"));
+        pDlg->accept();
+
+        QCOMPARE(room(scmFirstRoom)->name, qsl("Bistr\u00F3"));
+        QCOMPARE(room(scmFirstRoom)->mSymbol, decomposedSymbol);
     }
 };
 

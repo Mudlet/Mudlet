@@ -2351,17 +2351,8 @@ void T2DMap::slot_showPropertiesDialog()
         roomIdsSet.insert(roomId);
         isAtLeastOneRoom = true;
 
-        // Scan and count all the different names used
-        if (!room->name.isEmpty()) {
-            const QString thisName = QString(room->name);
-            if (!thisName.isEmpty()) {
-                if (usedNames.contains(thisName)) {
-                    (usedNames[thisName])++;
-                } else {
-                    usedNames[thisName] = 1;
-                }
-            }
-        }
+        // No name counts as a name of its own, or the dialog would show the named rooms' one as everyone's
+        ++usedNames[room->name];
 
         // Scan and count all the different room colors used
         const int thisColor = room->environment;

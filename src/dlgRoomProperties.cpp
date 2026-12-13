@@ -651,8 +651,7 @@ void dlgRoomProperties::init(
         QHash<QString, int> usedNames, QHash<int, int>& pColors, QHash<QString, int>& pSymbols, QHash<int, int>& pWeights, QHash<bool, int> lockStatus, int hiddenRoomCount, const QSet<int>& roomIds)
 {
     // Rooms with different names show none: the field left empty renames nothing
-    mNamesDiffer = usedNames.size() > 1;
-    if (mNamesDiffer) {
+    if (usedNames.size() > 1) {
         lineEdit_name->clear();
         lineEdit_name->setPlaceholderText(multipleValuesPlaceholder);
     } else if (usedNames.size() == 1) {
@@ -661,6 +660,7 @@ void dlgRoomProperties::init(
     } else {
         lineEdit_name->clear();
     }
+    mShownName = lineEdit_name->text();
 
 
     // Configure symbols display
@@ -698,6 +698,7 @@ void dlgRoomProperties::init(
         comboBox_roomSymbol->addItems(getComboBoxSymbolItems());
         selectFromTheEnd(comboBox_roomSymbol->lineEdit());
     }
+    mShownSymbol = getNewSymbol();
     auto mapSymbolFont = mpHost->mpMap->mMapSymbolFont;
     mapSymbolFont.setPointSize(qApp->font().pointSize());
     if (!lineEdit_roomSymbol->isHidden()) {
@@ -719,7 +720,6 @@ void dlgRoomProperties::init(
         mRoomColor = QColor(128, 128, 128); // theme-fixed: the preview's stand-in for rooms of different colors
     }
     showRoomColour();
-    slot_updatePreview();
 
     //   Configure weight display
     mpWeights = pWeights;
@@ -770,8 +770,12 @@ void dlgRoomProperties::init(
     mBorderThickness = pFirstRoom->mBorderThickness;
     showBorderColour();
 
-    // Set thickness spinbox
-    spinBox_borderThickness->setValue(mBorderThickness);
+    // Shown without the change signal: it is the first room's width, which the others may not share
+    {
+        const QSignalBlocker blocker(spinBox_borderThickness);
+        spinBox_borderThickness->setValue(mBorderThickness);
+    }
+    slot_updatePreview();
 
     initGeneral();
     initUserData();
@@ -880,15 +884,15 @@ void dlgRoomProperties::accept()
     tableWidget_userData->setCurrentIndex(QModelIndex());
     QDialog::accept();
 
-    // Left empty over rooms with different names, the field decides nothing
+    // A field left as it opened decides nothing, so an untouched name or symbol is not rewritten in another Unicode form
     const QString newName = lineEdit_name->text();
-    const bool changeName = !mNamesDiffer || !newName.isEmpty();
+    const bool changeName = newName != mShownName;
 
     // mChangeRoomColor and mRoomColorNumber were already set when the color selector closed with OK
 
     // Find symbol to return back
     const QString newSymbol = getNewSymbol();
-    bool changeSymbol = true;
+    bool changeSymbol = newSymbol != mShownSymbol;
     const QColor newSymbolColor = selectedSymbolColor;
     bool changeSymbolColor = mSymbolColorWasChanged;
     if (newSymbol == multipleValuesPlaceholder) {
