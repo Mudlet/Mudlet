@@ -1810,9 +1810,11 @@ static std::unique_ptr<TVar> copySavedVariables(LuaInterface& liveInterface)
     return pCopies;
 }
 
-// Parents before children, as XMLimport::readVariable() writes them at profile load
+// Parents before children, and each one marked saved, as XMLimport::readVariable() does at
+// profile load: hideMudletsVariables() hides any member without its own savedVars entry
 static void restoreSavedVariable(TVar* pVar, LuaInterface& liveInterface)
 {
+    liveInterface.getVarUnit()->addSavedVar(pVar);
     liveInterface.setValue(pVar);
     for (TVar* pChild : pVar->getChildren(false)) {
         restoreSavedVariable(pChild, liveInterface);

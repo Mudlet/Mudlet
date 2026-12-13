@@ -3930,11 +3930,13 @@ raiseGlobalEvent("mudletSpecHttpIdAfterReset", id)]])
         if needsTestMode() then
           return
         end
-        local afterReset
-        local handler = registerAnonymousEventHandler("mudletSpecSavedAfterReset", function(_, saved, member, added, notSaved)
-          afterReset = {saved, member, added, notSaved}
+        local afterReset = {}
+        local handler = registerAnonymousEventHandler("mudletSpecSavedAfterReset", function(_, which, saved, member, added, notSaved)
+          afterReset[which] = {saved, member, added, notSaved}
         end)
         finally(function() killAnonymousEventHandler(handler) end)
+        -- The first re-run saves and resets again: a member a script added to a saved
+        -- table has to stay saved after the reset that kept it, as after a reload
         local run = runInProfileBeingTornDown([[
 mudletSpecSaved = mudletSpecSaved + 1
 mudletSpecSavedTable.member = "changed"
@@ -3942,8 +3944,17 @@ mudletSpecSavedTable.added = true
 mudletSpecNotSaved = "gone"
 resetProfile()
 report("reset")]], [[
-raiseGlobalEvent("mudletSpecSavedAfterReset", tostring(mudletSpecSaved), tostring(mudletSpecSavedTable and mudletSpecSavedTable.member),
-  tostring(mudletSpecSavedTable and mudletSpecSavedTable.added), tostring(mudletSpecNotSaved))]], table.concat({
+local again = getMudletHomeDir() .. "/mudlet-spec-reset-again"
+raiseGlobalEvent("mudletSpecSavedAfterReset", io.exists(again) and "second" or "first", tostring(mudletSpecSaved),
+  tostring(mudletSpecSavedTable and mudletSpecSavedTable.member), tostring(mudletSpecSavedTable and mudletSpecSavedTable.added),
+  tostring(mudletSpecNotSaved))
+if not io.exists(again) then
+  io.open(again, "w"):close()
+  tempTimer(0, function()
+    saveProfile(getMudletHomeDir(), "mudlet-spec-after-reset")
+    resetProfile()
+  end)
+end]], table.concat({
           '<VariablePackage>',
           '<Variable><name>mudletSpecSaved</name><keyType>4</keyType><value>41</value><valueType>3</valueType></Variable>',
           '<VariableGroup><name>mudletSpecSavedTable</name><keyType>4</keyType><value></value><valueType>5</valueType>',
@@ -3952,8 +3963,19 @@ raiseGlobalEvent("mudletSpecSavedAfterReset", tostring(mudletSpecSaved), tostrin
           '</VariablePackage>',
         }, "\n"))
         assert.equals("reset", run.result[1])
-        assert.is_true(waitUntil(function() return afterReset end), "the profile was not reset")
-        assert.are.same({"42", "changed", "true", "nil"}, afterReset)
+        assert.is_true(waitUntil(function() return afterReset.second end), "the profile was not reset twice")
+        assert.are.same({"42", "changed", "true", "nil"}, afterReset.first)
+        assert.are.same({"42", "changed", "true", "nil"}, afterReset.second)
+        local saved
+        assert.is_true(waitUntil(function()
+          local file = io.open(profilesDirectory .. "/" .. closing .. "/mudlet-spec-after-reset.xml")
+          saved = file and file:read("*a")
+          if file then
+            file:close()
+          end
+          return saved and saved:find("</MudletPackage>", 1, true)
+        end), "the profile was not saved after the reset")
+        assert.truthy(saved:find("<name>added</name>", 1, true), "the save after the reset left out a member added to a saved table")
       end)
 
       it("closes after resetProfile() then closeProfile()", function()
