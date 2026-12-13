@@ -35,6 +35,7 @@
 #include <QContextMenuEvent>
 #include <QKeyEvent>
 #include <QMenu>
+#include <QSplitter>
 #include <QStyleOptionFrame>
 #include <QTextCursor>
 #include <QTimer>
@@ -183,7 +184,15 @@ void TPasswordEntry::followCommandLineColours()
     const QPalette& palette = mpCommandLine->mRegularPalette;
     setPalette(palette);
     // Under the console foot's style sheet Qt paints a line edit's panel in the application's Base whatever its palette
-    // says, so the box would not match the command line it lies over
+    // says, so the box would not match the command line it lies over. A sheet set here outranks a script's, so a
+    // script's sheet naming QLineEdit keeps the box, as it keeps the foot's other fields. Asked from the foot's splitter, as
+    // the foot asks it: the splitter's own sheet is Mudlet's and names QLineEdit too
+    TMainConsole* pConsole = mpHost ? mpHost->mainConsoleView() : nullptr;
+    QWidget* pSheetTarget = pConsole ? pConsole->commandSplitter : nullptr;
+    if (uiDesign::scriptSheetTakes(qsl("QLineEdit"), pSheetTarget)) {
+        setStyleSheet(QString());
+        return;
+    }
     setStyleSheet(qsl("QLineEdit { background-color: %1; color: %2; placeholder-text-color: %3; }")
                           .arg(uiDesign::rgba(palette.color(QPalette::Base)), uiDesign::rgba(palette.color(QPalette::Text)), uiDesign::rgba(palette.color(QPalette::PlaceholderText))));
 }

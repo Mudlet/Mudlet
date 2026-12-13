@@ -298,6 +298,31 @@ private slots:
         }
     }
 
+    // The box's own sheet would outrank a script's, so a script's sheet naming QLineEdit is left to style it
+    void test_aScriptSheetNamingLineEditsKeepsThePasswordBox()
+    {
+        const QString appSheetBefore = qApp->styleSheet();
+        const auto restore = qScopeGuard([this, appSheetBefore]() {
+            if (passwordBox()) {
+                serverSaysEcho(TN_WONT);
+            }
+            qApp->setStyleSheet(appSheetBefore);
+        });
+        commandLine()->clear();
+
+        qApp->setStyleSheet(qsl("QLineEdit { background-color: rgb(1, 2, 3); }"));
+        serverSaysEcho(TN_WILL);
+        QTRY_VERIFY2(passwordBox(), "WILL ECHO opened no password box");
+        QVERIFY2(passwordBox()->styleSheet().isEmpty(), "the password box set a sheet of its own over a script's sheet naming QLineEdit");
+        serverSaysEcho(TN_WONT);
+        QTRY_VERIFY2(!passwordBox(), "WONT ECHO left the password box up");
+
+        qApp->setStyleSheet(appSheetBefore);
+        serverSaysEcho(TN_WILL);
+        QTRY_VERIFY2(passwordBox(), "WILL ECHO opened no password box");
+        QVERIFY2(!passwordBox()->styleSheet().isEmpty(), "without a script's sheet the password box did not take the command line's colours");
+    }
+
     // A script's text box takes the line's colours, and its hint is readable on them in both appearances, including
     // after the appearance changes under a box already made
     void test_aTextBoxsHintReads()
