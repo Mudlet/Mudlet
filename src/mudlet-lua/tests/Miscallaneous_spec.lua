@@ -3771,7 +3771,8 @@ describe("Tests C++ functions in the Miscallaneous category", function()
       -- answers through report(), which raises mudletSpecTornDownResult. The
       -- marker file turns a reset's re-run of the script into rerunCode and the
       -- global event mudletSpecTornDownRerun instead of starting it all over again.
-      local function runInProfileBeingTornDown(code, rerunCode)
+      -- variablePackage is the profile's saved variables, as a save writes them.
+      local function runInProfileBeingTornDown(code, rerunCode, variablePackage)
         for _, name in ipairs({closing, target}) do
           local path = profilesDirectory .. "/" .. name
           assert.is_true(lfs.attributes(path) == nil or ownedByUs(name),
@@ -3830,6 +3831,7 @@ end]], rerunCode or "", code)
           '<Script isActive="yes" isFolder="no"><name>mudletSpecTornDown</name><packageName></packageName>',
           '<script>' .. script .. '</script><eventHandlerList/></Script>',
           '</ScriptPackage>',
+          variablePackage or '',
           '</MudletPackage>',
         }, "\n"))
         file:close()
@@ -3922,6 +3924,36 @@ raiseGlobalEvent("mudletSpecHttpIdAfterReset", id)]])
         assert.is_number(run.result[1])
         assert.is_true(waitUntil(function() return idAfterReset end), "the profile was not reset")
         assert.is_true(idAfterReset > run.result[1])
+      end)
+
+      it("keeps the saved variables through resetProfile(), with the values they had", function()
+        if needsTestMode() then
+          return
+        end
+        local afterReset
+        local handler = registerAnonymousEventHandler("mudletSpecSavedAfterReset", function(_, saved, member, added, notSaved)
+          afterReset = {saved, member, added, notSaved}
+        end)
+        finally(function() killAnonymousEventHandler(handler) end)
+        local run = runInProfileBeingTornDown([[
+mudletSpecSaved = mudletSpecSaved + 1
+mudletSpecSavedTable.member = "changed"
+mudletSpecSavedTable.added = true
+mudletSpecNotSaved = "gone"
+resetProfile()
+report("reset")]], [[
+raiseGlobalEvent("mudletSpecSavedAfterReset", tostring(mudletSpecSaved), tostring(mudletSpecSavedTable and mudletSpecSavedTable.member),
+  tostring(mudletSpecSavedTable and mudletSpecSavedTable.added), tostring(mudletSpecNotSaved))]], table.concat({
+          '<VariablePackage>',
+          '<Variable><name>mudletSpecSaved</name><keyType>4</keyType><value>41</value><valueType>3</valueType></Variable>',
+          '<VariableGroup><name>mudletSpecSavedTable</name><keyType>4</keyType><value></value><valueType>5</valueType>',
+          '<Variable><name>member</name><keyType>4</keyType><value>original</value><valueType>4</valueType></Variable>',
+          '</VariableGroup>',
+          '</VariablePackage>',
+        }, "\n"))
+        assert.equals("reset", run.result[1])
+        assert.is_true(waitUntil(function() return afterReset end), "the profile was not reset")
+        assert.are.same({"42", "changed", "true", "nil"}, afterReset)
       end)
 
       it("closes after resetProfile() then closeProfile()", function()

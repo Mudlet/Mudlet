@@ -1604,12 +1604,6 @@ private slots:
 
     performReset();
 
-    // the reset wiped the Lua value; user scripts recreate it on
-    // sysLoadEvent, and opening the Variables view rebuilds the tree
-    lua_State *newL = mpHost->mLuaInterpreter.getLuaGlobalState();
-    luaL_dostring(newL, "xmlSavedTestVar = 'survives'");
-    mpHost->getLuaInterface()->getVars(false);
-
     const QString xmlPath =
         MudletApp::getMudletPath(enums::profileHomePath, mHostname) +
         qsl("/reset-var-test.xml");
@@ -1623,6 +1617,8 @@ private slots:
     QVERIFY2(xml.contains(qsl("xmlSavedTestVar")),
              "saved variable should still be exported to profile XML after "
              "a reset");
+    QVERIFY2(xml.contains(qsl("<value>survives</value>")),
+             "saved variable should keep its value through a reset");
   }
 
   // A fresh profile load runs hideMudletsVariables() right after
