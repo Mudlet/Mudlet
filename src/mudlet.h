@@ -606,7 +606,6 @@ private slots:
     void slot_replayOver();
     void slot_replaySpeedChanged(int speed);
     void slot_replayStarted();
-    void slot_passwordMigratedToPortableStorage(QKeychain::Job*);
     void slot_passwordMigratedToSecureStorage(QKeychain::Job*);
 #if defined(INCLUDE_UPDATER)
     void slot_reportIssue();
@@ -652,6 +651,7 @@ private:
     // For the menu bar or toolbar setting. Not const: HostManager::getHostCount() is not
     bool controlShouldBeVisible(enums::controlsVisibility);
     void reshowRequiredMainConsoles();
+    void finishProfilePasswordMigration(const QString& profile);
     void updateReplayTimeLabel();
     QString replayTimeLabelText(const QString& time, const bool paused) const;
     void fitReplayPauseButton();

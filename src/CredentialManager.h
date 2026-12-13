@@ -75,6 +75,8 @@ class CredentialManager : public QObject
     friend class HeadlessSessionTest;
     // Refuses the keychain read a profile copy in the connection dialog is waiting on
     friend class ConnectionDialogOfflineProfileTest;
+    // Answers the keychain reads and removals moving passwords into the profiles
+    friend class PasswordStorageSwitchTest;
 
 public:
     explicit CredentialManager(QObject* parent = nullptr);

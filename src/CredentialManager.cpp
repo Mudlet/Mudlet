@@ -937,7 +937,7 @@ void CredentialManager::runLookupStage(const LookupPtr& lookup, std::size_t inde
             job->deleteLater();
         });
         QKeychain::Error error = job->error();
-        QString password = (error == QKeychain::NoError) ? job->textData() : QString();
+        QString password = (error == QKeychain::NoError) ? readTextForTesting().value_or(job->textData()) : QString();
         QString errorString = job->errorString();
         if (error == QKeychain::EntryNotFound) {
             if (QString failure = keychainStoreFailure(*job); !failure.isEmpty()) {
