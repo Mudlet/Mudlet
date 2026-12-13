@@ -3006,6 +3006,11 @@ void TBuffer::commitLineData(QString line, TLineFormat chars, const char ch)
         qWarning() << "TBuffer::translateToPlainText(...) WARNING: mismatch in new text "
                       "data character and attribute data items!";
     }
+    // This line ends text a script left open, which wrapLine() held back from the log for more to come.
+    // Inside a pass the enclosing commit's wrap logs it instead, so logging it here would repeat it.
+    if (!lineBuffer.isEmpty() && !lineBuffer.back().isEmpty() && mCommitLineIndices.isEmpty()) {
+        log(lineBuffer.size() - 1, lineBuffer.size() - 1);
+    }
     if (lineBuffer.isEmpty()) {
         appendEmptyLine();
     }

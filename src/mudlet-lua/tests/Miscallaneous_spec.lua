@@ -1193,6 +1193,77 @@ describe("Tests C++ functions in the Miscallaneous category", function()
           assert.is_string(contents, "the text log file that was closed is not readable")
           assert.is_true(contains(contents, "SpecTextLogA\nSpecTextLogB\n"), "the received lines were not logged one per line")
         end)
+
+        -- svof's "(wake up)" is echoed like this after a prompt
+        it("logs an echo left open below a prompt as the console shows it", function()
+          local logPath
+          local htmlLogging = getConfig("logInHTML")
+          finally(function()
+            if logPath then
+              startLogging(false)
+              os.remove(logPath)
+            end
+            setConfig("logInHTML", htmlLogging)
+          end)
+          setConfig("logInHTML", false)
+
+          local started, _, startPath = startLogging(true)
+          assert.is_true(started, "logging was already on, so the log file is not this spec's to delete")
+          logPath = startPath
+          local mark = getLastLineNumber("main")
+          feedTelnet("SpecOpenEchoBefore\nSpecOpenEchoPrompt>\255\249")
+          echo("\nSpecOpenEcho")
+          feedTelnet("SpecOpenEchoAfter\nSpecOpenEchoFlush\n")
+          local shown = getLines("main", mark, getLastLineNumber("main") + 1)
+          startLogging(false)
+
+          local first, last
+          for i, text in ipairs(shown) do
+            if text == "SpecOpenEchoBefore" then
+              first = i
+            elseif text == "SpecOpenEchoAfter" then
+              last = i
+            end
+          end
+          assert.is_truthy(first and last, "the console does not show the received lines:\n" .. table.concat(shown, "\n"))
+          assert.is_true(table.contains(shown, "SpecOpenEcho"), "the console does not show the echo:\n" .. table.concat(shown, "\n"))
+          local expected = table.concat(shown, "\n", first, last) .. "\n"
+          local contents = readFile(logPath)
+          assert.is_string(contents, "the text log file that was closed is not readable")
+          assert.is_true(contains(contents, expected), "the log differs from the console, which shows:\n" .. expected .. "\nbut the log has:\n" .. contents)
+        end)
+
+        it("logs a line once when its own trigger feeds another line below it", function()
+          local logPath
+          local triggerId
+          local htmlLogging = getConfig("logInHTML")
+          finally(function()
+            if triggerId then
+              killTrigger(triggerId)
+            end
+            if logPath then
+              startLogging(false)
+              os.remove(logPath)
+            end
+            setConfig("logInHTML", htmlLogging)
+          end)
+          setConfig("logInHTML", false)
+          triggerId = tempExactMatchTrigger("SpecNestedFeedOuter", function()
+            feedTriggers("SpecNestedFeedInner\n")
+          end)
+
+          local started, _, startPath = startLogging(true)
+          assert.is_true(started, "logging was already on, so the log file is not this spec's to delete")
+          logPath = startPath
+          feedTelnet("SpecNestedFeedOuter\nSpecNestedFeedAfter\nSpecNestedFeedFlush\n")
+          startLogging(false)
+
+          local contents = readFile(logPath)
+          assert.is_string(contents, "the text log file that was closed is not readable")
+          local _, outers = contents:gsub("SpecNestedFeedOuter\n", "")
+          assert.equals(1, outers, "the line whose trigger fed another is not logged exactly once:\n" .. contents)
+          assert.is_true(contains(contents, "\nSpecNestedFeedOuter\nSpecNestedFeedInner\nSpecNestedFeedAfter\n"), "the lines are not logged in order:\n" .. contents)
+        end)
       end)
 
       describe("Tests the functionality of appendLog", function()
@@ -1520,6 +1591,35 @@ describe("Tests C++ functions in the Miscallaneous category", function()
           assert.is_true(contains(contents, "SpecHtmlAngles a&lt;b&gt;c"), "the angle brackets in the logged text were not escaped")
           assert.is_true(contains(contents, "SpecHtmlRunA&lt;</span><span"), "the text before a colour change did not end its own span")
           assert.is_true(contains(contents, "\">&gt;SpecHtmlRunB</span><br>"), "the text after a colour change did not start the next span")
+        end)
+
+        it("logs an echo left open below a prompt once, between the lines around it", function()
+          local logPath
+          local htmlLogging = getConfig("logInHTML")
+          finally(function()
+            startLogging(false)
+            setConfig("logInHTML", htmlLogging)
+            if logPath then
+              os.remove(logPath)
+            end
+          end)
+          setConfig("logInHTML", true)
+
+          logPath = select(3, startLogging(true))
+          feedTelnet("SpecHtmlOpenEchoPrompt>\255\249")
+          echo("\nSpecHtmlOpenEcho")
+          feedTelnet("SpecHtmlOpenEchoAfter\nSpecHtmlOpenEchoFlush\n")
+          startLogging(false)
+
+          local contents = readFile(logPath)
+          assert.is_string(contents, "the HTML log file that was closed is not readable")
+          local _, echoes = contents:gsub(">SpecHtmlOpenEcho<", "")
+          assert.equals(1, echoes, "the echo is not in the HTML log exactly once:\n" .. contents)
+          local prompt = contents:find("SpecHtmlOpenEchoPrompt&gt;", 1, true)
+          local echoed = contents:find(">SpecHtmlOpenEcho<", 1, true)
+          local after = contents:find("SpecHtmlOpenEchoAfter", 1, true)
+          assert.is_truthy(prompt and after, "the received lines are not in the HTML log:\n" .. contents)
+          assert.is_true(prompt < echoed and echoed < after, "the echo is out of order in the HTML log:\n" .. contents)
         end)
 
         it("gives text with a transparent background the console's colour (#10592)", function()
