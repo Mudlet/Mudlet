@@ -165,6 +165,32 @@ private:
         return pEdit->text();
     }
 
+    // In a mini console of its own, so the main console's lines stay where the other cases expect them
+    TTextEdit* paneHolding(const QString& name, const QStringList& lines)
+    {
+        if (!runLua(qsl("createMiniConsole('%1', 0, 0, 300, 100)\nclearWindow('%1')").arg(name))) {
+            return nullptr;
+        }
+        TConsole* pMini = mpHost->mainConsoleView()->subConsoleWidget(name);
+        if (!pMini) {
+            return nullptr;
+        }
+        for (const QString& line : lines) {
+            pMini->print(line + QChar::LineFeed);
+        }
+        return pMini->buffer.lineBuffer.mid(0, lines.size()) == lines ? pMini->mUpperPane : nullptr;
+    }
+
+    // A surrogate pair, a letter with a combining accent and a ZWJ emoji sequence are each one character of several
+    // QChars, starting at column 2 of these lines and followed by "cd"
+    static void addMultiQCharCharacterRows()
+    {
+        QTest::addColumn<QString>("line");
+        QTest::newRow("surrogate pair") << qsl("ab\U0001F642cd");
+        QTest::newRow("combining accent") << qsl("abe\u0301cd");
+        QTest::newRow("ZWJ sequence") << qsl("ab\U0001F469\u200D\U0001F467cd");
+    }
+
     QString luaGlobal(const char* name) const
     {
         lua_State* L = mpHost->mLuaInterpreter.getLuaGlobalState();
@@ -453,6 +479,78 @@ private slots:
 
         QCOMPARE(columnMovedTo, 1);
         QCOMPARE(selected, mLongLine.left(2));
+    }
+
+    // #13299: one press steps over the whole of a character made of several QChars
+    void test_leftAndRightStepOverAWholeCharacter_data() { addMultiQCharCharacterRows(); }
+    void test_leftAndRightStepOverAWholeCharacter()
+    {
+        QFETCH(QString, line);
+        TTextEdit* pMiniPane = paneHolding(qsl("caretWholeStep"), {line});
+        QVERIFY(pMiniPane);
+        pMiniPane->setCaretPosition(0, 1);
+
+        press(pMiniPane, Qt::Key_Right);
+        QCOMPARE(pMiniPane->mCaretColumn, 2);
+        press(pMiniPane, Qt::Key_Right);
+        QCOMPARE(pMiniPane->mCaretColumn, line.size() - 2);
+        press(pMiniPane, Qt::Key_Left);
+        QCOMPARE(pMiniPane->mCaretColumn, 2);
+        press(pMiniPane, Qt::Key_Left);
+        QCOMPARE(pMiniPane->mCaretColumn, 1);
+    }
+
+    // #13299: a selection that ended on the first QChar of such a character copied half of it
+    void test_shiftRightSelectsAWholeCharacter_data() { addMultiQCharCharacterRows(); }
+    void test_shiftRightSelectsAWholeCharacter()
+    {
+        QFETCH(QString, line);
+        TTextEdit* pMiniPane = paneHolding(qsl("caretWholeSelect"), {line});
+        QVERIFY(pMiniPane);
+        QApplication::clipboard()->setText(qsl("nothing was copied"));
+        pMiniPane->setCaretPosition(0, 0);
+
+        press(pMiniPane, Qt::Key_Right, Qt::ShiftModifier);
+        press(pMiniPane, Qt::Key_Right, Qt::ShiftModifier);
+        pMiniPane->slot_copySelectionToClipboard();
+        const QString selected = QApplication::clipboard()->text();
+        press(pMiniPane, Qt::Key_Right);
+
+        QCOMPARE(selected, line.left(line.size() - 2));
+    }
+
+    // A column taken from another line, or the end of one, can fall inside such a character
+    void test_aColumnFromAnotherLineLandsOnAWholeCharacter_data() { addMultiQCharCharacterRows(); }
+    void test_aColumnFromAnotherLineLandsOnAWholeCharacter()
+    {
+        QFETCH(QString, line);
+        const QString endingInIt = line.chopped(2);
+        TTextEdit* pMiniPane = paneHolding(qsl("caretWholeCarried"), {line, qsl("abcdefgh"), endingInIt});
+        QVERIFY(pMiniPane);
+        pMiniPane->mOldCaretColumn = 0;
+
+        pMiniPane->setCaretPosition(1, 3);
+        press(pMiniPane, Qt::Key_Up);
+        QCOMPARE(pMiniPane->mCaretLine, 0);
+        QCOMPARE(pMiniPane->mCaretColumn, 2);
+
+        pMiniPane->setCaretPosition(1, 3);
+        press(pMiniPane, Qt::Key_Down);
+        QCOMPARE(pMiniPane->mCaretLine, 2);
+        QCOMPARE(pMiniPane->mCaretColumn, 2);
+
+        pMiniPane->setCaretPosition(2, 0);
+        press(pMiniPane, Qt::Key_End);
+        QCOMPARE(pMiniPane->mCaretColumn, 2);
+
+        QApplication::clipboard()->setText(qsl("nothing was copied"));
+        pMiniPane->setCaretPosition(1, 3);
+        press(pMiniPane, Qt::Key_Up, Qt::ShiftModifier);
+        pMiniPane->slot_copySelectionToClipboard();
+        const QString selected = QApplication::clipboard()->text();
+        press(pMiniPane, Qt::Key_Right);
+
+        QCOMPARE(selected, qsl("%1\nabcd").arg(line.mid(2)));
     }
 
     void test_pageUpAndPageDownMoveByAScreenful()
