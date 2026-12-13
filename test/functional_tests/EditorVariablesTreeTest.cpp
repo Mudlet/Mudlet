@@ -38,6 +38,7 @@
 #include <QScopeGuard>
 #include <QStyleOptionButton>
 #include <QStyleOptionViewItem>
+#include <QToolTip>
 #include <QTreeWidget>
 #include <QXmlStreamReader>
 #include <QtTest/QtTest>
@@ -155,6 +156,74 @@ private:
         QCoreApplication::processEvents();
         const QModelIndex index = indexOf(pItem);
         return delegate()->dotHitRect(delegate()->rowOption(index), index);
+    }
+
+    // Hovers, then clicks, every point across a table's leading edge: wherever the box's tooltip shows a click
+    // has to change what is kept, and nowhere else
+    void tooltipAndClickAgreeAcrossTheTablesLeadingEdge(const Qt::LayoutDirection direction)
+    {
+        openTheVariablesView();
+        const bool wasAnimated = mpVariablesTree->isAnimated();
+        const auto restore = qScopeGuard([this, wasAnimated] {
+            mpVariablesTree->unsetLayoutDirection();
+            mpVariablesTree->setAnimated(wasAnimated);
+            QToolTip::hideText();
+            if (QTreeWidgetItem* pTable = variableRow(qsl("myNested")); pTable && pTable->checkState(0) != Qt::Unchecked) {
+                QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, keptRectOf(pTable).center());
+            }
+            QCoreApplication::processEvents();
+        });
+        mpVariablesTree->setAnimated(false);
+        mpVariablesTree->setLayoutDirection(direction);
+        QCoreApplication::processEvents();
+
+        QTreeWidgetItem* pTable = variableRow(qsl("myNested"));
+        QVERIFY(pTable && pTable->isExpanded());
+        const QRect box = keptRectOf(pTable);
+        const QModelIndex index = indexOf(pTable);
+        const QRect chevron = delegate()->chevronHitRect(delegate()->rowOption(index), index);
+        QVERIFY2(!chevron.isEmpty() && !box.isEmpty(), "a table with a member should report both a chevron and a box");
+        const QRect leadingEdge = chevron.united(box).adjusted(-4, 0, 4, 0);
+        const int y = mpVariablesTree->visualItemRect(pTable).center().y();
+        const QString placeholder = qsl("placeholder tip");
+        const QString rowTip = index.data(Qt::ToolTipRole).toString();
+
+        int changedKept = 0;
+        int folded = 0;
+        for (int x = leadingEdge.left(); x <= leadingEdge.right(); ++x) {
+            const QPoint at(x, y);
+            QCOMPARE(mpVariablesTree->indexAt(at), index);
+
+            QToolTip::showText(viewport()->mapToGlobal(at), placeholder, viewport());
+            QHelpEvent hover(QEvent::ToolTip, at, viewport()->mapToGlobal(at));
+            QCoreApplication::sendEvent(viewport(), &hover);
+            const QString tip = QToolTip::text();
+            const bool tipOffersBox = tip != placeholder && tip != rowTip;
+
+            const Qt::CheckState keptBefore = pTable->checkState(0);
+            const bool wasExpanded = pTable->isExpanded();
+            QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, at);
+            QCoreApplication::processEvents();
+            const bool clickChangedKept = pTable->checkState(0) != keptBefore;
+            if (pTable->isExpanded() != wasExpanded) {
+                ++folded;
+                pTable->setExpanded(wasExpanded);
+                QCoreApplication::processEvents();
+            }
+            changedKept += clickChangedKept ? 1 : 0;
+
+            QVERIFY2(tipOffersBox == clickChangedKept,
+                     qPrintable(qsl("At x %1 (chevron %2-%3, box %4-%5) the box's tooltip %6, but a click %7 what is kept")
+                                        .arg(x)
+                                        .arg(chevron.left())
+                                        .arg(chevron.right())
+                                        .arg(box.left())
+                                        .arg(box.right())
+                                        .arg(tipOffersBox ? qsl("shows") : qsl("does not show"))
+                                        .arg(clickChangedKept ? qsl("changed") : qsl("did not change"))));
+        }
+        QVERIFY2(changedKept > 0, "no click across the leading edge changed what is kept, so the sweep proves nothing");
+        QVERIFY2(folded > 0, "no click across the leading edge folded the table, so the sweep proves nothing");
     }
 
     void selectVariable(QTreeWidgetItem* pItem)
@@ -666,6 +735,10 @@ private slots:
         QCOMPARE(pString->checkState(0), Qt::Unchecked);
     }
 
+    void test_theBoxsTooltipMatchesWhatAClickDoesLeftToRight() { tooltipAndClickAgreeAcrossTheTablesLeadingEdge(Qt::LeftToRight); }
+
+    void test_theBoxsTooltipMatchesWhatAClickDoesRightToLeft() { tooltipAndClickAgreeAcrossTheTablesLeadingEdge(Qt::RightToLeft); }
+
     // Qt's tristate cascade ticks every member, and each tick is what enrols it
     void test_clickingATablesBoxKeepsItsMembers()
     {
@@ -1016,8 +1089,8 @@ private slots:
                 const QRect hit = keptRectOf(mark.pRow);
                 QVERIFY2(!hit.isEmpty(), qPrintable(qsl("%1: the %2 row reports no box").arg(appearance.first, mark.name)));
                 const QImage shot = TestPixels::shot(viewport());
-                // Just before the box is the row's own surface: a table's chevron stands a step further out
-                const QColor surface = TestPixels::sampled(shot, QPoint(hit.left(), hit.center().y()));
+                // Just past the box is the row's own surface; a table's box stops short of its chevron on the near side
+                const QColor surface = TestPixels::sampled(shot, QPoint(hit.right(), hit.center().y()));
                 const QImage wanted = formCheckBoxIndicator(mark.state, surface, shot.devicePixelRatio(), mark.chosen);
                 const int worst = worstDifferenceAtTheBestFit(shot, inDevicePixels(hit, shot), wanted);
                 measured << qsl("%1 %2 on %3: %4 apart at the best fit").arg(appearance.first, mark.name, surface.name(), QString::number(worst));

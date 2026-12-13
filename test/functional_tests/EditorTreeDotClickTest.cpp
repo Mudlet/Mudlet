@@ -26,6 +26,8 @@
  */
 
 #include <QtTest/QtTest>
+#include <QScopeGuard>
+#include <QToolTip>
 #include <chrono>
 
 #include "HostDialogs.h"
@@ -118,6 +120,70 @@ private:
         QSignalSpy delegateSpy;
         QSignalSpy activatedSpy;
     };
+
+    // Hovers, then clicks, every point across a group's leading edge: wherever the tooltip offers to
+    // switch the group a click has to switch it, and nowhere else
+    void tooltipAndClickAgreeAcrossTheGroupsLeadingEdge(const Qt::LayoutDirection direction)
+    {
+        QTreeWidgetItem* pGroup = aGroupHoldingATrigger();
+        QVERIFY2(pGroup && pGroup->childCount() == 1 && pGroup->isExpanded(), "The open group this case sweeps was not made");
+
+        const bool wasAnimated = tree()->isAnimated();
+        const auto restore = qScopeGuard([this, wasAnimated] {
+            tree()->unsetLayoutDirection();
+            tree()->setAnimated(wasAnimated);
+            QToolTip::hideText();
+            QCoreApplication::processEvents();
+        });
+        tree()->setAnimated(false);
+        tree()->setLayoutDirection(direction);
+        QCoreApplication::processEvents();
+
+        const QModelIndex index = indexOf(pGroup);
+        const QRect chevron = chevronRect(pGroup);
+        const QRect dot = dotRect(pGroup);
+        QVERIFY2(!chevron.isEmpty() && !dot.isEmpty(), "A group with something inside it should report both a chevron and a dot");
+        const QRect leadingEdge = chevron.united(dot).adjusted(-4, 0, 4, 0);
+        const int y = tree()->visualItemRect(pGroup).center().y();
+        const QString placeholder = qsl("placeholder tip");
+
+        int switched = 0;
+        int folded = 0;
+        for (int x = leadingEdge.left(); x <= leadingEdge.right(); ++x) {
+            const QPoint at(x, y);
+            QCOMPARE(tree()->indexAt(at), index);
+
+            const QString dotTip = dotDelegate()->dotToolTip(index);
+            QToolTip::showText(viewport()->mapToGlobal(at), placeholder, viewport());
+            QHelpEvent hover(QEvent::ToolTip, at, viewport()->mapToGlobal(at));
+            QCoreApplication::sendEvent(viewport(), &hover);
+            const bool tipOffersSwitch = QToolTip::text() == dotTip;
+
+            const bool wasExpanded = pGroup->isExpanded();
+            ToggleCounter toggles(dotDelegate(), tree());
+            QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, at);
+            QCoreApplication::processEvents();
+            const bool clickSwitched = toggles.count() > 0;
+            if (pGroup->isExpanded() != wasExpanded) {
+                ++folded;
+                pGroup->setExpanded(wasExpanded);
+                QCoreApplication::processEvents();
+            }
+            switched += clickSwitched ? 1 : 0;
+
+            QVERIFY2(tipOffersSwitch == clickSwitched,
+                     qPrintable(qsl("At x %1 (chevron %2-%3, dot %4-%5) the tooltip %6 to switch the group, but a click %7 it")
+                                        .arg(x)
+                                        .arg(chevron.left())
+                                        .arg(chevron.right())
+                                        .arg(dot.left())
+                                        .arg(dot.right())
+                                        .arg(tipOffersSwitch ? qsl("offers") : qsl("does not offer"))
+                                        .arg(clickSwitched ? qsl("switched") : qsl("did not switch"))));
+        }
+        QVERIFY2(switched > 0, "No click across the leading edge switched the group, so the sweep proves nothing");
+        QVERIFY2(folded > 0, "No click across the leading edge folded the group, so the sweep proves nothing");
+    }
 
 private slots:
     void initTestCase()
@@ -327,8 +393,9 @@ private slots:
 
         const QRect chevron = chevronRect(pGroup);
         QVERIFY2(!chevron.isEmpty(), "A group with something inside it should report a chevron to click");
-        // The view's indentation is the style's and the delegate zeroes it, so it is read off two levels' dots
-        const int step = dotRect(pGroup->child(0)).left() - dotRect(pGroup).left();
+        // The view's indentation is the style's and the delegate zeroes it, so it is read off two levels' dots,
+        // by their far edges: the group's near edge stops short of its chevron
+        const int step = dotRect(pGroup->child(0)).right() - dotRect(pGroup).right();
         QVERIFY2(step > 0, "A row one level down should carry its dot one indentation step further right");
 
         const QPoint justPastTheStep(chevron.left() + step, chevron.center().y());
@@ -339,6 +406,10 @@ private slots:
         QCOMPARE(toggles.count(), 0);
         QVERIFY2(!pGroup->isExpanded(), "A click on the first pixel right of the chevron's indentation step did not fold the group");
     }
+
+    void testDotTooltipMatchesWhatAClickDoesLeftToRight() { tooltipAndClickAgreeAcrossTheGroupsLeadingEdge(Qt::LeftToRight); }
+
+    void testDotTooltipMatchesWhatAClickDoesRightToLeft() { tooltipAndClickAgreeAcrossTheGroupsLeadingEdge(Qt::RightToLeft); }
 
     // Guards the delegate's viewport event filter: it eats some pointer events,
     // and a key has to pass straight through it
