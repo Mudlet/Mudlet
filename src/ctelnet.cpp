@@ -958,6 +958,22 @@ void cTelnet::abortConnection()
     closeTransport();
 }
 
+// The operating system's socket that carries the connection, or -1. Through a proxy that is Qt's own connection to the
+// proxy, a socket inside the one Mudlet holds, whose socketDescriptor() is then no socket of ours: for SOCKS5 a
+// counter that names whatever file this process has open under that number.
+static qintptr transportDescriptor(const QAbstractSocket& socket, const bool viaProxy)
+{
+    if (!viaProxy && tcpSocketConnectedTo(socket.socketDescriptor(), socket.peerAddress(), socket.peerPort())) {
+        return socket.socketDescriptor();
+    }
+    for (const auto* pInner : socket.findChildren<QTcpSocket*>()) {
+        if (pInner->proxy().type() == QNetworkProxy::NoProxy && tcpSocketConnectedTo(pInner->socketDescriptor(), pInner->peerAddress(), pInner->peerPort())) {
+            return pInner->socketDescriptor();
+        }
+    }
+    return -1;
+}
+
 // Natively, as Qt cannot half-close a socket
 static void stopSending(const qintptr socketDescriptor)
 {
@@ -997,9 +1013,11 @@ void cTelnet::terminateConnection(std::function<void()> ended)
         // Unread incoming data makes our close a reset, as does data the game sends after it, and a Windows
         // peer then discards what it has received but not read, the line just sent included
         if (ended && mpSocket->bytesToWrite() == 0) {
-            stopSending(mpSocket->socketDescriptor());
-            readUntilTheGameCloses(std::move(ended));
-            return;
+            if (const auto descriptor = transportDescriptor(*mpSocket, mConnectViaProxy); descriptor != -1) {
+                stopSending(descriptor);
+                readUntilTheGameCloses(std::move(ended));
+                return;
+            }
         }
         readWhatIsLeft();
     }
@@ -1471,7 +1489,12 @@ void cTelnet::slot_socketConnected()
     // Leaves what the queued reads have not caught up with in the socket rather than in memory
     mpSocket->setReadBufferSize(1024 * 1024);
     reset();
-    setKeepAlive(mpSocket->socketDescriptor());
+    if (const auto descriptor = transportDescriptor(*mpSocket, mConnectViaProxy); descriptor != -1) {
+        setKeepAlive(descriptor);
+    } else {
+        // Qt hands this on to its own connection to a proxy, but with the system's timings
+        mpSocket->setSocketOption(QAbstractSocket::KeepAliveOption, 1);
+    }
     // A proxied connection's descriptor is not the game's, whether the proxy is the profile's or one set in the
     // system's settings
     mNetworkLatencyFromKernel =
