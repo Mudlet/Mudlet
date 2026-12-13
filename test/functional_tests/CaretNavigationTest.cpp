@@ -553,6 +553,58 @@ private slots:
         QCOMPARE(selected, qsl("%1\nabcd").arg(line.mid(2)));
     }
 
+    // Moving the caret back to the start of such a character must not lose the column the user was in
+    void test_upAndDownThroughSuchACharacterKeepTheColumn_data() { addMultiQCharCharacterRows(); }
+    void test_upAndDownThroughSuchACharacterKeepTheColumn()
+    {
+        QFETCH(QString, line);
+        TTextEdit* pMiniPane = paneHolding(qsl("caretWholeKept"), {qsl("abcdefghij"), line, qsl("abcdefghij")});
+        QVERIFY(pMiniPane);
+        pMiniPane->mOldCaretColumn = 0;
+        pMiniPane->setCaretPosition(0, 3);
+
+        press(pMiniPane, Qt::Key_Down);
+        QCOMPARE(pMiniPane->mCaretColumn, 2);
+        press(pMiniPane, Qt::Key_Down);
+        QCOMPARE(pMiniPane->mCaretLine, 2);
+        QCOMPARE(pMiniPane->mCaretColumn, 3);
+        press(pMiniPane, Qt::Key_Up);
+        QCOMPARE(pMiniPane->mCaretColumn, 2);
+        press(pMiniPane, Qt::Key_Up);
+        QCOMPARE(pMiniPane->mCaretLine, 0);
+        QCOMPARE(pMiniPane->mCaretColumn, 3);
+    }
+
+    // The link carries only the accent of the "a" before it, so the start of that character is not on the link
+    void test_tabStepsPastALinkThatStartsWithACombiningMark()
+    {
+        QVERIFY(runLua(qsl("createMiniConsole('caretAccentLink', 0, 0, 300, 100)\n"
+                           "clearWindow('caretAccentLink')\n"
+                           "echo('caretAccentLink', 'x\\na')\n"
+                           "echoLink('caretAccentLink', '\\204\\129LINK', '', 'the accented link')\n"
+                           "echo('caretAccentLink', ' ')\n"
+                           "echoLink('caretAccentLink', 'NEXT', '', 'the next link')\n"
+                           "echo('caretAccentLink', '\\n')")));
+        TConsole* pMini = mpHost->mainConsoleView()->subConsoleWidget(qsl("caretAccentLink"));
+        QVERIFY(pMini);
+        TBuffer& buffer = pMini->buffer;
+        QCOMPARE(buffer.lineBuffer.value(1), qsl("áLINK NEXT"));
+        const int accentedLink = buffer.getLinkIndexAt(1, 1);
+        const int nextLink = buffer.getLinkIndexAt(1, 7);
+        QVERIFY(accentedLink > 0 && nextLink > 0 && accentedLink != nextLink);
+        QCOMPARE(buffer.getLinkIndexAt(1, 0), 0);
+        TTextEdit* pMiniPane = pMini->mUpperPane;
+        pMiniPane->setCaretPosition(0, 0);
+
+        press(pMiniPane, Qt::Key_Tab);
+        QCOMPARE(buffer.getFocusedLink(), accentedLink);
+        press(pMiniPane, Qt::Key_Tab);
+        QCOMPARE(buffer.getFocusedLink(), nextLink);
+        QCOMPARE(pMiniPane->mCaretColumn, 7);
+        press(pMiniPane, Qt::Key_Backtab);
+        QCOMPARE(buffer.getFocusedLink(), accentedLink);
+    }
+
     void test_pageUpAndPageDownMoveByAScreenful()
     {
         const int screenful = pane()->getScreenHeight();

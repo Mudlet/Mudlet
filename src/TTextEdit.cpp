@@ -4402,9 +4402,13 @@ void TTextEdit::moveCaretToLink(bool first)
 
 void TTextEdit::setCaretPosition(int line, int column)
 {
-    // A column carried over from another line, or given by a screen reader, can land inside a character
+    // A column carried over from another line, or given by a screen reader, can land inside a character. Tab looks for
+    // the next link after the one under the caret, so a link starting on a combining mark keeps the caret on that mark.
     if (mpBuffer && line >= 0 && line < mpBuffer->lineBuffer.size()) {
-        column = characterStart(mpBuffer->lineBuffer.at(line), column);
+        const int start = characterStart(mpBuffer->lineBuffer.at(line), column);
+        if (mpBuffer->getLinkIndexAt(line, start) == mpBuffer->getLinkIndexAt(line, column)) {
+            column = start;
+        }
     }
     mCaretLine = line;
     mCaretColumn = column;
@@ -4764,6 +4768,10 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
             } else {
                 newCaretColumn = newLineLength - 1;
             }
+        }
+        // setCaretPosition() moves a column inside a character back to its start, so bank the one the user was in
+        if (mOldCaretColumn == 0 && characterStart(mpBuffer->line(newCaretLine), static_cast<int>(newCaretColumn)) != newCaretColumn) {
+            mOldCaretColumn = newCaretColumn;
         }
     };
 
