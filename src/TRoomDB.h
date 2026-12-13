@@ -134,6 +134,8 @@ public:
     bool addRoom(int id, TRoom* pR, bool isMapLoading = false);
     int getAreaID(TArea* pA);
     void restoreAreaMap(QDataStream&);
+    // Taken by value as it replaces areaNamesMap, which a caller may pass
+    void restoreAreaNames(QMap<int, QString>);
     void restoreSingleArea(int, TArea*);
     bool restoreSingleRoom(int, TRoom*);
     qreal get2DMapZoom(const int areaId) const;

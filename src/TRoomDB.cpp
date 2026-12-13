@@ -1623,6 +1623,11 @@ void TRoomDB::restoreAreaMap(QDataStream& ifs)
 {
     QMap<int, QString> areaNamesMapWithPossibleEmptyOrDuplicateItems;
     ifs >> areaNamesMapWithPossibleEmptyOrDuplicateItems;
+    restoreAreaNames(areaNamesMapWithPossibleEmptyOrDuplicateItems);
+}
+
+void TRoomDB::restoreAreaNames(QMap<int, QString> areaNamesMapWithPossibleEmptyOrDuplicateItems)
+{
     areaNamesMap.clear(); // Following code assumes areaNamesMap is empty but
                           // under some situations this has not been the case...
 

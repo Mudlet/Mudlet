@@ -7193,6 +7193,31 @@ describe("Tests saveJsonMap and loadJsonMap", function()
       assert.is_nil(getRoomBorderThickness(roomA))
     end)
 
+    it("renames all but the lowest id of areas that share a name in the file, as a binary map load does", function()
+      deleteMap()
+      local alpha = addAreaName("MapperSpecJsonSameName")
+      local beta = addAreaName("MapperSpecJsonOtherName")
+      local gamma = addAreaName("MapperSpecJsonThirdName")
+      rewriteExport(function(document)
+        local areas = {}
+        -- last to first, so that it is the id and not the order in the file that keeps the name
+        for index = #document.areas, 1, -1 do
+          local exportedArea = document.areas[index]
+          if exportedArea.id == beta or exportedArea.id == gamma then
+            exportedArea.name = "MapperSpecJsonSameName"
+          end
+          areas[#areas + 1] = exportedArea
+        end
+        document.areas = areas
+      end)
+
+      local names = getAreaTableSwap()
+      assert.are.equal("MapperSpecJsonSameName", names[alpha])
+      assert.are.equal("MapperSpecJsonSameName_001", names[beta])
+      assert.are.equal("MapperSpecJsonSameName_002", names[gamma])
+      assert.are.equal(gamma, getAreaTable()["MapperSpecJsonSameName_002"])
+    end)
+
     it("gives a label the outline color an older export keeps for it in the area's user data", function()
       deleteMap()
       local area = addAreaName("MapperSpecJsonKeptLabelKeysArea")
