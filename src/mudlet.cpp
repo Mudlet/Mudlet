@@ -8418,6 +8418,8 @@ bool mudlet::migratePasswordsToProfileStorage()
 
     for (const auto& profile : profiles) {
         auto* credManager = new CredentialManager(this);
+        // The password is removed from every store once it is saved, the keychain entry it could not read included
+        credManager->setStopAtUnreadableKeychainEntries(true);
         // EveryStore: the preference now names the profile, but the password is still wherever secure storage
         // put it, the keychain included, and this is the lookup that reads it there in the order secure storage does
         credManager->retrievePassword(
@@ -8425,8 +8427,8 @@ bool mudlet::migratePasswordsToProfileStorage()
                 qsl("character"),
                 [this, credManager, profile](bool success, QString password, const QString& errorMessage, CredentialManager::ReadOutcome outcome) {
                     if (!success) {
-                        // Unavailable is a desktop with no keychain service, which has nothing to move
-                        if (outcome == CredentialManager::ReadOutcome::Unreadable || outcome == CredentialManager::ReadOutcome::TimedOut) {
+                        // A missing keychain service is NothingStored here, so any other failure may leave a password behind
+                        if (outcome != CredentialManager::ReadOutcome::NothingStored) {
                             qWarning().nospace().noquote() << "mudlet::migratePasswordsToProfileStorage() WARNING - could not read the saved password for profile \"" << profile
                                                            << "\", so it stays in secure storage: " << errorMessage;
                             mPasswordsNotMigratedToProfiles.append(profile);

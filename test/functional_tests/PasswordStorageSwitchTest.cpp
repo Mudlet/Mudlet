@@ -39,6 +39,7 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <memory>
+#include <optional>
 
 #if defined(INCLUDE_OWN_QT6_KEYCHAIN)
 #include <qtkeychain/keychain.h>
@@ -59,6 +60,7 @@ private:
     QByteArray mSavedXdgConfigHome;
     const QString mProfile = qsl("PasswordStorageSwitch");
     const QString mSecret = qsl("keychain-secret");
+    const QString mOlderFileCopy = qsl("older-file-copy");
 
     // What the stand-in keychain was asked: the entries read, and those removed
     struct KeychainLog
@@ -70,21 +72,31 @@ private:
     QString currentEntry() const { return CredentialManager::generateServiceName(mProfile, qsl("character")); }
 
     // Answers every keychain job of the credential stores made until the guard goes, from the event loop: the profile's
-    // current entry with readAnswer, holding mSecret when that is NoError, every other read with nothing there, and
-    // every removal as done
-    auto standInForTheKeychain(const QKeychain::Error readAnswer, std::shared_ptr<KeychainLog> log)
+    // current entry with readAnswer, holding mSecret when that is NoError, every other read with otherReads, and every
+    // removal as done. No readAnswer leaves that read unanswered, and brings the lookup's deadline forward to meet it.
+    auto standInForTheKeychain(const std::optional<QKeychain::Error> readAnswer, std::shared_ptr<KeychainLog> log, const QKeychain::Error otherReads = QKeychain::EntryNotFound)
     {
         const QByteArray testMode = qgetenv("MUDLET_TEST_MODE");
         // In test mode the credential store never asks the keychain
         qunsetenv("MUDLET_TEST_MODE");
         CredentialManager::readTextForTesting() = mSecret;
-        CredentialManager::jobStartHookForTesting() = [readAnswer, log, entry = currentEntry()](QKeychain::Job* job) {
+        CredentialManager::jobStartHookForTesting() = [readAnswer, otherReads, log, entry = currentEntry()](QKeychain::Job* job) {
             QKeychain::Error error = QKeychain::NoError;
             if (qobject_cast<QKeychain::DeletePasswordJob*>(job)) {
                 log->removals << job->key();
             } else {
                 log->reads << job->key();
-                error = job->key() == entry ? readAnswer : QKeychain::EntryNotFound;
+                if (job->key() != entry) {
+                    error = otherReads;
+                } else if (readAnswer) {
+                    error = *readAnswer;
+                } else {
+                    // A lookup's read and its deadline are both children of the lookup's scope
+                    if (auto* deadline = job->parent() ? job->parent()->findChild<QTimer*>(Qt::FindDirectChildrenOnly) : nullptr) {
+                        deadline->start(50);
+                    }
+                    return false;
+                }
             }
             QTimer::singleShot(0, job, [job, error]() {
                 if (error == QKeychain::NoError) {
@@ -186,6 +198,72 @@ private slots:
         QVERIFY2(log->reads.contains(currentEntry()), "the keychain entry the password is saved in was never read");
         QVERIFY2(mudlet::self()->passwordsNotMigratedToProfiles().contains(mProfile), "a password that could not be saved in the profile was reported as moved");
         QVERIFY2(log->removals.isEmpty(), "secure storage was cleared of a password the profile could not take");
+    }
+
+    // A file copy is left behind by a save the keychain did not take, so it can be older than the keychain entry
+    void testAnOlderFileCopyBehindARefusedKeychainEntryIsNotMoved()
+    {
+        auto log = std::make_shared<KeychainLog>();
+        const auto keychain = standInForTheKeychain(QKeychain::AccessDenied, log);
+        QVERIFY(CredentialManager::storeCredentialToFile(mProfile, qsl("character"), mOlderFileCopy));
+        QSignalSpy toProfiles(mudlet::self(), &mudlet::signal_passwordsMigratedToProfiles);
+
+        QVERIFY2(migrateToTheProfiles(toProfiles), "the migration never said it was done");
+
+        QVERIFY2(log->removals.isEmpty(), "secure storage was cleared of a keychain entry that would not be read");
+        QVERIFY2(MudletApp::readProfileData(mProfile, qsl("password")).isEmpty(), "the file's copy was saved in the profile in place of the keychain entry it could not read");
+        QVERIFY2(mudlet::self()->passwordsNotMigratedToProfiles().contains(mProfile), "a password the keychain would not hand over was reported as moved");
+        QCOMPARE(CredentialManager::retrieveCredentialFromFile(mProfile, qsl("character")), mOlderFileCopy);
+    }
+
+    void testAnOlderFileCopyBehindAStalledKeychainReadIsNotMoved()
+    {
+        auto log = std::make_shared<KeychainLog>();
+        const auto keychain = standInForTheKeychain(std::nullopt, log);
+        QVERIFY(CredentialManager::storeCredentialToFile(mProfile, qsl("character"), mOlderFileCopy));
+        QSignalSpy toProfiles(mudlet::self(), &mudlet::signal_passwordsMigratedToProfiles);
+
+        QVERIFY2(migrateToTheProfiles(toProfiles), "the migration never said it was done");
+
+        QVERIFY2(log->removals.isEmpty(), "a removal was queued behind a keychain read that never answered");
+        QVERIFY2(MudletApp::readProfileData(mProfile, qsl("password")).isEmpty(), "the file's copy was saved in the profile in place of the keychain entry it could not read");
+        QVERIFY2(mudlet::self()->passwordsNotMigratedToProfiles().contains(mProfile), "a password the keychain never handed over was reported as moved");
+        QCOMPARE(CredentialManager::retrieveCredentialFromFile(mProfile, qsl("character")), mOlderFileCopy);
+    }
+
+    // The store answers the profile's other reads, so the failed one is that entry's own and may hold a password
+    void testAKeychainEntryThatFailsToReadIsReported()
+    {
+        auto log = std::make_shared<KeychainLog>();
+        const auto keychain = standInForTheKeychain(QKeychain::OtherError, log);
+        QSignalSpy toProfiles(mudlet::self(), &mudlet::signal_passwordsMigratedToProfiles);
+
+        QVERIFY2(migrateToTheProfiles(toProfiles), "the migration never said it was done");
+
+        QVERIFY2(log->reads.contains(currentEntry()), "the keychain entry the password is saved in was never read");
+        QVERIFY2(log->removals.isEmpty(), "secure storage was cleared of a keychain entry that would not be read");
+        QVERIFY2(mudlet::self()->passwordsNotMigratedToProfiles().contains(mProfile), "a keychain entry that failed to read was reported as moved");
+    }
+
+    // Where secure storage keeps passwords when there is no keychain service to ask
+    void testWithNoKeychainServiceTheFileCopyMoves()
+    {
+#if !defined(Q_OS_DARWIN) && !defined(Q_OS_WIN) && !defined(Q_OS_ANDROID)
+        // libsecret's answer to every read when no Secret Service is running
+        const QKeychain::Error noService = QKeychain::OtherError;
+#else
+        const QKeychain::Error noService = QKeychain::NoBackendAvailable;
+#endif
+        auto log = std::make_shared<KeychainLog>();
+        const auto keychain = standInForTheKeychain(noService, log, noService);
+        QVERIFY(CredentialManager::storeCredentialToFile(mProfile, qsl("character"), mOlderFileCopy));
+        QSignalSpy toProfiles(mudlet::self(), &mudlet::signal_passwordsMigratedToProfiles);
+
+        QVERIFY2(migrateToTheProfiles(toProfiles), "the migration never said it was done");
+
+        QCOMPARE(MudletApp::readProfileData(mProfile, qsl("password")), mOlderFileCopy);
+        QVERIFY(mudlet::self()->passwordsNotMigratedToProfiles().isEmpty());
+        QVERIFY(CredentialManager::retrieveCredentialFromFile(mProfile, qsl("character")).isEmpty());
     }
 };
 

@@ -241,6 +241,18 @@ bool readWasRefusedOutright(QKeychain::Error error)
 #endif
 }
 
+// What every read answers when there is no keychain service, as keychainDeleteSucceeded() explains, beyond the
+// NoBackendAvailable readFoundNothing() takes for nothing stored
+bool readMayMeanNoKeychainService(QKeychain::Error error)
+{
+#if !defined(Q_OS_DARWIN) && !defined(Q_OS_WIN) && !defined(Q_OS_ANDROID)
+    return error == QKeychain::OtherError;
+#else
+    Q_UNUSED(error)
+    return false;
+#endif
+}
+
 // Starts a job nobody waits on, detached from the start. It is never abandoned, for the reason
 // detachJob() gives, so the one thing to do about a job that stops answering is to say so.
 void startUnattendedJob(QKeychain::Job* job, const std::function<bool(QKeychain::Job*)>& hook, int timeoutMs, const QString& description)
@@ -586,6 +598,7 @@ void CredentialManager::retrievePassword(
         lookup->profileName = profileName;
         lookup->key = key;
         lookup->callback = std::move(callback);
+        lookup->stopAtUnreadableEntries = mStopAtUnreadableKeychainEntries;
         if (lateContext && lateCallback) {
             lookup->lateContext = lateContext;
             lookup->lateCallback = std::move(lateCallback);
@@ -689,7 +702,8 @@ void CredentialManager::retrievePassword(
             awaitLateAnswer(lookup);
             // The file needs nothing from the keychain, so a read stalled ahead of it is no reason
             // to leave it unread - and the next lookup would stall at the same read
-            for (std::size_t index = lookup->currentStage + 1; index < lookup->stages.size(); ++index) {
+            const std::size_t firstUnread = lookup->stopAtUnreadableEntries ? lookup->stages.size() : lookup->currentStage + 1;
+            for (std::size_t index = firstUnread; index < lookup->stages.size(); ++index) {
                 if (!lookup->stages[index].fromFile) {
                     continue;
                 }
@@ -878,6 +892,9 @@ void CredentialManager::runLookupStage(const LookupPtr& lookup, std::size_t inde
     if (lookup->answered || !lookup->scope) {
         return;
     }
+    if (lookup->stopAtUnreadableEntries && !lookup->keychainError.isEmpty()) {
+        index = lookup->stages.size();
+    }
     if (index >= lookup->stages.size()) {
         // A store that refused a read - keychain or file - may still hold the password, so say so rather
         // than reporting that nothing is stored.
@@ -949,6 +966,13 @@ void CredentialManager::runLookupStage(const LookupPtr& lookup, std::size_t inde
             SecureStringUtils::secureStringClear(password);
             return;
         }
+        if (lookup->stopAtUnreadableEntries && !lookup->unconfirmedKeychainError.isEmpty() && (error == QKeychain::NoError || readFoundNothing(error))) {
+            // The store is there after all, so the read that failed was that entry's own
+            SecureStringUtils::secureStringClear(password);
+            lookup->keychainError = lookup->unconfirmedKeychainError;
+            runLookupStage(lookup, index + 1);
+            return;
+        }
 
         const LookupStage& finishedStage = lookup->stages[index];
         if (error == QKeychain::NoError && !password.isEmpty()) {
@@ -973,6 +997,10 @@ void CredentialManager::runLookupStage(const LookupPtr& lookup, std::size_t inde
             lookup->storeHasAnswered = true;
             lookup->consecutiveRefusals = 0;
             storeRefusals().remove(lookup->profileName);
+        } else if (lookup->stopAtUnreadableEntries && !lookup->storeHasAnswered && readMayMeanNoKeychainService(error)) {
+            qWarning() << "CredentialManager: Keychain read of the" << finishedStage.description << "failed for profile" << lookup->profileName << "-" << errorString
+                       << "- taken for no keychain service unless the store answers another read";
+            lookup->unconfirmedKeychainError = errorString;
         } else {
             // A hard keychain error is distinct from "no such entry" and is the likely reason a saved
             // password appears to have vanished - surface it rather than treating it as not found
