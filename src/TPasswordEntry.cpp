@@ -55,6 +55,8 @@ TPasswordEntry::TPasswordEntry(Host* pHost, TCommandLine* pCommandLine, QWidget*
     // Top-aligned, so followRow() places the text rather than QLineEdit centring it a pixel off the row
     setAlignment((alignment() & Qt::AlignHorizontal_Mask) | Qt::AlignTop);
     connect(pCommandLine, &TCommandLine::rowsMoved, this, &TPasswordEntry::followRow);
+    // A profile's sheet arrives as the application's too
+    connect(mudlet::self(), &mudlet::signal_appStyleSheetChanged, this, &TPasswordEntry::followCommandLineColours);
 
     mpRevealAction = addAction(QIcon(qsl(":/icons/password-show-on.png")), QLineEdit::TrailingPosition);
     connect(mpRevealAction, &QAction::triggered, this, [this]() {
@@ -185,10 +187,14 @@ void TPasswordEntry::followCommandLineColours()
     setPalette(palette);
     // Under the console foot's style sheet Qt paints a line edit's panel in the application's Base whatever its palette
     // says, so the box would not match the command line it lies over. A sheet set here outranks a script's, so a
-    // script's sheet naming QLineEdit keeps the box, as it keeps the foot's other fields. Asked from the foot's splitter, as
-    // the foot asks it: the splitter's own sheet is Mudlet's and names QLineEdit too
+    // script's sheet naming QLineEdit keeps the box, as it keeps the foot's other fields. Asked of the sheets above the box,
+    // which a script can move into a user window with the command line; under the foot the walk starts above its
+    // splitter, as the foot's own does, as the splitter's sheet is Mudlet's and names QLineEdit too
     TMainConsole* pConsole = mpHost ? mpHost->mainConsoleView() : nullptr;
-    QWidget* pSheetTarget = pConsole ? pConsole->commandSplitter : nullptr;
+    QWidget* pSheetTarget = this;
+    if (pConsole && pConsole->commandSplitter && pConsole->commandSplitter->isAncestorOf(this)) {
+        pSheetTarget = pConsole->commandSplitter;
+    }
     if (uiDesign::scriptSheetTakes(qsl("QLineEdit"), pSheetTarget)) {
         setStyleSheet(QString());
         return;
@@ -201,6 +207,10 @@ bool TPasswordEntry::event(QEvent* event)
 {
     if (!mpHost || mpHost->isClosingDown() || !mpCommandLine) {
         return QLineEdit::event(event);
+    }
+
+    if (event->type() == QEvent::ParentChange) {
+        followCommandLineColours();
     }
 
     if (event->type() == QEvent::ShortcutOverride) {

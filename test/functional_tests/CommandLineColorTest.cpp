@@ -323,6 +323,53 @@ private slots:
         QVERIFY2(!passwordBox()->styleSheet().isEmpty(), "without a script's sheet the password box did not take the command line's colours");
     }
 
+    void test_aSheetSetWhileThePasswordBoxIsOpenTakesIt()
+    {
+        const QString appSheetBefore = qApp->styleSheet();
+        const auto restore = qScopeGuard([this, appSheetBefore]() {
+            if (passwordBox()) {
+                serverSaysEcho(TN_WONT);
+            }
+            mudlet::self()->setAppStyleSheet(appSheetBefore);
+        });
+        commandLine()->clear();
+
+        serverSaysEcho(TN_WILL);
+        QTRY_VERIFY2(passwordBox(), "WILL ECHO opened no password box");
+        QVERIFY2(!passwordBox()->styleSheet().isEmpty(), "without a script's sheet the password box did not take the command line's colours");
+        mudlet::self()->setAppStyleSheet(qsl("QLineEdit { background-color: rgb(1, 2, 3); }"));
+        QVERIFY2(passwordBox()->styleSheet().isEmpty(), "the open password box kept a sheet of its own over a script's sheet set after it opened");
+        mudlet::self()->setAppStyleSheet(appSheetBefore);
+        QVERIFY2(!passwordBox()->styleSheet().isEmpty(), "the open password box did not take the command line's colours back once the script's sheet went");
+    }
+
+    // As when a script moves the command line, the box with it, into a user window it has styled
+    void test_aPasswordBoxMovedUnderASheetNamingLineEditsTakesIt()
+    {
+        commandLine()->clear();
+        serverSaysEcho(TN_WILL);
+        QTRY_VERIFY2(passwordBox(), "WILL ECHO opened no password box");
+        QPointer<TPasswordEntry> pBox = passwordBox();
+        QPointer<QWidget> pHomeParent = pBox->parentWidget();
+        auto* pStyledWindow = new QWidget(mpHost->mainConsoleView());
+        pStyledWindow->setStyleSheet(qsl("QLineEdit { background-color: rgb(1, 2, 3); }"));
+        const auto restore = qScopeGuard([this, pBox, pHomeParent, pStyledWindow]() {
+            if (pBox && pHomeParent) {
+                pBox->setParent(pHomeParent);
+                pBox->show();
+            }
+            delete pStyledWindow;
+            if (passwordBox()) {
+                serverSaysEcho(TN_WONT);
+            }
+        });
+
+        pBox->setParent(pStyledWindow);
+        QVERIFY2(pBox->styleSheet().isEmpty(), "the password box set a sheet of its own over the sheet of the window it was moved into");
+        pBox->setParent(pHomeParent);
+        QVERIFY2(!pBox->styleSheet().isEmpty(), "the password box did not take the command line's colours back on returning to the foot");
+    }
+
     // A script's text box takes the line's colours, and its hint is readable on them in both appearances, including
     // after the appearance changes under a box already made
     void test_aTextBoxsHintReads()
