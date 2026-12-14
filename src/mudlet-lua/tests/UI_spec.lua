@@ -3886,9 +3886,10 @@ describe("Tests UI functions", function()
     end
 
     -- setMainWindowSize sizes the whole window and getMainWindowSize reports the console
-    -- area inside it, so ask again by however much the console came back short
+    -- area inside it, so ask again by however much the console came back short; the first
+    -- ask is wider so the console is past its minimum width and the reading measures the chrome
     local function sizeConsole(width, height)
-      local askWidth, askHeight = width, height
+      local askWidth, askHeight = width + 400, height
       for _ = 1, 4 do
         setMainWindowSize(askWidth, askHeight)
         pumpEvents(100)
