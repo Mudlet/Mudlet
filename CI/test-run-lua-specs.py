@@ -417,9 +417,11 @@ class RunLuaSpecs(unittest.TestCase):
             self.spec(name, FIXTURE_TEXT)
         status, output = self.run_runner("--jobs", "2", environment={"STUB_FIXTURE_HOLD": "0.4"})
         self.assertEqual(status, 0, output)
-        records = self.stub_records()
-        self.assertEqual([record["name"] for record in records], ["Fix1_spec.lua", "Able_spec.lua", "Alone_spec.lua", "Fix2_spec.lua"])
-        self.assertEqual(records[2]["most"], 1)
+        records = {record["name"]: record for record in self.stub_records()}
+        alone = records["Alone_spec.lua"]
+        self.assertEqual(alone["most"], 1)
+        self.assertGreater(alone["started"], records["Fix1_spec.lua"]["ended"])
+        self.assertGreater(records["Fix2_spec.lua"]["started"], alone["ended"])
 
     def test_gives_the_fixture_variables_to_fixture_specs_only(self):
         self.specs("Alpha_spec.lua", "Beta_spec.lua")
