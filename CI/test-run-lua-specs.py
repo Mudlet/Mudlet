@@ -86,10 +86,8 @@ if barrier and name.startswith("Wait"):
 
 if b"-- run-lua-specs: alone" in text:
     give_up = time.time() + float(os.environ.get("STUB_ALONE_HOLD", "0"))
-    while True:
+    while time.time() < give_up:
         most = max(most, len(os.listdir(running)))
-        if time.time() >= give_up:
-            break
         time.sleep(0.02)
 
 fixtures_most = 0
@@ -411,6 +409,17 @@ class RunLuaSpecs(unittest.TestCase):
         self.assertEqual(alone["most"], 1)
         self.assertGreater(alone["started"], max(records[name]["ended"] for name in ("Wait1_spec.lua", "Wait2_spec.lua")))
         self.assertGreater(records["Zeta_spec.lua"]["started"], alone["ended"])
+
+    def test_starts_a_waiting_alone_spec_before_the_next_fixture(self):
+        self.specs("Able_spec.lua")
+        self.spec("Alone_spec.lua", ALONE_TEXT)
+        for name in ("Fix1_spec.lua", "Fix2_spec.lua"):
+            self.spec(name, FIXTURE_TEXT)
+        status, output = self.run_runner("--jobs", "2", environment={"STUB_FIXTURE_HOLD": "0.4"})
+        self.assertEqual(status, 0, output)
+        records = self.stub_records()
+        self.assertEqual([record["name"] for record in records], ["Fix1_spec.lua", "Able_spec.lua", "Alone_spec.lua", "Fix2_spec.lua"])
+        self.assertEqual(records[2]["most"], 1)
 
     def test_gives_the_fixture_variables_to_fixture_specs_only(self):
         self.specs("Alpha_spec.lua", "Beta_spec.lua")

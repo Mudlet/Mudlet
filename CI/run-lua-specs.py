@@ -9,9 +9,8 @@ to Mudlet as TESTS_DIRECTORY, which the run-tests package accepts as a file.
 
 The spec files that talk to a CI fixture run one at a time, because each fixture
 serves one client, and only they get the --fixture-env variables. A spec file
-holding the line "-- run-lua-specs: alone" runs with no other Mudlet beside it:
-where the job slots share a desktop, macOS stops painting a window another
-process's window covers.
+holding "-- run-lua-specs: alone" runs with no other Mudlet beside it, since
+macOS discards the repaints of a window another process's window covers.
 
 Usage: run-lua-specs.py [options] -- <mudlet command> [arguments...]
 
@@ -182,7 +181,8 @@ def find_specs(tests_dir):
         with open(path, "rb") as source:
             text = source.read()
         fixture = any(variable.encode() in text for variable in FIXTURE_VARIABLES)
-        specs.append(Spec(index, path, os.path.relpath(path, tests_dir), fixture, ALONE_MARKER in text))
+        alone = ALONE_MARKER in text
+        specs.append(Spec(index, path, os.path.relpath(path, tests_dir), fixture, alone))
     return specs
 
 
@@ -479,7 +479,10 @@ def schedule(specs, arguments, work_dir, servers, interrupted, finish):
             break
 
         while len(running) < arguments.jobs and not any(spec.alone for spec in running.values()):
-            if fixtures and not any(spec.fixture for spec in running.values()):
+            # A waiting alone spec goes first, or each fixture that ends hands its slot to the next fixture
+            if others and others[0].alone:
+                queue = others
+            elif fixtures and not any(spec.fixture for spec in running.values()):
                 queue = fixtures
             elif others:
                 queue = others
@@ -605,7 +608,8 @@ def main(argv):
     if arguments.list:
         for spec in specs:
             marks = ", ".join(mark for mark, marked in (("fixture", spec.fixture), ("alone", spec.alone)) if marked)
-            print(f"  {spec.name}{f'  ({marks})' if marks else ''}")
+            suffix = f"  ({marks})" if marks else ""
+            print(f"  {spec.name}{suffix}")
         return 0
 
     keep = arguments.keep or arguments.work_dir is not None

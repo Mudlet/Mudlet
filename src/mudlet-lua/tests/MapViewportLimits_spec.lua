@@ -1,6 +1,6 @@
 -- run-lua-specs: alone
--- On macOS CI every spec file's Mudlet shares one desktop, and the mapper gets no
--- paint while another Mudlet's window covers it, so the paint waits below run out.
+-- macOS discards the mapper's repaints while another Mudlet's window covers it,
+-- and on CI the runner's other Mudlets share its desktop.
 
 -- These cases hang rather than fail when they regress: the run times out
 -- instead of reporting.
@@ -24,7 +24,7 @@ local kParkZoom = 31
 -- The no-argument getMapZoom() reports the area the mapper is SHOWING, and only
 -- a repaint moves it onto the area a centring asked for, so waiting for it to
 -- name a zoom is waiting for a paint of that area. The wait is generous because
--- a busy macOS runner can take seconds to get a paint in.
+-- a loaded CI runner can take seconds to paint.
 local function waitForTheMapperToShow(zoom)
   local deadline = getEpoch() + 20
   while getMapZoom() ~= zoom and getEpoch() < deadline do
