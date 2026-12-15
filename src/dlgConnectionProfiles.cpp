@@ -805,7 +805,7 @@ void dlgConnectionProfiles::ensurePasswordLoadedThenConnect(bool alsoConnect)
     hideAndLoadProfile(alsoConnect);
 }
 
-void dlgConnectionProfiles::hideAndLoadProfile(const bool alsoConnect)
+void dlgConnectionProfiles::hideAndLoadProfile(bool alsoConnect)
 {
     mProfileLoadStarted = true;
     setVisible(false);
