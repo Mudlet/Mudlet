@@ -336,13 +336,18 @@ jobs:
 
     - name: (Windows) Verify binaries are signed
       # Not gated on the signing steps, so a release that skipped them fails here instead of shipping unsigned.
-      # A PTB that was not signed passes with a warning.
+      # A PTB that SignPath rejected passes with a warning; a request it accepted and then failed stops the job.
       if: |
         startsWith(github.ref, 'refs/tags/') || github.event_name == 'schedule' || github.event.inputs.scheduled == 'true'
       shell: pwsh
       env:
         BINARIES_SIGNED: ${{ steps.sign-binaries-first.outcome == 'success' || steps.sign-binaries-retry.outcome == 'success' }}
+        RETRY_REQUEST_ID: ${{steps.sign-binaries-retry.outputs.signing-request-id}}
       run: |
+        if ($env:BINARIES_SIGNED -ne 'true' -and $env:RETRY_REQUEST_ID) {
+          Write-Output "::error::SignPath accepted signing request $env:RETRY_REQUEST_ID and it failed"
+          exit 1
+        }
         if ($env:SIGNPATH_POLICY_SLUG -eq 'test-signing' -and $env:BINARIES_SIGNED -ne 'true') {
           Write-Output "::warning::SignPath did not sign the binaries, so this PTB ships unsigned"
           exit 0
@@ -448,7 +453,14 @@ jobs:
     - name: (Windows) Warn about an unsigned PTB installer
       if: steps.sign-installer-retry.outcome == 'failure'
       shell: bash
-      run: echo "::warning::SignPath did not sign the installer, so this PTB ships it unsigned"
+      env:
+        RETRY_REQUEST_ID: ${{steps.sign-installer-retry.outputs.signing-request-id}}
+      run: |
+        if [ -n "${RETRY_REQUEST_ID}" ]; then
+          echo "::error::SignPath accepted signing request ${RETRY_REQUEST_ID} and it failed"
+          exit 1
+        fi
+        echo "::warning::SignPath did not sign the installer, so this PTB ships it unsigned"
 
     - name: (Windows) Replace installer with signed version
       if: steps.sign-installer-first.outcome == 'success' || steps.sign-installer-retry.outcome == 'success'
