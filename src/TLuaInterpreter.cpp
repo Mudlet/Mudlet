@@ -11036,6 +11036,35 @@ int TLuaInterpreter::setConfig(lua_State* L)
         host.setEnableClosedCaption(getVerifiedBool(L, __func__, 2, "value"));
         return success();
     }
+    if (key == qsl("borderTop") || key == qsl("borderRight") || key == qsl("borderBottom") || key == qsl("borderLeft")) {
+        const double size = getVerifiedDouble(L, __func__, 2, "value");
+        if (!(size >= -Host::scmMaxBorderSize && size <= Host::scmMaxBorderSize)) {
+            return warnArgumentValue(L, __func__, qsl("%1 %2 is out of range, it must be between %3 and %4").arg(key).arg(size, 0, 'g', 14).arg(-Host::scmMaxBorderSize).arg(Host::scmMaxBorderSize));
+        }
+        const QMargins borders = host.userBorders();
+        lua_CFunction setter = setBorderLeft;
+        int current = borders.left();
+        if (key == qsl("borderTop")) {
+            setter = setBorderTop;
+            current = borders.top();
+        } else if (key == qsl("borderRight")) {
+            setter = setBorderRight;
+            current = borders.right();
+        } else if (key == qsl("borderBottom")) {
+            setter = setBorderBottom;
+            current = borders.bottom();
+        }
+        // A script's setConfig(getConfig()) restore must not take the borders it leaves as they are for its package;
+        // a frontend's call from C++, with no Lua below it, sets the border for the player whatever it was
+        lua_Debug caller;
+        if (static_cast<int>(size) != current || !lua_getstack(L, 1, &caller)) {
+            // Through the setter scripts call, so that the package setting the border, or none, is noted as for it
+            lua_pushcfunction(L, setter);
+            lua_pushnumber(L, size);
+            lua_call(L, 1, 0);
+        }
+        return success();
+    }
     if (key == qsl("blankLinesBehaviour")) {
         static const QStringList behaviours{"show", "hide", "replacewithspace"};
         const auto behaviour = getVerifiedString(L, __func__, 2, "value");
@@ -11658,6 +11687,22 @@ int TLuaInterpreter::getConfig(lua_State* L)
                  } else if (behaviour == Host::BlankLineBehaviour::ReplaceWithSpace) {
                      lua_pushstring(L, "replacewithspace");
                  }
+             }},
+            {qsl("borderTop"),
+             [&]() {
+                 lua_pushnumber(L, host.userBorders().top());
+             }},
+            {qsl("borderRight"),
+             [&]() {
+                 lua_pushnumber(L, host.userBorders().right());
+             }},
+            {qsl("borderBottom"),
+             [&]() {
+                 lua_pushnumber(L, host.userBorders().bottom());
+             }},
+            {qsl("borderLeft"),
+             [&]() {
+                 lua_pushnumber(L, host.userBorders().left());
              }},
             {qsl("caretShortcut"),
              [&]() {
