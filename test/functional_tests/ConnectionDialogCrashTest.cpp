@@ -462,6 +462,11 @@ private slots:
         QVERIFY(MudletApp::writeProfileData(profile, qsl("url"), qsl("127.0.0.1")).first);
         QVERIFY(MudletApp::writeProfileData(profile, qsl("port"), qsl("1")).first);
 
+        // run on its own, this case finds the first-launch invitation up, which hides the buttons
+        if (auto* skipButton = dialog->findChild<QPushButton*>(qsl("skipToGamesButton")); skipButton && skipButton->isVisible()) {
+            skipButton->click();
+            QTest::qWait(100ms);
+        }
         auto* tabBar = gamesTabBar(dialog);
         QVERIFY(tabBar);
         tabBar->setCurrentIndex(scmMyGamesTab);
@@ -478,7 +483,7 @@ private slots:
         QWindow* window = dialog->windowHandle();
         QVERIFY(offline);
         QVERIFY(window);
-        QVERIFY2(offline->isEnabled(), "Offline is not usable for the test profile, so there is nothing to click");
+        QVERIFY2(offline->isVisible() && offline->isEnabled(), "Offline is not usable for the test profile, so there is nothing to click");
         const QPoint onOffline = offline->mapTo(dialog, offline->rect().center());
 
         const QPointer<dlgConnectionProfiles> pDialog(dialog);
