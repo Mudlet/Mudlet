@@ -944,7 +944,6 @@ if(USE_3DMAPPER)
     cmake_policy(SET CMP0072 NEW)
   endif()
   find_package(OpenGL REQUIRED)
-  find_package(assimp REQUIRED)
 endif()
 
 set(CMAKE_INCLUDE_CURRENT_DIR ON)
@@ -1033,10 +1032,6 @@ endif()
 #   transfers, profile switching, and detached window management:
 # target_compile_definitions(${LIB_MUDLET_TARGET} PUBLIC DEBUG_WINDOW_HANDLING)
 #
-# * Enable player icon adjustment controls in the 3D mapper for debugging and
-#   alignment purposes - these are normally hidden in production builds:
-# target_compile_definitions(mudlet PRIVATE DEBUG_PLAYER_ICON_CONTROLS)
-#
 # * Produce qDebug() messages about undo/redo operations in the trigger editor,
 #   including command execution, stack operations, and edbee text undo integration:
 # target_compile_definitions(${LIB_MUDLET_TARGET} PRIVATE DEBUG_UNDO_REDO)
@@ -1047,8 +1042,6 @@ endif()
 # * Produce qDebug() messages about speech-to-text recognition, including
 #   hallucination filtering, partial/final results, and audio level monitoring:
 # target_compile_definitions(${LIB_MUDLET_TARGET} PRIVATE DEBUG_STT)
-
-# target_compile_definitions(${LIB_MUDLET_TARGET} PUBLIC DEBUG_PLAYER_ICON_CONTROLS)
 
 target_sources(${LIB_MUDLET_TARGET} PUBLIC "${mudlet_BINARY_DIR}/translations/translated/qm.qrc")
 if(USE_BUILTIN_MUDLET_LUA)
@@ -1224,7 +1217,6 @@ set_target_properties(mudlet_lsan_hooks PROPERTIES AUTOMOC OFF POSITION_INDEPEND
 
 if(USE_3DMAPPER)
   target_link_libraries(${LIB_MUDLET_TARGET} OpenGL::GLU)
-  target_link_libraries(${LIB_MUDLET_TARGET} assimp::assimp)
   target_compile_definitions(${LIB_MUDLET_TARGET} PUBLIC INCLUDE_3DMAPPER)
 endif()
 

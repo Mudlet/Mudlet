@@ -40,7 +40,6 @@ if ! dpkg -s qtkeychain-qt6-dev >/dev/null 2>&1; then
   DEBIAN_FRONTEND=noninteractive ${SUDO} apt-get install -y --no-install-recommends \
     ccache \
     g++ \
-    libassimp-dev \
     libboost-dev \
     libcurl4-openssl-dev \
     libgl1-mesa-dev \

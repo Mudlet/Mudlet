@@ -22,9 +22,7 @@
 
 #include <QColor>
 #include <QDebug>
-#include <QFile>
 #include <QHash>
-#include <QImage>
 #include <QSize>
 #include <QtMath>
 
@@ -79,10 +77,6 @@ void GeometryManager::initialize()
 
 void GeometryManager::cleanup()
 {
-    if (mPlayerIconTemplate.has_value()) {
-        mPlayerIconTemplate->clearTexture();
-    }
-
     for (ShapeTemplate& shape : mShapeTemplates) {
         shape.vertexBuffer.destroy();
         shape.indexBuffer.destroy();
@@ -90,7 +84,6 @@ void GeometryManager::cleanup()
     }
     mInstanceBuffer.destroy();
     mCubeTemplate.clear();
-    mPlayerIconTemplate.reset();
     mInitialized = false;
 }
 
@@ -258,33 +251,6 @@ GeometryData GeometryManager::generateTriangleGeometry(const QVector<float>& ver
     result.normals = upNormals(vertices.size() / 3);
 
     return result;
-}
-
-GeometryData GeometryManager::generatePlayerIconGeometry(float scale, float rotX, float rotY, float rotZ)
-{
-    // Check if we need to regenerate the template
-    static float lastScale = -1.0f;
-    static float lastRotX = -999.0f;
-    static float lastRotY = -999.0f;
-    static float lastRotZ = -999.0f;
-
-    bool parametersChanged = (scale != lastScale || rotX != lastRotX || rotY != lastRotY || rotZ != lastRotZ);
-
-    // Only regenerate if parameters changed or template doesn't exist
-    if (parametersChanged || !mPlayerIconTemplate.has_value()) {
-        loadPlayerIconTemplate(scale, rotX, rotY, rotZ);
-        lastScale = scale;
-        lastRotX = rotX;
-        lastRotY = rotY;
-        lastRotZ = rotZ;
-    }
-
-    return mPlayerIconTemplate.value_or(GeometryData{});
-}
-
-void GeometryManager::clearPlayerIconTemplate()
-{
-    mPlayerIconTemplate.reset();
 }
 
 GeometryData
@@ -757,257 +723,6 @@ QMatrix4x4 GeometryManager::barTransform(const QVector3D& from, const QVector3D&
     const QVector3D y = side * (width / 2.0f);
     const QVector3D z = rise * (height / 2.0f);
     return QMatrix4x4(x.x(), y.x(), z.x(), center.x(), x.y(), y.y(), z.y(), center.y(), x.z(), y.z(), z.z(), center.z(), 0.0f, 0.0f, 0.0f, 1.0f);
-}
-
-void GeometryManager::loadPlayerIconTemplate(float scale, float rotX, float rotY, float rotZ)
-{
-    GeometryData result;
-    QFile file(":/3d-models/sword/sword.glb");
-    if (!file.open(QIODevice::ReadOnly)) {
-        qWarning() << "GeometryManager: Failed to open sword GLB model file";
-        mPlayerIconTemplate = result;
-        return;
-    }
-
-    QByteArray modelData = file.readAll();
-    file.close();
-
-    Assimp::Importer importer;
-    const aiScene* scene = importer.ReadFileFromMemory(modelData.constData(), modelData.size(), aiProcess_Triangulate | aiProcess_GenNormals | aiProcess_FlipUVs);
-
-    if (!scene || scene->mFlags & AI_SCENE_FLAGS_INCOMPLETE || !scene->mRootNode) {
-        qWarning() << "GeometryManager: Failed to load sword model:" << importer.GetErrorString();
-        mPlayerIconTemplate = result;
-        return;
-    }
-
-    // Process the first mesh in model
-    if (scene->mNumMeshes > 0) {
-        const aiMesh* mesh = scene->mMeshes[0];
-
-        // Create transformation matrices for the additional rotations
-        QMatrix4x4 rotationX;
-        rotationX.rotate(rotX, 1.0f, 0.0f, 0.0f);
-
-        QMatrix4x4 rotationY;
-        rotationY.rotate(rotY, 0.0f, 1.0f, 0.0f);
-
-        QMatrix4x4 rotationZ;
-        rotationZ.rotate(rotZ, 0.0f, 0.0f, 1.0f);
-
-        // Base rotation to make sword point upward (90 degrees around Z)
-        QMatrix4x4 baseRotation;
-        baseRotation.rotate(90.0f, 0.0f, 0.0f, 1.0f);
-
-        // Combined transformation: scale * user rotations * base rotation
-        QMatrix4x4 combinedTransform = rotationZ * rotationY * rotationX;
-
-        // Extract vertices, normals, and texture coordinates
-        for (unsigned int i = 0; i < mesh->mNumVertices; i++) {
-            // Original vertex
-            QVector3D vertex(mesh->mVertices[i].x, mesh->mVertices[i].y, mesh->mVertices[i].z);
-
-            // Apply base rotation first (90-degree rotation around Z-axis to make sword point upward)
-            QVector3D rotatedVertex(-vertex.y(), vertex.x(), vertex.z());
-
-            // Apply user rotations
-            rotatedVertex = combinedTransform.map(rotatedVertex);
-
-            // Apply scaling
-            rotatedVertex *= scale;
-
-            result.vertices << rotatedVertex.x() << rotatedVertex.y() << rotatedVertex.z();
-
-            // Apply same transformations to normals (normals shouldn't be scaled)
-            if (mesh->HasNormals()) {
-                QVector3D normal(mesh->mNormals[i].x, mesh->mNormals[i].y, mesh->mNormals[i].z);
-                // Apply base rotation
-                QVector3D rotatedNormal(-normal.y(), normal.x(), normal.z());
-                // Apply user rotations
-                rotatedNormal = combinedTransform.map(rotatedNormal);
-
-                result.normals << rotatedNormal.x() << rotatedNormal.y() << rotatedNormal.z();
-            } else {
-                result.normals << 0.0f << 0.0f << 1.0f;
-            }
-
-            // Extract texture coordinates if available
-            if (mesh->mTextureCoords[0]) {
-                float u = mesh->mTextureCoords[0][i].x;
-                float v = 1.0f - mesh->mTextureCoords[0][i].y; // Flip V coordinate for OpenGL
-                result.textureCoords << u << v;
-
-                // UV coordinates processed
-            } else {
-                result.textureCoords << 0.0f << 0.0f;
-            }
-
-            // Set color to white for textured rendering (texture will provide color)
-            result.colors << 1.0f << 1.0f << 1.0f << 1.0f;
-        }
-
-        // Extract indices - ensure we have triangulated faces
-        for (unsigned int i = 0; i < mesh->mNumFaces; i++) {
-            const aiFace& face = mesh->mFaces[i];
-            if (face.mNumIndices == 3) { // Only process triangles
-                result.indices.append(face.mIndices[0]);
-                result.indices.append(face.mIndices[1]);
-                result.indices.append(face.mIndices[2]);
-            } else {
-                qWarning() << "GeometryManager: Non-triangular face found with" << face.mNumIndices << "indices";
-            }
-        }
-
-        // Process material textures
-        if (mesh->mMaterialIndex < scene->mNumMaterials) {
-            const aiMaterial* material = scene->mMaterials[mesh->mMaterialIndex];
-
-            // Check for diffuse/base color texture
-            aiTextureType textureType = aiTextureType_DIFFUSE;
-            if (material->GetTextureCount(aiTextureType_BASE_COLOR) > 0) {
-                textureType = aiTextureType_BASE_COLOR;
-            }
-
-            if (material->GetTextureCount(textureType) > 0) {
-                aiString texturePath;
-                material->GetTexture(textureType, 0, &texturePath);
-                // Processing texture reference
-
-                // Check if it's an embedded texture reference (format: *0, *1, etc.)
-                QString texturePathStr = QString::fromStdString(texturePath.C_Str());
-                if (texturePathStr.startsWith("*")) {
-                    bool ok;
-                    int textureIndex = texturePathStr.mid(1).toInt(&ok);
-                    if (ok && textureIndex >= 0 && textureIndex < static_cast<int>(scene->mNumTextures)) {
-                        // Using embedded texture
-                        // We'll use this index below instead of hardcoded 0
-                    }
-                }
-            }
-        }
-
-        // Load PBR textures if available
-        if (mesh->mMaterialIndex < scene->mNumMaterials) {
-            const aiMaterial* material = scene->mMaterials[mesh->mMaterialIndex];
-
-            // Helper function to load a texture by type
-            auto loadTextureByType = [&](aiTextureType textureType, unsigned int& textureId, const QString& typeName) {
-                if (material->GetTextureCount(textureType) > 0) {
-                    aiString texturePath;
-                    aiTextureMapping mapping;
-                    unsigned int uvIndex = 0;
-                    ai_real blend;
-                    aiTextureOp op;
-                    aiTextureMapMode mapMode;
-
-                    material->GetTexture(textureType, 0, &texturePath, &mapping, &uvIndex, &blend, &op, &mapMode);
-                    // Texture uses UV channel
-
-                    QString texturePathStr = QString::fromStdString(texturePath.C_Str());
-
-                    if (texturePathStr.startsWith("*")) {
-                        bool ok;
-                        int materialTextureIndex = texturePathStr.mid(1).toInt(&ok);
-                        if (ok && materialTextureIndex >= 0 && materialTextureIndex < static_cast<int>(scene->mNumTextures)) {
-                            // Loading texture from index
-
-                            const aiTexture* texture = scene->mTextures[materialTextureIndex];
-
-                            // Create OpenGL texture
-                            GLuint newTextureId;
-                            glGenTextures(1, &newTextureId);
-                            glBindTexture(GL_TEXTURE_2D, newTextureId);
-
-                            // Create QImage from embedded texture data
-                            QImage image;
-                            if (texture->mHeight == 0) {
-                                // Compressed texture data
-                                QByteArray textureData(reinterpret_cast<const char*>(texture->pcData), texture->mWidth);
-                                image = QImage::fromData(textureData);
-                            } else {
-                                // Uncompressed texture data (RGBA)
-                                const unsigned char* data = reinterpret_cast<const unsigned char*>(texture->pcData);
-                                image = QImage(data, texture->mWidth, texture->mHeight, QImage::Format_RGBA8888);
-                            }
-
-                            if (!image.isNull()) {
-                                // Convert to OpenGL format and upload
-#if QT_VERSION >= QT_VERSION_CHECK(6, 9, 0)
-                                QImage glImage = image.convertToFormat(QImage::Format_RGBA8888).flipped(Qt::Vertical);
-#else
-                                // Deprecated in 6.9 and due for removal in 6.13:
-                                QImage glImage = image.convertToFormat(QImage::Format_RGBA8888).mirrored(false, true);
-#endif
-                                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, glImage.width(), glImage.height(), 0, GL_RGBA, GL_UNSIGNED_BYTE, glImage.constBits());
-
-                                // Set texture parameters based on texture type
-                                if (typeName == "base color") {
-                                    // Base color textures benefit from mipmapping for distance
-                                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR);
-                                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-                                    glGenerateMipmap(GL_TEXTURE_2D);
-                                } else if (typeName == "normal") {
-                                    // Normal maps should use linear filtering, no mipmaps to preserve detail
-                                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-                                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-                                } else {
-                                    // Metallic/roughness and other maps
-                                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-                                    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-                                }
-                                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
-                                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-
-                                // Set texture filtering
-
-                                textureId = newTextureId;
-                                // Texture loaded successfully
-                            } else {
-                                qWarning() << "GeometryManager: Failed to load" << typeName << "texture data";
-                                glDeleteTextures(1, &newTextureId);
-                            }
-                        }
-                    }
-                }
-            };
-
-            // Load all PBR texture types
-            loadTextureByType(aiTextureType_BASE_COLOR, result.baseColorTextureId, "base color");
-            if (result.baseColorTextureId == 0) {
-                loadTextureByType(aiTextureType_DIFFUSE, result.baseColorTextureId, "diffuse");
-            }
-            loadTextureByType(aiTextureType_METALNESS, result.metallicRoughnessTextureId, "metallic roughness");
-            loadTextureByType(aiTextureType_NORMALS, result.normalTextureId, "normal");
-
-            // Extract PBR material factors
-            aiColor4D baseColor;
-            if (material->Get(AI_MATKEY_BASE_COLOR, baseColor) == AI_SUCCESS) {
-                result.baseColorFactor[0] = baseColor.r;
-                result.baseColorFactor[1] = baseColor.g;
-                result.baseColorFactor[2] = baseColor.b;
-                result.baseColorFactor[3] = baseColor.a;
-            }
-
-            material->Get(AI_MATKEY_METALLIC_FACTOR, result.metallicFactor);
-
-            material->Get(AI_MATKEY_ROUGHNESS_FACTOR, result.roughnessFactor);
-
-            // Check for emissive factor (material self-illumination)
-            aiColor3D emissive;
-            material->Get(AI_MATKEY_COLOR_EMISSIVE, emissive);
-
-            // Check for opacity/transparency
-            float opacity = 1.0f;
-            material->Get(AI_MATKEY_OPACITY, opacity);
-
-            // Set legacy textureId for backward compatibility with non-PBR rendering
-            result.textureId = result.baseColorTextureId;
-        }
-    }
-
-    qDebug() << "Loaded model" << file.fileName();
-
-    mPlayerIconTemplate = std::move(result);
 }
 
 void GeometryManager::renderGeometry(

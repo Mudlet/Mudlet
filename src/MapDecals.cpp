@@ -335,6 +335,48 @@ QGradientStops thinPlayerRingStops(const QColor& color)
     return {{0.0, withAlpha(color, 0)}, {0.78, withAlpha(color, 0)}, {0.83, withAlpha(color, 255)}, {0.93, withAlpha(color, 255)}, {1.0, withAlpha(color, 0)}};
 }
 
+QImage playerRing(const QGradientStops& stops, const int size)
+{
+    QImage image = clearImage(QSize(size, size), stops.isEmpty() ? QColor(Qt::transparent) : stops.constLast().second);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing);
+    const qreal half = size / 2.0;
+    const QPointF center(half, half);
+    QRadialGradient gradient(center, half);
+    gradient.setStops(stops);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(gradient);
+    painter.drawEllipse(center, half, half);
+    painter.end();
+    return image;
+}
+
+QImage playerPin(const QImage& ring, const QColor& background, const QColor& contrast, const int size)
+{
+    QImage image = clearImage(QSize(size, size), contrast);
+    QPainter painter(&image);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setRenderHint(QPainter::SmoothPixmapTransform);
+    const qreal half = size / 2.0;
+    const QPointF center(half, half);
+    const qreal lineWidth = size * 0.06;
+    const qreal outer = half - lineWidth;
+    const qreal ringRadius = half * scmPlayerPinRingShare;
+    // Reaching a little under the ring's edge, so that no gap shows between them
+    QPainterPath band;
+    band.addEllipse(center, outer, outer);
+    band.addEllipse(center, ringRadius * 0.9, ringRadius * 0.9);
+    painter.setPen(Qt::NoPen);
+    painter.setBrush(withAlpha(background, 200));
+    painter.drawPath(band);
+    painter.setPen(QPen(contrast, lineWidth));
+    painter.setBrush(Qt::NoBrush);
+    painter.drawEllipse(center, outer, outer);
+    painter.drawImage(QRectF(center.x() - ringRadius, center.y() - ringRadius, 2.0 * ringRadius, 2.0 * ringRadius), ring);
+    painter.end();
+    return image;
+}
+
 QImage blockSheen(const bool round, const int size)
 {
     QImage image = clearImage(QSize(size, size), Qt::white);
