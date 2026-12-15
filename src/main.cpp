@@ -71,6 +71,7 @@
 #include <QTranslator>
 #if defined(Q_OS_WINDOWS)
 #include <QThread>
+#include <QtGui/private/qguiapplication_p.h>
 #else
 #include <pthread.h>
 #endif
@@ -581,6 +582,15 @@ int main(int argc, char* argv[])
             return !name.isEmpty();
         });
         app = new QApplication(argc, argv);
+#if defined(Q_OS_WINDOWS)
+        // Windows takes a full screen window that draws with OpenGL - one with the 3D map or a video in it - out
+        // of the desktop compositor, and then shows none of its menus, tooltips or dialogs. Qt's remedy is a one
+        // pixel border on every full screen window, which has to be asked for before the first window is made:
+        // https://doc.qt.io/qt-6/windows-issues.html#fullscreen-opengl-based-windows
+        if (auto* pWindowsApplication = app->nativeInterface<QNativeInterface::Private::QWindowsApplication>()) {
+            pWindowsApplication->setHasBorderInFullScreenDefault(true);
+        }
+#endif
     }
 
     if (app) {

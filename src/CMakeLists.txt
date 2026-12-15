@@ -801,6 +801,12 @@ if(USE_GUI)
                  Widgets)
 endif()
 
+if(USE_GUI AND WIN32)
+  # For the full screen border setting in main.cpp. Qt 6.10 and later ship the private modules as components of
+  # their own; before that Qt6::GuiPrivate comes with Gui, so nothing is found here and that is fine
+  find_package(Qt6 QUIET COMPONENTS GuiPrivate)
+endif()
+
 if(USE_MCPSERVER)
   find_package(Qt6 COMPONENTS HttpServer REQUIRED)
 endif()
@@ -822,6 +828,9 @@ set(QT_APP_LIBS Qt6::MultimediaWidgets
                 Qt6::OpenGLWidgets
                 Qt6::UiTools
                 Qt6::Widgets)
+if(WIN32)
+  list(APPEND QT_APP_LIBS Qt6::GuiPrivate)
+endif()
 
 # A Qt built without threads, as for a browser, has no Concurrent; TBackgroundTask runs the core's file work
 # inline there
