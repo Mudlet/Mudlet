@@ -631,6 +631,7 @@ private slots:
 private:
     void assignKeySequences();
     void noticeDockSidesKeepingTheirDepth();
+    void updateProfileTabColumns();
     void keepFloatingDocksOnScreen();
 #ifdef INCLUDE_MCPSERVER
     // Everything setMCPEnabled() does bar the discovery file, which has to be squared

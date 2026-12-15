@@ -113,6 +113,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     ProfileSwitchShortcutTest.cpp
     ProfileTabBarStyleTest.cpp
     ProfileTabLabelTest.cpp
+    ProfileTabWidthTest.cpp
     SubCommandLineLifetimeTest.cpp
     ReplaySpeedClampTest.cpp
     WindowBackgroundTest.cpp
