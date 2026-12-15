@@ -173,15 +173,20 @@ jobs:
         # Install all required dependencies
         if [ "$(uname -m)" = "x86_64" ]; then
           # ccache, assimp, hunspell, yajl and boost have no Intel bottle in the image's formula index, so
-          # CI/install-macos-intel-bottles.sh installs pinned ones after the loop. HOMEBREW_NO_INSTALL_UPGRADE keeps
-          # the preinstalled libzip, pcre2 and sqlite instead of upgrading them from source.
-          formulae=(libzzip libzip oniguruma pcre2 pugixml sqlite)
-          export HOMEBREW_NO_INSTALL_UPGRADE=1
+          # CI/install-macos-intel-bottles.sh installs pinned ones after the loop. A formula the image preinstalls
+          # is left out of the list, because Homebrew would upgrade it from source or report it as an error.
+          formulae=()
+          for formula in libzzip libzip oniguruma pcre2 pugixml sqlite; do
+            brew list --versions "$formula" > /dev/null 2>&1 || formulae+=("$formula")
+          done
         else
           formulae=(libzzip libzip ccache assimp hunspell oniguruma pcre2 pugixml sqlite yajl boost)
         fi
         # brew install can hang indefinitely during bottle pouring, so timeout and retry
         for attempt in 1 2 3; do
+          if [ "${#formulae[@]}" -eq 0 ]; then
+            break
+          fi
           brew install "${formulae[@]}" &
           brew_pid=$!
           ( sleep 120 && kill $brew_pid 2>/dev/null ) &

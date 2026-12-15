@@ -62,10 +62,26 @@ for entry in "${BOTTLES[@]}"; do
   brew install --ignore-dependencies "${bottle}"
 done
 
-# boost is left out because Mudlet uses only its headers, and ccache's helper libraries
-# because the ccache check covers what ccache loads.
-if ! brew linkage --test ccache assimp hunspell yajl; then
-  echo "::error::A pinned bottle links a library the runner image no longer has"
+# Every Homebrew library that a pinned bottle links has to be on the runner. boost is left
+# out because Mudlet uses only its headers, and ccache's helper libraries because the
+# ccache check covers what ccache loads. `brew linkage --test` is not used here. It also
+# fails for a library that is present but that the image's newer formula of the same name
+# no longer declares, as with ccache and openssl@3.
+PREFIX="$(brew --prefix)"
+missing=0
+for name in ccache assimp hunspell yajl; do
+  while IFS= read -r file; do
+    while IFS= read -r library; do
+      if [ ! -e "${library}" ]; then
+        echo "::error::${file} links ${library}, which the runner image does not have"
+        missing=1
+      fi
+    done < <(otool -L "${file}" 2>/dev/null \
+      | awk -v prefix="${PREFIX}/" 'NR > 1 && index($1, prefix) == 1 { print $1 }')
+  done < <(find -L "${PREFIX}/opt/${name}/bin" "${PREFIX}/opt/${name}/lib" -maxdepth 1 -type f \
+    \( -perm -u+x -o -name '*.dylib' \) 2>/dev/null)
+done
+if [ "${missing}" -ne 0 ]; then
   exit 1
 fi
 
