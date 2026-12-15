@@ -2012,9 +2012,13 @@ QString tabBarStyleSheet(const QString& tabWidgetSelector, const ThemeTokens& to
     const QString quietCross = themedGlyphFile(qsl(":/icons/editor-clear.svg"), tokens.mutedText, scmTabCloseBoxSize, scmTabCloseGlyphSize);
     const QString litCross = themedGlyphFile(qsl(":/icons/editor-clear.svg"), tokens.accentText, scmTabCloseBoxSize, scmTabCloseGlyphSize);
     if (!quietCross.isEmpty()) {
-        rules += bar + qsl("::close-button { image: url(\"%1\"); subcontrol-position: right; width: %2px; height: %2px; }").arg(quietCross, QString::number(scmTabCloseBoxSize));
+        // Washed under the pointer as a flat toolbar button is
+        rules += bar
+                 + qsl("::close-button { image: url(\"%1\"); subcontrol-position: right; width: %2px; height: %2px; border-radius: %3px; }")
+                           .arg(quietCross, QString::number(scmTabCloseBoxSize), QString::number(scmToolBarButtonRadius));
         if (!litCross.isEmpty()) {
-            rules += bar + qsl("::close-button:hover { image: url(\"%1\"); width: %2px; height: %2px; }").arg(litCross, QString::number(scmTabCloseBoxSize));
+            rules += bar + qsl("::close-button:hover { image: url(\"%1\"); width: %2px; height: %2px; background-color: %3; }").arg(litCross, QString::number(scmTabCloseBoxSize), tokens.hoverSoft);
+            rules += bar + qsl("::close-button:pressed { background-color: %1; }").arg(tokens.accentSoft);
         }
     }
     return rules;

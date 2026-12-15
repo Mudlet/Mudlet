@@ -216,11 +216,11 @@ void appendHtmlEscaped(QString& s, const QChar* text, const qsizetype length)
     qsizetype runStart = 0;
     for (qsizetype i = 0; i < length; ++i) {
         const char16_t c = text[i].unicode();
-        if (c != u'<' && c != u'>') {
+        if (c != u'<' && c != u'>' && c != u'&') {
             continue;
         }
         s.append(text + runStart, i - runStart);
-        s.append(c == u'<' ? QLatin1StringView("&lt;") : QLatin1StringView("&gt;"));
+        s.append(c == u'<' ? QLatin1StringView("&lt;") : c == u'>' ? QLatin1StringView("&gt;") : QLatin1StringView("&amp;"));
         runStart = i + 1;
     }
     s.append(text + runStart, length - runStart);
@@ -313,18 +313,6 @@ constexpr size_t MAX_OSC_SEQUENCE_LENGTH = 4096;
 
 // How much of a discarded string sequence to quote in the warning about it
 constexpr size_t STRING_SEQUENCE_EXCERPT_LENGTH = 40;
-
-// Whether a byte ends the line a string sequence (OSC, DCS, SOS, PM or APC)
-// started on, and with it the sequence: everything CHAR_IS_COMMIT_CHAR() calls
-// the end of a line except the carriage return. cTelnet strips the game's own
-// carriage returns and injects one of its own once the game goes quiet, to
-// flush a line that is still arriving (cTelnet::slot_timerPosting()), so
-// treating that one as an ending would cut a payload short merely for being
-// bigger than one network packet timeout's worth of data
-bool endsStringSequence(const char byte)
-{
-    return byte != CHAR_CARRIAGE_RETURN && CHAR_IS_COMMIT_CHAR(byte);
-}
 
 // How much of a chunk the multi-byte decoders may see. cTelnet strips the game's carriage returns
 // (readPipe()) and appends one as a flush marker when the game pauses mid-line (slot_timerPosting()).
@@ -1877,6 +1865,8 @@ void TBuffer::parseChunk(
                 // Only SGR may come between the bytes of a double-byte character:
                 flushPendingLead();
             }
+            // cTelnet::StringSequenceTracker repeats the string sequence introducers below and the endings of those
+            // sequences, so that the BEL ending one does not ring the bell: a change to either goes into both.
             if (ch == '[' || ch == ']') {
                 mGotCSI = (ch == '[');
                 mGotOSC = (ch == ']');
