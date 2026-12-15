@@ -311,9 +311,13 @@ jobs:
         fi
         sleep 60
 
+    # A PTB that SignPath rejects twice goes on unsigned, as one whose signing fails would stop the PTB of every
+    # platform. PTBs are signed under test-signing, with a self-signed test certificate that Windows does not trust
+    # either way. A tagged release still fails here.
     - name: (Windows) Sign binaries with SignPath (retry)
       id: sign-binaries-retry
       if: steps.sign-binaries-first.outcome == 'failure'
+      continue-on-error: ${{ !startsWith(github.ref, 'refs/tags/') }}
       uses: signpath/github-action-submit-signing-request@v2
       with: *sign-binaries-with
 
@@ -331,11 +335,18 @@ jobs:
         echo "Replaced $(find . -type f \( -iname '*.exe' -o -iname '*.dll' \) | wc -l) binaries with signed versions."
 
     - name: (Windows) Verify binaries are signed
-      # Not gated on the signing steps, so a release that skipped them fails here instead of shipping unsigned
+      # Not gated on the signing steps, so a release that skipped them fails here instead of shipping unsigned.
+      # A PTB that was not signed passes with a warning.
       if: |
         startsWith(github.ref, 'refs/tags/') || github.event_name == 'schedule' || github.event.inputs.scheduled == 'true'
       shell: pwsh
+      env:
+        BINARIES_SIGNED: ${{ steps.sign-binaries-first.outcome == 'success' || steps.sign-binaries-retry.outcome == 'success' }}
       run: |
+        if ($env:SIGNPATH_POLICY_SLUG -eq 'test-signing' -and $env:BINARIES_SIGNED -ne 'true') {
+          Write-Output "::warning::SignPath did not sign the binaries, so this PTB ships unsigned"
+          exit 0
+        }
         $packageDir = Join-Path "${{github.workspace}}" "package-CLANG64-release"
         $binaries = Get-ChildItem -Path $packageDir -Recurse -File |
           Where-Object { $_.Extension -in '.exe', '.dll' }
@@ -390,6 +401,7 @@ jobs:
         env.ARTIFACT_NAME != '' &&
         env.SIGNPATH_SIGNING_ENABLED == 'true' &&
         (startsWith(github.ref, 'refs/tags/') || github.event_name == 'schedule' || github.event.inputs.scheduled == 'true') &&
+        (steps.sign-binaries-first.outcome == 'success' || steps.sign-binaries-retry.outcome == 'success') &&
         contains(env.ARTIFACT_NAME, 'installer')
       uses: actions/upload-artifact@v7
       with:
@@ -429,8 +441,14 @@ jobs:
     - name: (Windows) Sign installer with SignPath (retry)
       id: sign-installer-retry
       if: steps.sign-installer-first.outcome == 'failure'
+      continue-on-error: ${{ !startsWith(github.ref, 'refs/tags/') }}
       uses: signpath/github-action-submit-signing-request@v2
       with: *sign-installer-with
+
+    - name: (Windows) Warn about an unsigned PTB installer
+      if: steps.sign-installer-retry.outcome == 'failure'
+      shell: bash
+      run: echo "::warning::SignPath did not sign the installer, so this PTB ships it unsigned"
 
     - name: (Windows) Replace installer with signed version
       if: steps.sign-installer-first.outcome == 'success' || steps.sign-installer-retry.outcome == 'success'
