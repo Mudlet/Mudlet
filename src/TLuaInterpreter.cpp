@@ -8129,6 +8129,11 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "getDoors", TLuaInterpreter::getDoors);
     lua_register(pGlobalLua, "getExitWeights", TLuaInterpreter::getExitWeights);
     lua_register(pGlobalLua, "addSupportedTelnetOption", TLuaInterpreter::addSupportedTelnetOption);
+    //*****ai snippet
+    lua_register(pGlobalLua, "setCustomEscapeDelimiters", TLuaInterpreter::setCustomEscapeDelimiters);
+    lua_register(pGlobalLua, "clearCustomEscapeDelimiters", TLuaInterpreter::clearCustomEscapeDelimiters);
+
+    //*****end of ai snippet
     lua_register(pGlobalLua, "setMergeTables", TLuaInterpreter::setMergeTables);
     lua_register(pGlobalLua, "getModulePath", TLuaInterpreter::getModulePath);
     lua_register(pGlobalLua, "getAreaExits", TLuaInterpreter::getAreaExits);
@@ -10285,7 +10290,7 @@ int TLuaInterpreter::removeFileWatch(lua_State* L)
 }
 
 // The profile's console colours, the sixteen by the names color_table gives them
-static QColor Host::*consoleColorMember(QStringView key)
+static QColor Host::* consoleColorMember(QStringView key)
 {
     static const std::array<std::pair<QStringView, QColor Host::*>, 20> members{{
             {u"ansiBlack", &Host::mBlack},
@@ -10318,7 +10323,7 @@ static QColor Host::*consoleColorMember(QStringView key)
 }
 
 // The 2D map's colours, as the preferences' Mapper colors tab keeps them; the sixteen colour the default environments
-static QColor Host::*mapColorMember(QStringView key)
+static QColor Host::* mapColorMember(QStringView key)
 {
     static const std::array<std::pair<QStringView, QColor Host::*>, 23> members{{
             {u"mapBackgroundColor", &Host::mBgColor_2},
@@ -10539,7 +10544,7 @@ int TLuaInterpreter::setConfig(lua_State* L)
             host.mpMap->requestMapRepaint();
             return success();
         }
-        if (QColor Host::*member = mapColorMember(QString::fromUtf8(lua_tostring(L, 1)))) {
+        if (QColor Host::* member = mapColorMember(QString::fromUtf8(lua_tostring(L, 1)))) {
             const QString name = getVerifiedString(L, __func__, 2, "value");
             const QColor color = hexColorKeepingAlpha(name, host.*member);
             if (!color.isValid()) {
@@ -10829,7 +10834,7 @@ int TLuaInterpreter::setConfig(lua_State* L)
         host.getKeyUnit()->mRunAllKeyMatches = getVerifiedBool(L, __func__, 2, "value");
         return success();
     }
-    if (QColor Host::*member = consoleColorMember(QString::fromUtf8(lua_tostring(L, 1)))) {
+    if (QColor Host::* member = consoleColorMember(QString::fromUtf8(lua_tostring(L, 1)))) {
         const QString name = getVerifiedString(L, __func__, 2, "value");
         const QColor color = hexColorKeepingAlpha(name, host.*member);
         if (!color.isValid()) {
@@ -11801,11 +11806,11 @@ int TLuaInterpreter::getConfig(lua_State* L)
         it->second();
         return 1;
     }
-    if (QColor Host::*member = consoleColorMember(key)) {
+    if (QColor Host::* member = consoleColorMember(key)) {
         lua_pushstring(L, (host.*member).name().toUtf8().constData());
         return 1;
     }
-    if (QColor Host::*member = mapColorMember(key)) {
+    if (QColor Host::* member = mapColorMember(key)) {
         lua_pushstring(L, (host.*member).name().toUtf8().constData());
         return 1;
     }
@@ -11847,4 +11852,30 @@ int TLuaInterpreter::getConfig(lua_State* L)
 void TLuaInterpreter::updateEditor()
 {
     emit mpHost->signal_itemsChangedByScript();
+}
+
+// Lua signature: setCustomEscapeDelimiters(openSeq, closeSeq [, argSep])
+int TLuaInterpreter::setCustomEscapeDelimiters(lua_State* L)
+{
+    Host& host = getHostFromLua(L);
+
+    // Validate required opening and closing delimiter strings from Lua stack indices 1 and 2.
+    const QString openSeq = getVerifiedString(L, __func__, 1, "open sequence");
+    const QString closeSeq = getVerifiedString(L, __func__, 2, "close sequence");
+
+    // Optional argument separator (e.g., "\27|") at stack index 3.
+    QString argSep;
+    if (lua_gettop(L) >= 3 && !lua_isnil(L, 3)) {
+        argSep = getVerifiedString(L, __func__, 3, "argument separator");
+    }
+
+    host.setCustomEscapeDelimiters(openSeq, closeSeq, argSep);
+    return 0;
+}
+
+// Lua signature: clearCustomEscapeDelimiters()
+int TLuaInterpreter::clearCustomEscapeDelimiters(lua_State* L)
+{
+    getHostFromLua(L).clearCustomEscapeDelimiters();
+    return 0;
 }

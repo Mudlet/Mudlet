@@ -9262,3 +9262,25 @@ QList<eventNames::Entry> Host::eventNameEntries(const QStringList& names)
     });
     return entries;
 }
+
+void Host::setCustomEscapeDelimiters(const QString& openSeq, const QString& closeSeq, const QString& argSep)
+{
+    // Both opening and closing delimiters are required to frame a valid control sequence.
+    if (openSeq.isEmpty() || closeSeq.isEmpty()) {
+        clearCustomEscapeDelimiters();
+        return;
+    }
+
+    mCustomEscapeOpen = openSeq;
+    mCustomEscapeClose = closeSeq;
+    mCustomEscapeArgSep = argSep;
+    mCustomEscapeEnabled = true;
+}
+
+void Host::clearCustomEscapeDelimiters()
+{
+    mCustomEscapeEnabled = false;
+    mCustomEscapeOpen.clear();
+    mCustomEscapeClose.clear();
+    mCustomEscapeArgSep.clear();
+}

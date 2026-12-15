@@ -1508,6 +1508,16 @@ void TBuffer::endLocalFeedSequences()
 
 void TBuffer::translateToPlainText(std::string& incoming, const bool isFromServer)
 {
+    //******start of ai snippet
+    // Intercept custom in-band escape sequences (e.g., BatMUD ESC<nn...ESC>nn) before ANSI parsing.
+    // Returns immediately (zero overhead) when no custom delimiters are registered on mpHost.
+    // Intercept custom in-band escape sequences (e.g., BatMUD ESC<nn...ESC>nn) before ANSI parsing.
+    // Returns immediately (zero overhead) when no custom delimiters are registered on mpHost.
+    if (isFromServer && mpHost && mpHost->hasCustomEscapeDelimiters()) {
+        processCustomEscapeStream(incoming);
+    }
+
+    //****end of ai snippet
     // The mGot... latches and mIncompleteSequenceBytes persist between calls so
     // that a sequence split across Game Server packets still parses.
     // Locally generated text (feedTriggers(), MMCP chat messages, MXP
@@ -11404,4 +11414,273 @@ TChar TBuffer::restingCharacter(const TChar& character, const int line, const in
     TChar result = undrawn(character, lookIt->printed.at(printedIndex), lookIt->drawing);
     applyDrawing(result, copy->resting);
     return result;
+}
+
+
+// Returns true for visual formatting codes that execute on the C++ hotpath
+// without allocating a TEvent or crossing into Lua.
+bool TBuffer::isInlineVisualTag(const QString& code) const
+{
+    return code == QLatin1String("00")     // Full reset
+           || code == QLatin1String("20")  // Foreground RGB hex
+           || code == QLatin1String("21")  // Background RGB hex
+           || code == QLatin1String("22")  // Bold
+           || code == QLatin1String("23")  // Italic
+           || code == QLatin1String("24")  // Underline
+           || code == QLatin1String("25")  // Blink
+           || code == QLatin1String("29"); // Reset text colors/attributes
+}
+
+// Applies an opening visual tag directly to TBuffer's active TChar rendering properties.
+void TBuffer::applyCustomVisualOpen(const QString& code, const QString& arg)
+{
+    if (code == QLatin1String("00") || code == QLatin1String("29")) {
+        // Reset all stacked styles and revert to profile default colors.
+        mCustomStyleStack.clear();
+        mIsDefaultColor = true;
+        resetColors();
+        mBold = false;
+        mItalics = false;
+        mUnderline = false;
+        mBlink = false;
+
+        // If nested inside an active channel frame (e.g., ESC<10), emit reset tag for Lua hecho().
+        if (!mCustomEscapeStack.isEmpty()) {
+            mCustomEscapeStack.last().body.append(QStringLiteral("#r"));
+        }
+        return;
+    }
+
+    // Save current style on the stack so closing tag (ESC>20..25) pops back to outer style.
+    mCustomStyleStack.append(CustomStyleState{mForeGroundColor, mForeGroundColorLight, mBackGroundColor, mIsDefaultColor, mBold, mItalics, mUnderline, mBlink});
+
+    if (code == QLatin1String("20")) {
+        // Set foreground RGB color from 6-digit hex string (e.g., "FF0000" -> #FF0000).
+        const QColor parsed = QColor::fromString(QLatin1Char('#') + arg);
+        if (parsed.isValid()) {
+            mIsDefaultColor = false;
+            mForeGroundColor = parsed;
+            mForeGroundColorLight = parsed;
+            if (!mCustomEscapeStack.isEmpty()) {
+                // Inject Mudlet hecho foreground hex tag (#RRGGBB) directly into captured channel text.
+                mCustomEscapeStack.last().body.append(QLatin1Char('#') + arg.left(6));
+            }
+        }
+    } else if (code == QLatin1String("21")) {
+        // Set background RGB color from 6-digit hex string.
+        const QColor parsed = QColor::fromString(QLatin1Char('#') + arg);
+        if (parsed.isValid()) {
+            mIsDefaultColor = false;
+            mBackGroundColor = parsed;
+            if (!mCustomEscapeStack.isEmpty()) {
+                // Inject Mudlet hecho background hex tag (#,RRGGBB).
+                mCustomEscapeStack.last().body.append(QStringLiteral("#,") + arg.left(6));
+            }
+        }
+    } else if (code == QLatin1String("22")) {
+        mBold = true;
+    } else if (code == QLatin1String("23")) {
+        mItalics = true;
+    } else if (code == QLatin1String("24")) {
+        mUnderline = true;
+    } else if (code == QLatin1String("25")) {
+        mBlink = true;
+    }
+}
+
+// Restores the previous style state when a visual tag closes (e.g., ESC>20).
+void TBuffer::applyCustomVisualClose(const QString& code)
+{
+    if (code == QLatin1String("00") || code == QLatin1String("29")) {
+        mCustomStyleStack.clear();
+        mIsDefaultColor = true;
+        resetColors();
+        mBold = false;
+        mItalics = false;
+        mUnderline = false;
+        mBlink = false;
+        if (!mCustomEscapeStack.isEmpty()) {
+            mCustomEscapeStack.last().body.append(QStringLiteral("#r"));
+        }
+        return;
+    }
+
+    if (!mCustomStyleStack.isEmpty()) {
+        const CustomStyleState prev = mCustomStyleStack.takeLast();
+        mForeGroundColor = prev.fgColor;
+        mForeGroundColorLight = prev.fgColorLight;
+        mBackGroundColor = prev.bgColor;
+        mIsDefaultColor = prev.isDefaultColor;
+        mBold = prev.bold;
+        mItalics = prev.italics;
+        mUnderline = prev.underline;
+        mBlink = prev.blink;
+
+        // Restore outer foreground color inside channel frames for Lua hecho().
+        if (!mCustomEscapeStack.isEmpty() && (code == QLatin1String("20") || code == QLatin1String("21"))) {
+            if (prev.isDefaultColor) {
+                mCustomEscapeStack.last().body.append(QStringLiteral("#r"));
+            } else {
+                mCustomEscapeStack.last().body.append(prev.fgColor.name(QColor::HexRgb));
+            }
+        }
+    }
+}
+
+// Single-pass byte-stream state machine that separates inline C++ visual formatting
+// from silent/routed Lua events while handling TCP packet fragmentation.
+bool TBuffer::processCustomEscapeStream(std::string& incoming)
+{
+    if (!mpHost || !mpHost->hasCustomEscapeDelimiters()) {
+        return false;
+    }
+
+    const QString openSeq = mpHost->getCustomEscapeOpen();   // e.g., "\x1b<"
+    const QString closeSeq = mpHost->getCustomEscapeClose(); // e.g., "\x1b>"
+    const QString argSep = mpHost->getCustomEscapeArgSep();  // e.g., "\x1b|"
+
+    // Convert incoming UTF-8 bytes and prepend any incomplete delimiter bytes from the previous packet.
+    QString stream = mCustomEscapeCarry + QString::fromUtf8(incoming.data(), static_cast<qsizetype>(incoming.size()));
+    mCustomEscapeCarry.clear();
+
+    QString visibleOut;
+    visibleOut.reserve(stream.size());
+
+    const int maxDelimLen = std::max({openSeq.size(), closeSeq.size(), argSep.size()});
+    int i = 0;
+    const int n = stream.size();
+
+    while (i < n) {
+        // TCP Fragmentation Guard:
+        // Hold trailing partial delimiter prefixes until the next packet completes them.
+        if (n - i < maxDelimLen) {
+            const QString tail = stream.mid(i);
+            if (openSeq.startsWith(tail) || closeSeq.startsWith(tail) || (!argSep.isEmpty() && argSep.startsWith(tail))) {
+                mCustomEscapeCarry = tail;
+                break;
+            }
+        }
+
+        // State Transition 1: Opening delimiter matched (e.g., ESC<)
+        if (stream.mid(i, openSeq.size()) == openSeq) {
+            i += openSeq.size();
+            mReadingCustomOpenHeader = true;
+            mReadingCustomCloseHeader = false;
+            mCustomHeaderBuffer.clear();
+            continue;
+        }
+
+        // State Transition 2: Argument separator matched while reading opening header (e.g., ESC|)
+        if (mReadingCustomOpenHeader && !argSep.isEmpty() && stream.mid(i, argSep.size()) == argSep) {
+            i += argSep.size();
+            const QString code = mCustomHeaderBuffer.left(2);
+            const QString arg = mCustomHeaderBuffer.mid(2);
+            mReadingCustomOpenHeader = false;
+            mCustomHeaderBuffer.clear();
+
+            if (isInlineVisualTag(code)) {
+                applyCustomVisualOpen(code, arg);
+            } else {
+                mCustomEscapeStack.append(CustomEscapeFrame{code, arg, QString(), true});
+            }
+            continue;
+        }
+
+        // State Transition 3: Closing delimiter matched (e.g., ESC>)
+        if (stream.mid(i, closeSeq.size()) == closeSeq) {
+            i += closeSeq.size();
+
+            if (mReadingCustomOpenHeader) {
+                const QString code = mCustomHeaderBuffer.left(2);
+                const QString inlinePayload = mCustomHeaderBuffer.mid(2);
+                mReadingCustomOpenHeader = false;
+                mCustomHeaderBuffer.clear();
+
+                if (isInlineVisualTag(code)) {
+                    applyCustomVisualOpen(code, QString());
+                    if (!inlinePayload.isEmpty()) {
+                        if (!mCustomEscapeStack.isEmpty()) {
+                            mCustomEscapeStack.last().body.append(inlinePayload);
+                        } else {
+                            visibleOut.append(inlinePayload);
+                        }
+                    }
+                } else {
+                    mCustomEscapeStack.append(CustomEscapeFrame{code, QString(), inlinePayload, false});
+                }
+            }
+
+            mReadingCustomCloseHeader = true;
+            mCustomHeaderBuffer.clear();
+            continue;
+        }
+
+        // State Transition 4: Consume single character based on active parser state
+        const QChar ch = stream.at(i++);
+        if (ch == QChar::ReplacementCharacter) {
+            continue;
+        }
+
+        if (mReadingCustomOpenHeader) {
+            mCustomHeaderBuffer.append(ch);
+        } else if (mReadingCustomCloseHeader) {
+            mCustomHeaderBuffer.append(ch);
+            if (mCustomHeaderBuffer.size() == 2) {
+                const QString closeCode = mCustomHeaderBuffer;
+                mReadingCustomCloseHeader = false;
+                mCustomHeaderBuffer.clear();
+
+                if (isInlineVisualTag(closeCode)) {
+                    applyCustomVisualClose(closeCode);
+                } else if (!mCustomEscapeStack.isEmpty()) {
+                    CustomEscapeFrame completed = mCustomEscapeStack.takeLast();
+                    emitCustomEscapeEvent(completed);
+
+                    // Keep visible label text for inline hyperlink (30) and command/exit link (31) tags
+                    const bool isInlineLink = (completed.code == QLatin1String("30") || completed.code == QLatin1String("31"));
+                    if (!mCustomEscapeStack.isEmpty()) {
+                        if (isInlineLink) {
+                            mCustomEscapeStack.last().body.append(completed.body);
+                        }
+                    } else if (isInlineLink) {
+                        visibleOut.append(completed.body);
+                    }
+                }
+            }
+        } else if (!mCustomEscapeStack.isEmpty()) {
+            // Strip any embedded ANSI CSI sequences (e.g., ESC[36m, ESC[0m) inside captured frames
+            // so MiniConsole::hecho() never displays raw "[36m" codes.
+            if (ch == QLatin1Char('\x1b') && i < n && stream.at(i) == QLatin1Char('[')) {
+                ++i; // skip '['
+                while (i < n) {
+                    const QChar csiCh = stream.at(i++);
+                    if (csiCh >= QLatin1Char('@') && csiCh <= QLatin1Char('~')) {
+                        break; // reached final CSI command byte (e.g. 'm')
+                    }
+                }
+            } else {
+                // Keep literal '#' as single '#' because MiniConsole::hecho() prints '#' directly
+                mCustomEscapeStack.last().body.append(ch);
+            }
+        } else {
+            visibleOut.append(ch);
+        }
+    }
+
+
+    incoming = visibleOut.toUtf8().toStdString();
+    return true;
+}
+
+// Dispatches a completed non-visual tag (vitals, party, buffs, channels, links) to Lua.
+void TBuffer::emitCustomEscapeEvent(const CustomEscapeFrame& frame)
+{
+    if (!mpHost) {
+        return;
+    }
+
+    TEvent event{};
+    event.mArgumentList = {QStringLiteral("sysCustomEscapeEvent"), frame.code, frame.arg, frame.body};
+    event.mArgumentTypeList = {ARGUMENT_TYPE_STRING, ARGUMENT_TYPE_STRING, ARGUMENT_TYPE_STRING, ARGUMENT_TYPE_STRING};
+    mpHost->raiseEvent(event);
 }

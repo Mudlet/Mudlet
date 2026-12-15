@@ -998,6 +998,53 @@ private:
     QColor mBackGroundColor;
 
     QPointer<Host> mpHost;
+    //***********start of ai snippet
+    // --- Custom In-Band Escape State Machine ---
+    // Holds state for structural/metadata tags (e.g., ESC<10chan_salesESC|...ESC>10 or ESC<50...ESC>50)
+    // that are stripped from the main console and forwarded to Lua via sysCustomEscapeEvent.
+    struct CustomEscapeFrame
+    {
+        QString code;        // Two-character tag code (e.g., "10", "50", "62")
+        QString arg;         // Header argument before argSep (e.g., "chan_sales")
+        QString body;        // Enclosed payload text (with nested #RRGGBB tags if inside a channel frame)
+        bool hasArg = false; // True if argSep was encountered in the opening header
+    };
+
+    // Snapshot of TBuffer's active text rendering properties so nested visual tags
+    // (e.g., ESC<20FFFFFFESC|outer ESC<20FF0000ESC|innerESC>20 outerESC>20) restore cleanly.
+    struct CustomStyleState
+    {
+        QColor fgColor;
+        QColor fgColorLight;
+        QColor bgColor;
+        bool isDefaultColor = true;
+        bool bold = false;
+        bool italics = false;
+        bool underline = false;
+        bool blink = false;
+    };
+
+    bool processCustomEscapeStream(std::string& incoming);
+    bool isInlineVisualTag(const QString& code) const;
+    void applyCustomVisualOpen(const QString& code, const QString& arg);
+    void applyCustomVisualClose(const QString& code);
+    void emitCustomEscapeEvent(const CustomEscapeFrame& frame);
+
+    // Carries incomplete delimiter bytes across fragmented TCP packets.
+    QString mCustomEscapeCarry;
+
+    // Stack of active structural/metadata tags (supports nested channel/data frames).
+    QList<CustomEscapeFrame> mCustomEscapeStack;
+
+    // Stack of active foreground/background colors and text attributes for inline visual tags.
+    QList<CustomStyleState> mCustomStyleStack;
+
+    // Sub-state flags while parsing opening/closing tag headers.
+    bool mReadingCustomOpenHeader = false;
+    bool mReadingCustomCloseHeader = false;
+    QString mCustomHeaderBuffer;
+
+    //*********end of ai snippet
 
     bool mBold = false;
     // By SGR 1 alone: mBold is also how 256-colour indexes 8 to 15 ask for their bright colour
