@@ -140,8 +140,9 @@
 #include <QStyle>
 
 #if defined(Q_OS_WINDOWS)
-// GetShortPathNameW() for getShortPathName()
+// DwmSetWindowAttribute() for toggleFullScreen()
 #include <Windows.h>
+#include <dwmapi.h>
 #endif
 
 #if defined(Q_OS_MACOS)
@@ -7618,24 +7619,34 @@ void mudlet::slot_toggleFullScreenView()
     // Althoug this slot can be called from the button on the main toolbar or
     // the main menu bar there are other things that can change the full-screen
     // state outside of Mudlet!
-
-    // In the following calls to setWindowState we must NOT include
-    // Qt::WindowActive in the flags to be applied:
-    auto state = windowState();
-    if (state & Qt::WindowFullScreen) {
-        // Need to remove the Qt::WindowFullScreen AND Qt::WindowActive from the
-        // state and then apply the result
-        setWindowState(state & ~(Qt::WindowFullScreen | Qt::WindowActive));
-    } else {
-        // Need to apply the Qt::WindowFullScreen state after removing
-        // Qt::WindowActive from the flags we might read:
-        setWindowState((state & ~(Qt::WindowActive)) | Qt::WindowFullScreen);
-    }
+    toggleFullScreen(this);
     // Update the controls to reflect the actual state - note that
     // QAction::setChecked(bool) won't cause excution loops as it doesn't
     // cause the QAction::triggered signal to be raised:
     dactionToggleFullScreen->setChecked(windowState() & Qt::WindowFullScreen);
     mpActionFullScreenView->setChecked(windowState() & Qt::WindowFullScreen);
+}
+
+// showNormal() would also drop a maximized state, so only the full-screen bit is flipped; Qt::WindowActive must never be
+// passed to setWindowState()
+void mudlet::toggleFullScreen(QWidget* pWindow)
+{
+    const Qt::WindowStates oldState = pWindow->windowState();
+    const Qt::WindowStates newState = (oldState & ~Qt::WindowActive) ^ Qt::WindowFullScreen;
+#if defined(Q_OS_WINDOWS)
+    // Leaving full screen for maximized, Qt restores the normal size first and then maximizes, and Windows animates that.
+    // Only the windows platform plugin gives winId() as an HWND; the tests run on the offscreen one
+    if (QGuiApplication::platformName() == qsl("windows") && pWindow->isVisible() && (oldState & Qt::WindowFullScreen) && (oldState & Qt::WindowMaximized) && !(oldState & Qt::WindowMinimized)) {
+        const auto hwnd = reinterpret_cast<HWND>(pWindow->winId());
+        BOOL transitionsDisabled = TRUE;
+        DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &transitionsDisabled, sizeof(transitionsDisabled));
+        pWindow->setWindowState(newState);
+        transitionsDisabled = FALSE;
+        DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &transitionsDisabled, sizeof(transitionsDisabled));
+        return;
+    }
+#endif
+    pWindow->setWindowState(newState);
 }
 
 void mudlet::slot_windowStateChanged(const Qt::WindowStates newState)

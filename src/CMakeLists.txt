@@ -1279,6 +1279,10 @@ if(USE_GUI)
       edbee-lib
       ${QT_APP_LIBS}
       ${LIB_MUDLET_TARGET})
+  if(WIN32)
+    # DwmSetWindowAttribute() in mudlet::toggleFullScreen()
+    target_link_libraries(${LIB_MUDLET_APP_TARGET} PUBLIC dwmapi)
+  endif()
 
   # qt-tags-widget is listed in mudlet_app_SRCS/HDRS, not add_subdirectory()'d, as its own
   # project has install() rules; a file upstream adds or renames has to be listed there too.

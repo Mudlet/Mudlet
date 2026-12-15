@@ -344,6 +344,7 @@ public:
     static QString gameDiscordLabel(const QString& gameName);
     // Plain text, for a status tip as it is; escape it before putting it in a rich text tooltip
     static QString gameDiscordToolTip(const QString& gameName);
+    static void toggleFullScreen(QWidget* pWindow);
     void updateMultiViewControls();
     void writeSettings() override;
 #ifdef INCLUDE_MCPSERVER

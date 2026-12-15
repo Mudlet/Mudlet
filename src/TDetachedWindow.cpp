@@ -1700,10 +1700,10 @@ void TDetachedWindow::updateDockWidgetVisibilityForProfile(const QString& profil
 #endif
 }
 
-// showNormal() would also drop a maximized state, so only the full-screen bit is flipped; changeEvent() syncs the checkmarks
+// changeEvent() syncs the checkmarks
 void TDetachedWindow::slot_toggleFullScreenView()
 {
-    setWindowState((windowState() & ~Qt::WindowActive) ^ Qt::WindowFullScreen);
+    mudlet::toggleFullScreen(this);
 }
 
 void TDetachedWindow::slot_toggleAlwaysOnTop()
