@@ -36,9 +36,13 @@
 #include <QAbstractScrollArea>
 #include <QContextMenuEvent>
 #include <QMenu>
+#include <QPointer>
 #include <QPushButton>
 #include <QScopeGuard>
+#include <QSignalSpy>
 #include <QTabBar>
+#include <QTimer>
+#include <QWindow>
 #include <chrono>
 
 #include "GroupedTest.h"
@@ -442,6 +446,58 @@ private slots:
         // before the copy's own selection reads, and so narrows, its password
         QVERIFY2(QFileInfo::exists(pathOf(settingsCopy, qsl("password"))), "the settings-only copy has no password file");
         QVERIFY2(!reachableByOthers(pathOf(settingsCopy, qsl("password"))), "copying only the settings left the password file readable by other accounts");
+    }
+
+    // The second click of a double-click can still be queued for the dialog's window when the first
+    // click hides it, and hiding the window does not keep that click from the button. It ran a whole
+    // second load there, whose closing of the dialog deleted it under the first. Sentry MUDLET-EF.
+    void test_aSecondClickQueuedBehindTheFirstStartsNoLoad()
+    {
+        auto* dialog = mudlet::self()->mpConnectionDialog.data();
+        QVERIFY2(dialog, "No connection dialog to test against");
+
+        const QString profile = qsl("ConnDialogCrash-DoubleClick");
+        // a closed port, in case a second load reconnects the profile the first one opened
+        QVERIFY(QDir().mkpath(MudletApp::getMudletPath(enums::profileHomePath, profile)));
+        QVERIFY(MudletApp::writeProfileData(profile, qsl("url"), qsl("127.0.0.1")).first);
+        QVERIFY(MudletApp::writeProfileData(profile, qsl("port"), qsl("1")).first);
+
+        auto* tabBar = gamesTabBar(dialog);
+        QVERIFY(tabBar);
+        tabBar->setCurrentIndex(scmMyGamesTab);
+        dialog->fillout_form();
+        QTest::qWait(300ms);
+        const auto items = dialog->findData(*dialog->listWidget_profiles, profile, dlgConnectionProfiles::csmNameRole);
+        QVERIFY2(!items.isEmpty(), "The test profile is not listed in the dialog");
+        dialog->listWidget_profiles->setCurrentItem(items.first());
+        dialog->slot_itemClicked(items.first());
+        QCOMPARE(dialog->profile_name_entry->text(), profile);
+        QTest::qWait(400ms);
+
+        auto* offline = dialog->findChild<QPushButton*>(qsl("offlineButton"));
+        QWindow* window = dialog->windowHandle();
+        QVERIFY(offline);
+        QVERIFY(window);
+        QVERIFY2(offline->isEnabled(), "Offline is not usable for the test profile, so there is nothing to click");
+        const QPoint onOffline = offline->mapTo(dialog, offline->rect().center());
+
+        const QPointer<dlgConnectionProfiles> pDialog(dialog);
+        QSignalSpy clicks(offline, &QAbstractButton::clicked);
+        QSignalSpy loads(dialog, &dlgConnectionProfiles::signal_load_profile);
+        QVERIFY(clicks.isValid());
+        QVERIFY(loads.isValid());
+        int loadsAheadOfTheFirstClicksOwn = -1;
+        // runs in the processEvents() the first click makes once it has hidden the dialog
+        QTimer::singleShot(0ms, this, [&]() {
+            QTest::mouseClick(window, Qt::LeftButton, {}, onOffline);
+            loadsAheadOfTheFirstClicksOwn = loads.count();
+        });
+        QTest::mouseClick(window, Qt::LeftButton, {}, onOffline);
+
+        QCOMPARE(clicks.count(), 2);
+        QCOMPARE(loadsAheadOfTheFirstClicksOwn, 0);
+        QCOMPARE(loads.count(), 1);
+        QTRY_VERIFY2(!pDialog, "The dialog was not closed after the load");
     }
 
     // Must stay last: leaves the main window hidden and no connection dialog,

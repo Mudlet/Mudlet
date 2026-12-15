@@ -779,6 +779,10 @@ void dlgConnectionProfiles::slot_load()
 
 void dlgConnectionProfiles::ensurePasswordLoadedThenConnect(bool alsoConnect)
 {
+    if (mProfileLoadStarted) {
+        return;
+    }
+
     const QString profile_name = profile_name_entry->text().trimmed();
 
     if (profile_name.isEmpty()) {
@@ -798,8 +802,15 @@ void dlgConnectionProfiles::ensurePasswordLoadedThenConnect(bool alsoConnect)
     }
 
     // No pending keychain operations, proceed immediately
+    hideAndLoadProfile(alsoConnect);
+}
+
+void dlgConnectionProfiles::hideAndLoadProfile(const bool alsoConnect)
+{
+    mProfileLoadStarted = true;
     setVisible(false);
-    // This is needed to make the above take effect as fast as possible:
+    // This is needed to make the above take effect as fast as possible - the profile load below
+    // is synchronous, so without this the hidden dialog is still on screen throughout it:
     qApp->processEvents();
 
     loadProfile(alsoConnect);
@@ -860,13 +871,7 @@ bool dlgConnectionProfiles::completePendingProfileLoad(const QString& profileNam
     // the dialog stayed up while the keychain was busy, so this is where the wait ends and the
     // dialog goes away
     clearKeychainWait();
-    setVisible(false);
-    // This is needed to make the above take effect as fast as possible - the profile load below
-    // is synchronous, so without this the hidden dialog is still on screen throughout it:
-    qApp->processEvents();
-
-    loadProfile(shouldConnect);
-    QDialog::accept();
+    hideAndLoadProfile(shouldConnect);
     return true;
 }
 
