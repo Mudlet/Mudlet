@@ -33,6 +33,7 @@
 #include <QPushButton>
 #include <QScreen>
 #include <QSettings>
+#include <QTextDocumentFragment>
 #include <QTimer>
 #include <QVBoxLayout>
 
@@ -66,12 +67,12 @@ QRect anchorRectFor(QWidget* pAnchor, QAction* pAnchorMenu)
 }
 } // namespace
 
-TFeatureCallout::TFeatureCallout(const QString& featureId, QWidget* pAnchor, const QString& title, const QString& body, QAction* pAnchorMenu)
+TFeatureCallout::TFeatureCallout(const QString& featureId, QWidget* pAnchor, const QString& title, const QString& body, QAction* pAnchorMenu, const std::function<void()>& onLink)
 : QWidget(pAnchor->window(), Qt::ToolTip | Qt::FramelessWindowHint)
 , mFeatureId(featureId)
 , mpAnchor(pAnchor)
 , mpAnchorMenu(pAnchorMenu)
-, mAnnouncement(qsl("%1. %2").arg(title, body))
+, mAnnouncement(qsl("%1. %2").arg(title, onLink ? QTextDocumentFragment::fromHtml(body).toPlainText() : body))
 {
     setAttribute(Qt::WA_TranslucentBackground);
     setAttribute(Qt::WA_ShowWithoutActivating);
@@ -90,6 +91,15 @@ TFeatureCallout::TFeatureCallout(const QString& featureId, QWidget* pAnchor, con
     auto* bodyLabel = new QLabel(body, this);
     bodyLabel->setWordWrap(true);
     bodyLabel->setMaximumWidth(300);
+    if (onLink) {
+        bodyLabel->setTextFormat(Qt::RichText);
+        bodyLabel->setTextInteractionFlags(Qt::LinksAccessibleByMouse | Qt::LinksAccessibleByKeyboard);
+        connect(bodyLabel, &QLabel::linkActivated, this, [this, onLink]() {
+            markDismissed();
+            close();
+            onLink();
+        });
+    }
     layout->addWidget(bodyLabel);
 
     auto* buttonRow = new QHBoxLayout;
@@ -113,9 +123,9 @@ TFeatureCallout::TFeatureCallout(const QString& featureId, QWidget* pAnchor, con
     connect(qGuiApp, &QGuiApplication::applicationStateChanged, this, &TFeatureCallout::slot_applicationStateChanged);
 }
 
-void TFeatureCallout::maybeShow(const QString& featureId, QWidget* pAnchor, const QString& title, const QString& body)
+void TFeatureCallout::maybeShow(const QString& featureId, QWidget* pAnchor, const QString& title, const QString& body, const std::function<void()>& onLink)
 {
-    maybeShowImpl(featureId, pAnchor, nullptr, title, body);
+    maybeShowImpl(featureId, pAnchor, nullptr, title, body, onLink);
 }
 
 void TFeatureCallout::maybeShow(const QString& featureId, QMenuBar* pMenuBar, QAction* pMenu, const QString& title, const QString& body)
@@ -123,7 +133,7 @@ void TFeatureCallout::maybeShow(const QString& featureId, QMenuBar* pMenuBar, QA
     maybeShowImpl(featureId, pMenuBar, pMenu, title, body);
 }
 
-void TFeatureCallout::maybeShowImpl(const QString& featureId, QWidget* pAnchor, QAction* pAnchorMenu, const QString& title, const QString& body)
+void TFeatureCallout::maybeShowImpl(const QString& featureId, QWidget* pAnchor, QAction* pAnchorMenu, const QString& title, const QString& body, const std::function<void()>& onLink)
 {
     if (!pAnchor) {
         return;
@@ -146,7 +156,7 @@ void TFeatureCallout::maybeShowImpl(const QString& featureId, QWidget* pAnchor, 
     }
 
     // let the widget holding the anchor settle into its final place first
-    QTimer::singleShot(800ms, pAnchor, [featureId, pAnchor, pAnchorMenu = QPointer<QAction>(pAnchorMenu), title, body]() {
+    QTimer::singleShot(800ms, pAnchor, [featureId, pAnchor, pAnchorMenu = QPointer<QAction>(pAnchorMenu), title, body, onLink]() {
         if (!pAnchor->isVisible() || !pAnchor->rect().contains(anchorRectFor(pAnchor, pAnchorMenu))) {
             return;
         }
@@ -160,7 +170,7 @@ void TFeatureCallout::maybeShowImpl(const QString& featureId, QWidget* pAnchor, 
             return;
         }
         smSessionShown.insert(featureId);
-        auto* pCallout = new TFeatureCallout(featureId, pAnchor, title, body, pAnchorMenu);
+        auto* pCallout = new TFeatureCallout(featureId, pAnchor, title, body, pAnchorMenu, onLink);
         pCallout->showAnchored();
     });
 }

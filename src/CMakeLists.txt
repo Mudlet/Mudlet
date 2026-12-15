@@ -1,7 +1,7 @@
 ############################################################################
 #    Copyright (C) 2014-2017 by Ahmed Charles - acharles@outlook.com       #
 #    Copyright (C) 2015-2018, 2020, 2023, 2025-2026 by Stephen Lyons       #
-#                                                - slysven@virginmedia.com #
+#                                                         - slysven1@pm.me #
 #    Copyright (C) 2018 by Huadong Qi - novload@outlook.com                #
 #    Copyright (C) 2022 by Thiago Jung Bauermann - bauermann@kolabnow.com  #
 #    Copyright (C) 2022 by Piotr Wilczynski - delwing@gmail.com            #
@@ -135,6 +135,7 @@ set(mudlet_SRCS
     TCommandHistory.cpp
     TCommandLineCompletion.cpp
     TConsoleModel.cpp
+    TcpRoundTripTime.cpp
     TDebug.cpp
     TelnetUri.cpp
     TEncodingHelper.cpp
@@ -227,6 +228,7 @@ set(mudlet_app_SRCS
     AboutLinkButton.cpp
     AboutSupporterBanner.cpp
     AlphaColourWell.cpp
+    AreaComboBox.cpp
     ChipRow.cpp
     ColourValue.cpp
     ConsoleColourPreview.cpp
@@ -282,6 +284,8 @@ set(mudlet_app_SRCS
     mudlet.cpp
     MudletInstanceCoordinator.cpp
     MudletProxyStyle.cpp
+    MudletWebExport.cpp
+    MudletWebImport.cpp
     PackageItemDelegate.cpp
     PairGridLayout.cpp
     PanInteractionHandler.cpp
@@ -299,6 +303,7 @@ set(mudlet_app_SRCS
     TCommandLine.cpp
     TPasswordEntry.cpp
     TConsole.cpp
+    TConsoleFootStyle.cpp
     TDebugFilterBar.cpp
     TDetachedWindow.cpp
     TDockWidget.cpp
@@ -486,6 +491,7 @@ set(mudlet_HDRS
     TConsoleFrontend.h
     TConsoleModel.h
     TConsoleModelNotifier.h
+    TcpRoundTripTime.h
     TDebug.h
     TelnetUri.h
     TEncodingHelper.h
@@ -590,6 +596,7 @@ set(mudlet_app_HDRS
     AboutLinkButton.h
     AboutSupporterBanner.h
     AlphaColourWell.h
+    AreaComboBox.h
     ChipRow.h
     ColourValue.h
     ConsoleColourPreview.h
@@ -646,6 +653,8 @@ set(mudlet_app_HDRS
     mudlet.h
     MudletInstanceCoordinator.h
     MudletProxyStyle.h
+    MudletWebExport.h
+    MudletWebImport.h
     PackageItemDelegate.h
     PairGridLayout.h
     PanInteractionHandler.h
@@ -796,6 +805,12 @@ if(USE_GUI)
                  Widgets)
 endif()
 
+if(USE_GUI AND WIN32)
+  # For the full screen border setting in main.cpp. Qt 6.10 and later ship the private modules as components of
+  # their own; before that Qt6::GuiPrivate comes with Gui, so nothing is found here and that is fine
+  find_package(Qt6 QUIET COMPONENTS GuiPrivate)
+endif()
+
 if(USE_MCPSERVER)
   find_package(Qt6 COMPONENTS HttpServer REQUIRED)
 endif()
@@ -817,6 +832,9 @@ set(QT_APP_LIBS Qt6::MultimediaWidgets
                 Qt6::OpenGLWidgets
                 Qt6::UiTools
                 Qt6::Widgets)
+if(WIN32)
+  list(APPEND QT_APP_LIBS Qt6::GuiPrivate)
+endif()
 
 # A Qt built without threads, as for a browser, has no Concurrent; TBackgroundTask runs the core's file work
 # inline there

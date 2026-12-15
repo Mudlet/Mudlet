@@ -3674,7 +3674,9 @@ function BaseUI.addChatMessage()
   BaseUI.chats.all:decho(text)
   BaseUI.noteChatActivity("all")
   local channel = type(message.channel) == "string" and message.channel:lower() or ""
-  local family = channel:find("tell", 1, true) and "tells" or "channels"
+  -- anchored: a name only containing "tell" is a channel of its own, such as
+  -- Achaea's army channel "armytell"
+  local family = channel:find("^g?tell") and "tells" or "channels"
   BaseUI.chats[family]:decho(text)
   BaseUI.noteChatActivity(family)
 end

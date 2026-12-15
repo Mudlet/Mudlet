@@ -4,8 +4,7 @@
 /***************************************************************************
  *   Copyright (C) 2010-2011 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
- *   Copyright (C) 2016, 2020-2021 by Stephen Lyons                        *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2016, 2020-2021 by Stephen Lyons - slysven1@pm.me       *
  *   Copyright (C) 2025 by Vadim Peretokin - vadim.peretokin@mudlet.org    *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
@@ -893,7 +892,7 @@ private:
     // The 2D map's up/down/in/out markers for the room, or 0 when it has none; without exitMarkers only its special exit
     // dot, for a style that leaves the others out
     // round puts the dot on the edge of a round room, which fills the same square
-    GLuint exitMarkerTexture(const TRoom& room, const QColor& roomColor, bool round, bool exitMarkers = true);
+    GLuint exitMarkerTexture(const TRoom& room, const QColor& roomColor, bool round, bool gridMode, bool exitMarkers = true);
     // What exitMarkerTexture() puts in its texture
     static QImage exitMarkerImage(const TRoom& room, const QColor& roomColor, bool exitMarkers, bool specialExitMarker, bool round);
     // Text on a clear background, with a rim of halo around it if that is valid; size is set to the texture's size in pixels
