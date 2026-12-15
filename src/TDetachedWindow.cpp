@@ -299,6 +299,14 @@ void TDetachedWindow::createMenus()
 
     gamesMenu->addSeparator();
 
+    //: This is an item in the "Games" menu in the menubar of a detached Mudlet window. Its "&" letter must differ from the other items in that menu.
+    auto exportToMudletWebAction = new QAction(tr("&Export profile…"), this);
+    //: This explains the "Export profile" item in the "Games" menu in the menubar of a detached Mudlet window. Mudlet Web is the browser version of Mudlet.
+    exportToMudletWebAction->setStatusTip(tr(
+            "Save this profile - settings, triggers, aliases, scripts, packages, modules and map - into one .zip file that Mudlet on another computer, Mudlet Web or Mudlet for Android can import."));
+    connect(exportToMudletWebAction, &QAction::triggered, this, &TDetachedWindow::slot_exportToMudletWeb);
+    gamesMenu->addAction(exportToMudletWebAction);
+
     //: This is an item in the "Games" menu in the menubar of a detached Mudlet window.
     mpMenuCloseProfileAction = new QAction(tr("&Close Profile"), this);
     //: This explains the "Close Profile" item in the "Games" menu in the menubar of a detached Mudlet window.
@@ -3125,6 +3133,15 @@ void TDetachedWindow::slot_showPackageExporterDialog()
     withCurrentProfileActive([this]() {
         mudlet::self()->slot_packageExporter();
     });
+}
+
+void TDetachedWindow::slot_exportToMudletWeb()
+{
+    // Not through withCurrentProfileActive(): the file dialog spins an event
+    // loop, which would run the main window with this profile swapped in
+    if (Host* pHost = HostManager::self()->getHost(mCurrentProfileName); pHost && mudlet::self()) {
+        mudlet::self()->exportToMudletWeb(pHost, this);
+    }
 }
 
 void TDetachedWindow::slot_showConnectionDialog()

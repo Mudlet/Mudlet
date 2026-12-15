@@ -113,6 +113,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     ProfileSwitchShortcutTest.cpp
     ProfileTabBarStyleTest.cpp
     ProfileTabLabelTest.cpp
+    ProfileTabWidthTest.cpp
     SubCommandLineLifetimeTest.cpp
     ReplaySpeedClampTest.cpp
     WindowBackgroundTest.cpp
@@ -381,6 +382,8 @@ set(PACKAGE_GROUP_TEST_SOURCES
     ModuleSaveTeardownTest.cpp
     ModuleSyncReloadTest.cpp
     ModuleSyncSaveReentryTest.cpp
+    MudletWebExportTest.cpp
+    MudletWebImportTest.cpp
     PackageDownloadDialogRestyleTest.cpp
     PackageExporterDialogTest.cpp
     PackageExporterShellTest.cpp
