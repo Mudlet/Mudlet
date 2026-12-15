@@ -449,8 +449,8 @@ private slots:
     }
 
     // The second click of a double-click can still be queued for the dialog's window when the first
-    // click hides it, and hiding the window does not keep that click from the button. It ran a whole
-    // second load there, whose closing of the dialog deleted it under the first. Sentry MUDLET-EF.
+    // click hides it, and hiding the window does not keep that click from the button. A second load
+    // run there would close the dialog and so delete it under the first. Sentry MUDLET-EF.
     void test_aSecondClickQueuedBehindTheFirstStartsNoLoad()
     {
         auto* dialog = mudlet::self()->mpConnectionDialog.data();
