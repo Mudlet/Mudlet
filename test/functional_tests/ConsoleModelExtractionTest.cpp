@@ -1493,6 +1493,20 @@ private slots:
         QCOMPARE(model->buffer.buffer.at(line).at(lineLength).foreground(), paddingFg);
     }
 
+    // The HTML log and Copy as HTML escape '&' as well as '<' and '>', so text
+    // that already looks like an entity reads in a browser as the game sent it.
+    void test_htmlExportEscapesAmpersands()
+    {
+        startProfile();
+        auto host = mudlet::self()->getActiveHost();
+        QVERIFY2(host, "No active host available for the test.");
+
+        TConsoleModel* model = &host->mainConsoleModel();
+        const int line = appendModelLine(model->buffer, qsl("Tom & Jerry: &amp; and &lt;3 <b>"));
+        const QString html = model->buffer.bufferToHtml(false, line);
+        QVERIFY2(html.contains(qsl("Tom &amp; Jerry: &amp;amp; and &amp;lt;3 &lt;b&gt;")), qPrintable(html));
+    }
+
     // An <OSC>R palette reset re-seeds the format that pads lines and fills
     // cuts from the profile's colours, with a view or without one.
     void test_paletteResetReseedsTheCurrentFormatWithAndWithoutAView()
