@@ -853,7 +853,7 @@ bool TCommandLine::event(QEvent* event)
             break;
 
         case Qt::Key_PageUp:
-            if ((ke->modifiers() & allModifiers) == Qt::NoModifier) {
+            if ((ke->modifiers() & (allModifiers & ~(Qt::KeypadModifier))) == Qt::NoModifier) {
                 mpConsole->scrollUp(0);
                 QTimer::singleShot(0ms, this, [this]() {
                     mpConsole->scrollUp(mpConsole->mUpperPane->getScreenHeight());
@@ -869,7 +869,7 @@ bool TCommandLine::event(QEvent* event)
             break;
 
         case Qt::Key_PageDown:
-            if ((ke->modifiers() & allModifiers) == Qt::NoModifier) {
+            if ((ke->modifiers() & (allModifiers & ~(Qt::KeypadModifier))) == Qt::NoModifier) {
                 mpConsole->scrollDown(mpConsole->mUpperPane->getScreenHeight());
                 ke->accept();
                 return true;
