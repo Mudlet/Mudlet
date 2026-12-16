@@ -11855,27 +11855,25 @@ void TLuaInterpreter::updateEditor()
 }
 
 // Lua signature: setCustomEscapeDelimiters(openSeq, closeSeq [, argSep])
+// Documentation: https://mudlet.org
 int TLuaInterpreter::setCustomEscapeDelimiters(lua_State* L)
 {
-    Host& host = getHostFromLua(L);
-
-    // Validate required opening and closing delimiter strings from Lua stack indices 1 and 2.
-    const QString openSeq = getVerifiedString(L, __func__, 1, "open sequence");
-    const QString closeSeq = getVerifiedString(L, __func__, 2, "close sequence");
-
-    // Optional argument separator (e.g., "\27|") at stack index 3.
-    QString argSep;
+    const char* rawOpen = getVerifiedString(L, 1, "openSeq");
+    const char* rawClose = getVerifiedString(L, 2, "closeSeq");
+    const char* rawArgSep = nullptr;
     if (lua_gettop(L) >= 3 && !lua_isnil(L, 3)) {
-        argSep = getVerifiedString(L, __func__, 3, "argument separator");
+        rawArgSep = getVerifiedString(L, 3, "argSep");
     }
 
-    host.setCustomEscapeDelimiters(openSeq, closeSeq, argSep);
-    return 0;
-}
+    const QString openSeq = QString::fromUtf8(rawOpen);
+    const QString closeSeq = QString::fromUtf8(rawClose);
+    const QString argSep = rawArgSep ? QString::fromUtf8(rawArgSep) : QString();
 
-// Lua signature: clearCustomEscapeDelimiters()
-int TLuaInterpreter::clearCustomEscapeDelimiters(lua_State* L)
-{
-    getHostFromLua(L).clearCustomEscapeDelimiters();
+    if (openSeq.isEmpty() || closeSeq.isEmpty()) {
+        return warnArgumentValue(L, __func__, "openSeq and closeSeq must not be empty");
+    }
+
+    Host& host = getHostFromLua(L);
+    host.setCustomEscapeDelimiters(openSeq, closeSeq, argSep);
     return 0;
 }
