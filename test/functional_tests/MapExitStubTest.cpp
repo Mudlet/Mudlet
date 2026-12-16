@@ -333,14 +333,17 @@ private slots:
         QTest::addColumn<int>("direction");
         // One cell east of the centre, so with a fractional cell the room's centre is off the pixel grid too
         QTest::addColumn<int>("roomX");
+        // Where the map sits in what it is painted into, as a window has it beside other widgets
+        QTest::addColumn<int>("mapLeft");
 
-        QTest::newRow("antialiased, whole cells") << 5.0 << 1.0 << true << int(DIR_EAST) << 0;
-        QTest::newRow("antialiased, fractional cells") << 5.3 << 1.0 << true << int(DIR_EAST) << 1;
-        QTest::newRow("antialiased, fractional cells, northeast") << 5.3 << 1.0 << true << int(DIR_NORTHEAST) << 1;
-        QTest::newRow("antialiased, fractional cells, 2x") << 5.3 << 2.0 << true << int(DIR_EAST) << 1;
-        QTest::newRow("antialiased, fractional cells, 1.5x, south") << 4.7 << 1.5 << true << int(DIR_SOUTH) << 1;
-        QTest::newRow("antialiased, fractional cells, 1.5x, southwest") << 4.7 << 1.5 << true << int(DIR_SOUTHWEST) << 1;
-        QTest::newRow("aliased, fractional cells, 2x, northwest") << 5.3 << 2.0 << false << int(DIR_NORTHWEST) << 1;
+        QTest::newRow("antialiased, whole cells") << 5.0 << 1.0 << true << int(DIR_EAST) << 0 << 0;
+        QTest::newRow("antialiased, fractional cells") << 5.3 << 1.0 << true << int(DIR_EAST) << 1 << 0;
+        QTest::newRow("antialiased, fractional cells, northeast") << 5.3 << 1.0 << true << int(DIR_NORTHEAST) << 1 << 0;
+        QTest::newRow("antialiased, fractional cells, 2x") << 5.3 << 2.0 << true << int(DIR_EAST) << 1 << 0;
+        QTest::newRow("antialiased, fractional cells, 1.5x, south") << 4.7 << 1.5 << true << int(DIR_SOUTH) << 1 << 0;
+        QTest::newRow("antialiased, fractional cells, 1.5x, southwest") << 4.7 << 1.5 << true << int(DIR_SOUTHWEST) << 1 << 0;
+        QTest::newRow("aliased, fractional cells, 2x, northwest") << 5.3 << 2.0 << false << int(DIR_NORTHWEST) << 1 << 0;
+        QTest::newRow("antialiased, fractional cells, 1.5x, right of the window") << 4.7 << 1.5 << true << int(DIR_EAST) << 1 << 2 * kWidgetWidth;
     }
 
     // The dot is drawn once and stamped at each stub's end, so it must land on the end at any cell size and pixel
@@ -352,6 +355,7 @@ private slots:
         QFETCH(bool, antialias);
         QFETCH(int, direction);
         QFETCH(int, roomX);
+        QFETCH(int, mapLeft);
 
         TMap* pMap = map();
         pMap->mapClear();
@@ -401,11 +405,11 @@ private slots:
         p2dMap->mBubbleMode = false;
         pMap->mpRoomDB->getArea(areaId)->set2DMapZoom(zoom);
 
-        QPixmap target(QSize(kWidgetWidth, kWidgetHeight) * pixelRatio);
+        QPixmap target(QSize(mapLeft + kWidgetWidth, kWidgetHeight) * pixelRatio);
         target.setDevicePixelRatio(pixelRatio);
         target.fill(Qt::black);
-        p2dMap->render(&target, QPoint(), QRegion(), QWidget::DrawWindowBackground);
-        const QImage frame = target.toImage();
+        p2dMap->render(&target, QPoint(mapLeft, 0), QRegion(), QWidget::DrawWindowBackground);
+        const QImage frame = target.toImage().copy(QRectF(QPointF(mapLeft, 0.0) * pixelRatio, QSizeF(kWidgetWidth, kWidgetHeight) * pixelRatio).toRect());
         const QString frameTag = QString::fromLatin1(QTest::currentDataTag());
 
         const double cell = p2dMap->mRoomWidth;

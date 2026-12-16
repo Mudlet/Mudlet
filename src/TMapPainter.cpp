@@ -1856,11 +1856,11 @@ void TMapPainter::paintExitStubs(QPainter& painter, const QList<int>& roomsToPai
     const QTransform toWorld = toDevice.inverted();
     constexpr int csmPhases = 8;
     const QSize stampSize = QSizeF(std::ceil((2.0 * dotRx + 2.0) * scale) + 1.0, std::ceil((2.0 * dotRy + 2.0) * scale) + 1.0).toSize();
-    // A dot further out than this cannot show, and its position may not even fit an int
-    const qreal deviceExtent = painter.device() ? std::max(painter.device()->width(), painter.device()->height()) * std::max(1.0, scale) : 0.0;
+    // The map's own area on the device, which in a window lies wherever the window has it: a dot outside cannot
+    // show, and its position may not even fit an int
+    const QRectF mapOnDevice = toDevice.mapRect(QRectF(0.0, 0.0, width(), height())).adjusted(-stampSize.width(), -stampSize.height(), 0.0, 0.0);
     const auto offDevice = [&](const QPointF& corner) {
-        return !std::isfinite(corner.x()) || !std::isfinite(corner.y()) || corner.x() < -stampSize.width() || corner.y() < -stampSize.height() || corner.x() > deviceExtent
-               || corner.y() > deviceExtent;
+        return !std::isfinite(corner.x()) || !std::isfinite(corner.y()) || !mapOnDevice.contains(corner);
     };
     for (const StubBatch& batch : std::as_const(stubBatches)) {
         painter.setPen(batch.pen);
