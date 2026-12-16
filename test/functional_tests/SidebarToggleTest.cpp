@@ -709,7 +709,6 @@ private slots:
         qInfo().noquote() << qsl("  %1").arg(sidebar.state());
         QVERIFY2(sidebar.railShowing(), qPrintable(qsl("a window too narrow for the names kept them: %1").arg(sidebar.state())));
         QVERIFY2(sidebar.preferenceSaysNames(), qPrintable(qsl("running out of room rewrote the user's preference: %1").arg(sidebar.state())));
-        // A chevron that cannot be pressed reads as a button that has stopped working
         QVERIFY2(!sidebar.toggle()->isVisible(), "the toggle is still on show in a window too narrow for the labels it offers");
 
         sidebar.resizeWide();

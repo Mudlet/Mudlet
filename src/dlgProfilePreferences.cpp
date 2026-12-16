@@ -3491,8 +3491,7 @@ void dlgProfilePreferences::updateSidebarToggle()
     // screen reader is given rather than anything on show
     mpToggle_sidebar->setText(wording);
     mpToggle_sidebar->setAccessibleName(wording);
-    // A window with no room for the names cannot be talked into them, and a
-    // disabled chevron there reads as a button that has stopped working
+    // A window with no room for the names cannot be talked into them.
     mpToggle_sidebar->setVisible(mSidebarNamesFit);
     mpToggle_sidebar->setToolTip(utils::richText(wording));
     // The sidebar's width is what the seam is, and this is called from every

@@ -1107,9 +1107,7 @@ other. It is where Finder and VS Code put the same control; a toolbar is no
 place for it, since the user can drag one to another edge of the window. What it
 is called is what will become of the *names*, never of the sidebar, which stays:
 "Minimise the sidebar to icons" and "Show the sidebar's labels". On a window
-too narrow to draw the names it is hidden rather than disabled: a chevron that
-cannot be pressed reads as a button that has stopped working, and it comes back
-as soon as the window is wide enough for the names.
+too narrow to draw the names it is hidden.
 
 Its choice is kept per window: `editorSidebarLabelsShown` and
 `settingsSidebarLabelsShown`, both defaulting to true, so either window opens
