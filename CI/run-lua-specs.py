@@ -55,9 +55,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # Read where it is used, so the self-test can drive the Windows branches on POSIX
 WINDOWS = os.name == "nt"
 
-# Each of these fixtures serves one client: the HTTP server is single-threaded, the
-# telnet fixture and the MMCP peer keep one connection and one capture, and the fake
-# Discord puts every client's frames into one capture file
+# Each of these fixtures serves one client: the telnet fixture and the MMCP peer keep one
+# connection and one capture, and the fake Discord puts every client's frames into one
+# capture file
 FIXTURE_VARIABLES = ("MUDLET_TEST_HTTP_PORT", "MUDLET_TEST_TELNET_DIR", "MUDLET_TEST_MMCP_DIR", "MUDLET_TEST_DISCORD")
 
 ALONE_MARKER = b"-- run-lua-specs: alone"
