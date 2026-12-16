@@ -191,10 +191,9 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
         self.wfile.write(payload)
 
 
-class ThreadingServer(socketserver.ThreadingMixIn, socketserver.TCPServer):
-    # A connection per thread: Qt can open a spare connection for queued requests
-    # and leave it idle, and a single-threaded server waiting on that one for a
-    # request line would hold up every connection queued behind it.
+class ThreadingServer(socketserver.ThreadingTCPServer):
+    # Qt can open a spare connection and leave it idle; served on one thread, the
+    # wait for its request line would hold up every connection queued behind it.
     daemon_threads = True
 
 

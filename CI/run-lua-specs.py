@@ -7,8 +7,9 @@ root of its own, nothing one spec file leaves behind can reach another, and the
 run passes only when every spec file passes on its own. A spec file is handed
 to Mudlet as TESTS_DIRECTORY, which the run-tests package accepts as a file.
 
-The spec files that talk to a CI fixture run one at a time, because each fixture
-serves one client, and only they get the --fixture-env variables. A spec file
+The spec files that talk to a CI fixture run one at a time, because the telnet,
+MMCP and Discord fixtures each serve one client and the HTTP specs' waits are
+timing-sensitive, and only they get the --fixture-env variables. A spec file
 holding "-- run-lua-specs: alone" runs with no other Mudlet beside it, since
 macOS discards the repaints of a window another process's window covers.
 
@@ -55,9 +56,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 # Read where it is used, so the self-test can drive the Windows branches on POSIX
 WINDOWS = os.name == "nt"
 
-# Each of these fixtures serves one client: the telnet fixture and the MMCP peer keep one
-# connection and one capture, and the fake Discord puts every client's frames into one
-# capture file
+# The telnet fixture and the MMCP peer keep one connection and one capture, the fake Discord
+# puts every client's frames into one capture file, and the HTTP specs' waits are timing-sensitive
 FIXTURE_VARIABLES = ("MUDLET_TEST_HTTP_PORT", "MUDLET_TEST_TELNET_DIR", "MUDLET_TEST_MMCP_DIR", "MUDLET_TEST_DISCORD")
 
 ALONE_MARKER = b"-- run-lua-specs: alone"
