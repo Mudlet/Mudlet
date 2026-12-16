@@ -1596,6 +1596,16 @@ local processedEchoToHTML = function(t, reset)
   return table.concat(parts)
 end
 
+-- resetFormat() turns silencing off, which a write inside setSilenced(true) must keep
+local function resetFormatKeepingSilence(window)
+  local silenced = getSilenced(window)
+  local reset, resetError = resetFormat(window)
+  if silenced then
+    setSilenced(window, true)
+  end
+  return reset, resetError
+end
+
 --- Generic color echo and insert function (allowing hecho, decho, cecho, hinsertText, dinsertText and cinsertText).
 ---
 --- @param style Hex, Decimal or Color
@@ -1674,14 +1684,9 @@ function xEcho(style, func, ...)
     local result = processedEchoToHTML(t, reset)
     return echo(win, result)
   else
-    -- resetFormat() turns silencing off, which a cecho() inside setSilenced(true) must keep
-    local silenced = getSilenced(win)
-    local reset, resetError = resetFormat(win)
+    local reset, resetError = resetFormatKeepingSilence(win)
     if not reset then
       return nil, resetError
-    end
-    if silenced then
-      setSilenced(win, true)
     end
     local t = _Echos.Process(str, style)
     for _, v in ipairs(t) do
@@ -1716,10 +1721,7 @@ function xEcho(style, func, ...)
       elseif v == "\27overlineoff" then
         setOverline(win, false)
       elseif v == "\27reset" then
-        resetFormat(win)
-        if silenced then
-          setSilenced(win, true)
-        end
+        resetFormatKeepingSilence(win)
       else
         if plain then
           _G[func](win, v)
@@ -1745,10 +1747,7 @@ function xEcho(style, func, ...)
         end
       end
     end
-    resetFormat(win)
-    if silenced then
-      setSilenced(win, true)
-    end
+    resetFormatKeepingSilence(win)
     return true
   end
 end
@@ -2650,7 +2649,7 @@ function suffix(what, func, fgc, bgc, window)
   if fgc then fg(window,fgc) end
   if bgc then bg(window,bgc) end
   func(window,what)
-  resetFormat(window)
+  resetFormatKeepingSilence(window)
 end
 
 
@@ -2673,7 +2672,7 @@ function prefix(what, func, fgc, bgc, window)
   if fgc then fg(window,fgc) end
   if bgc then bg(window,bgc) end
   func(window,what)
-  resetFormat(window)
+  resetFormatKeepingSilence(window)
 end
 
 --- Moves the cursor in the given window up a specified number of lines

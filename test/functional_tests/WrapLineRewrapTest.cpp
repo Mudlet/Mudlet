@@ -216,6 +216,21 @@ private slots:
         QVERIFY(!host->mainConsoleModel().mFormatCurrent.isSilenced());
     }
 
+    void test_mudletsOwnMessagesStayAudibleWhileSilenced()
+    {
+        auto* host = startOfflineProfile();
+        QVERIFY(host);
+        auto& buffer = host->mainConsoleModel().buffer;
+        buffer.clear();
+        QVERIFY(host->getLuaInterpreter()->compileAndExecuteScript(qsl("setSilenced(true)")));
+        auto restore = qScopeGuard([host]() {
+            host->getLuaInterpreter()->compileAndExecuteScript(qsl("setSilenced(false)"));
+        });
+        host->printToMainConsole(qsl("caption\n"));
+        host->printToMainConsole(qsl("error\n"), Qt::red, Qt::black);
+        compareSilencedText(buffer, QString(), qsl("captionerror"));
+    }
+
     void test_silentOutputIsNotAnnounced_data()
     {
         QTest::addColumn<bool>("inTrigger");

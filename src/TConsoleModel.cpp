@@ -59,6 +59,17 @@ TChar standardLinkFormat(const QColor& background)
     const QColor linkColor = TConsoleModel::contrastRatio(QColor(Qt::blue), background) >= TConsoleModel::contrastRatio(lightBlue, background) ? QColor(Qt::blue) : lightBlue;
     return TChar(linkColor, background, TChar::Underline);
 }
+
+// Silencing is not part of the look a standard link replaces
+TChar linkFormat(const TChar& current, const bool useCurrentFormat, const QColor& background)
+{
+    if (useCurrentFormat) {
+        return current;
+    }
+    TChar format = standardLinkFormat(background);
+    format.setAttributes(TChar::Silenced, current.isSilenced());
+    return format;
+}
 } // namespace
 
 TConsoleModel::TConsoleModel(Host* pHost)
@@ -317,7 +328,7 @@ void TConsoleModel::print(const QString& msg)
     const HeldPrintStart heldFrom = printHeldForLineShownFrom();
     // A sysBufferShrinkEvent handler the append runs can change the current format
     const TChar format = mFormatCurrent;
-    buffer.append(msg, 0, msg.size(), format.foreground(), format.background(), format.writtenAttributes());
+    buffer.append(msg, 0, msg.size(), format.foreground(), format.background(), format.allDisplayAttributes());
     holdPrintForLineShown(heldFrom);
     mirrorToStdOut(msg, format);
 }
@@ -1226,9 +1237,7 @@ void TConsoleModel::echoLink(const QString& text, QStringList& commands, QString
     const MirrorMark mirrorMark = mTriggerEngineMode ? markTriggerAppendForMirror() : MirrorMark();
     // the main console's links are coloured against the profile's own background
     const QColor background = (mpHost && mpHost->mainConsoleModelOrNull() == this) ? mpHost->mBgColor : mBgColor;
-    TChar format = useCurrentFormat ? mFormatCurrent : standardLinkFormat(background);
-    // Silencing is not part of the look a standard link replaces
-    format.setAttributes(TChar::Silenced, mFormatCurrent.isSilenced());
+    const TChar format = linkFormat(mFormatCurrent, useCurrentFormat, background);
     const PrintedInto into = triggerLineInto();
     const int link = buffer.addLink(mTriggerEngineMode, text, commands, hints, format, luaReferences);
     const TChar written = withLink(format, link);
@@ -1257,8 +1266,7 @@ TConsoleModel::WriteResult TConsoleModel::insertLink(const QString& text, QStrin
 {
     const QPoint start = mUserCursor;
     const QPoint end(start.x() + text.size(), start.y());
-    TChar format = useCurrentFormat ? mFormatCurrent : standardLinkFormat(mBgColor);
-    format.setAttributes(TChar::Silenced, mFormatCurrent.isSilenced());
+    const TChar format = linkFormat(mFormatCurrent, useCurrentFormat, mBgColor);
     // no link can go where the cursor is off every line or left of one, and insertInLine() would
     // still append the text there, so the refusal comes before anything is written or moved
     const bool cursorInText = start.x() >= 0 && start.y() >= 0 && start.y() < buffer.size();

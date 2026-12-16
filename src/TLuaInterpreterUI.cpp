@@ -2176,11 +2176,7 @@ int TLuaInterpreter::getSelection(lua_State* L)
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getSilenced
 int TLuaInterpreter::getSilenced(lua_State* L)
 {
-    const char* name = "";
-    if (lua_gettop(L) > 0) {
-        name = WINDOW_NAME(L, 1);
-    }
-    const QString windowName{name};
+    const QString windowName{WINDOW_NAME(L, 1)};
     auto pModel = getHostFromLua(L).consoleModelNamed(windowName);
     if (!pModel) {
         return windowNotFound(L, windowName);

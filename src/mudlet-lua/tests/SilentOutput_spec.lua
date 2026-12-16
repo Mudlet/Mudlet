@@ -3,12 +3,16 @@ local function lastLines(count)
   return getLines("main", last - count + 1, last + 1)
 end
 
-local function silencedAt(window, line, column)
+local function formatAt(window, line, column, length)
   moveCursor(window, column, line)
-  selectSection(window, column, 1)
+  selectSection(window, column, length)
   local format = getTextFormat(window)
   deselect(window)
-  return format.silenced
+  return format
+end
+
+local function silencedAt(window, line, column)
+  return formatAt(window, line, column, 1).silenced
 end
 
 -- One character per entry: true where the text in that column of the line is silenced
@@ -116,10 +120,7 @@ for _, variant in ipairs({
 
     it("restores the default format for following output", function()
       echo("reference\n")
-      moveCursor("main", 0, getLastLineNumber("main") - 1)
-      selectSection("main", 0, 1)
-      local default = getTextFormat("main")
-      deselect("main")
+      local default = formatAt("main", getLastLineNumber("main") - 1, 0, 1)
       moveCursorEnd("main")
       write(variant.first .. variant.bold .. "hidden")
       echo("following\n")
@@ -287,6 +288,21 @@ describe("Tests setSilenced", function()
     assert.are.same(marksOf("SSSSSSa"), silencedColumns("main", getLastLineNumber("main") - 1))
   end)
 
+  it("keeps silencing through prefix() and suffix()", function()
+    local id = tempExactMatchTrigger("SpecSilenceAffix", function()
+      setSilenced(true)
+      prefix("<")
+      suffix(">", cecho)
+      assert.is_true(getSilenced())
+      echo("!")
+      setSilenced(false)
+    end)
+    finally(function() killTrigger(id) end)
+    feedTriggers("SpecSilenceAffix\n")
+    assert.are.same({"<SpecSilenceAffix>!", ""}, lastLines(2))
+    assert.are.same(marksOf("S" .. string.rep("a", 16) .. "SS"), silencedColumns("main", getLastLineNumber("main") - 1))
+  end)
+
   it("reports the write format, not the selection", function()
     setSilenced(true)
     echo("quiet\n")
@@ -308,5 +324,21 @@ describe("Tests setSilenced", function()
     setSilenced(mini, false)
     echo(mini, "a")
     assert.are.same(marksOf("Sa"), silencedColumns(mini, getLastLineNumber(mini)))
+  end)
+
+  it("keeps a window's silencing through cecho() into that window", function()
+    local mini = "silentOutputSpecMini"
+    createMiniConsole(mini, 0, 0, 300, 100)
+    finally(function() deleteMiniConsole(mini) end)
+    setSilenced(mini, true)
+    cecho(mini, "<red>a<reset>b")
+    setSilenced(mini, false)
+    echo(mini, "c\n")
+    setSilenced(true)
+    cecho(mini, "<red>x<reset>y")
+    setSilenced(false)
+    local last = getLastLineNumber(mini)
+    assert.are.same(marksOf("SSa"), silencedColumns(mini, last - 1))
+    assert.are.same(marksOf("aa"), silencedColumns(mini, last))
   end)
 end)

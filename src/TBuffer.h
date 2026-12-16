@@ -249,7 +249,7 @@ public:
     QRgb foregroundRgba() const { return mFgColor; }
     QRgb backgroundRgba() const { return mBgColor; }
     AttributeFlags allDisplayAttributes() const { return mFlags & TestMask; }
-    // What a write in this format gives its text: the display attributes and Silenced
+    // Silenced is outside TestMask but must reach the buffer; Selected, Echo and Found must not
     AttributeFlags writtenAttributes() const { return mFlags & (TestMask | Silenced); }
     void select() { mFlags |= Selected; }
     void deselect() { mFlags &= ~Selected; }
