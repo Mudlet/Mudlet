@@ -106,6 +106,23 @@ private slots:
         QCOMPARE(part1 + part2 + part3 + part4, QStringLiteral("Room desc continues.\n"));
     }
 
+    void testUnfinishedFrameClearedOnReset()
+    {
+        mpHost->setCustomEscapeDelimiters(QStringLiteral("\x1b<"), QStringLiteral("\x1b>"), QStringLiteral("\x1b|"));
+
+        // Feed an incomplete opening frame (simulating disconnect mid-frame after ESC<10channelESC|)
+        const QString partial = feedServerStream(QStringLiteral("\x1b<10chan_chat\x1b|Incomplete message without closing tag"));
+        QCOMPARE(partial, QString());
+
+        // Simulate disconnect/reconnect or delimiter reset
+        mpBuffer->resetCustomEscapeState();
+
+        // Subsequent text after reconnect must appear normally in the console
+        const QString afterReconnect = feedServerStream(QStringLiteral("Welcome back!\n"));
+        QCOMPARE(afterReconnect, QStringLiteral("Welcome back!\n"));
+    }
+
+
     void cleanupTestCase()
     {
         delete mpBuffer;

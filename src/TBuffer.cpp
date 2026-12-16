@@ -8003,6 +8003,7 @@ TChar TBuffer::currentFormat() const
 void TBuffer::clear()
 {
     mSilenceIncomingLines = false;
+    resetCustomEscapeState();
     // Clearing the display is not gagging: flush any deferred log text before
     // the deleteLines() calls below would discard it, so a received line that
     // was still pending for logging is not lost from the log file.
@@ -11525,6 +11526,15 @@ void TBuffer::applyCustomVisualClose(const QString& code)
             }
         }
     }
+}
+
+void TBuffer::resetCustomEscapeState()
+{
+    mCustomEscapeCarry.clear();
+    mCustomHeaderBuffer.clear();
+    mReadingCustomOpenHeader = false;
+    mCustomEscapeStack.clear();
+    mCustomStyleStack.clear();
 }
 
 // Single-pass byte-stream state machine that separates inline C++ visual formatting

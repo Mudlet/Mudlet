@@ -699,6 +699,7 @@ public:
     qint64 linesTrimmedTotal() const { return mLinesTrimmedTotal; }
     QStringList getEndLines(int);
     void clear();
+    void resetCustomEscapeState();
     void clearLinkState(const QSet<int>& stillLiveLinkIds = {});
     QSet<int> collectActiveLinkIds() const;
     void clearLastLine();

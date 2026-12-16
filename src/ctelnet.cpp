@@ -328,6 +328,10 @@ void cTelnet::reset()
     command = "";
     mMudData = "";
     mMxpDetectionTail.clear();
+    if (auto* pModel = mpHost ? mpHost->mainConsoleModelOrNull() : nullptr) {
+        pModel->buffer.resetCustomEscapeState();
+    }
+
     mDeferredInput.clear();
 
     mServerRequestedSGA = false;
