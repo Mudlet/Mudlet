@@ -261,6 +261,9 @@ private slots:
                         << trig << qsl("%1; echo(' audible tail\\n')").arg(writer.arg(qsl("silent head"))) << QStringList{trig ? qsl("the orc attacks you audible \ntail") : qsl("audible tail")};
             }
         }
+        QTest::newRow("trig-setSilenced-echoLink") << true << qsl("setSilenced(true); echoLink(' quiet', '', 'hint'); setSilenced(false)") << triggerLine;
+        QTest::newRow("trig-setSilenced-insertText") << true << qsl("moveCursorEnd(); setSilenced(true); insertText(' quiet'); setSilenced(false)") << triggerLine;
+        QTest::newRow("trig-setSilenced-insertLink") << true << qsl("moveCursorEnd(); setSilenced(true); insertLink(' quiet', '', 'hint'); setSilenced(false)") << triggerLine;
         QTest::newRow("trig-selection") << true << qsl("selectString('orc ', 1); setSilenced(true); resetFormat(); echo(' then echo')") << QStringList{qsl("the attacks you then echo")};
         QTest::newRow("trig-selection-of-echo") << true << qsl("echo(' quiet loud'); selectString(' quiet', 1); setSilenced(true); resetFormat()") << QStringList{qsl("the orc attacks you loud")};
     }
