@@ -1047,6 +1047,7 @@ private:
 
     // Sub-state flags while parsing opening/closing tag headers.
     bool mReadingCustomOpenHeader = false;
+    bool mStrippingCustomCsi = false;
     bool mReadingCustomCloseHeader = false;
     std::string mCustomHeaderBuffer;
 

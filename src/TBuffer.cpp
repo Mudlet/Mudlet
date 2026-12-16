@@ -11548,7 +11548,7 @@ void TBuffer::applyCustomVisualClose(std::string_view code, std::string& visible
     }
 
     if (!mCustomEscapeStack.isEmpty()) {
-        if (code == "20" || code == "21") {
+        if (code == "20") {
             if (mCustomStyleStack.isEmpty() || !mCustomStyleStack.last().hasFg) {
                 if (mCustomEscapeStack.last().body.size() + 2 <= scmMaxCustomBodyBytes) {
                     mCustomEscapeStack.last().body.append("#r");
@@ -11557,6 +11557,18 @@ void TBuffer::applyCustomVisualClose(std::string_view code, std::string& visible
                 const QByteArray hex = mCustomStyleStack.last().fgColor.name(QColor::HexRgb).toLatin1();
                 if (mCustomEscapeStack.last().body.size() + static_cast<size_t>(hex.size()) <= scmMaxCustomBodyBytes) {
                     mCustomEscapeStack.last().body.append(hex.constData(), static_cast<size_t>(hex.size()));
+                }
+            }
+        } else if (code == "21") {
+            if (mCustomStyleStack.isEmpty() || !mCustomStyleStack.last().hasBg) {
+                if (mCustomEscapeStack.last().body.size() + 3 <= scmMaxCustomBodyBytes) {
+                    mCustomEscapeStack.last().body.append("#,r");
+                }
+            } else {
+                const QByteArray hex = mCustomStyleStack.last().bgColor.name(QColor::HexRgb).toLatin1();
+                const std::string tag = std::string("#,") + std::string(hex.constData() + 1, static_cast<size_t>(hex.size() - 1));
+                if (mCustomEscapeStack.last().body.size() + tag.size() <= scmMaxCustomBodyBytes) {
+                    mCustomEscapeStack.last().body.append(tag);
                 }
             }
         }
@@ -11574,6 +11586,7 @@ void TBuffer::resetCustomEscapeState()
     mCustomHeaderBuffer.clear();
     mReadingCustomOpenHeader = false;
     mReadingCustomCloseHeader = false;
+    mStrippingCustomCsi = false;
     mCustomEscapeStack.clear();
     mCustomStyleStack.clear();
 }
