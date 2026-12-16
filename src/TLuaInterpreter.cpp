@@ -11855,19 +11855,24 @@ void TLuaInterpreter::updateEditor()
 }
 
 // Lua signature: setCustomEscapeDelimiters(openSeq, closeSeq [, argSep])
-// Documentation: https://mudlet.org
+// Enables per-profile interception of custom in-band escape sequences (e.g. ESC<...ESC>)
+// and routes parsed payloads to Lua via sysCustomEscapeEvent.
 int TLuaInterpreter::setCustomEscapeDelimiters(lua_State* L)
 {
-    const char* rawOpen = getVerifiedString(L, 1, "openSeq");
-    const char* rawClose = getVerifiedString(L, 2, "closeSeq");
-    const char* rawArgSep = nullptr;
-    if (lua_gettop(L) >= 3 && !lua_isnil(L, 3)) {
-        rawArgSep = getVerifiedString(L, 3, "argSep");
+    if (!lua_isstring(L, 1) && !lua_isnumber(L, 1)) {
+        return warnArgumentValue(L, __func__, "openSeq must be a string");
+    }
+    if (!lua_isstring(L, 2) && !lua_isnumber(L, 2)) {
+        return warnArgumentValue(L, __func__, "closeSeq must be a string");
+    }
+    const bool hasArgSep = (lua_gettop(L) >= 3 && !lua_isnil(L, 3));
+    if (hasArgSep && !lua_isstring(L, 3) && !lua_isnumber(L, 3)) {
+        return warnArgumentValue(L, __func__, "argSep must be a string or nil");
     }
 
-    const QString openSeq = QString::fromUtf8(rawOpen);
-    const QString closeSeq = QString::fromUtf8(rawClose);
-    const QString argSep = rawArgSep ? QString::fromUtf8(rawArgSep) : QString();
+    const QString openSeq = QString::fromUtf8(lua_tostring(L, 1));
+    const QString closeSeq = QString::fromUtf8(lua_tostring(L, 2));
+    const QString argSep = hasArgSep ? QString::fromUtf8(lua_tostring(L, 3)) : QString();
 
     if (openSeq.isEmpty() || closeSeq.isEmpty()) {
         return warnArgumentValue(L, __func__, "openSeq and closeSeq must not be empty");
@@ -11875,5 +11880,14 @@ int TLuaInterpreter::setCustomEscapeDelimiters(lua_State* L)
 
     Host& host = getHostFromLua(L);
     host.setCustomEscapeDelimiters(openSeq, closeSeq, argSep);
+    return 0;
+}
+
+// Documentation: https://mudlet.org
+// Disables custom in-band escape sequence interception for the current profile.
+int TLuaInterpreter::clearCustomEscapeDelimiters(lua_State* L)
+{
+    Host& host = getHostFromLua(L);
+    host.clearCustomEscapeDelimiters();
     return 0;
 }
