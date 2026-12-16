@@ -170,6 +170,123 @@ private slots:
         QCOMPARE(joinedText(console), qsl("first linesecond linethird linefourth line"));
     }
 
+    void test_silentEchoPreservesMarksAndFollowingEcho_data()
+    {
+        QTest::addColumn<bool>("inTrigger");
+        QTest::addColumn<QString>("silentOutput");
+        QTest::newRow("ordinary") << false << qsl("silentEcho('hidden text')");
+        QTest::newRow("trigger") << true << qsl("silentEcho('hidden text')");
+        QTest::newRow("colour-ordinary") << false << qsl("silentCecho('<red:blue><b>hidden</b><green> text<reset>')");
+        QTest::newRow("colour-trigger") << true << qsl("silentCecho('<red:blue><b>hidden</b><green> text<reset>')");
+        QTest::newRow("decimal-ordinary") << false << qsl("silentDecho('<255,0,0:0,0,255><b>hidden</b><0,255,0> text<r>')");
+        QTest::newRow("decimal-trigger") << true << qsl("silentDecho('<255,0,0:0,0,255><b>hidden</b><0,255,0> text<r>')");
+        QTest::newRow("hex-ordinary") << false << qsl("silentHecho('#ff0000,0000ff#bhidden#/b#00ff00 text#r')");
+        QTest::newRow("hex-trigger") << true << qsl("silentHecho('#ff0000,0000ff#bhidden#/b#00ff00 text#r')");
+        QTest::newRow("set-silenced") << false << qsl("setSilenced(true); echo('hidden'); cecho('<green> text'); setSilenced(false)");
+        QTest::newRow("set-silenced-trigger") << true << qsl("setSilenced(true); echo('hidden'); cecho('<green> text'); setSilenced(false)");
+    }
+
+    void test_silentEchoPreservesMarksAndFollowingEcho()
+    {
+        QFETCH(bool, inTrigger);
+        QFETCH(QString, silentOutput);
+        auto* host = startOfflineProfile();
+        QVERIFY(host);
+        auto& buffer = host->mainConsoleModel().buffer;
+        buffer.clear();
+        QString printedSilenced;
+        QString printedAudible;
+        QObject receiver;
+        connect(&host->mainConsoleModel().mNotifier, &TConsoleModelNotifier::textPrinted, &receiver, [&](const QString& text, const TLineFormat& format, bool) {
+            QCOMPARE(format.size(), static_cast<TLineFormat::size_type>(text.size()));
+            for (qsizetype i = 0; i < text.size(); ++i) {
+                if (text.at(i) != QChar::LineFeed) {
+                    (format.at(i).isSilenced() ? printedSilenced : printedAudible).append(text.at(i));
+                }
+            }
+        });
+        const QString output = qsl("setFgColor(170, 0, 0); %1; echo('audible text\\n')").arg(silentOutput);
+        const QString script = inTrigger ? qsl("tempExactMatchTrigger('source', function() %1 end); feedTriggers('source\\n')").arg(output) : output;
+        QVERIFY(host->getLuaInterpreter()->compileAndExecuteScript(script));
+        QCOMPARE(printedSilenced, qsl("hidden text"));
+        QCOMPARE(printedAudible, qsl("audible text"));
+        compareSilencedText(buffer, qsl("hidden text"), inTrigger ? qsl("sourceaudible text") : qsl("audible text"), true);
+        buffer.wrapLine(0, 5, 0, 0);
+        compareSilencedText(buffer, qsl("hiddentext"), inTrigger ? qsl("sourceaudibletext") : qsl("audibletext"));
+        QVERIFY(!host->mainConsoleModel().mFormatCurrent.isSilenced());
+    }
+
+    void test_silentOutputIsNotAnnounced_data()
+    {
+        QTest::addColumn<bool>("inTrigger");
+        QTest::addColumn<QString>("action");
+        QTest::addColumn<QStringList>("expected");
+        const QString longText = qsl("w01 w02 w03 w04 w05 w06 w07 w08 w09 w10 w11 w12 w13 w14 w15 w16 w17 w18 w19 w20 w21 w22 w23 w24 w25\\n");
+        const QStringList nothing;
+        const QStringList triggerLine{qsl("the orc attacks you")};
+        QTest::newRow("cmd-echo") << false << qsl("echo('alpha beta\\n')") << QStringList{qsl("alpha beta")};
+        QTest::newRow("trig-echo") << true << qsl("echo(' orc attacks')") << QStringList{qsl("the orc attacks you orc attacks")};
+        const QList<std::pair<QString, QString>> writers{{qsl("silentEcho"), qsl("silentEcho('%1')")},
+                                                         {qsl("silentCecho"), qsl("silentCecho('<red>%1<reset>')")},
+                                                         {qsl("silentDecho"), qsl("silentDecho('<255,0,0>%1<r>')")},
+                                                         {qsl("silentHecho"), qsl("silentHecho('#ff0000%1#r')")},
+                                                         {qsl("setSilenced"), qsl("setSilenced(true); cecho('<red>%1'); setSilenced(false)")}};
+        for (const auto& [name, writer] : writers) {
+            for (const bool trig : {false, true}) {
+                const char* context = trig ? "trig" : "cmd";
+                const QStringList silent = trig ? triggerLine : nothing;
+                QTest::newRow(qPrintable(qsl("%1-%2-no-newline").arg(context, name))) << trig << writer.arg(qsl("alpha beta")) << silent;
+                QTest::newRow(qPrintable(qsl("%1-%2-newline").arg(context, name))) << trig << writer.arg(qsl("alpha beta\\n")) << silent;
+                QTest::newRow(qPrintable(qsl("%1-%2-multi-line").arg(context, name))) << trig << writer.arg(qsl("line one\\nline two\\nline three\\n")) << silent;
+                QTest::newRow(qPrintable(qsl("%1-%2-wrapped").arg(context, name))) << trig << writer.arg(longText) << silent;
+                QTest::newRow(qPrintable(qsl("%1-%2-shares-words").arg(context, name))) << trig << writer.arg(qsl(" orc attacks\\n")) << silent;
+                QTest::newRow(qPrintable(qsl("%1-%2-after-echo").arg(context, name)))
+                        << trig << qsl("echo('audible part '); %1").arg(writer.arg(qsl("silent part\\n"))) << QStringList{trig ? qsl("the orc attacks youaudible part") : qsl("audible part")};
+                QTest::newRow(qPrintable(qsl("%1-%2-before-echo").arg(context, name)))
+                        << trig << qsl("%1; echo(' audible tail\\n')").arg(writer.arg(qsl("silent head"))) << QStringList{trig ? qsl("the orc attacks you audible \ntail") : qsl("audible tail")};
+            }
+        }
+        QTest::newRow("trig-selection") << true << qsl("selectString('orc ', 1); setSilenced(true); resetFormat(); echo(' then echo')") << QStringList{qsl("the attacks you then echo")};
+        QTest::newRow("trig-selection-of-echo") << true << qsl("echo(' quiet loud'); selectString(' quiet', 1); setSilenced(true); resetFormat()") << QStringList{qsl("the orc attacks you loud")};
+    }
+
+    void test_silentOutputIsNotAnnounced()
+    {
+        QFETCH(bool, inTrigger);
+        QFETCH(QString, action);
+        QFETCH(QStringList, expected);
+        auto* host = startOfflineProfile();
+        QVERIFY(host);
+        auto* console = host->mainConsoleView();
+        QVERIFY(console);
+        const bool wasAnnouncing = host->mAnnounceIncomingText;
+        auto restore = qScopeGuard([host, wasAnnouncing]() {
+            host->mAnnounceIncomingText = wasAnnouncing;
+        });
+        host->mAnnounceIncomingText = false;
+        console->buffer.clear();
+        console->showNewLines();
+        QVERIFY(host->getLuaInterpreter()->compileAndExecuteScript(qsl("setWindowWrap('main', 40); setWindowWrapIndent('main', 0); setWindowWrapHangingIndent('main', 0)")));
+        if (inTrigger) {
+            QVERIFY(host->getLuaInterpreter()->compileAndExecuteScript(qsl("tempExactMatchTrigger('the orc attacks you', function() %1 end)").arg(action)));
+        }
+
+        AnnouncementRecorder recorder;
+#if QT_VERSION < QT_VERSION_CHECK(6, 10, 0)
+        if (!QAccessible::isActive()) {
+            QSKIP("before Qt 6.10, setActive(true) cannot activate accessibility without a screen reader");
+        }
+#endif
+        QVERIFY(QAccessible::isActive());
+        host->mAnnounceIncomingText = true;
+        auto& heard = AnnouncementRecorder::heard();
+        QVERIFY(host->getLuaInterpreter()->compileAndExecuteScript(inTrigger ? qsl("feedTriggers('the orc attacks you\\n')") : action));
+        QCOMPARE(heard, expected);
+        heard.clear();
+        QVERIFY(host->getLuaInterpreter()->compileAndExecuteScript(qsl("feedTriggers('game line after\\n')")));
+        QCOMPARE(heard, QStringList{qsl("game line after")});
+    }
+
     void test_silencingFiltersAnnouncementsButPreservesAccessibleText()
     {
         auto* host = startOfflineProfile();
@@ -229,6 +346,17 @@ private slots:
         QVERIFY(host->getLuaInterpreter()->compileAndExecuteScript(qsl("feedTriggers('first\\nHidden line\\nsecond\\n')")));
         QCOMPARE(heard, QStringList{qsl("first\nsecond")});
         QVERIFY(accessible.text(0, accessible.characterCount()).endsWith(qsl("first\nHidden line\nsecond\n")));
+
+        const QStringList silentOutputs{qsl("silentEcho('Silent Lua output\\n'); echo('Audible Lua output\\n')"),
+                                        qsl("silentCecho('<red>Silent <green>Lua output<reset>\\n'); cecho('<blue>Audible Lua output<reset>\\n')"),
+                                        qsl("silentDecho('<255,0,0>Silent <0,255,0>Lua output<r>\\n'); decho('<0,0,255>Audible Lua output<r>\\n')"),
+                                        qsl("silentHecho('#ff0000Silent #00ff00Lua output#r\\n'); hecho('#0000ffAudible Lua output#r\\n')")};
+        for (const auto& output : silentOutputs) {
+            heard.clear();
+            QVERIFY(host->getLuaInterpreter()->compileAndExecuteScript(output));
+            QCOMPARE(heard, QStringList{qsl("Audible Lua output")});
+            QVERIFY(accessible.text(0, accessible.characterCount()).endsWith(qsl("Silent Lua output\nAudible Lua output\n")));
+        }
     }
 
     void test_silenceLineUsesTheTriggerContext_data()

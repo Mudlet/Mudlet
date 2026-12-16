@@ -2173,6 +2173,22 @@ int TLuaInterpreter::getSelection(lua_State* L)
     return 3;
 }
 
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getSilenced
+int TLuaInterpreter::getSilenced(lua_State* L)
+{
+    const char* name = "";
+    if (lua_gettop(L) > 0) {
+        name = WINDOW_NAME(L, 1);
+    }
+    const QString windowName{name};
+    auto pModel = getHostFromLua(L).consoleModelNamed(windowName);
+    if (!pModel) {
+        return windowNotFound(L, windowName);
+    }
+    lua_pushboolean(L, pModel->mFormatCurrent.isSilenced());
+    return 1;
+}
+
 // Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#getTextFormat
 int TLuaInterpreter::getTextFormat(lua_State* L)
 {
@@ -2217,6 +2233,10 @@ int TLuaInterpreter::getTextFormat(lua_State* L)
 
     lua_pushstring(L, "underline");
     lua_pushboolean(L, result.second.isUnderlined());
+    lua_settable(L, -3);
+
+    lua_pushstring(L, "silenced");
+    lua_pushboolean(L, result.second.isSilenced());
     lua_settable(L, -3);
 
     lua_pushstring(L, "underlineStyle");
@@ -4853,6 +4873,23 @@ int TLuaInterpreter::setSaveCommandHistory(lua_State* L)
     const QString commandLineName{name};
     if (!host.consoleFrontend()->setCommandLineSavesHistory(commandLineName, saveCommands)) {
         return commandLineNotFound(L, commandLineName);
+    }
+    lua_pushboolean(L, true);
+    return 1;
+}
+
+// Documentation: https://wiki.mudlet.org/w/Manual:Lua_Functions#setSilenced
+int TLuaInterpreter::setSilenced(lua_State* L)
+{
+    const char* windowName = "";
+    int s = 1;
+    if (lua_gettop(L) > 1) { // Have more than one argument so first must be a console name
+        windowName = WINDOW_NAME(L, s++);
+    }
+    const bool isAttributeEnabled = getVerifiedBool(L, __func__, s, "enable silencing");
+    const QString consoleName{windowName};
+    if (!getHostFromLua(L).setWindowDisplayAttributes(consoleName, TChar::Silenced, isAttributeEnabled)) {
+        return windowNotFound(L, consoleName);
     }
     lua_pushboolean(L, true);
     return 1;

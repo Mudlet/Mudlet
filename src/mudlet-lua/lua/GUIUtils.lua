@@ -1674,9 +1674,14 @@ function xEcho(style, func, ...)
     local result = processedEchoToHTML(t, reset)
     return echo(win, result)
   else
+    -- resetFormat() turns silencing off, which a cecho() inside setSilenced(true) must keep
+    local silenced = getSilenced(win)
     local reset, resetError = resetFormat(win)
     if not reset then
       return nil, resetError
+    end
+    if silenced then
+      setSilenced(win, true)
     end
     local t = _Echos.Process(str, style)
     for _, v in ipairs(t) do
@@ -1712,6 +1717,9 @@ function xEcho(style, func, ...)
         setOverline(win, false)
       elseif v == "\27reset" then
         resetFormat(win)
+        if silenced then
+          setSilenced(win, true)
+        end
       else
         if plain then
           _G[func](win, v)
@@ -1738,6 +1746,9 @@ function xEcho(style, func, ...)
       end
     end
     resetFormat(win)
+    if silenced then
+      setSilenced(win, true)
+    end
     return true
   end
 end
@@ -1793,6 +1804,59 @@ end
 function cecho(...)
   return xEcho("Color", "echo", ...)
 end
+
+
+-- Builds a function that writes one text to the main console with setSilenced() on, then puts
+-- silencing back as it was, even when the write raises an error
+local function silentWriter(name, write)
+  return function(...)
+    local count = select("#", ...)
+    if count ~= 1 then
+      error(string.format("%s: exactly one argument expected, got %d!", name, count), 2)
+    end
+    local text = ...
+    if type(text) == "number" then
+      text = tostring(text)
+    elseif type(text) ~= "string" then
+      error(string.format("%s: bad argument #1 type (text as string expected, got %s!)", name, type(text)), 2)
+    end
+    -- setSilenced() also silences the selection, which is not what is being written
+    deselect()
+    local wasSilenced = getSilenced()
+    setSilenced(true)
+    local ok, err = pcall(_G[write], text)
+    setSilenced(wasSilenced)
+    if not ok then
+      error(err, 0)
+    end
+    return true
+  end
+end
+
+--- Echoes text to the main console without a screen reader announcement, keeping the text in the buffer.
+--- Clears the main console's selection, as cecho() does.
+--- @param text string or number to display; accepts exactly one argument
+--- @return true
+--- @see setSilenced
+silentEcho = silentWriter("silentEcho", "echo")
+
+--- cecho() to the main console without a screen reader announcement, keeping the text in the buffer.
+--- @param text string or number to display; accepts exactly one argument
+--- @return true
+--- @see silentEcho
+silentCecho = silentWriter("silentCecho", "cecho")
+
+--- decho() to the main console without a screen reader announcement, keeping the text in the buffer.
+--- @param text string or number to display; accepts exactly one argument
+--- @return true
+--- @see silentEcho
+silentDecho = silentWriter("silentDecho", "decho")
+
+--- hecho() to the main console without a screen reader announcement, keeping the text in the buffer.
+--- @param text string or number to display; accepts exactly one argument
+--- @return true
+--- @see silentEcho
+silentHecho = silentWriter("silentHecho", "hecho")
 
 
 --- Inserts string with embedded hex color information.

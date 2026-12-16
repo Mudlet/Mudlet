@@ -154,7 +154,7 @@ public:
         // Outside TestMask, so only an app embedding Mudlet reads it:
         BoldAsked = 0x4000000,        // 0000 0100 0000 0000 0000 0000 0000 0000
         // Screen-reader-only attribute: silenced characters are omitted during verbalization.
-        // Outside TestMask, so it does not affect painting or display attribute matching.
+        // Outside TestMask, so it does not affect painting or display attribute matching:
         Silenced = 0x8000000
     };
     // clang-format on
@@ -249,6 +249,8 @@ public:
     QRgb foregroundRgba() const { return mFgColor; }
     QRgb backgroundRgba() const { return mBgColor; }
     AttributeFlags allDisplayAttributes() const { return mFlags & TestMask; }
+    // What a write in this format gives its text: the display attributes and Silenced
+    AttributeFlags writtenAttributes() const { return mFlags & (TestMask | Silenced); }
     void select() { mFlags |= Selected; }
     void deselect() { mFlags &= ~Selected; }
     bool isSelected() const { return mFlags & Selected; }
