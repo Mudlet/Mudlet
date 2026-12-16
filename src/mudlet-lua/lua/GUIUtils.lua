@@ -1819,11 +1819,13 @@ local function silentWriter(name, write)
     elseif type(text) ~= "string" then
       error(string.format("%s: bad argument #1 type (text as string expected, got %s!)", name, type(text)), 2)
     end
-    -- setSilenced() also silences the selection, which is not what is being written
+    -- setSilenced() also changes the selection, which is not what is being written, and an event
+    -- handler the write runs can make a new one
     deselect()
     local wasSilenced = getSilenced()
     setSilenced(true)
     local ok, err = pcall(_G[write], text)
+    deselect()
     setSilenced(wasSilenced)
     if not ok then
       error(err, 0)

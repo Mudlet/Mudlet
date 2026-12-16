@@ -186,6 +186,25 @@ describe("Tests silentEcho", function()
     assert.is_true(getSilenced())
   end)
 
+  it("leaves a selection made during the write as it was", function()
+    echo("open")
+    setSilenced(true)
+    echo("shut\n")
+    setSilenced(false)
+    local line = getLastLineNumber("main") - 1
+    local realEcho = _G.echo
+    finally(function() _G.echo = realEcho end)
+    _G.echo = function(...)
+      moveCursor("main", 0, line)
+      selectSection("main", 0, 8)
+      moveCursorEnd("main")
+      return realEcho(...)
+    end
+    silentEcho("quiet\n")
+    _G.echo = realEcho
+    assert.are.same(marksOf("aaaaSSSS"), silencedColumns("main", line))
+  end)
+
   it("leaves a selection made beforehand as it was", function()
     echo("open")
     setSilenced(true)
