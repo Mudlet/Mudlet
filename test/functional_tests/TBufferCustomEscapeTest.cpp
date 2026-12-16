@@ -16,6 +16,8 @@
 #include "HostManager.h"
 #include "MudletInstanceCoordinator.h"
 #include "TBuffer.h"
+#include "TBuffer.h"
+#include "TMainConsole.h"
 #include "mudlet.h"
 
 class TBufferCustomEscapeTest : public QObject
@@ -77,10 +79,27 @@ private slots:
     {
         mpHost->setCustomEscapeDelimiters(QStringLiteral("\x1b<"), QStringLiteral("\x1b>"), QStringLiteral("\x1b|"));
 
-        const QString input = QStringLiteral("\x1b<20FFFFFF\x1b|Outer \x1b<20FF0000\x1b|Inner\x1b>20 Back\x1b>20\n");
-        const QString visible = feedServerStream(input);
+        // Split across TCP chunks to verify ANSI SGR preservation across chunk boundaries
+        std::string chunk1 = "\x1b<20FFFFFF\x1b|Outer \x1b<20FF0000\x1b|In";
+        std::string chunk2 = "ner\x1b>20 Back\x1b>20\n";
+        mpBuffer->translateToPlainText(chunk1, true);
+        mpBuffer->translateToPlainText(chunk2, true);
 
-        QCOMPARE(visible, QStringLiteral("Outer Inner Back\n"));
+        const std::string combined = chunk1 + chunk2;
+        QCOMPARE(combined, std::string("\x1b[38;2;255;255;255mOuter \x1b[38;2;255;0;0mInner\x1b[0;38;2;255;255;255m Back\x1b[0m\n"));
+
+        auto* model = mpHost->mainConsoleModelOrNull();
+        QVERIFY(model);
+        model->buffer.clear();
+        std::string p1 = "\x1b<20FFFFFF\x1b|Outer \x1b<20FF0000\x1b|In";
+        std::string p2 = "ner\x1b>20 Back\x1b>20\n";
+        model->buffer.translateToPlainText(p1, true);
+        model->buffer.translateToPlainText(p2, true);
+
+        const auto& line = model->buffer.buffer.at(0);
+        QCOMPARE(line.at(0).foreground(), QColor(0xFF, 0xFF, 0xFF));
+        QCOMPARE(line.at(6).foreground(), QColor(0xFF, 0x00, 0x00));
+        QCOMPARE(line.at(12).foreground(), QColor(0xFF, 0xFF, 0xFF));
     }
 
 

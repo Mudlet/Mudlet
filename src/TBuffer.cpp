@@ -11420,119 +11420,160 @@ TChar TBuffer::restingCharacter(const TChar& character, const int line, const in
 
 // Returns true for visual formatting codes that execute on the C++ hotpath
 // without allocating a TEvent or crossing into Lua.
-bool TBuffer::isInlineVisualTag(const QString& code) const
+bool TBuffer::isInlineVisualTag(std::string_view code) const
 {
-    return code == QLatin1String("00")     // Full reset
-           || code == QLatin1String("20")  // Foreground RGB hex
-           || code == QLatin1String("21")  // Background RGB hex
-           || code == QLatin1String("22")  // Bold
-           || code == QLatin1String("23")  // Italic
-           || code == QLatin1String("24")  // Underline
-           || code == QLatin1String("25")  // Blink
-           || code == QLatin1String("29"); // Reset text colors/attributes
+    return code == "00"     // Full reset
+           || code == "20"  // Foreground RGB hex
+           || code == "21"  // Background RGB hex
+           || code == "22"  // Bold
+           || code == "23"  // Italic
+           || code == "24"  // Underline
+           || code == "25"  // Blink
+           || code == "29"; // Reset text colors/attributes
 }
 
-// Applies an opening visual tag directly to TBuffer's active TChar rendering properties.
-void TBuffer::applyCustomVisualOpen(const QString& code, const QString& arg)
+void TBuffer::appendCustomStyleAnsi(const CustomStyleState& style, std::string& out) const
 {
-    if (code == QLatin1String("00") || code == QLatin1String("29")) {
-        // Reset all stacked styles and revert to profile default colors.
-        mCustomStyleStack.clear();
-        mIsDefaultColor = true;
-        resetColors();
-        mBold = false;
-        mItalics = false;
-        mUnderline = false;
-        mBlink = false;
+    out.append("\x1b[0");
+    if (style.bold) {
+        out.append(";1");
+    }
+    if (style.italics) {
+        out.append(";3");
+    }
+    if (style.underline) {
+        out.append(";4");
+    }
+    if (style.blink) {
+        out.append(";5");
+    }
+    if (style.hasFg && style.fgColor.isValid()) {
+        out.append(";38;2;" + std::to_string(style.fgColor.red()) + ";" + std::to_string(style.fgColor.green()) + ";" + std::to_string(style.fgColor.blue()));
+    }
+    if (style.hasBg && style.bgColor.isValid()) {
+        out.append(";48;2;" + std::to_string(style.bgColor.red()) + ";" + std::to_string(style.bgColor.green()) + ";" + std::to_string(style.bgColor.blue()));
+    }
+    out.push_back('m');
+}
 
-        // If nested inside an active channel frame (e.g., ESC<10), emit reset tag for Lua hecho().
+void TBuffer::applyCustomVisualOpen(std::string_view code, std::string_view arg, std::string& visibleOut)
+{
+    if (code == "00" || code == "29") {
+        mCustomStyleStack.clear();
         if (!mCustomEscapeStack.isEmpty()) {
-            mCustomEscapeStack.last().body.append(QStringLiteral("#r"));
+            if (mCustomEscapeStack.last().body.size() + 2 <= scmMaxCustomBodyBytes) {
+                mCustomEscapeStack.last().body.append("#r");
+            }
+        } else {
+            visibleOut.append("\x1b[0m");
         }
         return;
     }
 
-    // Save current style on the stack so closing tag (ESC>20..25) pops back to outer style.
-    mCustomStyleStack.append(CustomStyleState{mForeGroundColor, mForeGroundColorLight, mBackGroundColor, mIsDefaultColor, mBold, mItalics, mUnderline, mBlink});
+    CustomStyleState next = mCustomStyleStack.isEmpty() ? CustomStyleState{} : mCustomStyleStack.last();
 
-    if (code == QLatin1String("20")) {
-        // Set foreground RGB color from 6-digit hex string (e.g., "FF0000" -> #FF0000).
-        const QColor parsed = QColor::fromString(QLatin1Char('#') + arg);
+    if (code == "20") {
+        const QString hex = QString::fromLatin1(arg.data(), static_cast<qsizetype>(arg.size())).left(6);
+        const QColor parsed = QColor::fromString(QLatin1Char('#') + hex);
         if (parsed.isValid()) {
-            mIsDefaultColor = false;
-            mForeGroundColor = parsed;
-            mForeGroundColorLight = parsed;
+            next.hasFg = true;
+            next.fgColor = parsed;
             if (!mCustomEscapeStack.isEmpty()) {
-                // Inject Mudlet hecho foreground hex tag (#RRGGBB) directly into captured channel text.
-                mCustomEscapeStack.last().body.append(QLatin1Char('#') + arg.left(6));
+                if (mCustomEscapeStack.last().body.size() + 7 <= scmMaxCustomBodyBytes) {
+                    mCustomEscapeStack.last().body.push_back('#');
+                    mCustomEscapeStack.last().body.append(arg.substr(0, 6));
+                }
+            } else {
+                visibleOut.append("\x1b[38;2;" + std::to_string(parsed.red()) + ";" + std::to_string(parsed.green()) + ";" + std::to_string(parsed.blue()) + "m");
             }
         }
-    } else if (code == QLatin1String("21")) {
-        // Set background RGB color from 6-digit hex string.
-        const QColor parsed = QColor::fromString(QLatin1Char('#') + arg);
+    } else if (code == "21") {
+        const QString hex = QString::fromLatin1(arg.data(), static_cast<qsizetype>(arg.size())).left(6);
+        const QColor parsed = QColor::fromString(QLatin1Char('#') + hex);
         if (parsed.isValid()) {
-            mIsDefaultColor = false;
-            mBackGroundColor = parsed;
+            next.hasBg = true;
+            next.bgColor = parsed;
             if (!mCustomEscapeStack.isEmpty()) {
-                // Inject Mudlet hecho background hex tag (#,RRGGBB).
-                mCustomEscapeStack.last().body.append(QStringLiteral("#,") + arg.left(6));
+                if (mCustomEscapeStack.last().body.size() + 8 <= scmMaxCustomBodyBytes) {
+                    mCustomEscapeStack.last().body.append("#,");
+                    mCustomEscapeStack.last().body.append(arg.substr(0, 6));
+                }
+            } else {
+                visibleOut.append("\x1b[48;2;" + std::to_string(parsed.red()) + ";" + std::to_string(parsed.green()) + ";" + std::to_string(parsed.blue()) + "m");
             }
         }
-    } else if (code == QLatin1String("22")) {
-        mBold = true;
-    } else if (code == QLatin1String("23")) {
-        mItalics = true;
-    } else if (code == QLatin1String("24")) {
-        mUnderline = true;
-    } else if (code == QLatin1String("25")) {
-        mBlink = true;
+    } else if (code == "22") {
+        next.bold = true;
+        if (mCustomEscapeStack.isEmpty()) {
+            visibleOut.append("\x1b[1m");
+        }
+    } else if (code == "23") {
+        next.italics = true;
+        if (mCustomEscapeStack.isEmpty()) {
+            visibleOut.append("\x1b[3m");
+        }
+    } else if (code == "24") {
+        next.underline = true;
+        if (mCustomEscapeStack.isEmpty()) {
+            visibleOut.append("\x1b[4m");
+        }
+    } else if (code == "25") {
+        next.blink = true;
+        if (mCustomEscapeStack.isEmpty()) {
+            visibleOut.append("\x1b[5m");
+        }
+    }
+
+    if (mCustomStyleStack.size() < scmMaxCustomNestingDepth) {
+        mCustomStyleStack.append(next);
     }
 }
 
-// Restores the previous style state when a visual tag closes (e.g., ESC>20).
-void TBuffer::applyCustomVisualClose(const QString& code)
+void TBuffer::applyCustomVisualClose(std::string_view code, std::string& visibleOut)
 {
-    if (code == QLatin1String("00") || code == QLatin1String("29")) {
+    if (code == "00" || code == "29") {
         mCustomStyleStack.clear();
-        mIsDefaultColor = true;
-        resetColors();
-        mBold = false;
-        mItalics = false;
-        mUnderline = false;
-        mBlink = false;
         if (!mCustomEscapeStack.isEmpty()) {
-            mCustomEscapeStack.last().body.append(QStringLiteral("#r"));
+            if (mCustomEscapeStack.last().body.size() + 2 <= scmMaxCustomBodyBytes) {
+                mCustomEscapeStack.last().body.append("#r");
+            }
+        } else {
+            visibleOut.append("\x1b[0m");
         }
         return;
     }
 
     if (!mCustomStyleStack.isEmpty()) {
-        const CustomStyleState prev = mCustomStyleStack.takeLast();
-        mForeGroundColor = prev.fgColor;
-        mForeGroundColorLight = prev.fgColorLight;
-        mBackGroundColor = prev.bgColor;
-        mIsDefaultColor = prev.isDefaultColor;
-        mBold = prev.bold;
-        mItalics = prev.italics;
-        mUnderline = prev.underline;
-        mBlink = prev.blink;
+        mCustomStyleStack.removeLast();
+    }
 
-        // Restore outer foreground color inside channel frames for Lua hecho().
-        if (!mCustomEscapeStack.isEmpty() && (code == QLatin1String("20") || code == QLatin1String("21"))) {
-            if (prev.isDefaultColor) {
-                mCustomEscapeStack.last().body.append(QStringLiteral("#r"));
+    if (!mCustomEscapeStack.isEmpty()) {
+        if (code == "20" || code == "21") {
+            if (mCustomStyleStack.isEmpty() || !mCustomStyleStack.last().hasFg) {
+                if (mCustomEscapeStack.last().body.size() + 2 <= scmMaxCustomBodyBytes) {
+                    mCustomEscapeStack.last().body.append("#r");
+                }
             } else {
-                mCustomEscapeStack.last().body.append(prev.fgColor.name(QColor::HexRgb));
+                const QByteArray hex = mCustomStyleStack.last().fgColor.name(QColor::HexRgb).toLatin1();
+                if (mCustomEscapeStack.last().body.size() + static_cast<size_t>(hex.size()) <= scmMaxCustomBodyBytes) {
+                    mCustomEscapeStack.last().body.append(hex.constData(), static_cast<size_t>(hex.size()));
+                }
             }
         }
+    } else if (mCustomStyleStack.isEmpty()) {
+        visibleOut.append("\x1b[0m");
+    } else {
+        appendCustomStyleAnsi(mCustomStyleStack.last(), visibleOut);
     }
 }
+
 
 void TBuffer::resetCustomEscapeState()
 {
     mCustomEscapeCarry.clear();
     mCustomHeaderBuffer.clear();
     mReadingCustomOpenHeader = false;
+    mReadingCustomCloseHeader = false;
     mCustomEscapeStack.clear();
     mCustomStyleStack.clear();
 }
@@ -11545,34 +11586,41 @@ bool TBuffer::processCustomEscapeStream(std::string& incoming)
         return false;
     }
 
-    const QString openSeq = mpHost->getCustomEscapeOpen();   // e.g., "\x1b<"
-    const QString closeSeq = mpHost->getCustomEscapeClose(); // e.g., "\x1b>"
-    const QString argSep = mpHost->getCustomEscapeArgSep();  // e.g., "\x1b|"
+    const std::string openSeq = mpHost->getCustomEscapeOpen().toUtf8().toStdString();
+    const std::string closeSeq = mpHost->getCustomEscapeClose().toUtf8().toStdString();
+    const std::string argSep = mpHost->getCustomEscapeArgSep().toUtf8().toStdString();
 
-    // Convert incoming UTF-8 bytes and prepend any incomplete delimiter bytes from the previous packet.
-    QString stream = mCustomEscapeCarry + QString::fromUtf8(incoming.data(), static_cast<qsizetype>(incoming.size()));
+    if (openSeq.empty() || closeSeq.empty()) {
+        return false;
+    }
+
+    std::string stream;
+    stream.reserve(mCustomEscapeCarry.size() + incoming.size());
+    stream.append(mCustomEscapeCarry);
+    stream.append(incoming);
     mCustomEscapeCarry.clear();
 
-    QString visibleOut;
+    std::string visibleOut;
     visibleOut.reserve(stream.size());
 
-    const int maxDelimLen = std::max({openSeq.size(), closeSeq.size(), argSep.size()});
-    int i = 0;
-    const int n = stream.size();
+    const size_t maxDelimLen = std::max({openSeq.size(), closeSeq.size(), argSep.size()});
+    const std::string_view sv(stream);
+    size_t i = 0;
+    const size_t n = sv.size();
 
     while (i < n) {
-        // TCP Fragmentation Guard:
-        // Hold trailing partial delimiter prefixes until the next packet completes them.
+        // TCP Fragmentation Guard: hold trailing partial delimiter prefixes until the next packet.
         if (n - i < maxDelimLen) {
-            const QString tail = stream.mid(i);
-            if (openSeq.startsWith(tail) || closeSeq.startsWith(tail) || (!argSep.isEmpty() && argSep.startsWith(tail))) {
-                mCustomEscapeCarry = tail;
+            const std::string_view tail = sv.substr(i);
+            const bool isPrefix = openSeq.starts_with(tail) || closeSeq.starts_with(tail) || (!argSep.empty() && argSep.starts_with(tail));
+            if (isPrefix) {
+                mCustomEscapeCarry.assign(tail.data(), tail.size());
                 break;
             }
         }
 
         // State Transition 1: Opening delimiter matched (e.g., ESC<)
-        if (stream.mid(i, openSeq.size()) == openSeq) {
+        if (sv.substr(i, openSeq.size()) == openSeq) {
             i += openSeq.size();
             mReadingCustomOpenHeader = true;
             mReadingCustomCloseHeader = false;
@@ -11581,42 +11629,44 @@ bool TBuffer::processCustomEscapeStream(std::string& incoming)
         }
 
         // State Transition 2: Argument separator matched while reading opening header (e.g., ESC|)
-        if (mReadingCustomOpenHeader && !argSep.isEmpty() && stream.mid(i, argSep.size()) == argSep) {
+        if (mReadingCustomOpenHeader && !argSep.empty() && sv.substr(i, argSep.size()) == argSep) {
             i += argSep.size();
-            const QString code = mCustomHeaderBuffer.left(2);
-            const QString arg = mCustomHeaderBuffer.mid(2);
+            const std::string code = mCustomHeaderBuffer.substr(0, 2);
+            const std::string arg = mCustomHeaderBuffer.size() > 2 ? mCustomHeaderBuffer.substr(2) : std::string();
             mReadingCustomOpenHeader = false;
             mCustomHeaderBuffer.clear();
 
             if (isInlineVisualTag(code)) {
-                applyCustomVisualOpen(code, arg);
-            } else {
-                mCustomEscapeStack.append(CustomEscapeFrame{code, arg, QString(), true});
+                applyCustomVisualOpen(code, arg, visibleOut);
+            } else if (mCustomEscapeStack.size() < scmMaxCustomNestingDepth) {
+                mCustomEscapeStack.append(CustomEscapeFrame{code, arg, std::string(), true});
             }
             continue;
         }
 
         // State Transition 3: Closing delimiter matched (e.g., ESC>)
-        if (stream.mid(i, closeSeq.size()) == closeSeq) {
+        if (sv.substr(i, closeSeq.size()) == closeSeq) {
             i += closeSeq.size();
 
             if (mReadingCustomOpenHeader) {
-                const QString code = mCustomHeaderBuffer.left(2);
-                const QString inlinePayload = mCustomHeaderBuffer.mid(2);
+                const std::string code = mCustomHeaderBuffer.substr(0, 2);
+                const std::string inlinePayload = mCustomHeaderBuffer.size() > 2 ? mCustomHeaderBuffer.substr(2) : std::string();
                 mReadingCustomOpenHeader = false;
                 mCustomHeaderBuffer.clear();
 
                 if (isInlineVisualTag(code)) {
-                    applyCustomVisualOpen(code, QString());
-                    if (!inlinePayload.isEmpty()) {
+                    applyCustomVisualOpen(code, std::string_view(), visibleOut);
+                    if (!inlinePayload.empty()) {
                         if (!mCustomEscapeStack.isEmpty()) {
-                            mCustomEscapeStack.last().body.append(inlinePayload);
+                            if (mCustomEscapeStack.last().body.size() + inlinePayload.size() <= scmMaxCustomBodyBytes) {
+                                mCustomEscapeStack.last().body.append(inlinePayload);
+                            }
                         } else {
                             visibleOut.append(inlinePayload);
                         }
                     }
-                } else {
-                    mCustomEscapeStack.append(CustomEscapeFrame{code, QString(), inlinePayload, false});
+                } else if (mCustomEscapeStack.size() < scmMaxCustomNestingDepth) {
+                    mCustomEscapeStack.append(CustomEscapeFrame{code, std::string(), inlinePayload, false});
                 }
             }
 
@@ -11625,31 +11675,42 @@ bool TBuffer::processCustomEscapeStream(std::string& incoming)
             continue;
         }
 
-        // State Transition 4: Consume single character based on active parser state
-        const QChar ch = stream.at(i++);
-        if (ch == QChar::ReplacementCharacter) {
-            continue;
-        }
+        // State Transition 4: Consume single byte based on active parser state
+        const char ch = sv[i++];
 
         if (mReadingCustomOpenHeader) {
-            mCustomHeaderBuffer.append(ch);
+            if (mCustomHeaderBuffer.size() < scmMaxCustomHeaderBytes) {
+                mCustomHeaderBuffer.push_back(ch);
+            } else {
+                // Header exceeded safety limit: recover by flushing buffered bytes as plain text.
+                mReadingCustomOpenHeader = false;
+                if (!mCustomEscapeStack.isEmpty()) {
+                    if (mCustomEscapeStack.last().body.size() + mCustomHeaderBuffer.size() + 1 <= scmMaxCustomBodyBytes) {
+                        mCustomEscapeStack.last().body.append(mCustomHeaderBuffer);
+                        mCustomEscapeStack.last().body.push_back(ch);
+                    }
+                } else {
+                    visibleOut.append(mCustomHeaderBuffer);
+                    visibleOut.push_back(ch);
+                }
+                mCustomHeaderBuffer.clear();
+            }
         } else if (mReadingCustomCloseHeader) {
-            mCustomHeaderBuffer.append(ch);
+            mCustomHeaderBuffer.push_back(ch);
             if (mCustomHeaderBuffer.size() == 2) {
-                const QString closeCode = mCustomHeaderBuffer;
+                const std::string closeCode = mCustomHeaderBuffer;
                 mReadingCustomCloseHeader = false;
                 mCustomHeaderBuffer.clear();
 
                 if (isInlineVisualTag(closeCode)) {
-                    applyCustomVisualClose(closeCode);
+                    applyCustomVisualClose(closeCode, visibleOut);
                 } else if (!mCustomEscapeStack.isEmpty()) {
                     CustomEscapeFrame completed = mCustomEscapeStack.takeLast();
                     emitCustomEscapeEvent(completed);
 
-                    // Keep visible label text for inline hyperlink (30) and command/exit link (31) tags
-                    const bool isInlineLink = (completed.code == QLatin1String("30") || completed.code == QLatin1String("31"));
+                    const bool isInlineLink = (completed.code == "30" || completed.code == "31");
                     if (!mCustomEscapeStack.isEmpty()) {
-                        if (isInlineLink) {
+                        if (isInlineLink && mCustomEscapeStack.last().body.size() + completed.body.size() <= scmMaxCustomBodyBytes) {
                             mCustomEscapeStack.last().body.append(completed.body);
                         }
                     } else if (isInlineLink) {
@@ -11658,27 +11719,30 @@ bool TBuffer::processCustomEscapeStream(std::string& incoming)
                 }
             }
         } else if (!mCustomEscapeStack.isEmpty()) {
-            // Strip any embedded ANSI CSI sequences (e.g., ESC[36m, ESC[0m) inside captured frames
-            // so MiniConsole::hecho() never displays raw "[36m" codes.
-            if (ch == QLatin1Char('\x1b') && i < n && stream.at(i) == QLatin1Char('[')) {
-                ++i; // skip '['
+            // Strip any embedded ANSI CSI sequences inside captured frames so MiniConsole::hecho()
+            // never displays raw "[36m" codes.
+            if (ch == '\x1b' && i < n && sv[i] == '[') {
+                ++i;
                 while (i < n) {
-                    const QChar csiCh = stream.at(i++);
-                    if (csiCh >= QLatin1Char('@') && csiCh <= QLatin1Char('~')) {
-                        break; // reached final CSI command byte (e.g. 'm')
+                    const char csiCh = sv[i++];
+                    if (csiCh >= '@' && csiCh <= '~') {
+                        break;
                     }
                 }
+            } else if (mCustomEscapeStack.last().body.size() < scmMaxCustomBodyBytes) {
+                mCustomEscapeStack.last().body.push_back(ch);
             } else {
-                // Keep literal '#' as single '#' because MiniConsole::hecho() prints '#' directly
-                mCustomEscapeStack.last().body.append(ch);
+                // Frame body exceeded safety limit: flush and drop runaway frame to bound memory.
+                CustomEscapeFrame overflowed = mCustomEscapeStack.takeLast();
+                visibleOut.append(overflowed.body);
+                visibleOut.push_back(ch);
             }
         } else {
-            visibleOut.append(ch);
+            visibleOut.push_back(ch);
         }
     }
 
-
-    incoming = visibleOut.toUtf8().toStdString();
+    incoming = std::move(visibleOut);
     return true;
 }
 
@@ -11690,7 +11754,10 @@ void TBuffer::emitCustomEscapeEvent(const CustomEscapeFrame& frame)
     }
 
     TEvent event{};
-    event.mArgumentList = {QStringLiteral("sysCustomEscapeEvent"), frame.code, frame.arg, frame.body};
+    event.mArgumentList = {QStringLiteral("sysCustomEscapeEvent"),
+                           QString::fromUtf8(frame.code.data(), static_cast<qsizetype>(frame.code.size())),
+                           QString::fromUtf8(frame.arg.data(), static_cast<qsizetype>(frame.arg.size())),
+                           QString::fromUtf8(frame.body.data(), static_cast<qsizetype>(frame.body.size()))};
     event.mArgumentTypeList = {ARGUMENT_TYPE_STRING, ARGUMENT_TYPE_STRING, ARGUMENT_TYPE_STRING, ARGUMENT_TYPE_STRING};
     mpHost->raiseEvent(event);
 }
