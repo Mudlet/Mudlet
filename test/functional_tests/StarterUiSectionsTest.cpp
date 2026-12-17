@@ -563,6 +563,42 @@ private slots:
         QVERIFY2(luaTrue(host, qsl("killTimer(__ui.timer) == false")), "the timer looking for the map outlived the package");
     }
 
+    void test_everyFormOfAnInterfaceOfferPausesTheLookForAMap_data()
+    {
+        QTest::addColumn<QByteArray>("message");
+        QTest::newRow("GMCP, JSON") << QByteArray("\xff\xfa\xc9"
+                                                  "Client.GUI {\"version\": \"1\", \"url\": \"%1\"}\xff\xf0");
+        QTest::newRow("GMCP, raw telnet") << QByteArray("\xff\xfa\xc9"
+                                                        "Client.GUI 1\n%1\xff\xf0");
+        QTest::newRow("ATCP") << QByteArray("\xff\xfa\xc8"
+                                            "Client.GUI 1\n%1\xff\xf0");
+    }
+
+    // The whole way from the game's message to an installed interface that opens
+    // its own map window
+    void test_everyFormOfAnInterfaceOfferPausesTheLookForAMap()
+    {
+        QFETCH(QByteArray, message);
+        Host* host = startProfileWithDock();
+        QVERIFY(host);
+        QVERIFY2(luaTrue(host, qsl("BaseUI.mapPollTimer ~= nil")), "the map section does not look for a map, so this covers nothing");
+
+        QTemporaryDir dir;
+        QFile package(dir.filePath(qsl("offered-gui.xml")));
+        QVERIFY(package.open(QIODevice::WriteOnly));
+        package.write(R"(<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE MudletPackage>
+<MudletPackage version="1.001"><ScriptPackage><Script isActive="yes" isFolder="no"><name>offered-gui</name><packageName></packageName>
+<script>offeredGuiSawPoll = BaseUI.mapPollTimer ~= nil</script><eventHandlerList/></Script></ScriptPackage></MudletPackage>
+)");
+        package.close();
+
+        mpServer->sendRaw(message.replace("%1", QUrl::fromLocalFile(package.fileName()).toEncoded()));
+        QTRY_VERIFY2_WITH_TIMEOUT(luaQuiet(host, qsl("BaseUI.dormant()")), "the offered interface was not installed", 10000);
+        QVERIFY2(luaTrue(host, qsl("offeredGuiSawPoll == false")), "the map section still looked for a map while the game's interface installed");
+        QVERIFY2(luaTrue(host, qsl("BaseUI.map == nil and openMapWidget() == true")), "the game's interface could not open its own map window");
+    }
+
     // A game offers its interface at every login, and an offer of the version
     // already there installs nothing and raises nothing. The wait is cut short here.
     void test_anOfferThatInstallsNothingOnlyPausesTheLookForAMap()
