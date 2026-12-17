@@ -470,6 +470,131 @@ private slots:
         QTRY_VERIFY2(luaTrue(host, qsl("BaseUI.mapPlaceholder.message:find('map basics', 1, true) ~= nil")), "the placeholder did not pick up the generic mapper once it was installed");
     }
 
+    // A mapping script makes rooms with addRoom() and raises nothing the dock
+    // listens for, so the map section has to look for them by itself
+    void test_theFirstRoomAScriptMakesBringsTheMapUp()
+    {
+        Host* host = startProfileWithDock();
+        QVERIFY(host);
+        mudlet::self()->show();
+        QVERIFY2(luaTrue(host, qsl("BaseUI.map == nil and BaseUI.mapPlaceholder ~= nil")), "this profile was expected to start with no map data");
+        QVERIFY(runLua(host, qsl("__ui = { timer = BaseUI.mapPollTimer }\naddRoom(1)")));
+
+        QTRY_VERIFY2_WITH_TIMEOUT(luaQuiet(host, qsl("BaseUI.map ~= nil")), "the room a script made never brought the map up", 5000);
+        QVERIFY2(luaTrue(host, qsl("BaseUI.map.container == BaseUI.sections.map.Inside and BaseUI.mapPlaceholder.hidden")), "the map did not take the placeholder's place in the map section");
+        QVERIFY(host->mainConsoleView()->mpMapper);
+        QTRY_VERIFY2(host->mapperShown() && !host->mainConsoleView()->mpMapper->visibleRegion().isEmpty(), "the map the first room brought up is not on screen");
+        QVERIFY2(luaTrue(host, qsl("BaseUI.mapPollTimer == nil and __ui.timer ~= nil and killTimer(__ui.timer) == false")), "the map section goes on looking for a map it already has");
+    }
+
+    // A profile has one embedded mapper for the session, so one a mapping script
+    // made, as the generic mapper's "map show" does, can be older than the dock
+    // and lie under it
+    void test_aMapperOlderThanTheDockComesUpOnTopOfIt()
+    {
+        startProfile();
+        Host* host = mudlet::self()->getActiveHost();
+        QVERIFY(host);
+        host->mEchoLuaErrors = true;
+        if (!host->mInstalledPackages.contains(qsl("mudlet-base-ui"))) {
+            auto [installed, message] = host->installPackage(qsl(":/packages/mudlet-base-ui/mudlet-base-ui.mpackage"), enums::PackageModuleType::Package, true);
+            QVERIFY2(installed, qPrintable(message));
+        }
+        mudlet::self()->show();
+        QVERIFY(runLua(host, qsl("createMapper(0, 0, 100, 100)")));
+        QPointer<dlgMapper> pMapper = host->mainConsoleView()->mpMapper.data();
+        QVERIFY(pMapper);
+        feedLine(host, qsl("Health:   3600/3600     Mana:     3400/3400"));
+        QVERIFY2(luaTrue(host, qsl("BaseUI.container ~= nil and BaseUI.map == nil")), "the dock did not come up with the placeholder, so this covers nothing");
+
+        QVERIFY(runLua(host, qsl("addRoom(1)")));
+        QTRY_VERIFY2_WITH_TIMEOUT(luaQuiet(host, qsl("BaseUI.map ~= nil")), "the first room did not bring the map up", 5000);
+        QCOMPARE(host->mainConsoleView()->mpMapper.data(), pMapper.data());
+        QWidget* pTop = pMapper->parentWidget()->childAt(pMapper->geometry().center());
+        QVERIFY2(pTop && (pTop == pMapper || pMapper->isAncestorOf(pTop)), "the map came up underneath the dock");
+    }
+
+    void test_aMapMadeBeforeTheDockComesUpOnTopOfItWhenTheDockIsBuilt()
+    {
+        startProfile();
+        Host* host = mudlet::self()->getActiveHost();
+        QVERIFY(host);
+        host->mEchoLuaErrors = true;
+        for (const QString& name : {qsl("generic_mapper"), qsl("mudlet-base-ui")}) {
+            if (!host->mInstalledPackages.contains(name)) {
+                auto [installed, message] = host->installPackage(qsl(":/packages/%1/%1.mpackage").arg(name), enums::PackageModuleType::Package, true);
+                QVERIFY2(installed, qPrintable(message));
+            }
+        }
+        mudlet::self()->show();
+        QVERIFY(runLua(host, qsl("map.eventHandler('sysInstall')\nmap.showMap()\naddRoom(1)")));
+        QPointer<dlgMapper> pMapper = host->mainConsoleView()->mpMapper.data();
+        QVERIFY2(pMapper, "the generic mapper made no map, so this covers nothing");
+        QVERIFY2(luaTrue(host, qsl("BaseUI.container == nil")), "the dock was already built, so this covers nothing");
+
+        feedLine(host, qsl("Health:   3600/3600     Mana:     3400/3400"));
+        QVERIFY2(luaTrue(host, qsl("BaseUI.map ~= nil and BaseUI.mapPlaceholder == nil")), "the dock did not come up with the map");
+        QCOMPARE(host->mainConsoleView()->mpMapper.data(), pMapper.data());
+        QWidget* pTop = pMapper->parentWidget()->childAt(pMapper->geometry().center());
+        QVERIFY2(pTop && (pTop == pMapper || pMapper->isAncestorOf(pTop)), "the map came up underneath the dock");
+    }
+
+    // Looking for the map only makes sense while the placeholder is on screen,
+    // and one timer at a time does it
+    void test_theMapIsOnlyLookedForWhileThePlaceholderIsOnScreen()
+    {
+        Host* host = startProfileWithDock();
+        QVERIFY(host);
+        QVERIFY2(luaTrue(host, qsl("BaseUI.mapPollTimer ~= nil")), "the map section does not look for a map while it shows the placeholder");
+        QVERIFY(runLua(host, qsl("__ui = { timer = BaseUI.mapPollTimer }\nBaseUI.layoutDock()\nBaseUI.layoutDock()")));
+        QVERIFY2(luaTrue(host, qsl("BaseUI.mapPollTimer == __ui.timer")), "laying the dock out again started another timer");
+
+        QVERIFY(runLua(host, qsl("BaseUI.hide()")));
+        QVERIFY2(luaTrue(host, qsl("BaseUI.mapPollTimer == nil and killTimer(__ui.timer) == false")), "the hidden interface goes on looking for a map");
+        QVERIFY(runLua(host, qsl("BaseUI.show()\n__ui.timer = BaseUI.mapPollTimer")));
+        QVERIFY2(luaTrue(host, qsl("__ui.timer ~= nil")), "showing the interface again did not look for the map again");
+
+        QVERIFY(runLua(host, qsl("BaseUI.standAside(nil, 'some-game-gui')")));
+        QVERIFY2(luaTrue(host, qsl("BaseUI.mapPollTimer == nil and killTimer(__ui.timer) == false")), "the interface goes on looking for a map while standing aside");
+        QVERIFY(runLua(host, qsl("BaseUI.show()\n__ui.timer = BaseUI.mapPollTimer")));
+        QVERIFY2(luaTrue(host, qsl("__ui.timer ~= nil")), "coming back from standing aside did not look for the map again");
+
+        QVERIFY2(host->uninstallPackage(qsl("mudlet-base-ui"), enums::PackageModuleType::Package), "the starter UI package would not uninstall");
+        QVERIFY2(luaTrue(host, qsl("killTimer(__ui.timer) == false")), "the timer looking for the map outlived the package");
+    }
+
+    // A game offers its interface at every login, and an offer of the version
+    // already there installs nothing and raises nothing. The wait is cut short here.
+    void test_anOfferThatInstallsNothingOnlyPausesTheLookForAMap()
+    {
+        Host* host = startProfileWithDock();
+        QVERIFY(host);
+        QVERIFY(runLua(host,
+                       qsl("__ui = { tempTimer = tempTimer }\n"
+                           "tempTimer = function(delay, ...) return __ui.tempTimer(delay == 60 and 0.1 or delay, ...) end\n"
+                           "raiseEvent('gmcp.Client.GUI', 'gmcp.Client.GUI')\n"
+                           "tempTimer = __ui.tempTimer")));
+        QVERIFY2(luaTrue(host, qsl("BaseUI.guiInstallPending ~= nil and not (BaseUI.mapPollTimer ~= nil)")), "the offer was not waited for, so this covers nothing");
+        QTRY_VERIFY2_WITH_TIMEOUT(luaQuiet(host, qsl("BaseUI.guiInstallPending == nil and BaseUI.mapPollTimer ~= nil")), "an offer that installed nothing left the map section unable to look for a map", 5000);
+    }
+
+    // A game's own interface arrives as gmcp.Client.GUI and only stands the
+    // starter UI aside once it has installed. One that loads its map while
+    // installing opens its own map window after, which a mapper made here in
+    // between would have refused it.
+    void test_aMapLoadedWhileTheGamesInterfaceInstallsIsLeftToIt()
+    {
+        Host* host = startProfileWithDock();
+        QVERIFY(host);
+        QVERIFY(runLua(host, qsl("raiseEvent('gmcp.Client.GUI', 'gmcp.Client.GUI')\naddRoom(1)")));
+        QVERIFY2(luaTrue(host, qsl("BaseUI.mapPollTimer == nil")), "the map section goes on looking for a map while the game's interface may be installing");
+        QTest::qWait(2500);
+        QVERIFY2(luaTrue(host, qsl("BaseUI.map == nil")), "the map section took the map while the game's interface was installing");
+        QVERIFY(runLua(host, qsl("raiseEvent('sysServerGuiInstalled', 'some-game-gui')")));
+        QVERIFY2(luaTrue(host, qsl("BaseUI.dormant() and BaseUI.map == nil and BaseUI.mapPollTimer == nil")), "the starter UI did not leave the map to the game's interface");
+        QVERIFY2(luaTrue(host, qsl("openMapWidget() == true")), "the game's interface could not open its own map window");
+    }
+
     // Every floating section is parented to the window rather than to the dock,
     // so hiding the dock leaves them all behind unless each is hidden in its
     // own right.
