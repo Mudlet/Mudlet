@@ -86,7 +86,7 @@ private slots:
         mpBuffer->translateToPlainText(chunk2, true);
 
         const std::string combined = chunk1 + chunk2;
-        QCOMPARE(combined, std::string("\x1b[38;2;255;255;255mOuter \x1b[38;2;255;0;0mInner\x1b[0;38;2;255;255;255m Back\x1b[0m\n"));
+        QCOMPARE(combined, std::string("\x1b[38;2;255;255;255mOuter \x1b[38;2;255;0;0mInner\x1b[22m\x1b[23m\x1b[24m\x1b[25m\x1b[38;2;255;255;255m\x1b[49m Back\x1b[39m\n"));
 
         auto* model = mpHost->mainConsoleModelOrNull();
         QVERIFY(model);
@@ -140,7 +140,6 @@ private slots:
         const QString afterReconnect = feedServerStream(QStringLiteral("Welcome back!\n"));
         QCOMPARE(afterReconnect, QStringLiteral("Welcome back!\n"));
     }
-
 
     void cleanupTestCase()
     {

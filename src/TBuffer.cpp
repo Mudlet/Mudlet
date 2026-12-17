@@ -8003,7 +8003,6 @@ TChar TBuffer::currentFormat() const
 void TBuffer::clear()
 {
     mSilenceIncomingLines = false;
-    resetCustomEscapeState();
     // Clearing the display is not gagging: flush any deferred log text before
     // the deleteLines() calls below would discard it, so a received line that
     // was still pending for logging is not lost from the log file.
@@ -11434,26 +11433,20 @@ bool TBuffer::isInlineVisualTag(std::string_view code) const
 
 void TBuffer::appendCustomStyleAnsi(const CustomStyleState& style, std::string& out) const
 {
-    out.append("\x1b[0");
-    if (style.bold) {
-        out.append(";1");
-    }
-    if (style.italics) {
-        out.append(";3");
-    }
-    if (style.underline) {
-        out.append(";4");
-    }
-    if (style.blink) {
-        out.append(";5");
-    }
+    out.append(style.bold ? "\x1b[1m" : "\x1b[22m");
+    out.append(style.italics ? "\x1b[3m" : "\x1b[23m");
+    out.append(style.underline ? "\x1b[4m" : "\x1b[24m");
+    out.append(style.blink ? "\x1b[5m" : "\x1b[25m");
     if (style.hasFg && style.fgColor.isValid()) {
-        out.append(";38;2;" + std::to_string(style.fgColor.red()) + ";" + std::to_string(style.fgColor.green()) + ";" + std::to_string(style.fgColor.blue()));
+        out.append("\x1b[38;2;" + std::to_string(style.fgColor.red()) + ";" + std::to_string(style.fgColor.green()) + ";" + std::to_string(style.fgColor.blue()) + "m");
+    } else {
+        out.append("\x1b[39m");
     }
     if (style.hasBg && style.bgColor.isValid()) {
-        out.append(";48;2;" + std::to_string(style.bgColor.red()) + ";" + std::to_string(style.bgColor.green()) + ";" + std::to_string(style.bgColor.blue()));
+        out.append("\x1b[48;2;" + std::to_string(style.bgColor.red()) + ";" + std::to_string(style.bgColor.green()) + ";" + std::to_string(style.bgColor.blue()) + "m");
+    } else {
+        out.append("\x1b[49m");
     }
-    out.push_back('m');
 }
 
 void TBuffer::applyCustomVisualOpen(std::string_view code, std::string_view arg, std::string& visibleOut)
@@ -11572,13 +11565,25 @@ void TBuffer::applyCustomVisualClose(std::string_view code, std::string& visible
                 }
             }
         }
-    } else if (mCustomStyleStack.isEmpty()) {
-        visibleOut.append("\x1b[0m");
-    } else {
+        return;
+    }
+
+    if (!mCustomStyleStack.isEmpty()) {
         appendCustomStyleAnsi(mCustomStyleStack.last(), visibleOut);
+    } else if (code == "20") {
+        visibleOut.append("\x1b[39m");
+    } else if (code == "21") {
+        visibleOut.append("\x1b[49m");
+    } else if (code == "22") {
+        visibleOut.append("\x1b[22m");
+    } else if (code == "23") {
+        visibleOut.append("\x1b[23m");
+    } else if (code == "24") {
+        visibleOut.append("\x1b[24m");
+    } else if (code == "25") {
+        visibleOut.append("\x1b[25m");
     }
 }
-
 
 void TBuffer::resetCustomEscapeState()
 {
@@ -11692,10 +11697,12 @@ bool TBuffer::processCustomEscapeStream(std::string& incoming)
         const char ch = sv[i++];
 
         if (mReadingCustomOpenHeader) {
-            if (mCustomHeaderBuffer.size() < scmMaxCustomHeaderBytes) {
+            const bool isDataTag = (mCustomHeaderBuffer.size() >= 2 && !isInlineVisualTag(std::string_view(mCustomHeaderBuffer).substr(0, 2)));
+            const size_t maxAllowed = isDataTag ? scmMaxCustomBodyBytes : scmMaxCustomHeaderBytes;
+            if (mCustomHeaderBuffer.size() < maxAllowed) {
                 mCustomHeaderBuffer.push_back(ch);
             } else {
-                // Header exceeded safety limit: recover by flushing buffered bytes as plain text.
+                // Header/payload exceeded safety limit: recover by flushing buffered bytes as plain text.
                 mReadingCustomOpenHeader = false;
                 if (!mCustomEscapeStack.isEmpty()) {
                     if (mCustomEscapeStack.last().body.size() + mCustomHeaderBuffer.size() + 1 <= scmMaxCustomBodyBytes) {
@@ -11710,6 +11717,7 @@ bool TBuffer::processCustomEscapeStream(std::string& incoming)
             }
         } else if (mReadingCustomCloseHeader) {
             mCustomHeaderBuffer.push_back(ch);
+
             if (mCustomHeaderBuffer.size() == 2) {
                 const std::string closeCode = mCustomHeaderBuffer;
                 mReadingCustomCloseHeader = false;
