@@ -899,6 +899,62 @@ private slots:
         QVERIFY2(mapOpenEventCountIs(1), "the toolbar map action raised mapOpenEvent over an existing embedded mapper");
     }
 
+    // A script cannot destroy the embedded mapper widget, so deleting the
+    // Geyser.Mapper that put it on screen has to shrink it out of sight, and the
+    // next Geyser.Mapper has to be able to bring it back.
+    void test_deletingAnEmbeddedGeyserMapperTakesTheMapOffTheScreen()
+    {
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("__mapper = Geyser.Mapper:new({name = 'emcDeleted', x = 20, y = 30, width = 300, height = 200})")));
+        const QPointer<dlgMapper> pMapper = mpHost->mainConsoleView()->mpMapper;
+        QVERIFY2(pMapper, "Geyser.Mapper made no embedded mapper, so deleting it proves nothing");
+        QVERIFY2(pMapper->geometry() == QRect(20, 30, 300, 200), "the embedded mapper is not where Geyser.Mapper put it, so this covers nothing");
+
+        QVERIFY2(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("__mapper:delete()")), "deleting an embedded Geyser.Mapper raised a Lua error");
+        QVERIFY2(pMapper, "deleting the Geyser.Mapper destroyed the embedded mapper widget, which the next one needs");
+        QVERIFY2(pMapper->size() == QSize(0, 0),
+                 qPrintable(qsl("the map is still on screen at %1x%2 after the Geyser.Mapper that put it there was deleted").arg(pMapper->width()).arg(pMapper->height())));
+
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("__mapper = Geyser.Mapper:new({name = 'emcAgain', x = 40, y = 50, width = 250, height = 150})")));
+        QCOMPARE(mpHost->mainConsoleView()->mpMapper.data(), pMapper.data());
+        QVERIFY2(pMapper->geometry() == QRect(40, 50, 250, 150), "a new Geyser.Mapper did not bring the map back after the last one was deleted");
+    }
+
+    // Geyser.Container:delete() deletes a user window's children before the
+    // window itself, so the mapper is hidden while its window is still there,
+    // and the widget goes with the window once the deferred delete runs.
+    void test_deletingAUserWindowWithAnEmbeddedMapperInIt()
+    {
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("__window = Geyser.UserWindow:new({name = 'emcWindow', x = 20, y = 20, width = 400, height = 300})\n"
+                                                                         "__mapper = Geyser.Mapper:new({name = 'emcInWindow', x = 0, y = 0, width = '100%', height = '100%'}, __window)")));
+        const QPointer<dlgMapper> pMapper = mpHost->mainConsoleView()->mpMapper;
+        QVERIFY2(pMapper, "Geyser.Mapper made no embedded mapper in the user window, so deleting the window proves nothing");
+        QVERIFY2(!pMapper->size().isEmpty(), "the embedded mapper in the user window has no size, so this covers nothing");
+
+        QVERIFY2(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("__window:delete()")), "deleting a user window with an embedded mapper in it raised a Lua error");
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY2(!mpHost->mainConsoleView()->mpMapper, "the embedded mapper outlived the user window it was in");
+        QVERIFY2(!mpHost->mpMap->mapper(), "the map still names a mapper after the only one went with its user window");
+        QVERIFY2(frontendFollowsMapper(), "core code still drives the embedded mapper that went with its user window");
+    }
+
+    // A Geyser.Mapper refused while the map window was on screen never placed the
+    // embedded mapper. Deleting it after that window was closed must not make an
+    // embedded mapper nobody asked for, which would also take the map window away.
+    void test_deletingAGeyserMapperThatWasRefusedLeavesTheMapWindowAlone()
+    {
+        auto [opened, openMessage] = mpHost->openMapWidget(QString(), -1, -1, -1, -1);
+        QVERIFY2(opened, qPrintable(openMessage));
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("__mapper = Geyser.Mapper:new({name = 'emcRefused', x = 20, y = 30, width = 300, height = 200})")));
+        QVERIFY2(!mpHost->mainConsoleView()->mpMapper, "Geyser.Mapper made an embedded mapper over an open map window, so this covers nothing");
+
+        auto [closed, closeMessage] = mpHost->closeMapWidget();
+        QVERIFY2(closed, qPrintable(closeMessage));
+        QVERIFY2(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("__mapper:delete()")), "deleting a refused Geyser.Mapper raised a Lua error");
+
+        QVERIFY2(mpHost->mainConsoleView()->mpDockableMapWidget, "deleting a Geyser.Mapper that never placed the embedded mapper took the closed map window away");
+        QVERIFY2(!mpHost->mainConsoleView()->mpMapper, "deleting a Geyser.Mapper that never placed the embedded mapper made one");
+    }
+
     // The Toolbox map entry's label is recomputed as the menu opens so that it
     // says what the next activation will do. The update slot is driven
     // directly here - opening the real menu needs a user.
