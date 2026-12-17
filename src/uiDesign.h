@@ -536,6 +536,8 @@ struct IdentityColour
     qreal hue = -1.0;
     qreal saturation = 0.0;
     qreal lightness = 0.0;
+    // Whether the colour also washes the glyph's shapes under its line
+    bool filled = true;
 };
 inline constexpr IdentityColour scmIdentity_connect{0.097, 0.86, 0.56};
 inline constexpr IdentityColour scmIdentity_triggers{0.065, 0.81, 0.53};
@@ -547,8 +549,10 @@ inline constexpr IdentityColour scmIdentity_map{0.586, 0.54, 0.49};
 inline constexpr IdentityColour scmIdentity_manual{0.139, 0.94, 0.60};
 inline constexpr IdentityColour scmIdentity_packages{0.103, 0.38, 0.53};
 inline constexpr IdentityColour scmIdentity_reconnect{0.125, 0.85, 0.50};
-inline constexpr IdentityColour scmIdentity_add{0.333, 0.85, 0.36};
-inline constexpr IdentityColour scmIdentity_addGroup{0.591, 0.46, 0.59};
+// Add and Add Group share the old folder's blue, and Save takes the green of the old plus, so that the green at the
+// bar's end draws the eye to Save rather than to Add. Save is drawn as its line alone
+inline constexpr IdentityColour scmIdentity_add{0.591, 0.46, 0.59};
+inline constexpr IdentityColour scmIdentity_save{0.333, 0.85, 0.36, false};
 inline constexpr IdentityColour scmIdentity_activate{0.129, 0.92, 0.45};
 inline constexpr IdentityColour scmIdentity_delete{0.003, 0.79, 0.43};
 inline constexpr IdentityColour scmIdentity_transfer{0.333, 0.77, 0.34};
@@ -575,7 +579,7 @@ QColor identityFill(const IdentityColour& identity, const ThemeTokens& tokens);
 // The glyph's shapes filled in with no line, for a wash under it. A glyph whose lines leave a shape open beside
 // <name>.svg ships a <name>-fill.svg holding the shape to fill instead. Empty for a raster file.
 QPixmap glyphFillPixmap(const QString& file);
-// The glyph's line in identityInk() over its wash in identityFill(), and its dots of paint
+// The glyph's line in identityInk() over its wash in identityFill() where the identity is filled, and its dots of paint
 QPixmap identityGlyph(const QString& file, const IdentityColour& identity, const ThemeTokens& tokens);
 // The colour in every state but unavailable: it is what the player looks for, and the surface under a hovered,
 // chosen or switched-on button already shows which

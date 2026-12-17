@@ -2735,7 +2735,7 @@ void addPaintDots(QPixmap& glyph, const QString& file, const ThemeTokens& tokens
 QPixmap identityGlyph(const QString& file, const IdentityColour& identity, const ThemeTokens& tokens)
 {
     QPixmap glyph = tintedGlyph(glyphPixmap(file), identityInk(identity, tokens));
-    const QPixmap fill = glyphFillPixmap(file);
+    const QPixmap fill = identity.filled ? glyphFillPixmap(file) : QPixmap();
     if (!fill.isNull()) {
         QPixmap washed = tintedGlyph(fill, identityFill(identity, tokens));
         QPainter painter(&washed);
