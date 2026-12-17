@@ -10513,6 +10513,26 @@ QDockWidget* mudlet::getMainWindowDockWidget(const QString& mapKey) const
     return mMainWindowDockWidgetMap.value(mapKey);
 }
 
+// An embedded mapper replaces the map dock slot_showMapperDialog() made for the profile. The button shows and hides
+// the embedded one from then on, so the dock would only be left behind as a second map.
+void mudlet::removeMainWindowMapDock(const QString& profileName)
+{
+    const QString mapKey = qsl("map_%1").arg(profileName);
+    const QPointer<QDockWidget> mapDock = mMainWindowDockWidgetMap.take(mapKey);
+    mMainWindowDockWidgetUserPreference.remove(mapKey);
+    if (!mapDock) {
+        return;
+    }
+    if (mpCurrentMapDockWidget == mapDock) {
+        mpCurrentMapDockWidget = nullptr;
+    }
+    // Not a wildcard disconnect(), which also severs Qt's style sheet destroyed() hook
+    disconnect(mapDock, &QDockWidget::visibilityChanged, this, nullptr);
+    removeDockWidget(mapDock);
+    // Later, as this can run in a Lua handler raised while the dock's own map is painting
+    mapDock->deleteLater();
+}
+
 namespace {
 // Left, right, top, bottom; none for a floating dock
 std::optional<size_t> dockSideOf(const QMainWindow* window, const QDockWidget* dock)

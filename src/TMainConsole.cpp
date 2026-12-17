@@ -1915,6 +1915,7 @@ std::pair<bool, QString> TMainConsole::createMapper(const QString& windowname, i
         }
         mpHost->mpMap->mpHost = mpHost;
         mpHost->mpMap->setMapper(mpMapper);
+        mudlet::self()->removeMainWindowMapDock(mpHost->getName());
 
         if (mpHost->mpMap->mpRoomDB->isEmpty()) {
             // Don't load a map if we already have one around!

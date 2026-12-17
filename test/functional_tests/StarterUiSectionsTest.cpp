@@ -30,7 +30,9 @@
 // StarterUiGaugePanelTest covers the vitals section on its own, in the detail
 // the bars need; this is about the three of them together.
 
+#include <QDockWidget>
 #include <QFileInfo>
+#include <QPointer>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -41,6 +43,7 @@
 #include "MudletInstanceCoordinator.h"
 #include "TConsole.h"
 #include "TLuaInterpreter.h"
+#include "TMap.h"
 #include "TMainConsole.h"
 #include "TelnetServerStub.h"
 #include "ctelnet.h"
@@ -468,6 +471,206 @@ private slots:
         QVERIFY2(installed, qPrintable(message));
         // install events are raised on the next turn of the event loop
         QTRY_VERIFY2(luaTrue(host, qsl("BaseUI.mapPlaceholder.message:find('map basics', 1, true) ~= nil")), "the placeholder did not pick up the generic mapper once it was installed");
+    }
+
+    // Left to itself, the map button opens a map dock of its own beside a map
+    // section that shows only the placeholder. The starter UI then makes its
+    // mapper as well, and the button goes on toggling the other of the two maps.
+    void test_theMapButtonPutsTheMapInTheMapSection()
+    {
+        Host* host = startProfileWithDock();
+        QVERIFY(host);
+        mudlet::self()->show();
+        QVERIFY2(luaTrue(host, qsl("BaseUI.map == nil and BaseUI.mapPlaceholder ~= nil")), "this profile was expected to start with no map data");
+        QVERIFY2(luaTrue(host, qsl("getConfig('mapperButton') == 'scripted'")), "the starter UI did not take the map button while its map section shows only the placeholder");
+
+        mudlet::self()->slot_showMapperDialog();
+        QVERIFY2(luaTrue(host, qsl("BaseUI.map ~= nil and BaseUI.map.container == BaseUI.sections.map.Inside")), "the map button put no mapper in the map section");
+        QVERIFY2(luaTrue(host, qsl("BaseUI.mapPlaceholder.hidden")), "the placeholder stayed up over the mapper");
+        QPointer<dlgMapper> pMapper = host->mainConsoleView()->mpMapper.data();
+        QVERIFY2(pMapper, "no mapper widget was made");
+        QCOMPARE(host->mpMap->mapper(), pMapper.data());
+        QVERIFY2(!mudlet::self()->findChild<QDockWidget*>(qsl("dockMap_%1_main").arg(mHostname)), "the map button opened a map dock of its own as well");
+        QVERIFY2(luaTrue(host, qsl("getConfig('mapperButton') == 'default'")), "the starter UI kept the map button once its mapper was made");
+        qApp->processEvents();
+        QVERIFY2(host->mapperShown(), "the mapper the button made is not on screen");
+
+        // from then on the button shows and hides that mapper, and makes no other
+        mudlet::self()->slot_showMapperDialog();
+        QVERIFY2(!host->mapperShown(), "a second press did not hide the map");
+        mudlet::self()->slot_showMapperDialog();
+        QVERIFY2(host->mapperShown(), "a third press did not show the map again");
+        QVERIFY2(!mudlet::self()->findChild<QDockWidget*>(qsl("dockMap_%1_main").arg(mHostname)), "toggling the map opened a map dock of its own");
+        QCOMPARE(host->mainConsoleView()->mpMapper.data(), pMapper.data());
+        QCOMPARE(host->mpMap->mapper(), pMapper.data());
+    }
+
+    // A minimized dock hides the map section, so a press that made the mapper
+    // there and left it minimized would show the player nothing
+    void test_theMapButtonBringsAMinimizedDockBackWithTheMap()
+    {
+        Host* host = startProfileWithDock();
+        QVERIFY(host);
+        mudlet::self()->show();
+        QVERIFY(runLua(host, qsl("BaseUI.container:minimize()")));
+        QVERIFY2(luaTrue(host, qsl("BaseUI.container.minimized and getConfig('mapperButton') == 'scripted'")), "the dock is not minimized with the map button taken, so this covers nothing");
+
+        mudlet::self()->slot_showMapperDialog();
+        QVERIFY2(luaTrue(host, qsl("not BaseUI.container.minimized")), "the map button left the dock minimized, with the map it made out of sight");
+        QVERIFY2(luaTrue(host, qsl("BaseUI.map ~= nil")), "the map button put no mapper in the map section");
+        qApp->processEvents();
+        QVERIFY2(host->mapperShown(), "the mapper the button made is not on screen");
+    }
+
+    // The button is the profile's for the session, so whatever takes the
+    // placeholder off screen has to hand it back to the built-in map
+    void test_theMapButtonIsGivenBackWhenThePlaceholderLeavesTheScreen()
+    {
+        Host* host = startProfileWithDock();
+        QVERIFY(host);
+        QVERIFY2(luaTrue(host, qsl("getConfig('mapperButton') == 'scripted'")), "the starter UI did not take the map button, so there is nothing to give back");
+
+        QVERIFY(runLua(host, qsl("BaseUI.hide()")));
+        QVERIFY2(luaTrue(host, qsl("getConfig('mapperButton') == 'default'")), "hiding the interface left the map button taken");
+        QVERIFY(runLua(host, qsl("BaseUI.show()")));
+        QVERIFY2(luaTrue(host, qsl("getConfig('mapperButton') == 'scripted'")), "showing the interface again did not take the map button back");
+
+        QVERIFY(runLua(host, qsl("BaseUI.standAside(nil, 'some-game-gui')")));
+        QVERIFY2(luaTrue(host, qsl("getConfig('mapperButton') == 'default'")), "standing aside for the game's own interface left the map button taken");
+        QVERIFY(runLua(host, qsl("BaseUI.show()")));
+        QVERIFY2(luaTrue(host, qsl("getConfig('mapperButton') == 'scripted'")), "coming back from standing aside did not take the map button back");
+
+        // a room made by a mapping script brings the real map up
+        QVERIFY(runLua(host, qsl("addRoom(1)\nBaseUI.checkMapData()")));
+        QVERIFY2(luaTrue(host, qsl("BaseUI.map ~= nil and getConfig('mapperButton') == 'default'")), "the map section has its map but the map button is still taken");
+    }
+
+    void test_theMapButtonIsGivenBackOnUninstall()
+    {
+        Host* host = startProfileWithDock();
+        QVERIFY(host);
+        QVERIFY2(luaTrue(host, qsl("getConfig('mapperButton') == 'scripted'")), "the starter UI did not take the map button, so there is nothing to give back");
+        QVERIFY2(host->uninstallPackage(qsl("mudlet-base-ui"), enums::PackageModuleType::Package), "the starter UI package would not uninstall");
+        QVERIFY2(luaTrue(host, qsl("getConfig('mapperButton') == 'default'")), "uninstalling the starter UI left the map button with no one to answer it");
+    }
+
+    // A script's own choice for the map button is not the starter UI's to take
+    // or to undo
+    void test_aMapButtonSetByAScriptStaysAsTheScriptSetIt()
+    {
+        Host* host = startProfileWithDock();
+        QVERIFY(host);
+        QVERIFY(runLua(host, qsl("BaseUI.hide()")));
+        QVERIFY(runLua(host,
+                       qsl("setConfig('mapperButton', 'scripted')\n"
+                           "__ui = { pressed = 0 }\n"
+                           "registerAnonymousEventHandler('sysMapButtonActivated', function() __ui.pressed = __ui.pressed + 1 end)\n"
+                           "BaseUI.show()")));
+        mudlet::self()->slot_showMapperDialog();
+        QVERIFY2(luaTrue(host, qsl("__ui.pressed == 1")), "the script's map button did not reach the script");
+        QVERIFY2(luaTrue(host, qsl("BaseUI.map == nil")), "the starter UI answered a map button a script had taken");
+        QVERIFY(runLua(host, qsl("BaseUI.hide()")));
+        QVERIFY2(luaTrue(host, qsl("getConfig('mapperButton') == 'scripted'")), "the starter UI gave back a map button it had not taken");
+
+        // and one a script turns off while the starter UI has it
+        QVERIFY(runLua(host, qsl("setConfig('mapperButton', 'default')\nBaseUI.show()")));
+        QVERIFY2(luaTrue(host, qsl("getConfig('mapperButton') == 'scripted'")), "the starter UI did not take the map button, so this covers nothing");
+        QVERIFY(runLua(host, qsl("setConfig('mapperButton', 'disabled')\nBaseUI.hide()")));
+        QVERIFY2(luaTrue(host, qsl("getConfig('mapperButton') == 'disabled'")), "hiding the interface turned a map button a script had disabled back on");
+    }
+
+    // A game's own interface arrives as gmcp.Client.GUI, is downloaded, and only
+    // stands the starter UI aside once its install is over. It can take the map
+    // button while installing, and a button the starter UI still held then would
+    // be given back from under it as the starter UI stands aside.
+    void test_aGamesInterfaceKeepsTheMapButtonItTakesWhileInstalling()
+    {
+        Host* host = startProfileWithDock();
+        QVERIFY(host);
+        QVERIFY2(luaTrue(host, qsl("getConfig('mapperButton') == 'scripted'")), "the starter UI did not take the map button, so this covers nothing");
+
+        QVERIFY(runLua(host, qsl("raiseEvent('gmcp.Client.GUI', 'gmcp.Client.GUI')")));
+        QVERIFY2(luaTrue(host, qsl("getConfig('mapperButton') == 'default'")), "the starter UI kept the map button while the game's interface was on its way");
+        QVERIFY(runLua(host, qsl("BaseUI.layoutDock()")));
+        QVERIFY2(luaTrue(host, qsl("getConfig('mapperButton') == 'default'")), "the starter UI took the map button again before the game's interface had installed");
+
+        // what such an interface's script does as it installs, then what Mudlet raises once it has
+        QVERIFY(runLua(host, qsl("setConfig('mapperButton', 'scripted')\nraiseEvent('sysServerGuiInstalled', 'some-game-gui')")));
+        QVERIFY2(luaTrue(host, qsl("BaseUI.dormant()")), "the starter UI did not stand aside for the game's interface");
+        QVERIFY2(luaTrue(host, qsl("getConfig('mapperButton') == 'scripted'")), "standing aside took the map button from the game's interface");
+    }
+
+    // A game offers its interface at every login, and an offer of the version
+    // already there installs nothing and raises nothing. The wait is cut short here.
+    void test_anOfferThatInstallsNothingGivesTheMapButtonBackToTheSection()
+    {
+        Host* host = startProfileWithDock();
+        QVERIFY(host);
+        QVERIFY(runLua(host,
+                       qsl("__ui = { tempTimer = tempTimer }\n"
+                           "tempTimer = function(delay, ...) return __ui.tempTimer(delay == 60 and 0.1 or delay, ...) end\n"
+                           "raiseEvent('gmcp.Client.GUI', 'gmcp.Client.GUI')\n"
+                           "tempTimer = __ui.tempTimer")));
+        QVERIFY2(luaTrue(host, qsl("BaseUI.guiInstallPending ~= nil and not (getConfig('mapperButton') == 'scripted')")), "the offer was not waited for, so this covers nothing");
+        QTRY_VERIFY2_WITH_TIMEOUT(luaQuiet(host, qsl("BaseUI.guiInstallPending == nil and getConfig('mapperButton') == 'scripted'")), "an offer that installed nothing left the map section unable to take the map button", 5000);
+    }
+
+    // A profile has one embedded mapper for the session, so one a mapping script
+    // made, as the generic mapper's "map show" does, can be older than the dock
+    // and lie under it
+    void test_aMapperOlderThanTheDockComesUpOnTopOfIt()
+    {
+        startProfile();
+        Host* host = mudlet::self()->getActiveHost();
+        QVERIFY(host);
+        host->mEchoLuaErrors = true;
+        if (!host->mInstalledPackages.contains(qsl("mudlet-base-ui"))) {
+            auto [installed, message] = host->installPackage(qsl(":/packages/mudlet-base-ui/mudlet-base-ui.mpackage"), enums::PackageModuleType::Package, true);
+            QVERIFY2(installed, qPrintable(message));
+        }
+        mudlet::self()->show();
+        QVERIFY(runLua(host, qsl("createMapper(0, 0, 100, 100)")));
+        QPointer<dlgMapper> pMapper = host->mainConsoleView()->mpMapper.data();
+        QVERIFY(pMapper);
+        feedLine(host, qsl("Health:   3600/3600     Mana:     3400/3400"));
+        QVERIFY2(luaTrue(host, qsl("BaseUI.container ~= nil and BaseUI.map == nil")), "the dock did not come up with the placeholder, so this covers nothing");
+
+        mudlet::self()->slot_showMapperDialog();
+        QTRY_VERIFY2_WITH_TIMEOUT(luaQuiet(host, qsl("BaseUI.map ~= nil")), "the map button did not bring the map up", 5000);
+        QCOMPARE(host->mainConsoleView()->mpMapper.data(), pMapper.data());
+        QWidget* pTop = pMapper->parentWidget()->childAt(pMapper->geometry().center());
+        QVERIFY2(pTop && (pTop == pMapper || pMapper->isAncestorOf(pTop)), "the map came up underneath the dock");
+    }
+
+    // Pressed before the starter UI had built its dock, the map button opened a
+    // map dock of its own; the starter UI's mapper replaces it rather than
+    // leaving the profile with two maps
+    void test_aMapDockOpenedBeforeTheDockWasBuiltMakesWayForTheSectionsMap()
+    {
+        startProfile();
+        Host* host = mudlet::self()->getActiveHost();
+        QVERIFY(host);
+        host->mEchoLuaErrors = true;
+        if (!host->mInstalledPackages.contains(qsl("mudlet-base-ui"))) {
+            auto [installed, message] = host->installPackage(qsl(":/packages/mudlet-base-ui/mudlet-base-ui.mpackage"), enums::PackageModuleType::Package, true);
+            QVERIFY2(installed, qPrintable(message));
+        }
+        mudlet::self()->show();
+        QVERIFY2(luaTrue(host, qsl("BaseUI.container == nil and getConfig('mapperButton') == 'default'")), "the dock was already built, so this covers nothing");
+        mudlet::self()->slot_showMapperDialog();
+        const QString mapKey = qsl("map_%1").arg(mHostname);
+        QPointer<QDockWidget> pDock = mudlet::self()->getMainWindowDockWidget(mapKey);
+        QVERIFY2(pDock, "the map button opened no map dock before the starter UI was built");
+
+        feedLine(host, qsl("Health:   3600/3600     Mana:     3400/3400"));
+        QVERIFY2(luaTrue(host, qsl("BaseUI.container ~= nil and BaseUI.map == nil and getConfig('mapperButton') == 'scripted'")), "the dock did not come up with the placeholder and the map button");
+        mudlet::self()->slot_showMapperDialog();
+        QVERIFY2(luaTrue(host, qsl("BaseUI.map ~= nil")), "the map button put no mapper in the map section");
+        QVERIFY2(!mudlet::self()->getMainWindowDockWidget(mapKey), "the map dock opened earlier is still there beside the starter UI's map");
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY2(pDock.isNull(), "the map dock opened earlier was forgotten rather than closed");
+        QVERIFY(host->mainConsoleView()->mpMapper);
+        QCOMPARE(host->mpMap->mapper(), host->mainConsoleView()->mpMapper.data());
     }
 
     // Every floating section is parented to the window rather than to the dock,

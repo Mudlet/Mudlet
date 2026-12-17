@@ -599,35 +599,40 @@ private slots:
     void test_theEmbeddedMapperSurvivesTheToolbarMapDockClosing()
     {
         // The toolbar refuses to build a dock over an existing embedded
-        // mapper, so the dock has to predate it. Once both exist, toggling the
-        // dock visible repoints TMap::mpMapper at the dock's own mapper, and
-        // hiding it again has to hand the map back to the embedded one.
+        // mapper, so the dock has to predate it. createMapper() then closes
+        // that dock for good, and the button shows and hides the embedded
+        // mapper rather than leaving the profile with two maps.
+        mudlet::self()->show();
         mudlet::self()->slot_showMapperDialog();
         const QString mapKey = qsl("map_%1").arg(mHostname);
-        QDockWidget* pDock = mudlet::self()->getMainWindowDockWidget(mapKey);
+        QPointer<QDockWidget> pDock = mudlet::self()->getMainWindowDockWidget(mapKey);
         QVERIFY2(pDock, "the toolbar action created no map dock, so this case covers nothing");
+        QPointer<QWidget> pDockMapper = pDock->widget();
+        QCOMPARE(mpHost->mpMap->mapper(), qobject_cast<dlgMapper*>(pDockMapper.data()));
 
         auto [created, message] = mpHost->mainConsoleView()->createMapper(QString(), 0, 0, 300, 300);
         QVERIFY2(created, qPrintable(message));
         dlgMapper* pEmbedded = mpHost->mainConsoleView()->mpMapper.data();
         QVERIFY2(pEmbedded, "createMapper() left no embedded mapper to lose");
         QCOMPARE(mpHost->mpMap->mapper(), pEmbedded);
+        QVERIFY2(!mudlet::self()->getMainWindowDockWidget(mapKey), "the toolbar's map dock is still there beside the embedded mapper");
 
-        // Toggle the dock off and on again through the toolbar entry point:
-        // showing it is what takes TMap::mpMapper over.
-        mudlet::self()->slot_showMapperDialog();
-        qApp->processEvents();
-        mudlet::self()->slot_showMapperDialog();
-        qApp->processEvents();
-        QVERIFY2(mpHost->mpMap->mapper() != pEmbedded, "the dock did not take the map over, so restoring it below would prove nothing");
-        QVERIFY2(frontendFollowsMapper(), "the dock took the map over but core code still drives the embedded mapper");
-
-        mudlet::self()->slot_showMapperDialog();
-        qApp->processEvents();
-
+        // deleteLater() posts a DeferredDelete that processEvents() will not deliver at loop level 0
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY2(pDock.isNull(), "the toolbar's map dock was forgotten rather than destroyed");
+        QVERIFY2(pDockMapper.isNull(), "the toolbar's map dock's own mapper outlived it");
         QVERIFY2(mpHost->mpMap->mapper(), "closing the toolbar map dock left the map with no mapper at all, so nothing redraws it");
         QCOMPARE(mpHost->mpMap->mapper(), pEmbedded);
         QVERIFY2(frontendFollowsMapper(), "the map went back to the embedded mapper but core code still drives the dock's");
+
+        qApp->processEvents();
+        QVERIFY2(mpHost->mapperShown(), "the embedded mapper is not on screen, so the button below cannot be seen to hide it");
+        mudlet::self()->slot_showMapperDialog();
+        QVERIFY2(!mpHost->mapperShown(), "the toolbar map action did not hide the embedded mapper");
+        mudlet::self()->slot_showMapperDialog();
+        QVERIFY2(mpHost->mapperShown(), "the toolbar map action did not show the embedded mapper again");
+        QVERIFY2(!mudlet::self()->getMainWindowDockWidget(mapKey), "the toolbar map action built its map dock again over the embedded mapper");
+        QCOMPARE(mpHost->mpMap->mapper(), pEmbedded);
     }
 
     // A map widget that was opened and closed again used to refuse createMapper()
@@ -710,12 +715,13 @@ private slots:
         QVERIFY(!mpHost->mainConsoleView()->mpDockableMapWidget);
         QVERIFY(mpHost->mainConsoleView()->mpMapper);
         QCOMPARE(mpHost->mpMap->mapper(), mpHost->mainConsoleView()->mpMapper.data());
+        QVERIFY2(!mudlet::self()->getMainWindowDockWidget(qsl("map_%1").arg(mHostname)), "the main window map dock is still there beside the embedded mapper");
 
-        // and closing the main window dock hands the map to the embedded mapper
-        // rather than to the dock that is now gone
+        // and the map button, which toggles the embedded mapper now, leaves the
+        // map with it rather than with either dock that is now gone
         mudlet::self()->slot_showMapperDialog();
         qApp->processEvents();
-        QVERIFY2(mpHost->mpMap->mapper(), "closing the main window map dock left the map with no mapper at all");
+        QVERIFY2(mpHost->mpMap->mapper(), "the map button left the map with no mapper at all");
         QCOMPARE(mpHost->mpMap->mapper(), mpHost->mainConsoleView()->mpMapper.data());
     }
 
