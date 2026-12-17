@@ -11854,9 +11854,11 @@ void TLuaInterpreter::updateEditor()
     emit mpHost->signal_itemsChangedByScript();
 }
 
-// Lua signature: setCustomEscapeDelimiters(openSeq, closeSeq [, argSep])
+// Lua signature: setCustomEscapeDelimiters(openSeq, closeSeq [, argSep [, visualCodes]])
 // Enables per-profile interception of custom in-band escape sequences (e.g. ESC<...ESC>)
 // and routes parsed payloads to Lua via sysCustomEscapeEvent.
+// Optional 4th argument visualCodes is a table mapping formatting roles
+// (reset, fg, bg, bold, italic, underline, blink, reset2) to tag codes handled on the C++ hot path.
 int TLuaInterpreter::setCustomEscapeDelimiters(lua_State* L)
 {
     if (!lua_isstring(L, 1) && !lua_isnumber(L, 1)) {
@@ -11869,6 +11871,36 @@ int TLuaInterpreter::setCustomEscapeDelimiters(lua_State* L)
     if (hasArgSep && !lua_isstring(L, 3) && !lua_isnumber(L, 3)) {
         return warnArgumentValue(L, __func__, "argSep must be a string or nil");
     }
+    const bool hasVisualTable = (lua_gettop(L) >= 4 && !lua_isnil(L, 4));
+    if (hasVisualTable && !lua_istable(L, 4)) {
+        return warnArgumentValue(L, __func__, "visualCodes must be a table or nil");
+    }
+
+    auto readVisualKey = [&](const char* key, std::string& dest) -> bool {
+        lua_getfield(L, 4, key);
+        if (lua_isnil(L, -1)) {
+            lua_pop(L, 1);
+            return true;
+        }
+        if (!lua_isstring(L, -1) && !lua_isnumber(L, -1)) {
+            lua_pop(L, 1);
+            return false;
+        }
+        size_t len = 0;
+        const char* val = lua_tolstring(L, -1, &len);
+        dest.assign(val, len);
+        lua_pop(L, 1);
+        return true;
+    };
+
+    TBuffer::CustomVisualCodes visualCodes;
+    if (hasVisualTable) {
+        if (!readVisualKey("reset", visualCodes.reset) || !readVisualKey("fg", visualCodes.fg) || !readVisualKey("bg", visualCodes.bg) || !readVisualKey("bold", visualCodes.bold)
+            || !readVisualKey("italic", visualCodes.italic) || !readVisualKey("underline", visualCodes.underline) || !readVisualKey("blink", visualCodes.blink)
+            || !readVisualKey("reset2", visualCodes.reset2)) {
+            return warnArgumentValue(L, __func__, "visualCodes entries must be strings or nil");
+        }
+    }
 
     const QString openSeq = QString::fromUtf8(lua_tostring(L, 1));
     const QString closeSeq = QString::fromUtf8(lua_tostring(L, 2));
@@ -11879,7 +11911,7 @@ int TLuaInterpreter::setCustomEscapeDelimiters(lua_State* L)
     }
 
     Host& host = getHostFromLua(L);
-    host.setCustomEscapeDelimiters(openSeq, closeSeq, argSep);
+    host.setCustomEscapeDelimiters(openSeq, closeSeq, argSep, visualCodes);
     return 0;
 }
 

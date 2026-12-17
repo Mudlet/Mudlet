@@ -699,6 +699,19 @@ public:
     qint64 linesTrimmedTotal() const { return mLinesTrimmedTotal; }
     QStringList getEndLines(int);
     void clear();
+
+    struct CustomVisualCodes
+    {
+        std::string reset;
+        std::string fg;
+        std::string bg;
+        std::string bold;
+        std::string italic;
+        std::string underline;
+        std::string blink;
+        std::string reset2;
+    };
+
     void resetCustomEscapeState();
     void clearLinkState(const QSet<int>& stillLiveLinkIds = {});
     QSet<int> collectActiveLinkIds() const;
@@ -1044,6 +1057,7 @@ private:
 
     // Stack of active foreground/background colors and text attributes for inline visual tags.
     QList<CustomStyleState> mCustomStyleStack;
+    CustomVisualCodes mCustomVisualCodes;
 
     // Sub-state flags while parsing opening/closing tag headers.
     bool mReadingCustomOpenHeader = false;

@@ -841,11 +841,11 @@ public:
     QList<int> getMapViewIds() const;
 
     void setDebugShowAllProblemCodepoints(const bool);
-    //******ai coding section with prompts
     // --- Custom In-Band Escape Sequence Hook ---
     // Registers custom in-band delimiters (e.g., "\x1b<", "\x1b>", "\x1b|") for this profile.
     // Disabled by default so standard ANSI/GMCP MUDs incur zero overhead.
-    void setCustomEscapeDelimiters(const QString& openSeq, const QString& closeSeq, const QString& argSep = QString());
+    void setCustomEscapeDelimiters(const QString& openSeq, const QString& closeSeq, const QString& argSep = QString(), const TBuffer::CustomVisualCodes& visualCodes = TBuffer::CustomVisualCodes{});
+
 
     // Disables custom escape interception and clears stored delimiters.
     void clearCustomEscapeDelimiters();
@@ -856,7 +856,7 @@ public:
     QString getCustomEscapeOpen() const { return mCustomEscapeOpen; }
     QString getCustomEscapeClose() const { return mCustomEscapeClose; }
     QString getCustomEscapeArgSep() const { return mCustomEscapeArgSep; }
-    //******end of this ai snippet
+    const TBuffer::CustomVisualCodes& getCustomVisualCodes() const { return mCustomVisualCodes; }
 
     bool debugShowAllProblemCodepoints() const { return mDebugShowAllProblemCodepoints; }
     void setCompactInputLine(const bool state);
@@ -1170,13 +1170,12 @@ private:
     // out mpConsoleFrontend safe.
     QPointer<TMainConsole> mpConsole;
 
-    //******ai snippet
     // Custom in-band escape delimiter configuration (disabled unless enabled via Lua API).
     bool mCustomEscapeEnabled = false;
     QString mCustomEscapeOpen;   // Opening delimiter, e.g., "\x1b<"
     QString mCustomEscapeClose;  // Closing delimiter, e.g., "\x1b>"
     QString mCustomEscapeArgSep; // Optional argument separator, e.g., "\x1b|"
-                                 //*******end of ai snippet
+    TBuffer::CustomVisualCodes mCustomVisualCodes;
 
     // The same object, as core code drives it; read only while mpConsole is set.
     TConsoleFrontend* mpConsoleFrontend = nullptr;

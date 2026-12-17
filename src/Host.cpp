@@ -9263,9 +9263,8 @@ QList<eventNames::Entry> Host::eventNameEntries(const QStringList& names)
     return entries;
 }
 
-void Host::setCustomEscapeDelimiters(const QString& openSeq, const QString& closeSeq, const QString& argSep)
+void Host::setCustomEscapeDelimiters(const QString& openSeq, const QString& closeSeq, const QString& argSep, const TBuffer::CustomVisualCodes& visualCodes)
 {
-    // Both opening and closing delimiters are required to frame a valid control sequence.
     if (openSeq.isEmpty() || closeSeq.isEmpty()) {
         clearCustomEscapeDelimiters();
         return;
@@ -9274,6 +9273,7 @@ void Host::setCustomEscapeDelimiters(const QString& openSeq, const QString& clos
     mCustomEscapeOpen = openSeq;
     mCustomEscapeClose = closeSeq;
     mCustomEscapeArgSep = argSep;
+    mCustomVisualCodes = visualCodes;
     mCustomEscapeEnabled = true;
 }
 
@@ -9283,4 +9283,5 @@ void Host::clearCustomEscapeDelimiters()
     mCustomEscapeOpen.clear();
     mCustomEscapeClose.clear();
     mCustomEscapeArgSep.clear();
+    mCustomVisualCodes = TBuffer::CustomVisualCodes{};
 }

@@ -16,7 +16,6 @@
 #include "HostManager.h"
 #include "MudletInstanceCoordinator.h"
 #include "TBuffer.h"
-#include "TBuffer.h"
 #include "TMainConsole.h"
 #include "mudlet.h"
 
@@ -30,6 +29,8 @@ private:
     const QString mProfileName = QStringLiteral("test_custom_escape");
     QPointer<Host> mpHost;
     TBuffer* mpBuffer = nullptr;
+
+    static TBuffer::CustomVisualCodes batVisualCodes() { return TBuffer::CustomVisualCodes{"00", "20", "21", "22", "23", "24", "25", "29"}; }
 
     QString feedServerStream(const QString& rawChunk)
     {
@@ -77,7 +78,7 @@ private slots:
 
     void testInlineColorsAndNestedStyleStack()
     {
-        mpHost->setCustomEscapeDelimiters(QStringLiteral("\x1b<"), QStringLiteral("\x1b>"), QStringLiteral("\x1b|"));
+        mpHost->setCustomEscapeDelimiters(QStringLiteral("\x1b<"), QStringLiteral("\x1b>"), QStringLiteral("\x1b|"), batVisualCodes());
 
         // Split across TCP chunks to verify ANSI SGR preservation across chunk boundaries
         std::string chunk1 = "\x1b<20FFFFFF\x1b|Outer \x1b<20FF0000\x1b|In";
@@ -102,10 +103,21 @@ private slots:
         QCOMPARE(line.at(12).foreground(), QColor(0xFF, 0xFF, 0xFF));
     }
 
+    void testGenericModeWithoutVisualCodes()
+    {
+        // When visualCodes is omitted, tag "20" is NOT intercepted as an ANSI color
+        // and instead strips cleanly from the console for Lua sysCustomEscapeEvent handling.
+        mpHost->setCustomEscapeDelimiters(QStringLiteral("\x1b<"), QStringLiteral("\x1b>"), QStringLiteral("\x1b|"));
+
+        const QString input = QStringLiteral("Before \x1b<20FF0000\x1b|CustomPayload\x1b>20 After\n");
+        const QString visible = feedServerStream(input);
+
+        QCOMPARE(visible, QStringLiteral("Before  After\n"));
+    }
 
     void testSilentMetadataTagStripping()
     {
-        mpHost->setCustomEscapeDelimiters(QStringLiteral("\x1b<"), QStringLiteral("\x1b>"), QStringLiteral("\x1b|"));
+        mpHost->setCustomEscapeDelimiters(QStringLiteral("\x1b<"), QStringLiteral("\x1b>"), QStringLiteral("\x1b|"), batVisualCodes());
 
         const QString input = QStringLiteral("You hit the orc.\x1b<50100 200 150 250 300 350\x1b>50\n");
         const QString visible = feedServerStream(input);
@@ -115,7 +127,7 @@ private slots:
 
     void testFragmentedTcpPackets()
     {
-        mpHost->setCustomEscapeDelimiters(QStringLiteral("\x1b<"), QStringLiteral("\x1b>"), QStringLiteral("\x1b|"));
+        mpHost->setCustomEscapeDelimiters(QStringLiteral("\x1b<"), QStringLiteral("\x1b>"), QStringLiteral("\x1b|"), batVisualCodes());
 
         const QString part1 = feedServerStream(QStringLiteral("Room desc\x1b"));
         const QString part2 = feedServerStream(QStringLiteral("<50102 1001 500 "));
@@ -127,7 +139,7 @@ private slots:
 
     void testUnfinishedFrameClearedOnReset()
     {
-        mpHost->setCustomEscapeDelimiters(QStringLiteral("\x1b<"), QStringLiteral("\x1b>"), QStringLiteral("\x1b|"));
+        mpHost->setCustomEscapeDelimiters(QStringLiteral("\x1b<"), QStringLiteral("\x1b>"), QStringLiteral("\x1b|"), batVisualCodes());
 
         // Feed an incomplete opening frame (simulating disconnect mid-frame after ESC<10channelESC|)
         const QString partial = feedServerStream(QStringLiteral("\x1b<10chan_chat\x1b|Incomplete message without closing tag"));

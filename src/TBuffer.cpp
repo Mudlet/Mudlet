@@ -11416,19 +11416,17 @@ TChar TBuffer::restingCharacter(const TChar& character, const int line, const in
     return result;
 }
 
-
-// Returns true for visual formatting codes that execute on the C++ hotpath
+// Returns true for visual formatting codes configured for the C++ hotpath
 // without allocating a TEvent or crossing into Lua.
 bool TBuffer::isInlineVisualTag(std::string_view code) const
 {
-    return code == "00"     // Full reset
-           || code == "20"  // Foreground RGB hex
-           || code == "21"  // Background RGB hex
-           || code == "22"  // Bold
-           || code == "23"  // Italic
-           || code == "24"  // Underline
-           || code == "25"  // Blink
-           || code == "29"; // Reset text colors/attributes
+    if (code.empty()) {
+        return false;
+    }
+    return (!mCustomVisualCodes.reset.empty() && code == mCustomVisualCodes.reset) || (!mCustomVisualCodes.fg.empty() && code == mCustomVisualCodes.fg)
+           || (!mCustomVisualCodes.bg.empty() && code == mCustomVisualCodes.bg) || (!mCustomVisualCodes.bold.empty() && code == mCustomVisualCodes.bold)
+           || (!mCustomVisualCodes.italic.empty() && code == mCustomVisualCodes.italic) || (!mCustomVisualCodes.underline.empty() && code == mCustomVisualCodes.underline)
+           || (!mCustomVisualCodes.blink.empty() && code == mCustomVisualCodes.blink) || (!mCustomVisualCodes.reset2.empty() && code == mCustomVisualCodes.reset2);
 }
 
 void TBuffer::appendCustomStyleAnsi(const CustomStyleState& style, std::string& out) const
@@ -11451,7 +11449,8 @@ void TBuffer::appendCustomStyleAnsi(const CustomStyleState& style, std::string& 
 
 void TBuffer::applyCustomVisualOpen(std::string_view code, std::string_view arg, std::string& visibleOut)
 {
-    if (code == "00" || code == "29") {
+    const bool isReset = (!mCustomVisualCodes.reset.empty() && code == mCustomVisualCodes.reset) || (!mCustomVisualCodes.reset2.empty() && code == mCustomVisualCodes.reset2);
+    if (isReset) {
         mCustomStyleStack.clear();
         if (!mCustomEscapeStack.isEmpty()) {
             if (mCustomEscapeStack.last().body.size() + 2 <= scmMaxCustomBodyBytes) {
@@ -11465,7 +11464,7 @@ void TBuffer::applyCustomVisualOpen(std::string_view code, std::string_view arg,
 
     CustomStyleState next = mCustomStyleStack.isEmpty() ? CustomStyleState{} : mCustomStyleStack.last();
 
-    if (code == "20") {
+    if (!mCustomVisualCodes.fg.empty() && code == mCustomVisualCodes.fg) {
         const QString hex = QString::fromLatin1(arg.data(), static_cast<qsizetype>(arg.size())).left(6);
         const QColor parsed = QColor::fromString(QLatin1Char('#') + hex);
         if (parsed.isValid()) {
@@ -11480,7 +11479,7 @@ void TBuffer::applyCustomVisualOpen(std::string_view code, std::string_view arg,
                 visibleOut.append("\x1b[38;2;" + std::to_string(parsed.red()) + ";" + std::to_string(parsed.green()) + ";" + std::to_string(parsed.blue()) + "m");
             }
         }
-    } else if (code == "21") {
+    } else if (!mCustomVisualCodes.bg.empty() && code == mCustomVisualCodes.bg) {
         const QString hex = QString::fromLatin1(arg.data(), static_cast<qsizetype>(arg.size())).left(6);
         const QColor parsed = QColor::fromString(QLatin1Char('#') + hex);
         if (parsed.isValid()) {
@@ -11495,22 +11494,22 @@ void TBuffer::applyCustomVisualOpen(std::string_view code, std::string_view arg,
                 visibleOut.append("\x1b[48;2;" + std::to_string(parsed.red()) + ";" + std::to_string(parsed.green()) + ";" + std::to_string(parsed.blue()) + "m");
             }
         }
-    } else if (code == "22") {
+    } else if (!mCustomVisualCodes.bold.empty() && code == mCustomVisualCodes.bold) {
         next.bold = true;
         if (mCustomEscapeStack.isEmpty()) {
             visibleOut.append("\x1b[1m");
         }
-    } else if (code == "23") {
+    } else if (!mCustomVisualCodes.italic.empty() && code == mCustomVisualCodes.italic) {
         next.italics = true;
         if (mCustomEscapeStack.isEmpty()) {
             visibleOut.append("\x1b[3m");
         }
-    } else if (code == "24") {
+    } else if (!mCustomVisualCodes.underline.empty() && code == mCustomVisualCodes.underline) {
         next.underline = true;
         if (mCustomEscapeStack.isEmpty()) {
             visibleOut.append("\x1b[4m");
         }
-    } else if (code == "25") {
+    } else if (!mCustomVisualCodes.blink.empty() && code == mCustomVisualCodes.blink) {
         next.blink = true;
         if (mCustomEscapeStack.isEmpty()) {
             visibleOut.append("\x1b[5m");
@@ -11524,7 +11523,8 @@ void TBuffer::applyCustomVisualOpen(std::string_view code, std::string_view arg,
 
 void TBuffer::applyCustomVisualClose(std::string_view code, std::string& visibleOut)
 {
-    if (code == "00" || code == "29") {
+    const bool isReset = (!mCustomVisualCodes.reset.empty() && code == mCustomVisualCodes.reset) || (!mCustomVisualCodes.reset2.empty() && code == mCustomVisualCodes.reset2);
+    if (isReset) {
         mCustomStyleStack.clear();
         if (!mCustomEscapeStack.isEmpty()) {
             if (mCustomEscapeStack.last().body.size() + 2 <= scmMaxCustomBodyBytes) {
@@ -11541,7 +11541,7 @@ void TBuffer::applyCustomVisualClose(std::string_view code, std::string& visible
     }
 
     if (!mCustomEscapeStack.isEmpty()) {
-        if (code == "20") {
+        if (!mCustomVisualCodes.fg.empty() && code == mCustomVisualCodes.fg) {
             if (mCustomStyleStack.isEmpty() || !mCustomStyleStack.last().hasFg) {
                 if (mCustomEscapeStack.last().body.size() + 2 <= scmMaxCustomBodyBytes) {
                     mCustomEscapeStack.last().body.append("#r");
@@ -11552,7 +11552,7 @@ void TBuffer::applyCustomVisualClose(std::string_view code, std::string& visible
                     mCustomEscapeStack.last().body.append(hex.constData(), static_cast<size_t>(hex.size()));
                 }
             }
-        } else if (code == "21") {
+        } else if (!mCustomVisualCodes.bg.empty() && code == mCustomVisualCodes.bg) {
             if (mCustomStyleStack.isEmpty() || !mCustomStyleStack.last().hasBg) {
                 if (mCustomEscapeStack.last().body.size() + 3 <= scmMaxCustomBodyBytes) {
                     mCustomEscapeStack.last().body.append("#,r");
@@ -11570,20 +11570,21 @@ void TBuffer::applyCustomVisualClose(std::string_view code, std::string& visible
 
     if (!mCustomStyleStack.isEmpty()) {
         appendCustomStyleAnsi(mCustomStyleStack.last(), visibleOut);
-    } else if (code == "20") {
+    } else if (!mCustomVisualCodes.fg.empty() && code == mCustomVisualCodes.fg) {
         visibleOut.append("\x1b[39m");
-    } else if (code == "21") {
+    } else if (!mCustomVisualCodes.bg.empty() && code == mCustomVisualCodes.bg) {
         visibleOut.append("\x1b[49m");
-    } else if (code == "22") {
+    } else if (!mCustomVisualCodes.bold.empty() && code == mCustomVisualCodes.bold) {
         visibleOut.append("\x1b[22m");
-    } else if (code == "23") {
+    } else if (!mCustomVisualCodes.italic.empty() && code == mCustomVisualCodes.italic) {
         visibleOut.append("\x1b[23m");
-    } else if (code == "24") {
+    } else if (!mCustomVisualCodes.underline.empty() && code == mCustomVisualCodes.underline) {
         visibleOut.append("\x1b[24m");
-    } else if (code == "25") {
+    } else if (!mCustomVisualCodes.blink.empty() && code == mCustomVisualCodes.blink) {
         visibleOut.append("\x1b[25m");
     }
 }
+
 
 void TBuffer::resetCustomEscapeState()
 {
@@ -11603,6 +11604,8 @@ bool TBuffer::processCustomEscapeStream(std::string& incoming)
     if (!mpHost || !mpHost->hasCustomEscapeDelimiters()) {
         return false;
     }
+
+    mCustomVisualCodes = mpHost->getCustomVisualCodes();
 
     const std::string openSeq = mpHost->getCustomEscapeOpen().toUtf8().toStdString();
     const std::string closeSeq = mpHost->getCustomEscapeClose().toUtf8().toStdString();
