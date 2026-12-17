@@ -6652,6 +6652,13 @@ void mudlet::slot_mapper()
         return;
     }
 
+    // An embedded mapper its script has hidden cannot be toggled into view, so the map dock stands in for it
+    const auto pConsole = pHost->mainConsoleView();
+    if (pConsole && pConsole->mpMapper && !pConsole->mapButtonTogglesEmbeddedMapper()) {
+        slot_showMapperDialog();
+        return;
+    }
+
     pHost->showHideOrCreateMapper(true);
 }
 
@@ -6742,9 +6749,11 @@ void mudlet::slot_showMapperDialog()
     // A script-embedded mapper (Lua createMapper()/Geyser.Mapper) lives inside
     // the profile's own UI and is the only widget that map updates reach via
     // TMap::mpMapper; creating a competing dock here would steal that pointer
-    // and leave the embedded mapper stale. Toggle the embedded one instead,
-    // matching what the "Show Map" menu entry does.
-    if (pHost->mainConsoleView() && pHost->mainConsoleView()->mpMapper) {
+    // and leave the embedded mapper stale. Toggle the embedded one instead -
+    // unless its script has hidden it at no size, when showing it shows nothing.
+    // The dock below then draws the map until the script shows its mapper again,
+    // and TMainConsole::createMapper() closes the dock.
+    if (pHost->mainConsoleView() && pHost->mainConsoleView()->mapButtonTogglesEmbeddedMapper()) {
         pHost->showHideOrCreateMapper(true);
         return;
     }
@@ -10513,8 +10522,9 @@ QDockWidget* mudlet::getMainWindowDockWidget(const QString& mapKey) const
     return mMainWindowDockWidgetMap.value(mapKey);
 }
 
-// An embedded mapper replaces the map dock slot_showMapperDialog() made for the profile. The button shows and hides
-// the embedded one from then on, so the dock would only be left behind as a second map.
+// An embedded mapper replaces the map dock slot_showMapperDialog() made for the profile, when it is made and when its
+// script shows it again after hiding it. The button shows and hides the embedded one from then on, so the dock would
+// only be left behind as a second map.
 void mudlet::removeMainWindowMapDock(const QString& profileName)
 {
     const QString mapKey = qsl("map_%1").arg(profileName);

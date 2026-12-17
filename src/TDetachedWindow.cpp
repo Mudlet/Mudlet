@@ -3419,9 +3419,9 @@ void TDetachedWindow::slot_updateShowMapActionText()
     // mudlet::slot_showMapperDialog(), which is not a plain toggle: a map dock
     // living in a detached window is closed there and shown in the main window
     // instead. So the label cannot come from where the mapper happens to be
-    // shown - it has to predict that slot's outcome: an embedded mapper is
-    // toggled in place, and otherwise only a visible main window map dock gets
-    // hidden; anything else ends with a map on screen.
+    // shown - it has to predict that slot's outcome: an embedded mapper its
+    // script has not hidden is toggled in place, and otherwise only a visible
+    // main window map dock gets hidden; anything else ends with a map on screen.
     Host* pHost = nullptr;
     auto pMudlet = mudlet::self();
     if (!mCurrentProfileName.isEmpty() && pMudlet) {
@@ -3429,7 +3429,7 @@ void TDetachedWindow::slot_updateShowMapActionText()
     }
     bool willHide = false;
     if (pHost) {
-        if (pHost->mainConsoleView() && pHost->mainConsoleView()->mpMapper) {
+        if (pHost->mainConsoleView() && pHost->mainConsoleView()->mapButtonTogglesEmbeddedMapper()) {
             willHide = pHost->mapperShown();
         } else {
             auto mainMapDock = pMudlet->getMainWindowDockWidget(qsl("map_%1").arg(mCurrentProfileName));
