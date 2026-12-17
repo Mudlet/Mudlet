@@ -5555,7 +5555,13 @@ void cTelnet::setGMCPVariables(QByteArrayView msg)
         handleGUIPackageInstallationAndUpgrade(document);
 
         if (rawTelnet) {
-            return; // Do not add to the GMCP table
+            // Not added to the GMCP table, but scripts hear of the offer as they do of a JSON one
+            const QString eventName = qsl("gmcp.%1").arg(packageMessage);
+            TEvent event{};
+            event.mArgumentList << eventName << eventName;
+            event.mArgumentTypeList << ARGUMENT_TYPE_STRING << ARGUMENT_TYPE_STRING;
+            mpHost->raiseEvent(event);
+            return;
         }
     } else if (packageMessage.startsWith(QLatin1String("Client.Map"), Qt::CaseInsensitive)) {
         mpHost->setMmpMapLocation(fromUtf8KeepingBom(data));

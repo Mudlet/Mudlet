@@ -600,6 +600,42 @@ private slots:
         QVERIFY2(luaTrue(host, qsl("getConfig('mapperButton') == 'scripted'")), "standing aside took the map button from the game's interface");
     }
 
+    void test_everyFormOfAnInterfaceOfferReleasesTheMapButton_data()
+    {
+        QTest::addColumn<QByteArray>("message");
+        QTest::newRow("GMCP, JSON") << QByteArray("\xff\xfa\xc9"
+                                                  "Client.GUI {\"version\": \"1\", \"url\": \"%1\"}\xff\xf0");
+        QTest::newRow("GMCP, raw telnet") << QByteArray("\xff\xfa\xc9"
+                                                        "Client.GUI 1\n%1\xff\xf0");
+        QTest::newRow("ATCP") << QByteArray("\xff\xfa\xc8"
+                                            "Client.GUI 1\n%1\xff\xf0");
+    }
+
+    // The whole way from the game's message to an installed interface that has
+    // taken the map button for itself
+    void test_everyFormOfAnInterfaceOfferReleasesTheMapButton()
+    {
+        QFETCH(QByteArray, message);
+        Host* host = startProfileWithDock();
+        QVERIFY(host);
+        QVERIFY2(luaTrue(host, qsl("getConfig('mapperButton') == 'scripted'")), "the starter UI did not take the map button, so this covers nothing");
+
+        QTemporaryDir dir;
+        QFile package(dir.filePath(qsl("offered-gui.xml")));
+        QVERIFY(package.open(QIODevice::WriteOnly));
+        package.write(R"(<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE MudletPackage>
+<MudletPackage version="1.001"><ScriptPackage><Script isActive="yes" isFolder="no"><name>offered-gui</name><packageName></packageName>
+<script>offeredGuiSawButton = getConfig("mapperButton") setConfig("mapperButton", "scripted")</script><eventHandlerList/></Script></ScriptPackage></MudletPackage>
+)");
+        package.close();
+
+        mpServer->sendRaw(message.replace("%1", QUrl::fromLocalFile(package.fileName()).toEncoded()));
+        QTRY_VERIFY2_WITH_TIMEOUT(luaQuiet(host, qsl("BaseUI.dormant()")), "the offered interface was not installed", 10000);
+        QVERIFY2(luaTrue(host, qsl("offeredGuiSawButton == 'default'")), "the starter UI still had the map button when the game's interface installed");
+        QVERIFY2(luaTrue(host, qsl("getConfig('mapperButton') == 'scripted'")), "standing aside took the map button from the game's interface");
+    }
+
     // A game offers its interface at every login, and an offer of the version
     // already there installs nothing and raises nothing. The wait is cut short here.
     void test_anOfferThatInstallsNothingGivesTheMapButtonBackToTheSection()
@@ -612,7 +648,9 @@ private slots:
                            "raiseEvent('gmcp.Client.GUI', 'gmcp.Client.GUI')\n"
                            "tempTimer = __ui.tempTimer")));
         QVERIFY2(luaTrue(host, qsl("BaseUI.guiInstallPending ~= nil and not (getConfig('mapperButton') == 'scripted')")), "the offer was not waited for, so this covers nothing");
-        QTRY_VERIFY2_WITH_TIMEOUT(luaQuiet(host, qsl("BaseUI.guiInstallPending == nil and getConfig('mapperButton') == 'scripted'")), "an offer that installed nothing left the map section unable to take the map button", 5000);
+        QTRY_VERIFY2_WITH_TIMEOUT(luaQuiet(host, qsl("BaseUI.guiInstallPending == nil and getConfig('mapperButton') == 'scripted'")),
+                                  "an offer that installed nothing left the map section unable to take the map button",
+                                  5000);
     }
 
     // A profile has one embedded mapper for the session, so one a mapping script

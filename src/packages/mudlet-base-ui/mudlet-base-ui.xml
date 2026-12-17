@@ -4084,6 +4084,8 @@ onEvent("sysMapButtonActivated", "BaseUI.mapButtonPressed")
 -- spelled as the game spells it, like the room events below
 onEvent("gmcp.Client.GUI", "BaseUI.serverGuiOffered")
 onEvent("gmcp.client.gui", "BaseUI.serverGuiOffered")
+-- the same offer over ATCP, whose event names have no dots
+onEvent("ClientGUI", "BaseUI.serverGuiOffered")
 onEvent("sysMapDownloadEvent", "BaseUI.checkMapData")
 onEvent("sysMapAreaChanged", "BaseUI.checkMapData")
 onEvent("gmcp.Room.Info", "BaseUI.checkMapData")
