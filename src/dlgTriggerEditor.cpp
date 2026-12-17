@@ -17759,9 +17759,19 @@ void dlgTriggerEditor::fitEditorToolBarToItsLength()
             if (it->labelsShown) {
                 continue;
             }
+            // Activate's minimum width widens the button as it is set, and taking it back does not narrow it again
+            QList<std::pair<QWidget*, QRect>> places;
+            for (QAction* pAction : std::as_const(it->actions)) {
+                if (QWidget* pButton = toolBar->widgetForAction(pAction)) {
+                    places.append({pButton, pButton->geometry()});
+                }
+            }
             setToolBarButtonLabelsShown(toolBar, it->actions, true);
             if (toolBarLengthWanted(toolBar) + scmEditorToolBarRestoreMargin > available) {
                 setToolBarButtonLabelsShown(toolBar, it->actions, false);
+                for (const auto& [pButton, place] : std::as_const(places)) {
+                    pButton->setGeometry(place);
+                }
                 break;
             }
             it->labelsShown = true;
