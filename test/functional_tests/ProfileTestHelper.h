@@ -28,6 +28,7 @@
 #include <QtTest/QtTest>
 
 #include "Host.h"
+#include "HostManager.h"
 #include "MudletApp.h"
 #include "TUiTour.h"
 #include "dlgConnectionProfiles.h"
@@ -177,7 +178,8 @@ inline Host* create(const QString& profileName,
         return nullptr;
     }
 
-    return mudlet::self()->getActiveHost();
+    // By name, not the active profile: a queued activateProfile() can switch focus while the load runs
+    return HostManager::self()->getHost(profileName);
 }
 
 // A test that creates the same profile in every test function must have the
