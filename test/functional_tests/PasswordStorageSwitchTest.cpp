@@ -395,6 +395,31 @@ private slots:
         QCOMPARE(toProfiles.count(), 1);
     }
 
+    // In test or portable storage every profile is done before the switch returns, and each must not start the next
+    void testWithNoKeychainToWaitOnTheMoveIsAnnouncedOnce()
+    {
+        addProfiles(2);
+        const QByteArray testMode = qgetenv("MUDLET_TEST_MODE");
+        qputenv("MUDLET_TEST_MODE", "1");
+        const auto restoreTestMode = qScopeGuard([testMode]() {
+            testMode.isNull() ? qunsetenv("MUDLET_TEST_MODE") : qputenv("MUDLET_TEST_MODE", testMode);
+        });
+        const QStringList profiles = QStringList{mProfile} + mOtherProfiles;
+        for (const QString& profile : profiles) {
+            QVERIFY(CredentialManager::storeCredentialToFile(profile, qsl("character"), mSecret));
+        }
+        QSignalSpy toProfiles(mudlet::self(), &mudlet::signal_passwordsMigratedToProfiles);
+
+        QVERIFY(mudlet::self()->migratePasswordsToProfileStorage());
+        QTest::qWait(50);
+
+        QCOMPARE(toProfiles.count(), 1);
+        QVERIFY(mudlet::self()->passwordsNotMigratedToProfiles().isEmpty());
+        for (const QString& profile : profiles) {
+            QCOMPARE(MudletApp::readProfileData(profile, qsl("password")), mSecret);
+        }
+    }
+
     // Before 4.20.0 the password was kept in the keychain as "Mudlet profile", keyed by the profile's name
     void testAPasswordInThePre420KeychainEntryMovesIntoTheProfile()
     {
