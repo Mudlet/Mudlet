@@ -57,6 +57,12 @@
 #endif
 #include <zip.h>
 
+#if !defined(Q_OS_WINDOWS)
+#include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <sys/socket.h>
+#endif
+
 #include "CredentialManager.h"
 #include "GMCPAuthenticator.h"
 #include "Host.h"
@@ -105,6 +111,78 @@ private:
                + script + R"(</script><eventHandlerList/></Script></ScriptPackage>
 </MudletPackage>
 )";
+    }
+
+    // Answers the greeting and the CONNECT, then leaves the client to the test as the game's end of the line
+    static void actAsASocks5Proxy(QTcpSocket* client)
+    {
+        auto handshake = std::make_shared<QMetaObject::Connection>();
+        *handshake = connect(client, &QIODevice::readyRead, client, [client, handshake]() {
+            QByteArray in = client->property("in").toByteArray() + client->readAll();
+            if (!client->property("greeted").toBool()) {
+                if (in.size() < 2 || in.size() < 2 + static_cast<quint8>(in.at(1))) {
+                    client->setProperty("in", in);
+                    return;
+                }
+                in.remove(0, 2 + static_cast<quint8>(in.at(1)));
+                client->write(QByteArray::fromHex("0500"));
+                client->setProperty("greeted", true);
+            }
+            if (in.size() < 5) {
+                client->setProperty("in", in);
+                return;
+            }
+            const quint8 type = static_cast<quint8>(in.at(3));
+            if (in.size() < 4 + (type == 0x01 ? 4 : type == 0x04 ? 16 : 1 + static_cast<quint8>(in.at(4))) + 2) {
+                client->setProperty("in", in);
+                return;
+            }
+            QObject::disconnect(*handshake);
+            client->write(QByteArray::fromHex("05000001000000000000"));
+        });
+    }
+
+    // Qt's own socket to the proxy, inside the one the profile holds
+    static QTcpSocket* socketToTheProxy(Host& profile, const QTcpSocket& client)
+    {
+        const QList<QTcpSocket*> sockets = profile.mTelnet.mSocket_ipV4.findChildren<QTcpSocket*>() + profile.mTelnet.mSocket_ipV6.findChildren<QTcpSocket*>();
+        const auto found = std::find_if(sockets.cbegin(), sockets.cend(), [&client](const QTcpSocket* socket) {
+            return socket->localPort() == client.peerPort() && socket->peerPort() == client.localPort();
+        });
+        return found == sockets.cend() ? nullptr : *found;
+    }
+
+    static bool startProfile(THeadlessSession& session, const QString& name)
+    {
+        return writeProfile(name, QString()) && MudletApp::writeProfileData(name, qsl("url"), qsl("localhost")).first && MudletApp::writeProfileData(name, qsl("port"), qsl("4000")).first
+               && session.start({.profile = name, .connect = false}) == THeadlessSession::StartResult::started;
+    }
+
+    // The proxy's end of the connection, or null
+    static QPointer<QTcpSocket> connectThroughAProxy(Host& profile, QTcpServer& proxy)
+    {
+        QPointer<QTcpSocket> client;
+        if (!proxy.listen(QHostAddress::LocalHost)) {
+            return client;
+        }
+        connect(&proxy, &QTcpServer::newConnection, &proxy, [&proxy, &client]() {
+            while (QTcpSocket* pending = proxy.nextPendingConnection()) {
+                client = pending;
+                actAsASocks5Proxy(pending);
+            }
+        });
+        profile.mUseProxy = true;
+        profile.mProxyAddress = qsl("127.0.0.1");
+        profile.mProxyPort = proxy.serverPort();
+        QSignalSpy connected(&profile.mTelnet, &cTelnet::signal_connected);
+        profile.mTelnet.reconnect();
+        const bool ok = QTest::qWaitFor(
+                [&connected]() {
+                    return !connected.isEmpty();
+                },
+                10000);
+        proxy.disconnect(&proxy);
+        return ok ? client : QPointer<QTcpSocket>();
     }
 
     static bool writeArchive(const QString& path, const QList<std::pair<QString, QByteArray>>& entries)
@@ -3999,6 +4077,55 @@ headlessNoWindow = table.concat({
         QVERIFY(session.shutdown(true));
         QVERIFY(profile.isNull());
         QCOMPARE(connections, 0);
+    }
+
+    // Through a proxy the profile's socket's descriptor is a counter of Qt's, not a socket, so Mudlet's keepalive goes
+    // on Qt's own socket to the proxy
+    void test_aConnectionThroughAProxyIsKeptAlive()
+    {
+#if defined(Q_OS_WINDOWS) || defined(Q_OS_OPENBSD)
+        QSKIP("A socket's keepalive idle time cannot be read back here");
+#else
+        THeadlessSession session;
+        QVERIFY(startProfile(session, qsl("Headless Proxied Keepalive")));
+        QTcpServer proxy;
+        const QPointer<QTcpSocket> client = connectThroughAProxy(*session.host(), proxy);
+        QVERIFY2(client, "SETUP: the profile did not connect through the proxy");
+        const QTcpSocket* pToTheProxy = socketToTheProxy(*session.host(), *client);
+        QVERIFY2(pToTheProxy, "SETUP: the proxy engine's own socket was not found");
+
+        int idle = 0;
+        socklen_t length = sizeof(idle);
+#if defined(Q_OS_DARWIN)
+        QCOMPARE(getsockopt(static_cast<int>(pToTheProxy->socketDescriptor()), IPPROTO_TCP, TCP_KEEPALIVE, &idle, &length), 0);
+#else
+        QCOMPARE(getsockopt(static_cast<int>(pToTheProxy->socketDescriptor()), IPPROTO_TCP, TCP_KEEPIDLE, &idle, &length), 0);
+#endif
+        QCOMPARE(idle, 120);
+        QVERIFY(session.shutdown(false));
+#endif
+    }
+
+    // The close half-closes Qt's socket to the proxy, not whatever Qt's counter names, so the game hears the end of
+    // what Mudlet sends while Mudlet still reads
+    void test_aProfileClosingThroughAProxyHalfClosesItsConnection()
+    {
+        THeadlessSession session;
+        QVERIFY(startProfile(session, qsl("Headless Proxied Half-Close")));
+        const QPointer<Host> profile(session.host());
+        QTcpServer proxy;
+        const QPointer<QTcpSocket> client = connectThroughAProxy(*profile, proxy);
+        QVERIFY2(client, "SETUP: the profile did not connect through the proxy");
+        bool ended = false;
+        bool stillConnected = false;
+        connect(client, &QAbstractSocket::readChannelFinished, client, [&client, &profile, &ended, &stillConnected]() {
+            ended = true;
+            stillConnected = profile && profile->mTelnet.getConnectionState() == QAbstractSocket::ConnectedState;
+            client->disconnectFromHost();
+        });
+        QVERIFY(session.shutdown(true));
+        QTRY_VERIFY_WITH_TIMEOUT(ended, 5000);
+        QVERIFY(stillConnected);
     }
 
     void test_requestsForThePlayersAttentionReachTheSession()
