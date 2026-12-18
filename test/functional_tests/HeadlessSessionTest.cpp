@@ -4128,6 +4128,47 @@ headlessNoWindow = table.concat({
         QVERIFY(stillConnected);
     }
 
+    // What the profile sent last may still wait in Qt's socket to the proxy when the profile closes
+    void test_whatIsSentThroughAProxyAsTheProfileClosesReachesTheGame()
+    {
+        THeadlessSession session;
+        QVERIFY(startProfile(session, qsl("Headless Proxied Last Words")));
+        const QPointer<Host> profile(session.host());
+        QTcpServer proxy;
+        const QPointer<QTcpSocket> client = connectThroughAProxy(*profile, proxy);
+        QVERIFY2(client, "SETUP: the profile did not connect through the proxy");
+        const QTcpSocket* pToTheProxy = socketToTheProxy(*profile, *client);
+        QVERIFY2(pToTheProxy, "SETUP: the proxy engine's own socket was not found");
+
+        // A game that falls behind: what it has not read backs up into Qt's socket to the proxy
+        client->setReadBufferSize(4096);
+        qint64 sent = 0;
+        const std::string chunk(64 * 1024, 'x');
+        while (pToTheProxy->bytesToWrite() == 0 && sent < 256 * 1024 * 1024) {
+            std::string data = chunk;
+            QVERIFY(profile->mTelnet.socketOutRaw(data));
+            sent += static_cast<qint64>(chunk.size());
+            QTest::qWait(1);
+        }
+        QVERIFY2(pToTheProxy->bytesToWrite() > 0, "SETUP: nothing backed up in Qt's socket to the proxy");
+        QTRY_COMPARE_WITH_TIMEOUT(profile->mTelnet.mpSocket->bytesToWrite(), 0, 5000);
+
+        qint64 received = client->bytesAvailable();
+        client->readAll();
+        QTimer::singleShot(200, client, [&client, &received]() {
+            client->setReadBufferSize(0);
+            connect(client, &QIODevice::readyRead, client, [&client, &received]() {
+                received += client->readAll().size();
+            });
+            connect(client, &QAbstractSocket::readChannelFinished, client, [&client]() {
+                client->disconnectFromHost();
+            });
+            received += client->readAll().size();
+        });
+        QVERIFY(session.shutdown(true));
+        QTRY_COMPARE_WITH_TIMEOUT(received, sent, 10000);
+    }
+
     void test_requestsForThePlayersAttentionReachTheSession()
     {
         const QString name = qsl("Headless Attention");
