@@ -6173,6 +6173,9 @@ void dlgProfilePreferences::clearHostDetails()
     // updateShortcutConflictWarning() (e.g. from slot_setAppearance()) would
     // re-show the warning for the no longer active profile:
     currentShortcuts.clear();
+    // An editor still showing a sequence would differ from currentShortcuts, which pendingEdits() takes
+    // for an edit, and refreshFromSettings() would never re-read the application settings again
+    mSnapshot.clearEditors();
 
     checkBox_mVersionInTTYPE->setChecked(false);
     checkBox_mForceMXPProcessorOn->setChecked(false);
