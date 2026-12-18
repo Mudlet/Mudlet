@@ -1628,7 +1628,7 @@ void dlgPackageExporter::refreshStartOverButton()
 void dlgPackageExporter::slot_updateLocationPlaceholder()
 {
     const auto packageName = ui->lineEdit_packageName->text();
-    const QString where = packageName.isEmpty() ? getActualPath() : qsl("%1/%2.mpackage").arg(getActualPath(), packageName);
+    const QString where = packageName.isEmpty() ? getActualPath() : packageFilePath(getActualPath(), packageName);
 
     checkToEnableExportButton();
 
@@ -1998,9 +1998,9 @@ void dlgPackageExporter::slot_exportPackage()
     if (mIsModuleCreationMode) {
         // Modules default to the profile directory unless the user picked a save location
         const QString moduleDir = mPackagePath.isEmpty() ? MudletApp::getMudletPath(enums::profileHomePath, mpHost->getName()) : mPackagePath;
-        mPackagePathFileName = qsl("%1/%2.mpackage").arg(moduleDir, mPackageName);
+        mPackagePathFileName = packageFilePath(moduleDir, mPackageName);
     } else {
-        mPackagePathFileName = qsl("%1/%2.mpackage").arg(getActualPath(), mPackageName);
+        mPackagePathFileName = packageFilePath(getActualPath(), mPackageName);
     }
 
     const auto anotherExportRunning = [this]() {
@@ -2771,6 +2771,10 @@ std::pair<bool, QString> dlgPackageExporter::zipPackage(const QString& stagingDi
             return {false, errorMsg};
         }
 
+        if (!QFileInfo::exists(packagePathFileName)) {
+            //: Shown when exporting a package finished without an error, yet no package file is where it was to be written. %1 is the path it was to be written to
+            return {false, tr("The package was not written to \"%1\". Please choose another folder to save it in.").arg(QDir::toNativeSeparators(packagePathFileName).toHtmlEscaped())};
+        }
     } else {
         zip_discard(archive);
     }
@@ -3349,6 +3353,13 @@ QString dlgPackageExporter::getActualPath() const
     QString lastDir = settings.value("lastFileDialogLocation", QDir::homePath()).toString();
 
     return mPackagePath.isEmpty() ? lastDir : mPackagePath;
+}
+
+QString dlgPackageExporter::packageFilePath(const QString& folder, const QString& packageName)
+{
+    // Not QDir::filePath(): it takes a name starting with ':' for a resource path and drops the folder
+    const QString separator = folder.endsWith(QLatin1Char('/')) || folder.endsWith(QLatin1Char('\\')) ? QString() : qsl("/");
+    return qsl("%1%2%3.mpackage").arg(folder, separator, packageName);
 }
 
 void dlgPackageExporter::slot_cancelExport()
