@@ -500,7 +500,7 @@ private slots:
         QCOMPARE(pMiniPane->mCaretColumn, 1);
     }
 
-    // #13299: a selection that ended on the first QChar of such a character copied half of it
+    // A selection ending on the first QChar of such a character must still copy all of it
     void test_shiftRightSelectsAWholeCharacter_data() { addMultiQCharCharacterRows(); }
     void test_shiftRightSelectsAWholeCharacter()
     {
