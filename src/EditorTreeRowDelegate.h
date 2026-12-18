@@ -54,7 +54,8 @@ public:
     // invalid index, so the rest of a press that leaves its row would never arrive there
     bool eventFilter(QObject* pWatched, QEvent* pEvent) override;
 
-    // Viewport coordinates, in the option the view hands editorEvent()
+    // Viewport coordinates, in the option the view hands editorEvent(); the dot's leaves out the chevron's,
+    // and is what both a press and the dot's tooltip test
     [[nodiscard]] QRect dotHitRect(const QStyleOptionViewItem& option, const QModelIndex& index) const;
     [[nodiscard]] QRect chevronHitRect(const QStyleOptionViewItem& option, const QModelIndex& index) const;
 
