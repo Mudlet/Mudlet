@@ -2071,6 +2071,7 @@ bool TTrigger::match(const TUtf8Subject& subject, const QString& haystack, int l
         }
 
         const quint32 stayOpenSetsBefore = mStayOpenSetsByScript;
+        const int expiryBefore = mExpiryCount;
         for (int patternNumber = 0;; patternNumber++) {
             // Read every time: a match-all trigger runs a script per matching pattern, and its patterns can be replaced meanwhile
             if (patternNumber >= static_cast<int>(mPatternKinds.size())) {
@@ -2125,6 +2126,12 @@ bool TTrigger::match(const TUtf8Subject& subject, const QString& haystack, int l
                     break;
                 }
             }
+        }
+
+        // Each matching pattern of a match-all trigger runs execute(), which renews the expiry when the script
+        // returns true, but the expiry is spent only once per line, so it is renewed only once per line too
+        if (expiryBefore > 0 && mExpiryCount > expiryBefore + 1) {
+            mExpiryCount = expiryBefore + 1;
         }
 
         // The script has already run: a setTriggerStayOpen() it made must not be undone here
