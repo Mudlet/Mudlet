@@ -1225,8 +1225,9 @@ describe("Tests C++ functions in the Miscallaneous category", function()
               last = i
             end
           end
-          assert.is_truthy(first and last, "the console does not show the received lines:\n" .. table.concat(shown, "\n"))
-          assert.is_true(table.contains(shown, "SpecOpenEcho"), "the console does not show the echo:\n" .. table.concat(shown, "\n"))
+          local shownText = table.concat(shown, "\n")
+          assert.is_truthy(first and last, "the console does not show the received lines:\n" .. shownText)
+          assert.is_true(table.contains(shown, "SpecOpenEcho"), "the console does not show the echo:\n" .. shownText)
           local expected = table.concat(shown, "\n", first, last) .. "\n"
           local contents = readFile(logPath)
           assert.is_string(contents, "the text log file that was closed is not readable")
