@@ -158,6 +158,7 @@ set(PROFILE_GROUP_TEST_SOURCES
     ProfileCloseGuardTest.cpp
     MissingDisplayFontTest.cpp
     MudletIniLateSettingsTest.cpp
+    PasswordStorageSwitchTest.cpp
     PortableRootNoticeTest.cpp
     ProfileDataWriteTest.cpp
     ProfileDeletionSafetyTest.cpp

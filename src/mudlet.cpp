@@ -38,6 +38,7 @@
 #if defined(Q_OS_LINUX) && !defined(INCLUDE_UPDATER)
 #include "ReplacedBinaryWatcher.h"
 #endif
+#include "SecureStringUtils.h"
 #include "TBuffer.h"
 #include "TCommandLine.h"
 #include "TConsole.h"
@@ -8529,95 +8530,112 @@ bool mudlet::migratePasswordsToProfileStorage()
     MudletApp::setStorePasswordsSecurely(false);
     mPasswordsNotMigratedToProfiles.clear();
 
-    const QStringList profiles = QDir(MudletApp::getMudletPath(enums::profilesPath)).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
-
-    for (const auto& profile : profiles) {
-        // Try to retrieve password from CredentialManager
-        CredentialManager::ReadOutcome outcome = CredentialManager::ReadOutcome::NothingStored;
-        QString password = CredentialManager::retrieveCredential(profile, "character", &outcome);
-
-        if (password.isEmpty() && outcome == CredentialManager::ReadOutcome::Unreadable) {
-            qWarning().nospace().noquote() << "mudlet::migratePasswordsToProfileStorage() WARNING - could not read the saved password for profile \"" << profile
-                                           << "\", so it stays in secure storage.";
-            mPasswordsNotMigratedToProfiles.append(profile);
-        } else if (!password.isEmpty()) {
-            // Only remove from secure storage once it is saved here, and only if this version is >= 4.20.0
-            // This prevents breaking compatibility with older Mudlet versions
-            if (!MudletApp::writeProfileData(profile, qsl("password"), password).first) {
-                qWarning().nospace().noquote() << "mudlet::migratePasswordsToProfileStorage() WARNING - could not migrate the password for profile \"" << profile
-                                               << "\", so it stays in secure storage.";
-                mPasswordsNotMigratedToProfiles.append(profile);
-            } else if (isVersionAtLeast(qsl("4.20.0"))) {
-                CredentialManager::removeCredential(profile, "character");
-                qDebug().nospace().noquote() << "mudlet::migratePasswordsToProfileStorage() INFO - migrated password for profile \"" << profile
-                                             << "\" to profile storage and cleaned up secure storage.";
-            } else {
-                qDebug().nospace().noquote() << "mudlet::migratePasswordsToProfileStorage() INFO - migrated password for profile \"" << profile
-                                             << "\" to profile storage (secure storage preserved for compatibility).";
-            }
-        }
-
-        // Also check for old-format keychain entries (service: "Mudlet profile", key: profile name)
-        // and migrate them to profile storage
-        auto* job = new QKeychain::ReadPasswordJob(qsl("Mudlet profile"));
-        job->setAutoDelete(false);
-        job->setInsecureFallback(false);
-        job->setKey(profile);
-        job->setProperty("profile", profile);
-        mProfilePasswordsToMigrate.append(profile);
-
-        connect(job, &QKeychain::ReadPasswordJob::finished, this, &mudlet::slot_passwordMigratedToPortableStorage);
-        job->start();
-    }
-
-    // If no old-format entries need to be checked, emit signal immediately
-    if (mProfilePasswordsToMigrate.isEmpty()) {
-        QTimer::singleShot(0ms, this, [this]() {
-            emit signal_passwordsMigratedToProfiles();
-        });
-    }
+    mProfilePasswordsToMigrate = QDir(MudletApp::getMudletPath(enums::profilesPath)).entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name);
+    migrateNextPasswordToProfile();
 
     return true;
 }
 
-void mudlet::slot_passwordMigratedToPortableStorage(QKeychain::Job* job)
+// One profile at a time: QtKeychain runs one job at a time for the whole process, so lookups started together
+// would each spend their deadline waiting on the reads of the profiles ahead of them
+void mudlet::migrateNextPasswordToProfile()
 {
-    const auto profileName = job->property("profile").toString();
-
-    if (job->error()) {
-        const auto error = job->errorString();
-        if (error != qsl("Entry not found") && error != qsl("No match")) {
-            qWarning().nospace().noquote() << "mudlet::slot_passwordMigratedToPortableStorage(...) ERROR - could not migrate for \"" << profileName << "\"; error was: " << error << ".";
-        }
-
-    } else {
-        auto readJob = static_cast<QKeychain::ReadPasswordJob*>(job);
-        // Only delete from secure storage once it is saved here, and only if this version is >= 4.20.0
-        // This prevents breaking compatibility with older Mudlet versions
-        if (!MudletApp::writeProfileData(profileName, qsl("password"), readJob->textData()).first) {
-            qWarning().nospace().noquote() << "mudlet::slot_passwordMigratedToPortableStorage(...) WARNING - could not migrate the password for profile \"" << profileName
-                                           << "\", so it stays in the legacy keychain storage.";
-            if (!mPasswordsNotMigratedToProfiles.contains(profileName)) {
-                mPasswordsNotMigratedToProfiles.append(profileName);
-            }
-        } else if (isVersionAtLeast(qsl("4.20.0"))) {
-            auto* deleteJob = new QKeychain::DeletePasswordJob(qsl("Mudlet profile"));
-            deleteJob->setAutoDelete(true);
-            deleteJob->setKey(profileName);
-            deleteJob->setProperty("profile", profileName);
-            deleteJob->start();
-            qDebug().nospace().noquote() << "mudlet::slot_passwordMigratedToPortableStorage() INFO - migrated password for profile \"" << profileName << "\" and cleaned up legacy keychain storage.";
-        } else {
-            qDebug().nospace().noquote() << "mudlet::slot_passwordMigratedToPortableStorage() INFO - migrated password for profile \"" << profileName
-                                         << "\" (legacy keychain storage preserved for compatibility).";
+    while (!mProfilePasswordsToMigrate.isEmpty()) {
+        const QString profile = mProfilePasswordsToMigrate.constFirst();
+        // Without a keychain to wait on a profile is done before this returns, and the loop starts the next
+        // rather than every profile's finish nesting inside the one before
+        mMigratingPasswordToProfile = true;
+        migratePasswordToProfile(profile);
+        mMigratingPasswordToProfile = false;
+        if (mProfilePasswordsToMigrate.contains(profile)) {
+            return;
         }
     }
-    mProfilePasswordsToMigrate.removeAll(profileName);
-    job->deleteLater();
-
-    if (mProfilePasswordsToMigrate.isEmpty()) {
+    // Queued: with test or portable storage every lookup answers before the preferences have said one started
+    QTimer::singleShot(0ms, this, [this]() {
         emit signal_passwordsMigratedToProfiles();
-        emit signal_passwordsMigratedToSecure(); // Also emit this for the connection profiles dialog
+    });
+}
+
+void mudlet::migratePasswordToProfile(const QString& profile)
+{
+    auto* credManager = new CredentialManager(this);
+    // The password is removed from every store once it is saved, the keychain entry it could not read included
+    credManager->setStopAtUnreadableKeychainEntries(true);
+    // EveryStore: the preference now names the profile, but the password is still wherever secure storage
+    // put it, the keychain included, and this is the lookup that reads it there in the order secure storage does
+    credManager->retrievePassword(
+            profile,
+            qsl("character"),
+            [this, credManager, profile](bool success, QString password, const QString& errorMessage, CredentialManager::ReadOutcome outcome) {
+                if (!success) {
+                    // A missing keychain service is NothingStored here, so any other failure may leave a password behind
+                    if (outcome != CredentialManager::ReadOutcome::NothingStored) {
+                        qWarning().nospace().noquote() << "mudlet::migratePasswordsToProfileStorage() WARNING - could not read the saved password for profile \"" << profile
+                                                       << "\", so it stays in secure storage: " << errorMessage;
+                        mPasswordsNotMigratedToProfiles.append(profile);
+                    }
+                    // The stalled read stays first in QtKeychain's queue, so every later profile would wait out a deadline behind it
+                    if (outcome == CredentialManager::ReadOutcome::TimedOut) {
+                        for (const QString& waiting : std::as_const(mProfilePasswordsToMigrate)) {
+                            if (waiting != profile) {
+                                qWarning().nospace().noquote() << "mudlet::migratePasswordsToProfileStorage() WARNING - the keychain stopped answering, so the password for profile \"" << waiting
+                                                               << "\" stays in secure storage.";
+                                mPasswordsNotMigratedToProfiles.append(waiting);
+                            }
+                        }
+                        mProfilePasswordsToMigrate = {profile};
+                    }
+                    credManager->deleteLater();
+                    finishProfilePasswordMigration(profile);
+                    return;
+                }
+
+                const bool saved = MudletApp::writeProfileData(profile, qsl("password"), password).first;
+                SecureStringUtils::secureStringClear(password);
+                // Only remove from secure storage once it is saved here, and only if this version is >= 4.20.0
+                // This prevents breaking compatibility with older Mudlet versions
+                if (!saved) {
+                    qWarning().nospace().noquote() << "mudlet::migratePasswordsToProfileStorage() WARNING - could not migrate the password for profile \"" << profile
+                                                   << "\", so it stays in secure storage.";
+                    mPasswordsNotMigratedToProfiles.append(profile);
+                } else if (!isVersionAtLeast(qsl("4.20.0"))) {
+                    qDebug().nospace().noquote() << "mudlet::migratePasswordsToProfileStorage() INFO - migrated password for profile \"" << profile
+                                                 << "\" to profile storage (secure storage preserved for compatibility).";
+                } else {
+                    credManager->removePassword(
+                            profile,
+                            qsl("character"),
+                            [this, credManager, profile](bool removed, const QString& removalError) {
+                                if (removed) {
+                                    qDebug().nospace().noquote() << "mudlet::migratePasswordsToProfileStorage() INFO - migrated password for profile \"" << profile
+                                                                 << "\" to profile storage and cleaned up secure storage.";
+                                } else {
+                                    qWarning().nospace().noquote() << "mudlet::migratePasswordsToProfileStorage() WARNING - migrated password for profile \"" << profile
+                                                                   << "\" to profile storage, but could not remove it from secure storage: " << removalError;
+                                    mPasswordsNotMigratedToProfiles.append(profile);
+                                }
+                                credManager->deleteLater();
+                                finishProfilePasswordMigration(profile);
+                            },
+                            CredentialManager::StoreScope::EveryStore);
+                    return;
+                }
+                credManager->deleteLater();
+                finishProfilePasswordMigration(profile);
+            },
+            nullptr,
+            nullptr,
+            CredentialManager::StoreScope::EveryStore);
+}
+
+// Done with a profile only once its secure copy is gone too: a switch back meanwhile saves the password into the
+// encrypted file, which that removal would then take with it
+void mudlet::finishProfilePasswordMigration(const QString& profile)
+{
+    mProfilePasswordsToMigrate.removeAll(profile);
+    if (!mMigratingPasswordToProfile) {
+        migrateNextPasswordToProfile();
     }
 }
 
