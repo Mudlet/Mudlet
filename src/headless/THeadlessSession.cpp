@@ -2112,6 +2112,8 @@ bool commandLineKeepsKey(const Host& host, const QKeyEvent& event)
     if (modifiers & Qt::KeypadModifier) {
         switch (event.key()) {
         case Qt::Key_Enter:
+        case Qt::Key_PageUp:
+        case Qt::Key_PageDown:
             return modifiers == Qt::KeypadModifier;
 #if defined(Q_OS_MACOS)
         // The arrows carry the flag there

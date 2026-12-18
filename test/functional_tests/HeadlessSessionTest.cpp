@@ -3067,6 +3067,9 @@ bind(mudlet.keymodifier.Control, mudlet.key.Space, "Ctrl+Space"))lua")));
         QVERIFY(session.runLua(qsl("headlessKeys = ''")));
         QCOMPARE(session.pressKey(Qt::Key_Enter, Qt::KeypadModifier), KeyResult::keyKept);
         QCOMPARE(session.pressKey(Qt::Key_Enter, Qt::ControlModifier | Qt::KeypadModifier), KeyResult::noBinding);
+        QCOMPARE(session.pressKey(Qt::Key_PageUp, Qt::KeypadModifier), KeyResult::keyKept);
+        QCOMPARE(session.pressKey(Qt::Key_PageDown, Qt::KeypadModifier), KeyResult::keyKept);
+        QCOMPARE(session.pressKey(Qt::Key_PageUp, Qt::ShiftModifier | Qt::KeypadModifier), KeyResult::noBinding);
 #if defined(Q_OS_MACOS)
         QCOMPARE(session.pressKey(Qt::Key_Down, Qt::KeypadModifier), KeyResult::keyKept);
         QCOMPARE(session.pressKey(Qt::Key_Down, Qt::ControlModifier | Qt::KeypadModifier), KeyResult::keyKept);
@@ -3076,7 +3079,9 @@ bind(mudlet.keymodifier.Control, mudlet.key.Space, "Ctrl+Space"))lua")));
 #endif
         QVERIFY(session.runLua(qsl(R"lua(tempKey(mudlet.keymodifier.Keypad, mudlet.key.Enter, function() headlessKeys = headlessKeys .. "Keypad+Enter " end))lua")));
         QCOMPARE(session.pressKey(Qt::Key_Enter, Qt::KeypadModifier), KeyResult::bindingRan);
-        QCOMPARE(luaGlobalString(session.host(), "headlessKeys"), qsl("Keypad+Enter "));
+        QVERIFY(session.runLua(qsl(R"lua(tempKey(mudlet.keymodifier.Keypad, mudlet.key.PageUp, function() headlessKeys = headlessKeys .. "Keypad+PageUp " end))lua")));
+        QCOMPARE(session.pressKey(Qt::Key_PageUp, Qt::KeypadModifier), KeyResult::bindingRan);
+        QCOMPARE(luaGlobalString(session.host(), "headlessKeys"), qsl("Keypad+Enter Keypad+PageUp "));
         QVERIFY(session.shutdown(false));
     }
 
