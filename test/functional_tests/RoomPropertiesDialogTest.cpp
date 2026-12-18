@@ -4004,6 +4004,31 @@ private slots:
         QCOMPARE(room(scmFirstRoom)->name, qsl("Bistr\u00F3"));
         QCOMPARE(room(scmFirstRoom)->mSymbol, decomposedSymbol);
     }
+
+    // The empty field also means "leave the names alone", but not where it held the rooms' one shared name
+    void clearingTheShownNameRemovesIt()
+    {
+        buildMap();
+        room(scmFirstRoom)->name = qsl("Armoury");
+
+        auto* pDlg = openFromTheMapOn({scmFirstRoom});
+        QVERIFY(pDlg);
+        pDlg->lineEdit_name->clear();
+        pDlg->accept();
+
+        QVERIFY2(room(scmFirstRoom)->name.isEmpty(), qPrintable(room(scmFirstRoom)->name));
+
+        cleanup();
+        room(scmFirstRoom)->name = qsl("Armoury");
+        room(scmSecondRoom)->name = qsl("Armoury");
+        pDlg = openFromTheMapOn({scmFirstRoom, scmSecondRoom});
+        QVERIFY(pDlg);
+        pDlg->lineEdit_name->clear();
+        pDlg->accept();
+
+        QVERIFY2(room(scmFirstRoom)->name.isEmpty(), qPrintable(room(scmFirstRoom)->name));
+        QVERIFY2(room(scmSecondRoom)->name.isEmpty(), qPrintable(room(scmSecondRoom)->name));
+    }
 };
 
 #include "RoomPropertiesDialogTest.moc"
