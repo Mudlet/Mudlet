@@ -2471,6 +2471,30 @@ describe("Trigger processing", function()
             assert.are.equal(2, _G.TrigSpecExpire.count, "a callback body should renew the expiry count the same way a script one does")
         end)
 
+        -- A match-all trigger runs its script once per matching pattern, but a line
+        -- spends one expiry, so all of them returning true renews it only once
+        it("renews the expiry count once per line when several match-all patterns return true", function()
+            _G.TrigSpecExpire = {fires = 0, renew = true}
+            local script = [[
+                _G.TrigSpecExpire.fires = _G.TrigSpecExpire.fires + 1
+                return _G.TrigSpecExpire.renew
+            ]]
+            -- multiline, fg, bg, filter, match all, highlight fg and bg, sound, fire length, line delta, expiry
+            tempComplexRegexTrigger("SpecExpireMatchAll", [[expire_all_a]], script, 0, -1, -1, 0, 1, -1, -1, 0, 0, 0, 1)
+            local id = tempComplexRegexTrigger("SpecExpireMatchAll", [[expire_all_b]], script, 0, -1, -1, 0, 1, -1, -1, 0, 0, 0, 1)
+            assert.is_number(id)
+            finally(function() killTrigger("SpecExpireMatchAll") end)
+
+            feedTriggers("\nexpire_all_a expire_all_b\n")
+            assert.are.equal(2, _G.TrigSpecExpire.fires, "both patterns should fire on the first line")
+            _G.TrigSpecExpire.renew = false
+            feedTriggers("expire_all_a expire_all_b\n")
+            assert.are.equal(4, _G.TrigSpecExpire.fires, "one renewal should let the trigger fire on one more line")
+            feedTriggers("expire_all_a expire_all_b\n")
+            feedTriggers("expire_all_a expire_all_b\n")
+            assert.are.equal(4, _G.TrigSpecExpire.fires, "the trigger should have expired once its one renewal was spent")
+        end)
+
         -- tempComplexRegexTrigger's arguments after the script: multiline flag,
         -- fg and bg colour, filter, match all, highlight fg and bg, sound, fire
         -- length, line delta and then the expiry count
@@ -5116,6 +5140,41 @@ describe("Trigger processing", function()
             withTrigger("matchall one", function()
                 feedTriggers("wxwxw\n")
                 assert.are.equal(3, _G.TriggerKindsSpec.matchAllOne)
+            end)
+        end)
+
+        local function foregroundOf(line, text)
+            moveCursor(0, line)
+            assert.is_true(selectString(text, 1) >= 0, "could not find " .. text .. " on the line")
+            local colour = {getFgColor()}
+            deselect()
+            return colour
+        end
+
+        -- #7040
+        it("fires and highlights for each pattern of a match-all trigger that matches", function()
+            withTrigger("matchall two patterns", function()
+                _G.TriggerKindsSpec.twoPatternFires = {}
+                feedTriggers("say tkhi tkho\n")
+                local line = getLineNumber()
+                assert.are.same({"tkhi", "tkho"}, _G.TriggerKindsSpec.twoPatternFires, "the script should run once for each pattern that matches")
+                assert.are.same(color_table.red, foregroundOf(line, "tkhi"))
+                assert.are.same(color_table.red, foregroundOf(line, "tkho"), "a later pattern should be highlighted as well as the first")
+
+                _G.TriggerKindsSpec.twoPatternFires = {}
+                feedTriggers("say tkho only\n")
+                assert.are.same({"tkho"}, _G.TriggerKindsSpec.twoPatternFires)
+            end)
+        end)
+
+        it("still fires once, for its first matching pattern, a trigger that is not match-all", function()
+            withTrigger("first pattern only", function()
+                _G.TriggerKindsSpec.firstPatternFires = {}
+                feedTriggers("say tkhi tkho\n")
+                local line = getLineNumber()
+                assert.are.same({"tkhi"}, _G.TriggerKindsSpec.firstPatternFires)
+                assert.are.same(color_table.red, foregroundOf(line, "tkhi"))
+                assert.are.same({192, 192, 192}, foregroundOf(line, "tkho"))
             end)
         end)
 
