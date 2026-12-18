@@ -1268,23 +1268,29 @@ describe("Tests the Client.GUI package offer", function()
   end
 
   it("acts on a Client.GUI offer sent as raw telnet rather than JSON (#7704)", function()
+    local previousClient = gmcp.Client
+    finally(function() gmcp.Client = previousClient end)
     local mark = offerRawTelnetGui("RegressRawGui", "7704")
     assert.is_truthy(downloadStarted(mark, "RegressRawGui"), "the raw telnet offer never reached the downloader: " .. displayedSince(mark))
   end)
 
-  it("keeps a raw telnet Client.GUI out of the gmcp table (#7034)", function()
+  -- the raw form is not JSON, so handed to the decoder as it came it would log an error (#7034)
+  it("gives a raw telnet Client.GUI offer to gmcp.Client.GUI as JSON would", function()
     -- an earlier spec may have left a gmcp.Client of its own behind, which would
     -- answer for this one
     local previousClient = gmcp.Client
-    finally(function() gmcp.Client = previousClient end)
+    local seen
+    local handler = registerAnonymousEventHandler("gmcp.Client.GUI", function()
+      seen = { version = gmcp.Client.GUI.version, url = gmcp.Client.GUI.url }
+    end)
+    finally(function()
+      killAnonymousEventHandler(handler)
+      gmcp.Client = previousClient
+    end)
     gmcp.Client = nil
     local mark = offerRawTelnetGui("RegressRawGuiTable", "7034")
-    -- the gmcp.Client check below would be just as happy with an offer that was
-    -- ignored outright, so prove first that this one was acted on
     assert.is_truthy(downloadStarted(mark, "RegressRawGuiTable"), "the offer never reached the downloader")
-    -- gmcp.Client.GUI stays nil either way, because parseJSON creates the parent
-    -- table before it fails on the payload - only the parent tells the two apart
-    assert.is_nil(gmcp.Client, "the raw telnet offer was pushed into the gmcp table")
+    assert.are.same({ version = "7034", url = offerUrl("RegressRawGuiTable") }, seen, "a gmcp.Client.GUI handler could not read the raw telnet offer")
   end)
 
   it("acts on a JSON Client.GUI offer whose version is a number", function()
