@@ -563,13 +563,6 @@ describe("Media playback effects with a generated sound file", function()
     end
   end
 
-  -- The media events carry QUrl::path(), which puts a slash in front of a
-  -- drive-lettered Windows path ("/C:/..."). Take that back off so one
-  -- expected value works on every platform.
-  local function eventPath(path)
-    return (tostring(path):gsub("^/(%a:/)", "%1"))
-  end
-
   -- CI sets this so a missing playback turns into a failure there rather than
   -- into a green skip; a developer's machine without a media backend still
   -- passes.
@@ -702,14 +695,15 @@ describe("Media playback effects with a generated sound file", function()
     local event, file, path, mediaType, key, tag = waitForEvent("sysMediaStarted", 5000)
     assert.equals("sysMediaStarted", event)
     assert.equals(soundFile, file)
-    assert.equals(mediaDirectory .. "/" .. soundFile, eventPath(path))
+    assert.equals(mediaDirectory .. "/" .. soundFile, path)
     assert.equals("sound", mediaType)
     assert.equals("busted-key", key)
     assert.equals("busted-tag", tag)
 
-    local finishedEvent, finishedFile, _, finishedType, finishedKey = waitForEvent("sysMediaFinished", 5000)
+    local finishedEvent, finishedFile, finishedPath, finishedType, finishedKey = waitForEvent("sysMediaFinished", 5000)
     assert.equals("sysMediaFinished", finishedEvent)
     assert.equals(soundFile, finishedFile)
+    assert.equals(mediaDirectory .. "/" .. soundFile, finishedPath)
     assert.equals("sound", finishedType)
     assert.equals("busted-key", finishedKey)
     assert.equals(0, #getPlayingSounds())
@@ -853,6 +847,7 @@ describe("Media playback effects with a generated sound file", function()
     end
     assert.equals(1, #paused)
     assert.equals("busted-paused", paused[1].key)
+    assert.equals(mediaDirectory .. "/" .. longSoundFile, paused[1].path)
     assert.equals(0, #getPlayingSounds())
     local pausedSounds = getPausedSounds()
     assert.equals(1, #pausedSounds)
@@ -2425,7 +2420,7 @@ describe("Media playback effects with a generated sound file", function()
     local event, file, path = waitForEvent("sysMediaStarted", 5000)
     assert.equals("sysMediaStarted", event)
     assert.equals(outsideName, file)
-    assert.equals(copied, eventPath(path))
+    assert.equals(copied, path)
     assert.is_not_nil(lfs.attributes(copied, "mode"), "the absolute path was played without being copied in")
 
     local playing = getPlayingSounds({name = outside})
@@ -2582,8 +2577,8 @@ describe("Media playback effects with a generated sound file", function()
     assert.is_true(playSoundFile({name = sword, key = "busted-shared-sword"}))
     local _, _, swordPath = waitForEvent("sysMediaStarted", 5000)
 
-    assert.equals(sandCopy, eventPath(sandPath))
-    assert.equals(swordCopy, eventPath(swordPath), "the second file played the first one's copy")
+    assert.equals(sandCopy, sandPath)
+    assert.equals(swordCopy, swordPath, "the second file played the first one's copy")
     assert.are_not.equals(lfs.attributes(sandCopy, "size"), lfs.attributes(swordCopy, "size"))
 
     assert.equals(1, #getPlayingSounds({name = sand}))
@@ -2609,7 +2604,7 @@ describe("Media playback effects with a generated sound file", function()
 
     assert.is_true(playSoundFile({name = sword, key = "busted-shared-paused-sword"}))
     local _, _, path = waitForEvent("sysMediaStarted", 5000)
-    assert.equals(swordCopy, eventPath(path), "playing the second file resumed the first")
+    assert.equals(swordCopy, path, "playing the second file resumed the first")
     -- as playing any other sound does, it ended the paused one
     assert.equals(0, #getPausedSounds({key = "busted-shared-paused-sand"}))
   end)
@@ -2674,7 +2669,7 @@ describe("Media playback effects with a generated sound file", function()
     assert.is_true(playSoundFile({name = sharedName, key = "busted-bare-resume-media"}))
     local _, _, path, _, key = waitForEvent("sysMediaStarted", 5000)
     assert.equals("busted-bare-resume-media", key, "playing the media-folder file resumed the other folder's paused copy")
-    assert.equals(inMedia, eventPath(path))
+    assert.equals(inMedia, path)
   end)
 
   it("a sound named by a path through a symlink is matched by its real path", function()
@@ -2738,7 +2733,7 @@ describe("Media playback effects with a generated sound file", function()
 
     assert.is_true(playSoundFile({name = inMedia, key = "busted-in-media"}))
     local _, _, path = waitForEvent("sysMediaStarted", 5000)
-    assert.equals(inMedia, eventPath(path))
+    assert.equals(inMedia, path)
     assert.is_nil(lfs.attributes(mediaDirectory .. "/busted-media-in-media.wav"), "a file already in the media directory was copied")
     assert.equals("busted-media-in-media/busted-media-in-media.wav", getPlayingSounds({name = inMedia})[1].name)
 
@@ -2924,7 +2919,7 @@ describe("Media playback effects with a generated sound file", function()
     local event, file, path = waitForEvent("sysMediaStarted", 5000)
     assert.equals("sysMediaStarted", event)
     assert.equals("busted-media-nested.wav", file)
-    assert.equals(nested, eventPath(path))
+    assert.equals(nested, path)
 
     assert.is_true(stopSounds())
     assert.equals(0, #getPlayingSounds())
@@ -2933,7 +2928,7 @@ describe("Media playback effects with a generated sound file", function()
     local fallbackEvent, fallbackFile, fallbackPath = waitForEvent("sysMediaStarted", 5000)
     assert.equals("sysMediaStarted", fallbackEvent)
     assert.equals(longSoundFile, fallbackFile)
-    assert.equals(mediaDirectory .. "/" .. longSoundFile, eventPath(fallbackPath))
+    assert.equals(mediaDirectory .. "/" .. longSoundFile, fallbackPath)
   end)
 
   it("a finish position ends the sound before the file runs out", function()

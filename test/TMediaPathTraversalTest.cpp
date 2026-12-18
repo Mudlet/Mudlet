@@ -261,6 +261,29 @@ private slots:
         QVERIFY(!TMedia::mediaFileNameReservedForCopies(QStringLiteral("_profiles/3.ogg")));
         QVERIFY(!TMedia::mediaFileNameReservedForCopies(QStringLiteral("3.ogg")));
     }
+
+    void eventPath_localFile_isThePathPlayed()
+    {
+        const QString path = QStringLiteral("/home/user/media/100% rain #2.ogg");
+        QCOMPARE(TMedia::mediaEventPath(QUrl::fromLocalFile(path)), path);
+    }
+
+    // QUrl::path() drops the server, the host of the URL
+    void eventPath_networkShare_keepsTheServer()
+    {
+        const QString path = QStringLiteral("//server/share/rain.ogg");
+        QCOMPARE(TMedia::mediaEventPath(QUrl::fromLocalFile(path)), path);
+    }
+
+    void eventPath_stream_isTheUrlPath() { QCOMPARE(TMedia::mediaEventPath(QUrl(QStringLiteral("https://example.com/media/rain.ogg"))), QStringLiteral("/media/rain.ogg")); }
+
+#if defined(Q_OS_WINDOWS)
+    void eventPath_driveLetter_hasNoLeadingSlash()
+    {
+        QCOMPARE(TMedia::mediaEventPath(QUrl(QStringLiteral("file:///C:/x.mp3"))), QStringLiteral("C:/x.mp3"));
+        QCOMPARE(TMedia::mediaEventPath(QUrl::fromLocalFile(QStringLiteral("C:/Users/me/x.mp3"))), QStringLiteral("C:/Users/me/x.mp3"));
+    }
+#endif
 };
 
 MUDLET_GROUPED_TEST_GUILESS_MAIN(TMediaPathTraversalTest)

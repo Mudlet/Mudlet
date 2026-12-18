@@ -454,6 +454,9 @@ public:
     static QString resolvedMediaPath(const QString& path);
     // Whether a name sits in a folder mediaCacheFileName() keeps for its copies, where a game must not reach
     static bool mediaFileNameReservedForCopies(const QString& mediaFileName);
+    // The path the media events report: the local path for a local file, where QUrl::path() would give
+    // "/C:/..." on Windows, and the URL's own path for a stream
+    static QString mediaEventPath(const QUrl& url);
 
 signals:
     void signal_setupVideoOutput(TMediaPlayer* player, bool& setupSucceeded);

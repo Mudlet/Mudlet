@@ -2241,6 +2241,11 @@ void TMedia::getMediaPlayerCounts(int& soundPlayers, int& musicPlayers, int& sto
 }
 #endif // MUDLET_MEMORY_TRACKING
 
+QString TMedia::mediaEventPath(const QUrl& url)
+{
+    return url.isLocalFile() ? url.toLocalFile() : url.path();
+}
+
 // Tells scripts a playback is over. Raised for a failed load as well as for a stop, because a
 // script that starts its next track from sysMediaFinished otherwise waits forever on the first
 // file the backend cannot decode.
@@ -2270,7 +2275,7 @@ void TMedia::raiseMediaFinishedEvent(const std::shared_ptr<TMediaPlayer>& player
     mediaFinished.mArgumentList.append(qsl("sysMediaFinished"));
 
     mediaFinished.mArgumentList.append(endedUrl.fileName());
-    mediaFinished.mArgumentList.append(endedUrl.path());
+    mediaFinished.mArgumentList.append(mediaEventPath(endedUrl));
     mediaFinished.mArgumentList.append(mediaTypeToString(endedData.mediaType()));
     mediaFinished.mArgumentList.append(endedData.mediaKey());
     mediaFinished.mArgumentList.append(endedData.mediaTag());
@@ -2431,7 +2436,7 @@ void TMedia::handlePlayerPlaybackStateChanged(QMediaPlayerPlaybackState playback
 
         const QUrl mediaUrl = player->mediaPlayer()->source();
         mediaStarted.mArgumentList.append(mediaUrl.fileName());
-        mediaStarted.mArgumentList.append(mediaUrl.path());
+        mediaStarted.mArgumentList.append(mediaEventPath(mediaUrl));
         mediaStarted.mArgumentList.append(mediaTypeToString(player->mediaData().mediaType()));
         mediaStarted.mArgumentList.append(player->mediaData().mediaKey());
         mediaStarted.mArgumentList.append(player->mediaData().mediaTag());
@@ -2455,7 +2460,7 @@ void TMedia::handlePlayerPlaybackStateChanged(QMediaPlayerPlaybackState playback
 
         const QUrl mediaUrl = player->mediaPlayer()->source();
         mediaPaused.mArgumentList.append(mediaUrl.fileName());
-        mediaPaused.mArgumentList.append(mediaUrl.path());
+        mediaPaused.mArgumentList.append(mediaEventPath(mediaUrl));
         mediaPaused.mArgumentList.append(mediaTypeToString(player->mediaData().mediaType()));
         mediaPaused.mArgumentList.append(player->mediaData().mediaKey());
         mediaPaused.mArgumentList.append(player->mediaData().mediaTag());
