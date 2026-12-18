@@ -7875,8 +7875,9 @@ bool Host::setBackgroundImage(const QString& name, QString& imgPath, int mode, b
 
     // Modes 1-3 hand the path to a style sheet url(), which shows nothing and
     // reports nothing for a missing file, a folder or a non-image, so check it
-    // here. A label loads the file itself and reports a failure already.
-    if (!label && mode >= 1 && mode <= 3 && !QImageReader(imgPath).canRead()) {
+    // here. A label loads the file itself and reports a failure already. An
+    // empty path is how scripts cleared the image, so it is let through.
+    if (!label && !imgPath.isEmpty() && mode >= 1 && mode <= 3 && !QImageReader(imgPath).canRead()) {
         return false;
     }
 

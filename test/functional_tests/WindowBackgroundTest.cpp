@@ -399,6 +399,13 @@ private slots:
         runLua(qsl("bgOk = setBackgroundImage('lowerConsole', [[%1]], 'border')").arg(missingPath));
         QVERIFY2(luaNil(qsl("bgOk")), "a missing file was accepted for a miniconsole");
 
+        // an empty path is how scripts cleared the image before resetBackgroundImage() existed
+        runLua(qsl("bgOk = setBackgroundImage('main', '')"));
+        QVERIFY2(!luaNil(qsl("bgOk")), "an empty path did not clear the main console's background image");
+        QCOMPARE(mpHost->mainConsoleView()->mBgImagePath, QString());
+        runLua(qsl("bgOk = setBackgroundImage('lowerConsole', '')"));
+        QVERIFY2(!luaNil(qsl("bgOk")), "an empty path did not clear a miniconsole's background image");
+
         runLua(qsl("bgOk = setBackgroundImage('main', [[%1]], 'border', true)").arg(missingPath));
         QVERIFY2(luaNil(qsl("bgOk")), "a missing file was accepted as the full window background");
         QCOMPARE(mpHost->mainConsoleView()->mWindowBgImageMode, 0);
