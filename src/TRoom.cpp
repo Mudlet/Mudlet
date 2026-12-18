@@ -689,8 +689,7 @@ bool TRoom::setExitLock(int exit, bool state)
     return changed;
 }
 
-// For a normal exit that has just been taken away: what a stub can carry, its
-// door and lock, stays if a stub is left in its place, as the map audit has it
+// For a normal exit that has just been taken away; a stub in that direction keeps its door and lock
 void TRoom::removeExitExtras(const int direction)
 {
     const QString exitKey{dirCodeToShortString(direction)};
