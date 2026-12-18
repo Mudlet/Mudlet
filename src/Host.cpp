@@ -1866,6 +1866,7 @@ void Host::resetProfile_phase2()
     mLuaInterpreter.abortAllDownloads();
     mLuaInterpreter.initLuaGlobals();
     mainConsoleModel().buffer.setSilenceIncomingLines(false);
+    mainConsoleModel().mFormatCurrent.setAttributes(TChar::Silenced, false);
     // initLuaGlobals() closed the old lua_State, so the LuaInterface (and its
     // VarUnit tree of registry references) must be rebuilt against the new one.
     // The VarUnit's name-keyed saved/hidden bookkeeping does not depend on the
@@ -7669,7 +7670,7 @@ bool Host::echoWindow(const QString& name, const QString& text)
     if (auto pModel = mWindowRegistry.subConsoleModel(name)) {
         // A copy: a sysBufferShrinkEvent handler the append runs can change the current format
         const TChar format = pModel->mFormatCurrent;
-        pModel->buffer.append(text, 0, text.size(), format.foreground(), format.background(), format.allDisplayAttributes());
+        pModel->buffer.append(text, 0, text.size(), format.foreground(), format.background(), format.writtenAttributes());
         emit pModel->mNotifier.newLinesWritten();
         pModel->mirrorToStdOut(text, format);
         return true;
