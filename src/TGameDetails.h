@@ -638,7 +638,7 @@ qsl("<a href='https://abandonedrealms.com'>Website</a><br>"
 
             // Deliberately without artwork: the connection dialog draws an entry only as its artwork, so this
             // testing aid (it needs Busted, which players lack) is listed and selectable yet invisible, while a
-            // developer can reach it with --profile="Mudlet self-test" or from "My games" in a debug build.
+            // developer can reach it with --profile="Mudlet self-test" or the keyboard in "My games" in a debug build.
             // An icon or a generated name plate would show it to everybody.
             // See https://github.com/Mudlet/Mudlet/issues/6443
             {qsl("Mudlet self-test"),
