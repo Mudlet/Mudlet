@@ -3491,11 +3491,9 @@ void dlgProfilePreferences::updateSidebarToggle()
     // screen reader is given rather than anything on show
     mpToggle_sidebar->setText(wording);
     mpToggle_sidebar->setAccessibleName(wording);
-    // A window with no room for the names cannot be talked into them, so rather
-    // than doing nothing when it is pressed the control says why it will not
-    mpToggle_sidebar->setEnabled(mSidebarNamesFit);
-    //: Tooltip on that same chevron when the settings window is too narrow to fit the category names, which is why pressing it is not offered.
-    mpToggle_sidebar->setToolTip(utils::richText(mSidebarNamesFit ? wording : tr("The window is too narrow for the sidebar's labels")));
+    mpToggle_sidebar->setToolTip(utils::richText(wording));
+    // A window with no room for the names cannot be talked into them
+    mpToggle_sidebar->setVisible(mSidebarNamesFit);
     // The sidebar's width is what the seam is, and this is called from every
     // path that can have moved it
     mpToggle_sidebar->reposition();
