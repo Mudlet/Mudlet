@@ -8261,6 +8261,8 @@ Host* mudlet::loadProfile(const QString& profile_name, const bool playOnline, co
     Host* pHost = mHostManager.getHost(profile_name);
     if (pHost) {
         if (playOnline) {
+            // Session-only TLS belongs to the game a link or a secure port offer dialled, this is the saved one on its saved setting
+            pHost->mUseTlsThisSession = false;
             pHost->mTelnet.connectIt(pHost->getUrl(), pHost->getPort());
             updateDetachedWindowToolbars();
             updateMainWindowTabIndicators();

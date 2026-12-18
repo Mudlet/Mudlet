@@ -31,6 +31,7 @@
 #include "ProfileTestHelper.h"
 #include "HostManager.h"
 #include "MudletInstanceCoordinator.h"
+#include "TLuaInterpreter.h"
 #include "TMainConsole.h"
 #include "TelnetServerStub.h"
 #include "ctelnet.h"
@@ -497,6 +498,42 @@ private slots:
     }
 
     void test_tlsUpgradeAcceptedOnAnotherPortOfTheSavedHostKeepsTheSavedPort() { acceptTlsUpgradeWhileProfileIsSavedFor(mLocalhost, mPort.toInt() + 1); }
+
+    // The other game's encryption must not follow the player back to the profile's own, plain game
+    void test_tlsAcceptedOnAnotherGameIsNotUsedWhenConnectingTheSavedGame()
+    {
+#if defined(QT_NO_SSL)
+        QSKIP("Built without SSL support - the TLS upgrade prompt does not exist.");
+#else
+        startProfile(mHostname, mLocalhost, mPort);
+        auto host = mudlet::self()->getActiveHost();
+        QVERIFY2(host, "No active host available for the test.");
+        disconnect(&host->mTelnet, &cTelnet::signal_promptTlsAvailable, nullptr, nullptr);
+
+        TelnetServerStub otherGame;
+        otherGame.start(mLocalhost, 0);
+        QSignalSpy connected(&host->mTelnet, &cTelnet::signal_connected);
+        QVERIFY(host->getLuaInterpreter()->compileAndExecuteScript(qsl("connectToServer('%1', %2)").arg(mLocalhost).arg(otherGame.serverPort())));
+        QVERIFY2(connected.wait(5s), "The script's connection to the other game did not connect.");
+
+        TelnetServerStub secureStub;
+        secureStub.start(mLocalhost, 0);
+        QByteArray advertise = msspTlsPayload(QByteArray::number(secureStub.serverPort()));
+        host->mTelnet.loopbackTest(advertise);
+        QSignalSpy secureAccept(&secureStub, &QTcpServer::newConnection);
+        host->mTelnet.slot_tlsUpgradeResponse(true);
+        QVERIFY2(secureAccept.wait(5s), "Accepting the TLS upgrade did not connect to the other game's secure port.");
+        QVERIFY(host->mUseTlsThisSession);
+        host->mTelnet.disconnectIt();
+
+        QSignalSpy savedAccept(mpServer, &QTcpServer::newConnection);
+        mudlet::self()->loadProfile(mHostname, true);
+        QVERIFY2(savedAccept.wait(5s), "Connecting the open profile did not dial its saved game.");
+        QVERIFY2(!host->mTelnet.currentlySecure(), "Connecting the profile's saved, plain game asked for the other game's encryption.");
+
+        host->mTelnet.disconnectIt();
+#endif
+    }
 
     // Every case above proves one half of the TLS offer in isolation, each by
     // putting the test where the frontend belongs. These run it whole: the
