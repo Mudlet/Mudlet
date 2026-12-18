@@ -388,7 +388,7 @@ private slots:
         QCOMPARE(map()->getSymbolFont().family(), chosen);
     }
 
-    // A Qt 6 load before PR #12951 left maps at Black (900), and the combo-box
+    // An earlier Qt 6 load left maps at Black (900), and the combo-box
     // hands every family picked after it over at the weight it was set to
     void test_pickingAFamilyInPreferencesPutsTheWeightBackToNormal()
     {
