@@ -185,11 +185,9 @@ void TPasswordEntry::followCommandLineColours()
     }
     const QPalette& palette = mpCommandLine->mRegularPalette;
     setPalette(palette);
-    // Under the console foot's style sheet Qt paints a line edit's panel in the application's Base whatever its palette
-    // says, so the box would not match the command line it lies over. A sheet set here outranks a script's, so a
-    // script's sheet naming QLineEdit keeps the box, as it keeps the foot's other fields. Asked of the sheets above the box,
-    // which a script can move into a user window with the command line; under the foot the walk starts above its
-    // splitter, as the foot's own does, as the splitter's sheet is Mudlet's and names QLineEdit too
+    // Under the console foot's sheet Qt paints a line edit's panel in the application's Base whatever its palette says.
+    // A sheet here would outrank a script's, so one naming QLineEdit above the box keeps it, as it keeps the foot's other
+    // fields; under the foot the walk starts above the splitter, whose sheet is Mudlet's and names QLineEdit too
     TMainConsole* pConsole = mpHost ? mpHost->mainConsoleView() : nullptr;
     QWidget* pSheetTarget = this;
     if (pConsole && pConsole->commandSplitter && pConsole->commandSplitter->isAncestorOf(this)) {

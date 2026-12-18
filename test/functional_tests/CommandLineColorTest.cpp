@@ -85,6 +85,15 @@ private:
         mpHost->mTelnet.loopbackTest(data);
     }
 
+    void closePasswordBox()
+    {
+        if (passwordBox()) {
+            serverSaysEcho(TN_WONT);
+        }
+    }
+
+    static QString appearanceName(const enums::Appearance appearance) { return appearance == enums::Appearance::light ? qsl("light") : qsl("dark"); }
+
     // Empty when pPainted is drawn on background and the hint pWidget shows reaches 3:1 on it, as its palette says and
     // as painted left of paintedWidth. Pixels in the text colour are skipped, as the caret is drawn in it.
     static QString unreadableHint(QWidget* pWidget, QWidget* pPainted, const QColor& background, const int paintedWidth)
@@ -102,9 +111,10 @@ private:
         if (surface.rgb() != background.rgb()) {
             return qsl("it is drawn on %1, not on %2").arg(surface.name(), background.name());
         }
+        const int scannedWidth = std::min(paintedWidth, shot.width());
         qreal best = 0.0;
         for (int y = 0; y < shot.height(); ++y) {
-            for (int x = 0; x < std::min(paintedWidth, shot.width()); ++x) {
+            for (int x = 0; x < scannedWidth; ++x) {
                 const QColor pixel = shot.pixelColor(x, y);
                 if (pixel.rgb() != caret) {
                     best = std::max(best, uiDesign::contrastRatio(pixel, background));
@@ -267,16 +277,13 @@ private slots:
         const QColor foregroundBefore = mpHost->mCommandLineFgColor;
         const QColor backgroundBefore = mpHost->mCommandLineBgColor;
         const auto restore = qScopeGuard([this, foregroundBefore, backgroundBefore]() {
-            if (passwordBox()) {
-                serverSaysEcho(TN_WONT);
-            }
+            closePasswordBox();
             mudlet::self()->setAppearance(enums::Appearance::systemSetting);
             applyColors(foregroundBefore, backgroundBefore);
         });
         commandLine()->clear();
 
         for (const auto appearance : {enums::Appearance::light, enums::Appearance::dark}) {
-            const QString appearanceName = appearance == enums::Appearance::light ? qsl("light") : qsl("dark");
             mudlet::self()->setAppearance(appearance);
             applyColors(Qt::darkGray, Qt::black);
             serverSaysEcho(TN_WILL);
@@ -285,12 +292,12 @@ private slots:
             QVERIFY(pBox->text().isEmpty());
             QVERIFY(!pBox->placeholderText().isEmpty());
             QString failure = unreadableHint(pBox, pBox, Qt::black, pBox->width() / 2);
-            QVERIFY2(failure.isEmpty(), qPrintable(qsl("as the box opens, %1 appearance: %2").arg(appearanceName, failure)));
+            QVERIFY2(failure.isEmpty(), qPrintable(qsl("as the box opens, %1 appearance: %2").arg(appearanceName(appearance), failure)));
 
             for (const auto& [foreground, background] : hintPairs()) {
                 applyColors(foreground, background);
                 failure = unreadableHint(pBox, pBox, background, pBox->width() / 2);
-                QVERIFY2(failure.isEmpty(), qPrintable(qsl("after a colour change, %1 appearance: %2").arg(appearanceName, failure)));
+                QVERIFY2(failure.isEmpty(), qPrintable(qsl("after a colour change, %1 appearance: %2").arg(appearanceName(appearance), failure)));
             }
 
             serverSaysEcho(TN_WONT);
@@ -303,9 +310,7 @@ private slots:
     {
         const QString appSheetBefore = qApp->styleSheet();
         const auto restore = qScopeGuard([this, appSheetBefore]() {
-            if (passwordBox()) {
-                serverSaysEcho(TN_WONT);
-            }
+            closePasswordBox();
             qApp->setStyleSheet(appSheetBefore);
         });
         commandLine()->clear();
@@ -327,9 +332,7 @@ private slots:
     {
         const QString appSheetBefore = qApp->styleSheet();
         const auto restore = qScopeGuard([this, appSheetBefore]() {
-            if (passwordBox()) {
-                serverSaysEcho(TN_WONT);
-            }
+            closePasswordBox();
             mudlet::self()->setAppStyleSheet(appSheetBefore);
         });
         commandLine()->clear();
@@ -359,9 +362,7 @@ private slots:
                 pBox->show();
             }
             delete pStyledWindow;
-            if (passwordBox()) {
-                serverSaysEcho(TN_WONT);
-            }
+            closePasswordBox();
         });
 
         pBox->setParent(pStyledWindow);
@@ -398,18 +399,17 @@ private slots:
         QVERIFY(pKept);
 
         for (const auto appearance : {enums::Appearance::light, enums::Appearance::dark}) {
-            const QString appearanceName = appearance == enums::Appearance::light ? qsl("light") : qsl("dark");
             mudlet::self()->setAppearance(appearance);
             QTest::qWait(50ms);
             QString failure = unreadableHint(pKept, pKept->viewport(), Qt::black, pKept->viewport()->width());
-            QVERIFY2(failure.isEmpty(), qPrintable(qsl("a box made before the change, %1 appearance: %2").arg(appearanceName, failure)));
+            QVERIFY2(failure.isEmpty(), qPrintable(qsl("a box made before the change, %1 appearance: %2").arg(appearanceName(appearance), failure)));
 
             for (const auto& [foreground, background] : hintPairs()) {
                 applyColors(foreground, background);
                 TTextBox* pBox = makeTextBox();
                 QVERIFY(pBox);
                 failure = unreadableHint(pBox, pBox->viewport(), background, pBox->viewport()->width());
-                QVERIFY2(failure.isEmpty(), qPrintable(qsl("%1 appearance: %2").arg(appearanceName, failure)));
+                QVERIFY2(failure.isEmpty(), qPrintable(qsl("%1 appearance: %2").arg(appearanceName(appearance), failure)));
             }
         }
     }
