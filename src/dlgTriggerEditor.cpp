@@ -9648,8 +9648,8 @@ void dlgTriggerEditor::slot_toggleVariableKept(const Qt::CheckState keptWhenPres
         return;
     }
     VarUnit* vu = mpHost->getLuaInterface()->getVarUnit();
-    // A kept table holding a member no save can write never reads ticked, so once everything else under it is kept
-    // its dash is as far as ticking goes, and a press unticks it
+    // Boxes drawn before Lua changed can leave a table partly ticked while everything under it a save can write is
+    // kept, and a press then unticks it
     if (keptWhenPressed == Qt::Checked || (keptWhenPressed == Qt::PartiallyChecked && treeWidget_variables->keptWithAllItCanSave(vu, pItem))) {
         untickVariable(pItem);
         return;
