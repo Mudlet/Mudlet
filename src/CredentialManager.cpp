@@ -701,7 +701,8 @@ void CredentialManager::retrievePassword(
             // a keychain write leaves an older copy in the file, which the keychain's answer replaces
             awaitLateAnswer(lookup);
             // The file needs nothing from the keychain, so a read stalled ahead of it is no reason
-            // to leave it unread - and the next lookup would stall at the same read
+            // to leave it unread - and the next lookup would stall at the same read. Unless told to
+            // stop at an unreadable entry: the stalled one may hold a newer password than the file
             const std::size_t firstUnread = lookup->stopAtUnreadableEntries ? lookup->stages.size() : lookup->currentStage + 1;
             for (std::size_t index = firstUnread; index < lookup->stages.size(); ++index) {
                 if (!lookup->stages[index].fromFile) {
