@@ -582,6 +582,13 @@ private slots:
             mpSource->*scmMapAnsiColors.at(i) = mapAnsiColor(i);
         }
 
+        // Crossed on purpose: the dark half carries the bundled light theme, and the light half shows that any other
+        // name is saved unchanged
+        mpSource->mEditorTheme = MudletApp::scmEditorThemeNameDark;
+        mpSource->mEditorThemeFile = MudletApp::scmEditorThemeFileDark;
+        mpSource->mEditorThemeDark = MudletApp::scmEditorThemeNameLight;
+        mpSource->mEditorThemeFileDark = MudletApp::scmEditorThemeFileLight;
+
         const int runningWatch = mpSource->createStopWatch(scmRunningStopWatch).first;
         const int stoppedWatch = mpSource->createStopWatch(scmStoppedStopWatch).first;
         QVERIFY(runningWatch > 0 && stoppedWatch > 0);
@@ -808,6 +815,16 @@ private slots:
         QVERIFY2(mExportedXml.contains(qsl("<mUpperLevelColor alpha=\"45\">#c89664</mUpperLevelColor>")), "expected mUpperLevelColor as #RRGGBB text with a separate alpha attribute");
         QVERIFY2(!mExportedXml.contains(qsl("#781e3c5a")), "alpha must not be folded into a combined ARGB hex color");
         QVERIFY2(!mExportedXml.contains(qsl("#2dc89664")), "alpha must not be folded into a combined ARGB hex color");
+    }
+
+    void test_theLightThemeIsSavedUnderTheNamesOlderVersionsKnow_13210()
+    {
+        QVERIFY2(mExportedXml.contains(qsl("mEditorThemeDark=\"Mudlet\"")), "the light theme was not saved under its legacy name");
+        QVERIFY2(mExportedXml.contains(qsl("mEditorThemeFileDark=\"Mudlet.tmTheme\"")), "the light theme was not saved under its legacy file name");
+        QCOMPARE(mpTarget->mEditorTheme, QString(MudletApp::scmEditorThemeNameDark));
+        QCOMPARE(mpTarget->mEditorThemeFile, QString(MudletApp::scmEditorThemeFileDark));
+        QCOMPARE(mpTarget->mEditorThemeDark, QString(MudletApp::scmEditorThemeNameLight));
+        QCOMPARE(mpTarget->mEditorThemeFileDark, QString(MudletApp::scmEditorThemeFileLight));
     }
 
     // A profile exported by a Mudlet version that predates the "alpha"
