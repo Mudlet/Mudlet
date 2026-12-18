@@ -375,7 +375,9 @@ public:
     void showWarning(const QString&, bool announce = true);
     // The one place the package banner is raised from
     void showPackageWarning(const QString& packageName, QTreeWidgetItem* pItem = nullptr);
-    void showInfo(const QString&);
+    void showModuleFolder(QWidget* pMainArea, const QString& moduleName);
+    void showInfo(const QString&, bool announce = true);
+    void wireBannerCloseToHide();
     void children_icon_triggers(QTreeWidgetItem* pWidgetItemParent);
     void children_icon_alias(QTreeWidgetItem* pWidgetItemParent);
     void children_icon_key(QTreeWidgetItem* pWidgetItemParent);
@@ -1310,6 +1312,7 @@ private:
     QSet<QString> mWarnedPackages;
     bool mPackageWarningsDismissed = false;
     bool mPackageWarningAnnounced = false;
+    bool mModuleFolderAnnounced = false;
 
     // Banner methods
     void handleBannerDismiss();
