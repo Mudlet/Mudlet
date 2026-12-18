@@ -556,6 +556,50 @@ private slots:
         QVERIFY2(dropAccepted(), "a drop into a synced module's folder was refused");
     }
 
+    // The module's file holds the item but not what it took in while it was out of the module
+    void test_anItemThatTookInAProfileItemCannotGoBackIntoAnUnsyncedModule()
+    {
+        QVERIFY(!mpHost->moduleSavesBack(mModuleName));
+        TriggerUnit* pUnit = mpHost->getTriggerUnit();
+        TTrigger* pModuleTrigger = pUnit->getTrigger(pUnit->findItems(mModuleTriggerName, true, true).front());
+        TTrigger* pModuleFolder = pModuleTrigger->getParent();
+        QVERIFY(pModuleFolder && pModuleFolder->mModuleMasterFolder);
+        const std::vector<int> profileIDs = pUnit->findItems(qsl("qaDraggedTrigger"), true, true);
+        QCOMPARE(profileIDs.size(), 1);
+        TTrigger* pProfileTrigger = pUnit->getTrigger(profileIDs.front());
+        QVERIFY(pProfileTrigger && !pProfileTrigger->getParent());
+        pModuleTrigger->mLoadedFromModule = mModuleName;
+        pUnit->reParentTrigger(pModuleTrigger->getID(), pModuleFolder->getID(), 0, TreeItemInsertMode::Append);
+        auto putBack = qScopeGuard([=] {
+            pUnit->reParentTrigger(pModuleTrigger->getID(), 0, pModuleFolder->getID(), TreeItemInsertMode::Append);
+        });
+        auto* pTree = mpEditor->treeWidget_triggers;
+        auto rowNamed = [pTree](const QString& name) -> QTreeWidgetItem* {
+            const QList<QTreeWidgetItem*> found = pTree->findItems(name, Qt::MatchExactly | Qt::MatchRecursive);
+            return found.isEmpty() ? nullptr : found.first();
+        };
+        auto rebuildUntil = [&](const QString& name, const QString& parentName) {
+            mpEditor->doCleanReset();
+            return QTest::qWaitFor([&]() {
+                QTreeWidgetItem* pRow = rowNamed(name);
+                return pRow && pRow->parent() && pRow->parent()->text(0) == parentName;
+            });
+        };
+        auto refusal = [&]() {
+            return mpEditor->moveIntoModuleRefusal(EditorViewType::cmTriggerView, rowNamed(mModuleTriggerName), moduleFolderItem());
+        };
+
+        QVERIFY(rebuildUntil(mModuleTriggerName, pTree->topLevelItem(0)->text(0)));
+        QVERIFY2(refusal().isEmpty(), "an item of the module, holding nothing else, was refused its way back");
+
+        pUnit->reParentTrigger(pProfileTrigger->getID(), 0, pModuleTrigger->getID(), TreeItemInsertMode::Append);
+        auto takeOut = qScopeGuard([=] {
+            pUnit->reParentTrigger(pProfileTrigger->getID(), pModuleTrigger->getID(), 0, TreeItemInsertMode::Append);
+        });
+        QVERIFY(rebuildUntil(qsl("qaDraggedTrigger"), mModuleTriggerName));
+        QVERIFY2(!refusal().isEmpty(), "an item of the module was let back in with a profile item its module's file does not hold");
+    }
+
     void test_deletingTheModuleFolderCanUninstallTheModule()
     {
         QTreeWidgetItem* pFolder = moduleFolderItem();

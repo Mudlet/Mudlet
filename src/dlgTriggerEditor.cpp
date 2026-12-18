@@ -20258,7 +20258,22 @@ QString dlgTriggerEditor::moveIntoModuleRefusal(const EditorViewType view, QTree
         // Only an item its unsynced module's file still holds keeps this name at the top level
         moduleName = moduleLoadedFrom(view, topID);
     }
-    if (moduleName.isEmpty() || mpHost->moduleSavesBack(moduleName) || moduleLoadedFrom(view, pItem->data(0, Qt::UserRole).toInt()) == moduleName) {
+    if (moduleName.isEmpty() || mpHost->moduleSavesBack(moduleName)) {
+        return {};
+    }
+    // A folder of the module may have taken in other items while it was elsewhere, which the module's file does not hold
+    std::function<bool(QTreeWidgetItem*)> heldByModuleFile = [&](QTreeWidgetItem* pRow) {
+        if (moduleLoadedFrom(view, pRow->data(0, Qt::UserRole).toInt()) != moduleName) {
+            return false;
+        }
+        for (int i = 0, total = pRow->childCount(); i < total; ++i) {
+            if (!heldByModuleFile(pRow->child(i))) {
+                return false;
+            }
+        }
+        return true;
+    };
+    if (heldByModuleFile(pItem)) {
         return {};
     }
     //: Shown when the user tries to move an item into the folder of a module that is not synced; %1 is the item's name, %2 the module's
