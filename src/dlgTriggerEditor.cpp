@@ -17063,9 +17063,9 @@ void dlgTriggerEditor::updateEditorSidebarToggle()
     // The chevron is drawn, so its text is only what a screen reader is given
     mpToggle_editorSidebar->setText(wording);
     mpToggle_editorSidebar->setAccessibleName(wording);
-    // A window too narrow for the names cannot be talked into them.
-    mpToggle_editorSidebar->setVisible(mEditorSidebarNamesFit);
     mpToggle_editorSidebar->setToolTip(utils::richText(wording));
+    // A window too narrow for the names cannot be talked into them
+    mpToggle_editorSidebar->setVisible(mEditorSidebarNamesFit);
     // Every path that can move the seam comes through here
     mpToggle_editorSidebar->reposition();
 }
