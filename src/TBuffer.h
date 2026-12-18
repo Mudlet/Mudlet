@@ -832,7 +832,9 @@ private:
     void shrinkBuffer();
     void spliceInsertIntoPreTriggerPassLine(int y, int x, int count, const TChar& format);
     void spliceEraseFromPreTriggerPassLine(int y, int x, int xEnd);
+    void eraseFromLine(int y, int x, int xEnd);
     void wrapPreTriggerPassLine(const WrapInfo& firstSegment, int indentWidth);
+    void dropHangingIndent(int y);
     void noteFoundLines(int first, int last);
     void materialisePreTriggerPassLine(int y);
     void noteTriggerPassLineEdit(int y, int x, int removed, int inserted);
