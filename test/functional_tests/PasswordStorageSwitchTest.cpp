@@ -317,6 +317,52 @@ private slots:
         QVERIFY(CredentialManager::retrieveCredentialFromFile(mProfile, qsl("character")).isEmpty());
     }
 
+    // QtKeychain runs one job at a time for the whole process, so a profile's reads wait on those of the profiles ahead of it
+    void testEveryProfileIsMovedThroughAKeychainThatAnswersOneJobAtATime()
+    {
+        addProfiles(5);
+        auto log = std::make_shared<KeychainLog>();
+        const auto keychain = standInForTheKeychain(QKeychain::NoError, log);
+        auto queue = std::make_shared<QList<QPointer<QKeychain::Job>>>();
+        CredentialManager::jobStartHookForTesting() = [queue](QKeychain::Job* job) {
+            // Each lookup is given 200ms from its first read, as long as four of this keychain's answers
+            if (qobject_cast<QKeychain::ReadPasswordJob*>(job) && job->parent()) {
+                if (auto* deadline = job->parent()->findChild<QTimer*>(Qt::FindDirectChildrenOnly); deadline && !deadline->property("shortened").toBool()) {
+                    deadline->setProperty("shortened", true);
+                    deadline->start(200);
+                }
+            }
+            queue->append(job);
+            return false;
+        };
+        QTimer keychainAnswers;
+        connect(&keychainAnswers, &QTimer::timeout, this, [queue]() {
+            while (!queue->isEmpty()) {
+                if (const QPointer<QKeychain::Job> job = queue->takeFirst()) {
+                    job->emitFinished();
+                    return;
+                }
+            }
+        });
+        keychainAnswers.start(50);
+        const auto answerTheRest = qScopeGuard([queue]() {
+            while (!queue->isEmpty()) {
+                if (const QPointer<QKeychain::Job> job = queue->takeFirst()) {
+                    job->emitFinished();
+                }
+            }
+        });
+        QSignalSpy toProfiles(mudlet::self(), &mudlet::signal_passwordsMigratedToProfiles);
+
+        QVERIFY2(migrateToTheProfiles(toProfiles), "the migration never said it was done");
+
+        QVERIFY2(mudlet::self()->passwordsNotMigratedToProfiles().isEmpty(), qPrintable(mudlet::self()->passwordsNotMigratedToProfiles().join(qsl(", "))));
+        QCOMPARE(MudletApp::readProfileData(mProfile, qsl("password")), mSecret);
+        for (const QString& profile : std::as_const(mOtherProfiles)) {
+            QCOMPARE(MudletApp::readProfileData(profile, qsl("password")), mSecret);
+        }
+    }
+
     // Before 4.20.0 the password was kept in the keychain as "Mudlet profile", keyed by the profile's name
     void testAPasswordInThePre420KeychainEntryMovesIntoTheProfile()
     {

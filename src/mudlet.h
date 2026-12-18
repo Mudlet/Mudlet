@@ -651,6 +651,8 @@ private:
     // For the menu bar or toolbar setting. Not const: HostManager::getHostCount() is not
     bool controlShouldBeVisible(enums::controlsVisibility);
     void reshowRequiredMainConsoles();
+    void migrateNextPasswordToProfile();
+    void migratePasswordToProfile(const QString& profile);
     void finishProfilePasswordMigration(const QString& profile);
     void updateReplayTimeLabel();
     QString replayTimeLabelText(const QString& time, const bool paused) const;
@@ -781,6 +783,7 @@ private:
     // a list of profiles currently being migrated to secure or profile storage
     QStringList mProfilePasswordsToMigrate;
     QStringList mPasswordsNotMigratedToProfiles;
+    bool mMigratingPasswordToProfile = false;
     // a list of character passwords currently being migrated to secure storage
     QList<QPair<QString, QString>> mCharacterPasswordsToMigrate;
     QPointer<QShortcut> mpShortcutCloseProfile;
