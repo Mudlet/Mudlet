@@ -346,6 +346,24 @@ private slots:
         QVERIFY2(!passwordBox()->styleSheet().isEmpty(), "the open password box did not take the command line's colours back once the script's sheet went");
     }
 
+    void test_aProfileSheetNamingLineEditsTakesThePasswordBox()
+    {
+        const auto restore = qScopeGuard([this]() {
+            closePasswordBox();
+            runLua(qsl("setProfileStyleSheet('')"));
+        });
+        commandLine()->clear();
+
+        runLua(qsl("setProfileStyleSheet([[QLineEdit { background-color: rgb(1, 2, 3); }]])"));
+        serverSaysEcho(TN_WILL);
+        QTRY_VERIFY2(passwordBox(), "WILL ECHO opened no password box");
+        QVERIFY2(passwordBox()->styleSheet().isEmpty(), "the password box set a sheet of its own over a profile sheet naming QLineEdit");
+        runLua(qsl("setProfileStyleSheet('')"));
+        QVERIFY2(!passwordBox()->styleSheet().isEmpty(), "the open password box did not take the command line's colours once the profile sheet went");
+        runLua(qsl("setProfileStyleSheet([[QLineEdit { background-color: rgb(1, 2, 3); }]])"));
+        QVERIFY2(passwordBox()->styleSheet().isEmpty(), "the open password box kept a sheet of its own over a profile sheet set after it opened");
+    }
+
     // As when a script moves the command line, the box with it, into a user window it has styled
     void test_aPasswordBoxMovedUnderASheetNamingLineEditsTakesIt()
     {

@@ -55,8 +55,6 @@ TPasswordEntry::TPasswordEntry(Host* pHost, TCommandLine* pCommandLine, QWidget*
     // Top-aligned, so followRow() places the text rather than QLineEdit centring it a pixel off the row
     setAlignment((alignment() & Qt::AlignHorizontal_Mask) | Qt::AlignTop);
     connect(pCommandLine, &TCommandLine::rowsMoved, this, &TPasswordEntry::followRow);
-    // A profile's sheet arrives as the application's too
-    connect(mudlet::self(), &mudlet::signal_appStyleSheetChanged, this, &TPasswordEntry::followCommandLineColours);
 
     mpRevealAction = addAction(QIcon(qsl(":/icons/password-show-on.png")), QLineEdit::TrailingPosition);
     connect(mpRevealAction, &QAction::triggered, this, [this]() {
@@ -193,12 +191,15 @@ void TPasswordEntry::followCommandLineColours()
     if (pConsole && pConsole->commandSplitter && pConsole->commandSplitter->isAncestorOf(this)) {
         pSheetTarget = pConsole->commandSplitter;
     }
-    if (uiDesign::scriptSheetTakes(qsl("QLineEdit"), pSheetTarget)) {
-        setStyleSheet(QString());
-        return;
+    const QString sheet =
+            uiDesign::scriptSheetTakes(qsl("QLineEdit"), pSheetTarget)
+                    ? QString()
+                    : qsl("QLineEdit { background-color: %1; color: %2; placeholder-text-color: %3; }")
+                              .arg(uiDesign::rgba(palette.color(QPalette::Base)), uiDesign::rgba(palette.color(QPalette::Text)), uiDesign::rgba(palette.color(QPalette::PlaceholderText)));
+    // Setting it sends this box a StyleChange, which calls this again
+    if (sheet != styleSheet()) {
+        setStyleSheet(sheet);
     }
-    setStyleSheet(qsl("QLineEdit { background-color: %1; color: %2; placeholder-text-color: %3; }")
-                          .arg(uiDesign::rgba(palette.color(QPalette::Base)), uiDesign::rgba(palette.color(QPalette::Text)), uiDesign::rgba(palette.color(QPalette::PlaceholderText))));
 }
 
 bool TPasswordEntry::event(QEvent* event)
@@ -207,7 +208,8 @@ bool TPasswordEntry::event(QEvent* event)
         return QLineEdit::event(event);
     }
 
-    if (event->type() == QEvent::ParentChange) {
+    // StyleChange: Qt sends it when a sheet on the application or on any widget above the box changes
+    if (event->type() == QEvent::ParentChange || event->type() == QEvent::StyleChange) {
         followCommandLineColours();
     }
 
