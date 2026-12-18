@@ -527,7 +527,6 @@ private slots:
         const QString endingInIt = line.chopped(2);
         TTextEdit* pMiniPane = paneHolding(qsl("caretWholeCarried"), {line, qsl("abcdefgh"), endingInIt});
         QVERIFY(pMiniPane);
-        pMiniPane->mOldCaretColumn = 0;
 
         pMiniPane->setCaretPosition(1, 3);
         press(pMiniPane, Qt::Key_Up);
@@ -560,7 +559,6 @@ private slots:
         QFETCH(QString, line);
         TTextEdit* pMiniPane = paneHolding(qsl("caretWholeKept"), {qsl("abcdefghij"), line, qsl("abcdefghij")});
         QVERIFY(pMiniPane);
-        pMiniPane->mOldCaretColumn = 0;
         pMiniPane->setCaretPosition(0, 3);
 
         press(pMiniPane, Qt::Key_Down);
@@ -584,7 +582,6 @@ private slots:
         QVERIFY(pMiniPane);
         const QList<std::pair<Qt::Key, int>> moves{{Qt::Key_Right, line.size() - 2}, {Qt::Key_Left, 1}, {Qt::Key_Home, 0}, {Qt::Key_End, line.size() - 1}};
         for (const auto& [key, column] : moves) {
-            pMiniPane->mOldCaretColumn = 0;
             pMiniPane->setCaretPosition(0, 3);
             press(pMiniPane, Qt::Key_Down);
             press(pMiniPane, key);
@@ -592,6 +589,53 @@ private slots:
             QCOMPARE(pMiniPane->mCaretLine, 2);
             QCOMPARE(pMiniPane->mCaretColumn, column);
         }
+    }
+
+    // Tab onto a link, a screen reader moving the cursor and a search result each pick a column as a sideways move does
+    void test_tabOrASetCaretReplacesTheColumnUpAndDownKeep()
+    {
+        QVERIFY(runLua(qsl("createMiniConsole('caretBankedLink', 0, 0, 300, 100)\n"
+                           "clearWindow('caretBankedLink')\n"
+                           "echo('caretBankedLink', 'abcdefghij\\nab\\240\\159\\153\\130cd\\n0123456789 ')\n"
+                           "echoLink('caretBankedLink', 'LINK', '', 'a link')\n"
+                           "echo('caretBankedLink', '\\nabcdefghijklmnop\\n')")));
+        TConsole* pMini = mpHost->mainConsoleView()->subConsoleWidget(qsl("caretBankedLink"));
+        QVERIFY(pMini);
+        QCOMPARE(pMini->buffer.lineBuffer.value(2), qsl("0123456789 LINK"));
+        TTextEdit* pMiniPane = pMini->mUpperPane;
+
+        pMiniPane->setCaretPosition(0, 3);
+        press(pMiniPane, Qt::Key_Down);
+        QCOMPARE(pMiniPane->mCaretColumn, 2);
+        press(pMiniPane, Qt::Key_Tab);
+        QCOMPARE(pMiniPane->mCaretLine, 2);
+        QCOMPARE(pMiniPane->mCaretColumn, 11);
+        press(pMiniPane, Qt::Key_Down);
+        QCOMPARE(pMiniPane->mCaretLine, 3);
+        QCOMPARE(pMiniPane->mCaretColumn, 11);
+
+        pMiniPane->setCaretPosition(0, 3);
+        press(pMiniPane, Qt::Key_Down);
+        pMiniPane->setCaretPosition(2, 8);
+        press(pMiniPane, Qt::Key_Down);
+        QCOMPARE(pMiniPane->mCaretLine, 3);
+        QCOMPARE(pMiniPane->mCaretColumn, 8);
+    }
+
+    // Pressing a key that leaves the caret where it is keeps the column Up and Down were keeping
+    void test_aKeyThatLeavesTheCaretKeepsTheColumnUpAndDownKeep()
+    {
+        TTextEdit* pMiniPane = paneHolding(qsl("caretBankedStill"), {qsl("abcdefghij"), qsl("ab")});
+        QVERIFY(pMiniPane);
+        pMiniPane->setCaretPosition(0, 8);
+        press(pMiniPane, Qt::Key_Down);
+        QCOMPARE(pMiniPane->mCaretLine, 1);
+        QCOMPARE(pMiniPane->mCaretColumn, 1);
+
+        press(pMiniPane, Qt::Key_Right);
+        QCOMPARE(pMiniPane->mCaretColumn, 1);
+        press(pMiniPane, Qt::Key_Up);
+        QCOMPARE(pMiniPane->mCaretColumn, 8);
     }
 
     void test_rightFromALastCharacterOfSeveralQCharsGoesToTheNextLine_data() { addMultiQCharCharacterRows(); }

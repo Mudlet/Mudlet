@@ -4400,7 +4400,7 @@ void TTextEdit::moveCaretToLink(bool first)
     setCaretPosition(line, column);
 }
 
-void TTextEdit::setCaretPosition(int line, int column)
+void TTextEdit::setCaretPosition(int line, int column, const bool keepBankedColumn)
 {
     // A column carried over from another line, or given by a screen reader, can land inside a character. Tab looks for
     // the next link after the one under the caret, so a link starting on a combining mark keeps the caret on that mark.
@@ -4409,6 +4409,9 @@ void TTextEdit::setCaretPosition(int line, int column)
         if (mpBuffer->getLinkIndexAt(line, start) == mpBuffer->getLinkIndexAt(line, column)) {
             column = start;
         }
+    }
+    if (!keepBankedColumn && (line != mCaretLine || column != mCaretColumn)) {
+        mOldCaretColumn = 0;
     }
     mCaretLine = line;
     mCaretColumn = column;
@@ -4864,11 +4867,6 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
     };
 
     const int key = event->key();
-    if (key == Qt::Key_Left || key == Qt::Key_Right || key == Qt::Key_Home || key == Qt::Key_End) {
-        // A sideways move picks the column, so Up and Down must not bring back the one they were keeping
-        mOldCaretColumn = 0;
-    }
-
     switch (key) {
     case Qt::Key_Up: {
         if (mCaretLine == 0) {
@@ -5098,7 +5096,8 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
         newCaretColumn = mCaretColumn;
     }
 
-    setCaretPosition(newCaretLine, newCaretColumn);
+    const bool verticalMove = key == Qt::Key_Up || key == Qt::Key_Down || key == Qt::Key_PageUp || key == Qt::Key_PageDown;
+    setCaretPosition(newCaretLine, newCaretColumn, verticalMove);
 }
 
 int TTextEdit::offsetForPosition(int line, int column) const
