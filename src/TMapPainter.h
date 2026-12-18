@@ -373,6 +373,8 @@ public:
     int roomBorderWidth(const TRoom&) const;
     void paintRoomExits(QPainter&, QPen&, QList<ExitToPaint>& exitList, const TArea*, int zLevel, const QRect& roomBounds, const QList<int>& viewportRooms, float exitWidth, QMap<int, QPointF>&);
     void drawDoor(QPainter&, const TRoom&, const QString&, const QLineF&);
+    // Under every other exit line and door, as each room's stubs were when it painted its own
+    void paintExitStubs(QPainter&, const QList<int>& roomsToPaint, const std::function<bool(const TRoom*)>& exitsReachWidget);
     // From the room's center to the destination's: straight, or, with mDirectionalExitLines, leaving each end in its
     // exit's direction when the other room does not lie that way
     QVector<QPointF> exitLinePath(const TRoom& room, const ExitToPaint& exit, const QPointF& from, const QPointF& to, bool* leavesByStub = nullptr) const;

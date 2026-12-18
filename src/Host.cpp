@@ -79,6 +79,7 @@
 #include <QFileInfo>
 #include <QFontInfo>
 #include <QFontMetrics>
+#include <QImageReader>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonValue>
@@ -1862,6 +1863,9 @@ void Host::resetProfile_phase2()
     // The scripts that run again below declare it again, as they did at load
     const bool wasAdaptive = adaptiveLayout();
     mAdaptiveLayoutOwners.clear();
+    // Likewise the map button's mode, as a script that took the button lost its handler with the old state
+    mMapperButtonMode = MapperButtonMode::Default;
+    TAppFrontend::instance()->updateMapActionAvailability();
     mLuaInterpreter.abortAllDownloads();
     mLuaInterpreter.initLuaGlobals();
     mainConsoleModel().buffer.setSilenceIncomingLines(false);
@@ -7869,16 +7873,26 @@ bool Host::setBackgroundImage(const QString& name, QString& imgPath, int mode, b
         }
     }
 
+    const bool mainConsole = name.isEmpty() || name.compare(qsl("main"), Qt::CaseSensitive) == 0;
+    const bool label = !fullWindow && !mainConsole && mWindowRegistry.hasLabel(name);
+
+    // Modes 1-3 hand the path to a style sheet url(), which shows nothing and
+    // reports nothing for a missing file, a folder or a non-image, so check it
+    // here. A label loads the file itself and reports a failure already. An
+    // empty path is how scripts cleared the image, so it is let through.
+    if (!label && !imgPath.isEmpty() && mode >= 1 && mode <= 3 && !QImageReader(imgPath).canRead()) {
+        return false;
+    }
+
     if (fullWindow) {
         return consoleFrontend()->setWindowBackgroundImage(imgPath, mode);
     }
 
-    if (name.isEmpty() || name.compare(qsl("main"), Qt::CaseSensitive) == 0) {
-        consoleFrontend()->setConsoleBackgroundImage(imgPath, mode);
-        return true;
+    if (mainConsole) {
+        return consoleFrontend()->setConsoleBackgroundImage(imgPath, mode);
     }
 
-    if (mWindowRegistry.hasLabel(name)) {
+    if (label) {
         return consoleFrontend()->setLabelBackgroundImage(name, imgPath);
     }
 

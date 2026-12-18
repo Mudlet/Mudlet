@@ -4,7 +4,7 @@
 <context>
     <name>AliasUnit</name>
     <message>
-        <location filename="../src/AliasUnit.cpp" line="323"/>
+        <location filename="../src/AliasUnit.cpp" line="322"/>
         <source>[ ERROR ] - Alias processing stopped to prevent a crash: &quot;%1&quot; was expanded by an alias %2 times in a row, each time producing a command that matched an alias again. It goes to the game unexpanded, and any other command an alias expands further along that chain is discarded. Send from the alias with send() rather than expandAlias(), or give it a pattern that does not match what it sends.</source>
         <extracomment>%1 is the command being expanded, %2 the depth limit. Shown in the game window when an alias keeps expanding into itself</extracomment>
         <translation type="unfinished"></translation>
@@ -141,7 +141,7 @@ Shown when microphone access was refused earlier and has to be granted in system
 <context>
     <name>Discord</name>
     <message>
-        <location filename="../src/discord.cpp" line="178"/>
+        <location filename="../src/discord.cpp" line="177"/>
         <source>via Mudlet</source>
         <translation type="unfinished"></translation>
     </message>
@@ -265,7 +265,7 @@ Shown when microphone access was refused earlier and has to be granted in system
 <context>
     <name>Host</name>
     <message>
-        <location filename="../src/Host.cpp" line="8469"/>
+        <location filename="../src/Host.cpp" line="8499"/>
         <source>Text to send to the game</source>
         <extracomment>Placeholder shown in the empty main input line, only while Mudlet runs for the first time</extracomment>
         <translation type="unfinished"></translation>
@@ -277,361 +277,361 @@ Shown when microphone access was refused earlier and has to be granted in system
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="1226"/>
+        <location filename="../src/Host.cpp" line="1256"/>
         <source>Pre-Map loading(1) report</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="1239"/>
+        <location filename="../src/Host.cpp" line="1269"/>
         <source>Loading map(1) at %1 report</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="1241"/>
+        <location filename="../src/Host.cpp" line="1271"/>
         <source>Loading map(1) &quot;%1&quot; at %2 report</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="1271"/>
+        <location filename="../src/Host.cpp" line="1301"/>
         <source>Pre-Map importing(1) report</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="1294"/>
+        <location filename="../src/Host.cpp" line="1324"/>
         <source>[ ERROR ]  - Map file not found, path and name used was:
 %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="1307"/>
+        <location filename="../src/Host.cpp" line="1337"/>
         <source>[ INFO ]  - Map file located and opened, now parsing it...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="1314"/>
+        <location filename="../src/Host.cpp" line="1344"/>
         <source>Importing map(1) &quot;%1&quot; at %2 report</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="1317"/>
+        <location filename="../src/Host.cpp" line="1347"/>
         <source>[ INFO ]  - Map file located but it could not opened, please check permissions on:&quot;%1&quot;.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="1300"/>
+        <location filename="../src/Host.cpp" line="1330"/>
         <source>loadMap: bad argument #1 value (filename used: &quot;%1&quot; was not found).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="1320"/>
+        <location filename="../src/Host.cpp" line="1350"/>
         <source>loadMap: bad argument #1 value (filename used: &quot;%1&quot; could not be opened for reading).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="1524"/>
+        <location filename="../src/Host.cpp" line="1554"/>
         <source>[ ERROR ] - The module &quot;%1&quot; could not be saved to &quot;%2&quot;: %3</source>
         <extracomment>%1 is the name of a module, %2 the file it was being saved to, %3 the reason it could not be</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="1660"/>
+        <location filename="../src/Host.cpp" line="1690"/>
         <source>[ WARN ]  - Module &quot;%1&quot; could not be reloaded: %2</source>
         <extracomment>%1 is the name of the module, %2 is the reason the reload that was waiting for a profile save to finish failed</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="1663"/>
+        <location filename="../src/Host.cpp" line="1693"/>
         <source>[ WARN ]  - Module &quot;%1&quot; was reloaded, but parts of it are not working: %2</source>
         <extracomment>%1 is the name of the module, %2 is what went wrong in the parts of it that do not work, after a reload that was waiting for a profile save to finish</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="1690"/>
+        <location filename="../src/Host.cpp" line="1720"/>
         <source>[ WARN ]  - Module &quot;%1&quot; could not be reloaded and is now empty: %2</source>
         <extracomment>%1 is the name of the module, %2 is the reason it could not be installed again</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="1966"/>
+        <location filename="../src/Host.cpp" line="1996"/>
         <source>the profile is no longer available</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="2049"/>
+        <location filename="../src/Host.cpp" line="2079"/>
         <source>[ ERROR ] - The profile could not be saved to &quot;%1&quot;: %2</source>
         <extracomment>%1 is the file the profile was being saved to, %2 is the reason it could not be</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="2239"/>
+        <location filename="../src/Host.cpp" line="2269"/>
         <source>[ WARN ]  - The game offered a map that is not at a web (http or https) address, so it is not offered for download.</source>
         <extracomment>Shown in the main console when a game offers its map at an address that is not a web one, such as a file on the player&apos;s computer</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="2361"/>
+        <location filename="../src/Host.cpp" line="2391"/>
         <source>[  OK  ]  - %1 Thanks a lot for using the Public Test Build!</source>
         <comment>%1 will be a random happy emoji</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="2362"/>
+        <location filename="../src/Host.cpp" line="2392"/>
         <source>[  OK  ]  - %1 Help us make Mudlet better by reporting any problems.</source>
         <comment>%1 will be a random happy emoji</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="2673"/>
+        <location filename="../src/Host.cpp" line="2703"/>
         <source>[ WARN ]  - The font &quot;%1&quot; that this profile uses is not installed on this computer, so the default &quot;%2&quot; is being used instead. Install that font, or pick another one in the preferences, to stop this message.</source>
         <extracomment>%1 is the font family the profile asked for, %2 is the font Mudlet ships with and is using instead</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="2762"/>
+        <location filename="../src/Host.cpp" line="2792"/>
         <source>Emergency stop engaged.</source>
         <extracomment>Announced to screen readers when the emergency stop is switched on, halting all triggers, aliases, timers and keys</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="2775"/>
+        <location filename="../src/Host.cpp" line="2805"/>
         <source>Emergency stop disengaged.</source>
         <extracomment>Announced to screen readers when the emergency stop is switched off, letting triggers, aliases, timers and keys run again</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4004"/>
+        <location filename="../src/Host.cpp" line="4034"/>
         <source>[ WARN ]  - These scripts failed to run when the profile loaded: &quot;%1&quot;. Open them in the editor to see why.</source>
         <extracomment>%1 is the names of the scripts, separated by &quot;, &quot; and each already in its own pair of quotes</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4010"/>
+        <location filename="../src/Host.cpp" line="4040"/>
         <source>[ WARN ]  - These scripts failed to run when switched on or moved into a switched on group: &quot;%1&quot;. Open them in the editor to see why.</source>
         <extracomment>%1 is the names of the scripts, separated by &quot;, &quot; and each already in its own pair of quotes</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4335"/>
-        <location filename="../src/Host.cpp" line="4360"/>
+        <location filename="../src/Host.cpp" line="4365"/>
+        <location filename="../src/Host.cpp" line="4390"/>
         <source>[ ERROR ] - Package install failed for &quot;%1&quot;: %2</source>
         <extracomment>%1 is the package or module file the user tried to install, %2 is the reason it could not be</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4468"/>
+        <location filename="../src/Host.cpp" line="4498"/>
         <source>Module &quot;%1&quot; is already installed. Please uninstall it first or choose a different name.</source>
         <extracomment>%1 is the name of the module that is already installed</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4483"/>
+        <location filename="../src/Host.cpp" line="4513"/>
         <source>&quot;%1&quot; is still being installed, so it cannot be installed again until that has finished.</source>
         <extracomment>%1 is the name of the package or module that is already part-way through being installed</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4491"/>
+        <location filename="../src/Host.cpp" line="4521"/>
         <source>&quot;%1&quot; leaves no name to install it under. Please rename the file and try again.</source>
         <extracomment>%1 is the file the user tried to install, which has no name of its own left once the folders it sits in and its extension are taken off</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4507"/>
-        <location filename="../src/Host.cpp" line="4748"/>
+        <location filename="../src/Host.cpp" line="4537"/>
+        <location filename="../src/Host.cpp" line="4778"/>
         <source>A package called &quot;%1&quot; is already installed. Please uninstall it first or choose a different name.</source>
         <extracomment>%1 is the name of the package that is already installed</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4524"/>
-        <location filename="../src/Host.cpp" line="4765"/>
+        <location filename="../src/Host.cpp" line="4554"/>
+        <location filename="../src/Host.cpp" line="4795"/>
         <source>A module called &quot;%1&quot; is already installed. Please uninstall it first or choose a different name.</source>
         <extracomment>%1 is the name of the module that is already installed</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4561"/>
+        <location filename="../src/Host.cpp" line="4591"/>
         <source>the contents of package &quot;%1&quot; could not be read: %2</source>
         <extracomment>%1 is the package name, %2 is the reason its contents could not be read</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4586"/>
-        <location filename="../src/Host.cpp" line="4651"/>
+        <location filename="../src/Host.cpp" line="4616"/>
+        <location filename="../src/Host.cpp" line="4681"/>
         <source>[ WARN ]  - Some files that were in the way of a package could not be put back, and are in &quot;%1&quot;.</source>
         <extracomment>%1 is a folder in the profile holding files of the user&apos;s that could not be put back where they were after a package install was refused</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4603"/>
-        <location filename="../src/Host.cpp" line="4802"/>
+        <location filename="../src/Host.cpp" line="4633"/>
+        <location filename="../src/Host.cpp" line="4832"/>
         <source>could not make a folder in %1 to unpack the package into</source>
         <extracomment>%1 is the folder of the profile in which a new folder to unpack the package into could not be made</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4646"/>
+        <location filename="../src/Host.cpp" line="4676"/>
         <source>[ WARN ]  - Some files of a refused package could not be taken back out of &quot;%1&quot;: %2</source>
         <extracomment>%1 is a folder that was already in the profile, %2 lists the files of a refused package that could not be taken back out of it</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4662"/>
+        <location filename="../src/Host.cpp" line="4692"/>
         <source>Unpacking module:
 &quot;%1&quot;
 please wait...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4662"/>
+        <location filename="../src/Host.cpp" line="4692"/>
         <source>Unpacking package:
 &quot;%1&quot;
 please wait...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4663"/>
+        <location filename="../src/Host.cpp" line="4693"/>
         <source>Unpacking</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4713"/>
+        <location filename="../src/Host.cpp" line="4743"/>
         <source>its config.lua could not be read, so it was installed under its file&apos;s name: %1</source>
         <extracomment>Part of an error saying what of an installed package does not work; %1 is the error its config.lua gave</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4717"/>
+        <location filename="../src/Host.cpp" line="4747"/>
         <source>[ WARN ]  - The config.lua of &quot;%1&quot; could not be read, so it is being installed under that name with no details: %2</source>
         <extracomment>%1 is the name the package is being installed under, %2 is the error its config.lua gave</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4723"/>
+        <location filename="../src/Host.cpp" line="4753"/>
         <source>The config.lua of this package asks to be installed as &quot;%1&quot;, which is not a name a package can have.</source>
         <extracomment>%1 is the name the package&apos;s config.lua asked to be installed under</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4733"/>
+        <location filename="../src/Host.cpp" line="4763"/>
         <source>The config.lua of this package asks to be installed as &quot;%1&quot;, but the profile keeps its own files in the folder of that name.</source>
         <extracomment>%1 is the name the package&apos;s config.lua asks to be installed under, which is also the name of a folder Mudlet keeps the profile&apos;s own files in, such as its maps or logs</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4737"/>
+        <location filename="../src/Host.cpp" line="4767"/>
         <source>A package cannot be installed as &quot;%1&quot;, as the profile keeps its own files in the folder of that name. Please rename it and try again.</source>
         <extracomment>%1 is the name the package would be installed under, which is also the name of a folder Mudlet keeps the profile&apos;s own files in, such as its maps or logs</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4815"/>
+        <location filename="../src/Host.cpp" line="4845"/>
         <source>could not move the files of package &quot;%1&quot; into the folder of that name already in the profile</source>
         <extracomment>%1 is the name of the package, which could not be moved into the folder of the same name that was already in the profile</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4829"/>
+        <location filename="../src/Host.cpp" line="4859"/>
         <source>A folder called &quot;%1&quot; is already in the profile, so the package could not be put in place. Please remove or rename that folder first.</source>
         <extracomment>%1 is the name the package&apos;s config.lua asks to be installed under</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4895"/>
-        <location filename="../src/Host.cpp" line="4924"/>
-        <location filename="../src/Host.cpp" line="4989"/>
-        <location filename="../src/Host.cpp" line="5002"/>
+        <location filename="../src/Host.cpp" line="4925"/>
+        <location filename="../src/Host.cpp" line="4954"/>
+        <location filename="../src/Host.cpp" line="5019"/>
+        <location filename="../src/Host.cpp" line="5032"/>
         <source>not all of it could be read: %1</source>
         <extracomment>Part of an error saying what of an installed package or module does not work; %1 is why a file of it could not be read through</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4898"/>
-        <location filename="../src/Host.cpp" line="4992"/>
+        <location filename="../src/Host.cpp" line="4928"/>
+        <location filename="../src/Host.cpp" line="5022"/>
         <source>[ WARN ]  - Failed to load module &quot;%1&quot;: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="4928"/>
-        <location filename="../src/Host.cpp" line="5006"/>
+        <location filename="../src/Host.cpp" line="4958"/>
+        <location filename="../src/Host.cpp" line="5036"/>
         <source>[ WARN ]  - Failed to load package &quot;%1&quot;: %2</source>
         <extracomment>%1 is the package name, %2 is the reason its contents could not be read</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="5028"/>
+        <location filename="../src/Host.cpp" line="5058"/>
         <source>[ WARN ]  - Package &quot;%1&quot; was installed, but these parts of it are not working: &quot;%2&quot;. Open them in the editor to see why.</source>
         <extracomment>%1 is the package name; %2 is the names of the parts of it that are not working, separated by &quot;, &quot; and each already in its own pair of quotes</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="5035"/>
+        <location filename="../src/Host.cpp" line="5065"/>
         <source>[ WARN ]  - Module &quot;%1&quot; was installed, but these parts of it are not working: &quot;%2&quot;. Open them in the editor to see why.</source>
         <extracomment>%1 is the module name; %2 is the names of the parts of it that are not working, separated by &quot;, &quot; and each already in its own pair of quotes</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="5541"/>
+        <location filename="../src/Host.cpp" line="5571"/>
         <source>[ ALERT ] - &quot;%1&quot; was installed as both a package and a module, so removing it has removed both.</source>
         <extracomment>%1 is the name that was installed as both a package and a module</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="6076"/>
+        <location filename="../src/Host.cpp" line="6106"/>
         <source>[ WARN ]  - The font &quot;%1&quot; that this profile uses is available now, but it cannot be used, so the default &quot;%2&quot; is still being used instead.</source>
         <extracomment>%1 is the font family the profile asked for, which had been missing and has now been made available but cannot be drawn; %2 is the font Mudlet ships with and is still using instead</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="6089"/>
+        <location filename="../src/Host.cpp" line="6119"/>
         <source>[ INFO ]  - The font &quot;%1&quot; that this profile uses is now available, so it is being used instead of the default.</source>
         <extracomment>%1 is the font family the profile asked for, which had been missing and has now been made available, by a package or module that this or another profile installed or opened</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="6300"/>
+        <location filename="../src/Host.cpp" line="6330"/>
         <source>Playing %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="6305"/>
-        <location filename="../src/Host.cpp" line="6314"/>
+        <location filename="../src/Host.cpp" line="6335"/>
+        <location filename="../src/Host.cpp" line="6344"/>
         <source>%1 at %2:%3</source>
         <extracomment>%1 is the game name and %2:%3 is game server address like: mudlet.org:23</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="6791"/>
+        <location filename="../src/Host.cpp" line="6821"/>
         <source>[ WARN ]  - The saved proxy password could not be deleted, so the next time this profile is loaded it will have that password again.</source>
         <extracomment>Shown in the profile&apos;s main window when the player cleared the proxy password but the saved copy of it could not be deleted</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="6905"/>
+        <location filename="../src/Host.cpp" line="6935"/>
         <source>[ WARN ]  - Could not check for a saved password, so none will be sent automatically. Type your password when the game asks for it.</source>
         <extracomment>Shown in the profile&apos;s console when the automatic login reaches its password step and Mudlet could not check for a saved character password, in Android&apos;s KeyStore or its encrypted file, so none is sent</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="6908"/>
+        <location filename="../src/Host.cpp" line="6938"/>
         <source>[ WARN ]  - Could not check for a saved password, so none will be sent automatically. If your computer&apos;s password manager is locked, unlock it and reopen the profile; otherwise type your password when the game asks for it.</source>
         <extracomment>Shown in the profile&apos;s console when the automatic login reaches its password step and Mudlet could not check for a saved character password, e.g. because the computer&apos;s password manager is locked, so none is sent</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="7016"/>
-        <location filename="../src/Host.cpp" line="8060"/>
+        <location filename="../src/Host.cpp" line="7046"/>
+        <location filename="../src/Host.cpp" line="8090"/>
         <source>Map - %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="8041"/>
+        <location filename="../src/Host.cpp" line="8071"/>
         <source>Pre-Map loading(3) report</source>
         <extracomment>Heading in the map error log, written before the map window loads the profile&apos;s last saved map</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="8043"/>
+        <location filename="../src/Host.cpp" line="8073"/>
         <source>Loading map(3) at %1 report</source>
         <extracomment>Heading in the map error log, written after the map window loaded the profile&apos;s last saved map; %1 is the time</extracomment>
         <translation type="unfinished"></translation>
@@ -640,25 +640,25 @@ please wait...</source>
 <context>
     <name>KeyUnit</name>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="8212"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="8211"/>
         <source>%1 is already used by Mudlet for &quot;%2&quot;, which will get the key first, so this key binding will not fire while that is available. Mudlet&apos;s own shortcuts can be changed in the preferences, under Shortcuts.</source>
         <extracomment>Warning shown in the editor when a key binding is given a key one of Mudlet&apos;s own shortcuts already uses. %1 is a key such as &quot;Alt+M&quot;, %2 the name of the Mudlet action holding it, as the Shortcuts tab of the preferences shows it.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="8219"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="8218"/>
         <source>%1 is already used by %2, which will get the key first, so this key binding will not fire.</source>
         <extracomment>Warning shown in the editor when a key binding is given a key an add-on command already holds. %1 is a key such as &quot;Alt+F9&quot;, %2 a comma separated list of the commands holding it.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/KeyUnit.cpp" line="516"/>
+        <location filename="../src/KeyUnit.cpp" line="515"/>
         <source>no key chosen</source>
         <extracomment>Displayed when no key binding has been set</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/KeyUnit.cpp" line="523"/>
+        <location filename="../src/KeyUnit.cpp" line="522"/>
         <source>%1undefined key (code: 0x%2)</source>
         <comment>%1 is a string describing the modifier keys (e.g. &quot;shift&quot; or &quot;control&quot;) used with the key, whose &apos;code&apos; number, in %2 is not one that we have a name for. This is probably one of those extra keys around the edge of the keyboard that some people have.</comment>
         <translation type="unfinished"></translation>
@@ -1751,33 +1751,189 @@ An area on the 3D map, such as one a route goes to or one an exit leads into, wh
 <context>
     <name>MudletApp</name>
     <message>
-        <location filename="../src/MudletApp.cpp" line="804"/>
+        <location filename="../src/MudletApp.cpp" line="803"/>
         <source>The port %1 is not one a game server can be reached on; it must be from 1 to 65535.</source>
         <extracomment>%1 is the port number given for a game server</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/MudletApp.cpp" line="824"/>
+        <location filename="../src/MudletApp.cpp" line="823"/>
         <source>&quot;%1&quot; is not the address of a game server: %2</source>
         <extracomment>%1 is the game server address given for a profile, %2 why it is not one</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/MudletApp.cpp" line="828"/>
+        <location filename="../src/MudletApp.cpp" line="827"/>
         <source>A secure connection needs the game server&apos;s name, not an IP address such as %1, as the server&apos;s certificate names it.</source>
         <extracomment>%1 is the IP address given for a game server that a secure connection was asked for</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/MudletApp.cpp" line="869"/>
+        <location filename="../src/MudletApp.cpp" line="868"/>
         <source>Could not create profile directory: %1</source>
         <extracomment>Why a profile setting could not be saved, shown in the connection dialog and returned to Lua scripts; %1 is the folder&apos;s path</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/MudletApp.cpp" line="892"/>
+        <location filename="../src/MudletApp.cpp" line="891"/>
         <source>could not write all of the %1 data</source>
         <extracomment>Why a profile setting could not be saved, shown in the connection dialog and returned to Lua scripts; %1 is the setting&apos;s internal name, e.g. description</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>MudletWebExport</name>
+    <message>
+        <location filename="../src/MudletWebExport.cpp" line="108"/>
+        <source>The profile is no longer open.</source>
+        <extracomment>Shown when exporting a profile for Mudlet Web is asked for after the profile has closed.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/MudletWebExport.cpp" line="119"/>
+        <source>The profile was closed before it could be exported.</source>
+        <extracomment>Shown when a profile being exported for Mudlet Web is closed before the export could finish.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/MudletWebExport.cpp" line="148"/>
+        <source>The profile could not be saved: %1</source>
+        <extracomment>Shown when exporting a profile for Mudlet Web fails because the profile itself could not be saved first. %1 is the reason.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/MudletWebExport.cpp" line="220"/>
+        <source>The profile could not be saved to &quot;%1&quot; - check that the disk has room and the folder can be written to.</source>
+        <extracomment>Shown when exporting a profile for Mudlet Web fails because the profile could not be saved first. %1 is the file it was being saved to.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/MudletWebExport.cpp" line="235"/>
+        <source>Module &quot;%1&quot; was left out: its file &quot;%2&quot; could not be found.</source>
+        <extracomment>Listed after exporting a profile for Mudlet Web. %1 is the module&apos;s name, %2 the file it is installed from.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/MudletWebExport.cpp" line="241"/>
+        <source>Module &quot;%1&quot; was left out: its name is one Mudlet Web keeps for the profile&apos;s own folders.</source>
+        <extracomment>Listed after exporting a profile for Mudlet Web. %1 is the module&apos;s name.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/MudletWebExport.cpp" line="261"/>
+        <source>The map was left out: its newest file, &quot;%1&quot;, is a JSON map, which Mudlet Web cannot import.</source>
+        <extracomment>Listed after exporting a profile for Mudlet Web. %1 is the map file.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/MudletWebExport.cpp" line="276"/>
+        <source>The map could not be written, so it was left out.</source>
+        <extracomment>Listed after exporting a profile for Mudlet Web.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/MudletWebExport.cpp" line="286"/>
+        <source>Could not create &quot;%1&quot;: %2</source>
+        <extracomment>Shown when exporting a profile for Mudlet Web fails. %1 is the file being written, %2 the reason.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/MudletWebExport.cpp" line="313"/>
+        <location filename="../src/MudletWebExport.cpp" line="321"/>
+        <source>Could not add &quot;%1&quot; to the archive: %2</source>
+        <extracomment>Shown when exporting a profile for Mudlet Web fails. %1 is the file that could not be added, %2 the reason.
+----------
+Shown when exporting a profile for Mudlet Web fails. %1 is the item that could not be added, %2 the reason.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/MudletWebExport.cpp" line="335"/>
+        <source>Could not write &quot;%1&quot;: %2</source>
+        <extracomment>Shown when exporting a profile for Mudlet Web fails while the archive is written. %1 is the file being written, %2 the reason.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+</context>
+<context>
+    <name>MudletWebImport</name>
+    <message>
+        <location filename="../src/MudletWebImport.cpp" line="238"/>
+        <source>Could not open &quot;%1&quot;: %2</source>
+        <extracomment>Shown when importing profiles fails. %1 is the file chosen, %2 the reason.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/MudletWebImport.cpp" line="287"/>
+        <source>&quot;%1&quot; holds no Mudlet profile: none of its folders has a save in a &quot;current&quot; folder.</source>
+        <extracomment>Shown when importing profiles finds nothing to import. %1 is the file chosen.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/MudletWebImport.cpp" line="292"/>
+        <source>Some files in the archive were left out: their paths lead outside the profile.</source>
+        <extracomment>Listed after importing profiles.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/MudletWebImport.cpp" line="298"/>
+        <source>Could not create the profiles folder &quot;%1&quot;.</source>
+        <extracomment>Shown when importing profiles fails. %1 is the folder that holds every profile.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/MudletWebImport.cpp" line="315"/>
+        <source>Could not make room to unpack the profiles: %1</source>
+        <extracomment>Shown when importing profiles fails. %1 is the reason.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/MudletWebImport.cpp" line="322"/>
+        <source>&quot;%1&quot; unpacks to %2, more than the %3 free on the disk that holds your profiles.</source>
+        <extracomment>Shown when importing profiles fails. %1 is the file chosen, %2 how much its profiles take unpacked, %3 the free space on the disk that holds the profiles.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/MudletWebImport.cpp" line="337"/>
+        <source>Mudlet Web profile</source>
+        <extracomment>The name given to an imported profile whose own name can&apos;t be a folder name</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/MudletWebImport.cpp" line="374"/>
+        <source>&quot;%1&quot; was not added: its save could not be written.</source>
+        <extracomment>Listed after importing profiles. %1 is a profile&apos;s name.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/MudletWebImport.cpp" line="387"/>
+        <source>&quot;%1&quot; could not be added to your profiles.</source>
+        <extracomment>Listed after importing profiles. %1 is a profile&apos;s name.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../src/MudletWebImport.cpp" line="395"/>
+        <source>%n file(s) of &quot;%1&quot; could not be written and were left out.</source>
+        <extracomment>Listed after importing profiles. %1 is a profile&apos;s name.</extracomment>
+        <translation type="unfinished">
+            <numerusform></numerusform>
+        </translation>
+    </message>
+    <message>
+        <location filename="../src/MudletWebImport.cpp" line="401"/>
+        <source>&quot;%1&quot; connected to its game through a WebSocket address, which desktop Mudlet can&apos;t use: enter the game&apos;s server address and port before you connect.</source>
+        <extracomment>Listed after importing profiles. %1 is a profile&apos;s name. Desktop Mudlet can&apos;t connect to a WebSocket (ws:// or wss://) address.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/MudletWebImport.cpp" line="404"/>
+        <source>&quot;%1&quot; has no server address: enter the game&apos;s server address and port before you connect.</source>
+        <extracomment>Listed after importing profiles. %1 is a profile&apos;s name.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/MudletWebImport.cpp" line="411"/>
+        <source>No profile could be imported.
+%1</source>
+        <extracomment>Shown when importing profiles fails. %1 lists what went wrong with each.</extracomment>
         <translation type="unfinished"></translation>
     </message>
 </context>
@@ -2193,59 +2349,59 @@ An area on the 3D map, such as one a route goes to or one an exit leads into, wh
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TBuffer.cpp" line="5352"/>
+        <location filename="../src/TBuffer.cpp" line="5342"/>
         <source>Send</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TBuffer.cpp" line="5358"/>
+        <location filename="../src/TBuffer.cpp" line="5348"/>
         <source>Prompt</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TBuffer.cpp" line="5375"/>
+        <location filename="../src/TBuffer.cpp" line="5365"/>
         <source>Send GMCP</source>
         <extracomment>Start of the tooltip on a game&apos;s link that sends a GMCP message, followed by a colon and the message</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TBuffer.cpp" line="5393"/>
+        <location filename="../src/TBuffer.cpp" line="5383"/>
         <source>Open browser to</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TBuffer.cpp" line="5396"/>
+        <location filename="../src/TBuffer.cpp" line="5386"/>
         <source>Write an email to</source>
         <extracomment>Start of the tooltip on a game&apos;s link that opens the mail app, followed by a colon and the link&apos;s mailto: address</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TBuffer.cpp" line="5402"/>
+        <location filename="../src/TBuffer.cpp" line="5392"/>
         <source>Connect to</source>
         <extracomment>Start of the tooltip on a link from the game to a game&apos;s address, which may be the game being played, followed by a colon and that address</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TBuffer.cpp" line="5481"/>
-        <location filename="../src/TBuffer.cpp" line="10793"/>
+        <location filename="../src/TBuffer.cpp" line="5471"/>
+        <location filename="../src/TBuffer.cpp" line="10783"/>
         <source>Right-click for menu</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TBuffer.cpp" line="5484"/>
-        <location filename="../src/TBuffer.cpp" line="10791"/>
+        <location filename="../src/TBuffer.cpp" line="5474"/>
+        <location filename="../src/TBuffer.cpp" line="10781"/>
         <source>Click for menu</source>
         <extracomment>Default tooltip on a game&apos;s link that opens its menu when clicked, rather than running the menu&apos;s first item</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TBuffer.cpp" line="5911"/>
-        <location filename="../src/TBuffer.cpp" line="10786"/>
+        <location filename="../src/TBuffer.cpp" line="5901"/>
+        <location filename="../src/TBuffer.cpp" line="10776"/>
         <source>Click to reveal</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMapPainter.cpp" line="3438"/>
+        <location filename="../src/TMapPainter.cpp" line="3437"/>
         <source>render time: %1S</source>
         <translation type="unfinished"></translation>
     </message>
@@ -2634,19 +2790,19 @@ An area on the 3D map, such as one a route goes to or one an exit leads into, wh
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="1142"/>
+        <location filename="../src/main.cpp" line="1152"/>
         <source>Telnet Protocol Handler</source>
         <extracomment>Title for the dialog asking if Mudlet should handle telnet:// and telnets:// links</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="1144"/>
+        <location filename="../src/main.cpp" line="1154"/>
         <source>Another application is set to handle telnet:// and telnets:// links.</source>
         <extracomment>Text shown when another application is already handling telnet:// and telnets:// links</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="1146"/>
+        <location filename="../src/main.cpp" line="1156"/>
         <source>Would you like Mudlet to handle telnet:// and telnets:// links instead?
 
 This will allow you to click on telnet:// and telnets:// links in your browser to automatically open them in Mudlet.
@@ -2656,26 +2812,26 @@ You can change this later in Settings &gt; General.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="1155"/>
+        <location filename="../src/main.cpp" line="1165"/>
         <source>Don&apos;t ask again</source>
         <extracomment>Checkbox on the telnet handler prompt that suppresses future prompts</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TTimer.cpp" line="120"/>
+        <location filename="../src/TTimer.cpp" line="119"/>
         <source>No time set - a timer needs a time greater than zero to run</source>
         <extracomment>Error shown in the editor when a timer&apos;s time is left at zero</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TTimer.cpp" line="360"/>
+        <location filename="../src/TTimer.cpp" line="359"/>
         <source>ERROR: timer &quot;%1&quot; cannot run until its script compiles: %2
 </source>
         <extracomment>Central Debug Console line on resuming from the emergency stop; %1 is the timer&apos;s name, %2 the Lua compile error</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TKey.cpp" line="264"/>
+        <location filename="../src/TKey.cpp" line="263"/>
         <source>No key binding set. Click the key field and press the keys to assign one.</source>
         <extracomment>Error shown in the editor when a key item has no key binding assigned</extracomment>
         <translation type="unfinished"></translation>
@@ -2684,22 +2840,22 @@ You can change this later in Settings &gt; General.</source>
 <context>
     <name>RoomIdLineEditDelegate</name>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="145"/>
-        <location filename="../src/dlgRoomExits.cpp" line="224"/>
+        <location filename="../src/dlgRoomExits.cpp" line="144"/>
+        <location filename="../src/dlgRoomExits.cpp" line="223"/>
         <source>Entered number is invalid. If left like this, this exit will be deleted when &lt;tt&gt;save&lt;/tt&gt; is clicked.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="146"/>
-        <location filename="../src/dlgRoomExits.cpp" line="150"/>
-        <location filename="../src/dlgRoomExits.cpp" line="225"/>
-        <location filename="../src/dlgRoomExits.cpp" line="229"/>
+        <location filename="../src/dlgRoomExits.cpp" line="145"/>
+        <location filename="../src/dlgRoomExits.cpp" line="149"/>
+        <location filename="../src/dlgRoomExits.cpp" line="224"/>
+        <location filename="../src/dlgRoomExits.cpp" line="228"/>
         <source>Set the number of the room that this special exit goes to.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="154"/>
-        <location filename="../src/dlgRoomExits.cpp" line="233"/>
+        <location filename="../src/dlgRoomExits.cpp" line="153"/>
+        <location filename="../src/dlgRoomExits.cpp" line="232"/>
         <source>The roomID of the room that this special exit leads to is expected here. If left like this, this exit will be deleted when &lt;tt&gt;save&lt;/tt&gt; is clicked.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3077,7 +3233,7 @@ Shown when microphone access was refused earlier and has to be granted in system
     <message>
         <location filename="../src/RoomContextMenuHandler.cpp" line="312"/>
         <location filename="../src/RoomContextMenuHandler.cpp" line="416"/>
-        <location filename="../src/T2DMap.cpp" line="3002"/>
+        <location filename="../src/T2DMap.cpp" line="3001"/>
         <source>Delete</source>
         <extracomment>2D Mapper context menu (room) item
 ----------
@@ -3283,157 +3439,157 @@ Shown when microphone access was refused earlier and has to be granted in system
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../src/T2DMap.cpp" line="1751"/>
+        <location filename="../src/T2DMap.cpp" line="3589"/>
+        <source>Solid line</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
         <location filename="../src/T2DMap.cpp" line="1752"/>
         <location filename="../src/T2DMap.cpp" line="3590"/>
-        <source>Solid line</source>
+        <source>Dot line</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../src/T2DMap.cpp" line="1753"/>
         <location filename="../src/T2DMap.cpp" line="3591"/>
-        <source>Dot line</source>
+        <source>Dash line</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../src/T2DMap.cpp" line="1754"/>
         <location filename="../src/T2DMap.cpp" line="3592"/>
-        <source>Dash line</source>
+        <source>Dash-dot line</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../src/T2DMap.cpp" line="1755"/>
         <location filename="../src/T2DMap.cpp" line="3593"/>
-        <source>Dash-dot line</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../src/T2DMap.cpp" line="1756"/>
-        <location filename="../src/T2DMap.cpp" line="3594"/>
         <source>Dash-dot-dot line</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="1998"/>
+        <location filename="../src/T2DMap.cpp" line="1997"/>
         <source>Click to finish moving the label.</source>
         <extracomment>2D Mapper big, bottom of screen help message when moving a label</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="2221"/>
+        <location filename="../src/T2DMap.cpp" line="2220"/>
         <source>Move the selection, centered on the highlighted room (%1) to:</source>
         <comment>%1 is a room number</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="2227"/>
+        <location filename="../src/T2DMap.cpp" line="2226"/>
         <source>x coordinate (was %1):</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="2228"/>
+        <location filename="../src/T2DMap.cpp" line="2227"/>
         <source>y coordinate (was %1):</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="2229"/>
+        <location filename="../src/T2DMap.cpp" line="2228"/>
         <source>z coordinate (was %1):</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="2245"/>
+        <location filename="../src/T2DMap.cpp" line="2244"/>
         <source>OK</source>
         <extracomment>dialog (room(s) move) button</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="2257"/>
+        <location filename="../src/T2DMap.cpp" line="2256"/>
         <source>Cancel</source>
         <extracomment>dialog (room(s) move) button</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="2311"/>
+        <location filename="../src/T2DMap.cpp" line="2310"/>
         <source>Click to finish moving the selected room(s).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="2922"/>
+        <location filename="../src/T2DMap.cpp" line="2921"/>
         <source>[ ERROR ] - Unable to add &quot;%1&quot; as an area to the map.
 See the &quot;[MAP ERROR:]&quot; message for the reason.</source>
         <comment>The &apos;[MAP ERROR:]&apos; text here should be the same as that used for the translation of &quot;[MAP ERROR:] %1&quot; in the &apos;TMap::logError(...)&apos; function.</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="2956"/>
+        <location filename="../src/T2DMap.cpp" line="2955"/>
         <source>Configure Areas</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="2998"/>
+        <location filename="../src/T2DMap.cpp" line="2997"/>
         <source>Create</source>
         <extracomment>&quot;Configure Areas&quot; buttons: create new area</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="3000"/>
+        <location filename="../src/T2DMap.cpp" line="2999"/>
         <source>Rename</source>
         <extracomment>&quot;Configure Areas&quot; buttons: rename existing area</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="3004"/>
+        <location filename="../src/T2DMap.cpp" line="3003"/>
         <source>Close</source>
         <extracomment>&quot;Configure Areas&quot; buttons: close the dialog</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="3046"/>
+        <location filename="../src/T2DMap.cpp" line="3045"/>
         <source>Rename area</source>
         <extracomment>Dialog title for renaming an area</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="3046"/>
+        <location filename="../src/T2DMap.cpp" line="3045"/>
         <source>New name:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="3054"/>
+        <location filename="../src/T2DMap.cpp" line="3053"/>
         <source>Rename failed</source>
         <extracomment>Warning message shown when renaming an area fails.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="3054"/>
+        <location filename="../src/T2DMap.cpp" line="3053"/>
         <source>Unable to rename area. Name may be invalid or already in use.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="3089"/>
+        <location filename="../src/T2DMap.cpp" line="3088"/>
         <source>Create area</source>
         <extracomment>Dialog title for creating a new area</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="3089"/>
+        <location filename="../src/T2DMap.cpp" line="3088"/>
         <source>Name:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="3101"/>
+        <location filename="../src/T2DMap.cpp" line="3100"/>
         <source>Create failed</source>
         <extracomment>Warning message shown when creating a new area fails.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="3101"/>
+        <location filename="../src/T2DMap.cpp" line="3100"/>
         <source>Unable to create area. Name may be invalid or already in use.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="3137"/>
-        <location filename="../src/T2DMap.cpp" line="3171"/>
-        <location filename="../src/T2DMap.cpp" line="3179"/>
+        <location filename="../src/T2DMap.cpp" line="3136"/>
+        <location filename="../src/T2DMap.cpp" line="3170"/>
+        <location filename="../src/T2DMap.cpp" line="3178"/>
         <source>Delete failed</source>
         <extracomment>Warning message shown when trying to delete the default area.
 ----------
@@ -3443,18 +3599,18 @@ Warning message shown when trying to delete an area fails.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="3137"/>
+        <location filename="../src/T2DMap.cpp" line="3136"/>
         <source>The default area cannot be deleted.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="3146"/>
+        <location filename="../src/T2DMap.cpp" line="3145"/>
         <source>Delete area</source>
         <extracomment>Title of the confirmation shown before deleting an area that still has rooms in it</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/T2DMap.cpp" line="3148"/>
+        <location filename="../src/T2DMap.cpp" line="3147"/>
         <source>Delete the area &quot;%1&quot; and the %n room(s) in it? This cannot be undone.</source>
         <extracomment>Confirmation before deleting an area from the &quot;Configure Areas&quot; dialog; %1 is the area&apos;s name and %n how many rooms are deleted with it</extracomment>
         <translation type="unfinished">
@@ -3462,104 +3618,104 @@ Warning message shown when trying to delete an area fails.</extracomment>
         </translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="3159"/>
+        <location filename="../src/T2DMap.cpp" line="3158"/>
         <source>The map changed while you were deciding, so nothing was deleted.</source>
         <extracomment>Shown when the map changed while the &quot;Delete area&quot; confirmation was open, so the area was not deleted</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="3171"/>
+        <location filename="../src/T2DMap.cpp" line="3170"/>
         <source>The map is being loaded or saved. Try again once that is done.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="3179"/>
+        <location filename="../src/T2DMap.cpp" line="3178"/>
         <source>Unable to delete area.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="3745"/>
-        <location filename="../src/T2DMap.cpp" line="3782"/>
+        <location filename="../src/T2DMap.cpp" line="3744"/>
+        <location filename="../src/T2DMap.cpp" line="3781"/>
         <source>Left-click to add point, right-click to undo/change/finish...</source>
         <extracomment>2D Mapper big, bottom of screen help message</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="3793"/>
+        <location filename="../src/T2DMap.cpp" line="3792"/>
         <source>Left-click and drag a square for the size and position of your label</source>
         <extracomment>2D Mapper big, bottom of screen help message</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMapPainter.cpp" line="4506"/>
+        <location filename="../src/TMapPainter.cpp" line="4505"/>
         <source>[MAP]: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="4002"/>
+        <location filename="../src/T2DMap.cpp" line="4001"/>
         <source>Unknown Area</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="4021"/>
+        <location filename="../src/T2DMap.cpp" line="4020"/>
         <source>Export Area %1 to Image</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="4021"/>
+        <location filename="../src/T2DMap.cpp" line="4020"/>
         <source>Image Files (*.png *.jpg *.jpeg *.bmp *.tiff);;All Files (*)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="4034"/>
+        <location filename="../src/T2DMap.cpp" line="4033"/>
         <source>[MAP]: Export failed - %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMapPainter.cpp" line="3722"/>
+        <location filename="../src/TMapPainter.cpp" line="3721"/>
         <source>Mapper: Cannot find a path from %1 to %2 using known exits.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="562"/>
+        <location filename="../src/T2DMap.cpp" line="561"/>
         <source>Click to select/deselect rooms. Click headers to sort. Name column shows only if rooms are named.</source>
         <extracomment>Tooltip for multi-room selection widget in mapper</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMapPainter.cpp" line="2600"/>
+        <location filename="../src/TMapPainter.cpp" line="2599"/>
         <source>You do not have a map yet - load one, or start mapping from scratch to begin.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/TMapPainter.cpp" line="2597"/>
+        <location filename="../src/TMapPainter.cpp" line="2596"/>
         <source>You have a map loaded (%n room(s)), but Mudlet does not know where you are at the moment.</source>
         <translation type="unfinished">
             <numerusform></numerusform>
         </translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="557"/>
+        <location filename="../src/T2DMap.cpp" line="556"/>
         <source>ID</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="559"/>
+        <location filename="../src/T2DMap.cpp" line="558"/>
         <source>Name</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMapPainter.cpp" line="2595"/>
+        <location filename="../src/TMapPainter.cpp" line="2594"/>
         <source>No rooms in the map - load another one, or start mapping from scratch to begin.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="2651"/>
+        <location filename="../src/T2DMap.cpp" line="2650"/>
         <source>Spread out rooms</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="2652"/>
+        <location filename="../src/T2DMap.cpp" line="2651"/>
         <source>Increase the spacing of
 the selected rooms,
 centered on the
@@ -3568,12 +3724,12 @@ factor of:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="2729"/>
+        <location filename="../src/T2DMap.cpp" line="2728"/>
         <source>Shrink in rooms</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="2730"/>
+        <location filename="../src/T2DMap.cpp" line="2729"/>
         <source>Decrease the spacing of
 the selected rooms,
 centered on the
@@ -3582,23 +3738,23 @@ factor of:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="2818"/>
+        <location filename="../src/T2DMap.cpp" line="2817"/>
         <source>Load Mudlet map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="2820"/>
+        <location filename="../src/T2DMap.cpp" line="2819"/>
         <source>Mudlet map (*.dat);;Xml map data (*.xml);;Any file (*)</source>
         <comment>Do not change extensions (in braces) or the ;;s as they are used programmatically</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="2906"/>
+        <location filename="../src/T2DMap.cpp" line="2905"/>
         <source>This will create new area: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/T2DMap.cpp" line="2929"/>
+        <location filename="../src/T2DMap.cpp" line="2928"/>
         <source>[  OK  ]  - Added &quot;%1&quot; (%2) area to map.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3606,7 +3762,7 @@ factor of:</source>
 <context>
     <name>TAlias</name>
     <message>
-        <location filename="../src/TAlias.cpp" line="348"/>
+        <location filename="../src/TAlias.cpp" line="347"/>
         <source>Error: in &quot;Pattern:&quot;, faulty regular expression, reason: &quot;%1&quot;.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3756,7 +3912,7 @@ Accessibility-friendly description for the built-in command line of a console/wi
 <context>
     <name>TConsole</name>
     <message>
-        <location filename="../src/TConsole.cpp" line="286"/>
+        <location filename="../src/TConsole.cpp" line="285"/>
         <source>Debug Console</source>
         <translation type="unfinished"></translation>
     </message>
@@ -3784,390 +3940,390 @@ Accessibility-friendly description for the built-in command line of a console/wi
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="1568"/>
+        <location filename="../src/TConsole.cpp" line="1567"/>
         <source>[ INFO ]  - Split-screen scrollback activated. Press &lt;⌘&gt;+&lt;ENTER&gt; to cancel.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="6502"/>
+        <location filename="../src/ctelnet.cpp" line="6567"/>
         <source>Failed to open replay recording file for writing: %1</source>
         <extracomment>Informational message displayed when replay recording file could not be opened. %1 is the reason</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="6511"/>
+        <location filename="../src/ctelnet.cpp" line="6576"/>
         <source>Replay recording has been stopped, but couldn&apos;t be saved: %1</source>
         <extracomment>Informational message displayed when replay recording is stopped but could not be saved. %1 is the reason</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="1570"/>
+        <location filename="../src/TConsole.cpp" line="1569"/>
         <source>[ INFO ]  - Split-screen scrollback activated. Press &lt;CTRL&gt;+&lt;ENTER&gt; to cancel.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2784"/>
+        <location filename="../src/TConsole.cpp" line="2783"/>
         <source>Debug messages from all profiles are shown here.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2787"/>
+        <location filename="../src/TConsole.cpp" line="2786"/>
         <source>Central debug console past content.</source>
         <extracomment>accessibility-friendly name to describe the upper half of the Mudlet central debug window when you&apos;ve scrolled up</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2789"/>
+        <location filename="../src/TConsole.cpp" line="2788"/>
         <source>Central debug console live content.</source>
         <extracomment>accessibility-friendly name to describe the lower half of the Mudlet central debug when you&apos;ve scrolled up</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2792"/>
+        <location filename="../src/TConsole.cpp" line="2791"/>
         <source>Central debug console.</source>
         <extracomment>accessibility-friendly name to describe the upper half of the Mudlet central debug window when it is not scrolled up</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2801"/>
+        <location filename="../src/TConsole.cpp" line="2800"/>
         <source>Editor&apos;s error window for profile &quot;%1&quot;, past content.</source>
         <extracomment>accessibility-friendly name to describe the upper half of the Mudlet profile&apos;s editor error window when you&apos;ve scrolled up, %1 is the name of the profile when more than one is loaded.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2803"/>
+        <location filename="../src/TConsole.cpp" line="2802"/>
         <source>Editor&apos;s error window for profile &quot;%1&quot;, live content.</source>
         <extracomment>accessibility-friendly name to describe the lower half of the Mudlet profile&apos;s editor error window when you&apos;ve scrolled up, %1 is the name of the profile when more than one is loaded.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2806"/>
+        <location filename="../src/TConsole.cpp" line="2805"/>
         <source>Editor&apos;s error window past content.</source>
         <extracomment>accessibility-friendly name to describe the upper half of the Mudlet profile&apos;s editor error window when you&apos;ve scrolled up and only one profile is loaded.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2808"/>
+        <location filename="../src/TConsole.cpp" line="2807"/>
         <source>Editor&apos;s error window live content.</source>
         <extracomment>accessibility-friendly name to describe the lower half of the Mudlet profile&apos;s editor error window when you&apos;ve scrolled up and only one profile is loaded.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2814"/>
+        <location filename="../src/TConsole.cpp" line="2813"/>
         <source>Editor&apos;s error window for profile &quot;%1&quot;.</source>
         <extracomment>accessibility-friendly name to describe the upper half of the Mudlet profile&apos;s editor error window when it is not scrolled up, %1 is the name of the profile when more than one is loaded.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2817"/>
+        <location filename="../src/TConsole.cpp" line="2816"/>
         <source>Editor&apos;s error window</source>
         <extracomment>accessibility-friendly name to describe the upper half of the Mudlet profile&apos;s editor error window when it is not scrolled up and only one profile is loaded.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2824"/>
+        <location filename="../src/TConsole.cpp" line="2823"/>
         <source>Game content is shown here. It may contain subconsoles and a mapper window.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="483"/>
+        <location filename="../src/TConsole.cpp" line="482"/>
         <source>main window</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="591"/>
-        <location filename="../src/TConsole.cpp" line="598"/>
-        <location filename="../src/TConsole.cpp" line="1301"/>
+        <location filename="../src/TConsole.cpp" line="590"/>
+        <location filename="../src/TConsole.cpp" line="597"/>
+        <location filename="../src/TConsole.cpp" line="1300"/>
         <source>Start recording of replay</source>
         <extracomment>Button tooltip for the replay recording toggle button</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="607"/>
+        <location filename="../src/TConsole.cpp" line="606"/>
         <source>Start logging game output to log file.</source>
         <extracomment>Button tooltip for the logging button</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="617"/>
+        <location filename="../src/TConsole.cpp" line="616"/>
         <source>&lt;i&gt;N:&lt;/i&gt; network latency in seconds (ping),&lt;br&gt;&lt;i&gt;S:&lt;/i&gt; system processing time (triggers).</source>
         <extracomment>Tooltip for N and S network latency indicators</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="687"/>
+        <location filename="../src/TConsole.cpp" line="686"/>
         <source>Search</source>
         <extracomment>search bar placeholder text</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="694"/>
+        <location filename="../src/TConsole.cpp" line="693"/>
         <source>Search buffer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="703"/>
+        <location filename="../src/TConsole.cpp" line="702"/>
         <source>Earlier search result.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="710"/>
+        <location filename="../src/TConsole.cpp" line="709"/>
         <source>Later search result.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="6505"/>
+        <location filename="../src/ctelnet.cpp" line="6570"/>
         <source>Replay recording has started. File: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="1295"/>
+        <location filename="../src/TConsole.cpp" line="1294"/>
         <source>Stop recording of replay</source>
         <extracomment>Button tooltip for the replay recording toggle button</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="6515"/>
+        <location filename="../src/ctelnet.cpp" line="6580"/>
         <source>Replay recording has been stopped. File: %1</source>
         <extracomment>Informational message displayed when replay recording is stopped</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2246"/>
+        <location filename="../src/TConsole.cpp" line="2245"/>
         <source>Hide the find bar (Escape).</source>
         <extracomment>Tooltip for the button that puts the Central Debug Console&apos;s find bar away</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2472"/>
-        <location filename="../src/TConsole.cpp" line="2515"/>
+        <location filename="../src/TConsole.cpp" line="2471"/>
+        <location filename="../src/TConsole.cpp" line="2514"/>
         <source>No search results, sorry!</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2783"/>
+        <location filename="../src/TConsole.cpp" line="2782"/>
         <source>Debug Console.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2833"/>
+        <location filename="../src/TConsole.cpp" line="2832"/>
         <source>Profile &quot;%1&quot; main window past content.</source>
         <extracomment>accessibility-friendly name to describe the upper half of a Mudlet profile&apos;s main window when you&apos;ve scrolled up, %1 is the name of the profile when more than one is loaded.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2835"/>
+        <location filename="../src/TConsole.cpp" line="2834"/>
         <source>Profile &quot;%1&quot; main window live content.</source>
         <extracomment>accessibility-friendly name to describe the lower half of a Mudlet profile&apos;s main window when you&apos;ve scrolled up, %1 is the name of the profile when more than one is loaded.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2838"/>
+        <location filename="../src/TConsole.cpp" line="2837"/>
         <source>Profile main window past content.</source>
         <extracomment>accessibility-friendly name to describe the upper half of a Mudlet profile&apos;s main window when you&apos;ve scrolled up and only one profile is loaded.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2840"/>
+        <location filename="../src/TConsole.cpp" line="2839"/>
         <source>Profile main window live content.</source>
         <extracomment>accessibility-friendly name to describe the lower half of a Mudlet profile&apos;s main window when you&apos;ve scrolled up and only one profile is loaded.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2845"/>
+        <location filename="../src/TConsole.cpp" line="2844"/>
         <source>Profile &quot;%1&quot; main window.</source>
         <extracomment>accessibility-friendly name to describe the upper half of a Mudlet profile&apos;s main window when it is not scrolled up, %1 is the name of the profile when more than one is loaded.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2848"/>
+        <location filename="../src/TConsole.cpp" line="2847"/>
         <source>Profile main window.</source>
         <extracomment>accessibility-friendly name to describe the upper half of a Mudlet profile&apos;s main window when it is not scrolled up and only one profile is loaded.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2863"/>
+        <location filename="../src/TConsole.cpp" line="2862"/>
         <source>Profile &quot;%1&quot; embedded window &quot;%2&quot; past content.</source>
         <extracomment>accessibility-friendly name to describe the upper half of a Mudlet profile&apos;s sub-console window when you&apos;ve scrolled up, %1 is the name of the profile when more than one is loaded and %2 is the name of the window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2865"/>
+        <location filename="../src/TConsole.cpp" line="2864"/>
         <source>Profile &quot;%1&quot; embedded window &quot;%2&quot; live content.</source>
         <extracomment>accessibility-friendly name to describe the lower half of a Mudlet profile&apos;s sub-console window when you&apos;ve scrolled up, %1 is the name of the profile when more than one is loaded and %2 is the name of the window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2868"/>
+        <location filename="../src/TConsole.cpp" line="2867"/>
         <source>Profile embedded window &quot;%1&quot; past content.</source>
         <extracomment>accessibility-friendly name to describe the upper half of a Mudlet profile&apos;s sub-console window when you&apos;ve scrolled up, %1 is the name of the window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2870"/>
+        <location filename="../src/TConsole.cpp" line="2869"/>
         <source>Profile embedded window &quot;%1&quot; live content.</source>
         <extracomment>accessibility-friendly name to describe the lower half of a Mudlet profile&apos;s sub-console window when you&apos;ve scrolled up, %1 is the name of the window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2875"/>
+        <location filename="../src/TConsole.cpp" line="2874"/>
         <source>Profile &quot;%1&quot; embedded window &quot;%2&quot;.</source>
         <extracomment>accessibility-friendly name to describe the upper half of a Mudlet profile&apos;s sub-console window when it is not scrolled up, %1 is the name of the profile when more than one is loaded and %2 is the name of the window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2878"/>
+        <location filename="../src/TConsole.cpp" line="2877"/>
         <source>Profile embedded window &quot;%1&quot;.</source>
         <extracomment>accessibility-friendly name to describe the upper half of a Mudlet profile&apos;s sub-console window when it is not scrolled up, %1 is the name of the window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2894"/>
+        <location filename="../src/TConsole.cpp" line="2893"/>
         <source>Profile &quot;%1&quot; user window &quot;%2&quot; past content.</source>
         <extracomment>accessibility-friendly name to describe the upper half of a Mudlet profile&apos;s floating/dockable user window when you&apos;ve scrolled up, %1 is the name of the profile when more than one is loaded and %2 is the name of the window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2896"/>
+        <location filename="../src/TConsole.cpp" line="2895"/>
         <source>Profile &quot;%1&quot; user window &quot;%2&quot; live content.</source>
         <extracomment>accessibility-friendly name to describe the lower half of a Mudlet profile&apos;s floating/dockable user window window when you&apos;ve scrolled up, %1 is the name of the profile when more than one is loaded and %2 is the name of the window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2899"/>
+        <location filename="../src/TConsole.cpp" line="2898"/>
         <source>Profile user window &quot;%1&quot; past content.</source>
         <extracomment>accessibility-friendly name to describe the upper half of a Mudlet profile&apos;s sub-console window when you&apos;ve scrolled up, %1 is the name of the window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2901"/>
+        <location filename="../src/TConsole.cpp" line="2900"/>
         <source>Profile user window &quot;%1&quot; live content.</source>
         <extracomment>accessibility-friendly name to describe the lower half of a Mudlet profile&apos;s sub-console window when you&apos;ve scrolled up, %1 is the name of the window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2906"/>
+        <location filename="../src/TConsole.cpp" line="2905"/>
         <source>Profile &quot;%1&quot; user window &quot;%2&quot;.</source>
         <extracomment>accessibility-friendly name to describe the upper half of a Mudlet profile&apos;s floating/dockable user window window when it is not scrolled up, %1 is the name of the profile when more than one is loaded and %2 is the name of the window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2909"/>
+        <location filename="../src/TConsole.cpp" line="2908"/>
         <source>Profile user window &quot;%1&quot;.</source>
         <extracomment>accessibility-friendly name to describe the upper half of a Mudlet profile&apos;s floating/dockable user window window when it is not scrolled up, %1 is the name of the window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="3090"/>
+        <location filename="../src/TConsole.cpp" line="3089"/>
         <source>[ WARN ]  - %1 is used by the buffer search and by %2, so neither will work until one of them is changed.</source>
         <extracomment>Warning posted to the profile when the buffer search is switched on while an add-on command already holds its key. %1 is a key such as &quot;F3&quot;, %2 a comma separated list of the commands holding it.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2797"/>
+        <location filename="../src/TConsole.cpp" line="2796"/>
         <source>Error Console in editor.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="575"/>
+        <location filename="../src/TConsole.cpp" line="574"/>
         <source>Toggle time stamps</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="629"/>
+        <location filename="../src/TConsole.cpp" line="628"/>
         <source>Emergency stop! Stop all scripts</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="645"/>
+        <location filename="../src/TConsole.cpp" line="644"/>
         <source>Match case</source>
         <extracomment>Tooltip and accessible name of the Aa switch at the end of the search field under the main window, which makes the search tell capital letters from small ones</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="1652"/>
+        <location filename="../src/TConsole.cpp" line="1651"/>
         <source>Text size %1 (largest)</source>
         <extracomment>Shown briefly over the text after Ctrl+= or Ctrl+wheel when it cannot get any bigger; %1 is the font size in points</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="1655"/>
-        <location filename="../src/TConsole.cpp" line="1675"/>
+        <location filename="../src/TConsole.cpp" line="1654"/>
+        <location filename="../src/TConsole.cpp" line="1674"/>
         <source>Text size %1</source>
         <extracomment>Shown briefly over the text after Ctrl+=, Ctrl+- or Ctrl+wheel changes its size; %1 is the font size in points</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="1672"/>
+        <location filename="../src/TConsole.cpp" line="1671"/>
         <source>Text size %1 (smallest)</source>
         <extracomment>Shown briefly over the text after Ctrl+- or Ctrl+wheel when it cannot get any smaller; %1 is the font size in points</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="1683"/>
+        <location filename="../src/TConsole.cpp" line="1682"/>
         <source>Text size %1 (default)</source>
         <extracomment>Shown briefly over the text after Ctrl+0 puts it back to the default size; %1 is the font size in points</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2217"/>
+        <location filename="../src/TConsole.cpp" line="2216"/>
         <source>Close find bar</source>
         <extracomment>Accessible name of the cross button that closes the find bar over the main window&apos;s text, which comes up on Find while a script has moved the input line out of the bottom row</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2219"/>
+        <location filename="../src/TConsole.cpp" line="2218"/>
         <source>Close find bar (%1)</source>
         <extracomment>Tooltip of the cross button that closes the find bar over the main window&apos;s text. %1 is the key that does the same from the search field, Escape, as this platform writes it</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2810"/>
+        <location filename="../src/TConsole.cpp" line="2809"/>
         <source>Error messages for the &quot;%1&quot; profile are shown here in the editor.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2820"/>
+        <location filename="../src/TConsole.cpp" line="2819"/>
         <source>Error messages are shown here in the editor.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2826"/>
+        <location filename="../src/TConsole.cpp" line="2825"/>
         <source>Main Window for &quot;%1&quot; profile.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2828"/>
+        <location filename="../src/TConsole.cpp" line="2827"/>
         <source>Main Window.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2855"/>
+        <location filename="../src/TConsole.cpp" line="2854"/>
         <source>Embedded window &quot;%1&quot; for &quot;%2&quot; profile.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2857"/>
+        <location filename="../src/TConsole.cpp" line="2856"/>
         <source>Embedded window &quot;%1&quot;.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2859"/>
+        <location filename="../src/TConsole.cpp" line="2858"/>
         <source>Game content or locally generated text may be sent here.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2885"/>
+        <location filename="../src/TConsole.cpp" line="2884"/>
         <source>User window &quot;%1&quot; for &quot;%2&quot; profile.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2887"/>
+        <location filename="../src/TConsole.cpp" line="2886"/>
         <source>User window &quot;%1&quot;.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TConsole.cpp" line="2890"/>
+        <location filename="../src/TConsole.cpp" line="2889"/>
         <source>Game content or locally generated text may be sent to this window that may be floated away from the Mudlet application or docked within the main application window.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -4208,7 +4364,7 @@ Accessibility-friendly description for the built-in command line of a console/wi
 <context>
     <name>TDebug</name>
     <message numerus="yes">
-        <location filename="../src/TDebug.cpp" line="122"/>
+        <location filename="../src/TDebug.cpp" line="121"/>
         <source>%n kind(s) of message are hidden - use the controls below to change that.
 </source>
         <extracomment>Shown in the Central Debug Console when it opens with some kinds of message hidden. %n is how many.</extracomment>
@@ -4217,14 +4373,14 @@ Accessibility-friendly description for the built-in command line of a console/wi
         </translation>
     </message>
     <message>
-        <location filename="../src/TDebug.cpp" line="127"/>
+        <location filename="../src/TDebug.cpp" line="126"/>
         <source>Showing only messages about &quot;%1&quot; - use the controls below to change that.
 </source>
         <extracomment>Shown in the Central Debug Console when it opens narrowed to a single trigger, alias, timer and so on. %1 is that item&apos;s name.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/TDebug.cpp" line="172"/>
+        <location filename="../src/TDebug.cpp" line="171"/>
         <source>%n message(s) dropped while paused.
 </source>
         <extracomment>Shown in the Central Debug Console on resuming, when more messages arrived while paused than could be held back.</extracomment>
@@ -4233,7 +4389,7 @@ Accessibility-friendly description for the built-in command line of a console/wi
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/TDebug.cpp" line="290"/>
+        <location filename="../src/TDebug.cpp" line="289"/>
         <source>%n older message(s) were dropped while the Central Debug Console was closed.
 </source>
         <extracomment>Shown in the Central Debug Console when it opens, after the messages kept for it, if more arrived while it was closed than could be kept.</extracomment>
@@ -4472,32 +4628,32 @@ Accessibility-friendly description for the built-in command line of a console/wi
     <name>TDetachedWindow</name>
     <message>
         <location filename="../src/TDetachedWindow.cpp" line="110"/>
-        <location filename="../src/TDetachedWindow.cpp" line="1448"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1456"/>
         <source>Mudlet - %1 (Detached)</source>
         <extracomment>This is the title of a Mudlet window which was detached from the main Mudlet window, and %1 is the name of the profile.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="303"/>
+        <location filename="../src/TDetachedWindow.cpp" line="311"/>
         <source>&amp;Close Profile</source>
         <extracomment>This is an item in the &quot;Games&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="305"/>
+        <location filename="../src/TDetachedWindow.cpp" line="313"/>
         <source>Close the current profile</source>
         <extracomment>This explains the &quot;Close Profile&quot; item in the &quot;Games&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="499"/>
+        <location filename="../src/TDetachedWindow.cpp" line="507"/>
         <source>&amp;Reattach to Main Window</source>
         <extracomment>This is an item in the &quot;Window&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="501"/>
-        <location filename="../src/TDetachedWindow.cpp" line="916"/>
+        <location filename="../src/TDetachedWindow.cpp" line="509"/>
+        <location filename="../src/TDetachedWindow.cpp" line="924"/>
         <source>Reattach this profile window to the main Mudlet window</source>
         <extracomment>This explains the &quot;Reattach to Main Window&quot; item in the &quot;Window&quot; menu in the menubar of a detached Mudlet window.
 ----------
@@ -4505,39 +4661,39 @@ This explains the &quot;Reattach&quot; item in the toolbar of a detached Mudlet 
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="510"/>
+        <location filename="../src/TDetachedWindow.cpp" line="518"/>
         <source>Always on &amp;Top</source>
         <extracomment>This is an item in the &quot;Window&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="513"/>
+        <location filename="../src/TDetachedWindow.cpp" line="521"/>
         <source>Keep this window always on top of other windows</source>
         <extracomment>This explains the &quot;Always on Top&quot; item in the &quot;Window&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="798"/>
+        <location filename="../src/TDetachedWindow.cpp" line="806"/>
         <source>Reattach &apos;%1&apos; to Main Window</source>
         <extracomment>This is an item in the context menu when clicked on a detached tab, and %1 is the name of the profile.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="809"/>
+        <location filename="../src/TDetachedWindow.cpp" line="817"/>
         <source>Close Profile &apos;%1&apos;</source>
         <extracomment>This is an item in the context menu when clicked on a detached tab, and %1 is the name of the profile.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="819"/>
+        <location filename="../src/TDetachedWindow.cpp" line="827"/>
         <source>Close Window (All Profiles)</source>
         <extracomment>This is an item in the context menu when clicked on a detached tab.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="926"/>
         <location filename="../src/TDetachedWindow.cpp" line="934"/>
-        <location filename="../src/TDetachedWindow.cpp" line="935"/>
+        <location filename="../src/TDetachedWindow.cpp" line="942"/>
+        <location filename="../src/TDetachedWindow.cpp" line="943"/>
         <source>Connect</source>
         <extracomment>This is an item in the toolbar of a detached Mudlet window.
 ----------
@@ -4545,19 +4701,19 @@ This is a sub-item of the &quot;Connect&quot; item in the toolbar of a detached 
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="939"/>
+        <location filename="../src/TDetachedWindow.cpp" line="947"/>
         <source>Disconnect</source>
         <extracomment>This is a sub-item of the &quot;Connect&quot; item in the toolbar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1098"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1106"/>
         <source>Reconnect</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="943"/>
-        <location filename="../src/TDetachedWindow.cpp" line="944"/>
+        <location filename="../src/TDetachedWindow.cpp" line="951"/>
+        <location filename="../src/TDetachedWindow.cpp" line="952"/>
         <source>Close profile</source>
         <extracomment>This is a sub-item of the &quot;Connect&quot; item in the toolbar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
@@ -4569,175 +4725,175 @@ This is a sub-item of the &quot;Connect&quot; item in the toolbar of a detached 
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="318"/>
+        <location filename="../src/TDetachedWindow.cpp" line="326"/>
         <source>Toolbox</source>
         <extracomment>This is the name of a menu in the menubar of a detached Mudlet window. Please do not add an &quot;&amp;&quot; to the translation: it would become a keyboard shortcut for the whole window and stop one of the window&apos;s other shortcuts from working.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="374"/>
+        <location filename="../src/TDetachedWindow.cpp" line="382"/>
         <source>M&amp;odule manager</source>
         <extracomment>This is an item in the &quot;Toolbox&quot; menu in the menubar of a detached Mudlet window. Its &quot;&amp;&quot; letter must differ from the other items in that menu, &quot;Show map&quot; among them.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="381"/>
+        <location filename="../src/TDetachedWindow.cpp" line="389"/>
         <source>Package e&amp;xporter</source>
         <extracomment>This is an item in the &quot;Toolbox&quot; menu in the menubar of a detached Mudlet window. Its &quot;&amp;&quot; letter must differ from the other items in that menu, &quot;Show errors&quot; among them.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="383"/>
+        <location filename="../src/TDetachedWindow.cpp" line="391"/>
         <source>Gather and bundle up collections of Mudlet Lua items and other resources into a module.</source>
         <extracomment>This explains the &quot;Package exporter&quot; item in the &quot;Toolbox&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="392"/>
+        <location filename="../src/TDetachedWindow.cpp" line="400"/>
         <source>Load a previously saved game session that can be used to test Mudlet lua systems (off-line!).</source>
         <extracomment>This explains the &quot;Load replay&quot; item in the &quot;Toolbox&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="419"/>
+        <location filename="../src/TDetachedWindow.cpp" line="427"/>
         <source>Options</source>
         <extracomment>This is the name of a menu in the menubar of a detached Mudlet window. Please do not add an &quot;&amp;&quot; to the translation: it would become a keyboard shortcut for the whole window and stop one of the window&apos;s other shortcuts from working.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="425"/>
+        <location filename="../src/TDetachedWindow.cpp" line="433"/>
         <source>Configure settings for the Mudlet application globally and for the current profile.</source>
         <extracomment>This explains the &quot;Preferences&quot; item in the &quot;Options&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="478"/>
+        <location filename="../src/TDetachedWindow.cpp" line="486"/>
         <source>Window</source>
         <extracomment>This is the name of a menu in the menubar of a detached Mudlet window. Please do not add an &quot;&amp;&quot; to the translation: it would become a keyboard shortcut for the whole window and stop one of the window&apos;s other shortcuts from working.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="526"/>
+        <location filename="../src/TDetachedWindow.cpp" line="534"/>
         <source>Help</source>
         <extracomment>This is the name of a menu in the menubar of a detached Mudlet window. Please do not add an &quot;&amp;&quot; to the translation: it would become a keyboard shortcut for the whole window and stop one of the window&apos;s other shortcuts from working.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="529"/>
+        <location filename="../src/TDetachedWindow.cpp" line="537"/>
         <source>&amp;Manual</source>
         <extracomment>This is an item in the &quot;Help&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="560"/>
+        <location filename="../src/TDetachedWindow.cpp" line="568"/>
         <source>Opens a connection to an IRC server (LiberaChat) in your system web-browser.</source>
         <extracomment>This explains the &quot;Live help chat&quot; item in the &quot;Help&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="584"/>
+        <location filename="../src/TDetachedWindow.cpp" line="592"/>
         <source>Check for &amp;updates...</source>
         <extracomment>This is an item in the &quot;About&quot; menu in the menubar of a detached Mudlet window. Its &quot;&amp;&quot; letter must differ from the other items in that menu, &quot;Show changelog&quot; among them.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="611"/>
+        <location filename="../src/TDetachedWindow.cpp" line="619"/>
         <source>Show or hide the toolbar</source>
         <extracomment>This explains the &quot;Show Toolbar&quot; item in the &quot;Window&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="837"/>
+        <location filename="../src/TDetachedWindow.cpp" line="845"/>
         <source>Show Connection Indicators on Tabs</source>
         <extracomment>This is an item in the context menu when clicked on a detached tab.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="914"/>
+        <location filename="../src/TDetachedWindow.cpp" line="922"/>
         <source>Reattach</source>
         <extracomment>This is an item in the toolbar of a detached Mudlet window. It will reattach the profile to the main Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="948"/>
-        <location filename="../src/TDetachedWindow.cpp" line="949"/>
+        <location filename="../src/TDetachedWindow.cpp" line="956"/>
+        <location filename="../src/TDetachedWindow.cpp" line="957"/>
         <source>Close Mudlet</source>
         <extracomment>This is a sub-item of the &quot;Connect&quot; item in the toolbar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="959"/>
+        <location filename="../src/TDetachedWindow.cpp" line="967"/>
         <source>Triggers</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="960"/>
+        <location filename="../src/TDetachedWindow.cpp" line="968"/>
         <source>Show and edit triggers</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="964"/>
+        <location filename="../src/TDetachedWindow.cpp" line="972"/>
         <source>Aliases</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="965"/>
+        <location filename="../src/TDetachedWindow.cpp" line="973"/>
         <source>Show and edit aliases</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="969"/>
+        <location filename="../src/TDetachedWindow.cpp" line="977"/>
         <source>Timers</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="970"/>
+        <location filename="../src/TDetachedWindow.cpp" line="978"/>
         <source>Show and edit timers</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="974"/>
+        <location filename="../src/TDetachedWindow.cpp" line="982"/>
         <source>Buttons</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="975"/>
+        <location filename="../src/TDetachedWindow.cpp" line="983"/>
         <source>Show and edit easy buttons</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="979"/>
+        <location filename="../src/TDetachedWindow.cpp" line="987"/>
         <source>Scripts</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="980"/>
+        <location filename="../src/TDetachedWindow.cpp" line="988"/>
         <source>Show and edit scripts</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="984"/>
+        <location filename="../src/TDetachedWindow.cpp" line="992"/>
         <source>Keys</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="985"/>
+        <location filename="../src/TDetachedWindow.cpp" line="993"/>
         <source>Show and edit keys</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="989"/>
+        <location filename="../src/TDetachedWindow.cpp" line="997"/>
         <source>Variables</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="990"/>
+        <location filename="../src/TDetachedWindow.cpp" line="998"/>
         <source>Show and edit Lua variables</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="439"/>
-        <location filename="../src/TDetachedWindow.cpp" line="1004"/>
+        <location filename="../src/TDetachedWindow.cpp" line="447"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1012"/>
         <source>Mute all media</source>
         <extracomment>This is an item in the &quot;Options&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
@@ -4779,44 +4935,44 @@ This is a sub-item of the &quot;Connect&quot; item in the toolbar of a detached 
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="310"/>
+        <location filename="../src/TDetachedWindow.cpp" line="318"/>
         <source>Close &amp;Mudlet</source>
         <extracomment>This is an item in the &quot;Games&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="312"/>
+        <location filename="../src/TDetachedWindow.cpp" line="320"/>
         <source>Close the entire Mudlet application</source>
         <extracomment>This explains the &quot;Close Mudlet&quot; item in the &quot;Games&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="321"/>
+        <location filename="../src/TDetachedWindow.cpp" line="329"/>
         <source>&amp;Script editor</source>
         <extracomment>This is an item in the &quot;Toolbox&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="323"/>
+        <location filename="../src/TDetachedWindow.cpp" line="331"/>
         <source>Opens the Editor for the different types of things that can be scripted by the user.</source>
         <extracomment>This explains the &quot;Script editor&quot; item in the &quot;Toolbox&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="328"/>
+        <location filename="../src/TDetachedWindow.cpp" line="336"/>
         <source>Show &amp;errors</source>
         <extracomment>This is an item in the &quot;Toolbox&quot; menu in the menubar of a detached Mudlet window. Its &quot;&amp;&quot; letter must differ from the other items in that menu, &quot;Package exporter&quot; among them.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="330"/>
+        <location filename="../src/TDetachedWindow.cpp" line="338"/>
         <source>Show errors from scripts that you have running</source>
         <extracomment>This explains the &quot;Show errors&quot; item in the &quot;Toolbox&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="335"/>
-        <location filename="../src/TDetachedWindow.cpp" line="3427"/>
+        <location filename="../src/TDetachedWindow.cpp" line="343"/>
+        <location filename="../src/TDetachedWindow.cpp" line="3444"/>
         <source>Show &amp;map</source>
         <extracomment>This is an item in the &quot;Toolbox&quot; menu in the menubar of a detached Mudlet window. Its &quot;&amp;&quot; letter must differ from the other items in that menu, &quot;Module manager&quot; among them.
 ----------
@@ -4824,265 +4980,277 @@ Toolbox menu entry of a detached window while no map is on screen - activating i
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="337"/>
+        <location filename="../src/TDetachedWindow.cpp" line="345"/>
         <source>Show or hide the game map.</source>
         <extracomment>This explains the &quot;Show map&quot; item in the &quot;Toolbox&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="349"/>
+        <location filename="../src/TDetachedWindow.cpp" line="357"/>
         <source>Compact &amp;input line</source>
         <extracomment>This is an item in the &quot;Toolbox&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="351"/>
+        <location filename="../src/TDetachedWindow.cpp" line="359"/>
         <source>Hide / show the search area and buttons at the bottom of the screen.</source>
         <extracomment>This explains the &quot;Compact input line&quot; item in the &quot;Toolbox&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="358"/>
+        <location filename="../src/TDetachedWindow.cpp" line="366"/>
         <source>&amp;Notepad</source>
         <extracomment>This is an item in the &quot;Toolbox&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="360"/>
+        <location filename="../src/TDetachedWindow.cpp" line="368"/>
         <source>Opens a free form text editor window for this profile that is saved between sessions.</source>
         <extracomment>This explains the &quot;Notepad&quot; item in the &quot;Toolbox&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="367"/>
+        <location filename="../src/TDetachedWindow.cpp" line="375"/>
         <source>&amp;Package manager</source>
         <extracomment>This is an item in the &quot;Toolbox&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="369"/>
+        <location filename="../src/TDetachedWindow.cpp" line="377"/>
         <source>Install and remove collections of Mudlet lua items (packages).</source>
         <extracomment>This explains the &quot;Package manager&quot; item in the &quot;Toolbox&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="390"/>
+        <location filename="../src/TDetachedWindow.cpp" line="398"/>
         <source>Load &amp;replay</source>
         <extracomment>This is an item in the &quot;Toolbox&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="376"/>
+        <location filename="../src/TDetachedWindow.cpp" line="384"/>
         <source>Install and remove (share- &amp; sync-able) collections of Mudlet lua items (modules).</source>
         <extracomment>This explains the &quot;Module manager&quot; item in the &quot;Toolbox&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="397"/>
+        <location filename="../src/TDetachedWindow.cpp" line="405"/>
         <source>Record replay</source>
         <extracomment>This is an item in the &quot;Toolbox&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="399"/>
+        <location filename="../src/TDetachedWindow.cpp" line="407"/>
         <source>Toggle recording of replays.</source>
         <extracomment>This explains the &quot;Record replay&quot; item in the &quot;Toolbox&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="404"/>
+        <location filename="../src/TDetachedWindow.cpp" line="412"/>
         <source>Record log</source>
         <extracomment>This is an item in the &quot;Toolbox&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="406"/>
+        <location filename="../src/TDetachedWindow.cpp" line="414"/>
         <source>Toggle logging facilities.</source>
         <extracomment>This explains the &quot;Record log&quot; item in the &quot;Toolbox&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="411"/>
+        <location filename="../src/TDetachedWindow.cpp" line="419"/>
         <source>Emergency stop</source>
         <extracomment>This is an item in the &quot;Toolbox&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="413"/>
+        <location filename="../src/TDetachedWindow.cpp" line="421"/>
         <source>Toggle all triggers, aliases, timers, etc. on or off</source>
         <extracomment>This explains the &quot;Emergency stop&quot; item in the &quot;Toolbox&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="423"/>
+        <location filename="../src/TDetachedWindow.cpp" line="431"/>
         <source>&amp;Preferences</source>
         <extracomment>This is an item in the &quot;Options&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="430"/>
+        <location filename="../src/TDetachedWindow.cpp" line="438"/>
         <source>&amp;Timestamps</source>
         <extracomment>This is an item in the &quot;Options&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="432"/>
+        <location filename="../src/TDetachedWindow.cpp" line="440"/>
         <source>Toggle time stamps on the main console.</source>
         <extracomment>This explains the &quot;Timestamps&quot; item in the &quot;Options&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="441"/>
+        <location filename="../src/TDetachedWindow.cpp" line="449"/>
         <source>Mutes all media played.</source>
         <extracomment>This explains the &quot;Mute all media&quot; item in the &quot;Options&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="448"/>
-        <location filename="../src/TDetachedWindow.cpp" line="1010"/>
-        <location filename="../src/TDetachedWindow.cpp" line="1011"/>
+        <location filename="../src/TDetachedWindow.cpp" line="456"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1018"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1019"/>
         <source>Mute sounds from Mudlet (triggers, scripts, etc.)</source>
         <extracomment>This is an item in the &quot;Options&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="450"/>
+        <location filename="../src/TDetachedWindow.cpp" line="458"/>
         <source>Mutes media played by the Lua API and scripts.</source>
         <extracomment>This explains the &quot;Mute sounds from Mudlet (triggers, scripts, etc.)&quot; item in the &quot;Options&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="457"/>
-        <location filename="../src/TDetachedWindow.cpp" line="1015"/>
-        <location filename="../src/TDetachedWindow.cpp" line="1016"/>
+        <location filename="../src/TDetachedWindow.cpp" line="465"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1023"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1024"/>
         <source>Mute sounds from the game (MCMP, MSP)</source>
         <extracomment>This is an item in the &quot;Options&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="459"/>
+        <location filename="../src/TDetachedWindow.cpp" line="467"/>
         <source>Mutes media played by the game (MCMP, MSP).</source>
         <extracomment>This explains the &quot;Mute sounds from the game (MCMP, MSP)&quot; item in the &quot;Options&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="481"/>
+        <location filename="../src/TDetachedWindow.cpp" line="489"/>
         <source>&amp;Fullscreen</source>
         <extracomment>This is an item in the &quot;Window&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="490"/>
+        <location filename="../src/TDetachedWindow.cpp" line="498"/>
         <source>&amp;Multiview</source>
         <extracomment>This is an item in the &quot;Window&quot; menu in the menubar of a detached Mudlet window. Its &quot;&amp;&quot; letter must differ from the other items in that menu, &quot;Minimize&quot; among them.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="492"/>
+        <location filename="../src/TDetachedWindow.cpp" line="500"/>
         <source>Splits the Mudlet screen to show multiple profiles at once; disabled when less than two are loaded.</source>
         <extracomment>This explains the &quot;Multiview&quot; item in the &quot;Window&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="518"/>
+        <location filename="../src/TDetachedWindow.cpp" line="526"/>
         <source>Mi&amp;nimize</source>
         <extracomment>This is an item in the &quot;Window&quot; menu in the menubar of a detached Mudlet window. Its &quot;&amp;&quot; letter must differ from the other items in that menu, &quot;Multiview&quot; among them.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="520"/>
+        <location filename="../src/TDetachedWindow.cpp" line="528"/>
         <source>Minimize this window</source>
         <extracomment>This explains the &quot;Minimize&quot; item in the &quot;Window&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="531"/>
+        <location filename="../src/TDetachedWindow.cpp" line="539"/>
         <source>Opens the Mudlet manual in your web browser.</source>
         <extracomment>This explains the &quot;Manual&quot; item in the &quot;Help&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="536"/>
+        <location filename="../src/TDetachedWindow.cpp" line="544"/>
         <source>&amp;Video tutorials</source>
         <extracomment>This is an item in the &quot;Help&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="538"/>
+        <location filename="../src/TDetachedWindow.cpp" line="546"/>
         <source>Opens an (on-line) collection of &quot;Educational Mudlet screencasts&quot; in your system web-browser.</source>
         <extracomment>This explains the &quot;Video tutorials&quot; item in the &quot;Help&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="997"/>
-        <location filename="../src/TDetachedWindow.cpp" line="1006"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1005"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1014"/>
         <source>Sound</source>
         <extracomment>Label under the toolbar button of a detached Mudlet window that mutes and unmutes all media; the button&apos;s icon shows the current state</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1413"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1421"/>
         <source>&amp;Discord</source>
         <extracomment>This is an item in the &quot;Help&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1415"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1423"/>
         <source>Open a link to Discord.</source>
         <extracomment>This explains the &quot;Discord&quot; item in the &quot;Help&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="551"/>
+        <location filename="../src/TDetachedWindow.cpp" line="559"/>
         <source>Discord &amp;help channel</source>
         <extracomment>This is an item in the &quot;Help&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="466"/>
+        <location filename="../src/TDetachedWindow.cpp" line="303"/>
+        <source>&amp;Export profile…</source>
+        <extracomment>This is an item in the &quot;Games&quot; menu in the menubar of a detached Mudlet window. Its &quot;&amp;&quot; letter must differ from the other items in that menu.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/TDetachedWindow.cpp" line="305"/>
+        <source>Save this profile - settings, triggers, aliases, scripts, packages, modules and map - into one .zip file that Mudlet on another computer, Mudlet Web or Mudlet for Android can import.</source>
+        <extracomment>This explains the &quot;Export profile&quot; item in the &quot;Games&quot; menu in the menubar of a detached Mudlet window. Mudlet Web is the browser version of Mudlet.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/TDetachedWindow.cpp" line="474"/>
         <source>Silence speech</source>
         <extracomment>This is an item in the &quot;Options&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="468"/>
+        <location filename="../src/TDetachedWindow.cpp" line="476"/>
         <source>Stops text-to-speech, script announcements and the reading of incoming text until this is turned off again.</source>
         <extracomment>This explains the &quot;Silence speech&quot; item in the &quot;Options&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="553"/>
+        <location filename="../src/TDetachedWindow.cpp" line="561"/>
         <source>Open a link to the Mudlet server on Discord.</source>
         <extracomment>This explains the &quot;Discord help channel&quot; item in the &quot;Help&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="558"/>
+        <location filename="../src/TDetachedWindow.cpp" line="566"/>
         <source>&amp;Live help chat</source>
         <extracomment>This is an item in the &quot;Help&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="565"/>
+        <location filename="../src/TDetachedWindow.cpp" line="573"/>
         <source>Online &amp;forum</source>
         <extracomment>This is an item in the &quot;Help&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="567"/>
+        <location filename="../src/TDetachedWindow.cpp" line="575"/>
         <source>Opens the (on-line) Mudlet Forum in your system web-browser.</source>
         <extracomment>This explains the &quot;Online forum&quot; item in the &quot;Help&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="576"/>
+        <location filename="../src/TDetachedWindow.cpp" line="584"/>
         <source>About &amp;Mudlet</source>
         <extracomment>This is an item in the &quot;About&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="578"/>
-        <location filename="../src/TDetachedWindow.cpp" line="1106"/>
+        <location filename="../src/TDetachedWindow.cpp" line="586"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1114"/>
         <source>About Mudlet version, creators, and license.</source>
         <extracomment>Tooltip for About Mudlet sub-menu item (Used in multiple places - please ensure all have the same translation).
 ----------
@@ -5090,45 +5258,45 @@ Tooltip for About Mudlet toolbar button (Used in multiple places - please ensure
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="586"/>
+        <location filename="../src/TDetachedWindow.cpp" line="594"/>
         <source>Check for newer versions of Mudlet</source>
         <extracomment>This explains the &quot;Check for updates...&quot; item in the &quot;About&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="591"/>
+        <location filename="../src/TDetachedWindow.cpp" line="599"/>
         <source>Show &amp;changelog</source>
         <extracomment>This is an item in the &quot;About&quot; menu in the menubar of a detached Mudlet window. Its &quot;&amp;&quot; letter must differ from the other items in that menu, &quot;Check for updates...&quot; among them.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="593"/>
+        <location filename="../src/TDetachedWindow.cpp" line="601"/>
         <source>Show the changelog for this version</source>
         <extracomment>This explains the &quot;Show changelog&quot; item in the &quot;About&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="599"/>
+        <location filename="../src/TDetachedWindow.cpp" line="607"/>
         <source>&amp;Report an issue</source>
         <extracomment>This is an item in the &quot;About&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="601"/>
+        <location filename="../src/TDetachedWindow.cpp" line="609"/>
         <source>The public test build gets newer features to you quicker, and you help us find issues in them quicker. Spotted something odd? Let us know asap!</source>
         <extracomment>This explains the &quot;Report an issue&quot; item in the &quot;About&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="607"/>
+        <location filename="../src/TDetachedWindow.cpp" line="615"/>
         <source>Show Tool&amp;bar</source>
         <extracomment>This is an item in the &quot;Window&quot; menu in the menubar of a detached Mudlet window. Its &quot;&amp;&quot; letter must differ from the other items in that menu, &quot;Always on Top&quot; among them.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="826"/>
-        <location filename="../src/TDetachedWindow.cpp" line="892"/>
-        <location filename="../src/TDetachedWindow.cpp" line="1750"/>
+        <location filename="../src/TDetachedWindow.cpp" line="834"/>
+        <location filename="../src/TDetachedWindow.cpp" line="900"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1758"/>
         <source>Main Toolbar</source>
         <extracomment>This is a checkable toggle item in the context menu shown when right-clicking a tab in a detached window, to show or hide the toolbar. It appears with a checkmark when the toolbar is visible.
 ----------
@@ -5138,93 +5306,93 @@ This is a checkable toggle item in the context menu shown when right-clicking th
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1033"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1041"/>
         <source>Open Discord</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1037"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1045"/>
         <source>Mudlet chat</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1038"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1046"/>
         <source>Open a link to the Mudlet server on Discord</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1049"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1057"/>
         <source>Map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1050"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1058"/>
         <source>Show/hide the map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1054"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1062"/>
         <source>Manual</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1055"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1063"/>
         <source>Browse reference material and documentation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1059"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1067"/>
         <source>Settings</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1060"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1068"/>
         <source>See and edit profile preferences</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1064"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1072"/>
         <source>Notepad</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1065"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1073"/>
         <source>Open a notepad that you can store your notes in</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1071"/>
         <location filename="../src/TDetachedWindow.cpp" line="1079"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1087"/>
         <source>Packages</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1078"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1086"/>
         <source>Package Manager</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1082"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1090"/>
         <source>Module Manager</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1085"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1093"/>
         <source>Package Exporter</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1093"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1101"/>
         <source>Replay</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1099"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1107"/>
         <source>Disconnects you from the game and connects once again</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/TDetachedWindow.cpp" line="1479"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1487"/>
         <source>Mudlet (%n profiles) - %1 (Detached)</source>
         <extracomment>This is the title of a Mudlet window which was detached from the main Mudlet window, and has several profiles opened in this window (or none, briefly, while it closes). %n is the number of profiles, never 1, and %1 is the name of the profile currently shown.</extracomment>
         <translation type="unfinished">
@@ -5232,74 +5400,74 @@ This is a checkable toggle item in the context menu shown when right-clicking th
         </translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="3424"/>
+        <location filename="../src/TDetachedWindow.cpp" line="3441"/>
         <source>Hide &amp;map</source>
         <extracomment>Toolbox menu entry of a detached window while the map is on screen - activating it hides the map. Its &quot;&amp;&quot; letter must differ from the other items in that menu, &quot;Module manager&quot; among them.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="573"/>
-        <location filename="../src/TDetachedWindow.cpp" line="1104"/>
+        <location filename="../src/TDetachedWindow.cpp" line="581"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1112"/>
         <source>About</source>
         <extracomment>This is the name of a menu in the menubar of a detached Mudlet window. Please do not add an &quot;&amp;&quot; to the translation: it would become a keyboard shortcut for the whole window and stop one of the window&apos;s other shortcuts from working.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1111"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1119"/>
         <source>Full Screen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="485"/>
-        <location filename="../src/TDetachedWindow.cpp" line="1112"/>
+        <location filename="../src/TDetachedWindow.cpp" line="493"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1120"/>
         <source>Toggle Full Screen View</source>
         <extracomment>This explains the &quot;Fullscreen&quot; item in the &quot;Window&quot; menu in the menubar of a detached Mudlet window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1463"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1471"/>
         <source>Connected to %1</source>
         <extracomment>This text will be added to the title of a detached Mudlet window, if it is currently connected. The whole title will be like &quot;Mudlet PROFILENAME (Detached) - Connected to GAMENAME&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1466"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1474"/>
         <source>Connected</source>
         <extracomment>This text will be part of to the title of a detached Mudlet window, if it is currently connected but we don&apos;t know to where. The whole title will be like &quot;Mudlet PROFILENAME (Detached) - Connected&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1470"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1478"/>
         <source>Connecting...</source>
         <extracomment>This text will be part of the title of a detached Mudlet window, if it is about to be connected. The whole title will be like &quot;Mudlet PROFILENAME (Detached) - Connecting...&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1473"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1481"/>
         <source>Disconnected</source>
         <extracomment>This text will be part of the title of a detached Mudlet window, if it is not connected. The whole title will be like &quot;Mudlet PROFILENAME (Detached) - Disconnected&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1885"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1893"/>
         <source>%1 (Main Window)</source>
         <extracomment>This is an item in list of profiles in the &quot;Window&quot; menu of a detached Mudlet window. %1 is the name of the profile, and it is located not in the detached window, but in Mudlet&apos;s main window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1913"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1921"/>
         <source>%1 (Detached)</source>
         <extracomment>This is an item in list of profiles in the &quot;Window&quot; menu of a detached Mudlet window. %1 is the name of the profile, and it is located not in Mudlet&apos;s main window, but in the detached window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="2890"/>
+        <location filename="../src/TDetachedWindow.cpp" line="2898"/>
         <source>Map - %1</source>
         <extracomment>This is to create a new docked mapper widget for a profile in a detached Mudlet window. %1 is the name of the profile.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TDetachedWindow.cpp" line="1451"/>
+        <location filename="../src/TDetachedWindow.cpp" line="1459"/>
         <source>Mudlet (Detached)</source>
         <extracomment>This is the title of a Mudlet window which was detached from the main Mudlet window, but has no profile loaded.</extracomment>
         <translation type="unfinished"></translation>
@@ -6376,110 +6544,110 @@ Error from a frontend with no window that was asked to show another level of the
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="6503"/>
-        <location filename="../src/TLuaInterpreter.cpp" line="6542"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="6502"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="6541"/>
         <source>ERROR</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="7520"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="7519"/>
         <source>No error message available from Lua</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="6507"/>
-        <location filename="../src/TLuaInterpreter.cpp" line="6529"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="6506"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="6528"/>
         <source>object</source>
         <extracomment>object is the Mudlet alias/trigger/script, used in this sample message: object:&lt;Alias1&gt; function:&lt;cure_me&gt;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="6510"/>
-        <location filename="../src/TLuaInterpreter.cpp" line="6532"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="6509"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="6531"/>
         <source>function</source>
         <extracomment>function is the Lua function, used in this sample message: object:&lt;Alias1&gt; function:&lt;cure_me&gt;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="7522"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="7521"/>
         <source>Lua error: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="7531"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="7530"/>
         <source>[ ERROR ] - Cannot find Lua module %1.%2%3%4</source>
         <extracomment>%1 is the name of the module; %2 will be a line-feed inserted to put the next argument on a new line; %3 is the error message from the lua sub-system; %4 can be an additional message about the expected effect (but may be blank).</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8491"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8490"/>
         <source>Probably will not be able to access Mudlet Lua code.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8511"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8510"/>
         <source>Some regular expression functions may not be available.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8518"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8517"/>
         <source>Database support will not be available.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8529"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8528"/>
         <source>utf8.* Lua functions won&apos;t be available.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8536"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8535"/>
         <source>yajl.* Lua functions won&apos;t be available.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8549"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8548"/>
         <source>lpeg.* Lua functions won&apos;t be available.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8735"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8734"/>
         <source>No error message available from Lua.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8737"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8736"/>
         <source>Lua error: %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8739"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8738"/>
         <source>[ ERROR ] - Cannot load code formatter, indenting functionality won&apos;t be available.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8850"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8849"/>
         <source>%1 (doesn&apos;t exist)</source>
         <comment>This file doesn&apos;t exist</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8855"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8854"/>
         <source>%1 (isn&apos;t a file or symlink to a file)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8868"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8867"/>
         <source>%1 (isn&apos;t a readable file or symlink to a readable file)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8890"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8889"/>
         <source>%1 (couldn&apos;t read file)</source>
         <comment>This file could not be read for some reason (for example, no permission)</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8920"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8919"/>
         <source>[ ERROR ] - Couldn&apos;t find, load and successfully run LuaGlobal.lua - your Mudlet is broken!
 Tried these locations:
 %1</source>
@@ -6789,7 +6957,7 @@ Tried these locations:
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="3557"/>
+        <location filename="../src/Host.cpp" line="3587"/>
         <source>Logging has started. Log file is %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6800,7 +6968,7 @@ Tried these locations:
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="3558"/>
+        <location filename="../src/Host.cpp" line="3588"/>
         <source>Logging has been stopped. Log file is %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -6823,14 +6991,14 @@ Tried these locations:
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="8036"/>
+        <location filename="../src/Host.cpp" line="8066"/>
         <location filename="../src/TMainConsole.cpp" line="1922"/>
         <source>Pre-Map loading(2) report</source>
         <extracomment>Heading in the map error log, written before an embedded mapper loads the profile&apos;s last saved map</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="8038"/>
+        <location filename="../src/Host.cpp" line="8068"/>
         <location filename="../src/TMainConsole.cpp" line="1934"/>
         <source>Loading map(2) at %1 report</source>
         <extracomment>Heading in the map error log, written after an embedded mapper loaded the profile&apos;s last saved map; %1 is the time</extracomment>
@@ -7060,72 +7228,72 @@ Tried these locations:
 <context>
     <name>TMap</name>
     <message>
-        <location filename="../src/TMap.cpp" line="842"/>
+        <location filename="../src/TMap.cpp" line="841"/>
         <source>[ INFO ] - CONVERTING: old style label, areaID:%1 labelID:%2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="845"/>
+        <location filename="../src/TMap.cpp" line="844"/>
         <source>[ INFO ] - Converting old style label id: %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="850"/>
+        <location filename="../src/TMap.cpp" line="849"/>
         <source>[ WARN ] - CONVERTING: cannot convert old style label in area with id: %1,  label id is: %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="853"/>
+        <location filename="../src/TMap.cpp" line="852"/>
         <source>[ WARN ] - CONVERTING: cannot convert old style label with id: %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="895"/>
+        <location filename="../src/TMap.cpp" line="894"/>
         <source>[  OK  ]  - Auditing of map completed (%1s). Enjoy your game...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="262"/>
-        <location filename="../src/TMap.cpp" line="4039"/>
+        <location filename="../src/TMap.cpp" line="261"/>
+        <location filename="../src/TMap.cpp" line="4038"/>
         <source>Default Area</source>
         <extracomment>Name of the map&apos;s default area, the one with id -1, used when a JSON map file does not give one</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="263"/>
-        <location filename="../src/TMap.cpp" line="4044"/>
+        <location filename="../src/TMap.cpp" line="262"/>
+        <location filename="../src/TMap.cpp" line="4043"/>
         <source>Unnamed Area</source>
         <extracomment>Name given to an area that has none, used when a JSON map file does not give one; further such areas get &quot;_001&quot;, &quot;_002&quot; and so on appended to it</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="809"/>
+        <location filename="../src/TMap.cpp" line="808"/>
         <source>[ INFO ]  - Map audit starting...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="1512"/>
+        <location filename="../src/TMap.cpp" line="1511"/>
         <source>[ ERROR ] - The format version &quot;%1&quot; you are trying to save the map with is too old
 for this version of Mudlet. Supported are only formats from version %2.</source>
         <extracomment>Shown when a map save asks for a format version older than this Mudlet can write. %1 is the version asked for, %2 the oldest one supported.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="1960"/>
+        <location filename="../src/TMap.cpp" line="1959"/>
         <source>[ INFO ]  - You might wish to donate THIS map file to the Mudlet Museum!
 There is so much data that it DOES NOT have that you could be
 better off starting again...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="2044"/>
+        <location filename="../src/TMap.cpp" line="2043"/>
         <source>[ INFO ]  - Trying the next newest map file instead:
 &quot;%1&quot;.</source>
         <extracomment>Shown before each older map file of a profile that is tried because a newer one could not be loaded. %1 is the older file&apos;s path and name.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="2063"/>
+        <location filename="../src/TMap.cpp" line="2062"/>
         <source>[ ALERT ] - Failed to load a Mudlet JSON Map file, reason:
 %1; the file is:
 &quot;%2&quot;.</source>
@@ -7133,78 +7301,78 @@ better off starting again...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="2072"/>
+        <location filename="../src/TMap.cpp" line="2071"/>
         <source>[ INFO ]  - No older map file will be tried instead.</source>
         <extracomment>Shown after a JSON map file of a profile was stopped rather than found damaged, so no older map file is loaded in its place.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="2078"/>
+        <location filename="../src/TMap.cpp" line="2077"/>
         <source>[ INFO ]  - Ignoring this map file.</source>
         <extracomment>Shown after a JSON map file of a profile could not be loaded.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="2274"/>
+        <location filename="../src/TMap.cpp" line="2273"/>
         <source>[ INFO ]  - Default (reset) area (for rooms that have not been assigned to an
 area) not found, adding reserved -1 id.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="2368"/>
+        <location filename="../src/TMap.cpp" line="2367"/>
         <source>[ ALERT ] - The map file is truncated or damaged, so it could not be read completely. The file is:
 &quot;%1&quot;.</source>
         <extracomment>Shown when a binary map file ends, or stops making sense, part way through. %1 is the file&apos;s path and name.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="2407"/>
+        <location filename="../src/TMap.cpp" line="2406"/>
         <source>[ INFO ]  - Successfully read the map file (%1s), checking some
 consistency details...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="2923"/>
+        <location filename="../src/TMap.cpp" line="2922"/>
         <source>Map issues</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="2929"/>
+        <location filename="../src/TMap.cpp" line="2928"/>
         <source>Area issues</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="2935"/>
+        <location filename="../src/TMap.cpp" line="2934"/>
         <source>Area id: %1 &quot;%2&quot;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="2937"/>
+        <location filename="../src/TMap.cpp" line="2936"/>
         <source>Area id: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="2946"/>
+        <location filename="../src/TMap.cpp" line="2945"/>
         <source>Room issues</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="2953"/>
+        <location filename="../src/TMap.cpp" line="2952"/>
         <source>Room id: %1 &quot;%2&quot;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="2955"/>
+        <location filename="../src/TMap.cpp" line="2954"/>
         <source>Room id: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="2964"/>
+        <location filename="../src/TMap.cpp" line="2963"/>
         <source>End of report</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="2970"/>
+        <location filename="../src/TMap.cpp" line="2969"/>
         <source>[ ALERT ] - At least one thing was detected during that last map operation
 that it is recommended that you review the most recent report in
 the file:
@@ -7214,7 +7382,7 @@ the file:
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="2978"/>
+        <location filename="../src/TMap.cpp" line="2977"/>
         <source>[ INFO ]  - The equivalent to the above information about that last map
 operation has been saved for review as the most recent report in
 the file:
@@ -7224,14 +7392,14 @@ the file:
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3000"/>
+        <location filename="../src/TMap.cpp" line="2999"/>
         <source>[ WARN ]  - Attempt made to download an XML map when one has already been
 requested or is being imported from a local file - wait for that
 operation to complete (if it cannot be canceled) before retrying!</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3009"/>
+        <location filename="../src/TMap.cpp" line="3008"/>
         <source>[ WARN ]  - Attempt made to download an XML map while a map import or
 export is already in progress - wait for that operation to complete
 before retrying!</source>
@@ -7239,20 +7407,20 @@ before retrying!</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3025"/>
+        <location filename="../src/TMap.cpp" line="3024"/>
         <source>[ WARN ]  - The map the game offered is not at a web (http or https) address, so it was not downloaded.</source>
         <extracomment>Shown in the main console when the map the game offered is not downloaded</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3039"/>
+        <location filename="../src/TMap.cpp" line="3038"/>
         <source>[ WARN ]  - Attempt made to download an XML from an invalid URL.  The URL was:
 %1
 and the error message (may contain technical details) was:&quot;%2&quot;.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3054"/>
+        <location filename="../src/TMap.cpp" line="3053"/>
         <source>[ ERROR ] - Unable to use or create directory to store map.
 Please check that you have permissions/access to:
 &quot;%1&quot;
@@ -7260,19 +7428,19 @@ and there is enough space. The download operation has failed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3081"/>
+        <location filename="../src/TMap.cpp" line="3080"/>
         <source>[ INFO ]  - Map download initiated, please wait...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3122"/>
+        <location filename="../src/TMap.cpp" line="3121"/>
         <source>loadMap: unable to perform request, a map import or export is
 already in progress.</source>
         <extracomment>Error returned by the loadMap() Lua function</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3126"/>
+        <location filename="../src/TMap.cpp" line="3125"/>
         <source>[ WARN ]  - Attempt made to import an XML map while a map import or
 export is already in progress - wait for that operation to complete
 before retrying!</source>
@@ -7280,7 +7448,7 @@ before retrying!</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3161"/>
+        <location filename="../src/TMap.cpp" line="3160"/>
         <source>loadMap: the file:
 &quot;%1&quot;
 is damaged or unreadable (%2), so the current map has been left as it was.</source>
@@ -7288,7 +7456,7 @@ is damaged or unreadable (%2), so the current map has been left as it was.</sour
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3166"/>
+        <location filename="../src/TMap.cpp" line="3165"/>
         <source>[ ERROR ] - The file:
 &quot;%1&quot;
 is damaged or unreadable (%2) - so the current map has been
@@ -7297,7 +7465,7 @@ left as it was.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3173"/>
+        <location filename="../src/TMap.cpp" line="3172"/>
         <source>loadMap: the file:
 &quot;%1&quot;
 does not contain a map, so the current map has been left as it was.</source>
@@ -7305,7 +7473,7 @@ does not contain a map, so the current map has been left as it was.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3178"/>
+        <location filename="../src/TMap.cpp" line="3177"/>
         <source>[ ERROR ] - The file:
 &quot;%1&quot;
 does not contain a map - a game with no map to offer can answer a
@@ -7315,278 +7483,278 @@ been left as it was.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3286"/>
+        <location filename="../src/TMap.cpp" line="3285"/>
         <source>[ ERROR ] - Map download encountered an error:
 %1</source>
         <extracomment>%1 is the network&apos;s description of the error, naming no more of the map&apos;s URL than its scheme and host</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3344"/>
+        <location filename="../src/TMap.cpp" line="3343"/>
         <source>[ ALERT ] - Map download failed, unable to save destination file:
 %1
 reason: %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3765"/>
+        <location filename="../src/TMap.cpp" line="3764"/>
         <source>Map JSON export</source>
         <extracomment>This is a title of a progress window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3934"/>
+        <location filename="../src/TMap.cpp" line="3933"/>
         <source>Pre-Map JSON importing report</source>
         <extracomment>Title of a report in the map error log file, holding anything left over from before a JSON map import.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3941"/>
+        <location filename="../src/TMap.cpp" line="3940"/>
         <source>Importing JSON map &quot;%1&quot; at %2 report</source>
         <extracomment>Title of a report in the map error log file. %1 is the JSON map file, %2 the date and time the import started.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="4020"/>
+        <location filename="../src/TMap.cpp" line="4019"/>
         <source>Map JSON import</source>
         <extracomment>This is a title of a progress window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="4155"/>
+        <location filename="../src/TMap.cpp" line="4154"/>
         <source>[ WARN ]  - The map file has an area with id %1 and no name as well as a named one with that id, only the named one has been kept.</source>
         <extracomment>Shown when a JSON map file has two areas with the same id, one of them with an empty name. %1 is the area&apos;s id.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="4170"/>
+        <location filename="../src/TMap.cpp" line="4169"/>
         <source>[ WARN ]  - The area with id %1 has no name in the map file, so it has been called &quot;%2&quot;.</source>
         <extracomment>Shown when an area in a JSON map file has an empty name. %1 is the area&apos;s id, %2 the name it is given instead.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3766"/>
-        <location filename="../src/TMap.cpp" line="4343"/>
+        <location filename="../src/TMap.cpp" line="3765"/>
+        <location filename="../src/TMap.cpp" line="4342"/>
         <source>Exporting JSON map data from %1
 Areas: %2 of: %3   Rooms: %4 of: %5   Labels: %6 of: %7...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3903"/>
+        <location filename="../src/TMap.cpp" line="3902"/>
         <source>Exporting JSON map file from %1 - writing data to file:
 %2 ...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3960"/>
+        <location filename="../src/TMap.cpp" line="3959"/>
         <source>import or export already in progress</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3966"/>
+        <location filename="../src/TMap.cpp" line="3965"/>
         <source>could not open file</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3975"/>
+        <location filename="../src/TMap.cpp" line="3974"/>
         <source>could not parse file, reason: &quot;%1&quot; at offset %2</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3981"/>
+        <location filename="../src/TMap.cpp" line="3980"/>
         <source>empty Json file, no map data detected</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3995"/>
+        <location filename="../src/TMap.cpp" line="3994"/>
         <source>invalid format version &quot;%1&quot; detected</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="4000"/>
+        <location filename="../src/TMap.cpp" line="3999"/>
         <source>no format version detected</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="4004"/>
+        <location filename="../src/TMap.cpp" line="4003"/>
         <source>no areas detected</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="2070"/>
-        <location filename="../src/TMap.cpp" line="4148"/>
+        <location filename="../src/TMap.cpp" line="2069"/>
+        <location filename="../src/TMap.cpp" line="4147"/>
         <source>aborted by user</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="4021"/>
-        <location filename="../src/TMap.cpp" line="4353"/>
+        <location filename="../src/TMap.cpp" line="4020"/>
+        <location filename="../src/TMap.cpp" line="4352"/>
         <source>Importing JSON map data to %1
 Areas: %2 of: %3   Rooms: %4 of: %5   Labels: %6 of: %7...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="385"/>
+        <location filename="../src/TMap.cpp" line="384"/>
         <source>[MAP ERROR:] %1</source>
         <extracomment>Used to print a map error in the Errors console in the Editor, %1 is the message text and a line-feed is also appended.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="407"/>
+        <location filename="../src/TMap.cpp" line="406"/>
         <source>Can not set room with RoomID %1 to AreaID %2. Room does not exist!</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="417"/>
+        <location filename="../src/TMap.cpp" line="416"/>
         <source>Can not set room with RoomID %1 to AreaID %2. Area does not exist!</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="1503"/>
+        <location filename="../src/TMap.cpp" line="1502"/>
         <source>[ ERROR ] - The format version &quot;%1&quot; you are trying to save the map with is too new
 for this version of Mudlet. Supported are only formats up to version %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="1528"/>
+        <location filename="../src/TMap.cpp" line="1527"/>
         <source>[ ALERT ] - Saving map in format version &quot;%1&quot; that is different than &quot;%2&quot; which
 it was loaded as. This may be an issue if you want to share the resulting
 map with others relying on the original format.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="1538"/>
+        <location filename="../src/TMap.cpp" line="1537"/>
         <source>[ WARN ]  - Saving map in format version &quot;%1&quot; different from the
 recommended map version %2 for this version of Mudlet.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="1911"/>
-        <location filename="../src/TMap.cpp" line="2458"/>
+        <location filename="../src/TMap.cpp" line="1910"/>
+        <location filename="../src/TMap.cpp" line="2457"/>
         <source>[ ERROR ] - Unable to open map file for reading: &quot;%1&quot;!</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="1922"/>
+        <location filename="../src/TMap.cpp" line="1921"/>
         <source>[ ALERT ] - File does not seem to be a Mudlet Map file. The part that indicates
 its format version seems to be &quot;%1&quot; and that doesn&apos;t make sense. The file is:
 &quot;%2&quot;.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="1937"/>
+        <location filename="../src/TMap.cpp" line="1936"/>
         <source>[ ALERT ] - Map file is too new. Its format version &quot;%1&quot; is higher than this version of
 Mudlet can handle (%2)! The file is:
 &quot;%3&quot;.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="1944"/>
+        <location filename="../src/TMap.cpp" line="1943"/>
         <source>[ INFO ]  - You will need to update your Mudlet to read the map file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="1953"/>
+        <location filename="../src/TMap.cpp" line="1952"/>
         <source>[ ALERT ] - Map file is really old. Its format version &quot;%1&quot; is so ancient that
 this version of Mudlet may not gain enough information from
 it but it will try! The file is: &quot;%2&quot;.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="1967"/>
+        <location filename="../src/TMap.cpp" line="1966"/>
         <source>[ INFO ]  - Reading map. Format version: %1. File:
 &quot;%2&quot;,
 please wait...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="1972"/>
+        <location filename="../src/TMap.cpp" line="1971"/>
         <source>[ INFO ]  - Reading map. Format version: %1. File: &quot;%2&quot;.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="2472"/>
+        <location filename="../src/TMap.cpp" line="2471"/>
         <source>[ INFO ]  - Checking map file &quot;%1&quot;, format version &quot;%2&quot;.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3086"/>
+        <location filename="../src/TMap.cpp" line="3085"/>
         <source>Downloading map file for use in %1...</source>
         <extracomment>%1 is the name of the current Mudlet profile</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3437"/>
-        <location filename="../src/TMap.cpp" line="3775"/>
-        <location filename="../src/TMap.cpp" line="4030"/>
+        <location filename="../src/TMap.cpp" line="3436"/>
+        <location filename="../src/TMap.cpp" line="3774"/>
+        <location filename="../src/TMap.cpp" line="4029"/>
         <source>Abort</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="1929"/>
+        <location filename="../src/TMap.cpp" line="1928"/>
         <source>[ INFO ]  - Ignoring this unlikely map file.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3088"/>
+        <location filename="../src/TMap.cpp" line="3087"/>
         <source>Map download</source>
         <extracomment>This is a title of a progress window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3106"/>
+        <location filename="../src/TMap.cpp" line="3105"/>
         <source>loadMap: unable to perform request, a map is already being downloaded or
 imported at user request.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3197"/>
+        <location filename="../src/TMap.cpp" line="3196"/>
         <source>Importing XML map file for use in %1...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3197"/>
+        <location filename="../src/TMap.cpp" line="3196"/>
         <source>Map import</source>
         <extracomment>This is a title of a progress window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3235"/>
+        <location filename="../src/TMap.cpp" line="3234"/>
         <source>loadMap: failure to import XML map file, further information may be available
 in main console!</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3268"/>
+        <location filename="../src/TMap.cpp" line="3267"/>
         <source>[ ALERT ] - Map download was canceled, on user&apos;s request.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3330"/>
+        <location filename="../src/TMap.cpp" line="3329"/>
         <source>[ ALERT ] - Map download failed, unable to open destination file:
 %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3338"/>
+        <location filename="../src/TMap.cpp" line="3337"/>
         <source>[ ALERT ] - Map download failed, unable to write destination file:
 %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3357"/>
+        <location filename="../src/TMap.cpp" line="3356"/>
         <source>[ INFO ]  - ... map downloaded and stored, now parsing it...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3399"/>
+        <location filename="../src/TMap.cpp" line="3398"/>
         <source>[ ERROR ] - Map download problem, failure in parsing destination file:
 %1.</source>
         <extracomment>%1 is the path of the file the downloaded map was saved to</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMap.cpp" line="3373"/>
+        <location filename="../src/TMap.cpp" line="3372"/>
         <source>[ ERROR ] - Map download problem, unable to read destination file:
 %1.</source>
         <translation type="unfinished"></translation>
@@ -7644,161 +7812,161 @@ in main console!</source>
 <context>
     <name>TMedia</name>
     <message>
-        <location filename="../src/TMedia.cpp" line="597"/>
+        <location filename="../src/TMedia.cpp" line="596"/>
         <source>fades</source>
         <extracomment>This word is part of a sentence like &quot;Music fades&quot; when the music is about to stop.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="2073"/>
+        <location filename="../src/TMedia.cpp" line="2072"/>
         <source>Too many stopped media players. Purging stopped players.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="2081"/>
+        <location filename="../src/TMedia.cpp" line="2080"/>
         <source>Too many stopped media players. Removed oldest active player.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="2176"/>
+        <location filename="../src/TMedia.cpp" line="2175"/>
         <source>Maximum allowed active media players reached for media type. Cannot play additional media.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="1034"/>
-        <location filename="../src/TMedia.cpp" line="2364"/>
+        <location filename="../src/TMedia.cpp" line="1033"/>
+        <location filename="../src/TMedia.cpp" line="2363"/>
         <source>stops</source>
         <extracomment>This word is part of a sentence like &quot;Music stops&quot; when the music is about to stop.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="1921"/>
+        <location filename="../src/TMedia.cpp" line="1920"/>
         <source>Media error: %1</source>
         <extracomment>%1 is the media backend&apos;s own description of what went wrong, e.g. &quot;Failed to load media&quot;.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="2451"/>
+        <location filename="../src/TMedia.cpp" line="2450"/>
         <source>plays</source>
         <extracomment>This word is part of a sentence like &quot;Music plays&quot; when the music is starting to play.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="2475"/>
+        <location filename="../src/TMedia.cpp" line="2474"/>
         <source>pauses</source>
         <extracomment>This word is part of a sentence like &quot;Music pauses&quot; when the music stops playing for a while.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="2628"/>
+        <location filename="../src/TMedia.cpp" line="2627"/>
         <source>Not playing %1: it switches from stereo to mono partway through, which would crash Mudlet. Converting it to all stereo or all mono fixes this.</source>
         <extracomment>%1 is the path of a sound or music file</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="3357"/>
+        <location filename="../src/TMedia.cpp" line="3356"/>
         <source>north</source>
         <extracomment>A direction a sound comes from, shown in brackets after its caption, e.g. &quot;[a door creaks (north) plays]&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="3361"/>
+        <location filename="../src/TMedia.cpp" line="3360"/>
         <source>northeast</source>
         <extracomment>A direction a sound comes from, shown in brackets after its caption, e.g. &quot;[a door creaks (northeast) plays]&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="3365"/>
+        <location filename="../src/TMedia.cpp" line="3364"/>
         <source>east</source>
         <extracomment>A direction a sound comes from, shown in brackets after its caption, e.g. &quot;[a door creaks (east) plays]&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="3369"/>
+        <location filename="../src/TMedia.cpp" line="3368"/>
         <source>southeast</source>
         <extracomment>A direction a sound comes from, shown in brackets after its caption, e.g. &quot;[a door creaks (southeast) plays]&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="3373"/>
+        <location filename="../src/TMedia.cpp" line="3372"/>
         <source>south</source>
         <extracomment>A direction a sound comes from, shown in brackets after its caption, e.g. &quot;[a door creaks (south) plays]&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="3377"/>
+        <location filename="../src/TMedia.cpp" line="3376"/>
         <source>southwest</source>
         <extracomment>A direction a sound comes from, shown in brackets after its caption, e.g. &quot;[a door creaks (southwest) plays]&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="3381"/>
+        <location filename="../src/TMedia.cpp" line="3380"/>
         <source>west</source>
         <extracomment>A direction a sound comes from, shown in brackets after its caption, e.g. &quot;[a door creaks (west) plays]&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="3385"/>
+        <location filename="../src/TMedia.cpp" line="3384"/>
         <source>northwest</source>
         <extracomment>A direction a sound comes from, shown in brackets after its caption, e.g. &quot;[a door creaks (northwest) plays]&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="3389"/>
+        <location filename="../src/TMedia.cpp" line="3388"/>
         <source>up</source>
         <extracomment>A direction a sound comes from, shown in brackets after its caption, e.g. &quot;[footsteps (up) plays]&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="3393"/>
+        <location filename="../src/TMedia.cpp" line="3392"/>
         <source>down</source>
         <extracomment>A direction a sound comes from, shown in brackets after its caption, e.g. &quot;[footsteps (down) plays]&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="3397"/>
+        <location filename="../src/TMedia.cpp" line="3396"/>
         <source>ahead</source>
         <extracomment>A sound coming from straight ahead of the player, shown in brackets after its caption, e.g. &quot;[a wolf howls (ahead) plays]&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="3401"/>
+        <location filename="../src/TMedia.cpp" line="3400"/>
         <source>behind</source>
         <extracomment>A sound coming from behind the player, shown in brackets after its caption, e.g. &quot;[a wolf howls (behind) plays]&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="3405"/>
+        <location filename="../src/TMedia.cpp" line="3404"/>
         <source>left</source>
         <extracomment>A sound coming from the player&apos;s left, shown in brackets after its caption, e.g. &quot;[a wolf howls (left) plays]&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="3409"/>
+        <location filename="../src/TMedia.cpp" line="3408"/>
         <source>right</source>
         <extracomment>A sound coming from the player&apos;s right, shown in brackets after its caption, e.g. &quot;[a wolf howls (right) plays]&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="3412"/>
+        <location filename="../src/TMedia.cpp" line="3411"/>
         <source>%1 degrees</source>
         <extracomment>Where a sound comes from as a compass bearing, shown in brackets after its caption. %1 is whole degrees, 0 being north and 90 east, e.g. &quot;[a door creaks (45 degrees) plays]&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="3430"/>
+        <location filename="../src/TMedia.cpp" line="3429"/>
         <source>music</source>
         <extracomment>This word is part of a sentence like &quot;Music stops&quot; when Mudlet handles a piece of music.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="3432"/>
+        <location filename="../src/TMedia.cpp" line="3431"/>
         <source>video</source>
         <extracomment>This word is part of a sentence like &quot;Video stops&quot; when Mudlet handles a video.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TMedia.cpp" line="3434"/>
+        <location filename="../src/TMedia.cpp" line="3433"/>
         <source>sound</source>
         <translation type="unfinished"></translation>
     </message>
@@ -8131,7 +8299,7 @@ in main console!</source>
 <context>
     <name>TRoomDB</name>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1050"/>
+        <location filename="../src/TRoomDB.cpp" line="1049"/>
         <source>[ WARN ]  - Problem with data structure associated with room id: %1 - that
 room&apos;s data has been lost so the id is now being deleted.  This
 suggests serious problems with the currently running version of
@@ -8139,22 +8307,22 @@ Mudlet - is your system running out of memory?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1058"/>
+        <location filename="../src/TRoomDB.cpp" line="1057"/>
         <source>[ WARN ]  - Problem with data structure associated with this room.  The room&apos;s data has been lost so the id is now being deleted.  This suggests serious problems with the currently running version of Mudlet - is your system running out of memory?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1104"/>
+        <location filename="../src/TRoomDB.cpp" line="1103"/>
         <source>[ ALERT ] - Area with id: %1 expected but not found, will be created.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1107"/>
+        <location filename="../src/TRoomDB.cpp" line="1106"/>
         <source>[ ALERT ] - Area with this id expected but not found, will be created.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/TRoomDB.cpp" line="1136"/>
+        <location filename="../src/TRoomDB.cpp" line="1135"/>
         <source>[ ALERT ] - %n area(s) detected as missing in map: adding it/them in.
 Look for further messages related to the rooms that are supposed
 to be in this/these area(s)...</source>
@@ -8164,7 +8332,7 @@ to be in this/these area(s)...</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/TRoomDB.cpp" line="1152"/>
+        <location filename="../src/TRoomDB.cpp" line="1151"/>
         <source>[ INFO ]  - The missing area(s) are now called:
 (ID) ==&gt; &quot;name&quot;</source>
         <comment>Making use of %n to allow quantity dependent message form 8-) !</comment>
@@ -8173,46 +8341,46 @@ to be in this/these area(s)...</source>
         </translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1187"/>
+        <location filename="../src/TRoomDB.cpp" line="1186"/>
         <source>[ ALERT ] - Bad, (less than +1 and not the reserved -1) area ids found (count: %1)
 in map, now working out what new id numbers to use...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1199"/>
+        <location filename="../src/TRoomDB.cpp" line="1198"/>
         <source>[ INFO ]  - The renumbered area ids will be:
 Old ==&gt; New</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1217"/>
+        <location filename="../src/TRoomDB.cpp" line="1216"/>
         <source>[ INFO ]  - The area with this bad id was renumbered to: %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1218"/>
+        <location filename="../src/TRoomDB.cpp" line="1217"/>
         <source>[ INFO ]  - This area was renumbered from the bad id: %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1263"/>
-        <location filename="../src/TRoomDB.cpp" line="1266"/>
+        <location filename="../src/TRoomDB.cpp" line="1262"/>
+        <location filename="../src/TRoomDB.cpp" line="1265"/>
         <source>[ INFO ]  - Area id numbering is satisfactory.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1274"/>
+        <location filename="../src/TRoomDB.cpp" line="1273"/>
         <source>[ ALERT ] - Bad, (less than +1) room ids found (count: %1) in map, now working
 out what new id numbers to use.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1286"/>
+        <location filename="../src/TRoomDB.cpp" line="1285"/>
         <source>[ INFO ]  - The renumbered rooms will be:</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/TRoomDB.cpp" line="1480"/>
+        <location filename="../src/TRoomDB.cpp" line="1479"/>
         <source>[ INFO ]  - In area with id: %1 there were %n room(s) missing from those it
 should be recording as possessing, they were:
 %2
@@ -8223,7 +8391,7 @@ they have been added.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/TRoomDB.cpp" line="1490"/>
+        <location filename="../src/TRoomDB.cpp" line="1489"/>
         <source>[ INFO ]  - In this area there were %n room(s) missing from those it should be recorded as possessing.  They are: %1.  They have been added.</source>
         <extracomment>%n is how many rooms were missing and %1 the list of their ids</extracomment>
         <translation type="unfinished">
@@ -8231,7 +8399,7 @@ they have been added.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/TRoomDB.cpp" line="1519"/>
+        <location filename="../src/TRoomDB.cpp" line="1518"/>
         <source>[ INFO ]  - In area with id: %1 there were %n extra room(s) compared to those it
 should be recording as possessing, they were:
 %2
@@ -8242,7 +8410,7 @@ they have been removed.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/TRoomDB.cpp" line="1529"/>
+        <location filename="../src/TRoomDB.cpp" line="1528"/>
         <source>[ INFO ]  - In this area there were %n extra room(s) that it should not be recorded as possessing.  They were: %1.  They have been removed.</source>
         <extracomment>%n is how many extra rooms there were and %1 the list of their ids</extracomment>
         <translation type="unfinished">
@@ -8250,38 +8418,38 @@ they have been removed.</source>
         </translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1686"/>
+        <location filename="../src/TRoomDB.cpp" line="1685"/>
         <source>[  OK  ]  - The changes made are:
 (ID) &quot;old name&quot; ==&gt; &quot;new name&quot;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1192"/>
+        <location filename="../src/TRoomDB.cpp" line="1191"/>
         <source>[ ALERT ] - Bad, (less than +1 and not the reserved -1) area ids found (count: %1) in map!  Look for further messages related to this for each affected area ...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="105"/>
+        <location filename="../src/TRoomDB.cpp" line="104"/>
         <source>Room not created. RoomID %1 is not allowed as room numbers must be greater than zero!</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="584"/>
+        <location filename="../src/TRoomDB.cpp" line="583"/>
         <source>Area not added. An area with AreaID %1 already exists!</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="950"/>
+        <location filename="../src/TRoomDB.cpp" line="949"/>
         <source>Area not added. An unnamed area (empty area name) is (no longer) permitted!</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="954"/>
+        <location filename="../src/TRoomDB.cpp" line="953"/>
         <source>Area not added. An area called &quot;%1&quot; already exists!</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/TRoomDB.cpp" line="1143"/>
+        <location filename="../src/TRoomDB.cpp" line="1142"/>
         <source>[ ALERT ] - %n area(s) detected as missing in map: adding it/them in.
 Look for further messages related to the rooms that is/are supposed to
 be in this/these area(s)...</source>
@@ -8291,60 +8459,60 @@ be in this/these area(s)...</source>
         </translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1279"/>
+        <location filename="../src/TRoomDB.cpp" line="1278"/>
         <source>[ ALERT ] - Bad, (less than +1) room ids found (count: %1) in map!  Look for further messages related to this for each affected room ...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1304"/>
+        <location filename="../src/TRoomDB.cpp" line="1303"/>
         <source>[ INFO ]  - This room with the bad id was renumbered to: %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1305"/>
+        <location filename="../src/TRoomDB.cpp" line="1304"/>
         <source>[ INFO ]  - This room was renumbered from the bad id: %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1347"/>
-        <location filename="../src/TRoomDB.cpp" line="1350"/>
+        <location filename="../src/TRoomDB.cpp" line="1346"/>
+        <location filename="../src/TRoomDB.cpp" line="1349"/>
         <source>[ INFO ]  - Room id numbering is satisfactory.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1373"/>
+        <location filename="../src/TRoomDB.cpp" line="1372"/>
         <source>[ INFO ]  - Duplicate exit stub identifiers found in room id: %1, this is an
 anomaly but has been cleaned up easily.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1378"/>
+        <location filename="../src/TRoomDB.cpp" line="1377"/>
         <source>[ INFO ]  - Duplicate exit stub identifiers found in room, this is an anomaly but has been cleaned up easily.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1389"/>
+        <location filename="../src/TRoomDB.cpp" line="1388"/>
         <source>[ INFO ]  - Duplicate exit lock identifiers found in room id: %1, this is an
 anomaly but has been cleaned up easily.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1394"/>
+        <location filename="../src/TRoomDB.cpp" line="1393"/>
         <source>[ INFO ]  - Duplicate exit lock identifiers found in room, this is an anomaly but has been cleaned up easily.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1473"/>
+        <location filename="../src/TRoomDB.cpp" line="1472"/>
         <source>[ INFO ]  - This room claims to be in area id: %1, but that did not have a record of it.  The area has been updated to include this room.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1512"/>
+        <location filename="../src/TRoomDB.cpp" line="1511"/>
         <source>[ INFO ]  - This room was claimed by area id: %1, but it does not belong there.  The area has been updated to not include this room.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/TRoomDB.cpp" line="1571"/>
+        <location filename="../src/TRoomDB.cpp" line="1570"/>
         <source>[ INFO ]  - %n room hash(es) that named a room which does not exist, or that were empty, have been removed.</source>
         <extracomment>Map audit message, a room hash is the identifier a game gives a room so that a script can find it in the map</extracomment>
         <translation type="unfinished">
@@ -8352,27 +8520,27 @@ anomaly but has been cleaned up easily.</source>
         </translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1682"/>
+        <location filename="../src/TRoomDB.cpp" line="1681"/>
         <source>It has been detected that &quot;_###&quot; form suffixes have already been used, for simplicity in the renaming algorithm these will have been removed and possibly changed as Mudlet sorts this matter out, if a number assigned in this way &lt;b&gt;is&lt;/b&gt; important to you, you can change it back, provided you rename the area that has been allocated the suffix that was wanted first...!&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1693"/>
+        <location filename="../src/TRoomDB.cpp" line="1692"/>
         <source>&lt;nothing&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1696"/>
+        <location filename="../src/TRoomDB.cpp" line="1695"/>
         <source>[ INFO ]  - Area name changed to prevent duplicates or unnamed ones; old name: &quot;%1&quot;, new name: &quot;%2&quot;.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1704"/>
+        <location filename="../src/TRoomDB.cpp" line="1703"/>
         <source>[ ALERT ] - Empty and duplicate area names detected in Map file!</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1705"/>
+        <location filename="../src/TRoomDB.cpp" line="1704"/>
         <source>[ INFO ]  - Mudlet had previously allowed the map to have more than one area
 with the same or no name. To resolve these cases, an area without a name
 here (or created in the future) will automatically be assigned the name &quot;%1&quot;.
@@ -8382,12 +8550,12 @@ Duplicated area names will cause all but the first encountered one to gain a
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1714"/>
+        <location filename="../src/TRoomDB.cpp" line="1713"/>
         <source>[ ALERT ] - Duplicate area names detected in the Map file!</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1715"/>
+        <location filename="../src/TRoomDB.cpp" line="1714"/>
         <source>[ INFO ]  - Due to some situations not being checked in the past, Mudlet had
 allowed the user to have more than one area with the same name.
 These make some things confusing and are now disallowed.
@@ -8403,12 +8571,12 @@ first will also gain a suffix in this manner.
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1730"/>
+        <location filename="../src/TRoomDB.cpp" line="1729"/>
         <source>[ ALERT ] - An empty area name was detected in the Map file!</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1733"/>
+        <location filename="../src/TRoomDB.cpp" line="1732"/>
         <source>[  OK  ]  - Due to some situations not being checked in the past, Mudlet had
 allowed the map to have an area with no name. This can make some
 things confusing and is now disallowed.
@@ -8423,7 +8591,7 @@ set one area&apos;s name to that of another that exists at the time.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TRoomDB.cpp" line="1757"/>
+        <location filename="../src/TRoomDB.cpp" line="1756"/>
         <source>[ INFO ]  - Default (reset) area name (for rooms that have not been assigned to an
 area) not found, adding &quot;%1&quot; against the reserved -1 id.</source>
         <translation type="unfinished"></translation>
@@ -9167,7 +9335,7 @@ Unicode codepoint is U+00xxFFFE or U+00xxFFFF - not a character.</extracomment>
 <context>
     <name>TToolBar</name>
     <message>
-        <location filename="../src/TToolBar.cpp" line="80"/>
+        <location filename="../src/TToolBar.cpp" line="79"/>
         <source>Toolbar - %1 - %2</source>
         <translation type="unfinished"></translation>
     </message>
@@ -9184,44 +9352,44 @@ Unicode codepoint is U+00xxFFFE or U+00xxFFFF - not a character.</extracomment>
 <context>
     <name>TTrigger</name>
     <message>
-        <location filename="../src/TTrigger.cpp" line="757"/>
+        <location filename="../src/TTrigger.cpp" line="756"/>
         <source>The trigger &quot;%1&quot; was saved with a list of patterns and a list of pattern types of different lengths. Any pattern left without a type has been set to substring and any type left without a pattern dropped, so the trigger can be seen and repaired - until then it will probably not work as expected.</source>
         <extracomment>%1 is the name of the trigger. Shown when a saved profile holds a trigger whose list of patterns and list of pattern types are of different lengths.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TTrigger.cpp" line="769"/>
+        <location filename="../src/TTrigger.cpp" line="768"/>
         <source>error: this trigger has no patterns defined</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TTrigger.cpp" line="822"/>
+        <location filename="../src/TTrigger.cpp" line="821"/>
         <source>Error: in item %1, perl regex &quot;%2&quot; failed to compile, reason: &quot;%3&quot;.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TTrigger.cpp" line="849"/>
+        <location filename="../src/TTrigger.cpp" line="848"/>
         <source>Error: in item %1, lua function &quot;%2&quot; failed to compile, reason: &quot;%3&quot;.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TTrigger.cpp" line="869"/>
+        <location filename="../src/TTrigger.cpp" line="868"/>
         <source>Error: in item %1, no colors to match were set - at least &lt;i&gt;one&lt;/i&gt; of the foreground or background must not be &lt;i&gt;ignored&lt;/i&gt;.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TTrigger.cpp" line="882"/>
+        <location filename="../src/TTrigger.cpp" line="881"/>
         <source>Error: in item %1, color pattern &quot;%2&quot; names no color that can be matched.</source>
         <extracomment>%1 is the number of the pattern in the trigger&apos;s list, %2 is the color pattern as saved</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TTrigger.cpp" line="2257"/>
+        <location filename="../src/TTrigger.cpp" line="2256"/>
         <source>Trigger name=%1 expired.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/TTrigger.cpp" line="2262"/>
+        <location filename="../src/TTrigger.cpp" line="2261"/>
         <source>Trigger name=%1 will fire %n more time(s).</source>
         <translation type="unfinished">
             <numerusform></numerusform>
@@ -9349,7 +9517,7 @@ Unicode codepoint is U+00xxFFFE or U+00xxFFFF - not a character.</extracomment>
 <context>
     <name>TriggerUnit</name>
     <message numerus="yes">
-        <location filename="../src/TriggerUnit.cpp" line="426"/>
+        <location filename="../src/TriggerUnit.cpp" line="425"/>
         <source>%n trigger(s) created while processing this line have been stopped: temporary ones removed, permanent ones switched off until the profile is reloaded.</source>
         <extracomment>%n is a count of triggers. Shown in the game window when a trigger keeps creating new triggers that match the same line, which would otherwise never end</extracomment>
         <translation type="unfinished">
@@ -9357,13 +9525,13 @@ Unicode codepoint is U+00xxFFFE or U+00xxFFFF - not a character.</extracomment>
         </translation>
     </message>
     <message>
-        <location filename="../src/TriggerUnit.cpp" line="431"/>
+        <location filename="../src/TriggerUnit.cpp" line="430"/>
         <source>[ ERROR ] - Trigger processing stopped to prevent a freeze: a trigger (or another trigger it creates) keeps creating new triggers that match the line being processed, so that line never finishes. %1 Create the trigger once, outside its own script, or give it a pattern that does not match the line it is created on.</source>
         <extracomment>%1 is the sentence above, about the triggers that were stopped</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TriggerUnit.cpp" line="437"/>
+        <location filename="../src/TriggerUnit.cpp" line="436"/>
         <source>[ ERROR ] - Trigger processing stopped to prevent a freeze: trigger &apos;%1&apos; (or another trigger it creates) keeps creating new triggers that match the line being processed, so that line never finishes. %2 Create the trigger once, outside its own script, or give it a pattern that does not match the line it is created on.</source>
         <extracomment>%1 is the name of a trigger - the name of a trigger made by tempTrigger() and friends is its id number - and %2 is the sentence above, about the triggers that were stopped</extracomment>
         <translation type="unfinished"></translation>
@@ -9669,31 +9837,31 @@ Shown when microphone access was refused earlier and has to be granted in system
 <context>
     <name>XMLexport</name>
     <message>
-        <location filename="../src/XMLexport.cpp" line="235"/>
+        <location filename="../src/XMLexport.cpp" line="234"/>
         <source>[ ERROR ] - The profile could not be saved to &quot;%1&quot;: %2</source>
         <extracomment>%1 is the file the profile was being saved to, %2 is the reason it could not be</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/XMLexport.cpp" line="409"/>
+        <location filename="../src/XMLexport.cpp" line="408"/>
         <source>only %1 of %2 bytes could be written, is the disk full?</source>
         <extracomment>The reason a profile or module could not be saved when only part of it fit on the disk; %1 is the number of bytes written, %2 the size the whole file needed</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/XMLexport.cpp" line="555"/>
+        <location filename="../src/XMLexport.cpp" line="554"/>
         <source>[ WARN ]  - The proxy password could not be saved, so the next time this profile is loaded it will have whichever one was saved before, if any.</source>
         <extracomment>Shown in the profile&apos;s main window when it is saved but its proxy password could not be, for example because there is nowhere to keep the key that encrypts it</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/XMLexport.cpp" line="890"/>
+        <location filename="../src/XMLexport.cpp" line="889"/>
         <source>[ ALERT ] - Lua could not be read while these saved variables were being saved, so this save leaves them out: %1. Everything else in the profile was saved. An earlier save that still has them is under &apos;Connect - Options - Profile history&apos;.</source>
         <extracomment>%1 is a comma separated list of Lua variable names</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/XMLexport.cpp" line="898"/>
+        <location filename="../src/XMLexport.cpp" line="897"/>
         <source>[ WARN ]  - These saved variables are nested more than %1 tables deep, so this save holds them as empty tables: %2. Store data that deep with table.save() and table.load() instead.</source>
         <extracomment>%1 is how many levels of nested tables Mudlet reads, %2 is a comma separated list of Lua variable names</extracomment>
         <translation type="unfinished"></translation>
@@ -9983,26 +10151,26 @@ and this one cannot read it, you need a newer Mudlet!</source>
 <context>
     <name>cTelnet</name>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1625"/>
+        <location filename="../src/ctelnet.cpp" line="1674"/>
         <source>hh:mm:ss.zzz</source>
         <extracomment>This is the format to be used to show the profile connection time, it follows the rules of the &quot;QDateTime::toString(...)&quot; function and may need modification for some locales, e.g. France, Spain.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1728"/>
+        <location filename="../src/ctelnet.cpp" line="1777"/>
         <source>User Disconnected</source>
         <extracomment>A reason why a secure connection to a game server ended, listed with the certificate errors that also ended it</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1737"/>
-        <location filename="../src/ctelnet.cpp" line="1792"/>
+        <location filename="../src/ctelnet.cpp" line="1786"/>
+        <location filename="../src/ctelnet.cpp" line="1841"/>
         <source>Connection/login attempt rejected by server</source>
         <extracomment>A reason why a connection to a game server ended, could be one of several to be listed. This text used in two places, ensure the same text is used in both.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2327"/>
+        <location filename="../src/ctelnet.cpp" line="2376"/>
         <source>[ ERROR ] - Internal error, no codec found for current setting of {&quot;%1&quot;}
 so Mudlet cannot send data in that format to the Game Server. Please
 check to see if there is an alternative that the MUD and Mudlet can
@@ -10013,68 +10181,68 @@ changed.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2699"/>
+        <location filename="../src/ctelnet.cpp" line="2748"/>
         <source>[ INFO ]  - Package download cancelled.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2702"/>
+        <location filename="../src/ctelnet.cpp" line="2751"/>
         <source>[ WARN ]  - Package download failed from &apos;%1&apos;, reason: %2</source>
         <extracomment>%1 is the URL, %2 is the error message</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2706"/>
+        <location filename="../src/ctelnet.cpp" line="2755"/>
         <source>
 The package is hosted on a server with an SSL certificate problem. The URL may be using HTTPS when it should use HTTP, or the server&apos;s security certificate is not trusted by your system.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2731"/>
+        <location filename="../src/ctelnet.cpp" line="2780"/>
         <source>[ WARN ]  - Package download failed: could not open file &apos;%1&apos; for writing, reason: %2</source>
         <extracomment>%1 is the file path, %2 is the error message</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2747"/>
+        <location filename="../src/ctelnet.cpp" line="2796"/>
         <source>[ WARN ]  - Package download failed: could not save file, reason: %1</source>
         <extracomment>%1 is the error message</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="3777"/>
+        <location filename="../src/ctelnet.cpp" line="3826"/>
         <source>[ INFO ]  - This game appears to use KaVir&apos;s protocol handler, which works best when Mudlet reports its version number during connection. Version reporting in terminal type has been automatically enabled for improved color support. Reconnecting...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2204"/>
-        <location filename="../src/ctelnet.cpp" line="7730"/>
+        <location filename="../src/ctelnet.cpp" line="2253"/>
+        <location filename="../src/ctelnet.cpp" line="7808"/>
         <source>[%1]</source>
         <extracomment>For an IPv6 address (which is composed of hex-digits and colons) if we want to show it with a port number appended (as a colon and then an integer between 1 and 65535) we need to wrap it with &apos;[&apos;...&apos;]&apos; to separate the latter from the former, however some Far-East locales may expect to use the wide versions of these character here.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="888"/>
+        <location filename="../src/ctelnet.cpp" line="937"/>
         <source>Looking up the details of server: %1:%2 ...</source>
         <extracomment>%1 is the URL or an IP address (suitably wrapped if it is an IPv6 one) of the Game Server (or Proxy); %2 is the port number.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1108"/>
+        <location filename="../src/ctelnet.cpp" line="1157"/>
         <source>[ ERROR ] - Unable to connect to %1:%2 via proxy - %3.
 Check the proxy details entered in the profile preferences.</source>
         <extracomment>%1 is the URL or the IP address (suitably wrapped if it is an IPv6 one) of the Game Server, %2 is the port number and %3 is the reason the connection could not be made, as reported by the operating system, e.g. &quot;Connection refused&quot;. The connection that failed was the one to the proxy rather than to the game itself.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1308"/>
+        <location filename="../src/ctelnet.cpp" line="1357"/>
         <source>[ ERROR ] - Unable to connect to %1:%2 - %3.
 Check your internet connection and the details entered for the game server.</source>
         <extracomment>%1 is the URL or the IP address (suitably wrapped if it is an IPv6 one) of the Game Server, %2 is the port number and %3 is the reason the connection could not be made, as reported by the operating system, e.g. &quot;Connection refused&quot;.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ctelnet.cpp" line="1159"/>
+        <location filename="../src/ctelnet.cpp" line="1208"/>
         <source>[ INFO ]  - Trying again in %n second(s)...</source>
         <extracomment>%n is the number of seconds before Mudlet tries the connection again.</extracomment>
         <translation type="unfinished">
@@ -10082,72 +10250,72 @@ Check your internet connection and the details entered for the game server.</sou
         </translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1400"/>
+        <location filename="../src/ctelnet.cpp" line="1449"/>
         <source>[ INFO ]  - The saved password arrived too late for the automatic login, so it was not sent. Please type it in yourself.</source>
         <extracomment>Shown in the game window when a password fetched from the system keychain arrived after the automatic login had reached its password step, and Mudlet could not be sure the game was still asking for it</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1486"/>
+        <location filename="../src/ctelnet.cpp" line="1535"/>
         <source>[  OK  ]  - Secure connection made (IPv6).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1488"/>
+        <location filename="../src/ctelnet.cpp" line="1537"/>
         <source>[  OK  ]  - Secure connection made (IPv4).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1492"/>
+        <location filename="../src/ctelnet.cpp" line="1541"/>
         <source>[  OK  ]  - Open connection made (IPv6).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1494"/>
+        <location filename="../src/ctelnet.cpp" line="1543"/>
         <source>[  OK  ]  - Open connection made (IPv4).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1499"/>
+        <location filename="../src/ctelnet.cpp" line="1548"/>
         <source>[  OK  ]  - Connection made (IPv6).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1501"/>
+        <location filename="../src/ctelnet.cpp" line="1550"/>
         <source>[  OK  ]  - Connection made (IPv4).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1668"/>
+        <location filename="../src/ctelnet.cpp" line="1717"/>
         <source>[ INFO ]  - Replay recording has been stopped and saved. File: %1</source>
         <extracomment>Message shown when a replay recording is saved because the connection to the game ended. %1 is the file name</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1671"/>
+        <location filename="../src/ctelnet.cpp" line="1720"/>
         <source>[ WARN ]  - Replay recording has been stopped, but couldn&apos;t be saved: %1</source>
         <extracomment>Message shown when a replay recording could not be saved after the connection to the game ended. %1 is the reason</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1695"/>
+        <location filename="../src/ctelnet.cpp" line="1744"/>
         <source>[ INFO ]  - Connection time: %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1731"/>
+        <location filename="../src/ctelnet.cpp" line="1780"/>
         <source>Secure handshake failed; this game may not support secure connections on this port, if so try turning the option off</source>
         <extracomment>A reason why a connection to a game server ended: the secure (TLS) handshake failed before the game sent a certificate.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1783"/>
+        <location filename="../src/ctelnet.cpp" line="1832"/>
         <source>Secure connections not supported by this game on this port; try turning the option off</source>
         <extracomment>A reason why a connection to a game server ended.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1970"/>
+        <location filename="../src/ctelnet.cpp" line="2019"/>
         <source>Host name lookup Failure! A connection cannot be established.
 The server name is not correct, or your nameservers are not
 working properly.
@@ -10156,32 +10324,32 @@ working properly.
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1981"/>
+        <location filename="../src/ctelnet.cpp" line="2030"/>
         <source>[ ERROR ] - Unable to connect to &quot;%1&quot;.
 Check your internet connection and the details entered for the game server.</source>
         <extracomment>%1 is the URL of the Game Server</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2001"/>
+        <location filename="../src/ctelnet.cpp" line="2050"/>
         <source>%1 (IPv6)</source>
         <extracomment>Used to add an IPv6 address line to the list displayed during connecting to a Host. Some, e.g. Far Eastern locales may require a different text here if they do not use spaces, or need &quot;wide&quot; &apos;(&apos; &apos;)&apos;s</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2007"/>
+        <location filename="../src/ctelnet.cpp" line="2056"/>
         <source>%1 (IPv4)</source>
         <extracomment>Used to add an IPv4 address line to the list displayed during connecting to a Host. Some, e.g. Far Eastern locales may require a different text here if they do not use spaces, or &quot;wide&quot; &apos;(&apos;...&apos;)&apos;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2026"/>
+        <location filename="../src/ctelnet.cpp" line="2075"/>
         <source>A host name could not be found for the given IP address.</source>
         <extracomment>This text is used when the user has provided a raw IP address for the Game Server rather than a URL. In this case we try to perform a &quot;reverse-lookup&quot; to see if we can identify the URL that matches it - but nothing useful was found and we&apos;ve got the original address back.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2033"/>
+        <location filename="../src/ctelnet.cpp" line="2082"/>
         <source>A host name for the IP address has been found.
 It is: &quot;%1&quot;
 </source>
@@ -10189,7 +10357,7 @@ It is: &quot;%1&quot;
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ctelnet.cpp" line="2044"/>
+        <location filename="../src/ctelnet.cpp" line="2093"/>
         <source>The %n IP address(es) of %1 has/have been found. It/They are:</source>
         <extracomment>This text is used in the (expected) case when the user has provided a URL (%1) for the Game Server rather than (unusually) an IP address. After a DNS lookup we have found at least one but possibly more (%n) IP addresses, which will be listed (one per line) immediately afterwards.</extracomment>
         <translation type="unfinished">
@@ -10197,15 +10365,15 @@ It is: &quot;%1&quot;
         </translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2085"/>
+        <location filename="../src/ctelnet.cpp" line="2134"/>
         <source>Trying secure (IPv4 and IPv6) connections to proxy %1:%2 ...</source>
         <extracomment>Happy-Eyeballs (both IPv4 and IPv6 addresses available) case. %1 is the URL for the server and %2 is the port number (on BOTH addresses) for the connection.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2090"/>
-        <location filename="../src/ctelnet.cpp" line="2123"/>
-        <location filename="../src/ctelnet.cpp" line="2150"/>
+        <location filename="../src/ctelnet.cpp" line="2139"/>
+        <location filename="../src/ctelnet.cpp" line="2172"/>
+        <location filename="../src/ctelnet.cpp" line="2199"/>
         <source>[ INFO ]  - Attempting a secure connection to %1:%2 via proxy...</source>
         <extracomment>We don&apos;t need to worry about %1 being a raw IPv6 address here as we prohibit IP addresses for secure connections so it is a URL; %2 is the port number.
 ----------
@@ -10213,8 +10381,8 @@ It is: &quot;%1&quot;
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2096"/>
-        <location filename="../src/ctelnet.cpp" line="2128"/>
+        <location filename="../src/ctelnet.cpp" line="2145"/>
+        <location filename="../src/ctelnet.cpp" line="2177"/>
         <source>Trying secure (IPv4 and IPv6) connections to %1:%2 ...</source>
         <extracomment>Happy-Eyeballs (both IPv4 and IPv6 addresses available) case. %1 is the URL for the Server and %2 is the port number (on BOTH addresses) for the connection.
 ----------
@@ -10222,9 +10390,9 @@ It is: &quot;%1&quot;
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2101"/>
-        <location filename="../src/ctelnet.cpp" line="2133"/>
-        <location filename="../src/ctelnet.cpp" line="2158"/>
+        <location filename="../src/ctelnet.cpp" line="2150"/>
+        <location filename="../src/ctelnet.cpp" line="2182"/>
+        <location filename="../src/ctelnet.cpp" line="2207"/>
         <source>[ INFO ]  - Attempting a secure connection to %1:%2 ...</source>
         <extracomment>We don&apos;t need to worry about %1 being a raw IPv6 address here as we prohibit IP addresses for secure connections so it is a URL; %2 is the port number.
 ----------
@@ -10232,33 +10400,33 @@ It is: &quot;%1&quot;
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2118"/>
+        <location filename="../src/ctelnet.cpp" line="2167"/>
         <source>Trying secure (IPv6) connection to %1:%2 via proxy...</source>
         <extracomment>%1 is the URL for the Server and %2 is the port number for the connection.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2147"/>
+        <location filename="../src/ctelnet.cpp" line="2196"/>
         <source>Trying secure (IPv4) connection to %1:%2 via proxy...</source>
         <extracomment>%1 is the URL for the Server and %2 is the port number for the connection.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2155"/>
+        <location filename="../src/ctelnet.cpp" line="2204"/>
         <source>Trying secure (IPv4) connection to %1:%2 ...</source>
         <extracomment>%1 is the URL for the Server and %2 is the port number for the connection.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2179"/>
+        <location filename="../src/ctelnet.cpp" line="2228"/>
         <source>Trying open (IPv4 and IPv6) connections to %1:%2 via proxy...</source>
         <extracomment>Happy-Eyeballs (both IPv4 and IPv6 addresses available) case. %1 is the URL for the proxy and %2 is the port number (on BOTH addresses) for the connection.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2182"/>
-        <location filename="../src/ctelnet.cpp" line="2213"/>
-        <location filename="../src/ctelnet.cpp" line="2241"/>
+        <location filename="../src/ctelnet.cpp" line="2231"/>
+        <location filename="../src/ctelnet.cpp" line="2262"/>
+        <location filename="../src/ctelnet.cpp" line="2290"/>
         <source>[ INFO ]  - Attempting an open connection to %1:%2 via proxy...</source>
         <extracomment>%1 is a URL for the Game Server; %2 is the port number.
 ----------
@@ -10268,16 +10436,16 @@ It is: &quot;%1&quot;
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2188"/>
+        <location filename="../src/ctelnet.cpp" line="2237"/>
         <source>Trying open (IPv4 and IPv6) connections to %1:%2 ...</source>
         <extracomment>Happy-Eyeballs (both IPv4 and IPv6 addresses available) case. %1 is the URL for the Server and %2 is the port number (on BOTH addresses) for the connection.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1227"/>
-        <location filename="../src/ctelnet.cpp" line="2191"/>
-        <location filename="../src/ctelnet.cpp" line="2222"/>
-        <location filename="../src/ctelnet.cpp" line="2251"/>
+        <location filename="../src/ctelnet.cpp" line="1276"/>
+        <location filename="../src/ctelnet.cpp" line="2240"/>
+        <location filename="../src/ctelnet.cpp" line="2271"/>
+        <location filename="../src/ctelnet.cpp" line="2300"/>
         <source>[ INFO ]  - Attempting an open connection to %1:%2 ...</source>
         <extracomment>%1 is a URL for the Game Server; %2 is the port number.
 ----------
@@ -10287,50 +10455,50 @@ It is: &quot;%1&quot;
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1116"/>
+        <location filename="../src/ctelnet.cpp" line="1165"/>
         <source>[ ERROR ] - Unable to connect to %1:%2 - %3.
 %4</source>
         <extracomment>%1 is the URL or the IP address (suitably wrapped if it is an IPv6 one) of the Game Server, %2 is the port number, %3 is the reason the connection could not be made, as reported by the operating system, e.g. &quot;Connection refused&quot;, and %4 is a sentence suggesting what the player can do about it.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1230"/>
+        <location filename="../src/ctelnet.cpp" line="1279"/>
         <source>[ WARN ]  - This profile is set to connect securely, but the application running Mudlet makes this connection and Mudlet cannot tell whether it is encrypted, so treats it as not secure.</source>
         <extracomment>Shown when a profile set to connect securely is connected by the application Mudlet runs inside, such as a web page, which alone knows whether its connection to the game is encrypted</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1275"/>
+        <location filename="../src/ctelnet.cpp" line="1324"/>
         <source>[  OK  ]  - Connection made.</source>
         <extracomment>Shown when the connection made by the application Mudlet runs inside, such as a web page, has reached the game</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1304"/>
+        <location filename="../src/ctelnet.cpp" line="1353"/>
         <source>no reason was given</source>
         <extracomment>The reason given when the application Mudlet runs inside, such as a web page, could not reach the game and did not say why</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1603"/>
+        <location filename="../src/ctelnet.cpp" line="1652"/>
         <source>[ INFO ]  - Disconnected, as requested.</source>
         <extracomment>Shown when the connection to the game ended because the player (or one of their scripts) disconnected</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1607"/>
+        <location filename="../src/ctelnet.cpp" line="1656"/>
         <source>[ ALERT ] - Disconnected - the game closed the connection.</source>
         <extracomment>Shown when the game server closed the connection, e.g. after the player typed &quot;quit&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1611"/>
+        <location filename="../src/ctelnet.cpp" line="1660"/>
         <source>[ ALERT ] - Disconnected from the game.</source>
         <extracomment>Shown when the connection to the game ended and there is no reason to give for it</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ctelnet.cpp" line="1631"/>
+        <location filename="../src/ctelnet.cpp" line="1680"/>
         <source>%n day(s), %1</source>
         <extracomment>Connection time of a day or more. %n is the number of whole days, %1 the rest of the time, in the &quot;hh:mm:ss.zzz&quot; connection time format</extracomment>
         <translation type="unfinished">
@@ -10338,7 +10506,7 @@ It is: &quot;%1&quot;
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/ctelnet.cpp" line="1764"/>
+        <location filename="../src/ctelnet.cpp" line="1813"/>
         <source>[ ALERT ] - Disconnected from the game, for %n reason(s):
 %1</source>
         <extracomment>This message is used when we have been trying to connect or we were connected securely, but the connection has been lost. It is possible with a secure connection that there is MORE than one error message to show, but for English or other locales where the singular case (%n==1) is distinct it would be perfectly feasible to replace &quot;for %n reason(s)&quot; with &quot;because&quot; for that number (1) of errors - however the text should then be repeated in the corresponding situation for an &quot;open&quot; connection which is different in that it only ever has one &quot;reason&quot; to report.</extracomment>
@@ -10347,335 +10515,335 @@ It is: &quot;%1&quot;
         </translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1812"/>
+        <location filename="../src/ctelnet.cpp" line="1861"/>
         <source>[ ALERT ] - Disconnected from the game, for reason:
 %1</source>
         <extracomment>This message is used when we have been trying to connect or we were connected in an open, insecure manner, but the connection has been lost. Unlike the secure connection case there is only one error message to show; it would be desirable to use the same text for this message as the &quot;one reason&quot; (%n==1) situation for locales such as English (with a distinct form for the singular) use for the secure type of connection.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1826"/>
+        <location filename="../src/ctelnet.cpp" line="1875"/>
         <source>[ INFO ]  - %1</source>
         <extracomment>Shown after the connection to the game has ended; %1 is a sentence saying how to connect again, e.g. &quot;Use Games ▸ Reconnect (Alt+R) to connect.&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="1976"/>
+        <location filename="../src/ctelnet.cpp" line="2025"/>
         <source>[ ERROR ] - Unable to connect to &quot;%1&quot; - no server by that name could be found.
 Check the spelling of the server address, and that you are connected to the internet.</source>
         <extracomment>%1 is the URL of the Game Server, for which the name lookup found nothing</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2209"/>
+        <location filename="../src/ctelnet.cpp" line="2258"/>
         <source>Trying open (IPv6) connection to %1:%2 via proxy...</source>
         <extracomment>%1 is the URL or IPv6 address (suitably wrapped) for the Game Server and %2 is the port number for the connection.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2218"/>
+        <location filename="../src/ctelnet.cpp" line="2267"/>
         <source>Trying open (IPv6) connection to %1:%2 ...</source>
         <extracomment>%1 is the URL or IPv6 address (suitably wrapped) for the Game Server and %2 is the port number for the connection.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2237"/>
+        <location filename="../src/ctelnet.cpp" line="2286"/>
         <source>Trying open (IPv4) connection to %1:%2 via proxy...</source>
         <extracomment>%1 is the URL or IPv4 address for the Game Server and %2 is the port number for the connection.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2247"/>
+        <location filename="../src/ctelnet.cpp" line="2296"/>
         <source>Trying open (IPv4) connection to %1:%2 ...</source>
         <extracomment>%1 is the URL or IPv4 address for the Game Server and %2 is the port number for the connection.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2290"/>
+        <location filename="../src/ctelnet.cpp" line="2339"/>
         <source>[ WARN ]  - Tried to send &apos;%1&apos; to the game, but it is unlikely to understand it.</source>
         <extracomment>Shown when a line typed or sent by a script cannot be encoded for the game; %1 is that line</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2293"/>
+        <location filename="../src/ctelnet.cpp" line="2342"/>
         <source>[ WARN ]  - Tried to send hidden input to the game, but it is unlikely to understand it.</source>
         <extracomment>Shown instead of quoting the text when the line the game is unlikely to understand was hidden input - a password - so that it never appears on screen</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2417"/>
+        <location filename="../src/ctelnet.cpp" line="2466"/>
         <source>[ INFO ]  - Still connecting - your command wasn&apos;t sent.</source>
         <extracomment>Shown once when the player types a command while Mudlet is still connecting to the game, so the command was not sent</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2423"/>
+        <location filename="../src/ctelnet.cpp" line="2472"/>
         <source>[ INFO ]  - Not connected - your command wasn&apos;t sent.</source>
         <extracomment>Shown once when the player types a command while the profile is not connected to a game</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2427"/>
+        <location filename="../src/ctelnet.cpp" line="2476"/>
         <source>[ INFO ]  - Not connected - your command wasn&apos;t sent. %1</source>
         <extracomment>Shown once when the player types a command while the profile is not connected to a game; %1 is a sentence saying how to connect, e.g. &quot;Use Games ▸ Reconnect (Alt+R) to connect.&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2721"/>
+        <location filename="../src/ctelnet.cpp" line="2770"/>
         <source>[ WARN ]  - Package download from &apos;%1&apos; was empty, so there is nothing to install.</source>
         <extracomment>%1 is the URL the game offered its package from</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="2744"/>
+        <location filename="../src/ctelnet.cpp" line="2793"/>
         <source>only %1 of %2 bytes could be written, is the disk full?</source>
         <extracomment>The reason in &quot;could not save file, reason: %1&quot; when a package download came up short; %1 is the bytes written, %2 the package size</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="3815"/>
+        <location filename="../src/ctelnet.cpp" line="3864"/>
         <source>[ INFO ]  - This game appears to support MXP (Mud eXtension Protocol), but has not turned it on properly. MXP processing has been automatically enabled for clickable links, room info, and richer interactions. You can disable this setting in Settings &gt; Special Options.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="4958"/>
-        <location filename="../src/ctelnet.cpp" line="5376"/>
+        <location filename="../src/ctelnet.cpp" line="5007"/>
+        <location filename="../src/ctelnet.cpp" line="5441"/>
         <source>[ INFO ]  - Upgrading the GUI to new version &apos;%1&apos; from version &apos;%2&apos;
 (url=&apos;%3&apos;).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="4971"/>
-        <location filename="../src/ctelnet.cpp" line="5389"/>
+        <location filename="../src/ctelnet.cpp" line="5020"/>
+        <location filename="../src/ctelnet.cpp" line="5454"/>
         <source>[ WARN ]  - Could not remove &quot;%1&quot; to upgrade it while the profile is being saved. The game will offer the upgrade again.</source>
         <extracomment>%1 is the name of the GUI package the game offered to upgrade</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="5313"/>
+        <location filename="../src/ctelnet.cpp" line="5378"/>
         <source>[ INFO ]  - Downloading and installing package &apos;%1&apos;
 (url=&apos;%2&apos;).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="5337"/>
+        <location filename="../src/ctelnet.cpp" line="5402"/>
         <source>Cancel</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="5337"/>
+        <location filename="../src/ctelnet.cpp" line="5402"/>
         <source>Downloading game GUI from server...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="5711"/>
+        <location filename="../src/ctelnet.cpp" line="5776"/>
         <source>[ INFO ]  - A more secure connection on port %1 is available.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="5720"/>
+        <location filename="../src/ctelnet.cpp" line="5785"/>
         <source>For data transfer protection and privacy, this connection advertises a secure port.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="5721"/>
+        <location filename="../src/ctelnet.cpp" line="5786"/>
         <source>Update to port %1 and connect with encryption?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="5899"/>
+        <location filename="../src/ctelnet.cpp" line="5964"/>
         <source>ERROR</source>
         <extracomment>Keep the capitalisation, the translated text at 7 letters max so it aligns nicely</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="5912"/>
+        <location filename="../src/ctelnet.cpp" line="5977"/>
         <source>LUA</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="5924"/>
+        <location filename="../src/ctelnet.cpp" line="5989"/>
         <source>WARN</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="5936"/>
+        <location filename="../src/ctelnet.cpp" line="6001"/>
         <source>ALERT</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="5948"/>
+        <location filename="../src/ctelnet.cpp" line="6013"/>
         <source>INFO</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="5960"/>
+        <location filename="../src/ctelnet.cpp" line="6025"/>
         <source>OK</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="5971"/>
+        <location filename="../src/ctelnet.cpp" line="6036"/>
         <source>CHAT</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="6289"/>
+        <location filename="../src/ctelnet.cpp" line="6354"/>
         <source>[ WARN  ]  - MCCP decompression error (%1), compression disabled.
 If the display looks garbled, please reconnect to the game.</source>
         <extracomment>%1 is the decompression error description. Shown when the server sends a corrupt MCCP (compressed) data stream.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="6525"/>
+        <location filename="../src/ctelnet.cpp" line="6590"/>
         <source>[ INFO ]  - Loading replay file:
 &quot;%1&quot;.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="6549"/>
+        <location filename="../src/ctelnet.cpp" line="6614"/>
         <source>Cannot replay file &quot;%1&quot;, error message was: &quot;replay file seems to be corrupt&quot;.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="6551"/>
-        <location filename="../src/ctelnet.cpp" line="6609"/>
+        <location filename="../src/ctelnet.cpp" line="6616"/>
+        <location filename="../src/ctelnet.cpp" line="6674"/>
         <source>[ WARN ]  - The replay has been aborted as the file seems to be corrupt.</source>
         <extracomment>Console message when a replay stops because its file could not be read. The [ WARN ] prefix is column padding shared with Mudlet&apos;s other console messages, keep it as it is</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="6559"/>
+        <location filename="../src/ctelnet.cpp" line="6624"/>
         <source>Cannot perform replay, another one may already be in progress. Try again when it has finished.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="6561"/>
+        <location filename="../src/ctelnet.cpp" line="6626"/>
         <source>[ WARN ]  - Cannot perform replay, another one may already be in progress.
 Try again when it has finished.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="6569"/>
+        <location filename="../src/ctelnet.cpp" line="6634"/>
         <source>Cannot read file &quot;%1&quot;, error message was: &quot;%2&quot;.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="6571"/>
+        <location filename="../src/ctelnet.cpp" line="6636"/>
         <source>[ ERROR ] - Cannot read file &quot;%1&quot;,
 error message was: &quot;%2&quot;.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="6624"/>
+        <location filename="../src/ctelnet.cpp" line="6689"/>
         <source>[  OK  ]  - The replay has ended.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="6694"/>
+        <location filename="../src/ctelnet.cpp" line="6759"/>
         <source>[  OK  ]  - The replay has been stopped.</source>
         <extracomment>Console message when the user ends a replay early with the replay toolbar&apos;s Stop button. The [ OK ] prefix is column padding shared with Mudlet&apos;s other console messages, keep it as it is</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="6984"/>
+        <location filename="../src/ctelnet.cpp" line="7054"/>
         <source>[ WARN  ]  - Too much compressed data to process at once, some was lost - compression disabled.
 If the display looks garbled, please reconnect to the game.</source>
         <extracomment>Shown when data is processed nested too deeply to do safely (e.g. feedTelnet() called from a trigger while a large compressed read is being shown) while MCCP compression is on.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="6990"/>
+        <location filename="../src/ctelnet.cpp" line="7060"/>
         <source>[ WARN  ]  - Too much data to process at once, some may have been lost.</source>
         <extracomment>Shown when data is processed nested too deeply to do safely (e.g. feedTelnet() called from a trigger while a large compressed read is being shown).</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="7739"/>
+        <location filename="../src/ctelnet.cpp" line="7817"/>
         <source>%1 isn&apos;t accepting connections on port %2. The game may be down, or the port may be wrong.</source>
         <extracomment>Shown after a connection to a game was refused. %1 is the URL or the IP address (suitably wrapped if it is an IPv6 one) of the Game Server and %2 is the port number.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="7742"/>
+        <location filename="../src/ctelnet.cpp" line="7820"/>
         <source>No server called %1 could be found. Check the spelling of the server address, and that you are connected to the internet.</source>
         <extracomment>Shown after a connection to a game failed because %1, the server address the player entered, does not exist.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="7746"/>
+        <location filename="../src/ctelnet.cpp" line="7824"/>
         <source>Check your internet connection. If it is working, the game may be down or the server address may be wrong.</source>
         <extracomment>Shown after a connection to a game timed out, or the network to it could not be reached.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="7749"/>
+        <location filename="../src/ctelnet.cpp" line="7827"/>
         <source>Check your internet connection and the details entered for the game server.</source>
         <extracomment>Shown after a connection to a game failed for a reason with no more specific advice.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="7765"/>
+        <location filename="../src/ctelnet.cpp" line="7843"/>
         <source>[ INFO ]  - %1:%2 answered, but the secure connection has not been set up yet. Check that this port is the game&apos;s port for secure connections.</source>
         <extracomment>Shown once while a secure connection to a game is taking a long time. %1 is the URL of the Game Server and %2 is the port number.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="7772"/>
+        <location filename="../src/ctelnet.cpp" line="7850"/>
         <source>[ INFO ]  - Still waiting for %1:%2 to answer... A game that is down can take a couple of minutes to time out.</source>
         <extracomment>Shown once while a connection to a game is taking a long time. %1 is the URL or the IP address (suitably wrapped if it is an IPv6 one) of the Game Server and %2 is the port number.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="7788"/>
+        <location filename="../src/ctelnet.cpp" line="7866"/>
         <source>server %1</source>
         <extracomment>Telnet options report: server side of an option, %1 is &quot;enabled&quot; or &quot;disabled&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="7788"/>
-        <location filename="../src/ctelnet.cpp" line="7792"/>
+        <location filename="../src/ctelnet.cpp" line="7866"/>
+        <location filename="../src/ctelnet.cpp" line="7870"/>
         <source>enabled</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="7788"/>
-        <location filename="../src/ctelnet.cpp" line="7792"/>
+        <location filename="../src/ctelnet.cpp" line="7866"/>
+        <location filename="../src/ctelnet.cpp" line="7870"/>
         <source>disabled</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="7792"/>
+        <location filename="../src/ctelnet.cpp" line="7870"/>
         <source>client %1</source>
         <extracomment>Telnet options report: client side of an option, %1 is &quot;enabled&quot; or &quot;disabled&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="7795"/>
+        <location filename="../src/ctelnet.cpp" line="7873"/>
         <source>  %1: %2</source>
         <extracomment>Telnet option line: %1 is the option name (e.g. &quot;NAWS (31)&quot;), %2 is one or both sides</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="7799"/>
+        <location filename="../src/ctelnet.cpp" line="7877"/>
         <source>  (none negotiated yet)
 </source>
         <extracomment>Shown in the Telnet options statistics report when no options have been negotiated yet</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="7836"/>
+        <location filename="../src/ctelnet.cpp" line="7914"/>
         <source>[ WARN ]  - This game appears to use character-at-a-time mode, which Mudlet does not support. Input may not work as expected. Consider using keybindings for immediate key response instead.</source>
         <extracomment>Warning shown when server uses character-at-a-time mode which Mudlet doesn&apos;t support</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="7901"/>
+        <location filename="../src/ctelnet.cpp" line="7979"/>
         <source>[ WARN ]  - The game did not say it had stopped hiding input, so Mudlet stopped hiding it. Anything left in the hidden-input box was dropped.</source>
         <extracomment>Shown when the game has hidden input for a minute after the last line without saying it had stopped, so Mudlet stops hiding input itself and closes the hidden-input box</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ctelnet.cpp" line="7904"/>
+        <location filename="../src/ctelnet.cpp" line="7982"/>
         <source>[ WARN ]  - The game did not say it had stopped hiding input, so Mudlet stopped hiding it.</source>
         <extracomment>Shown when the game has hidden input for a minute after the last line without saying it had stopped, so Mudlet stops hiding input itself</extracomment>
         <translation type="unfinished"></translation>
@@ -10814,179 +10982,179 @@ If the display looks garbled, please reconnect to the game.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="498"/>
+        <location filename="../src/ui/connection_profiles.ui" line="504"/>
         <source>welcome message</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="524"/>
+        <location filename="../src/ui/connection_profiles.ui" line="530"/>
         <source>Profile name:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="534"/>
+        <location filename="../src/ui/connection_profiles.ui" line="540"/>
         <source>Profile name</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="537"/>
+        <location filename="../src/ui/connection_profiles.ui" line="543"/>
         <source>A unique name for the profile but which is limited to a subset of ascii characters only.</source>
         <comment>Using lower case letters for &apos;ASCII&apos; may make speech synthesisers say &apos;askey&apos; which is quicker than &apos;Aay Ess Cee Eye Eye&apos;!</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="547"/>
+        <location filename="../src/ui/connection_profiles.ui" line="553"/>
         <source>Server address:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="563"/>
+        <location filename="../src/ui/connection_profiles.ui" line="569"/>
         <source>Game server URL</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="566"/>
+        <location filename="../src/ui/connection_profiles.ui" line="572"/>
         <source>The Internet host name or IP address</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="573"/>
+        <location filename="../src/ui/connection_profiles.ui" line="579"/>
         <source>Port:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="583"/>
+        <location filename="../src/ui/connection_profiles.ui" line="589"/>
         <source>Game server port</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="518"/>
+        <location filename="../src/ui/connection_profiles.ui" line="524"/>
         <source>Connect to</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="586"/>
+        <location filename="../src/ui/connection_profiles.ui" line="592"/>
         <source>The port that is used together with the server name to make the connection to the game server. If not specified a default of 23 for &quot;Telnet&quot; connections is used. Secure connections may require a different port number.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="605"/>
+        <location filename="../src/ui/connection_profiles.ui" line="611"/>
         <source>Connect via a secure protocol</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="608"/>
+        <location filename="../src/ui/connection_profiles.ui" line="614"/>
         <source>Make Mudlet use a secure SSL/TLS protocol instead of an unencrypted one</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="614"/>
+        <location filename="../src/ui/connection_profiles.ui" line="620"/>
         <source>Secure:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="635"/>
+        <location filename="../src/ui/connection_profiles.ui" line="641"/>
         <source>Options</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="651"/>
+        <location filename="../src/ui/connection_profiles.ui" line="657"/>
         <source>The character&apos;s name</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="677"/>
+        <location filename="../src/ui/connection_profiles.ui" line="683"/>
         <source>The character&apos;s password. Note that the password isn&apos;t encrypted in storage</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="693"/>
+        <location filename="../src/ui/connection_profiles.ui" line="699"/>
         <source>Profile history:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="716"/>
+        <location filename="../src/ui/connection_profiles.ui" line="722"/>
         <source>load newest profile</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="721"/>
+        <location filename="../src/ui/connection_profiles.ui" line="727"/>
         <source>load oldest profile</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="641"/>
+        <location filename="../src/ui/connection_profiles.ui" line="647"/>
         <source>Character name:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="654"/>
+        <location filename="../src/ui/connection_profiles.ui" line="660"/>
         <source>Character name</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="657"/>
+        <location filename="../src/ui/connection_profiles.ui" line="663"/>
         <source>If provided will be sent, along with password to identify the user in the game.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="738"/>
+        <location filename="../src/ui/connection_profiles.ui" line="744"/>
         <source>Auto-open profile</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="741"/>
+        <location filename="../src/ui/connection_profiles.ui" line="747"/>
         <source>Automatically start this profile when Mudlet is run</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="754"/>
+        <location filename="../src/ui/connection_profiles.ui" line="760"/>
         <source>Auto-reconnect</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="757"/>
+        <location filename="../src/ui/connection_profiles.ui" line="763"/>
         <source>Automatically reconnect this profile if it should become disconnected for any reason other than the user disconnecting from the game server.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="680"/>
+        <location filename="../src/ui/connection_profiles.ui" line="686"/>
         <source>Password</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="683"/>
+        <location filename="../src/ui/connection_profiles.ui" line="689"/>
         <source>If provided will be sent, along with the character name to identify the user in the game.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="801"/>
+        <location filename="../src/ui/connection_profiles.ui" line="807"/>
         <source>Information</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="847"/>
-        <location filename="../src/ui/connection_profiles.ui" line="850"/>
+        <location filename="../src/ui/connection_profiles.ui" line="853"/>
+        <location filename="../src/ui/connection_profiles.ui" line="856"/>
         <source>Game description or your notes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="667"/>
+        <location filename="../src/ui/connection_profiles.ui" line="673"/>
         <source>Password:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="735"/>
+        <location filename="../src/ui/connection_profiles.ui" line="741"/>
         <source>With this enabled, Mudlet will automatically start and connect on this profile when it is launched</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="747"/>
+        <location filename="../src/ui/connection_profiles.ui" line="753"/>
         <source>Open profile on Mudlet start</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/connection_profiles.ui" line="763"/>
+        <location filename="../src/ui/connection_profiles.ui" line="769"/>
         <source>Reconnect automatically</source>
         <translation type="unfinished"></translation>
     </message>
@@ -11427,145 +11595,145 @@ Count</source>
 <context>
     <name>directions</name>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8586"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8585"/>
         <source>north</source>
         <comment>Entering this direction will move the player in the game</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8588"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8587"/>
         <source>n</source>
         <comment>Entering this direction will move the player in the game</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8590"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8589"/>
         <source>east</source>
         <comment>Entering this direction will move the player in the game</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8592"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8591"/>
         <source>e</source>
         <comment>Entering this direction will move the player in the game</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8594"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8593"/>
         <source>south</source>
         <comment>Entering this direction will move the player in the game</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8596"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8595"/>
         <source>s</source>
         <comment>Entering this direction will move the player in the game</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8598"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8597"/>
         <source>west</source>
         <comment>Entering this direction will move the player in the game</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8600"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8599"/>
         <source>w</source>
         <comment>Entering this direction will move the player in the game</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8602"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8601"/>
         <source>northeast</source>
         <comment>Entering this direction will move the player in the game</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8604"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8603"/>
         <source>ne</source>
         <comment>Entering this direction will move the player in the game</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8606"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8605"/>
         <source>southeast</source>
         <comment>Entering this direction will move the player in the game</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8608"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8607"/>
         <source>se</source>
         <comment>Entering this direction will move the player in the game</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8610"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8609"/>
         <source>southwest</source>
         <comment>Entering this direction will move the player in the game</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8612"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8611"/>
         <source>sw</source>
         <comment>Entering this direction will move the player in the game</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8614"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8613"/>
         <source>northwest</source>
         <comment>Entering this direction will move the player in the game</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8616"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8615"/>
         <source>nw</source>
         <comment>Entering this direction will move the player in the game</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8618"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8617"/>
         <source>in</source>
         <comment>Entering this direction will move the player in the game</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8620"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8619"/>
         <source>i</source>
         <comment>Entering this direction will move the player in the game</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8622"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8621"/>
         <source>out</source>
         <comment>Entering this direction will move the player in the game</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8624"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8623"/>
         <source>o</source>
         <comment>Entering this direction will move the player in the game</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8626"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8625"/>
         <source>up</source>
         <comment>Entering this direction will move the player in the game</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8628"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8627"/>
         <source>u</source>
         <comment>Entering this direction will move the player in the game</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8630"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8629"/>
         <source>down</source>
         <comment>Entering this direction will move the player in the game</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/TLuaInterpreter.cpp" line="8632"/>
+        <location filename="../src/TLuaInterpreter.cpp" line="8631"/>
         <source>d</source>
         <comment>Entering this direction will move the player in the game</comment>
         <translation type="unfinished"></translation>
@@ -11797,7 +11965,7 @@ Count</source>
     </message>
     <message>
         <location filename="../src/dlgAboutDialog.cpp" line="1773"/>
-        <source>After joining in 2013, he has been poking various bits of the C++ code and GUI with a pointy stick; subsequently trying to patch over some of the holes made/found. Most recently he has been working on I18n and L10n for Mudlet 4.0.0 so if you are playing Mudlet in a language other than American English you will be seeing the results of him getting fed up with the spelling differences between what was being used and the British English his brain wanted to see.</source>
+        <source>After joining in 2013, he has been poking various bits of the C++ code and GUI with a pointy stick; subsequently trying to patch over some of the holes made/found. In the past he worked on I18n and L10n for Mudlet 4.0.0 so if you are playing Mudlet in a language other than American English you will be seeing the results of him getting fed up with the spelling differences between what was being used and the British English his brain wanted to see.</source>
         <extracomment>about:SlySven</extracomment>
         <translation type="unfinished"></translation>
     </message>
@@ -12238,138 +12406,138 @@ Count</source>
 <context>
     <name>dlgColorTrigger</name>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="50"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="49"/>
         <source>More colors</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="52"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="51"/>
         <source>Click to access all 256 ANSI colors.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="63"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="62"/>
         <source>Default</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="58"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="57"/>
         <source>Click to make the color trigger ignore the text&apos;s background color - however choosing this for both foreground and background is an error.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="59"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="58"/>
         <source>Click to make the color trigger ignore the text&apos;s foreground color - however choosing this for both foreground and background is an error.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="65"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="64"/>
         <source>Click to make the color trigger when the text&apos;s background color has not been modified from its normal value.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="66"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="65"/>
         <source>Click to make the color trigger when the text&apos;s foreground color has not been modified from its normal value.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="67"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="66"/>
         <source>Click a color to make the trigger fire only when the text&apos;s background color matches the color number indicated.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="68"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="67"/>
         <source>Click a color to make the trigger fire only when the text&apos;s foreground color matches the color number indicated.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="73"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="72"/>
         <source>Black</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="74"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="73"/>
         <source>Red</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="75"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="74"/>
         <source>Green</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="76"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="75"/>
         <source>Yellow</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="77"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="76"/>
         <source>Blue</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="78"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="77"/>
         <source>Magenta</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="79"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="78"/>
         <source>Cyan</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="80"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="79"/>
         <source>White (Light gray)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="82"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="81"/>
         <source>Light black (Dark gray)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="83"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="82"/>
         <source>Light red</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="84"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="83"/>
         <source>Light green</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="85"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="84"/>
         <source>Light yellow</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="86"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="85"/>
         <source>Light blue</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="87"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="86"/>
         <source>Light magenta</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="88"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="87"/>
         <source>Light cyan</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="89"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="88"/>
         <source>Light white</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="210"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="209"/>
         <source>%1 [%2]</source>
         <extracomment>Color Trigger dialog button in basic 16-color set, the first value is the name of the color, the second is the ANSI color number - for most languages modification is not likely to be needed - this text is used in two places</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgColorTrigger.cpp" line="362"/>
+        <location filename="../src/dlgColorTrigger.cpp" line="361"/>
         <source>All color options are showing.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -12377,43 +12545,43 @@ Count</source>
 <context>
     <name>dlgComposer</name>
     <message>
-        <location filename="../src/dlgComposer.cpp" line="318"/>
+        <location filename="../src/dlgComposer.cpp" line="317"/>
         <source>Add to user dictionary</source>
         <extracomment>Context menu action to add a word to the user&apos;s personal dictionary</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgComposer.cpp" line="321"/>
+        <location filename="../src/dlgComposer.cpp" line="320"/>
         <source>Remove from user dictionary</source>
         <extracomment>Context menu action to remove a word from the user&apos;s personal dictionary</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgComposer.cpp" line="329"/>
+        <location filename="../src/dlgComposer.cpp" line="328"/>
         <source>▼Mudlet▼ │ dictionary suggestions │ ▲User▲</source>
         <extracomment>This separator line in the spell-check context menu divides suggestions from the user&apos;s personal dictionary (above) and Mudlet&apos;s built-in dictionary (below). The symbols are decorative and help indicate the direction. This appears in the composer window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgComposer.cpp" line="336"/>
+        <location filename="../src/dlgComposer.cpp" line="335"/>
         <source>▼System▼ │ dictionary suggestions │ ▲User▲</source>
         <extracomment>This separator line in the spell-check context menu divides suggestions from the user&apos;s personal dictionary (above) and the system dictionary (below). The symbols are decorative and help indicate the direction. This appears in the composer window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgComposer.cpp" line="383"/>
+        <location filename="../src/dlgComposer.cpp" line="382"/>
         <source>no suggestions (system)</source>
         <extracomment>Shown when the spell-checker has no suggestions from the system dictionary for the misspelled word in the composer</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgComposer.cpp" line="408"/>
+        <location filename="../src/dlgComposer.cpp" line="407"/>
         <source>no suggestions (shared)</source>
         <extracomment>Shown when the spell-checker has no suggestions from the shared user dictionary for the misspelled word in the composer</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgComposer.cpp" line="411"/>
+        <location filename="../src/dlgComposer.cpp" line="410"/>
         <source>no suggestions (profile)</source>
         <extracomment>Shown when the spell-checker has no suggestions from the profile-specific user dictionary for the misspelled word in the composer</extracomment>
         <translation type="unfinished"></translation>
@@ -12422,350 +12590,421 @@ Count</source>
 <context>
     <name>dlgConnectionProfiles</name>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="302"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="311"/>
         <source>Connect</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="517"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="553"/>
         <source>Game name: %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="519"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="555"/>
         <source>Button to select a mud game to play, double-click it to connect and start playing it.</source>
         <extracomment>Some text to speech engines will spell out initials like MUD so stick to lower case if that is a better option</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="2008"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="2044"/>
         <source>This profile is currently loaded - close it before changing the connection parameters.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="2435"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="2471"/>
         <source>Reset icon</source>
         <extracomment>Reset the custom picture or color for this profile in the connection dialog and show the default one instead</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="2424"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="2460"/>
         <source>Set custom icon</source>
         <extracomment>Set a custom picture to show for the profile in the connection dialog</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="2429"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="2465"/>
         <source>Set custom color</source>
         <extracomment>Set a custom color to show for the profile in the connection dialog</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="3067"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="3262"/>
         <source>The %1 character is not permitted. Use one of the following:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="3110"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="3305"/>
         <source>You have to enter a number. Other characters are not permitted.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="3088"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="3283"/>
         <source>This profile name is already in use.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="1328"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="1364"/>
         <source>Could not rename your profile data on the computer.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="305"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="314"/>
         <source>Offline</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="310"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="319"/>
         <source>Skip - show me the games list</source>
         <extracomment>Button shown on first launch to skip the tutorial and show the full games list</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="344"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="352"/>
         <source>&lt;p&gt;&lt;center&gt;&lt;img src=&quot;tutorialIcon&quot;/&gt;&lt;/center&gt;&lt;/p&gt;&lt;p&gt;&lt;center&gt;&lt;big&gt;&lt;b&gt;Welcome to Mudlet!&lt;/b&gt;&lt;/big&gt;&lt;/center&gt;&lt;/p&gt;&lt;p&gt;&lt;center&gt;Play a short guided adventure to learn&lt;br&gt;how to navigate in games, use triggers, aliases, and scripting.&lt;/center&gt;&lt;/p&gt;&lt;p&gt;&lt;center&gt;&lt;a href=&quot;mudlet-tutorial&quot;&gt;Start Tutorial&lt;/a&gt;&lt;/center&gt;&lt;/p&gt;&lt;p align=&quot;right&quot;&gt;&lt;span style=&quot; font-family:&apos;Sans&apos;;&quot;&gt;The Mudlet Team &lt;/span&gt;&lt;img src=&quot;:/icons/mudlet_main_16px.png&quot;/&gt;&lt;/p&gt;</source>
         <extracomment>Welcome message shown on first launch, focused on starting the tutorial.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="359"/>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="2615"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="367"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="2651"/>
         <source>Copy</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="361"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="369"/>
         <source>Copy settings only</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="386"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="417"/>
         <source>copy profile</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="399"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="430"/>
         <source>copy profile settings</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="400"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="431"/>
         <source>copy the settings and some other parts of the profile to a new one that will require a different new name.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="514"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="550"/>
         <source>Click to load but not connect the selected profile.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="515"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="551"/>
         <source>Click to load and connect the selected profile.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="516"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="552"/>
         <source>Need to have a valid profile name, game server address and port before this button can be enabled.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="1336"/>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="2670"/>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="2772"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="1372"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="2706"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="2967"/>
         <source>Could not create the new profile folder on your computer.</source>
         <extracomment>Shown in the connection dialog when &quot;Copy settings only&quot; could not create the folder for the new profile</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="3124"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="3319"/>
         <source>Port number must be 65535 or less.</source>
         <extracomment>Shown in the connection dialog when the port typed is too high for one a game server can use</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="3238"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="3433"/>
         <source>Please set a valid profile name before loading.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="1175"/>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="1428"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="1211"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="1464"/>
         <source>new profile name</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="257"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="266"/>
         <source>My games</source>
         <extracomment>Tab showing only the games the user already has profiles for</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="259"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="268"/>
         <source>All games</source>
         <extracomment>Tab showing every game Mudlet has a built-in profile for</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="260"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="269"/>
         <source>games shown</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="261"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="270"/>
         <source>Switch between showing only your own games and all of the games Mudlet knows about.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="1529"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="1565"/>
         <source>&apos;%1&apos; has no profile folder of its own, so there is nothing to remove.</source>
         <extracomment>%1 is a profile name that does not name a folder of its own, so there is nothing that could be removed for it</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="1544"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="1580"/>
         <source>Could not remove everything belonging to &apos;%1&apos;. Close it if it is open elsewhere, check that you may write to its folder, and try again.</source>
         <extracomment>%1 is a profile name. Shown when some of the profile&apos;s files could not be deleted, e.g. because another program has them open</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="1734"/>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="1744"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="1770"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="1780"/>
         <source>Could not open the confirmation, so &apos;%1&apos; has not been removed.</source>
         <extracomment>%1 is a profile name. Shown when the dialog asking the user to confirm a removal could not be built</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="1764"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="1800"/>
         <source>Deleting &apos;%1&apos;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="1490"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="1526"/>
         <source>A profile that is in use cannot be removed</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="318"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="327"/>
         <source>Start Tutorial</source>
         <extracomment>Main button on the first-launch welcome screen, which connects to the built-in tutorial game</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="321"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="330"/>
         <source>Play a short guided adventure that teaches you how to use Mudlet</source>
         <extracomment>Screen reader description of the Start Tutorial button on the first-launch welcome screen</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="387"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="385"/>
+        <source>New</source>
+        <extracomment>Default action of the split button that adds a profile: makes a new, empty one</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="388"/>
+        <source>Add a new profile. Use the arrow beside it to import profiles from a .zip file instead.</source>
+        <extracomment>Tooltip of the split button that adds a profile; the arrow is the half of the button that opens its menu</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="390"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="2846"/>
+        <source>Import from file...</source>
+        <extracomment>Second action of the split button that adds a profile: adds profiles from a .zip file</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="393"/>
+        <source>Add profiles from a .zip exported by Mudlet on another computer, Mudlet Web or Mudlet for Android. You can also drop the file on this window.</source>
+        <extracomment>Tooltip of the menu entry that adds profiles from a .zip file</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="418"/>
         <source>copy the entire profile to a new one that will require a different new name.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="441"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="474"/>
         <source>The character&apos;s password, stored securely in the computer&apos;s credential manager</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="443"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="476"/>
         <source>The character&apos;s password. Note that the password is not encrypted in storage</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="825"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="861"/>
         <source>Waiting for the keychain...</source>
         <extracomment>Shown in the connection dialog while the profile&apos;s password is being fetched from the system keychain</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="997"/>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="1023"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="1033"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="1059"/>
         <source>The password for &apos;%1&apos; was saved, but other accounts on this computer can still read it.</source>
         <extracomment>Shown in the connection dialog when a password was saved but its file could not be made unreadable to other users of the computer. %1 is a profile name.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="1026"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="1062"/>
         <source>The system keychain would not store the password for &apos;%1&apos; (%2), so it was saved encrypted in the profile&apos;s folder instead.</source>
         <extracomment>Shown in the connection dialog when the system keychain (macOS Keychain, Windows Credential Manager, Secret Service on Linux) would not store a password, so Mudlet saved it encrypted in the profile&apos;s own folder instead. %1 is a profile name, %2 is the error the keychain gave, which may not be translated.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="1033"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="1069"/>
         <source>The password for &apos;%1&apos; could not be saved, so any password saved for it before is still the one that will be used.</source>
         <extracomment>Shown in the connection dialog when a password could not be saved, for example because there is nowhere to keep the key that encrypts it. %1 is a profile name.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="1497"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="1533"/>
         <source>Nothing has been saved for %1 yet, so there is nothing to remove</source>
         <extracomment>%1 is a game name, e.g. Achaea, that has never been played and so has no profile to remove</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="1615"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="1651"/>
         <source>Removed everything saved for &apos;%1&apos;. The game itself stays in the list, ready to play again.</source>
         <extracomment>%1 is a game name, e.g. Achaea</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="1618"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="1654"/>
         <source>Nothing has been saved for &apos;%1&apos; yet, so there was nothing to remove.</source>
         <extracomment>%1 is a game name, e.g. Achaea, that has never been played and so has nothing saved to remove</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="1675"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="1711"/>
         <source>&apos;%1&apos; was removed, but its saved password or sign-in could not be deleted, so it is still stored on this computer. Don&apos;t make a new profile called &apos;%1&apos; until it has been removed.</source>
         <extracomment>%1 is a profile name. Shown when the profile was removed but its saved password or sign-in could not be deleted from where it is kept, e.g. the computer&apos;s password manager was locked</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="1794"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="1830"/>
         <source>Could not save this change to %1: %2</source>
         <extracomment>Shown in the connection dialog when a change to a profile&apos;s details could not be saved; %1 is the profile name, %2 the reason, e.g. &quot;No space left on device&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="1968"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="2004"/>
         <source>%1 (%2)</source>
         <extracomment>Entry in the connection dialog&apos;s list of a profile&apos;s saves: %1 is when it was saved (or its file name), %2 its size, e.g. &quot;1.5 MB&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="2216"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="2252"/>
         <source>Welcome to Mudlet</source>
         <extracomment>Window title of the connection dialog while it shows only the first-launch welcome screen</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="2339"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="2375"/>
         <source>This entry&apos;s artwork could not be read, so its name is shown instead.</source>
         <extracomment>Tooltip line on an entry in the connection dialog&apos;s games list whose icon file is present but cannot be read, so a plate with the entry&apos;s name is drawn in its place</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="2455"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="2491"/>
         <source>Select custom image for profile (should be 120x30)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="2455"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="2491"/>
         <source>Images (%1)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="2564"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="2600"/>
         <source>Copying...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="2622"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="2658"/>
         <source>Could not copy all of the profile&apos;s files, so the copy is incomplete.</source>
         <extracomment>Shown in the connection dialog when copying a profile could not copy all of its files, e.g. as the disk is full or the profiles folder is read-only</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="3080"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="2774"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="2850"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="2919"/>
+        <source>Import profiles</source>
+        <extracomment>Title of the file picker for importing profiles
+----------
+Title of the message shown when importing profiles fails</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="2777"/>
+        <source>Profile archives (*.zip);;All files (*)</source>
+        <extracomment>File type filter in the file picker for importing profiles</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="2814"/>
+        <source>Importing...</source>
+        <extracomment>Shown in place of &quot;Import from file...&quot; in the New button&apos;s menu while profiles are being imported</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="2874"/>
+        <source>&lt;p&gt;Added to your profiles:&lt;/p&gt;&lt;ul&gt;%1&lt;/ul&gt;&lt;p&gt;Pick one and click &lt;b&gt;Connect&lt;/b&gt; to play.&lt;/p&gt;</source>
+        <extracomment>Shown after importing profiles; %1 lists the profiles that were added. Connect is the button that starts playing.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="2881"/>
+        <source>&lt;p&gt;Please note:&lt;/p&gt;&lt;ul&gt;%1&lt;/ul&gt;</source>
+        <extracomment>Shown after importing profiles, below the list of what was added; %1 lists what could not be brought over.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="2884"/>
+        <source>Profiles imported</source>
+        <extracomment>Title of the message shown after importing profiles</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="2921"/>
+        <source>Drop one .zip file exported from Mudlet, Mudlet Web or Mudlet for Android. If your browser unpacked it into a folder (Safari does), compress that folder into a .zip first - in Finder, right-click it and choose Compress - then drop the .zip.</source>
+        <extracomment>Shown when something other than one .zip file is dropped on the Connect window. Safari and Finder name what macOS users see.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="3275"/>
         <source>A profile name cannot be &quot;.&quot; or contain &quot;..&quot;, as those refer to other folders on your computer. Please pick a different name.</source>
         <extracomment>Shown when a profile name would not name a folder of its own. Keep the quoted dots as they are, they are literal characters the user typed</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="3098"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="3293"/>
         <source>A profile with this name was just removed, and its saved sign-in is still being deleted. This will clear on its own in a moment.</source>
         <extracomment>Shown after a profile is removed, while its saved sign-in is still being deleted from the password store; it clears by itself when that finishes</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="3144"/>
-        <location filename="../src/MudletApp.cpp" line="812"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="3339"/>
+        <location filename="../src/MudletApp.cpp" line="811"/>
         <source>Mudlet can not load support for secure connections.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="3164"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="3359"/>
         <source>Please enter the address of the game server to connect to it. Without one this profile can still be opened with the Offline button.</source>
         <extracomment>Shown in the connection dialog when a profile has no game server address. &quot;Offline&quot; is the dialog&apos;s own button and should be translated the same way it is</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="3172"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="3367"/>
         <source>Please enter the URL or IP address of the Game server.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="3191"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="3386"/>
         <source>Please enter the URL of the Game server.
 
 &lt;i&gt;SSL/TLS connections require a URL, as an IP address is not a suitable identifier for the certification of the Game Server.&lt;/i&gt;</source>
@@ -12773,42 +13012,42 @@ Count</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="3211"/>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="3238"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="3406"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="3433"/>
         <source>Load profile without connecting.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="3243"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="3438"/>
         <source>Please set a valid profile name, game server address and the game port before connecting.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="3313"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="3508"/>
         <source>Click to hide the password; it will also hide if another profile is selected.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="3317"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="3512"/>
         <source>Click to reveal the password for this profile.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="3705"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="3900"/>
         <source>The saved password for this profile could not be read, so the profile was not copied. Enter the password, then copy the profile again.</source>
         <extracomment>Shown in the connection dialog when a profile was to be copied but its saved password could not be read from the keychain or its file</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="3712"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="3907"/>
         <source>The saved password for this profile could not be read. Please enter it again.</source>
         <extracomment>Shown in the connection dialog when a password was saved for the profile but its file could not be opened or decrypted, for example because it is damaged</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="3132"/>
-        <location filename="../src/dlgConnectionProfiles.cpp" line="3135"/>
-        <location filename="../src/MudletApp.cpp" line="809"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="3327"/>
+        <location filename="../src/dlgConnectionProfiles.cpp" line="3330"/>
+        <location filename="../src/MudletApp.cpp" line="808"/>
         <source>Mudlet is not configured for secure connections.</source>
         <translation type="unfinished"></translation>
     </message>
@@ -13271,162 +13510,162 @@ reason: %2.</source>
 <context>
     <name>dlgNotepad</name>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="175"/>
+        <location filename="../src/dlgNotepad.cpp" line="174"/>
         <source>Send line</source>
         <extracomment>Button at the foot of the notepad that sends the line the cursor is on to the game</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="177"/>
+        <location filename="../src/dlgNotepad.cpp" line="176"/>
         <source>Send the line the cursor is on to the game, with the prefix in front of it.</source>
         <extracomment>Tooltip of the notepad&apos;s Send line button</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="179"/>
+        <location filename="../src/dlgNotepad.cpp" line="178"/>
         <source>Send the selected lines one at a time, the prefix in front of each.</source>
         <extracomment>Tooltip of the notepad&apos;s Send selection button</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="181"/>
+        <location filename="../src/dlgNotepad.cpp" line="180"/>
         <source>Send every line of this note one at a time, the prefix in front of each.</source>
         <extracomment>Tooltip of the notepad&apos;s Send all button</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="184"/>
+        <location filename="../src/dlgNotepad.cpp" line="183"/>
         <source>Stop</source>
         <extracomment>Button at the foot of the notepad that stops a send that is running</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="186"/>
+        <location filename="../src/dlgNotepad.cpp" line="185"/>
         <source>Stop sending. Lines already sent stay sent.</source>
         <extracomment>Tooltip of the notepad&apos;s Stop button</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="201"/>
+        <location filename="../src/dlgNotepad.cpp" line="200"/>
         <source>Before each line</source>
         <extracomment>Word leading the field in the notepad that says what is put in front of every line sent</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="208"/>
+        <location filename="../src/dlgNotepad.cpp" line="207"/>
         <source>e.g. say</source>
         <extracomment>Example of what to type into the notepad&apos;s prefix field - a game command that takes the rest of the line</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="210"/>
+        <location filename="../src/dlgNotepad.cpp" line="209"/>
         <source>Text to put before each line</source>
         <extracomment>Accessible name of the notepad&apos;s prefix field, announced by a screen reader</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="212"/>
+        <location filename="../src/dlgNotepad.cpp" line="211"/>
         <source>Put this in front of every line sent, for example say or tell Morquin.</source>
         <extracomment>Tooltip of the notepad&apos;s prefix field. &quot;say&quot; and &quot;tell&quot; are game commands and are examples rather than words to translate.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="270"/>
+        <location filename="../src/dlgNotepad.cpp" line="269"/>
         <source>Send the current line</source>
         <extracomment>Accessible name of the notepad&apos;s Send line button, announced by a screen reader</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="272"/>
+        <location filename="../src/dlgNotepad.cpp" line="271"/>
         <source>Send the selected lines</source>
         <extracomment>Accessible name of the notepad&apos;s Send selection button, announced by a screen reader</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="274"/>
+        <location filename="../src/dlgNotepad.cpp" line="273"/>
         <source>Send all lines</source>
         <extracomment>Accessible name of the notepad&apos;s Send all button, announced by a screen reader</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="276"/>
+        <location filename="../src/dlgNotepad.cpp" line="275"/>
         <source>Stop sending</source>
         <extracomment>Accessible name of the notepad&apos;s Stop button, announced by a screen reader</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="301"/>
+        <location filename="../src/dlgNotepad.cpp" line="300"/>
         <source>Add new note tab (Ctrl+T)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="303"/>
+        <location filename="../src/dlgNotepad.cpp" line="302"/>
         <source>Add note tab</source>
         <extracomment>Accessible name of the notepad&apos;s button that adds a note tab, announced by a screen reader</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="330"/>
+        <location filename="../src/dlgNotepad.cpp" line="329"/>
         <source>Find</source>
         <extracomment>Placeholder text for the search field in notepad</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="332"/>
+        <location filename="../src/dlgNotepad.cpp" line="331"/>
         <source>Find in note</source>
         <extracomment>Accessible name of the notepad&apos;s search field, announced by a screen reader</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="339"/>
+        <location filename="../src/dlgNotepad.cpp" line="338"/>
         <source>Find previous</source>
         <extracomment>Tooltip and screen reader name of the notepad&apos;s find bar button that jumps to the previous match</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="346"/>
+        <location filename="../src/dlgNotepad.cpp" line="345"/>
         <source>Find next</source>
         <extracomment>Tooltip and screen reader name of the notepad&apos;s find bar button that jumps to the next match</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="353"/>
+        <location filename="../src/dlgNotepad.cpp" line="352"/>
         <source>Close find bar</source>
         <extracomment>Tooltip and screen reader name of the notepad&apos;s find bar button that closes the find bar</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="517"/>
+        <location filename="../src/dlgNotepad.cpp" line="516"/>
         <source>New Note</source>
         <extracomment>Default name for a new note tab</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="546"/>
+        <location filename="../src/dlgNotepad.cpp" line="545"/>
         <source>Close the note &quot;%1&quot;?</source>
         <extracomment>Dialog asking the reader to confirm closing a note that has text in it. %1 is the note&apos;s name.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="548"/>
+        <location filename="../src/dlgNotepad.cpp" line="547"/>
         <source>Its text will be lost. Mudlet keeps no copy of a closed note.</source>
         <extracomment>Body of the dialog asking the reader to confirm closing a note that has text in it</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="550"/>
+        <location filename="../src/dlgNotepad.cpp" line="549"/>
         <source>Close Note</source>
         <extracomment>Button on that dialog which goes ahead and closes the one note it asked about</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="553"/>
+        <location filename="../src/dlgNotepad.cpp" line="552"/>
         <source>Close the other notes?</source>
         <extracomment>Dialog asking the reader to confirm closing every note but the one they picked</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/dlgNotepad.cpp" line="555"/>
+        <location filename="../src/dlgNotepad.cpp" line="554"/>
         <source>Text in %n of them will be lost.</source>
         <extracomment>Body of that dialog. %n is how many of the notes being closed have text in them.</extracomment>
         <translation type="unfinished">
@@ -13434,54 +13673,54 @@ reason: %2.</source>
         </translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="557"/>
+        <location filename="../src/dlgNotepad.cpp" line="556"/>
         <source>Close Notes</source>
         <extracomment>Button on that dialog which goes ahead and closes every note but the one the reader picked</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="641"/>
+        <location filename="../src/dlgNotepad.cpp" line="640"/>
         <source>Rename Note Tab</source>
         <extracomment>Dialog title for renaming a note tab</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="643"/>
+        <location filename="../src/dlgNotepad.cpp" line="642"/>
         <source>New name:</source>
         <extracomment>Label for the input field when renaming a note tab</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="667"/>
+        <location filename="../src/dlgNotepad.cpp" line="666"/>
         <source>New Tab</source>
         <extracomment>Context menu action to create a new note tab</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="677"/>
+        <location filename="../src/dlgNotepad.cpp" line="676"/>
         <source>Rename Tab</source>
         <extracomment>Context menu action to rename a note tab</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="684"/>
+        <location filename="../src/dlgNotepad.cpp" line="683"/>
         <source>Close Tab</source>
         <extracomment>Context menu action to close a note tab</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="692"/>
+        <location filename="../src/dlgNotepad.cpp" line="691"/>
         <source>Close Other Tabs</source>
         <extracomment>Context menu action to close all note tabs except the clicked one</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="778"/>
-        <location filename="../src/dlgNotepad.cpp" line="792"/>
-        <location filename="../src/dlgNotepad.cpp" line="804"/>
-        <location filename="../src/dlgNotepad.cpp" line="810"/>
-        <location filename="../src/dlgNotepad.cpp" line="818"/>
-        <location filename="../src/dlgNotepad.cpp" line="833"/>
+        <location filename="../src/dlgNotepad.cpp" line="777"/>
+        <location filename="../src/dlgNotepad.cpp" line="791"/>
+        <location filename="../src/dlgNotepad.cpp" line="803"/>
+        <location filename="../src/dlgNotepad.cpp" line="809"/>
+        <location filename="../src/dlgNotepad.cpp" line="817"/>
+        <location filename="../src/dlgNotepad.cpp" line="832"/>
         <source>Notes</source>
         <extracomment>Name for the migrated notes tab when upgrading from single-note to tabbed notepad
 ----------
@@ -13489,26 +13728,26 @@ Default name for the first note tab</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="911"/>
+        <location filename="../src/dlgNotepad.cpp" line="910"/>
         <source>Sending 1 line</source>
         <extracomment>Announced when the notepad starts sending a note to the game. %n is how many lines will go.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/dlgNotepad.cpp" line="911"/>
+        <location filename="../src/dlgNotepad.cpp" line="910"/>
         <source>Sending %n lines</source>
         <translation type="unfinished">
             <numerusform></numerusform>
         </translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="945"/>
+        <location filename="../src/dlgNotepad.cpp" line="944"/>
         <source>Sending %1 of %2</source>
         <extracomment>Reading on the notepad&apos;s send strip while lines are going to the game. %1 is how many have gone, %2 how many there are in all.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/dlgNotepad.cpp" line="960"/>
+        <location filename="../src/dlgNotepad.cpp" line="959"/>
         <source>Stopped after %1 of %n lines</source>
         <extracomment>Announced when a send from the notepad was stopped part way. %1 is how many lines went before it stopped, %n how many there were in all.</extracomment>
         <translation type="unfinished">
@@ -13516,52 +13755,52 @@ Default name for the first note tab</extracomment>
         </translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="963"/>
+        <location filename="../src/dlgNotepad.cpp" line="962"/>
         <source>Sent 1 line</source>
         <extracomment>Announced when the notepad has sent a note to the game. %n is how many lines went.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/dlgNotepad.cpp" line="963"/>
+        <location filename="../src/dlgNotepad.cpp" line="962"/>
         <source>Sent %n lines</source>
         <translation type="unfinished">
             <numerusform></numerusform>
         </translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="1020"/>
+        <location filename="../src/dlgNotepad.cpp" line="1019"/>
         <source>Send all (1 line)</source>
         <extracomment>Button at the foot of the notepad. %n is how many lines of the note would go to the game, one at a time.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/dlgNotepad.cpp" line="1020"/>
+        <location filename="../src/dlgNotepad.cpp" line="1019"/>
         <source>Send all (%n lines)</source>
         <translation type="unfinished">
             <numerusform></numerusform>
         </translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="1033"/>
+        <location filename="../src/dlgNotepad.cpp" line="1032"/>
         <source>Send selection (1 line)</source>
         <extracomment>Button at the foot of the notepad. %n is how many of the note&apos;s lines are selected.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/dlgNotepad.cpp" line="1033"/>
+        <location filename="../src/dlgNotepad.cpp" line="1032"/>
         <source>Send selection (%n lines)</source>
         <translation type="unfinished">
             <numerusform></numerusform>
         </translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="1036"/>
+        <location filename="../src/dlgNotepad.cpp" line="1035"/>
         <source>Send selection</source>
         <extracomment>Button at the foot of the notepad, with nothing selected to say a count of</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/dlgNotepad.cpp" line="1073"/>
+        <location filename="../src/dlgNotepad.cpp" line="1072"/>
         <source>No prefix, so %n lines go to the game as commands</source>
         <extracomment>Warning at the foot of the notepad, shown when a long note would be sent with nothing in front of its lines. %n is how many lines the note holds.</extracomment>
         <translation type="unfinished">
@@ -13569,7 +13808,7 @@ Default name for the first note tab</extracomment>
         </translation>
     </message>
     <message>
-        <location filename="../src/dlgNotepad.cpp" line="1108"/>
+        <location filename="../src/dlgNotepad.cpp" line="1107"/>
         <source>No prefix</source>
         <extracomment>Short form of the notepad&apos;s no-prefix warning, on the strip where there is no room for the whole sentence, which stays on the tooltip</extracomment>
         <translation type="unfinished"></translation>
@@ -16858,284 +17097,284 @@ reason: %2.</source>
 <context>
     <name>dlgRoomExits</name>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="313"/>
+        <location filename="../src/dlgRoomExits.cpp" line="312"/>
         <source>(roomID)</source>
         <comment>Placeholder, if no roomID is set for an exit.</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="314"/>
+        <location filename="../src/dlgRoomExits.cpp" line="313"/>
         <source>(command or Lua script)</source>
         <comment>Placeholder, if a special exit has no name/script set.</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="498"/>
-        <location filename="../src/dlgRoomExits.cpp" line="502"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1062"/>
+        <location filename="../src/dlgRoomExits.cpp" line="497"/>
+        <location filename="../src/dlgRoomExits.cpp" line="501"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1061"/>
         <source>Set the number of the room that this special exit goes to.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="504"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1902"/>
+        <location filename="../src/dlgRoomExits.cpp" line="503"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1901"/>
         <source>Prevent a route being created via this exit, equivalent to an infinite exit weight.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1046"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1045"/>
         <source>The roomID of the room that this special exit leads to is expected here. If left like this, this exit will be deleted when &lt;tt&gt;save&lt;/tt&gt; is clicked.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1057"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1056"/>
         <source>Entered number is invalid. If left like this, this exit will be deleted when &lt;tt&gt;save&lt;/tt&gt; is clicked.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1058"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1057"/>
         <source>Set the number of the room that this special exit leads to.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1072"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1071"/>
         <source>No command or Lua script entered, if left like this, this exit will be deleted when &lt;tt&gt;save&lt;/tt&gt; is clicked.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1119"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1128"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1118"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1127"/>
         <source>Exit to &quot;%1&quot; in area: &quot;%2&quot;.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1558"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1557"/>
         <source>%1 exit room ID</source>
         <extracomment>Screen reader name for the room number field of one exit in the Room Exits dialog; %1 is the direction, e.g. &quot;Northwest&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1560"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1559"/>
         <source>%1 exit: no route</source>
         <extracomment>Screen reader name for the &quot;No route&quot; checkbox of one exit in the Room Exits dialog; %1 is the direction, e.g. &quot;Northwest&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1562"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1561"/>
         <source>%1 exit: stub exit</source>
         <extracomment>Screen reader name for the &quot;Stub exit&quot; checkbox of one exit in the Room Exits dialog; %1 is the direction, e.g. &quot;Northwest&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1564"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1563"/>
         <source>%1 exit weight</source>
         <extracomment>Screen reader name for the weight spin box of one exit in the Room Exits dialog; %1 is the direction, e.g. &quot;Northwest&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1566"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1565"/>
         <source>%1 exit: no door</source>
         <extracomment>Screen reader name for a door type radio button of one exit in the Room Exits dialog; %1 is the direction, e.g. &quot;Northwest&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1568"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1567"/>
         <source>%1 exit: open door</source>
         <extracomment>Screen reader name for a door type radio button of one exit in the Room Exits dialog; %1 is the direction, e.g. &quot;Northwest&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1570"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1569"/>
         <source>%1 exit: closed door</source>
         <extracomment>Screen reader name for a door type radio button of one exit in the Room Exits dialog; %1 is the direction, e.g. &quot;Northwest&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1572"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1571"/>
         <source>%1 exit: locked door</source>
         <extracomment>Screen reader name for a door type radio button of one exit in the Room Exits dialog; %1 is the direction, e.g. &quot;Northwest&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1708"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1707"/>
         <source>This is the Room ID number for this room; this &lt;b&gt;room is locked&lt;/b&gt; so it will not be used for speed-walks at all.</source>
         <extracomment>This text is a revision to the default tooltip text set for this widget in the &apos;room_exits.ui&apos; file. Bold HTML tags are used to emphasis that this room&apos;s locked status overrides any weight or lock (&quot;No route&quot;) setting of any exit that comes to it.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1139"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1150"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1138"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1149"/>
         <source>Exit to unnamed room in area: &quot;%1&quot;, is valid.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="510"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1909"/>
+        <location filename="../src/dlgRoomExits.cpp" line="509"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1908"/>
         <source>Positive value overrides room weight; zero uses default.</source>
         <extracomment>Tooltip for exit weight column</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="514"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1919"/>
+        <location filename="../src/dlgRoomExits.cpp" line="513"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1918"/>
         <source>No door symbol drawn on the 2D map for this exit.</source>
         <extracomment>Tooltip for no door symbol option</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="517"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1921"/>
+        <location filename="../src/dlgRoomExits.cpp" line="516"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1920"/>
         <source>Green (open) door symbol drawn on the 2D map.</source>
         <extracomment>Tooltip for open door symbol option</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="520"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1923"/>
+        <location filename="../src/dlgRoomExits.cpp" line="519"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1922"/>
         <source>Orange (closed) door symbol drawn on the 2D map.</source>
         <extracomment>Tooltip for closed door symbol option</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="523"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1925"/>
+        <location filename="../src/dlgRoomExits.cpp" line="522"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1924"/>
         <source>Red (locked) door symbol drawn on the 2D map.</source>
         <extracomment>Tooltip for locked door symbol option</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1067"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1066"/>
         <source>Invalid room ID: exit will be deleted on save.</source>
         <extracomment>Tooltip for invalid room ID in special exits</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1074"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1073"/>
         <source>Some mapper scripts may require prefixing the keyword &quot;script:&quot;).</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1144"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1155"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1143"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1154"/>
         <source>Exit to unnamed room is valid.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../src/dlgRoomExits.cpp" line="1272"/>
         <location filename="../src/dlgRoomExits.cpp" line="1273"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1274"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1458"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1738"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1457"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1737"/>
         <source>Set the number of the room northwest of this one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../src/dlgRoomExits.cpp" line="1288"/>
         <location filename="../src/dlgRoomExits.cpp" line="1289"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1290"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1464"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1750"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1463"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1749"/>
         <source>Set the number of the room north of this one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../src/dlgRoomExits.cpp" line="1304"/>
         <location filename="../src/dlgRoomExits.cpp" line="1305"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1306"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1471"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1762"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1470"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1761"/>
         <source>Set the number of the room northeast of this one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../src/dlgRoomExits.cpp" line="1320"/>
         <location filename="../src/dlgRoomExits.cpp" line="1321"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1322"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1478"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1774"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1477"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1773"/>
         <source>Set the number of the room up from this one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../src/dlgRoomExits.cpp" line="1336"/>
         <location filename="../src/dlgRoomExits.cpp" line="1337"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1338"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1484"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1786"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1483"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1785"/>
         <source>Set the number of the room west of this one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../src/dlgRoomExits.cpp" line="1352"/>
         <location filename="../src/dlgRoomExits.cpp" line="1353"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1354"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1490"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1798"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1489"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1797"/>
         <source>Set the number of the room east of this one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../src/dlgRoomExits.cpp" line="1368"/>
         <location filename="../src/dlgRoomExits.cpp" line="1369"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1370"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1504"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1810"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1503"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1809"/>
         <source>Set the number of the room down from this one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../src/dlgRoomExits.cpp" line="1384"/>
         <location filename="../src/dlgRoomExits.cpp" line="1385"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1386"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1511"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1822"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1510"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1821"/>
         <source>Set the number of the room southwest of this one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../src/dlgRoomExits.cpp" line="1400"/>
         <location filename="../src/dlgRoomExits.cpp" line="1401"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1402"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1517"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1834"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1516"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1833"/>
         <source>Set the number of the room south of this one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../src/dlgRoomExits.cpp" line="1416"/>
         <location filename="../src/dlgRoomExits.cpp" line="1417"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1418"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1524"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1846"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1523"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1845"/>
         <source>Set the number of the room southeast of this one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../src/dlgRoomExits.cpp" line="1432"/>
         <location filename="../src/dlgRoomExits.cpp" line="1433"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1434"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1531"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1858"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1530"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1857"/>
         <source>Set the number of the room in from this one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../src/dlgRoomExits.cpp" line="1448"/>
         <location filename="../src/dlgRoomExits.cpp" line="1449"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1450"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1538"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1870"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1537"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1869"/>
         <source>Set the number of the room out from this one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1123"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1132"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1122"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1131"/>
         <source>Exit to &quot;%1&quot;.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1121"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1125"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1141"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1146"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1120"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1124"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1140"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1145"/>
         <source>&lt;b&gt;Room is locked&lt;/b&gt;, it will not be used for speed-walks for any exit that leads to it.</source>
         <extracomment>Bold HTML tags are used to emphasis that destination room locked status overrides any weight or lock (&quot;No route&quot;) setting of any exit that goes to it.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1130"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1134"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1152"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1157"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1129"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1133"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1151"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1156"/>
         <source>&lt;b&gt;Room&lt;/b&gt; Weight of destination: %1.</source>
         <extracomment>Bold HTML tags are used to emphasis that the value is destination room&apos;s weight whether overridden by a non-zero exit weight here or not
 ----------
@@ -17143,34 +17382,34 @@ Bold HTML tags are used to emphasis that the value is destination room&apos;s we
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1235"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1672"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1234"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1671"/>
         <source>Clear the stub exit for this exit to enter an exit roomID.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1273"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1289"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1305"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1321"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1337"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1353"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1369"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1385"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1401"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1417"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1433"/>
-        <location filename="../src/dlgRoomExits.cpp" line="1449"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1272"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1288"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1304"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1320"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1336"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1352"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1368"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1384"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1400"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1416"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1432"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1448"/>
         <source>Entered number is invalid.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1718"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1717"/>
         <source>Exits for room: &quot;%1&quot; [*]</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomExits.cpp" line="1720"/>
+        <location filename="../src/dlgRoomExits.cpp" line="1719"/>
         <source>Exits for room Id: %1 [*]</source>
         <translation type="unfinished"></translation>
     </message>
@@ -17178,38 +17417,38 @@ Bold HTML tags are used to emphasis that the value is destination room&apos;s we
 <context>
     <name>dlgRoomProperties</name>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="480"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="479"/>
         <source>Room color</source>
         <extracomment>Room properties dialog, screen reader name of the box showing the room&apos;s color and the number the map knows that color by</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="489"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="488"/>
         <source>Symbol color</source>
         <extracomment>Room properties dialog, screen reader name of the field showing the room symbol&apos;s color as a code, which a code can be typed into</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="491"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="490"/>
         <source>Automatic</source>
         <extracomment>Room properties dialog, in the field for the room symbol&apos;s color while no color was chosen for it: the symbol is then drawn in black or white, whichever stands out against the room</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="496"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="495"/>
         <source>Border color</source>
         <extracomment>Room properties dialog, screen reader name of the field showing the room border&apos;s color as a code, which a code can be typed into</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="504"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="503"/>
         <source>Script data</source>
         <extracomment>Room properties dialog, screen reader name of the table on the Script data tab listing the keys and values scripts keep with the room</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="506"/>
-        <location filename="../src/dlgRoomProperties.cpp" line="1811"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="505"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1810"/>
         <source>Value</source>
         <extracomment>Room properties dialog, screen reader name of the box under the Script data table that shows the chosen row&apos;s whole value and edits it
 ----------
@@ -17217,53 +17456,53 @@ Label over the value box on the Script data tab of the Configure room window whi
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="540"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="539"/>
         <source>Preview</source>
         <extracomment>Room properties dialog, the word over the tile beside the room color, symbol and border rows that shows the room as the map will draw it</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="794"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="793"/>
         <source>Locked: no path goes to or through these rooms</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="796"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="795"/>
         <source>Locked: no path goes to or through this room</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="1262"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1261"/>
         <source>Multiple</source>
         <extracomment>Room properties dialog, in the box for the room color when the chosen rooms have different colors</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="1331"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1330"/>
         <source>Delete room color</source>
         <extracomment>This action deletes a color from the list of all room colors</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="1359"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1358"/>
         <source>OK</source>
         <extracomment>confirm room color selection dialog</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="1365"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1364"/>
         <source>Cancel</source>
         <extracomment>cancel room color selection dialog</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="1483"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1482"/>
         <source>Room %1</source>
         <extracomment>Heading of the Configure room window&apos;s Room tab, naming the room being configured by its ID</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/dlgRoomProperties.cpp" line="1497"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1496"/>
         <source>%n more</source>
         <extracomment>The last entry of the list of room IDs heading the Configure room window when it was opened on too many rooms to name: how many more there are, as in &quot;8 rooms: 478, 479, 512 and 5 more&quot;</extracomment>
         <translation type="unfinished">
@@ -17271,7 +17510,7 @@ Label over the value box on the Script data tab of the Configure room window whi
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/dlgRoomProperties.cpp" line="1500"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1499"/>
         <source>%n rooms: %1</source>
         <extracomment>Heading of the Configure room window&apos;s Room tab when several rooms are configured at once: how many, then their IDs as a list, as in &quot;3 rooms: 478, 479 and 512&quot;</extracomment>
         <translation type="unfinished">
@@ -17279,57 +17518,57 @@ Label over the value box on the Script data tab of the Configure room window whi
         </translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="1511"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1510"/>
         <source>None</source>
         <extracomment>Placeholder of Configure room&apos;s Room hash field while the room has no hash</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="1513"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1512"/>
         <source>One room at a time</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="1517"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1516"/>
         <source>For games that name their rooms with text instead of a number.</source>
         <extracomment>Caption under the Room hash field of the Configure room window: a game that names its rooms with words rather than numbers gives each room such a name, which scripts keep here and find the room by</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="1519"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1518"/>
         <source>A hash belongs to one room.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="1562"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1561"/>
         <source>Room %1 has this hash now and will lose it.</source>
         <extracomment>Warning under Configure room&apos;s Room hash field when the hash typed in already belongs to another room; %1 is that room&apos;s ID</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="1603"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1602"/>
         <source>No script has kept anything with these rooms.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="1605"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1604"/>
         <source>No script has kept anything with this room.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="1787"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1786"/>
         <source>Choose a row to see its value</source>
         <extracomment>Placeholder of the value box on the Script data tab of the Configure room window while no row of the table above it is chosen</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="1792"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1791"/>
         <source>No value yet</source>
         <extracomment>Placeholder of the value box on the Script data tab of the Configure room window when the chosen row&apos;s value is empty</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/dlgRoomProperties.cpp" line="1818"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1817"/>
         <source>Value of %1, a list of %n</source>
         <extracomment>Label over the value box on the Script data tab of the Configure room window when the value is a JSON list; %1 is the key, %n how many entries the list has</extracomment>
         <translation type="unfinished">
@@ -17337,7 +17576,7 @@ Label over the value box on the Script data tab of the Configure room window whi
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/dlgRoomProperties.cpp" line="1821"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1820"/>
         <source>Value of %1, a table of %n</source>
         <extracomment>Label over the value box on the Script data tab of the Configure room window when the value is a JSON table (object); %1 is the key, %n how many entries the table has</extracomment>
         <translation type="unfinished">
@@ -17345,31 +17584,31 @@ Label over the value box on the Script data tab of the Configure room window whi
         </translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="1824"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1823"/>
         <source>Value of %1</source>
         <extracomment>Label over the value box on the Script data tab of the Configure room window; %1 is the key of the chosen row</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="1419"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1418"/>
         <source>Set border color</source>
         <extracomment>Title for the color picker dialog when selecting a room border color</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="1082"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1081"/>
         <source>Set symbol color</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="801"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="800"/>
         <source>Leave as partially checked to not change the state of the selected rooms.</source>
         <extracomment>Tooltip of two check boxes in the Configure room window, the one for hiding rooms and the one for locking them, shown on either when the selection includes multiple rooms that are not all in the same state, so the box is partially checked.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="834"/>
-        <location filename="../src/dlgRoomProperties.cpp" line="869"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="833"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="868"/>
         <source>%1 (count: %2)</source>
         <extracomment>Format for showing a room symbol with its usage count. %1 is the symbol itself (e.g., &quot;★&quot; or &quot;!&quot;), %2 is the number of rooms using this symbol. Example output: &quot;★ (count: 5)&quot; or &quot;! (count: 12)&quot;. The word &quot;count&quot; and the format can be translated, but ensure the numbers remain clearly associated.
 ----------
@@ -17377,30 +17616,30 @@ Format for showing a room weight with its usage count. %1 is the weight value (e
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="1283"/>
-        <location filename="../src/dlgRoomProperties.cpp" line="1350"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1282"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1349"/>
         <source>Define new room color</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="1306"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1305"/>
         <source>Set room color</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="1750"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1749"/>
         <source>&quot;%1&quot; is already in the table, so this row will not be saved.</source>
         <extracomment>Warning under the table on Configure room&apos;s Script data tab; %1 is a key typed into a new row that an earlier row already has</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.cpp" line="1754"/>
+        <location filename="../src/dlgRoomProperties.cpp" line="1753"/>
         <source>Keys starting with room.ui_ belong to the map, so such a row will not be saved.</source>
         <extracomment>Warning under the table on Configure room&apos;s Script data tab, when a key typed into a new row starts with room.ui_, which the map keeps for itself; do not translate room.ui_</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgRoomProperties.h" line="167"/>
+        <location filename="../src/dlgRoomProperties.h" line="166"/>
         <source>(Multiple values...)</source>
         <translation type="unfinished"></translation>
     </message>
@@ -17471,10 +17710,10 @@ Format for showing a room weight with its usage count. %1 is the weight value (e
 <context>
     <name>dlgTriggerEditor</name>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="838"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="976"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="10221"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="20272"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="837"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="975"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="10220"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="20271"/>
         <source>Triggers</source>
         <extracomment>Accessible name of the editor&apos;s tree of triggers, which screen readers announce when it gets the focus
 ----------
@@ -17482,16 +17721,16 @@ Item types listed beside a folder in the editor&apos;s Folders view, such as &qu
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../src/dlgTriggerEditor.cpp" line="976"/>
         <location filename="../src/dlgTriggerEditor.cpp" line="977"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="978"/>
         <source>Show Triggers</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="857"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1027"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="10245"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="20307"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="856"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1026"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="10244"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="20306"/>
         <source>Buttons</source>
         <extracomment>Accessible name of the editor&apos;s tree of buttons, which screen readers announce when it gets the focus
 ----------
@@ -17499,15 +17738,15 @@ Item types listed beside a folder in the editor&apos;s Folders view, such as &qu
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1027"/>
         <location filename="../src/dlgTriggerEditor.cpp" line="1028"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1029"/>
         <source>Show Buttons</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="847"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="985"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="20279"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="846"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="984"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="20278"/>
         <source>Aliases</source>
         <extracomment>Accessible name of the editor&apos;s tree of aliases, which screen readers announce when it gets the focus
 ----------
@@ -17515,16 +17754,16 @@ Item types listed beside a folder in the editor&apos;s Folders view, such as &qu
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../src/dlgTriggerEditor.cpp" line="985"/>
         <location filename="../src/dlgTriggerEditor.cpp" line="986"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="987"/>
         <source>Show Aliases</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="867"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1003"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="10227"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="20293"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="866"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1002"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="10226"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="20292"/>
         <source>Timers</source>
         <extracomment>Accessible name of the editor&apos;s tree of timers, which screen readers announce when it gets the focus
 ----------
@@ -17532,16 +17771,16 @@ Item types listed beside a folder in the editor&apos;s Folders view, such as &qu
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1003"/>
         <location filename="../src/dlgTriggerEditor.cpp" line="1004"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1005"/>
         <source>Show Timers</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="898"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="994"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="10233"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="20286"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="897"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="993"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="10232"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="20285"/>
         <source>Scripts</source>
         <extracomment>Accessible name of the editor&apos;s tree of scripts, which screen readers announce when it gets the focus
 ----------
@@ -17549,15 +17788,15 @@ Item types listed beside a folder in the editor&apos;s Folders view, such as &qu
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../src/dlgTriggerEditor.cpp" line="994"/>
         <location filename="../src/dlgTriggerEditor.cpp" line="995"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="996"/>
         <source>Show Scripts</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="888"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1012"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="20300"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="887"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1011"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="20299"/>
         <source>Keys</source>
         <extracomment>Accessible name of the editor&apos;s tree of keys, which screen readers announce when it gets the focus
 ----------
@@ -17565,187 +17804,187 @@ Item types listed beside a folder in the editor&apos;s Folders view, such as &qu
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1012"/>
         <location filename="../src/dlgTriggerEditor.cpp" line="1013"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1014"/>
         <source>Show Keybindings</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="878"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1021"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="10922"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="877"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1020"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="10921"/>
         <source>Variables</source>
         <extracomment>Accessible name of the editor&apos;s tree of variables, which screen readers announce when it gets the focus</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1021"/>
         <location filename="../src/dlgTriggerEditor.cpp" line="1022"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1023"/>
         <source>Show Variables</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="17804"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="17803"/>
         <source>Activate</source>
         <extracomment>Script editor toolbar button and tree right-click menu: switches the chosen trigger, alias, script, timer, key or button on</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1104"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15613"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15622"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1103"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15612"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15621"/>
         <source>Copy</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1107"/>
         <location filename="../src/dlgTriggerEditor.cpp" line="1108"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1109"/>
         <source>Copy the trigger/script/alias/etc</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1121"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15614"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15623"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1120"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15613"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15622"/>
         <source>Paste</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1124"/>
         <location filename="../src/dlgTriggerEditor.cpp" line="1125"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1126"/>
         <source>Paste triggers/scripts/aliases/etc from the clipboard</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1197"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1196"/>
         <source>Import</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1203"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1202"/>
         <source>Export</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1245"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15313"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1244"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15312"/>
         <source>Save Profile</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1262"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1261"/>
         <source>Save Profile As</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1050"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1049"/>
         <source>Statistics</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="557"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="556"/>
         <source>new folder</source>
         <extracomment>Accessible description for a newly created folder, shown after the folder name</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="559"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="558"/>
         <source>new item</source>
         <extracomment>Accessible description for a newly created item, shown after the item name</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="566"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="565"/>
         <source>%1 - Editor</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="2096"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="2095"/>
         <source>*** starting new session ***</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1056"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1055"/>
         <source>Debug</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1270"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1269"/>
         <source>Something went wrong loading your Mudlet profile and it could not be loaded. Try loading an older version in &apos;Connect - Options - Profile history&apos;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1312"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1311"/>
         <source>Editor Toolbar - %1 - Actions</source>
         <extracomment>This is the toolbar that is initially placed at the top of the editor.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1433"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1432"/>
         <source>Restore Actions toolbar</source>
         <extracomment>This will restore that toolbar in the editor window, after a user has hidden it or moved it to another docking location or floated it elsewhere.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1603"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1606"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1602"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1605"/>
         <source>Search Options</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1610"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1609"/>
         <source>Case sensitive</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1647"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1646"/>
         <source>Recent searches</source>
         <extracomment>Tooltip on the small chevron at the right of the editor&apos;s search field, which reopens what was searched for before</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1826"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1825"/>
         <source>start of line</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="2468"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="2467"/>
         <source>Drag to reorder this pattern, or move it with %1 and %2</source>
         <extracomment>Tooltip on the grip at the left of one of a trigger&apos;s pattern rows. %1 and %2 are the keyboard shortcuts that do the same thing without the mouse.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="2471"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="2470"/>
         <source>Reorder pattern %1</source>
         <extracomment>Name of a pattern row&apos;s grip as a screen reader speaks it. %1 is the number of the row it belongs to.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="2473"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="2472"/>
         <source>Delete this pattern</source>
         <extracomment>Tooltip on the button that takes one of a trigger&apos;s patterns away</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="2475"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="2474"/>
         <source>Delete pattern %1</source>
         <extracomment>Name of a pattern row&apos;s delete button as a screen reader speaks it. %1 is the number of the row it belongs to.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="2680"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="2679"/>
         <source>Add pattern</source>
         <extracomment>Button under a trigger&apos;s patterns that gives it one more</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="2734"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="2733"/>
         <source>Add another pattern to this trigger</source>
         <extracomment>Tooltip on the button that gives a trigger one more pattern</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/dlgTriggerEditor.cpp" line="2737"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="2736"/>
         <source>A trigger can hold %n pattern(s) at most</source>
         <extracomment>Tooltip on that button once the trigger holds as many patterns as it can. %n is that number.</extracomment>
         <translation type="unfinished">
@@ -17753,56 +17992,56 @@ Item types listed beside a folder in the editor&apos;s Folders view, such as &qu
         </translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="3742"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="3741"/>
         <source>%1 %2</source>
         <extracomment>Read out for a search result heading: %1 is the kind of thing it is (Trigger, Alias...) and %2 its name</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="3760"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="3759"/>
         <source>%1: %2</source>
         <extracomment>Read out for one match inside a search result: %1 is where in the item it is (&quot;Pattern 2&quot;) and %2 the line it is on</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="3808"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="3807"/>
         <source>No matches for %1</source>
         <extracomment>Shown in place of search results when a search found nothing: %1 is what was typed into the search field, in the quotation marks the locale uses</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4082"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4081"/>
         <source>Lua %1:%2</source>
         <extracomment>Where in an item a search match is: %1 is the line number in its Lua code and %2 the column on that line</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4125"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4124"/>
         <source>Command (down)</source>
         <extracomment>Where in a push-down button a search match is: the command it sends when pushed down</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4135"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4134"/>
         <source>Command (up)</source>
         <extracomment>Where in a push-down button a search match is: the command it sends when let back up</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4154"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4153"/>
         <source>Style %1:%2</source>
         <extracomment>Where in a button a search match is: %1 is the line number in its stylesheet and %2 the column on that line</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4209"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4208"/>
         <source>Event</source>
         <extracomment>Where in a script a search match is: one of the events it is registered for</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="2477"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4321"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="2476"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4320"/>
         <source>Pattern %1</source>
         <extracomment>Name of a pattern row&apos;s text field as a screen reader speaks it. %1 is the number of the row it belongs to.
 ----------
@@ -17810,178 +18049,178 @@ Where in a trigger a search match is: %1 is which of its patterns</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="5644"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="5643"/>
         <source>%1 cannot be moved</source>
         <extracomment>Screen reader announcement when an editor move shortcut is used on the tree&apos;s heading or on a module&apos;s own folder; %1 is the row&apos;s name</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="5667"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="5666"/>
         <source>%1 is already at the top of its group</source>
         <extracomment>Screen reader announcement when the editor&apos;s Move Up shortcut is used on an item already first in its group; %1 is the item&apos;s name</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="5673"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="5672"/>
         <source>Moved %1 above %2</source>
         <extracomment>Screen reader announcement after an item in the editor&apos;s tree is moved up; %1 is its name, %2 the item it now sits above</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="5678"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="5677"/>
         <source>%1 is already at the bottom of its group</source>
         <extracomment>Screen reader announcement when the editor&apos;s Move Down shortcut is used on an item already last in its group; %1 is the item&apos;s name</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="5685"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="5684"/>
         <source>Moved %1 below %2</source>
         <extracomment>Screen reader announcement after an item in the editor&apos;s tree is moved down; %1 is its name, %2 the item it now sits below</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="5691"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="5690"/>
         <source>%1 is not in a group</source>
         <extracomment>Screen reader announcement when the editor&apos;s Move Out of Group shortcut is used on an item in no group; %1 is the item&apos;s name</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="5699"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="5698"/>
         <source>Moved %1 out of %2</source>
         <extracomment>Screen reader announcement after an item in the editor&apos;s tree is moved out of a group; %1 is its name, %2 the group it left</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="5707"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="5706"/>
         <source>There is no group just above %1</source>
         <extracomment>Screen reader announcement when the editor&apos;s Move Into Group Above shortcut is used on an item with no group just above it; %1 is the item&apos;s name</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="5714"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="5713"/>
         <source>Moved %1 into %2</source>
         <extracomment>Screen reader announcement after an item in the editor&apos;s tree is moved into a group; %1 is its name, %2 the group it is now in</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="5725"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="5724"/>
         <source>%1 was not moved, as its changes could not be saved</source>
         <extracomment>Screen reader announcement when an editor move shortcut is refused because the item&apos;s changes could not be saved; %1 is the item&apos;s name</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="6438"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="6437"/>
         <source>New trigger group</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="6438"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="6437"/>
         <source>New trigger</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="6542"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="6541"/>
         <source>New timer group</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="6542"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="6541"/>
         <source>New timer</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="6699"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="6698"/>
         <source>New key group</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="6699"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="8640"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="8647"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="8661"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15009"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="6698"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="8639"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="8646"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="8660"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15008"/>
         <source>New key</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="6787"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="7710"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="6786"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="7709"/>
         <source>New alias group</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="6787"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="7710"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="7712"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="6786"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="7709"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="7711"/>
         <source>New alias</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="6880"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="6879"/>
         <source>New menu</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="6880"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="6879"/>
         <source>New button</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="6922"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="6921"/>
         <source>New toolbar</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="7006"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="7005"/>
         <source>New script group</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="7006"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="7005"/>
         <source>New script</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="7794"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="7793"/>
         <source>Alias &lt;em&gt;%1&lt;/em&gt; has an infinite loop - substitution matches its own pattern. Please fix it - this alias isn&apos;t good as it&apos;ll call itself forever.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="8536"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="9860"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="8535"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="9859"/>
         <source>Checked variables will be saved and loaded with your profile.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="8793"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="8792"/>
         <source>match on the prompt line</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="8797"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="8796"/>
         <source>match on the prompt line (disabled)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="8798"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="8797"/>
         <source>A Go-Ahead (GA) signal from the game is required to make this feature work</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="9154"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="9153"/>
         <source>Foreground color ignored</source>
         <extracomment>Color trigger ignored foreground color button</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="356"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="355"/>
         <source>How to add a new alias from the input line</source>
         <extracomment>Name of a selectable option for the Alias intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="359"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="396"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="358"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="395"/>
         <source>There are a &lt;a href=&apos;https://forums.mudlet.org/viewtopic.php?f=6&amp;t=22609&apos;&gt;couple&lt;/a&gt; of &lt;a href=&apos;https://forums.mudlet.org/viewtopic.php?f=6&amp;t=16462&apos;&gt;packages&lt;/a&gt; that can help you.</source>
         <extracomment>Help contents of a selectable option for the Alias intro
 ----------
@@ -17989,51 +18228,62 @@ Help contents of a selectable option for the Trigger intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="364"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="363"/>
         <source>My greetings</source>
         <extracomment>Part of the Alias intro, code example for an alias - This is the name of the alias which reacts on the player typing &quot;hi&quot; by saying &quot;Greetings, traveller!&quot; in game.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="366"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="365"/>
         <source>hi</source>
         <extracomment>Part of the Alias intro, code example for an alias - This is the text input from the player which will be reacted on by saying &quot;Greetings, traveller!&quot; in game.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="368"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="367"/>
         <source>say Greetings, traveller!</source>
         <extracomment>Part of the Alias intro, code example for an alias - This is the command that Mudlet will send to the game after the player typed &quot;hi&quot;.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="370"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="369"/>
         <source>We said hi!</source>
         <extracomment>Part of the Alias intro, code example for an alias - This is the confirmation text shown to the player after they typed &quot;hi&quot; and we said &quot;Greetings, traveller!&quot; in game.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="373"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="408"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="433"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="458"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="478"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="500"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="526"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="372"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="407"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="432"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="457"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="477"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="499"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="525"/>
         <source>Where to find more information</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="375"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="410"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="435"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="502"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="374"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="409"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="434"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="501"/>
         <source>Watch a &lt;a href=&apos;%1&apos;&gt;video demonstration&lt;/a&gt; of the basic functionality.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="377"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="376"/>
         <source>Read the &lt;a href=&apos;http://wiki.mudlet.org/w/Manual:Introduction#Aliases&apos;&gt;Introduction to Aliases&lt;/a&gt; for a detailed overview.</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/dlgTriggerEditor.cpp" line="377"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="412"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="437"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="460"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="480"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="504"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="528"/>
+        <source>Do you maybe have any other suggestions, questions or doubts?</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -18044,155 +18294,144 @@ Help contents of a selectable option for the Trigger intro</extracomment>
         <location filename="../src/dlgTriggerEditor.cpp" line="481"/>
         <location filename="../src/dlgTriggerEditor.cpp" line="505"/>
         <location filename="../src/dlgTriggerEditor.cpp" line="529"/>
-        <source>Do you maybe have any other suggestions, questions or doubts?</source>
-        <translation type="unfinished"></translation>
-    </message>
-    <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="379"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="414"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="439"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="462"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="482"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="506"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="530"/>
         <source>Join our community on &lt;a href=&apos;https://www.mudlet.org/chat&apos;&gt;Discord&lt;/a&gt; or in &lt;a href=&apos;https://forums.mudlet.org/&apos;&gt;Mudlet forums&lt;/a&gt; - See you there!</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="393"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="392"/>
         <source>How to add a new trigger from the input line</source>
         <extracomment>Name of a selectable option for the Trigger intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="398"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="397"/>
         <source>Triggers can also be defined from the input line in the main profile window like this:</source>
         <extracomment>Part of the Trigger intro - This introductory text will be followed by a Lua code example for a trigger.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="401"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="400"/>
         <source>My drink trigger</source>
         <extracomment>Part of the Trigger intro, code example for a trigger - This is the name of the trigger which reacts on &quot;You are thirsty&quot; with &quot;drink water&quot;.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="403"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="402"/>
         <source>You are thirsty.</source>
         <extracomment>Part of the Trigger intro, code example for a trigger - This is the text from game which will be triggered on, and reacted to with &quot;drink water&quot;.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="405"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="404"/>
         <source>drink water</source>
         <extracomment>Part of the Trigger intro, code example for a trigger - This is the command sent to game after we triggered on text &quot;You are thirsty.&quot; from game.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="412"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="411"/>
         <source>Read the &lt;a href=&apos;http://wiki.mudlet.org/w/Manual:Introduction#Triggers&apos;&gt;Introduction to Triggers&lt;/a&gt; for a detailed overview.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="437"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="436"/>
         <source>Read the &lt;a href=&apos;http://wiki.mudlet.org/w/Manual:Introduction#Scripts&apos;&gt;Introduction to Scripts&lt;/a&gt; for a detailed overview.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="453"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="452"/>
         <source>How to add a new timer from the input line</source>
         <extracomment>Name of a selectable option for the Timer intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="460"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="459"/>
         <source>Read the &lt;a href=&apos;http://wiki.mudlet.org/w/Manual:Introduction#Timers&apos;&gt;Introduction to Timers&lt;/a&gt; for a detailed overview.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="480"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="479"/>
         <source>Read the &lt;a href=&apos;http://wiki.mudlet.org/w/Manual:Introduction#Buttons&apos;&gt;Introduction to Buttons&lt;/a&gt; for a detailed overview.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="495"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="494"/>
         <source>How to add a new keybinding from the input line</source>
         <extracomment>Name of a selectable option for the Keys intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="504"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="503"/>
         <source>Read the &lt;a href=&apos;http://wiki.mudlet.org/w/Manual:Introduction#Keybindings&apos;&gt;Introduction to Keybindings&lt;/a&gt; for a detailed overview.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="521"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="520"/>
         <source>How to add a new variable from the input line</source>
         <extracomment>Name of a selectable option for the Variable intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="528"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="527"/>
         <source>Read the &lt;a href=&apos;http://wiki.mudlet.org/w/Manual:Introduction#Variables&apos;&gt;Introduction to Variables&lt;/a&gt; for a detailed overview.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="561"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="560"/>
         <source>package item</source>
         <extracomment>Accessible description indicating an item belongs to a package, shown after the item name. Keep short, as it&apos;s appended to other descriptions like &quot;activated, package item&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="563"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="562"/>
         <source>will not fire, key in use</source>
         <extracomment>Accessible description for a key binding whose key one of Mudlet&apos;s own shortcuts or an add-on command gets first, shown after the item name. Keep short, as it&apos;s appended to other descriptions like &quot;activated, will not fire, key in use&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="728"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15609"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15618"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="727"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15608"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15617"/>
         <source>Undo</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="741"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15610"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15619"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="740"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15609"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15618"/>
         <source>Redo</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="756"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="2273"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="755"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="2272"/>
         <source>Undo: %1 (%2)</source>
         <extracomment>Tooltip for undo action. %1 is the action being undone (e.g., &quot;Activate trigger &quot;foo&quot;&quot;), %2 is the keyboard shortcut</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="761"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="2284"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="760"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="2283"/>
         <source>Undo (%1)</source>
         <extracomment>Tooltip for undo action when no specific action. %1 is the keyboard shortcut</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="770"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="2278"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="769"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="2277"/>
         <source>Redo: %1 (%2)</source>
         <extracomment>Tooltip for redo action. %1 is the action being redone (e.g., &quot;Activate trigger &quot;foo&quot;&quot;), %2 is the keyboard shortcut</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="775"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="2287"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="774"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="2286"/>
         <source>Redo (%1)</source>
         <extracomment>Tooltip for redo action when no specific action. %1 is the keyboard shortcut</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="906"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1037"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="905"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1036"/>
         <source>Folders</source>
         <extracomment>Accessible name of the editor&apos;s Folders view, which lists every item type grouped by folder
 ----------
@@ -18200,522 +18439,522 @@ Row of the editor&apos;s sidebar that shows every item type together, grouped by
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1039"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1038"/>
         <source>Show triggers, aliases, scripts, timers, keys and buttons together, grouped by folder</source>
         <extracomment>Status tip for the editor&apos;s Folders view button</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1060"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1059"/>
         <source>Show/Hide Debug Console (%1) -&gt; system will be &lt;b&gt;&lt;i&gt;slower&lt;/i&gt;&lt;/b&gt;.</source>
         <extracomment>%1 is a keyboard shortcut, e.g. &apos;Ctrl+0&apos; on Windows/Linux or &apos;⌘0&apos; on macOS</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1209"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1208"/>
         <source>Create Module</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1623"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1622"/>
         <source>Whole word</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1625"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1624"/>
         <source>Only match whole words</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="2565"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="2564"/>
         <source>Text to find (anywhere in the game output)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="2567"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="2566"/>
         <source>Text to find (as a regular expression pattern)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="2569"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="2568"/>
         <source>Text to find (from beginning of the line)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="2571"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="2570"/>
         <source>Exact line to match</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="2573"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="2572"/>
         <source>Lua code to run (return true to match)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="5616"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="5615"/>
         <source>move items</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="6648"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="6647"/>
         <source>table_variable</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="6648"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="6647"/>
         <source>variable_name</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="12440"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="12439"/>
         <source>This item is part of a package. To best preserve your changes, copy this item before editing as package upgrades may overwrite modifications.</source>
         <extracomment>Warning banner shown in the editor when the item being looked at came from a package</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="8300"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="8299"/>
         <source>&quot;%1&quot; was not renamed: another member of the same table already has that name, or this variable&apos;s key is a table or a function, which has no name to change.</source>
         <extracomment>Warning shown in the editor&apos;s Variables view when a rename could not be carried out. %1 is the name the variable keeps.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="9158"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="9157"/>
         <source>Default foreground color</source>
         <extracomment>Color trigger default foreground color button</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="9162"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="9161"/>
         <source>Foreground color [ANSI %1]</source>
         <extracomment>Color trigger ANSI foreground color button</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="9168"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="9167"/>
         <source>Background color ignored</source>
         <extracomment>Color trigger ignored background color button</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="9172"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="9171"/>
         <source>Default background color</source>
         <extracomment>Color trigger default background color button</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="9176"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="9175"/>
         <source>Background color [ANSI %1]</source>
         <extracomment>Color trigger ANSI background color button</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="9355"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="9359"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15061"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15108"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15781"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15783"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="9354"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="9358"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15060"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15107"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15780"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15782"/>
         <source>keep</source>
         <extracomment>Keep the existing colour on matches to highlight. Use shortest word possible so it fits on the button</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="12449"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="12448"/>
         <source>Package item. Copy before editing to preserve changes.</source>
         <extracomment>First-time educational message for screen reader users about package items</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="10239"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="10238"/>
         <source>Aliases - Input Triggers</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="347"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="346"/>
         <source>Aliases react on user input.</source>
         <extracomment>Headline for the Alias intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="351"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="350"/>
         <source>&lt;ol&gt;&lt;li&gt;Click on &apos;Add Alias&apos; in the toolbar above.&lt;/li&gt;&lt;li&gt;Define an input &lt;strong&gt;pattern&lt;/strong&gt; either literally or with a Perl regular expression.&lt;/li&gt;&lt;li&gt;Define a &apos;substitution&apos; &lt;strong&gt;command&lt;/strong&gt; to send to the game in clear text &lt;strong&gt;instead of the alias pattern&lt;/strong&gt;, or write a script for more complicated needs.&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Activate&lt;/strong&gt; the alias.&lt;/li&gt;&lt;/ol&gt;</source>
         <extracomment>Help contents of a selectable option for the Alias intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="361"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="360"/>
         <source>Aliases can also be defined from the input line in the main profile window like this:</source>
         <extracomment>Part of the Alias intro - This introductory text will be followed by a Lua code example for an alias.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="372"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="371"/>
         <source>You can now greet by typing &apos;hi&apos;.</source>
         <extracomment>Part of the Alias intro - This is the conclusion after the code example for an alias which reacts on the player typing &quot;hi&quot; by saying &quot;Greetings, traveller!&quot; in game.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="387"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="386"/>
         <source>&lt;ol&gt;&lt;li&gt;Click on &apos;Add Trigger&apos; in the toolbar above.&lt;/li&gt;&lt;li&gt;Define a &lt;strong&gt;pattern&lt;/strong&gt; that you want to trigger on.&lt;/li&gt;&lt;li&gt;Select the appropriate pattern &lt;strong&gt;type&lt;/strong&gt;.&lt;/li&gt;&lt;li&gt;Define a clear text &lt;strong&gt;command&lt;/strong&gt; that you want to send to the game if the trigger finds the pattern in the text from the game, or write a script for more complicated needs.&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Activate&lt;/strong&gt; the trigger.&lt;/li&gt;&lt;/ol&gt;</source>
         <extracomment>Help contents of a selectable option for the Trigger intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="407"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="406"/>
         <source>This will keep you refreshed.</source>
         <extracomment>Part of the Trigger intro - This is the conclusion after the code example for a trigger which reacts on &quot;You are thirsty&quot; with &quot;drink water&quot;.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="422"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="421"/>
         <source>&lt;ol&gt;&lt;li&gt;Click on &apos;Add Script&apos; in the toolbar above.&lt;/li&gt;&lt;li&gt;Enter a script in the box below. You can for example define &lt;strong&gt;functions&lt;/strong&gt; to be called by other triggers, aliases, etc.&lt;/li&gt;&lt;li&gt;If you write lua &lt;strong&gt;commands&lt;/strong&gt; without defining a function, they will be run on Mudlet startup and each time you open the script for editing.&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Activate&lt;/strong&gt; the script.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;&lt;strong&gt;Note:&lt;/strong&gt; Scripts are run automatically when viewed, even if they are deactivated.&lt;/p&gt;</source>
         <extracomment>Help contents of a selectable option for the Script intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="447"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="446"/>
         <source>&lt;ol&gt;&lt;li&gt;Click on &apos;Add Timer&apos; in the toolbar above.&lt;/li&gt;&lt;li&gt;Define the &lt;strong&gt;timespan&lt;/strong&gt; after which the timer should react in this format: hours : minutes : seconds.&lt;/li&gt;&lt;li&gt;Define a clear text &lt;strong&gt;command&lt;/strong&gt; that you want to send to the game when the time has passed, or write a script for more complicated needs.&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Activate&lt;/strong&gt; the timer.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;&lt;strong&gt;Note:&lt;/strong&gt; If you want the timer to react only once and not regularly, use the Lua tempTimer() function instead.&lt;/p&gt;</source>
         <extracomment>Help contents of a selectable option for the Timer intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="455"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="454"/>
         <source>&lt;p&gt;Timers can also be defined from the input line in the main profile window like this:&lt;/p&gt;&lt;p&gt;&lt;code&gt;lua tempTimer(3, function() echo(&amp;quot;hello!\n&amp;quot;) end)&lt;/code&gt;&lt;/p&gt;&lt;p&gt;This will greet you exactly 3 seconds after it was made.&lt;/p&gt;</source>
         <extracomment>Help contents of a selectable option for the Timer intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="470"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="469"/>
         <source>&lt;ol&gt;&lt;li&gt;Click on &apos;Add Button&apos; in the toolbar above. A button added at the top level gets a new &lt;strong&gt;toolbar&lt;/strong&gt; to hold it.&lt;/li&gt;&lt;li&gt;Use &apos;Add Toolbar or Menu&apos; for more toolbars, or for &lt;strong&gt;menus&lt;/strong&gt; and sub-menus inside a toolbar.&lt;/li&gt;&lt;li&gt;Define a &lt;strong&gt;command&lt;/strong&gt; or script to execute when pressed.&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Activate&lt;/strong&gt; the button, and the toolbar or menu it is in.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;&lt;strong&gt;Note:&lt;/strong&gt; Deactivated items are hidden, including all items they contain.&lt;/p&gt;&lt;p&gt;&lt;strong&gt;Push-down buttons:&lt;/strong&gt; Can define separate commands for press/release. Use getButtonState() to check state.&lt;/p&gt;</source>
         <extracomment>Help contents of a selectable option for the Button intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="490"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="489"/>
         <source>&lt;ol&gt;&lt;li&gt;Click on &apos;Add Key&apos; in the toolbar above.&lt;/li&gt;&lt;li&gt;Click the key binding field marked &lt;strong&gt;&apos;Click to set&apos;&lt;/strong&gt; and then press your key combination, e.g. including modifier keys like Control, Shift, etc.&lt;/li&gt;&lt;li&gt;Define a clear text &lt;strong&gt;command&lt;/strong&gt; that you want to send to the game if the key is pressed, or write a script for more complicated needs.&lt;/li&gt;&lt;li&gt;&lt;strong&gt;Activate&lt;/strong&gt; the new key binding.&lt;/li&gt;&lt;/ol&gt;</source>
         <extracomment>Help contents of a selectable option for the Keys intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="497"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="496"/>
         <source>&lt;p&gt;Keys can be defined from the input line in the main profile window like this:&lt;/p&gt;&lt;p&gt;&lt;code&gt;lua permKey(&amp;quot;my jump key&amp;quot;, &amp;quot;&amp;quot;, mudlet.key.F8, [[send(&amp;quot;jump&amp;quot;)]])&lt;/code&gt;&lt;/p&gt;&lt;p&gt;Pressing F8 will make you jump.&lt;/p&gt;</source>
         <extracomment>Help contents of a selectable option for the Keys intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="514"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="513"/>
         <source>&lt;ol&gt;&lt;li&gt;Click on &apos;Add Variable&apos; in the toolbar above. To add a table instead click &apos;Add Lua table&apos;.&lt;/li&gt;&lt;li&gt;Select type of variable value (can be a string, integer, boolean)&lt;/li&gt;&lt;li&gt;Enter the value you want to store in this variable.&lt;/li&gt;&lt;li&gt;If you want to keep the variable in your next Mudlet sessions, check the checkbox in the list of variables to the left.&lt;/li&gt;&lt;li&gt;To remove a variable manually, set it to &apos;nil&apos; or click on &apos;Delete Variable&apos; in the toolbar above.&lt;/li&gt;&lt;/ol&gt;&lt;p&gt;&lt;strong&gt;Note:&lt;/strong&gt; Variables created here won&apos;t be saved when Mudlet shuts down unless you check their checkbox in the list of variables to the left. You could also create scripts with the variables instead.&lt;/p&gt;</source>
         <extracomment>Help contents of a selectable option for the Variable intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1200"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1199"/>
         <source>&lt;p&gt;Install a package from a .mpackage, .zip or .xml file into this profile&lt;/p&gt;</source>
         <extracomment>Tooltip of the script editor toolbar&apos;s Import button</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1206"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1205"/>
         <source>&lt;p&gt;Save the selected item, with everything in it if it is a group, as an .xml file&lt;/p&gt;</source>
         <extracomment>Tooltip of the script editor toolbar&apos;s Export button</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1216"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1215"/>
         <source>&lt;p&gt;Bundle the selected items into a module (.mpackage) in this profile&apos;s folder and install it here as a module&lt;/p&gt;&lt;p&gt;Its arrow opens the Package Exporter, to make a package to share, and the Package and Module Managers&lt;/p&gt;</source>
         <extracomment>Tooltip of the script editor toolbar&apos;s Create Module button, whose arrow opens a menu with the Package Exporter, Package Manager and Module Manager</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1221"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1220"/>
         <source>Package Exporter</source>
         <extracomment>Item in the menu of the script editor&apos;s Create Module button, opening the tool that makes a package to share</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1229"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1228"/>
         <source>Package Manager</source>
         <extracomment>Item in the menu of the script editor&apos;s Create Module button, opening the manager of the profile&apos;s packages</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1237"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1236"/>
         <source>Module Manager</source>
         <extracomment>Item in the menu of the script editor&apos;s Create Module button, opening the manager of the profile&apos;s modules</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1290"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1289"/>
         <source>Tab indents. Press %1 for the next part of the editor or %2 for the previous one.</source>
         <extracomment>Accessible description of the editor&apos;s code pane and of a button&apos;s stylesheet field, read by a screen reader. %1 and %2 are the shortcuts that move the keyboard to the next and the previous part of the editor, such as Ctrl+Tab and Ctrl+Shift+Tab.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1601"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1600"/>
         <source>Search items</source>
         <extracomment>Accessible name of the editor&apos;s search field, which searches the profile&apos;s own triggers, aliases, scripts and the rest</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1619"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1618"/>
         <source>Search variables from every view (slower). The Variables view always searches them.</source>
         <extracomment>Tooltip on &quot;Include variables&quot; in the menu behind the magnifier of the editor&apos;s search field, also shown on the &quot;Search variables too&quot; row of the search results</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1751"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1750"/>
         <source>Show functions</source>
         <extracomment>Switch over the editor&apos;s Variables tree that lists the variables holding a Lua function, or leaves them out</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1753"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1752"/>
         <source>Lists the variables that hold a Lua function. A function cannot be edited here or kept with the profile.</source>
         <extracomment>Tooltip on the &quot;Show functions&quot; switch over the editor&apos;s Variables tree</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="2479"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="2478"/>
         <source>Pattern %1 type</source>
         <extracomment>Name of the dropdown that sets what kind of pattern a row holds, as a screen reader speaks it. %1 is the number of the row it belongs to.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="2481"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="2480"/>
         <source>Pattern %1 lines</source>
         <extracomment>Name of the number box a line spacer pattern shows in place of a text field, holding how many lines go by before the next pattern is looked for, as a screen reader speaks it. %1 is the number of the row it belongs to.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="3819"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="3818"/>
         <source>Search variables too</source>
         <extracomment>Clickable last row of the editor&apos;s search results when variables were left out of the search; clicking it turns on &quot;Include variables&quot; and searches again</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="10251"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="10250"/>
         <source>Key Bindings</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="10981"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="10980"/>
         <source>%1 hidden</source>
         <extracomment>Quiet reading beside the &quot;Show hidden variables&quot; switch over the editor&apos;s Variables tree, saying how many variables are hidden right now. %1 is that count.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="10983"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="10982"/>
         <source>Show hidden variables (%1)</source>
         <extracomment>Accessible name of the &quot;Show hidden variables&quot; switch over the editor&apos;s Variables tree, said with how many variables are hidden right now. %1 is that count.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11416"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11415"/>
         <source>Autosaved %1</source>
         <extracomment>Editor status bar, trailing edge. %1 is a time of day in the player&apos;s own format.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11685"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11684"/>
         <source>Add Trigger</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11686"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11685"/>
         <source>Add new trigger</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11687"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11686"/>
         <source>Add Trigger Group</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11688"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11687"/>
         <source>Add new group of triggers</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11689"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11688"/>
         <source>Delete Trigger</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11690"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11689"/>
         <source>Delete the selected trigger</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11691"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11690"/>
         <source>Save Trigger</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11696"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11695"/>
         <source>Add Timer</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11697"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11696"/>
         <source>Add new timer</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11698"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11697"/>
         <source>Add Timer Group</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11699"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11698"/>
         <source>Add new group of timers</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11700"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11699"/>
         <source>Delete Timer</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11701"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11700"/>
         <source>Delete the selected timer</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11702"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11701"/>
         <source>Save Timer</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11707"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11706"/>
         <source>Add Alias</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11708"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11707"/>
         <source>Add new alias</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11709"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11708"/>
         <source>Add Alias Group</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11710"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11709"/>
         <source>Add new group of aliases</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11711"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11710"/>
         <source>Delete Alias</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11712"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11711"/>
         <source>Delete the selected alias</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11713"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11712"/>
         <source>Save Alias</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11718"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11717"/>
         <source>Add Script</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11719"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11718"/>
         <source>Add new script</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11720"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11719"/>
         <source>Add Script Group</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11721"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11720"/>
         <source>Add new group of scripts</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11722"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11721"/>
         <source>Delete Script</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11723"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11722"/>
         <source>Delete the selected script</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11724"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11723"/>
         <source>Save Script</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11729"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11728"/>
         <source>Add Button</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11730"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11729"/>
         <source>Add new button</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11731"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11730"/>
         <source>Add Toolbar or Menu</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11732"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11731"/>
         <source>Add a Toolbar (top level) or Menu (lower levels) to contain menus or buttons</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11733"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11732"/>
         <source>Delete Button, Menu or Toolbar</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11734"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11733"/>
         <source>Delete the selected button, menu or toolbar</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11735"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11734"/>
         <source>Save item</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11737"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11736"/>
         <source>Apply button/menu/toolbar changes (does not save to disk).</source>
         <extracomment>Status tip for saving button changes</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="12277"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="12276"/>
         <source>&lt;p&gt;&quot;%1&quot; could not be switched on: %2&lt;/p&gt;&lt;p&gt;Fix that, then switch it on again.&lt;/p&gt;</source>
         <extracomment>Editor banner when an item could not be switched on. %1 is the item&apos;s name, %2 the reason the item gave, such as a pattern that is not valid.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="12283"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="12282"/>
         <source>line %1</source>
         <extracomment>Link in the editor banner that jumps to the script line with the error. %1 is the line number.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="12285"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="12284"/>
         <source>&lt;p&gt;&quot;%1&quot; could not be switched on: %2: %3&lt;/p&gt;&lt;p&gt;Fix that, then switch it on again.&lt;/p&gt;</source>
         <extracomment>Editor banner when an item whose script has an error was switched on. %1 is the item&apos;s name, %2 a link reading &quot;line 12&quot;, %3 what the Lua compiler said about that line (in English).</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/dlgTriggerEditor.cpp" line="12897"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="12896"/>
         <source>Replaced %n match(es)</source>
         <extracomment>Shown for a moment in the script editor&apos;s status bar after Replace all in the code&apos;s find bar. %n is how many matches were replaced, which can be 0.</extracomment>
         <translation type="unfinished">
@@ -18723,33 +18962,33 @@ Row of the editor&apos;s sidebar that shows every item type together, grouped by
         </translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="14620"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="14619"/>
         <source>&lt;p&gt;Your unsaved edit was kept when the editor reloaded, but it has an error: %1&lt;/p&gt;</source>
         <extracomment>Editor banner after the editor reloaded (for a package or module change, or all scripts being recompiled) and saved the open, unsaved edit, which has an error. %1 is the error.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="14977"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="14976"/>
         <source>No key chosen</source>
         <extracomment>Stands in the key binding field for a key that answers no keystroke yet, and names such a key</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15508"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15507"/>
         <source>Search options</source>
         <extracomment>Tooltip on the magnifier at the left of the editor&apos;s search field while no search option is set</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15511"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15510"/>
         <source>Search options: %1</source>
         <extracomment>Tooltip on that magnifier once options are set. %1 is the list of them, already in the reader&apos;s language.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15919"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15922"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15939"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15918"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15921"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15938"/>
         <source>Options</source>
         <extracomment>Button on the head row of a trigger form that shows or hides the trigger&apos;s options
 ----------
@@ -18759,158 +18998,158 @@ Word leading the one row of a trigger form that holds everything about the trigg
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15924"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15923"/>
         <source>Show or hide the trigger&apos;s options: how it matches, how long it keeps firing, its sound and its highlight.</source>
         <extracomment>Tooltip on that button</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15958"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15957"/>
         <source>Match</source>
         <extracomment>Word before the Any / All segments on a trigger&apos;s options strip</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15966"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15965"/>
         <source>Any</source>
         <extracomment>One of a trigger&apos;s two matching modes, on a segment of a two-part control led by the word &quot;Match&quot;: the trigger fires as soon as any one of its patterns matches. One word, since it is read as &quot;Match Any&quot;; the full name a screen reader hears is set below.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15970"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15969"/>
         <source>All</source>
         <extracomment>The other matching mode, on the second segment of that control: the trigger fires only once every pattern has matched. One word, read as &quot;Match All&quot;.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15973"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15972"/>
         <source>Any pattern</source>
         <extracomment>Accessible name of the &quot;Any&quot; segment, said in full because a screen reader reaches it without the word &quot;Match&quot; beside it</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15975"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15974"/>
         <source>The trigger fires when any one of its patterns matches.</source>
         <extracomment>Tooltip on the &quot;Any&quot; segment of a trigger&apos;s matching mode</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15978"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15977"/>
         <source>All patterns</source>
         <extracomment>Accessible name of the &quot;All&quot; segment, said in full for the same reason</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15980"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15979"/>
         <source>Every pattern must match, within the lines set beside this, before the trigger fires. Captures go to multimatches.</source>
         <extracomment>Tooltip on the &quot;All&quot; segment of a trigger&apos;s matching mode</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16003"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16002"/>
         <source>Lines all the patterns must match within</source>
         <extracomment>Accessible name of the box holding how many lines a trigger&apos;s patterns must all match within</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16005"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16004"/>
         <source>How many lines after the first match the other patterns may still match on. 0 means the same line.</source>
         <extracomment>Tooltip on that box</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16007"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16006"/>
         <source>within %1 lines</source>
         <extracomment>Completes the matching mode chosen beside it - all patterns must match - by saying how many lines they have to match within. %1 is replaced by a number box, and the words around it may be reordered to put it wherever the language needs it.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16012"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16011"/>
         <source>Every occurrence</source>
         <extracomment>Trigger option, was called &quot;match all&quot;: the script runs once for every place in the line the pattern matches, rather than once for the first. Kept short for the options strip; the full name a screen reader hears is set below.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16015"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16014"/>
         <source>Every occurrence in a line</source>
         <extracomment>Accessible name of that option, said in full</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16017"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16016"/>
         <source>Fire once for each place the pattern matches on a line, not only the first.</source>
         <extracomment>Tooltip on that option</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16023"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16022"/>
         <source>Lines to keep firing for after a match</source>
         <extracomment>Accessible name of the box holding how many more lines a trigger keeps firing for</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16025"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16024"/>
         <source>After a match, keep running this trigger&apos;s script on the next lines too.</source>
         <extracomment>Tooltip on that box</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16027"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16026"/>
         <source>Keep firing %1 more lines</source>
         <extracomment>%1 is replaced by a number box holding how many extra lines the trigger keeps firing for, past the one it matched on. The words around it may be reordered to put it wherever the language needs it.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16033"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16032"/>
         <source>Only pass matches</source>
         <extracomment>Trigger option, was called &quot;only pass matches&quot;: the trigger&apos;s children see only the part of the line its pattern matched. Kept short for the options strip; the full name a screen reader hears is set below.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16036"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16035"/>
         <source>Only pass matches to children</source>
         <extracomment>Accessible name of that option, said in full</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16038"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16037"/>
         <source>Child triggers see only the text that matched, not the whole line.</source>
         <extracomment>Tooltip on that option</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16045"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16044"/>
         <source>Sound</source>
         <extracomment>Trigger option: a sound file is played whenever the trigger fires. One word, since the field naming the file stands beside it; the full name a screen reader hears is set below.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16048"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16047"/>
         <source>Play a sound</source>
         <extracomment>Accessible name of that option, said in full</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16050"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16049"/>
         <source>Play a sound file whenever the trigger fires.</source>
         <extracomment>Tooltip on that option</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16059"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16058"/>
         <source>No sound file</source>
         <extracomment>Stands in the sound file field for a trigger that plays no sound file yet</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16062"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16061"/>
         <source>Sound file</source>
         <extracomment>Accessible name of the field naming the sound file a trigger plays</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16064"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16790"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16063"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16789"/>
         <source>Choose the sound file to play. Choosing one turns the sound on.</source>
         <extracomment>Tooltip on that field, which opens the file chooser when it is clicked
 ----------
@@ -18918,216 +19157,216 @@ Tooltip on the sound file field, which opens the file chooser when it is clicked
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16068"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16067"/>
         <source>Remove the sound file</source>
         <extracomment>Accessible name of the cross that takes the sound file off a trigger</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16070"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16069"/>
         <source>Forget the sound file.</source>
         <extracomment>Tooltip on that cross</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16084"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16083"/>
         <source>Highlight</source>
         <extracomment>Trigger option: the text the trigger matched is redrawn in the colours beside this. One word, since the two wells stand beside it; the full name a screen reader hears is set below.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16087"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16086"/>
         <source>Highlight matches</source>
         <extracomment>Accessible name of that option, said in full</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16089"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16088"/>
         <source>Recolour the matched text where it appears in the console.</source>
         <extracomment>Tooltip on that option</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16092"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16091"/>
         <source>Foreground colour</source>
         <extracomment>Accessible name of the well holding the colour a trigger&apos;s matched text is drawn in</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16094"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16093"/>
         <source>The ink the matched text is drawn in. Choose Keep in the picker to leave the game&apos;s own.</source>
         <extracomment>Tooltip on that well</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16097"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16096"/>
         <source>Background colour</source>
         <extracomment>Accessible name of the well holding the colour drawn behind a trigger&apos;s matched text</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16099"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16098"/>
         <source>The colour behind the matched text. Choose Keep in the picker to leave the game&apos;s own.</source>
         <extracomment>Tooltip on that well</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16113"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16112"/>
         <source>Add a second pattern to combine them.</source>
         <extracomment>Caption on a trigger&apos;s options strip, shown while the trigger has only one pattern and the Any / All choice is therefore greyed out</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16254"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16253"/>
         <source>Not seen in this profile yet</source>
         <extracomment>Tooltip on one event in a script&apos;s row of events, when nothing the editor knows of - Mudlet, the game or a script in this profile - raises or listens for it</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16308"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16307"/>
         <source>Hours</source>
         <extracomment>Accessible name of the hours field of a timer&apos;s interval</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16310"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16309"/>
         <source>Minutes</source>
         <extracomment>Accessible name of the minutes field of a timer&apos;s interval</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16312"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16311"/>
         <source>Seconds</source>
         <extracomment>Accessible name of the seconds field of a timer&apos;s interval</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16314"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16313"/>
         <source>Milliseconds</source>
         <extracomment>Accessible name of the milliseconds field of a timer&apos;s interval</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16332"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16331"/>
         <source>Fires once, %1 h %2 min %3 s %4 ms after the timer above it fires</source>
         <extracomment>How long after the timer above it an offset timer fires. %1, %2, %3 and %4 are the hour, minute, second and millisecond fields in that order, and may be put wherever the language reads them.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16335"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16334"/>
         <source>Fires every %1 h %2 min %3 s %4 ms</source>
         <extracomment>How often a timer fires. %1, %2, %3 and %4 are the hour, minute, second and millisecond fields in that order, and may be put wherever the language reads them.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16373"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16372"/>
         <source>The keystroke this key answers. Click it, then press the keys you want.</source>
         <extracomment>Tooltip on the field holding the keystroke a key answers; the field listens for the keystroke itself rather than being typed into</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16384"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16383"/>
         <source>Remove the keystroke</source>
         <extracomment>Accessible name of the cross that takes the keystroke off a key</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16386"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16385"/>
         <source>Forget this key</source>
         <extracomment>Tooltip on the cross that takes the keystroke off a key, leaving it bound to nothing</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16532"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16531"/>
         <source>Click to change</source>
         <extracomment>Beside a key&apos;s keystroke, saying that clicking the field is how it is changed</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16535"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16534"/>
         <source>Click to set</source>
         <extracomment>Beside the empty key binding field, saying that clicking it is how a keystroke is set</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16549"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16548"/>
         <source>Press a key combination</source>
         <extracomment>Stands in the key binding field while the editor waits for the user to press the keys to bind</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16551"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16550"/>
         <source>Escape keeps the current key</source>
         <extracomment>Beside the key binding field while it waits for a keystroke, saying how to leave the keystroke as it was</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="16837"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="16836"/>
         <source>keeps the game&apos;s colour</source>
         <extracomment>Read out for a trigger&apos;s colour well that leaves the game&apos;s own colour alone</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="17036"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="17035"/>
         <source>Editor sections</source>
         <extracomment>Accessible name of the list down the left of the editor that switches between triggers, aliases, scripts and the rest</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="17060"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="17059"/>
         <source>Minimise the sidebar to icons</source>
         <extracomment>Tooltip and accessible name of the chevron on the line down the right of the script editor&apos;s sidebar while the section names are showing. Pressing it leaves the sidebar in place as a rail of icons - it closes nothing - so the wording is about the labels rather than the sidebar.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="17062"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="17061"/>
         <source>Show the sidebar&apos;s labels</source>
         <extracomment>Tooltip and accessible name of that same chevron while the sidebar is a rail of icons. Pressing it puts the section names back beside the icons.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="17070"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="17069"/>
         <source>The window is too narrow for the sidebar&apos;s labels</source>
         <extracomment>Tooltip on that same chevron when the editor window is too narrow to fit the section names, which is why pressing it is not offered.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="17455"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="17454"/>
         <source>Search results</source>
         <extracomment>Accessible name of the editor&apos;s list of search results, which screen readers announce when it gets the focus</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="17549"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="17548"/>
         <source>Lua script</source>
         <extracomment>Heading over the editor&apos;s code pane, naming the language what is typed there is written in</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="17569"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="17568"/>
         <source>Line %1: %2</source>
         <extracomment>Note on the heading over the editor&apos;s code pane after a save that did not compile. %1 is the line of the script the compiler stopped on, %2 what it said about that line.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="17806"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="17805"/>
         <source>Deactivate</source>
         <extracomment>Script editor toolbar button and tree right-click menu: switches the chosen trigger, alias, script, timer, key or button off</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="17811"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="17810"/>
         <source>Switch the chosen item off. Nothing inside a group runs while the group is off.</source>
         <extracomment>Status tip and tooltip of the script editor&apos;s Deactivate button</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="17813"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="17812"/>
         <source>Switch the chosen item on.</source>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/dlgTriggerEditor.cpp" line="18210"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="18209"/>
         <source>%n trigger(s) - %1 active</source>
         <extracomment>Editor status bar. %n is how many triggers there are in total, %1 how many of those are turned on.</extracomment>
         <translation type="unfinished">
@@ -19135,7 +19374,7 @@ Tooltip on the sound file field, which opens the file chooser when it is clicked
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/dlgTriggerEditor.cpp" line="18221"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="18220"/>
         <source>%n alias(es) - %1 active</source>
         <extracomment>Editor status bar. %n is how many aliases there are in total, %1 how many of those are turned on.</extracomment>
         <translation type="unfinished">
@@ -19143,7 +19382,7 @@ Tooltip on the sound file field, which opens the file chooser when it is clicked
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/dlgTriggerEditor.cpp" line="18232"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="18231"/>
         <source>%n timer(s) - %1 active</source>
         <extracomment>Editor status bar. %n is how many timers there are in total, %1 how many of those are turned on.</extracomment>
         <translation type="unfinished">
@@ -19151,7 +19390,7 @@ Tooltip on the sound file field, which opens the file chooser when it is clicked
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/dlgTriggerEditor.cpp" line="18243"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="18242"/>
         <source>%n script(s) - %1 active</source>
         <extracomment>Editor status bar. %n is how many scripts there are in total, %1 how many of those are turned on.</extracomment>
         <translation type="unfinished">
@@ -19159,7 +19398,7 @@ Tooltip on the sound file field, which opens the file chooser when it is clicked
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/dlgTriggerEditor.cpp" line="18254"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="18253"/>
         <source>%n button(s) - %1 active</source>
         <extracomment>Editor status bar. %n is how many buttons, menus and toolbars there are in total, %1 how many of those are turned on.</extracomment>
         <translation type="unfinished">
@@ -19167,7 +19406,7 @@ Tooltip on the sound file field, which opens the file chooser when it is clicked
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/dlgTriggerEditor.cpp" line="18265"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="18264"/>
         <source>%n key(s) - %1 active</source>
         <extracomment>Editor status bar. %n is how many keybindings there are in total, %1 how many of those are turned on.</extracomment>
         <translation type="unfinished">
@@ -19175,796 +19414,796 @@ Tooltip on the sound file field, which opens the file chooser when it is clicked
         </translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="20195"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="20194"/>
         <source>Delete module folder</source>
         <extracomment>Title of the dialog shown when the user tries to delete the folder that holds a module&apos;s items</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="20197"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="20196"/>
         <source>This folder belongs to the module &quot;%1&quot; and can&apos;t be deleted on its own. Would you like to uninstall the module?</source>
         <extracomment>%1 is the name of the module whose folder the user tried to delete</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="20199"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="20198"/>
         <source>Uninstall</source>
         <extracomment>Button that removes the module whose folder the user tried to delete, along with all its items</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="20211"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="20210"/>
         <source>&quot;%1&quot; could not be removed while the profile is being saved. Please try again in a moment.</source>
         <extracomment>%1 is the name of the module the user asked to remove</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="20214"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="20213"/>
         <source>&quot;%1&quot; is no longer installed, so there was nothing to remove.</source>
         <extracomment>%1 is the name of the module the user asked to remove, which turned out not to be installed any more</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="20217"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="20216"/>
         <source>Removal failed</source>
         <extracomment>Title of the dialog that says why a module the user asked to remove was not removed</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="20352"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="20351"/>
         <source>Folder of %1</source>
         <extracomment>Screen reader description of a folder in the editor&apos;s Folders view, %1 is a list of item types such as &quot;Triggers, Aliases&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="20403"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="20402"/>
         <source>Not in a folder</source>
         <extracomment>Group at the bottom of the editor&apos;s Folders view holding the items that are not inside any folder</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11740"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11739"/>
         <source>Add Key</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11741"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11740"/>
         <source>Add new key</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11742"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11741"/>
         <source>Add Key Group</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11743"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11742"/>
         <source>Add new group of keys</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11744"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11743"/>
         <source>Delete Key</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11745"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11744"/>
         <source>Delete the selected key</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11746"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11745"/>
         <source>Save Key</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11751"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11750"/>
         <source>Add Variable</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11752"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11751"/>
         <source>Add new variable</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11753"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11752"/>
         <source>Add Lua table</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11754"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11753"/>
         <source>Add new Lua table</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11755"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11754"/>
         <source>Delete Variable</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11756"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11755"/>
         <source>Delete the selected variable</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11757"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11756"/>
         <source>Save Variable</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13061"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13060"/>
         <source>Central Debug Console</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13388"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13392"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13412"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13416"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13436"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13440"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13460"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13464"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13484"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13488"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13508"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13513"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13387"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13391"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13411"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13415"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13435"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13439"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13459"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13463"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13483"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13487"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13507"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13512"/>
         <source>Export Package:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13388"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13392"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13412"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13416"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13436"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13440"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13460"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13464"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13484"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13488"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13508"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13513"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13387"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13391"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13411"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13415"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13435"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13439"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13459"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13463"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13483"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13487"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13507"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13512"/>
         <source>You have to choose an item for export first. Please select a tree item and then click on export again.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13397"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13421"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13445"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13469"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13493"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13518"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13396"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13420"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13444"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13468"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13492"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13517"/>
         <source>Package %1 saved</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13545"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13602"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13652"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13702"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13752"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13802"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13544"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13601"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13651"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13701"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13751"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13801"/>
         <source>Copied %1 to clipboard</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13549"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13548"/>
         <source>Copied %1 triggers to clipboard</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13605"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13604"/>
         <source>Copied %1 timers to clipboard</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13655"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13654"/>
         <source>Copied %1 aliases to clipboard</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13705"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13704"/>
         <source>Copied %1 actions to clipboard</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13755"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13754"/>
         <source>Copied %1 scripts to clipboard</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13805"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13804"/>
         <source>Copied %1 keys to clipboard</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13840"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13839"/>
         <source>Mudlet packages (*.xml)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13840"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13839"/>
         <source>Export Item</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13857"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13856"/>
         <source>export package:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="13857"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="13856"/>
         <source>Cannot write file %1:
 %2.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="14168"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="14167"/>
         <source>Pasted %1 items successfully</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="14188"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="14187"/>
         <source>paste</source>
         <extracomment>Undo/redo text for pasting items</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="14505"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="14504"/>
         <source>Import Mudlet Package</source>
         <extracomment>Trigger editor - import packages from file dialog (multi-select enabled) Trigger editor - file filter for supported package types (mpackage, zip, xml)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="14505"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="14504"/>
         <source>Mudlet Packages (*.mpackage *.zip *.xml)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="14542"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="14541"/>
         <source>Failed to import: %1</source>
         <extracomment>Trigger editor - status message shown when some packages failed to import. %1 is a comma-separated list of package names</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="14677"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="14710"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="14676"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="14709"/>
         <source>Couldn&apos;t save profile</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="14677"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="14709"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="14676"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="14708"/>
         <source>Sorry, couldn&apos;t save your profile - got the following error: %1</source>
         <extracomment>%1 is the reason the profile could not be saved, such as an error from the operating system</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="14687"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="14686"/>
         <source>Backup Profile</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="14687"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="14686"/>
         <source>trigger files (*.trigger *.xml)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15049"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15096"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15048"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15095"/>
         <source>Keep color</source>
         <extracomment>Button in the color picker that preserves the existing text color on trigger matches</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15133"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15132"/>
         <source>Audio files(*.aac *.mp3 *.mp4a *.oga *.ogg *.pcm *.wav *.wma);;Advanced Audio Coding-stream(*.aac);;MPEG-2 Audio Layer 3(*.mp3);;MPEG-4 Audio(*.mp4a);;Ogg Vorbis(*.oga *.ogg);;PCM Audio(*.pcm);;Wave(*.wav);;Windows Media Audio(*.wma);;All files(*.*)</source>
         <extracomment>This the list of file extensions that are considered for sounds from triggers, the terms inside of the &apos;(&apos;...&apos;)&apos; and the &quot;;;&quot; are used programmatically and should not be changed.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="17784"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="17783"/>
         <source>&lt;p&gt;Saving causes any changes to the item to take effect. It does not write to disk straight away: the profile is autosaved every few minutes while this window is active, and Save Profile to the right writes it to disk now.&lt;/p&gt;</source>
         <extracomment>Follows a heading that is the button&apos;s own wording - &quot;Save Trigger&quot;, &quot;Save Alias&quot; and so on</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="19028"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="19027"/>
         <source>Banner hidden. &lt;a href=&apos;undo&apos; style=&apos;color: inherit; text-decoration: underline;&apos;&gt;Undo&lt;/a&gt; | &lt;a href=&apos;hide-permanently&apos; style=&apos;color: inherit; text-decoration: underline;&apos;&gt;Hide permanently&lt;/a&gt;</source>
         <extracomment>Toast notification shown when user dismisses an editor tip banner. Allows them to undo or permanently hide the tips for this editor view type.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="9875"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="9874"/>
         <source>&quot;%1&quot; cannot be changed here: Mudlet cannot safely change it under the name it is shown with, so anything saved for it could go somewhere else. Its value may show up blank for the same reason. A script can still change it.</source>
         <extracomment>Warning shown in the editor&apos;s Variables view for a variable it cannot write back to Lua. %1 is the name the variable is shown under.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="10049"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="10048"/>
         <source>Mudlet</source>
         <extracomment>Word beside an event name the script editor offers, saying Mudlet itself raises it</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="10051"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="10050"/>
         <source>Raised by Mudlet</source>
         <extracomment>Tooltip on one event in a script&apos;s row of events, saying Mudlet itself raises it</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="10055"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="10054"/>
         <source>game</source>
         <extracomment>Word beside an event name the script editor offers, saying the game sent it</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="10057"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="10056"/>
         <source>Sent by the game</source>
         <extracomment>Tooltip on one event in a script&apos;s row of events, saying the game sends it</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="10061"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="10060"/>
         <source>script</source>
         <extracomment>Word beside an event name the script editor offers, saying a script in this profile raises or listens for it</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="10063"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="10062"/>
         <source>Raised or listened for by a script in this profile</source>
         <extracomment>Tooltip on one event in a script&apos;s row of events, saying a script in this profile raises or listens for it</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11693"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11692"/>
         <source>Apply trigger changes (does not save to disk).</source>
         <extracomment>Status tip for saving trigger changes</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11704"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11703"/>
         <source>Apply timer changes (does not save to disk).</source>
         <extracomment>Status tip for saving timer changes</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11715"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11714"/>
         <source>Apply alias changes (does not save to disk).</source>
         <extracomment>Status tip for saving alias changes</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11726"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11725"/>
         <source>Apply script changes (does not save to disk).</source>
         <extracomment>Status tip for saving script changes</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11748"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11747"/>
         <source>Apply key changes (does not save to disk).</source>
         <extracomment>Status tip for saving key changes</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="11759"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="11758"/>
         <source>Apply variable changes (does not save to disk).</source>
         <extracomment>Status tip for saving variable changes</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15042"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15041"/>
         <source>Select foreground color to apply to matches</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15089"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15088"/>
         <source>Select background color to apply to matches</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15130"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15129"/>
         <source>Choose sound file</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15196"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15195"/>
         <source>Select foreground trigger color for item %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15241"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15240"/>
         <source>Select background trigger color for item %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15306"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15305"/>
         <source>Saving…</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15606"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15605"/>
         <source>Format All</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15612"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15621"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15611"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15620"/>
         <source>Cut</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15616"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="15625"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15615"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="15624"/>
         <source>Select All</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1826"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1825"/>
         <source>substring</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="349"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="348"/>
         <source>How to add a new alias now</source>
         <extracomment>Name of a selectable option for the Alias intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="383"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="382"/>
         <source>Triggers react on game output.</source>
         <extracomment>Headline for the Trigger intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="385"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="384"/>
         <source>How to add a new trigger now</source>
         <extracomment>Name of a selectable option for the Trigger intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="418"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="417"/>
         <source>Scripts organize code and can react to events.</source>
         <extracomment>Headline for the Script intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="420"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="419"/>
         <source>How to add a new script now</source>
         <extracomment>Name of a selectable option for the Script intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="428"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="427"/>
         <source>How to have a script react to events</source>
         <extracomment>Name of a selectable option for the Script intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="430"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="429"/>
         <source>&lt;p&gt;You can register a list of &lt;strong&gt;events&lt;/strong&gt; with the + and - symbols. If one of these events take place, the function with the same name as the script item itself will be called.&lt;/p&gt;&lt;p&gt;&lt;strong&gt;Note:&lt;/strong&gt; Events can also be added to a script from the command line in the main profile window like this:&lt;/p&gt;&lt;p&gt;&lt;code&gt;lua registerAnonymousEventHandler(&amp;quot;nameOfTheMudletEvent&amp;quot;, &amp;quot;nameOfYourFunctionToBeCalled&amp;quot;)&lt;/code&gt;&lt;/p&gt;</source>
         <extracomment>Help contents of a selectable option for the Script intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="443"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="442"/>
         <source>Timers react after a timespan once or regularly.</source>
         <extracomment>Headline for the Timer intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="445"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="444"/>
         <source>How to add a new timer now</source>
         <extracomment>Name of a selectable option for the Timer intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="466"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="465"/>
         <source>Buttons react on mouse clicks.</source>
         <extracomment>Headline for the Button intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="468"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="467"/>
         <source>How to add a new button now</source>
         <extracomment>Name of a selectable option for the Button intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="486"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="485"/>
         <source>Keys react on keyboard presses.</source>
         <extracomment>Headline for the Keys intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="488"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="487"/>
         <source>How to add a new keybinding now</source>
         <extracomment>Name of a selectable option for the Keys intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="510"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="509"/>
         <source>Variables store information.</source>
         <extracomment>Headline for the Variable intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="512"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="511"/>
         <source>How to add a new variable now</source>
         <extracomment>Name of a selectable option for the Variable intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="523"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="522"/>
         <source>&lt;p&gt;Variables and tables can also be defined from the input line in the main profile window like this:&lt;/p&gt;&lt;p&gt;&lt;code&gt;lua foo = &amp;quot;bar&amp;quot;&lt;/code&gt;&lt;/p&gt;&lt;p&gt;This will create a string called &apos;foo&apos; with &apos;bar&apos; as its value.&lt;/p&gt;</source>
         <extracomment>Help contents of a selectable option for the Variable intro</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="535"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="534"/>
         <source>activated</source>
         <extracomment>Item is currently on, short enough to be spoken</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="537"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="536"/>
         <source>deactivated</source>
         <extracomment>Item is currently off, short enough to be spoken</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="539"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="538"/>
         <source>activated folder</source>
         <extracomment>Folder is currently turned on</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="541"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="540"/>
         <source>deactivated folder</source>
         <extracomment>Folder is currently turned off</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="543"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="542"/>
         <source>deactivated due to error</source>
         <extracomment>Item is currently inactive because of errors, short enough to be spoken</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="545"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="544"/>
         <source>%1 in a deactivated group</source>
         <extracomment>Item is currently turned on individually, but is member of an inactive group</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="547"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="546"/>
         <source>activated filter chain</source>
         <extracomment>A trigger that unlocks other triggers is currently turned on, short enough to be spoken</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="549"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="548"/>
         <source>deactivated filter chain</source>
         <extracomment>A trigger that unlocks other triggers is currently turned off, short enough to be spoken</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="551"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="550"/>
         <source>activated offset timer</source>
         <extracomment>A timer that starts after another timer is currently turned on</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="553"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="552"/>
         <source>deactivated offset timer</source>
         <extracomment>A timer that starts after another timer is currently turned off</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="555"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="554"/>
         <source>%1, held by the emergency stop</source>
         <extracomment>Said after an item that is switched on while the emergency stop keeps everything from running. %1 is how the item is described otherwise, such as &quot;activated&quot; or &quot;activated folder&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="668"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="667"/>
         <source>-- add your Lua code here</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1044"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1043"/>
         <source>Errors</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1045"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1044"/>
         <source>Show/Hide the errors console in the bottom right of this editor.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1046"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1045"/>
         <source>Show/Hide errors console</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1051"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1050"/>
         <source>Generate a statistics summary display on the main profile console.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1052"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1051"/>
         <source>Generate statistics</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1057"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1056"/>
         <source>Show/Hide the separate Central Debug Console - when being displayed the system will be slower.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1189"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1188"/>
         <source>Move Up</source>
         <extracomment>Context menu entry in the editor&apos;s item tree, moving the selected item one place up within its group</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1191"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1190"/>
         <source>Move Down</source>
         <extracomment>Context menu entry in the editor&apos;s item tree, moving the selected item one place down within its group</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1193"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1192"/>
         <source>Move Out of Group</source>
         <extracomment>Context menu entry in the editor&apos;s item tree, moving the selected item out of its group to sit just after it</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1195"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1194"/>
         <source>Move Into Group Above</source>
         <extracomment>Context menu entry in the editor&apos;s item tree, moving the selected item to the end of the group just above it</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1249"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1248"/>
         <source>&lt;p&gt;Saves your entire profile (triggers, aliases, scripts, timers, buttons and keys, but not the map or script-specific settings) to your computer disk, so in case of a computer or program crash, all changes you have done will be retained.&lt;/p&gt;&lt;p&gt;It also makes a backup of your profile, you can load an older version of it when connecting.&lt;/p&gt;&lt;p&gt;Should there be any modules that are marked to be &quot;&lt;i&gt;synced&lt;/i&gt;&quot; this will also cause them to be saved and reloaded into other profiles if they too are active.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1260"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1259"/>
         <source>Save profile (triggers, aliases, scripts, timers, buttons, keys - not the map) and synchronize modules.</source>
         <extracomment>Status tip for saving profile</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1598"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1597"/>
         <source>Search items...</source>
         <extracomment>Placeholder in the editor&apos;s search field, which searches the profile&apos;s own triggers, aliases, scripts and the rest</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1612"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1611"/>
         <source>Match case precisely</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1616"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1615"/>
         <source>Include variables</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1826"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1825"/>
         <source>perl regex</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1826"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1825"/>
         <source>exact match</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1826"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1825"/>
         <source>lua function</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1826"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1825"/>
         <source>line spacer</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1826"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1825"/>
         <source>color trigger</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="1826"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="1825"/>
         <source>prompt</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4289"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4332"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="20275"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4288"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4331"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="20274"/>
         <source>Trigger</source>
         <extracomment>Item type shown beside an entry in the editor&apos;s Folders view</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="3948"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="3997"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4029"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4116"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4191"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4246"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4295"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="3947"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="3996"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4028"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4115"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4190"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4245"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4294"/>
         <source>Name</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4005"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4037"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4125"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4254"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4303"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4004"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4036"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4124"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4253"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4302"/>
         <source>Command</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4240"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4269"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="20282"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4239"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4268"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="20281"/>
         <source>Alias</source>
         <extracomment>Item type shown beside an entry in the editor&apos;s Folders view</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4262"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4261"/>
         <source>Pattern</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4185"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4220"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="20289"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4184"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4219"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="20288"/>
         <source>Script</source>
         <extracomment>Item type shown beside an entry in the editor&apos;s Folders view</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4110"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4165"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="20310"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4109"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4164"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="20309"/>
         <source>Button</source>
         <extracomment>Item type shown beside an entry in the editor&apos;s Folders view</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="3991"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4012"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="20296"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="3990"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4011"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="20295"/>
         <source>Timer</source>
         <extracomment>Item type shown beside an entry in the editor&apos;s Folders view</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4023"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="4044"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="20303"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4022"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="4043"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="20302"/>
         <source>Key</source>
         <extracomment>Item type shown beside an entry in the editor&apos;s Folders view</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="3939"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="3938"/>
         <source>Variable</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/dlgTriggerEditor.cpp" line="3963"/>
-        <location filename="../src/dlgTriggerEditor.cpp" line="17546"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="3962"/>
+        <location filename="../src/dlgTriggerEditor.cpp" line="17545"/>
         <source>Value</source>
         <extracomment>Heading over the editor&apos;s code pane in the variables view, where the pane holds the chosen variable&apos;s value rather than a script</extracomment>
         <translation type="unfinished"></translation>
@@ -20322,99 +20561,99 @@ Try &apos;%1 --help&apos; for more information.</source>
 <context>
     <name>main</name>
     <message>
-        <location filename="../src/main.cpp" line="657"/>
+        <location filename="../src/main.cpp" line="667"/>
         <source>Warning: %1
 </source>
         <extracomment>Printed on standard error before a command line Mudlet only partly understood is acted on; %1 is the parser&apos;s own, untranslated, account of what it did not understand. Keep the trailing newline.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="668"/>
+        <location filename="../src/main.cpp" line="678"/>
         <source>       -h, --help                   displays this message.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="669"/>
+        <location filename="../src/main.cpp" line="679"/>
         <source>       -v, --version                displays version information.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="671"/>
+        <location filename="../src/main.cpp" line="681"/>
         <source>       -p, --profile=&lt;profile&gt;      additional profile to open, may be
                                     repeated.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="674"/>
+        <location filename="../src/main.cpp" line="684"/>
         <source>       -o, --only=&lt;predefined&gt;      make Mudlet only show the specific
                                     predefined game, may be repeated.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="677"/>
+        <location filename="../src/main.cpp" line="687"/>
         <source>       -f, --fullscreen             start Mudlet in fullscreen mode.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="678"/>
+        <location filename="../src/main.cpp" line="688"/>
         <source>       --offline                    open the profiles loaded at startup
                                     without connecting to their game
                                     server.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="682"/>
+        <location filename="../src/main.cpp" line="692"/>
         <source>       --steammode                  adjusts Mudlet settings to match
                                     Steam&apos;s requirements.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="686"/>
+        <location filename="../src/main.cpp" line="696"/>
         <source>       --mcp-bridge                 relay MCP requests between an AI
                                     assistant on stdin/stdout, such as
                                     Claude Desktop, and a running Mudlet.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="691"/>
+        <location filename="../src/main.cpp" line="701"/>
         <source>There are other inherited options that arise from the Qt Libraries which are
 less likely to be useful for normal use of this application:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="695"/>
+        <location filename="../src/main.cpp" line="705"/>
         <source>Qt 6 ignores --sync and reads the rest with a single dash too, as in -reverse;
 it has others not listed here, such as -platform, -session and -qwindowgeometry.</source>
         <extracomment>Follows the line introducing the Qt options in the --help text; the option names are not translated</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="699"/>
+        <location filename="../src/main.cpp" line="709"/>
         <source>       --dograb                     ignore any implicit or explicit -nograb.
                                     --dograb wins over --nograb even when --nograb is last on
                                     the command line.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="704"/>
+        <location filename="../src/main.cpp" line="714"/>
         <source>       --nograb                     the application should never grab the mouse or the
                                     keyboard. This option is set by default when Mudlet is
                                     running in the gdb debugger under Linux.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="709"/>
+        <location filename="../src/main.cpp" line="719"/>
         <source>       --nograb                     the application should never grab the mouse or the
                                     keyboard.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="713"/>
+        <location filename="../src/main.cpp" line="723"/>
         <source>       --reverse                    sets the application&apos;s layout direction to right to left.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="714"/>
+        <location filename="../src/main.cpp" line="724"/>
         <source>       --style=style                sets the application GUI style. Possible values depend on
                                     your system configuration. If Qt was compiled with
                                     additional styles or has additional styles as plugins
@@ -20425,12 +20664,12 @@ it has others not listed here, such as -platform, -session and -qwindowgeometry.
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="722"/>
+        <location filename="../src/main.cpp" line="732"/>
         <source>       --style style                is the same as listed above.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="723"/>
+        <location filename="../src/main.cpp" line="733"/>
         <source>       --stylesheet=stylesheet      sets the application styleSheet.
                                     The value must be a path to a file that contains the
                                     Style Sheet. Note: Relative URLs in the Style Sheet file
@@ -20438,12 +20677,12 @@ it has others not listed here, such as -platform, -session and -qwindowgeometry.
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="729"/>
+        <location filename="../src/main.cpp" line="739"/>
         <source>       --stylesheet stylesheet      is the same as listed above.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="732"/>
+        <location filename="../src/main.cpp" line="742"/>
         <source>       --sync                       forces the X server to perform each X client request
                                     immediately and not use buffer optimization. It makes the
                                     program easier to debug and often much slower. The --sync
@@ -20451,14 +20690,14 @@ it has others not listed here, such as -platform, -session and -qwindowgeometry.
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="738"/>
+        <location filename="../src/main.cpp" line="748"/>
         <source>       --widgetcount                prints debug message at the end about number of widgets
                                     left undestroyed and maximum number of widgets existing
                                     at the same time.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="742"/>
+        <location filename="../src/main.cpp" line="752"/>
         <source>       --qmljsdebugger=1234[,block] activates the QML/JS debugger with a
                                     specified port. The number is the port value and block is
                                     optional and will make the application wait until a
@@ -20466,79 +20705,79 @@ it has others not listed here, such as -platform, -session and -qwindowgeometry.
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="747"/>
+        <location filename="../src/main.cpp" line="757"/>
         <source>Arguments:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="748"/>
+        <location filename="../src/main.cpp" line="758"/>
         <source>        [FILE]                       File to install as a package</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="749"/>
+        <location filename="../src/main.cpp" line="759"/>
         <source>Report bugs to: https://github.com/Mudlet/Mudlet/issues</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../src/headless/main.cpp" line="765"/>
-        <location filename="../src/main.cpp" line="768"/>
+        <location filename="../src/main.cpp" line="778"/>
         <source>Licence GPLv3: GNU GPL version 3 - http://gnu.org/licenses/gpl.html</source>
         <extracomment>Part of the --version text</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="662"/>
+        <location filename="../src/main.cpp" line="672"/>
         <source>Usage: %1 [OPTION...] [FILE] </source>
         <comment>%1 is the name of the executable as it is on this OS.</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="667"/>
+        <location filename="../src/main.cpp" line="677"/>
         <source>Options:</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="670"/>
+        <location filename="../src/main.cpp" line="680"/>
         <source>       -s, --splashscreen           show splashscreen on startup.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="750"/>
+        <location filename="../src/main.cpp" line="760"/>
         <source>Project home page: http://www.mudlet.org/</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../src/headless/main.cpp" line="753"/>
-        <location filename="../src/main.cpp" line="758"/>
+        <location filename="../src/main.cpp" line="768"/>
         <source>%1 %2%3 (with debug symbols, without optimisations)</source>
         <comment>%1 is the name of the application like mudlet or Mudlet.exe, %2 is the version number like 3.20 and %3 is a build suffix like -dev</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../src/headless/main.cpp" line="760"/>
-        <location filename="../src/main.cpp" line="765"/>
+        <location filename="../src/main.cpp" line="775"/>
         <source>Qt libraries %1 (compilation) %2 (runtime)</source>
         <comment>%1 and %2 are version numbers</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../src/headless/main.cpp" line="763"/>
-        <location filename="../src/main.cpp" line="767"/>
+        <location filename="../src/main.cpp" line="777"/>
         <source>Copyright © 2008-2026  Mudlet developers</source>
         <extracomment>Part of the --version text</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
         <location filename="../src/headless/main.cpp" line="767"/>
-        <location filename="../src/main.cpp" line="769"/>
+        <location filename="../src/main.cpp" line="779"/>
         <source>This is free software: you are free to change and redistribute it.
 There is NO WARRANTY, to the extent permitted by law.</source>
         <extracomment>Part of the --version text</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/main.cpp" line="857"/>
+        <location filename="../src/main.cpp" line="867"/>
         <source>Version: %1</source>
         <translation type="unfinished"></translation>
     </message>
@@ -20576,370 +20815,381 @@ There is NO WARRANTY, to the extent permitted by law.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="177"/>
+        <location filename="../src/ui/main_window.ui" line="178"/>
         <source>Reattach detached windows</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="180"/>
+        <location filename="../src/ui/main_window.ui" line="181"/>
         <source>&lt;p&gt;Reattach all detached profile windows back to the main Mudlet window.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="191"/>
+        <location filename="../src/ui/main_window.ui" line="192"/>
         <source>Always on Top</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="194"/>
+        <location filename="../src/ui/main_window.ui" line="195"/>
         <source>&lt;p&gt;Keep the main Mudlet window always on top of other windows.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="199"/>
+        <location filename="../src/ui/main_window.ui" line="200"/>
         <source>Minimize</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="202"/>
+        <location filename="../src/ui/main_window.ui" line="203"/>
         <source>&lt;p&gt;Minimize the main Mudlet window.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="207"/>
+        <location filename="../src/ui/main_window.ui" line="208"/>
         <source>Play</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="210"/>
+        <location filename="../src/ui/main_window.ui" line="211"/>
         <source>&lt;p&gt;Configure connection details of, and make a connection to, game servers.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="218"/>
+        <location filename="../src/ui/main_window.ui" line="219"/>
         <source>&lt;p&gt;Disconnect from the current game server.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="226"/>
+        <location filename="../src/ui/main_window.ui" line="227"/>
         <source>&lt;p&gt;Disconnect and then reconnect to the current game server.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="245"/>
+        <location filename="../src/ui/main_window.ui" line="246"/>
         <source>&lt;p&gt;Opens the Editor for the different types of things that can be scripted by the user.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="250"/>
+        <location filename="../src/ui/main_window.ui" line="251"/>
         <source>Show errors</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="253"/>
+        <location filename="../src/ui/main_window.ui" line="254"/>
         <source>&lt;p&gt;Show errors from scripts that you have running&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="277"/>
+        <location filename="../src/ui/main_window.ui" line="278"/>
         <source>&lt;p&gt;About Mudlet version, creators, and license.&lt;/p&gt;</source>
         <comment>Tooltip for About Mudlet sub-menu item and main toolbar button (or menu item if an update has changed that control to have a popup menu instead) (Used in multiple places - please ensure all have the same translation).</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="285"/>
+        <location filename="../src/ui/main_window.ui" line="286"/>
         <source>Take a UI tour</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="288"/>
+        <location filename="../src/ui/main_window.ui" line="289"/>
         <source>&lt;p&gt;Shows a short interactive tour of the most important parts of Mudlet&apos;s interface.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="296"/>
+        <location filename="../src/ui/main_window.ui" line="297"/>
         <source>&lt;p&gt;Opens an (on-line) collection of &quot;Educational Mudlet screencasts&quot; in your system web-browser.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="312"/>
+        <location filename="../src/ui/main_window.ui" line="313"/>
         <source>&lt;p&gt;Opens the (on-line) Mudlet Forum in your system web-browser.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="333"/>
+        <location filename="../src/ui/main_window.ui" line="334"/>
         <source>&lt;p&gt;Show or hide the game map.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="341"/>
+        <location filename="../src/ui/main_window.ui" line="342"/>
         <source>&lt;p&gt;Install and remove collections of Mudlet lua items (packages).&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="349"/>
+        <location filename="../src/ui/main_window.ui" line="350"/>
         <source>&lt;p&gt;Install and remove (share- &amp; sync-able) collections of Mudlet lua items (modules).&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="354"/>
+        <location filename="../src/ui/main_window.ui" line="355"/>
         <source>Package exporter</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="368"/>
+        <location filename="../src/ui/main_window.ui" line="363"/>
+        <source>Export profile…</source>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/ui/main_window.ui" line="366"/>
+        <source>&lt;p&gt;Save this profile - settings, triggers, aliases, scripts, packages, modules and map - into one .zip file that Mudlet on another computer, Mudlet Web or Mudlet for Android can import.&lt;/p&gt;</source>
+        <comment>Mudlet Web is the browser version of Mudlet.</comment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/ui/main_window.ui" line="377"/>
         <source>Multiview</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="435"/>
+        <location filename="../src/ui/main_window.ui" line="444"/>
         <source>Silence speech</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="438"/>
+        <location filename="../src/ui/main_window.ui" line="447"/>
         <source>&lt;p&gt;Stops text-to-speech, script announcements and the reading of incoming text until this is turned off again.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="502"/>
+        <location filename="../src/ui/main_window.ui" line="511"/>
         <source>Timestamps</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="510"/>
+        <location filename="../src/ui/main_window.ui" line="519"/>
         <source>Record replay</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="518"/>
+        <location filename="../src/ui/main_window.ui" line="527"/>
         <source>Record log</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="526"/>
+        <location filename="../src/ui/main_window.ui" line="535"/>
         <source>Emergency stop</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="529"/>
+        <location filename="../src/ui/main_window.ui" line="538"/>
         <source>&lt;p&gt;Toggle all triggers, aliases, timers, etc. on or off&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="534"/>
+        <location filename="../src/ui/main_window.ui" line="543"/>
         <source>New map window</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="537"/>
+        <location filename="../src/ui/main_window.ui" line="546"/>
         <source>&lt;p&gt;Open an additional map view window for the current profile.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="393"/>
+        <location filename="../src/ui/main_window.ui" line="402"/>
         <source>Mute all media</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="234"/>
+        <location filename="../src/ui/main_window.ui" line="235"/>
         <source>&lt;p&gt;Configure settings for the Mudlet application globally and for the current profile.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="266"/>
+        <location filename="../src/ui/main_window.ui" line="267"/>
         <source>Manual</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="304"/>
+        <location filename="../src/ui/main_window.ui" line="305"/>
         <source>&lt;p&gt;Load a previously saved game session that can be used to test Mudlet lua systems (off-line!).&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="325"/>
+        <location filename="../src/ui/main_window.ui" line="326"/>
         <source>&lt;p&gt;Opens a connection to an IRC server (LiberaChat) in your system web-browser.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="357"/>
+        <location filename="../src/ui/main_window.ui" line="358"/>
         <source>&lt;p&gt;Gather and bundle up collections of Mudlet Lua items and other resources into a module.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="396"/>
+        <location filename="../src/ui/main_window.ui" line="405"/>
         <source>&lt;p&gt;Mutes all media played.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="407"/>
+        <location filename="../src/ui/main_window.ui" line="416"/>
         <source>Mute sounds from Mudlet (triggers, scripts, etc.)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="410"/>
+        <location filename="../src/ui/main_window.ui" line="419"/>
         <source>&lt;p&gt;Mutes media played by the Lua API and scripts.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="452"/>
+        <location filename="../src/ui/main_window.ui" line="461"/>
         <source>&lt;p&gt;Hide / show the search area and buttons at the bottom of the screen.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="465"/>
+        <location filename="../src/ui/main_window.ui" line="474"/>
         <source>Discord help channel</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="468"/>
+        <location filename="../src/ui/main_window.ui" line="477"/>
         <source>&lt;p&gt;Open a link to the Mudlet server on Discord.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="473"/>
-        <location filename="../src/ui/main_window.ui" line="476"/>
+        <location filename="../src/ui/main_window.ui" line="482"/>
+        <location filename="../src/ui/main_window.ui" line="485"/>
         <source>Report an issue</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="479"/>
+        <location filename="../src/ui/main_window.ui" line="488"/>
         <source>The public test build gets newer features to you quicker, and you help us find issues in them quicker. Spotted something odd? Let us know asap!</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="484"/>
+        <location filename="../src/ui/main_window.ui" line="493"/>
         <source>Close profile</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="489"/>
+        <location filename="../src/ui/main_window.ui" line="498"/>
         <source>Close Mudlet</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="497"/>
+        <location filename="../src/ui/main_window.ui" line="506"/>
         <source>Show changelog</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="505"/>
+        <location filename="../src/ui/main_window.ui" line="514"/>
         <source>&lt;p&gt;Toggle time stamps on the main console.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="513"/>
+        <location filename="../src/ui/main_window.ui" line="522"/>
         <source>&lt;p&gt;Toggle recording of replays.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="521"/>
+        <location filename="../src/ui/main_window.ui" line="530"/>
         <source>&lt;p&gt;Toggle logging facilities.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="215"/>
+        <location filename="../src/ui/main_window.ui" line="216"/>
         <source>Disconnect</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="223"/>
+        <location filename="../src/ui/main_window.ui" line="224"/>
         <source>Reconnect</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="231"/>
+        <location filename="../src/ui/main_window.ui" line="232"/>
         <source>Preferences</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="242"/>
+        <location filename="../src/ui/main_window.ui" line="243"/>
         <source>Script editor</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="258"/>
+        <location filename="../src/ui/main_window.ui" line="259"/>
         <source>Notepad</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="309"/>
+        <location filename="../src/ui/main_window.ui" line="310"/>
         <source>Online forum</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="274"/>
+        <location filename="../src/ui/main_window.ui" line="275"/>
         <source>About Mudlet</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="261"/>
+        <location filename="../src/ui/main_window.ui" line="262"/>
         <source>&lt;p&gt;Opens a free form text editor window for this profile that is saved between sessions.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="269"/>
+        <location filename="../src/ui/main_window.ui" line="270"/>
         <source>&lt;p&gt;Opens the Mudlet manual in your web browser.&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="293"/>
+        <location filename="../src/ui/main_window.ui" line="294"/>
         <source>Video tutorials</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="301"/>
+        <location filename="../src/ui/main_window.ui" line="302"/>
         <source>Load replay</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="317"/>
+        <location filename="../src/ui/main_window.ui" line="318"/>
         <source>Check for updates...</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="322"/>
+        <location filename="../src/ui/main_window.ui" line="323"/>
         <source>Live help chat</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="330"/>
+        <location filename="../src/ui/main_window.ui" line="331"/>
         <source>Show map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="338"/>
+        <location filename="../src/ui/main_window.ui" line="339"/>
         <source>Package manager</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="346"/>
+        <location filename="../src/ui/main_window.ui" line="347"/>
         <source>Module manager</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="371"/>
+        <location filename="../src/ui/main_window.ui" line="380"/>
         <source>&lt;p&gt;Splits the Mudlet screen to show multiple profiles at once; disabled when less than two are loaded.&lt;/p&gt;</source>
         <comment>Same text is used in 2 places.</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="382"/>
+        <location filename="../src/ui/main_window.ui" line="391"/>
         <source>Fullscreen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="421"/>
+        <location filename="../src/ui/main_window.ui" line="430"/>
         <source>Mute sounds from the game (MCMP, MSP)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="424"/>
+        <location filename="../src/ui/main_window.ui" line="433"/>
         <source>&lt;p&gt;Mutes media played by the game (MCMP, MSP).&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/ui/main_window.ui" line="449"/>
+        <location filename="../src/ui/main_window.ui" line="458"/>
         <source>Compact input line</source>
         <translation type="unfinished"></translation>
     </message>
@@ -21217,344 +21467,344 @@ There is NO WARRANTY, to the extent permitted by law.</source>
 <context>
     <name>mudlet</name>
     <message>
-        <location filename="../src/mudlet.cpp" line="2318"/>
+        <location filename="../src/mudlet.cpp" line="2324"/>
         <source>Afrikaans</source>
         <extracomment>In the translation source texts the language is the leading term, with, generally, the (primary) country(ies) in the brackets, with a trailing language disabiguation after a &apos;-&apos; Chinese is an exception!</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2319"/>
+        <location filename="../src/mudlet.cpp" line="2325"/>
         <source>Afrikaans (South Africa)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2320"/>
+        <location filename="../src/mudlet.cpp" line="2326"/>
         <source>Aragonese</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2321"/>
+        <location filename="../src/mudlet.cpp" line="2327"/>
         <source>Aragonese (Spain)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2322"/>
+        <location filename="../src/mudlet.cpp" line="2328"/>
         <source>Arabic</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2323"/>
+        <location filename="../src/mudlet.cpp" line="2329"/>
         <source>Arabic (United Arab Emirates)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2324"/>
+        <location filename="../src/mudlet.cpp" line="2330"/>
         <source>Arabic (Bahrain)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2325"/>
+        <location filename="../src/mudlet.cpp" line="2331"/>
         <source>Arabic (Algeria)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2327"/>
+        <location filename="../src/mudlet.cpp" line="2333"/>
         <source>Arabic (India)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2328"/>
+        <location filename="../src/mudlet.cpp" line="2334"/>
         <source>Arabic (Iraq)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2329"/>
+        <location filename="../src/mudlet.cpp" line="2335"/>
         <source>Arabic (Jordan)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2330"/>
+        <location filename="../src/mudlet.cpp" line="2336"/>
         <source>Arabic (Kuwait)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2331"/>
+        <location filename="../src/mudlet.cpp" line="2337"/>
         <source>Arabic (Lebanon)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2332"/>
+        <location filename="../src/mudlet.cpp" line="2338"/>
         <source>Arabic (Libya)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2333"/>
+        <location filename="../src/mudlet.cpp" line="2339"/>
         <source>Arabic (Morocco)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2334"/>
+        <location filename="../src/mudlet.cpp" line="2340"/>
         <source>Arabic (Oman)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2335"/>
+        <location filename="../src/mudlet.cpp" line="2341"/>
         <source>Arabic (Qatar)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2336"/>
+        <location filename="../src/mudlet.cpp" line="2342"/>
         <source>Arabic (Saudi Arabia)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2337"/>
+        <location filename="../src/mudlet.cpp" line="2343"/>
         <source>Arabic (Sudan)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2338"/>
+        <location filename="../src/mudlet.cpp" line="2344"/>
         <source>Arabic (Syria)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2339"/>
+        <location filename="../src/mudlet.cpp" line="2345"/>
         <source>Arabic (Tunisia)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2340"/>
+        <location filename="../src/mudlet.cpp" line="2346"/>
         <source>Arabic (Yemen)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2341"/>
+        <location filename="../src/mudlet.cpp" line="2347"/>
         <source>Belarusian</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2342"/>
+        <location filename="../src/mudlet.cpp" line="2348"/>
         <source>Belarusian (Belarus)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2343"/>
+        <location filename="../src/mudlet.cpp" line="2349"/>
         <source>Belarusian (Russia)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2344"/>
+        <location filename="../src/mudlet.cpp" line="2350"/>
         <source>Bulgarian</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2345"/>
+        <location filename="../src/mudlet.cpp" line="2351"/>
         <source>Bulgarian (Bulgaria)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2346"/>
+        <location filename="../src/mudlet.cpp" line="2352"/>
         <source>Bangla</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2347"/>
+        <location filename="../src/mudlet.cpp" line="2353"/>
         <source>Bangla (Bangladesh)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2348"/>
+        <location filename="../src/mudlet.cpp" line="2354"/>
         <source>Bangla (India)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2349"/>
+        <location filename="../src/mudlet.cpp" line="2355"/>
         <source>Tibetan</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2351"/>
+        <location filename="../src/mudlet.cpp" line="2357"/>
         <source>Tibetan (China)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2352"/>
+        <location filename="../src/mudlet.cpp" line="2358"/>
         <source>Tibetan (India)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2353"/>
+        <location filename="../src/mudlet.cpp" line="2359"/>
         <source>Breton</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2354"/>
+        <location filename="../src/mudlet.cpp" line="2360"/>
         <source>Breton (France)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2355"/>
+        <location filename="../src/mudlet.cpp" line="2361"/>
         <source>Bosnian</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2356"/>
+        <location filename="../src/mudlet.cpp" line="2362"/>
         <source>Bosnian (Bosnia/Herzegovina)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2357"/>
+        <location filename="../src/mudlet.cpp" line="2363"/>
         <source>Bosnian (Bosnia/Herzegovina - Cyrillic alphabet)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2358"/>
+        <location filename="../src/mudlet.cpp" line="2364"/>
         <source>Catalan</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2359"/>
+        <location filename="../src/mudlet.cpp" line="2365"/>
         <source>Catalan (Spain)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2360"/>
+        <location filename="../src/mudlet.cpp" line="2366"/>
         <source>Catalan (Spain - Valencian)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2361"/>
+        <location filename="../src/mudlet.cpp" line="2367"/>
         <source>Central Kurdish</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2362"/>
+        <location filename="../src/mudlet.cpp" line="2368"/>
         <source>Central Kurdish (Iraq)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2363"/>
+        <location filename="../src/mudlet.cpp" line="2369"/>
         <source>Czech</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2364"/>
+        <location filename="../src/mudlet.cpp" line="2370"/>
         <source>Czech (Czechia)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2367"/>
+        <location filename="../src/mudlet.cpp" line="2373"/>
         <source>Danish</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2368"/>
+        <location filename="../src/mudlet.cpp" line="2374"/>
         <source>Danish (Denmark)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2369"/>
+        <location filename="../src/mudlet.cpp" line="2375"/>
         <source>German</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2370"/>
+        <location filename="../src/mudlet.cpp" line="2376"/>
         <source>German (Austria)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2371"/>
+        <location filename="../src/mudlet.cpp" line="2377"/>
         <source>German (Austria, revised by F M Baumann)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2372"/>
+        <location filename="../src/mudlet.cpp" line="2378"/>
         <source>German (Belgium)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2373"/>
+        <location filename="../src/mudlet.cpp" line="2379"/>
         <source>German (Switzerland)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2374"/>
+        <location filename="../src/mudlet.cpp" line="2380"/>
         <source>German (Switzerland, revised by F M Baumann)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2375"/>
+        <location filename="../src/mudlet.cpp" line="2381"/>
         <source>German (Germany/Belgium/Luxemburg)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2376"/>
+        <location filename="../src/mudlet.cpp" line="2382"/>
         <source>German (Germany/Belgium/Luxemburg, revised by F M Baumann)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2377"/>
+        <location filename="../src/mudlet.cpp" line="2383"/>
         <source>German (Liechtenstein)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2378"/>
+        <location filename="../src/mudlet.cpp" line="2384"/>
         <source>German (Luxembourg)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2381"/>
+        <location filename="../src/mudlet.cpp" line="2387"/>
         <source>Greek</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2382"/>
+        <location filename="../src/mudlet.cpp" line="2388"/>
         <source>Greek (Greece)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2383"/>
+        <location filename="../src/mudlet.cpp" line="2389"/>
         <source>English</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2384"/>
+        <location filename="../src/mudlet.cpp" line="2390"/>
         <source>English (Antigua/Barbuda)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2385"/>
+        <location filename="../src/mudlet.cpp" line="2391"/>
         <source>English (Australia)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2387"/>
+        <location filename="../src/mudlet.cpp" line="2393"/>
         <source>English (Bahamas)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2388"/>
+        <location filename="../src/mudlet.cpp" line="2394"/>
         <source>English (Botswana)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2389"/>
+        <location filename="../src/mudlet.cpp" line="2395"/>
         <source>English (Belize)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2326"/>
+        <location filename="../src/mudlet.cpp" line="2332"/>
         <source>Arabic (Egypt)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="364"/>
+        <location filename="../src/mudlet.cpp" line="366"/>
         <source>this window has no menu for commands to be placed in</source>
         <extracomment>Refusal shown to a package whose profile is in a window with no menu of its own to place commands in</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="368"/>
+        <location filename="../src/mudlet.cpp" line="370"/>
         <source>Extensions</source>
         <extracomment>Name of the menu that packages add their own commands to, shown inside the Options menu</extracomment>
         <translation type="unfinished"></translation>
@@ -21584,7 +21834,7 @@ There is NO WARRANTY, to the extent permitted by law.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="533"/>
+        <location filename="../src/mudlet.cpp" line="535"/>
         <source>%1 is already taken by Mudlet</source>
         <extracomment>Refusal shown to a package, %1 is a keyboard shortcut such as &quot;Ctrl+K&quot; that Mudlet itself already uses</extracomment>
         <translation type="unfinished"></translation>
@@ -21614,25 +21864,25 @@ There is NO WARRANTY, to the extent permitted by law.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="605"/>
+        <location filename="../src/mudlet.cpp" line="607"/>
         <source>the main toolbar is hidden, so a toolbar-only command would be invisible - turn it on in Preferences -&gt; General, or place this command on the menu too</source>
         <extracomment>Refusal shown to a package that asked for a toolbar command while the toolbar is switched off. &quot;Preferences -&gt; General&quot; is a menu path and should be translated the same way as those menu entries are</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="608"/>
+        <location filename="../src/mudlet.cpp" line="610"/>
         <source>the menu bar is hidden, so a menu-only command would be invisible - turn it on in Preferences -&gt; General, or place this command on the toolbar too</source>
         <extracomment>Refusal shown to a package that asked for a menu command while the menu bar is switched off. &quot;Preferences -&gt; General&quot; is a menu path and should be translated the same way as those menu entries are</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="611"/>
+        <location filename="../src/mudlet.cpp" line="613"/>
         <source>both the menu bar and the main toolbar are hidden, so this command would be invisible - turn one of them on in Preferences -&gt; General</source>
         <extracomment>Refusal shown to a package that asked for a command while both the menu bar and the toolbar are switched off. &quot;Preferences -&gt; General&quot; is a menu path and should be translated the same way as those menu entries are</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="624"/>
+        <location filename="../src/mudlet.cpp" line="626"/>
         <source>the menu bar is hidden, so a shortcut would never fire - turn it on in Preferences -&gt; General</source>
         <extracomment>Refusal shown to a package that asked for a keyboard shortcut while the menu bar is switched off. &quot;Preferences -&gt; General&quot; is a menu path and should be translated the same way as those menu entries are</extracomment>
         <translation type="unfinished"></translation>
@@ -21652,13 +21902,13 @@ There is NO WARRANTY, to the extent permitted by law.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="996"/>
+        <location filename="../src/mudlet.cpp" line="998"/>
         <source>%1 is now used by the &quot;%2&quot; command in your &quot;%3&quot; profile, so this profile&apos;s key binding on it will not fire. Put one of the two on a different key to use both.</source>
         <extracomment>Warning shown in the editor when an add-on command in another of the player&apos;s profiles takes a key one of this profile&apos;s key bindings uses. %1 is a key such as &quot;Alt+F9&quot;, %2 the name of the command and %3 the name of the profile it was added in.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1192"/>
+        <location filename="../src/mudlet.cpp" line="1194"/>
         <source>a command from another profile</source>
         <extracomment>Stands in for an add-on command&apos;s name where naming it would say what a different profile has installed. Appears in a list of what holds a keyboard shortcut.</extracomment>
         <translation type="unfinished"></translation>
@@ -21676,737 +21926,794 @@ There is NO WARRANTY, to the extent permitted by law.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1583"/>
-        <location filename="../src/mudlet.cpp" line="1584"/>
-        <location filename="../src/mudlet.cpp" line="2064"/>
+        <location filename="../src/mudlet.cpp" line="1587"/>
+        <location filename="../src/mudlet.cpp" line="1588"/>
+        <location filename="../src/mudlet.cpp" line="2070"/>
         <source>Close profile</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1587"/>
-        <location filename="../src/mudlet.cpp" line="1588"/>
+        <location filename="../src/mudlet.cpp" line="1591"/>
+        <location filename="../src/mudlet.cpp" line="1592"/>
         <source>Close Mudlet</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1650"/>
-        <location filename="../src/mudlet.cpp" line="2060"/>
-        <location filename="../src/mudlet.cpp" line="7488"/>
+        <location filename="../src/mudlet.cpp" line="1654"/>
+        <location filename="../src/mudlet.cpp" line="2066"/>
+        <location filename="../src/mudlet.cpp" line="7612"/>
         <source>Mute all media</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1656"/>
-        <location filename="../src/mudlet.cpp" line="1657"/>
-        <location filename="../src/mudlet.cpp" line="7481"/>
+        <location filename="../src/mudlet.cpp" line="1660"/>
+        <location filename="../src/mudlet.cpp" line="1661"/>
+        <location filename="../src/mudlet.cpp" line="7605"/>
         <source>Mute sounds from Mudlet (triggers, scripts, etc.)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1682"/>
+        <location filename="../src/mudlet.cpp" line="1686"/>
         <source>Mudlet chat</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1683"/>
+        <location filename="../src/mudlet.cpp" line="1687"/>
         <source>Open a link to the Mudlet server on Discord</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1723"/>
+        <location filename="../src/mudlet.cpp" line="1727"/>
         <source>Show Main Toolbar</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1776"/>
+        <location filename="../src/mudlet.cpp" line="1780"/>
         <source>Report issue</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1781"/>
+        <location filename="../src/mudlet.cpp" line="1785"/>
         <source>Report bugs in the public test build to help us improve Mudlet.</source>
         <extracomment>Tooltip for Report Issue button in public test builds</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1790"/>
-        <location filename="../src/mudlet.cpp" line="8089"/>
+        <location filename="../src/mudlet.cpp" line="1794"/>
+        <location filename="../src/mudlet.cpp" line="8213"/>
         <source>About Mudlet version, creators, and license.</source>
         <extracomment>Tooltip for About Mudlet sub-menu item and main toolbar button (or menu item if an update has changed that control to have a popup menu instead) (Used in multiple places - please ensure all have the same translation).</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1797"/>
+        <location filename="../src/mudlet.cpp" line="1801"/>
         <source>Full Screen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2052"/>
+        <location filename="../src/mudlet.cpp" line="2058"/>
         <source>Script editor</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2053"/>
+        <location filename="../src/mudlet.cpp" line="2059"/>
         <source>Show Map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2054"/>
+        <location filename="../src/mudlet.cpp" line="2060"/>
         <source>Compact input line</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2055"/>
+        <location filename="../src/mudlet.cpp" line="2061"/>
         <source>Preferences</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2057"/>
+        <location filename="../src/mudlet.cpp" line="2063"/>
         <source>Package manager</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2058"/>
+        <location filename="../src/mudlet.cpp" line="2064"/>
         <source>Module manager</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2061"/>
+        <location filename="../src/mudlet.cpp" line="2067"/>
         <source>Play</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2066"/>
+        <location filename="../src/mudlet.cpp" line="2072"/>
         <source>Toggle Replay</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2067"/>
+        <location filename="../src/mudlet.cpp" line="2073"/>
         <source>Toggle Logging</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2068"/>
+        <location filename="../src/mudlet.cpp" line="2074"/>
         <source>Toggle Emergency Stop</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2071"/>
+        <location filename="../src/mudlet.cpp" line="2077"/>
         <source>Silence speech</source>
         <extracomment>Name of the shortcut in Preferences that turns all speech (text-to-speech, announcements, reading of incoming text) off and on again</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2072"/>
+        <location filename="../src/mudlet.cpp" line="2078"/>
         <source>Next profile</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2073"/>
+        <location filename="../src/mudlet.cpp" line="2079"/>
         <source>Previous profile</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2076"/>
+        <location filename="../src/mudlet.cpp" line="2082"/>
         <source>Switch to profile %1</source>
         <extracomment>Name of the keyboard shortcut that switches to the numbered profile tab, %1 is that number (1 to 9)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2252"/>
+        <location filename="../src/mudlet.cpp" line="2258"/>
         <source>Portable data directory unusable</source>
         <extracomment>Title of the warning shown at startup when portable.txt names a data directory Mudlet cannot use, or names none at all</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2255"/>
+        <location filename="../src/mudlet.cpp" line="2261"/>
         <source>%1 names no data directory.</source>
         <extracomment>%1 is the full path of a portable.txt file whose first line is empty or that could not be read, so it names no data directory</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2258"/>
+        <location filename="../src/mudlet.cpp" line="2264"/>
         <source>Mudlet is using %1. To keep profiles in a portable data directory, write its path into the file and restart Mudlet.</source>
         <extracomment>%1 is the full path of the directory Mudlet uses for profiles and settings</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2261"/>
+        <location filename="../src/mudlet.cpp" line="2267"/>
         <source>%1 names the data directory %2, which Mudlet cannot use.</source>
         <extracomment>%1 is the full path of the portable.txt file, %2 the data directory it names that Mudlet cannot use</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2263"/>
+        <location filename="../src/mudlet.cpp" line="2269"/>
         <source>Mudlet is using %1 instead, so profiles kept in the portable directory will not be listed. Correct the file and restart Mudlet to use that directory again.</source>
         <extracomment>%1 is the full path of the directory Mudlet has fallen back to for profiles and settings</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2350"/>
+        <location filename="../src/mudlet.cpp" line="2356"/>
         <source>Tibetan (Bhutan)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2365"/>
+        <location filename="../src/mudlet.cpp" line="2371"/>
         <source>Welsh</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2366"/>
+        <location filename="../src/mudlet.cpp" line="2372"/>
         <source>Welsh (United Kingdom {Wales})</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2379"/>
+        <location filename="../src/mudlet.cpp" line="2385"/>
         <source>Dzongkha</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2380"/>
+        <location filename="../src/mudlet.cpp" line="2386"/>
         <source>Dzongkha (Bhutan)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2386"/>
+        <location filename="../src/mudlet.cpp" line="2392"/>
         <source>English (Australia, Large)</source>
         <comment>This dictionary contains larger vocabulary.</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2390"/>
+        <location filename="../src/mudlet.cpp" line="2396"/>
         <source>English (Canada)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2391"/>
+        <location filename="../src/mudlet.cpp" line="2397"/>
         <source>English (Canada, Large)</source>
         <comment>This dictionary contains larger vocabulary.</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2392"/>
+        <location filename="../src/mudlet.cpp" line="2398"/>
         <source>English (Denmark)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2393"/>
+        <location filename="../src/mudlet.cpp" line="2399"/>
         <source>English (United Kingdom)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2394"/>
+        <location filename="../src/mudlet.cpp" line="2400"/>
         <source>English (United Kingdom, Large)</source>
         <comment>This dictionary contains larger vocabulary.</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2395"/>
+        <location filename="../src/mudlet.cpp" line="2401"/>
         <source>English (United Kingdom - &apos;ise&apos; not &apos;ize&apos;)</source>
         <comment>This dictionary prefers the British &apos;ise&apos; form over the American &apos;ize&apos; one.</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2396"/>
+        <location filename="../src/mudlet.cpp" line="2402"/>
         <source>English (Ghana)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2397"/>
+        <location filename="../src/mudlet.cpp" line="2403"/>
         <source>English (Hong Kong SAR China)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2398"/>
+        <location filename="../src/mudlet.cpp" line="2404"/>
         <source>English (Ireland)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2399"/>
+        <location filename="../src/mudlet.cpp" line="2405"/>
         <source>English (India)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2400"/>
+        <location filename="../src/mudlet.cpp" line="2406"/>
         <source>English (Jamaica)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2401"/>
+        <location filename="../src/mudlet.cpp" line="2407"/>
         <source>English (Namibia)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2402"/>
+        <location filename="../src/mudlet.cpp" line="2408"/>
         <source>English (Nigeria)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2403"/>
+        <location filename="../src/mudlet.cpp" line="2409"/>
         <source>English (New Zealand)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2404"/>
+        <location filename="../src/mudlet.cpp" line="2410"/>
         <source>English (Philippines)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2405"/>
+        <location filename="../src/mudlet.cpp" line="2411"/>
         <source>English (Singapore)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2406"/>
+        <location filename="../src/mudlet.cpp" line="2412"/>
         <source>English (Trinidad/Tobago)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2407"/>
+        <location filename="../src/mudlet.cpp" line="2413"/>
         <source>English (United States)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2408"/>
+        <location filename="../src/mudlet.cpp" line="2414"/>
         <source>English (United States, Large)</source>
         <comment>This dictionary contains larger vocabulary.</comment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2409"/>
+        <location filename="../src/mudlet.cpp" line="2415"/>
         <source>English (South Africa)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2410"/>
+        <location filename="../src/mudlet.cpp" line="2416"/>
         <source>English (Zimbabwe)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2411"/>
+        <location filename="../src/mudlet.cpp" line="2417"/>
         <source>Esperanto</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2412"/>
+        <location filename="../src/mudlet.cpp" line="2418"/>
         <source>Spanish</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2413"/>
+        <location filename="../src/mudlet.cpp" line="2419"/>
         <source>Spanish (Argentina)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2414"/>
+        <location filename="../src/mudlet.cpp" line="2420"/>
         <source>Spanish (Bolivia)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2415"/>
+        <location filename="../src/mudlet.cpp" line="2421"/>
         <source>Spanish (Chile)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2416"/>
+        <location filename="../src/mudlet.cpp" line="2422"/>
         <source>Spanish (Colombia)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2417"/>
+        <location filename="../src/mudlet.cpp" line="2423"/>
         <source>Spanish (Costa Rica)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2418"/>
+        <location filename="../src/mudlet.cpp" line="2424"/>
         <source>Spanish (Cuba)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2419"/>
+        <location filename="../src/mudlet.cpp" line="2425"/>
         <source>Spanish (Dominican Republic)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2420"/>
+        <location filename="../src/mudlet.cpp" line="2426"/>
         <source>Spanish (Ecuador)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2421"/>
+        <location filename="../src/mudlet.cpp" line="2427"/>
         <source>Spanish (Spain)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2422"/>
+        <location filename="../src/mudlet.cpp" line="2428"/>
         <source>Spanish (Guatemala)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2423"/>
+        <location filename="../src/mudlet.cpp" line="2429"/>
         <source>Spanish (Honduras)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2424"/>
+        <location filename="../src/mudlet.cpp" line="2430"/>
         <source>Spanish (Mexico)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2425"/>
+        <location filename="../src/mudlet.cpp" line="2431"/>
         <source>Spanish (Nicaragua)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2426"/>
+        <location filename="../src/mudlet.cpp" line="2432"/>
         <source>Spanish (Panama)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2427"/>
+        <location filename="../src/mudlet.cpp" line="2433"/>
         <source>Spanish (Peru)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2428"/>
+        <location filename="../src/mudlet.cpp" line="2434"/>
         <source>Spanish (Puerto Rico)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2429"/>
+        <location filename="../src/mudlet.cpp" line="2435"/>
         <source>Spanish (Paraguay)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2430"/>
+        <location filename="../src/mudlet.cpp" line="2436"/>
         <source>Spanish (El Savador)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2431"/>
+        <location filename="../src/mudlet.cpp" line="2437"/>
         <source>Spanish (United States)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2432"/>
+        <location filename="../src/mudlet.cpp" line="2438"/>
         <source>Spanish (Uruguay)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2433"/>
+        <location filename="../src/mudlet.cpp" line="2439"/>
         <source>Spanish (Venezuela)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2434"/>
+        <location filename="../src/mudlet.cpp" line="2440"/>
         <source>Estonian</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2435"/>
+        <location filename="../src/mudlet.cpp" line="2441"/>
         <source>Estonian (Estonia)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2436"/>
+        <location filename="../src/mudlet.cpp" line="2442"/>
         <source>Basque</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2437"/>
+        <location filename="../src/mudlet.cpp" line="2443"/>
         <source>Basque (Spain)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2438"/>
+        <location filename="../src/mudlet.cpp" line="2444"/>
         <source>Basque (France)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2439"/>
-        <location filename="../src/mudlet.cpp" line="2440"/>
+        <location filename="../src/mudlet.cpp" line="2445"/>
+        <location filename="../src/mudlet.cpp" line="2446"/>
         <source>Finnish</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2441"/>
+        <location filename="../src/mudlet.cpp" line="2447"/>
         <source>Faroese</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2442"/>
+        <location filename="../src/mudlet.cpp" line="2448"/>
         <source>Faroese (Faroe Islands)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2443"/>
-        <location filename="../src/mudlet.cpp" line="2447"/>
+        <location filename="../src/mudlet.cpp" line="2449"/>
+        <location filename="../src/mudlet.cpp" line="2453"/>
         <source>French</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2448"/>
+        <location filename="../src/mudlet.cpp" line="2454"/>
         <source>French (Belgium)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2449"/>
+        <location filename="../src/mudlet.cpp" line="2455"/>
         <source>French (Catalan)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2450"/>
+        <location filename="../src/mudlet.cpp" line="2456"/>
         <source>French (Switzerland)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2451"/>
+        <location filename="../src/mudlet.cpp" line="2457"/>
         <source>French (France)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2452"/>
+        <location filename="../src/mudlet.cpp" line="2458"/>
         <source>French (Luxemburg)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2453"/>
+        <location filename="../src/mudlet.cpp" line="2459"/>
         <source>French (Monaco)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2454"/>
+        <location filename="../src/mudlet.cpp" line="2460"/>
         <source>Irish</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2455"/>
+        <location filename="../src/mudlet.cpp" line="2461"/>
         <source>Gaelic</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2456"/>
+        <location filename="../src/mudlet.cpp" line="2462"/>
         <source>Gaelic (United Kingdom {Scots})</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2457"/>
+        <location filename="../src/mudlet.cpp" line="2463"/>
         <source>Galician</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2458"/>
+        <location filename="../src/mudlet.cpp" line="2464"/>
         <source>Galician (Spain)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2459"/>
-        <location filename="../src/mudlet.cpp" line="2464"/>
+        <location filename="../src/mudlet.cpp" line="2465"/>
+        <location filename="../src/mudlet.cpp" line="2470"/>
         <source>Guarani</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2460"/>
-        <location filename="../src/mudlet.cpp" line="2465"/>
+        <location filename="../src/mudlet.cpp" line="2466"/>
+        <location filename="../src/mudlet.cpp" line="2471"/>
         <source>Guarani (Paraguay)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2461"/>
+        <location filename="../src/mudlet.cpp" line="2467"/>
         <source>Gujarati</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2462"/>
+        <location filename="../src/mudlet.cpp" line="2468"/>
         <source>Gujarati (India)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2466"/>
+        <location filename="../src/mudlet.cpp" line="2472"/>
         <source>Hebrew</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2467"/>
+        <location filename="../src/mudlet.cpp" line="2473"/>
         <source>Hebrew (Israel)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2468"/>
+        <location filename="../src/mudlet.cpp" line="2474"/>
         <source>Hindi</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2469"/>
+        <location filename="../src/mudlet.cpp" line="2475"/>
         <source>Hindi (India)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2470"/>
+        <location filename="../src/mudlet.cpp" line="2476"/>
         <source>Croatian</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2471"/>
+        <location filename="../src/mudlet.cpp" line="2477"/>
         <source>Croatian (Croatia)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2472"/>
+        <location filename="../src/mudlet.cpp" line="2478"/>
         <source>Hungarian</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2473"/>
+        <location filename="../src/mudlet.cpp" line="2479"/>
         <source>Hungarian (Hungary)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2474"/>
+        <location filename="../src/mudlet.cpp" line="2480"/>
         <source>Armenian</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2475"/>
+        <location filename="../src/mudlet.cpp" line="2481"/>
         <source>Armenian (Armenia)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2476"/>
+        <location filename="../src/mudlet.cpp" line="2482"/>
         <source>Indonesian</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2477"/>
+        <location filename="../src/mudlet.cpp" line="2483"/>
         <source>Indonesian (Indonesia)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2505"/>
+        <location filename="../src/mudlet.cpp" line="2511"/>
         <source>Mongolian</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2506"/>
+        <location filename="../src/mudlet.cpp" line="2512"/>
         <source>Mongolian (Mongolia)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2571"/>
+        <location filename="../src/mudlet.cpp" line="2577"/>
         <source>Tagalog</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2608"/>
+        <location filename="../src/mudlet.cpp" line="2614"/>
         <source>Shift JIS (Japanese)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2610"/>
+        <location filename="../src/mudlet.cpp" line="2616"/>
         <source>EUC-JP (Japanese)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2670"/>
+        <location filename="../src/mudlet.cpp" line="2676"/>
         <source>CP1162 (Latin/Thai)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2678"/>
-        <location filename="../src/mudlet.cpp" line="2680"/>
+        <location filename="../src/mudlet.cpp" line="2684"/>
+        <location filename="../src/mudlet.cpp" line="2686"/>
         <source>Medievia {Custom codec for that MUD}</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2704"/>
+        <location filename="../src/mudlet.cpp" line="2710"/>
         <source>hh:mm:ss.zzz </source>
         <extracomment>This represents the format of the timestamps shown alongside the texts in a console and might require translation for a few locales; the content is as per QDateTime::toString(...) and needs to follow the rules for that function as well as being suitable for the translation locale.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2708"/>
+        <location filename="../src/mudlet.cpp" line="2714"/>
         <source>------------ </source>
         <extracomment>This represents the format of the timestamps shown for lines that do not have a timestamp in a console that is showing them. If localised this should be set to the same format and length as TBuffer::smTimeStampFormat:</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="3262"/>
+        <location filename="../src/mudlet.cpp" line="3004"/>
+        <location filename="../src/mudlet.cpp" line="3019"/>
+        <source>Export profile</source>
+        <extracomment>Title of the message shown when &quot;Export profile&quot; is chosen while an earlier export is still being written.
+----------
+Title of the file dialog that picks where to save an exported profile.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/mudlet.cpp" line="3006"/>
+        <source>A profile export is already being written. Please wait for it to finish.</source>
+        <extracomment>Shown when &quot;Export profile&quot; is chosen while an earlier export is still being written.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/mudlet.cpp" line="3021"/>
+        <source>Zip archives (*.zip)</source>
+        <extracomment>File type filter in the dialog that picks where to save an exported profile.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/mudlet.cpp" line="3033"/>
+        <source>Profile %1 was closed, so it was not exported.</source>
+        <extracomment>Shown when the profile being exported was closed while its file dialog was open. %1 is the profile&apos;s name.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/mudlet.cpp" line="3051"/>
+        <source>Profile export failed</source>
+        <extracomment>Title of the message shown when exporting a profile fails.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/mudlet.cpp" line="3058"/>
+        <source>Profile exported</source>
+        <extracomment>Title of the message shown once a profile has been exported.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/mudlet.cpp" line="3060"/>
+        <source>&lt;p&gt;Profile &lt;b&gt;%1&lt;/b&gt; is saved to:&lt;/p&gt;&lt;p&gt;%2&lt;/p&gt;&lt;p&gt;To open it in Mudlet on another computer, choose &lt;b&gt;Import&lt;/b&gt; in the Connect window; in Mudlet Web, &lt;b&gt;Import .zip…&lt;/b&gt; under the profile list; in Mudlet for Android, &lt;b&gt;Import a profile&lt;/b&gt;. Then pick this file.&lt;/p&gt;</source>
+        <extracomment>Shown once a profile has been exported. %1 is the profile&apos;s name, %2 the file it was saved to. &quot;Import&quot; is the button in desktop Mudlet&apos;s Connect window, &quot;Import .zip…&quot; the one on Mudlet Web&apos;s start screen (the browser version of Mudlet), and &quot;Import a profile&quot; the one on Mudlet for Android&apos;s profile list.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/mudlet.cpp" line="3067"/>
+        <source>Open Mudlet Web</source>
+        <extracomment>Button shown once a profile has been exported: opens Mudlet Web, the browser version of Mudlet, in the web browser.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/mudlet.cpp" line="3069"/>
+        <source>Open folder</source>
+        <extracomment>Button shown once a profile has been exported: opens the folder the file was saved in.</extracomment>
+        <translation type="unfinished"></translation>
+    </message>
+    <message>
+        <location filename="../src/mudlet.cpp" line="3362"/>
         <source>%1 (Main Window)</source>
         <extracomment>This is an item in list of profiles in the &quot;Window&quot; menu of Mudlet&apos;s main window. %1 is the name of the profile, and it is located in the main window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="3290"/>
+        <location filename="../src/mudlet.cpp" line="3390"/>
         <source>%1 (Detached)</source>
         <extracomment>This is an item in list of profiles in the &quot;Window&quot; menu of Mudlet&apos;s main window. %1 is the name of the profile, and it is located not in the main window, but in a detached window.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="3701"/>
+        <location filename="../src/mudlet.cpp" line="3801"/>
         <source>%1 ▸ %2</source>
         <extracomment>How to reach a menu item, used in a sentence: %1 is a menu&apos;s name, %2 an item in it, e.g. &quot;Games ▸ Reconnect&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="3704"/>
+        <location filename="../src/mudlet.cpp" line="3804"/>
         <source>the %1 button</source>
         <extracomment>Used in a sentence: %1 is the name of the toolbar button that connects to the game again</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="3708"/>
+        <location filename="../src/mudlet.cpp" line="3808"/>
         <source>Use %1 to connect.</source>
         <extracomment>Tells the player how to connect to the game again; %1 is where to click, e.g. &quot;Games ▸ Reconnect&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="3711"/>
+        <location filename="../src/mudlet.cpp" line="3811"/>
         <source>Use %1 (%2) to connect.</source>
         <extracomment>Tells the player how to connect to the game again; %1 is where to click, e.g. &quot;Games ▸ Reconnect&quot;, and %2 the keyboard shortcut for it, e.g. &quot;Alt+R&quot;</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="3742"/>
+        <location filename="../src/mudlet.cpp" line="3842"/>
         <source>Press %1 through %2 to jump straight to one of your open games. You can change these keys in the preferences.</source>
         <extracomment>Shown in a balloon when a second game opens and the profile&apos;s caret mode key is also the key for the next game. %1 and %2 are keyboard shortcuts, e.g. Ctrl+1 and Ctrl+9 (Command-1 and Command-9 on macOS)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="3941"/>
+        <location filename="../src/mudlet.cpp" line="4041"/>
         <source>Settings have a new look</source>
         <extracomment>Title of a balloon pointing out the redesigned Settings window</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="3943"/>
+        <location filename="../src/mudlet.cpp" line="4043"/>
         <source>Settings are now grouped by task, and you can search for any of them by name. Changes take effect as soon as you make them.</source>
         <extracomment>Body of a balloon pointing out the redesigned Settings window</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="3954"/>
+        <location filename="../src/mudlet.cpp" line="4054"/>
         <source>Switch games with the keyboard</source>
         <extracomment>Title of a balloon pointing out the newly added profile tab switching shortcuts</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="3746"/>
+        <location filename="../src/mudlet.cpp" line="3846"/>
         <source>Press %1 to cycle through your open games, or %2 to %3 to jump straight to one. You can change these keys in the preferences.</source>
         <extracomment>Shown in a balloon when a second game opens. %1, %2 and %3 are keyboard shortcuts, e.g. Ctrl+Tab, Ctrl+1 and Ctrl+9 (Control-Tab, Command-1 and Command-9 on macOS)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="4230"/>
+        <location filename="../src/mudlet.cpp" line="4332"/>
         <source> (listening)</source>
         <extracomment>Added to the title of the window whose profile has the microphone open, after the profile name</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="5508"/>
+        <location filename="../src/mudlet.cpp" line="5611"/>
         <source>Mudlet is listening, but could not write %1, so an assistant started through Mudlet will not find it.
 
 Check that folder&apos;s permissions.</source>
@@ -22414,7 +22721,7 @@ Check that folder&apos;s permissions.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="5563"/>
+        <location filename="../src/mudlet.cpp" line="5666"/>
         <source>Mudlet could not listen on port %1: %2
 
 Another program may already be using that port, so Mudlet is still serving on port %3.</source>
@@ -22422,7 +22729,7 @@ Another program may already be using that port, so Mudlet is still serving on po
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="5570"/>
+        <location filename="../src/mudlet.cpp" line="5673"/>
         <source>Mudlet could not listen on port %1: %2
 
 It could not go back to port %3 either, so it is no longer serving: %4</source>
@@ -22430,7 +22737,7 @@ It could not go back to port %3 either, so it is no longer serving: %4</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="5574"/>
+        <location filename="../src/mudlet.cpp" line="5677"/>
         <source>Mudlet could not listen on port %1: %2
 
 Another program may already be using that port - try a different one.</source>
@@ -22438,106 +22745,106 @@ Another program may already be using that port - try a different one.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="6563"/>
+        <location filename="../src/mudlet.cpp" line="6666"/>
         <source>Hide map</source>
         <extracomment>Toolbox menu entry while the map is on screen - activating it hides the map</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="6566"/>
+        <location filename="../src/mudlet.cpp" line="6669"/>
         <source>Show map</source>
         <extracomment>Toolbox menu entry while no map is on screen - activating it shows the map, creating it if need be</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="6655"/>
+        <location filename="../src/mudlet.cpp" line="6758"/>
         <source>Map - %1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="1012"/>
+        <location filename="../src/Host.cpp" line="1042"/>
         <source>[ CHAT ]  - Auto-starting MMCP Server on port %1.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7488"/>
+        <location filename="../src/mudlet.cpp" line="7612"/>
         <source>Unmute all media</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7507"/>
+        <location filename="../src/mudlet.cpp" line="7631"/>
         <source>[ INFO ]  - Mudlet and game sounds are muted. Use &quot;%1&quot; to unmute.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7508"/>
+        <location filename="../src/mudlet.cpp" line="7632"/>
         <source>[ INFO ]  - Mudlet and game sounds are unmuted. Use &quot;%1&quot; to mute.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7546"/>
+        <location filename="../src/mudlet.cpp" line="7670"/>
         <source>[ INFO ]  - Compact input line set. Press &quot;%1&quot; to show bottom-right buttons again.</source>
         <extracomment>Here %1 will be replaced with the keyboard shortcut, default is ALT+L.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7701"/>
+        <location filename="../src/mudlet.cpp" line="7825"/>
         <source>Detach Tab &quot;%1&quot;</source>
         <extracomment>This is an item in the context menu shown when right-clicking a tab in Mudlet&apos;s main window. %1 is the name of the profile.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7723"/>
+        <location filename="../src/mudlet.cpp" line="7847"/>
         <source>Show Connection Indicators on Tabs</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7762"/>
-        <location filename="../src/mudlet.cpp" line="7865"/>
-        <location filename="../src/mudlet.cpp" line="7888"/>
+        <location filename="../src/mudlet.cpp" line="7886"/>
+        <location filename="../src/mudlet.cpp" line="7989"/>
+        <location filename="../src/mudlet.cpp" line="8012"/>
         <source>Pause</source>
         <extracomment>Button on the replay toolbar that holds the replay where it is</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7766"/>
+        <location filename="../src/mudlet.cpp" line="7890"/>
         <source>Hold the replay where it is. It carries on from the same point when you resume.</source>
         <extracomment>Tooltip on the replay toolbar&apos;s Pause button</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7771"/>
+        <location filename="../src/mudlet.cpp" line="7895"/>
         <source>Stop</source>
         <extracomment>Button on the replay toolbar that ends the replay early</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7774"/>
+        <location filename="../src/mudlet.cpp" line="7898"/>
         <source>End the replay now, without playing the rest of it.</source>
         <extracomment>Tooltip on the replay toolbar&apos;s Stop button</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7851"/>
+        <location filename="../src/mudlet.cpp" line="7975"/>
         <source>%1 (paused)</source>
         <extracomment>Replaces the elapsed-time readout on the replay toolbar while the replay is held. %1 is the already translated and formatted &quot;Time: ...&quot; text, so do not add a time prefix of your own</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7862"/>
-        <location filename="../src/mudlet.cpp" line="7885"/>
+        <location filename="../src/mudlet.cpp" line="7986"/>
+        <location filename="../src/mudlet.cpp" line="8009"/>
         <source>Resume</source>
         <extracomment>Button on the replay toolbar that lets a held replay carry on</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="8184"/>
+        <location filename="../src/mudlet.cpp" line="8308"/>
         <source>Update check failed</source>
         <extracomment>Title of the message box shown when checking for, downloading or installing a Mudlet update fails while no profile is open</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/mudlet.cpp" line="8205"/>
+        <location filename="../src/mudlet.cpp" line="8329"/>
         <source>&lt;p&gt;About Mudlet&lt;/p&gt;&lt;p&gt;&lt;i&gt;%n update(s) is/are now available!&lt;/i&gt;&lt;p&gt;</source>
         <extracomment>This is the tooltip text for the &apos;About&apos; Mudlet main toolbar button when it has been changed by adding a menu which now contains the original &apos;About Mudlet&apos; action and a new one to access the manual update process</extracomment>
         <translation type="unfinished">
@@ -22545,14 +22852,14 @@ Another program may already be using that port - try a different one.</source>
         </translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="8102"/>
+        <location filename="../src/mudlet.cpp" line="8226"/>
         <source>Update</source>
         <extracomment>Word on the main toolbar&apos;s About button while an update is waiting, in place of &quot;About&quot;; the button&apos;s menu still holds About</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/mudlet.cpp" line="8212"/>
-        <location filename="../src/mudlet.cpp" line="8222"/>
+        <location filename="../src/mudlet.cpp" line="8336"/>
+        <location filename="../src/mudlet.cpp" line="8346"/>
         <source>Review %n update(s)...</source>
         <extracomment>Review update(s) menu item, %n is the count of how many updates are available</extracomment>
         <translation type="unfinished">
@@ -22560,7 +22867,7 @@ Another program may already be using that port - try a different one.</source>
         </translation>
     </message>
     <message numerus="yes">
-        <location filename="../src/mudlet.cpp" line="8214"/>
+        <location filename="../src/mudlet.cpp" line="8338"/>
         <source>Review the update(s) available...</source>
         <extracomment>Tool-tip for review update(s) menu item, given that the count of how many updates are available is already shown in the menu, the %n parameter that is that number need not be used here</extracomment>
         <translation type="unfinished">
@@ -22568,878 +22875,878 @@ Another program may already be using that port - try a different one.</source>
         </translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2480"/>
+        <location filename="../src/mudlet.cpp" line="2486"/>
         <source>Icelandic</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1643"/>
-        <location filename="../src/mudlet.cpp" line="1652"/>
+        <location filename="../src/mudlet.cpp" line="1647"/>
+        <location filename="../src/mudlet.cpp" line="1656"/>
         <source>Sound</source>
         <extracomment>Label under the main toolbar button that mutes and unmutes all media; the button&apos;s icon shows the current state</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1661"/>
-        <location filename="../src/mudlet.cpp" line="1662"/>
-        <location filename="../src/mudlet.cpp" line="7483"/>
+        <location filename="../src/mudlet.cpp" line="1665"/>
+        <location filename="../src/mudlet.cpp" line="1666"/>
+        <location filename="../src/mudlet.cpp" line="7607"/>
         <source>Mute sounds from the game (MCMP, MSP)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2065"/>
+        <location filename="../src/mudlet.cpp" line="2071"/>
         <source>Toggle Timestamps</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2481"/>
+        <location filename="../src/mudlet.cpp" line="2487"/>
         <source>Icelandic (Iceland)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2482"/>
+        <location filename="../src/mudlet.cpp" line="2488"/>
         <source>Italian</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2483"/>
+        <location filename="../src/mudlet.cpp" line="2489"/>
         <source>Italian (Switzerland)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2484"/>
+        <location filename="../src/mudlet.cpp" line="2490"/>
         <source>Italian (Italy)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2485"/>
+        <location filename="../src/mudlet.cpp" line="2491"/>
         <source>Kazakh</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2486"/>
+        <location filename="../src/mudlet.cpp" line="2492"/>
         <source>Kazakh (Kazakhstan)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2487"/>
+        <location filename="../src/mudlet.cpp" line="2493"/>
         <source>Kurmanji</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2488"/>
+        <location filename="../src/mudlet.cpp" line="2494"/>
         <source>Kurmanji {Latin-alphabet Kurdish}</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2489"/>
+        <location filename="../src/mudlet.cpp" line="2495"/>
         <source>Korean</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2490"/>
+        <location filename="../src/mudlet.cpp" line="2496"/>
         <source>Korean (South Korea)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2491"/>
+        <location filename="../src/mudlet.cpp" line="2497"/>
         <source>Kurdish</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2492"/>
+        <location filename="../src/mudlet.cpp" line="2498"/>
         <source>Kurdish (Syria)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2493"/>
+        <location filename="../src/mudlet.cpp" line="2499"/>
         <source>Kurdish (Turkey)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2494"/>
+        <location filename="../src/mudlet.cpp" line="2500"/>
         <source>Latin</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2495"/>
+        <location filename="../src/mudlet.cpp" line="2501"/>
         <source>Luxembourgish</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2496"/>
+        <location filename="../src/mudlet.cpp" line="2502"/>
         <source>Luxembourgish (Luxembourg)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2497"/>
+        <location filename="../src/mudlet.cpp" line="2503"/>
         <source>Lao</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2498"/>
+        <location filename="../src/mudlet.cpp" line="2504"/>
         <source>Lao (Laos)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2499"/>
+        <location filename="../src/mudlet.cpp" line="2505"/>
         <source>Lithuanian</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2500"/>
+        <location filename="../src/mudlet.cpp" line="2506"/>
         <source>Lithuanian (Lithuania)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2501"/>
+        <location filename="../src/mudlet.cpp" line="2507"/>
         <source>Latvian</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2502"/>
+        <location filename="../src/mudlet.cpp" line="2508"/>
         <source>Latvian (Latvia)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2503"/>
+        <location filename="../src/mudlet.cpp" line="2509"/>
         <source>Malayalam</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2504"/>
+        <location filename="../src/mudlet.cpp" line="2510"/>
         <source>Malayalam (India)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2507"/>
+        <location filename="../src/mudlet.cpp" line="2513"/>
         <source>Norwegian Bokmål</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2508"/>
+        <location filename="../src/mudlet.cpp" line="2514"/>
         <source>Norwegian Bokmål (Norway)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2509"/>
+        <location filename="../src/mudlet.cpp" line="2515"/>
         <source>Nepali</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2510"/>
+        <location filename="../src/mudlet.cpp" line="2516"/>
         <source>Nepali (Nepal)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2511"/>
+        <location filename="../src/mudlet.cpp" line="2517"/>
         <source>Dutch</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2512"/>
+        <location filename="../src/mudlet.cpp" line="2518"/>
         <source>Dutch (Netherlands Antilles)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2513"/>
+        <location filename="../src/mudlet.cpp" line="2519"/>
         <source>Dutch (Aruba)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2514"/>
+        <location filename="../src/mudlet.cpp" line="2520"/>
         <source>Dutch (Belgium)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2515"/>
+        <location filename="../src/mudlet.cpp" line="2521"/>
         <source>Dutch (Netherlands)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2516"/>
+        <location filename="../src/mudlet.cpp" line="2522"/>
         <source>Dutch (Suriname)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2517"/>
+        <location filename="../src/mudlet.cpp" line="2523"/>
         <source>Norwegian Nynorsk</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2518"/>
+        <location filename="../src/mudlet.cpp" line="2524"/>
         <source>Norwegian Nynorsk (Norway)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2519"/>
+        <location filename="../src/mudlet.cpp" line="2525"/>
         <source>Occitan</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2520"/>
+        <location filename="../src/mudlet.cpp" line="2526"/>
         <source>Occitan (France)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2521"/>
+        <location filename="../src/mudlet.cpp" line="2527"/>
         <source>Polish</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2522"/>
+        <location filename="../src/mudlet.cpp" line="2528"/>
         <source>Polish (Poland)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2523"/>
+        <location filename="../src/mudlet.cpp" line="2529"/>
         <source>Portuguese</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2524"/>
+        <location filename="../src/mudlet.cpp" line="2530"/>
         <source>Portuguese (Brazil)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2525"/>
+        <location filename="../src/mudlet.cpp" line="2531"/>
         <source>Portuguese (Portugal)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2526"/>
+        <location filename="../src/mudlet.cpp" line="2532"/>
         <source>Romanian</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2527"/>
+        <location filename="../src/mudlet.cpp" line="2533"/>
         <source>Romanian (Romania)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2528"/>
+        <location filename="../src/mudlet.cpp" line="2534"/>
         <source>Russian</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2529"/>
+        <location filename="../src/mudlet.cpp" line="2535"/>
         <source>Russian (Russia)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2530"/>
+        <location filename="../src/mudlet.cpp" line="2536"/>
         <source>Northern Sami</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2531"/>
+        <location filename="../src/mudlet.cpp" line="2537"/>
         <source>Northern Sami (Finland)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2532"/>
+        <location filename="../src/mudlet.cpp" line="2538"/>
         <source>Northern Sami (Norway)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2533"/>
+        <location filename="../src/mudlet.cpp" line="2539"/>
         <source>Northern Sami (Sweden)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2538"/>
+        <location filename="../src/mudlet.cpp" line="2544"/>
         <source>Sinhala</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2539"/>
+        <location filename="../src/mudlet.cpp" line="2545"/>
         <source>Sinhala (Sri Lanka)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2540"/>
+        <location filename="../src/mudlet.cpp" line="2546"/>
         <source>Slovak</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2541"/>
+        <location filename="../src/mudlet.cpp" line="2547"/>
         <source>Slovak (Slovakia)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2542"/>
+        <location filename="../src/mudlet.cpp" line="2548"/>
         <source>Slovenian</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2543"/>
+        <location filename="../src/mudlet.cpp" line="2549"/>
         <source>Slovenian (Slovenia)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2544"/>
+        <location filename="../src/mudlet.cpp" line="2550"/>
         <source>Somali</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2545"/>
+        <location filename="../src/mudlet.cpp" line="2551"/>
         <source>Somali (Somalia)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2546"/>
+        <location filename="../src/mudlet.cpp" line="2552"/>
         <source>Albanian</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2547"/>
+        <location filename="../src/mudlet.cpp" line="2553"/>
         <source>Albanian (Albania)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2548"/>
+        <location filename="../src/mudlet.cpp" line="2554"/>
         <source>Serbian</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2549"/>
+        <location filename="../src/mudlet.cpp" line="2555"/>
         <source>Serbian (Montenegro)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2550"/>
+        <location filename="../src/mudlet.cpp" line="2556"/>
         <source>Serbian (Serbia)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2551"/>
+        <location filename="../src/mudlet.cpp" line="2557"/>
         <source>Serbian (Serbia - Latin-alphabet)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2552"/>
+        <location filename="../src/mudlet.cpp" line="2558"/>
         <source>Serbian (former state of Yugoslavia)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2553"/>
+        <location filename="../src/mudlet.cpp" line="2559"/>
         <source>Swati</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2554"/>
+        <location filename="../src/mudlet.cpp" line="2560"/>
         <source>Swati (Swaziland)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2555"/>
+        <location filename="../src/mudlet.cpp" line="2561"/>
         <source>Swati (South Africa)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2556"/>
+        <location filename="../src/mudlet.cpp" line="2562"/>
         <source>Swedish</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2557"/>
+        <location filename="../src/mudlet.cpp" line="2563"/>
         <source>Swedish (Sweden)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2558"/>
+        <location filename="../src/mudlet.cpp" line="2564"/>
         <source>Swedish (Finland)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2559"/>
+        <location filename="../src/mudlet.cpp" line="2565"/>
         <source>Swahili</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2560"/>
+        <location filename="../src/mudlet.cpp" line="2566"/>
         <source>Swahili (Kenya)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2561"/>
+        <location filename="../src/mudlet.cpp" line="2567"/>
         <source>Swahili (Tanzania)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2575"/>
+        <location filename="../src/mudlet.cpp" line="2581"/>
         <source>Turkish</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2562"/>
+        <location filename="../src/mudlet.cpp" line="2568"/>
         <source>Telugu</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2563"/>
+        <location filename="../src/mudlet.cpp" line="2569"/>
         <source>Telugu (India)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2564"/>
+        <location filename="../src/mudlet.cpp" line="2570"/>
         <source>Thai</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2565"/>
+        <location filename="../src/mudlet.cpp" line="2571"/>
         <source>Thai (Thailand)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2566"/>
+        <location filename="../src/mudlet.cpp" line="2572"/>
         <source>Tigrinya</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2567"/>
+        <location filename="../src/mudlet.cpp" line="2573"/>
         <source>Tigrinya (Eritrea)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2568"/>
+        <location filename="../src/mudlet.cpp" line="2574"/>
         <source>Tigrinya (Ethiopia)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2569"/>
+        <location filename="../src/mudlet.cpp" line="2575"/>
         <source>Turkmen</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2570"/>
+        <location filename="../src/mudlet.cpp" line="2576"/>
         <source>Turkmen (Turkmenistan)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2572"/>
+        <location filename="../src/mudlet.cpp" line="2578"/>
         <source>Tswana</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2573"/>
+        <location filename="../src/mudlet.cpp" line="2579"/>
         <source>Tswana (Botswana)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2574"/>
+        <location filename="../src/mudlet.cpp" line="2580"/>
         <source>Tswana (South Africa)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2577"/>
+        <location filename="../src/mudlet.cpp" line="2583"/>
         <source>Tsonga</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2578"/>
+        <location filename="../src/mudlet.cpp" line="2584"/>
         <source>Tsonga (South Africa)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2579"/>
+        <location filename="../src/mudlet.cpp" line="2585"/>
         <source>Ukrainian</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2580"/>
+        <location filename="../src/mudlet.cpp" line="2586"/>
         <source>Ukrainian (Ukraine)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2581"/>
+        <location filename="../src/mudlet.cpp" line="2587"/>
         <source>Uzbek</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2582"/>
+        <location filename="../src/mudlet.cpp" line="2588"/>
         <source>Uzbek (Uzbekistan)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2583"/>
+        <location filename="../src/mudlet.cpp" line="2589"/>
         <source>Venda</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2584"/>
+        <location filename="../src/mudlet.cpp" line="2590"/>
         <source>Vietnamese</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2585"/>
+        <location filename="../src/mudlet.cpp" line="2591"/>
         <source>Vietnamese (Vietnam)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2592"/>
+        <location filename="../src/mudlet.cpp" line="2598"/>
         <source>Walloon</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2593"/>
+        <location filename="../src/mudlet.cpp" line="2599"/>
         <source>Xhosa</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2594"/>
+        <location filename="../src/mudlet.cpp" line="2600"/>
         <source>Yiddish</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2595"/>
+        <location filename="../src/mudlet.cpp" line="2601"/>
         <source>Chinese</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2596"/>
+        <location filename="../src/mudlet.cpp" line="2602"/>
         <source>Chinese (China - simplified)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2597"/>
+        <location filename="../src/mudlet.cpp" line="2603"/>
         <source>Chinese (Taiwan - traditional)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2598"/>
+        <location filename="../src/mudlet.cpp" line="2604"/>
         <source>Zulu</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2602"/>
+        <location filename="../src/mudlet.cpp" line="2608"/>
         <source>ASCII (Basic)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2604"/>
+        <location filename="../src/mudlet.cpp" line="2610"/>
         <source>UTF-8 (Recommended)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2606"/>
+        <location filename="../src/mudlet.cpp" line="2612"/>
         <source>EUC-KR (Korean)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2612"/>
+        <location filename="../src/mudlet.cpp" line="2618"/>
         <source>GBK (Chinese)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2614"/>
+        <location filename="../src/mudlet.cpp" line="2620"/>
         <source>GB18030 (Chinese)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2616"/>
+        <location filename="../src/mudlet.cpp" line="2622"/>
         <source>Big5-ETen (Taiwan)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2618"/>
+        <location filename="../src/mudlet.cpp" line="2624"/>
         <source>Big5-HKSCS (Hong Kong)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2620"/>
+        <location filename="../src/mudlet.cpp" line="2626"/>
         <source>ISO 8859-1 (Western European)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2622"/>
+        <location filename="../src/mudlet.cpp" line="2628"/>
         <source>ISO 8859-2 (Central European)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2624"/>
+        <location filename="../src/mudlet.cpp" line="2630"/>
         <source>ISO 8859-3 (South European)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2626"/>
+        <location filename="../src/mudlet.cpp" line="2632"/>
         <source>ISO 8859-4 (Baltic)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2628"/>
+        <location filename="../src/mudlet.cpp" line="2634"/>
         <source>ISO 8859-5 (Cyrillic)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2630"/>
+        <location filename="../src/mudlet.cpp" line="2636"/>
         <source>ISO 8859-6 (Arabic)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2632"/>
+        <location filename="../src/mudlet.cpp" line="2638"/>
         <source>ISO 8859-7 (Greek)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2634"/>
+        <location filename="../src/mudlet.cpp" line="2640"/>
         <source>ISO 8859-8 (Hebrew Visual)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2636"/>
+        <location filename="../src/mudlet.cpp" line="2642"/>
         <source>ISO 8859-9 (Turkish)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2638"/>
+        <location filename="../src/mudlet.cpp" line="2644"/>
         <source>ISO 8859-10 (Nordic)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2640"/>
+        <location filename="../src/mudlet.cpp" line="2646"/>
         <source>ISO 8859-11 (Latin/Thai)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2642"/>
+        <location filename="../src/mudlet.cpp" line="2648"/>
         <source>ISO 8859-13 (Baltic)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2644"/>
+        <location filename="../src/mudlet.cpp" line="2650"/>
         <source>ISO 8859-14 (Celtic)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2646"/>
+        <location filename="../src/mudlet.cpp" line="2652"/>
         <source>ISO 8859-15 (Western)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2648"/>
+        <location filename="../src/mudlet.cpp" line="2654"/>
         <source>ISO 8859-16 (Romanian)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2650"/>
-        <location filename="../src/mudlet.cpp" line="2652"/>
+        <location filename="../src/mudlet.cpp" line="2656"/>
+        <location filename="../src/mudlet.cpp" line="2658"/>
         <source>CP437 (OEM Font)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2654"/>
-        <location filename="../src/mudlet.cpp" line="2656"/>
+        <location filename="../src/mudlet.cpp" line="2660"/>
+        <location filename="../src/mudlet.cpp" line="2662"/>
         <source>CP667 (Mazovia)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2658"/>
-        <location filename="../src/mudlet.cpp" line="2660"/>
+        <location filename="../src/mudlet.cpp" line="2664"/>
+        <location filename="../src/mudlet.cpp" line="2666"/>
         <source>CP737 (DOS Greek)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2662"/>
+        <location filename="../src/mudlet.cpp" line="2668"/>
         <source>CP850 (Western Europe)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2664"/>
+        <location filename="../src/mudlet.cpp" line="2670"/>
         <source>CP866 (Cyrillic/Russian)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2666"/>
-        <location filename="../src/mudlet.cpp" line="2668"/>
+        <location filename="../src/mudlet.cpp" line="2672"/>
+        <location filename="../src/mudlet.cpp" line="2674"/>
         <source>CP869 (DOS Greek 2)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2672"/>
+        <location filename="../src/mudlet.cpp" line="2678"/>
         <source>KOI8-R (Cyrillic)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2674"/>
+        <location filename="../src/mudlet.cpp" line="2680"/>
         <source>KOI8-U (Cyrillic/Ukrainian)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2676"/>
+        <location filename="../src/mudlet.cpp" line="2682"/>
         <source>MACINTOSH</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2682"/>
+        <location filename="../src/mudlet.cpp" line="2688"/>
         <source>WINDOWS-1250 (Central European)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2684"/>
+        <location filename="../src/mudlet.cpp" line="2690"/>
         <source>WINDOWS-1251 (Cyrillic)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2686"/>
+        <location filename="../src/mudlet.cpp" line="2692"/>
         <source>WINDOWS-1252 (Western)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2688"/>
+        <location filename="../src/mudlet.cpp" line="2694"/>
         <source>WINDOWS-1253 (Greek)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2690"/>
+        <location filename="../src/mudlet.cpp" line="2696"/>
         <source>WINDOWS-1254 (Turkish)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2692"/>
+        <location filename="../src/mudlet.cpp" line="2698"/>
         <source>WINDOWS-1255 (Hebrew)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2694"/>
+        <location filename="../src/mudlet.cpp" line="2700"/>
         <source>WINDOWS-1256 (Arabic)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2696"/>
+        <location filename="../src/mudlet.cpp" line="2702"/>
         <source>WINDOWS-1257 (Baltic)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2698"/>
+        <location filename="../src/mudlet.cpp" line="2704"/>
         <source>WINDOWS-1258 (Vietnamese)</source>
         <extracomment>Keep the English translation intact, so if a user accidentally changes to a language they don&apos;t understand, they can change back e.g. ISO 8859-2 (Центральная Европа/Central European)</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="6825"/>
+        <location filename="../src/mudlet.cpp" line="6928"/>
         <source>Speech silenced</source>
         <extracomment>Spoken by the screen reader when the player turns &quot;Silence speech&quot; on</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="6828"/>
+        <location filename="../src/mudlet.cpp" line="6931"/>
         <source>Speech resumed</source>
         <extracomment>Spoken by the screen reader when the player turns &quot;Silence speech&quot; off again</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="6921"/>
+        <location filename="../src/mudlet.cpp" line="7024"/>
         <source>Game Discord</source>
         <extracomment>Label of the Discord button and Help menu entry that open the Discord server of a game which has not given its name</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="6924"/>
+        <location filename="../src/mudlet.cpp" line="7027"/>
         <source>%1 Discord</source>
         <extracomment>Label of the Discord button and Help menu entry that open the game&apos;s own Discord server; %1 is the game&apos;s name</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="6931"/>
+        <location filename="../src/mudlet.cpp" line="7034"/>
         <source>Open a link to the game&apos;s server on Discord</source>
         <extracomment>Tooltip of the Discord button and Help menu entry that open the Discord server of a game which has not given its name</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="6934"/>
+        <location filename="../src/mudlet.cpp" line="7037"/>
         <source>Open a link to the %1 server on Discord</source>
         <extracomment>Tooltip of the Discord button and Help menu entry that open the game&apos;s own Discord server; %1 is the game&apos;s name</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="6974"/>
+        <location filename="../src/mudlet.cpp" line="7077"/>
         <source>Mudlet replays (*.dat)</source>
         <extracomment>File type filter in the dialog for choosing a replay to play back; keep &quot;(*.dat)&quot; untranslated</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7296"/>
+        <location filename="../src/mudlet.cpp" line="7399"/>
         <source>Connect to %1?</source>
         <extracomment>Asked when the player clicks a link from the game to a game&apos;s address, which may be the game being played; %1 is its host and port</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7299"/>
+        <location filename="../src/mudlet.cpp" line="7402"/>
         <source>Connect to %1 with your profile %2? It will log in with your saved details.</source>
         <extracomment>Asked when the player clicks a link from the game to an address one of their profiles is for; %1 is its host and port, %2 the profile&apos;s name</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7307"/>
+        <location filename="../src/mudlet.cpp" line="7410"/>
         <source>Connect to a game</source>
         <extracomment>Title of the question asked when the player clicks a link from the game to a game&apos;s address</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7481"/>
+        <location filename="../src/mudlet.cpp" line="7605"/>
         <source>Unmute sounds from Mudlet (triggers, scripts, etc.)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="8130"/>
+        <location filename="../src/mudlet.cpp" line="8254"/>
         <source>&lt;p&gt;About Mudlet&lt;/p&gt;&lt;p&gt;&lt;i&gt;Mudlet %1 has been installed; this is still %2.&lt;/i&gt;&lt;/p&gt;</source>
         <extracomment>Tooltip of the main toolbar&apos;s About button once the system&apos;s package manager has installed a newer Mudlet while this one runs. %1 is the installed version, %2 the running one, e.g. 5.1.0 and 5.0.2</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="8147"/>
+        <location filename="../src/mudlet.cpp" line="8271"/>
         <source>Update Error</source>
         <extracomment>Title of the error shown when Mudlet could not start the newer version the system&apos;s package manager installed</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="8149"/>
+        <location filename="../src/mudlet.cpp" line="8273"/>
         <source>Could not restart Mudlet after the update. Please start it manually.</source>
         <extracomment>Error shown when Mudlet could not start the newer version the system&apos;s package manager installed</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="8174"/>
+        <location filename="../src/mudlet.cpp" line="8298"/>
         <source>Update check failed. Error: %1
 </source>
         <translation type="unfinished"></translation>
@@ -23457,54 +23764,54 @@ Try loading an older version in &apos;Connect - Options - Profile history&apos; 
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="991"/>
+        <location filename="../src/Host.cpp" line="1021"/>
         <source>[ WARN ]  - Profile &quot;%1&quot; opened in offline mode, but its profile save could not be loaded.</source>
         <extracomment>Shown after the error saying the profile&apos;s save could not be loaded</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7510"/>
+        <location filename="../src/mudlet.cpp" line="7634"/>
         <source>[ INFO ]  - Mudlet and game sounds are muted.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7510"/>
+        <location filename="../src/mudlet.cpp" line="7634"/>
         <source>[ INFO ]  - Mudlet and game sounds are unmuted.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7483"/>
+        <location filename="../src/mudlet.cpp" line="7607"/>
         <source>Unmute sounds from the game (MCMP, MSP)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7748"/>
+        <location filename="../src/mudlet.cpp" line="7872"/>
         <source>Cannot load a replay as one is already in progress in this or another profile.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7780"/>
+        <location filename="../src/mudlet.cpp" line="7904"/>
         <source>Replay each step with a shorter time interval between steps.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7786"/>
+        <location filename="../src/mudlet.cpp" line="7910"/>
         <source>Replay each step with a longer time interval between steps.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="8940"/>
+        <location filename="../src/mudlet.cpp" line="9064"/>
         <source>Hide tray icon</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="8945"/>
+        <location filename="../src/mudlet.cpp" line="9069"/>
         <source>Quit Mudlet</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1522"/>
-        <location filename="../src/mudlet.cpp" line="7712"/>
+        <location filename="../src/mudlet.cpp" line="1524"/>
+        <location filename="../src/mudlet.cpp" line="7836"/>
         <source>Main Toolbar</source>
         <extracomment>Name of the main toolbar shown in Qt&apos;s built-in toolbar toggle menus and right-click context menus
 ----------
@@ -23512,292 +23819,292 @@ Toggle action in the tab bar context menu to show/hide the main toolbar</extraco
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1569"/>
-        <location filename="../src/mudlet.cpp" line="1576"/>
-        <location filename="../src/mudlet.cpp" line="1577"/>
+        <location filename="../src/mudlet.cpp" line="1573"/>
+        <location filename="../src/mudlet.cpp" line="1580"/>
+        <location filename="../src/mudlet.cpp" line="1581"/>
         <source>Connect</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1580"/>
-        <location filename="../src/mudlet.cpp" line="2062"/>
+        <location filename="../src/mudlet.cpp" line="1584"/>
+        <location filename="../src/mudlet.cpp" line="2068"/>
         <source>Disconnect</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1678"/>
+        <location filename="../src/mudlet.cpp" line="1682"/>
         <source>Open Discord</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1597"/>
+        <location filename="../src/mudlet.cpp" line="1601"/>
         <source>Triggers</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1484"/>
+        <location filename="../src/mudlet.cpp" line="1486"/>
         <source>hh:mm:ss</source>
         <extracomment>Formatting string for elapsed time display in replay playback - see QDateTime::toString(const QString&amp;) for the gory details...!</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1598"/>
+        <location filename="../src/mudlet.cpp" line="1602"/>
         <source>Show and edit triggers</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1605"/>
+        <location filename="../src/mudlet.cpp" line="1609"/>
         <source>Aliases</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1606"/>
+        <location filename="../src/mudlet.cpp" line="1610"/>
         <source>Show and edit aliases</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1611"/>
+        <location filename="../src/mudlet.cpp" line="1615"/>
         <source>Timers</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1612"/>
+        <location filename="../src/mudlet.cpp" line="1616"/>
         <source>Show and edit timers</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1617"/>
+        <location filename="../src/mudlet.cpp" line="1621"/>
         <source>Buttons</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1618"/>
+        <location filename="../src/mudlet.cpp" line="1622"/>
         <source>Show and edit easy buttons</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1623"/>
+        <location filename="../src/mudlet.cpp" line="1627"/>
         <source>Scripts</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1624"/>
+        <location filename="../src/mudlet.cpp" line="1628"/>
         <source>Show and edit scripts</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1629"/>
+        <location filename="../src/mudlet.cpp" line="1633"/>
         <source>Keys</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1630"/>
+        <location filename="../src/mudlet.cpp" line="1634"/>
         <source>Show and edit keys</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1635"/>
+        <location filename="../src/mudlet.cpp" line="1639"/>
         <source>Variables</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1636"/>
+        <location filename="../src/mudlet.cpp" line="1640"/>
         <source>Show and edit Lua variables</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1695"/>
+        <location filename="../src/mudlet.cpp" line="1699"/>
         <source>Map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1696"/>
+        <location filename="../src/mudlet.cpp" line="1700"/>
         <source>Show/hide the map</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1701"/>
+        <location filename="../src/mudlet.cpp" line="1705"/>
         <source>Manual</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1702"/>
+        <location filename="../src/mudlet.cpp" line="1706"/>
         <source>Browse reference material and documentation</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1707"/>
+        <location filename="../src/mudlet.cpp" line="1711"/>
         <source>Settings</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1708"/>
+        <location filename="../src/mudlet.cpp" line="1712"/>
         <source>See and edit profile preferences</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1716"/>
-        <location filename="../src/mudlet.cpp" line="2056"/>
+        <location filename="../src/mudlet.cpp" line="1720"/>
+        <location filename="../src/mudlet.cpp" line="2062"/>
         <source>Notepad</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1717"/>
+        <location filename="../src/mudlet.cpp" line="1721"/>
         <source>Open a notepad that you can store your notes in</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1729"/>
-        <location filename="../src/mudlet.cpp" line="1737"/>
+        <location filename="../src/mudlet.cpp" line="1733"/>
+        <location filename="../src/mudlet.cpp" line="1741"/>
         <source>Packages</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1736"/>
+        <location filename="../src/mudlet.cpp" line="1740"/>
         <source>Package Manager</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1740"/>
+        <location filename="../src/mudlet.cpp" line="1744"/>
         <source>Module Manager</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1743"/>
+        <location filename="../src/mudlet.cpp" line="1747"/>
         <source>Package Exporter</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1752"/>
+        <location filename="../src/mudlet.cpp" line="1756"/>
         <source>Replay</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1757"/>
-        <location filename="../src/mudlet.cpp" line="2063"/>
+        <location filename="../src/mudlet.cpp" line="1761"/>
+        <location filename="../src/mudlet.cpp" line="2069"/>
         <source>Reconnect</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1758"/>
+        <location filename="../src/mudlet.cpp" line="1762"/>
         <source>Disconnects you from the game and connects once again</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1763"/>
-        <location filename="../src/mudlet.cpp" line="2059"/>
+        <location filename="../src/mudlet.cpp" line="1767"/>
+        <location filename="../src/mudlet.cpp" line="2065"/>
         <source>MultiView</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1765"/>
+        <location filename="../src/mudlet.cpp" line="1769"/>
         <source>Splits the Mudlet screen to show multiple profiles at once; disabled when less than two are loaded.</source>
         <extracomment>Same text is used in 2 places.</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1788"/>
+        <location filename="../src/mudlet.cpp" line="1792"/>
         <source>About</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2479"/>
+        <location filename="../src/mudlet.cpp" line="2485"/>
         <source>Interlingue</source>
         <extracomment>, formerly known as Occidental, and not to be mistaken for Interlingua</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2535"/>
+        <location filename="../src/mudlet.cpp" line="2541"/>
         <source>Shtokavian</source>
         <extracomment>This code seems to be the identifier for the prestige dialect for several languages used in the region of the former Yugoslavia state without a state indication</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2537"/>
+        <location filename="../src/mudlet.cpp" line="2543"/>
         <source>Shtokavian (former state of Yugoslavia)</source>
         <extracomment>This code seems to be the identifier for the prestige dialect for several languages used in the region of the former Yugoslavia state with a (withdrawn from ISO 3166) state indication</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2576"/>
+        <location filename="../src/mudlet.cpp" line="2582"/>
         <source>Turkish (Turkey)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2586"/>
-        <location filename="../src/mudlet.cpp" line="2590"/>
+        <location filename="../src/mudlet.cpp" line="2592"/>
+        <location filename="../src/mudlet.cpp" line="2596"/>
         <source>Vietnamese (DauCu variant - old-style diacritics)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="2587"/>
-        <location filename="../src/mudlet.cpp" line="2591"/>
+        <location filename="../src/mudlet.cpp" line="2593"/>
+        <location filename="../src/mudlet.cpp" line="2597"/>
         <source>Vietnamese (DauMoi variant - new-style diacritics)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="4138"/>
-        <location filename="../src/mudlet.cpp" line="4292"/>
-        <location filename="../src/mudlet.cpp" line="7951"/>
+        <location filename="../src/mudlet.cpp" line="4240"/>
+        <location filename="../src/mudlet.cpp" line="4395"/>
+        <location filename="../src/mudlet.cpp" line="8075"/>
         <source>Load a Mudlet replay.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7061"/>
+        <location filename="../src/mudlet.cpp" line="7164"/>
         <source>Central Debug Console</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="1798"/>
-        <location filename="../src/mudlet.cpp" line="2083"/>
+        <location filename="../src/mudlet.cpp" line="1802"/>
+        <location filename="../src/mudlet.cpp" line="2089"/>
         <source>Toggle Full Screen View</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="4055"/>
-        <location filename="../src/mudlet.cpp" line="4143"/>
+        <location filename="../src/mudlet.cpp" line="4156"/>
+        <location filename="../src/mudlet.cpp" line="4245"/>
         <source>&lt;p&gt;Load a Mudlet replay.&lt;/p&gt;&lt;p&gt;&lt;i&gt;Disabled until a profile is loaded.&lt;/i&gt;&lt;/p&gt;</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="6848"/>
+        <location filename="../src/mudlet.cpp" line="6951"/>
         <source>%1 - notes</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="6975"/>
+        <location filename="../src/mudlet.cpp" line="7078"/>
         <source>Select Replay</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/Host.cpp" line="998"/>
+        <location filename="../src/Host.cpp" line="1028"/>
         <source>[  OK  ]  - Profile &quot;%1&quot; loaded in offline mode.</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7778"/>
+        <location filename="../src/mudlet.cpp" line="7902"/>
         <source>Faster</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7784"/>
+        <location filename="../src/mudlet.cpp" line="7908"/>
         <source>Slower</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7958"/>
+        <location filename="../src/mudlet.cpp" line="8082"/>
         <source>Speed: X%1</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="7848"/>
+        <location filename="../src/mudlet.cpp" line="7972"/>
         <source>Time: %1</source>
         <extracomment>Elapsed time readout on the replay toolbar. %1 is the time itself</extracomment>
         <translation type="unfinished"></translation>
     </message>
     <message>
-        <location filename="../src/mudlet.cpp" line="8134"/>
-        <location filename="../src/mudlet.cpp" line="8240"/>
+        <location filename="../src/mudlet.cpp" line="8258"/>
+        <location filename="../src/mudlet.cpp" line="8364"/>
         <source>Update installed - restart to apply</source>
         <extracomment>Menu item shown once the system&apos;s package manager has installed a newer Mudlet while this one runs; choosing it closes Mudlet and starts the new one</extracomment>
         <translation type="unfinished"></translation>

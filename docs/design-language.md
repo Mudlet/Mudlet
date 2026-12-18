@@ -1440,7 +1440,7 @@ hidden while a word is still written out:
 - The bar's buttons are held in groups (`mEditorToolBarGroups`), and that list
   is the order they give their names up in: the four that act on the profile -
   Import, Export, Create Module, Save Profile - first, the five that act on the
-  item being edited after - Add, Add Group, Save, Activate, Delete. Undo and Redo
+  item being edited after - Save, Add, Add Group, Activate, Delete. Undo and Redo
   are pictures from the start.
 - A collapsed group is `Qt::ToolButtonIconOnly` per button, through
   `toolBar->widgetForAction()`; the split Save Profile button keeps its menu
@@ -2089,8 +2089,9 @@ experiment saved it as `false` for every player who never ticked it.
   Disconnect (`unplug`) is grey, its picture being under 30% coloured, Close
   profile (`log-out`) takes Connect's orange and Close Mudlet (`circle-x`) the
   red of Delete, after the pictures they replaced.
-- In the script editor: the toolbar (Add green, Add Group blue, Activate gold,
-  Delete red, Import and Export green, Create Module and Save Profile As brown),
+- In the script editor: the toolbar (Save green and drawn as its line alone, without
+  the wash, Add and Add Group blue, Activate gold, Delete red, Import and Export
+  green, Create Module and Save Profile As brown),
   the sidebar and each tree's heading row through `editorViewIdentity()` (Triggers,
   Buttons, Variables, Folders, Errors, Statistics, Debug), and a package's mark in
   the trees, which `EditorTreeDelegate::setColouredMarks()` turns the Packages
