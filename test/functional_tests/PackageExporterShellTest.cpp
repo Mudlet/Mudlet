@@ -413,6 +413,44 @@ private slots:
         QVERIFY2(notice()->isHidden(), "the cross on the notice does not close it");
     }
 
+    // A drive or filesystem root is the one folder whose path already ends in a slash
+    void test_aRootFolderIsJoinedWithASingleSlash()
+    {
+        openExporter();
+        const QString packageName = qsl("exporter-shell-root");
+        fieldNamed(qsl("lineEdit_packageName"))->setText(packageName);
+
+        for (const QString& root : {qsl("/"), qsl("C:/"), qsl("C:\\")}) {
+            mpDialog->mPackagePath = root;
+            mpDialog->slot_updateLocationPlaceholder();
+            QCOMPARE(fieldNamed(qsl("lineEdit_filePath"))->placeholderText(), qsl("Export to %1%2.mpackage").arg(root, packageName));
+        }
+
+        // Qt reads a path starting with ':' as a resource, which a join through QDir::filePath() would keep without its folder
+        fieldNamed(qsl("lineEdit_packageName"))->setText(qsl(":leading-colon"));
+        mpDialog->mPackagePath = mExportDir.path();
+        mpDialog->slot_updateLocationPlaceholder();
+        QCOMPARE(fieldNamed(qsl("lineEdit_filePath"))->placeholderText(), qsl("Export to %1/:leading-colon.mpackage").arg(mExportDir.path()));
+        fieldNamed(qsl("lineEdit_packageName"))->setText(packageName);
+
+        // A folder given with a trailing slash stands in for a root the test cannot write to
+        const QString packageFile = qsl("%1/%2.mpackage").arg(mExportDir.path(), packageName);
+        QFile::remove(packageFile);
+        mpDialog->mPackagePath = qsl("%1/").arg(mExportDir.path());
+        folderRow()->setCheckState(0, Qt::Checked);
+        QVERIFY2(folderReads(Qt::Checked), "SETUP: the ticked folder does not read ticked");
+
+        mpDialog->slot_exportPackage();
+        QVERIFY2(waitForExportToSettle(), "the export never finished");
+        QCOMPARE(mpDialog->mPackagePathFileName, packageFile);
+        QVERIFY2(notice()->notificationAreaIconLabelError->isHidden(), qPrintable(qsl("the export reported a failure: %1").arg(infoLabel()->text())));
+        QVERIFY2(QFileInfo::exists(packageFile), "the export said it succeeded but wrote no package file");
+
+        QFile::remove(packageFile);
+        folderRow()->setCheckState(0, Qt::Unchecked);
+        TestPixels::settle();
+    }
+
     void test_theChipsAndTheHiddenComboStayInStep()
     {
         openExporter();
