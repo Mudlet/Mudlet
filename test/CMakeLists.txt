@@ -167,6 +167,7 @@ set(UNIT_TESTS
     TMediaPathTraversalTest
     TAudioMixerMixTest
     ProfileNameValidationTest
+    DesktopFileNameTest
     XmlImportReaderTest
     TcpRoundTripTimeTest
 )
@@ -344,6 +345,8 @@ set_tests_properties(CrashReportUploadTest PROPERTIES
 set_property(SOURCE DiscordTest.cpp APPEND PROPERTY COMPILE_DEFINITIONS MUDLET_SRC_DIR="${CMAKE_SOURCE_DIR}/src")
 # XmlImportReaderTest reads every package, profile and map XML in the source tree
 set_property(SOURCE XmlImportReaderTest.cpp APPEND PROPERTY COMPILE_DEFINITIONS MUDLET_SRC_DIR="${CMAKE_SOURCE_DIR}/src")
+# DesktopFileNameTest reads mudlet.desktop and the Flatpak manifest
+set_property(SOURCE DesktopFileNameTest.cpp APPEND PROPERTY COMPILE_DEFINITIONS MUDLET_SRC_DIR="${CMAKE_SOURCE_DIR}/src")
 
 # Whether a distribution package's Mudlet notices a newer one installed over it.
 # Built from the one source it covers, which the library only contains when
