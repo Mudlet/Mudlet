@@ -321,6 +321,7 @@ set(MAP_GROUP_TEST_SOURCES
     MapAutosaveTest.cpp
     MapLabelColourWellTest.cpp
     FloatingMapKeyBindingTest.cpp
+    FloatingMapFocusTest.cpp
     ExitAppearanceTest.cpp
     MapAreaNestingTest.cpp
     MapAreaReassignmentTest.cpp

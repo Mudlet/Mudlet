@@ -4327,6 +4327,7 @@ void TMainConsole::createMapperDock(const QString& title, const QString& objectN
 {
     mpDockableMapWidget = new QDockWidget(title);
     mpDockableMapWidget->setObjectName(objectName);
+    mpDockableMapWidget->setAttribute(Qt::WA_ShowWithoutActivating);
     // Arrange for TMap member values to be copied from the Host masters so they
     // are in place when the 2D mapper is created:
     mpHost->getPlayerRoomStyleDetails(mpHost->mpMap->mPlayerRoomStyle,
