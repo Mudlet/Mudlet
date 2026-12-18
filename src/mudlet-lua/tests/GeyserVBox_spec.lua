@@ -315,6 +315,43 @@ describe("Tests functionality of Geyser.VBox", function()
       assert.are.same({x = 0, y = 200, width = 100, height = 100}, geometry("gvbRaiseC"))
     end)
 
+    -- the children in the order raiseAll()/lowerAll() restack them
+    local function restackOrder(apiName, restack)
+      local calls = {}
+      local original = _G[apiName]
+      _G[apiName] = function(name, ...)
+        if name:find("^gvbRaise[ABCD]$") then
+          calls[#calls + 1] = name
+        end
+        return original(name, ...)
+      end
+      local ok, err = pcall(restack)
+      _G[apiName] = original
+      assert(ok, err)
+      return calls
+    end
+
+    it("keeps a raised child on top when the box raises all its children", function()
+      a:raise()
+      local order = restackOrder("raiseWindow", function() box:raiseAll() end)
+      assert.are.same({"gvbRaiseB", "gvbRaiseC", "gvbRaiseA"}, order)
+    end)
+
+    it("keeps a lowered child at the bottom when the box lowers all its children", function()
+      c:lower()
+      local order = restackOrder("lowerWindow", function() box:lowerAll() end)
+      -- lowerAll() lowers from the top down, so the bottom child is lowered last
+      assert.are.same({"gvbRaiseB", "gvbRaiseA", "gvbRaiseC"}, order)
+    end)
+
+    it("stacks a child added after a raise on top", function()
+      a:raise()
+      track(Geyser.Label:new({name = "gvbRaiseD"}, box))
+      c:delete()
+      local order = restackOrder("raiseWindow", function() box:raiseAll() end)
+      assert.are.same({"gvbRaiseB", "gvbRaiseA", "gvbRaiseD"}, order)
+    end)
+
     it("keeps the order of a box made from a subclass", function()
       local Subclass = track(Geyser.VBox:new({name = "gvbRaiseSubclass"}))
       local sub = track(Subclass:new({name = "gvbRaiseSub", x = 0, y = 0, width = 100, height = 300}))
