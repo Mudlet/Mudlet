@@ -2071,9 +2071,9 @@ bool TTrigger::match(const TUtf8Subject& subject, const QString& haystack, int l
         }
 
         const quint32 stayOpenSetsBefore = mStayOpenSetsByScript;
-        const int size = mPatternKinds.size();
         for (int patternNumber = 0;; patternNumber++) {
-            if (patternNumber >= size) {
+            // Read every time: a match-all trigger runs a script per matching pattern, and its patterns can be replaced meanwhile
+            if (patternNumber >= static_cast<int>(mPatternKinds.size())) {
                 break;
             }
             ret = false;
@@ -2111,28 +2111,32 @@ bool TTrigger::match(const TUtf8Subject& subject, const QString& haystack, int l
                 break;
             }
             // policy: one match is enough to fire on OR-trigger, but in the case of
-            //         an AND-trigger all conditions have to be met in order to fire the trigger
+            //         an AND-trigger all conditions have to be met in order to fire the trigger.
+            //         A match-all OR-trigger goes on to fire for each of its other patterns that match too.
             if (!mIsMultiline) {
                 if (ret) {
                     conditionMet = true;
-                    // The script has already run: a setTriggerStayOpen() it made must not be undone here
-                    if (mStayOpenSetsByScript == stayOpenSetsBefore) {
-                        const bool wasOpen = mKeepFiring > 0;
-                        mKeepFiring = mStayOpen;
-                        const bool nowOpen = mKeepFiring > 0;
-                        if (nowOpen) {
-                            noteOpen();
-                        }
-                        if (wasOpen != nowOpen) {
-                            refile(nowOpen ? TriggerRefile::OpenedByMatch : TriggerRefile::Shut);
-                        }
+                    if (!mPerlSlashGOption || !isActive()) {
+                        break;
                     }
-                    break;
                 }
             } else {
                 if ((!ret) && (patternNumber >= highestCondition)) {
                     break;
                 }
+            }
+        }
+
+        // The script has already run: a setTriggerStayOpen() it made must not be undone here
+        if (!mIsMultiline && conditionMet && mStayOpenSetsByScript == stayOpenSetsBefore) {
+            const bool wasOpen = mKeepFiring > 0;
+            mKeepFiring = mStayOpen;
+            const bool nowOpen = mKeepFiring > 0;
+            if (nowOpen) {
+                noteOpen();
+            }
+            if (wasOpen != nowOpen) {
+                refile(nowOpen ? TriggerRefile::OpenedByMatch : TriggerRefile::Shut);
             }
         }
 
