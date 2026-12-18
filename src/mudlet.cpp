@@ -142,8 +142,10 @@
 #include <QStyle>
 
 #if defined(Q_OS_WINDOWS)
-// GetShortPathNameW() for getShortPathName()
+// For toggleFullScreen()
+#include <QAbstractNativeEventFilter>
 #include <Windows.h>
+#include <dwmapi.h>
 #endif
 
 #if defined(Q_OS_MACOS)
@@ -7742,24 +7744,120 @@ void mudlet::slot_toggleFullScreenView()
     // Althoug this slot can be called from the button on the main toolbar or
     // the main menu bar there are other things that can change the full-screen
     // state outside of Mudlet!
-
-    // In the following calls to setWindowState we must NOT include
-    // Qt::WindowActive in the flags to be applied:
-    auto state = windowState();
-    if (state & Qt::WindowFullScreen) {
-        // Need to remove the Qt::WindowFullScreen AND Qt::WindowActive from the
-        // state and then apply the result
-        setWindowState(state & ~(Qt::WindowFullScreen | Qt::WindowActive));
-    } else {
-        // Need to apply the Qt::WindowFullScreen state after removing
-        // Qt::WindowActive from the flags we might read:
-        setWindowState((state & ~(Qt::WindowActive)) | Qt::WindowFullScreen);
-    }
+    toggleFullScreen(this);
     // Update the controls to reflect the actual state - note that
     // QAction::setChecked(bool) won't cause excution loops as it doesn't
     // cause the QAction::triggered signal to be raised:
     dactionToggleFullScreen->setChecked(windowState() & Qt::WindowFullScreen);
     mpActionFullScreenView->setChecked(windowState() & Qt::WindowFullScreen);
+}
+
+#if defined(Q_OS_WINDOWS)
+namespace {
+// Leaving full screen for maximized, Qt's windows plugin moves the window to its normal frame before it maximizes it, which
+// shows the small window for a moment. Moves and resizes are dropped until the maximize, and the last one is remembered.
+class NormalFrameBlocker : public QAbstractNativeEventFilter
+{
+public:
+    explicit NormalFrameBlocker(HWND hwnd)
+    : mHwnd(hwnd)
+    {
+        qApp->installNativeEventFilter(this);
+    }
+
+    ~NormalFrameBlocker() override { qApp->removeNativeEventFilter(this); }
+    Q_DISABLE_COPY_MOVE(NormalFrameBlocker)
+
+    std::optional<RECT> blockedFrame() const { return mBlockedFrame; }
+
+    // Application filters run before Qt and Windows handle the message, and lParam points at the WINDOWPOS that both then use
+    bool nativeEventFilter(const QByteArray& eventType, void* message, qintptr* result) override
+    {
+        Q_UNUSED(result)
+        if (eventType != "windows_generic_MSG") {
+            return false;
+        }
+        const auto* msg = static_cast<const MSG*>(message);
+        // Windows sets WS_MAXIMIZE before it moves the window for the maximize, so that move goes through
+        if (msg->hwnd != mHwnd || msg->message != WM_WINDOWPOSCHANGING || IsZoomed(mHwnd)) {
+            return false;
+        }
+        auto* pWindowPos = reinterpret_cast<WINDOWPOS*>(msg->lParam);
+        if (!(pWindowPos->flags & (SWP_NOMOVE | SWP_NOSIZE))) {
+            // Qt's own move comes last and replaces any earlier one
+            mBlockedFrame = RECT{pWindowPos->x, pWindowPos->y, pWindowPos->x + pWindowPos->cx, pWindowPos->y + pWindowPos->cy};
+            pWindowPos->flags |= SWP_NOMOVE | SWP_NOSIZE;
+        }
+        return false;
+    }
+
+private:
+    HWND mHwnd;
+    std::optional<RECT> mBlockedFrame;
+};
+
+// The dropped moves leave the window at its full screen frame, and a maximize makes Windows store that frame as the one to restore to
+void restoreNormalFrame(HWND hwnd, const RECT& frame)
+{
+    if (!IsZoomed(hwnd)) {
+        SetWindowPos(hwnd, nullptr, frame.left, frame.top, frame.right - frame.left, frame.bottom - frame.top, SWP_NOZORDER | SWP_NOACTIVATE);
+        return;
+    }
+    WINDOWPLACEMENT placement{};
+    placement.length = sizeof(placement);
+    if (!GetWindowPlacement(hwnd, &placement)) {
+        return;
+    }
+    RECT normalFrame = frame;
+    // rcNormalPosition counts from the work area rather than the screen, except for tool windows, as in Qt's windowPlacementOffset()
+    if (!(GetWindowLongPtrW(hwnd, GWL_EXSTYLE) & WS_EX_TOOLWINDOW)) {
+        MONITORINFO monitorInfo{};
+        monitorInfo.cbSize = sizeof(monitorInfo);
+        if (GetMonitorInfoW(MonitorFromRect(&frame, MONITOR_DEFAULTTONEAREST), &monitorInfo)) {
+            OffsetRect(&normalFrame, monitorInfo.rcMonitor.left - monitorInfo.rcWork.left, monitorInfo.rcMonitor.top - monitorInfo.rcWork.top);
+        }
+    }
+    placement.rcNormalPosition = normalFrame;
+    placement.showCmd = SW_SHOWMAXIMIZED;
+    SetWindowPlacement(hwnd, &placement);
+}
+
+void leaveFullScreenForMaximized(QWidget* pWindow, const Qt::WindowStates newState)
+{
+    const auto hwnd = reinterpret_cast<HWND>(pWindow->winId());
+    // Windows would otherwise animate each step
+    BOOL transitionsDisabled = TRUE;
+    DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &transitionsDisabled, sizeof(transitionsDisabled));
+    std::optional<RECT> normalFrame;
+    {
+        NormalFrameBlocker blocker(hwnd);
+        pWindow->setWindowState(newState);
+        normalFrame = blocker.blockedFrame();
+    }
+    // Outside the blocker's scope, so the move in restoreNormalFrame() is not dropped
+    if (normalFrame) {
+        restoreNormalFrame(hwnd, *normalFrame);
+    }
+    transitionsDisabled = FALSE;
+    DwmSetWindowAttribute(hwnd, DWMWA_TRANSITIONS_FORCEDISABLED, &transitionsDisabled, sizeof(transitionsDisabled));
+}
+} // namespace
+#endif
+
+// showNormal() would also drop a maximized state, so only the full-screen bit is flipped; Qt::WindowActive must never be
+// passed to setWindowState()
+void mudlet::toggleFullScreen(QWidget* pWindow)
+{
+    const Qt::WindowStates oldState = pWindow->windowState();
+    const Qt::WindowStates newState = (oldState & ~Qt::WindowActive) ^ Qt::WindowFullScreen;
+#if defined(Q_OS_WINDOWS)
+    // Only the windows platform plugin gives winId() as an HWND; the tests run on the offscreen one
+    if (QGuiApplication::platformName() == qsl("windows") && pWindow->isVisible() && (oldState & Qt::WindowFullScreen) && (oldState & Qt::WindowMaximized) && !(oldState & Qt::WindowMinimized)) {
+        leaveFullScreenForMaximized(pWindow, newState);
+        return;
+    }
+#endif
+    pWindow->setWindowState(newState);
 }
 
 void mudlet::slot_windowStateChanged(const Qt::WindowStates newState)
