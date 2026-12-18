@@ -4142,13 +4142,13 @@ int TLuaInterpreter::setAreaUserData(lua_State* L)
     if (!checkStringArg(L, __func__, 2, "key")) {
         return lua_error(L);
     }
-    const QString key = userDataString(L, 2);
-    if (key.isEmpty()) {
+    if (!lua_objlen(L, 2)) {
         return warnArgumentValue(L, __func__, "key is not allowed to be an empty string");
     }
     if (!checkStringArg(L, __func__, 3, "value")) {
         return lua_error(L);
     }
+    const QString key = userDataString(L, 2);
     const QString value = userDataString(L, 3);
 
     const Host& host = getHostFromLua(L);
@@ -4646,13 +4646,13 @@ int TLuaInterpreter::setMapUserData(lua_State* L)
     if (!checkStringArg(L, __func__, 1, "key")) {
         return lua_error(L);
     }
-    const QString key = userDataString(L, 1);
-    if (key.isEmpty()) {
+    if (!lua_objlen(L, 1)) {
         return warnArgumentValue(L, __func__, "key is not allowed to be an empty string");
     }
     if (!checkStringArg(L, __func__, 2, "value")) {
         return lua_error(L);
     }
+    const QString key = userDataString(L, 1);
     const QString value = userDataString(L, 2);
 
     host.mpMap->mUserData[key] = value;
