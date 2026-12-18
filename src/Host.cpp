@@ -1863,6 +1863,9 @@ void Host::resetProfile_phase2()
     // The scripts that run again below declare it again, as they did at load
     const bool wasAdaptive = adaptiveLayout();
     mAdaptiveLayoutOwners.clear();
+    // Likewise the map button's mode, as a script that took the button lost its handler with the old state
+    mMapperButtonMode = MapperButtonMode::Default;
+    TAppFrontend::instance()->updateMapActionAvailability();
     mLuaInterpreter.abortAllDownloads();
     mLuaInterpreter.initLuaGlobals();
     mainConsoleModel().buffer.setSilenceIncomingLines(false);

@@ -199,6 +199,7 @@ public:
     // Out of line so mudlet.h needs no more than a forward declaration -
     // converting the QPointer this returns wants the complete type
     QDockWidget* getMainWindowDockWidget(const QString& mapKey) const;
+    void removeMainWindowMapDock(const QString& profileName);
     // The profile container's size once profileName is in front, from its size now
     QSize profileContainerSizeFor(const QString& profileName, QSize containerSize, QSize consoleLeastSize) const;
     // Profiles hidden by a tab switch get no resize events of their own

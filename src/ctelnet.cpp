@@ -5555,7 +5555,8 @@ void cTelnet::setGMCPVariables(QByteArrayView msg)
         handleGUIPackageInstallationAndUpgrade(document);
 
         if (rawTelnet) {
-            return; // Do not add to the GMCP table
+            // The raw form is not JSON, so gmcp.Client.GUI gets the version and url as JSON would carry them
+            data = document.toJson(QJsonDocument::Compact);
         }
     } else if (packageMessage.startsWith(QLatin1String("Client.Map"), Qt::CaseInsensitive)) {
         mpHost->setMmpMapLocation(fromUtf8KeepingBom(data));

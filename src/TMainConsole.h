@@ -116,6 +116,7 @@ public:
     std::pair<bool, QString> setUserWindowTitle(const QString& name, const QString& text) override;
     void createLabel(const QString& windowname, const QString& name, int x, int y, int width, int height, bool fillBackground, bool clickThrough) override;
     std::pair<bool, QString> createMapper(const QString& windowname, int, int, int, int) override;
+    bool mapButtonTogglesEmbeddedMapper() const;
     std::pair<bool, QString> createCommandLine(const QString& windowname, const QString& name, int, int, int, int) override;
     void registerSubCommandLine(const QString& name, TCommandLine* pCommandLine);
     void deregisterSubCommandLine(TCommandLine* pCommandLine);
