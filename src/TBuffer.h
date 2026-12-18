@@ -1001,8 +1001,8 @@ private:
     QColor mForeGroundColor;
     QColor mForeGroundColorLight;
     QColor mBackGroundColor;
-    // The ANSI colour (0 to 15) each of those is, so that OSC P and OSC R can
-    // re-read it from the redefined palette, else one of these two:
+    // Which ANSI colour (0 to 15) each of those is, so OSC P and OSC R can
+    // re-read it from the redefined palette; otherwise one of these:
     static constexpr qint8 csmHostColorIndex = -1;
     static constexpr qint8 csmDirectColorIndex = -2;
     qint8 mForeGroundAnsiIndex = csmHostColorIndex;

@@ -4681,35 +4681,14 @@ void TBuffer::decodeSGR(const QStringView sequence)
                     mStrikeOut = false;
                     break;
                 case 30:
-                    setAnsiForeground(0);
-                    mIsDefaultColor = false;
-                    break;
                 case 31:
-                    setAnsiForeground(1);
-                    mIsDefaultColor = false;
-                    break;
                 case 32:
-                    setAnsiForeground(2);
-                    mIsDefaultColor = false;
-                    break;
                 case 33:
-                    setAnsiForeground(3);
-                    mIsDefaultColor = false;
-                    break;
                 case 34:
-                    setAnsiForeground(4);
-                    mIsDefaultColor = false;
-                    break;
                 case 35:
-                    setAnsiForeground(5);
-                    mIsDefaultColor = false;
-                    break;
                 case 36:
-                    setAnsiForeground(6);
-                    mIsDefaultColor = false;
-                    break;
                 case 37:
-                    setAnsiForeground(7);
+                    setAnsiForeground(tag - 30);
                     mIsDefaultColor = false;
                     break;
                 case 38: {
@@ -4810,28 +4789,14 @@ void TBuffer::decodeSGR(const QStringView sequence)
                     mForeGroundAnsiIndex = csmHostColorIndex;
                     break;
                 case 40:
-                    setAnsiBackground(0);
-                    break;
                 case 41:
-                    setAnsiBackground(1);
-                    break;
                 case 42:
-                    setAnsiBackground(2);
-                    break;
                 case 43:
-                    setAnsiBackground(3);
-                    break;
                 case 44:
-                    setAnsiBackground(4);
-                    break;
                 case 45:
-                    setAnsiBackground(5);
-                    break;
                 case 46:
-                    setAnsiBackground(6);
-                    break;
                 case 47:
-                    setAnsiBackground(7);
+                    setAnsiBackground(tag - 40);
                     break;
                 case 48: {
                     // We only have single elements so we will need to steal the
@@ -4973,60 +4938,25 @@ void TBuffer::decodeSGR(const QStringView sequence)
                 // case 65: // cancels the effects of 60 to 64
                 //    break;
                 case 90:
-                    setAnsiForeground(8);
-                    mIsDefaultColor = false;
-                    break;
                 case 91:
-                    setAnsiForeground(9);
-                    mIsDefaultColor = false;
-                    break;
                 case 92:
-                    setAnsiForeground(10);
-                    mIsDefaultColor = false;
-                    break;
                 case 93:
-                    setAnsiForeground(11);
-                    mIsDefaultColor = false;
-                    break;
                 case 94:
-                    setAnsiForeground(12);
-                    mIsDefaultColor = false;
-                    break;
                 case 95:
-                    setAnsiForeground(13);
-                    mIsDefaultColor = false;
-                    break;
                 case 96:
-                    setAnsiForeground(14);
-                    mIsDefaultColor = false;
-                    break;
                 case 97:
-                    setAnsiForeground(15);
+                    setAnsiForeground(tag - 90 + 8);
                     mIsDefaultColor = false;
                     break;
                 case 100:
-                    setAnsiBackground(8);
-                    break;
                 case 101:
-                    setAnsiBackground(9);
-                    break;
                 case 102:
-                    setAnsiBackground(10);
-                    break;
                 case 103:
-                    setAnsiBackground(11);
-                    break;
                 case 104:
-                    setAnsiBackground(12);
-                    break;
                 case 105:
-                    setAnsiBackground(13);
-                    break;
                 case 106:
-                    setAnsiBackground(14);
-                    break;
                 case 107:
-                    setAnsiBackground(15);
+                    setAnsiBackground(tag - 100 + 8);
                     break;
                 default:
                     if (speculationStops()) {
