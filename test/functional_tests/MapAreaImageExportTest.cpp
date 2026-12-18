@@ -37,6 +37,7 @@
 #include <QThreadPool>
 #include <QtTest/QtTest>
 
+#include "ExitAppearance.h"
 #include "Host.h"
 #include "HostManager.h"
 #include "MudletInstanceCoordinator.h"
@@ -101,17 +102,38 @@ private:
         QVERIFY(pMap->setRoomCoordinates(scmRoomInArea, 0, 0, 0));
     }
 
-    static int countPixels(const QImage& image, const QColor& colour)
+    static int countPixels(const QImage& image, const QColor& colour, const QRect& within)
     {
         int found = 0;
-        for (int y = 0; y < image.height(); ++y) {
-            for (int x = 0; x < image.width(); ++x) {
+        for (int y = within.top(); y <= within.bottom(); ++y) {
+            for (int x = within.left(); x <= within.right(); ++x) {
                 if (image.pixelColor(x, y) == colour) {
                     ++found;
                 }
             }
         }
         return found;
+    }
+
+    static int countPixels(const QImage& image, const QColor& colour) { return countPixels(image, colour, image.rect()); }
+
+    void exportArea(const int areaId, const QString& fileName, QImage& image)
+    {
+        const QString exportDir = qsl("%1/exports-exits").arg(mConfigDir.path());
+        QVERIFY(QDir().mkpath(exportDir));
+        const QString filePath = qsl("%1/%2").arg(exportDir, fileName);
+        const auto [exported, message] = mp2dMap->exportAreaToImage(areaId, filePath, std::nullopt, 1.0);
+        QVERIFY2(exported, qPrintable(message));
+        QTRY_VERIFY2_WITH_TIMEOUT(image.load(filePath), "the exported image could not be read back", 10s);
+        QTRY_VERIFY_WITH_TIMEOUT(!exportsInFlight(mp2dMap), 10s);
+    }
+
+    void useExitColours() const
+    {
+        mpHost->mBgColor_2 = QColor(Qt::black);
+        mpHost->mFgColor_2 = QColor(Qt::white);
+        mp2dMap->mMapperUseAntiAlias = false;
+        mp2dMap->mShowRoomID = false;
     }
 
 private slots:
@@ -333,6 +355,65 @@ private slots:
                      qPrintable(qsl("expected the id of room %1 on top of the highlight, found %2 highlight and %3 id pixels")
                                         .arg(QString::number(firstRoomId + index), QString::number(highlightPixels), QString::number(idPixels))));
         }
+    }
+
+    // The map draws a stub out of a room for an exit it does not know the far end of yet (#13088)
+    void anExitStubIsExported()
+    {
+        map()->mapClear();
+        int areaId = 0;
+        addOneRoomArea(map(), qsl("Stub area"), areaId);
+        useExitColours();
+        mp2dMap->mDirectionalExitLines = true;
+
+        // A 1x1 area is drawn 50 pixels a room, with two rooms of padding round it, so the room's centre is at
+        // (100, 100) and an east stub runs right from its edge
+        const QRect eastOfRoom(115, 95, 25, 11);
+        QImage without;
+        exportArea(areaId, qsl("no-stub.png"), without);
+        QVERIFY(!without.isNull());
+        QCOMPARE(countPixels(without, mpHost->mFgColor_2, eastOfRoom), 0);
+
+        TRoom* pRoom = roomDB()->getRoom(scmRoomInArea);
+        QVERIFY(pRoom);
+        pRoom->setExitStub(DIR_EAST, true);
+        QImage withStub;
+        exportArea(areaId, qsl("stub.png"), withStub);
+        QVERIFY(!withStub.isNull());
+        QVERIFY2(countPixels(withStub, mpHost->mFgColor_2, eastOfRoom) > 0, "the exit stub east of the room is missing from the exported image");
+    }
+
+    // With straight exit lines a one-way exit can lie along a two-way exit's line, whose solid line back covers
+    // any dashes, so it takes the arrowhead the map gives it (#13089)
+    void aOneWayExitAlongATwoWayLineIsExportedWithItsArrowhead()
+    {
+        map()->mapClear();
+        int areaId = 0;
+        addOneRoomArea(map(), qsl("One-way area"), areaId);
+        QVERIFY(map()->addRoom(scmRoomNextDoor));
+        QVERIFY(map()->setRoomArea(scmRoomNextDoor, areaId));
+        QVERIFY(map()->setRoomCoordinates(scmRoomNextDoor, 2, 0, 0));
+        QVERIFY(map()->setExit(scmRoomInArea, scmRoomNextDoor, DIR_EAST));
+        QVERIFY(map()->setExit(scmRoomNextDoor, scmRoomInArea, DIR_WEST));
+        useExitColours();
+        mp2dMap->mDirectionalExitLines = false;
+        const auto restoreDirectional = qScopeGuard([this] {
+            mp2dMap->mDirectionalExitLines = true;
+        });
+
+        // A 3x1 area is drawn 50 pixels a room, so the line between the rooms runs from (100, 100) to (200, 100)
+        const QRect betweenRooms(130, 85, 41, 31);
+        QImage twoWay;
+        exportArea(areaId, qsl("two-way.png"), twoWay);
+        QVERIFY(!twoWay.isNull());
+        QVERIFY2(countPixels(twoWay, mpHost->mFgColor_2, betweenRooms) > 0, "the two-way line between the rooms was not where this test looks for it");
+        QCOMPARE(countPixels(twoWay, ExitAppearance::oneWayArrowColor(), betweenRooms), 0);
+
+        QVERIFY(map()->setExit(scmRoomInArea, scmRoomNextDoor, DIR_NORTHEAST));
+        QImage oneWay;
+        exportArea(areaId, qsl("one-way.png"), oneWay);
+        QVERIFY(!oneWay.isNull());
+        QVERIFY2(countPixels(oneWay, ExitAppearance::oneWayArrowColor(), betweenRooms) > 0, "the one-way exit has no arrowhead on the line between the rooms");
     }
 
     // Every export's handler used to read one shared watcher member, so the
