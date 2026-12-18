@@ -106,6 +106,7 @@ private:
         const int originalPort = host->getPort();
         const bool originalSsl = host->mSslTsl;
         const QString originalSavedPort = host->readProfileData(qsl("port"));
+        const QString originalSavedSsl = host->readProfileData(qsl("ssl_tsl"));
 
         TelnetServerStub secureStub;
         secureStub.start(mLocalhost, 0);
@@ -125,6 +126,7 @@ private:
         QCOMPARE(host->getPort(), originalPort);
         QCOMPARE(host->mSslTsl, originalSsl);
         QCOMPARE(host->readProfileData(qsl("port")), originalSavedPort);
+        QCOMPARE(host->readProfileData(qsl("ssl_tsl")), originalSavedSsl);
 
         host->mTelnet.disconnectIt();
 #endif
@@ -356,6 +358,9 @@ private slots:
         // The port switch and ssl_tsl flag are set synchronously.
         QCOMPARE(host->getPort(), static_cast<int>(securePort));
         QVERIFY2(host->mSslTsl, "Accepting the TLS upgrade did not enable ssl_tsl on the profile.");
+        QCOMPARE(host->readProfileData(qsl("port")), QString::number(securePort));
+        QCOMPARE(host->readProfileData(qsl("ssl_tsl")), QString::number(Qt::Checked));
+        QVERIFY2(!host->mUseTlsThisSession, "The profile's own game was upgraded for this session only, so the next session would not use the secure port.");
         // The encrypted connect reaches the secure stub's TCP accept.
         QVERIFY2(acceptSpy.wait(5s), "Accepting the TLS upgrade did not open a TCP connection to the secure port.");
 
