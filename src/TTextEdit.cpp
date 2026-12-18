@@ -2597,6 +2597,11 @@ void TTextEdit::mousePressEvent(QMouseEvent* event)
                 return;
             }
 
+            // Set before the returns, or a press on an empty line drags from the previous anchor
+            mDragStart.setX(x);
+            mDragStart.setY(y);
+            mDragSelectionEnd.setX(x);
+            mDragSelectionEnd.setY(y);
             if (y >= mpBuffer->lineBuffer.size()) {
                 return;
             }
@@ -2604,10 +2609,6 @@ void TTextEdit::mousePressEvent(QMouseEvent* event)
                 return;
             }
 
-            mDragStart.setX(x);
-            mDragStart.setY(y);
-            mDragSelectionEnd.setX(x);
-            mDragSelectionEnd.setY(y);
             normaliseSelection();
             if (mMouseTrackLevel == 2) {
                 expandSelectionToWords();

@@ -1232,6 +1232,35 @@ private slots:
         QCOMPARE(copiedText(pane), lastLineEnded ? qsl("e two\nthree four\nfive six\n") : qsl("e two\nthree four\nfive six"));
     }
 
+    // Straight after a click the press counts as a double-click's second half,
+    // which drags word by word from the empty last line
+    void test_dragUpFromBelowTheTextSoonAfterAClickStartsAtTheText()
+    {
+        TTextEdit* pane = paneShowingProse();
+        QVERIFY2(pane, "the prose never reached the upper pane");
+        TMainConsole* console = mudlet::self()->getActiveHost()->mainConsoleView();
+        runLua(qsl("clearWindow()\necho('one two\\nthree four\\nfive six\\n')\n"));
+        QTest::qWait(100ms);
+
+        const QPointF startOfFour(6.5 * pane->mFontWidth, pane->mFontHeight * 1.5);
+        const QPointF endOfFour(9.5 * pane->mFontWidth, pane->mFontHeight * 1.5);
+        QCOMPARE(lineUnder(pane, startOfFour), qsl("three four"));
+        pressLeftButton(pane, startOfFour, 1);
+        moveAndReleaseLeftButton(pane, endOfFour);
+        QCOMPARE(highlightedText(), qsl("four"));
+
+        const QPointF belowTheText = cellInMiddleRow(pane, 2);
+        const int lineBelowTheText = static_cast<int>(belowTheText.y()) / pane->mFontHeight + pane->imageTopLine();
+        QVERIFY2(lineBelowTheText >= static_cast<int>(console->buffer.lineBuffer.size()), "the middle of the pane is not below the text");
+        QVERIFY2(console->buffer.lineBuffer.last().isEmpty(), "the last line holds text, so the press is not on an empty line");
+        const QPointF eOfOne(2.5 * pane->mFontWidth, pane->mFontHeight * 0.5);
+        pressLeftButton(pane, belowTheText, 1);
+        QVERIFY2(pane->mMouseTrackLevel == 2, "the press came too long after the drag to count as a double-click");
+        moveAndReleaseLeftButton(pane, eOfOne);
+
+        QCOMPARE(highlightedText(), qsl("one two\nthree four\nfive six"));
+    }
+
     // The emoji is a surrogate pair and the accented letter is three code units, so
     // whichever end of the drag is later in the line has to take the whole character
     void test_aDragEndingOnACharacterOfSeveralCodeUnitsCopiesAllOfIt_data()
