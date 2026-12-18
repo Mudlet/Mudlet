@@ -69,6 +69,7 @@ private:
 
     void routeKeyPress(QKeyEvent* pKeyEvent);
     bool isPopupOpen() const;
+    void announceEditorFocus();
 
     QListWidget* mpList = nullptr;
     QWidget* mpMenu = nullptr;
