@@ -4146,6 +4146,7 @@ void mudlet::disableToolbarButtons()
     dactionExportToMudletWeb->setEnabled(false);
 
     dactionToggleTimeStamp->setEnabled(false);
+    dactionToggleTimeStamp->setChecked(false);
     dactionToggleReplay->setEnabled(false);
     dactionToggleLogging->setEnabled(false);
     dactionToggleEmergencyStop->setEnabled(false);
@@ -4897,6 +4898,12 @@ void mudlet::setCompactInputLineChecked(Host* pHost, bool checked)
     if (mpCurrentActiveHost == pHost) {
         dactionInputLine->setChecked(checked);
     }
+}
+
+void mudlet::syncTimeStampAction()
+{
+    Host* pHost = getActiveHost();
+    dactionToggleTimeStamp->setChecked(pHost && pHost->mainConsoleView()->showTimeStamps());
 }
 
 bool mudlet::showNotification(const QString& title, const QString& text, std::optional<int> msecs)
@@ -8982,6 +8989,7 @@ void mudlet::activateProfile(Host* pHost)
     updateMainWindowTitle();
 
     dactionInputLine->setChecked(mpCurrentActiveHost->getCompactInputLine());
+    syncTimeStampAction();
 
     updateDiscordNamedIcon();
 

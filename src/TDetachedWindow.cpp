@@ -438,6 +438,10 @@ void TDetachedWindow::createMenus()
     mpMenuToggleTimeStampAction = new QAction(tr("&Timestamps"), this);
     //: This explains the "Timestamps" item in the "Options" menu in the menubar of a detached Mudlet window.
     mpMenuToggleTimeStampAction->setStatusTip(tr("Toggle time stamps on the main console."));
+    mpMenuToggleTimeStampAction->setCheckable(true);
+    mpMenuToggleTimeStampAction->setObjectName(qsl("menuToggleTimeStamps"));
+    // A script, the console button or the shortcut can change it, so the checkmark is read when the menu opens
+    connect(optionsMenu, &QMenu::aboutToShow, this, &TDetachedWindow::syncTimeStampAction);
     connect(mpMenuToggleTimeStampAction, &QAction::triggered, this, &TDetachedWindow::slot_toggleTimeStamp);
     optionsMenu->addAction(mpMenuToggleTimeStampAction);
 
@@ -3500,6 +3504,15 @@ void TDetachedWindow::slot_toggleTimeStamp()
     withCurrentProfileActive([this]() {
         mudlet::self()->slot_toggleTimeStamp();
     });
+    syncTimeStampAction();
+    // The main window's item was set while this profile stood in for its active one
+    mudlet::self()->syncTimeStampAction();
+}
+
+void TDetachedWindow::syncTimeStampAction()
+{
+    Host* pHost = HostManager::self() ? HostManager::self()->getHost(mCurrentProfileName) : nullptr;
+    mpMenuToggleTimeStampAction->setChecked(pHost && pHost->mainConsoleView() && pHost->mainConsoleView()->showTimeStamps());
 }
 
 void TDetachedWindow::slot_toggleMultiView()

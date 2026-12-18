@@ -186,6 +186,7 @@ private slots:
     void slot_activateDetachedWindowProfile();
 
 private:
+    void syncTimeStampAction();
     void setupUI();
     void createMenus();
     void showMuteState();
