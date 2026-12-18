@@ -1786,6 +1786,137 @@ QLineF TMapPainter::drawLoopExit(QPainter& painter, const QPointF& centre, const
     return QLineF(centre, ringCentre);
 }
 
+void TMapPainter::paintExitStubs(QPainter& painter, const QList<int>& roomsToPaint, const std::function<bool(const TRoom*)>& exitsReachWidget)
+{
+    // Gathered by pen and drawn together: one call each for the lines and the dots
+    struct StubBatch
+    {
+        QPen pen;
+        QVector<QLineF> lines;
+        QVector<QPointF> dots;
+    };
+    QVector<StubBatch> stubBatches;
+    const bool lodTier = mRoomWidth < cLodPixelThreshold;
+    for (const int id : roomsToPaint) {
+        const TRoom* room = mpMap->mpRoomDB->getRoom(id);
+        if (!room || room->exitStubs.isEmpty() || room->isHidden() || !exitsReachWidget(room)) {
+            continue;
+        }
+        const float rx = room->x() * mRoomWidth + mRX;
+        const float ry = room->y() * -1 * mRoomHeight + mRY;
+        for (const int direction : std::as_const(room->exitStubs)) {
+            // Stubs on non-XY plane exits are handled differently and we do not support special exit stubs (yet?)
+            if (direction < DIR_NORTH || direction > DIR_SOUTHWEST) {
+                continue;
+            }
+            const QVector3D uDirection = mpMap->scmUnitVectors.value(direction);
+            const bool diagonal = uDirection.x() != 0.0f && uDirection.y() != 0.0f;
+            const int borderWidth = !lodTier && roomBorderShown(*room) ? roomBorderWidth(*room) : 0;
+            // The room and its border are painted over the stub later, so past its half cell it reaches
+            // only far enough for the dot to clear them: any further puts the dot under a room next door
+            const auto stubReach = [&](const qreal cellSize) {
+                const qreal roomEdge = rSize * cellSize / 2.0 + borderWidth;
+                const qreal dotRadius = cStubDotRadius * cellSize;
+                if (!diagonal) {
+                    return qMax(0.5 * cellSize, roomEdge + dotRadius);
+                }
+                if (mBubbleMode) {
+                    return qMax(0.5 * cellSize, (roomEdge + dotRadius) / std::numbers::sqrt2);
+                }
+                return qMax(0.5 * cellSize, roomEdge + dotRadius / std::numbers::sqrt2);
+            };
+            const QLineF stubLine(rx, ry, rx + uDirection.x() * stubReach(mRoomWidth), ry + uDirection.y() * stubReach(mRoomHeight));
+            const QString doorKey{TRoom::dirCodeToShortString(direction)};
+            // The door goes under the stub and its dot, which overlay it if it gets a bit large
+            if (room->doors.value(doorKey)) {
+                drawDoor(painter, *room, doorKey, stubLine);
+            }
+            if (stubBatches.isEmpty() || stubBatches.last().pen != painter.pen()) {
+                stubBatches.append({painter.pen(), {}, {}});
+            }
+            StubBatch& batch = stubBatches.last();
+            batch.lines.append(stubLine);
+            // A solid dot in the exit line's colour, its size not tied to the line's width
+            batch.dots.append(stubLine.p2());
+        }
+    }
+    if (stubBatches.isEmpty()) {
+        return;
+    }
+
+    const QPen savePen = painter.pen();
+    const QBrush saveBrush = painter.brush();
+    const qreal dotRx = cStubDotRadius * mRoomWidth;
+    const qreal dotRy = cStubDotRadius * mRoomHeight;
+    // Device pixels from the painter's own transform: QWidget::render() into a high-DPI pixmap leaves the device at 1x
+    const QTransform toDevice = painter.deviceTransform();
+    const qreal scale = toDevice.m11();
+    // A pixmap lands on whole device pixels, so a stamp only stands in for the ellipse under a plain shift
+    const bool stamp = painter.transform().type() <= QTransform::TxTranslate && toDevice.type() <= QTransform::TxScale && scale > 0.0 && qFuzzyCompare(scale, toDevice.m22());
+    const QTransform toWorld = toDevice.inverted();
+    constexpr int csmPhases = 8;
+    const QSize stampSize = QSizeF(std::ceil((2.0 * dotRx + 2.0) * scale) + 1.0, std::ceil((2.0 * dotRy + 2.0) * scale) + 1.0).toSize();
+    // The map's own area on the device, which in a window lies wherever the window has it: a dot outside cannot
+    // show, and its position may not even fit an int
+    const QRectF mapOnDevice = toDevice.mapRect(QRectF(0.0, 0.0, width(), height())).adjusted(-stampSize.width(), -stampSize.height(), 0.0, 0.0);
+    const auto offDevice = [&](const QPointF& corner) {
+        return !std::isfinite(corner.x()) || !std::isfinite(corner.y()) || !mapOnDevice.contains(corner);
+    };
+    for (const StubBatch& batch : std::as_const(stubBatches)) {
+        painter.setPen(batch.pen);
+        painter.drawLines(batch.lines);
+        if (!stamp) {
+            painter.setPen(Qt::NoPen);
+            painter.setBrush(batch.pen.color());
+            for (const QPointF& dot : batch.dots) {
+                QPainterPath dotPath;
+                dotPath.addEllipse(dot, dotRx, dotRy);
+                painter.drawPath(dotPath);
+            }
+            continue;
+        }
+        // The dot drawn once per eighth of a device pixel it can be offset by, and stamped: far cheaper than
+        // an ellipse apiece, and thousands of ellipses in one path fill slower still
+        QHash<int, QPixmap> stamps;
+        for (const QPointF& dot : batch.dots) {
+            const QPointF corner = toDevice.map(dot) - QPointF(dotRx + 1.0, dotRy + 1.0) * scale;
+            if (offDevice(corner)) {
+                continue;
+            }
+            int cornerX = static_cast<int>(std::floor(corner.x()));
+            int cornerY = static_cast<int>(std::floor(corner.y()));
+            int phaseX = qRound((corner.x() - cornerX) * csmPhases);
+            int phaseY = qRound((corner.y() - cornerY) * csmPhases);
+            if (phaseX == csmPhases) {
+                phaseX = 0;
+                ++cornerX;
+            }
+            if (phaseY == csmPhases) {
+                phaseY = 0;
+                ++cornerY;
+            }
+            QPixmap& dotPixmap = stamps[phaseX * csmPhases + phaseY];
+            if (dotPixmap.isNull()) {
+                dotPixmap = QPixmap(stampSize);
+                dotPixmap.setDevicePixelRatio(scale);
+                dotPixmap.fill(Qt::transparent);
+                QPainter dotPainter(&dotPixmap);
+                dotPainter.setRenderHint(QPainter::Antialiasing, painter.testRenderHint(QPainter::Antialiasing));
+                dotPainter.setPen(Qt::NoPen);
+                dotPainter.setBrush(batch.pen.color());
+                // Filled as a path, as the dot was before it was stamped: an aliased drawEllipse() covers other pixels
+                const QPointF offset = QPointF(phaseX, phaseY) / (csmPhases * scale);
+                QPainterPath dotPath;
+                dotPath.addEllipse(QRectF(QPointF(1.0, 1.0) + offset, QSizeF(2.0 * dotRx, 2.0 * dotRy)));
+                dotPainter.drawPath(dotPath);
+            }
+            painter.drawPixmap(toWorld.map(QPointF(cornerX, cornerY)), dotPixmap);
+        }
+    }
+    painter.setPen(savePen);
+    painter.setBrush(saveBrush);
+}
+
 void TMapPainter::paintRoomExits(QPainter& painter,
                                  QPen& pen,
                                  QList<ExitToPaint>& exitList,
@@ -1886,6 +2017,8 @@ void TMapPainter::paintRoomExits(QPainter& painter,
     // Every room with custom lines on this level, wherever it is; roomsToPaint holds them all, and the
     // loop below paints those that are not hidden and whose lines reach the widget.
     const QSet<int>& customLineRooms = pArea->getCustomLineRoomsForZ(zLevel);
+    paintExitStubs(painter, roomsToPaint, exitsReachWidget);
+
     for (const int _id : std::as_const(roomsToPaint)) {
         TRoom* room = mpMap->mpRoomDB->getRoom(_id);
         if (!room) {
@@ -2182,52 +2315,6 @@ void TMapPainter::paintRoomExits(QPainter& painter,
                 }
             }
             painter.restore();
-        }
-
-        // draw exit stubs
-        for (const int direction : std::as_const(room->exitStubs)) {
-            if (direction >= DIR_NORTH && direction <= DIR_SOUTHWEST) {
-                // Stubs on non-XY plane exits are handled differently and we
-                // do not support special exit stubs (yet?)
-                const QVector3D uDirection = mpMap->scmUnitVectors.value(direction);
-                const bool diagonal = uDirection.x() != 0.0f && uDirection.y() != 0.0f;
-                const int borderWidth = !lodTier && roomBorderShown(*room) ? roomBorderWidth(*room) : 0;
-                // The room and its border are painted over the stub later, so past its half cell it reaches
-                // only far enough for the dot to clear them: any further puts the dot under a room next door
-                const auto stubReach = [&](const qreal cellSize) {
-                    const qreal roomEdge = rSize * cellSize / 2.0 + borderWidth;
-                    const qreal dotRadius = cStubDotRadius * cellSize;
-                    if (!diagonal) {
-                        return qMax(0.5 * cellSize, roomEdge + dotRadius);
-                    }
-                    if (mBubbleMode) {
-                        return qMax(0.5 * cellSize, (roomEdge + dotRadius) / std::numbers::sqrt2);
-                    }
-                    return qMax(0.5 * cellSize, roomEdge + dotRadius / std::numbers::sqrt2);
-                };
-                const QLineF stubLine(rx, ry, rx + uDirection.x() * stubReach(mRoomWidth), ry + uDirection.y() * stubReach(mRoomHeight));
-                const QString doorKey{TRoom::dirCodeToShortString(direction)};
-                // Draw the door lines before we draw the stub or the filled
-                // circle on the end - so that the latter overlays the doors
-                // if they get a bit large (at low exit size numbers)
-                if (room->doors.value(doorKey)) {
-                    drawDoor(painter, *room, doorKey, stubLine);
-                }
-                painter.save();
-                painter.drawLine(stubLine);
-                // Set the fill colour to be what is used for exit lines
-                painter.setBrush(painter.pen().color());
-                // And turn off drawing the border (outline):
-                painter.setPen(Qt::NoPen);
-                QPainterPath stubMarkingCirclePath;
-                const QRectF surroundingRectF(
-                        stubLine.p2().x() - cStubDotRadius * mRoomWidth, stubLine.p2().y() - cStubDotRadius * mRoomHeight, 2.0 * cStubDotRadius * mRoomWidth, 2.0 * cStubDotRadius * mRoomHeight);
-                stubMarkingCirclePath.arcTo(surroundingRectF, 0.0, 360.0);
-                // So this should draw a solid filled circle whose diameter
-                // is fixed and not dependent on the exit line thickness:
-                painter.drawPath(stubMarkingCirclePath);
-                painter.restore();
-            }
         }
 
         for (const ExitToPaint& exit : exitList) {
