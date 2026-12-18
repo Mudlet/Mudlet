@@ -4923,8 +4923,9 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
     } break;
     case Qt::Key_Right: {
         bool jumpedLines = false;
-        const int nextColumn = nextCharacter(mpBuffer->lineBuffer.at(mCaretLine), mCaretColumn);
-        if (nextColumn < mpBuffer->lineBuffer.at(mCaretLine).length()) {
+        const QString& caretLineText = mpBuffer->lineBuffer.at(mCaretLine);
+        const int nextColumn = nextCharacter(caretLineText, mCaretColumn);
+        if (nextColumn < caretLineText.length()) {
             if (QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier)) {
                 const auto& line = mpBuffer->line(mCaretLine);
                 QTextBoundaryFinder finder(QTextBoundaryFinder::Word, line);
