@@ -815,6 +815,10 @@ set_tests_properties(ProfileSwitchMiniconsoleTest PROPERTIES TIMEOUT 300)
 # ActionBarPlacementTest takes 36 to 60s on the macOS arm64 CI runners, around the default 60s
 set_tests_properties(ActionBarPlacementTest PROPERTIES TIMEOUT 300)
 
+# DetachedWindowOwnershipTest detaches and reattaches a window in each of its thirty cases: a median of
+# 26s on the macOS arm64 runners, up to 58s, and a runner going at half speed runs out of the default 60s
+set_tests_properties(DetachedWindowOwnershipTest PROPERTIES TIMEOUT 300)
+
 # NawsWidthReportTest ran out of the default 60s on a Windows CI runner with every case so far passing
 set_tests_properties(NawsWidthReportTest PROPERTIES TIMEOUT 300)
 
