@@ -1508,6 +1508,16 @@ void TBuffer::endLocalFeedSequences()
 
 void TBuffer::translateToPlainText(std::string& incoming, const bool isFromServer)
 {
+    //******start of ai snippet
+    // Intercept custom in-band escape sequences (e.g., BatMUD ESC<nn...ESC>nn) before ANSI parsing.
+    // Returns immediately (zero overhead) when no custom delimiters are registered on mpHost.
+    // Intercept custom in-band escape sequences (e.g., BatMUD ESC<nn...ESC>nn) before ANSI parsing.
+    // Returns immediately (zero overhead) when no custom delimiters are registered on mpHost.
+    if (isFromServer && mpHost && mpHost->hasCustomEscapeDelimiters()) {
+        processCustomEscapeStream(incoming);
+    }
+
+    //****end of ai snippet
     // The mGot... latches and mIncompleteSequenceBytes persist between calls so
     // that a sequence split across Game Server packets still parses.
     // Locally generated text (feedTriggers(), MMCP chat messages, MXP
@@ -11404,4 +11414,374 @@ TChar TBuffer::restingCharacter(const TChar& character, const int line, const in
     TChar result = undrawn(character, lookIt->printed.at(printedIndex), lookIt->drawing);
     applyDrawing(result, copy->resting);
     return result;
+}
+
+// Returns true for visual formatting codes configured for the C++ hotpath
+// without allocating a TEvent or crossing into Lua.
+bool TBuffer::isInlineVisualTag(std::string_view code) const
+{
+    if (code.empty()) {
+        return false;
+    }
+    return (!mCustomVisualCodes.reset.empty() && code == mCustomVisualCodes.reset) || (!mCustomVisualCodes.fg.empty() && code == mCustomVisualCodes.fg)
+           || (!mCustomVisualCodes.bg.empty() && code == mCustomVisualCodes.bg) || (!mCustomVisualCodes.bold.empty() && code == mCustomVisualCodes.bold)
+           || (!mCustomVisualCodes.italic.empty() && code == mCustomVisualCodes.italic) || (!mCustomVisualCodes.underline.empty() && code == mCustomVisualCodes.underline)
+           || (!mCustomVisualCodes.blink.empty() && code == mCustomVisualCodes.blink) || (!mCustomVisualCodes.reset2.empty() && code == mCustomVisualCodes.reset2);
+}
+
+void TBuffer::appendCustomStyleAnsi(const CustomStyleState& style, std::string& out) const
+{
+    out.append(style.bold ? "\x1b[1m" : "\x1b[22m");
+    out.append(style.italics ? "\x1b[3m" : "\x1b[23m");
+    out.append(style.underline ? "\x1b[4m" : "\x1b[24m");
+    out.append(style.blink ? "\x1b[5m" : "\x1b[25m");
+    if (style.hasFg && style.fgColor.isValid()) {
+        out.append("\x1b[38;2;" + std::to_string(style.fgColor.red()) + ";" + std::to_string(style.fgColor.green()) + ";" + std::to_string(style.fgColor.blue()) + "m");
+    } else {
+        out.append("\x1b[39m");
+    }
+    if (style.hasBg && style.bgColor.isValid()) {
+        out.append("\x1b[48;2;" + std::to_string(style.bgColor.red()) + ";" + std::to_string(style.bgColor.green()) + ";" + std::to_string(style.bgColor.blue()) + "m");
+    } else {
+        out.append("\x1b[49m");
+    }
+}
+
+void TBuffer::applyCustomVisualOpen(std::string_view code, std::string_view arg, std::string& visibleOut)
+{
+    const bool isReset = (!mCustomVisualCodes.reset.empty() && code == mCustomVisualCodes.reset) || (!mCustomVisualCodes.reset2.empty() && code == mCustomVisualCodes.reset2);
+    if (isReset) {
+        mCustomStyleStack.clear();
+        if (!mCustomEscapeStack.isEmpty()) {
+            if (mCustomEscapeStack.last().body.size() + 2 <= scmMaxCustomBodyBytes) {
+                mCustomEscapeStack.last().body.append("#r");
+            }
+        } else {
+            visibleOut.append("\x1b[0m");
+        }
+        return;
+    }
+
+    CustomStyleState next = mCustomStyleStack.isEmpty() ? CustomStyleState{} : mCustomStyleStack.last();
+
+    if (!mCustomVisualCodes.fg.empty() && code == mCustomVisualCodes.fg) {
+        const QString hex = QString::fromLatin1(arg.data(), static_cast<qsizetype>(arg.size())).left(6);
+        const QColor parsed = QColor::fromString(QLatin1Char('#') + hex);
+        if (parsed.isValid()) {
+            next.hasFg = true;
+            next.fgColor = parsed;
+            if (!mCustomEscapeStack.isEmpty()) {
+                if (mCustomEscapeStack.last().body.size() + 7 <= scmMaxCustomBodyBytes) {
+                    mCustomEscapeStack.last().body.push_back('#');
+                    mCustomEscapeStack.last().body.append(arg.substr(0, 6));
+                }
+            } else {
+                visibleOut.append("\x1b[38;2;" + std::to_string(parsed.red()) + ";" + std::to_string(parsed.green()) + ";" + std::to_string(parsed.blue()) + "m");
+            }
+        }
+    } else if (!mCustomVisualCodes.bg.empty() && code == mCustomVisualCodes.bg) {
+        const QString hex = QString::fromLatin1(arg.data(), static_cast<qsizetype>(arg.size())).left(6);
+        const QColor parsed = QColor::fromString(QLatin1Char('#') + hex);
+        if (parsed.isValid()) {
+            next.hasBg = true;
+            next.bgColor = parsed;
+            if (!mCustomEscapeStack.isEmpty()) {
+                if (mCustomEscapeStack.last().body.size() + 8 <= scmMaxCustomBodyBytes) {
+                    mCustomEscapeStack.last().body.append("#,");
+                    mCustomEscapeStack.last().body.append(arg.substr(0, 6));
+                }
+            } else {
+                visibleOut.append("\x1b[48;2;" + std::to_string(parsed.red()) + ";" + std::to_string(parsed.green()) + ";" + std::to_string(parsed.blue()) + "m");
+            }
+        }
+    } else if (!mCustomVisualCodes.bold.empty() && code == mCustomVisualCodes.bold) {
+        next.bold = true;
+        if (mCustomEscapeStack.isEmpty()) {
+            visibleOut.append("\x1b[1m");
+        }
+    } else if (!mCustomVisualCodes.italic.empty() && code == mCustomVisualCodes.italic) {
+        next.italics = true;
+        if (mCustomEscapeStack.isEmpty()) {
+            visibleOut.append("\x1b[3m");
+        }
+    } else if (!mCustomVisualCodes.underline.empty() && code == mCustomVisualCodes.underline) {
+        next.underline = true;
+        if (mCustomEscapeStack.isEmpty()) {
+            visibleOut.append("\x1b[4m");
+        }
+    } else if (!mCustomVisualCodes.blink.empty() && code == mCustomVisualCodes.blink) {
+        next.blink = true;
+        if (mCustomEscapeStack.isEmpty()) {
+            visibleOut.append("\x1b[5m");
+        }
+    }
+
+    if (mCustomStyleStack.size() < scmMaxCustomNestingDepth) {
+        mCustomStyleStack.append(next);
+    }
+}
+
+void TBuffer::applyCustomVisualClose(std::string_view code, std::string& visibleOut)
+{
+    const bool isReset = (!mCustomVisualCodes.reset.empty() && code == mCustomVisualCodes.reset) || (!mCustomVisualCodes.reset2.empty() && code == mCustomVisualCodes.reset2);
+    if (isReset) {
+        mCustomStyleStack.clear();
+        if (!mCustomEscapeStack.isEmpty()) {
+            if (mCustomEscapeStack.last().body.size() + 2 <= scmMaxCustomBodyBytes) {
+                mCustomEscapeStack.last().body.append("#r");
+            }
+        } else {
+            visibleOut.append("\x1b[0m");
+        }
+        return;
+    }
+
+    if (!mCustomStyleStack.isEmpty()) {
+        mCustomStyleStack.removeLast();
+    }
+
+    if (!mCustomEscapeStack.isEmpty()) {
+        if (!mCustomVisualCodes.fg.empty() && code == mCustomVisualCodes.fg) {
+            if (mCustomStyleStack.isEmpty() || !mCustomStyleStack.last().hasFg) {
+                if (mCustomEscapeStack.last().body.size() + 2 <= scmMaxCustomBodyBytes) {
+                    mCustomEscapeStack.last().body.append("#r");
+                }
+            } else {
+                const QByteArray hex = mCustomStyleStack.last().fgColor.name(QColor::HexRgb).toLatin1();
+                if (mCustomEscapeStack.last().body.size() + static_cast<size_t>(hex.size()) <= scmMaxCustomBodyBytes) {
+                    mCustomEscapeStack.last().body.append(hex.constData(), static_cast<size_t>(hex.size()));
+                }
+            }
+        } else if (!mCustomVisualCodes.bg.empty() && code == mCustomVisualCodes.bg) {
+            if (mCustomStyleStack.isEmpty() || !mCustomStyleStack.last().hasBg) {
+                if (mCustomEscapeStack.last().body.size() + 3 <= scmMaxCustomBodyBytes) {
+                    mCustomEscapeStack.last().body.append("#,r");
+                }
+            } else {
+                const QByteArray hex = mCustomStyleStack.last().bgColor.name(QColor::HexRgb).toLatin1();
+                const std::string tag = std::string("#,") + std::string(hex.constData() + 1, static_cast<size_t>(hex.size() - 1));
+                if (mCustomEscapeStack.last().body.size() + tag.size() <= scmMaxCustomBodyBytes) {
+                    mCustomEscapeStack.last().body.append(tag);
+                }
+            }
+        }
+        return;
+    }
+
+    if (!mCustomStyleStack.isEmpty()) {
+        appendCustomStyleAnsi(mCustomStyleStack.last(), visibleOut);
+    } else if (!mCustomVisualCodes.fg.empty() && code == mCustomVisualCodes.fg) {
+        visibleOut.append("\x1b[39m");
+    } else if (!mCustomVisualCodes.bg.empty() && code == mCustomVisualCodes.bg) {
+        visibleOut.append("\x1b[49m");
+    } else if (!mCustomVisualCodes.bold.empty() && code == mCustomVisualCodes.bold) {
+        visibleOut.append("\x1b[22m");
+    } else if (!mCustomVisualCodes.italic.empty() && code == mCustomVisualCodes.italic) {
+        visibleOut.append("\x1b[23m");
+    } else if (!mCustomVisualCodes.underline.empty() && code == mCustomVisualCodes.underline) {
+        visibleOut.append("\x1b[24m");
+    } else if (!mCustomVisualCodes.blink.empty() && code == mCustomVisualCodes.blink) {
+        visibleOut.append("\x1b[25m");
+    }
+}
+
+
+void TBuffer::resetCustomEscapeState()
+{
+    mCustomEscapeCarry.clear();
+    mCustomHeaderBuffer.clear();
+    mReadingCustomOpenHeader = false;
+    mReadingCustomCloseHeader = false;
+    mStrippingCustomCsi = false;
+    mCustomEscapeStack.clear();
+    mCustomStyleStack.clear();
+}
+
+// Single-pass byte-stream state machine that separates inline C++ visual formatting
+// from silent/routed Lua events while handling TCP packet fragmentation.
+bool TBuffer::processCustomEscapeStream(std::string& incoming)
+{
+    if (!mpHost || !mpHost->hasCustomEscapeDelimiters()) {
+        return false;
+    }
+
+    mCustomVisualCodes = mpHost->getCustomVisualCodes();
+
+    const std::string openSeq = mpHost->getCustomEscapeOpen().toUtf8().toStdString();
+    const std::string closeSeq = mpHost->getCustomEscapeClose().toUtf8().toStdString();
+    const std::string argSep = mpHost->getCustomEscapeArgSep().toUtf8().toStdString();
+
+    if (openSeq.empty() || closeSeq.empty()) {
+        return false;
+    }
+
+    std::string stream;
+    stream.reserve(mCustomEscapeCarry.size() + incoming.size());
+    stream.append(mCustomEscapeCarry);
+    stream.append(incoming);
+    mCustomEscapeCarry.clear();
+
+    std::string visibleOut;
+    visibleOut.reserve(stream.size());
+
+    const size_t maxDelimLen = std::max({openSeq.size(), closeSeq.size(), argSep.size()});
+    const std::string_view sv(stream);
+    size_t i = 0;
+    const size_t n = sv.size();
+
+    while (i < n) {
+        // TCP Fragmentation Guard: hold trailing partial delimiter prefixes until the next packet.
+        if (n - i < maxDelimLen) {
+            const std::string_view tail = sv.substr(i);
+            const bool isPrefix = openSeq.starts_with(tail) || closeSeq.starts_with(tail) || (!argSep.empty() && argSep.starts_with(tail));
+            if (isPrefix) {
+                mCustomEscapeCarry.assign(tail.data(), tail.size());
+                break;
+            }
+        }
+
+        // State Transition 1: Opening delimiter matched (e.g., ESC<)
+        if (sv.substr(i, openSeq.size()) == openSeq) {
+            i += openSeq.size();
+            mReadingCustomOpenHeader = true;
+            mReadingCustomCloseHeader = false;
+            mCustomHeaderBuffer.clear();
+            continue;
+        }
+
+        // State Transition 2: Argument separator matched while reading opening header (e.g., ESC|)
+        if (mReadingCustomOpenHeader && !argSep.empty() && sv.substr(i, argSep.size()) == argSep) {
+            i += argSep.size();
+            const std::string code = mCustomHeaderBuffer.substr(0, 2);
+            const std::string arg = mCustomHeaderBuffer.size() > 2 ? mCustomHeaderBuffer.substr(2) : std::string();
+            mReadingCustomOpenHeader = false;
+            mCustomHeaderBuffer.clear();
+
+            if (isInlineVisualTag(code)) {
+                applyCustomVisualOpen(code, arg, visibleOut);
+            } else if (mCustomEscapeStack.size() < scmMaxCustomNestingDepth) {
+                mCustomEscapeStack.append(CustomEscapeFrame{code, arg, std::string(), true});
+            }
+            continue;
+        }
+
+        // State Transition 3: Closing delimiter matched (e.g., ESC>)
+        if (sv.substr(i, closeSeq.size()) == closeSeq) {
+            i += closeSeq.size();
+
+            if (mReadingCustomOpenHeader) {
+                const std::string code = mCustomHeaderBuffer.substr(0, 2);
+                const std::string inlinePayload = mCustomHeaderBuffer.size() > 2 ? mCustomHeaderBuffer.substr(2) : std::string();
+                mReadingCustomOpenHeader = false;
+                mCustomHeaderBuffer.clear();
+
+                if (isInlineVisualTag(code)) {
+                    applyCustomVisualOpen(code, std::string_view(), visibleOut);
+                    if (!inlinePayload.empty()) {
+                        if (!mCustomEscapeStack.isEmpty()) {
+                            if (mCustomEscapeStack.last().body.size() + inlinePayload.size() <= scmMaxCustomBodyBytes) {
+                                mCustomEscapeStack.last().body.append(inlinePayload);
+                            }
+                        } else {
+                            visibleOut.append(inlinePayload);
+                        }
+                    }
+                } else if (mCustomEscapeStack.size() < scmMaxCustomNestingDepth) {
+                    mCustomEscapeStack.append(CustomEscapeFrame{code, std::string(), inlinePayload, false});
+                }
+            }
+
+            mReadingCustomCloseHeader = true;
+            mCustomHeaderBuffer.clear();
+            continue;
+        }
+
+        // State Transition 4: Consume single byte based on active parser state
+        const char ch = sv[i++];
+
+        if (mReadingCustomOpenHeader) {
+            const bool isDataTag = (mCustomHeaderBuffer.size() >= 2 && !isInlineVisualTag(std::string_view(mCustomHeaderBuffer).substr(0, 2)));
+            const size_t maxAllowed = isDataTag ? scmMaxCustomBodyBytes : scmMaxCustomHeaderBytes;
+            if (mCustomHeaderBuffer.size() < maxAllowed) {
+                mCustomHeaderBuffer.push_back(ch);
+            } else {
+                // Header/payload exceeded safety limit: recover by flushing buffered bytes as plain text.
+                mReadingCustomOpenHeader = false;
+                if (!mCustomEscapeStack.isEmpty()) {
+                    if (mCustomEscapeStack.last().body.size() + mCustomHeaderBuffer.size() + 1 <= scmMaxCustomBodyBytes) {
+                        mCustomEscapeStack.last().body.append(mCustomHeaderBuffer);
+                        mCustomEscapeStack.last().body.push_back(ch);
+                    }
+                } else {
+                    visibleOut.append(mCustomHeaderBuffer);
+                    visibleOut.push_back(ch);
+                }
+                mCustomHeaderBuffer.clear();
+            }
+        } else if (mReadingCustomCloseHeader) {
+            mCustomHeaderBuffer.push_back(ch);
+
+            if (mCustomHeaderBuffer.size() == 2) {
+                const std::string closeCode = mCustomHeaderBuffer;
+                mReadingCustomCloseHeader = false;
+                mCustomHeaderBuffer.clear();
+
+                if (isInlineVisualTag(closeCode)) {
+                    applyCustomVisualClose(closeCode, visibleOut);
+                } else if (!mCustomEscapeStack.isEmpty()) {
+                    CustomEscapeFrame completed = mCustomEscapeStack.takeLast();
+                    emitCustomEscapeEvent(completed);
+
+                    const bool isInlineLink = (completed.code == "30" || completed.code == "31");
+                    if (!mCustomEscapeStack.isEmpty()) {
+                        if (isInlineLink && mCustomEscapeStack.last().body.size() + completed.body.size() <= scmMaxCustomBodyBytes) {
+                            mCustomEscapeStack.last().body.append(completed.body);
+                        }
+                    } else if (isInlineLink) {
+                        visibleOut.append(completed.body);
+                    }
+                }
+            }
+        } else if (!mCustomEscapeStack.isEmpty()) {
+            // Strip any embedded ANSI CSI sequences inside captured frames so MiniConsole::hecho()
+            // never displays raw "[36m" codes.
+            if (ch == '\x1b' && i < n && sv[i] == '[') {
+                ++i;
+                while (i < n) {
+                    const char csiCh = sv[i++];
+                    if (csiCh >= '@' && csiCh <= '~') {
+                        break;
+                    }
+                }
+            } else if (mCustomEscapeStack.last().body.size() < scmMaxCustomBodyBytes) {
+                mCustomEscapeStack.last().body.push_back(ch);
+            } else {
+                // Frame body exceeded safety limit: flush and drop runaway frame to bound memory.
+                CustomEscapeFrame overflowed = mCustomEscapeStack.takeLast();
+                visibleOut.append(overflowed.body);
+                visibleOut.push_back(ch);
+            }
+        } else {
+            visibleOut.push_back(ch);
+        }
+    }
+
+    incoming = std::move(visibleOut);
+    return true;
+}
+
+// Dispatches a completed non-visual tag (vitals, party, buffs, channels, links) to Lua.
+void TBuffer::emitCustomEscapeEvent(const CustomEscapeFrame& frame)
+{
+    if (!mpHost) {
+        return;
+    }
+
+    TEvent event{};
+    event.mArgumentList = {QStringLiteral("sysCustomEscapeEvent"),
+                           QString::fromUtf8(frame.code.data(), static_cast<qsizetype>(frame.code.size())),
+                           QString::fromUtf8(frame.arg.data(), static_cast<qsizetype>(frame.arg.size())),
+                           QString::fromUtf8(frame.body.data(), static_cast<qsizetype>(frame.body.size()))};
+    event.mArgumentTypeList = {ARGUMENT_TYPE_STRING, ARGUMENT_TYPE_STRING, ARGUMENT_TYPE_STRING, ARGUMENT_TYPE_STRING};
+    mpHost->raiseEvent(event);
 }

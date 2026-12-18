@@ -38,6 +38,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     AddonControlsTest.cpp
     AnalyseCharactersTest.cpp
     AsciiLineBreakTest.cpp
+	TBufferCustomEscapeTest.cpp
     BringWindowToFrontTest.cpp
     ConsoleFootSeamTest.cpp
     ConsoleFootDesignTest.cpp
