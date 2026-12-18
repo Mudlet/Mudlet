@@ -67,6 +67,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     LabelAccessibleInterfaceTest.cpp
     LabelAnchorInteractionTest.cpp
     MainWindowTitleTest.cpp
+    TimeStampMenuActionTest.cpp
     LabelMovieRefusalTest.cpp
     CommandLineSpellCheckTest.cpp
     LabelSvgBackgroundTest.cpp
