@@ -169,7 +169,9 @@ private:
                 pGroup->setExpanded(wasExpanded);
                 QCoreApplication::processEvents();
             }
-            switched += clickSwitched ? 1 : 0;
+            if (clickSwitched) {
+                ++switched;
+            }
 
             QVERIFY2(tipOffersSwitch == clickSwitched,
                      qPrintable(qsl("At x %1 (chevron %2-%3, dot %4-%5) the tooltip %6 to switch the group, but a click %7 it")

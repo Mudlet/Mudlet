@@ -210,7 +210,9 @@ private:
                 pTable->setExpanded(wasExpanded);
                 QCoreApplication::processEvents();
             }
-            changedKept += clickChangedKept ? 1 : 0;
+            if (clickChangedKept) {
+                ++changedKept;
+            }
 
             QVERIFY2(tipOffersBox == clickChangedKept,
                      qPrintable(qsl("At x %1 (chevron %2-%3, box %4-%5) the box's tooltip %6, but a click %7 what is kept")
