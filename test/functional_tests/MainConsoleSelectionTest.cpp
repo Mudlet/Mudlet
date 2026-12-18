@@ -1184,6 +1184,54 @@ private slots:
         QCOMPARE(copiedText(pane), mNothingCopied);
     }
 
+    // #13093: with timestamps on, the press is in their column. Without a
+    // closing newline the last line holds text, as it does under a prompt,
+    // and the press is left of that text's end.
+    void test_dragUpFromBelowTheTextStartsAtTheText_data()
+    {
+        QTest::addColumn<bool>("timestamps");
+        QTest::addColumn<bool>("lastLineEnded");
+        QTest::newRow("plain") << false << true;
+        QTest::newRow("timestamps") << true << true;
+        QTest::newRow("text on the last line") << false << false;
+        QTest::newRow("text on the last line, timestamps") << true << false;
+    }
+
+    void test_dragUpFromBelowTheTextStartsAtTheText()
+    {
+        QFETCH(bool, timestamps);
+        QFETCH(bool, lastLineEnded);
+
+        TTextEdit* pane = paneShowingProse();
+        QVERIFY2(pane, "the prose never reached the upper pane");
+        TMainConsole* console = mudlet::self()->getActiveHost()->mainConsoleView();
+        runLua(qsl("clearWindow()\necho('one two\\nthree four\\nfive six%1')\n").arg(lastLineEnded ? qsl("\\n") : QString()));
+        console->slot_toggleTimeStamps(timestamps);
+        QCOMPARE(console->showTimeStamps(), timestamps);
+        QTest::qWait(100ms);
+        const int gutter = timestamps ? static_cast<int>(TBuffer::smTimeStampFormat.size()) : 0;
+
+        const QPointF startOfFour((gutter + 6.5) * pane->mFontWidth, pane->mFontHeight * 1.5);
+        const QPointF endOfFour((gutter + 9.5) * pane->mFontWidth, pane->mFontHeight * 1.5);
+        QCOMPARE(lineUnder(pane, startOfFour), qsl("three four"));
+        pressLeftButton(pane, startOfFour, 1);
+        moveAndReleaseLeftButton(pane, endOfFour);
+        QCOMPARE(highlightedText(), qsl("four"));
+
+        // long enough after the last click not to make the next press a double-click
+        QTest::qWait(350ms);
+        const QPointF belowTheText = cellInMiddleRow(pane, 2);
+        const int lineBelowTheText = static_cast<int>(belowTheText.y()) / pane->mFontHeight + pane->imageTopLine();
+        QVERIFY2(lineBelowTheText >= static_cast<int>(console->buffer.lineBuffer.size()), "the middle of the pane is not below the text");
+        const QPointF eOfOne((gutter + 2.5) * pane->mFontWidth, pane->mFontHeight * 0.5);
+        QCOMPARE(lineUnder(pane, eOfOne), qsl("one two"));
+        pressLeftButton(pane, belowTheText, 1);
+        moveAndReleaseLeftButton(pane, eOfOne);
+
+        QCOMPARE(highlightedText(), qsl("e two\nthree four\nfive six"));
+        QCOMPARE(copiedText(pane), lastLineEnded ? qsl("e two\nthree four\nfive six\n") : qsl("e two\nthree four\nfive six"));
+    }
+
     // The emoji is a surrogate pair and the accented letter is three code units, so
     // whichever end of the drag is later in the line has to take the whole character
     void test_aDragEndingOnACharacterOfSeveralCodeUnitsCopiesAllOfIt_data()

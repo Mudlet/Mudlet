@@ -49,6 +49,7 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <limits>
 #include <span>
 #include <QResizeEvent>
 #include <QtEvents>
@@ -2560,6 +2561,11 @@ void TTextEdit::mousePressEvent(QMouseEvent* event)
                     }
                 }
             }
+        }
+        // A press below the text anchors at its end, or a drag would start from the previous selection's anchor
+        if (const int lineCount = mpBuffer->size(); lineCount > 0 && y >= lineCount) {
+            y = lineCount - 1;
+            x = convertMouseXToBufferX(std::numeric_limits<int>::max(), y, &isOutOfbounds);
         }
         unHighlight();
         // Ensure BOTH panes are updated if the lower one is showing
