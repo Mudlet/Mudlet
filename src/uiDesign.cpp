@@ -3328,4 +3328,13 @@ void SettingsSnapshot::addEditor(const QString& key, TKeySequenceEdit* pEditor)
     mEditors.insert(key, pEditor);
 }
 
+void SettingsSnapshot::clearEditors()
+{
+    for (const auto& pEditor : std::as_const(mEditors)) {
+        if (pEditor) {
+            pEditor->clear();
+        }
+    }
+}
+
 } // namespace uiDesign
