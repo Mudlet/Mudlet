@@ -99,7 +99,8 @@ public:
     bool setWindowBackgroundImage(const QString& imgPath, int mode) override { return TConsole::setWindowBackgroundImage(imgPath, mode); }
     bool resetWindowBackgroundImage() override { return TConsole::resetWindowBackgroundImage(); }
     void setBorderColor(const QColor& color) override { TConsole::setBorderColor(color); }
-    void changeColors() override { TConsole::changeColors(); }
+    // The password box too, which TConsole does not know of
+    void changeColors() override;
     void setFont(const QFont& font) override { TConsole::setFont(font); }
     void setFont(const QFont& font, bool forceChange) { TConsole::setFont(font, forceChange); }
     void setFontSize(int size) override { TConsole::setFontSize(size); }

@@ -1606,7 +1606,13 @@ the splitter handle's grip.
   the fit hides the button too where its action is hidden.
 - The placeholder is written with `placeholder-text-color`: `blend()` halfway from
   the field to the text, walked to `scmQuietMinimumRatio`. Qt's own placeholder,
-  the text at half its alpha, measured 1.9:1 on the default pair.
+  the text at half its alpha, measured 1.9:1 on the default pair. The command
+  line and a script's text boxes (`createTextEdit()`) take the same colour into
+  their palettes from `uiDesign::setReadablePlaceholder()`. The password box over
+  the command line takes the command line's palette and writes its background,
+  text and hint into a sheet of its own as well, since under this sheet Qt paints
+  a line edit's panel in the application's Base whatever its palette says
+  (`CommandLineColorTest`).
 - The four switches are flat at rest, `hoverSoft` under the pointer, and
   `accentSoft` behind an `accentText` glyph while on, from the `:checked` rule
   `iconButtonStyleSheet()` writes after `:hover`. The emergency stop is grey at
