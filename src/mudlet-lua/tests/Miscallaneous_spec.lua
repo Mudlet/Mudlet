@@ -3978,6 +3978,74 @@ end]], table.concat({
         assert.truthy(saved:find("<name>added</name>", 1, true), "the save after the reset left out a member added to a saved table")
       end)
 
+      it("keeps saved lists and nested tables through resetProfile()", function()
+        if needsTestMode() then
+          return
+        end
+        local afterReset
+        local handler = registerAnonymousEventHandler("mudletSpecShapesAfterReset", function(_, length, first, second, nested, added)
+          afterReset = {length, first, second, nested, added}
+        end)
+        finally(function() killAnonymousEventHandler(handler) end)
+        local run = runInProfileBeingTornDown([[
+mudletSpecList[2] = "goblin"
+mudletSpecNested.colours.fg = "red"
+mudletSpecNested.added = {inner = {leaf = "deep"}}
+resetProfile()
+report("reset")]], [[
+local list, nested = mudletSpecList or {}, mudletSpecNested or {}
+raiseGlobalEvent("mudletSpecShapesAfterReset", #list, tostring(list[1]), tostring(list[2]),
+  tostring(nested.colours and nested.colours.fg), tostring(nested.added and nested.added.inner and nested.added.inner.leaf))]], table.concat({
+          '<VariablePackage>',
+          '<VariableGroup><name>mudletSpecList</name><keyType>4</keyType><value></value><valueType>5</valueType>',
+          '<Variable><name>1</name><keyType>3</keyType><value>orc</value><valueType>4</valueType></Variable>',
+          '</VariableGroup>',
+          '<VariableGroup><name>mudletSpecNested</name><keyType>4</keyType><value></value><valueType>5</valueType>',
+          '<VariableGroup><name>colours</name><keyType>4</keyType><value></value><valueType>5</valueType>',
+          '<Variable><name>fg</name><keyType>4</keyType><value>blue</value><valueType>4</valueType></Variable>',
+          '</VariableGroup>',
+          '</VariableGroup>',
+          '</VariablePackage>',
+        }, "\n"))
+        assert.equals("reset", run.result[1])
+        assert.is_true(waitUntil(function() return afterReset end), "the profile was not reset")
+        assert.are.same({2, "orc", "goblin", "red", "deep"}, afterReset)
+      end)
+
+      -- A reset keeps what a save and reload would, so it leaves out what a save leaves out
+      it("keeps a left-out member and a saved table holding a function out through resetProfile()", function()
+        if needsTestMode() then
+          return
+        end
+        local afterReset
+        local handler = registerAnonymousEventHandler("mudletSpecLeftOutAfterReset", function(_, kept, skip, fenced)
+          afterReset = {kept, skip, fenced}
+        end)
+        finally(function() killAnonymousEventHandler(handler) end)
+        local run = runInProfileBeingTornDown([[
+mudletSpecWithSkip.kept = "changed"
+mudletSpecWithSkip.skip = "x"
+mudletSpecFenced.cmd = "look"
+mudletSpecFenced.fn = function() end
+resetProfile()
+report("reset")]], [[
+local withSkip = mudletSpecWithSkip or {}
+raiseGlobalEvent("mudletSpecLeftOutAfterReset", tostring(withSkip.kept), tostring(withSkip.skip),
+  mudletSpecFenced and tostring(next(mudletSpecFenced)) or "no table")]], table.concat({
+          '<VariablePackage>',
+          '<VariableGroup><name>mudletSpecWithSkip</name><keyType>4</keyType><value></value><valueType>5</valueType>',
+          '<Variable><name>kept</name><keyType>4</keyType><value>original</value><valueType>4</valueType></Variable>',
+          '</VariableGroup>',
+          '<VariableGroup><name>mudletSpecFenced</name><keyType>4</keyType><value></value><valueType>5</valueType>',
+          '</VariableGroup>',
+          '<LeftOutVariables><name>mudletSpecWithSkip.skip</name></LeftOutVariables>',
+          '</VariablePackage>',
+        }, "\n"))
+        assert.equals("reset", run.result[1])
+        assert.is_true(waitUntil(function() return afterReset end), "the profile was not reset")
+        assert.are.same({"changed", "nil", "nil"}, afterReset)
+      end)
+
       it("closes after resetProfile() then closeProfile()", function()
         if needsTestMode() then
           return
