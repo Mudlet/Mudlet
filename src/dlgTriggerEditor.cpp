@@ -1310,9 +1310,10 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     //: This is the toolbar that is initially placed at the top of the editor.
     toolBar->setWindowTitle(tr("Editor Toolbar - %1 - Actions").arg(hostName));
 
+    // Save is at the bar's end, where a click aimed there by habit does not add an item instead
+    toolBar->addAction(mSaveItem);
     toolBar->addAction(mAddItem);
     toolBar->addAction(mAddGroup);
-    toolBar->addAction(mSaveItem);
     toolBar->addAction(mpAction_toggleActive);
     toolBar->addAction(mDeleteItem);
     // Add smart undo/redo toolbar buttons (route based on focus)
@@ -1331,8 +1332,8 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     toolBar->addAction(mProfileSaveAction);
 
     mEditorActionGlyphs = {{mAddItem, qsl(":/icons/editor-add.svg"), QString(), uiDesign::scmIdentity_add},
-                           {mAddGroup, qsl(":/icons/editor-add-group.svg"), QString(), uiDesign::scmIdentity_addGroup},
-                           {mSaveItem, qsl(":/icons/editor-save-item.svg")},
+                           {mAddGroup, qsl(":/icons/editor-add-group.svg"), QString(), uiDesign::scmIdentity_add},
+                           {mSaveItem, qsl(":/icons/editor-save-item.svg"), QString(), uiDesign::scmIdentity_save},
                            {mpAction_toggleActive, qsl(":/icons/editor-activate.svg"), QString(), uiDesign::scmIdentity_activate},
                            {mDeleteItem, qsl(":/icons/editor-delete.svg"), QString(), uiDesign::scmIdentity_delete},
                            {mpUndoAction, qsl(":/icons/editor-undo.svg")},
@@ -1374,7 +1375,7 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
 
     // In the order the groups give up their labels: profile actions first, item actions last
     mEditorToolBarGroups.append(EditorToolBarGroup{{importAction, mpExportAction, mpCreateModuleAction, mProfileSaveAction}, true});
-    mEditorToolBarGroups.append(EditorToolBarGroup{{mAddItem, mAddGroup, mSaveItem, mpAction_toggleActive, mDeleteItem}, true});
+    mEditorToolBarGroups.append(EditorToolBarGroup{{mSaveItem, mAddItem, mAddGroup, mpAction_toggleActive, mDeleteItem}, true});
     // The fit runs on the bar's own resize, the one event that reports its room changing
     toolBar->installEventFilter(this);
 
@@ -17759,9 +17760,19 @@ void dlgTriggerEditor::fitEditorToolBarToItsLength()
             if (it->labelsShown) {
                 continue;
             }
+            // Activate's minimum width widens the button as it is set, and taking it back does not narrow it again
+            QList<std::pair<QWidget*, QRect>> places;
+            for (QAction* pAction : std::as_const(it->actions)) {
+                if (QWidget* pButton = toolBar->widgetForAction(pAction)) {
+                    places.append({pButton, pButton->geometry()});
+                }
+            }
             setToolBarButtonLabelsShown(toolBar, it->actions, true);
             if (toolBarLengthWanted(toolBar) + scmEditorToolBarRestoreMargin > available) {
                 setToolBarButtonLabelsShown(toolBar, it->actions, false);
+                for (const auto& [pButton, place] : std::as_const(places)) {
+                    pButton->setGeometry(place);
+                }
                 break;
             }
             it->labelsShown = true;
