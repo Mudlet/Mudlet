@@ -1210,7 +1210,8 @@ public:
     bool mFORCE_SAVE_ON_EXIT = true;
 
     bool mSslTsl = false;
-    // A game's telnets:// link asks for TLS until the profile closes; unlike mSslTsl it is never saved
+    // TLS for the address a telnets:// link or an accepted secure port offer on another game dialled, kept until
+    // something dials elsewhere; unlike mSslTsl it is never saved
     bool mUseTlsThisSession = false;
     bool mSslIgnoreExpired = false;
     bool mSslIgnoreSelfSigned = false;
