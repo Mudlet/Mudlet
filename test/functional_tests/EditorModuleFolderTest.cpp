@@ -24,7 +24,9 @@
  * dialog are widget state with no Lua entry point.
  */
 
+#include <QDropEvent>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -40,6 +42,7 @@
 #include "MudletInstanceCoordinator.h"
 #include "PortableModeTestHelper.h"
 #include "ProfileTestHelper.h"
+#include "TTreeWidget.h"
 #include "TTrigger.h"
 #include "TelnetServerStub.h"
 #include "TriggerUnit.h"
@@ -468,6 +471,89 @@ private slots:
         QVERIFY(!pTrigger->getParent());
         QVERIFY2(pTrigger->moduleMember(), "an item of an unsynced module, which that module's file still holds, stopped being a member on leaving another module");
         QVERIFY2(!exportedProfileXml().contains(nameTag), "the profile save holds an item its unsynced module's file also holds, so it would load twice");
+    }
+
+    // Nothing rewrites an unsynced module's file and the profile save leaves out its folder, so a profile item moved there was lost
+    void test_aProfileItemCannotBeMovedIntoAnUnsyncedModule()
+    {
+        QVERIFY(!mpHost->moduleSavesBack(mModuleName));
+        const QString profileTriggerName = qsl("qaDraggedTrigger");
+        auto* pTrigger = new TTrigger(nullptr, mpHost);
+        pTrigger->setName(profileTriggerName);
+        pTrigger->setRegexCodeList({qsl("^qaDraggedTrigger$")}, {REGEX_PERL});
+        QVERIFY(pTrigger->registerTrigger());
+        auto* pTree = mpEditor->treeWidget_triggers;
+        auto rowNamed = [pTree](const QString& name) -> QTreeWidgetItem* {
+            const QList<QTreeWidgetItem*> found = pTree->findItems(name, Qt::MatchExactly | Qt::MatchRecursive);
+            return found.isEmpty() ? nullptr : found.first();
+        };
+        mpEditor->doCleanReset();
+        QVERIFY2(QTest::qWaitFor([&]() {
+                     return rowNamed(profileTriggerName) != nullptr;
+                 }),
+                 "the editor never rebuilt its trees around the trigger this test planted");
+        mpEditor->slot_showTriggers();
+        QTreeWidgetItem* pRow = rowNamed(profileTriggerName);
+        QTreeWidgetItem* pFolder = moduleFolderItem();
+        QVERIFY(pRow && pFolder);
+        QCOMPARE(pRow->parent(), pFolder->parent());
+        QCOMPARE(pFolder->parent()->indexOfChild(pRow), pFolder->parent()->indexOfChild(pFolder) + 1);
+        pTree->setCurrentItem(pRow);
+        mpEditor->slot_triggerSelected(pRow);
+        const QString nameTag = qsl("<name>%1</name>").arg(profileTriggerName);
+
+        // A QDropEvent starts out ignored, so it is accepted first for the refusal to be the guard's doing
+        const QPoint onFolder = pTree->visualItemRect(pFolder).center();
+        QCOMPARE(pTree->itemAt(onFolder), pFolder);
+        auto dropAccepted = [pTree, onFolder]() {
+            QMimeData mimeData;
+            QDropEvent dropEvent(QPointF(onFolder), Qt::MoveAction, &mimeData, Qt::LeftButton, Qt::NoModifier);
+            dropEvent.setAccepted(true);
+            pTree->dropEvent(&dropEvent);
+            return dropEvent.isAccepted() && dropEvent.dropAction() != Qt::IgnoreAction;
+        };
+        QVERIFY2(!dropAccepted(), "a profile trigger was let into the folder of a module that is not synced");
+
+        mpEditor->moveCurrentItem(dlgTriggerEditor::KeyboardMove::IntoGroupAbove);
+        QVERIFY2(!pTrigger->getParent(), "a keyboard move put a profile trigger into the folder of a module that is not synced");
+        QVERIFY(!pTrigger->moduleMember());
+        QVERIFY2(exportedProfileXml().contains(nameTag), "the profile save leaves out the trigger that was offered to the module");
+
+        // Out at the top level, an item of an unsynced module is still left out of the profile save along with all it holds
+        TriggerUnit* pUnit = mpHost->getTriggerUnit();
+        TTrigger* pModuleTrigger = pUnit->getTrigger(pUnit->findItems(mModuleTriggerName, true, true).front());
+        TTrigger* pModuleFolder = pModuleTrigger->getParent();
+        QVERIFY(pModuleFolder && pModuleFolder->mModuleMasterFolder);
+        pModuleTrigger->mLoadedFromModule = mModuleName;
+        pUnit->reParentTrigger(pModuleTrigger->getID(), pModuleFolder->getID(), 0, TreeItemInsertMode::Append);
+        auto putBack = qScopeGuard([=] {
+            pUnit->reParentTrigger(pModuleTrigger->getID(), 0, pModuleFolder->getID(), TreeItemInsertMode::Append);
+        });
+        QVERIFY(pModuleTrigger->moduleMember());
+        mpEditor->doCleanReset();
+        QVERIFY(QTest::qWaitFor([&]() {
+            QTreeWidgetItem* pModuleRow = rowNamed(mModuleTriggerName);
+            return pModuleRow && pModuleRow->parent() == pTree->topLevelItem(0);
+        }));
+        mpEditor->slot_showTriggers();
+        pRow = rowNamed(profileTriggerName);
+        QTreeWidgetItem* pModuleRow = rowNamed(mModuleTriggerName);
+        QVERIFY(pRow && pModuleRow);
+        pTree->setCurrentItem(pRow);
+        const QPoint onModuleItem = pTree->visualItemRect(pModuleRow).center();
+        QCOMPARE(pTree->itemAt(onModuleItem), pModuleRow);
+        QMimeData mimeData;
+        QDropEvent dropEvent(QPointF(onModuleItem), Qt::MoveAction, &mimeData, Qt::LeftButton, Qt::NoModifier);
+        dropEvent.setAccepted(true);
+        pTree->dropEvent(&dropEvent);
+        QVERIFY2(!dropEvent.isAccepted() || dropEvent.dropAction() == Qt::IgnoreAction, "a profile trigger was let into an item that only its unsynced module's file holds");
+
+        // A synced module writes what is moved into it, so the guard must not refuse every drop on a module
+        QVERIFY(mpHost->changeModuleSync(mModuleName, QLatin1String("1")).first);
+        auto restoreSync = qScopeGuard([this] {
+            mpHost->changeModuleSync(mModuleName, QLatin1String("0"));
+        });
+        QVERIFY2(dropAccepted(), "a drop into a synced module's folder was refused");
     }
 
     void test_deletingTheModuleFolderCanUninstallTheModule()

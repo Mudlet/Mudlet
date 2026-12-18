@@ -106,6 +106,11 @@ void TTreeWidget::setTreeType(TreeType type)
     }
 }
 
+void TTreeWidget::setMoveGuard(std::function<QString(QTreeWidgetItem* pItem, QTreeWidgetItem* pNewParent)> guard)
+{
+    mMoveGuard = std::move(guard);
+}
+
 void TTreeWidget::setHost(Host* pH)
 {
     mpHost = pH;
@@ -312,6 +317,13 @@ void TTreeWidget::dropEvent(QDropEvent* event)
             return;
         }
     }
+    if (const QString refusal = moveRefusal(event->position().toPoint()); !refusal.isEmpty()) {
+        event->setDropAction(Qt::IgnoreAction);
+        event->ignore();
+        mIsDropAction = false;
+        QToolTip::showText(QCursor::pos(), refusal, this);
+        return;
+    }
     mIsDropAction = true;
     QTreeWidget::dropEvent(event);
 
@@ -329,6 +341,40 @@ void TTreeWidget::beginInsertRows(const QModelIndex& parent, int first, int last
 void TTreeWidget::dragMoveEvent(QDragMoveEvent* e)
 {
     QTreeWidget::dragMoveEvent(e);
+    if (!e->isAccepted()) {
+        return;
+    }
+    // Most platforms deliver no drop over a target the drag was refused on, so the reason is shown now
+    if (const QString refusal = moveRefusal(e->position().toPoint()); !refusal.isEmpty()) {
+        e->ignore();
+        QToolTip::showText(QCursor::pos(), refusal, this);
+    } else {
+        QToolTip::hideText();
+    }
+}
+
+// The parent QAbstractItemView would drop onto, which it keeps private and works out only for a real drag
+QTreeWidgetItem* TTreeWidget::dropParent(QTreeWidgetItem* pItem, const QPoint& pos) const
+{
+    const QRect rect = visualItemRect(pItem);
+    const int margin = qBound(2, qRound(qreal(rect.height()) / 5.5), 12);
+    const bool onItem = pos.y() - rect.top() >= margin && rect.bottom() - pos.y() >= margin && (pItem->flags() & Qt::ItemIsDropEnabled);
+    return onItem ? pItem : pItem->parent();
+}
+
+QString TTreeWidget::moveRefusal(const QPoint& pos) const
+{
+    QTreeWidgetItem* pItem = itemAt(pos);
+    if (!mMoveGuard || !pItem) {
+        return {};
+    }
+    QTreeWidgetItem* pNewParent = dropParent(pItem, pos);
+    for (QTreeWidgetItem* pDragged : selectedItems()) {
+        if (QString refusal = mMoveGuard(pDragged, pNewParent); !refusal.isEmpty()) {
+            return refusal;
+        }
+    }
+    return {};
 }
 
 void TTreeWidget::startDrag(Qt::DropActions supportedActions)

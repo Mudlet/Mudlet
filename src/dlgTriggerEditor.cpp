@@ -1513,6 +1513,16 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     connect(treeWidget_actions, &TTreeWidget::itemMoved, this, &dlgTriggerEditor::slot_itemMoved);
     connect(treeWidget_actions, &TTreeWidget::batchMoveStarted, this, &dlgTriggerEditor::slot_batchMoveStarted);
     connect(treeWidget_actions, &TTreeWidget::batchMoveEnded, this, &dlgTriggerEditor::slot_batchMoveEnded);
+    for (auto [pTree, view] : {std::pair{treeWidget_triggers, EditorViewType::cmTriggerView},
+                               std::pair{treeWidget_aliases, EditorViewType::cmAliasView},
+                               std::pair{treeWidget_timers, EditorViewType::cmTimerView},
+                               std::pair{treeWidget_scripts, EditorViewType::cmScriptView},
+                               std::pair{treeWidget_keys, EditorViewType::cmKeysView},
+                               std::pair{treeWidget_actions, EditorViewType::cmActionView}}) {
+        pTree->setMoveGuard([this, view](QTreeWidgetItem* pItem, QTreeWidgetItem* pNewParent) {
+            return moveIntoModuleRefusal(view, pItem, pNewParent);
+        });
+    }
     connect(treeWidget_variables, &QTreeWidget::itemClicked, this, &dlgTriggerEditor::slot_variableSelected);
     connect(treeWidget_variables, &QTreeWidget::itemChanged, this, &dlgTriggerEditor::slot_variableChanged);
     connect(treeWidget_variables, &QTreeWidget::itemSelectionChanged, this, &dlgTriggerEditor::slot_treeSelectionChanged);
@@ -5704,6 +5714,10 @@ void dlgTriggerEditor::moveCurrentItem(const KeyboardMove move)
         if (!pAbove || !(folderItem(view, pAbove->data(0, Qt::UserRole).toInt()) || (view == EditorViewType::cmTriggerView && pAbove->childCount() > 0))) {
             //: Screen reader announcement when the editor's Move Into Group Above shortcut is used on an item with no group just above it; %1 is the item's name
             mudlet::self()->announce(tr("There is no group just above %1").arg(pItem->text(0)), QString(), true);
+            return;
+        }
+        if (const QString refusal = moveIntoModuleRefusal(view, pItem, pAbove); !refusal.isEmpty()) {
+            mudlet::self()->announce(refusal, QString(), true);
             return;
         }
         pLandmark = pAbove;
@@ -20184,6 +20198,73 @@ QString dlgTriggerEditor::moduleOfMasterFolder(const EditorViewType view, const 
         break;
     }
     return {};
+}
+
+QString dlgTriggerEditor::moduleLoadedFrom(const EditorViewType view, const int id) const
+{
+    switch (view) {
+    case EditorViewType::cmTriggerView:
+        if (auto* pTrigger = mpHost->getTriggerUnit()->getTrigger(id)) {
+            return pTrigger->mLoadedFromModule;
+        }
+        break;
+    case EditorViewType::cmAliasView:
+        if (auto* pAlias = mpHost->getAliasUnit()->getAlias(id)) {
+            return pAlias->mLoadedFromModule;
+        }
+        break;
+    case EditorViewType::cmScriptView:
+        if (auto* pScript = mpHost->getScriptUnit()->getScript(id)) {
+            return pScript->mLoadedFromModule;
+        }
+        break;
+    case EditorViewType::cmTimerView:
+        if (auto* pTimer = mpHost->getTimerUnit()->getTimer(id)) {
+            return pTimer->mLoadedFromModule;
+        }
+        break;
+    case EditorViewType::cmKeysView:
+        if (auto* pKey = mpHost->getKeyUnit()->getKey(id)) {
+            return pKey->mLoadedFromModule;
+        }
+        break;
+    case EditorViewType::cmActionView:
+        if (auto* pAction = mpHost->getActionUnit()->getAction(id)) {
+            return pAction->mLoadedFromModule;
+        }
+        break;
+    case EditorViewType::cmVarsView:
+    case EditorViewType::cmUnknownView:
+        break;
+    }
+    return {};
+}
+
+// Nothing rewrites the file of a module that is not synced, and the profile save leaves out what sits in a
+// module's folder, so an item moved in from anywhere but that file would be saved nowhere
+QString dlgTriggerEditor::moveIntoModuleRefusal(const EditorViewType view, QTreeWidgetItem* pItem, QTreeWidgetItem* pNewParent) const
+{
+    // A module's folder, or one of its items moved out of it, is a row straight under the tree's heading
+    QTreeWidgetItem* pTop = pNewParent;
+    while (pTop && pTop->parent() && pTop->parent()->parent()) {
+        pTop = pTop->parent();
+    }
+    if (!pItem || !pTop || !pTop->parent()) {
+        return {};
+    }
+    const int topID = pTop->data(0, Qt::UserRole).toInt();
+    QString moduleName = moduleOfMasterFolder(view, topID);
+    if (moduleName.isEmpty()) {
+        // Only an item its unsynced module's file still holds keeps this name at the top level
+        moduleName = moduleLoadedFrom(view, topID);
+    }
+    if (moduleName.isEmpty() || mpHost->moduleSavesBack(moduleName) || moduleLoadedFrom(view, pItem->data(0, Qt::UserRole).toInt()) == moduleName) {
+        return {};
+    }
+    //: Shown when the user tries to move an item into the folder of a module that is not synced; %1 is the item's name, %2 the module's
+    return tr("%1 can't be moved into the module \"%2\": the module is not set to sync, so the item would not be saved. "
+              "Turn on Sync for the module in the Module Manager first.")
+            .arg(pItem->text(0), moduleName);
 }
 
 void dlgTriggerEditor::offerToUninstallModule(const QString& moduleName)

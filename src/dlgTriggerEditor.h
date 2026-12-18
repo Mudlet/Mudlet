@@ -647,6 +647,8 @@ private:
     void setFolderViewAvailable(const bool);
     bool folderItem(const EditorViewType view, const int id);
     QString moduleOfMasterFolder(const EditorViewType view, const int id) const;
+    QString moduleLoadedFrom(const EditorViewType view, const int id) const;
+    QString moveIntoModuleRefusal(const EditorViewType view, QTreeWidgetItem* pItem, QTreeWidgetItem* pNewParent) const;
     void offerToUninstallModule(const QString& moduleName);
     QTreeWidget* treeForView(const EditorViewType view) const;
     void selectItemInView(const EditorViewType view, QTreeWidgetItem* pItem);
