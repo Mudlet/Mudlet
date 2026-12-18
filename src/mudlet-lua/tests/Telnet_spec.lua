@@ -3250,6 +3250,25 @@ describe("Tests game text the ingest worker parses ahead", function()
     requireWorker(before)
   end)
 
+  it("keeps the ANSI colour the worker left open across a palette redefinition", function()
+    local permission = getConfig("serverMayRedefineColors")
+    finally(function()
+      setConfig("serverMayRedefineColors", permission)
+    end)
+    setConfig("serverMayRedefineColors", true)
+    local green = color_table.ansi_002
+    -- redefined to the colour it already has, so the palette stays the same for both passes
+    local redefine = string.format("\27]P2%02x%02x%02x\27\\", green[1], green[2], green[3])
+    local lines = {}
+    for i = 1, 30 do
+      lines[#lines + 1] = "\27[32mIngestOscPalOpen " .. i
+      lines[#lines + 1] = "IngestOscPal " .. i .. " " .. redefine .. "after"
+    end
+    local before = parsedAhead()
+    sameEitherWay(lines, false)
+    requireWorker(before)
+  end)
+
   it("uses the profile background a trigger sets part way through a read", function()
     local r, g, b = getBackgroundColor("main")
     finally(function()
