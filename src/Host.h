@@ -1865,6 +1865,8 @@ private:
     QString mPassFilledInByDialog;
     // The store refused the saved password, as against having none or not being there at all
     bool mSecuredPasswordUnreadable = false;
+    // mPass came from the encrypted file at the password step, ahead of a keychain that may hold a newer one
+    bool mPassTakenFromFileAheadOfKeychain = false;
 
     int mPort;
 

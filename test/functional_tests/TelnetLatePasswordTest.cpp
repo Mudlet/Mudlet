@@ -684,6 +684,44 @@ private slots:
         QVERIFY2(waitForReceivedText(csLoginLine + csPasswordLine), "the keychain's password was not typed at the still-masked prompt");
     }
 
+    // K4: the file's copy went out, then the game masked - its prompt arriving after the password step, as on a slow
+    // connection - and the lookup's deadline read the same copy again. Nothing goes out twice; the keychain's later,
+    // different answer is the one kept, and the player is told why the login may have failed.
+    void testTheKeychainsLaterAnswerReplacesTheEncryptedFilesCopyWithoutASecondSend()
+    {
+        const ScopedAutoLoginDelays delays(csUsernameDelayMs, csPasswordDelayMs);
+        Host* host = createProfileWithASavedPasswordInTheFile(qsl("secret"));
+        QVERIFY(host);
+        const auto removeFile = qScopeGuard([this]() {
+            CredentialManager::removeCredential(mHostname, qsl("character"));
+        });
+        // After the password step, at about 1.8s from the connection
+        lookUpWithASilentKeychain(host, 4000);
+        QVERIFY2(!mHeldReads.isEmpty(), "the lookup never read the keychain, so this test cannot cover it");
+
+        QVERIFY2(waitForReceivedText(csLoginLine + csPasswordLine, 15000),
+                 qPrintable(qsl("the password in the encrypted file was not sent while the keychain was silent - the game has: %1").arg(QString::fromUtf8(mpServer->receivedText()))));
+        QVERIFY2(host->mSecuredPasswordPending, "the lookup reached its deadline before the password step, so this run cannot cover what follows it");
+        mpServer->sendRaw(csPasswordPrompt + csMaskOn);
+        QVERIFY2(waitForMasking(host, true), "the client never entered password-masking mode");
+
+        QVERIFY2(QTest::qWaitFor(
+                         [host]() {
+                             return !host->mSecuredPasswordPending;
+                         },
+                         5s),
+                 "the lookup never answered at its deadline");
+        QTest::qWait(500ms);
+        QCOMPARE(mpServer->receivedText(), csLoginLine + csPasswordLine);
+        QVERIFY2(!consoleContains(host, qsl("password manager answered")), "the player was told the password was replaced when it was not");
+
+        host->securedPasswordAnswered(true, qsl("newer"), QString(), false);
+        QCOMPARE(host->getPass(), qsl("newer"));
+        QVERIFY2(waitForConsoleContains(host, qsl("password manager answered")), "the player was not told the login used an older copy of the password than the keychain's");
+        QTest::qWait(500ms);
+        QCOMPARE(mpServer->receivedText(), csLoginLine + csPasswordLine);
+    }
+
 private:
     // How the profile's keychain lookup answered, which is what decides whether the auto-login
     // arms its password step for a password still on its way
