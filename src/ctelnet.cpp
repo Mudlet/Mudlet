@@ -958,9 +958,8 @@ void cTelnet::abortConnection()
     closeTransport();
 }
 
-// The operating system's socket that carries the connection, or -1. Through a proxy that is Qt's own connection to the
-// proxy, a socket inside the one Mudlet holds, whose socketDescriptor() is then no socket of ours: for SOCKS5 a
-// counter that names whatever file this process has open under that number.
+// The OS socket carrying the connection, or -1. Through a proxy that is Qt's inner socket to the proxy, as the outer
+// socket's descriptor is then none of ours: for SOCKS5 a counter naming whatever file this process has open under it.
 static qintptr transportDescriptor(const QAbstractSocket& socket, const bool viaProxy)
 {
     if (!viaProxy && tcpSocketConnectedTo(socket.socketDescriptor(), socket.peerAddress(), socket.peerPort())) {
