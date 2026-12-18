@@ -4173,7 +4173,7 @@ std::pair<bool, QString> TMap::readJsonMapFile(const QString& source, const bool
             pArea.release();
         }
     }
-    // Renames all but the first of areas sharing a name, as a binary map load does
+    // Renames all but the lowest id of areas sharing a name, as a binary map load does
     pNewRoomDB->restoreAreaNames(pNewRoomDB->getAreaNamesMap());
 
     // Not before the abort check above, so a cancelled import leaves the live map alone:
