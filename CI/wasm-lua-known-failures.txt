@@ -32,8 +32,8 @@ Failure Telnet_spec.lua: Tests the Client.GUI package offer acts on a Client.GUI
 Failure Telnet_spec.lua: Tests the Client.GUI package offer acts on a JSON Client.GUI offer whose version is a number
 Failure Telnet_spec.lua: Tests the Client.GUI package offer downloads a Client.GUI package that is not installed when it is offered with upgrade set to false
 Failure Telnet_spec.lua: Tests the Client.GUI package offer forgets the recorded Client.GUI version once that package is uninstalled
+Failure Telnet_spec.lua: Tests the Client.GUI package offer gives a raw telnet Client.GUI offer to gmcp.Client.GUI as JSON would
 Failure Telnet_spec.lua: Tests the Client.GUI package offer ignores a Client.GUI offer that is missing its version or its URL
-Failure Telnet_spec.lua: Tests the Client.GUI package offer keeps a raw telnet Client.GUI out of the gmcp table (#7034)
 Failure Telnet_spec.lua: Tests the Client.GUI package offer records the Client.GUI package that installed, not an offer made while it installed
 Failure Telnet_spec.lua: Tests the Client.GUI package offer upgrades an installed Client.GUI package when it is offered at another version with upgrade set to true
 
