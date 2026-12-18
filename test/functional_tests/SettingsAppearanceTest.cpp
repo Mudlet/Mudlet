@@ -44,6 +44,7 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QGroupBox>
+#include <QHash>
 #include <QImage>
 #include <QLabel>
 #include <QLineEdit>
@@ -54,6 +55,7 @@
 #include <QRadioButton>
 #include <QScrollBar>
 #include <QStackedWidget>
+#include <QStyleOption>
 #include <QVBoxLayout>
 
 #include "MudletApp.h"
@@ -794,6 +796,271 @@ private slots:
         pCombo->hidePopup();
         QVERIFY2(fill.rgb() == tokens.field.rgb(),
                  qPrintable(qsl("the popup list is painted %1 rather than the field surface's %2 - the rule scoped to the stack did not reach it").arg(fill.name(), tokens.field.name())));
+    }
+
+    // macOS's own style drops a native menu in a loop of its own, which no rule here reaches and no grab sees
+    static bool platformDrawsTheList(QComboBox* pCombo)
+    {
+#if defined(Q_OS_MACOS)
+        if (pCombo->isEditable()) {
+            return false;
+        }
+        QStyleOptionComboBox option;
+        option.initFrom(pCombo);
+        return pCombo->style()->styleHint(QStyle::SH_ComboBox_UseNativePopup, &option, pCombo);
+#else
+        Q_UNUSED(pCombo)
+        return false;
+#endif
+    }
+
+    // Empty when every row of the dropped list shows, otherwise how it is cut off
+    static QString howTheDroppedListIsCutOff(QComboBox* pCombo)
+    {
+        const QAbstractItemView* pList = pCombo->view();
+        const QScrollBar* pBar = pList->verticalScrollBar();
+        const int scrollRange = pBar->maximum() - pBar->minimum();
+        const int lastRowBottom = pList->visualRect(pCombo->model()->index(pCombo->count() - 1, pCombo->modelColumn())).bottom();
+        const int viewportHeight = pList->viewport()->height();
+        if (scrollRange == 0 && lastRowBottom < viewportHeight) {
+            return {};
+        }
+        return qsl("the list of %1 rows scrolls by %2px and its last row ends at %3 in a %4px tall list")
+                .arg(QString::number(pCombo->count()), QString::number(scrollRange), QString::number(lastRowBottom), QString::number(viewportHeight));
+    }
+
+    void test_aShortComboBoxPopupShowsEveryRow_data()
+    {
+        QTest::addColumn<bool>("dark");
+        QTest::newRow("light") << false;
+        QTest::newRow("dark") << true;
+    }
+
+    void test_aShortComboBoxPopupShowsEveryRow()
+    {
+        QFETCH(bool, dark);
+        setAppearance(dark ? enums::Appearance::dark : enums::Appearance::light);
+        mpPreferences->setTab(qsl("appearance"));
+        auto* pCombo = mpPreferences->comboBox_toolBarVisibility;
+        QVERIFY2(pCombo->isVisible() && pCombo->count() >= 2, "SETUP: the toolbar combo box is not on show with a few rows to drop, so there is no short list here");
+        if (platformDrawsTheList(pCombo)) {
+            QSKIP("the platform draws this list itself");
+        }
+        mpPreferences->activateWindow();
+        QVERIFY2(QTest::qWaitForWindowActive(mpPreferences), "SETUP: the dialog could not be made active, so nothing in it takes the focus");
+        // Qt sizes the popup from the box's padding as it drops, which the focus frame thins, and a click or Tab leaves
+        // the box with the focus
+        pCombo->setFocus(Qt::TabFocusReason);
+
+        // Twice: the second drop starts from the focus the first one handed back
+        for (int drop = 1; drop <= 2; ++drop) {
+            QTRY_VERIFY2(pCombo->hasFocus(), qPrintable(qsl("SETUP: the box does not have the focus before drop %1").arg(QString::number(drop))));
+            pCombo->showPopup();
+            QAbstractItemView* pList = pCombo->view();
+            QTRY_VERIFY2(pList->isVisible(), "SETUP: the list did not drop");
+            QCoreApplication::processEvents();
+            const QString cutOff = howTheDroppedListIsCutOff(pCombo);
+            QStringList alsoShown;
+            for (QWidget* pChild : pList->window()->findChildren<QWidget*>(Qt::FindDirectChildrenOnly)) {
+                if (pChild != pList && pChild->isVisible()) {
+                    alsoShown << QLatin1StringView(pChild->metaObject()->className());
+                }
+            }
+            pCombo->hidePopup();
+            QCoreApplication::processEvents();
+            QVERIFY2(cutOff.isEmpty(), qPrintable(qsl("drop %1: ").arg(QString::number(drop)) + cutOff));
+            QVERIFY2(alsoShown.isEmpty(), qPrintable(qsl("drop %1: the popup shows %2 beside a list with nothing to scroll").arg(QString::number(drop), alsoShown.join(qsl(", ")))));
+        }
+    }
+
+    // A box that cannot be typed into drops menu rows painted from its own rule where the style drops a menu, as Fusion
+    // does, and an editable one a list's rows
+    void test_theHighlightedRowOfAComboBoxPopupReads_data()
+    {
+        QTest::addColumn<bool>("dark");
+        QTest::addColumn<QString>("comboName");
+        QTest::addColumn<QString>("category");
+        QTest::newRow("menu rows, light") << false << qsl("comboBox_toolBarVisibility") << qsl("appearance");
+        QTest::newRow("menu rows, dark") << true << qsl("comboBox_toolBarVisibility") << qsl("appearance");
+        QTest::newRow("list rows, light") << false << qsl("code_editor_theme_selection_combobox") << qsl("editor");
+        QTest::newRow("list rows, dark") << true << qsl("code_editor_theme_selection_combobox") << qsl("editor");
+    }
+
+    void test_theHighlightedRowOfAComboBoxPopupReads()
+    {
+        QFETCH(bool, dark);
+        QFETCH(QString, comboName);
+        QFETCH(QString, category);
+        setAppearance(dark ? enums::Appearance::dark : enums::Appearance::light);
+        mpPreferences->setTab(category);
+        auto* pCombo = mpPreferences->findChild<QComboBox*>(comboName);
+        QVERIFY2(pCombo && pCombo->isVisible() && pCombo->count() >= 2, qPrintable(qsl("SETUP: %1 is not on show with two rows or more").arg(comboName)));
+        if (platformDrawsTheList(pCombo)) {
+            QSKIP("the platform draws this list itself");
+        }
+
+        pCombo->showPopup();
+        QAbstractItemView* pList = pCombo->view();
+        QTRY_VERIFY2(pList->isVisible(), "SETUP: the list did not drop");
+        // Not the box's own value, which a menu row may mark in a way of its own
+        const QModelIndex index = pCombo->model()->index((pCombo->currentIndex() + 1) % pCombo->count(), pCombo->modelColumn());
+        pList->setCurrentIndex(index);
+        QCoreApplication::processEvents();
+        const QImage shot = pList->viewport()->grab().toImage().convertToFormat(QImage::Format_RGB32);
+        const qreal ratio = shot.devicePixelRatio();
+        const QRect row = pList->visualRect(index).intersected(pList->viewport()->rect());
+        pCombo->hidePopup();
+        QVERIFY2(!row.isEmpty(), "SETUP: the highlighted row is not inside the list");
+
+        QHash<QRgb, int> counts;
+        for (int y = qRound(row.top() * ratio); y < qRound((row.bottom() + 1) * ratio); ++y) {
+            for (int x = qRound(row.left() * ratio); x < qRound((row.right() + 1) * ratio); ++x) {
+                ++counts[shot.pixel(x, y)];
+            }
+        }
+        QRgb mostCommon = 0;
+        int most = 0;
+        for (const auto& [pixel, count] : counts.asKeyValueRange()) {
+            if (count > most) {
+                most = count;
+                mostCommon = pixel;
+            }
+        }
+        const QColor fill(mostCommon);
+        const QColor field = uiDesign::themeTokens().field;
+        QVERIFY2(fill.rgb() != field.rgb(), qPrintable(qsl("the highlighted row of %1 is the list's own %2, so nothing marks it").arg(comboName, field.name())));
+        QColor ink;
+        qreal contrast = 0.0;
+        for (const QRgb pixel : counts.keys()) {
+            if (const qreal pixelContrast = uiDesign::contrastRatio(fill, QColor(pixel)); pixelContrast > contrast) {
+                contrast = pixelContrast;
+                ink = QColor(pixel);
+            }
+        }
+        QVERIFY2(contrast >= uiDesign::scmTextMinimumRatio,
+                 qPrintable(qsl("the highlighted row of %1 is written %2 on %3, %4:1 where words need %5:1")
+                                    .arg(comboName, ink.name(), fill.name(), QString::number(contrast, 'f', 2), QString::number(uiDesign::scmTextMinimumRatio))));
+    }
+
+    // A rule on the box itself, rather than on the rows it drops, would reach an editable box's own field
+    void test_anEditableComboBoxSelectsTextAsAFieldDoes()
+    {
+        setAppearance(enums::Appearance::light);
+        mpPreferences->setTab(qsl("editor"));
+        auto* pCombo = mpPreferences->code_editor_theme_selection_combobox;
+        QVERIFY2(pCombo->isVisible() && pCombo->lineEdit(), "SETUP: the editor theme box is not on show as a box to type into");
+        QLineEdit* pField = mpPreferences->command_separator_lineedit;
+        pField->ensurePolished();
+        const QColor boxHighlight = pCombo->lineEdit()->palette().color(QPalette::Highlight);
+        const QColor boxHighlightedText = pCombo->lineEdit()->palette().color(QPalette::HighlightedText);
+        const QColor fieldHighlight = pField->palette().color(QPalette::Highlight);
+        const QColor fieldHighlightedText = pField->palette().color(QPalette::HighlightedText);
+        QVERIFY2(boxHighlight == fieldHighlight && boxHighlightedText == fieldHighlightedText,
+                 qPrintable(
+                         qsl("text chosen in the editor theme box is written %1 on %2, where a field writes it %3 on %4")
+                                 .arg(boxHighlightedText.name(QColor::HexArgb), boxHighlight.name(QColor::HexArgb), fieldHighlightedText.name(QColor::HexArgb), fieldHighlight.name(QColor::HexArgb))));
+    }
+
+    // A box can already hold the focus when its window's style pass reaches it, and then no focus change comes first
+    void test_aComboBoxFocusedBeforeItsCornerIsOpenedShowsEveryRow()
+    {
+        QWidget holder;
+        holder.setObjectName(qsl("focusedComboHolder"));
+        auto* pLayout = new QVBoxLayout(&holder);
+        auto* pField = new QLineEdit(&holder);
+        auto* pCombo = new QComboBox(&holder);
+        pCombo->addItems({qsl("one"), qsl("two"), qsl("three")});
+        pLayout->addWidget(pField);
+        pLayout->addWidget(pCombo);
+        holder.setStyleSheet(uiDesign::inputStyleSheet(uiDesign::themeTokens(), uiDesign::scmInputContentHeight, qsl("#focusedComboHolder")));
+        holder.resize(300, 120);
+        holder.show();
+        QVERIFY2(QTest::qWaitForWindowExposed(&holder), "SETUP: the throwaway window was never put on screen");
+        if (platformDrawsTheList(pCombo)) {
+            QSKIP("the platform draws this list itself");
+        }
+        holder.activateWindow();
+        QVERIFY2(QTest::qWaitForWindowActive(&holder), "SETUP: the throwaway window could not be made active, so nothing in it takes the focus");
+        pField->setFocus(Qt::TabFocusReason);
+        QTRY_VERIFY2(pField->hasFocus(), "SETUP: the field did not take the focus");
+        // Its popup is made while the box is unfocused, and keeps that box's margins
+        pCombo->view();
+        pCombo->setFocus(Qt::TabFocusReason);
+        QTRY_VERIFY2(pCombo->hasFocus(), "SETUP: the box did not take the focus");
+
+        uiDesign::letPopupsTakeTheFieldsCorner(&holder);
+        pCombo->showPopup();
+        QAbstractItemView* pList = pCombo->view();
+        QTRY_VERIFY2(pList->isVisible(), "SETUP: the list did not drop");
+        QCoreApplication::processEvents();
+        const QString cutOff = howTheDroppedListIsCutOff(pCombo);
+        pCombo->hidePopup();
+        QVERIFY2(cutOff.isEmpty(), qPrintable(cutOff));
+    }
+
+    // A restyle while the list is open re-reads the margins with the focus in the list, and closing gives it back
+    void test_aComboBoxRestyledWhileOpenShowsEveryRowNextTime()
+    {
+        setAppearance(enums::Appearance::light);
+        mpPreferences->setTab(qsl("appearance"));
+        auto* pCombo = mpPreferences->comboBox_toolBarVisibility;
+        QVERIFY2(pCombo->isVisible() && pCombo->count() >= 2, "SETUP: the toolbar combo box is not on show with a few rows to drop, so there is no short list here");
+        if (platformDrawsTheList(pCombo)) {
+            QSKIP("the platform draws this list itself");
+        }
+        mpPreferences->activateWindow();
+        QVERIFY2(QTest::qWaitForWindowActive(mpPreferences), "SETUP: the dialog could not be made active, so nothing in it takes the focus");
+        pCombo->setFocus(Qt::TabFocusReason);
+        QTRY_VERIFY2(pCombo->hasFocus(), "SETUP: the box did not take the focus");
+        pCombo->showPopup();
+        QAbstractItemView* pList = pCombo->view();
+        QTRY_VERIFY2(pList->isVisible(), "SETUP: the list did not drop");
+
+        QWidget* pShell = shell();
+        pShell->setStyleSheet(pShell->styleSheet() + QLatin1Char(' '));
+        QCoreApplication::processEvents();
+        pCombo->hidePopup();
+        QCoreApplication::processEvents();
+        QVERIFY2(pCombo->hasFocus(), "SETUP: closing the list did not give the box its focus back");
+
+        pCombo->showPopup();
+        QTRY_VERIFY2(pList->isVisible(), "SETUP: the list did not drop again");
+        QCoreApplication::processEvents();
+        const QString cutOff = howTheDroppedListIsCutOff(pCombo);
+        pCombo->hidePopup();
+        QVERIFY2(cutOff.isEmpty(), qPrintable(qsl("after a restyle while it was open, ") + cutOff));
+    }
+
+    // A dropped list highlights its row with accentSoft over the field, which accentText must read on
+    void test_theHighlightedRowInkReadsOverTheField_data()
+    {
+        QTest::addColumn<QString>("base");
+        QTest::addColumn<QString>("window");
+        QTest::addColumn<QString>("highlight");
+        QTest::newRow("a field whiter than the page") << qsl("#ffffff") << qsl("#efefef") << qsl("#308cc6");
+        QTest::newRow("a field greyer than the page") << qsl("#d8d8d8") << qsl("#ffffff") << qsl("#308cc6");
+        // Its soft wash comes out darker than the deeper one the ink is otherwise walked against
+        QTest::newRow("a pale highlight over a grey field") << qsl("#a0a0a0") << qsl("#ffffff") << qsl("#ffff80");
+    }
+
+    void test_theHighlightedRowInkReadsOverTheField()
+    {
+        QFETCH(QString, base);
+        QFETCH(QString, window);
+        QFETCH(QString, highlight);
+        QPalette palette = QApplication::palette();
+        palette.setColor(QPalette::Window, QColor(window));
+        palette.setColor(QPalette::Base, QColor(base));
+        palette.setColor(QPalette::WindowText, Qt::black);
+        palette.setColor(QPalette::Text, Qt::black);
+        palette.setColor(QPalette::Highlight, QColor(highlight));
+        const uiDesign::ThemeTokens tokens = uiDesign::themeTokens(palette);
+        QVERIFY2(!tokens.darkPage, "SETUP: the palette came out dark, so this is not the light page it describes");
+        const QColor highlightedRow = uiDesign::blend(tokens.field, tokens.accent, tokens.accentWash.alphaF());
+        const qreal contrast = uiDesign::contrastRatio(tokens.accentText, highlightedRow);
+        QVERIFY2(contrast >= uiDesign::scmTextMinimumRatio,
+                 qPrintable(qsl("a highlighted row over the field %1 is written %2 on %3, %4:1 where words need %5:1")
+                                    .arg(tokens.field.name(), tokens.accentText.name(), highlightedRow.name(), QString::number(contrast, 'f', 2), QString::number(uiDesign::scmTextMinimumRatio))));
     }
 
     // The menu hangs off the dialog, not the shell, so the shell's sheet never reaches it
