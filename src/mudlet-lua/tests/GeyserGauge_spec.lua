@@ -1500,6 +1500,166 @@ describe("Tests functionality of Geyser.Gauge", function()
     end)
   end)
 
+  -- issue #4595
+  describe("Geyser.Gauge rounded front label", function()
+    local rounded = "background-color: red; border-radius: 10px;"
+
+    local function fitted(horizontal, vertical)
+      local declarations = {}
+      for i, corner in ipairs({"top-left", "top-right", "bottom-right", "bottom-left"}) do
+        declarations[i] = string.format("border-%s-radius: %dpx %dpx;", corner, horizontal, vertical)
+      end
+      return table.concat(declarations, " ")
+    end
+
+    it("fits the radii into a front label narrower than its rounding", function()
+      local gauge = track(Geyser.Gauge:new({name = "ggsRound", x = 0, y = 0, width = 200, height = 40}))
+      gauge.front:setStyleSheet(rounded)
+      gauge:setValue(1)
+      assert.are.equal(2, geometry("ggsRound_front").width)
+      assert.are.equal(rounded .. ";\n" .. fitted(1, 10), getLabelStyleSheet("ggsRound_front"))
+      -- what a script reads back is the stylesheet it wrote
+      assert.are.equal(rounded, gauge.front.stylesheet)
+    end)
+
+    it("puts the stylesheet back as written once the radii fit again", function()
+      local gauge = track(Geyser.Gauge:new({name = "ggsRoundBack", x = 0, y = 0, width = 200, height = 40}))
+      gauge.front:setStyleSheet(rounded)
+      gauge:setValue(5)
+      assert.are_not.equal(rounded, getLabelStyleSheet("ggsRoundBack_front"))
+      gauge:setValue(50)
+      assert.are.equal(rounded, getLabelStyleSheet("ggsRoundBack_front"))
+    end)
+
+    it("leaves a front label wide enough for its rounding alone", function()
+      local gauge = track(Geyser.Gauge:new({name = "ggsRoundWide", x = 0, y = 0, width = 200, height = 40}))
+      gauge.front:setStyleSheet(rounded)
+      gauge:setValue(10)
+      assert.are.equal(20, geometry("ggsRoundWide_front").width)
+      assert.are.equal(rounded, getLabelStyleSheet("ggsRoundWide_front"))
+    end)
+
+    it("fits rounding given through the gauge's own setStyleSheet", function()
+      local gauge = track(Geyser.Gauge:new({name = "ggsRoundGauge", x = 0, y = 0, width = 200, height = 40}))
+      gauge:setValue(5)
+      gauge:setStyleSheet(rounded, "background-color: black; border-radius: 10px;")
+      assert.are.equal(rounded .. ";\n" .. fitted(5, 10), getLabelStyleSheet("ggsRoundGauge_front"))
+    end)
+
+    it("fits rounding too tall for the gauge, which Qt otherwise squares at every value", function()
+      local css = "background-color: red; border-radius: 45px;"
+      local gauge = track(Geyser.Gauge:new({name = "ggsRoundTall", x = 0, y = 0, width = 300, height = 40}))
+      gauge.front:setStyleSheet(css)
+      gauge:setValue(50)
+      assert.are.equal(css .. ";\n" .. fitted(45, 20), getLabelStyleSheet("ggsRoundTall_front"))
+    end)
+
+    it("fits a vertical gauge's rounding to its height", function()
+      local gauge = track(Geyser.Gauge:new({name = "ggsRoundV", x = 0, y = 0, width = 40, height = 200, orientation = "vertical"}))
+      gauge.front:setStyleSheet(rounded)
+      gauge:setValue(5)
+      assert.are.equal(rounded .. ";\n" .. fitted(10, 5), getLabelStyleSheet("ggsRoundV_front"))
+    end)
+
+    it("fits each corner's own radii", function()
+      local css = "border-top-left-radius: 10px 6px; border-bottom-left-radius: 10px;"
+      local gauge = track(Geyser.Gauge:new({name = "ggsRoundCorners", x = 0, y = 0, width = 200, height = 40}))
+      gauge.front:setStyleSheet(css)
+      -- only the left corners are rounded, so 10px is room enough
+      gauge:setValue(5)
+      assert.are.equal(css, getLabelStyleSheet("ggsRoundCorners_front"))
+      gauge:setValue(2.5)
+      assert.are.equal(css .. ";\n" .. "border-top-left-radius: 5px 6px; border-top-right-radius: 0px 0px; "
+        .. "border-bottom-right-radius: 0px 0px; border-bottom-left-radius: 5px 10px;", getLabelStyleSheet("ggsRoundCorners_front"))
+    end)
+
+    it("refits the rounding when the gauge is resized", function()
+      local gauge = track(Geyser.Gauge:new({name = "ggsRoundResize", x = 0, y = 0, width = 200, height = 40}))
+      gauge.front:setStyleSheet(rounded)
+      gauge:setValue(10)
+      assert.are.equal(rounded, getLabelStyleSheet("ggsRoundResize_front"))
+      gauge:resize(100, 40)
+      assert.are.equal(10, geometry("ggsRoundResize_front").width)
+      assert.are.equal(rounded .. ";\n" .. fitted(5, 10), getLabelStyleSheet("ggsRoundResize_front"))
+      gauge:resize(200, 40)
+      assert.are.equal(rounded, getLabelStyleSheet("ggsRoundResize_front"))
+    end)
+
+    it("refits the rounding when the gauge's container is resized", function()
+      local box = track(Geyser.Container:new({name = "ggsRoundBox", x = 0, y = 0, width = 200, height = 40}))
+      track(Geyser.Gauge:new({name = "ggsRoundInBox", x = 0, y = 0, width = "100%", height = "100%"}, box))
+      local gauge = box.windowList.ggsRoundInBox
+      gauge.front:setStyleSheet(rounded)
+      gauge:setValue(10)
+      assert.are.equal(rounded, getLabelStyleSheet("ggsRoundInBox_front"))
+      box:resize(100, 40)
+      assert.are.equal(rounded .. ";\n" .. fitted(5, 10), getLabelStyleSheet("ggsRoundInBox_front"))
+    end)
+
+    it("leaves alone a stylesheet that was put on the front label from outside Geyser", function()
+      local gauge = track(Geyser.Gauge:new({name = "ggsRoundForeign", x = 0, y = 0, width = 200, height = 40}))
+      gauge.front:setStyleSheet(rounded)
+      setLabelStyleSheet("ggsRoundForeign_front", "background-color: blue;")
+      gauge:setValue(1)
+      assert.are.equal("background-color: blue;", getLabelStyleSheet("ggsRoundForeign_front"))
+    end)
+
+    it("refits the rounding when the same stylesheet is given again while fitted", function()
+      local gauge = track(Geyser.Gauge:new({name = "ggsRoundAgain", x = 0, y = 0, width = 200, height = 40}))
+      gauge:setValue(1)
+      gauge:setStyleSheet(rounded)
+      gauge:setStyleSheet(rounded)
+      assert.are.equal(rounded .. ";\n" .. fitted(1, 10), getLabelStyleSheet("ggsRoundAgain_front"))
+      -- a front label restyled directly is refitted on the next setValue, even one that changes nothing
+      gauge.front:setStyleSheet(rounded)
+      gauge:setValue(1)
+      assert.are.equal(rounded .. ";\n" .. fitted(1, 10), getLabelStyleSheet("ggsRoundAgain_front"))
+    end)
+
+    it("keeps fitting the rounding after setColor restyles the front label", function()
+      local gauge = track(Geyser.Gauge:new({name = "ggsRoundColor", x = 0, y = 0, width = 200, height = 40}))
+      gauge:setStyleSheet(rounded)
+      gauge:setValue(1)
+      gauge:setColor("green")
+      gauge:setValue(100)
+      local shown = getLabelStyleSheet("ggsRoundColor_front")
+      assert.is_nil(shown:find("border-top-left-radius", 1, true))
+      assert.is_truthy(shown:find("border-radius: 10px;", 1, true))
+      gauge:setValue(1)
+      assert.are.equal(1, select(2, getLabelStyleSheet("ggsRoundColor_front"):gsub("border%-top%-left%-radius: 1px 10px;", "")))
+    end)
+
+    it("keeps fitting the rounding after setColor adds a colour to a stylesheet that had none", function()
+      local gauge = track(Geyser.Gauge:new({name = "ggsRoundAddColor", x = 0, y = 0, width = 200, height = 40}))
+      gauge.front:setStyleSheet("border-radius: 10px;")
+      gauge:setValue(1)
+      gauge:setColor("green")
+      gauge:setValue(100)
+      assert.is_nil(getLabelStyleSheet("ggsRoundAddColor_front"):find("border-top-left-radius", 1, true))
+    end)
+
+    it("takes an empty radius declaration without raising", function()
+      local gauge = track(Geyser.Gauge:new({name = "ggsRoundEmpty", x = 0, y = 0, width = 200, height = 40}))
+      for _, css in ipairs({"background-color: red; border-radius: ;", "border-radius: !important;", "border-top-left-radius: ;"}) do
+        gauge.front:setStyleSheet(css)
+        assert.has_no.errors(function() gauge:setValue(1) end)
+        assert.are.equal(css, getLabelStyleSheet("ggsRoundEmpty_front"))
+      end
+    end)
+
+    it("leaves rounding it cannot measure in pixels, or inside a block, as it is", function()
+      local gauge = track(Geyser.Gauge:new({name = "ggsRoundEm", x = 0, y = 0, width = 200, height = 40}))
+      local em = "background-color: red; border-radius: 1em;"
+      gauge.front:setStyleSheet(em)
+      gauge:setValue(1)
+      assert.are.equal(em, getLabelStyleSheet("ggsRoundEm_front"))
+      local block = "QLabel { background-color: red; border-radius: 10px; }"
+      gauge.front:setStyleSheet(block)
+      gauge:setValue(2)
+      assert.are.equal(block, getLabelStyleSheet("ggsRoundEm_front"))
+    end)
+  end)
+
   describe("Geyser.Gauge text", function()
     local gauge
 
