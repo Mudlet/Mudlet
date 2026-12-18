@@ -7218,6 +7218,27 @@ describe("Tests saveJsonMap and loadJsonMap", function()
       assert.are.equal(gamma, getAreaTable()["MapperSpecJsonSameName_002"])
     end)
 
+    it("leaves the name of an area alone when it only matches the default area a file without one is given", function()
+      deleteMap()
+      local defaultName = getAreaTableSwap()[-1]
+      local area = addAreaName("MapperSpecJsonDefaultNameClash")
+      rewriteExport(function(document)
+        local areas = {}
+        for _, exportedArea in ipairs(document.areas) do
+          if exportedArea.id ~= -1 then
+            if exportedArea.id == area then
+              exportedArea.name = defaultName
+            end
+            areas[#areas + 1] = exportedArea
+          end
+        end
+        document.areas = areas
+      end)
+
+      assert.are.equal(defaultName, getAreaTableSwap()[area])
+      assert.are.equal(defaultName, getAreaTableSwap()[-1])
+    end)
+
     it("gives a label the outline color an older export keeps for it in the area's user data", function()
       deleteMap()
       local area = addAreaName("MapperSpecJsonKeptLabelKeysArea")

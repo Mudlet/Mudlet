@@ -4115,11 +4115,13 @@ std::pair<bool, QString> TMap::readJsonMapFile(const QString& source, const bool
     // Named once every other area is in, so that the name given cannot be one a later area has
     std::vector<std::pair<int, std::unique_ptr<TArea>>> unnamedAreas;
     QSet<int> namedAreaIds;
+    bool fileHasDefaultArea = false;
     // Held back until the new map replaces the old one, as an aborted import drops nothing:
     QStringList droppedRoomWarnings;
     for (int i = 0, total = mapObj.value(QLatin1String("areas")).toArray().count(); i < total; ++i) {
         std::unique_ptr<TArea> pArea = std::make_unique<TArea>(this, pNewRoomDB.get());
         auto [id, name] = pArea->readJsonArea(mapObj.value(QLatin1String("areas")).toArray(), i, droppedRoomWarnings);
+        fileHasDefaultArea = fileHasDefaultArea || id == -1;
         ++mProgressDialogAreasCount;
         if (incrementJsonProgressDialog(false, true, 0)) {
             abort = true;
@@ -4173,8 +4175,13 @@ std::pair<bool, QString> TMap::readJsonMapFile(const QString& source, const bool
             pArea.release();
         }
     }
+    QMap<int, QString> fileAreaNames = pNewRoomDB->getAreaNamesMap();
+    if (!fileHasDefaultArea) {
+        // The new TRoomDB's placeholder, which restoreAreaNames() only puts back afterwards, so no area of the file is renamed for it
+        fileAreaNames.remove(-1);
+    }
     // Renames all but the lowest id of areas sharing a name, as a binary map load does
-    pNewRoomDB->restoreAreaNames(pNewRoomDB->getAreaNamesMap());
+    pNewRoomDB->restoreAreaNames(fileAreaNames);
 
     // Not before the abort check above, so a cancelled import leaves the live map alone:
     mCustomEnvColors.swap(customEnvColors);
