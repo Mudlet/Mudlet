@@ -1378,6 +1378,11 @@ void cTelnet::slot_send_login()
 
 void cTelnet::slot_send_pass()
 {
+    // A masked prompt can still be given the keychain's own answer (see sendOutstandingAutoLoginPassword()),
+    // and the file's copy may be older than that
+    if (!mpHost->isRemoteEchoingActive() || mCharacterModeDetected) {
+        mpHost->useEncryptedFilePasswordWhileKeychainIsSilent();
+    }
     if (!mpHost->getPass().isEmpty()) {
         qDebug() << "Auto-login: Sending password (timer-based, independent of ECHO mode)";
         // Not a game command, so sendData() does not arm the timeout for this
