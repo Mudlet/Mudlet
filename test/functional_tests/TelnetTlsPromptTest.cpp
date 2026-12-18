@@ -535,6 +535,41 @@ private slots:
 #endif
     }
 
+    void test_telnetsLinkToTheSavedGameKeepsTlsWhenConnectingTheSavedGame()
+    {
+#if defined(QT_NO_SSL)
+        QSKIP("Built without SSL support - telnets:// links are ignored.");
+#else
+        startProfile(mHostname, mLocalhost, mPort);
+        auto host = mudlet::self()->getActiveHost();
+        QVERIFY2(host, "No active host available for the test.");
+        QVERIFY(!host->mSslTsl);
+        host->mTelnet.disconnectIt();
+
+        QString question;
+        mudlet::self()->mConfirmGameLink = [&question](const QString& asked) {
+            question = asked;
+            return true;
+        };
+        const auto unhook = qScopeGuard([] {
+            mudlet::self()->mConfirmGameLink = nullptr;
+        });
+        QSignalSpy linkAccept(mpServer, &QTcpServer::newConnection);
+        mudlet::self()->connectFromGameLink(qsl("telnets://%1:%2").arg(mLocalhost, mPort));
+        QVERIFY2(question.contains(mHostname), qPrintable(qsl("The link was not matched to the open profile: %1").arg(question)));
+        QVERIFY2(linkAccept.wait(5s), "The telnets:// link did not dial the profile's saved game.");
+        QVERIFY(host->mUseTlsThisSession);
+        host->mTelnet.disconnectIt();
+
+        QSignalSpy savedAccept(mpServer, &QTcpServer::newConnection);
+        mudlet::self()->loadProfile(mHostname, true);
+        QVERIFY2(savedAccept.wait(5s), "Connecting the open profile did not dial its saved game.");
+        QVERIFY2(host->mTelnet.currentlySecure(), "Connecting the saved game a telnets:// link asked to encrypt went back to plain text.");
+
+        host->mTelnet.disconnectIt();
+#endif
+    }
+
     // Every case above proves one half of the TLS offer in isolation, each by
     // putting the test where the frontend belongs. These run it whole: the
     // connect made in mudlet::addConsoleForNewHost() is left in place, so the

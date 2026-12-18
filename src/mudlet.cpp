@@ -7258,7 +7258,7 @@ void mudlet::handleTelnetUri(const QString& uri)
 }
 
 // A game's link to a telnet:// or telnets:// address always asks first, as a saved profile for it logs in with its
-// saved details. telnets:// uses TLS until the profile closes or a script dials elsewhere, and never changes a saved
+// saved details. telnets:// uses TLS until the profile closes or dials elsewhere, and never changes a saved
 // profile's own setting.
 void mudlet::connectFromGameLink(const QString& uri)
 {
@@ -8261,8 +8261,11 @@ Host* mudlet::loadProfile(const QString& profile_name, const bool playOnline, co
     Host* pHost = mHostManager.getHost(profile_name);
     if (pHost) {
         if (playOnline) {
-            // Session-only TLS belongs to the game a link or a secure port offer dialled, this is the saved one on its saved setting
-            pHost->mUseTlsThisSession = false;
+            // Session-only TLS belongs to the game a link or a secure port offer last dialled, which may not be the saved one
+            const auto dialled = pHost->mTelnet.getConnectionInfo();
+            if (std::get<0>(dialled).compare(pHost->getUrl(), Qt::CaseInsensitive) != 0 || std::get<1>(dialled) != pHost->getPort()) {
+                pHost->mUseTlsThisSession = false;
+            }
             pHost->mTelnet.connectIt(pHost->getUrl(), pHost->getPort());
             updateDetachedWindowToolbars();
             updateMainWindowTabIndicators();
