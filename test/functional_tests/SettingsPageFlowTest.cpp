@@ -825,20 +825,31 @@ private slots:
             for (const QString& stem : {qsl("mapInfoBg"), qsl("upperLevelColor"), qsl("lowerLevelColor"), qsl("mapGridColor")}) {
                 QCOMPARE(p->findChild<QSpinBox*>(qsl("settingsOpacity_%1").arg(stem))->mapTo(pMapColours, QPoint(0, 0)).x(), opacityX);
             }
-            // Reset ends the card on its trailing edge: across the trailing
-            // column side by side, and at its own width one under the other
+            // Reset ends the trailing column side by side, across it from its
+            // labels to its rows; one under the other it ends the card on its
+            // trailing edge at its own width
             QPushButton* pReset = p->reset_colors_button_2;
-            QCOMPARE(pReset->geometry().right(), pMapColours->width() - 1);
+            const auto trailingEnd = [&trailing]() {
+                int end = 0;
+                for (const auto& [pLabel, pRow] : trailing) {
+                    end = std::max(end, pRow->geometry().right());
+                }
+                return end;
+            };
             if (wide) {
                 QCOMPARE(pReset->geometry().left(), p->label_4->geometry().left());
-                // A pixel narrower, so both parities of what the two columns share are seen
-                QGroupBox* pCard = p->groupBox_mapperColors;
+                QCOMPARE(pReset->geometry().right(), trailingEnd());
+                // The colours keep their widths: what the columns do not need stays empty at the trailing edge
                 QVERIFY2(pMapColours->width() > twoPairs, "SETUP: the card has no pixel to spare above the two columns side by side");
+                QCOMPARE(trailingEnd(), twoPairs - 1);
+                // A pixel narrower, so both parities of what the card has to spare are seen
+                QGroupBox* pCard = p->groupBox_mapperColors;
                 pCard->setMaximumWidth(cardChrome(pCard, pMapColours) + pMapColours->width() - 1);
                 qApp->processEvents();
-                QCOMPARE(pReset->geometry().right(), pMapColours->width() - 1);
+                QCOMPARE(pReset->geometry().right(), trailingEnd());
                 QCOMPARE(pReset->geometry().left(), p->label_4->geometry().left());
             } else {
+                QCOMPARE(pReset->geometry().right(), pMapColours->width() - 1);
                 QCOMPARE(pReset->width(), pReset->sizeHint().width());
                 break;
             }

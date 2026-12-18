@@ -2,7 +2,7 @@
  *   Copyright (C) 2008-2012 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2014-2016, 2018-2023, 2026 by Stephen Lyons             *
- *                                               - slysven@virginmedia.com *
+ *                                                        - slysven1@pm.me *
  *   Copyright (C) 2016-2017 by Ian Adkins - ieadkins@gmail.com            *
  *   Copyright (C) 2017 by Chris Reid - WackyWormer@hotmail.com            *
  *   Copyright (C) 2018 by Huadong Qi - novload@outlook.com                *
@@ -2204,6 +2204,18 @@ void TTextEdit::mouseMoveEvent(QMouseEvent* event)
         mPA = cursorLocation;
         mPB = mDragStart;
     }
+    // Both ends sit on the first code unit of a character, but mPB is the last one selected, so it takes the rest of its character
+    if (!mCtrlSelecting && mMouseTrackLevel < 2 && mPB.y() >= 0 && mPB.y() < static_cast<int>(mpBuffer->lineBuffer.size())) {
+        const QString& endLine = mpBuffer->lineBuffer.at(mPB.y());
+        if (mPB.x() >= 0 && mPB.x() < static_cast<int>(endLine.size())) {
+            QTextBoundaryFinder graphemes(QTextBoundaryFinder::Grapheme, endLine);
+            graphemes.setPosition(mPB.x());
+            const int nextCharacter = static_cast<int>(graphemes.toNextBoundary());
+            if (nextCharacter > mPB.x() + 1) {
+                mPB.setX(nextCharacter - 1);
+            }
+        }
+    }
     if (mMouseTrackLevel == 2) {
         expandSelectionToWords();
         // Anchored on a separator, the selection starts at the nearest word, past any separators beside it
@@ -3036,22 +3048,14 @@ void TTextEdit::searchSelectionOnline()
     QDesktopServices::openUrl(QUrl(url));
 }
 
+// TConsole::openSearch() decides where the field is and gives it the keyboard
 void TTextEdit::slot_copySelectionToSearchBar()
 {
     if (!establishSelectedText()) {
         return;
     }
 
-    QString selectedText = getSelectedText(QChar::LineFeed).trimmed();
-
-    if (mudlet::self()->dactionInputLine->isChecked()) {
-        // If hidden then reveal as if pressed Alt-L
-        mudlet::self()->dactionInputLine->setChecked(false);
-        mudlet::self()->mpCurrentActiveHost->setCompactInputLine(false);
-    }
-    mpConsole->mpBufferSearchBox->setText(selectedText);
-    mpConsole->mpBufferSearchBox->setFocus();
-    mpConsole->mpBufferSearchBox->selectAll();
+    mpConsole->mpBufferSearchBox->setText(getSelectedText(QChar::LineFeed).trimmed());
 }
 
 QString TTextEdit::getSelectedText(const QChar& newlineChar, const bool showTimestamps)

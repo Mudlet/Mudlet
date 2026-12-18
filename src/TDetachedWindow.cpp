@@ -1,6 +1,6 @@
 /***************************************************************************
  *   Copyright (C) 2025 by Mike Conley - mike.conley@stickmud.com          *
- *   Copyright (C) 2026 by Stephen Lyons - slysven@virginmedia.com         *
+ *   Copyright (C) 2026 by Stephen Lyons - slysven1@pm.me                  *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -298,6 +298,14 @@ void TDetachedWindow::createMenus()
     gamesMenu->addAction(mpMenuReconnectAction);
 
     gamesMenu->addSeparator();
+
+    //: This is an item in the "Games" menu in the menubar of a detached Mudlet window. Its "&" letter must differ from the other items in that menu.
+    auto exportToMudletWebAction = new QAction(tr("&Export profile…"), this);
+    //: This explains the "Export profile" item in the "Games" menu in the menubar of a detached Mudlet window. Mudlet Web is the browser version of Mudlet.
+    exportToMudletWebAction->setStatusTip(tr(
+            "Save this profile - settings, triggers, aliases, scripts, packages, modules and map - into one .zip file that Mudlet on another computer, Mudlet Web or Mudlet for Android can import."));
+    connect(exportToMudletWebAction, &QAction::triggered, this, &TDetachedWindow::slot_exportToMudletWeb);
+    gamesMenu->addAction(exportToMudletWebAction);
 
     //: This is an item in the "Games" menu in the menubar of a detached Mudlet window.
     mpMenuCloseProfileAction = new QAction(tr("&Close Profile"), this);
@@ -1700,10 +1708,10 @@ void TDetachedWindow::updateDockWidgetVisibilityForProfile(const QString& profil
 #endif
 }
 
-// showNormal() would also drop a maximized state, so only the full-screen bit is flipped; changeEvent() syncs the checkmarks
+// changeEvent() syncs the checkmarks
 void TDetachedWindow::slot_toggleFullScreenView()
 {
-    setWindowState((windowState() & ~Qt::WindowActive) ^ Qt::WindowFullScreen);
+    mudlet::toggleFullScreen(this);
 }
 
 void TDetachedWindow::slot_toggleAlwaysOnTop()
@@ -3127,6 +3135,15 @@ void TDetachedWindow::slot_showPackageExporterDialog()
     });
 }
 
+void TDetachedWindow::slot_exportToMudletWeb()
+{
+    // Not through withCurrentProfileActive(): the file dialog spins an event
+    // loop, which would run the main window with this profile swapped in
+    if (Host* pHost = HostManager::self()->getHost(mCurrentProfileName); pHost && mudlet::self()) {
+        mudlet::self()->exportToMudletWeb(pHost, this);
+    }
+}
+
 void TDetachedWindow::slot_showConnectionDialog()
 {
     withCurrentProfileActive([this]() {
@@ -3439,8 +3456,16 @@ void TDetachedWindow::slot_toggleCompactInputLine()
         return;
     }
 
-    auto host = pHostManager->getHost(mCurrentProfileName);
+    QPointer<Host> host = pHostManager->getHost(mCurrentProfileName);
     if (!host) {
+        return;
+    }
+
+    // A main command line a script placed elsewhere comes back to the footer first, leaving the setting as it was
+    if (host->consoleFrontend()->resetMainCommandLineGeometry()) {
+        if (host && mpMenuCompactInputLineAction) {
+            mpMenuCompactInputLineAction->setChecked(host->getCompactInputLine());
+        }
         return;
     }
 

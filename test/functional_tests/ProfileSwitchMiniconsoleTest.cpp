@@ -642,6 +642,45 @@ private slots:
         QCOMPARE(columnsBehind, mpFirstHost->mScreenWidth);
     }
 
+    // The foot's least width follows the input line's font, so a profile with a large font needs more room than the one in front
+    void test_aHiddenProfileWithALargerFontKeepsItsOwnLeastRoom()
+    {
+        const QSize windowSize = mudlet::self()->size();
+        TMainConsole* pConsole = mpFirstHost->mainConsoleView();
+        const QFont fontBefore = pConsole->font();
+        const auto restore = qScopeGuard([this, windowSize, pConsole, fontBefore]() {
+            closeMapDockOf(mpFirstHost);
+            pConsole->setFont(fontBefore, true);
+            mudlet::self()->resize(windowSize);
+            QTest::qWait(200ms);
+        });
+        QFont large = fontBefore;
+        large.setPointSize(fontBefore.pointSize() + 16);
+        pConsole->setFont(large, true);
+        giveTheDocksRoom();
+        QDockWidget* pDock = openMapDockOf(mpFirstHost);
+        QVERIFY2(pDock, "the map dock did not open");
+        mudlet::self()->resizeDocks({pDock}, {600}, Qt::Horizontal);
+        QTest::qWait(200ms);
+        QVERIFY(createAutoWrapMiniconsole(mpFirstHost));
+        QVERIFY2(pConsole->minimumSizeHint().width() > mpSecondHost->mainConsoleView()->minimumSizeHint().width() + 50, "the larger font did not raise the profile's least width");
+        switchTo(mpSecondHost);
+
+        mudlet::self()->resize(960, mudlet::self()->height());
+        QTest::qWait(300ms);
+        QVERIFY2(hiddenProfileCaughtUp(mpFirstHost), "the hidden profile never caught up");
+        const int wrapBehind = autoWrapOf(mpFirstHost);
+        const int columnsBehind = mpFirstHost->mScreenWidth;
+        QVERIFY(runLua(mpFirstHost, qsl("_widthBehind = getMainWindowSize()")).isNull());
+        const int widthBehind = luaGlobalNumber(mpFirstHost, qsl("_widthBehind"));
+
+        switchTo(mpFirstHost);
+        QVERIFY(runLua(mpFirstHost, qsl("_widthNow = getMainWindowSize()\n_wrapMiniconsole:resetAutoWrap()")).isNull());
+        QCOMPARE(widthBehind, luaGlobalNumber(mpFirstHost, qsl("_widthNow")));
+        QCOMPARE(wrapBehind, autoWrapOf(mpFirstHost));
+        QCOMPARE(columnsBehind, mpFirstHost->mScreenWidth);
+    }
+
     // Qt keeps one depth for each side, so a dock resized narrower while a profile is hidden narrows its map dock too
     void test_aDockSideResizedWhileAProfileIsHiddenResizesItsMapDockToo()
     {

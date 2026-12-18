@@ -248,6 +248,19 @@ public:
         }
     }
     void setMainCommandLineStyleSheet(const QString& styleSheet) { mMainCommandLine.styleSheet = styleSheet; }
+    // The packages whose code set the main command line's sheet last, as for lookSetters()
+    void setMainCommandLineStyleSheetSetters(const QStringList& packages) { mMainCommandLineStyleSheetSetters = packages; }
+    QStringList mainCommandLineStyleSheetSetters() const { return mMainCommandLineStyleSheetSetters; }
+    // A line of a script: the Lua chunk's name ("Script: <name>" style for an item, "@<path>" for a file) and the line
+    // in it, counted from one. An empty chunk name is a place nobody knows.
+    struct ScriptOrigin
+    {
+        QString chunkName;
+        int line = 0;
+    };
+    // Where the code that set the main command line's sheet last made the call
+    void setMainCommandLineStyleSheetOrigin(const ScriptOrigin& origin) { mMainCommandLineStyleSheetOrigin = origin; }
+    ScriptOrigin mainCommandLineStyleSheetOrigin() const { return mMainCommandLineStyleSheetOrigin; }
     // Names resolve as for commandLineText().
     std::optional<QString> commandLineStyleSheet(const QString& name) const
     {
@@ -468,6 +481,8 @@ private:
     QMap<QString, TextBoxEntry> mTextBoxes;
     QSize mMainWindowSize;
     CommandLineEntry mMainCommandLine;
+    QStringList mMainCommandLineStyleSheetSetters;
+    ScriptOrigin mMainCommandLineStyleSheetOrigin;
     QMap<QString, PlainWindowState> mPlainWindowStates;
     QMap<MadeKind, QMap<QString, QStringList>> mMakers;
     QMap<Look, QStringList> mLookSetters;

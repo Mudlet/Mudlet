@@ -2,8 +2,7 @@
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2016-2017 by Ian Adkins - ieadkins@gmail.com            *
- *   Copyright (C) 2017-2023, 2026 by Stephen Lyons                        *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2017-2023, 2026 by Stephen Lyons - slysven1@pm.me       *
  *   Copyright (C) 2025 by Lecker Kebap - Leris@mudlet.org                 *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
@@ -841,6 +840,15 @@ void XMLexport::writeVariablePackage(Host* pHost, pugi::xml_node& mudletPackage)
         while (itHiddenVariableName.hasNext()) {
             auto variableName = itHiddenVariableName.next();
             hiddenVariables.append_child("name").text().set(variableName.toUtf8().constData());
+        }
+    }
+    // Written when empty too: a profile without it is loaded as one saved before the list existed, its list worked out
+    // from the hidden variables (see XMLimport::readVariablePackage())
+    {
+        auto leftOutVariables = variablePackage.append_child("LeftOutVariables");
+        QSetIterator<QString> itLeftOutVariableName(vu->leftOutVars);
+        while (itLeftOutVariableName.hasNext()) {
+            leftOutVariables.append_child("name").text().set(itLeftOutVariableName.next().toUtf8().constData());
         }
     }
 

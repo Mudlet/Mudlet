@@ -65,7 +65,7 @@ public:
     [[nodiscard]] PairsPerRow pairsPerRow() const { return mPairsPerRow; }
     // Between the leading pair and the trailing one, two to a row; -1 takes the horizontal spacing
     void setPairSpacing(const int spacing);
-    // Each control column only as wide as its widest control asks to be, the width the pairs do not
+    // Each control column only as wide as its widest control asks to be, or a footer under it needs, the width the pairs do not
     // need left empty at the trailing edge rather than shared between the control columns: for boxes
     // holding a short number, which read as belonging to their labels only while they stay beside them
     void setControlsKeepTheirWidth(const bool keep);

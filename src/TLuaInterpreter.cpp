@@ -1,7 +1,6 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
- *   Copyright (C) 2013-2023, 2025-2026 by Stephen Lyons                   *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2013-2023, 2025-2026 by Stephen Lyons - slysven1@pm.me  *
  *   Copyright (C) 2014-2017 by Ahmed Charles - acharles@outlook.com       *
  *   Copyright (C) 2016 by Eric Wallace - eewallace@gmail.com              *
  *   Copyright (C) 2016 by Chris Leacy - cleacy1972@gmail.com              *
@@ -7791,6 +7790,9 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "resetCmdLineAction", TLuaInterpreter::resetCmdLineAction);
     lua_register(pGlobalLua, "setCmdLineStyleSheet", TLuaInterpreter::setCmdLineStyleSheet);
     lua_register(pGlobalLua, "getCmdLineStyleSheet", TLuaInterpreter::getCmdLineStyleSheet);
+    lua_register(pGlobalLua, "setMainCommandLineGeometry", TLuaInterpreter::setMainCommandLineGeometry);
+    lua_register(pGlobalLua, "resetMainCommandLineGeometry", TLuaInterpreter::resetMainCommandLineGeometry);
+    lua_register(pGlobalLua, "getMainCommandLineGeometry", TLuaInterpreter::getMainCommandLineGeometry);
     lua_register(pGlobalLua, "setCmdLinePlaceholder", TLuaInterpreter::setCmdLinePlaceholder);
     lua_register(pGlobalLua, "resetCmdLinePlaceholder", TLuaInterpreter::resetCmdLinePlaceholder);
     lua_register(pGlobalLua, "getCmdLinePlaceholder", TLuaInterpreter::getCmdLinePlaceholder);

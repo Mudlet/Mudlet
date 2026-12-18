@@ -21,7 +21,9 @@
  * The editor's search box walks the seven item units itself and files each hit
  * into a result tree with private data roles saying which field it came from -
  * none of which Lua can see or drive, so a spec cannot check that a match in a
- * button's stylesheet or a script's event handler is found and labelled.
+ * button's stylesheet or a script's event handler is found and labelled. Opening
+ * an item on a line of its code is also reached from outside the editor, by the
+ * settings' note on what set the input line's font, through showItemAtLine().
  */
 
 #include <QComboBox>
@@ -38,6 +40,7 @@
 #include "HostDialogs.h"
 #include "MudletInstanceCoordinator.h"
 #include "MudletApp.h"
+#include "PixelTestHelper.h"
 #include "PortableModeTestHelper.h"
 #include "ProfileTestHelper.h"
 #include "ActionUnit.h"
@@ -231,6 +234,40 @@ private:
         }
     }
 
+    // Counted from one, as showItemAtLine() takes them
+    int caretLine() const
+    {
+        edbee::TextEditorController* pController = mpEditor->mpSourceEditorEdbee->controller();
+        return static_cast<int>(pController->textDocument()->lineFromOffset(pController->textSelection()->range(0).caret())) + 1;
+    }
+
+    int caretColumn() const
+    {
+        edbee::TextEditorController* pController = mpEditor->mpSourceEditorEdbee->controller();
+        const size_t caret = pController->textSelection()->range(0).caret();
+        return static_cast<int>(pController->textDocument()->columnFromOffsetAndLine(caret, static_cast<size_t>(caretLine() - 1)));
+    }
+
+    QString caretLineText() const { return mpEditor->mpSourceEditorEdbeeDocument->lineWithoutNewline(static_cast<size_t>(caretLine() - 1)); }
+
+    static int currentIdIn(const QTreeWidget* pTree)
+    {
+        const QTreeWidgetItem* pCurrent = pTree->currentItem();
+        return pCurrent ? pCurrent->data(0, dlgTriggerEditor::IdRole).toInt() : 0;
+    }
+
+    int jumpScriptId() const
+    {
+        const std::vector<int> ids = mpHost->getScriptUnit()->findItems(qsl("qaJumpScript"));
+        return ids.size() == 1 ? ids.front() : 0;
+    }
+
+    int jumpTriggerId() const
+    {
+        const std::vector<int> ids = mpHost->getTriggerUnit()->findItems(qsl("qaJumpTrigger"));
+        return ids.size() == 1 ? ids.front() : 0;
+    }
+
     // A search that finds nothing still leaves one notice row saying so, which is not a result
     int totalResultRows() const
     {
@@ -277,6 +314,15 @@ private:
         auto* pLongScript = new TScript(qsl("qaMultiLineScript"), mpHost);
         pLongScript->setScript(qsl("local a = 1\n-- qaLater qaLaterWord\nlocal b = qaLater\n-- qaCafé qaCaféine\n-- 😀😀\n-- की कीमत\nx = obj:qaCall()\n"));
         mpHost->getScriptUnit()->registerScript(pLongScript);
+
+        // Four and three lines, for showItemAtLine()
+        auto* pJumpScript = new TScript(qsl("qaJumpScript"), mpHost);
+        pJumpScript->setScript(qsl("local jumpFirst = 1\nlocal jumpSecond = 2\nlocal jumpThird = 3\nlocal jumpFourth = 4"));
+        mpHost->getScriptUnit()->registerScript(pJumpScript);
+        auto* pJumpTrigger = new TTrigger(nullptr, mpHost);
+        pJumpTrigger->setName(qsl("qaJumpTrigger"));
+        QVERIFY(pJumpTrigger->registerTrigger());
+        pJumpTrigger->setScript(qsl("local jumpOne = 1\nlocal jumpTwo = 2\nlocal jumpThree = 3"));
 
         auto* pTimer = new TTimer(qsl("qaSearchTimer"), QTime(0, 0, 30), mpHost);
         pTimer->setCommand(qsl("%1 command").arg(mNeedle));
@@ -1096,6 +1142,95 @@ private slots:
 
         mpEditor->slot_searchMudletItems(-1);
         QCOMPARE(totalResultRows(), found);
+    }
+
+    // From another view, and ahead of the caret the editor puts back where the item was last left
+    void test_showItemAtLineOpensTheItemOnThatLine()
+    {
+        const int scriptId = jumpScriptId();
+        const int triggerId = jumpTriggerId();
+        QVERIFY(scriptId && triggerId);
+        mpEditor->slot_showTriggers();
+
+        mpEditor->showItemAtLine(EditorViewType::cmScriptView, scriptId, 4);
+        QCOMPARE(mpEditor->mCurrentView, EditorViewType::cmScriptView);
+        QCOMPARE(currentIdIn(mpEditor->treeWidget_scripts), scriptId);
+        TestPixels::settle();
+        QCOMPARE(caretLine(), 4);
+        QCOMPARE(caretColumn(), 0);
+        QCOMPARE(caretLineText(), qsl("local jumpFourth = 4"));
+
+        // Left on its last line, where choosing it again would put the caret back
+        mpEditor->slot_showTriggers();
+        mpEditor->showItemAtLine(EditorViewType::cmScriptView, scriptId, 2);
+        TestPixels::settle();
+        QCOMPARE(caretLine(), 2);
+        QCOMPARE(caretLineText(), qsl("local jumpSecond = 2"));
+
+        mpEditor->showItemAtLine(EditorViewType::cmTriggerView, triggerId, 3);
+        QCOMPARE(mpEditor->mCurrentView, EditorViewType::cmTriggerView);
+        QCOMPARE(currentIdIn(mpEditor->treeWidget_triggers), triggerId);
+        TestPixels::settle();
+        QCOMPARE(caretLine(), 3);
+        QCOMPARE(caretLineText(), qsl("local jumpThree = 3"));
+    }
+
+    // The line was taken when the code ran, and the code can have lost lines since
+    void test_showItemAtLineKeepsToTheLinesTheCodeHas()
+    {
+        const int scriptId = jumpScriptId();
+        QVERIFY(scriptId);
+        mpEditor->showItemAtLine(EditorViewType::cmScriptView, scriptId, 999);
+        TestPixels::settle();
+        QCOMPARE(caretLine(), 4);
+        QCOMPARE(caretColumn(), 0);
+
+        mpEditor->showItemAtLine(EditorViewType::cmScriptView, scriptId, 0);
+        TestPixels::settle();
+        QCOMPARE(caretLine(), 1);
+        mpEditor->showItemAtLine(EditorViewType::cmScriptView, scriptId, -5);
+        TestPixels::settle();
+        QCOMPARE(caretLine(), 1);
+    }
+
+    void test_showItemAtLineLeavesTheEditorAloneForAnItemItHasNot()
+    {
+        const int scriptId = jumpScriptId();
+        QVERIFY(scriptId);
+        mpEditor->showItemAtLine(EditorViewType::cmScriptView, scriptId, 3);
+        TestPixels::settle();
+        QCOMPARE(caretLine(), 3);
+
+        mpEditor->showItemAtLine(EditorViewType::cmTriggerView, 987654, 2);
+        mpEditor->showItemAtLine(EditorViewType::cmVarsView, scriptId, 2);
+        mpEditor->showItemAtLine(EditorViewType::cmUnknownView, scriptId, 2);
+        TestPixels::settle();
+        QCOMPARE(mpEditor->mCurrentView, EditorViewType::cmScriptView);
+        QCOMPARE(currentIdIn(mpEditor->treeWidget_scripts), scriptId);
+        QCOMPARE(caretLine(), 3);
+    }
+
+    // As choosing another item does, what was typed into the one left is kept
+    void test_showItemAtLineKeepsWhatWasTypedIntoTheItemLeft()
+    {
+        const int scriptId = jumpScriptId();
+        const int triggerId = jumpTriggerId();
+        QVERIFY(scriptId && triggerId);
+        TScript* pScript = mpHost->getScriptUnit()->getScript(scriptId);
+        QVERIFY(pScript);
+        const QString original = pScript->getScript();
+        auto restore = qScopeGuard([pScript, original]() {
+            pScript->setScript(original);
+        });
+
+        mpEditor->showItemAtLine(EditorViewType::cmScriptView, scriptId, 1);
+        TestPixels::settle();
+        const QString typed = original + qsl("\nlocal jumpTyped = 5");
+        mpEditor->mpSourceEditorEdbeeDocument->setText(typed);
+
+        mpEditor->showItemAtLine(EditorViewType::cmTriggerView, triggerId, 1);
+        QCOMPARE(mpEditor->mCurrentView, EditorViewType::cmTriggerView);
+        QCOMPARE(pScript->getScript(), typed);
     }
 };
 

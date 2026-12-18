@@ -40,6 +40,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     AsciiLineBreakTest.cpp
     BringWindowToFrontTest.cpp
     ConsoleFootSeamTest.cpp
+    ConsoleFootDesignTest.cpp
     BlinkRowRepaintTest.cpp
     ConsoleModelExtractionTest.cpp
     ConsoleTextStyleTest.cpp
@@ -77,6 +78,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     TabDetachThresholdTest.cpp
     DetachedWindowDiscordButtonTest.cpp
     MainWindowSizeReportTest.cpp
+    MainCommandLinePlacementTest.cpp
     CommandLineScrollRangeTest.cpp
     CommandLineColorTest.cpp
     DetachedWindowOwnershipTest.cpp
@@ -111,6 +113,7 @@ set(WINDOW_GROUP_TEST_SOURCES
     ProfileSwitchShortcutTest.cpp
     ProfileTabBarStyleTest.cpp
     ProfileTabLabelTest.cpp
+    ProfileTabWidthTest.cpp
     SubCommandLineLifetimeTest.cpp
     ReplaySpeedClampTest.cpp
     WindowBackgroundTest.cpp
@@ -379,6 +382,8 @@ set(PACKAGE_GROUP_TEST_SOURCES
     ModuleSaveTeardownTest.cpp
     ModuleSyncReloadTest.cpp
     ModuleSyncSaveReentryTest.cpp
+    MudletWebExportTest.cpp
+    MudletWebImportTest.cpp
     PackageDownloadDialogRestyleTest.cpp
     PackageExporterDialogTest.cpp
     PackageExporterShellTest.cpp
@@ -421,6 +426,7 @@ set(SETTINGS_GROUP_TEST_SOURCES
     SettingsDirtyApplyTest.cpp
     SettingsExperimentsTest.cpp
     SettingsHostLifecycleTest.cpp
+    SettingsInputLineFontNoticeTest.cpp
     SettingsInstantApplyTest.cpp
     SettingsLiveSyncTest.cpp
     SettingsMapControlsTest.cpp
@@ -983,6 +989,7 @@ set_tests_properties(SettingsBannerTest
                      SettingsDeepLinkTest
                      SettingsDirtyApplyTest
                      SettingsHostLifecycleTest
+                     SettingsInputLineFontNoticeTest
                      SettingsInstantApplyTest
                      SettingsLiveSyncTest
                      SettingsMapControlsTest
@@ -1016,8 +1023,8 @@ set_tests_properties(HostWidgetDecouplingTest PROPERTIES TIMEOUT 300)
 set_tests_properties(ConsoleModelExtractionTest PROPERTIES TIMEOUT 600)
 
 # The macOS runner runs ctest at twice its 3 cores beside the Lua suite, which takes
-# these from a ~35s median there to the 60s default or near it
-set_tests_properties(ReadabilityAuditTest EditorChromeTest PROPERTIES TIMEOUT 300)
+# these from a 19-35s median there to the 60s default or near it
+set_tests_properties(ReadabilityAuditTest EditorChromeTest TextZoomTest PROPERTIES TIMEOUT 300)
 if(USE_3DMAPPER)
     set_tests_properties(ModernMapperSceneTest Map3DViewEditingTest Map3DViewInteractionTest PROPERTIES TIMEOUT 300)
 endif()
