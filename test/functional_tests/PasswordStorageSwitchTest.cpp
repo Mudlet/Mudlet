@@ -363,6 +363,38 @@ private slots:
         }
     }
 
+    // A keychain that never answers holds up every later job in the process, so the switch gives up after one deadline
+    void testAKeychainThatNeverAnswersHoldsTheSwitchForOneDeadlineNotOnePerProfile()
+    {
+        addProfiles(3);
+        auto log = std::make_shared<KeychainLog>();
+        const auto keychain = standInForTheKeychain(QKeychain::NoError, log);
+        CredentialManager::jobStartHookForTesting() = [log](QKeychain::Job* job) {
+            if (qobject_cast<QKeychain::ReadPasswordJob*>(job) && job->parent()) {
+                if (auto* deadline = job->parent()->findChild<QTimer*>(Qt::FindDirectChildrenOnly); deadline && !deadline->property("shortened").toBool()) {
+                    deadline->setProperty("shortened", true);
+                    deadline->start(200);
+                }
+            }
+            log->held << job;
+            return false;
+        };
+        QSignalSpy toProfiles(mudlet::self(), &mudlet::signal_passwordsMigratedToProfiles);
+        QElapsedTimer elapsed;
+        elapsed.start();
+
+        QVERIFY2(migrateToTheProfiles(toProfiles), "the migration never said it was done");
+
+        QVERIFY2(elapsed.elapsed() < 600, qPrintable(qsl("the switch waited %1ms, a deadline for each profile rather than one in total").arg(elapsed.elapsed())));
+        QCOMPARE(mudlet::self()->passwordsNotMigratedToProfiles().size(), 4);
+        QVERIFY(mudlet::self()->passwordsNotMigratedToProfiles().contains(mProfile));
+        for (const QString& profile : std::as_const(mOtherProfiles)) {
+            QVERIFY(mudlet::self()->passwordsNotMigratedToProfiles().contains(profile));
+        }
+        QTest::qWait(50);
+        QCOMPARE(toProfiles.count(), 1);
+    }
+
     // Before 4.20.0 the password was kept in the keychain as "Mudlet profile", keyed by the profile's name
     void testAPasswordInThePre420KeychainEntryMovesIntoTheProfile()
     {

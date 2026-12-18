@@ -8451,6 +8451,17 @@ void mudlet::migratePasswordToProfile(const QString& profile)
                                                        << "\", so it stays in secure storage: " << errorMessage;
                         mPasswordsNotMigratedToProfiles.append(profile);
                     }
+                    // The stalled read stays first in QtKeychain's queue, so every later profile would wait out a deadline behind it
+                    if (outcome == CredentialManager::ReadOutcome::TimedOut) {
+                        for (const QString& waiting : std::as_const(mProfilePasswordsToMigrate)) {
+                            if (waiting != profile) {
+                                qWarning().nospace().noquote() << "mudlet::migratePasswordsToProfileStorage() WARNING - the keychain stopped answering, so the password for profile \"" << waiting
+                                                               << "\" stays in secure storage.";
+                                mPasswordsNotMigratedToProfiles.append(waiting);
+                            }
+                        }
+                        mProfilePasswordsToMigrate = {profile};
+                    }
                     credManager->deleteLater();
                     finishProfilePasswordMigration(profile);
                     return;
