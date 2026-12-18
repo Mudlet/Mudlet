@@ -575,6 +575,25 @@ private slots:
         QCOMPARE(pMiniPane->mCaretColumn, 3);
     }
 
+    // Snapping onto such a character banks the column; a sideways move after it must clear that
+    void test_aSidewaysMoveReplacesTheColumnUpAndDownKeep_data() { addMultiQCharCharacterRows(); }
+    void test_aSidewaysMoveReplacesTheColumnUpAndDownKeep()
+    {
+        QFETCH(QString, line);
+        TTextEdit* pMiniPane = paneHolding(qsl("caretWholeSideways"), {qsl("abcdefghij"), line, qsl("abcdefghij")});
+        QVERIFY(pMiniPane);
+        const QList<std::pair<Qt::Key, int>> moves{{Qt::Key_Right, line.size() - 2}, {Qt::Key_Left, 1}, {Qt::Key_Home, 0}, {Qt::Key_End, line.size() - 1}};
+        for (const auto& [key, column] : moves) {
+            pMiniPane->mOldCaretColumn = 0;
+            pMiniPane->setCaretPosition(0, 3);
+            press(pMiniPane, Qt::Key_Down);
+            press(pMiniPane, key);
+            press(pMiniPane, Qt::Key_Down);
+            QCOMPARE(pMiniPane->mCaretLine, 2);
+            QCOMPARE(pMiniPane->mCaretColumn, column);
+        }
+    }
+
     // The link carries only the accent of the "a" before it, so the start of that character is not on the link
     void test_tabStepsPastALinkThatStartsWithACombiningMark()
     {

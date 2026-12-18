@@ -4863,7 +4863,13 @@ void TTextEdit::keyPressEvent(QKeyEvent* event)
         }
     };
 
-    switch (event->key()) {
+    const int key = event->key();
+    if (key == Qt::Key_Left || key == Qt::Key_Right || key == Qt::Key_Home || key == Qt::Key_End) {
+        // A sideways move picks the column, so Up and Down must not bring back the one they were keeping
+        mOldCaretColumn = 0;
+    }
+
+    switch (key) {
     case Qt::Key_Up: {
         if (mCaretLine == 0) {
             newCaretLine = mCaretLine;
