@@ -3047,14 +3047,16 @@ QString cardIndicatorStyleSheet(const char* cardProperty, const ThemeTokens& tok
     return choiceMarkRules(qsl("QGroupBox[%1=\"true\"]::indicator").arg(QLatin1StringView(cardProperty)), scmChoiceBoxRadius, inks.tick, inks.dash, inks.quietTick, inks.quietDash, inks, tokens);
 }
 
-static QRect measuredCardTitleRect(QWidget* pParent, const QString& indicatorRules, const char* cardProperty, const bool checkable)
+static QRect measuredCardTitleRect(QWidget* pShell, const QString& indicatorRules, const char* cardProperty, const bool checkable)
 {
-    QGroupBox box(pParent);
+    // Beside the shell, not in it: the shell's sheet is the one being built, and from the second restyle on it still
+    // holds the last card rules, which would be measured too
+    QGroupBox box(pShell->parentWidget());
     box.setProperty(cardProperty, true);
     box.setCheckable(checkable);
     // Never shown, but a box with no title has no label to place
     box.setTitle(qsl("Aa"));
-    // Not the shell's stylesheet, which is the string being built; bold, as the title's line height is measured
+    // Bold, as the title's line height is measured
     box.setStyleSheet(indicatorRules + qsl("QGroupBox[%1=\"true\"] { font-weight: bold; }").arg(QString::fromLatin1(cardProperty)));
     QStyleOptionGroupBox option;
     option.initFrom(&box);
@@ -3070,10 +3072,10 @@ static QRect measuredCardTitleRect(QWidget* pParent, const QString& indicatorRul
     return box.style()->subControlRect(QStyle::CC_GroupBox, &option, QStyle::SC_GroupBoxLabel, &box);
 }
 
-int measuredCardTitleHeight(QWidget* pParent, const QString& indicatorRules, const char* cardProperty)
+int measuredCardTitleHeight(QWidget* pShell, const QString& indicatorRules, const char* cardProperty)
 {
     // A checkable title is as tall as its indicator when the type is smaller than the box
-    return qMax(measuredCardTitleRect(pParent, indicatorRules, cardProperty, true).height(), measuredCardTitleRect(pParent, indicatorRules, cardProperty, false).height());
+    return qMax(measuredCardTitleRect(pShell, indicatorRules, cardProperty, true).height(), measuredCardTitleRect(pShell, indicatorRules, cardProperty, false).height());
 }
 
 QString inlineGlyph(const QPixmap& glyph)
