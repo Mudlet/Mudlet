@@ -610,6 +610,29 @@ private slots:
         QVERIFY2(subject()->hasExitLock(DIR_EAST), "saving another direction dropped the stub's lock");
     }
 
+    // Issue #13142: the empty west row must not clear what the special exit "w" shares with it
+    void aSpecialExitNamedLikeAnEmptyDirectionKeepsItsExtrasOnSave()
+    {
+        buildMap();
+        TRoom* pRoom = subject();
+        const QString exitName = qsl("w");
+        QVERIFY(!pRoom->hasExit(DIR_WEST));
+        pRoom->setSpecialExit(scmSpareRoom, exitName);
+        pRoom->setExitWeight(exitName, 5);
+        pRoom->setDoor(exitName, 2);
+        pRoom->customLines[exitName] = {QPointF(4.0, 1.0)};
+        auto* pDlg = openDialogOn(scmSubjectRoom);
+
+        pDlg->noroute_n->click();
+        QVERIFY(pDlg->button_save->isEnabled());
+        pDlg->button_save->click();
+
+        QCOMPARE(pRoom->getSpecialExits().value(exitName), scmSpareRoom);
+        QCOMPARE(pRoom->getExitWeight(exitName), 5);
+        QCOMPARE(pRoom->getDoor(exitName), 2);
+        QVERIFY2(pRoom->customLines.contains(exitName), "saving dropped the special exit's custom line");
+    }
+
     // Each direction's box is wired to its lock by hand, twelve times over
     void eachNoRouteBoxLocksOnlyItsOwnDirection()
     {
