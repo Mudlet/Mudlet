@@ -29,6 +29,7 @@
 #include "ConsoleColourPreview.h"
 #include "CredentialManager.h"
 #include "EditorAutoCompleteFocusHandler.h"
+#include "EditorInputMethodGuard.h"
 #include "FlowLayout.h"
 #include "GMCPAuthenticator.h"
 #include "Host.h"
@@ -348,6 +349,7 @@ dlgProfilePreferences::dlgProfilePreferences(QWidget* pParentWidget, Host* pHost
     // (see #5310). Done here rather than in loadEditorTab() so it holds even
     // when that returns early for want of a profile.
     new EditorAutoCompleteFocusHandler(edbeePreviewWidget, this);
+    new EditorInputMethodGuard(edbeePreviewWidget, this);
     // The preview completes Lua like the editor, which may not have been built yet
     dlgTriggerEditor::ensureLuaAutoCompleteProvider();
 

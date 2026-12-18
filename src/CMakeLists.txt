@@ -267,6 +267,7 @@ set(mudlet_app_SRCS
     dlgVarsMainArea.cpp
     EAction.cpp
     EditorAutoCompleteFocusHandler.cpp
+    EditorInputMethodGuard.cpp
     EditorLineMarginDelegate.cpp
     EditorPlaceholderButton.cpp
     EditorTreeDelegate.cpp
@@ -635,6 +636,7 @@ set(mudlet_app_HDRS
     dlgVarsMainArea.h
     EAction.h
     EditorAutoCompleteFocusHandler.h
+    EditorInputMethodGuard.h
     EditorLineMarginDelegate.h
     EditorPlaceholderButton.h
     EditorTreeDelegate.h
