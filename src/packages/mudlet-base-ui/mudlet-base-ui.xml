@@ -2184,6 +2184,7 @@ function BaseUI.standAside(_, packageName)
   BaseUI.endGuiInstallWait()
   if getConfig("mobileLayout") == true and not fitsPhone(packageName) then
     BaseUI.syncMapButton()
+    BaseUI.syncMapPoll()
     return
   end
   BaseUI.settings.standingAside = packageName or "the game's interface"
@@ -2254,6 +2255,10 @@ function BaseUI.uninstall()
   if BaseUI.settleTimerId then
     killTimer(BaseUI.settleTimerId)
     BaseUI.settleTimerId = nil
+  end
+  if BaseUI.mapPollTimer then
+    killTimer(BaseUI.mapPollTimer)
+    BaseUI.mapPollTimer = nil
   end
   -- before the settings that record the tint as ours are thrown away, and while
   -- the chat panes it also matches are still there
@@ -2367,6 +2372,30 @@ function BaseUI.createMapper()
   BaseUI.map:raise()
 end
 
+-- A mapping script makes rooms without raising anything the dock listens for, so the
+-- map is also looked for every two seconds while the placeholder is up. Not while a
+-- game's interface may be installing, as one that loads a map as it installs opens its
+-- own map window afterwards, and a mapper made here in between would refuse it that.
+local function mapPollWanted()
+  local placeholder = BaseUI.mapPlaceholder
+  return placeholder ~= nil and not placeholder.hidden and BaseUI.container ~= nil
+    and not BaseUI.dormant() and not (BaseUI.laidOutCompact or BaseUI.compactWindow())
+    and not BaseUI.map and not BaseUI.mapInWindow and not BaseUI.guiInstallPending
+end
+
+function BaseUI.syncMapPoll()
+  if mapPollWanted() then
+    if not BaseUI.mapPollTimer then
+      BaseUI.mapPollTimer = tempTimer(2, function()
+        BaseUI.checkMapData()
+      end, true)
+    end
+  elseif BaseUI.mapPollTimer then
+    killTimer(BaseUI.mapPollTimer)
+    BaseUI.mapPollTimer = nil
+  end
+end
+
 -- Left to itself, the map button opens a second map in a dock of its own beside a
 -- placeholder, so while the placeholder is up the button is taken to make the mapper
 -- there. Not while a game's interface may be installing, as that can take the button too.
@@ -2415,6 +2444,7 @@ function BaseUI.mapButtonPressed()
   BaseUI.mapPlaceholder:hide()
   BaseUI.createMapper()
   BaseUI.syncMapButton()
+  BaseUI.syncMapPoll()
 end
 
 -- The game's interface is downloaded after this and installed later still.
@@ -2425,8 +2455,10 @@ function BaseUI.serverGuiOffered()
   BaseUI.guiInstallPending = tempTimer(60, function()
     BaseUI.endGuiInstallWait()
     BaseUI.syncMapButton()
+    BaseUI.syncMapPoll()
   end)
   BaseUI.syncMapButton()
+  BaseUI.syncMapPoll()
 end
 
 function BaseUI.endGuiInstallWait()
@@ -2475,6 +2507,7 @@ function BaseUI.checkMapData(event)
   end
   BaseUI.createMapper()
   BaseUI.syncMapButton()
+  BaseUI.syncMapPoll()
 end
 
 -- Games lay their text out for 80 columns and the main console cuts off the rest, so
@@ -3001,6 +3034,7 @@ function BaseUI.layoutDock()
   if BaseUI.compactWindow() then
     BaseUI.layoutCompact()
     BaseUI.syncMapButton()
+    BaseUI.syncMapPoll()
     return
   end
   -- The map, not made while the window was compact, waits for the next map or
@@ -3022,6 +3056,7 @@ function BaseUI.layoutDock()
   syncMapBackground()
   -- building, hiding, showing, standing aside and changing layouts all pass through here
   BaseUI.syncMapButton()
+  BaseUI.syncMapPoll()
 end
 
 -- Geyser has no dragging back into a parent, so this is the way back. It is
