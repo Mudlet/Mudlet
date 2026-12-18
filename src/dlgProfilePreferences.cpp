@@ -9344,6 +9344,10 @@ void dlgProfilePreferences::slot_showMapGlyphUsage()
     mpDialogMapGlyphUsage->setWindowIcon(QIcon(qsl(":/icons/place_of_interest.png")));
     mpDialogMapGlyphUsage->setWindowTitle(tr("Map symbol usage - %1").arg(mpHost->getName()));
     mpDialogMapGlyphUsage->setAttribute(Qt::WA_DeleteOnClose);
+    if (auto* pTableWidget = mpDialogMapGlyphUsage->findChild<QTableWidget*>(qsl("tableWidget"))) {
+        //: Name a screen reader announces for the table of map symbols and the rooms that use them in the Map symbol usage dialog
+        pTableWidget->setAccessibleName(tr("Map symbols"));
+    }
     generateMapGlyphDisplay();
 }
 
