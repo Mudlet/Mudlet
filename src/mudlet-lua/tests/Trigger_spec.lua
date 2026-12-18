@@ -2961,6 +2961,81 @@ describe("Trigger processing", function()
             end)
         end)
 
+        describe("foreground and background colors (arguments 5 and 6)", function()
+            local captured
+
+            local function colorTrigger(name, fg, bg)
+                return tempComplexRegexTrigger(name, "", function() captured[#captured + 1] = matches[1] end,
+                    0, fg, bg, 0, 0, 0, 0, 0, 0, 0)
+            end
+
+            before_each(function()
+                captured = {}
+            end)
+
+            it("fires on text in the foreground color given as an ANSI number", function()
+                local id = colorTrigger("SpecComplexColorFg", "1", "ignore")
+                finally(function() killTrigger("SpecComplexColorFg") end)
+                assert.is_number(id)
+
+                feedTriggers("\nplain \27[31mred words\27[0m plain\n")
+                feedTriggers("\n\27[32mgreen words\27[0m\n")
+
+                assert.are.same({"red words"}, captured)
+            end)
+
+            it("needs both colors when both are given", function()
+                colorTrigger("SpecComplexColorFgBg", "2", "4")
+                finally(function() killTrigger("SpecComplexColorFgBg") end)
+
+                feedTriggers("\n\27[32;44mgreen on blue\27[0m\n")
+                feedTriggers("\n\27[32mgreen on the default\27[0m\n")
+
+                assert.are.same({"green on blue"}, captured)
+            end)
+
+            it("matches the default foreground for \"default\"", function()
+                colorTrigger("SpecComplexColorDefault", "default", "ignore")
+                finally(function() killTrigger("SpecComplexColorDefault") end)
+
+                feedTriggers("\n\27[31mred\27[0m default\n")
+
+                assert.are.same({" default"}, captured)
+            end)
+
+            it("narrows a regex to colored lines as a multiline trigger", function()
+                local code = function() captured[#captured + 1] = multimatches[1][2] end
+                tempComplexRegexTrigger("SpecComplexColorAnd", [[^alert (\w+)$]], code, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0)
+                tempComplexRegexTrigger("SpecComplexColorAnd", "", code, 1, "1", "ignore", 0, 0, 0, 0, 0, 0, 0)
+                finally(function() killTrigger("SpecComplexColorAnd") end)
+
+                feedTriggers("\nalert plain\n")
+                feedTriggers("\n\27[31malert red\27[0m\n")
+
+                assert.are.same({"red"}, captured)
+            end)
+
+            it("keeps making a regex trigger when the colors are numbers", function()
+                tempComplexRegexTrigger("SpecComplexColorNone", "^complex_no_color$", function() captured[#captured + 1] = true end,
+                    0, 1, 2, 0, 0, 0, 0, 0, 0, 0)
+                finally(function() killTrigger("SpecComplexColorNone") end)
+
+                feedTriggers("\ncomplex_no_color\n")
+
+                assert.are.same({true}, captured)
+            end)
+
+            it("keeps making a regex trigger when numeric strings come with a regex", function()
+                tempComplexRegexTrigger("SpecComplexColorStrings", "^complex_string_color$", function() captured[#captured + 1] = true end,
+                    0, "0", "0", 0, 0, 0, 0, 0, 0, 0)
+                finally(function() killTrigger("SpecComplexColorStrings") end)
+
+                feedTriggers("\ncomplex_string_color\n")
+
+                assert.are.same({true}, captured)
+            end)
+        end)
+
     end)
 
     -- A highlight trigger recolours what it matched; tempComplexRegexTrigger's
@@ -3420,9 +3495,9 @@ describe("Trigger processing", function()
     end)
 
     -- A colour trigger's pattern is a pair of ANSI colour numbers rather than
-    -- text. tempComplexRegexTrigger makes one when arguments 5 and 6 are not
-    -- numbers - their values are then unused, the pattern carries the colours -
-    -- and it is the only route to one that also highlights what it matched.
+    -- text. tempComplexRegexTrigger also reads the pattern argument as one
+    -- when arguments 5 and 6 are non-number strings, unless they name an ANSI
+    -- colour and the pattern argument is empty.
     describe("colour pattern triggers", function()
 
         after_each(function()
