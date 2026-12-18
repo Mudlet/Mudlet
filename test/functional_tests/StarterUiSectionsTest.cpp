@@ -31,6 +31,7 @@
 // the bars need; this is about the three of them together.
 
 #include <QFileInfo>
+#include <QPointer>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -763,6 +764,50 @@ private slots:
         feedLine(host, qsl("Ithilwen tells you: still here?"));
         feedLine(host, qsl("Health:   321/400"));
         QVERIFY2(luaTrue(host, qsl("BaseUI == nil and getLabelStyleSheet(__ui.gauge .. '_back') == nil")), "game text after the uninstall brought part of the interface back");
+    }
+
+    // The map section's mapper is the profile's one embedded mapper widget, which
+    // a script cannot destroy, only shrink to nothing. Left at its size, the map
+    // stays on screen over the game's text with no dock around it.
+    void test_uninstallingThePackageTakesTheMapOffTheScreen()
+    {
+        Host* host = startProfileWithDock();
+        QVERIFY(host);
+        QVERIFY(runLua(host, qsl("addRoom(1)\nBaseUI.checkMapData()")));
+        QVERIFY2(luaTrue(host, qsl("BaseUI.map ~= nil")), "the starter UI made no mapper, so there is no map for the uninstall to take away");
+        QVERIFY(host->mainConsoleView());
+        const QPointer<dlgMapper> pMapper = host->mainConsoleView()->mpMapper;
+        QVERIFY2(pMapper && !pMapper->size().isEmpty(), "the map is not on screen, so the uninstall would prove nothing");
+
+        QVERIFY2(host->uninstallPackage(qsl("mudlet-base-ui"), enums::PackageModuleType::Package), "the starter UI package would not uninstall");
+
+        QVERIFY2(pMapper, "the uninstall destroyed the profile's one map widget, which the next mapper needs");
+        QVERIFY2(pMapper->size() == QSize(0, 0),
+                 qPrintable(qsl("the map is still on screen at %1x%2 after the package that put it there was uninstalled").arg(pMapper->width()).arg(pMapper->height())));
+    }
+
+    // A game's own interface can put a mapper of its own on that same widget, and
+    // the starter UI's mapper going with the package must leave that one alone.
+    // The starter UI has stood aside by then, so its dock gives back no border,
+    // which would lay every Geyser window out again and hide a map shrunk here.
+    void test_uninstallingThePackageLeavesTheGamesOwnMapperOnScreen()
+    {
+        Host* host = startProfileWithDock();
+        QVERIFY(host);
+        QVERIFY(runLua(host, qsl("addRoom(1)\nBaseUI.checkMapData()")));
+        QVERIFY2(luaTrue(host, qsl("BaseUI.map ~= nil")), "the starter UI made no mapper, so there is nothing to tell the game's apart from");
+        QVERIFY(runLua(host, qsl("BaseUI.standAside(nil, 'some-game-gui')")));
+        const QRect gameMapper(10, 10, 300, 200);
+        QVERIFY(runLua(host, qsl("__gameMapper = Geyser.Mapper:new({name = 'gameMapper', x = 10, y = 10, width = 300, height = 200})")));
+        QVERIFY(host->mainConsoleView());
+        const QPointer<dlgMapper> pMapper = host->mainConsoleView()->mpMapper;
+        QVERIFY2(pMapper && pMapper->geometry() == gameMapper, "the game's mapper did not take the map widget over, so this covers nothing");
+
+        QVERIFY2(host->uninstallPackage(qsl("mudlet-base-ui"), enums::PackageModuleType::Package), "the starter UI package would not uninstall");
+
+        QVERIFY2(pMapper, "uninstalling the starter UI destroyed the map widget the game's mapper is using");
+        QVERIFY2(pMapper->geometry() == gameMapper,
+                 qPrintable(qsl("uninstalling the starter UI moved the game's own map to %1,%2 %3x%4").arg(pMapper->x()).arg(pMapper->y()).arg(pMapper->width()).arg(pMapper->height())));
     }
 
     // Nothing is built until the game sends something to show, so a player who
