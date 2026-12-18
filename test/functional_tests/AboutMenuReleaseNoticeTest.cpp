@@ -168,9 +168,16 @@ private slots:
         auto* pMudlet = mudlet::self();
         QCOMPARE(pMudlet->dactionUpdate->text(), qsl("Check for updates..."));
 
-        emit pMudlet->pUpdater->signal_updateAvailable(2);
+        emit pMudlet->pUpdater->signal_updateAvailable();
 
-        QCOMPARE(pMudlet->dactionUpdate->text(), mudlet::tr("Review %n update(s)...", nullptr, 2));
+        QCOMPARE(pMudlet->dactionUpdate->text(), mudlet::tr("Review update..."));
+        QVERIFY(updateButton());
+        QCOMPARE(updateButton()->toolTip(), mudlet::tr("<p>About Mudlet</p><p><i>An update is now available!</i></p>"));
+        QStringList popupItems;
+        for (const QAction* pItem : updateButton()->menu()->actions()) {
+            popupItems << pItem->text();
+        }
+        QVERIFY2(popupItems.contains(mudlet::tr("Review update...")), qPrintable(popupItems.join(qsl(", "))));
     }
 
     void test_toolbarButtonSaysUpdateInGreen()
@@ -178,7 +185,7 @@ private slots:
         auto* pMudlet = mudlet::self();
         pMudlet->show();
         QVERIFY(QTest::qWaitForWindowExposed(pMudlet));
-        emit pMudlet->pUpdater->signal_updateAvailable(2);
+        emit pMudlet->pUpdater->signal_updateAvailable();
 
         const auto glyphInUpdateInk = [](QToolButton* pButton) {
             const uiDesign::ThemeTokens tokens = uiDesign::themeTokens();
@@ -216,8 +223,8 @@ private slots:
     void test_aLaterCheckLeavesTheButtonWhereItWas()
     {
         auto* pMudlet = mudlet::self();
-        emit pMudlet->pUpdater->signal_updateAvailable(1);
-        emit pMudlet->pUpdater->signal_updateAvailable(3);
+        emit pMudlet->pUpdater->signal_updateAvailable();
+        emit pMudlet->pUpdater->signal_updateAvailable();
 
         const QList<QAction*> actions = pMudlet->mpMainToolBar->actions();
         const int position = actions.indexOf(updateAction());
@@ -230,11 +237,11 @@ private slots:
     void test_buttonFollowsTheToolbarIconSize()
     {
         auto* pMudlet = mudlet::self();
-        emit pMudlet->pUpdater->signal_updateAvailable(1);
+        emit pMudlet->pUpdater->signal_updateAvailable();
         pMudlet->setToolBarIconSize(4);
         QCOMPARE(updateButton()->iconSize(), pMudlet->mpMainToolBar->iconSize());
 
-        emit pMudlet->pUpdater->signal_updateAvailable(2);
+        emit pMudlet->pUpdater->signal_updateAvailable();
         QCOMPARE(updateButton()->iconSize(), pMudlet->mpMainToolBar->iconSize());
         pMudlet->setToolBarIconSize(3);
     }
@@ -277,7 +284,7 @@ private slots:
         emit pMudlet->pUpdater->signal_updateInstalled();
         QCOMPARE(pMudlet->dactionUpdate->text(), qsl("Update installed - restart to apply"));
 
-        emit pMudlet->pUpdater->signal_updateAvailable(1);
+        emit pMudlet->pUpdater->signal_updateAvailable();
 
         QCOMPARE(pMudlet->dactionUpdate->text(), qsl("Update installed - restart to apply"));
 #endif

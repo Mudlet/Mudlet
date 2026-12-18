@@ -120,7 +120,7 @@ private:
 
 signals:
     void signal_updateInstalled();
-    void signal_updateAvailable(const int);
+    void signal_updateAvailable();
     void signal_automaticUpdatesChanged(const bool);
     void signal_updateCheckFailed(const QString& error);
 
