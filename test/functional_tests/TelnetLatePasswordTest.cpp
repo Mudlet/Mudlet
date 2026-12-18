@@ -670,11 +670,11 @@ private slots:
         QVERIFY2(host->mSecuredPasswordPending, "the lookup answered, so this run did not keep the keychain silent");
 
         answerEveryRead();
-        QVERIFY2(std::none_of(reads->cbegin(),
-                              reads->cend(),
-                              [](const QPointer<QKeychain::Job>& read) {
-                                  return !read.isNull();
-                              }),
+        QVERIFY2(std::all_of(reads->cbegin(),
+                             reads->cend(),
+                             [](const QPointer<QKeychain::Job>& read) {
+                                 return read.isNull();
+                             }),
                  "a keychain read outlived its answer");
         QVERIFY2(QTest::qWaitFor(
                          [&manager]() {
