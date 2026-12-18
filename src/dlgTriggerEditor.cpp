@@ -1074,7 +1074,8 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
 
     // Text and tooltip of this and the three below follow the view: see updateEditorItemActionToolTips()
     mAddItem = new QAction(QIcon(qsl(":/icons/document-new.png")), QString(), this);
-    mAddItem->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    // Window-wide, unlike Delete: focus is often in the code or the form, and neither edbee nor a field takes Ctrl+N or Ctrl+Shift+N
+    mAddItem->setShortcutContext(Qt::WindowShortcut);
     mAddItem->setShortcut(QKeySequence(QKeySequence::New));
     frame_left->addAction(mAddItem);
     connect(mAddItem, &QAction::triggered, this, &dlgTriggerEditor::slot_addNewItem);
@@ -1086,14 +1087,10 @@ dlgTriggerEditor::dlgTriggerEditor(Host* pH, std::unique_ptr<TConsoleModel> erro
     connect(mDeleteItem, &QAction::triggered, this, &dlgTriggerEditor::slot_deleteItemOrGroup);
 
     mAddGroup = new QAction(QIcon(qsl(":/icons/folder-new.png")), QString(), this);
-    mAddGroup->setShortcutContext(Qt::WidgetWithChildrenShortcut);
+    mAddGroup->setShortcutContext(Qt::WindowShortcut);
     mAddGroup->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
     frame_left->addAction(mAddGroup);
     connect(mAddGroup, &QAction::triggered, this, &dlgTriggerEditor::slot_addNewGroup);
-
-    // A grab leaves focus on the binding field, outside frame_left, and the next key is often added straight after
-    mpKeysMainArea->lineEdit_key_binding->addAction(mAddItem);
-    mpKeysMainArea->lineEdit_key_binding->addAction(mAddGroup);
 
     // 'Save Item' does not see to be translated as it is only ever used programmatically and not visible to the player
     mSaveItem = new QAction(QIcon(qsl(":/icons/document-save-as.png")), qsl("Save Item"), this);
