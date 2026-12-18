@@ -51,8 +51,6 @@
 
 #include "GroupedTest.h"
 
-using namespace std::chrono_literals;
-
 class PasswordStorageSwitchTest : public QObject
 {
     Q_OBJECT
@@ -133,13 +131,7 @@ private:
         });
     }
 
-    static bool migrateToTheProfiles(QSignalSpy& done)
-    {
-        if (!mudlet::self()->migratePasswordsToProfileStorage()) {
-            return false;
-        }
-        return done.wait(10000);
-    }
+    static bool migrateToTheProfiles(QSignalSpy& done) { return mudlet::self()->migratePasswordsToProfileStorage() && done.wait(10000); }
 
 private slots:
     void initTestCase()
