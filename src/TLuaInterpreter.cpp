@@ -10835,7 +10835,7 @@ int TLuaInterpreter::setConfig(lua_State* L)
         if (!color.isValid()) {
             return warnArgumentValue(L, __func__, qsl("%1 takes a colour as #rrggbb, got '%2'").arg(QString::fromUtf8(lua_tostring(L, 1)), name));
         }
-        // The refresh puts the game's current text colours back to the defaults, which a setConfig(getConfig()) restore must not
+        // A setConfig(getConfig()) restore changes nothing, so it need not recolour the console or its colour triggers
         if (color.rgba() == (host.*member).rgba()) {
             return success();
         }
