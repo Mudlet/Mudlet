@@ -29,9 +29,13 @@
  */
 
 #include <QAction>
+#include <QApplication>
 #include <QDir>
 #include <QImage>
 #include <QMessageBox>
+#include <QNetworkProxy>
+#include <QScopeGuard>
+#include <QTcpServer>
 #include <QTemporaryDir>
 #include <QToolBar>
 #include <QToolButton>
@@ -45,6 +49,8 @@
 #include "uiDesign.h"
 #if defined(INCLUDE_UPDATER)
 #include "updater.h"
+#include "updater/Feed.h"
+#include "updater/UpdateDialog.h"
 #endif
 
 #include "GroupedTest.h"
@@ -264,6 +270,46 @@ private slots:
         QCOMPARE(shown.size(), 1);
         QCOMPARE(shown.constFirst()->text(), error);
         shown.constFirst()->close();
+    }
+
+    // Read while playing (#3577): it must leave the main window usable, and so may be asked for
+    // again while open, and must not keep Mudlet running once the main window has closed
+    void test_changelogLeavesMainWindowUsable()
+    {
+        auto* pMudlet = mudlet::self();
+        const auto shownChangelogs = [pMudlet]() {
+            QList<dblsqd::UpdateDialog*> shown;
+            for (dblsqd::UpdateDialog* pDialog : pMudlet->findChildren<dblsqd::UpdateDialog*>()) {
+                if (pDialog->isVisible()) {
+                    shown << pDialog;
+                }
+            }
+            return shown;
+        };
+
+        // A changelog loads the feed, and a first TLS connection leaves Qt's CA-certificate store
+        // behind for LeakSanitizer: refuse the request at a proxy before any TLS starts
+        QTcpServer closedPort;
+        QVERIFY(closedPort.listen(QHostAddress::LocalHost));
+        const quint16 refusingPort = closedPort.serverPort();
+        closedPort.close();
+        const QNetworkProxy realProxy = QNetworkProxy::applicationProxy();
+        QNetworkProxy::setApplicationProxy(QNetworkProxy(QNetworkProxy::HttpProxy, qsl("127.0.0.1"), refusingPort));
+        const auto restoreProxy = qScopeGuard([&realProxy]() {
+            QNetworkProxy::setApplicationProxy(realProxy);
+        });
+
+        pMudlet->pUpdater->showChangelog();
+        pMudlet->pUpdater->showChangelog();
+
+        const QList<dblsqd::UpdateDialog*> shown = shownChangelogs();
+        QCOMPARE(shown.size(), 1);
+        QVERIFY2(!QApplication::activeModalWidget(), "an open changelog blocks the Mudlet window");
+        shown.constFirst()->close();
+
+        auto* pFeed = pMudlet->pUpdater->findChild<dblsqd::Feed*>();
+        QVERIFY(pFeed);
+        QTRY_VERIFY(!pFeed->isLoading());
     }
 
     // The feed keeps listing an installed update until Mudlet restarts into it

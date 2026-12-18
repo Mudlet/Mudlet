@@ -54,7 +54,7 @@ public:
     virtual ~Updater();
     void checkUpdatesOnStart();
     void manuallyCheckUpdates();
-    void showChangelog() const;
+    void showChangelog();
     void showFullChangelog();
     void setAutomaticUpdates(bool state);
     bool updateAutomatically() const;
@@ -82,8 +82,11 @@ private:
     // Held while the Changelog menu entry waits for the feed; only one of the pair ever fires
     QMetaObject::Connection mChangelogFeedReady;
     QMetaObject::Connection mChangelogFeedError;
+    QPointer<dblsqd::UpdateDialog> mpChangelogDialog;
     QSettings* mSettings;
     std::unique_ptr<QTimer> mPeriodicCheck;
+
+    dblsqd::UpdateDialog* replaceChangelogDialog();
 
 #if defined(Q_OS_LINUX)
     void setupOnLinux();
