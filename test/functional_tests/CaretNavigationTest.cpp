@@ -594,6 +594,19 @@ private slots:
         }
     }
 
+    void test_rightFromALastCharacterOfSeveralQCharsGoesToTheNextLine_data() { addMultiQCharCharacterRows(); }
+    void test_rightFromALastCharacterOfSeveralQCharsGoesToTheNextLine()
+    {
+        QFETCH(QString, line);
+        TTextEdit* pMiniPane = paneHolding(qsl("caretWholeLast"), {line.chopped(2), qsl("next")});
+        QVERIFY(pMiniPane);
+        pMiniPane->setCaretPosition(0, 2);
+
+        press(pMiniPane, Qt::Key_Right);
+        QCOMPARE(pMiniPane->mCaretLine, 1);
+        QCOMPARE(pMiniPane->mCaretColumn, 0);
+    }
+
     // The link carries only the accent of the "a" before it, so the start of that character is not on the link
     void test_tabStepsPastALinkThatStartsWithACombiningMark()
     {
