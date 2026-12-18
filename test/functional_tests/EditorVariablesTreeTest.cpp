@@ -205,7 +205,8 @@ private:
             QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, at);
             QCoreApplication::processEvents();
             const bool clickChangedKept = pTable->checkState(0) != keptBefore;
-            if (pTable->isExpanded() != wasExpanded) {
+            const bool clickFolded = pTable->isExpanded() != wasExpanded;
+            if (clickFolded) {
                 ++folded;
                 pTable->setExpanded(wasExpanded);
                 QCoreApplication::processEvents();
@@ -223,6 +224,16 @@ private:
                                         .arg(box.right())
                                         .arg(tipOffersBox ? qsl("shows") : qsl("does not show"))
                                         .arg(clickChangedKept ? qsl("changed") : qsl("did not change"))));
+            if (x >= chevron.left() && x <= box.right()) {
+                QVERIFY2(clickFolded != clickChangedKept,
+                         qPrintable(qsl("At x %1 (chevron %2-%3, box %4-%5) a click %6, where it should either fold the table or change what is kept")
+                                            .arg(x)
+                                            .arg(chevron.left())
+                                            .arg(chevron.right())
+                                            .arg(box.left())
+                                            .arg(box.right())
+                                            .arg(clickFolded ? qsl("did both") : qsl("did neither"))));
+            }
         }
         QVERIFY2(changedKept > 0, "no click across the leading edge changed what is kept, so the sweep proves nothing");
         QVERIFY2(folded > 0, "no click across the leading edge folded the table, so the sweep proves nothing");

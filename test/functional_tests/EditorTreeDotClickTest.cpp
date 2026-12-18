@@ -164,7 +164,8 @@ private:
             QTest::mouseClick(viewport(), Qt::LeftButton, Qt::NoModifier, at);
             QCoreApplication::processEvents();
             const bool clickSwitched = toggles.count() > 0;
-            if (pGroup->isExpanded() != wasExpanded) {
+            const bool clickFolded = pGroup->isExpanded() != wasExpanded;
+            if (clickFolded) {
                 ++folded;
                 pGroup->setExpanded(wasExpanded);
                 QCoreApplication::processEvents();
@@ -182,6 +183,16 @@ private:
                                         .arg(dot.right())
                                         .arg(tipOffersSwitch ? qsl("offers") : qsl("does not offer"))
                                         .arg(clickSwitched ? qsl("switched") : qsl("did not switch"))));
+            if (x >= chevron.left() && x <= dot.right()) {
+                QVERIFY2(clickFolded != clickSwitched,
+                         qPrintable(qsl("At x %1 (chevron %2-%3, dot %4-%5) a click %6, where it should either fold the group or switch it")
+                                            .arg(x)
+                                            .arg(chevron.left())
+                                            .arg(chevron.right())
+                                            .arg(dot.left())
+                                            .arg(dot.right())
+                                            .arg(clickFolded ? qsl("did both") : qsl("did neither"))));
+            }
         }
         QVERIFY2(switched > 0, "No click across the leading edge switched the group, so the sweep proves nothing");
         QVERIFY2(folded > 0, "No click across the leading edge folded the group, so the sweep proves nothing");
