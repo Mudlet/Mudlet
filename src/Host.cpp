@@ -1885,9 +1885,9 @@ void Host::resetProfile_phase2()
     // initLuaGlobals() closed the old lua_State, so the LuaInterface (and its
     // VarUnit tree of registry references) must be rebuilt against the new one.
     // The VarUnit's name-keyed saved/hidden bookkeeping does not depend on the
-    // lua_State though and is only repopulated by XMLimport at profile open, so
-    // carry it over - otherwise the first save after a reset silently drops all
-    // of the user's saved variables from the profile:
+    // lua_State though, so carry it over: the values restored below put back
+    // their own savedVars entries, but the user's left-out and hidden choices,
+    // and saved names that hold no value right now, exist only in these sets:
     const QSet<QString> savedVars = mLuaInterface->getVarUnit()->savedVars;
     const QSet<QString> leftOutVars = mLuaInterface->getVarUnit()->leftOutVars;
     const QSet<QString> hiddenByUserVars = mLuaInterface->getVarUnit()->hiddenByUser;
