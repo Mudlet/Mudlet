@@ -40,6 +40,7 @@
 #include <QtNetwork/QTcpSocket>
 #include <QtTest/QtTest>
 
+#include "AccessibleNameTestHelper.h"
 #include "Host.h"
 #include "MudletInstanceCoordinator.h"
 #include "MudletApp.h"
@@ -217,6 +218,14 @@ private slots:
         delete mpGameServer;
         mpGameServer = nullptr;
         mSavedXdg.isNull() ? qunsetenv("XDG_CONFIG_HOME") : qputenv("XDG_CONFIG_HOME", mSavedXdg);
+    }
+
+    void test_screenReadersCanNameTheChannelAndUserLists()
+    {
+        dlgIRC* client = openConnectedClient();
+        QVERIFY2(client, "the IRC client could not be opened");
+
+        QCOMPARE(TestAccessibility::unnamedItemViews(client), QStringList());
     }
 
     // Any profile's IRC settings can be set from a script with setIrc*()

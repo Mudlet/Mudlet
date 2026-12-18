@@ -2959,6 +2959,8 @@ void T2DMap::slot_configureAreas()
     layout->setSpacing(8);
 
     auto* listWidget = new QListWidget(dialog);
+    //: Name a screen reader announces for the list of the map's areas in the Configure Areas dialog
+    listWidget->setAccessibleName(tr("Areas"));
     listWidget->setSelectionMode(QAbstractItemView::SingleSelection);
     layout->addWidget(listWidget);
 
@@ -3396,6 +3398,8 @@ void T2DMap::slot_setCustomLine()
         qWarning(R"(T2DMap::slot_setCustomLine() ERROR: failed to find "nw" exit line button or another element of the dialog!)");
         return;
     }
+    //: Name a screen reader announces for the list of the room's special exits in the Custom Line selection dialog
+    specialExits->setAccessibleName(tr("Special exits"));
     if (room->getNorthwest() <= 0) {
         button->setCheckable(false);
         button->setDisabled(true);

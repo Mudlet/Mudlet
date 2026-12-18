@@ -67,6 +67,7 @@
 
 #include <limits>
 
+#include "AccessibleNameTestHelper.h"
 #include "ColourValue.h"
 #include "Host.h"
 #include "HostManager.h"
@@ -2374,6 +2375,41 @@ private slots:
         QCOMPARE(room(scmSecondRoom)->name, qsl("Renamed"));
         QVERIFY2(room(scmFirstRoom)->name.isEmpty(), "OK renamed a new room that reused the id");
         QCOMPARE(mEmitted.roomIds, QList<int>{scmSecondRoom});
+    }
+
+    void screenReadersCanNameTheRoomColorSelector()
+    {
+        using namespace std::chrono_literals;
+        buildMap();
+        auto* pDlg = openDialogOn({scmFirstRoom});
+        bool sawSelector = false;
+        QStringList unnamed;
+        auto* selectorDriver = new QTimer(this);
+        selectorDriver->setInterval(20ms);
+        QElapsedTimer waited;
+        waited.start();
+        connect(selectorDriver, &QTimer::timeout, this, [selectorDriver, &waited, &sawSelector, &unnamed]() {
+            auto* selector = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            if (!selector || !selector->findChild<QListWidget*>()) {
+                if (waited.hasExpired(10000)) {
+                    selectorDriver->stop();
+                    if (selector) {
+                        selector->reject();
+                    }
+                }
+                return;
+            }
+            selectorDriver->stop();
+            sawSelector = true;
+            unnamed = TestAccessibility::unnamedItemViews(selector);
+            selector->reject();
+        });
+        selectorDriver->start();
+        pDlg->pushButton_setRoomColor->click();
+        delete selectorDriver;
+
+        QVERIFY2(sawSelector, "the room color selector did not open");
+        QCOMPARE(unnamed, QStringList());
     }
 
     void rightClickingPastTheColorsOfAnEmptyColorListOffersNothing()
