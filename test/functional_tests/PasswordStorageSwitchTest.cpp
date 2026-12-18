@@ -436,6 +436,18 @@ private slots:
         QVERIFY2(log->removals.isEmpty(), "secure storage was cleared of a keychain entry that would not be read");
         QVERIFY2(mudlet::self()->passwordsNotMigratedToProfiles().contains(mProfile), "a keychain entry that failed to read was reported as moved");
     }
+
+    void testAPasswordTheKeychainWillNotRemoveIsReported()
+    {
+        auto log = std::make_shared<KeychainLog>();
+        const auto keychain = standInForTheKeychain(QKeychain::NoError, log, QKeychain::EntryNotFound, QKeychain::AccessDenied);
+        QSignalSpy toProfiles(mudlet::self(), &mudlet::signal_passwordsMigratedToProfiles);
+
+        QVERIFY2(migrateToTheProfiles(toProfiles), "the migration never said it was done");
+
+        QVERIFY2(log->removals.contains(currentEntry()), "the keychain was never asked to remove the password");
+        QVERIFY2(mudlet::self()->passwordsNotMigratedToProfiles().contains(mProfile), "a password the keychain would not remove was reported as moved out of it");
+    }
 };
 
 #include "PasswordStorageSwitchTest.moc"

@@ -8478,6 +8478,7 @@ void mudlet::migratePasswordToProfile(const QString& profile)
                                 } else {
                                     qWarning().nospace().noquote() << "mudlet::migratePasswordsToProfileStorage() WARNING - migrated password for profile \"" << profile
                                                                    << "\" to profile storage, but could not remove it from secure storage: " << removalError;
+                                    mPasswordsNotMigratedToProfiles.append(profile);
                                 }
                                 credManager->deleteLater();
                                 finishProfilePasswordMigration(profile);
