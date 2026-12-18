@@ -356,6 +356,7 @@ void dlgPackageExporter::buildSelectionColumn()
     ui->treeWidget_exportSelection->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     mpTreeDelegate = new ExporterTreeDelegate(this);
     ui->treeWidget_exportSelection->setItemDelegate(mpTreeDelegate);
+    uiDesign::showRowFocusFromKeyboard(ui->treeWidget_exportSelection);
 
     mpLabel_selectionHint = new QLabel(mpSelectionColumn);
     mpLabel_selectionHint->setObjectName(qsl("exporterSelectionHint"));
