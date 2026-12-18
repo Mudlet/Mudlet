@@ -29,6 +29,7 @@
  */
 
 #include <QAction>
+#include <QApplication>
 #include <QDir>
 #include <QImage>
 #include <QMessageBox>
@@ -45,6 +46,7 @@
 #include "uiDesign.h"
 #if defined(INCLUDE_UPDATER)
 #include "updater.h"
+#include "updater/UpdateDialog.h"
 #endif
 
 #include "GroupedTest.h"
@@ -263,6 +265,30 @@ private slots:
         QVERIFY2(!shown.isEmpty(), "a failed update check with no profile open showed the player nothing");
         QCOMPARE(shown.size(), 1);
         QCOMPARE(shown.constFirst()->text(), error);
+        shown.constFirst()->close();
+    }
+
+    // Read while playing (#3577): it must leave the main window usable, and so may be asked for
+    // again while open, and must not keep Mudlet running once the main window has closed
+    void test_changelogLeavesMainWindowUsable()
+    {
+        auto* pMudlet = mudlet::self();
+        const auto shownChangelogs = [pMudlet]() {
+            QList<dblsqd::UpdateDialog*> shown;
+            for (dblsqd::UpdateDialog* pDialog : pMudlet->findChildren<dblsqd::UpdateDialog*>()) {
+                if (pDialog->isVisible()) {
+                    shown << pDialog;
+                }
+            }
+            return shown;
+        };
+
+        pMudlet->pUpdater->showChangelog();
+        pMudlet->pUpdater->showChangelog();
+
+        const QList<dblsqd::UpdateDialog*> shown = shownChangelogs();
+        QCOMPARE(shown.size(), 1);
+        QVERIFY2(!QApplication::activeModalWidget(), "an open changelog blocks the Mudlet window");
         shown.constFirst()->close();
     }
 
