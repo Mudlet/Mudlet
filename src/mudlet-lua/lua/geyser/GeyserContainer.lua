@@ -199,12 +199,25 @@ function Geyser.Container:show_impl()
   showWindow(self.name)
 end
 
+-- An HBox or VBox places its children in the order of its windows list, so
+-- reordering that list on raise/lower would move the child within the box
+local function laysOutInOrder(container)
+  local class = getmetatable(container)
+  while class do
+    if class == Geyser.HBox or class == Geyser.VBox then
+      return true
+    end
+    class = getmetatable(class)
+  end
+  return false
+end
+
 --- Raises the window to the top of the z-order stack, displaying in front of all other windows
 --@param changeWindowIndex used internally
 --@see Geyser.Container:raiseAll
 function Geyser.Container:raise (changeWindowIndex)
   raiseWindow(self.name)
-  if changeWindowIndex ~= false then
+  if changeWindowIndex ~= false and not laysOutInOrder(self.container) then
     local index = table.index_of(self.container.windows, self.name)
     if index == #self.container.windows then
       return
@@ -220,7 +233,7 @@ end
 --@see Geyser.Container:lowerAll
 function Geyser.Container:lower (changeWindowIndex)
   lowerWindow(self.name)
-  if changeWindowIndex ~= false then
+  if changeWindowIndex ~= false and not laysOutInOrder(self.container) then
     local index = table.index_of(self.container.windows, self.name)
     if index == 1 then
       return
