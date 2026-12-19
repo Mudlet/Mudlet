@@ -23,8 +23,8 @@
 #include <QColor>
 #include <QFont>
 
-// The fonts, tints and measures a document view draws with, worked out from the profile's display font and colours and
-// the application's font for prose, and made again when any of them changes
+// The fonts, tints and measures a document view draws with, worked out from the profile's display font, which prose
+// uses too, and its colours, and made again when any of them changes
 struct TDocumentStyle
 {
     static TDocumentStyle make(const QFont& displayFont, const QFont& proseFont, const QColor& foreground, const QColor& background);

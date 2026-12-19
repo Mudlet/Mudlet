@@ -23,6 +23,12 @@ local function lineText(number)
 end
 
 describe("Markdown from the game", function()
+  -- A profile's first formatted text is followed by a one-time notice of the page layout, which would land below the
+  -- lines of the first spec here to send Markdown when this file is the first to, as it is when it runs on its own
+  setup(function()
+    feed(ON .. "SpecFirstFormattedText\n" .. OFF)
+  end)
+
   before_each(function()
     feed(OFF)
   end)

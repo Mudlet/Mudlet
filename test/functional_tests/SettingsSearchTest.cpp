@@ -317,6 +317,14 @@ private slots:
         QVERIFY2(mpPreferences->groupBox_debug->property("searchMatch").toBool(), "the Developer card was not found by its own synonym");
     }
 
+    void test_thePageLayoutIsFoundBySearch()
+    {
+        search(qsl("page layout"));
+
+        QCOMPARE(mpPreferences->groupBox_displayOptions->parentWidget(), resultsColumn());
+        QVERIFY2(mpPreferences->checkBox_pageLayout->property("searchMatch").toBool(), "the page layout checkbox was not highlighted");
+    }
+
     // A game workaround, so it is with the others rather than among the
     // script-writing tools
     void test_theColourSpaceWorkaroundIsOnTheCompatibilityCard()

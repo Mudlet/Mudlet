@@ -967,7 +967,7 @@ void dlgProfilePreferences::buildShell()
     buildCategoryPage(scmCategory_appearance, {pCard_theme, groupBox_iconsAndToolbars, pCard_profileTabs});
 
     // groupBox_doubleClick's two controls read better as one more display option than as a card
-    moveIntoCard(groupBox_displayOptions, {doubleclick_ignore_label, doubleclick_ignore_lineedit, checkBox_enableOSC8Hyperlinks, checkBox_enableMarkdown});
+    moveIntoCard(groupBox_displayOptions, {doubleclick_ignore_label, doubleclick_ignore_lineedit, checkBox_enableOSC8Hyperlinks, checkBox_enableMarkdown, checkBox_pageLayout});
     groupBox_doubleClick->hide();
     reflowMainDisplayCards();
     buildInputLineFontNotice();
@@ -1687,6 +1687,8 @@ void dlgProfilePreferences::setSearchKeywords()
     synonyms.append({checkBox_enableOSC8Hyperlinks, tr("hyperlink, link, clickable URL, OSC8")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for showing the game's Markdown as formatted text.
     synonyms.append({checkBox_enableMarkdown, tr("Markdown, formatted text, headings, tables, rich text")});
+    //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for laying the game's formatted text out as a page in the main window.
+    synonyms.append({checkBox_pageLayout, tr("page layout, headings, tables, wrap, formatted text, Markdown")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for showing the time each line arrived in the main window.
     synonyms.append({checkBox_showTimeStamps, tr("timestamps, time stamps, clock, when lines arrived")});
     //: Comma-separated synonyms for the settings search - translate to what a player would type, do not transliterate. This one is for showing script errors in the game window.
@@ -3253,6 +3255,7 @@ void dlgProfilePreferences::reflowMainDisplayCards()
                                          checkBox_useWideAmbiguousEastAsianGlyphs,
                                          checkBox_enableOSC8Hyperlinks,
                                          checkBox_enableMarkdown,
+                                         checkBox_pageLayout,
                                          label_controlCharacterHandling,
                                          comboBox_controlCharacterHandling,
                                          doubleclick_ignore_label,
@@ -3263,11 +3266,12 @@ void dlgProfilePreferences::reflowMainDisplayCards()
     gridLayout_groupBox_displayOptions->addWidget(checkBox_useWideAmbiguousEastAsianGlyphs, 1, 0, 1, 2);
     gridLayout_groupBox_displayOptions->addWidget(checkBox_enableOSC8Hyperlinks, 2, 0, 1, 2);
     gridLayout_groupBox_displayOptions->addWidget(checkBox_enableMarkdown, 3, 0, 1, 2);
-    gridLayout_groupBox_displayOptions->addWidget(label_controlCharacterHandling, 4, 0);
-    gridLayout_groupBox_displayOptions->addWidget(comboBox_controlCharacterHandling, 4, 1);
+    gridLayout_groupBox_displayOptions->addWidget(checkBox_pageLayout, 4, 0, 1, 2);
+    gridLayout_groupBox_displayOptions->addWidget(label_controlCharacterHandling, 5, 0);
+    gridLayout_groupBox_displayOptions->addWidget(comboBox_controlCharacterHandling, 5, 1);
     // Label beside its field rather than above, saving a row and lining up with the combo box above
-    gridLayout_groupBox_displayOptions->addWidget(doubleclick_ignore_label, 5, 0);
-    gridLayout_groupBox_displayOptions->addWidget(doubleclick_ignore_lineedit, 5, 1);
+    gridLayout_groupBox_displayOptions->addWidget(doubleclick_ignore_label, 6, 0);
+    gridLayout_groupBox_displayOptions->addWidget(doubleclick_ignore_lineedit, 6, 1);
     // As wide as its longest choice while there is room, the .ui having sized it from a minimum
     // length of none; the width set below that lets the grid still narrow it on a narrow page,
     // since without it the longest choice would also be its minimum
@@ -4703,6 +4707,7 @@ void dlgProfilePreferences::disableHostDetails()
     doubleclick_ignore_lineedit->setEnabled(false);
     checkBox_enableOSC8Hyperlinks->setEnabled(false);
     checkBox_enableMarkdown->setEnabled(false);
+    checkBox_pageLayout->setEnabled(false);
 
     // ===== tab_codeEditor =====
     groupbox_codeEditorThemeSelection->setEnabled(false);
@@ -5203,6 +5208,10 @@ void dlgProfilePreferences::initWithHost(Host* pHost)
     connect(checkBox_enableOSC8Hyperlinks, &QCheckBox::toggled, this, &dlgProfilePreferences::slot_toggleEnableOSC8Hyperlinks, Qt::UniqueConnection);
     checkBox_enableMarkdown->setChecked(pHost->mEnableMarkdown);
     connect(checkBox_enableMarkdown, &QCheckBox::toggled, this, &dlgProfilePreferences::slot_toggleEnableMarkdown, Qt::UniqueConnection);
+    checkBox_pageLayout->setChecked(pHost->pageLayoutEnabled());
+    // Only formatted text that is shown can be laid out as a page
+    checkBox_pageLayout->setEnabled(pHost->mEnableMarkdown);
+    connect(checkBox_pageLayout, &QCheckBox::toggled, this, &dlgProfilePreferences::slot_togglePageLayout, Qt::UniqueConnection);
 
     checkBox_enableClosedCaption->setChecked(pHost->mEnableClosedCaption);
     connect(checkBox_enableClosedCaption, &QCheckBox::toggled, this, &dlgProfilePreferences::slot_toggleEnableClosedCaption, Qt::UniqueConnection);
@@ -8245,6 +8254,9 @@ void dlgProfilePreferences::applyAll()
         if (mSnapshot.dirty(checkBox_enableOSC8Hyperlinks)) {
             pHost->mEnableOSC8Hyperlinks = checkBox_enableOSC8Hyperlinks->isChecked();
         }
+        if (mSnapshot.dirty(checkBox_pageLayout)) {
+            pHost->setPageLayoutEnabled(checkBox_pageLayout->isChecked());
+        }
         if (mSnapshot.dirty(checkBox_enableMarkdown)) {
             pHost->setEnableMarkdown(checkBox_enableMarkdown->isChecked());
         }
@@ -10322,6 +10334,14 @@ void dlgProfilePreferences::slot_toggleEnableMarkdown(const bool state)
 {
     if (mpHost) {
         mpHost->setEnableMarkdown(state);
+    }
+    checkBox_pageLayout->setEnabled(state && mpHost);
+}
+
+void dlgProfilePreferences::slot_togglePageLayout(const bool state)
+{
+    if (mpHost) {
+        mpHost->setPageLayoutEnabled(state);
     }
 }
 
