@@ -11621,7 +11621,7 @@ void TBuffer::applyCustomVisualClose(std::string_view code, std::string& visible
 
     if (!mCustomEscapeStack.isEmpty()) {
         if (!mCustomVisualCodes.fg.empty() && code == mCustomVisualCodes.fg) {
-            if (mCustomStyleStack.isEmpty() || !mCustomStyleStack.last().hasFg) {
+            if (mCustomStyleStack.size() <= 1 || !mCustomStyleStack.last().hasFg) {
                 if (mCustomEscapeStack.last().body.size() + 2 <= scmMaxCustomBodyBytes) {
                     mCustomEscapeStack.last().body.append("#r");
                 }
@@ -11632,7 +11632,7 @@ void TBuffer::applyCustomVisualClose(std::string_view code, std::string& visible
                 }
             }
         } else if (!mCustomVisualCodes.bg.empty() && code == mCustomVisualCodes.bg) {
-            if (mCustomStyleStack.isEmpty() || !mCustomStyleStack.last().hasBg) {
+            if (mCustomStyleStack.size() <= 1 || !mCustomStyleStack.last().hasBg) {
                 if (mCustomEscapeStack.last().body.size() + 3 <= scmMaxCustomBodyBytes) {
                     mCustomEscapeStack.last().body.append("#,r");
                 }

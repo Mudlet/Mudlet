@@ -65,7 +65,7 @@ describe("Tests custom in-band escape delimiter hooks", function()
       eventName = "sysCustomEscapeReceived",
       code = "10",
       arg = "chan_chat",
-      body = "#FF0000Alert#c0c0c0",
+      body = "#FF0000Alert#r",
     }, received[1])
     assert.are.same({
       eventName = "sysCustomEscapeReceived",
