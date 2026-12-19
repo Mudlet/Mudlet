@@ -152,9 +152,9 @@ private slots:
     {
         mpHost->setCustomEscapeDelimiters(QStringLiteral("\x1b<"), QStringLiteral("\x1b>"), QStringLiteral("\x1b|"), batVisualCodes());
 
-        std::string p1 = "\x1b<10chan_sales\x1b|Hello \x1b[3";
-        std::string p2 = "\xff"
-                         "6mSplitGA\xff\x1b>99StillOpen\x1b>10\x1b>xyAfter\n";
+        std::string p1 = "\x1b<10chan_sales\x1b|Hello \x1b[3\xff";
+        std::string p2 = "6mSplitGA\x1b>99StillOpen\x1b>10\x1b>xyAfter\n";
+        mpBuffer->setNextChunkEndsWithPromptMarker(true);
         mpBuffer->translateToPlainText(p1, true);
         mpBuffer->translateToPlainText(p2, true);
 
@@ -179,6 +179,22 @@ private slots:
         std::string latin1 = "\x1b<10chan_chat\x1b|Hyv\xe4!\x1b>10\n";
         mpBuffer->translateToPlainText(latin1, true);
         QCOMPARE(lastLuaExpr(QStringLiteral("_testCustomEvents[#_testCustomEvents].body")), QStringLiteral("Hyvä!"));
+
+        mpBuffer->mEncoding = QByteArrayLiteral("ISO 8859-1");
+        std::string latin1Ff = "\x1b<10arg_\xff"
+                               "\x1b|Hyv\xff!\x1b>10\n";
+        mpBuffer->translateToPlainText(latin1Ff, true);
+        QCOMPARE(lastLuaExpr(QStringLiteral("_testCustomEvents[#_testCustomEvents].arg")), QString::fromUtf8("arg_\xc3\xbf"));
+        QCOMPARE(lastLuaExpr(QStringLiteral("_testCustomEvents[#_testCustomEvents].body")), QString::fromUtf8("Hyv\xc3\xbf!"));
+        mpBuffer->mEncoding = QByteArrayLiteral("UTF-8");
+
+        std::string sgrOrder = "plain\x1b[31mred\x1b[0m\n";
+        mpBuffer->translateToPlainText(sgrOrder, true);
+        QCOMPARE(mpBuffer->mForeGroundColor, mpHost->mFgColor);
+
+        std::string pal256 = "\x1b[38;5;200mpalette\x1b[0m\n";
+        mpBuffer->translateToPlainText(pal256, true);
+        QVERIFY(!mpBuffer->mBlink);
     }
 
     void testHeaderAndBodyBoundsEnforced()

@@ -6269,6 +6269,9 @@ void cTelnet::postData(const bool endsWithPromptMarker)
     // What a trigger feedTelnet()s from in here is not this stream's text, so it must not part this
     // stream's EOR from the GA that follows it
     const char promptEndedBy = std::exchange(mPromptEndedBy, 0);
+    if (auto* pModel = mpHost->mainConsoleModelOrNull()) {
+        pModel->buffer.setNextChunkEndsWithPromptMarker(endsWithPromptMarker);
+    }
     mpHost->printOnDisplay(data, true);
     mPromptEndedBy = promptEndedBy;
     if (mpHost->mMMCPServer && !mpHost->mIsRemoteEchoingActive) {

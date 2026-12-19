@@ -11464,6 +11464,24 @@ static void updateTrackedAnsiSgr(std::string_view params, QColor& fg, QColor& bg
             const QColor base[8] = {host->mBlack, host->mRed, host->mGreen, host->mYellow, host->mBlue, host->mMagenta, host->mCyan, host->mWhite};
             const QColor bright[8] = {host->mLightBlack, host->mLightRed, host->mLightGreen, host->mLightYellow, host->mLightBlue, host->mLightMagenta, host->mLightCyan, host->mLightWhite};
             fg = bold ? bright[c - 30] : base[c - 30];
+        } else if (c == 38 && k + 2 < codes.size() && codes[k + 1] == 5) {
+            const int idx = codes[k + 2];
+            QColor col;
+            if (idx >= 0 && idx < 16 && host) {
+                const QColor b[8] = {host->mBlack, host->mRed, host->mGreen, host->mYellow, host->mBlue, host->mMagenta, host->mCyan, host->mWhite};
+                const QColor br[8] = {host->mLightBlack, host->mLightRed, host->mLightGreen, host->mLightYellow, host->mLightBlue, host->mLightMagenta, host->mLightCyan, host->mLightWhite};
+                col = (idx >= 8) ? br[idx - 8] : b[idx];
+            } else if (idx >= 16 && idx <= 231) {
+                const int v = idx - 16;
+                col = QColor((v / 36) ? ((v / 36) * 40 + 55) : 0, ((v / 6) % 6) ? (((v / 6) % 6) * 40 + 55) : 0, (v % 6) ? ((v % 6) * 40 + 55) : 0);
+            } else if (idx >= 232 && idx <= 255) {
+                const int g = (idx - 232) * 10 + 8;
+                col = QColor(g, g, g);
+            }
+            if (col.isValid()) {
+                fg = col;
+            }
+            k += 2;
         } else if (c == 38 && k + 4 < codes.size() && codes[k + 1] == 2) {
             fg = QColor(codes[k + 2], codes[k + 3], codes[k + 4]);
             k += 4;
@@ -11472,6 +11490,24 @@ static void updateTrackedAnsiSgr(std::string_view params, QColor& fg, QColor& bg
         } else if (c >= 40 && c <= 47 && host) {
             const QColor base[8] = {host->mBlack, host->mRed, host->mGreen, host->mYellow, host->mBlue, host->mMagenta, host->mCyan, host->mWhite};
             bg = base[c - 40];
+        } else if (c == 48 && k + 2 < codes.size() && codes[k + 1] == 5) {
+            const int idx = codes[k + 2];
+            QColor col;
+            if (idx >= 0 && idx < 16 && host) {
+                const QColor b[8] = {host->mBlack, host->mRed, host->mGreen, host->mYellow, host->mBlue, host->mMagenta, host->mCyan, host->mWhite};
+                const QColor br[8] = {host->mLightBlack, host->mLightRed, host->mLightGreen, host->mLightYellow, host->mLightBlue, host->mLightMagenta, host->mLightCyan, host->mLightWhite};
+                col = (idx >= 8) ? br[idx - 8] : b[idx];
+            } else if (idx >= 16 && idx <= 231) {
+                const int v = idx - 16;
+                col = QColor((v / 36) ? ((v / 36) * 40 + 55) : 0, ((v / 6) % 6) ? (((v / 6) % 6) * 40 + 55) : 0, (v % 6) ? ((v % 6) * 40 + 55) : 0);
+            } else if (idx >= 232 && idx <= 255) {
+                const int g = (idx - 232) * 10 + 8;
+                col = QColor(g, g, g);
+            }
+            if (col.isValid()) {
+                bg = col;
+            }
+            k += 2;
         } else if (c == 48 && k + 4 < codes.size() && codes[k + 1] == 2) {
             bg = QColor(codes[k + 2], codes[k + 3], codes[k + 4]);
             k += 4;
@@ -11539,7 +11575,7 @@ void TBuffer::applyCustomVisualOpen(std::string_view code, std::string_view arg,
     }
 
     if (mCustomStyleStack.isEmpty()) {
-        mCustomStyleStack.append(CustomStyleState{mForeGroundColor, mBackGroundColor, true, true, mBold, mItalics, mUnderline, mBlink});
+        mCustomStyleStack.append(CustomStyleState{mCustomTrackedFg, mCustomTrackedBg, true, true, mCustomTrackedBold, mCustomTrackedItalics, mCustomTrackedUnderline, mCustomTrackedBlink});
     }
     CustomStyleState next = mCustomStyleStack.last();
 
@@ -11691,14 +11727,31 @@ void TBuffer::resetCustomEscapeState()
     mReadingCustomOpenHeader = false;
     mReadingCustomCloseHeader = false;
     mStrippingCustomCsi = false;
+    mNextChunkEndsWithPromptMarker = false;
+    mCustomTrackedInitialized = false;
+    mCustomTrackedBold = false;
+    mCustomTrackedItalics = false;
+    mCustomTrackedUnderline = false;
+    mCustomTrackedBlink = false;
     mCustomEscapeStack.clear();
     mCustomStyleStack.clear();
 }
 
 bool TBuffer::processCustomEscapeStream(std::string& incoming)
 {
+    const bool hasTrailingPromptMarker = std::exchange(mNextChunkEndsWithPromptMarker, false);
     if (!mpHost || !mpHost->hasCustomEscapeDelimiters()) {
         return false;
+    }
+    if (!mCustomTrackedInitialized) {
+        mCustomTrackedFg = mpHost->mFgColor;
+        mCustomTrackedBg = mpHost->mBgColor;
+        mCustomTrackedInitialized = true;
+    }
+    bool strippedPromptMarker = false;
+    if (hasTrailingPromptMarker && !incoming.empty() && incoming.back() == '\xff') {
+        incoming.pop_back();
+        strippedPromptMarker = true;
     }
 
     mCustomVisualCodes = mpHost->getCustomVisualCodes();
@@ -11806,9 +11859,6 @@ bool TBuffer::processCustomEscapeStream(std::string& incoming)
         const char ch = sv[i++];
 
         if (mReadingCustomOpenHeader) {
-            if (ch == '\xff') {
-                continue;
-            }
             const bool isDataTag = (mCustomHeaderBuffer.size() >= 2 && !isInlineVisualTag(std::string_view(mCustomHeaderBuffer).substr(0, 2)));
             const size_t maxAllowed = isDataTag ? scmMaxCustomBodyBytes : scmMaxCustomHeaderBytes;
             if (mCustomHeaderBuffer.size() < maxAllowed) {
@@ -11827,9 +11877,6 @@ bool TBuffer::processCustomEscapeStream(std::string& incoming)
                 mCustomHeaderBuffer.clear();
             }
         } else if (mReadingCustomCloseHeader) {
-            if (ch == '\xff') {
-                continue;
-            }
             mCustomHeaderBuffer.push_back(ch);
 
             if (mCustomHeaderBuffer.size() == 2) {
@@ -11862,9 +11909,6 @@ bool TBuffer::processCustomEscapeStream(std::string& incoming)
                 }
             }
         } else if (!mCustomEscapeStack.isEmpty()) {
-            if (ch == '\xff') {
-                continue;
-            }
             if (ch == '\x1b') {
                 if (i < n && sv[i] == '[') {
                     ++i;
@@ -11894,7 +11938,8 @@ bool TBuffer::processCustomEscapeStream(std::string& incoming)
                     ++scan;
                 }
                 if (scan < n && sv[scan] == 'm') {
-                    updateTrackedAnsiSgr(sv.substr(sgrStart, scan - sgrStart), mForeGroundColor, mBackGroundColor, mBold, mItalics, mUnderline, mBlink, mpHost);
+                    updateTrackedAnsiSgr(
+                            sv.substr(sgrStart, scan - sgrStart), mCustomTrackedFg, mCustomTrackedBg, mCustomTrackedBold, mCustomTrackedItalics, mCustomTrackedUnderline, mCustomTrackedBlink, mpHost);
                 }
             }
             visibleOut.push_back(ch);

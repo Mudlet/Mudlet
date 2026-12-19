@@ -715,6 +715,7 @@ public:
     };
 
     void resetCustomEscapeState();
+    void setNextChunkEndsWithPromptMarker(bool endsWithPrompt) { mNextChunkEndsWithPromptMarker = endsWithPrompt; }
     void clearLinkState(const QSet<int>& stillLiveLinkIds = {});
     QSet<int> collectActiveLinkIds() const;
     void clearLastLine();
@@ -1066,6 +1067,14 @@ private:
     bool mReadingCustomOpenHeader = false;
     bool mStrippingCustomCsi = false;
     bool mReadingCustomCloseHeader = false;
+    bool mNextChunkEndsWithPromptMarker = false;
+    bool mCustomTrackedInitialized = false;
+    QColor mCustomTrackedFg;
+    QColor mCustomTrackedBg;
+    bool mCustomTrackedBold = false;
+    bool mCustomTrackedItalics = false;
+    bool mCustomTrackedUnderline = false;
+    bool mCustomTrackedBlink = false;
     std::string mCustomHeaderBuffer;
 
     //*********end of ai snippet
