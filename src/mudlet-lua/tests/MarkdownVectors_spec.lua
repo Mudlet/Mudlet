@@ -194,6 +194,8 @@ local function probe()
   return block.message, probeLine
 end
 
+local messageKeys = {"mark", "id", "grid", "stripes", "rowheaders"}
+
 local function play(vector)
   local colors = colorsFor(vector)
   local base, probeLine = probe()
@@ -230,11 +232,13 @@ local function play(vector)
       local message = messages[line.message + 1]
       if message and not message.seen then
         message.seen = true
-        message.mark = block.mark
-        message.id = block.id
+        for _, key in ipairs(messageKeys) do
+          message[key] = block[key]
+        end
       elseif message then
-        assert.are.equal(message.mark, block.mark, "lines of one message have different marks")
-        assert.are.equal(message.id, block.id, "lines of one message have different ids")
+        for _, key in ipairs(messageKeys) do
+          assert.are.equal(message[key], block[key], "lines of one message have different values for " .. key)
+        end
       end
     end
   end
@@ -260,7 +264,7 @@ describe("The Markdown Text for MUDs test vectors", function()
 
   it("loads all of them", function()
     assert.are.equal(67, file.osc)
-    assert.are.equal(215, #file.vectors)
+    assert.are.equal(225, #file.vectors)
   end)
 
   for _, vector in ipairs(file.vectors) do

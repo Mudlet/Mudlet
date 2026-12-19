@@ -50,10 +50,28 @@ Qt::Alignment alignmentOf(const TMarkdownBlock::Align align)
 
 } // namespace
 
-TTableRowLayout::TTableRowLayout(TParagraphLayout& owner, const TBuffer& buffer, const int head, const QList<TMarkdownCell>& cells, const TTableColumns& columns, const bool header, const qreal left)
+TTableRowLook TTableRowLook::of(const TMarkdownBlock& block, const TTableColumns& columns)
+{
+    using Grid = TMarkdownTableHints::Grid;
+    const TMarkdownTableHints& hints = columns.hints;
+    const bool body = block.kind == TMarkdownBlock::Kind::TableRow;
+    TTableRowLook look;
+    look.header = block.kind == TMarkdownBlock::Kind::TableHeader;
+    look.firstCellBold = body && hints.rowHeaders;
+    look.shaded = body && hints.stripes == TMarkdownTableHints::Stripes::Rows && block.row > 0 && block.row % 2 == 0;
+    look.rowLine = hints.grid == Grid::Unset || hints.grid == Grid::Rows || hints.grid == Grid::All;
+    look.columnLines = hints.grid == Grid::Cols || hints.grid == Grid::All;
+    look.box = hints.grid == Grid::All;
+    // An empty header has no height, so the box closes over row 1 instead
+    look.topLine = look.box && (look.header || (body && columns.headerEmpty && block.row == 1));
+    return look;
+}
+
+TTableRowLayout::TTableRowLayout(
+        TParagraphLayout& owner, const TBuffer& buffer, const int head, const QList<TMarkdownCell>& cells, const TTableColumns& columns, const TTableRowLook& look, const qreal left)
 : mOwner(owner)
 , mLeft(left)
-, mHeader(header)
+, mLook(look)
 {
     const TDocumentStyle& style = owner.mStyle;
     const int count = static_cast<int>(std::min(cells.size(), columns.widths.size()));
@@ -66,7 +84,7 @@ TTableRowLayout::TTableRowLayout(TParagraphLayout& owner, const TBuffer& buffer,
         cell.left = x + style.tableCellPadding;
         cell.width = std::max(1, columns.widths.at(column));
         cell.layout = std::make_unique<QTextLayout>();
-        setUp(*cell.layout, owner, buffer, head, cells.at(column), header, alignmentOf(columns.align.value(column, TMarkdownBlock::Align::None)));
+        setUp(*cell.layout, owner, buffer, head, cells.at(column), look.header || (look.firstCellBold && column == 0), alignmentOf(columns.align.value(column, TMarkdownBlock::Align::None)));
         qreal y = style.tableRowPadding;
         cell.layout->beginLayout();
         for (QTextLine line = cell.layout->createLine(); line.isValid(); line = cell.layout->createLine()) {
@@ -86,10 +104,10 @@ TTableRowLayout::TTableRowLayout(TParagraphLayout& owner, const TBuffer& buffer,
 
 TTableRowLayout::~TTableRowLayout() = default;
 
-void TTableRowLayout::setUp(QTextLayout& layout, TParagraphLayout& owner, const TBuffer& buffer, const int head, const TMarkdownCell& cell, const bool header, const Qt::Alignment alignment)
+void TTableRowLayout::setUp(QTextLayout& layout, TParagraphLayout& owner, const TBuffer& buffer, const int head, const TMarkdownCell& cell, const bool bold, const Qt::Alignment alignment)
 {
     QFont font = owner.mStyle.prose;
-    font.setBold(header);
+    font.setBold(bold);
     layout.setText(owner.mText.mid(cell.start, cell.length));
     layout.setFont(font);
     layout.setFormats(owner.formatRuns(buffer, head, cell.start, cell.length));
@@ -99,7 +117,7 @@ void TTableRowLayout::setUp(QTextLayout& layout, TParagraphLayout& owner, const 
     layout.setCacheEnabled(true);
 }
 
-QList<int> TTableRowLayout::naturalWidths(TParagraphLayout& owner, const TBuffer& buffer, const int head, const bool header)
+QList<int> TTableRowLayout::naturalWidths(TParagraphLayout& owner, const TBuffer& buffer, const int head, const bool header, const bool firstCellBold)
 {
     // Wider than any cell will be, and well inside what QTextLayout's fixed point can hold
     constexpr qreal unbounded = 1 << 20;
@@ -107,7 +125,7 @@ QList<int> TTableRowLayout::naturalWidths(TParagraphLayout& owner, const TBuffer
     QHash<int, TChar::AttributeFlags> linkFlags;
     for (const TMarkdownCell& cell : std::as_const(owner.mCells)) {
         QTextLayout layout;
-        setUp(layout, owner, buffer, head, cell, header, Qt::AlignLeft);
+        setUp(layout, owner, buffer, head, cell, header || (firstCellBold && widths.isEmpty()), Qt::AlignLeft);
         // A link is measured in the widest of its states' looks, so a hover that turns it bold does not wrap its cell
         QList<QTextLayout::FormatRange> formats = layout.formats();
         for (QTextLayout::FormatRange& range : formats) {
@@ -149,6 +167,12 @@ QString TTableRowLayout::text() const
 
 void TTableRowLayout::draw(QPainter& painter, const QPointF& origin, const TBuffer& buffer, const int head, const qreal blinkOpacity, const qreal fastBlinkOpacity, const int caretPosition) const
 {
+    const TDocumentStyle& style = mOwner.mStyle;
+    const qreal left = origin.x() + mLeft;
+    const qreal top = origin.y();
+    if (mLook.shaded) {
+        painter.fillRect(QRectF(left, top, mTableWidth, mHeight - 1), style.tableBand);
+    }
     for (const Cell& cell : mCells) {
         QList<QTextLayout::FormatRange> overlays = mOwner.overlayRuns(buffer, head, cell.start, cell.length, blinkOpacity, fastBlinkOpacity);
         if (caretPosition >= cell.start && caretPosition < cell.start + cell.length) {
@@ -156,8 +180,21 @@ void TTableRowLayout::draw(QPainter& painter, const QPointF& origin, const TBuff
         }
         cell.layout->draw(&painter, origin, overlays);
     }
-    const TDocumentStyle& style = mOwner.mStyle;
-    painter.fillRect(QRectF(origin.x() + mLeft, origin.y() + mHeight - 1, mTableWidth, 1), mHeader ? style.tableHeaderLine : style.tableLine);
+    if (mLook.rowLine) {
+        painter.fillRect(QRectF(left, top + mHeight - 1, mTableWidth, 1), mLook.header ? style.tableHeaderLine : style.tableLine);
+    }
+    if (mLook.columnLines) {
+        for (size_t column = 1; column < mCells.size(); ++column) {
+            painter.fillRect(QRectF(origin.x() + mCells.at(column).left - style.tableCellPadding, top, 1, mHeight), style.tableLine);
+        }
+    }
+    if (mLook.box) {
+        painter.fillRect(QRectF(left, top, 1, mHeight), style.tableLine);
+        painter.fillRect(QRectF(left + mTableWidth - 1, top, 1, mHeight), style.tableLine);
+    }
+    if (mLook.topLine) {
+        painter.fillRect(QRectF(left, top, mTableWidth, 1), style.tableLine);
+    }
 }
 
 int TTableRowLayout::positionAt(const QPointF& point, bool& onText) const

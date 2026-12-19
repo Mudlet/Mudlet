@@ -159,8 +159,8 @@ TParagraphLayout::TParagraphLayout(const TBuffer& buffer, const int head, const 
         mTableSerial = columns->serial;
         if (!columns->widths.isEmpty()) {
             mLeft = leftEdgeFor(mKind, block, style, showTimeStamps);
-            if (mKind != Kind::TableDelimiter) {
-                mpRow = std::make_unique<TTableRowLayout>(*this, buffer, head, mCells, *columns, mKind == Kind::TableHeader, mLeft);
+            if (mKind != Kind::TableDelimiter && !block->emptyTableHeader()) {
+                mpRow = std::make_unique<TTableRowLayout>(*this, buffer, head, mCells, *columns, TTableRowLook::of(*block, *columns), mLeft);
                 mHeight = mpRow->height();
             }
             return;
@@ -529,7 +529,7 @@ int TParagraphLayout::estimatedHeight(const TBuffer& buffer, const int head, con
     if (kind == Kind::Rule) {
         return style.ruleHeight;
     }
-    if (kind == Kind::TableDelimiter) {
+    if (kind == Kind::TableDelimiter || (block && block->emptyTableHeader())) {
         return 0;
     }
     if (kind == Kind::TableHeader || kind == Kind::TableRow) {
@@ -561,7 +561,8 @@ QList<int> TParagraphLayout::naturalCellWidths(const TBuffer& buffer, const int 
         return {};
     }
     TParagraphLayout rejoined(buffer, head, style);
-    return TTableRowLayout::naturalWidths(rejoined, buffer, head, block->kind == Kind::TableHeader);
+    const bool rowHeaders = block->kind == Kind::TableRow && buffer.markdown() && buffer.markdown()->mMessages.tableHints(block->message).rowHeaders;
+    return TTableRowLayout::naturalWidths(rejoined, buffer, head, block->kind == Kind::TableHeader, rowHeaders);
 }
 
 int TParagraphLayout::tableTextWidth(const TDocumentStyle& style, const int width, const bool showTimeStamps)
