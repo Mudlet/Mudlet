@@ -74,6 +74,11 @@ bool MudletInstanceCoordinator::tryToStart()
     // If there is no response within a reasonable time:
     // Assume no server exists, and start a new server.
     if (!socket.waitForConnected(WAIT_FOR_RESPONSE_MS)) {
+        // A Mudlet killed on Unix leaves its socket file behind, which refuses connections and
+        // makes listen() fail until it is removed. A timeout may be a busy Mudlet, so that one stays.
+        if (socket.error() == QLocalSocket::ConnectionRefusedError) {
+            QLocalServer::removeServer(mServerName);
+        }
         listen(mServerName);
         return true;
     }

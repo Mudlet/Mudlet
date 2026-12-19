@@ -34,7 +34,14 @@
 #include <QLocalServer>
 #include <QLocalSocket>
 #include <chrono>
+#include <cstring>
 #include <thread>
+
+#if defined(Q_OS_UNIX)
+#include <sys/socket.h>
+#include <sys/un.h>
+#include <unistd.h>
+#endif
 
 using namespace std::chrono_literals;
 
@@ -105,6 +112,36 @@ private slots:
 
         QCOMPARE(received, QByteArrayLiteral("/tmp/example.mpackage\n"));
         QVERIFY2(installed, "the package reached the running instance, yet a second instance would have started too");
+    }
+
+    void aSocketLeftByACrashedInstanceIsTakenOver()
+    {
+#if defined(Q_OS_UNIX)
+        const QString name = uniqueServerName();
+        const QByteArray path = QFile::encodeName(QDir::cleanPath(qsl("%1/%2").arg(QDir::tempPath(), name)));
+        const auto cleanup = qScopeGuard([&path] {
+            ::unlink(path.constData());
+        });
+        // Bound and closed without listening or unlinking, as a killed Mudlet leaves it
+        sockaddr_un address{};
+        address.sun_family = AF_UNIX;
+        QVERIFY(static_cast<size_t>(path.size()) < sizeof(address.sun_path));
+        std::memcpy(address.sun_path, path.constData(), path.size());
+        const int fd = ::socket(AF_UNIX, SOCK_STREAM, 0);
+        QVERIFY(fd >= 0);
+        QCOMPARE(::bind(fd, reinterpret_cast<sockaddr*>(&address), sizeof(address)), 0);
+        ::close(fd);
+        QVERIFY(QFileInfo::exists(QFile::decodeName(path)));
+
+        MudletInstanceCoordinator running(name);
+        QVERIFY(running.tryToStart());
+        QVERIFY2(running.isListening(), "the first Mudlet after a crash never answers the ones started after it");
+
+        MudletInstanceCoordinator second(name);
+        QVERIFY2(!second.tryToStart(), "a second Mudlet did not find the running one");
+#else
+        QSKIP("only Unix leaves a local socket behind when its owner dies");
+#endif
     }
 };
 
