@@ -7932,7 +7932,7 @@ void mudlet::slot_showTabContextMenu(const QPoint& position)
         QAction* detachTabAction = new QAction(tr("Detach Tab \"%1\"").arg(addonLabel(profileName)), &contextMenu);
         detachTabAction->setIcon(QIcon(":/icons/window-new.png"));
         connect(detachTabAction, &QAction::triggered, this, [this, tabIndex]() {
-            detachTab(tabIndex, QPoint()); // Position doesn't matter for manual detach
+            detachTab(tabIndex, QPoint());
         });
 
         contextMenu.addAction(detachTabAction);
@@ -9692,9 +9692,26 @@ void mudlet::detachTab(int tabIndex, const QPoint& position)
         detachedWindow->updateToolbarForProfile(pHost);
     }
 
-    // Position and show the window
-    detachedWindow->move(position - QPoint(50, 25)); // Offset from cursor
     detachedWindow->show();
+    // A null position, as the tab's context menu gives, keeps the geometry TDetachedWindow restored or centred.
+    // A drop is kept on its screen, so one near an edge cannot put the window or its title bar off it. After show(),
+    // where most platforms know the frame's decorations; X11 may not have them yet, which can only leave a window a
+    // title bar's height too low.
+    if (!position.isNull()) {
+        QPoint topLeft = position - QPoint(50, 25);
+        // A point between screens of different scales can be on none of them
+        const QScreen* pScreen = QGuiApplication::screenAt(position);
+        if (!pScreen) {
+            pScreen = screen();
+        }
+        if (pScreen) {
+            const QRect available = pScreen->availableGeometry();
+            const QSize frame = detachedWindow->frameGeometry().size();
+            topLeft.setX(std::max(available.left(), std::min(topLeft.x(), available.x() + available.width() - frame.width())));
+            topLeft.setY(std::max(available.top(), std::min(topLeft.y(), available.y() + available.height() - frame.height())));
+        }
+        detachedWindow->move(topLeft);
+    }
     detachedWindow->raise();
     detachedWindow->activateWindow();
 
