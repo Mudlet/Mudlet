@@ -1695,6 +1695,8 @@ void cTelnet::finishDisconnection()
     // then shows instead of the connection that ended
     const bool adopted = connectionAdopted();
     const QString transportCloseReason = mTransportCloseReason;
+    // The connection a reconnect is aborting, not one a handler dialled since
+    const bool abortedByReconnect = reconnectOnStack() && mConnectAttempts == mAbortedAttempt;
 
     // A drain's deferred input was read before the connection closed, and no
     // later read will come to take it in
@@ -1748,8 +1750,8 @@ void cTelnet::finishDisconnection()
     reset();
 
     // Taken before a refused certificate sets it as well. A reconnect ending a connection was asked for too, and the
-    // socket's error is still the one an earlier connection ended with; one a handler dialled since is not that one
-    const bool requested = mDontReconnect || (reconnectOnStack() && mConnectAttempts == mAbortedAttempt);
+    // socket's error is still the one an earlier connection ended with
+    const bool requested = mDontReconnect || abortedByReconnect;
     bool announced = false;
     if (!mpHost->isClosingDown()) {
 #if !defined(QT_NO_SSL)

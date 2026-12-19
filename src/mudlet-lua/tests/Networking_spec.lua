@@ -4045,6 +4045,27 @@ describe("sending protocol data to a game server that has not negotiated", funct
     assert.is_true(contains(lines, "Disconnected, as requested") or contains(lines, "User Disconnected"), lines)
     assert.is_false(contains(lines, "rejected by server"), lines)
   end)
+
+  it("still names a connection reconnect() drops the user's when a sysDisconnectionEvent handler reconnects too", function()
+    if serverUnavailable() then return end
+    connectToServer("127.0.0.1", serverPort())
+    assert.is_true(waitUntil(connected, 5000), "never connected to the telnet fixture")
+
+    local handler
+    handler = registerAnonymousEventHandler("sysDisconnectionEvent", function()
+      killAnonymousEventHandler(handler)
+      reconnect()
+    end)
+    finally(function() killAnonymousEventHandler(handler) end)
+
+    local mark = getLastLineNumber("main")
+    reconnect()
+    assert.is_true(waitUntil(connected, 5000), "reconnect() never connected again")
+    local lines = table.concat(getLines("main", mark, getLastLineNumber("main") + 1), "\n")
+    -- Mudlet Web says "User Disconnected"
+    assert.is_true(contains(lines, "Disconnected, as requested") or contains(lines, "User Disconnected"), lines)
+    assert.is_false(contains(lines, "rejected by server"), lines)
+  end)
 end)
 
 -- A chat connection belongs to the profile whose server made it and must close
