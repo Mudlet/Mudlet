@@ -1162,7 +1162,7 @@ QString inputStyleSheet(const ThemeTokens& tokens, const int contentHeight, cons
                   " selection-background-color: %8; selection-color: %9; }")
                       .arg(tokens.field.name(), tokens.text.name(), tokens.border.name(), QString::number(scmRadiusInput))
                       .arg(QString::number(scmInputPaddingVertical), QString::number(scmInputPaddingHorizontal), QString::number(scmInputContentHeight))
-                      .arg(tokens.accent.name(), tokens.accentText.name(), QString::number(scmInputBorderWidth))
+                      .arg(tokens.accentSoft, tokens.accentText.name(), QString::number(scmInputBorderWidth))
             // Qt makes a rule's max-height the widget's maximum at every polish, as it does min-height, and caps the
             // size hint with it, which for a spin box is a few pixels taller than a field's. A multi-line field grows.
             + scoped(singleLineTypes)
