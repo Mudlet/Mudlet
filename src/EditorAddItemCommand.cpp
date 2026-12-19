@@ -574,6 +574,9 @@ void EditorAddItemCommand::remapItemID(int oldID, int newID)
     if (mItemID == oldID) {
         mItemID = newID;
     }
+    if (mContainedItemID == oldID) {
+        mContainedItemID = newID;
+    }
     if (mParentID == oldID) {
         mParentID = newID;
     }
@@ -652,7 +655,7 @@ bool EditorAddItemCommand::mergeWith(const QUndoCommand* other)
     }
 
     const auto* pModify = dynamic_cast<const EditorModifyPropertyCommand*>(other);
-    if (!pModify || pModify->mViewType != mViewType || pModify->mItemID != mItemID) {
+    if (!pModify || pModify->mViewType != mViewType || !addsItem(pModify->mItemID)) {
         return false;
     }
 
@@ -665,7 +668,7 @@ bool EditorAddItemCommand::mergeWith(const QUndoCommand* other)
 
 void EditorAddItemCommand::finishAdding(EditorViewType viewType, int itemID) const
 {
-    if (viewType == mViewType && itemID == mItemID) {
+    if (viewType == mViewType && addsItem(itemID)) {
         mAddFinished = true;
     }
 }

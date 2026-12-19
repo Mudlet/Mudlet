@@ -778,6 +778,8 @@ registerAnonymousEventHandler("mapModeChangeEvent", function(_, mode)
   headlessModes = headlessModes .. mode .. (getMapZoom() and not headlessWithin and "(mapper);" or ";")
 end)
 registerAnonymousEventHandler("mapOpenEvent", function() headlessModes = headlessModes .. "open;" end)
+headlessNewNameModes = ""
+registerAnonymousEventHandler("sysMapModeChanged", function(_, mode) headlessNewNameModes = headlessNewNameModes .. mode .. ";" end)
 headlessArea = addAreaName("Headless Mode Area")
 headlessView = createMapView(headlessArea)
 )lua")));
@@ -786,6 +788,7 @@ headlessView = createMapView(headlessArea)
         QVERIFY(session.setMapViewOnly(true));
         QVERIFY(session.mapViewOnly());
         QCOMPARE(luaGlobalString(session.host(), "headlessModes"), qsl("editing;viewing;"));
+        QCOMPARE(luaGlobalString(session.host(), "headlessNewNameModes"), qsl("editing;viewing;"));
         QCOMPARE(switched.count(), 1);
         QVERIFY(session.runLua(qsl("createMapView(headlessArea)")));
         QCOMPARE(luaGlobalString(session.host(), "headlessModes"), qsl("editing;viewing;"));
@@ -943,6 +946,18 @@ end
         QCOMPARE(mapMouse(), qsl("3.0 2.0 4"));
         QVERIFY(session.runLua(qsl("deleteMap()")));
         QCOMPARE(mapMouse(), qsl("nil the mouse is not over the 2D map"));
+        QVERIFY(session.shutdown(false));
+    }
+
+    void test_deleteMapRaisesSysMapDeleted()
+    {
+        const QString name = qsl("Headless Delete Map Event");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(qsl("mapDeletedCount = 0; registerAnonymousEventHandler('sysMapDeleted', function() mapDeletedCount = mapDeletedCount + 1 end); addRoom(1)")));
+        QVERIFY(session.deleteMap());
+        QCOMPARE(luaGlobalString(session.host(), "mapDeletedCount"), qsl("1"));
         QVERIFY(session.shutdown(false));
     }
 
@@ -1738,6 +1753,125 @@ headlessAudits = tostring(headlessAudits)
         before = audits();
         QVERIFY2(session.loadMapFile(dat), qPrintable(session.errorString()));
         QCOMPARE(audits() - before, 1);
+        QVERIFY(session.shutdown(false));
+    }
+
+    // sysMapLoaded comes after everything else a load changes, as in the GUI, so no draw request follows its handlers
+    void test_aLoadedJsonMapIsAnnouncedOnceBeforeSysMapLoaded()
+    {
+        const QString name = qsl("Headless Map Json Announce");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(twoRoomsLua(qsl("Headless Json Announce"))));
+        QTemporaryDir dir;
+        const QString json = dir.filePath(qsl("announce.json"));
+        QVERIFY2(session.saveMapFile(json), qPrintable(session.errorString()));
+        QVERIFY(session.runLua(qsl(R"lua(
+headlessMapLoads = 0
+registerAnonymousEventHandler("sysMapLoaded", function() headlessMapLoads = headlessMapLoads + 1 end)
+)lua")));
+        // For each time the load is announced, how many sysMapLoaded events came before it
+        QStringList announced;
+        connect(session.host()->mpMap.data(), &TMap::signal_mapLoaded, this, [&announced, &session]() {
+            announced.append(luaGlobalString(session.host(), "headlessMapLoads"));
+        });
+        const bool loaded = session.loadMapFile(json);
+        session.host()->mpMap->disconnect(this);
+        QVERIFY2(loaded, qPrintable(session.errorString()));
+        QCOMPARE(announced.join(QLatin1Char(',')), qsl("0"));
+        QCOMPARE(luaGlobalString(session.host(), "headlessMapLoads"), qsl("1"));
+        QVERIFY(session.shutdown(false));
+    }
+
+    void test_aLoadedXmlMapIsAnnouncedOnceBeforeSysMapLoaded()
+    {
+        const QString name = qsl("Headless Map Xml Announce");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(twoRoomsLua(qsl("Headless Xml Announce"))));
+        QTemporaryDir dir;
+        const QString xml = dir.filePath(qsl("announce.xml"));
+        QFile file(xml);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(R"(<?xml version="1.0" encoding="UTF-8"?>
+<map>
+ <areas>
+  <area id="1" name="Headless Xml Loaded"/>
+ </areas>
+ <rooms>
+  <room id="1" area="1" title="Entrance" environment="2">
+   <coord x="0" y="0" z="0"/>
+  </room>
+ </rooms>
+</map>
+)");
+        file.close();
+        QVERIFY(session.runLua(qsl(R"lua(
+headlessMapLoads = 0
+registerAnonymousEventHandler("sysMapLoaded", function() headlessMapLoads = headlessMapLoads + 1 end)
+)lua")));
+        // For each time the load is announced, whether it shows the player's area and how many sysMapLoaded events came before it
+        QStringList announced;
+        int showRequests = 0;
+        connect(session.host()->mpMap.data(), &TMap::signal_mapLoaded, this, [&announced, &session](const bool showPlayerArea) {
+            announced.append(qsl("%1 after %2").arg(showPlayerArea ? qsl("true") : qsl("false"), luaGlobalString(session.host(), "headlessMapLoads")));
+        });
+        connect(session.host()->mpMap.data(), &TMap::signal_mapperShowRequested, this, [&showRequests]() {
+            ++showRequests;
+        });
+        const bool loaded = session.loadMapFile(xml);
+        session.host()->mpMap->disconnect(this);
+        QVERIFY2(loaded, qPrintable(session.errorString()));
+        QCOMPARE(announced.join(QLatin1Char(',')), qsl("true after 0"));
+        QCOMPARE(showRequests, 1);
+        QCOMPARE(luaGlobalString(session.host(), "headlessMapLoads"), qsl("1"));
+        QVERIFY(session.shutdown(false));
+    }
+
+    // Only the previous map put back is announced, never what the import read before the damage stopped it
+    void test_aDamagedXmlMapLeavesThePreviousMapAndAnnouncesItsReturn()
+    {
+        const QString name = qsl("Headless Map Xml Damaged");
+        QVERIFY(writeProfile(name));
+        THeadlessSession session;
+        QCOMPARE(session.start({.profile = name, .connect = false}), THeadlessSession::StartResult::started);
+        QVERIFY(session.runLua(twoRoomsLua(qsl("Headless Xml Kept"))));
+        QTemporaryDir dir;
+        const QString xml = dir.filePath(qsl("damaged.xml"));
+        QFile file(xml);
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write(R"(<?xml version="1.0" encoding="UTF-8"?>
+<map>
+ <areas>
+  <area id="1" name="Headless Xml Damaged"/>
+ </rooms>
+</map>
+)");
+        file.close();
+        QVERIFY(session.runLua(qsl(R"lua(
+headlessMapLoads = 0
+registerAnonymousEventHandler("sysMapLoaded", function() headlessMapLoads = headlessMapLoads + 1 end)
+)lua")));
+        QStringList announced;
+        int showRequests = 0;
+        connect(session.host()->mpMap.data(), &TMap::signal_mapLoaded, this, [&announced, &session](const bool showPlayerArea) {
+            announced.append(qsl("%1 after %2").arg(showPlayerArea ? qsl("true") : qsl("false"), luaGlobalString(session.host(), "headlessMapLoads")));
+        });
+        connect(session.host()->mpMap.data(), &TMap::signal_mapperShowRequested, this, [&showRequests]() {
+            ++showRequests;
+        });
+        const bool loaded = session.loadMapFile(xml);
+        session.host()->mpMap->disconnect(this);
+        QVERIFY2(!loaded, "a map file with mismatched tags was loaded");
+        QCOMPARE(announced.join(QLatin1Char(',')), qsl("false after 0"));
+        QCOMPARE(showRequests, 1);
+        QCOMPARE(luaGlobalString(session.host(), "headlessMapLoads"), qsl("0"));
+        QVERIFY(session.runLua(qsl(R"lua(
+headlessKept = tostring(roomExists(7) and roomExists(8) and getRoomArea(7) == headlessArea and getAreaTable()["Headless Xml Damaged"] == nil)
+)lua")));
+        QCOMPARE(luaGlobalString(session.host(), "headlessKept"), qsl("true"));
         QVERIFY(session.shutdown(false));
     }
 

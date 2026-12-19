@@ -54,6 +54,7 @@
  */
 
 #include <QDataStream>
+#include <QDockWidget>
 #include <QSaveFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -62,6 +63,8 @@
 #include <QHostAddress>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QLabel>
+#include <QLayout>
 #include <QLineEdit>
 #include <QPointer>
 #include <QProgressDialog>
@@ -384,13 +387,23 @@ private:
 
     void watchMapDownloadEvent() const
     {
-        mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("mapDownloadsSeen = 0\n"
-                                                                 "registerAnonymousEventHandler('sysMapDownloadEvent', function() mapDownloadsSeen = mapDownloadsSeen + 1 end)"));
+        mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("mapDownloadEventsSeen = {}\n"
+                                                                 "for _, name in ipairs({'sysMapLoaded', 'sysMapDownloadEvent', 'sysMapDownloaded'}) do\n"
+                                                                 "  registerAnonymousEventHandler(name, function(event) mapDownloadEventsSeen[#mapDownloadEventsSeen + 1] = event end)\n"
+                                                                 "end"));
     }
 
-    void forgetMapDownloadEvents() const { mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("mapDownloadsSeen = 0")); }
+    void forgetMapDownloadEvents() const { mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("mapDownloadEventsSeen = {}")); }
 
-    bool mapDownloadEventCountIs(const int expected) const { return mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("assert(mapDownloadsSeen == %1)").arg(expected)); }
+    // Each download that loaded raises sysMapLoaded, then the old and the new name of the download event
+    bool mapDownloadEventCountIs(const int expected) const
+    {
+        QStringList events;
+        for (int i = 0; i < expected; ++i) {
+            events << qsl("sysMapLoaded,sysMapDownloadEvent,sysMapDownloaded");
+        }
+        return mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("assert(table.concat(mapDownloadEventsSeen, ',') == '%1')").arg(events.join(QLatin1Char(','))));
+    }
 
     // The parse that follows a download reports its own progress on the same
     // display, so the download's reports are the ones before the cancel button
@@ -571,6 +584,26 @@ private:
             }
         }
         return nullptr;
+    }
+
+    dlgMapper* toolbarMapper() const
+    {
+        QDockWidget* pDock = mudlet::self()->getMainWindowDockWidget(qsl("map_%1").arg(mProfileName));
+        return pDock ? qobject_cast<dlgMapper*>(pDock->widget()) : nullptr;
+    }
+
+    static QString overlayReport(const QFrame* overlay, const QWidget* map)
+    {
+        const QRect box = overlay->geometry();
+        return qsl("the empty state is %1x%2 at %3,%4 (it asks for %5x%6) in a map of %7x%8")
+                .arg(box.width())
+                .arg(box.height())
+                .arg(box.x())
+                .arg(box.y())
+                .arg(overlay->sizeHint().width())
+                .arg(overlay->sizeHint().height())
+                .arg(map->width())
+                .arg(map->height());
     }
 
     // A reply reports its progress no more often than an interval of Qt's own,
@@ -1170,6 +1203,73 @@ private slots:
             offer(location);
             QCOMPARE(pMap->getMmpMapLocation(), location);
         }
+    }
+
+    // The first map the game offers over GMCP downloads by itself, but only into a map with no rooms and only once in
+    // the profile's life, whichever way that went
+    void test_theFirstMapAGameOffersDownloadsItselfIntoAnEmptyMapOnce()
+    {
+        TMap* pMap = mpHost->mpMap.data();
+        const QString decided = MudletApp::getMudletPath(enums::profileDataItemPath, mProfileName, qsl("offeredMapDecided"));
+        const auto forget = [this, decided]() {
+            QFile::remove(decided);
+            mpHost->mOfferedMapDecided = false;
+        };
+        forget();
+        const auto forgetAtEnd = qScopeGuard(forget);
+        mpHost->mEnableGMCP = true;
+        if (!mpHost->mTelnet.isGMCPEnabled()) {
+            mpTelnetServer->sendRaw(QByteArray("\xff\xfb\xc9"));
+            QVERIFY(QTest::qWaitFor(
+                    [this]() {
+                        return mpHost->mTelnet.isGMCPEnabled();
+                    },
+                    5s));
+        }
+        int offers = 0;
+        // A line after the offer, which arrives once the offer has been handled
+        const auto offer = [this, &offers](const QString& path) {
+            const QString line = qsl("offer %1 handled").arg(++offers);
+            mpTelnetServer->sendRaw(QByteArray("\xff\xfa\xc9") + qsl("Client.Map {\"url\": \"%1\"}").arg(mpMapServer->url(path)).toUtf8() + QByteArray("\xff\xf0") + line.toUtf8() + "\r\n");
+            return QTest::qWaitFor(
+                    [this, line]() {
+                        return consoleShows(line);
+                    },
+                    5s);
+        };
+
+        QVERIFY2(runDownload(mpMapServer->url(qsl("/map.xml"))), "the map download never finished");
+        QVERIFY(!pMap->mpRoomDB->isEmpty());
+        mpMapServer->forgetRequests();
+        QVERIFY2(offer(qsl("/mmp.xml")), "the game's offer was never handled");
+        QVERIFY2(!pMap->importRunning(), "an offer replaced a map that has rooms");
+        QVERIFY2(QFile::exists(decided), "an offer to a map with rooms was not taken as the profile's one chance");
+
+        pMap->mapClear();
+        QVERIFY2(offer(qsl("/map.xml")), "the game's next offer was never handled");
+        QVERIFY2(!pMap->importRunning(), "a later offer downloaded by itself after the first had been decided");
+        // As when the decision could not be saved
+        QFile::remove(decided);
+        QVERIFY2(offer(qsl("/mmp.xml")), "the game's next offer was never handled");
+        QVERIFY2(!pMap->importRunning(), "a later offer downloaded by itself once the saved decision was gone");
+
+        forget();
+        QVERIFY2(offer(qsl("/mmp.xml")), "the game's offer was never handled");
+        QVERIFY2(QTest::qWaitFor(
+                         [pMap]() {
+                             return !pMap->importRunning();
+                         },
+                         15s),
+                 "the offered map's download never finished");
+        QCOMPARE(mpMapServer->requestedPaths(), QStringList{qsl("/mmp.xml")});
+        QVERIFY2(consoleShows(qsl("map downloaded and stored")), qPrintable(consoleTextSinceMark()));
+        QCOMPARE(pMap->mpRoomDB->getAreaNamesMap().value(1), qsl("Downloaded Area"));
+        QVERIFY(QFile::exists(decided));
+
+        pMap->mapClear();
+        QVERIFY2(offer(qsl("/map.xml")), "the game's next offer was never handled");
+        QVERIFY2(!pMap->importRunning(), "the offered map downloaded by itself a second time");
+        QCOMPARE(mpMapServer->requestedPaths(), QStringList{qsl("/mmp.xml")});
     }
 
     // The URL a redirect leads to can be the one asked for and more, a token say, which is no more shown than that
@@ -1776,6 +1876,79 @@ private slots:
         QVERIFY2(dialogLivedThroughTheLoad, "the file dialog was deleted while its finished() was still loading the map");
         settleDeferredDeletes();
         QVERIFY2(!dialog, "the file dialog was never deleted");
+    }
+
+    // The toolbar's map dock builds its mapper before the dock has a size, and the 2D map only gets its own once
+    // the dock is shown, so the empty state has to follow that first size or it stays as small as the unlaid map
+    void test_theEmptyStateOfTheToolbarsMapFillsOutOnceTheDockIsShown()
+    {
+        TMap* pMap = mpHost->mpMap.data();
+        pMap->mapClear();
+        // An area change still queued would reposition the empty state by itself, after the dock is shown
+        qApp->processEvents();
+        mudlet::self()->slot_showMapperDialog();
+        dlgMapper* pMapper = toolbarMapper();
+        QVERIFY2(pMapper, "the main toolbar's map action built no map dock");
+        auto* overlay = pMapper->findChild<QFrame*>(qsl("emptyStateOverlay"));
+        QVERIFY2(overlay, "the mapper has no empty-state overlay");
+        QTRY_VERIFY2(overlay->isVisible(), "the empty map in the toolbar's dock shows no empty state");
+
+        T2DMap* p2dMap = pMapper->mp2dMap;
+        QVERIFY2(p2dMap->width() >= overlay->sizeHint().width() + 20 && p2dMap->height() >= overlay->sizeHint().height() + 20,
+                 qPrintable(qsl("the map in the dock is only %1x%2, too small to show the empty state at its own size").arg(p2dMap->width()).arg(p2dMap->height())));
+        QVERIFY2(p2dMap->rect().contains(overlay->geometry()), qPrintable(overlayReport(overlay, p2dMap)));
+        QVERIFY2(overlay->width() >= overlay->sizeHint().width(), qPrintable(overlayReport(overlay, p2dMap)));
+        QCOMPARE(overlay->layout()->contentsMargins(), QMargins(20, 16, 20, 16));
+        QCOMPARE(overlay->layout()->spacing(), 10);
+        auto* label = overlay->findChild<QLabel*>();
+        QVERIFY2(label && label->isVisible(), "the empty state left out its text in a map with room for it");
+    }
+
+    // The starter UI's map section leaves the 2D map about 155x120, which is smaller than the empty state with all
+    // three of its buttons; it has to give up room around them rather than cut them off or start above the map
+    void test_theEmptyStateFitsAMapAsSmallAsTheStarterUisMapSection()
+    {
+        TMap* pMap = mpHost->mpMap.data();
+        pMap->mapClear();
+        dlgMapper* pMapper = toolbarMapper();
+        if (!pMapper) {
+            mudlet::self()->slot_showMapperDialog();
+            pMapper = toolbarMapper();
+        }
+        QVERIFY2(pMapper, "the main toolbar's map action built no map dock");
+        auto* overlay = pMapper->findChild<QFrame*>(qsl("emptyStateOverlay"));
+        QVERIFY2(overlay, "the mapper has no empty-state overlay");
+        T2DMap* p2dMap = pMapper->mp2dMap;
+        const auto unfixed = qScopeGuard([p2dMap]() {
+            p2dMap->setMinimumSize(0, 0);
+            p2dMap->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+        });
+        p2dMap->setFixedSize(155, 120);
+        pMap->setMmpMapLocation(mpMapServer->url(qsl("/mmp.xml")));
+        QTRY_COMPARE(p2dMap->size(), QSize(155, 120));
+        QTRY_VERIFY2(overlay->isVisible(), "the empty map shows no empty state");
+        QPushButton* downloadButton = emptyStateDownloadButton(overlay);
+        QVERIFY2(downloadButton && !downloadButton->isHidden(), "the empty state does not offer the game's map, so it has only two buttons to fit");
+
+        QTRY_VERIFY2(p2dMap->rect().contains(overlay->geometry()), qPrintable(overlayReport(overlay, p2dMap)));
+        const auto buttons = overlay->findChildren<QPushButton*>();
+        for (QPushButton* button : buttons) {
+            const QRect onMap(button->mapTo(p2dMap, QPoint(0, 0)), button->size());
+            QVERIFY2(p2dMap->rect().contains(onMap), qPrintable(qsl("\"%1\" is not all inside the map; %2").arg(button->text(), overlayReport(overlay, p2dMap))));
+            QVERIFY2(button->width() >= button->sizeHint().width(), qPrintable(qsl("\"%1\" is too narrow for its text; %2").arg(button->text(), overlayReport(overlay, p2dMap))));
+        }
+        auto* label = overlay->findChild<QLabel*>();
+        QVERIFY(label);
+        if (label->isVisible()) {
+            QVERIFY2(label->height() >= label->heightForWidth(label->width()), qPrintable(qsl("the empty state's text is cut off; %1").arg(overlayReport(overlay, p2dMap))));
+        }
+
+        // and once the map has room again it looks as it always did
+        p2dMap->setFixedSize(300, 250);
+        QTRY_COMPARE(p2dMap->size(), QSize(300, 250));
+        QTRY_COMPARE(overlay->layout()->contentsMargins(), QMargins(20, 16, 20, 16));
+        QVERIFY2(label->isVisible(), "the empty state's text did not come back once the map had room for it");
+        QVERIFY2(p2dMap->rect().contains(overlay->geometry()), qPrintable(overlayReport(overlay, p2dMap)));
     }
 };
 

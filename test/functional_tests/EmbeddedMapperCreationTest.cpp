@@ -39,12 +39,10 @@
 #include <QPointer>
 #include <QRhiWidget>
 #include <QScopeGuard>
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QVBoxLayout>
 #include <QWindow>
 #include <QtTest/QtTest>
-#include <chrono>
 
 #include "MudletApp.h"
 #include "PortableModeTestHelper.h"
@@ -55,7 +53,6 @@
 #include "TMap.h"
 #include "TRoomDB.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgConnectionProfiles.h"
 #include "dlgMapper.h"
 #if defined(INCLUDE_3DMAPPER)
@@ -64,8 +61,6 @@
 #include "mudlet.h"
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 class EmbeddedMapperCreationTest : public QObject
 {
@@ -185,13 +180,12 @@ private slots:
             QFAIL("No active host available for the test.");
         }
 
-        QSignalSpy connectionSpy(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        if (!connectionSpy.wait(2s)) {
+        if (!TestProfile::waitForConnection(mpHost)) {
             QFAIL("Could not connect with the host.");
         }
 
         QVERIFY(mpHost->mainConsoleView());
-        watchMapOpenEvent();
+        watchMapEvents();
     }
 
     void cleanup()
@@ -223,6 +217,7 @@ private slots:
         QVERIFY(mpHost->mainConsoleView()->mpMapper);
 
         QVERIFY2(mapOpenEventCountIs(1), "createMapper() did not raise mapOpenEvent exactly once for an already-loaded map");
+        QVERIFY2(mapEventsAre(qsl("mapOpenEvent,sysMapWindowOpened")), "createMapper() raised sysMapLoaded for a map that was already loaded");
 
         auto* pComboBox = mpHost->mainConsoleView()->mpMapper->comboBox_showArea;
         QCOMPARE(pComboBox->count(), 2); // the hidden default area is still in the constructor's fill
@@ -604,35 +599,40 @@ private slots:
     void test_theEmbeddedMapperSurvivesTheToolbarMapDockClosing()
     {
         // The toolbar refuses to build a dock over an existing embedded
-        // mapper, so the dock has to predate it. Once both exist, toggling the
-        // dock visible repoints TMap::mpMapper at the dock's own mapper, and
-        // hiding it again has to hand the map back to the embedded one.
+        // mapper, so the dock has to predate it. createMapper() then closes
+        // that dock for good, and the button shows and hides the embedded
+        // mapper rather than leaving the profile with two maps.
+        mudlet::self()->show();
         mudlet::self()->slot_showMapperDialog();
         const QString mapKey = qsl("map_%1").arg(mHostname);
-        QDockWidget* pDock = mudlet::self()->getMainWindowDockWidget(mapKey);
+        QPointer<QDockWidget> pDock = mudlet::self()->getMainWindowDockWidget(mapKey);
         QVERIFY2(pDock, "the toolbar action created no map dock, so this case covers nothing");
+        QPointer<QWidget> pDockMapper = pDock->widget();
+        QCOMPARE(mpHost->mpMap->mapper(), qobject_cast<dlgMapper*>(pDockMapper.data()));
 
         auto [created, message] = mpHost->mainConsoleView()->createMapper(QString(), 0, 0, 300, 300);
         QVERIFY2(created, qPrintable(message));
         dlgMapper* pEmbedded = mpHost->mainConsoleView()->mpMapper.data();
         QVERIFY2(pEmbedded, "createMapper() left no embedded mapper to lose");
         QCOMPARE(mpHost->mpMap->mapper(), pEmbedded);
+        QVERIFY2(!mudlet::self()->getMainWindowDockWidget(mapKey), "the toolbar's map dock is still there beside the embedded mapper");
 
-        // Toggle the dock off and on again through the toolbar entry point:
-        // showing it is what takes TMap::mpMapper over.
-        mudlet::self()->slot_showMapperDialog();
-        qApp->processEvents();
-        mudlet::self()->slot_showMapperDialog();
-        qApp->processEvents();
-        QVERIFY2(mpHost->mpMap->mapper() != pEmbedded, "the dock did not take the map over, so restoring it below would prove nothing");
-        QVERIFY2(frontendFollowsMapper(), "the dock took the map over but core code still drives the embedded mapper");
-
-        mudlet::self()->slot_showMapperDialog();
-        qApp->processEvents();
-
+        // deleteLater() posts a DeferredDelete that processEvents() will not deliver at loop level 0
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY2(pDock.isNull(), "the toolbar's map dock was forgotten rather than destroyed");
+        QVERIFY2(pDockMapper.isNull(), "the toolbar's map dock's own mapper outlived it");
         QVERIFY2(mpHost->mpMap->mapper(), "closing the toolbar map dock left the map with no mapper at all, so nothing redraws it");
         QCOMPARE(mpHost->mpMap->mapper(), pEmbedded);
         QVERIFY2(frontendFollowsMapper(), "the map went back to the embedded mapper but core code still drives the dock's");
+
+        qApp->processEvents();
+        QVERIFY2(mpHost->mapperShown(), "the embedded mapper is not on screen, so the button below cannot be seen to hide it");
+        mudlet::self()->slot_showMapperDialog();
+        QVERIFY2(!mpHost->mapperShown(), "the toolbar map action did not hide the embedded mapper");
+        mudlet::self()->slot_showMapperDialog();
+        QVERIFY2(mpHost->mapperShown(), "the toolbar map action did not show the embedded mapper again");
+        QVERIFY2(!mudlet::self()->getMainWindowDockWidget(mapKey), "the toolbar map action built its map dock again over the embedded mapper");
+        QCOMPARE(mpHost->mpMap->mapper(), pEmbedded);
     }
 
     // A map widget that was opened and closed again used to refuse createMapper()
@@ -715,12 +715,13 @@ private slots:
         QVERIFY(!mpHost->mainConsoleView()->mpDockableMapWidget);
         QVERIFY(mpHost->mainConsoleView()->mpMapper);
         QCOMPARE(mpHost->mpMap->mapper(), mpHost->mainConsoleView()->mpMapper.data());
+        QVERIFY2(!mudlet::self()->getMainWindowDockWidget(qsl("map_%1").arg(mHostname)), "the main window map dock is still there beside the embedded mapper");
 
-        // and closing the main window dock hands the map to the embedded mapper
-        // rather than to the dock that is now gone
+        // and the map button, which toggles the embedded mapper now, leaves the
+        // map with it rather than with either dock that is now gone
         mudlet::self()->slot_showMapperDialog();
         qApp->processEvents();
-        QVERIFY2(mpHost->mpMap->mapper(), "closing the main window map dock left the map with no mapper at all");
+        QVERIFY2(mpHost->mpMap->mapper(), "the map button left the map with no mapper at all");
         QCOMPARE(mpHost->mpMap->mapper(), mpHost->mainConsoleView()->mpMapper.data());
     }
 
@@ -847,6 +848,42 @@ private slots:
         QVERIFY(mpHost->mainConsoleView()->mpMapper);
 
         QVERIFY2(mapOpenEventCountIs(1), "createMapper() did not raise mapOpenEvent exactly once for a first-run profile");
+        QVERIFY2(mapEventsAre(qsl("mapOpenEvent,sysMapWindowOpened")), "createMapper() raised sysMapLoaded with no map file to load");
+    }
+
+    // The map the profile saved last, loaded because nothing was in memory: sysMapLoaded comes once the map
+    // is in place, before the window opening is announced
+    void test_createMapperLoadsTheSavedMap()
+    {
+        TMap* pMap = mpHost->mpMap.data();
+        QVERIFY(pMap->mpRoomDB->addArea(mPlayerAreaName) > 0);
+        QVERIFY(pMap->addRoom(1));
+        QVERIFY(mpHost->saveMapFile(QString()));
+        pMap->mapClear();
+        QVERIFY(pMap->mpRoomDB->isEmpty());
+
+        auto [created, message] = mpHost->mainConsoleView()->createMapper(QString(), 0, 0, 300, 300);
+        QVERIFY2(created, qPrintable(message));
+        QVERIFY2(pMap->mpRoomDB->getRoom(1), "createMapper() did not load the profile's saved map");
+        QVERIFY2(mapEventsAre(qsl("sysMapLoaded,mapOpenEvent,sysMapWindowOpened")), "createMapper() did not raise sysMapLoaded once, before the window events");
+    }
+
+    // The same for the map widget, which loads through Host::loadMapForNewMapper() before its dock is shown;
+    // sysMapLoaded waits for the dock, so a handler finds the map on screen
+    void test_openMapWidgetLoadsTheSavedMap()
+    {
+        TMap* pMap = mpHost->mpMap.data();
+        QVERIFY(pMap->addRoom(1));
+        QVERIFY(mpHost->saveMapFile(QString()));
+        pMap->mapClear();
+        QVERIFY(pMap->mpRoomDB->isEmpty());
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("registerAnonymousEventHandler('sysMapLoaded', function() mapWidgetShownOnLoad = getMapWidgetGeometry() ~= nil end)")));
+
+        auto [opened, message] = mpHost->openMapWidget(QString(), -1, -1, -1, -1);
+        QVERIFY2(opened, qPrintable(message));
+        QVERIFY2(pMap->mpRoomDB->getRoom(1), "openMapWidget() did not load the profile's saved map");
+        QVERIFY2(mapEventsAre(qsl("sysMapLoaded,mapOpenEvent,sysMapWindowOpened")), "openMapWidget() did not raise sysMapLoaded once, before the window events");
+        QVERIFY2(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("assert(mapWidgetShownOnLoad == true)")), "sysMapLoaded fired before the map widget was on screen");
     }
 
     // The main toolbar map button runs mudlet::slot_showMapperDialog(). With a
@@ -866,6 +903,62 @@ private slots:
         QVERIFY2(!mudlet::self()->findChild<QDockWidget*>(qsl("dockMap_%1_main").arg(mHostname)), "the toolbar map action built a competing main window map dock over an embedded mapper");
         QCOMPARE(mpHost->mpMap->mapper(), mpHost->mainConsoleView()->mpMapper.data());
         QVERIFY2(mapOpenEventCountIs(1), "the toolbar map action raised mapOpenEvent over an existing embedded mapper");
+    }
+
+    // A script cannot destroy the embedded mapper widget, so deleting the
+    // Geyser.Mapper that put it on screen has to shrink it out of sight, and the
+    // next Geyser.Mapper has to be able to bring it back.
+    void test_deletingAnEmbeddedGeyserMapperTakesTheMapOffTheScreen()
+    {
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("__mapper = Geyser.Mapper:new({name = 'emcDeleted', x = 20, y = 30, width = 300, height = 200})")));
+        const QPointer<dlgMapper> pMapper = mpHost->mainConsoleView()->mpMapper;
+        QVERIFY2(pMapper, "Geyser.Mapper made no embedded mapper, so deleting it proves nothing");
+        QVERIFY2(pMapper->geometry() == QRect(20, 30, 300, 200), "the embedded mapper is not where Geyser.Mapper put it, so this covers nothing");
+
+        QVERIFY2(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("__mapper:delete()")), "deleting an embedded Geyser.Mapper raised a Lua error");
+        QVERIFY2(pMapper, "deleting the Geyser.Mapper destroyed the embedded mapper widget, which the next one needs");
+        QVERIFY2(pMapper->size() == QSize(0, 0),
+                 qPrintable(qsl("the map is still on screen at %1x%2 after the Geyser.Mapper that put it there was deleted").arg(pMapper->width()).arg(pMapper->height())));
+
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("__mapper = Geyser.Mapper:new({name = 'emcAgain', x = 40, y = 50, width = 250, height = 150})")));
+        QCOMPARE(mpHost->mainConsoleView()->mpMapper.data(), pMapper.data());
+        QVERIFY2(pMapper->geometry() == QRect(40, 50, 250, 150), "a new Geyser.Mapper did not bring the map back after the last one was deleted");
+    }
+
+    // Geyser.Container:delete() deletes a user window's children before the
+    // window itself, so the mapper is hidden while its window is still there,
+    // and the widget goes with the window once the deferred delete runs.
+    void test_deletingAUserWindowWithAnEmbeddedMapperInIt()
+    {
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("__window = Geyser.UserWindow:new({name = 'emcWindow', x = 20, y = 20, width = 400, height = 300})\n"
+                                                                         "__mapper = Geyser.Mapper:new({name = 'emcInWindow', x = 0, y = 0, width = '100%', height = '100%'}, __window)")));
+        const QPointer<dlgMapper> pMapper = mpHost->mainConsoleView()->mpMapper;
+        QVERIFY2(pMapper, "Geyser.Mapper made no embedded mapper in the user window, so deleting the window proves nothing");
+        QVERIFY2(!pMapper->size().isEmpty(), "the embedded mapper in the user window has no size, so this covers nothing");
+
+        QVERIFY2(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("__window:delete()")), "deleting a user window with an embedded mapper in it raised a Lua error");
+        QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+        QVERIFY2(!mpHost->mainConsoleView()->mpMapper, "the embedded mapper outlived the user window it was in");
+        QVERIFY2(!mpHost->mpMap->mapper(), "the map still names a mapper after the only one went with its user window");
+        QVERIFY2(frontendFollowsMapper(), "core code still drives the embedded mapper that went with its user window");
+    }
+
+    // A Geyser.Mapper refused while the map window was on screen never placed the
+    // embedded mapper. Deleting it after that window was closed must not make an
+    // embedded mapper nobody asked for, which would also take the map window away.
+    void test_deletingAGeyserMapperThatWasRefusedLeavesTheMapWindowAlone()
+    {
+        auto [opened, openMessage] = mpHost->openMapWidget(QString(), -1, -1, -1, -1);
+        QVERIFY2(opened, qPrintable(openMessage));
+        QVERIFY(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("__mapper = Geyser.Mapper:new({name = 'emcRefused', x = 20, y = 30, width = 300, height = 200})")));
+        QVERIFY2(!mpHost->mainConsoleView()->mpMapper, "Geyser.Mapper made an embedded mapper over an open map window, so this covers nothing");
+
+        auto [closed, closeMessage] = mpHost->closeMapWidget();
+        QVERIFY2(closed, qPrintable(closeMessage));
+        QVERIFY2(mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("__mapper:delete()")), "deleting a refused Geyser.Mapper raised a Lua error");
+
+        QVERIFY2(mpHost->mainConsoleView()->mpDockableMapWidget, "deleting a Geyser.Mapper that never placed the embedded mapper took the closed map window away");
+        QVERIFY2(!mpHost->mainConsoleView()->mpMapper, "deleting a Geyser.Mapper that never placed the embedded mapper made one");
     }
 
     // The Toolbox map entry's label is recomputed as the menu opens so that it
@@ -891,13 +984,31 @@ private slots:
     }
 
 private:
-    void watchMapOpenEvent()
+    void watchMapEvents()
     {
-        mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("mapOpenSeen = 0\n"
-                                                                 "registerAnonymousEventHandler('mapOpenEvent', function() mapOpenSeen = mapOpenSeen + 1 end)"));
+        mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("mapEventsSeen = {}\n"
+                                                                 "for _, name in ipairs({'mapOpenEvent', 'sysMapWindowOpened', 'sysMapLoaded'}) do\n"
+                                                                 "  registerAnonymousEventHandler(name, function(event) mapEventsSeen[#mapEventsSeen + 1] = event end)\n"
+                                                                 "end"));
     }
 
-    bool mapOpenEventCountIs(const int expected) const { return mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("assert(mapOpenSeen == %1)").arg(expected)); }
+    // Each opening raises the old name and then, straight after it, the new one
+    bool mapOpenEventCountIs(const int expected) const
+    {
+        return mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("local opened = 0\n"
+                                                                        "for i, event in ipairs(mapEventsSeen) do\n"
+                                                                        "  if event == 'mapOpenEvent' then\n"
+                                                                        "    assert(mapEventsSeen[i + 1] == 'sysMapWindowOpened')\n"
+                                                                        "    opened = opened + 1\n"
+                                                                        "  elseif event == 'sysMapWindowOpened' then\n"
+                                                                        "    assert(mapEventsSeen[i - 1] == 'mapOpenEvent')\n"
+                                                                        "  end\n"
+                                                                        "end\n"
+                                                                        "assert(opened == %1)")
+                                                                            .arg(expected));
+    }
+
+    bool mapEventsAre(const QString& expected) const { return mpHost->getLuaInterpreter()->compileAndExecuteScript(qsl("assert(table.concat(mapEventsSeen, ',') == '%1')").arg(expected)); }
 
     void deleteProfileDirectory() const { TestProfile::removeProfileDirectory(mHostname); }
 };

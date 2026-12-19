@@ -3,8 +3,7 @@
 
 /***************************************************************************
  *   Copyright (C) 2017 by WackyWormer - WackyWormer@hotmail.com           *
- *   Copyright (C) 2017, 2019-2020, 2022 by Stephen Lyons                  *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2017, 2019-2020, 2022 by Stephen Lyons - slysven1@pm.me *
  *   Copyright (C) 2017, 2021 by Vadim Peretokin - vperetokin@gmail.com    *
  *   Copyright (C) 2019 by Mike Conley - sousesider@gmail.com              *
  *   Copyright (C) 2023 by Geert Konijnendijk - geert@konijnendijk.info    *
@@ -36,6 +35,7 @@
 #include <QStringList>
 
 class QNetworkRequest;
+class QRegularExpression;
 class QTranslator;
 class QUrl;
 
@@ -157,6 +157,7 @@ public:
     // name a folder of its own and have none of the characters sanitizeForPath() rewrites, which
     // CredentialManager::generateFilePath() refuses, so its password could never be stored.
     static const QString scmAllowedProfileNameChars;
+    static const QRegularExpression scmUnusableProfileNameChars;
     static QChar firstInvalidProfileNameChar(const QString& name);
     static bool profileNameUsableAsIs(const QString& name);
     static bool gamePortUsable(int port) { return port >= 1 && port <= 65535; }
@@ -259,6 +260,10 @@ public:
     // something to read off the suffix.
     static const QString& buildSuffix();
     static const QString& scmVersion();
+    // The name game servers are told, "Mudlet" unless an app that embeds Mudlet has set its own
+    // (THeadlessSession::setClientName()); TTYPE and NEW-ENVIRON send it in capitals, as desktop always has
+    static bool setClientName(const QString& name);
+    static QString clientName();
     static bool release();
     static bool publicTest();
     static bool development();

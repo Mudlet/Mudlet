@@ -26,7 +26,6 @@
  */
 
 #include <QMovie>
-#include <QSignalSpy>
 #include <QStringConverter>
 #include <QSvgRenderer>
 #include <QTemporaryDir>
@@ -42,7 +41,6 @@
 #include "TLuaInterpreter.h"
 #include "TMainConsole.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
@@ -207,8 +205,7 @@ private slots:
             QFAIL("No active host available for the test.");
         }
 
-        QSignalSpy connected(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        if (!connected.wait(2s)) {
+        if (!TestProfile::waitForConnection(mpHost)) {
             QFAIL("Could not connect with the host.");
         }
 

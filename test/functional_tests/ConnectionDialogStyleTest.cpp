@@ -190,6 +190,31 @@ private slots:
         // corner is outside the rounded rectangle and reads what lies behind it
         QPlainTextEdit* pField = pDialog->mud_description_textedit;
         QVERIFY2(pField->isVisible() && pField->width() > 4 * uiDesign::scmRadiusInput, "the description field is not on show to be read");
+
+        // The field's own frame is the box's only one: a frame drawn by the box would inset the field from its edges
+        QWidget* pBox = pDialog->informationArea;
+        const QRect fieldInBox(pField->mapTo(pBox, QPoint(0, 0)), pField->size());
+        QVERIFY2(fieldInBox.left() == 0 && fieldInBox.right() == pBox->width() - 1 && fieldInBox.bottom() == pBox->height() - 1,
+                 qPrintable(qsl("the description field sits at %1,%2 %3x%4 inside a %5x%6 information box, so the box draws a frame of its own round the field's")
+                                    .arg(fieldInBox.x())
+                                    .arg(fieldInBox.y())
+                                    .arg(fieldInBox.width())
+                                    .arg(fieldInBox.height())
+                                    .arg(pBox->width())
+                                    .arg(pBox->height())));
+        QLabel* pTitle = pDialog->label_information;
+        QVERIFY2(pTitle->isVisible() && !pTitle->text().isEmpty(), "the information box shows no title");
+        const QColor titleInk = pTitle->palette().color(QPalette::WindowText);
+        QVERIFY2(titleInk.rgb() == tokens.mutedText.rgb(),
+                 qPrintable(qsl("the information box's title is drawn in %1, not the muted %2 the form's other labels take").arg(titleInk.name(), tokens.mutedText.name())));
+        const QPoint titleAt = pTitle->mapTo(pDialog, QPoint(pTitle->contentsRect().left(), 0));
+        const QPoint fieldAt = pField->mapTo(pDialog, QPoint(0, 0));
+        QVERIFY2(titleAt.x() == fieldAt.x() && titleAt.y() < fieldAt.y(),
+                 qPrintable(qsl("the information box's title starts at %1,%2 and the field at %3,%4: the title should sit above the field, on its left edge")
+                                    .arg(titleAt.x())
+                                    .arg(titleAt.y())
+                                    .arg(fieldAt.x())
+                                    .arg(fieldAt.y())));
         const QImage shot = pDialog->grab().toImage();
         const qreal ratio = shot.devicePixelRatio();
         const auto readAt = [&](const QPoint& inField) {
@@ -237,6 +262,16 @@ private slots:
         QVERIFY2(carried.contains(qsl("copyProfile")) && carried.contains(qsl("copyProfileSettingsOnly")),
                  qPrintable(qsl("the Copy button no longer carries both of its actions, so the accessible names set on their widget have nowhere to land: it holds %1").arg(carried.join(qsl(", ")))));
 
+        QVERIFY2(pDialog->new_profile_button->property(uiDesign::scmProp_menuButton).toBool(), "the New button does not say it is a tool button standing on a form as a button, so no rule reaches it");
+        QCOMPARE(pDialog->new_profile_button->popupMode(), QToolButton::MenuButtonPopup);
+        QMenu* pNewMenu = pDialog->new_profile_button->menu();
+        QVERIFY2(pNewMenu, "the New button carries no menu of its own, so Import has nowhere to be offered");
+        QStringList newRows;
+        for (const QAction* pAction : pNewMenu->actions()) {
+            newRows << pAction->objectName();
+        }
+        QCOMPARE(newRows, (QStringList{qsl("newProfile"), qsl("importProfiles")}));
+
         // Asked of the style rather than clicked: a popup menu on macOS runs an
         // event loop of its own that a test cannot get back out of
         QStyleOptionToolButton copyOption;
@@ -275,7 +310,7 @@ private slots:
 
         // A platform bevel is a gradient that lands nowhere near this tone; the
         // top edge's middle is a straight run of the line, not its rounded corner
-        QPushButton* pNew = pDialog->new_profile_button;
+        QToolButton* pNew = pDialog->new_profile_button;
         QVERIFY2(pNew->isVisible() && pNew->width() > 8, "the New button is not on show to be measured");
         const QImage shot = pDialog->grab().toImage();
         const qreal shotRatio = shot.devicePixelRatio();

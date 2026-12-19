@@ -44,6 +44,7 @@ class QLabel;
 class QLayout;
 class QLineEdit;
 class QListWidget;
+class QMenu;
 class QObject;
 class QPainter;
 class QPalette;
@@ -74,6 +75,9 @@ inline constexpr char scmProp_aboutCardPlain[] = "aboutCardPlain";
 inline constexpr char scmProp_menuButton[] = "uiMenuButton";
 // Opt-in, and never on two buttons of one window: two lit buttons tell the reader nothing
 inline constexpr char scmProp_primaryButton[] = "uiPrimaryButton";
+// On a menu entry whose switched-on pictures carry the outline that marks it, which MudletProxyStyle then has Fusion and
+// the Windows styles draw with no sunken panel behind it
+inline constexpr char scmProp_outlinedMenuGlyph[] = "uiOutlinedMenuGlyph";
 
 // Every surface is mixed from the palette, so a theme change moves them all together; the depth model is
 // "Three tones of depth" in docs/design-language.md.
@@ -81,6 +85,8 @@ struct ThemeTokens
 {
     QColor text;
     QColor accent;
+    // Every keyboard-focus frame: the accent is the platform's, and can be a pastel that reads as no line at all
+    QColor focus;
     // Off the palette rather than MudletApp::darkMode(), so a dark system theme
     // under "follow the system" gets the dark treatment too
     bool darkPage = false;
@@ -124,6 +130,11 @@ inline constexpr qreal scmStateHue_update = 0.34;
 inline constexpr qreal scmStateHue_error = 0.01;
 QColor stateColor(const qreal hue, const bool darkPage);
 
+// The same green as scmStateHue_update today, but named apart so either can move without the other
+inline constexpr qreal scmHeadingHue = 0.34;
+// scmHeadingHue walked to scmTextMinimumRatio on surface
+QColor sectionHeadingInk(const ThemeTokens& tokens, const QColor& surface);
+
 // Walked off the separator, the darkest surface any error ink sits on; a caller on a lighter surface walks it on
 // with readableOn() against that surface.
 QColor errorInk(const ThemeTokens& tokens);
@@ -161,6 +172,10 @@ QString itemRowStyleSheet(const QString& viewSelector, const ThemeTokens& tokens
 
 // Separate from choiceStyleSheet() only because a view's indicator is a sub-control of the view
 QString itemCheckMarkStyleSheet(const QString& viewSelector, const ThemeTokens& tokens);
+
+// A table on the field's surface, hairline and corner, its header in the chrome's muted words over a separator, its
+// chosen row in the accent's wash, and chevrons for the sort indicator
+QString tableStyleSheet(const QString& viewSelector, const ThemeTokens& tokens);
 
 // Empty where the chevrons could not be cached: a rule aimed at a missing file draws nothing, leaving no handle to
 // fold a group by.
@@ -245,6 +260,14 @@ QString disclosureButtonStyleSheet(const QString& buttonSelector, const ThemeTok
 
 // Follow with letPopupsTakeTheFieldsCorner() on the same container; a menu built on demand gets both before exec().
 QString menuStyleSheet(const ThemeTokens& tokens, const QString& selectorPrefix = QString());
+// menuStyleSheet()'s wash behind a switched-on entry's glyph alone, for menus whose rows a script's sheet draws. Its
+// outline is walked to read on the rows as menuRowFill() reads them, at rest and under the pointer
+QString menuIconWashStyleSheet(const ThemeTokens& tokens, const QColor& rowFill, const QColor& chosenRowFill);
+// That outline alone, for a script's sheet with an icon rule for every entry, which would wash none of them or all
+QString menuIconOutlineStyleSheet(const ThemeTokens& tokens, const QColor& rowFill, const QColor& chosenRowFill);
+// What the menu's style fills a row with, under the pointer when chosen. Qt has no way to read what a script's sheet
+// gives QMenu::item, so a blank row is drawn and read
+QColor menuRowFill(QMenu* pMenu, const bool chosen);
 
 inline constexpr int scmNoticeGlyphSize = 20;
 inline constexpr int scmNoticePaddingHorizontal = 10;
@@ -271,12 +294,14 @@ inline constexpr int scmTabUnderlineAir = 6;
 inline constexpr int scmTabPaddingBottom = scmTabUnderlineAir + scmTabUnderlineWidth;
 // Trailing, so the first word starts on the edge of what is under the strip
 inline constexpr int scmTabGap = 18;
-// A profile tab leads with this much of the gap, which puts the first name where it has always stood
+// A profile tab leads with this much of the gap; at its measured width that puts the first name where it has always stood
 inline constexpr int scmTabStripInset = scmTabPaneInset;
 inline constexpr int scmTabCloseBoxSize = 14;
 inline constexpr int scmTabCloseGlyphSize = 8;
 // What QTabBar::tabSizeHint() adds for a tab button, so the cross stands this far after the word
 inline constexpr int scmTabCloseGap = 4;
+// The air between the profile strip's cross's hover wash and the lines over and under the tab's surface
+inline constexpr int scmTabCloseWashInset = 3;
 inline constexpr QFont::Weight scmTabChosenWeight = QFont::DemiBold;
 
 // Call prepareTabStrip() on the bar too, and leave these rules out of every sheet that reaches it while that answers
@@ -289,6 +314,11 @@ QString tabBarStyleSheet(const QString& tabWidgetSelector, const ThemeTokens& to
 // A script's sheet that names QTabBar takes a strip's tabs whole: the application's, or the one on pScriptSheetHolder,
 // the widget a profile's sheet is set on. Mudlet's own sheets never go on that widget, or their rules would count.
 bool scriptSheetTakesTheTabs(const QWidget* pScriptSheetHolder);
+
+// Whether a script's sheet naming className reaches the widgets under pSheetTarget: the application's, or one set on
+// any widget above it, across window edges. Design rules for that class set on pSheetTarget itself would outrank it
+// whatever its selectors, so leave them out while this answers true. Mudlet's own sheets above pSheetTarget would count.
+bool scriptSheetTakes(const QString& className, const QWidget* pSheetTarget);
 
 // Answers whether the design draws the strip; false while a script's sheet takes the tabs, and the bar is then put
 // back as it was. Qt carries a sheet into a window from every widget above it, so that sheet is looked for on the
@@ -320,6 +350,9 @@ inline constexpr int scmColourWellHeight = 22;
 inline constexpr int scmInputPaddingVertical = 2;
 inline constexpr int scmInputPaddingHorizontal = 6;
 inline constexpr int scmInputBorderWidth = 1;
+// Wider than the hairline: an unticked mark's outline already stands near 3:1, where the focus colour is walked to.
+// The extra width comes out of the padding, so nothing moves
+inline constexpr int scmFocusBorderWidth = 2;
 inline constexpr int scmInputHeight = scmInputContentHeight + 2 * (scmInputPaddingVertical + scmInputBorderWidth);
 // scmInputContentHeight, or the tallest line of pWidget's font and the fonts of the single-line controls under it
 // that are not held to a height of their own, so a larger font is not clipped
@@ -334,6 +367,22 @@ inline constexpr int scmInputStepperWidth = 16;
 // A window drawing its own split button pads its words clear of this itself: no selector can ask whether a button
 // carries a menu.
 inline constexpr int scmInputDropDownWidth = 18;
+
+inline constexpr int scmIconButtonGlyphSize = 16;
+// Puts the glyph in the middle of a square a field's height
+inline constexpr int scmIconButtonInset = (scmInputHeight - scmIconButtonGlyphSize) / 2;
+
+// A button that is a glyph and no word, drawn with no face: a frame round a glyph this small reads as a second
+// control. Focus draws the focus frame round it, out of the padding, so the glyph holds still; a checkable one that is
+// switched on stands on accentSoft. The caller fixes the size and re-inks the glyph on every restyle.
+QString iconButtonStyleSheet(const QString& buttonSelector, const ThemeTokens& tokens, const int inset = scmIconButtonInset);
+
+// A find bar's field and glyph buttons stand scmFindBarSpacing apart on a card padded by scmFindBarPadding
+inline constexpr int scmFindBarSpacing = 4;
+inline constexpr int scmFindBarPadding = 6;
+// The main window's foot parts its field, buttons and readout by less: its eight gaps are part of the window's least
+// width, and two pixels still keep the fills of two switched-on neighbours apart
+inline constexpr int scmConsoleFootSpacing = 2;
 
 // Spin boxes standing one above another and holding the same kind of number, an opacity or a diameter: one fixed
 // size for all of them, each value right-aligned so the suffixes line up down the column, and inset from the
@@ -405,6 +454,14 @@ QString highlightTextOf(const QWidget* pWidget);
 
 // One ideograph is a word, one Latin letter is not: a lone letter matches most of the dialog
 bool wordEnoughToSearch(const QStringList& needles);
+
+// The folded words of a query to match. A one- or two-letter Latin, Greek or Cyrillic word ("at", "to") is
+// dropped unless nothing longer is left: as a substring it matches inside most of the dialog's text.
+QStringList searchNeedles(const QString& query);
+
+// A Latin, Greek or Cyrillic needle under four letters matches only at the start of a word, so "top" does
+// not find "stop"; any other needle matches anywhere
+bool searchTextMatches(const QString& foldedText, const QString& needle);
 
 inline constexpr qreal scmGripDotDiameter = 2.0;
 inline constexpr qreal scmGripDotPitch = 3.0;
@@ -479,6 +536,8 @@ struct IdentityColour
     qreal hue = -1.0;
     qreal saturation = 0.0;
     qreal lightness = 0.0;
+    // Whether the colour also washes the glyph's shapes under its line
+    bool filled = true;
 };
 inline constexpr IdentityColour scmIdentity_connect{0.097, 0.86, 0.56};
 inline constexpr IdentityColour scmIdentity_triggers{0.065, 0.81, 0.53};
@@ -490,8 +549,10 @@ inline constexpr IdentityColour scmIdentity_map{0.586, 0.54, 0.49};
 inline constexpr IdentityColour scmIdentity_manual{0.139, 0.94, 0.60};
 inline constexpr IdentityColour scmIdentity_packages{0.103, 0.38, 0.53};
 inline constexpr IdentityColour scmIdentity_reconnect{0.125, 0.85, 0.50};
-inline constexpr IdentityColour scmIdentity_add{0.333, 0.85, 0.36};
-inline constexpr IdentityColour scmIdentity_addGroup{0.591, 0.46, 0.59};
+// Add and Add Group share the old folder's blue, and Save takes the green of the old plus, so that the green at the
+// bar's end draws the eye to Save rather than to Add. Save is drawn as its line alone
+inline constexpr IdentityColour scmIdentity_add{0.591, 0.46, 0.59};
+inline constexpr IdentityColour scmIdentity_save{0.333, 0.85, 0.36, false};
 inline constexpr IdentityColour scmIdentity_activate{0.129, 0.92, 0.45};
 inline constexpr IdentityColour scmIdentity_delete{0.003, 0.79, 0.43};
 inline constexpr IdentityColour scmIdentity_transfer{0.333, 0.77, 0.34};
@@ -518,7 +579,7 @@ QColor identityFill(const IdentityColour& identity, const ThemeTokens& tokens);
 // The glyph's shapes filled in with no line, for a wash under it. A glyph whose lines leave a shape open beside
 // <name>.svg ships a <name>-fill.svg holding the shape to fill instead. Empty for a raster file.
 QPixmap glyphFillPixmap(const QString& file);
-// The glyph's line in identityInk() over its wash in identityFill(), and its dots of paint
+// The glyph's line in identityInk() over its wash in identityFill() where the identity is filled, and its dots of paint
 QPixmap identityGlyph(const QString& file, const IdentityColour& identity, const ThemeTokens& tokens);
 // The colour in every state but unavailable: it is what the player looks for, and the surface under a hovered,
 // chosen or switched-on button already shows which
@@ -540,6 +601,15 @@ void restyleActionGlyphs(const QList<ActionGlyph>& glyphs, const ThemeTokens& to
 // For actions on a toolbar: unavailable, the glyph takes disabledBarText as the bar's words do. Coloured, a glyph with
 // an identity colour keeps it at rest, under the pointer and switched on.
 void restyleToolBarGlyphs(const QList<ActionGlyph>& glyphs, const ThemeTokens& tokens, const bool coloured = false);
+// A native menu bar draws its own tick beside an entry's picture and a script's sheet draws the outline
+// menuIconWashStyleSheet() or menuIconOutlineStyleSheet() gives it; a base style draws neither
+enum class MenuDrawnBy { NativeMenuBar, BaseStyle, ScriptSheet };
+// For actions in a menu: unavailable, disabledText; under the pointer, the menu palette's HighlightedText walked to read
+// on its Highlight, or as at rest under a script's sheet. On a base style's menu a switched-on entry's picture carries
+// the outline itself: the accent over its wash at rest, the glyph's own ink under the pointer and unavailable.
+void restyleMenuGlyphs(const QList<ActionGlyph>& glyphs, const ThemeTokens& tokens, const bool coloured, const MenuDrawnBy drawnBy);
+// The glyph as that outline holds it: smaller, about its centre, on a picture of its own size
+QPixmap glyphInsideOutline(const QPixmap& glyph);
 
 struct CardMetrics
 {

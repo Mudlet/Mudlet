@@ -23,6 +23,7 @@
 #include "edbee/views/components/textmargincomponent.h"
 
 #include <QColor>
+#include <QList>
 #include <QPixmap>
 #include <QRectF>
 #include <string>
@@ -31,7 +32,8 @@ namespace uiDesign {
 
 // Marks the line a compile stopped on among the code pane's line numbers, with the trees' mark for a broken
 // item and the ink of the note on the code heading. The room for the mark is kept whether a line is marked or
-// not, so the code does not move sideways when a save fails.
+// not, so the code does not move sideways when a save fails. Every line a caret is on carries the accent's band
+// and bar under a bold number: the code theme's own line highlight can be too faint to find a line by.
 class EditorLineMarginDelegate : public edbee::TextMarginComponentDelegate
 {
 public:
@@ -43,14 +45,23 @@ public:
     // The line drawn marked, counted from zero: past the end of the text, as for a block left open, it is the last
     size_t markedLine();
     QColor errorInk();
+    // The marked line's ink with the caret on it, read against the caret line's band
+    QColor errorInkOnCaretLine();
     // Where the mark was last painted, in the margin's own coordinates
     QRectF markRect() const { return mMarkRect; }
+    // The caret line's bar, and the band under its number
+    QColor caretLineInk();
+    // The accent at a lightness that reads on a code theme's background; fallback where no lightness does
+    static QColor accentInkOn(const QColor& background, const QColor& accent, const QColor& fallback);
+    QColor caretLineBand();
 
     QString lineText(size_t line) override;
     int widthBeforeLineNumber() override;
     void renderAfter(QPainter* painter, size_t startLine, size_t endLine, int width) override;
 
 private:
+    // Counted from zero, in order, each once
+    QList<size_t> caretLines(size_t startLine, size_t endLine);
     int markSize();
     QPixmap markGlyph(const QColor& ink, int size, qreal ratio);
 

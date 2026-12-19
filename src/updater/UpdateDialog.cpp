@@ -34,7 +34,6 @@
 #include <QLabel>
 #include <QMessageBox>
 #include <QPixmap>
-#include <QRegularExpression>
 #include <QSettings>
 #include <QTextBrowser>
 #include <QToolButton>
@@ -473,7 +472,7 @@ void UpdateDialog::setupUpdateUi()
     for (auto* label : {mUi->labelHeadline, mUi->labelInfo}) {
         applyAppVars(label);
     }
-    mUi->labelChangelog->setMarkdown(generateChangelogDocument());
+    showChangelog();
 
     mUi->checkAutoDownload->setChecked(autoDownloadEnabled(mSettings));
 
@@ -487,7 +486,9 @@ void UpdateDialog::setupUpdateUi()
     }
 
     connect(mFeed, &Feed::downloadFinished, this, &UpdateDialog::handleDownloadFinished, Qt::UniqueConnection);
-    connect(mFeed, &Feed::downloadError, this, &UpdateDialog::handleDownloadError, Qt::UniqueConnection);
+    // Queued, so Feed and the network reply are done with a failed download before
+    // the error box's event loop runs, which can delete that reply or start another
+    connect(mFeed, &Feed::downloadError, this, &UpdateDialog::handleDownloadError, static_cast<Qt::ConnectionType>(Qt::QueuedConnection | Qt::UniqueConnection));
     connect(mFeed, &Feed::downloadProgress, this, &UpdateDialog::updateProgressBar, Qt::UniqueConnection);
 
     connect(mUi->buttonConfirm, &QPushButton::clicked, this, &UpdateDialog::accept);
@@ -525,7 +526,7 @@ void UpdateDialog::setupChangelogUi()
 
     updateWindowTitle();
 
-    mUi->labelChangelog->setMarkdown(generateChangelogDocument());
+    showChangelog();
     connect(mUi->buttonConfirm, &QPushButton::clicked, this, &UpdateDialog::accept);
     mUi->buttonConfirm->setFocus();
     adjustDialogSize();
@@ -599,20 +600,20 @@ QString UpdateDialog::generateChangelogDocument()
             }
         }
     }
-    static const QRegularExpression summaryTag(qsl("<details>\\s*<summary>(.*?)</summary>"));
     for (const auto& release : changelogReleases) {
         if (!changelog.isEmpty()) {
             changelog.append(qsl("---\n\n"));
         }
-        QString body = release.getChangelog();
-        // Convert <details>/<summary> to plain markdown - Qt's markdown
-        // renderer can't handle these HTML5 tags, causing garbled output
-        body.replace(summaryTag, qsl("#### \\1"));
-        body.remove(qsl("</details>"));
-
-        changelog.append(body + qsl("\n\n"));
+        changelog.append(release.getChangelog() + qsl("\n\n"));
     }
     return changelog;
+}
+
+void UpdateDialog::showChangelog()
+{
+    Release::renderChangelog(mUi->labelChangelog->document(), generateChangelogDocument());
+    // Unlike QTextEdit::setMarkdown(), filling the document leaves the cursor at its end
+    mUi->labelChangelog->moveCursor(QTextCursor::Start);
 }
 
 QString UpdateDialog::generateCompareLink() const

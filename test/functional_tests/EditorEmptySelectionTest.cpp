@@ -24,7 +24,6 @@
  * Run with: ctest -R EditorEmptySelectionTest -V
  */
 
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -38,7 +37,6 @@
 #include "TTrigger.h"
 #include "TelnetServerStub.h"
 #include "TriggerUnit.h"
-#include "ctelnet.h"
 #include "dlgActionMainArea.h"
 #include "dlgAliasMainArea.h"
 #include "dlgKeysMainArea.h"
@@ -52,8 +50,6 @@
 #include "mudlet.h"
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 class EditorEmptySelectionTest : public QObject
 {
@@ -172,8 +168,7 @@ private slots:
         QDir(MudletApp::getMudletPath(enums::profileHomePath, mProfileName)).removeRecursively();
         mpHost = TestProfile::create(mProfileName, mLocalhost, mPort);
         QVERIFY2(mpHost, "no active host after creating the profile");
-        QSignalSpy connected(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        QVERIFY2(connected.wait(2s), "could not connect the profile to the stub server");
+        QVERIFY2(TestProfile::waitForConnection(mpHost), "could not connect the profile to the stub server");
 
         mudlet::self()->slot_showTriggerDialog();
         QVERIFY2(editor(), "the profile has no editor");

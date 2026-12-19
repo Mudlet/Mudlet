@@ -1,7 +1,7 @@
 /***************************************************************************
  *   Copyright (C) 2008-2009 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2013-2014, 2017-2019, 2022, 2024-2026 by Stephen Lyons  *
- *                                               - slysven@virginmedia.com *
+ *                                                        - slysven1@pm.me *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2026 by Vadim Peretokin - vadim.peretokin@mudlet.org    *
  *                                                                         *
@@ -94,6 +94,12 @@ constexpr int scmMoreNameColumnCharacters = 30;
 constexpr int scmCopiedMilliseconds = 1600;
 
 constexpr int scmPrimaryButtonHeight = 30;
+
+// Named, as the focus rules take the focus frame's extra width out of them
+constexpr int scmNavPaddingVertical = 6;
+constexpr int scmNavPaddingHorizontal = 12;
+constexpr int scmThirdPartyTogglePaddingVertical = 9;
+constexpr int scmThirdPartyTogglePaddingHorizontal = 14;
 
 // Opened up a little so the capitals do not close up
 constexpr int scmTierLetterSpacing = 106;
@@ -1102,6 +1108,7 @@ void dlgAboutDialog::applyShellStyle()
 
     const QString captionSize = QString::number(typeSize(TypeStep::Caption));
     const QString titleSize = QString::number(typeSize(TypeStep::Title));
+    const int focusExtra = scmFocusBorderWidth - scmInputBorderWidth;
 
     mpWidget_shell->setStyleSheet(qsl("#aboutShell, #aboutContent { background-color: %1; }"
                                       "#aboutArtColumn { background-color: %2; border-right: 1px solid %3; }"
@@ -1116,10 +1123,11 @@ void dlgAboutDialog::applyShellStyle()
                                   + qsl("QLabel[aboutChip=\"true\"] { border: 1px solid %1; border-radius: %2px; padding: 1px 7px; font-size: %9pt; color: %3; }"
                                         "QLabel[aboutChipLit=\"true\"] { background-color: %4; color: %5; border: 1px solid transparent; }"
                                         "#aboutNav { border-bottom: 1px solid %1; }"
-                                        "#aboutNav QToolButton { border: 1px solid transparent; border-radius: 6px; padding: 6px 12px; color: %3; background-color: transparent; }"
+                                        "#aboutNav QToolButton { border: 1px solid transparent; border-radius: 6px; padding: %10px %11px; color: %3; background-color: transparent; }"
                                         "#aboutNav QToolButton:hover { background-color: %6; color: %7; }"
                                         "#aboutNav QToolButton:checked { background-color: %4; color: %5; font-weight: bold; }"
-                                        "#aboutNav QToolButton:focus { border: 1px solid %8; }")
+                                        // The frame's extra width comes out of the padding, so the word holds still
+                                        "#aboutNav QToolButton:focus { border: %12px solid %8; padding: %13px %14px; }")
                                             .arg(tokens.border.name(),
                                                  QString::number(scmRadiusChip),
                                                  tokens.mutedText.name(),
@@ -1127,8 +1135,10 @@ void dlgAboutDialog::applyShellStyle()
                                                  tokens.accentText.name(),
                                                  tokens.hoverSoft,
                                                  tokens.text.name(),
-                                                 tokens.accent.name(),
+                                                 tokens.focus.name(),
                                                  captionSize)
+                                            .arg(QString::number(scmNavPaddingVertical), QString::number(scmNavPaddingHorizontal), QString::number(scmFocusBorderWidth))
+                                            .arg(QString::number(scmNavPaddingVertical - focusExtra), QString::number(scmNavPaddingHorizontal - focusExtra))
                                   + cardStyleSheet(cardMetrics, tokens) + cardIndicatorRules
                                   + qsl("#aboutSectionTitle { font-size: %6pt; font-weight: bold; }"
                                         "#aboutSectionNote { font-size: %7pt; color: %1; }"
@@ -1146,13 +1156,19 @@ void dlgAboutDialog::applyShellStyle()
                                         "#aboutBuildKey { font-size: %7pt; color: %1; }"
                                         "#aboutBuildValue { font-size: %7pt; color: %2; }"
                                         "#aboutSeparatorLine { background-color: %3; }"
-                                        "#aboutThirdPartyToggle { border: 1px solid transparent; padding: 9px 14px; text-align: left; background-color: transparent; color: %2; font-weight: bold; }"
+                                        "#aboutThirdPartyToggle { border: 1px solid transparent; padding: %8px %9px; text-align: left; background-color: transparent; color: %2; font-weight: bold; }"
                                         "#aboutThirdPartyToggle:hover { background-color: %4; }"
-                                        "#aboutThirdPartyToggle:focus { border: 1px solid %5; }")
-                                            .arg(tokens.mutedText.name(), tokens.text.name(), tokens.border.name(), tokens.hoverSoft, tokens.accent.name(), titleSize, captionSize)
+                                        "#aboutThirdPartyToggle:focus { border: %10px solid %5; padding: %11px %12px; }")
+                                            .arg(tokens.mutedText.name(), tokens.text.name(), tokens.border.name(), tokens.hoverSoft, tokens.focus.name(), titleSize, captionSize)
+                                            .arg(QString::number(scmThirdPartyTogglePaddingVertical), QString::number(scmThirdPartyTogglePaddingHorizontal), QString::number(scmFocusBorderWidth))
+                                            .arg(QString::number(scmThirdPartyTogglePaddingVertical - focusExtra), QString::number(scmThirdPartyTogglePaddingHorizontal - focusExtra))
                                   // No field to stand beside, so a button keeps a field's height or what its words need
                                   + buttonStyleSheet(tokens, uiDesign::scmInputContentHeight)
-                                  + qsl("QPushButton[aboutButton=\"true\"][aboutCopied=\"true\"] { color: %1; border: 1px solid %2; }").arg(tokens.accentText.name(), tokens.accent.name())
+                                  // The colour alone, so a Copy pressed from the keyboard keeps the focus frame's width
+                                  // and padding, and so its size, while it shows that it copied
+                                  + qsl("QPushButton[aboutButton=\"true\"][aboutCopied=\"true\"] { color: %1; border-color: %2; }"
+                                        "QPushButton[aboutButton=\"true\"][aboutCopied=\"true\"]:focus { border-color: %3; }")
+                                            .arg(tokens.accentText.name(), tokens.accent.name(), tokens.focus.name())
                                   // Only the bold word and the taller face: a colour here would win the specificity tie with the shared primary rule before it
                                   + qsl("QPushButton[aboutPrimaryButton=\"true\"] { padding: 5px 16px; min-height: %1px; font-weight: bold; }").arg(QString::number(scmPrimaryButtonHeight))
                                   + scrollBarStyleSheet(qsl("QScrollArea[settingsSurface=\"true\"]"), tokens) + scrollBarStyleSheet(qsl("#textBrowser_license"), tokens));
@@ -1752,11 +1768,11 @@ QVector<aboutMaker> dlgAboutDialog::makers()
                            "Maintains the Mudlet wiki, Lua API, and handles project management, public relations &amp; user help. "
                            "With the project from the very beginning and is an official spokesman of the project. "
                            "Since the retirement of Heiko, he has become the head of the Mudlet project.")});
-    aboutMakers.append({true, qsl("Stephen Lyons"), qsl("SlySven#2703"), qsl("SlySven"), qsl("slysven@virginmedia.com"),
+    aboutMakers.append({true, qsl("Stephen Lyons"), qsl("slysven"), qsl("SlySven"), qsl("slysven1@pm.me"),
                         //: about:SlySven
                         tr("After joining in 2013, he has been poking various bits of the C++ code and GUI with a pointy stick; "
                            "subsequently trying to patch over some of the holes made/found. "
-                           "Most recently he has been working on I18n and L10n for Mudlet 4.0.0 so if you are playing Mudlet in a language "
+                           "In the past he worked on I18n and L10n for Mudlet 4.0.0 so if you are playing Mudlet in a language "
                            "other than American English you will be seeing the results of him getting fed up with the spelling differences "
                            "between what was being used and the British English his brain wanted to see.")});
     aboutMakers.append({true, qsl("Damian Monogue"), qsl("demonnic#4307"), qsl("demonnic"), qsl("demonnic@gmail.com"),

@@ -502,7 +502,7 @@ registerAnonymousEventHandler("sysConnectionEvent", function() send("hello") end
         session.transportClosed(lastDial(dials), qsl("gone"));
         QTRY_COMPARE_WITH_TIMEOUT(dials.size(), 2, 10000);
         // The app's reason, though the connection lasted under the five seconds that blame the game for a socket's end
-        QVERIFY2(printed(local).contains(qsl("[ ALERT ] - Socket got disconnected, for reason:\n")), qPrintable(printed(local)));
+        QVERIFY2(printed(local).contains(qsl("[ ALERT ] - Disconnected from the game, for reason:\n")), qPrintable(printed(local)));
         QVERIFY2(printed(local).contains(qsl(" gone\n")), qPrintable(printed(local)));
 
         // The next connection ends with no reason from the app, so the last one's must not be given for it
@@ -510,7 +510,7 @@ registerAnonymousEventHandler("sysConnectionEvent", function() send("hello") end
         QTRY_COMPARE_WITH_TIMEOUT(connected.size(), 2, 10000);
         local.clear();
         QVERIFY(session.runLua(qsl("reconnect()")));
-        QTRY_VERIFY2_WITH_TIMEOUT(printed(local).contains(qsl("[ ALERT ] - Socket got disconnected")), qPrintable(printed(local)), 10000);
+        QTRY_VERIFY2_WITH_TIMEOUT(printed(local).contains(qsl("[ ALERT ] - Disconnected")), qPrintable(printed(local)), 10000);
         QVERIFY2(!printed(local).contains(qsl(" gone\n")), qPrintable(printed(local)));
         QVERIFY(session.shutdown(false));
     }
@@ -534,9 +534,11 @@ registerAnonymousEventHandler("sysConnectionEvent", function() send("hello") end
         local.clear();
 
         session.transportClosed(lastDial(dials), qsl("kicked"));
-        QTRY_VERIFY2_WITH_TIMEOUT(printed(local).contains(qsl("[ ALERT ] - Socket got disconnected")), qPrintable(printed(local)), 10000);
+        QTRY_VERIFY2_WITH_TIMEOUT(printed(local).contains(qsl("[ ALERT ] - Disconnected")), qPrintable(printed(local)), 10000);
         QVERIFY2(printed(local).contains(qsl(" kicked\n")), qPrintable(printed(local)));
-        QVERIFY2(!printed(local).contains(qsl("User Disconnected")), qPrintable(printed(local)));
+        QVERIFY2(!printed(local).contains(qsl("as requested")), qPrintable(printed(local)));
+        // There is no menu or button to reconnect with here
+        QVERIFY2(!printed(local).contains(qsl("Reconnect")), qPrintable(printed(local)));
         QVERIFY(session.shutdown(false));
     }
 

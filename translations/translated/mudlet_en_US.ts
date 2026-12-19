@@ -195,13 +195,13 @@ they have been removed.</numerusform>
     <name>cTelnet</name>
     <message numerus="yes">
         <location filename="../../src/ctelnet.cpp" line="799"/>
-        <source>[ ALERT ] - Socket got disconnected, for %n reason(s):
+        <source>[ ALERT ] - Disconnected from the game, for %n reason(s):
 %1</source>
         <extracomment>This message is used when we have been trying to connect or we were connected securely, but the connection has been lost. It is possible with a secure connection that there is MORE than one error message to show, but for English or other locales where the singular case (%n==1) is distinct it would be perfectly feasible to replace &quot;for %n reason(s)&quot; with &quot;because&quot; for that number (1) of errors - however the text should then be repeated in the corresponding situation for an &quot;open&quot; connection which is different in that it only ever has one &quot;reason&quot; to report.</extracomment>
         <translation>
-            <numerusform>[ ALERT ] - Socket got disconnected, for %n reason:
+            <numerusform>[ ALERT ] - Disconnected from the game, for %n reason:
 %1</numerusform>
-            <numerusform>[ ALERT ] - Socket got disconnected, for %n reasons:
+            <numerusform>[ ALERT ] - Disconnected from the game, for %n reasons:
 %1</numerusform>
         </translation>
     </message>
@@ -212,6 +212,15 @@ they have been removed.</numerusform>
         <translation>
             <numerusform>The %n IP address of %1 has been found. It is:</numerusform>
             <numerusform>The %n IP addresses of %1 have been found. They are:</numerusform>
+        </translation>
+    </message>
+    <message numerus="yes">
+        <location filename="../../src/ctelnet.cpp" line="1326"/>
+        <source>%n day(s), %1</source>
+        <extracomment>Connection time of a day or more. %n is the number of whole days, %1 the rest of the time, in the &quot;hh:mm:ss.zzz&quot; connection time format</extracomment>
+        <translation>
+            <numerusform>%n day, %1</numerusform>
+            <numerusform>%n days, %1</numerusform>
         </translation>
     </message>
 </context>

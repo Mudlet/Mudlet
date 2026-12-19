@@ -24,6 +24,8 @@
 #include <QSet>
 #include <QWidget>
 
+#include <functional>
+
 class QAction;
 class QMenuBar;
 
@@ -41,9 +43,10 @@ class TFeatureCallout : public QWidget
     Q_OBJECT
 
 public:
-    TFeatureCallout(const QString& featureId, QWidget* pAnchor, const QString& title, const QString& body, QAction* pAnchorMenu = nullptr);
+    TFeatureCallout(const QString& featureId, QWidget* pAnchor, const QString& title, const QString& body, QAction* pAnchorMenu = nullptr, const std::function<void()>& onLink = {});
 
-    static void maybeShow(const QString& featureId, QWidget* pAnchor, const QString& title, const QString& body);
+    // A link in body runs onLink and dismisses the balloon
+    static void maybeShow(const QString& featureId, QWidget* pAnchor, const QString& title, const QString& body, const std::function<void()>& onLink = {});
     // Points at one menu's title in a menu bar rather than at the whole bar
     static void maybeShow(const QString& featureId, QMenuBar* pMenuBar, QAction* pMenu, const QString& title, const QString& body);
     // For when the player reaches the feature some other way than the anchor
@@ -63,7 +66,7 @@ protected:
     bool eventFilter(QObject* watched, QEvent* event) override;
 
 private:
-    static void maybeShowImpl(const QString& featureId, QWidget* pAnchor, QAction* pAnchorMenu, const QString& title, const QString& body);
+    static void maybeShowImpl(const QString& featureId, QWidget* pAnchor, QAction* pAnchorMenu, const QString& title, const QString& body, const std::function<void()>& onLink = {});
     QRect anchorRect() const;
     bool anchorOnScreen() const;
     void place();

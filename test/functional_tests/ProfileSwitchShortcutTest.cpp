@@ -32,7 +32,6 @@
 #include <QScopeGuard>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
-#include <chrono>
 
 #include "MudletApp.h"
 #include "PortableModeTestHelper.h"
@@ -46,7 +45,6 @@
 #include "ShortcutsManager.h"
 #include "TMainConsole.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgConnectionProfiles.h"
 #include "mudlet.h"
 
@@ -65,8 +63,6 @@ extern "C" {
 }
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 // Qt::CTRL is Cmd on macOS, where "next profile" uses Qt::META - see mudlet::mudlet()
 #if defined(Q_OS_MACOS)
@@ -463,8 +459,7 @@ private:
             QFAIL("No active host available for the test.");
         }
 
-        QSignalSpy connectionSpy(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!connectionSpy.wait(2s)) {
+        if (!TestProfile::waitForConnection(host)) {
             QFAIL("Could not connect with the host.");
         }
     }
