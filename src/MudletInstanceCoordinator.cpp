@@ -21,7 +21,9 @@
 #include "MudletInstanceCoordinator.h"
 #include "Host.h"
 #include "TAppFrontend.h"
+#include <QDir>
 #include <QLocalSocket>
+#include <QLockFile>
 #include <chrono>
 
 using namespace std::chrono_literals;
@@ -68,6 +70,11 @@ bool MudletInstanceCoordinator::installPackagesRemotely()
 // If a server was already running, cancel the attempt and return false.
 bool MudletInstanceCoordinator::tryToStart()
 {
+    // Held from the check to the listen, so two Mudlets started together after a crash cannot
+    // each remove the other's socket. Carried on without if it cannot be had in time.
+    QLockFile startLock(QDir(QDir::tempPath()).filePath(qsl("%1.lock").arg(mServerName)));
+    startLock.tryLock(WAIT_FOR_DELIVERY_MS);
+
     QLocalSocket socket;
     socket.connectToServer(mServerName);
 
