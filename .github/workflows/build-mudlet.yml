@@ -171,9 +171,23 @@ jobs:
         brew uninstall --ignore-dependencies llvm@15 2>/dev/null || true
 
         # Install all required dependencies
+        if [ "$(uname -m)" = "x86_64" ]; then
+          # ccache, assimp, hunspell, yajl and boost have no Intel bottle in the image's formula index, so
+          # CI/install-macos-intel-bottles.sh installs pinned ones after the loop. A formula the image preinstalls
+          # is left out of the list, because Homebrew would upgrade it from source or report it as an error.
+          formulae=()
+          for formula in libzzip libzip oniguruma pcre2 pugixml sqlite; do
+            brew list --versions "$formula" > /dev/null 2>&1 || formulae+=("$formula")
+          done
+        else
+          formulae=(libzzip libzip ccache assimp hunspell oniguruma pcre2 pugixml sqlite yajl boost)
+        fi
         # brew install can hang indefinitely during bottle pouring, so timeout and retry
         for attempt in 1 2 3; do
-          brew install libzzip libzip ccache assimp hunspell oniguruma pcre2 pugixml sqlite yajl boost &
+          if [ "${#formulae[@]}" -eq 0 ]; then
+            break
+          fi
+          brew install "${formulae[@]}" &
           brew_pid=$!
           ( sleep 120 && kill $brew_pid 2>/dev/null ) &
           watcher_pid=$!
@@ -185,6 +199,9 @@ jobs:
             exit 1
           fi
         done
+        if [ "$(uname -m)" = "x86_64" ]; then
+          ${{github.workspace}}/CI/install-macos-intel-bottles.sh
+        fi
 
         echo "CCACHE_DIR=${WORK_ROOT}/ccache" >> $GITHUB_ENV
 
@@ -905,12 +922,62 @@ jobs:
           exit 1
         fi
 
+    # No push build shows a broken x86_64 build, so the nightly files it. One open issue is reused, so a week of red
+    # is one thread rather than seven issues
+    - name: Report a failed nightly build
+      if: >-
+        failure() && github.job == 'compile-mudlet-nightly' && github.ref == 'refs/heads/development'
+        && (github.event_name == 'schedule' || github.event.inputs.scheduled == 'true')
+      shell: bash
+      env:
+        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        GH_REPO: ${{ github.repository }}
+        BUILDNAME: ${{ matrix.buildname }}
+        RUN_ID: ${{ github.run_id }}
+        SHA: ${{ github.sha }}
+      run: |
+        repo_url="${GITHUB_SERVER_URL}/${GH_REPO}"
+        last_good="$(gh run list --workflow build-mudlet.yml --branch development --event schedule \
+          --status success --limit 1 --json headSha --jq '.[0].headSha // ""')"
+        {
+          printf "'%s' failed in the nightly build of %s.\n\n" "${BUILDNAME}" "${SHA}"
+          if [ -n "${last_good}" ]; then
+            printf 'Merged since the last green nightly: %s/compare/%s...%s\n\n' "${repo_url}" "${last_good}" "${SHA}"
+          fi
+          printf '[Run log](%s/actions/runs/%s)\n\n' "${repo_url}" "${RUN_ID}"
+          printf '<sub>Opened by build-mudlet.yml. Close it once the nightly is green again.</sub>\n'
+        } > "${RUNNER_TEMP}/nightly-issue.md"
+        title='Nightly build failed'
+        # A listing rather than --search: the search index lags behind a just-created issue
+        oldest_open() {
+          gh issue list --state open --label regression --limit 100 --json number,title \
+            | jq -r --arg t "${title}" '[.[] | select(.title == $t) | .number] | min // ""'
+        }
+        existing="$(oldest_open)"
+        if [ -n "${existing}" ]; then
+          gh issue comment "${existing}" --body-file "${RUNNER_TEMP}/nightly-issue.md"
+        else
+          mine="$(gh issue create --title "${title}" --label regression --body-file "${RUNNER_TEMP}/nightly-issue.md")"
+          mine="${mine##*/}"
+          # Both legs failing at once can each open one; the later one folds into the earlier
+          first="$(oldest_open)"
+          if [ "${first}" != "${mine}" ]; then
+            gh issue comment "${first}" --body-file "${RUNNER_TEMP}/nightly-issue.md"
+            gh issue close "${mine}" --reason 'not planned' --comment "Duplicate of #${first}"
+          fi
+        fi
+
   # Skipped on pushes to development, where the Intel job would take one of the few macOS runners
   # for a build that runs no tests, and 'ubuntu (x86_64)' deploys nothing
   compile-mudlet-nightly:
     name: ${{matrix.buildname}}
     runs-on: ${{matrix.os}}
     if: ${{ github.repository_owner == 'Mudlet' && !(github.event_name == 'push' && github.ref == 'refs/heads/development') }}
+    # issues: write and actions: read are for its last step, which files a failed nightly build
+    permissions:
+      contents: read
+      actions: read
+      issues: write
     env: *compile-env
     strategy:
       fail-fast: false
@@ -927,8 +994,8 @@ jobs:
             # The shared steps read these, and actionlint wants every matrix property defined
             run_tests: 'false'
             enable_asan: 'false'
-          # Homebrew no longer bottles for Intel: this job pours the Sonoma bottles the image's frozen Homebrew still
-          # names (HOMEBREW_NO_AUTO_UPDATE), and uses the pcre2, sqlite, libzip and oniguruma the image preinstalls.
+          # Homebrew builds no Intel bottles, so this job keeps the pcre2, sqlite, libzip and oniguruma the image
+          # preinstalls, and CI/install-macos-intel-bottles.sh installs the last Sonoma bottles of the other libraries.
           # No tests: only the getOS processor spec branches on host architecture, and the Linux and Windows jobs run
           # it on x86_64, so the arm64 job covers the rest on a faster pool.
           - os: macos-15-intel
@@ -941,49 +1008,6 @@ jobs:
             pgo: 'true'
 
     steps: *compile-steps
-
-  # No push build shows a broken x86_64 build, so the nightly files it. One open issue is reused, so a week of red
-  # is one thread rather than seven issues
-  report-nightly-failure:
-    name: Report a failed nightly build
-    needs: compile-mudlet-nightly
-    if: >-
-      failure() && github.ref == 'refs/heads/development'
-      && (github.event_name == 'schedule' || github.event.inputs.scheduled == 'true')
-    runs-on: ubuntu-latest
-    permissions:
-      actions: read
-      issues: write
-    steps:
-    - name: Open or update the nightly failure issue
-      shell: bash
-      env:
-        GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        GH_REPO: ${{ github.repository }}
-        RUN_ID: ${{ github.run_id }}
-        SHA: ${{ github.sha }}
-      run: |
-        repo_url="${GITHUB_SERVER_URL}/${GH_REPO}"
-        failed="$(gh api --paginate "repos/${GH_REPO}/actions/runs/${RUN_ID}/jobs?per_page=100" \
-          --jq '.jobs[] | select(.conclusion == "failure") | "- [\(.name)](\(.html_url))"')"
-        last_good="$(gh run list --workflow build-mudlet.yml --branch development --event schedule \
-          --status success --limit 1 --json headSha --jq '.[0].headSha // ""')"
-        {
-          printf 'The nightly build of %s failed:\n\n%s\n\n' "${SHA}" "${failed}"
-          if [ -n "${last_good}" ]; then
-            printf 'Merged since the last green nightly: %s/compare/%s...%s\n\n' "${repo_url}" "${last_good}" "${SHA}"
-          fi
-          printf '[Run log](%s/actions/runs/%s)\n\n' "${repo_url}" "${RUN_ID}"
-          printf '<sub>Opened by build-mudlet.yml. Close it once the nightly is green again.</sub>\n'
-        } > issue.md
-        title='Nightly build failed'
-        existing="$(gh issue list --state open --search "\"${title}\" in:title" --json number,title \
-          | jq -r --arg t "${title}" '[.[] | select(.title == $t)][0].number // ""')"
-        if [ -n "${existing}" ]; then
-          gh issue comment "${existing}" --body-file issue.md
-        else
-          gh issue create --title "${title}" --label regression --body-file issue.md
-        fi
 
   # Every development build saves its ccache under a new per-commit key and only
   # the newest is ever restored, so the older ones would sit in the 10GB quota

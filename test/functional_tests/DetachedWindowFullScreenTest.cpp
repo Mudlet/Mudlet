@@ -19,7 +19,6 @@
 
 #include <QAction>
 #include <QFileInfo>
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 
@@ -30,12 +29,9 @@
 #include "TDetachedWindow.h"
 #include "TTabBar.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 // A detached window's full-screen toggle has to bring a maximized window back maximized, as the main window's does,
 // and its menu item and toolbar button have to show the window's state whichever of them, or the window manager,
@@ -206,8 +202,7 @@ private:
         if (!host) {
             QFAIL("No active host available for the test.");
         }
-        QSignalSpy connectionSpy(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!connectionSpy.wait(2s)) {
+        if (!TestProfile::waitForConnection(host)) {
             QFAIL("Could not connect with the host.");
         }
     }

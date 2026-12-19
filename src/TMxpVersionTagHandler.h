@@ -1,6 +1,6 @@
 /***************************************************************************
  *   Copyright (C) 2020 by Gustavo Sousa - gustavocms@gmail.com            *
- *   Copyright (C) 2022 by Stephen Lyons - slysven@virginmedia.com         *
+ *   Copyright (C) 2022 by Stephen Lyons - slysven1@pm.me                  *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -29,7 +29,7 @@ public:
     : TMxpSingleTagHandler("VERSION")
     {}
 
-    inline static const QString scmVersionString = qsl("\n\x1b[1z<VERSION MXP=1.0 CLIENT=Mudlet VERSION=%1>\n");
+    inline static const QString scmVersionString = qsl("\n\x1b[1z<VERSION MXP=1.0 CLIENT=%1 VERSION=%2>\n");
 
     TMxpTagHandlerResult handleStartTag(TMxpContext& ctx, TMxpClient& client, MxpStartTag* tag) override;
 };

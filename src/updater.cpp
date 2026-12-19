@@ -394,6 +394,9 @@ void Updater::setupOnMacOS()
 {
     // don't need to explicitly check for updates - sparkle will do so on its own
     msparkleUpdater = new SparkleUpdater(this);
+    connect(msparkleUpdater, &SparkleUpdater::signal_updateReadyToInstall, this, [this]() {
+        emit signal_updateAvailable(1);
+    });
 }
 #endif // Q_OS_MACOS
 

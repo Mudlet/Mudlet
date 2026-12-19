@@ -2,7 +2,7 @@
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2015-2016, 2019-2020, 2022, 2026 by Stephen Lyons       *
- *                                               - slysven@virginmedia.com *
+ *                                                        - slysven1@pm.me *
  *   Copyright (C) 2026 by Ethan Hussong - ethan@ethanhussong.com          *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
@@ -89,20 +89,7 @@ dlgMapper::dlgMapper(QWidget* parent, Host* pH, TMap* pM)
     // classes mpMap pointer is not initialised in its constructor.
     // Set up default player room markings:
     mp2dMap->setPlayerRoomStyle(mpMap->mPlayerRoomStyle);
-    QMapIterator<int, QString> it(mpMap->mpRoomDB->getAreaNamesMap());
-    //sort them alphabetically (case sensitive)
-    QMap<QString, QString> areaNames;
-    while (it.hasNext()) {
-        it.next();
-        const QString name = it.value();
-        areaNames.insert(name.toLower(), name);
-    }
-    //areaNames.sort();
-    QMapIterator<QString, QString> areaIt(areaNames);
-    while (areaIt.hasNext()) {
-        areaIt.next();
-        comboBox_showArea->addItem(areaIt.value());
-    }
+    comboBox_showArea->setAreas(*mpMap->mpRoomDB, true);
     slot_toggleRoundRooms(mpHost->mBubbleMode);
     widget_3DControls->setVisible(false);
     widget_playerIconControls->setVisible(false);
@@ -322,16 +309,45 @@ static QFrame* createOverlayFrame(QWidget* parent, const QString& objectName)
     return frame;
 }
 
-static void centerOverlayIn(QFrame* overlay, QWidget* parent, int minWidth)
+namespace {
+const QMargins scmOverlayMargins{20, 16, 20, 16};
+constexpr int scmOverlaySpacing = 10;
+const QMargins scmTightOverlayMargins{4, 4, 4, 4};
+constexpr int scmTightOverlaySpacing = 4;
+} // namespace
+
+// A word-wrapped label needs more lines at a narrower width than its size hint was worked out for
+static int overlayHeightAt(const QFrame* overlay, const int width)
 {
-    if (!overlay || !parent) {
+    return overlay->hasHeightForWidth() ? overlay->heightForWidth(width) : overlay->sizeHint().height();
+}
+
+// Centered, and never above or left of the map. In a map too small for it the margins and spacing tighten first,
+// then droppable goes; what still does not fit runs off the bottom and right, so the first buttons stay reachable.
+static void centerOverlayIn(QFrame* overlay, QWidget* parent, int minWidth, QWidget* droppable = nullptr)
+{
+    if (!overlay || !parent || !overlay->layout()) {
         return;
     }
-    const QSize hint = overlay->sizeHint();
-    const int available = qMax(20, parent->width() - 20);
-    const int w = qMin(qMax(hint.width(), minWidth), available);
-    const int h = hint.height();
-    overlay->setGeometry((parent->width() - w) / 2, (parent->height() - h) / 2, w, h);
+    QLayout* layout = overlay->layout();
+    QSize size;
+    const int steps = droppable ? 3 : 2;
+    for (int step = 0; step < steps; ++step) {
+        layout->setContentsMargins(step ? scmTightOverlayMargins : scmOverlayMargins);
+        layout->setSpacing(step ? scmTightOverlaySpacing : scmOverlaySpacing);
+        if (droppable && droppable->isHidden() != (step == 2)) {
+            droppable->setHidden(step == 2);
+            layout->invalidate();
+        }
+        const int wanted = qMax(overlay->sizeHint().width(), minWidth);
+        // Not narrower than its buttons' text, even where that is wider than the map
+        const int width = qMax(overlay->minimumSizeHint().width(), qMin(wanted, parent->width() - 20));
+        size = QSize(width, overlayHeightAt(overlay, width));
+        if (size.width() <= parent->width() && size.height() <= parent->height()) {
+            break;
+        }
+    }
+    overlay->setGeometry(qMax(0, (parent->width() - size.width()) / 2), qMax(0, (parent->height() - size.height()) / 2), size.width(), size.height());
 }
 
 // Set explicitly, or the mapper inherits mpConsole->mpMainFrame's palette.
@@ -345,9 +361,9 @@ void dlgMapper::setupEmptyStateOverlay()
     mpEmptyStateOverlay = createOverlayFrame(mp2dMap, qsl("emptyStateOverlay"));
 
     //: Empty-state text shown in the mapper when the profile has no local map yet.
-    auto* label = new QLabel(tr("No map yet for this profile."), mpEmptyStateOverlay);
-    label->setAlignment(Qt::AlignCenter);
-    label->setWordWrap(true);
+    mpEmptyStateLabel = new QLabel(tr("No map yet for this profile."), mpEmptyStateOverlay);
+    mpEmptyStateLabel->setAlignment(Qt::AlignCenter);
+    mpEmptyStateLabel->setWordWrap(true);
 
     //: Button in the mapper empty-state. Downloads a shared map offered by the game server via MMP.
     mpEmptyStateDownloadButton = new QPushButton(tr("Download from game"), mpEmptyStateOverlay);
@@ -363,9 +379,9 @@ void dlgMapper::setupEmptyStateOverlay()
     startBlankButton->setAutoDefault(false);
 
     auto* layout = new QVBoxLayout(mpEmptyStateOverlay);
-    layout->setContentsMargins(20, 16, 20, 16);
-    layout->setSpacing(10);
-    layout->addWidget(label);
+    layout->setContentsMargins(scmOverlayMargins);
+    layout->setSpacing(scmOverlaySpacing);
+    layout->addWidget(mpEmptyStateLabel);
     layout->addWidget(mpEmptyStateDownloadButton);
     layout->addWidget(loadFileButton);
     layout->addWidget(startBlankButton);
@@ -409,8 +425,8 @@ void dlgMapper::setupProgressOverlay()
     mpProgressCancelButton->setAutoDefault(false);
 
     auto* layout = new QVBoxLayout(mpProgressOverlay);
-    layout->setContentsMargins(20, 16, 20, 16);
-    layout->setSpacing(10);
+    layout->setContentsMargins(scmOverlayMargins);
+    layout->setSpacing(scmOverlaySpacing);
     layout->addWidget(mpProgressLabel);
     layout->addWidget(mpProgressBar);
     layout->addWidget(mpProgressCancelButton, 0, Qt::AlignHCenter);
@@ -457,7 +473,7 @@ void dlgMapper::setMapProgressLabel(const QString& text)
         return;
     }
     mpProgressLabel->setText(text);
-    if (mpProgressOverlay && mpProgressOverlay->sizeHint().height() != mpProgressOverlay->height()) {
+    if (mpProgressOverlay && overlayHeightAt(mpProgressOverlay, mpProgressOverlay->width()) != mpProgressOverlay->height()) {
         repositionProgressOverlay();
     }
 }
@@ -554,7 +570,7 @@ void dlgMapper::loadMapFromFile()
 
 void dlgMapper::repositionEmptyStateOverlay()
 {
-    centerOverlayIn(mpEmptyStateOverlay, mp2dMap, 0);
+    centerOverlayIn(mpEmptyStateOverlay, mp2dMap, 0, mpEmptyStateLabel);
 }
 
 void dlgMapper::updateEmptyStateOverlay()
@@ -591,11 +607,12 @@ void dlgMapper::updateEmptyStateOverlay()
 
 bool dlgMapper::eventFilter(QObject* watched, QEvent* event)
 {
+    // isHidden(), not isVisible(), since the 2D map gets its first real size as its dock is shown, before it counts as visible
     if (watched == mp2dMap && event->type() == QEvent::Resize) {
-        if (mpEmptyStateOverlay && mpEmptyStateOverlay->isVisible()) {
+        if (mpEmptyStateOverlay && !mpEmptyStateOverlay->isHidden()) {
             repositionEmptyStateOverlay();
         }
-        if (mpProgressOverlay && mpProgressOverlay->isVisible()) {
+        if (mpProgressOverlay && !mpProgressOverlay->isHidden()) {
             repositionProgressOverlay();
         }
     }
@@ -611,6 +628,12 @@ void dlgMapper::keyPressEvent(QKeyEvent* event)
     }
 }
 
+void dlgMapper::showAreaInComboBox(const QString& areaName)
+{
+    mpMap->deliverAreaListChange();
+    comboBox_showArea->setCurrentText(areaName);
+}
+
 void dlgMapper::updateAreaComboBox()
 {
     if (!mpMap) {
@@ -622,28 +645,14 @@ void dlgMapper::updateAreaComboBox()
     }
 
     const QString oldValue = comboBox_showArea->currentText(); // Remember where we were
-    QMapIterator<int, QString> itAreaNamesA(mpMap->mpRoomDB->getAreaNamesMap());
-    //insert sort them alphabetically (case INsensitive)
-    QMap<QString, QString> areaNames;
-    while (itAreaNamesA.hasNext()) {
-        itAreaNamesA.next();
-        if (itAreaNamesA.key() == -1 && !mpMap->getDefaultAreaShown()) {
-            continue; // Skip the default area from the listing if so directed
-        }
-
-        uint deduplicate = 0;
-        QString name;
-        do {
-            name = qsl("%1+%2").arg(itAreaNamesA.value().toLower(), QString::number(++deduplicate));
-            // Use a different suffix separator to one that area names
-            // deduplication uses ('_') - makes debugging easier?
-        } while (areaNames.contains(name));
-        areaNames.insert(name, itAreaNamesA.value());
+    // Nested areas are listed under the one they are in, each level sorted by name, case insensitively
+    comboBox_showArea->setAreas(*mpMap->mpRoomDB, mpMap->getDefaultAreaShown());
+    QStringList areaNames;
+    for (int index = 0; index < comboBox_showArea->count(); ++index) {
+        areaNames << comboBox_showArea->itemText(index);
     }
 
-    comboBox_showArea->clear();
-
-    if (areaNames.isEmpty() || (mpMap && areaNames.count() == 1 && (*areaNames.constBegin() == mpMap->getDefaultAreaName()) && !mpMap->getDefaultAreaShown())) {
+    if (areaNames.isEmpty() || (mpMap && areaNames.count() == 1 && (areaNames.constFirst() == mpMap->getDefaultAreaName()) && !mpMap->getDefaultAreaShown())) {
         // IF there are no area names to show - should be impossible as there
         // should always be the "Default Area" one
         // OR there is only one sorted name
@@ -666,11 +675,6 @@ void dlgMapper::updateAreaComboBox()
         comboBox_showArea->setEnabled(true);
     }
 
-    QMapIterator<QString, QString> itAreaNamesB(areaNames);
-    while (itAreaNamesB.hasNext()) {
-        itAreaNamesB.next();
-        comboBox_showArea->addItem(itAreaNamesB.value());
-    }
     comboBox_showArea->setCurrentText(oldValue); // Try and reset to previous value
 }
 
@@ -768,7 +772,7 @@ std::pair<bool, QString> dlgMapper::centerViewOn(const int roomId)
     // Set by text, which is not an activation, so the chooser does not switch the area a second time
     const QString areaName = mpMap->mpRoomDB->getAreaNamesMap().value(mp2dMap->getAreaId());
     if (!areaName.isEmpty()) {
-        comboBox_showArea->setCurrentText(areaName);
+        showAreaInComboBox(areaName);
     }
     return centered;
 }
@@ -900,7 +904,7 @@ void dlgMapper::connect3DViewControls()
     connect(modernWidget, &ModernGLWidget::areaFlownInto, this, [this](const int areaId) {
         const QString areaName = mpMap->mpRoomDB->getAreaNamesMap().value(areaId);
         if (!areaName.isEmpty()) {
-            comboBox_showArea->setCurrentText(areaName);
+            showAreaInComboBox(areaName);
         }
     });
     connect(modernWidget, &ModernGLWidget::editIn2DRequested, this, [this, modernWidget](const int roomId) {
@@ -1005,7 +1009,7 @@ void dlgMapper::sync2DViewFrom3D()
     mp2dMap->mShiftMode = true;
     const QString areaName = mpMap->mpRoomDB->getAreaNamesMap().value(areaId);
     if (!areaName.isEmpty()) {
-        comboBox_showArea->setCurrentText(areaName);
+        showAreaInComboBox(areaName);
     }
 }
 
@@ -1131,7 +1135,7 @@ void dlgMapper::resetAreaComboBoxToPlayerRoomArea()
         if (pA) {
             const QString areaName = mpMap->mpRoomDB->getAreaNamesMap().value(playerRoomArea);
             if (!areaName.isEmpty()) {
-                comboBox_showArea->setCurrentText(areaName);
+                showAreaInComboBox(areaName);
             } else {
                 qDebug() << "dlgResetAreaComboBoxTolayerRoomArea() warning: player room area name not valid.";
             }

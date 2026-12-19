@@ -28,7 +28,6 @@
 
 #include <QAction>
 #include <QLabel>
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTreeWidget>
 #include <QtTest/QtTest>
@@ -44,7 +43,6 @@
 #include "TAlias.h"
 #include "TConsole.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "dlgTriggerEditor.h"
 #include "mudlet.h"
 
@@ -78,8 +76,7 @@ private:
     {
         Host* pHost = TestProfile::create(profileName, mLocalhost, mPort);
         QVERIFY2(pHost, "no host for the profile");
-        QSignalSpy connected(&(pHost->mTelnet), &cTelnet::signal_connected);
-        QVERIFY2(connected.wait(2s), "could not connect the profile to the stub server");
+        QVERIFY2(TestProfile::waitForConnection(pHost), "could not connect the profile to the stub server");
         dlgTriggerEditor* pEditor = HostDialogs::editor(pHost);
         QVERIFY2(pEditor && !pEditor->isVisible(), "setup: the profile needs an editor nothing has opened");
 
@@ -145,8 +142,7 @@ private slots:
         QDir(MudletApp::getMudletPath(enums::profileHomePath, mFourthProfileName)).removeRecursively();
         mpHost = TestProfile::create(mProfileName, mLocalhost, mPort);
         QVERIFY2(mpHost, "no active host after creating the profile");
-        QSignalSpy connected(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        QVERIFY2(connected.wait(2s), "could not connect the profile to the stub server");
+        QVERIFY2(TestProfile::waitForConnection(mpHost), "could not connect the profile to the stub server");
     }
 
     void cleanupTestCase()
@@ -217,7 +213,7 @@ private slots:
         auto* pMessage = pMessageArea ? pMessageArea->findChild<QLabel*>(qsl("notificationAreaMessageBox")) : nullptr;
         QVERIFY(pMessage);
         QVERIFY2(pMessageArea->isVisible(), "the editor opened with its message area hidden");
-        QVERIFY2(pMessage->text().contains(dlgTriggerEditor::tr("Alias react on user input.")), qPrintable(pMessage->text()));
+        QVERIFY2(pMessage->text().contains(dlgTriggerEditor::tr("Aliases react on user input.")), qPrintable(pMessage->text()));
     }
 
     // PR #9303: every editor show path called showNormal(), which forces a
@@ -265,8 +261,7 @@ private slots:
     {
         Host* pSecondHost = TestProfile::create(mSecondProfileName, mLocalhost, mPort);
         QVERIFY2(pSecondHost, "no host for the second profile");
-        QSignalSpy connected(&(pSecondHost->mTelnet), &cTelnet::signal_connected);
-        QVERIFY2(connected.wait(2s), "could not connect the second profile to the stub server");
+        QVERIFY2(TestProfile::waitForConnection(pSecondHost), "could not connect the second profile to the stub server");
         dlgTriggerEditor* pEditor = HostDialogs::editor(pSecondHost);
         QVERIFY2(pEditor && !pEditor->isVisible(), "setup: the second profile needs an editor nothing has opened");
 

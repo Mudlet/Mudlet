@@ -186,8 +186,7 @@ private:
         if (!pHost) {
             return nullptr;
         }
-        QSignalSpy connected(&(pHost->mTelnet), &cTelnet::signal_connected);
-        if (!connected.wait(3s)) {
+        if (!TestProfile::waitForConnection(pHost)) {
             return nullptr;
         }
         return pHost;
@@ -703,7 +702,9 @@ private slots:
     // front. With a single profile those are the same and nothing is proven.
     void theToolbarDrivesTheReplayingProfileNotTheActiveOne()
     {
-        const QString file = writeThreeChunkReplay(qsl("twoprofiles.dat"));
+        // Long enough that the replay is still running once the second profile has started, however slow the start
+        constexpr int gapNoProfileStartOutlastsMsec = 60000;
+        const QString file = writeReplay(qsl("twoprofiles.dat"), {{20, QByteArrayLiteral("REPLAY_ONE\r\n")}, {gapNoProfileStartOutlastsMsec, QByteArrayLiteral("REPLAY_TWO\r\n")}});
         QVERIFY(!file.isEmpty());
         QVERIFY(MudletReplay::self()->load(mpHost, file));
         QTRY_VERIFY(bufferContains(qsl("REPLAY_ONE")));

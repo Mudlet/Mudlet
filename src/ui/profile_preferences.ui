@@ -613,17 +613,23 @@
            </widget>
           </item>
           <item row="2" column="1">
-           <spacer name="horizontalSpacer_disable_password_masking">
-            <property name="orientation">
-             <enum>Qt::Orientation::Horizontal</enum>
+           <widget class="QCheckBox" name="checkBox_highlightAliasesInInput">
+            <property name="sizePolicy">
+             <sizepolicy hsizetype="MinimumExpanding" vsizetype="Fixed">
+              <horstretch>0</horstretch>
+              <verstretch>0</verstretch>
+             </sizepolicy>
             </property>
-            <property name="sizeHint" stdset="0">
-             <size>
-              <width>40</width>
-              <height>20</height>
-             </size>
+            <property name="toolTip">
+             <string extracomment="Tooltip of the profile preference that tints input line text which would run an alias">&lt;p&gt;Tints the part of what you are typing that would run one of your aliases, so you can see before you press Enter which commands go to an alias.&lt;/p&gt;</string>
             </property>
-           </spacer>
+            <property name="accessibleDescription">
+             <string extracomment="Accessibility-friendly description of the profile preference that tints input line text which would run an alias">Tints the part of what you are typing that would run one of your aliases, so you can see before you press Enter which commands go to an alias.</string>
+            </property>
+            <property name="text">
+             <string extracomment="Label of the profile preference that tints input line text which would run an alias">Tint text that would run an alias</string>
+            </property>
+           </widget>
           </item>
           <item row="3" column="0">
            <widget class="QLabel" name="label_show_sent_text">
@@ -1181,9 +1187,6 @@ you can use it but there could be issues with aligning columns of text</string>
            <verstretch>0</verstretch>
           </sizepolicy>
          </property>
-         <property name="layoutDirection">
-          <enum>Qt::LayoutDirection::LeftToRight</enum>
-         </property>
          <property name="title">
           <string>Word wrapping</string>
          </property>
@@ -1654,7 +1657,7 @@ you can use it but there could be issues with aligning columns of text</string>
           <item row="3" column="0" colspan="2">
            <widget class="QCheckBox" name="checkBox_showTabConnectionIndicators">
             <property name="toolTip">
-             <string>Display whenever a tab is connected or a disconnected</string>
+             <string>Display whenever a tab is connected or disconnected</string>
             </property>
             <property name="text">
              <string>Show connection status on tabs</string>
@@ -4405,7 +4408,7 @@ you can use it but there could be issues with aligning columns of text</string>
              <string extracomment="Ignore all SSL/TLS errors - this negates the point of a secure connection, use carefully"/>
             </property>
             <property name="text">
-             <string>Accept all certificate errors       (unsecure)</string>
+             <string>Accept all certificate errors       (insecure)</string>
             </property>
            </widget>
           </item>
@@ -5519,22 +5522,6 @@ you can use it but there could be issues with aligning columns of text</string>
           <string>Other Special options</string>
          </property>
          <layout class="QGridLayout" name="gridLayout_groupBox_debug">
-          <item row="0" column="0">
-           <widget class="QCheckBox" name="checkBox_showIconsOnMenus">
-            <property name="text">
-             <string>Show icons on menus</string>
-            </property>
-            <property name="checkable">
-             <bool>true</bool>
-            </property>
-            <property name="checked">
-             <bool>false</bool>
-            </property>
-            <property name="tristate">
-             <bool>true</bool>
-            </property>
-           </widget>
-          </item>
           <item row="0" column="1">
            <widget class="QCheckBox" name="checkBox_expectCSpaceIdInColonLessMColorCode">
             <property name="toolTip">
@@ -5751,6 +5738,19 @@ you can use it but there could be issues with aligning columns of text</string>
             </property>
            </widget>
           </item>
+          <item row="8" column="0">
+           <widget class="QLabel" name="label_showIconsOnMenus">
+            <property name="text">
+             <string extracomment="Label in front of the dropdown on the General settings page where the player picks whether menus show an icon beside each entry.">Show icons on menus:</string>
+            </property>
+            <property name="buddy">
+             <cstring>comboBox_showIconsOnMenus</cstring>
+            </property>
+           </widget>
+          </item>
+          <item row="8" column="1">
+           <widget class="QComboBox" name="comboBox_showIconsOnMenus"/>
+          </item>
          </layout>
         </widget>
        </item>
@@ -5807,6 +5807,7 @@ you can use it but there could be issues with aligning columns of text</string>
   <tabstop>USE_UNIX_EOL</tabstop>
   <tabstop>checkBox_highlightHistory</tabstop>
   <tabstop>disable_password_masking_checkbox</tabstop>
+  <tabstop>checkBox_highlightAliasesInInput</tabstop>
   <tabstop>auto_clear_input_line_checkbox</tabstop>
   <tabstop>checkBox_runAllKeyBindings</tabstop>
   <tabstop>show_sent_text_combobox</tabstop>
@@ -5972,7 +5973,7 @@ you can use it but there could be issues with aligning columns of text</string>
   <tabstop>buttonPurgeMediaCache</tabstop>
   <tabstop>checkbox_noAutomaticUpdates</tabstop>
   <tabstop>search_engine_combobox</tabstop>
-  <tabstop>checkBox_showIconsOnMenus</tabstop>
+  <tabstop>comboBox_showIconsOnMenus</tabstop>
   <tabstop>checkBox_debugShowAllCodepointProblems</tabstop>
   <tabstop>checkBox_expectCSpaceIdInColonLessMColorCode</tabstop>
   <tabstop>comboBox_store_passwords_in</tabstop>

@@ -40,7 +40,9 @@ public:
     bool mergeWith(const QUndoCommand* other) override;
     // Marks this add finished if the save was of its item; const as QUndoStack only hands out const commands
     void finishAdding(EditorViewType viewType, int itemID) const;
-    bool adding(EditorViewType viewType, int itemID) const { return !mAddFinished && viewType == mViewType && itemID == mItemID; }
+    bool adding(EditorViewType viewType, int itemID) const { return !mAddFinished && viewType == mViewType && addsItem(itemID); }
+    // An item made inside the added one in the same step, such as the button a new toolbar was made to hold
+    void addContainedItem(int itemID) { mContainedItemID = itemID; }
 
     // Check if item ID changed during redo (when item was recreated)
     bool didItemIDChange() const { return mOldItemID != -1 && mOldItemID != mItemID; }
@@ -57,9 +59,11 @@ public:
 
 private:
     static QString generateText(EditorViewType viewType, const QString& itemName, bool isFolder);
+    bool addsItem(int itemID) const { return itemID == mItemID || (mContainedItemID != -1 && itemID == mContainedItemID); }
 
     EditorViewType mViewType;
     int mItemID;
+    int mContainedItemID = -1;
     int mOldItemID = -1; // Tracks old ID before redo, for ID remapping
     int mParentID;
     int mPositionInParent;

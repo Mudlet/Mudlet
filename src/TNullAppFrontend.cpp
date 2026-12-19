@@ -179,6 +179,21 @@ QPointer<const QObject> windowIdentity(const Host* pHost, const QString& name)
 }
 } // namespace
 
+QString TNullAppFrontend::getOpenFileName(const QString& title, const QString& location)
+{
+    return mFilePicker ? mFilePicker(false, title, location) : QString();
+}
+
+QString TNullAppFrontend::getExistingDirectory(const QString& title, const QString& location)
+{
+    return mFilePicker ? mFilePicker(true, title, location) : QString();
+}
+
+void TNullAppFrontend::setFilePicker(std::function<QString(bool folder, const QString& title, const QString& location)> pick)
+{
+    mFilePicker = std::move(pick);
+}
+
 void TNullAppFrontend::getOpenFileNameAsync(const QString&, const QString&, QObject* context, std::function<void(const std::optional<QString>&)> done)
 {
     QTimer::singleShot(0ms, context, [done = std::move(done)]() {
@@ -196,17 +211,39 @@ void TNullAppFrontend::getExistingDirectoryAsync(const QString&, const QString&,
 void TNullAppFrontend::clipboardTextAsync(QObject* context, std::function<void(const std::optional<QString>&)> done)
 {
     QTimer::singleShot(0ms, context, [this, done = std::move(done)]() {
-        done(qobject_cast<QGuiApplication*>(QCoreApplication::instance()) ? QGuiApplication::clipboard()->text() : mClipboardText);
+        done(clipboardText());
     });
+}
+
+QString TNullAppFrontend::clipboardText()
+{
+    if (mClipboardRead) {
+        return mClipboardRead();
+    }
+    return qobject_cast<QGuiApplication*>(QCoreApplication::instance()) ? QGuiApplication::clipboard()->text() : mClipboardText;
 }
 
 void TNullAppFrontend::setClipboardText(const QString& text)
 {
+    if (mClipboardWrite) {
+        mClipboardWrite(text);
+        return;
+    }
     if (qobject_cast<QGuiApplication*>(QCoreApplication::instance())) {
         QGuiApplication::clipboard()->setText(text);
         return;
     }
     mClipboardText = text;
+}
+
+void TNullAppFrontend::setClipboard(std::function<QString()> read, std::function<void(const QString&)> write)
+{
+    if (!read || !write) {
+        read = nullptr;
+        write = nullptr;
+    }
+    mClipboardRead = std::move(read);
+    mClipboardWrite = std::move(write);
 }
 
 TAppFrontend* TAppFrontend::nullView()
@@ -627,7 +664,15 @@ bool TNullAppFrontend::openWebPage(const QString& path)
     if (!url.isValid()) {
         return false;
     }
+    if (mWebPageOpener) {
+        return mWebPageOpener(url);
+    }
     return QDesktopServices::openUrl(url);
+}
+
+void TNullAppFrontend::setWebPageOpener(std::function<bool(const QUrl& url)> open)
+{
+    mWebPageOpener = std::move(open);
 }
 
 static void raiseProfileFocusChange(Host* pHost, const bool gained)

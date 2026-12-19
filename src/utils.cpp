@@ -1,5 +1,5 @@
 /***************************************************************************
- *   Copyright (C) 2013-2026 by Stephen Lyons - slysven@virginmedia.com    *
+ *   Copyright (C) 2013-2026 by Stephen Lyons - slysven1@pm.me             *
  *   Copyright (C) 2016-2018 by Ian Adkins - ieadkins@gmail.com            *
  *   Copyright (C) 2011-2021 by Vadim Peretokin - vperetokin@gmail.com     *
  *                                                                         *
@@ -25,6 +25,7 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QSet>
 
 #include <zip.h>
@@ -249,4 +250,28 @@ QString utils::dateTimeFormatWithoutZone(const QString& format)
         }
     }
     return result;
+}
+
+QRegularExpression utils::wholeWordSearch(const QString& needle, const bool caseSensitive)
+{
+    QRegularExpression::PatternOptions options = QRegularExpression::UseUnicodePropertiesOption;
+    if (!caseSensitive) {
+        options |= QRegularExpression::CaseInsensitiveOption;
+    }
+    static const QString wordChar = qsl("[\\w\\p{M}]");
+    static const QRegularExpression startsWithWordChar(qsl("^%1").arg(wordChar), QRegularExpression::UseUnicodePropertiesOption);
+    static const QRegularExpression endsWithWordChar(qsl("%1$").arg(wordChar), QRegularExpression::UseUnicodePropertiesOption);
+    const QString leading = startsWithWordChar.match(needle).hasMatch() ? qsl("(?<!%1)").arg(wordChar) : QString();
+    const QString trailing = endsWithWordChar.match(needle).hasMatch() ? qsl("(?!%1)").arg(wordChar) : QString();
+    return QRegularExpression(leading + QRegularExpression::escape(needle) + trailing, options);
+}
+
+int utils::wholeWordSearchMatch(const QRegularExpression& regex, const QString& haystack, int from)
+{
+    // Callers resume one code unit on, which can land inside a surrogate pair where PCRE2 finds nothing
+    if (from > 0 && from < haystack.size() && haystack.at(from).isLowSurrogate()) {
+        ++from;
+    }
+    const QRegularExpressionMatch match = regex.match(haystack, from);
+    return match.hasMatch() ? match.capturedStart() : -1;
 }

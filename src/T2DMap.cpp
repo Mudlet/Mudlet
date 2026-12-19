@@ -1,7 +1,6 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
- *   Copyright (C) 2013-2016, 2018-2026 by Stephen Lyons                   *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2013-2016, 2018-2026 by Stephen Lyons - slysven1@pm.me  *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2021-2022 by Piotr Wilczynski - delwing@gmail.com       *
  *   Copyright (C) 2022-2025 by Lecker Kebap - Leris@mudlet.org            *
@@ -2059,12 +2058,12 @@ void T2DMap::slot_setPlayerLocation()
         // No need to check it is a DIFFERENT room - that is taken care of by en/dis-abling the control
         mpMap->mRoomIdHash[mpMap->mProfileName] = _newRoomId;
         mpMap->mNewMove = true;
-        TEvent manualSetEvent{};
-        manualSetEvent.mArgumentList.append(QLatin1String("sysManualLocationSetEvent"));
-        manualSetEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
-        manualSetEvent.mArgumentList.append(QString::number(_newRoomId));
-        manualSetEvent.mArgumentTypeList.append(ARGUMENT_TYPE_NUMBER);
-        mpHost->raiseEvent(manualSetEvent);
+        TEvent locationSetEvent{};
+        locationSetEvent.mArgumentList.append(QLatin1String("sysMapLocationSet"));
+        locationSetEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+        locationSetEvent.mArgumentList.append(QString::number(_newRoomId));
+        locationSetEvent.mArgumentTypeList.append(ARGUMENT_TYPE_NUMBER);
+        mpHost->raiseEventWithOldName(locationSetEvent);
         mpMap->updatePlayerArea(areaId);
     }
 }
@@ -2080,11 +2079,11 @@ void T2DMap::slot_toggleMapViewOnly()
         // state matches the local copy (so it gets saved with the profile):
         mpHost->mMapViewOnly = mMapViewOnly;
         TEvent mapModeEvent{};
-        mapModeEvent.mArgumentList.append(QLatin1String("mapModeChangeEvent"));
+        mapModeEvent.mArgumentList.append(QLatin1String("sysMapModeChanged"));
         mapModeEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
         mapModeEvent.mArgumentList.append(mMapViewOnly ? qsl("viewing") : qsl("editing"));
         mapModeEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
-        mpHost->raiseEvent(mapModeEvent);
+        mpHost->raiseEventWithOldName(mapModeEvent);
 
         update();
     }
@@ -2324,8 +2323,12 @@ void T2DMap::slot_showPropertiesDialog()
         return;
     }
 
-    // No need to show if dialog is already shown
+    // The dialog is not modal and may be behind the main window, so asking for it again brings it back, still on the
+    // rooms it was opened on
     if (mpDlgRoomProperties) {
+        mpDlgRoomProperties->show();
+        mpDlgRoomProperties->raise();
+        mpDlgRoomProperties->activateWindow();
         return;
     }
 

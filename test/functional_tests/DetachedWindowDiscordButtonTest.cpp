@@ -35,7 +35,6 @@
  */
 
 #include <QFileInfo>
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QDesktopServices>
 #include <QPointer>
@@ -50,12 +49,9 @@
 #include "TDetachedWindow.h"
 #include "TLuaInterpreter.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
-
-using namespace std::chrono_literals;
 
 // Stands in for the web browser: openWebPage() ends in QDesktopServices::openUrl(),
 // which would otherwise launch one on the test machine
@@ -396,8 +392,7 @@ private:
             QFAIL("No active host available for the test.");
         }
 
-        QSignalSpy connectionSpy(&(host->mTelnet), &cTelnet::signal_connected);
-        if (!connectionSpy.wait(2s)) {
+        if (!TestProfile::waitForConnection(host)) {
             QFAIL("Could not connect with the host.");
         }
     }

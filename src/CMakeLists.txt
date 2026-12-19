@@ -1,7 +1,7 @@
 ############################################################################
 #    Copyright (C) 2014-2017 by Ahmed Charles - acharles@outlook.com       #
 #    Copyright (C) 2015-2018, 2020, 2023, 2025-2026 by Stephen Lyons       #
-#                                                - slysven@virginmedia.com #
+#                                                         - slysven1@pm.me #
 #    Copyright (C) 2018 by Huadong Qi - novload@outlook.com                #
 #    Copyright (C) 2022 by Thiago Jung Bauermann - bauermann@kolabnow.com  #
 #    Copyright (C) 2022 by Piotr Wilczynski - delwing@gmail.com            #
@@ -135,6 +135,7 @@ set(mudlet_SRCS
     TCommandHistory.cpp
     TCommandLineCompletion.cpp
     TConsoleModel.cpp
+    TcpRoundTripTime.cpp
     TDebug.cpp
     TelnetUri.cpp
     TEncodingHelper.cpp
@@ -227,6 +228,7 @@ set(mudlet_app_SRCS
     AboutLinkButton.cpp
     AboutSupporterBanner.cpp
     AlphaColourWell.cpp
+    AreaComboBox.cpp
     ChipRow.cpp
     ColourValue.cpp
     ConsoleColourPreview.cpp
@@ -283,6 +285,8 @@ set(mudlet_app_SRCS
     mudlet.cpp
     MudletInstanceCoordinator.cpp
     MudletProxyStyle.cpp
+    MudletWebExport.cpp
+    MudletWebImport.cpp
     PackageItemDelegate.cpp
     PairGridLayout.cpp
     PanInteractionHandler.cpp
@@ -300,6 +304,7 @@ set(mudlet_app_SRCS
     TCommandLine.cpp
     TPasswordEntry.cpp
     TConsole.cpp
+    TConsoleFootStyle.cpp
     TDebugFilterBar.cpp
     TDetachedWindow.cpp
     TDockWidget.cpp
@@ -350,6 +355,16 @@ if(APPLE)
   list(APPEND mudlet_SRCS MacMicrophonePermission.mm)
   set_source_files_properties(
     MacMicrophonePermission.mm
+    PROPERTIES
+    LANGUAGE OBJCXX
+    COMPILE_OPTIONS "-fobjc-arc"
+  )
+
+  # The native menu bar's image visibility, a widgets file like sparkleupdater,
+  # so it goes with mudlet_app; its header is in the set(mudlet_app_HDRS ...) below
+  list(APPEND mudlet_app_SRCS MacMenuImageVisibility.mm)
+  set_source_files_properties(
+    MacMenuImageVisibility.mm
     PROPERTIES
     LANGUAGE OBJCXX
     COMPILE_OPTIONS "-fobjc-arc"
@@ -477,6 +492,7 @@ set(mudlet_HDRS
     TConsoleFrontend.h
     TConsoleModel.h
     TConsoleModelNotifier.h
+    TcpRoundTripTime.h
     TDebug.h
     TelnetUri.h
     TEncodingHelper.h
@@ -498,6 +514,7 @@ set(mudlet_HDRS
     TLabelModel.h
     TLinkStore.h
     TLuaInterpreter.h
+    TMainWindowInfo.h
     TMap.h
     TMapLabel.h
     TMapPainter.h
@@ -580,6 +597,7 @@ set(mudlet_app_HDRS
     AboutLinkButton.h
     AboutSupporterBanner.h
     AlphaColourWell.h
+    AreaComboBox.h
     ChipRow.h
     ColourValue.h
     ConsoleColourPreview.h
@@ -631,11 +649,14 @@ set(mudlet_app_HDRS
     GripSplitter.h
     HostDialogs.h
     LabelInteractionHandler.h
+    MacMenuImageVisibility.h
     MapColourPreview.h
     MiddleMousePanHandler.h
     mudlet.h
     MudletInstanceCoordinator.h
     MudletProxyStyle.h
+    MudletWebExport.h
+    MudletWebImport.h
     PackageItemDelegate.h
     PairGridLayout.h
     PanInteractionHandler.h
@@ -786,6 +807,12 @@ if(USE_GUI)
                  Widgets)
 endif()
 
+if(USE_GUI AND WIN32)
+  # For the full screen border setting in main.cpp. Qt 6.10 and later ship the private modules as components of
+  # their own; before that Qt6::GuiPrivate comes with Gui, so nothing is found here and that is fine
+  find_package(Qt6 QUIET COMPONENTS GuiPrivate)
+endif()
+
 if(USE_MCPSERVER)
   find_package(Qt6 COMPONENTS HttpServer REQUIRED)
 endif()
@@ -807,6 +834,9 @@ set(QT_APP_LIBS Qt6::MultimediaWidgets
                 Qt6::OpenGLWidgets
                 Qt6::UiTools
                 Qt6::Widgets)
+if(WIN32)
+  list(APPEND QT_APP_LIBS Qt6::GuiPrivate)
+endif()
 
 # A Qt built without threads, as for a browser, has no Concurrent; TBackgroundTask runs the core's file work
 # inline there
@@ -941,8 +971,8 @@ add_library(${LIB_MUDLET_TARGET} STATIC
 )
 
 mudlet_precompile_headers(${LIB_MUDLET_TARGET})
-# Objective-C++ would need a precompiled header of its own for three files
-set_source_files_properties(AppleSpeechRecognizer.mm MacMicrophonePermission.mm sparkleupdater.mm
+# Objective-C++ would need a precompiled header of its own for four files
+set_source_files_properties(AppleSpeechRecognizer.mm MacMenuImageVisibility.mm MacMicrophonePermission.mm sparkleupdater.mm
   PROPERTIES SKIP_PRECOMPILE_HEADERS ON)
 if(USE_UPDATER)
   # Its own target, so it keeps plain ccache: the precompiled-header launcher
@@ -1264,6 +1294,10 @@ if(USE_GUI)
       edbee-lib
       ${QT_APP_LIBS}
       ${LIB_MUDLET_TARGET})
+  if(WIN32)
+    # DwmSetWindowAttribute() in mudlet::toggleFullScreen()
+    target_link_libraries(${LIB_MUDLET_APP_TARGET} PUBLIC dwmapi)
+  endif()
 
   # qt-tags-widget is listed in mudlet_app_SRCS/HDRS, not add_subdirectory()'d, as its own
   # project has install() rules; a file upstream adds or renames has to be listed there too.

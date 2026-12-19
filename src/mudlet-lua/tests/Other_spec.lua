@@ -1832,6 +1832,16 @@ describe("Tests Other.lua functions", function()
       assert.is_truthy(tostring(err):find("'logDirectory'", 1, true), tostring(err))
     end)
 
+    -- only an app that embeds Mudlet and draws a phone layout sets it, from C++
+    it("reads mobileLayout as false, refuses to set it and leaves it out of the table", function()
+      assert.is_false(getConfig("mobileLayout"))
+      local ok, err = setConfig("mobileLayout", true)
+      assert.is_nil(ok)
+      assert.equals("'mobileLayout' isn't a valid configuration option", err)
+      assert.is_false(getConfig("mobileLayout"))
+      assert.is_nil(getConfig().mobileLayout)
+    end)
+
     it("names the key from the table form when only the value asked for contains it", function()
       local ok, err = setConfig({mapSymbolFont = "mapSymbolFont Mudletspec Sans"})
       assert.is_nil(ok)

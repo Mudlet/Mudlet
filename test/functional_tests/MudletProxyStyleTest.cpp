@@ -153,7 +153,7 @@ private slots:
 #if defined(Q_OS_UNIX) && !defined(Q_OS_MACOS)
 private:
     bool announce(const QVariantMap& changedProperties);
-    bool roundTrip();
+    bool roundTrip(const MudletProxyStyle& style);
 
     QObject mStandInObject;
     StandInA11yStatus* mpStandIn = nullptr;
@@ -253,17 +253,20 @@ bool MudletProxyStyleTest::announce(const QVariantMap& changedProperties)
     return QDBusConnection(csmStandInConnection).send(signal);
 }
 
-// A bus keeps the order of the messages between two connections, and Qt hands
-// them on in that order. So once the stand-in has answered this, whatever the
-// style asked of the bus before it has been handled, and every signal the
-// stand-in sent before answering has reached the style.
-bool MudletProxyStyleTest::roundTrip()
+// Bus order means the stand-in's earlier signals reach the style before this reply, but a style read whose
+// reply beat its QDBusPendingCallWatcher (parented to the style) is handed on one queued event later.
+bool MudletProxyStyleTest::roundTrip(const MudletProxyStyle& style)
 {
     QDBusMessage request = QDBusMessage::createMethodCall(csmService, csmPath, csmPropertiesInterface, qsl("Get"));
     request << csmStatusInterface << qsl("IsEnabled");
     QDBusPendingCallWatcher watcher(QDBusConnection::sessionBus().asyncCall(request));
     QSignalSpy finished(&watcher, &QDBusPendingCallWatcher::finished);
-    return finished.wait();
+    if (!finished.wait()) {
+        return false;
+    }
+    return QTest::qWaitFor([&style] {
+        return style.findChildren<QDBusPendingCallWatcher*>().isEmpty();
+    });
 }
 
 // QSKIP returns from the function it is written in, so this cannot be a helper.
@@ -289,7 +292,7 @@ void MudletProxyStyleTest::followsAScreenReaderStartingAndStopping()
 {
     SKIP_WITHOUT_PRIVATE_BUS();
     MudletProxyStyle style;
-    QVERIFY(roundTrip());
+    QVERIFY(roundTrip(style));
     QCOMPARE(altKeyNavigation(style), 0);
 
     mpStandIn->mScreenReaderEnabled = true;
@@ -308,11 +311,11 @@ void MudletProxyStyleTest::ignoresAnAccessibilityBusWithoutAScreenReader()
 {
     SKIP_WITHOUT_PRIVATE_BUS();
     MudletProxyStyle style;
-    QVERIFY(roundTrip());
+    QVERIFY(roundTrip(style));
 
     mpStandIn->mEnabled = true;
     QVERIFY(announce({{qsl("IsEnabled"), true}}));
-    QVERIFY(roundTrip());
+    QVERIFY(roundTrip(style));
     QCOMPARE(altKeyNavigation(style), 0);
 }
 
@@ -336,7 +339,7 @@ void MudletProxyStyleTest::detectsNothingWithoutAnAccessibilityBus()
 
     QTest::ignoreMessage(QtDebugMsg, QRegularExpression(qsl("org\\.freedesktop\\.DBus\\.Error\\.ServiceUnknown")));
     MudletProxyStyle style;
-    QVERIFY(roundTrip());
+    QVERIFY(roundTrip(style));
     QCOMPARE(altKeyNavigation(style), 0);
 }
 
@@ -350,7 +353,7 @@ void MudletProxyStyleTest::detectsAScreenReaderWhoseBusStartsLater()
 
     QTest::ignoreMessage(QtDebugMsg, QRegularExpression(qsl("org\\.freedesktop\\.DBus\\.Error\\.ServiceUnknown")));
     MudletProxyStyle style;
-    QVERIFY(roundTrip());
+    QVERIFY(roundTrip(style));
     QCOMPARE(altKeyNavigation(style), 0);
 
     QVERIFY(QDBusConnection(csmStandInConnection).registerService(csmService));

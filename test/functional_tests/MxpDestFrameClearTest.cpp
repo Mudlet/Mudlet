@@ -18,7 +18,6 @@
  ***************************************************************************/
 
 #include <QClipboard>
-#include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
 #include <chrono>
@@ -35,7 +34,6 @@
 #include "TMxpFrameWidgets.h"
 #include "TTextEdit.h"
 #include "TelnetServerStub.h"
-#include "ctelnet.h"
 #include "mudlet.h"
 
 #include "GroupedTest.h"
@@ -186,8 +184,7 @@ private slots:
             QFAIL("No active host available for the test.");
         }
 
-        QSignalSpy spy2(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        if (!spy2.wait(2s)) {
+        if (!TestProfile::waitForConnection(mpHost)) {
             QFAIL("Could not connect with the host.");
         }
 

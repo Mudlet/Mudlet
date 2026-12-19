@@ -2,7 +2,7 @@
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014 by Ahmed Charles - acharles@outlook.com            *
  *   Copyright (C) 2016-2018, 2020-2023, 2025-2026 by Stephen Lyons        *
- *                                               - slysven@virginmedia.com *
+ *                                                        - slysven1@pm.me *
  *   Copyright (C) 2025 by Lecker Kebap - Leris@mudlet.org                 *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
@@ -31,6 +31,7 @@
 #include "HostManager.h"
 #include "LuaInterface.h"
 #include "MudletApp.h"
+#include "MudletWebImport.h"
 #include "TGameDetails.h"
 #include "XMLexport.h"
 #include "XMLimport.h"
@@ -53,11 +54,17 @@
 #include <QColorDialog>
 #include <QDateTime>
 #include <QDir>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QFile>
+#include <QFileDialog>
 #include <QFileInfo>
 #include <QFontMetrics>
+#include <QFutureWatcher>
 #include <QListView>
 #include <QMenu>
+#include <QMessageBox>
+#include <QMimeData>
 #include <QPainter>
 #include <QPainterPath>
 #include <QPointer>
@@ -68,8 +75,10 @@
 #include <QTabBar>
 #include <QTime>
 #include <QTimeZone>
+#include <algorithm>
 #include <array>
 #include <chrono>
+#include <functional>
 
 using namespace std::chrono_literals;
 
@@ -330,7 +339,6 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     // would then activate the first autoDefault button in the dialog, which
     // happens to be Remove, silently deleting the profile being created:
     remove_profile_button->setAutoDefault(false);
-    new_profile_button->setAutoDefault(false);
     connect_button->setDefault(true);
 
     // Test and set if needed mudlet::mIsIconShownOnDialogButtonBoxes - if there
@@ -373,6 +381,29 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
     copy_profile_toolbutton->setMenu(pMenu_copyProfile);
     copy_profile_toolbutton->setProperty(uiDesign::scmProp_menuButton, true);
 
+    //: Default action of the split button that adds a profile: makes a new, empty one
+    auto newProfile = new QAction(tr("New"), this);
+    newProfile->setObjectName(qsl("newProfile"));
+    //: Tooltip of the split button that adds a profile; the arrow is the half of the button that opens its menu
+    newProfile->setToolTip(utils::richText(tr("Add a new profile. Use the arrow beside it to import profiles from a .zip file instead.")));
+    //: Second action of the split button that adds a profile: adds profiles from a .zip file
+    mpImportProfiles = new QAction(tr("Import from file..."), this);
+    mpImportProfiles->setObjectName(qsl("importProfiles"));
+    //: Tooltip of the menu entry that adds profiles from a .zip file
+    mpImportProfiles->setToolTip(utils::richText(tr("Add profiles from a .zip exported by Mudlet on another computer, Mudlet Web or Mudlet for Android. "
+                                                    "You can also drop the file on this window.")));
+    new_profile_button->addAction(newProfile);
+    new_profile_button->addAction(mpImportProfiles);
+    new_profile_button->setDefaultAction(newProfile);
+    // Owned for the same reason as the Copy menu
+    auto* pMenu_newProfile = new QMenu(new_profile_button);
+    pMenu_newProfile->setObjectName(qsl("connectionNewMenu"));
+    pMenu_newProfile->setToolTipsVisible(true);
+    pMenu_newProfile->addAction(newProfile);
+    pMenu_newProfile->addAction(mpImportProfiles);
+    new_profile_button->setMenu(pMenu_newProfile);
+    new_profile_button->setProperty(uiDesign::scmProp_menuButton, true);
+
     auto objectList = mpCopyProfile->associatedObjects();
     QList<QWidget*> widgetList;
     for (const auto pObjectItem : std::as_const(objectList)) {
@@ -384,7 +415,7 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
 
     Q_ASSERT_X(!widgetList.isEmpty(), "dlgConnectionProfiles::dlgConnectionProfiles(...)", "A QWidget for mpCopyProfile QAction not found.");
     widgetList.first()->setAccessibleName(tr("copy profile"));
-    widgetList.first()->setAccessibleDescription(tr("copy the entire profile to new one that will require a different new name."));
+    widgetList.first()->setAccessibleDescription(tr("copy the entire profile to a new one that will require a different new name."));
 
     objectList = copyProfileSettings->associatedObjects();
     widgetList.clear();
@@ -408,7 +439,9 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
         const QIcon icon_connect(QIcon::fromTheme(qsl("dialog-ok-apply"), QIcon(qsl(":/icons/preferences-web-browser-cache.png"))));
 
         connect_button->setIcon(icon_connect);
-        new_profile_button->setIcon(icon_new);
+        newProfile->setIcon(icon_new);
+        new_profile_button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        mpImportProfiles->setIcon(QIcon::fromTheme(qsl("document-import"), QIcon(qsl(":/icons/import.png"))));
         remove_profile_button->setIcon(QIcon::fromTheme(qsl("edit-delete"), QIcon(qsl(":/icons/edit-delete.png"))));
 
         copy_profile_toolbutton->setIcon(QIcon::fromTheme(qsl("edit-copy"), QIcon(qsl(":/icons/edit-copy.png"))));
@@ -438,18 +471,21 @@ dlgConnectionProfiles::dlgConnectionProfiles(QWidget* parent)
 
     character_password_entry->addAction(mpAction_revealPassword, QLineEdit::TrailingPosition);
     if (MudletApp::storingPasswordsSecurely()) {
-        character_password_entry->setToolTip(utils::richText(tr("Characters password, stored securely in the computer's credential manager")));
+        character_password_entry->setToolTip(utils::richText(tr("The character's password, stored securely in the computer's credential manager")));
     } else {
-        character_password_entry->setToolTip(utils::richText(tr("Characters password. Note that the password is not encrypted in storage")));
+        character_password_entry->setToolTip(utils::richText(tr("The character's password. Note that the password is not encrypted in storage")));
     }
 
     connect(mpAction_revealPassword, &QAction::triggered, this, &dlgConnectionProfiles::slot_togglePasswordVisibility);
     connect(offline_button, &QAbstractButton::clicked, this, &dlgConnectionProfiles::slot_load);
     connect(connect_button, &QAbstractButton::clicked, this, &dlgConnectionProfiles::accept);
     connect(abort, &QAbstractButton::clicked, this, &dlgConnectionProfiles::slot_cancel);
-    connect(new_profile_button, &QAbstractButton::clicked, this, &dlgConnectionProfiles::slot_addProfile);
+    // The action rather than the button's clicked(), which fires as well and would add two
+    connect(newProfile, &QAction::triggered, this, &dlgConnectionProfiles::slot_addProfile);
     connect(mpCopyProfile, &QAction::triggered, this, &dlgConnectionProfiles::slot_copyProfile);
     connect(copyProfileSettings, &QAction::triggered, this, &dlgConnectionProfiles::slot_copyOnlySettingsOfProfile);
+    connect(mpImportProfiles, &QAction::triggered, this, &dlgConnectionProfiles::slot_importProfiles);
+    setAcceptDrops(true);
     connect(remove_profile_button, &QAbstractButton::clicked, this, &dlgConnectionProfiles::slot_deleteProfile);
     connect(profile_name_entry, &QLineEdit::textChanged, this, &dlgConnectionProfiles::slot_updateName);
     connect(profile_name_entry, &QLineEdit::editingFinished, this, &dlgConnectionProfiles::slot_saveName);
@@ -584,24 +620,33 @@ void dlgConnectionProfiles::applyConnectionShellStyle()
                + qsl("QLabel, QCheckBox { color: %1; }"
                      "QLabel:disabled, QCheckBox:disabled { color: %2; }")
                          .arg(tokens.mutedText.name(), tokens.disabledText.name())
-               // After the shared rules to win the specificity tie with QLineEdit:focus, and as a
-               // full border shorthand: border-color alone keeps the focus frame's width and style
-               + qsl("QLineEdit[%1=\"error\"] { border: %2px solid %3; background-color: %4; }")
+               // After the shared rules to win the specificity tie with QLineEdit:focus, as a full border
+               // shorthand and with the field's own padding: border-color alone keeps the focus frame's width
+               // and style, and the focus frame's narrower padding would move the words
+               + qsl("QLineEdit[%1=\"error\"] { border: %2px solid %3; background-color: %4; padding: %5px %6px; }")
                          .arg(QString::fromLatin1(scmProp_fieldState),
                               QString::number(uiDesign::scmInputBorderWidth),
                               errorColour.name(),
-                              uiDesign::blend(tokens.field, errorColour, uiDesign::scmSoftWashStrength).name())
-               + qsl("QLineEdit:read-only { background-color: %1; border: %2px solid %3; }")
-                         .arg(uiDesign::disabledFieldColour(tokens).name(), QString::number(uiDesign::scmInputBorderWidth), uiDesign::disabledBorderColour(tokens).name());
+                              uiDesign::blend(tokens.field, errorColour, uiDesign::scmSoftWashStrength).name(),
+                              QString::number(uiDesign::scmInputPaddingVertical),
+                              QString::number(uiDesign::scmInputPaddingHorizontal))
+               + qsl("QLineEdit:read-only { background-color: %1; border: %2px solid %3; padding: %4px %5px; }")
+                         .arg(uiDesign::disabledFieldColour(tokens).name(),
+                              QString::number(uiDesign::scmInputBorderWidth),
+                              uiDesign::disabledBorderColour(tokens).name(),
+                              QString::number(uiDesign::scmInputPaddingVertical),
+                              QString::number(uiDesign::scmInputPaddingHorizontal));
     };
 
     tab_connection_info->setStyleSheet(sheetOn(tab_connection_info));
     tab_options->setStyleSheet(sheetOn(tab_options));
 
+    // The title is chrome like the form's labels. The website links below it keep their link colour
     informationArea->setStyleSheet(uiDesign::inputStyleSheet(tokens, uiDesign::inputContentHeight(informationArea), qsl("#informationArea"))
-                                   + uiDesign::scrollBarStyleSheet(qsl("#informationArea QPlainTextEdit"), tokens, tokens.field));
+                                   + uiDesign::scrollBarStyleSheet(qsl("#informationArea QPlainTextEdit"), tokens, tokens.field)
+                                   + qsl("QLabel#label_information { color: %1; }").arg(tokens.mutedText.name()));
 
-    // The Copy menu is parented under this row, so the row's sheet reaches it
+    // The Copy and New menus are parented under this row, so the row's sheet reaches them
     profileAdminArea->setStyleSheet(uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(profileAdminArea)) + uiDesign::menuStyleSheet(tokens));
     // Marked by weight alone: an accent fill beside two plain buttons reads as a button held down
     widget_bottom->setStyleSheet(uiDesign::buttonStyleSheet(tokens, uiDesign::inputContentHeight(widget_bottom)) + qsl("QPushButton#connectButton { font-weight: 600; }"));
@@ -969,7 +1014,7 @@ void dlgConnectionProfiles::slot_updatePassword(const QString& pass)
     const QString profileName = pItem->data(csmNameRole).toString();
     // An open profile read this when it loaded, and would otherwise sign in with the old password until reopened
     if (Host* pHost = HostManager::self()->getHost(profileName)) {
-        pHost->setPass(pass);
+        pHost->setPassTypedByPlayer(pass);
     }
 
     if (MudletApp::storingPasswordsSecurely()) {
@@ -2722,6 +2767,165 @@ void dlgConnectionProfiles::saveDefaultProfileCopy(const QString& profileName, c
     }
 }
 
+void dlgConnectionProfiles::slot_importProfiles()
+{
+    //: Title of the file picker for importing profiles
+    const QString fileName = QFileDialog::getOpenFileName(this,
+                                                          tr("Import profiles"),
+                                                          QDir::homePath(),
+                                                          //: File type filter in the file picker for importing profiles
+                                                          tr("Profile archives (*.zip);;All files (*)"));
+    if (!fileName.isEmpty()) {
+        importProfilesFrom(fileName);
+    }
+}
+
+namespace {
+
+// One removal at a time, as a CredentialManager runs only one operation
+void removeStoredPasswords(QPointer<CredentialManager> manager, QList<std::pair<QString, QString>> pending, std::function<void()> then)
+{
+    if (!manager || pending.isEmpty()) {
+        if (manager) {
+            manager->deleteLater();
+        }
+        then();
+        return;
+    }
+    const auto next = pending.takeFirst();
+    manager->removePassword(next.first, next.second, [manager, pending, then, next](bool success, const QString& errorMessage) {
+        if (!success) {
+            qWarning() << "dlgConnectionProfiles: Failed to clear the" << next.second << "password left under the imported profile's name" << next.first << ":" << errorMessage;
+        }
+        removeStoredPasswords(manager, pending, then);
+    });
+}
+
+} // namespace
+
+void dlgConnectionProfiles::importProfilesFrom(const QString& archivePathFileName)
+{
+    if (mImportingProfiles) {
+        return;
+    }
+    mImportingProfiles = true;
+    mpImportProfiles->setEnabled(false);
+    //: Shown in place of "Import from file..." in the New button's menu while profiles are being imported
+    mpImportProfiles->setText(tr("Importing..."));
+
+    // No busy cursor, unlike copying: closing the dialog takes this watcher with
+    // it, and nothing would be left to restore the cursor
+    auto watcher = new QFutureWatcher<MudletWebImport::Result>(this);
+    connect(watcher, &QFutureWatcher<MudletWebImport::Result>::finished, this, [this, watcher]() {
+        const MudletWebImport::Result result = watcher->result();
+        watcher->deleteLater();
+        if (result.error.isEmpty() && MudletApp::storingPasswordsSecurely()) {
+            // A profile folder deleted outside Mudlet leaves its passwords stored under its name, which an import may take
+            QList<std::pair<QString, QString>> stale;
+            for (const auto& name : result.profiles) {
+                stale.append({name, qsl("character")});
+                stale.append({name, qsl("proxy")});
+            }
+            removeStoredPasswords(new CredentialManager(nullptr), stale, [dialog = QPointer<dlgConnectionProfiles>(this), result]() {
+                if (dialog) {
+                    dialog->finishImport(result);
+                }
+            });
+            return;
+        }
+        finishImport(result);
+    });
+    watcher->setFuture(QtConcurrent::run(&MudletWebImport::importArchive, archivePathFileName, MudletApp::getMudletPath(enums::profilesPath), qint64{-1}));
+}
+
+void dlgConnectionProfiles::finishImport(const MudletWebImport::Result& result)
+{
+    mImportingProfiles = false;
+    mpImportProfiles->setEnabled(true);
+    //: Second action of the split button that adds a profile: adds profiles from a .zip file
+    mpImportProfiles->setText(tr("Import from file..."));
+
+    if (!result.error.isEmpty()) {
+        //: Title of the message shown when importing profiles fails
+        QMessageBox::warning(this, tr("Import profiles"), result.error);
+        return;
+    }
+
+    // They are the player's own now, and easier found there than in the whole catalog
+    if (mpTabBar->isVisible() && mpTabBar->currentIndex() != scmMyGamesTab) {
+        mpTabBar->setCurrentIndex(scmMyGamesTab);
+    } else {
+        fillout_form();
+    }
+    const auto imported = findData(*listWidget_profiles, result.profiles.constFirst(), csmNameRole);
+    if (!imported.isEmpty()) {
+        if (listWidget_profiles->currentItem() == imported.constFirst()) {
+            slot_itemClicked(imported.constFirst());
+        } else {
+            listWidget_profiles->setCurrentItem(imported.constFirst());
+        }
+    }
+
+    QStringList names;
+    for (const auto& name : result.profiles) {
+        names.append(qsl("<li>%1</li>").arg(name.toHtmlEscaped()));
+    }
+    //: Shown after importing profiles; %1 lists the profiles that were added. Connect is the button that starts playing.
+    QString message = tr("<p>Added to your profiles:</p><ul>%1</ul><p>Pick one and click <b>Connect</b> to play.</p>").arg(names.join(QString()));
+    if (!result.warnings.isEmpty()) {
+        QStringList warnings;
+        for (const auto& warning : result.warnings) {
+            warnings.append(qsl("<li>%1</li>").arg(warning.toHtmlEscaped()));
+        }
+        //: Shown after importing profiles, below the list of what was added; %1 lists what could not be brought over.
+        message += tr("<p>Please note:</p><ul>%1</ul>").arg(warnings.join(QString()));
+    }
+    //: Title of the message shown after importing profiles
+    const QString title = tr("Profiles imported");
+    if (result.warnings.isEmpty()) {
+        QMessageBox::information(this, title, message);
+    } else {
+        QMessageBox::warning(this, title, message);
+    }
+}
+
+void dlgConnectionProfiles::dragEnterEvent(QDragEnterEvent* event)
+{
+    const QList<QUrl> urls = event->mimeData()->urls();
+    // Anything local is taken, so that dropping the wrong thing is explained rather than ignored
+    if (!mImportingProfiles && !urls.isEmpty() && std::all_of(urls.cbegin(), urls.cend(), [](const QUrl& url) {
+            return url.isLocalFile();
+        })) {
+        event->acceptProposedAction();
+        return;
+    }
+    QDialog::dragEnterEvent(event);
+}
+
+void dlgConnectionProfiles::dropEvent(QDropEvent* event)
+{
+    const QList<QUrl> urls = event->mimeData()->urls();
+    if (urls.isEmpty() || !urls.constFirst().isLocalFile()) {
+        QDialog::dropEvent(event);
+        return;
+    }
+    event->acceptProposedAction();
+    const QString fileName = urls.constFirst().toLocalFile();
+    if (urls.size() == 1 && QFileInfo(fileName).isFile() && fileName.endsWith(qsl(".zip"), Qt::CaseInsensitive)) {
+        importProfilesFrom(fileName);
+        return;
+    }
+    //: Title of the message shown when importing profiles fails
+    const QString title = tr("Import profiles");
+    //: Shown when something other than one .zip file is dropped on the Connect window. Safari and Finder name what macOS users see.
+    const QString message = tr("Drop one .zip file exported from Mudlet, Mudlet Web or Mudlet for Android. If your browser unpacked it into a folder (Safari does), "
+                               "compress that folder into a .zip first - in Finder, right-click it and choose Compress - then drop the .zip.");
+    // Not from within the drop: a nested event loop there keeps Explorer or Finder waiting until it closes
+    QTimer::singleShot(0, this, [this, title, message]() {
+        QMessageBox::information(this, title, message);
+    });
+}
+
 void dlgConnectionProfiles::slot_copyOnlySettingsOfProfile()
 {
     if (queueCopyBehindPasswordRead(&dlgConnectionProfiles::slot_copyOnlySettingsOfProfile)) {
@@ -2917,6 +3121,18 @@ void dlgConnectionProfiles::loadProfile(bool alsoConnect)
     // Check if the host already exists before calling mudlet::loadProfile()
     Host* pHostBeforeLoad = HostManager::self()->getHost(profile_name);
     bool hostExistedBefore = (pHostBeforeLoad != nullptr);
+
+    if (pHostBeforeLoad) {
+        // An open profile read these as it loaded, and its automatic login takes them from it at each connection
+        pHostBeforeLoad->setLogin(login_entry->text().trimmed());
+        const QString password = character_password_entry->text();
+        if (character_password_entry->isModified()) {
+            pHostBeforeLoad->setPassTypedByPlayer(password);
+        } else if (!password.isEmpty()) {
+            // Filled in from the store, not typed; one the dialog left empty may only mean the store could not be read here
+            pHostBeforeLoad->setPassFilledInByDialog(password);
+        }
+    }
 
     Host* pHost = mudlet::self()->loadProfile(profile_name, alsoConnect, profile_history->currentData().toString());
 

@@ -1,7 +1,6 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
- *   Copyright (C) 2013-2023, 2025-2026 by Stephen Lyons                   *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2013-2023, 2025-2026 by Stephen Lyons - slysven1@pm.me  *
  *   Copyright (C) 2014-2017 by Ahmed Charles - acharles@outlook.com       *
  *   Copyright (C) 2016 by Eric Wallace - eewallace@gmail.com              *
  *   Copyright (C) 2016 by Chris Leacy - cleacy1972@gmail.com              *
@@ -548,6 +547,8 @@ PreloadedModules& preloadedModules()
     return modules;
 }
 
+bool appDrawsMobileLayout = false;
+
 constexpr int scmJsonMaxDepth = 64;
 
 // Repeats yajl.to_value's table operations in its order, unpresized, or pairs() would walk the result
@@ -996,6 +997,16 @@ int TLuaInterpreter::warnArgumentChoice(lua_State* L, const char* functionName, 
     return warnArgumentValue(L, functionName, qsl("%1 must be %2 or %3, got \"%4\"").arg(argumentName, quoted.join(qsl(", ")), lastChoice, value));
 }
 
+// For an ARGUMENT_TYPE_BYTES event argument, so NULs and non-UTF-8 bytes survive. A leading
+// UTF-8 BOM is dropped: yajl rejects JSON that starts with one
+static QString httpBodyForLua(QByteArray body)
+{
+    if (body.startsWith("\xEF\xBB\xBF")) {
+        body.remove(0, 3);
+    }
+    return QString::fromLatin1(body);
+}
+
 // No documentation available in wiki - internal function
 // Raises additional sysDownloadError Events on failure to process
 // the local file, the second argument is "failureToWriteLocalFile" and besides
@@ -1082,8 +1093,8 @@ void TLuaInterpreter::slot_httpRequestFinished(QNetworkReply* reply)
         event.mArgumentTypeList << ARGUMENT_TYPE_TABLE;
         // Last, after the response table, so handlers written for the
         // earlier argument positions keep working
-        event.mArgumentList << QString(reply->readAll());
-        event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
+        event.mArgumentList << httpBodyForLua(reply->readAll());
+        event.mArgumentTypeList << ARGUMENT_TYPE_BYTES;
         appendHttpRequestId(event, reply);
 
         reply->deleteLater();
@@ -1130,8 +1141,8 @@ void TLuaInterpreter::handleHttpOK(QNetworkReply* reply)
         event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
         event.mArgumentList << reply->url().toString();
         event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
-        event.mArgumentList << QString(reply->readAll());
-        event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
+        event.mArgumentList << httpBodyForLua(reply->readAll());
+        event.mArgumentTypeList << ARGUMENT_TYPE_BYTES;
         break;
 
     case QNetworkAccessManager::CustomOperation:
@@ -1139,8 +1150,8 @@ void TLuaInterpreter::handleHttpOK(QNetworkReply* reply)
         event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
         event.mArgumentList << reply->url().toString();
         event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
-        event.mArgumentList << QString(reply->readAll());
-        event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
+        event.mArgumentList << httpBodyForLua(reply->readAll());
+        event.mArgumentTypeList << ARGUMENT_TYPE_BYTES;
         event.mArgumentList << reply->request().attribute(QNetworkRequest::CustomVerbAttribute).toString();
         event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
         break;
@@ -1152,8 +1163,8 @@ void TLuaInterpreter::handleHttpOK(QNetworkReply* reply)
         event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
         event.mArgumentList << reply->url().toString();
         event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
-        event.mArgumentList << QString(reply->readAll());
-        event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
+        event.mArgumentList << httpBodyForLua(reply->readAll());
+        event.mArgumentTypeList << ARGUMENT_TYPE_BYTES;
         break;
 
     case QNetworkAccessManager::PutOperation:
@@ -1161,8 +1172,8 @@ void TLuaInterpreter::handleHttpOK(QNetworkReply* reply)
         event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
         event.mArgumentList << reply->url().toString();
         event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
-        event.mArgumentList << QString(reply->readAll());
-        event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
+        event.mArgumentList << httpBodyForLua(reply->readAll());
+        event.mArgumentTypeList << ARGUMENT_TYPE_BYTES;
         break;
 
     case QNetworkAccessManager::GetOperation:
@@ -1179,8 +1190,8 @@ void TLuaInterpreter::handleHttpOK(QNetworkReply* reply)
             event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
             event.mArgumentList << reply->url().toString();
             event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
-            event.mArgumentList << QString(reply->readAll());
-            event.mArgumentTypeList << ARGUMENT_TYPE_STRING;
+            event.mArgumentList << httpBodyForLua(reply->readAll());
+            event.mArgumentTypeList << ARGUMENT_TYPE_BYTES;
             break;
         }
 
@@ -2426,6 +2437,7 @@ int TLuaInterpreter::errorc(lua_State* L)
     emit host.signal_errorConsolePrint(QLatin1String("[ERROR:] "), QColor(Qt::blue), QColor(Qt::black));
     emit host.signal_errorConsolePrint(luaFunctionInfo, QColor(Qt::green), QColor(Qt::black));
     emit host.signal_errorConsolePrint(qsl("         %1").arg(luaErrorText), QColor(Qt::red), QColor(Qt::black));
+    emit host.signal_errorConsoleEntry(QString(), n == 2 ? QString(lua_tostring(L, 2)) : QString(), QString(), QString(lua_tostring(L, 1)), false);
 
     if (host.mEchoLuaErrors) {
         const TBuffer& buffer = host.mainConsoleModel().buffer;
@@ -2463,6 +2475,7 @@ int TLuaInterpreter::debug(lua_State* L)
 
     emit host.signal_errorConsolePrint(QLatin1String("[DEBUG:]"), QColor(Qt::blue), QColor(Qt::black));
     emit host.signal_errorConsolePrint(luaDebugText, QColor(Qt::green), QColor(Qt::black));
+    emit host.signal_errorConsoleEntry(QString(), QString(), QString(), luaDebugText.trimmed(), true);
 
     return 0;
 }
@@ -3745,6 +3758,7 @@ int TLuaInterpreter::setModuleInfo(lua_State* L)
         return warnArgumentValue(L, __func__, qsl("'mpackage' is the name module '%1' is installed under and cannot be changed").arg(moduleName));
     }
     host.mModuleInfo[moduleName][info] = value;
+    emit host.signal_packageUiChanged();
     lua_pushboolean(L, true);
     return 1;
 }
@@ -4173,8 +4187,37 @@ QString TLuaInterpreter::formatLuaCode(const QString& code)
     return result;
 }
 
+// An item's script is the body of "function <name>() <script>\nend", so its lines are the chunk's own and
+// only the closing "end" is not the player's
+bool TLuaInterpreter::compileFunctionBody(const QString& functionName, const QString& script, QString& errorMsg, const QString& name)
+{
+    // Counted as Lua's lexer counts them: \n, \r, \r\n and \n\r each end one line
+    static const QRegularExpression lineBreak(qsl("\r\n|\n\r|\n|\r"));
+    return compile(qsl("function %1() %2\nend").arg(functionName, script), errorMsg, name, static_cast<int>(script.count(lineBreak)) + 1);
+}
+
+// Lua blames the wrapper's "end" for anything left open when the script runs out, and names the wrapper's
+// "function" as unclosed when the script's own block took its "end"
+QString TLuaInterpreter::pointSyntaxErrorAtScript(const QString& luaError, const int lastScriptLine)
+{
+    static const QRegularExpression location(qsl(R"(^(.*?\[string ".*?"\]:)(\d+):(.*)$)"), QRegularExpression::DotMatchesEverythingOption);
+    const QRegularExpressionMatch match = location.match(luaError);
+    if (!match.hasMatch() || match.captured(2).toInt() != lastScriptLine + 1) {
+        return luaError;
+    }
+    static const QRegularExpression wrapperFunction(qsl(R"( \(to close 'function' at line 1\))"));
+    static const QRegularExpression wrapperEnd(qsl(R"( near '(?:end|<eof>)'(\s*)$)"));
+    QString message = match.captured(3);
+    message.remove(wrapperFunction);
+    // "'<eof>' expected near 'end'" is the player's own extra "end", so Lua's words already name it
+    if (!message.startsWith(qsl(" '<eof>' expected"))) {
+        message.replace(wrapperEnd, qsl(" before the end of the script\\1"));
+    }
+    return match.captured(1) + QString::number(lastScriptLine) + qsl(":") + message;
+}
+
 // No documentation available in wiki - internal function
-bool TLuaInterpreter::compile(const QString& code, QString& errorMsg, const QString& name)
+bool TLuaInterpreter::compile(const QString& code, QString& errorMsg, const QString& name, const int lastScriptLine)
 {
     const ScriptCallerScope callerScope(*this, false);
     lua_State* L = pGlobalLua;
@@ -4193,7 +4236,11 @@ bool TLuaInterpreter::compile(const QString& code, QString& errorMsg, const QStr
         // is how a failure came to be reported as the script's own name.
         // A load can also fail for want of memory, which is no syntax error
         std::string e = loadStatus == LUA_ERRSYNTAX ? "Lua syntax error:" : "Lua error:";
-        e.append(luaErrorText(L));
+        if (loadStatus == LUA_ERRSYNTAX && lastScriptLine > 0) {
+            e.append(pointSyntaxErrorAtScript(QString::fromStdString(luaErrorText(L)), lastScriptLine).toStdString());
+        } else {
+            e.append(luaErrorText(L));
+        }
         errorMsg = qsl("<b>%1</b>").arg(QString::fromStdString(e).toHtmlEscaped());
         if (TDebug::wants(TDebug::Category::Error)) {
             auto& host = getHostFromLua(L);
@@ -6464,6 +6511,7 @@ void TLuaInterpreter::logError(std::string& e, const QString& name, const QStrin
                                           QColor(Qt::green),
                                           QColor(Qt::black));
     emit mpHost->signal_errorConsolePrint(qsl("        <%1>\n").arg(e.c_str()), QColor(Qt::red), QColor(Qt::black));
+    emit mpHost->signal_errorConsoleEntry(name, function, QString(), QString::fromStdString(e), false);
 
     // Log error to Profile's Main TConsole:
     if (mpHost->mEchoLuaErrors) {
@@ -6493,6 +6541,7 @@ void TLuaInterpreter::logEventError(const QString& event, const QString& error)
     emit mpHost->signal_errorConsolePrint(qsl("[%1:]").arg(tr("ERROR")), QColor(Qt::blue), QColor(Qt::black));
     emit mpHost->signal_errorConsolePrint(qsl(" event handler for %1:\n").arg(event), QColor(Qt::green), QColor(Qt::black));
     emit mpHost->signal_errorConsolePrint(qsl("        <%1>\n").arg(error), QColor(Qt::red), QColor(Qt::black));
+    emit mpHost->signal_errorConsoleEntry(QString(), QString(), event, error, false);
 
     // Log error to Profile's Main TConsole:
     if (mpHost->mEchoLuaErrors) {
@@ -6627,6 +6676,22 @@ std::pair<bool, bool> TLuaInterpreter::callMultiReturnBool(const QString& functi
     }
     lua_settop(L, callerStackTop);
     return {!error, returnValue};
+}
+
+int TLuaInterpreter::stackLevels(lua_State* L)
+{
+    int levels = 0;
+    lua_Debug frame;
+    while (L && lua_getstack(L, levels, &frame)) {
+        ++levels;
+    }
+    return levels;
+}
+
+int TLuaInterpreter::levelsOfRunningScript(lua_State* L) const
+{
+    // A coroutine's stack holds only its own frames, none of the C++ that ran a script
+    return L == pGlobalLua ? stackLevels(L) - mLevelsBelowScript : std::numeric_limits<int>::max();
 }
 
 // No documentation available in wiki - internal function
@@ -7503,6 +7568,16 @@ void TLuaInterpreter::preloadModule(const QByteArray& name, lua_CFunction open)
     modules.append({name, open});
 }
 
+void TLuaInterpreter::setMobileLayout(const bool mobile)
+{
+    appDrawsMobileLayout = mobile;
+}
+
+bool TLuaInterpreter::mobileLayout()
+{
+    return appDrawsMobileLayout;
+}
+
 // No documentation available in wiki - internal function
 void TLuaInterpreter::insertNativeSeparatorsFunction(lua_State* L)
 {
@@ -7715,6 +7790,12 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "resetCmdLineAction", TLuaInterpreter::resetCmdLineAction);
     lua_register(pGlobalLua, "setCmdLineStyleSheet", TLuaInterpreter::setCmdLineStyleSheet);
     lua_register(pGlobalLua, "getCmdLineStyleSheet", TLuaInterpreter::getCmdLineStyleSheet);
+    lua_register(pGlobalLua, "setMainCommandLineGeometry", TLuaInterpreter::setMainCommandLineGeometry);
+    lua_register(pGlobalLua, "resetMainCommandLineGeometry", TLuaInterpreter::resetMainCommandLineGeometry);
+    lua_register(pGlobalLua, "getMainCommandLineGeometry", TLuaInterpreter::getMainCommandLineGeometry);
+    lua_register(pGlobalLua, "setCmdLinePlaceholder", TLuaInterpreter::setCmdLinePlaceholder);
+    lua_register(pGlobalLua, "resetCmdLinePlaceholder", TLuaInterpreter::resetCmdLinePlaceholder);
+    lua_register(pGlobalLua, "getCmdLinePlaceholder", TLuaInterpreter::getCmdLinePlaceholder);
     lua_register(pGlobalLua, "setLabelClickCallback", TLuaInterpreter::setLabelClickCallback);
     lua_register(pGlobalLua, "setLabelDoubleClickCallback", TLuaInterpreter::setLabelDoubleClickCallback);
     lua_register(pGlobalLua, "setLabelReleaseCallback", TLuaInterpreter::setLabelReleaseCallback);
@@ -7736,6 +7817,7 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "getMapWidgetGeometry", TLuaInterpreter::getMapWidgetGeometry);
     lua_register(pGlobalLua, "setTextFormat", TLuaInterpreter::setTextFormat);
     lua_register(pGlobalLua, "getMainWindowSize", TLuaInterpreter::getMainWindowSize);
+    lua_register(pGlobalLua, "getMainWindowInfo", TLuaInterpreter::getMainWindowInfo);
     lua_register(pGlobalLua, "getUserWindowSize", TLuaInterpreter::getUserWindowSize);
     lua_register(pGlobalLua, "getWindowGeometry", TLuaInterpreter::getWindowGeometry);
     lua_register(pGlobalLua, "windowVisible", TLuaInterpreter::windowVisible);
@@ -7977,6 +8059,7 @@ void TLuaInterpreter::initLuaGlobals()
     lua_register(pGlobalLua, "saveMap", TLuaInterpreter::saveMap);
     lua_register(pGlobalLua, "loadMap", TLuaInterpreter::loadMap);
     lua_register(pGlobalLua, "setMainWindowSize", TLuaInterpreter::setMainWindowSize);
+    lua_register(pGlobalLua, "setAdaptiveLayout", TLuaInterpreter::setAdaptiveLayout);
     lua_register(pGlobalLua, "setAppStyleSheet", TLuaInterpreter::setAppStyleSheet);
     lua_register(pGlobalLua, "setProfileStyleSheet", TLuaInterpreter::setProfileStyleSheet);
     lua_register(pGlobalLua, "sendIrc", TLuaInterpreter::sendIrc);
@@ -10202,7 +10285,7 @@ int TLuaInterpreter::removeFileWatch(lua_State* L)
 }
 
 // The profile's console colours, the sixteen by the names color_table gives them
-static QColor Host::* consoleColorMember(QStringView key)
+static QColor Host::*consoleColorMember(QStringView key)
 {
     static const std::array<std::pair<QStringView, QColor Host::*>, 20> members{{
             {u"ansiBlack", &Host::mBlack},
@@ -10235,7 +10318,7 @@ static QColor Host::* consoleColorMember(QStringView key)
 }
 
 // The 2D map's colours, as the preferences' Mapper colors tab keeps them; the sixteen colour the default environments
-static QColor Host::* mapColorMember(QStringView key)
+static QColor Host::*mapColorMember(QStringView key)
 {
     static const std::array<std::pair<QStringView, QColor Host::*>, 23> members{{
             {u"mapBackgroundColor", &Host::mBgColor_2},
@@ -10456,7 +10539,7 @@ int TLuaInterpreter::setConfig(lua_State* L)
             host.mpMap->requestMapRepaint();
             return success();
         }
-        if (QColor Host::* member = mapColorMember(QString::fromUtf8(lua_tostring(L, 1)))) {
+        if (QColor Host::*member = mapColorMember(QString::fromUtf8(lua_tostring(L, 1)))) {
             const QString name = getVerifiedString(L, __func__, 2, "value");
             const QColor color = hexColorKeepingAlpha(name, host.*member);
             if (!color.isValid()) {
@@ -10746,7 +10829,7 @@ int TLuaInterpreter::setConfig(lua_State* L)
         host.getKeyUnit()->mRunAllKeyMatches = getVerifiedBool(L, __func__, 2, "value");
         return success();
     }
-    if (QColor Host::* member = consoleColorMember(QString::fromUtf8(lua_tostring(L, 1)))) {
+    if (QColor Host::*member = consoleColorMember(QString::fromUtf8(lua_tostring(L, 1)))) {
         const QString name = getVerifiedString(L, __func__, 2, "value");
         const QColor color = hexColorKeepingAlpha(name, host.*member);
         if (!color.isValid()) {
@@ -11183,6 +11266,10 @@ int TLuaInterpreter::announce(lua_State* L)
         return lua_error(L);
     }
 
+    if (speechSilenced()) {
+        return 0;
+    }
+
     const QString text{lua_tostring(L, 1)};
     const QString processing = (n > 1) ? QString{lua_tostring(L, 2)} : QString();
     TAppFrontend::instance()->announce(text, processing, true);
@@ -11390,6 +11477,10 @@ int TLuaInterpreter::getConfig(lua_State* L)
             {qsl("undoServerWrapWidth"),
              [&]() {
                  lua_pushnumber(L, host.mUndoServerWrapWidth);
+             }},
+            {qsl("mobileLayout"),
+             [&]() {
+                 lua_pushboolean(L, appDrawsMobileLayout);
              }},
             {qsl("logDirectory"),
              [&]() {
@@ -11710,11 +11801,11 @@ int TLuaInterpreter::getConfig(lua_State* L)
         it->second();
         return 1;
     }
-    if (QColor Host::* member = consoleColorMember(key)) {
+    if (QColor Host::*member = consoleColorMember(key)) {
         lua_pushstring(L, (host.*member).name().toUtf8().constData());
         return 1;
     }
-    if (QColor Host::* member = mapColorMember(key)) {
+    if (QColor Host::*member = mapColorMember(key)) {
         lua_pushstring(L, (host.*member).name().toUtf8().constData());
         return 1;
     }

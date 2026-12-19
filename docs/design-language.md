@@ -156,6 +156,34 @@ is the error hue walked by `readableOn()` against the theme's own background
 instead of `errorInk()`. The room for the mark is kept on every line, so the code
 does not move sideways when a save fails.
 
+Every line a caret is on is marked in that margin too, so the line a find jumped
+to can be found: edbee fills its cell with the code theme's `lineHighlight`,
+which on Mudlet Dark is 1.11:1 against the background, and gives its number no
+pen of its own, so it comes out at the previous line's half strength. The
+delegate paints over that cell, after edbee's own pass since edbee's fill is
+opaque: a band from the gutter's leading edge to edbee's `MarginPaddingRight`
+before its trailing one, a square `scmAccentBarWidth` bar at that leading edge,
+and the number bold in the theme's foreground at full strength, walked by
+`readableOn()` to `scmTextMinimumRatio` on the band where a theme needs it. The
+bar is the accent walked to `scmQuietMinimumRatio` against the theme's
+background, and the band `blend(background, bar, scmAccentWashStrength)` - mixed
+from the walked ink rather than the raw accent, since the light appearance's
+accent is a pastel whose wash on a white theme is next to nothing. That walk,
+`EditorLineMarginDelegate::accentInkOn()`, moves along the lightness axis with
+the hue and the saturation kept: `readableOn()` mixes towards black or white,
+which turns a pastel grey, and a band washed from a grey no longer reads as the
+accent. Measured on this Mac under the appearance each theme goes with, the
+bands read 1.35:1 on Mudlet Dark and 1.28:1 on Mudlet Light, the bars 4.39:1
+and 3.05:1. With the caret on the line a compile stopped on, its mark and number
+are the error ink walked once more by `readableOn()`, against the band: the
+band is a step off the background, which on Mudlet Dark took the ink walked
+against the background alone down to 3.41:1. The gutter is not mirrored right to left (edbee places
+it at the left in both directions), so the bar is always at x 0. The error line
+keeps its own mark and ink on top, the number bold while a caret is on it. All
+of it is worked out at paint from the live theme and tokens: an appearance
+switch repaints the margin through the StyleChange every widget is sent, and a
+code theme change through edbee's own `fullUpdate()`.
+
 The strip is the darkest surface any of them sits on, which under a light theme
 makes it the hardest to read on and under a dark one the easiest: measured on
 this Mac the dark red reads 4.60:1 on the strip but 3.54:1 on the page, 2.94:1
@@ -243,7 +271,7 @@ reading as part of the window.
 
 `inputStyleSheet(tokens, contentHeight, selectorPrefix)` draws everything a value is typed into
 or picked in - line edits, combo boxes, spin boxes - as one control: the `field`
-surface, a 1px border, `scmRadiusInput`, an accent frame on focus. Framing a
+surface, a 1px border, `scmRadiusInput`, the focus frame (below) on focus. Framing a
 `QComboBox` or a `QAbstractSpinBox` from a stylesheet removes the arrows the
 platform draws inside it, so the sheet claims those two only once it has tinted
 arrow PNGs cached to point at, and otherwise leaves them the platform's frame.
@@ -317,7 +345,10 @@ under the pointer and holds it while the button is down, and the stepper's own
 square lights the `hoverSoft` wash and then `accentSoft`. A segmented control
 follows the same reading - the one hairline its two halves share belongs to
 whichever of them is chosen, so the accent runs all the way round it, and the
-other half takes that pixel back as padding so nothing moves.
+other half takes that pixel back as padding so nothing moves. From the keyboard
+a half takes the focus frame instead of its hairline, its extra pixel out of
+its own padding; a half that is not chosen still leaves the middle edge to the
+chosen one.
 
 Scope it, never set it on a window: the editor sets it on each of its seven
 forms, the settings dialog passes `#settingsStack` so the rules stop at the
@@ -331,8 +362,9 @@ made on as one mark: a check box's box, a radio button's circle and the box a
 checkable card's title begins with. `scmChoiceIndicatorSize` across, the `field`
 surface inside, a 1px outline mixed from `card` towards `text`, and the corner
 that says which it is - `scmChoiceBoxRadius` for a box, half its own size for a
-circle. The hairline takes the accent under the pointer, on focus and once the
-choice is made; `accentSoft` washes the box while it is held down; an
+circle. The hairline takes the accent under the pointer and once the choice is
+made, and gives way to the focus frame from the keyboard, which keeps the mark
+and its picture their size; `accentSoft` washes the box while it is held down; an
 unavailable one drops to the same quiet border and let-down fill a disabled
 field takes. It also names the gap between the mark and the words, which a style
 would otherwise measure off the indicator it was going to draw itself - and so
@@ -369,9 +401,9 @@ settled by which was written last: the editor's segmented control gives its
 indicator no size at all, so the shared rules go first in that form's sheet and
 the segment's own follow.
 
-The accent on `:focus` is the keyboard's. A click does not focus a mark in
+The focus frame on `:focus` is the keyboard's. A click does not focus a mark in
 either window, so turning an option on and off again leaves nothing behind;
-tabbing onto it does, and that is what the ring is for.
+tabbing onto it does, and that is what the frame is for.
 `keepClickFocusOffControls(container)` says so outright - on the container the
 sheet was set on, after setting it - because otherwise the answer is the base
 style's rather than the design's. `QAbstractButton` reads
@@ -380,25 +412,26 @@ answered, and the base style under the app is replaced on every appearance
 change: `DarkTheme` over Fusion for the dark one, a plain `MudletProxyStyle`
 over Fusion for the light one (over the desktop's own style on Linux, or a
 style the player chose). Both answer `Qt::StrongFocus` on macOS with Qt 6.11, which is what
-left the accent sitting on a mark after a click; a platform whose style answered
+left the focus frame sitting on a mark after a click; a platform whose style answered
 `Qt::TabFocus` would have made the same code look correct. The helper reaches
 check boxes, radio buttons, push buttons and checkable cards, and leaves a
 control that asks for `Qt::NoFocus` where it is. `makeChevronRow()` calls it on
 the row it is given, since a search result's row is built long after the sheet
-naming its accent was set.
+naming its focus frame was set.
 
 ### Buttons
 
 `buttonStyleSheet(tokens, contentHeight, selectorPrefix)` draws the ordinary push button: the
 field's corner and content height on a face lifted off the card rather than sunk
 into it, since a button is pressed where a field is typed into. Accent hairline
-on hover and focus, `hoverSoft` then `accentSoft` behind it, and an unavailable
+on hover and the focus frame from the keyboard, `hoverSoft` then `accentSoft`
+behind it, and an unavailable
 one written in `disabledText` on nothing at all. A button carrying a menu says so
 with the same chevron a combo box drops its list under, cached by
 `themedArrowFile()` and only claimed once that file exists; no selector can ask
 whether a button has a menu, so the room the words are held clear by is what
-that rule's own width reserves through `PM_MenuButtonIndicator`. Its accent on
-focus is the keyboard's too, and `keepClickFocusOffControls()` is what keeps a
+that rule's own width reserves through `PM_MenuButtonIndicator`. Its focus
+frame is the keyboard's too, and `keepClickFocusOffControls()` is what keeps a
 click from leaving it behind - see the paragraph closing the section above.
 
 A button that has to stay a `QToolButton` - because the body of it acts and the
@@ -407,7 +440,7 @@ else - joins the same rule by carrying `uiDesign::scmProp_menuButton`
 (`uiMenuButton`). Face, hairline, corner, padding and content height are the
 push button's. The property is opt-in because a tool button without it is
 whatever its window makes of it; the editor's forms carry several that paint
-themselves. The connection dialog's Copy button is the one that has it today.
+themselves. The connection dialog's Copy and New buttons are the ones that have it today.
 Assigning a sheet to the button takes the room for the words with it, since the
 label is laid out in the whole of the contents rectangle: the rule's own
 `padding-right` of `scmButtonPaddingHorizontal + scmInputDropDownWidth` is what
@@ -454,6 +487,29 @@ Only two things differ between the two callers, and both are arguments: the
 selector naming the button, and the corner its own rule rounds to
 (`scmRadiusInput` on a form, `scmToolBarButtonRadius` on the bar).
 
+**A glyph and no word** has a recipe of its own,
+`iconButtonStyleSheet(buttonSelector, tokens, inset)`, which draws no face: a
+frame round a glyph this small reads as a second control. At rest it carries a
+hairline in no colour, under the pointer `hoverSoft`, and with the keyboard on
+it the focus frame, whose extra pixel comes out of the padding, so focus
+changes no size and moves no glyph. The selector names the buttons it claims. The caller fixes
+each one to a square, `inputHeight()` beside fields, and re-inks its glyph with
+`tintedIcon()` at `scmIconButtonGlyphSize` on every restyle; the default inset,
+`scmIconButtonInset`, centres that glyph in a square a field's height. The
+script editor's find bar is the first to use it.
+
+Such a button is not given to `keepClickFocusOffControls()`. That call makes a
+push button `Qt::TabFocus`, and Qt's Tab walk visits only `Qt::StrongFocus`
+widgets on macOS while "Keyboard navigation" is off in the system settings, so
+there a button that keeps a click from leaving the focus frame behind is one the
+keyboard cannot reach. The find bar sets `Qt::StrongFocus` on its five buttons
+in code rather than leaving it to the style, and when a click gives one of them
+the keyboard (`Qt::MouseFocusReason`) it hands the keyboard straight back to
+wherever in the window it was - the code, for a player typing there who clicks
+Find next, or a field - and to the field last used when that place is gone or
+can no longer take it. The press reaches the button after that focus change, so
+the click still lands.
+
 Three kinds of button are left out on purpose:
 
 - **Colour wells** (`generateButtonStyleSheet()`, `mTEXT_ON_BG_STYLESHEET`)
@@ -466,6 +522,55 @@ Three kinds of button are left out on purpose:
   them - the content height included.
 - **The editor's placeholders** (`uiDesign::PlaceholderButton`) are tool buttons
   painting their own dashed frame, so no `QPushButton` rule reaches them.
+
+### Keyboard focus is a frame of its own colour
+
+Every control the keyboard reaches shows the focus the one way: a frame
+`scmFocusBorderWidth` (2px) wide in `tokens.focus`, drawn where its hairline
+is. The colour is not the accent. The accent is the platform's highlight, and
+on macOS's light appearance that is `#a5cdff`, which reads at 1.48:1 on the page
+and 1.65:1 on a card; the dark theme's `#2a82da` reads at 2.57:1 on a card. A
+frame in either is found only by a reader who already knows where to look. So
+`themeTokens()` walks the accent towards black on a light page and towards white
+on a dark one until it reads at `scmQuietMinimumRatio` (3:1) on the page, the
+pane, a card and a field at once - a frame is read against the surface round it
+and the fill inside it - which on this Mac is `#6e88aa` on light and `#4e97e0`
+on dark. The hue stays the accent's. The button face and the code heading's
+strip are not among those four: a focused button's frame reads at 2.71:1 on its
+face on dark, and the compile note's at 2.61:1 on the strip on light.
+
+The frame is two pixels rather than one because colour alone is not enough. An
+unticked mark's resting outline already stands near 3:1, and the walked colour
+is 1.08:1 from it, so on a mark it is the width that sets the focus apart from
+rest.
+
+Nothing moves for the wider frame. Each rule takes the extra pixel back out of
+its padding - the fields', the buttons', the disclosure button's, the
+segments', and those of the window rules that pad a control of their own: the
+settings search field and its back buttons, the editor's search field, the
+About dialog's page buttons and its third-party toggle. Where the padding is
+nothing it goes below it: a chip's `padding: -1px` keeps the frame width its
+layout is placed inside, and a mark's keeps the box and the 13px picture in it
+their size. The editor's crosses that empty a field (`editorCrossStyleSheet()`)
+have no hairline at rest, only `scmEditorCrossInset` of padding, and the frame
+is drawn in that. What a sheet places off the padding rectangle is put back with
+`right`: a combo box's drop-down, a push button's menu chevron and a split
+button's menu half. A painted frame - `AboutLinkButton`, `SidebarToggle` and
+`PlaceholderButton`'s dashes - grows inwards from its hairline on the same arc.
+A window rule that wins the tie with a `:focus` rule and carries a border of its
+own - the connection dialog's error and read-only fields, the notepad's warning,
+the editor's listening key field, the About dialog's Copy while it shows that it
+copied - carries the field's padding too, or only the colour, since the focus
+rule's narrower padding would otherwise move the words. The tab strips' focus
+underline (`scmTabFocusUnderlineWidth`), the settings sidebar's ring and the
+settings notice keep their own widths and take the colour.
+
+Two keep a hairline. A primary button's rule comes after the focus rule and
+wins the tie, so a focused primary keeps its accent hairline, and that rule
+carries the button's padding so the focus rule's narrower one does not reach
+it. And a settings chevron row's arrow is a
+background image placed against the padding rectangle, which a stylesheet
+cannot offset, so its frame stays 1px, in the focus colour.
 
 ### A colour is shown apart from the buttons that change it
 
@@ -494,7 +599,9 @@ with - "Automatic" for a room's symbol, the code of the map's border colour for
 its border, so that field is no wider than any other - and its swatch shows
 that colour. The room
 properties dialog's symbol and border rows (`roomPropertiesSymbolColour`,
-`roomPropertiesBorderColour`, `roomPropertiesBorderOpacity`) and the settings'
+`roomPropertiesBorderColour`, `roomPropertiesBorderOpacity`), its room colour
+(`roomPropertiesRoomColour`, which shows the map's number for the colour and is
+only chosen, never typed) and the settings'
 Player room marker card (`settingsPlayerRoomOuterColour`,
 `settingsPlayerRoomInnerColour` and their `...Opacity` boxes) are built this
 way, and so are the settings' two colour cards; the trigger editor keeps its
@@ -511,13 +618,13 @@ on its own puts every sign somewhere else.
 Every colour row stands at a field's height, `inputHeight()` of its window: field,
 opacity box and buttons, the buttons square and the swatch keeping its 3px inset, so a colour row looks the same in
 the room properties dialog, the Player room marker card and the colour cards,
-and meets the fields and lists beside it. The room properties dialog gives its
-rows the button recipe as well as the input recipe, scoped to the row, so
-Choose and Reset have the design's face there too. `holdHeight()` and
-`fitNumberBoxes()` polish a widget before holding it: the first Polish reaches
-their event filter before the style, which then sets the recipe's height
-limits back, and a dialog that sizes itself before it is shown (`adjustSize()`)
-never gives them a later style change to correct it. In the colour cards there is no Reset per colour; the card's "Reset all colors to default" is the
+and meets the fields and lists beside it. The room properties dialog's one
+sheet gives its rows the input and button recipes with the rest of its fields
+and buttons, so Choose and Reset have the design's face there too.
+`holdHeight()` and `fitNumberBoxes()` polish a widget before holding it: the
+first Polish reaches their event filter before the style, which then sets the
+recipe's height limits back, and a dialog that sizes itself before it is shown
+(`adjustSize()`) never gives them a later style change to correct it. In the colour cards there is no Reset per colour; the card's "Reset all colors to default" is the
 way back. On the Main display's card that button also removes a picture a script put behind the main display, so while
 there is one the button shows "Reset all colors and remove the background image", with a tooltip about the picture. The words are set
 when the profile is read in, after a reset and each time the window becomes active again. The card's own colours (Foreground, Background and the command
@@ -539,14 +646,20 @@ column is only as wide as its own labels and rows - the Main display's leading
 column keeps no room for an opacity box none of its rows has, so the card drops
 to one pair a row no sooner than its rows need - with 24px between the two
 (`setPairSpacing(scmFieldPairGap)`, the gap between the console colours' Normal
-and Light columns). Both cards two pairs to a row beside the sidebar's names
-take a 998px window under cocoa in English (994px offscreen), where every page
-alone would fit beside the names down to 874px (868px offscreen). The names
+and Light columns). The columns stay that wide on any window
+(`setControlsKeepTheirWidth(true)`): what the card has to spare stays empty at its
+trailing edge, so the trailing column stands beside the leading one rather than
+drifting to the card's middle, and Reset spans the trailing column. A footer
+wider than its pair, as Reset or "Server allowed..." in some translations, widens
+that pair's row column rather than its label column, so no gap opens between a
+label and its row. Both cards two pairs to a row beside the sidebar's names
+take a 986px window under cocoa in English (982px offscreen), where every page
+alone would fit beside the names down to 862px (856px offscreen). The names
 therefore fold first: `sidebarWidths()` sets `collapseBelow`, one width on every
 page so that a click in the sidebar never folds or unfolds them, to what both
 colour cards need two pairs to a row beside the names, and a card drops to one
 pair a row only once even the rail leaves it too little (the Main display's
-below 853px under cocoa, 844px offscreen). The other way round, narrowing the
+below 841px under cocoa, 832px offscreen). The other way round, narrowing the
 window would stack a card, then spread it out again as the names went. On a
 page without a colour card the names fold at that same width. A window with no
 remembered size opens at the width that keeps both colour cards side by side
@@ -555,12 +668,12 @@ wider than the screen.
 
 Which arrangement a card shows is decided in `arrangeColourCards()` and handed
 to the grid with `setPairsPerRow()`, rather than left to the grid's own reading
-of the width it is given. That width moves with the page's scroll bar, and the
-page's height moves with the arrangement: a card that wraps is taller, a page
-that becomes too tall shows its bar, and the 12px the bar takes held the card
-wrapped - the same window showed either arrangement depending on how it got
-there. The decision takes the width with room kept for the bar whether it is
-showing or not, and an arrangement is taken up only
+of the width it is given. The page's height moves with the arrangement: a card
+that wraps is taller, and a page that becomes too tall shows its bar. Every
+settings page keeps its scroll bar's room whether the bar is showing or not
+(`keepRoomForVerticalScrollBar()`), so the bar coming or going leaves a card's
+width alone, and the decision is taken on the card's own width: the same window
+shows the same arrangement however it got there. An arrangement is taken up only
 `scmColourArrangementHysteresis` (4px) past the width it needs and given up
 below it, so a window held at the breakpoint keeps what it had. The previews
 are shown or hidden by the same rule.
@@ -634,6 +747,62 @@ which is the very edge the row's highlight is drawn from, so both are moved into
 the middle of the room the row leaves them or they sit on the arc of that
 highlight rather than inside it.
 
+A row carrying a picture gets no mark at all: Qt's stylesheet style draws the
+icon in its place (`QStyleSheetStyle::renderMenuItemIcon()`), its `On` pixmap
+when the row is switched on. So `QMenu::icon:checked` washes the box behind the
+glyph in `accentSoft`, as a switched-on toolbar button is washed, `scmRadiusChip`
+round and `scmMenuIconWashPadding` clear of the glyph, moved back by the same
+amount so the glyph does not shift when the row is switched on. A row without a
+picture keeps its mark. The menu bar's own menus are drawn by the base style
+instead, which fills the row under the pointer with `Highlight`: there
+`restyleMenuGlyphs()` inks every glyph, coloured or grey, in the row's words'
+`HighlightedText`, walked with `readableOn()` to `scmQuietMinimumRatio` on `Highlight`, the floor a glyph line is held to,
+both read from the `QMenu` class palette, which a platform theme may set apart
+from the application's (Windows), or from one set on the menu itself, rather
+than from a menu's `palette()`, which takes an appearance change only once
+events run. A base style draws a switched-on entry's icon in the tick's place
+too, and Fusion puts only a sunken box behind it, its fill near 1.3:1 against a
+light menu and its edge 2.3:1, so on those menus `restyleMenuGlyphs()` draws the
+mark into every switch's `On` pictures: a 1px outline round the picture's edge,
+`scmRadiusChip` round, in `accent` over `accentWash` at rest, in the row's ink
+with no wash under the pointer, and in `disabledText` while it is unavailable.
+Each keeps the glyph's own raster, as a style scales whatever it is handed down to
+its icon size, glyph and all; the outline's width is the menu's pixel, measured
+from the style's `PM_SmallIconSize` asked with the menu's font, as Fusion sizes the
+icon it draws from that font's dpi, and rounded up to whole pixels of the picture.
+Lucide draws its outermost line at 2 units of 24, 0.83px in at a 16px icon, so the
+speaker and the pin would touch an outline at the edge: `glyphInsideOutline()`
+draws every outlined glyph at `scmOutlinedGlyphScale` (0.83) of its size, about its
+centre, which leaves a whole menu pixel clear inside the outline at 16px. At that
+size the smaller glyphs are softer than the ones switched off: the speaker's cross
+closes up into a dot and the underscore of the input line's prompt spreads over
+two rows of pixels.
+Fusion and the Windows styles sink a panel behind a switched-on entry's picture
+as well, and against Fusion's the outline reads 2.66:1 on the light appearance
+and 2.00:1 on the dark, so each such entry carries `scmProp_outlinedMenuGlyph`
+and `MudletProxyStyle` hands those styles its row as one that is not checkable,
+holding the switched-on pictures as its only ones: no panel and no tick, and the
+outline on the menu itself at 3.69:1 and 4.35:1. The other styles draw a tick of
+their own beside the picture, which that would take away, so their rows are left
+as they are.
+Who draws the menus is `MenuDrawnBy`, which `mudlet::restyleToolBarIcons()` passes:
+`NativeMenuBar` while `QMenuBar::isNativeMenuBar()`, as a native menu draws its own
+tick beside the picture it copies, `ScriptSheet` while a script's sheet names
+`QMenu`, and `BaseStyle` otherwise; only `BaseStyle` gets the outline in the
+picture. A script's sheet naming `QMenu` hands those rows to the stylesheet
+style, so `mudlet::restyleMenuBar()` puts `menuIconWashStyleSheet()` on the menu
+bar ahead of the profile's sheet - this wash, with every glyph given its room,
+as a script's row may start the icon at the edge the row is clipped to, and a
+1px `accent` outline taken out of that room, as on a script's dark menu the wash
+alone reads near 1.2:1 against the row and the outline 4:1 - unless
+the script styles `QMenu::icon` itself, and the glyph under the pointer stays as
+at rest, as Qt has no way to read the colours the sheet gives that row.
+On macOS the menu bar is the system's, and macOS 27 hides a menu item's picture
+unless the application asks to show it, which Qt 6.11 never does: with "Show
+icons on menus" set to "Always", `setMacMenuImagesAlwaysVisible()` asks for every
+entry of the main window's menus and the application menu, and at "Follow the
+system" it leaves the choice to macOS.
+
 The corner is the list's, cut by the same `letPopupsTakeTheFieldsCorner()` - see
 the paragraph on it above. A window's style pass gives both to whatever it owns;
 a menu built at the moment it is needed, which is what a context menu is, is
@@ -645,7 +814,8 @@ A tab is a word on the line it switches. `tabBarStyleSheet(tabWidgetSelector,
 tokens, paneInset, direction)` and `prepareTabStrip(pTabBar)` draw every strip of tabs that
 way - the notepad's notes, the package manager's three views, the connection
 window's "My games" / "All games" and "Connect to" / "Options" - and `TTabBar`
-paints the profile strip the same way from the same constants. The words stand
+paints the profile strip the same way from the same constants, with tabs that
+share the bar's width (see "The profile strip"). The words stand
 on one hairline in `border` that runs across the whole width of what is under
 the strip, not only under the tabs, so the strip reads as the edge of the thing
 it switches. The chosen tab's word is `accentText` at `scmTabChosenWeight`
@@ -669,13 +839,13 @@ word has `scmTabPaddingTop` over it and `scmTabPaddingBottom` under it, which is
 `scmTabUnderlineAir` of air and the underline's own room.
 
 From the keyboard the chosen tab's underline thickens to
-`scmTabFocusUnderlineWidth`, growing up into that air, so neither the word nor
-the strip moves, and nothing else changes. Elsewhere the design shows the
-keyboard with an accent border, but a border round a word would push the first
-word off the content's line, and the underline is already the accent the eye
-goes to. Qt gives `:focus` only to the current tab, only while the bar holds the
-focus, and the bars take it by Tab alone (`Qt::TabFocus`), so a click leaves no
-thick underline behind. `QCommonStyle` also frames a focused tab's word with the
+`scmTabFocusUnderlineWidth` and takes the focus colour, growing up into that
+air, so neither the word nor the strip moves, and nothing else changes.
+Elsewhere the design shows the keyboard with the focus frame, but a frame round
+a word would push the first word off the content's line, and the underline is
+already the line the eye goes to. Qt gives `:focus` only to the current tab,
+only while the bar holds the focus, and the bars take it by Tab alone
+(`Qt::TabFocus`), so a click leaves no thick underline behind. `QCommonStyle` also frames a focused tab's word with the
 platform's focus rectangle, which the bar's `outline: none` takes away.
 
 Every tab is measured at the chosen weight, so choosing another tab moves no tab
@@ -703,7 +873,8 @@ the hairline and the first word share one line. The notepad takes the default
 `scmTabPaneInset`; the connection window passes 0, since its form already stands
 inside the dialog's margin, and takes the side margins off both pages' layouts so
 the labels start on the tab widget's own edge, the line the information box under
-them stands on. In document mode a `QTabWidget` paints no pane at all, so
+them stands on. Configure room does the same, as its shell's margin holds the
+strip off the window's edge. In document mode a `QTabWidget` paints no pane at all, so
 `prepareTabStrip()` turns document mode off - the notepad's `.ui` file has it on.
 `QTabWidget` adds a fixed frame round its pages to its size hints
 (`CT_TabWidget`, 4px each way in the base styles) that this pane does not draw,
@@ -732,7 +903,9 @@ for it.
 
 The cross on a closable tab is `editor-clear.svg`, the one x the rest of the
 design is drawn with, tinted into the glyph cache by `themedGlyphFile()` for the
-rule to point at - quiet at rest, `accentText` under the pointer. Where the cache
+rule to point at - quiet at rest, `accentText` under the pointer on `hoverSoft`,
+and on `accentSoft` while held down, cut to `scmToolBarButtonRadius` as a flat
+toolbar button's fill is. Where the cache
 cannot be written the rule is left out rather than aimed at nothing, and the tab
 keeps whatever cross the platform draws it with. It stands after the word, inside
 the tab's own extent and before the gap to the next tab, `scmTabCloseGap` on from
@@ -795,8 +968,8 @@ corners laid over them - which is neither look. While a
 script's sheet holds, `prepareTabStrip()` puts back what it changed (the strip's
 style, the base, document mode, `expanding`, the crosses' size and place) and
 answers false, and the window leaves `tabBarStyleSheet()` out of every sheet that
-reaches the bar; the connection window also gives its pages their own margins
-back, as the pane is Qt's framed one again. A new strip calls `prepareTabStrip()`
+reaches the bar; the connection window and Configure room also give their pages
+their own margins back, as the pane is Qt's framed one again. A new strip calls `prepareTabStrip()`
 where its window builds its sheets and includes `tabBarStyleSheet()` only when it
 answers true; on the window's `StyleChange`, which comes with every sheet set on
 the application, the window or a widget above it, it builds them again when
@@ -825,8 +998,8 @@ walked against the page with `readableOn()` since every word on this strip stand
 on the page, at the chosen weight, on the accent underline under the tab's
 content: the indicator, the word and the cross. Under the pointer the word takes
 `accentText` and nothing else. The main window's bar takes no keyboard focus; a
-detached window's does, and there the underline thickens as it does on the
-sheet's strips.
+detached window's does, and there the underline thickens and takes the focus
+colour as it does on the sheet's strips.
 
 New output is how a profile behind another tab says it has text waiting, and the
 marks it puts on the tab are the ones it always had: bold for text from the game,
@@ -842,20 +1015,66 @@ word on the strip is drawn, so neither a mark arriving nor the choice moving
 shifts the strip, and every word is drawn from the leading edge of the box it was
 measured in.
 
-The words are packed from the leading edge with `expanding` off. Each tab leads
-with `scmTabStripInset` of the gap and trails the rest of it, so the first name
-stands where it always has and every later one a whole `scmTabGap` on from the
-end of the tab before. The bar spans the window - `mudlet.cpp` and
-`TDetachedWindow.cpp` add it to the window's layout with no margin of its own -
-and draws its base, so the hairline runs across the whole window, past the last
-tab, and the chosen underline lies over it as on every other strip.
+Unlike the sheet's strips, the profile tabs share the bar's whole width. Players
+had tabs that filled the window before the design and asked for them back: a
+wide tab is an easier target, and in multi-view a tab as wide as its console
+says which view it belongs to. `expanding` stays off and `TTabBar::tabSizeHint()`
+gives each tab its share through `sharedTabWidths()`: the tabs come out equal, a
+name wider than an equal share keeps its own width and the others share what is
+left, and the odd pixels go to the leading tabs so the tabs end on the bar's
+edge. Names that together do not fit keep their measured widths and the strip
+scrolls as before. Qt's own `expanding` is not used because it cannot give one
+tab a width of its own, which multi-view needs: there
+`mudlet::updateProfileTabColumns()` hands the bar each console's width in the
+splitter through `setColumnWidths()`, keyed by profile name, so every tab stands
+over its console, from that console's leading edge to the next one's, and
+follows a splitter handle while it is dragged. A tab never goes under its
+measured width; where the consoles' widths then no longer fit the bar, the whole
+strip goes back to equal shares. The bar's `sizeHint()` and
+`minimumTabSizeHint()` answer the measured widths, not the shares, or the bar
+would hold the window at whatever width it last had.
+
+In a tab wider than it was measured, the indicator and the word are centred as
+one box, at their measured width, between the tab's leading edge and its cross.
+At the measured width the layout is the packed one: the tab leads with
+`scmTabStripInset`, and a tab without a cross trails the rest of `scmTabGap`.
+
+The bar spans the window - `mudlet.cpp` and `TDetachedWindow.cpp` add it to the
+window's layout with no margin of its own - and paints the page behind itself in
+`TTabBar::paintEvent()` before anything else, across its whole width. The main
+window is see-through on macOS, for its unified toolbar, so a strip that painted
+nothing stood on the platform's window backdrop there, darker than the page the
+toolbar above it paints, and the same wash read as two colours on the two bars.
+The page is read at each paint, so it follows the appearance. No page is painted
+while any script's sheet is on the bar or the application, whether or not it
+names `QTabBar`: Qt draws such a sheet's background before the bar paints, and a
+`QWidget { background-color: ... }` theme showed on the strip before the page
+did. The bar also draws its base, so the hairline runs across the whole window,
+past the last tab, and the chosen underline lies over it as on every other strip.
 
 The cross is the same `editor-clear.svg` as the sheet's, through
-`themedGlyphPixmap()` - the call the cache files are written from as well, so a
-painted cross and a rule's cannot come apart - quiet at rest and `accentText`
-under the pointer. It trails the word on every platform, as it does on the
-notepad's strip: macOS alone puts a close button in front of a tab's name, and a
-cross in the leading position reads as a bullet until it is pressed.
+`themedGlyphPixmap()` - the call the cache files are written from as well -
+quiet at rest and `accentText` under the pointer. It trails the word on every
+platform, as it does on the notepad's strip: macOS alone puts a close button in
+front of a tab's name, and a cross in the leading position reads as a bullet
+until it is pressed. Here the cross's button is a square as tall as the tab, at
+the tab's trailing end, where the trailing gap stands on a tab without one:
+`PM_TabCloseIndicatorWidth` and `PM_TabCloseIndicatorHeight` answer
+`TStyle::tabHeightFor()`, and `naturalTabSizeHint()` keeps the tab at the height
+its word and paddings give. The whole square can be pressed. Under the pointer
+the cross stands on `hoverWash`, and held down on `accentWash`, the fills of a
+flat toolbar button, cut to `scmToolBarButtonRadius`: ink alone was hard to see
+on a glyph this small. The wash is a square centred in the surface between the
+line over the bar and the tab's hairline, `scmTabCloseWashInset` clear of both,
+on the same rows in every state; the chosen tab's underline grows up into the
+air below it, and the thicker keyboard underline reaches the wash's last row
+without covering it. The glyph is centred in the wash on whole device pixels.
+The chosen tab's underline runs under the square too, to the tab's trailing
+edge. The notepad's cross keeps its `scmTabCloseBoxSize` box with the same
+washes: a sheet's tab is sized from its cross, so a tab-high cross there makes
+the tab itself taller. `ProfileTabWidthTest` guards the sharing, the columns and
+the centring, and `MainToolBarStyleTest` reads the page behind the strip and
+compares a hovered cross with a hovered toolbar button in one grab.
 
 The connection indicator's inks are `stateColor()` for the reading - working,
 connecting, broken - walked with `readableOn()` at the quiet floor against the
@@ -868,9 +1087,11 @@ the profile's there. A script's sheet that names `QTabBar`, through that or
 `setAppStyleSheet()`, keeps the last word, exactly as before the design:
 `TStyle` hands the tabs to the application style, a `::tab` rule of theirs takes
 the tab over, font size included, and a `::close-button` rule takes the cross.
-Under such a sheet the tabs share the bar's width again, as they did before, and
-no hairline is drawn under them, since a line the script did not ask for is not
-part of its look. With neither, Qt's stylesheet style falls through to `TStyle`,
+Under such a sheet Qt's own `expanding` shares the bar's width, as it did before
+the design, the bar paints no page behind the tabs, a cross the design made goes
+back to the `scmTabCloseBoxSize` box it had before the square, a cross made under
+the sheet takes the application style's size, and no hairline is drawn under them, since a line the
+script did not ask for is not part of its look. With neither, Qt's stylesheet style falls through to `TStyle`,
 which is its base. `ProfileTabBarStyleTest` guards the lot, the marks included,
 and `UnderlinedTabStripTest` reads every strip the sheet draws off a grab.
 
@@ -879,7 +1100,7 @@ and `UnderlinedTabStripTest` reads every strip the sheet draws off a grab.
 The panel down the left is one component, not two that resemble each other.
 `sidebarStyleSheet(listName, separatorName, itemColor, metrics, tokens)` draws
 all of it: the pill per item, the hover wash, the chosen item's gradient and its
-accent bar, the ring that says the list holds the keyboard
+accent bar, the ring in the focus colour that says the list holds the keyboard
 (`[settingsFocused="true"]`), the collapsed variants (`[settingsRail="true"]`)
 and the divider rows. `setSidebarCollapsed(pane, list, separatorName, collapsed,
 metrics)` is the other half - the pane's width and margins, the `settingsRail`
@@ -1046,6 +1267,21 @@ The one size on a designed surface that is not a step is the notepad strip's
 font, which on macOS is not the application font, so the number is read off
 `QApplication::font("QToolButton")` and rounded to a whole point.
 
+### Section headings
+
+A heading over a group of rows on a form - Configure room's "Room 478", "On the
+map" and "Pathfinding" - is the caption step in bold, in capitals drawn by the
+font (`QFont::AllUppercase`, letter spacing 106%) rather than typed, so a
+translation keeps its own words and a script without capitals is left alone.
+Its ink is `sectionHeadingInk(tokens, surface)`: `scmHeadingHue` through
+`stateColor()`, walked to `scmTextMinimumRatio` on the surface the heading
+stands on. The hue is the same green as `scmStateHue_update` today and named
+apart from it, so either can move alone.
+
+Space sets a section apart, not a line: a line's height above every heading
+but the first and a quarter of one under it, so a heading reads with the rows
+it heads. A hairline under a heading doubled the line under a tab strip.
+
 ### Cards, not bare group boxes
 
 Content is grouped into cards: a `QGroupBox` carrying the `settingsCard` dynamic
@@ -1062,7 +1298,16 @@ the two colour cards - the Main display's and the map's - are one
 `uiDesign::PairGridLayout` (`reflowColourCards()`): label, row, label, row,
 one pair to a row where two do not fit - read across on the Main display and
 down two columns on the map - and the console colours' table under them (see
-"A colour is shown apart from the buttons that change it").
+"A colour is shown apart from the buttons that change it"). The rest of the Main
+display (`reflowMainDisplayCards()`) keeps every field as wide as what it holds,
+beside its label, however wide the window: the font, its size and anti-aliasing
+are one flowing row, and so are the scrollback size and its check box; the four
+border boxes are a `PairGridLayout` with `setControlsKeepTheirWidth(true)`, which
+leaves the width the pairs do not need at the trailing edge instead of sharing it
+out between the control columns; and the word wrapping widths and the display
+options' two fields stand in a grid column each, the width left over in an empty
+column after them. Number boxes holding one kind of number are one
+`fitNumberBoxes()` group per card.
 
 The card is one component for both windows, the way the sidebar is.
 `cardStyleSheet(metrics, tokens)` draws the frame and the title inside it, and
@@ -1114,6 +1359,20 @@ direction: right to left, Qt puts the bar on the area's left but does not mirror
 a style sheet margin with it, so the builder writes `margin-right` there and the
 window builds its sheet again on `QEvent::LayoutDirectionChange`.
 
+### Tables
+
+A table is drawn by `tableStyleSheet(viewSelector, tokens)`: the field's surface, hairline
+and corner, the header in `mutedText` at the caption step over a `separator` line with the same line
+between its headings, no grid,
+and the chosen row in `accentSoft` behind `accentText`. Its window turns the grid, striped
+rows and `QHeaderView::setHighlightSections()` off in code, since those are view properties
+rather than stylesheet ones. A table that sorts shows the order with the shared chevron at the
+trailing end of the sorted heading, pointing up for ascending; every section keeps room for
+it, so the chevron never stands against the next heading and no heading moves when the sorted
+column changes. A column that holds a path loses the path's middle (`Qt::ElideMiddle`, word
+wrap off) so the file name stays in view, and takes whatever width the other columns leave:
+the table never scrolls sideways.
+
 ### Human copy
 
 Controls state what happens in words a player understands. A card may carry a
@@ -1136,15 +1395,16 @@ is `sidebarWidths()` / `updateSidebarMode()` in
   no remembered size opens at `opening`, held to
   the screen's width by `openingWidth()` and never to less than 1060px: `fullyExpanded`, the names beside the widest page's column, or wider
   where both colour cards need it to stand two pairs to a row beside the
-  names, at the width `arrangeColourCards()` takes that up at (998px under
-  cocoa, 994px offscreen, which is also the width the names fold below,
-  against 887px and 892px for `fullyExpanded`). `fullyExpanded` itself still
+  names, at the width `arrangeColourCards()` takes that up at (986px under
+  cocoa, 982px offscreen, which is also the width the names fold below,
+  against 875px and 880px for `fullyExpanded`). `fullyExpanded` itself still
   counts each page's minimum, and a colour card's minimum is one pair to a row.
 - The test is against the window's own width, not the space left over, so
   collapsing cannot flip the condition that caused it. A breakpoint inside a
-  scrolling page is held to the same rule: the colour cards are measured with
-  the page's scroll bar room kept whether it is showing or not, since what they
-  decide moves the page's height and so the bar (`arrangeColourCards()`).
+  scrolling page is held to the same rule: every page keeps its scroll bar's
+  room whether the bar is showing or not, so the colour cards' own width does
+  not move with what they decide, which moves the page's height and so the bar
+  (`arrangeColourCards()`).
 - The measurement is the per-window half. What is done with its answer is
   `uiDesign::setSidebarCollapsed()`, shared with `editorSidebarWidths()` /
   `updateEditorSidebarMode()` in `src/dlgTriggerEditor.cpp`. Both windows
@@ -1180,7 +1440,7 @@ hidden while a word is still written out:
 - The bar's buttons are held in groups (`mEditorToolBarGroups`), and that list
   is the order they give their names up in: the four that act on the profile -
   Import, Export, Create Module, Save Profile - first, the five that act on the
-  item being edited after - Add, Add Group, Save, Activate, Delete. Undo and Redo
+  item being edited after - Save, Add, Add Group, Activate, Delete. Undo and Redo
   are pictures from the start.
 - A collapsed group is `Qt::ToolButtonIconOnly` per button, through
   `toolBar->widgetForAction()`; the split Save Profile button keeps its menu
@@ -1321,6 +1581,107 @@ seam across its whole width, `blend()` of the profile's command-line background
 towards its text colour at `scmConsoleFootSeamStrength` (20%), with no frame on
 the input or on the password box laid over it, so a border a profile sets with
 `setCmdLineStyleSheet()` is the only one drawn there (`ConsoleFootSeamTest`).
+
+In the main window the search field and the buttons beside it stand on the input
+line, not on the window. `TConsole::applyFootStyle()`, in `TConsoleFootStyle.cpp`
+so `DesignColourLiteralTest` scans it, mixes the tokens from a palette whose
+Window and Base are the profile's command-line background, whose WindowText and
+Text are its text colour, and whose Highlight is the application's. It walks
+`text` and `mutedText` to `scmTextMinimumRatio` on that background and on the
+field, since a profile can pick a dim pair such as the default grey on black.
+One sheet, on `consoleFootSplitter`, carries the input recipe scoped to
+`#consoleSearchGroup`, `iconButtonStyleSheet()` for the buttons, the hairline and
+the splitter handle's grip.
+
+- The field leads with the search glyph and ends with Qt's clear cross, re-inked
+  with `editor-clear.svg`, then the Match case switch. That switch replaces the
+  options menu the field used to open and moves with `mpAction_searchCaseSensitive`
+  both ways. The cross's action is visible only while the field holds text, so the
+  cross and the placeholder never show together and the placeholder has the
+  cross's room. In the main console the cross also waits for a width where it, the
+  Aa switch, four typed characters and the cursor fit; narrower, a field holding
+  text shows no cross and Backspace still empties it. Left to Qt, a field never
+  typed into keeps the cross on show at no opacity and keeps its room, and Qt
+  shows the cross as the first character arrives, whatever its action says, so
+  the fit hides the button too where its action is hidden.
+- The placeholder is written with `placeholder-text-color`: `blend()` halfway from
+  the field to the text, walked to `scmQuietMinimumRatio`. Qt's own placeholder,
+  the text at half its alpha, measured 1.9:1 on the default pair.
+- The four switches are flat at rest, `hoverSoft` under the pointer, and
+  `accentSoft` behind an `accentText` glyph while on, from the `:checked` rule
+  `iconButtonStyleSheet()` writes after `:hover`. The emergency stop is grey at
+  rest like the others, and while on takes `scmIdentity_delete` (see "Colored
+  icons"), or the others' `accentText` while "Grayscale icons" is on.
+- Every button is an `inputHeight()` square with an `scmIconButtonGlyphSize` glyph,
+  and the row is held to the height of a one-line input line, so the field and
+  the buttons stand level with it.
+- The field narrows before the window's least width grows. Its floor fits the
+  Aa switch and the longer of the placeholder and four typed characters with the
+  cursor, so an empty field at its floor shows the whole "Search" with no room to
+  spare, at any font size. The search glyph, which does nothing, shows only from
+  the larger of two widths: the four characters beside the glyph, the cross and
+  the Aa switch, and the placeholder beside the glyph and the Aa switch. It goes
+  by width alone, so the words do not move aside as the first character is typed.
+  One function decides both side widgets (`fitSearchSideWidgets()`), run as the
+  foot is restyled, on the field's resize and as its text changes; neither side
+  widget changes the field's width, the splitter or the least width as it comes
+  and goes.
+- The field, the buttons, the hairline and the readout stand
+  `scmConsoleFootSpacing` (2 px) apart, less than a find bar's
+  `scmFindBarSpacing`: the foot has eight such gaps, and each is part of the
+  window's least width. Two pixels still keep the fills of two switched-on
+  neighbours apart.
+- The latency readout is as wide as the longest of its two timing forms and the
+  word for no connection, whatever it shows, so neither the buttons nor the
+  console's least width move with the connection. A translation with a longer
+  word widens it in every state.
+
+A script's sheet that names `QToolButton` or `QLineEdit`, through
+`setAppStyleSheet()` or `setProfileStyleSheet()`, takes those controls from the
+design, as it takes the tabs. Rules set on `consoleFootSplitter` or
+`debugFindBar` outrank the application's sheet and any sheet above them whatever
+their selectors, so while `uiDesign::scriptSheetTakes()` answers true for a class
+`applyFootStyle()` leaves its rules out: the button recipe and the Match case
+rules for `QToolButton`; the input recipe, the placeholder colour and the
+readout's colours for `QLineEdit`. The readout keeps its padding, which places
+its words beside the stop button. Glyphs and sizes stay set in code, the field
+held to the buttons' height, and the field's floor and the readout's width are
+measured under whichever sheet draws them. Mudlet's own sheets go on widgets
+under the target, never above it, so their rules never count.
+
+While a script has the main input line placed (`setMainCommandLineGeometry()`), the
+foot is hidden and the search field with it. Find then brings up `consoleFindBar`,
+a card over the bottom right of the text: `showSearchBar()` moves the field and
+the two buttons out of `consoleSearchGroup` into it and adds a close cross.
+`applyFootStyle()` gives the bar a sheet of its own, since the foot's sheet does
+not reach widgets that have left the foot: the card rule (`card` inside the
+`border` hairline at `scmRadiusPanel`), then the same input and button recipes,
+placeholder rule and Match case rules as the foot, in the same tokens from the
+profile's input line colours. `searchControlsStyleSheet()` and
+`findBarCardStyleSheet()` in `TConsoleFootStyle.cpp` are shared by the foot, this
+bar and the debug console's bar, so the three cannot drift apart.
+
+- A button in the bar is a square of the bar's own input height, not the foot's.
+- The bar stays inside the text, clear of the scroll bars, and stands above a
+  placed input line that sits in the same corner. In narrower text the field
+  gives up width down to its least, the buttons none; in text narrower than
+  that, the bar keeps its right edge and buttons in the text and the start of
+  the field goes out of view.
+- Escape, the close cross and Find pressed in the field put the bar away and clear
+  the search marks. Tab and Shift+Tab give the keyboard to the input line and leave
+  the bar and the marks, and Find from the input line goes back to the field.
+- When the input line returns to the foot, the widgets go back into
+  `consoleSearchGroup` and the foot is restyled; guarded by
+  `MainCommandLinePlacementTest`.
+
+The pass runs from `changeColors()`, on `signal_appearanceChanged`, on
+`signal_colouredIconsChanged`, on `signal_appStyleSheetChanged` after
+`setAppStyleSheet()`, from `TMainConsole::setProfileStyleSheet()` and through
+`restyleOnInputHeightChange()`, which a sheet change of the same height does not
+reach. The
+debug console's find bar takes the same recipes in the application's tokens, on
+the card tone with a `border` hairline at `scmRadiusPanel`
+(`ConsoleFootDesignTest`).
 
 ### What scrolls keeps its width
 
@@ -1713,12 +2074,24 @@ experiment saved it as `false` for every player who never ticked it.
 - The colour stays at rest, under the pointer, switched on and chosen; the wash
   under the button or row already shows those states. Unavailable, the glyph is
   `disabledBarText` with no wash. `identityIcon()` builds all of these.
+- The main window's menu bar carries its own ledger, `mudlet::mMenuGlyphs`, drawn
+  by `restyleMenuGlyphs()` from `restyleToolBarIcons()`. An entry that does what a
+  toolbar button does carries that button's files and colour; the rest reuse a
+  glyph the editor, Settings or About already show, with the colour it has there,
+  or a `menu-*.svg` of their own. Unavailable, the glyph is `disabledText`, which
+  is walked to read on the card and the field, rather than the bar's
+  `disabledBarText`, walked on the page alone. On the row under the pointer the
+  colour gives way to `HighlightedText`, and on a menu the base style draws, a
+  switched-on entry's picture carries its outline, so it is no longer the toolbar
+  button's picture in that state (see Menus). Whether a menu shows the glyphs at all is
+  `Qt::AA_DontShowIconsInMenus`, which the "Show icons on menus" setting sets.
 - The Connect button's menu takes Lucide glyphs too, so its four entries match:
   Disconnect (`unplug`) is grey, its picture being under 30% coloured, Close
   profile (`log-out`) takes Connect's orange and Close Mudlet (`circle-x`) the
   red of Delete, after the pictures they replaced.
-- In the script editor: the toolbar (Add green, Add Group blue, Activate gold,
-  Delete red, Import and Export green, Create Module and Save Profile As brown),
+- In the script editor: the toolbar (Save green and drawn as its line alone, without
+  the wash, Add and Add Group blue, Activate gold, Delete red, Import and Export
+  green, Create Module and Save Profile As brown),
   the sidebar and each tree's heading row through `editorViewIdentity()` (Triggers,
   Buttons, Variables, Folders, Errors, Statistics, Debug), and a package's mark in
   the trees, which `EditorTreeDelegate::setColouredMarks()` turns the Packages
@@ -1863,7 +2236,7 @@ is braces everywhere, the sidebar included), `editor-type-string.svg` (quote),
 an index key is drawn as `[n]` - comes `editor-hidden.png` on a row that is
 hidden while hidden variables are shown, and at the trailing edge as much of the
 value as the panel leaves room for, in `chipFont()`: the string in quotes, the
-number, `true` or `false`, or for a table that holds anything the number of members as `(n)`. Everything a row is
+number, `true` or `false`, `{ n keys }` or `{ n items }`. Everything a row is
 drawn from is written into the row's data roles when it is built or written back
 (`setVariableRowData()`, `refreshVariableRow()`), so painting never reaches into
 Lua or counts a table. A click on the check box asks the editor for the toggle
@@ -1895,15 +2268,59 @@ built, and kept hidden with `setHidden()`: Qt works a table's box out from its
 members' rows (`Qt::ItemIsAutoTristate`), so with the rows left out a table of
 functions could be ticked and saved, and would read unticked once they were
 listed. A table's box therefore reads the same whichever way the switch stands,
-and the delegate draws a chevron only for a row with a member on show. A hidden
-variable, by contrast, gets no row while its own switch is off. Like that
-switch, this one is a member of the editor (`mShowFunctionVariables` beside
+and the delegate draws a chevron only for a row with a member on show. The
+hidden switch does the same for a table's member the user hid, which goes into a
+save with its table like any other member: it gets one hidden row, with none
+below it. A hidden global gets no row, since the heading it sits under has no
+box. Neither does one of Mudlet's or a package's own tables under a user's table
+(`VarUnit::hiddenOnlyByUser()`): ticking a table ticks every row under it, and
+the toggle keeps every row under it that can be saved, so that tick would write
+Mudlet's table into the profile. Like that switch, this one is a
+member of the editor (`mShowFunctionVariables` beside
 `showHiddenVars`), kept while the profile is open and saved nowhere, and the
 count beside "Show hidden variables" still counts hidden globals only. What is
-written into the profile comes from `VarUnit::savedVars`, which neither switch
-touches; a click on a box acts on what that box showed when it was pressed.
+written into the profile comes from `VarUnit::savedVars` and
+`VarUnit::leftOutVars`, which neither switch touches. A click on a box acts on what that box showed when it was pressed, and
+Space on the chosen row's box does what a click on it does.
 Either switch saves the edit on show before it rebuilds the tree, as leaving
 the view does.
+
+A row is ticked when a profile save writes its variable, by the test the save
+itself makes (`VarUnit::saveWrites()`): a variable with an entry of its own in
+`savedVars`, or a member of a table the save writes, which goes with the table
+unless its name is on `leftOutVars`, it is one of Mudlet's or a package's hidden
+tables, or it cannot be saved. A member a script adds after the table was ticked
+has neither an entry nor a name on the list, so it goes with the table. A global
+holding a value no save can carry - a function anywhere inside it, say - is
+written with only the members that have entries of their own, and the view takes
+those globals from the same walk the save makes (`LuaInterface::getSavedVarsOf()`),
+so a member without an entry is unticked there. A table the save writes, with an
+entry of its own or along with its table, none of whose member rows is ticked - a
+table of functions for one, or a table whose members were all unticked - is still
+written, so its box carries a dash where Qt would work out an empty box from the
+member rows. Choosing a row changes nothing the profile keeps: it sets that row's
+own box to what the save writes and leaves the rows under it alone. Hiding a
+variable, or showing it again, changes nothing the profile keeps either, and sets
+the boxes of its row and of the rows under it to what the save then writes.
+
+A click on a ticked box unticks it. A click on a dash ticks the rest of the
+table, unless every member under it that can be saved is already ticked, as with
+a table holding a function, and then it unticks the table. Unticking a member
+that goes with its table takes away the entries of the member and of everything
+under it, and puts the member's name on `leftOutVars`. The table stays saved, so
+unticking its last ticked member leaves it saved and empty, with a dash.
+Unticking anything else only takes entries away. A tick takes the row, the
+tables above it and every name under it off the list. Unticking a global drops
+every name under it as well, since a global is written by its own entry or not
+at all. The names under a table go by prefix rather than by the rows on show,
+because a left-out member is not saved: after a reload it has no row until a
+script makes it again, and its name still has to go when the table is ticked,
+unticked, renamed or deleted.
+
+The list is saved in the profile as `LeftOutVariables`, written even when empty.
+A profile saved before the list existed has none, and loading it puts on the list
+every member the user hid under a saved table without an entry of its own, which
+that profile left out. A package's own list is added to the profile's.
 
 ## 3. Naming
 
@@ -1932,10 +2349,13 @@ handles; keep them stable.
 | `settingsCheckBoxWrap`, `settingsWrappedLabel` | A check box whose text wraps |
 | `settingsSearchDebounce` | The search timer - tests wait on it by name |
 | `settingsDisplayColours`, `settingsMapColours` | The two colour cards' `PairGridLayout` |
+| `settingsDisplayFontRow`, `settingsDisplayFontFamily`, `settingsDisplayFontSize` | The Main display's font row and its two pieces |
+| `settingsBorderPairs`, `settingsWrappingGrid`, `settingsScrollbackRow` | The Main display's border boxes, word wrapping grid and scrollback row |
 | `settingsColour_<stem>`, `settingsOpacity_<stem>` | A colour card's field and opacity box, `<stem>` being its Choose button's name after `pushButton_` (`settingsColour_lRed`, `settingsOpacity_mapGridColor`) |
 | `settingsDisplayConsoleColours`, `settingsMapConsoleColours` | The console colours' table with the preview beside it; `...Table` is the table alone |
 | `settingsDisplayColoursNormal`, `settingsDisplayColoursLight`, `settingsMapColoursNormal`, `settingsMapColoursLight` | The table's column headings |
 | `settingsDisplayColoursPreview`, `settingsMapColoursPreview` | The two previews |
+| `settingsInputLineFontNotice`, `settingsInputLineFontNoticeText` | The notice under the display font's rows, and its words, while a script's sheet for the main input line holds its font or size apart from the one chosen there. The words name the item or Lua file and line that set the sheet where that is known, an item as a link (`settingsRichText`) that opens it in the profile's script editor on that line |
 
 ### Dynamic properties
 
@@ -2023,8 +2443,9 @@ window on every show.
 ...and one dynamic property, `notepadFieldState`, which the prefix field carries
 the value `"warning"` on while the reading below applies. It is drawn by a rule
 written after `inputStyleSheet()` so it wins the specificity tie against that
-recipe's `:focus` frame, the way the connection dialog's `"error"` rule does, and
-it needs `uiDesign::repolish()` after every change.
+recipe's `:focus` frame, the way the connection dialog's `"error"` rule does,
+with the field's own padding so the focus frame's narrower one does not move the
+words, and it needs `uiDesign::repolish()` after every change.
 
 The toolbar keeps the `.ui` file's own `toolBar` name, because `saveState()` and
 `restoreState()` find a bar by it and the window's layout is kept under
@@ -2124,10 +2545,11 @@ change Qt sends every widget - so `changeEvent()` runs the pass as well, the way
 the editor's does.
 
 The editor redesign follows the same scheme with an `editor*` prefix:
-`editorShell`, `editorSidebar`, `editorPage_<key>`, `editorOptionsRow`, and so
-on, and the About dialog with an `about*` one: `aboutShell`, `aboutArtColumn`,
-`aboutNav`, `aboutNavButton_<key>`, `aboutStack`, `aboutPage_<key>` and
-`aboutColumn_<key>`.
+`editorShell`, `editorSidebar`, `editorPage_<key>`, `editorOptionsRow`,
+`editorFindBar` - the find bar over the code pane, which sets its own sheet
+scoped by that name - and so on, and the About dialog with an `about*` one:
+`aboutShell`, `aboutArtColumn`, `aboutNav`, `aboutNavButton_<key>`,
+`aboutStack`, `aboutPage_<key>` and `aboutColumn_<key>`.
 
 ...and the package manager's, with a `packages*` prefix on what the shell adds and the `.ui`
 file's own names kept on everything else, since every other package test presses those.
@@ -2188,14 +2610,65 @@ pressed.
 ...and one dynamic property of its own, `exporterCountEmpty`, which the count chip carries
 while nothing is ticked and which needs `uiDesign::repolish()` after every change.
 
+...and the room properties dialog's ("Configure room"), with a `roomProperties*` prefix on
+what the redesign added and the `.ui` file's own names kept on everything that survived it,
+since `RoomPropertiesDialogTest` reaches those. Its four tabs became two, Room and Script data,
+and the `.ui` file was rewritten for it, since the layout itself changed. The window is as tall
+as the Room tab needs and keeps that size whichever tab is on show.
+`applyRoomPropertiesShellStyle()` builds one sheet, set on `roomPropertiesShell` and never on
+the dialog, and runs again on `mudlet::signal_appearanceChanged` and on a style, palette or font
+change of the dialog. A script's sheet that names `QTabBar`, on the application or on the dialog,
+takes the strip whole: the sheet holds the tab recipe only while `prepareTabStrip()` answers true,
+and the `StyleChange` such a sheet comes or goes with builds it again. OK carries
+`uiDesign::scmProp_primaryButton`.
+
+| Name | What it is |
+| --- | --- |
+| `roomPropertiesShell` | The widget holding the tabs and the buttons, which the one sheet is set on: the tab recipe on `#tabWidget_room` unless a script's sheet takes the tabs, the input recipe scoped to `#tab_general` and to `#roomPropertiesScriptData >`, the choice recipe on `#tab_general`, the button recipe on the shell and the scroll bar recipe on the table and the value box. The child combinator keeps the input recipe off the key a table cell is typed into, which it would draw as a field taller than the row |
+| `tab_general`, `tab_userData` | The Room and Script data tabs, on the tab recipe with no pane inset, since the shell's margin already holds the strip off the window's edge. Each page's layout keeps the style's top and bottom margins and none at its sides, so the words of both pages start on the line the first tab's word does. The tab widget takes its size from the recipe: `prepareTabStrip()` gives it the size its pages, strip and pane need. While a script's sheet takes the tabs the pages have the style's own margins, as the pane is Qt's framed one again, and their words no longer start on the first tab's |
+| `roomPropertiesRoomHeading`, `roomPropertiesMapHeading`, `roomPropertiesPathHeading` | The three section headings of the Room tab, set apart by space with nothing drawn under them (see "Section headings"): a line's height above the second and third, a quarter of one under each. Their words are `label_roomIdValue` - the room itself, "Room 478", or "3 rooms: 478, 479 and 512" joined as the reader's language joins a list, the first three and "5 more" past four rooms with every ID in the tooltip, and selectable - then `roomPropertiesMapHeadingText` and `roomPropertiesPathHeadingText`; all at `TypeStep::Caption`, bold, in capitals drawn by the font, inked `sectionHeadingInk(tokens, tokens.page)` |
+| `label_hash`, `roomPropertiesHashCaption` | "Room hash", since a game's own ID for a room may be the room's number and scripts call it the hash: the field says "None" while the room has none, and the caption under it which games fill it in - those that name their rooms with text instead of a number - or, while several rooms are configured, that a hash belongs to one room. `label_hashWarning` takes the caption's place, in the warning hue walked to `scmTextMinimumRatio`, while the hash typed belongs to another room |
+| `roomPropertiesPreviewColumn` | A column of its own beside the four "On the map" rows, spanning them and as wide as it needs, the window as much wider: `roomPropertiesPreviewRule`, a 1px hairline in `border` as tall as those rows, then as much room as the window leaves after the tab's content, which `fitThePreviewColumn()` measures once the tab is laid out, so the tile stands midway between the hairline and the window's edge. In it `roomPropertiesPreviewLabel`, "Preview" as a field label in `mutedText`, centred and given the Room color row's height so it stands on that row's line, and under it `label_preview`, the 48px tile centred in the room left: the room's colour, the room's own border colour and width where it has them (a width step is a pixel, held to a quarter of the tile) and otherwise the map's border while the profile shows borders, round in bubble mode, and the symbol fitted to it by `RoomAppearance::paintSymbol()`, redrawn on every edit |
+| `roomPropertiesRoomColour` | The room's colour as a `uiDesign::ColourValue` at the field's height, like the tab's other colour rows, read only and out of the tab order: the swatch and, as its default word, the number the map knows the colour by, or "Multiple" with no swatch for rooms that differ. `pushButton_setRoomColor` is its Choose |
+| `roomPropertiesRoomColorLabel`, `roomPropertiesSymbolLabel`, `roomPropertiesWeightLabel` | Labels of the rows the redesign added; with `label_name`, `label_area`, `label_hash`, `label_borderColor` ("Border") and `label_borderThickness` ("Border width") they are chrome in `mutedText` |
+| `roomPropertiesWeightCaption` | "Paths prefer a lower weight. 1 is the default." beside `spinBox_weight`, which is drawn four digits wide (measured as `QAbstractSpinBox` measures itself) with its 1 to 2147483647 range kept, as the dialog saves the weight it shows. The colour boxes, the symbol field and `spinBox_borderThickness` share one width in `alignValueBoxes()`, the widest any of them asks for, so they stand in a column |
+| `roomPropertiesScriptDataPane` | The pane between `tab_userData` and its column. Its words wrap, and a `QWidgetItem` asks a widget whose contents wrap for the height they want at a width whatever its size policy says, so the pane answers that it has no height-for-width and the tab stays out of the window's height |
+| `roomPropertiesScriptData` | The Script data column: the caption `label_userDataInstructions`, `tableWidget_userData`, the value label and box, the JSON warning, Add and Remove, and `label_userDataWarning`. `fitScriptData()` shares its height between the table and the box: each as tall as it needs while that fits, then the table gives way down to four rows, keeping the chosen one in view, and only then the box scrolls |
+| `tableWidget_userData` | Every key the rooms hold but the map's own `room.ui_` ones, `description` among them. Drawn by `tableStyleSheet()`. A value cell shows the first line of its value, elided, and is never edited in place; only an added row's key is. The key column opens fitted to its keys up to 45% of the table and is dragged at the header; Return or a double-click on a row goes to the value box, and so does Tab after a new key. The vertical scroll bar stands on the frame, under the header and clear of the rounded corners: `holdTheBarInsideTheFramesEnds()` heads and foots its column with `scmScrollBarCornerClearance` (the corner's radius less its hairline), since the groove paints over whatever of the arc it covers |
+| `roomPropertiesHeaderLine` | The header's hairline in `separator`, drawn once from the table's one inner edge to the other over the sections' own: `QTableView` makes the header only as wide as the viewport while the bar's column runs the frame's whole height, and right to left `QHeaderView` paints each section a pixel past its place. It follows the header's geometry, and a spacer of the header's height heads the bar's column so the bar starts under it |
+| `roomPropertiesScriptDataEmpty` | The line over the empty table saying no script has kept anything with the room, in `disabledText` walked to `scmTextMinimumRatio` against the field |
+| `roomPropertiesValueLabel`, `roomPropertiesValueBox` | "Value of `key`" over a `QPlainTextEdit` that shows the chosen row's whole value and is the one place it is edited, three lines at rest and taller as the value needs. A JSON list or table stored with nothing between its entries is shown indented, in a fixed-width face, the label counting its entries; the indenting only puts whitespace outside strings, so taking it out again gives back the stored text. A value nobody edited is never written, an edited one that still reads as JSON is saved with the layout taken out again, and one that no longer does is saved as typed. Its bar stands on the frame and as far inside the frame's ends as the table's, so the two bars are one column: the padding on the bar's side is 0, which is `padding-left` right to left, as `QAbstractScrollArea` mirrors the contents rect `QStyleSheetStyle` has already mirrored |
+| `roomPropertiesJsonWarning` | "Not valid JSON. It will be saved as typed." under the box while that applies |
+
 ...and the module manager's. `applyModuleManagerShellStyle()` builds the one sheet, on the
 shell, and none on the dialog.
 
 | Name | What it is |
 | --- | --- |
-| `modulesShell` | Everything on the window, on the page tone, carrying the button recipe, the table's ticks and scroll bars, and the explanation under the table as `mutedText` with no box round it and the scroll bar recipe. The table's rows and headings are still platform-drawn |
+| `modulesShell` | Everything on the window, on the page tone, carrying the button recipe, the table recipe, the table's ticks and scroll bars, and the explanation under the table as `mutedText` with no box round it and the scroll bar recipe |
+| `moduleTable` | The `.ui` file's table through `tableStyleSheet()`. Name, Priority and Sync are as wide as their contents and Module Location takes the rest, its path elided in the middle with the whole path in its tooltip. It opens in load order (Priority, then name) and a heading sorts by its column, ties going by name; names compare without regard to case. Sorting is off while `layoutModules()` fills it, since Qt moves a row as soon as its sort column gets an item |
 | `modulesNotice` | The `dlgSystemMessageArea` under the explanation, which `showImportStatus()` brings out in its warning reading and which stays until dismissed; `label_importStatus` is left hidden and unused |
 | `installButton`, `uninstallButton`, `helpButton` | The `.ui` file's buttons at the trailing end of the foot, carrying `packages-install-file.svg`, `editor-delete.svg` and `about-docs.svg` |
+
+...and the console foot's, with a `console*` prefix, built in the `TConsole` constructor.
+`applyFootStyle()` sets one sheet on `consoleFootSplitter` in the main window, and
+one on `debugFindBar` in the debug console. The main window's `consoleFindBar`
+gets a sheet of its own once the first Find with the input line placed has made
+it. See "The console's foot".
+
+| Name | What it is |
+| --- | --- |
+| `consoleFoot`, `consoleFootSeam` | The foot under the text and the 1px seam along its top |
+| `consoleFootSplitter` | The splitter between the input line and the group beside it, which carries the sheet. Its handle is the grip glyph on the input line's background, `GripSplitter::scmHandleThickness` wide, set after `restoreCommandSearchSettings()` since `QSplitter::restoreState()` puts the saved width back |
+| `consoleSearchGroup` | The field and the two buttons after it, in a container of their own so the input recipe reaches the field and not the latency readout |
+| `consoleSearchField` | The search field: the search glyph at its leading edge, the clear cross and the Match case switch at its trailing one, the cross only while there is text and the field is wide enough for it. It is set in the input line's font, a script's `setCmdLineStyleSheet()` font included. Its floor, measured in that font under the sheet that draws it, fits the Aa switch and the longer of the placeholder and four typed characters with the cursor. With text the cross shows from the width that fits it, the Aa switch and those four characters. The glyph shows from the width that fits it beside those three, or the placeholder beside the glyph and the Aa switch where that is wider, whether or not the field holds text. The pane beside the input line has no least width of its own and takes it from what is in it. `mudlet::profileContainerSizeFor()` works out a hidden profile's room from that profile's own least size |
+| `consoleSearchMatchCase` | The Aa switch, `console-match-case.svg`, checkable, mirroring `mpAction_searchCaseSensitive` |
+| `consoleSearchEarlier`, `consoleSearchLater` | Earlier and later result, chevron up and down |
+| `consoleFootHairline` | A 1px `border` line as tall as a glyph between the search group and the switches |
+| `consoleTimeStamps`, `consoleReplay`, `consoleLog`, `consoleEmergencyStop` | The four switches |
+| `consoleLatency` | The latency readout: monospace at `typeSize(Caption)` in `mutedText`, no fill, its words starting one glyph gap after the stop glyph. The gap is written as the sheet's left padding; right to left Qt's stylesheet style mirrors a line edit's padding, so it stays on the stop button's side. With no connection it reads "Disconnected" (`TConsole::latencyReadoutDisconnected()`). It is always as wide as the longest of that word and the two timing forms, so the buttons hold still as the digits change and as the connection comes and goes |
+| `debugFindBar`, `debugFindBarClose` | The debug console's floating find bar and its close cross |
+| `consoleFindBar`, `consoleFindBarClose` | The main console's floating find bar and its close cross, on show only while a script has the input line placed. A `QFrame` child of the console, made by the first Find in that state; `consoleSearchField`, `consoleSearchEarlier` and `consoleSearchLater` are its children while it is open and `consoleSearchGroup`'s otherwise |
 
 ...and the area properties dialog's, with an `areaProperties*` prefix. `dlgAreaProperties` is
 built in code, a form with the area's parent area, and
@@ -2424,7 +2897,10 @@ appearance and fails if that count drops below a pinned floor, so a walk that
 silently stopped finding widgets cannot pass as a clean one.
 
 It skips three things, each for a reason rather than for convenience: the edbee
-code pane, which carries a syntax theme with a background of its own; a colour
+code pane, which carries a syntax theme with a background of its own - though
+not the find bar standing over it, a card of the design's own, which is opened
+over the trigger's code with a term in its find field and walked against a
+floor of its own; a colour
 well, whose fill is a value and whose words are chosen against that fill by
 `generateButtonStyleSheet()` - skipped by object name, listed in `wellNames()`;
 and a *disabled* push button, the one control neither window draws the surface
@@ -2456,7 +2932,7 @@ readable-but-wrong tone would otherwise pass.
 **`test/functional_tests/ConnectionDialogStyleTest.cpp`** holds the
 connection dialog's two tabs and its buttons to the recipes: both containers
 holding a button carry a sheet with the push button rules in it, Copy carries
-`uiMenuButton` and is named by a rule of its own, Connect is still the dialog's
+`uiMenuButton` and is named by a rule of its own, New carries it too with New and Import from file... in its menu, Connect is still the dialog's
 default button, is drawn on the same face as Offline with only its word in
 semibold and does not carry `uiPrimaryButton`, and the New button's top edge is read off a grab of the window and has to
 be the design's hairline rather than a platform bevel. Both pages carry a sheet built on
@@ -2504,6 +2980,72 @@ both tabs stand on the page with nothing behind them, the chosen one's word on t
 accent underline and the other's on the hairline. And an appearance change has to rebuild
 both sheets with the new field tone - nothing outside this window restyles it.
 
+**`test/functional_tests/EditorFindBarTest.cpp`** holds the find bar over the
+script editor's code to the keyboard. Tab from the find
+field walks its seven controls in reading order - the find field, previous,
+next, the replace field, Replace, Replace all and close - and then leaves the
+bar, and Shift+Tab from that field never stops on the bar itself; every control
+carries an accessible name, and every button a tooltip, a glyph and no word. With the
+keyboard given to each control in turn, in both appearances, pixels inside that control change and
+some of them are `tokens.focus`, which none are at rest, while neither the bar nor
+any control in it moves or changes size - read off a grab of the window, so the
+code round the card's corners is in the picture. A change alone would not do:
+a focused button also draws its glyph in `accentText`, which changes pixels with
+no frame at all. Return and Enter each press a focused button once. With the
+editor at its narrowest, the bar stands inside the code pane, 8px off its
+trailing edge or the scroll bar there, rather than at its size hint. Each button
+is `Qt::StrongFocus` after the appearance's restyle, and a mouse click on one,
+made from either field, presses it once and leaves the keyboard in that field
+with no focus frame on the button; made from the code, Find next selects the
+next match and the keyboard stays in the code, so what is typed next goes there;
+and with the place the keyboard was in gone, it goes to the field last used. The card a few pixels inside the hairline reads
+the appearance's `card` tone, which holds only while the editor's own restyle
+reaches the bar, and a LanguageChange sent to the bar puts back an accessible
+name and a tooltip that were cleared. The bar listens for no
+`signal_appearanceChanged` of its own, so the appearance switch these cases make
+reaches it only through the editor's StyleChange and PaletteChange, the path a
+system theme switch under "follow the system" takes. That such a switch sends
+the editor those events is Qt's part and is not staged here.
+
+Replace all is held to what it changes, through its button. Every match of the
+term goes, whatever its case, a term of one character and matches that touch
+included, and a match the Unicode case folding makes ("straße" finding
+"Strasse"); a replacement holding the term leaves each original match replaced
+once and nothing more; an empty replacement deletes; the one caret is left after
+the first replacement with nothing selected; and the status bar says how many,
+"Replaced 0 match(es)" too. One undo puts back the whole script and the caret
+where it was - the edit runs inside an undo group of its own, without which the
+text came back with every match left selected. An empty term changes nothing,
+adds nothing to the undo stack and says nothing. The marks on the code are taken
+again: none once the term is gone, every new match where a replacement holds it,
+and every match whatever its case after a case-sensitive search of every item,
+which shares the bar's searcher. An undo and a redo of Replace all replay with
+no marks on the code for edbee to move through each change, and leave them back
+on the term. Replace all of 1000 marked matches has to take under four times as
+long as of 1000 matches of a term too short to be marked: 1.0 times in a release
+build, and 43 times with the marks left in place while it replaces.
+
+**`test/functional_tests/EditorCodeHeadingTest.cpp`** holds the code pane's line
+numbers to their two marks. Besides the error line's mark and ink, it reads the
+caret line's cell off a grab of the margin in Mudlet Dark and Mudlet Light under
+both appearances: the bar ink in its leading 3px and the band past it, each the
+colour worked out from the theme and the tokens on their own, and the lines
+either side of it on the theme's background alone. The bar has to clear
+`scmQuietMinimumRatio` against that background, the number's ink
+`scmTextMinimumRatio` on the band, and the band 1.2:1 - a floor Mudlet Dark's own
+line highlight, at 1.11:1, is checked to miss, so it asks for something the old
+look lacked. Moving the caret two lines moves the mark with it and leaves the
+first line bare; with the caret on the line a compile stopped on, the error mark
+and the number in the error ink stay on top of the band and bar, and in each
+code theme under both appearances that number reads at `scmTextMinimumRatio`
+on the band in the error ink's hue; and a bold
+"120" in the editor's font, which on some fonts is a pixel wider than the box
+edbee measures for three regular digits and is drawn unclipped into the room
+before it, leaves the error mark in front of it clear of the bar.
+Offscreen, the light appearance's accent is Fusion's rather than macOS's
+pastel, so a case of its own hands `accentInkOn()` that pastel on white and
+holds the result to the accent's hue and saturation at `scmQuietMinimumRatio`.
+
 **`test/functional_tests/UnderlinedTabStripTest.cpp`** reads every strip the tab
 recipe draws - the notepad's, the package manager's and both of the connection
 window's - off a grab of its window in both appearances. The chosen tab's word
@@ -2516,8 +3058,8 @@ it does not; and choosing another tab moves neither the strip nor any tab's
 rectangle, while the underline follows the choice. The notepad's + is read
 standing on the hairline, its box ending where the line does; with the focus
 given to its strip from the keyboard the chosen underline reads four rows deep
-with the word where it was, and a click on a tab leaves the strip without the
-focus.
+in the focus colour with the word where it was, and a click on a tab leaves the
+strip without the focus.
 
 **The marks and the buttons** are measured off pixels rather than off palettes,
 since neither carries a word: `SettingsShellNavigationTest` reads a page's check
@@ -2535,6 +3077,24 @@ the primary's hover has to sit nearer the accent than its rest, its press apart
 from its hover, `accentText` has to clear `scmTextMinimumRatio` on the hover and
 `primaryPressedInk()` on the press, and the plain button's three states have to
 stay apart.
+
+**`test/functional_tests/FocusFrameContrastTest.cpp`** holds the focus frame
+to its reason. On the tokens alone, for macOS's pale blue on white, a pale
+yellow, a pale pink and the dark theme's palette, `focus` has to read at
+`scmQuietMinimumRatio` on the page, the pane, a card and a field, where the
+accent does not. Then, in both appearances - the light one with the pale blue
+set on the application, since the offscreen platform's own accent is already
+deep - the keyboard focus goes to the editor's name field, a pattern's type
+list, a check box unticked and ticked, both matching mode segments, an event
+chip, the find bar's field and one of its glyph buttons, and a push button on a
+page. Each takes a `StyleChange` while it holds
+the focus, so a box that differs from the resting one is laid out again, and
+then the grab is measured: the frame along the middle of its top edge has to be
+`tokens.focus`, `scmFocusBorderWidth` deep and wider than the hairline, at 3:1
+on what is outside it and on the fill inside it; the control, the frame and the
+nearest control beside it have to be where they were; and no pixel inside the
+frame may change but a field's caret. The push button's frame is held against
+the page round it alone, since its face is none of the four surfaces.
 
 **Adding a surface to the design language means adding it to both**: its files
 to `scannedFiles()` in the scan, and its window to the walk in the audit.

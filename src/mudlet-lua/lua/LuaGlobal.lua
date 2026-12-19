@@ -324,6 +324,7 @@ local packages = {
   "geyser/GeyserUserWindow.lua",
   "geyser/GeyserAdjustableContainer.lua",
   "geyser/GeyserCommandLine.lua",
+  "geyser/GeyserMainCommandLine.lua",
   "geyser/GeyserTextEdit.lua",
   "geyser/GeyserButton.lua",
   "geyser/GeyserList.lua",

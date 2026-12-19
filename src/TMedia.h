@@ -4,8 +4,7 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014-2017 by Ahmed Charles - acharles@outlook.com       *
- *   Copyright (C) 2014-2019, 2022. 2024 by Stephen Lyons                  *
- *                                            - slysven@virginmedia.com    *
+ *   Copyright (C) 2014-2019, 2022. 2024 by Stephen Lyons - slysven1@pm.me *
  *   Copyright (C) 2025 by Mike Conley - mike.conley@stickmud.com          *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
@@ -459,6 +458,8 @@ public:
 signals:
     void signal_setupVideoOutput(TMediaPlayer* player, bool& setupSucceeded);
     void signal_hideVideoOutput(TMediaPlayer* player);
+    // play() set a sound, music or video going, not a preload; apiNotGame for one a script played, else the game's
+    void signal_mediaStarted(bool apiNotGame);
 
 private slots:
     void slot_writeFile(QNetworkReply* reply);

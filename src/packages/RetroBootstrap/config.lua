@@ -1,0 +1,5 @@
+mpackage = [[RetroBootstrap]]
+author = [[retromud contributors]]
+title = [[Installs the RetroMUD mapper and GUI]]
+description = [[Preinstalled on new RetroMUD profiles. Installs retromud-mapper and retromud-gui from the package repository if they are missing.]]
+version = [[1]]

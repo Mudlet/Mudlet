@@ -257,6 +257,160 @@ describe("Tests TBuffer OSC sequence handling", function()
 
   end)
 
+  -- OSC P<I><RR><GG><BB> redefines one of the 16 ANSI colours and OSC R puts them
+  -- all back, but only once the player lets the server do so
+  describe("Tests the OSC P and OSC R palette sequences", function()
+
+    local function ansiColor(index)
+      local entry = color_table[string.format("ansi_%03d", index)]
+      return { entry[1], entry[2], entry[3] }
+    end
+
+    local function palette()
+      local colors = {}
+      for index = 0, 15 do
+        colors[index] = ansiColor(index)
+      end
+      return colors
+    end
+
+    local function redefine(index, r, g, b)
+      return feedTriggers(string.format("\027]P%X%02x%02x%02x\027\\", index, r, g, b))
+    end
+
+    -- a colour no default palette entry has, so a match cannot be a coincidence
+    local function testColor(index)
+      return { 16 + index, 100 + index, 200 + index }
+    end
+
+    local savedPalette, savedPermission
+    before_each(function()
+      savedPalette = palette()
+      savedPermission = getConfig("serverMayRedefineColors")
+    end)
+    after_each(function()
+      setConfig("serverMayRedefineColors", true)
+      for index = 0, 15 do
+        redefine(index, unpack(savedPalette[index]))
+      end
+      setConfig("serverMayRedefineColors", savedPermission)
+      feedTriggers("\027[0m\n")
+    end)
+
+    it("should leave the palette alone while the server may not redefine colours", function()
+      assert.is_false(getConfig("serverMayRedefineColors"))
+      assert.is_true(redefine(1, unpack(testColor(1))))
+      assert.are.same(savedPalette, palette())
+    end)
+
+    it("should redefine each of the 16 ANSI colours once the server may", function()
+      setConfig("serverMayRedefineColors", true)
+      for index = 0, 15 do
+        assert.are_not.same(testColor(index), ansiColor(index))
+        assert.is_true(redefine(index, unpack(testColor(index))))
+        assert.are.same(testColor(index), ansiColor(index), "ANSI colour " .. index .. " was not redefined")
+      end
+    end)
+
+    it("should draw later text in a colour the server redefined", function()
+      setConfig("serverMayRedefineColors", true)
+      assert.are_not.same(testColor(1), ansiColor(1))
+      redefine(1, unpack(testColor(1)))
+      redefine(9, unpack(testColor(9)))
+      assert.is_true(feedTriggers("\027[0mOSCPAL1(\027[31mdim\027[0m \027[91mbright\027[0m)OSCPAL1\n"))
+      assert.are.same(testColor(1), foregroundOf("OSCPAL1", "dim"))
+      assert.are.same(testColor(9), foregroundOf("OSCPAL1", "bright"))
+    end)
+
+    it("should ignore a redefinition that is not eight characters long", function()
+      setConfig("serverMayRedefineColors", true)
+      assert.is_true(feedTriggers("\027]P110203\027\\"))
+      assert.is_true(feedTriggers("\027]P11020304\027\\"))
+      assert.are.same(savedPalette, palette())
+    end)
+
+    it("should ignore a redefinition that is not hexadecimal", function()
+      setConfig("serverMayRedefineColors", true)
+      assert.is_true(feedTriggers("\027]P1zz2030\027\\"))
+      assert.is_true(feedTriggers("\027]P110zz30\027\\"))
+      assert.is_true(feedTriggers("\027]P11020zz\027\\"))
+      assert.is_true(feedTriggers("\027]Pg102030\027\\"))
+      assert.are.same(savedPalette, palette())
+    end)
+
+    it("should put back the default palette on OSC R once the server may", function()
+      setConfig("serverMayRedefineColors", true)
+      redefine(1, unpack(testColor(1)))
+      redefine(15, unpack(testColor(15)))
+      assert.are.same(testColor(1), ansiColor(1))
+      assert.is_true(feedTriggers("\027]R\027\\"))
+      -- the defaults dlgProfilePreferences' reset button also restores
+      assert.are.same({ 128, 0, 0 }, ansiColor(1))
+      assert.are.same({ 255, 255, 255 }, ansiColor(15))
+    end)
+
+    it("should ignore OSC R while the server may not redefine colours", function()
+      setConfig("serverMayRedefineColors", true)
+      redefine(1, unpack(testColor(1)))
+      setConfig("serverMayRedefineColors", false)
+      assert.is_true(feedTriggers("\027]R\027\\"))
+      assert.are.same(testColor(1), ansiColor(1))
+    end)
+  end)
+
+  describe("Tests OSC 8 links the player or the server stops short", function()
+
+    local open = "\027]8;;send:x?config={\"style\":{\"color\":\"#00ff00\"}}\027\\"
+    local close = "\027]8;;\027\\"
+    local green = { 0, 255, 0 }
+
+    after_each(function()
+      setConfig("enableOSC8Hyperlinks", true)
+      feedTriggers(close .. "\027[0m\n")
+    end)
+
+    it("should not open a link while OSC 8 hyperlinks are turned off", function()
+      assert.is_true(getConfig("enableOSC8Hyperlinks"))
+      assert.is_true(feedTriggers("\027[0mOSCOFF1(" .. open .. "link" .. close .. ")OSCOFF1\n"))
+      assert.are.same(green, foregroundOf("OSCOFF1", "link"))
+      setConfig("enableOSC8Hyperlinks", false)
+      assert.is_true(feedTriggers("\027[0mOSCOFF2(" .. open .. "link" .. close .. ")OSCOFF2\n"))
+      assert.equals("OSCOFF2(link)OSCOFF2", findRecentLine("OSCOFF2"))
+      assert.are_not.same(green, foregroundOf("OSCOFF2", "link"))
+    end)
+
+    -- otherwise the open link would never end, and all later text would join it
+    it("should still close a link left open when OSC 8 hyperlinks were turned off", function()
+      assert.is_true(feedTriggers("\027[0mOSCOFF3(" .. open .. "\n"))
+      setConfig("enableOSC8Hyperlinks", false)
+      assert.is_true(feedTriggers("north" .. close .. " after)OSCOFF3\n"))
+      assert.are.same(green, foregroundOf("OSCOFF3", "north"))
+      assert.are_not.same(green, foregroundOf("OSCOFF3", "after"))
+    end)
+
+    -- one sequence missing both semicolons, then one missing the second
+    it("should ignore an OSC 8 sequence missing a semicolon, leaving the open link open", function()
+      assert.is_true(feedTriggers("\027[0mOSCBAD1(" .. open .. "one \027]8\027\\two \027]8;id\027\\three" .. close .. " after)OSCBAD1\n"))
+      assert.equals("OSCBAD1(one two three after)OSCBAD1", findRecentLine("OSCBAD1"))
+      assert.are.same(green, foregroundOf("OSCBAD1", "two"))
+      assert.are.same(green, foregroundOf("OSCBAD1", "three"))
+      assert.are_not.same(green, foregroundOf("OSCBAD1", "after"))
+    end)
+
+    it("should keep a registered preset when a later registration of it is unusable", function()
+      local preset = "\027]8;;preset:oscspecgreen?config=%s\027\\"
+      local useIt = "\027]8;;send:x?preset=oscspecgreen\027\\"
+      assert.is_true(feedTriggers(string.format(preset, "{\"style\":{\"color\":\"#00ff00\"}}")))
+      assert.is_true(feedTriggers("\027[0mOSCPRE1(" .. useIt .. "link" .. close .. ")OSCPRE1\n"))
+      assert.are.same(green, foregroundOf("OSCPRE1", "link"))
+      -- JSON that does not parse, then one with no config at all
+      assert.is_true(feedTriggers(string.format(preset, "{\"style\":nope}")))
+      assert.is_true(feedTriggers("\027]8;;preset:oscspecgreen\027\\"))
+      assert.is_true(feedTriggers("\027[0mOSCPRE2(" .. useIt .. "link" .. close .. ")OSCPRE2\n"))
+      assert.are.same(green, foregroundOf("OSCPRE2", "link"))
+    end)
+  end)
+
   describe("Tests escape sequences that Mudlet does not handle", function()
 
     local previousEncoding

@@ -1,8 +1,7 @@
 /***************************************************************************
  *   Copyright (C) 2008-2013 by Heiko Koehn - KoehnHeiko@googlemail.com    *
  *   Copyright (C) 2014-2017 by Ahmed Charles - acharles@outlook.com       *
- *   Copyright (C) 2014-2024, 2026 by Stephen Lyons                        *
- *                                               - slysven@virginmedia.com *
+ *   Copyright (C) 2014-2024, 2026 by Stephen Lyons - slysven1@pm.me       *
  *                                                                         *
  *   This program is free software; you can redistribute it and/or modify  *
  *   it under the terms of the GNU General Public License as published by  *
@@ -57,6 +56,7 @@
 #include <QSaveFile>
 #include <QScopeGuard>
 #include <QSizeF>
+#include <QTimer>
 #include <QtEndian>
 #include <QXmlStreamReader>
 #include <algorithm>
@@ -139,6 +139,21 @@ int jsonInt(const QJsonValue& value)
 QFont::StyleStrategy symbolFontStyleStrategy(const bool onlySymbolFontUsed)
 {
     return static_cast<QFont::StyleStrategy>((onlySymbolFontUsed ? QFont::NoFontMerging : 0) | QFont::PreferOutline | QFont::PreferAntialias | QFont::PreferQuality);
+}
+
+// Qt 6's QFont::toString() stores an OpenType weight (Normal is 400, Light is
+// 300) and, on Qt 6.12, 19 comma-separated fields. fromString() reads that
+// weight on the old 0-99 scale when it is given only the first 10 fields, and
+// the closest old weight to 300, 400 or 700 is Black, which comes back as 900.
+// A weight above 99 is already OpenType, so the description has to be kept
+// whole. A weight still on the 0-99 scale is a Qt 5 description, or the old
+// QFont(QString) duplication of one, and only its first 10 fields are real.
+QString symbolFontDescriptionForFromString(const QStringList& fields)
+{
+    if (fields.size() >= 5 && fields.at(4).toInt() > 99) {
+        return fields.join(QLatin1Char(','));
+    }
+    return fields.mid(0, 10).join(QLatin1Char(','));
 }
 
 enum class MapFileCheckResult { ValidMap, NotAMap, ParseError };
@@ -331,6 +346,21 @@ void TMap::mapClear()
     // Must also reset the mapper area selection control to reflect that it now
     // only has the "Default Area" after TRoomDB::clearMapDB() has been run.
     emit signal_mapCleared();
+}
+
+void TMap::deleteMap()
+{
+    mapClear();
+    updateArea(-1);
+
+    Host* pHost = mpHost;
+    if (!pHost) {
+        return;
+    }
+    TEvent event{};
+    event.mArgumentList.append(qsl("sysMapDeleted"));
+    event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    pHost->raiseEvent(event);
 }
 
 void TMap::clearRoutes()
@@ -2099,12 +2129,19 @@ bool TMap::restore(QString location)
             if (mVersion >= 19) {
                 // Read the data from the file directly in version 19 or later
                 ifs >> mMapSymbolFont;
-                if ((mVersion < 21) && mMapSymbolFont.toString().split(QLatin1String(",")).size() > 15) {
-                    // We need to clean up the effects of using QFont(string)
-                    // for a format 17 or 18 below - as this fix went in before
-                    // 21 was used it only has to be used for map formats 19 and
-                    // 20:
-                    mMapSymbolFont.fromString(mMapSymbolFont.toString().split(QLatin1String(",")).mid(0, 10).join(QLatin1String(",")));
+                if (mVersion < 21) {
+                    // Formats 19 and 20 could be saved from a font built with
+                    // QFont(QString), which duplicated the tail of its
+                    // description. Shortening every long description to 10
+                    // fields also hits a healthy Qt 6 font, whose toString()
+                    // is longer than 15 fields, and turns its weight into
+                    // Black (900). Repair only a description that is still on
+                    // the old weight scale.
+                    const QString description = mMapSymbolFont.toString();
+                    const QString repaired = symbolFontDescriptionForFromString(description.split(QLatin1String(",")));
+                    if (repaired != description) {
+                        mMapSymbolFont.fromString(repaired);
+                    }
                 }
                 ifs >> mMapSymbolFontFudgeFactor;
                 ifs >> mIsOnlyMapSymbolFontToBeUsed;
@@ -2126,11 +2163,12 @@ bool TMap::restore(QString location)
                 // https://code.qt.io/cgit/qt/qtbase.git/tree/src/gui/text/qfont.cpp?h=5.15#n2070
                 // and:
                 // https://code.qt.io/cgit/qt/qtbase.git/tree/src/gui/text/qfont.cpp?h=5.15#n2128
-                // this suggests that only one or ten elements are accepted so
-                // we CAN fix past mistakes by only considering the first ten
-                // elements:
+                // A Qt 5 description, and the duplication of one, is read from
+                // its first 10 fields. A Qt 6 description carries an OpenType
+                // weight above 99 and has to be kept whole, or fromString()
+                // turns Light, Normal and Bold into Black (900):
                 const QStringList fontStrings{mUserData.take(qsl("system.fallback_mapSymbolFont")).split(QLatin1Char(','))};
-                const QString fontString{fontStrings.mid(0, 10).join(QLatin1Char(','))};
+                const QString fontString{symbolFontDescriptionForFromString(fontStrings)};
                 const QString fontFudgeFactorString = mUserData.take(qsl("system.fallback_mapSymbolFontFudgeFactor"));
                 const QString onlyUseSymbolFontString = mUserData.take(qsl("system.fallback_onlyUseMapSymbolFont"));
                 if (!fontString.isEmpty()) {
@@ -3189,6 +3227,7 @@ bool TMap::readXmlMapFile(QFile& file, QString* errMsg)
 
     // No need to call audit() as XMLimport::importPackage() does it!
     // audit() produces the successful ending [ OK ] message...!
+    // Here, not in the import, as the import can still fail after reading the <map> element
     announceMapLoaded(success);
 
     if (!success && errMsg) {
@@ -3341,14 +3380,18 @@ void TMap::slot_replyFinished(QNetworkReply* reply)
         // direct importation of a local copy of a map file.
         parsingWasSuccessful = readXmlMapFile(readFile);
         readFile.close();
+        // The binary branch's loadMapFile() raises it itself
+        if (parsingWasSuccessful) {
+            raiseMapLoaded();
+        }
     }
 
     QString failure;
     if (parsingWasSuccessful) {
-        TEvent mapDownloadEvent{};
-        mapDownloadEvent.mArgumentList.append(qsl("sysMapDownloadEvent"));
-        mapDownloadEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
-        pHost->raiseEvent(mapDownloadEvent);
+        TEvent mapDownloadedEvent{};
+        mapDownloadedEvent.mArgumentList.append(qsl("sysMapDownloaded"));
+        mapDownloadedEvent.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+        pHost->raiseEventWithOldName(mapDownloadedEvent);
     } else {
         // Failure in parse file...
         //: %1 is the path of the file the downloaded map was saved to
@@ -3882,8 +3925,8 @@ std::pair<bool, QString> TMap::writeJsonMapFile(const QString& dest)
     return {true, QString()};
 }
 
-// readJsonMapFile() is also how restore() loads a JSON file, whose caller files
-// the report; an import on its own has to audit the map and file one itself
+// readJsonMapFile() is also how restore() loads a JSON file, whose caller does
+// the rest; an import on its own has to audit and show the map and file a report
 std::pair<bool, QString> TMap::importJsonMapFile(const QString& source)
 {
     //: Title of a report in the map error log file, holding anything left over from before a JSON map import.
@@ -3895,6 +3938,11 @@ std::pair<bool, QString> TMap::importJsonMapFile(const QString& source)
     }
     //: Title of a report in the map error log file. %1 is the JSON map file, %2 the date and time the import started.
     pushErrorMessagesToFile(tr(R"(Importing JSON map "%1" at %2 report)").arg(source, now.toString(Qt::ISODate)), true);
+    if (result.first) {
+        announceMapLoaded(true);
+        requestMapperShown();
+        raiseMapLoaded();
+    }
     return result;
 }
 
@@ -4332,6 +4380,18 @@ void TMap::announceMapLoaded(const bool showPlayerArea)
     emit signal_mapLoaded(showPlayerArea);
 }
 
+void TMap::raiseMapLoaded()
+{
+    Host* pHost = mpHost;
+    if (!pHost) {
+        return;
+    }
+    TEvent event{};
+    event.mArgumentList.append(qsl("sysMapLoaded"));
+    event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    pHost->raiseEvent(event);
+}
+
 void TMap::requestMapperShown()
 {
     emit signal_mapperShowRequested();
@@ -4339,7 +4399,17 @@ void TMap::requestMapperShown()
 
 void TMap::announceAreaListChanged()
 {
-    emit signal_areaListChanged();
+    if (std::exchange(mAreaListChangePending, true)) {
+        return;
+    }
+    QTimer::singleShot(0, this, &TMap::deliverAreaListChange);
+}
+
+void TMap::deliverAreaListChange()
+{
+    if (std::exchange(mAreaListChangePending, false)) {
+        emit signal_areaListChanged();
+    }
 }
 
 void TMap::announceAreaRenamed(const QString& oldName, const QString& newName)

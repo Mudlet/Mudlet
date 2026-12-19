@@ -170,9 +170,9 @@ THeadlessSession::LinkResult THeadlessSession::followLabelLink(const QString& la
         mErrorString = tr("The profile has no label called \"%1\".").arg(label);
         return LinkResult::unknown;
     }
-    // Only a link the label shows can be clicked, and none while TLabel finds no anchor tag to turn its links on; a
-    // pixmap or movie empties the text, and its links with it
-    if (!TLabelModel::containsAnchorTag(pModel->mText) || !TLabelModel::linkTargets(pModel->mText).contains(href)) {
+    // Only a link the label shows can be clicked; a pixmap or movie empties the text, and its links with it. Unlike
+    // TLabel, also one while containsAnchorTag() finds no anchor, as an app drawing every link Qt reads shows it
+    if (!TLabelModel::linkTargets(pModel->mText).contains(href)) {
         //: Error from a frontend with no window asked to follow a link in a label whose text has no link to that address; %1 is the label's name, %2 the link it gave
         mErrorString = tr("The label \"%1\" has no link to \"%2\".").arg(label, href);
         return LinkResult::unknown;
@@ -189,7 +189,10 @@ THeadlessSession::LinkResult THeadlessSession::followLabelLink(const QString& la
         mErrorString = tr("The game is hiding input, so the link's text was not put on the input line.");
         return LinkResult::failed;
     }
-    pView->visitLabelLink(label, href);
+    // Its text is restyled only while containsAnchorTag() finds an anchor in it, so no link is marked visited otherwise
+    if (TLabelModel::containsAnchorTag(pModel->mText)) {
+        pView->visitLabelLink(label, href);
+    }
     QString errorText;
     const auto errorCapture = connect(mpHost, &Host::signal_errorConsolePrint, this, [&errorText](const QString& text) {
         errorText = text;
