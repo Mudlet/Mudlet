@@ -33,6 +33,7 @@
 #include "TCommandLine.h"
 #include "TDebug.h"
 #include "TDockWidget.h"
+#include "TDocumentPanes.h"
 #include "TEasyButtonBar.h"
 #include "TEvent.h"
 #include "TFlipButton.h"
@@ -3020,6 +3021,10 @@ bool TMainConsole::scrollWindowTo(const QString& name, int line, bool toEnd)
         pC->scrollTo(line);
         return true;
     }
+    if (pC->documentShown()) {
+        pC->clearSplit();
+        return true;
+    }
     if (!pC->mUpperPane->mIsTailMode) {
         pC->mLowerPane->mCursorY = pC->buffer.size();
         pC->mLowerPane->hide();
@@ -3036,7 +3041,7 @@ bool TMainConsole::scrollWindowTo(const QString& name, int line, bool toEnd)
 bool TMainConsole::windowFollowsNewLines(const QString& name)
 {
     auto pC = consoleNamed(name);
-    return pC && pC->mUpperPane->mIsTailMode;
+    return pC && (pC->documentShown() ? pC->mpDocument->followsNewLines() : pC->mUpperPane->mIsTailMode);
 }
 
 std::optional<std::pair<bool, QString>> TMainConsole::setWindowFontFamily(const QString& name, const QString& family, QFont::Weight weight)
@@ -4123,6 +4128,10 @@ void TMainConsole::slot_refreshLatencyBox()
 
 void TMainConsole::finalize()
 {
+    if (documentShown()) {
+        mpDocument->showNewLines();
+        return;
+    }
     if (mUpperPane) {
         mUpperPane->showNewLines();
     }

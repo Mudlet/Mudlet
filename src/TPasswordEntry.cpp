@@ -322,11 +322,11 @@ void TPasswordEntry::scrollConsole(const bool up)
         pConsole->scrollUp(0);
         QTimer::singleShot(0ms, this, [this]() {
             if (TConsole* pC = mpCommandLine ? mpCommandLine->console() : nullptr) {
-                pC->scrollUp(pC->mUpperPane->getScreenHeight());
+                pC->scrollUp(pC->pageRows());
             }
         });
     } else {
-        pConsole->scrollDown(pConsole->mUpperPane->getScreenHeight());
+        pConsole->scrollDown(pConsole->pageRows());
     }
 }
 

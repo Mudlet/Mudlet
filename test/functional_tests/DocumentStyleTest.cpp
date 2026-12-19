@@ -1,0 +1,114 @@
+/***************************************************************************
+ *   Copyright (C) 2026 by Mike Conley - mike.conley@stickmud.com          *
+ *                                                                         *
+ *   This program is free software; you can redistribute it and/or modify  *
+ *   it under the terms of the GNU General Public License as published by  *
+ *   the Free Software Foundation; either version 2 of the License, or     *
+ *   (at your option) any later version.                                   *
+ *                                                                         *
+ *   This program is distributed in the hope that it will be useful,       *
+ *   but WITHOUT ANY WARRANTY; without even the implied warranty of        *
+ *   MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the         *
+ *   GNU General Public License for more details.                          *
+ *                                                                         *
+ *   You should have received a copy of the GNU General Public License     *
+ *   along with this program; if not, write to the                         *
+ *   Free Software Foundation, Inc.,                                       *
+ *   59 Temple Place - Suite 330, Boston, MA  02111-1307, USA.             *
+ ***************************************************************************/
+
+#include <QApplication>
+#include <QFontMetrics>
+#include <QtTest/QtTest>
+
+#include "TBuffer.h"
+#include "TDocumentStyle.h"
+#include "uiDesign.h"
+
+#include "GroupedTest.h"
+
+class DocumentStyleTest : public QObject
+{
+    Q_OBJECT
+
+private:
+    static QFont mono(const qreal points)
+    {
+        QFont font(qsl("Bitstream Vera Sans Mono"));
+        font.setPointSizeF(points);
+        return font;
+    }
+
+    static QFont prose(const qreal points)
+    {
+        QFont font = QApplication::font();
+        font.setPointSizeF(points);
+        return font;
+    }
+
+private slots:
+    void test_headingsStepDownToBodySize()
+    {
+        const TDocumentStyle style = TDocumentStyle::make(mono(12), prose(12), QColorConstants::White, QColorConstants::Black);
+        QVERIFY(style.heading(1).pointSizeF() > style.heading(2).pointSizeF());
+        QVERIFY(style.heading(2).pointSizeF() > style.heading(3).pointSizeF());
+        for (int level = 1; level <= 6; ++level) {
+            QVERIFY2(style.heading(level).bold(), qPrintable(qsl("heading %1 is not bold").arg(level)));
+        }
+        for (int level = 3; level <= 6; ++level) {
+            QCOMPARE(style.heading(level).pointSizeF(), style.prose.pointSizeF());
+        }
+    }
+
+    // Host::setDisplayFontFromString() takes a font given in pixels
+    void test_headingsStepDownFromAFontSizedInPixels()
+    {
+        QFont pixels = QApplication::font();
+        pixels.setPixelSize(20);
+        const TDocumentStyle style = TDocumentStyle::make(mono(12), pixels, QColorConstants::White, QColorConstants::Black);
+        QVERIFY(style.heading(1).pixelSize() > style.heading(2).pixelSize());
+        QVERIFY(style.heading(2).pixelSize() > 20);
+        QCOMPARE(style.heading(3).pixelSize(), 20);
+    }
+
+    void test_tintsSitBetweenTheProfilesColours_data()
+    {
+        QTest::addColumn<QColor>("foreground");
+        QTest::addColumn<QColor>("background");
+        QTest::newRow("light on dark") << QColor(QColorConstants::LightGray) << QColor(QColorConstants::Black);
+        QTest::newRow("dark on light") << QColor(QColorConstants::Black) << QColor(QColorConstants::White);
+    }
+
+    void test_tintsSitBetweenTheProfilesColours()
+    {
+        QFETCH(QColor, foreground);
+        QFETCH(QColor, background);
+        const TDocumentStyle style = TDocumentStyle::make(mono(12), prose(12), foreground, background);
+        QCOMPARE(style.foreground, foreground);
+        QCOMPARE(style.background, background);
+        for (const QColor& tint : {style.codePanel, style.quoteBar, style.rule}) {
+            QVERIFY2(tint != background && tint != foreground, qPrintable(tint.name()));
+        }
+        QVERIFY2(uiDesign::contrastRatio(style.foreground, style.codePanel) >= uiDesign::scmTextMinimumRatio,
+                 qPrintable(qsl("code text on its panel is %1:1").arg(uiDesign::contrastRatio(style.foreground, style.codePanel))));
+        QVERIFY(uiDesign::contrastRatio(style.background, style.quoteBar) > uiDesign::contrastRatio(style.background, style.codePanel));
+    }
+
+    void test_measuresFollowTheFonts()
+    {
+        const TDocumentStyle small = TDocumentStyle::make(mono(10), prose(10), QColorConstants::White, QColorConstants::Black);
+        const TDocumentStyle large = TDocumentStyle::make(mono(20), prose(20), QColorConstants::White, QColorConstants::Black);
+        QVERIFY(large.bodyLineHeight > small.bodyLineHeight);
+        QVERIFY(large.listIndent > small.listIndent);
+        QVERIFY(large.monoCellWidth > small.monoCellWidth);
+        QCOMPARE(small.bodyLineHeight, QFontMetrics(small.prose).lineSpacing());
+        QCOMPARE(small.monoCellWidth, QFontMetrics(small.mono).averageCharWidth());
+        QCOMPARE(small.monoCellHeight, QFontMetrics(small.mono).height());
+        QCOMPARE(small.timeStampWidth, QFontMetrics(small.mono).horizontalAdvance(TBuffer::smTimeStampFormat));
+        QCOMPARE(small.blankHeight, small.bodyLineHeight / 2);
+        QCOMPARE(small.listIndent, small.quoteIndent);
+    }
+};
+
+#include "DocumentStyleTest.moc"
+MUDLET_GROUPED_TEST_MAIN(DocumentStyleTest)
