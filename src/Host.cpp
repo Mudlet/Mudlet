@@ -9270,6 +9270,10 @@ void Host::setCustomEscapeDelimiters(const QString& openSeq, const QString& clos
         return;
     }
 
+    if (auto* pModel = mainConsoleModelOrNull()) {
+        pModel->buffer.resetCustomEscapeState();
+    }
+
     mCustomEscapeOpen = openSeq;
     mCustomEscapeClose = closeSeq;
     mCustomEscapeArgSep = argSep;
@@ -9279,6 +9283,10 @@ void Host::setCustomEscapeDelimiters(const QString& openSeq, const QString& clos
 
 void Host::clearCustomEscapeDelimiters()
 {
+    if (auto* pModel = mainConsoleModelOrNull()) {
+        pModel->buffer.resetCustomEscapeState();
+    }
+
     mCustomEscapeEnabled = false;
     mCustomEscapeOpen.clear();
     mCustomEscapeClose.clear();

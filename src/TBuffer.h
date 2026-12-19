@@ -534,6 +534,7 @@ static_assert(std::is_nothrow_move_constructible_v<TLineFormat>);
 
 class TBuffer
 {
+    friend class TBufferCustomEscapeTest;
     // Binds mpModel once the whole model, managers included, is built.
     friend struct TConsoleModel;
 
@@ -710,6 +711,7 @@ public:
         std::string underline;
         std::string blink;
         std::string reset2;
+        std::vector<std::string> inlineCodes;
     };
 
     void resetCustomEscapeState();
@@ -1014,7 +1016,7 @@ private:
     QPointer<Host> mpHost;
     // --- Custom In-Band Escape State Machine ---
     // Holds state for structural/metadata tags (e.g., ESC<10chan_salesESC|...ESC>10 or ESC<50...ESC>50)
-    // that are stripped from the main console and forwarded to Lua via sysCustomEscapeEvent.
+    // that are stripped from the main console and forwarded to Lua via sysCustomEscapeReceived.
     static constexpr size_t scmMaxCustomHeaderBytes = 256;
     static constexpr size_t scmMaxCustomBodyBytes = 65536;
     static constexpr qsizetype scmMaxCustomNestingDepth = 16;
@@ -1043,9 +1045,10 @@ private:
 
     bool processCustomEscapeStream(std::string& incoming);
     bool isInlineVisualTag(std::string_view code) const;
+    bool isCustomInlineCode(std::string_view code) const;
+    QString decodeCustomBytes(std::string_view raw) const;
     void applyCustomVisualOpen(std::string_view code, std::string_view arg, std::string& visibleOut);
     void applyCustomVisualClose(std::string_view code, std::string& visibleOut);
-    void appendCustomStyleAnsi(const CustomStyleState& style, std::string& out) const;
     void emitCustomEscapeEvent(const CustomEscapeFrame& frame);
 
 

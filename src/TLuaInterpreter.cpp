@@ -11856,7 +11856,7 @@ void TLuaInterpreter::updateEditor()
 
 // Lua signature: setCustomEscapeDelimiters(openSeq, closeSeq [, argSep [, visualCodes]])
 // Enables per-profile interception of custom in-band escape sequences (e.g. ESC<...ESC>)
-// and routes parsed payloads to Lua via sysCustomEscapeEvent.
+// and routes parsed payloads to Lua via sysCustomEscapeReceived.
 // Optional 4th argument visualCodes is a table mapping formatting roles
 // (reset, fg, bg, bold, italic, underline, blink, reset2) to tag codes handled on the C++ hot path.
 int TLuaInterpreter::setCustomEscapeDelimiters(lua_State* L)
@@ -11900,6 +11900,26 @@ int TLuaInterpreter::setCustomEscapeDelimiters(lua_State* L)
             || !readVisualKey("reset2", visualCodes.reset2)) {
             return warnArgumentValue(L, __func__, "visualCodes entries must be strings or nil");
         }
+        lua_getfield(L, 4, "inlineCodes");
+        if (!lua_isnil(L, -1)) {
+            if (!lua_istable(L, -1)) {
+                lua_pop(L, 1);
+                return warnArgumentValue(L, __func__, "visualCodes.inlineCodes must be a table or nil");
+            }
+            const int len = static_cast<int>(lua_objlen(L, -1));
+            for (int idx = 1; idx <= len; ++idx) {
+                lua_rawgeti(L, -1, idx);
+                if (!lua_isstring(L, -1) && !lua_isnumber(L, -1)) {
+                    lua_pop(L, 2);
+                    return warnArgumentValue(L, __func__, "visualCodes.inlineCodes entries must be strings");
+                }
+                size_t codeLen = 0;
+                const char* codePtr = lua_tolstring(L, -1, &codeLen);
+                visualCodes.inlineCodes.emplace_back(codePtr, codeLen);
+                lua_pop(L, 1);
+            }
+        }
+        lua_pop(L, 1);
     }
 
     const QString openSeq = QString::fromUtf8(lua_tostring(L, 1));

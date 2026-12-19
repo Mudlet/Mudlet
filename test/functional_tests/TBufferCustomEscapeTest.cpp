@@ -16,6 +16,8 @@
 #include "HostManager.h"
 #include "MudletInstanceCoordinator.h"
 #include "TBuffer.h"
+#include "TEvent.h"
+#include "TLuaInterpreter.h"
 #include "TMainConsole.h"
 #include "mudlet.h"
 
@@ -30,13 +32,30 @@ private:
     QPointer<Host> mpHost;
     TBuffer* mpBuffer = nullptr;
 
-    static TBuffer::CustomVisualCodes batVisualCodes() { return TBuffer::CustomVisualCodes{"00", "20", "21", "22", "23", "24", "25", "29"}; }
+    static TBuffer::CustomVisualCodes batVisualCodes() { return TBuffer::CustomVisualCodes{"00", "20", "21", "22", "23", "24", "25", "29", {"30", "31"}}; }
 
     QString feedServerStream(const QString& rawChunk)
     {
         std::string utf8 = rawChunk.toUtf8().toStdString();
         mpBuffer->translateToPlainText(utf8, true);
         return QString::fromStdString(utf8);
+    }
+
+    void installEventRecorder()
+    {
+        mpHost->getLuaInterpreter()->compileAndExecuteScript(QStringLiteral("_testCustomEvents = {}; if _testCustomHandler then killAnonymousEventHandler(_testCustomHandler) end; "
+                                                                            "_testCustomHandler = registerAnonymousEventHandler('sysCustomEscapeReceived', function(ev, code, arg, body) "
+                                                                            "table.insert(_testCustomEvents, {ev = ev, code = code, arg = arg, body = body}) end)"));
+    }
+
+    QString lastLuaExpr(const QString& expr)
+    {
+        mpHost->getLuaInterpreter()->compileAndExecuteScript(QStringLiteral("_testOut = tostring(") + expr + QStringLiteral(")"));
+        lua_State* L = mpHost->getLuaInterpreter()->getLuaGlobalState();
+        lua_getglobal(L, "_testOut");
+        const QString val = QString::fromUtf8(lua_tostring(L, -1));
+        lua_pop(L, 1);
+        return val;
     }
 
 private slots:
@@ -58,6 +77,7 @@ private slots:
         mpHost = hostManager->getHost(mProfileName);
         QVERIFY(mpHost);
 
+        mpHost->getLuaInterpreter()->loadGlobal();
         mpBuffer = new TBuffer(mpHost.data());
     }
 
@@ -65,6 +85,8 @@ private slots:
     {
         mpHost->clearCustomEscapeDelimiters();
         mpBuffer->clear();
+        mpBuffer->mEncoding = QByteArrayLiteral("UTF-8");
+        installEventRecorder();
     }
 
     void testDisabledByDefault()
@@ -80,77 +102,97 @@ private slots:
     {
         mpHost->setCustomEscapeDelimiters(QStringLiteral("\x1b<"), QStringLiteral("\x1b>"), QStringLiteral("\x1b|"), batVisualCodes());
 
-        // Split across TCP chunks to verify ANSI SGR preservation across chunk boundaries
-        std::string chunk1 = "\x1b<20FFFFFF\x1b|Outer \x1b<20FF0000\x1b|In";
-        std::string chunk2 = "ner\x1b>20 Back\x1b>20\n";
-        mpBuffer->translateToPlainText(chunk1, true);
-        mpBuffer->translateToPlainText(chunk2, true);
+        auto* model = mpHost->mainConsoleModelOrNull();
+        QVERIFY(model);
+        model->buffer.clear();
+        std::string ansiOuter = "\x1b[1m\x1b[38;2;255;255;0m\x1b[44mYellow \x1b<20FF0000\x1b|Red\x1b>20 StillYellow\x1b[0m\n";
+        model->buffer.translateToPlainText(ansiOuter, true);
 
-        const std::string combined = chunk1 + chunk2;
-        QCOMPARE(combined, std::string("\x1b[38;2;255;255;255mOuter \x1b[38;2;255;0;0mInner\x1b[22m\x1b[23m\x1b[24m\x1b[25m\x1b[38;2;255;255;255m\x1b[49m Back\x1b[39m\n"));
+        const auto& line = model->buffer.buffer.at(0);
+        const QColor yellowFg = line.at(0).foreground();
+        const QColor blueBg = line.at(0).background();
+        QVERIFY(line.at(0).isBold());
+        QCOMPARE(line.at(7).foreground(), QColor(0xFF, 0x00, 0x00));
+        QCOMPARE(line.at(7).background(), blueBg);
+        QCOMPARE(line.at(12).foreground(), yellowFg);
+        QCOMPARE(line.at(12).background(), blueBg);
+        QVERIFY(line.at(12).isBold());
+    }
+
+    void testGenericModeAndConfigurableInlineCodes()
+    {
+        mpHost->setCustomEscapeDelimiters(QStringLiteral("\x1b<"), QStringLiteral("\x1b>"), QStringLiteral("\x1b|"));
+        QCOMPARE(feedServerStream(QStringLiteral("Click \x1b<30cmd\x1b|Here\x1b>30 now\n")), QStringLiteral("Click  now\n"));
+
+        mpHost->setCustomEscapeDelimiters(QStringLiteral("\x1b<"), QStringLiteral("\x1b>"), QStringLiteral("\x1b|"), batVisualCodes());
+        QCOMPARE(feedServerStream(QStringLiteral("Click \x1b<30cmd\x1b|Here\x1b>30 now\n")), QStringLiteral("Click Here now\n"));
+    }
+
+    void testClearAndSetResetsStaleFrame()
+    {
+        mpHost->setCustomEscapeDelimiters(QStringLiteral("\x1b<"), QStringLiteral("\x1b>"), QStringLiteral("\x1b|"), batVisualCodes());
 
         auto* model = mpHost->mainConsoleModelOrNull();
         QVERIFY(model);
         model->buffer.clear();
-        std::string p1 = "\x1b<20FFFFFF\x1b|Outer \x1b<20FF0000\x1b|In";
-        std::string p2 = "ner\x1b>20 Back\x1b>20\n";
-        model->buffer.translateToPlainText(p1, true);
-        model->buffer.translateToPlainText(p2, true);
 
-        const auto& line = model->buffer.buffer.at(0);
-        QCOMPARE(line.at(0).foreground(), QColor(0xFF, 0xFF, 0xFF));
-        QCOMPARE(line.at(6).foreground(), QColor(0xFF, 0x00, 0x00));
-        QCOMPARE(line.at(12).foreground(), QColor(0xFF, 0xFF, 0xFF));
+        std::string stale = "\x1b<10chan_chat\x1b|Unfinished frame";
+        model->buffer.translateToPlainText(stale, true);
+        QCOMPARE(stale, std::string());
+
+        mpHost->clearCustomEscapeDelimiters();
+        mpHost->setCustomEscapeDelimiters(QStringLiteral("\x1b<"), QStringLiteral("\x1b>"), QStringLiteral("\x1b|"), batVisualCodes());
+
+        std::string nextLine = "Fresh line after reset\n";
+        model->buffer.translateToPlainText(nextLine, true);
+        QCOMPARE(nextLine, std::string("Fresh line after reset\n"));
     }
 
-    void testGenericModeWithoutVisualCodes()
-    {
-        // When visualCodes is omitted, tag "20" is NOT intercepted as an ANSI color
-        // and instead strips cleanly from the console for Lua sysCustomEscapeEvent handling.
-        mpHost->setCustomEscapeDelimiters(QStringLiteral("\x1b<"), QStringLiteral("\x1b>"), QStringLiteral("\x1b|"));
-
-        const QString input = QStringLiteral("Before \x1b<20FF0000\x1b|CustomPayload\x1b>20 After\n");
-        const QString visible = feedServerStream(input);
-
-        QCOMPARE(visible, QStringLiteral("Before  After\n"));
-    }
-
-    void testSilentMetadataTagStripping()
+    void testSplitCsiAcrossGaAndStrayDelimiters()
     {
         mpHost->setCustomEscapeDelimiters(QStringLiteral("\x1b<"), QStringLiteral("\x1b>"), QStringLiteral("\x1b|"), batVisualCodes());
 
-        const QString input = QStringLiteral("You hit the orc.\x1b<50100 200 150 250 300 350\x1b>50\n");
-        const QString visible = feedServerStream(input);
+        std::string p1 = "\x1b<10chan_sales\x1b|Hello \x1b[3";
+        std::string p2 = "\xff"
+                         "6mSplitGA\xff\x1b>99StillOpen\x1b>10\x1b>xyAfter\n";
+        mpBuffer->translateToPlainText(p1, true);
+        mpBuffer->translateToPlainText(p2, true);
 
-        QCOMPARE(visible, QStringLiteral("You hit the orc.\n"));
+        QCOMPARE(p1 + p2, std::string("\x1b>xyAfter\n"));
+        QCOMPARE(lastLuaExpr(QStringLiteral("#_testCustomEvents")), QStringLiteral("1"));
+        QCOMPARE(lastLuaExpr(QStringLiteral("_testCustomEvents[1].code")), QStringLiteral("10"));
+        QCOMPARE(lastLuaExpr(QStringLiteral("_testCustomEvents[1].arg")), QStringLiteral("chan_sales"));
+        QCOMPARE(lastLuaExpr(QStringLiteral("_testCustomEvents[1].body")), QStringLiteral("Hello SplitGA\x1b>99StillOpen"));
     }
 
-    void testFragmentedTcpPackets()
+    void testNonAsciiSplitUtf8AndLatin1Encoding()
     {
         mpHost->setCustomEscapeDelimiters(QStringLiteral("\x1b<"), QStringLiteral("\x1b>"), QStringLiteral("\x1b|"), batVisualCodes());
 
-        const QString part1 = feedServerStream(QStringLiteral("Room desc\x1b"));
-        const QString part2 = feedServerStream(QStringLiteral("<50102 1001 500 "));
-        const QString part3 = feedServerStream(QStringLiteral("600 300 400\x1b>"));
-        const QString part4 = feedServerStream(QStringLiteral("50 continues.\n"));
+        std::string u1 = "\x1b<10chan_chat\x1b|Hyv\xc3";
+        std::string u2 = "\xa4!\x1b>10\n";
+        mpBuffer->translateToPlainText(u1, true);
+        mpBuffer->translateToPlainText(u2, true);
+        QCOMPARE(lastLuaExpr(QStringLiteral("_testCustomEvents[#_testCustomEvents].body")), QStringLiteral("Hyvä!"));
 
-        QCOMPARE(part1 + part2 + part3 + part4, QStringLiteral("Room desc continues.\n"));
+        mpBuffer->mEncoding = QByteArrayLiteral("ISO 8859-1");
+        std::string latin1 = "\x1b<10chan_chat\x1b|Hyv\xe4!\x1b>10\n";
+        mpBuffer->translateToPlainText(latin1, true);
+        QCOMPARE(lastLuaExpr(QStringLiteral("_testCustomEvents[#_testCustomEvents].body")), QStringLiteral("Hyvä!"));
     }
 
-    void testUnfinishedFrameClearedOnReset()
+    void testHeaderAndBodyBoundsEnforced()
     {
         mpHost->setCustomEscapeDelimiters(QStringLiteral("\x1b<"), QStringLiteral("\x1b>"), QStringLiteral("\x1b|"), batVisualCodes());
 
-        // Feed an incomplete opening frame (simulating disconnect mid-frame after ESC<10channelESC|)
-        const QString partial = feedServerStream(QStringLiteral("\x1b<10chan_chat\x1b|Incomplete message without closing tag"));
-        QCOMPARE(partial, QString());
+        const std::string longVisualHeader = "\x1b<20" + std::string(300, 'A') + "Tail\n";
+        std::string stream = longVisualHeader;
+        mpBuffer->translateToPlainText(stream, true);
+        QVERIFY(stream.find("Tail\n") != std::string::npos);
 
-        // Simulate disconnect/reconnect or delimiter reset
-        mpBuffer->resetCustomEscapeState();
-
-        // Subsequent text after reconnect must appear normally in the console
-        const QString afterReconnect = feedServerStream(QStringLiteral("Welcome back!\n"));
-        QCOMPARE(afterReconnect, QStringLiteral("Welcome back!\n"));
+        std::string hugeFrame = "\x1b<50" + std::string(66000, 'X') + "Recovered\n";
+        mpBuffer->translateToPlainText(hugeFrame, true);
+        QVERIFY(hugeFrame.find("Recovered\n") != std::string::npos);
     }
 
     void cleanupTestCase()
