@@ -475,6 +475,7 @@ public:
     static int sendCmdLine(lua_State*);
     static int sendRaw(lua_State*);
     static int echo(lua_State*);
+    static int silentEcho(lua_State*);
     static int selectString(lua_State*); // Was select but I think it clashes with the Lua command with that name
     static int getMainConsoleWidth(lua_State*);
     static int selectSection(lua_State*);
