@@ -40,6 +40,7 @@ EditorTreeRowDelegate::EditorTreeRowDelegate(TTreeWidget* pTree)
         mIndentStep = mpTree->indentation() > 0 ? mpTree->indentation() : scmTreeFallbackIndentStep;
         mpTree->setIndentation(0);
         // QAbstractScrollArea makes the viewport in its constructor and the trees never replace it
+        mpViewport = mpTree->viewport();
         mpTree->viewport()->installEventFilter(this);
     }
 }
@@ -208,7 +209,7 @@ QStyleOptionViewItem EditorTreeRowDelegate::rowOption(const QModelIndex& index) 
 bool EditorTreeRowDelegate::eventFilter(QObject* pWatched, QEvent* pEvent)
 {
     // QStyledItemDelegate filters its own editor widgets through this, and that handling has to stand
-    if (!mpTree || pWatched != mpTree->viewport()) {
+    if (!mpTree || pWatched != mpViewport) {
         return QStyledItemDelegate::eventFilter(pWatched, pEvent);
     }
 
