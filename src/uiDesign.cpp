@@ -79,10 +79,16 @@
 #include <QWidget>
 
 #include <algorithm>
-#include <functional>
 #include <cmath>
+#include <functional>
 #include <tuple>
 #include <utility>
+
+#if defined(MUDLET_HAS_XCB) && QT_CONFIG(xcb)
+#include <QGuiApplication>
+#include <cstdlib>
+#include <xcb/xcb.h>
+#endif
 
 namespace uiDesign {
 
@@ -2513,9 +2519,39 @@ protected:
 };
 } // namespace
 
+bool seeThroughWindowsShow()
+{
+#if defined(MUDLET_HAS_XCB) && QT_CONFIG(xcb)
+    const auto* pX11 = qGuiApp ? qGuiApp->nativeInterface<QNativeInterface::QX11Application>() : nullptr;
+    xcb_connection_t* pConnection = pX11 ? pX11->connection() : nullptr;
+    if (!pConnection) {
+        return true;
+    }
+    // A compositing manager owns the _NET_WM_CM_S<screen> selection of each screen it composites
+    const int screens = xcb_setup_roots_length(xcb_get_setup(pConnection));
+    for (int screen = 0; screen < screens; ++screen) {
+        const QByteArray name = QByteArrayLiteral("_NET_WM_CM_S") + QByteArray::number(screen);
+        xcb_intern_atom_reply_t* pAtom = xcb_intern_atom_reply(pConnection, xcb_intern_atom(pConnection, 0, static_cast<uint16_t>(name.size()), name.constData()), nullptr);
+        if (!pAtom) {
+            continue;
+        }
+        xcb_get_selection_owner_reply_t* pOwner = xcb_get_selection_owner_reply(pConnection, xcb_get_selection_owner(pConnection, pAtom->atom), nullptr);
+        std::free(pAtom);
+        const bool composited = pOwner && pOwner->owner != XCB_NONE;
+        std::free(pOwner);
+        if (composited) {
+            return true;
+        }
+    }
+    return false;
+#else
+    return true;
+#endif
+}
+
 void letPopupsTakeTheFieldsCorner(QWidget* pRoot)
 {
-    if (!pRoot) {
+    if (!pRoot || !seeThroughWindowsShow()) {
         return;
     }
     const auto openTheCorner = [](QComboBox* pComboBox) {
