@@ -4,10 +4,11 @@
 describe("Tests custom in-band escape delimiter hooks", function()
   local received = {}
   local handlerId
+  local mark
 
   local function findRecentLine(needle)
     local lastLine = getLastLineNumber("main")
-    local lines = getLines("main", math.max(0, lastLine - 15), lastLine + 1)
+    local lines = getLines("main", mark, lastLine + 1)
     for i = #lines, 1, -1 do
       if lines[i]:find(needle, 1, true) then
         return lines[i]
@@ -16,7 +17,13 @@ describe("Tests custom in-band escape delimiter hooks", function()
     return nil
   end
 
+  local function feed(data)
+    local ok, msg = feedTelnet(data)
+    assert.is_true(ok, "feedTelnet failed: " .. tostring(msg))
+  end
+
   before_each(function()
+    mark = getLastLineNumber("main")
     received = {}
     clearCustomEscapeDelimiters()
     handlerId = registerAnonymousEventHandler("sysCustomEscapeReceived", function(eventName, code, arg, body)
@@ -33,15 +40,15 @@ describe("Tests custom in-band escape delimiter hooks", function()
   end)
 
   it("validates delimiter and visualCodes arguments", function()
-    assert.has_error(function() setCustomEscapeDelimiters(nil, "\27>") end)
-    assert.has_error(function() setCustomEscapeDelimiters("\27<", nil) end)
-    assert.has_error(function() setCustomEscapeDelimiters("", "\27>") end)
-    assert.has_error(function() setCustomEscapeDelimiters("\27<", "") end)
-    assert.has_error(function() setCustomEscapeDelimiters("\27<", "\27>", true) end)
-    assert.has_error(function() setCustomEscapeDelimiters("\27<", "\27>", "\27|", "bad") end)
-    assert.has_error(function() setCustomEscapeDelimiters("\27<", "\27>", "\27|", { fg = {} }) end)
-    assert.has_error(function() setCustomEscapeDelimiters("\27<", "\27>", "\27|", { inlineCodes = "30" }) end)
-    assert.has_error(function() setCustomEscapeDelimiters("\27<", "\27>", "\27|", { inlineCodes = { {} } }) end)
+    assert.are.same({ nil, "openSeq must be a string" }, { setCustomEscapeDelimiters(nil, "\27>") })
+    assert.are.same({ nil, "closeSeq must be a string" }, { setCustomEscapeDelimiters("\27<", nil) })
+    assert.are.same({ nil, "openSeq and closeSeq must not be empty" }, { setCustomEscapeDelimiters("", "\27>") })
+    assert.are.same({ nil, "openSeq and closeSeq must not be empty" }, { setCustomEscapeDelimiters("\27<", "") })
+    assert.are.same({ nil, "argSep must be a string or nil" }, { setCustomEscapeDelimiters("\27<", "\27>", true) })
+    assert.are.same({ nil, "visualCodes must be a table or nil" }, { setCustomEscapeDelimiters("\27<", "\27>", "\27|", "bad") })
+    assert.are.same({ nil, "visualCodes entries must be strings or nil" }, { setCustomEscapeDelimiters("\27<", "\27>", "\27|", { fg = {} }) })
+    assert.are.same({ nil, "visualCodes.inlineCodes must be a table or nil" }, { setCustomEscapeDelimiters("\27<", "\27>", "\27|", { inlineCodes = "30" }) })
+    assert.are.same({ nil, "visualCodes.inlineCodes entries must be strings" }, { setCustomEscapeDelimiters("\27<", "\27>", "\27|", { inlineCodes = { {} } }) })
   end)
 
   it("raises sysCustomEscapeReceived with code, arg, and body and respects inlineCodes", function()
@@ -51,14 +58,14 @@ describe("Tests custom in-band escape delimiter hooks", function()
       inlineCodes = { "30" },
     })
 
-    feedTriggers("CustomEscapeProbe1 \27<10chan_chat\27|\27<20FF0000\27|Alert\27>20\27>10\27<30cmd\27|Link\27>30!\n")
+    feed("CustomEscapeProbe1 \27<10chan_chat\27|\27<20FF0000\27|Alert\27>20\27>10\27<30cmd\27|Link\27>30!\r\n")
 
     assert.are.equal(2, #received)
     assert.are.same({
       eventName = "sysCustomEscapeReceived",
       code = "10",
       arg = "chan_chat",
-      body = "#FF0000Alert",
+      body = "#FF0000Alert#c0c0c0",
     }, received[1])
     assert.are.same({
       eventName = "sysCustomEscapeReceived",
@@ -72,10 +79,10 @@ describe("Tests custom in-band escape delimiter hooks", function()
 
   it("resets stale open frames on clearCustomEscapeDelimiters", function()
     setCustomEscapeDelimiters("\27<", "\27>", "\27|")
-    feedTriggers("\27<50incomplete")
+    feed("\27<50incomplete\r\n")
     clearCustomEscapeDelimiters()
     setCustomEscapeDelimiters("\27<", "\27>", "\27|")
-    feedTriggers("CustomEscapeProbe2 visible\n")
+    feed("CustomEscapeProbe2 visible\r\n")
 
     assert.are.equal("CustomEscapeProbe2 visible", findRecentLine("CustomEscapeProbe2"))
   end)
