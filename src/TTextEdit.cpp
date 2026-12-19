@@ -30,6 +30,7 @@
 #include "Host.h"
 #include "TBuffer.h"
 #include "TCommandLine.h"
+#include "TCaretNavigation.h"
 #include "TConsoleAnnouncements.h"
 #include "TConsole.h"
 #include "TDebug.h"
@@ -229,18 +230,7 @@ TTextEdit::TTextEdit(TConsole* pC, QWidget* pW, TBuffer* pB, Host* pH, bool isLo
     connect(mpPacer, &TPaintPacer::scrollBarWanted, this, &TTextEdit::applyPendingScrollBarUpdate);
 
     mpLinks = new TLinkInteraction(*mpBuffer, mpConsole->model(), this);
-#if defined(Q_OS_WINDOWS) || defined(Q_OS_LINUX)
-    // A menu item may open a dialog, whose keys caret mode's keyboard grab would keep for this pane
-    connect(mpLinks, &TLinkInteraction::aboutToRunMenuPick, this, [this]() {
-        releaseKeyboard();
-    });
-    connect(mpLinks, &TLinkInteraction::menuPickRan, this, [this]() {
-        const bool borrowsCaretMode = mpConsole && (mpConsole->getType() & (TConsole::CentralDebugConsole | TConsole::ErrorConsole));
-        if (!borrowsCaretMode && mpHost->caretEnabled() && hasFocus()) {
-            grabKeyboard();
-        }
-    });
-#endif
+    mpCaret = std::make_unique<TCaretNavigation>(*this, mpHost.data());
 
     showNewLines();
     setMouseTracking(true); // test fix for MAC
@@ -342,36 +332,14 @@ void TTextEdit::needUpdate(int y1, int y2)
 
 void TTextEdit::focusInEvent(QFocusEvent* event)
 {
-#if defined(Q_OS_WINDOWS) || defined(Q_OS_LINUX)
-    // The central debug console's and the error console's menus never took the grab from the profile's own console
-    const bool borrowsCaretMode = mpConsole && (mpConsole->getType() & (TConsole::CentralDebugConsole | TConsole::ErrorConsole));
-    if (!borrowsCaretMode && mpHost->caretEnabled() && event->reason() == Qt::PopupFocusReason) {
-        grabKeyboard();
-    }
-#endif
+    mpCaret->focusIn(event);
     update();
     QWidget::focusInEvent(event);
 }
 
 void TTextEdit::focusOutEvent(QFocusEvent* event)
 {
-    // Avoid disabling caret mode when the window is merely deactivated
-    // (e.g., user Alt+Tabs away). This preserves focus for screen reader
-    // users like NVDA so returning to Mudlet restores the original widget
-    // rather than forcing focus to the command line. This pane's own menus only
-    // borrow the focus and hand it back on closing, so caret mode stays on; a menu bar's may open a dialog.
-    const QWidget* popup = QApplication::activePopupWidget();
-    // The central debug console and the error console share their Host's caret mode without driving it.
-    const bool borrowsCaretMode = mpConsole && (mpConsole->getType() & (TConsole::CentralDebugConsole | TConsole::ErrorConsole));
-    if (event->reason() == Qt::PopupFocusReason && popup && popup->parentWidget() == this) {
-#if defined(Q_OS_WINDOWS) || defined(Q_OS_LINUX)
-        // Caret mode's keyboard grab would otherwise beat the popup to every key
-        releaseKeyboard();
-#endif
-    } else if (!borrowsCaretMode && mpHost->caretEnabled() && event->reason() != Qt::ActiveWindowFocusReason) {
-        mpHost->setCaretEnabled(false);
-    }
-
+    mpCaret->focusOut(event);
     QWidget::focusOutEvent(event);
 }
 // debug using gammaray to see which events are raised
@@ -725,7 +693,7 @@ void TTextEdit::layoutLine(int lineNumber, int lineOfScreen, const TChar& timeSt
     }
 
     // If caret mode is enabled and the line is empty, still draw the caret.
-    if (mpHost->caretEnabled() && mCaretLine == lineNumber && lineText.isEmpty()) {
+    if (mpHost->caretEnabled() && mpCaret->mCaretLine == lineNumber && lineText.isEmpty()) {
         GraphemeRun caretRun;
         caretRun.textRect = QRect(0, mFontHeight * lineOfScreen, mFontWidth, mFontHeight);
         caretRun.bgColor = mCaretColor;
@@ -1095,7 +1063,7 @@ int TTextEdit::layoutGrapheme(LineLayout& layout, const QPoint& cursor, QStringV
     if (charWidth > 0) {
         run.textRect = QRect(mFontWidth * cursor.x(), mFontHeight * cursor.y(), mFontWidth * charWidth, mFontHeight);
     }
-    const bool caretIsHere = mpHost->caretEnabled() && mCaretLine == line && mCaretColumn == column;
+    const bool caretIsHere = mpHost->caretEnabled() && mpCaret->mCaretLine == line && mpCaret->mCaretColumn == column;
     resolveRunColors(run, charStyle, caretIsHere);
     if (Q_UNLIKELY(charStyle.hasSplitFormat()) && charWidth == 2) {
         run.halfRect = QRect(run.textRect.x(), run.textRect.y(), mFontWidth, mFontHeight);
@@ -2695,7 +2663,7 @@ void TTextEdit::mouseReleaseEvent(QMouseEvent* event)
                         mIsCommandPopup = false;
                         return;
                     case TLinkInteraction::RightClick::menu:
-                        showLinkMenuAt(linkIndex, eventGlobalPos);
+                        showLinkMenuAt(linkIndex, eventGlobalPos, false);
                         mIsCommandPopup = true;
                         return;
                     }
@@ -3819,55 +3787,17 @@ void TTextEdit::reportCodepointErrors()
 
 void TTextEdit::moveCaretToLink(bool first)
 {
-    int line = 0;
-    int column = 0;
-    if (!mpBuffer || !mpBuffer->findNextLink(0, -1, line, column)) {
-        return;
-    }
-    // Walked forward rather than searched back from the end, which would skip a link the end sits on
-    int nextLine = line;
-    int nextColumn = column;
-    bool wrapped = false;
-    while (!first && mpBuffer->findNextLink(line, column, nextLine, nextColumn, &wrapped) && !wrapped) {
-        line = nextLine;
-        column = nextColumn;
-    }
-    setCaretPosition(line, column);
+    mpCaret->moveToLink(first);
 }
 
 void TTextEdit::setCaretPosition(int line, int column)
 {
-    mCaretLine = line;
-    mCaretColumn = column;
-
-    if (!mpHost->caretEnabled() || !mpBuffer) {
-        return;
-    }
-
-    int linkIndex = mpBuffer->getLinkIndexAt(line, column);
-    int previousFocusedLink = mpBuffer->getFocusedLink();
-
-    if (linkIndex > 0) {
-        if (previousFocusedLink != linkIndex) {
-            mpBuffer->setFocusedLink(linkIndex);
-            mpLinks->announceFocus(linkIndex);
-        }
-    } else {
-        if (previousFocusedLink != 0) {
-            mpBuffer->setFocusedLink(0);
-        }
-    }
-
-    updateCaret();
+    mpCaret->setPosition(line, column);
 }
 
 void TTextEdit::initializeCaret()
 {
-    if (!mpBuffer) {
-        return;
-    }
-    const int line = qMax(0, static_cast<int>(mpBuffer->lineBuffer.length()) - 2);
-    setCaretPosition(line, 0);
+    mpCaret->initialize();
 }
 
 void TTextEdit::updateCaret()
@@ -3875,15 +3805,15 @@ void TTextEdit::updateCaret()
     int lineOffset = imageTopLine();
 
     if (!mIsLowerPane) {
-        if (mCaretLine < lineOffset) {
-            scrollTo(mCaretLine + 1);
-        } else if (mCaretLine >= lineOffset + mScreenHeight) {
+        if (mpCaret->mCaretLine < lineOffset) {
+            scrollTo(mpCaret->mCaretLine + 1);
+        } else if (mpCaret->mCaretLine >= lineOffset + mScreenHeight) {
             // Turning caret mode on calls this before moving a caret that deleteLine() may have left on an emptied buffer
             const int emptyLastLine = !mpBuffer->lineBuffer.isEmpty() && mpBuffer->lineBuffer.last().isEmpty();
-            if (mCaretLine == mpBuffer->lineBuffer.length() - 1 - emptyLastLine) {
-                scrollTo(mCaretLine + 2);
+            if (mpCaret->mCaretLine == mpBuffer->lineBuffer.length() - 1 - emptyLastLine) {
+                scrollTo(mpCaret->mCaretLine + 2);
             } else {
-                scrollTo(mCaretLine + 1);
+                scrollTo(mpCaret->mCaretLine + 1);
             }
         }
     }
@@ -3910,28 +3840,7 @@ QString TTextEdit::linkAnnouncement(const int linkIndex) const
 
 void TTextEdit::showKeyboardContextMenu()
 {
-    if (!mpBuffer) {
-        return;
-    }
-
-    switch (mpLinks->menuKeyOnFocused()) {
-    case TLinkInteraction::Activate::none:
-        // The central debug console builds its own menu in contextMenuEvent()
-        if (!(mpConsole && mpConsole->getType() == TConsole::CentralDebugConsole)) {
-            showContextMenu(caretGlobalPosition());
-        }
-        return;
-    case TLinkInteraction::Activate::redraw:
-        forceUpdate();
-        return;
-    case TLinkInteraction::Activate::ignored:
-    case TLinkInteraction::Activate::ran:
-        return;
-    case TLinkInteraction::Activate::menu:
-        // Show popup at caret position (not mouse position) since this is keyboard-driven
-        showLinkMenuAt(mpBuffer->getFocusedLink(), caretGlobalPosition());
-        return;
-    }
+    mpCaret->showKeyboardContextMenu();
 }
 
 void TTextEdit::showLinkMenuAt(const int linkIndex, const QPoint& globalPosition, const bool alreadyActivated)
@@ -3939,19 +3848,50 @@ void TTextEdit::showLinkMenuAt(const int linkIndex, const QPoint& globalPosition
     mpLinks->buildMenu(linkIndex, this, font(), alreadyActivated)->popup(globalPosition);
 }
 
+TConsole* TTextEdit::console() const
+{
+    return mpConsole;
+}
+
+void TTextEdit::paneCopySelection(const bool asHtml)
+{
+    if (asHtml) {
+        slot_copySelectionToClipboardHTML();
+    } else {
+        slot_copySelectionToClipboard();
+    }
+}
+
+bool TTextEdit::lineVisible(const int line)
+{
+    const int topLine = imageTopLine();
+    return line >= topLine && line < topLine + mScreenHeight;
+}
+
+QRect TTextEdit::cellRectOnScreen(const int line, const int column)
+{
+    if (!lineVisible(line)) {
+        return QRect();
+    }
+    return QRect(mapToGlobal(QPoint(column * mFontWidth, (line - imageTopLine()) * mFontHeight)), QSize(mFontWidth, mFontHeight));
+}
+
+QPoint TTextEdit::cellAtScreenPoint(const QPoint& globalPoint)
+{
+    const QPoint local = mapFromGlobal(globalPoint);
+    return QPoint(local.x() / mFontWidth, imageTopLine() + local.y() / mFontHeight);
+}
+
 QPoint TTextEdit::caretGlobalPosition()
 {
     const int lineOffset = imageTopLine();
-    const int visibleLine = qBound(lineOffset, mCaretLine, lineOffset + mScreenHeight - 1);
-    return mapToGlobal(QPoint(mCaretColumn * mFontWidth, (visibleLine - lineOffset + 1) * mFontHeight));
+    const int visibleLine = qBound(lineOffset, mpCaret->mCaretLine, lineOffset + mScreenHeight - 1);
+    return mapToGlobal(QPoint(mpCaret->mCaretColumn * mFontWidth, (visibleLine - lineOffset + 1) * mFontHeight));
 }
 
 bool TTextEdit::focusNextPrevChild(bool next)
 {
-    Q_UNUSED(next)
-    // In caret mode, prevent Qt from intercepting Tab/Backtab for focus
-    // traversal so they reach keyPressEvent for link navigation
-    if (mpHost->caretEnabled()) {
+    if (mpCaret->keepsTabKeys()) {
         return false;
     }
     return QWidget::focusNextPrevChild(next);
@@ -3959,404 +3899,17 @@ bool TTextEdit::focusNextPrevChild(bool next)
 
 bool TTextEdit::event(QEvent* event)
 {
-    if (event->type() == QEvent::ShortcutOverride) {
-        auto* ke = static_cast<QKeyEvent*>(event);
-        // While caret mode is active its shortcut (Tab, Ctrl+Tab or F6) must
-        // beat any application-wide QShortcut - the profile-switching ones
-        // use Ctrl+Tab by default and all of them can be remapped onto these
-        // keys - so claim it here, and on macOS post the KeyPress Cocoa
-        // withholds, for the caret-toggling code in keyPressEvent():
-        if (mpHost->caretEnabled() && mpHost->caretShortcutMatches(ke)) {
-            ke->accept();
-            TCommandLine::pressClaimedControlTab(this, ke);
-            return true;
-        }
+    if (event->type() == QEvent::ShortcutOverride && mpCaret->shortcutOverride(static_cast<QKeyEvent*>(event))) {
+        return true;
     }
     return QWidget::event(event);
 }
 
 void TTextEdit::keyPressEvent(QKeyEvent* event)
 {
-    if (!mpHost->caretEnabled()) {
+    if (!mpCaret->keyPress(event)) {
         QWidget::keyPressEvent(event);
-        return;
     }
-
-    if (mpHost->caretShortcutMatches(event)) {
-        mpHost->setCaretEnabled(false);
-        // Not passed to QWidget, which would ignore it and send a Tab up the
-        // parents' focus chain - onto the main toolbar when it is shown
-        if (mpConsole && mpConsole->mpCommandLine) {
-            mpHost->setFocusOnHostActiveCommandLine();
-            return;
-        }
-        QWidget::keyPressEvent(event);
-        return;
-    }
-
-    // #7933 Auto-reditect focus to command line from output window when press alpha-numeric characters
-    // skips ctrl,alt, etc. This improves experiencie and makes fast switch to screenreader users focusing on output
-    // Space on a focused link is an activation, handled with Return below. The focus is only
-    // refreshed when the caret moves, so deleteLine() or a buffer trim can leave it naming a
-    // link that is no longer under the caret.
-    const int focusedLinkIndex = mpBuffer->getFocusedLink();
-    const bool activatesFocusedLink = event->key() == Qt::Key_Space && focusedLinkIndex > 0 && !mpBuffer->linkIsNote(focusedLinkIndex)
-                                      && mpBuffer->getLinkIndexAt(mCaretLine, mCaretColumn) == focusedLinkIndex && !mpBuffer->mLinkStore.getLinksConst(focusedLinkIndex).isEmpty();
-    if (!activatesFocusedLink && !(event->modifiers() & (Qt::ControlModifier | Qt::AltModifier | Qt::MetaModifier)) && !event->text().isEmpty() && event->text().front().isPrint()) {
-        if (mpConsole && mpConsole->mpCommandLine) {
-            mpHost->setCaretEnabled(false);
-            mpHost->setFocusOnHostActiveCommandLine();
-            QKeyEvent newEvent(event->type(), event->key(), event->modifiers(), event->text(), event->isAutoRepeat(), event->count());
-            qApp->sendEvent(mpConsole->mpCommandLine, &newEvent);
-            return;
-        }
-        // if not command line ignore
-    }
-
-    // deleteLine() can empty the buffer, or shorten it past the caret, without moving the caret
-    if (mpBuffer->lineBuffer.isEmpty()) {
-        switch (event->key()) {
-        case Qt::Key_Up:
-        case Qt::Key_Down:
-        case Qt::Key_Left:
-        case Qt::Key_Right:
-        case Qt::Key_Home:
-        case Qt::Key_End:
-        case Qt::Key_PageUp:
-        case Qt::Key_PageDown:
-            return;
-        default:
-            break;
-        }
-    } else if (mCaretLine >= mpBuffer->lineBuffer.size()) {
-        initializeCaret();
-    }
-
-    qsizetype newCaretLine = -1;
-    qsizetype newCaretColumn = -1;
-
-    auto adjustCaretColumn = [&]() {
-        // If the new line is shorter, we need to adjust the column.
-        qsizetype newLineLength = mpBuffer->line(newCaretLine).length();
-        if (mCaretColumn >= newLineLength) {
-            newCaretColumn = newLineLength == 0 ? 0 : newLineLength - 1;
-
-            // Don't overwrite a previously saved old column value. We will want
-            // to return to the original column that was selected by the user.
-            if (mOldCaretColumn == 0) {
-                mOldCaretColumn = mCaretColumn;
-            }
-        } else if (mOldCaretColumn != 0) {
-            if (mOldCaretColumn < newLineLength) {
-                // Now that the line is long enough again, restore the old column value.
-                newCaretColumn = mOldCaretColumn;
-                mOldCaretColumn = 0;
-            } else {
-                newCaretColumn = newLineLength - 1;
-            }
-        }
-    };
-
-    // True when it handed the focus on to the script buttons, which the key press then belongs to
-    auto navigateToLink = [&](bool forward) -> bool {
-        if (!mpBuffer) {
-            return false;
-        }
-        int outLine = 0;
-        int outCol = 0;
-        bool wrapped = false;
-        const bool found = forward ? mpBuffer->findNextLink(mCaretLine, mCaretColumn, outLine, outCol, &wrapped) : mpBuffer->findPreviousLink(mCaretLine, mCaretColumn, outLine, outCol, &wrapped);
-        // Past either end of the links, or with none, the focus goes on to the script buttons instead of wrapping,
-        // as a web page's controls follow its links
-        if ((!found || wrapped) && mpHost->mainConsoleView() && mpHost->mainConsoleView()->focusKeyboardButton(forward)) {
-            return true;
-        }
-        if (!found) {
-            return false;
-        }
-        newCaretLine = outLine;
-        newCaretColumn = outCol;
-        if (wrapped) {
-            if (auto* pMudlet = mudlet::self()) {
-                QString message;
-                if (forward) {
-                    //: Screen-reader announcement when forward link navigation (Tab / Ctrl+]) wraps past the last link back to the first
-                    message = tr("Wrapping to first link");
-                } else {
-                    //: Screen-reader announcement when backward link navigation (Shift+Tab / Ctrl+[) wraps past the first link back to the last
-                    message = tr("Wrapping to last link");
-                }
-                pMudlet->announce(message, QString(), true);
-            }
-        }
-        return false;
-    };
-
-    auto updateSelection = [&](bool useNewColumn) {
-        if (QGuiApplication::keyboardModifiers().testFlag(Qt::ShiftModifier) && !mpSelection->mShiftSelection) {
-            mpSelection->mShiftSelection = true;
-            mpSelection->mDragStart.setY(mCaretLine);
-            mpSelection->mDragStart.setX(mCaretColumn);
-            mpSelection->mDragSelectionEnd.setY(newCaretLine);
-            // Anchor the moving end at the new caret position (mirroring the
-            // continuation branch below). Using the old column here made the
-            // first Shift+Arrow press produce a zero-width selection, so the
-            // selection lagged one character/word behind the caret and an
-            // immediate Ctrl+C copied nothing. Guard against the sentinel
-            // newCaretColumn (-1) that Shift+Left leaves when the caret is
-            // already at the top-left (0, 0), keeping the safe fallback.
-            mpSelection->mDragSelectionEnd.setX(useNewColumn && newCaretColumn >= 0 ? newCaretColumn : mCaretColumn);
-            unHighlight();
-            normaliseSelection();
-            highlightSelection();
-        } else if (mpSelection->mShiftSelection) {
-            if (!QGuiApplication::keyboardModifiers().testFlag(Qt::ShiftModifier)) {
-                mpSelection->mShiftSelection = false;
-                unHighlight();
-                mpSelection->mSelectedRegion = QRegion(0, 0, 0, 0);
-
-                // keep cursor position as-is because it is only the selection that should be cleared
-                newCaretLine = mCaretLine;
-                newCaretColumn = mCaretColumn;
-                return;
-            }
-            mpSelection->mDragSelectionEnd.setY(newCaretLine);
-            mpSelection->mDragSelectionEnd.setX(useNewColumn ? newCaretColumn : mCaretColumn);
-
-            unHighlight();
-            normaliseSelection();
-            highlightSelection();
-        }
-    };
-
-    switch (event->key()) {
-    case Qt::Key_Up: {
-        if (mCaretLine == 0) {
-            newCaretLine = mCaretLine;
-            newCaretColumn = 0;
-        } else {
-            newCaretLine = mCaretLine - 1;
-            newCaretColumn = mCaretColumn;
-        }
-
-        adjustCaretColumn();
-        updateSelection(true);
-    } break;
-    case Qt::Key_Down: {
-        int emptyLastLine = mpBuffer->lineBuffer.last().isEmpty();
-        if (mCaretLine >= mpBuffer->lineBuffer.length() - 1 - emptyLastLine) {
-            newCaretLine = mCaretLine;
-            newCaretColumn = mpBuffer->line(mCaretLine).length() - 1;
-        } else {
-            newCaretLine = mCaretLine + 1;
-            newCaretColumn = mCaretColumn;
-        }
-
-        adjustCaretColumn();
-        updateSelection(true);
-    } break;
-    case Qt::Key_Left: {
-        bool jumpedLines = false;
-        if (mCaretColumn > 0) {
-            if (QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier)) {
-                const auto& line = mpBuffer->line(mCaretLine);
-                QTextBoundaryFinder finder(QTextBoundaryFinder::Word, line);
-                finder.setPosition(mCaretColumn);
-                int nextBoundary{};
-                QString currentLetter{};
-
-                do {
-                    nextBoundary = finder.toPreviousBoundary();
-                    currentLetter = line.mid(nextBoundary, 1);
-                } while (nextBoundary != 0 && mCtrlSelectionIgnores.contains(currentLetter));
-
-                newCaretLine = mCaretLine;
-                newCaretColumn = nextBoundary;
-            } else {
-                newCaretLine = mCaretLine;
-                newCaretColumn = mCaretColumn - 1;
-            }
-        } else if (mCaretLine > 0) {
-            newCaretLine = mCaretLine - 1;
-            newCaretColumn = mpBuffer->lineBuffer.at(newCaretLine).length() - 1;
-            jumpedLines = true;
-        }
-
-        // use newCaretColumn if we jumped lines or the selection extends to the left of the cursor
-        const bool selectionBehindCursor = newCaretColumn < mCaretColumn;
-
-        updateSelection(jumpedLines || selectionBehindCursor);
-    } break;
-    case Qt::Key_Right: {
-        bool jumpedLines = false;
-        if (mCaretColumn < (mpBuffer->lineBuffer.at(mCaretLine).length() - 1)) {
-            if (QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier)) {
-                const auto& line = mpBuffer->line(mCaretLine);
-                QTextBoundaryFinder finder(QTextBoundaryFinder::Word, line);
-                finder.setPosition(mCaretColumn);
-                int nextBoundary{};
-                QString currentLetter{};
-
-                do {
-                    nextBoundary = finder.toNextBoundary();
-                    currentLetter = line.mid(nextBoundary, 1);
-                } while (nextBoundary != line.length() && mCtrlSelectionIgnores.contains(currentLetter));
-
-                nextBoundary = std::min<qsizetype>(nextBoundary, line.length() - 1);
-                newCaretColumn = nextBoundary;
-                newCaretLine = mCaretLine;
-            } else {
-                newCaretColumn = mCaretColumn + 1;
-                newCaretLine = mCaretLine;
-            }
-            // last line of the buffer is empty, so we need to check for that:
-        } else if (mCaretLine < (mpBuffer->lineBuffer.length() - 2)) {
-            newCaretLine = mCaretLine + 1;
-            newCaretColumn = 0;
-            jumpedLines = true;
-        } else {
-            // last line, last character in the buffer
-            newCaretLine = mCaretLine;
-            newCaretColumn = mCaretColumn;
-        }
-
-        // use newCaretColumn if we jumped lines or the selection extends to the right of the cursor
-        const bool selectionBehindCursor = newCaretColumn > mCaretColumn;
-
-        updateSelection(jumpedLines || selectionBehindCursor);
-    } break;
-    case Qt::Key_Home:
-        if (QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier)) {
-            newCaretLine = 0;
-            newCaretColumn = 0;
-            if (auto* app = mudlet::self()) {
-                //: Screen-reader announcement when the user presses Ctrl+Home in caret mode to jump to the start of the buffer
-                app->announce(tr("Jumped to start of buffer."), QString(), true);
-            }
-        } else {
-            newCaretColumn = 0;
-        }
-        newCaretColumn = 0;
-        break;
-    case Qt::Key_End:
-        if (QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier)) {
-            const int emptyLastLine = mpBuffer->lineBuffer.last().isEmpty() ? 1 : 0;
-            // A cleared buffer holds a single empty line, which is both the first and the trailing one
-            newCaretLine = std::max(0, static_cast<int>(mpBuffer->lineBuffer.length()) - 1 - emptyLastLine);
-            newCaretColumn = std::max(0, static_cast<int>(mpBuffer->lineBuffer[newCaretLine].length()) - 1);
-            if (auto* app = mudlet::self()) {
-                //: Screen-reader announcement when the user presses Ctrl+End in caret mode to jump to the latest (most recent) content in the buffer
-                app->announce(tr("Jumped to latest content."), QString(), true);
-            }
-        } else {
-            newCaretColumn = mpBuffer->lineBuffer.at(mCaretLine).length() - 1;
-        }
-        break;
-    case Qt::Key_PageUp:
-        newCaretLine = std::max(mCaretLine - mScreenHeight, 0);
-        break;
-    case Qt::Key_PageDown:
-        newCaretLine = std::min<qsizetype>(mCaretLine + mScreenHeight, mpBuffer->lineBuffer.length() - 2);
-        break;
-    case Qt::Key_Return:
-    case Qt::Key_Enter:
-    case Qt::Key_Space: {
-        if (!mpConsole) {
-            break;
-        }
-        const int focusedLink = mpBuffer->getFocusedLink();
-        switch (mpLinks->activateFocused()) {
-        case TLinkInteraction::Activate::none:
-            break;
-        case TLinkInteraction::Activate::ignored:
-            QWidget::keyPressEvent(event);
-            return;
-        case TLinkInteraction::Activate::redraw:
-            forceUpdate();
-            return;
-        case TLinkInteraction::Activate::ran:
-            return;
-        case TLinkInteraction::Activate::menu:
-            showLinkMenuAt(focusedLink, caretGlobalPosition(), true);
-            return;
-        }
-        break;
-    }
-    case Qt::Key_C:
-        if (QGuiApplication::keyboardModifiers().testFlag(Qt::ControlModifier)) {
-            if (!QGuiApplication::keyboardModifiers().testFlag(Qt::ShiftModifier)) {
-                slot_copySelectionToClipboard();
-            } else {
-                slot_copySelectionToClipboardHTML();
-            }
-        }
-        break;
-    case Qt::Key_Tab: {
-        if (!(event->modifiers() & (Qt::ShiftModifier | Qt::ControlModifier))) {
-            if (navigateToLink(true)) {
-                event->accept();
-                return;
-            }
-        }
-        break;
-    }
-    case Qt::Key_Backtab: {
-        if (navigateToLink(false)) {
-            event->accept();
-            return;
-        }
-        break;
-    }
-    // Alternate forward/backward link navigation for cases where Tab or
-    // Shift+Tab is consumed by the caret-mode toggle or reassigned by the user.
-    case Qt::Key_BracketRight: {
-        if (event->modifiers().testFlag(Qt::ControlModifier)) {
-            if (navigateToLink(true)) {
-                event->accept();
-                return;
-            }
-        }
-        break;
-    }
-    case Qt::Key_BracketLeft: {
-        if (event->modifiers().testFlag(Qt::ControlModifier)) {
-            if (navigateToLink(false)) {
-                event->accept();
-                return;
-            }
-        }
-        break;
-    }
-    case Qt::Key_Menu: {
-        showKeyboardContextMenu();
-        return;
-    }
-
-    case Qt::Key_F10: {
-        // Shift+F10 opens context menu on focused link (standard accessibility shortcut)
-        if (event->modifiers() & Qt::ShiftModifier) {
-            showKeyboardContextMenu();
-            return;
-        }
-        break;
-    }
-    }
-
-    // Did the key press change the caret position?
-    if (newCaretLine == -1 && newCaretColumn == -1) {
-        QWidget::keyPressEvent(event);
-        return;
-    }
-
-    if (newCaretLine == -1) {
-        newCaretLine = mCaretLine;
-    }
-
-    if (newCaretColumn == -1) {
-        newCaretColumn = mCaretColumn;
-    }
-
-    setCaretPosition(newCaretLine, newCaretColumn);
 }
 
 int TTextEdit::offsetForPosition(int line, int column) const
