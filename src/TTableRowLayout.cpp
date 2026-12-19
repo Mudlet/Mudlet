@@ -147,10 +147,14 @@ QString TTableRowLayout::text() const
     return texts.join(QChar::Tabulation);
 }
 
-void TTableRowLayout::draw(QPainter& painter, const QPointF& origin, const TBuffer& buffer, const int head, const qreal blinkOpacity, const qreal fastBlinkOpacity) const
+void TTableRowLayout::draw(QPainter& painter, const QPointF& origin, const TBuffer& buffer, const int head, const qreal blinkOpacity, const qreal fastBlinkOpacity, const int caretPosition) const
 {
     for (const Cell& cell : mCells) {
-        cell.layout->draw(&painter, origin, mOwner.overlayRuns(buffer, head, cell.start, cell.length, blinkOpacity, fastBlinkOpacity));
+        QList<QTextLayout::FormatRange> overlays = mOwner.overlayRuns(buffer, head, cell.start, cell.length, blinkOpacity, fastBlinkOpacity);
+        if (caretPosition >= cell.start && caretPosition < cell.start + cell.length) {
+            mOwner.addCaretRun(overlays, buffer, head, cell.start, caretPosition);
+        }
+        cell.layout->draw(&painter, origin, overlays);
     }
     const TDocumentStyle& style = mOwner.mStyle;
     painter.fillRect(QRectF(origin.x() + mLeft, origin.y() + mHeight - 1, mTableWidth, 1), mHeader ? style.tableHeaderLine : style.tableLine);

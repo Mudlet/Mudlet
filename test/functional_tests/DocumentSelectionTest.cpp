@@ -29,6 +29,7 @@
 #include "MudletInstanceCoordinator.h"
 #include "PortableModeTestHelper.h"
 #include "ProfileTestHelper.h"
+#include "TAccessibleTextEdit.h"
 #include "TBuffer.h"
 #include "TCommandLine.h"
 #include "TDocumentPanes.h"
@@ -552,6 +553,33 @@ private slots:
         QApplication::clipboard()->clear();
         QVERIFY(mpConsole->mpCommandLine->copyConsoleSelection());
         QCOMPARE(QApplication::clipboard()->text(), qsl("Line 200"));
+        mpConsole->scrollDown(100000);
+        settle();
+    }
+
+    // A selection made through the screen reader's text interface is the newest, so it is the one copied
+    void test_aScreenReaderSelectionIsTheOneCopied()
+    {
+        feed(numbered(200));
+        QVERIFY(mpConsole->scrollUp(5));
+        settle();
+        QVERIFY(lower()->isVisible());
+        const TBuffer& buffer = mpConsole->buffer;
+        const int lowerRow = rowOf(qsl("Line 200 of some words"));
+        drag(lower(), pointOf(lower(), lowerRow, 0), pointOf(lower(), lowerRow, 7));
+        QVERIFY(lower()->hasSelectedText());
+        const int upperRow = rowOf(qsl("Line 100 of some words"));
+        int offset = 0;
+        for (int row = 0; row < upperRow; ++row) {
+            offset += static_cast<int>(buffer.lineBuffer.at(row).size()) + 1;
+        }
+        TAccessibleTextEdit accessible(upper());
+        accessible.addSelection(offset, offset + 4);
+        QVERIFY(upper()->hasSelectedText());
+        QVERIFY2(!lower()->hasSelectedText(), "the lower pane kept its selection");
+        QApplication::clipboard()->clear();
+        QVERIFY(mpConsole->mpCommandLine->copyConsoleSelection());
+        QCOMPARE(QApplication::clipboard()->text(), qsl("Line"));
         mpConsole->scrollDown(100000);
         settle();
     }
