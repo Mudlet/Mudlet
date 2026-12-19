@@ -2485,6 +2485,10 @@ namespace {
 // field's brushes, so Window and Base are cleared; the words' ink still follows the appearance.
 void namePopupSurfaceAsNothing(QWidget* pPopup)
 {
+    // An opaque window painted with nothing shows black where nothing composites
+    if (!pPopup->testAttribute(Qt::WA_TranslucentBackground)) {
+        return;
+    }
     QPalette unpainted = pPopup->palette();
     unpainted.setBrush(QPalette::Window, Qt::transparent);
     unpainted.setBrush(QPalette::Base, Qt::transparent);
@@ -2551,10 +2555,11 @@ bool seeThroughWindowsShow()
 
 void letPopupsTakeTheFieldsCorner(QWidget* pRoot)
 {
-    if (!pRoot || !seeThroughWindowsShow()) {
+    if (!pRoot) {
         return;
     }
-    const auto openTheCorner = [](QComboBox* pComboBox) {
+    const bool seeThrough = seeThroughWindowsShow();
+    const auto openTheCorner = [seeThrough](QComboBox* pComboBox) {
         // view() makes the container on the first call, which is what lets this
         // run before the box has ever been dropped down
         QAbstractItemView* pList = pComboBox->view();
@@ -2566,14 +2571,14 @@ void letPopupsTakeTheFieldsCorner(QWidget* pRoot)
         if (!pPopup || pPopup == pComboBox->window()) {
             return;
         }
-        pPopup->setAttribute(Qt::WA_TranslucentBackground);
+        pPopup->setAttribute(Qt::WA_TranslucentBackground, seeThrough);
         namePopupSurfaceAsNothing(pPopup);
         if (!pPopup->findChild<QObject*>(QLatin1StringView(PopupSurfaceKeeper::scmName), Qt::FindDirectChildrenOnly)) {
             pPopup->installEventFilter(new PopupSurfaceKeeper(pPopup));
         }
     };
-    const auto openTheMenusCorner = [](QMenu* pMenu) {
-        pMenu->setAttribute(Qt::WA_TranslucentBackground);
+    const auto openTheMenusCorner = [seeThrough](QMenu* pMenu) {
+        pMenu->setAttribute(Qt::WA_TranslucentBackground, seeThrough);
         namePopupSurfaceAsNothing(pMenu);
         if (!pMenu->findChild<QObject*>(QLatin1StringView(PopupSurfaceKeeper::scmName), Qt::FindDirectChildrenOnly)) {
             pMenu->installEventFilter(new PopupSurfaceKeeper(pMenu));
