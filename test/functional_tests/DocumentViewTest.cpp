@@ -36,9 +36,11 @@
 #include "TelnetServerStub.h"
 #include "ctelnet.h"
 #include "mudlet.h"
+#include "uiDesign.h"
 
 #include "GroupedTest.h"
 
+#include <algorithm>
 #include <memory>
 
 class DocumentViewTest : public QObject
@@ -166,6 +168,39 @@ private slots:
         delete mpServer;
         mpServer = nullptr;
         TestProfile::removeProfileDirectory(mpHostname);
+    }
+
+    // In the view's own style, made from the console's colours: the heading's loudest pixel is no louder than the
+    // quiet colour, where a fifth level heading reaches the text's
+    void test_aSixthLevelHeadingIsDrawnQuietly()
+    {
+        feed({qsl("##### fifth"), qsl("###### sixth")});
+        paint();
+        const int sixth = lastRowWithText();
+        const int fifth = sixth - 1;
+        QCOMPARE(static_cast<int>(mpConsole->buffer.markdownBlock(sixth)->level), 6);
+        const TDocumentStyle& style = mpView->style();
+        const QImage image = mpView->grab().toImage();
+        const qreal ratio = image.devicePixelRatio();
+        const auto loudest = [&](const int head) {
+            const TParagraphLayout* layout = mpView->cachedLayout(head);
+            qreal most = 1;
+            if (!layout) {
+                return most;
+            }
+            const int top = qRound((mpView->mIndex.top(head) - mpView->scrollOffset()) * ratio);
+            const int bottom = std::min(image.height(), qRound(top + layout->height() * ratio));
+            for (int y = std::max(0, top); y < bottom; ++y) {
+                for (int x = 0; x < image.width(); ++x) {
+                    most = std::max(most, uiDesign::contrastRatio(QColor(image.pixel(x, y)), style.background));
+                }
+            }
+            return most;
+        };
+        const qreal quiet = uiDesign::contrastRatio(style.headingMuted, style.background);
+        QVERIFY2(loudest(sixth) > 2, "nothing was drawn for the sixth level heading");
+        QVERIFY2(loudest(sixth) <= quiet + 0.3, qPrintable(qsl("the sixth level reaches %1:1, the quiet colour is %2:1").arg(loudest(sixth)).arg(quiet)));
+        QVERIFY2(loudest(fifth) > quiet + 1, qPrintable(qsl("the fifth level reaches only %1:1").arg(loudest(fifth))));
     }
 
     void test_theProseFontIsTheMainWindowFont()

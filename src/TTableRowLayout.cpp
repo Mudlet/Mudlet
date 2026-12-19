@@ -178,6 +178,7 @@ void TTableRowLayout::draw(QPainter& painter, const QPointF& origin, const TBuff
         if (caretPosition >= cell.start && caretPosition < cell.start + cell.length) {
             mOwner.addCaretRun(overlays, buffer, head, cell.start, caretPosition);
         }
+        mOwner.drawCodeSpanEnds(painter, origin, *cell.layout);
         cell.layout->draw(&painter, origin, overlays);
     }
     if (mLook.rowLine) {
