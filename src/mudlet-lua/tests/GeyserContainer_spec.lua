@@ -1530,6 +1530,41 @@ describe("Tests functionality of Geyser.Container", function()
       menu:createRightClickMenu({MenuItems = {"one", "two"}})
       assert.are.same({}, warnings)
     end)
+
+    -- the console functions read "" as the main console, so a label of that name echoed into it
+    it("names a widget given an empty name as if it had none", function()
+      local kinds = {
+        {"label", Geyser.Label},
+        {"miniConsole", Geyser.MiniConsole},
+        {"scrollBox", Geyser.ScrollBox},
+        {"commandLine", Geyser.CommandLine},
+        {"textEdit", Geyser.TextEdit},
+        {"button", Geyser.Button},
+        {"list", Geyser.List},
+      }
+      for _, kind in ipairs(kinds) do
+        local element = track(kind[2]:new({name = "", x = 0, y = 0, width = 10, height = 10}))
+        assert.is_table(element, kind[1])
+        assert.is_string(element.name, kind[1])
+        assert.are_not.equal("", element.name, kind[1])
+      end
+      local window = track(Geyser.UserWindow:new({name = "", x = 10, y = 10, width = 100, height = 100}))
+      assert.are_not.equal("", window.name)
+      assert.are.equal(window.name, window.windowname)
+    end)
+
+    it("keeps an empty name on an element with no widget of its own", function()
+      local container = track(Geyser.Container:new({name = "", x = 0, y = 0, width = 10, height = 10}))
+      assert.are.equal("", container.name)
+    end)
+
+    it("does not echo a label given an empty name into the main console", function()
+      local label = track(Geyser.Label:new({name = "", x = 0, y = 0, width = 10, height = 10}))
+      local before = getLastLineNumber("main")
+      label:echo("gcsEmptyNameLabelText")
+      local tail = table.concat(getLines("main", math.max(0, before - 1), getLastLineNumber("main") + 1), "\n")
+      assert.is_falsy(tail:find("gcsEmptyNameLabelText", 1, true))
+    end)
   end)
 
   -- Geyser.display writes to the main console, so echo is swapped for a
