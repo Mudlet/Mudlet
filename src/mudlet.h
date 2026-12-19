@@ -718,6 +718,7 @@ private:
     bool mCloseRequestedDuringProfileLoad = false;
     // From armForceClose() until the close it queued has run
     bool mForceClosePending = false;
+    bool mForceCloseWaitReported = false;
     // Whether multi-view is in effect:
     enums::controlsVisibility mMenuBarVisibility = enums::visibleAlways;
     // Used to ensure that mudlet::slot_updateShortcuts() only runs once each

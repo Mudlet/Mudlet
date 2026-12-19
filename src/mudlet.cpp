@@ -9353,16 +9353,22 @@ void mudlet::armForceClose()
             return;
         }
         for (auto pHost : mHostManager) {
+            // Once a wait, as a script's file dialog can stay open for a long time
             if (pHost->getLuaInterpreter()->pumpingEvents()) {
-                qWarning() << "mudlet::armForceClose() - a nested event loop is running, waiting for it to finish";
+                if (!std::exchange(mForceCloseWaitReported, true)) {
+                    qWarning() << "mudlet::armForceClose() - a nested event loop is running, waiting for it to finish";
+                }
             } else if (pHost->waitingForProfileSave()) {
-                qWarning() << "mudlet::armForceClose() - profile" << pHost->getName() << "is waiting for its save to finish, waiting for it";
+                if (!std::exchange(mForceCloseWaitReported, true)) {
+                    qWarning() << "mudlet::armForceClose() - profile" << pHost->getName() << "is waiting for its save to finish, waiting for it";
+                }
             } else {
                 continue;
             }
             retryLater();
             return;
         }
+        mForceCloseWaitReported = false;
         forceClose();
         // Not left set: closeEvent() can still refuse the close, and a later
         // closeMudlet() must then be able to ask again
