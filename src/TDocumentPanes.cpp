@@ -448,6 +448,11 @@ QString spokenRows(const TBuffer& buffer, TDocumentSections& sections, const int
 
 } // namespace
 
+bool TDocumentPanes::readOut(const int row) const
+{
+    return row + mpConsole->buffer.linesTrimmedTotal() < mAnnouncedUpTo;
+}
+
 void TDocumentPanes::announceNewLines()
 {
     TBuffer& buffer = mpConsole->buffer;

@@ -541,12 +541,23 @@ void TParagraphLayout::drawCodeSpanEnds(QPainter& painter, const QPointF& origin
     }
 }
 
-void TParagraphLayout::drawTaskBox(QPainter& painter, const QPointF& foot, const QColor& colour) const
+QRectF TParagraphLayout::taskBoxRect() const
+{
+    if (mTask == TMarkdownBlock::Task::None || mLayout.lineCount() == 0) {
+        return {};
+    }
+    // The grid's columns: the box starts two before the text. It stands on the first line's baseline.
+    const QTextLine first = mLayout.lineAt(0);
+    const qreal size = mStyle.taskBoxSize;
+    return QRectF(std::round(mLeft - 2 * mStyle.columnWidth), std::round(first.y() + first.ascent() - size), size, size);
+}
+
+void TParagraphLayout::drawTaskBox(QPainter& painter, const QPointF& origin, const QColor& colour) const
 {
     // Not a font's ballot box: a fallback font's can be wider than a column and push the marker past the window's edge
     const qreal size = mStyle.taskBoxSize;
     const qreal stroke = std::max(1.0, std::round(size / 8.0));
-    const QRectF box(std::round(foot.x()) + stroke / 2.0, std::round(foot.y() - size) + stroke / 2.0, size - stroke, size - stroke);
+    const QRectF box = taskBoxRect().translated(origin).adjusted(stroke / 2.0, stroke / 2.0, -stroke / 2.0, -stroke / 2.0);
     painter.setRenderHint(QPainter::Antialiasing, true);
     painter.setBrush(Qt::NoBrush);
     painter.setPen(QPen(colour, stroke, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
@@ -661,10 +672,10 @@ void TParagraphLayout::draw(
         const QFontMetricsF metrics(mStyle.prose);
         const TChar* character = charAt(buffer, head, mDrawStart);
         const QColor colour = character ? character->foreground() : mStyle.foreground;
-        // The grid's columns: the box starts two before the text, and the number ends a space before the box
+        // A task's number ends a space before its box
         qreal right = mLeft - metrics.horizontalAdvance(QChar::Space);
         if (mTask != TMarkdownBlock::Task::None) {
-            drawTaskBox(painter, QPointF(origin.x() + mLeft - 2 * mStyle.columnWidth, baseline), colour);
+            drawTaskBox(painter, origin, colour);
             right -= 2 * mStyle.columnWidth;
         }
         painter.setFont(mStyle.prose);

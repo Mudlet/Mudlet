@@ -944,6 +944,7 @@ private:
     void applyWaitingLinkLooks(QString& text, const TLineFormat& chars);
     int markdownHandOnDelta(int head, int next) const;
     void decodeMarkdownOSC(QStringView sequence);
+    int setMarkdownTask(quint32 message, int number, bool done);
     bool commitMarkdownLine(QString& line, TLineFormat& chars, char ch);
     void commitMarkdownLines(QList<TMarkdownLine>&& lines);
     int addMarkdownLink(const TMarkdownLink& link, Mudlet::HyperlinkStyling& styling);
