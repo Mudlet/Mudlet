@@ -281,11 +281,13 @@ private slots:
         openDialog();
         parentList()->setCurrentIndex(parentList()->findData(islandId));
         mpDialog->accept();
+        QCoreApplication::processEvents();
         QCOMPARE(areaListSpy.count(), 1);
 
         cleanup();
         openDialog();
         mpDialog->accept();
+        QCoreApplication::processEvents();
         QCOMPARE(areaListSpy.count(), 1);
     }
 
