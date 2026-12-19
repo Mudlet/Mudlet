@@ -41,7 +41,12 @@ struct TTableColumns;
 // the room for them, which the layout keeps
 struct TParagraphDecor
 {
+    // Of a section's summary: which way its triangle points; None for any other paragraph, and for a summary whose
+    // section the view does not fold
+    enum class Disclosure : quint8 { None, Folded, Open };
+
     TMarkGutter mark;
+    Disclosure disclosure = Disclosure::None;
 };
 
 // One paragraph of a buffer laid out for a document view: a row and the rows word wrapping split off it, put back
@@ -94,9 +99,10 @@ public:
     static int estimatedHeight(const TBuffer& buffer, int head, const TDocumentStyle& style, int width);
     // The width each cell of a table's header or row wants unwrapped, in pixels; empty for any other line
     static QList<int> naturalCellWidths(const TBuffer& buffer, int head, const TDocumentStyle& style);
-    // The pixels a view this wide has for a table: from the text's left edge, past the timestamp gutter when shown and
-    // the mark's room in a marked message, to the side margin on the right. Each cell's padding comes out of it.
-    static int tableTextWidth(const TDocumentStyle& style, int width, bool showTimeStamps, bool marked);
+    // The pixels a view this wide has for the table the row is of: from the text's left edge, past the timestamp gutter
+    // when shown, the mark's room in a marked message and the indent of the sections it is inside, to the side margin
+    // on the right. Each cell's padding comes out of it.
+    static int tableTextWidth(const TBuffer& buffer, int head, const TDocumentStyle& style, int width, bool showTimeStamps);
 
 private:
     friend class TTableRowLayout;
@@ -126,16 +132,23 @@ private:
     // The same for what the characters say now and did not when laid out: selected, found, blinking
     QList<QTextLayout::FormatRange> overlayRuns(const TBuffer& buffer, int head, int from, int length, qreal blinkOpacity, qreal fastBlinkOpacity) const;
     QTextLine lineAtY(qreal y) const;
+    // The middle of the first drawn line, or of a table row's whole height, from the layout's top: where a mark and a
+    // section's triangle sit
+    qreal firstLineMiddle() const;
     // busyOpacity: the blink pulse a busy ring is drawn at, 1 when blinking text is off
     void drawMark(QPainter& painter, const QPointF& origin, const TMarkGutter& gutter, qreal busyOpacity) const;
     // A task item's box, standing on the baseline with its left side at foot
     void drawTaskBox(QPainter& painter, const QPointF& foot, const QColor& colour) const;
+    // A summary's triangle, in the room its text leaves
+    void drawDisclosure(QPainter& painter, const QPointF& origin, TParagraphDecor::Disclosure disclosure, const QColor& colour) const;
     // Adds the caret's overlay on the character at position of the rejoined text; overlay starts count from `from`
     void addCaretRun(QList<QTextLayout::FormatRange>& overlays, const TBuffer& buffer, int head, int from, int position) const;
 
     TDocumentStyle mStyle;
     TMarkdownBlock::Kind mKind = TMarkdownBlock::Kind::None;
     int mQuote = 0;
+    // The indent of the sections the paragraph is inside
+    qreal mSectionInset = 0;
     // An item's number or bullet
     QString mMarker;
     // A task's box, which the page draws itself
@@ -153,7 +166,8 @@ private:
     QTextLayout mLayout;
     int mWidth = 0;
     int mHeight = 0;
-    // Where the text starts, past the margin, the timestamp gutter, a marked message's room and the list and quote indents
+    // Where the text starts, past the margin, the timestamp gutter, a marked message's room, the list and quote indents,
+    // the indent of the sections around it and a summary's triangle
     qreal mLeft = 0;
     bool mShowTimeStamps = false;
     // The paragraph's message has a mark, so its text leaves room for the dot

@@ -25,10 +25,13 @@
 #include "TConsole.h"
 #include "TConsoleAnnouncements.h"
 #include "TConsoleModel.h"
+#include "TDocumentSections.h"
 #include "TDocumentView.h"
+#include "TLuaInterpreter.h"
 #include "TTextEdit.h"
 #include "mudlet.h"
 
+#include <QAccessible>
 #include <QEvent>
 #include <QScrollBar>
 #include <QSettings>
@@ -82,6 +85,10 @@ TDocumentPanes::TDocumentPanes(TConsole* pConsole, QSplitter* pSplitter, QScroll
 {
     mpUpper = new TDocumentView(pConsole, pSplitter, false);
     mpLower = new TDocumentView(pConsole, pSplitter, true);
+    mpLower->useSectionsOf(*mpUpper);
+    // After the views' own connections: their heights are right when the summary is brought into view, and a view
+    // that moves the caret off a folded line speaks before the state is said
+    connect(&mpUpper->sections(), &TDocumentSections::foldChanged, this, &TDocumentPanes::foldChanged);
     mpUpper->setObjectName(pConsole->mUpperPane->objectName().replace(qsl("upperPane"), qsl("upperDocument")));
     mpLower->setObjectName(pConsole->mLowerPane->objectName().replace(qsl("lowerPane"), qsl("lowerDocument")));
     for (TDocumentView* pView : {mpUpper, mpLower}) {
@@ -244,11 +251,17 @@ void TDocumentPanes::scrollTo(const int line, const int column)
     updateScrollBar();
 }
 
+void TDocumentPanes::revealRow(const int row)
+{
+    mpUpper->sections().reveal(mpConsole->buffer, row);
+}
+
 void TDocumentPanes::showRow(const int row, const int column)
 {
     if (!mShown || row < 0 || row >= static_cast<int>(mpConsole->buffer.lineBuffer.size())) {
         return;
     }
+    mpUpper->sections().reveal(mpConsole->buffer, row);
     auto span = mpUpper->rowSpan(row);
     // A row taller than the pane cannot have both its ends on screen, so the caret's own line is what is shown
     if (column >= 0 && span.second - span.first > mpUpper->height()) {
@@ -410,6 +423,31 @@ void TDocumentPanes::showNewLines()
     announceNewLines();
 }
 
+namespace {
+
+// Rows from first up to but not including end as they are read out: without those a folded section hides, and with
+// its state after a folded section's summary
+QString spokenRows(const TBuffer& buffer, TDocumentSections& sections, const int first, const int end)
+{
+    QString lines;
+    for (int row = first; row < end; ++row) {
+        if (sections.hidden(buffer, row)) {
+            continue;
+        }
+        QString spoken = buffer.spokenLine(row);
+        if (row == buffer.paragraphLast(row) && sections.folded(buffer, buffer.paragraphHead(row))) {
+            spoken = TDocumentSections::spokenFoldedSummary(spoken);
+        }
+        lines.append(spoken);
+        if (!spoken.isEmpty() || buffer.lineBuffer.value(row).isEmpty()) {
+            lines.append(QChar::LineFeed);
+        }
+    }
+    return lines.trimmed();
+}
+
+} // namespace
+
 void TDocumentPanes::announceNewLines()
 {
     TBuffer& buffer = mpConsole->buffer;
@@ -417,10 +455,62 @@ void TDocumentPanes::announceNewLines()
     const int lastLine = buffer.getLastLineNumber();
     const int previous = static_cast<int>(std::max<qint64>(0, mAnnouncedUpTo - trimmed));
     mAnnouncedUpTo = lastLine + trimmed;
-    if (mpConsole->mpHost && consoleAnnouncements::wanted(*mpConsole->mpHost, mpConsole->getType() == TConsole::MainConsole)) {
-        // A removal moves the caret of the view it is raised on to the end: the live one, as on the grid
-        consoleAnnouncements::announceNewLines(mpLower->isVisible() ? mpLower.data() : mpUpper.data(), buffer, previous, lastLine);
+    if (!mpConsole->mpHost || !consoleAnnouncements::wanted(*mpConsole->mpHost, mpConsole->getType() == TConsole::MainConsole)) {
+        return;
     }
+    TDocumentSections& sections = mpUpper->sections();
+    bool sectioned = false;
+    for (int row = previous; sections.any(buffer) && row < lastLine && !sectioned; ++row) {
+        const TMarkdownBlock* block = buffer.markdownBlock(row);
+        sectioned = block && block->sectionId != 0;
+    }
+    if (sectioned) {
+        if (TLuaInterpreter::speechSilenced()) {
+            return;
+        }
+        if (const QString lines = spokenRows(buffer, sections, previous, lastLine); !lines.isEmpty()) {
+            mudlet::self()->announce(lines, QString(), true);
+        }
+        return;
+    }
+    // A removal moves the caret of the view it is raised on to the end: the live one, as on the grid
+    consoleAnnouncements::announceNewLines(mpLower->isVisible() ? mpLower.data() : mpUpper.data(), buffer, previous, lastLine);
+}
+
+void TDocumentPanes::foldChanged(const qint64 summaryLineId)
+{
+    const TBuffer& buffer = mpConsole->buffer;
+    TDocumentSections& sections = mpUpper->sections();
+    const qint64 row = summaryLineId - buffer.linesTrimmedTotal();
+    if (!mShown || row < 0 || row >= buffer.lineBuffer.size() || !sections.summary(buffer, static_cast<int>(row))) {
+        return;
+    }
+    // At the newest text the view would stay there, and a section longer than the window would open with its summary
+    // and first lines already gone off the top
+    if (!sections.folded(buffer, static_cast<int>(row))) {
+        showRow(static_cast<int>(row), -1);
+    }
+    announceFold(static_cast<int>(row));
+}
+
+void TDocumentPanes::announceFold(const int summary)
+{
+    Host* pHost = mpConsole->mpHost;
+    if (!QAccessible::isActive() || !pHost || mudlet::self()->getActiveHost() != pHost) {
+        return;
+    }
+    const TBuffer& buffer = mpConsole->buffer;
+    TDocumentSections& sections = mpUpper->sections();
+    const bool folded = sections.folded(buffer, summary);
+    QString said = TDocumentSections::spokenState(folded);
+    // The state answers the key or the click; the lines an unfolding shows are text not yet heard, read as arriving
+    // text is, and so only for a player who has that read
+    if (!folded && !TLuaInterpreter::speechSilenced() && consoleAnnouncements::wanted(*pHost, mpConsole->getType() == TConsole::MainConsole)) {
+        if (const QString lines = spokenRows(buffer, sections, buffer.paragraphLast(summary) + 1, sections.lastRowOf(buffer, summary) + 1); !lines.isEmpty()) {
+            said += QChar::LineFeed + lines;
+        }
+    }
+    mudlet::self()->announce(said, QString(), true);
 }
 
 void TDocumentPanes::dropLayouts()

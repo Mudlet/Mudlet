@@ -34,6 +34,7 @@
 #include <QSet>
 #include <QString>
 
+#include <array>
 #include <vector>
 
 struct TMarkdownLink
@@ -106,6 +107,9 @@ struct TMarkdownBlock
     int textColumn = 0;
     quint32 message = 0;
     quint32 sectionId = 0;
+    // The sections around the line's own, innermost first and 0 past the outermost, so a fold still reaches the line
+    // when a section between them has lost every line it had
+    std::array<quint32, 3> sectionsAround{};
     quint32 table = 0;
     // A table row's place below the header, from 1, as the game sent it, so a trim or a gag never moves a band
     quint32 row = 0;
@@ -196,6 +200,8 @@ public:
     static constexpr int csmMaxListLevels = 8;
     static constexpr int csmMaxTableColumns = 64;
     static constexpr int csmMaxSectionLevels = 4;
+    // The length of what the grid writes before a summary's text
+    static constexpr int csmSummaryMarkerLength = 2;
     // A table wider than this, in columns, is not padded, so a game cannot make every row thousands of spaces long
     static constexpr int csmMaxPaddedTableWidth = 1000;
     // How long a row waits for a delimiter row once the game has gone quiet, before it is shown as it is
