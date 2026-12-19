@@ -11511,6 +11511,10 @@ QString TBuffer::decodeCustomBytes(std::string_view raw) const
         return QString();
     }
     if (!mEncoding.isEmpty() && mEncoding.compare(QLatin1String("UTF-8"), Qt::CaseInsensitive) != 0) {
+        if (mEncoding.compare(QLatin1String("ISO 8859-1"), Qt::CaseInsensitive) == 0 || mEncoding.compare(QLatin1String("ISO-8859-1"), Qt::CaseInsensitive) == 0
+            || mEncoding.compare(QLatin1String("Latin1"), Qt::CaseInsensitive) == 0) {
+            return QString::fromLatin1(raw.data(), static_cast<qsizetype>(raw.size()));
+        }
         QStringDecoder decoder(mEncoding.constData());
         if (decoder.isValid()) {
             return decoder.decode(QByteArrayView(raw.data(), static_cast<qsizetype>(raw.size())));

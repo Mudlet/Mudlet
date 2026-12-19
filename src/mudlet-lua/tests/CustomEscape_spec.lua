@@ -5,6 +5,17 @@ describe("Tests custom in-band escape delimiter hooks", function()
   local received = {}
   local handlerId
 
+  local function findRecentLine(needle)
+    local lastLine = getLastLineNumber("main")
+    local lines = getLines("main", math.max(0, lastLine - 15), lastLine + 1)
+    for i = #lines, 1, -1 do
+      if lines[i]:find(needle, 1, true) then
+        return lines[i]
+      end
+    end
+    return nil
+  end
+
   before_each(function()
     received = {}
     clearCustomEscapeDelimiters()
@@ -40,7 +51,7 @@ describe("Tests custom in-band escape delimiter hooks", function()
       inlineCodes = { "30" },
     })
 
-    receive("Hello \27<10chan_chat\27|\27<20FF0000\27|Alert\27>20\27>10\27<30cmd\27|Link\27>30!\n")
+    feedTriggers("CustomEscapeProbe1 \27<10chan_chat\27|\27<20FF0000\27|Alert\27>20\27>10\27<30cmd\27|Link\27>30!\n")
 
     assert.are.equal(2, #received)
     assert.are.same({
@@ -56,18 +67,16 @@ describe("Tests custom in-band escape delimiter hooks", function()
       body = "Link",
     }, received[2])
 
-    local lastLine = getLines(getLastLineNumber(), getLastLineNumber())[1]
-    assert.are.equal("Hello Link!", lastLine)
+    assert.are.equal("CustomEscapeProbe1 Link!", findRecentLine("CustomEscapeProbe1"))
   end)
 
   it("resets stale open frames on clearCustomEscapeDelimiters", function()
     setCustomEscapeDelimiters("\27<", "\27>", "\27|")
-    receive("\27<50incomplete")
+    feedTriggers("\27<50incomplete")
     clearCustomEscapeDelimiters()
     setCustomEscapeDelimiters("\27<", "\27>", "\27|")
-    receive("Visible line\n")
+    feedTriggers("CustomEscapeProbe2 visible\n")
 
-    local lastLine = getLines(getLastLineNumber(), getLastLineNumber())[1]
-    assert.are.equal("Visible line", lastLine)
+    assert.are.equal("CustomEscapeProbe2 visible", findRecentLine("CustomEscapeProbe2"))
   end)
 end)
