@@ -52,6 +52,7 @@
 #include "TMainConsole.h"
 #include "TPasswordEntry.h"
 #include "TTextEdit.h"
+#include "TTextSelection.h"
 #include "mudlet.h"
 #include "uiDesign.h"
 
@@ -820,7 +821,7 @@ private slots:
         console()->clear();
         console()->print(qsl("qzxfindbarword\n"));
         console()->mUpperPane->slot_selectAll();
-        QVERIFY(!console()->mUpperPane->mSelectedRegion.isEmpty());
+        QVERIFY(!console()->mUpperPane->mpSelection->mSelectedRegion.isEmpty());
         QVERIFY2(!findBar() || findBar()->isHidden(), "the find bar was up before Find");
 
         QTest::keyClick(line(), Qt::Key_F, Qt::ControlModifier);
@@ -902,7 +903,7 @@ private slots:
         // that the search can print below it
         console()->print(qsl("qzxbacktothebarword"));
         console()->mUpperPane->slot_selectAll();
-        QVERIFY(!console()->mUpperPane->mSelectedRegion.isEmpty());
+        QVERIFY(!console()->mUpperPane->mpSelection->mSelectedRegion.isEmpty());
         console()->print(qsl("\n"));
         findWhilePlaced(qsl("20, 40, 400, 40"));
         if (QTest::currentTestFailed()) {
@@ -1537,7 +1538,7 @@ private slots:
         console()->clear();
         console()->print(qsl("qzxfooterselectionword\n"));
         console()->mUpperPane->slot_selectAll();
-        QVERIFY(!console()->mUpperPane->mSelectedRegion.isEmpty());
+        QVERIFY(!console()->mUpperPane->mpSelection->mSelectedRegion.isEmpty());
         focusFootSearchField();
         QCOMPARE(QApplication::focusWidget(), static_cast<QWidget*>(searchField()));
         searchField()->setText(qsl("qzxfooterkept"));
