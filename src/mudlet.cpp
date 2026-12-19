@@ -10732,8 +10732,11 @@ QSize mudlet::profileContainerSizeFor(const QString& profileName, const QSize co
     }
     // A window too narrow for its docks squeezes them, never the profile below the least room it needs
     const QSize overhead = centralWidget()->size() - containerSize;
-    // The central widget's hint holds the least room of the profile in front, and the foot's follows each profile's own font
-    const QSize least = centralWidget()->minimumSizeHint() - mpSplitter_profileContainer->minimumSizeHint() + consoleLeastSize;
+    // The central widget's hint holds the least room of the profile in front, and the foot's follows each profile's own font.
+    // Take that share from the layout's record, not the splitter's hint: the splitter drops a console the moment it is hidden.
+    QLayout* const centralLayout = centralWidget()->layout();
+    const QSize frontLeast = centralLayout->itemAt(centralLayout->indexOf(mpWidget_profileContainer))->minimumSize();
+    const QSize least = centralWidget()->minimumSizeHint() - frontLeast + consoleLeastSize;
     return comingBackTo.expandedTo(least - overhead);
 }
 
