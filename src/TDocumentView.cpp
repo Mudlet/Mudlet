@@ -23,11 +23,26 @@
 #include "TBuffer.h"
 #include "TConsole.h"
 #include "TConsoleModel.h"
+#include "TEvent.h"
 #include "TPaintPacer.h"
+#include "TLinkInteraction.h"
+#include "TMainConsole.h"
 #include "TParagraphLayout.h"
+#include "TTextEdit.h"
+#include "TTextSelection.h"
+#include "utils.h"
 #include "mudlet.h"
 
+#include <QAction>
 #include <QApplication>
+#include <QClipboard>
+#include <QDesktopServices>
+#include <QLineEdit>
+#include <QMenu>
+#include <QMouseEvent>
+#include <QTimer>
+#include <QToolTip>
+#include <QUrl>
 #include <QPaintEvent>
 #include <QResizeEvent>
 #include <QPainter>
@@ -42,6 +57,21 @@ TDocumentView::TDocumentView(TConsole* pConsole, QWidget* parent, const bool isL
 , mIsLowerPane(isLowerPane)
 {
     setAttribute(Qt::WA_OpaquePaintEvent);
+    mpSelection = std::make_unique<TTextSelection>(pConsole->buffer, pConsole->mpHost);
+    // aboutToRunMenuPick and menuPickRan go unconnected: with no caret mode there is no keyboard grab to hand back
+    mpLinks = new TLinkInteraction(pConsole->buffer, pConsole->model(), this);
+    setMouseTracking(true);
+    mpDragScrollTimer = new QTimer(this);
+    mpDragScrollTimer->setInterval(std::chrono::milliseconds(50));
+    connect(mpDragScrollTimer, &QTimer::timeout, this, [this]() {
+        // A popup or another window can take the release, so the view never sees it
+        if (!mMouseTracking || !isVisible() || !(QGuiApplication::mouseButtons() & Qt::LeftButton)) {
+            stopDragScroll();
+            return;
+        }
+        QMouseEvent move(QEvent::MouseMove, mDragScrollPos, mapToGlobal(mDragScrollPos), Qt::NoButton, Qt::LeftButton, QGuiApplication::keyboardModifiers());
+        mouseMoveEvent(&move);
+    });
     mpPacer = new TPaintPacer(buffer(), this);
     mpPacer->setScreenRows([this]() {
         return nominalGridSize().height();
@@ -139,6 +169,12 @@ bool TDocumentView::deferredWhileHidden()
 
 void TDocumentView::catchUp()
 {
+    if (!mpSelection->followTrim()) {
+        mpSelection->mSelectedRegion = QRegion();
+    } else if (!mpSelection->mSelectedRegion.isEmpty() && mpSelection->mPB.y() >= buffer().lineBuffer.size()) {
+        // Rows deleted off the end took the selection's end with them, which no trim describes
+        dropSelectionMarks();
+    }
     if (mRebuildPending) {
         rebuild();
         return;
@@ -269,6 +305,8 @@ void TDocumentView::contentEdited()
 
 void TDocumentView::bufferCleared()
 {
+    // A drag held across the clear would carry on from whatever line later reuses its row
+    mMouseTracking = false;
     mAnchor = Anchor();
     mRebuildPending = true;
     update();
@@ -549,13 +587,22 @@ void TDocumentView::wheelEvent(QWheelEvent* event)
     // Left unaccepted, a turn the console has no use for scrolls what holds it
     const bool used = pixels != 0 && mpConsole && mpConsole->usesWheel(pixels < 0);
     if (used) {
-        emit wheelTurned(pixels);
+        emit scrollWanted(pixels);
     }
     event->setAccepted(used);
 }
 
+void TDocumentView::stopDragScroll()
+{
+    mpDragScrollTimer->stop();
+    mMouseTracking = false;
+}
+
 void TDocumentView::hideEvent(QHideEvent* event)
 {
+    // The release of a button held as the view hides goes to another widget
+    stopDragScroll();
+    mpSelection->mCtrlSelecting = false;
     setBlinkRegistered(false);
     QWidget::hideEvent(event);
 }
@@ -573,4 +620,418 @@ void TDocumentView::setBlinkRegistered(const bool registered)
             pMudlet->unregisterBlinkClient();
         }
     }
+}
+
+TDocumentView::Under TDocumentView::cellUnder(const QPointF& point)
+{
+    catchUp();
+    if (mIndex.rowCount() == 0) {
+        return {};
+    }
+    const TBuffer& rows = buffer();
+    const qint64 y = mOffset + static_cast<qint64>(point.y());
+    const int head = rows.paragraphHead(mIndex.rowAt(std::max<qint64>(0, y)));
+    layOut(head);
+    const TParagraphLayout* layout = cachedLayout(head);
+    if (!layout) {
+        return {};
+    }
+    Under under;
+    if (y >= mIndex.totalHeight()) {
+        under.row = std::min(rows.paragraphLast(head), wantedRows() - 1);
+        under.column = std::max(0, static_cast<int>(rows.lineBuffer.at(under.row).size()) - 1);
+        under.below = true;
+        return under;
+    }
+    const TParagraphLayout::Cell cell = layout->cellAt(QPointF(point.x(), static_cast<qreal>(y - mIndex.top(head))));
+    under.row = head + cell.row;
+    under.column = cell.column;
+    under.onText = cell.onText;
+    under.inTimeStamp = cell.inTimeStamp;
+    return under;
+}
+
+bool TDocumentView::hasSelectedText() const
+{
+    return mpSelection->hasSelection();
+}
+
+void TDocumentView::dropSelectionMarks()
+{
+    // A view that was hidden may not have followed the trims since, and its marks moved with the rows
+    if (!mpSelection->followTrim()) {
+        mpSelection->mSelectedRegion = QRegion();
+        return;
+    }
+    if (mpSelection->mPB.y() >= 0) {
+        if (mpSelection->mPA.y() < 0) {
+            mpSelection->mPA = QPoint(0, 0);
+        }
+        mpSelection->unmarkLines();
+    }
+    mpSelection->mSelectedRegion = QRegion();
+}
+
+void TDocumentView::clearSelection()
+{
+    dropSelectionMarks();
+    update();
+    emit selectionChanged();
+}
+
+void TDocumentView::highlightSelection()
+{
+    mpSelection->markLines();
+    // Only ever read as whether there is a selection: the view draws it from the marks on the buffer
+    mpSelection->mSelectedRegion = QRegion(rect());
+    update();
+    emit selectionChanged();
+    // The newest selection is this one, not one left in a mini console or user window
+    if (TMainConsole* pMainConsole = mpConsole->mpHost ? mpConsole->mpHost->mainConsoleView() : nullptr) {
+        pMainConsole->mpLastSelectedPane = nullptr;
+    }
+    QClipboard* clipboard = QApplication::clipboard();
+    if (clipboard->supportsSelection()) {
+        // X11 has a second clipboard that's updated on any selection
+        clipboard->setText(mpSelection->text(QChar::LineFeed), QClipboard::Selection);
+    }
+}
+
+bool TDocumentView::copySelection()
+{
+    catchUp();
+    if (!hasSelectedText()) {
+        return false;
+    }
+    const QString text = mpSelection->text(QChar::LineFeed);
+    if (text.isEmpty()) {
+        return false;
+    }
+    QApplication::clipboard()->setText(text);
+    return true;
+}
+
+void TDocumentView::copySelectionAsHtml()
+{
+    catchUp();
+    if (!hasSelectedText() || !mpConsole->mpHost) {
+        return;
+    }
+    Host* pHost = mpConsole->mpHost;
+    //: Title of the web page Copy HTML makes from the main console's selection; %1 is the profile's name
+    const QString title = QCoreApplication::translate("TTextEdit", "Mudlet, main console extract from %1 profile").arg(pHost->getName());
+    QStringList fonts{mStyle.mono.family(), qsl("Courier New"), qsl("Monospace"), qsl("Courier")};
+    fonts.removeDuplicates();
+    QString html;
+    if (!mpSelection->htmlDocument(html, title, fonts, pHost->mBgColor, mpConsole->showTimeStamps(), pHost->getEnableBlinkText())) {
+        return;
+    }
+    QApplication::clipboard()->setText(html);
+}
+
+void TDocumentView::selectAll()
+{
+    catchUp();
+    emit selectionStarted();
+    dropSelectionMarks();
+    mpSelection->selectAll();
+    highlightSelection();
+}
+
+void TDocumentView::copySelectionToSearchBar()
+{
+    catchUp();
+    if (!hasSelectedText()) {
+        return;
+    }
+    mpConsole->mpBufferSearchBox->setText(mpSelection->text(QChar::LineFeed).trimmed());
+}
+
+void TDocumentView::searchSelectionOnline()
+{
+    catchUp();
+    if (!hasSelectedText() || !mpConsole->mpHost) {
+        return;
+    }
+    QString url = QUrl::toPercentEncoding(mpSelection->text(QChar::Space).trimmed());
+    url.prepend(mpConsole->mpHost->getSearchEngine().second);
+    QDesktopServices::openUrl(QUrl(url));
+}
+
+int TDocumentView::linkUnder(const Under& under) const
+{
+    return under.row >= 0 && under.onText ? buffer().getLinkIndexAt(under.row, under.column) : 0;
+}
+
+void TDocumentView::showLinkMenuAt(const int linkIndex, const QPoint& globalPosition, const bool alreadyActivated)
+{
+    mpLinks->buildMenu(linkIndex, this, mStyle.mono, alreadyActivated)->popup(globalPosition);
+}
+
+void TDocumentView::raiseMouseEvent(const QMouseEvent* event, const bool press)
+{
+    if (mpConsole->getType() != TConsole::MainConsole) {
+        return;
+    }
+    const QPointF global = event->globalPosition();
+    QMouseEvent forwarded(event->type(), QPointF(mpConsole->parentWidget()->mapFromGlobal(global.toPoint())), global, event->button(), event->buttons(), event->modifiers());
+    mpConsole->raiseMudletMousePressOrReleaseEvent(&forwarded, press);
+}
+
+void TDocumentView::mousePressEvent(QMouseEvent* event)
+{
+    raiseMouseEvent(event, true);
+    if (event->button() == Qt::MiddleButton) {
+        mpConsole->clearSplit();
+        event->accept();
+        return;
+    }
+    const Under under = cellUnder(event->position());
+    const int linkIndex = linkUnder(under);
+    if (event->button() == Qt::RightButton) {
+        if (linkIndex && mpConsole->mpHost) {
+            switch (mpLinks->rightClick(linkIndex)) {
+            case TLinkInteraction::RightClick::text:
+                break;
+            case TLinkInteraction::RightClick::revealed:
+                update();
+                event->accept();
+                return;
+            case TLinkInteraction::RightClick::blocked:
+                event->accept();
+                return;
+            case TLinkInteraction::RightClick::menu:
+                showLinkMenuAt(linkIndex, event->globalPosition().toPoint(), false);
+                event->accept();
+                return;
+            }
+        }
+        showContextMenu(event->globalPosition().toPoint());
+        event->accept();
+        return;
+    }
+    if (event->button() != Qt::LeftButton) {
+        QWidget::mousePressEvent(event);
+        return;
+    }
+    if (under.row < 0) {
+        return;
+    }
+    const bool wholeParagraph = under.inTimeStamp || (event->modifiers() & Qt::ControlModifier);
+    if (linkIndex && mpConsole->mpHost && !wholeParagraph) {
+        switch (mpLinks->press(linkIndex)) {
+        case TLinkInteraction::Press::text:
+            break;
+        case TLinkInteraction::Press::redraw:
+        case TLinkInteraction::Press::ran:
+            update();
+            event->accept();
+            return;
+        case TLinkInteraction::Press::menu:
+            update();
+            showLinkMenuAt(linkIndex, event->globalPosition().toPoint(), true);
+            event->accept();
+            return;
+        }
+    }
+    emit selectionStarted();
+    dropSelectionMarks();
+    update();
+    emit selectionChanged();
+    mMouseTracking = true;
+    const TBuffer& rows = buffer();
+    // A click on the timestamp, or with Ctrl held, takes the whole paragraph, as a triple click does; below the text,
+    // as on the grid, it takes nothing
+    if (wholeParagraph) {
+        mpSelection->mCtrlSelecting = !under.below;
+        if (!under.below && mpSelection->selectLines(rows.paragraphHead(under.row), rows.paragraphLast(under.row))) {
+            highlightSelection();
+        }
+        event->accept();
+        return;
+    }
+    mpSelection->mCtrlSelecting = false;
+    switch (mpSelection->pressAt(QPoint(under.column, under.row))) {
+    case TTextSelection::Press::line:
+        if (mpSelection->selectLines(rows.paragraphHead(under.row), rows.paragraphLast(under.row))) {
+            highlightSelection();
+        }
+        break;
+    case TTextSelection::Press::highlight:
+        highlightSelection();
+        break;
+    case TTextSelection::Press::armed:
+        break;
+    }
+    event->accept();
+}
+
+void TDocumentView::mouseMoveEvent(QMouseEvent* event)
+{
+    const int linkIndex = linkUnder(cellUnder(event->position()));
+    if (linkIndex) {
+        setCursor(mpLinks->cursorFor(linkIndex));
+        QToolTip::showText(event->globalPosition().toPoint(), mpLinks->tooltipMarkup(linkIndex), this);
+    } else {
+        setCursor(Qt::IBeamCursor);
+        QToolTip::hideText();
+    }
+    if (mpLinks->hoverAt(linkIndex)) {
+        update();
+    }
+    if (!mMouseTracking) {
+        QWidget::mouseMoveEvent(event);
+        return;
+    }
+    // Held at an edge, the drag scrolls a line a move, through the console's rules for the split
+    const qreal y = event->position().y();
+    // The lower view never repeats: that would only scroll the upper one, and at the bottom edge close the split mid-drag
+    if (!mIsLowerPane && (y < 10 || y >= height() - 10)) {
+        mDragScrollPos = event->position();
+        if (!mpDragScrollTimer->isActive()) {
+            mpDragScrollTimer->start();
+        }
+    } else {
+        mpDragScrollTimer->stop();
+    }
+    if (y < 10 && mpConsole->usesWheel(true)) {
+        emit scrollWanted(-std::max(1, mStyle.bodyLineHeight));
+    } else if (y >= height() - 10 && mpConsole->usesWheel(false)) {
+        emit scrollWanted(std::max(1, mStyle.bodyLineHeight));
+    }
+    const Under under = cellUnder(event->position());
+    if (under.row < 0) {
+        return;
+    }
+    const QPoint markedFirst = mpSelection->mPA;
+    const QPoint markedLast = mpSelection->mPB;
+    switch (mpSelection->dragTo(QPoint(under.column, under.row))) {
+    case TTextSelection::Drag::ended:
+        mMouseTracking = false;
+        return;
+    case TTextSelection::Drag::none:
+        return;
+    case TTextSelection::Drag::moved:
+        // A triple click, a timestamp or Ctrl took whole paragraphs, and a drag goes on taking them
+        if (mpSelection->mMouseTrackLevel == 3 || mpSelection->mCtrlSelecting) {
+            TBuffer& rows = buffer();
+            const int last = rows.paragraphLast(mpSelection->mPB.y());
+            mpSelection->mPA = QPoint(0, rows.paragraphHead(mpSelection->mPA.y()));
+            mpSelection->mPB = QPoint(static_cast<int>(rows.buffer.at(last).size()), last);
+            // dragTo() unmarks only between the pointer's cells, not the paragraphs a shrinking drag leaves
+            for (int row = std::max(0, markedFirst.y()), end = std::min(markedLast.y(), static_cast<int>(rows.buffer.size()) - 1); row <= end; ++row) {
+                rows.buffer.at(row).deselect();
+            }
+        }
+        highlightSelection();
+        return;
+    }
+}
+
+void TDocumentView::mouseReleaseEvent(QMouseEvent* event)
+{
+    if (event->button() == Qt::LeftButton) {
+        stopDragScroll();
+        mpSelection->mCtrlSelecting = false;
+        if (buffer().getActiveLink() != 0) {
+            buffer().setActiveLink(0);
+            update();
+        }
+    }
+    // Scripts hear no right-button release, as from the grid's panes: here the press has already opened a menu
+    if (event->button() != Qt::RightButton) {
+        raiseMouseEvent(event, false);
+        QTimer::singleShot(0, this, [this]() {
+            if (mpConsole && mpConsole->mpHost) {
+                mudlet::self()->activateProfile(mpConsole->mpHost);
+            }
+        });
+    }
+    event->accept();
+}
+
+// No move event reaches the view once the pointer is outside it, so without this a link left by moving off the view
+// keeps its hover style
+void TDocumentView::leaveEvent(QEvent* event)
+{
+    if (mpLinks->leave()) {
+        update();
+    }
+    QWidget::leaveEvent(event);
+}
+
+void TDocumentView::showContextMenu(const QPoint& globalPosition)
+{
+    auto popup = new QMenu(this);
+    popup->setAttribute(Qt::WA_DeleteOnClose);
+    popup->setToolTipsVisible(true);
+
+    //: Tooltip shown on the console context menu's copy and search entries while they are disabled because nothing is selected
+    const QString noSelectionHint = utils::richText(QCoreApplication::translate("TTextEdit", "Select some text in the console first."));
+    const bool selectionAvailable = hasSelectedText();
+
+    //: Console context menu entry that copies the selected text
+    auto* copy = new QAction(QCoreApplication::translate("TTextEdit", "Copy"), popup);
+    connect(copy, &QAction::triggered, this, &TDocumentView::copySelection);
+    //: Console context menu entry that copies the selected text as a web page
+    auto* copyHtml = new QAction(QCoreApplication::translate("TTextEdit", "Copy HTML"), popup);
+    connect(copyHtml, &QAction::triggered, this, &TDocumentView::copySelectionAsHtml);
+    //: Console context menu entry that selects all of the console's text
+    auto* selectAllAction = new QAction(QCoreApplication::translate("TTextEdit", "Select all"), popup);
+    connect(selectAllAction, &QAction::triggered, this, &TDocumentView::selectAll);
+    //: Console context menu entry that searches the web for the selected text; %1 is the search engine's name
+    auto* search = new QAction(QCoreApplication::translate("TTextEdit", "Search on %1").arg(mpConsole->mpHost ? mpConsole->mpHost->getSearchEngine().first : QString()), popup);
+    connect(search, &QAction::triggered, this, &TDocumentView::searchSelectionOnline);
+
+    const QVector<std::pair<QAction*, QString>> selectionActions{{copy, qsl("consoleCopy")}, {copyHtml, qsl("consoleCopyHtml")}, {search, qsl("consoleSearchOnline")}};
+    for (const auto& [selectionAction, objectName] : selectionActions) {
+        selectionAction->setObjectName(objectName);
+        selectionAction->setEnabled(selectionAvailable);
+        // A tooltip is the action's text unless cleared, and tooltips show on this menu
+        selectionAction->setToolTip(selectionAvailable ? QString() : noSelectionHint);
+    }
+    selectAllAction->setObjectName(qsl("consoleSelectAll"));
+    selectAllAction->setToolTip(QString());
+    popup->addAction(copy);
+    popup->addAction(copyHtml);
+    popup->addSeparator();
+    popup->addAction(selectAllAction);
+    popup->addSeparator();
+    popup->addAction(search);
+    if (Host* pHost = mpConsole->mpHost) {
+        for (auto entry = pHost->mConsoleActions.cbegin(); entry != pHost->mConsoleActions.cend(); ++entry) {
+            const QString uniqueName = entry.key();
+            auto* mouseAction = new QAction(entry.value().at(1), popup);
+            mouseAction->setToolTip(entry.value().at(2));
+            popup->addAction(mouseAction);
+            connect(mouseAction, &QAction::triggered, this, [this, uniqueName]() {
+                raiseMouseAction(uniqueName);
+            });
+        }
+    }
+    popup->popup(globalPosition);
+}
+
+void TDocumentView::raiseMouseAction(const QString& uniqueName)
+{
+    Host* pHost = mpConsole->mpHost;
+    // The menu is non-modal, so a script can removeMouseEvent() while it is still open
+    const QStringList mouseEvent = pHost ? pHost->mConsoleActions.value(uniqueName) : QStringList();
+    if (mouseEvent.isEmpty()) {
+        return;
+    }
+    TEvent event{};
+    event.mArgumentList.append(mouseEvent.at(0));
+    event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    event.mArgumentList.append(uniqueName);
+    event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    event.mArgumentList.append(mpConsole->mConsoleName);
+    event.mArgumentTypeList.append(ARGUMENT_TYPE_STRING);
+    // mPA and mPB outlive a dropped selection, so without one the handler gets nils rather than old coordinates
+    const bool selected = hasSelectedText();
+    for (const int coordinate : {mpSelection->mPA.x(), mpSelection->mPA.y(), mpSelection->mPB.x(), mpSelection->mPB.y()}) {
+        event.mArgumentList.append(selected ? QString::number(coordinate) : QString());
+        event.mArgumentTypeList.append(selected ? ARGUMENT_TYPE_NUMBER : ARGUMENT_TYPE_NIL);
+    }
+    pHost->raiseEvent(event);
 }

@@ -26,6 +26,7 @@
 
 #include "MudletApp.h"
 #include "TCommandHistory.h"
+#include "TDocumentPanes.h"
 #include "TEncodingHelper.h"
 #include "Host.h"
 #include "HostManager.h"
@@ -1623,7 +1624,11 @@ void TCommandLine::slot_clearSelection(bool yes)
     }
     mpConsole->clearSelection();
     // The line's own text is now the latest selection, wherever the last one was made
-    if (TMainConsole* pMainConsole = mpHost->mainConsoleView(); pMainConsole && pMainConsole->mpLastSelectedPane) {
+    TMainConsole* pMainConsole = mpHost->mainConsoleView();
+    if (pMainConsole && pMainConsole->mpDocument) {
+        pMainConsole->mpDocument->clearSelection();
+    }
+    if (pMainConsole && pMainConsole->mpLastSelectedPane) {
         TTextEdit* pPane = pMainConsole->mpLastSelectedPane;
         pPane->unHighlight();
         pPane->mpSelection->mSelectedRegion = QRegion(0, 0, 0, 0);
@@ -2043,7 +2048,16 @@ bool TCommandLine::copyConsoleSelection()
     if (pLastSelected && !pLastSelected->isVisible()) {
         pLastSelected = nullptr;
     }
-    for (TTextEdit* pPane : {pLastSelected, mpConsole ? mpConsole->mUpperPane : nullptr, mpConsole ? mpConsole->mLowerPane : nullptr}) {
+    if (pLastSelected && pLastSelected->hasSelectedText()) {
+        pLastSelected->slot_copySelectionToClipboard();
+        return true;
+    }
+    // Through pMainConsole, not mpConsole: only the main console has a document view, and a user window's command line
+    // copies from it too
+    if (pMainConsole && pMainConsole->documentShown() && pMainConsole->mpDocument->copySelection()) {
+        return true;
+    }
+    for (TTextEdit* pPane : {mpConsole ? mpConsole->mUpperPane : nullptr, mpConsole ? mpConsole->mLowerPane : nullptr}) {
         if (pPane && pPane->hasSelectedText()) {
             pPane->slot_copySelectionToClipboard();
             return true;
