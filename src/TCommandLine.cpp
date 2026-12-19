@@ -24,6 +24,7 @@
 
 #include "TCommandLine.h"
 
+#include "MacArrowKey.h"
 #include "MudletApp.h"
 #include "TCommandHistory.h"
 #include "TEncodingHelper.h"
@@ -362,7 +363,7 @@ void TCommandLine::insertFromMimeData(const QMimeData* source)
     adjustHeight();
 }
 
-bool TCommandLine::claimsShortcutOverride(const QKeyEvent* ke) const
+bool TCommandLine::claimsShortcutOverride(const QKeyEvent* ke, bool allowArrowFallback) const
 {
     if (mpHost->isClosingDown()) {
         return false;
@@ -375,7 +376,7 @@ bool TCommandLine::claimsShortcutOverride(const QKeyEvent* ke) const
     // QShortcutMap consumes a profile-switching shortcut before the KeyPress
     // arrives, so a user binding on one is claimed here and runs off that KeyPress,
     // which a caller posts with pressClaimedControlTab() on macOS
-    return keybindingWouldMatchProfileSwitchShortcut(ke);
+    return keybindingWouldMatchProfileSwitchShortcut(ke, allowArrowFallback);
 }
 
 void TCommandLine::setReadablePlaceholder(QPalette& palette)
@@ -505,7 +506,9 @@ bool TCommandLine::keybindingMatched(QKeyEvent* keyEvent)
         return false;
     }
 
-    if (mpKeyUnit->processDataStream(static_cast<Qt::Key>(keyEvent->key()), static_cast<Qt::KeyboardModifiers>(keyEvent->modifiers()))) {
+    const auto key = static_cast<Qt::Key>(keyEvent->key());
+    const auto modifiers = keyEvent->modifiers();
+    if (mpKeyUnit->processDataStream(key, modifiers) || (MacArrowKey::canAddKeypadModifier(*keyEvent) && mpKeyUnit->processDataStream(key, modifiers | Qt::KeypadModifier))) {
         keyEvent->accept();
         return true;
     }
@@ -539,7 +542,7 @@ bool TCommandLine::takeKeyPress(QKeyEvent* event)
     return true;
 }
 
-bool TCommandLine::keybindingWouldMatchProfileSwitchShortcut(const QKeyEvent* keyEvent) const
+bool TCommandLine::keybindingWouldMatchProfileSwitchShortcut(const QKeyEvent* keyEvent, bool allowArrowFallback) const
 {
     if (!mpKeyUnit || mpHost->isClosingDown()) {
         return false;
@@ -550,7 +553,9 @@ bool TCommandLine::keybindingWouldMatchProfileSwitchShortcut(const QKeyEvent* ke
         return false;
     }
 
-    return mpKeyUnit->wouldMatch(static_cast<Qt::Key>(keyEvent->key()), keyEvent->modifiers());
+    const auto key = static_cast<Qt::Key>(keyEvent->key());
+    const auto modifiers = keyEvent->modifiers();
+    return mpKeyUnit->wouldMatch(key, modifiers) || (allowArrowFallback && MacArrowKey::canAddKeypadModifier(*keyEvent) && mpKeyUnit->wouldMatch(key, modifiers | Qt::KeypadModifier));
 }
 
 // This function overrides the QWidget::event() and should return true if the
@@ -572,7 +577,7 @@ bool TCommandLine::event(QEvent* event)
         return QPlainTextEdit::event(event);
     }
 
-    if (event->type() == QEvent::ShortcutOverride && claimsShortcutOverride(static_cast<QKeyEvent*>(event))) {
+    if (event->type() == QEvent::ShortcutOverride && claimsShortcutOverride(static_cast<QKeyEvent*>(event), true)) {
         event->accept();
         pressClaimedControlTab(this, static_cast<QKeyEvent*>(event));
         return true;
@@ -770,70 +775,41 @@ bool TCommandLine::event(QEvent* event)
             break;
 
         case Qt::Key_Down:
+        case Qt::Key_Up: {
+            const bool up = ke->key() == Qt::Key_Up;
+            auto modifiers = ke->modifiers() & allModifiers;
 #if defined(Q_OS_MACOS)
-            if ((ke->modifiers() & allModifiers) == (Qt::ControlModifier | Qt::KeypadModifier)) {
-#else
-            if ((ke->modifiers() & allModifiers) == Qt::ControlModifier) {
+            // The keypad path above already offered flagged arrows to the bindings.
+            if (!modifiers.testFlag(Qt::KeypadModifier)) {
+                if (keybindingMatched(ke)) {
+                    return true;
+                }
+                if (!MacArrowKey::canAddKeypadModifier(*ke)) {
+                    break;
+                }
+            }
+            modifiers &= ~Qt::KeypadModifier;
 #endif
-                // If EXACTLY <Ctrl>-Down is pressed (special case for macOs -
-                // also sets KeyPad modifier)
-                moveCursor(QTextCursor::Down, QTextCursor::MoveAnchor);
+            // Qt::ControlModifier is Command on macOS.
+            if (modifiers == Qt::ControlModifier) {
+                moveCursor(up ? QTextCursor::Up : QTextCursor::Down, QTextCursor::MoveAnchor);
                 ke->accept();
                 return true;
             }
 
-#if defined(Q_OS_MACOS)
-            if ((ke->modifiers() & allModifiers) == Qt::KeypadModifier) {
-#else
-            if ((ke->modifiers() & allModifiers) == Qt::NoModifier) {
-#endif
-                // If EXACTLY Down is pressed without modifiers (special case
-                // for macOs - also sets KeyPad modifier)
-                historyMove(MOVE_DOWN);
+            if (modifiers == Qt::NoModifier) {
+                historyMove(up ? MOVE_UP : MOVE_DOWN);
                 ke->accept();
                 return true;
             }
 
+#if !defined(Q_OS_MACOS)
             if (keybindingMatched(ke)) {
-                // Process as a possible key binding if there are ANY modifiers,
-                // other than just the Control modifier (or keypad modifier on
-                // macOs)
                 return true;
             }
-            break;
-
-        case Qt::Key_Up:
-#if defined(Q_OS_MACOS)
-            if ((ke->modifiers() & allModifiers) == (Qt::ControlModifier | Qt::KeypadModifier)) {
-#else
-            if ((ke->modifiers() & allModifiers) == Qt::ControlModifier) {
 #endif
-                // If EXACTLY <Ctrl>-Up is pressed (special case for macOs -
-                // also sets KeyPad modifier)
-                moveCursor(QTextCursor::Up, QTextCursor::MoveAnchor);
-                ke->accept();
-                return true;
-            }
-
-#if defined(Q_OS_MACOS)
-            if ((ke->modifiers() & allModifiers) == Qt::KeypadModifier) {
-#else
-            if ((ke->modifiers() & allModifiers) == Qt::NoModifier) {
-#endif
-                // If EXACTLY Up is pressed without modifiers (special case for
-                // macOs - also sets KeyPad modifier)
-                historyMove(MOVE_UP);
-                ke->accept();
-                return true;
-            }
-
-            if (keybindingMatched(ke)) {
-                // Process as a possible key binding if there are ANY modifiers,
-                // other than just the Control modifier (or keypad modifier on
-                // macOs)
-                return true;
-            }
             break;
+        }
 
         case Qt::Key_Escape:
             if ((ke->modifiers() & allModifiers) == Qt::NoModifier) {

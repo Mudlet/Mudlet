@@ -27,15 +27,20 @@
 
 #include <QLabel>
 #include <QLineEdit>
+#include <QScopeGuard>
 #include <QToolBar>
 #include <QToolButton>
 #include <QtTest/QtTest>
 
+#include "EditorItemXMLHelpers.h"
 #include "Host.h"
 #include "HostDialogs.h"
 #include "KeyUnit.h"
 #include "ProfileSessionTestHelper.h"
+#include "ShortcutsManager.h"
+#include "TCommandLine.h"
 #include "TKey.h"
+#include "TMainConsole.h"
 #include "dlgKeysMainArea.h"
 #include "dlgSourceEditorArea.h"
 #include "dlgTriggerEditor.h"
@@ -309,6 +314,101 @@ private slots:
         QCoreApplication::processEvents();
         QCOMPARE(pKey->getName(), qsl("F4"));
     }
+
+#if defined(Q_OS_MACOS)
+    void test_captureUsesKeypadFlagOnlyForMatchingMacArrowCodes_data()
+    {
+        QTest::addColumn<Qt::Key>("keyCode");
+        QTest::addColumn<quint32>("virtualKey");
+        QTest::addColumn<Qt::KeyboardModifiers>("modifiers");
+        QTest::addColumn<Qt::KeyboardModifiers>("savedModifiers");
+        const Qt::KeyboardModifiers plain = Qt::NoModifier;
+        const Qt::KeyboardModifiers keypad = Qt::KeypadModifier;
+        const auto modified = Qt::ShiftModifier | Qt::AltModifier;
+        QTest::newRow("Left") << Qt::Key_Left << quint32(0x7b) << plain << keypad;
+        QTest::newRow("Shift+Option+Right") << Qt::Key_Right << quint32(0x7c) << modified << (modified | keypad);
+        QTest::newRow("Down") << Qt::Key_Down << quint32(0x7d) << plain << keypad;
+        QTest::newRow("Up") << Qt::Key_Up << quint32(0x7e) << plain << keypad;
+        QTest::newRow("native Up") << Qt::Key_Up << quint32(0x7e) << keypad << keypad;
+        QTest::newRow("keypad eight producing Up") << Qt::Key_Up << quint32(0x5b) << plain << plain;
+        QTest::newRow("Up with a different arrow code") << Qt::Key_Up << quint32(0x7d) << plain << plain;
+        QTest::newRow("Up without native metadata") << Qt::Key_Up << quint32(0) << plain << plain;
+    }
+
+    void test_captureUsesKeypadFlagOnlyForMatchingMacArrowCodes()
+    {
+        QFETCH(Qt::Key, keyCode);
+        QFETCH(quint32, virtualKey);
+        QFETCH(Qt::KeyboardModifiers, modifiers);
+        QFETCH(Qt::KeyboardModifiers, savedModifiers);
+        mpEditor->addKey(false);
+        auto* pItem = mpEditor->mpCurrentKeyItem;
+        QVERIFY(pItem);
+        auto* pKey = mpHost->getKeyUnit()->getKey(pItem->data(0, Qt::UserRole).toInt());
+        QVERIFY(pKey);
+        QCOMPARE(pKey->getKeyCode(), Qt::Key_unknown);
+
+        armTheGrab();
+        QVERIFY(mpEditor->mIsGrabKey);
+        QKeyEvent event(QEvent::KeyPress, keyCode, modifiers, 0, virtualKey, 0);
+        QApplication::sendEvent(field(), &event);
+
+        QVERIFY(!mpEditor->mIsGrabKey);
+        QCOMPARE(pKey->getKeyCode(), keyCode);
+        QCOMPARE(pKey->getKeyModifiers(), savedModifiers);
+        if (keyCode == Qt::Key_Up && virtualKey == 0x7e) {
+            std::unique_ptr<TKey> imported(importKeyFromXML(exportKeyToXML(pKey), nullptr, mpHost));
+            QVERIFY(imported);
+            QCOMPARE(imported->getKeyCode(), keyCode);
+            QCOMPARE(imported->getKeyModifiers(), savedModifiers);
+            pKey->setIsActive(false);
+            QVERIFY(imported->setScript(qsl("arrowCaptureHits = arrowCaptureHits + 1")));
+            QVERIFY(imported->setIsActive(true));
+            auto* pLine = mpHost->mainConsoleView()->mpCommandLine.data();
+            QVERIFY(pLine);
+            auto* pLua = mpHost->getLuaInterpreter();
+            QVERIFY(pLua->compileAndExecuteScript(qsl("arrowCaptureHits = 0")));
+            int expectedHits = 0;
+            for (const auto mask : {Qt::NoModifier, Qt::KeypadModifier}) {
+                QKeyEvent press(QEvent::KeyPress, keyCode, mask, 0, virtualKey, 0);
+                QApplication::sendEvent(pLine, &press);
+                ++expectedHits;
+                QVERIFY(pLua->compileAndExecuteScript(qsl("assert(arrowCaptureHits == %1)").arg(expectedHits)));
+            }
+        }
+    }
+
+    void test_capturedArrowStillWarnsAboutAnApplicationShortcut()
+    {
+        auto* pSequence = mudlet::self()->shortcutsManager()->getSequence(qsl("Script editor"));
+        QVERIFY(pSequence);
+        const QKeySequence saved = *pSequence;
+        const auto restore = qScopeGuard([pSequence, saved] {
+            *pSequence = saved;
+        });
+        const auto modifiers = Qt::AltModifier | Qt::MetaModifier;
+        *pSequence = QKeySequence(QKeyCombination(modifiers, Qt::Key_Right));
+
+        mpEditor->addKey(false);
+        auto* pItem = mpEditor->mpCurrentKeyItem;
+        QVERIFY(pItem);
+        auto* pKey = mpHost->getKeyUnit()->getKey(pItem->data(0, Qt::UserRole).toInt());
+        QVERIFY(pKey);
+        armTheGrab();
+        QVERIFY(mpEditor->mIsGrabKey);
+        QKeyEvent press(QEvent::KeyPress, Qt::Key_Right, modifiers, 0, 0x7c, 0);
+        QApplication::sendEvent(field(), &press);
+        QCOMPARE(pKey->getKeyModifiers(), modifiers | Qt::KeypadModifier);
+        const QString warning = dlgTriggerEditor::takenKeyWarning(mpHost, pKey);
+        QVERIFY2(warning.contains(qsl("may prevent this key binding from firing")), qPrintable(warning));
+        const QString description = pItem->data(0, Qt::AccessibleDescriptionRole).toString();
+        QVERIFY2(description.contains(qsl("may not fire, key in use")), qPrintable(description));
+
+        pKey->setKeyCode(Qt::Key_8);
+        *pSequence = QKeySequence(QKeyCombination(modifiers, Qt::Key_8));
+        QVERIFY(dlgTriggerEditor::takenKeyWarning(mpHost, pKey).isEmpty());
+    }
+#endif
 };
 
 #include "EditorKeyCaptureTest.moc"

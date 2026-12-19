@@ -705,7 +705,7 @@ private:
     void clearVarForm();
 
     void updatePackageItemAccessibility(QTreeWidgetItem* pItem, const QString& currentDescription);
-    void showKeyTakenWarning(QTreeWidgetItem* pItem, const QString& warning, bool announce);
+    void showKeyTakenWarning(QTreeWidgetItem* pItem, Qt::Key key, const QString& warning, bool announce);
     void rewarnAboutCurrentKey();
 
     void expand_child_triggers(TTrigger* pTriggerParent, QTreeWidgetItem* pItem);
