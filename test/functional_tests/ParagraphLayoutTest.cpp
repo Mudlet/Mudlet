@@ -84,7 +84,7 @@ private:
         QImage image(width, layout.height(), QImage::Format_RGB32);
         image.fill(mStyle.background);
         QPainter painter(&image);
-        layout.draw(painter, QPointF(0, 0), mpConsole->buffer, head, 1.0, 1.0);
+        layout.draw(painter, QPointF(0, 0), mpConsole->buffer, head, 1.0, 1.0, QPoint(-1, -1), {});
         return image;
     }
 
@@ -93,7 +93,7 @@ private:
         QImage image(width, layout.height(), QImage::Format_RGB32);
         image.fill(mStyle.background);
         QPainter painter(&image);
-        layout.draw(painter, QPointF(0, 0), mpConsole->buffer, head, 1.0, 1.0, caret);
+        layout.draw(painter, QPointF(0, 0), mpConsole->buffer, head, 1.0, 1.0, caret, {});
         return image;
     }
 

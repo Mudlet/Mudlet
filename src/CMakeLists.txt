@@ -306,6 +306,7 @@ set(mudlet_app_SRCS
     TPaintPacer.cpp
     TParagraphIndex.cpp
     TParagraphLayout.cpp
+    TDocumentMarks.cpp
     TDocumentTables.cpp
     TTableColumns.cpp
     TTableRowLayout.cpp
@@ -691,6 +692,7 @@ set(mudlet_app_HDRS
     TPaintPacer.h
     TParagraphIndex.h
     TParagraphLayout.h
+    TDocumentMarks.h
     TDocumentTables.h
     TTableColumns.h
     TTableRowLayout.h
