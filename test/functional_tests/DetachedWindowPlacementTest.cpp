@@ -111,17 +111,20 @@ private slots:
         const QScreen* pScreen = mudlet::self()->screen();
         QVERIFY(pScreen);
         const QRect available = pScreen->availableGeometry();
+        QTest::addColumn<bool>("fromContextMenu");
         QTest::addColumn<QPoint>("drop");
-        // The context menu's Detach Tab gives no position
-        QTest::newRow("context menu") << QPoint();
-        QTest::newRow("dropped at the top left corner") << available.topLeft() + QPoint(2, 2);
-        QTest::newRow("dropped at the bottom right corner") << available.bottomRight() - QPoint(2, 2);
-        QTest::newRow("dropped on no screen") << QPoint(-5000, -5000);
-        QTest::newRow("dropped mid-screen") << available.topLeft() + QPoint(available.width() / 2, available.height() / 8);
+        QTest::newRow("context menu") << true << QPoint();
+        QTest::newRow("dropped at the top left corner") << false << available.topLeft() + QPoint(2, 2);
+        // A real drop at (0, 0) is a point like any other, not the context menu's lack of one
+        QTest::newRow("dropped at the screen's origin") << false << available.topLeft();
+        QTest::newRow("dropped at the bottom right corner") << false << available.bottomRight() - QPoint(2, 2);
+        QTest::newRow("dropped on no screen") << false << QPoint(-5000, -5000);
+        QTest::newRow("dropped mid-screen") << false << available.topLeft() + QPoint(available.width() / 2, available.height() / 8);
     }
 
     void test_aDetachedWindowStartsOnScreen()
     {
+        QFETCH(bool, fromContextMenu);
         QFETCH(QPoint, drop);
         const QScreen* pScreen = mudlet::self()->screen();
         QVERIFY(pScreen);
@@ -129,7 +132,11 @@ private slots:
 
         const int tabIndex = mudlet::self()->mpTabBar->tabIndex(mSecondHostname);
         QVERIFY(tabIndex > 0);
-        mudlet::self()->slot_tabDetachRequested(tabIndex, drop);
+        if (fromContextMenu) {
+            mudlet::self()->detachTab(tabIndex, std::nullopt);
+        } else {
+            mudlet::self()->slot_tabDetachRequested(tabIndex, drop);
+        }
         TDetachedWindow* pWindow = mudlet::self()->getDetachedWindows().value(mSecondHostname);
         QVERIFY(pWindow);
 
@@ -145,6 +152,9 @@ private slots:
             QVERIFY2(frame.bottom() <= available.bottom(), qPrintable(message));
         }
         // Where it fits, the window opens just above and left of the drop, under the cursor
+        if (QTest::currentDataTag() == QByteArrayLiteral("dropped at the screen's origin")) {
+            QCOMPARE(frame.topLeft(), available.topLeft());
+        }
         if (QTest::currentDataTag() == QByteArrayLiteral("dropped mid-screen")) {
             QCOMPARE(frame.topLeft(), drop - QPoint(50, 25));
         }
