@@ -63,7 +63,6 @@
 #include "TelnetServerStub.h"
 #include "TimerUnit.h"
 #include "TriggerUnit.h"
-#include "ctelnet.h"
 #include "dlgPackageExporter.h"
 #include "mudlet.h"
 #include "uiDesign.h"
@@ -487,8 +486,7 @@ private slots:
 
         mpHost = TestProfile::create(mProfileName, mLocalhost, mPort);
         QVERIFY2(mpHost, "the test profile never finished loading");
-        QSignalSpy connected(&(mpHost->mTelnet), &cTelnet::signal_connected);
-        QVERIFY2(!connected.isEmpty() || connected.wait(2s), "the test profile never connected to the stub server");
+        QVERIFY2(TestProfile::waitForConnection(mpHost), "the test profile never connected to the stub server");
         // a new profile is given packages of its own on connect, and each of
         // those arms a save that would otherwise land mid-export
         settleSaves();
